@@ -29,7 +29,7 @@
 //!
 //! CPU-only, молча пропускается без корпуса.
 
-use crate::common::{corpus_available, game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -176,10 +176,6 @@ fn award_levels(scene: &mut GameScene, hero: usize, levels: i32) -> i32 {
 
 #[test]
 fn leveling_up_pays_points_and_the_sheet_opens() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -199,10 +195,6 @@ fn leveling_up_pays_points_and_the_sheet_opens() {
 
 #[test]
 fn plus_raises_the_shown_values_and_spends_the_pool() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -256,10 +248,6 @@ fn plus_raises_the_shown_values_and_spends_the_pool() {
 /// Точность: плюс блокируется на границе S+A < 160 — 80 «+» принимаются, 81-й нет.
 #[test]
 fn accuracy_plus_stops_at_the_strength_plus_accuracy_ceiling() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -297,10 +285,6 @@ fn accuracy_plus_stops_at_the_strength_plus_accuracy_ceiling() {
 /// Сила: плюс блокируется на границе S+D < 180 — 65 «+» принимаются, 66-й нет.
 #[test]
 fn strength_plus_stops_at_the_strength_plus_dexterity_ceiling() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -336,10 +320,6 @@ fn strength_plus_stops_at_the_strength_plus_dexterity_ceiling() {
 /// Реакция и HP предела не имеют (`5899B0` case 2/7 — всегда можно).
 #[test]
 fn reaction_and_health_plus_are_never_blocked() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -373,10 +353,6 @@ fn reaction_and_health_plus_are_never_blocked() {
 
 #[test]
 fn minus_returns_the_temporary_before_closing() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -429,10 +405,6 @@ fn minus_returns_the_temporary_before_closing() {
 
 #[test]
 fn escape_applies_the_distribution_and_a_reopen_starts_clean() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -509,10 +481,6 @@ fn escape_applies_the_distribution_and_a_reopen_starts_clean() {
 
 #[test]
 fn buying_health_at_full_hp_tops_current_too() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -539,10 +507,6 @@ fn buying_health_at_full_hp_tops_current_too() {
 
 #[test]
 fn buying_health_wounded_raises_only_the_maximum() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };

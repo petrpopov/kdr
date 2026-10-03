@@ -22,7 +22,7 @@
 //!
 //! CPU-only, как сосед `logic_headless_walk.rs`; молча пропускается без корпуса.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -96,10 +96,6 @@ fn walk_until_stopped(scene: &mut GameScene) -> usize {
 
 #[test]
 fn without_a_new_enemy_the_route_is_walked_to_the_end() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
 
     let walker = body_by_name(&scene, "street_trader");
@@ -149,10 +145,6 @@ fn without_a_new_enemy_the_route_is_walked_to_the_end() {
 
 #[test]
 fn a_new_enemy_on_the_way_stops_the_walk_at_the_hex_of_detection() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
 
     let walker = body_by_name(&scene, "street_trader");
@@ -253,10 +245,6 @@ fn a_new_enemy_on_the_way_stops_the_walk_at_the_hex_of_detection() {
 /// получить значок в кадре.
 #[test]
 fn walking_through_an_open_door_past_an_enemy_still_detects_it() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
 
     // `street_trader`: короткое зрение — старт за пределами видимости находится рядом
@@ -537,10 +525,6 @@ fn walking_through_an_open_door_past_an_enemy_still_detects_it() {
 /// следующий гекс, ходок обязан увидеть врага и прерваться.
 #[test]
 fn a_door_opening_midwalk_is_re_read_on_the_next_entered_hex() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     // Зонд — та же пара (дверь, перед, за), что в соседнем тесте: первая дверь корпуса
     // (adver_cylinder_01) даёт смену видимости детерминированно; поиск оставлен на
     // случай другого корпуса.

@@ -5,12 +5,9 @@
 /// Устройство для внеэкранной отрисовки. Адаптера нет — паника: GPU-слой включают осознанно
 /// (`--features gpu`), и молчаливый пропуск превращал бы зелёный прогон в пустой.
 ///
-/// Возвращает `Option` ради совместимости с прежними местами вызова
-/// (`let Some(..) = test_device() else { return }`), но `None` не бывает.
-///
 /// # Panics
 /// Если ни один адаптер wgpu не нашёлся или устройство не создалось.
-pub fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+pub fn test_device() -> (wgpu::Device, wgpu::Queue) {
     let device = pollster::block_on(async {
         let instance = wgpu::Instance::default();
         let adapter = instance
@@ -33,9 +30,5 @@ pub fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
             .await
             .ok()
     });
-    assert!(
-        device.is_some(),
-        "нет адаптера wgpu: GPU-тесты требуют настоящего устройства (Metal/Vulkan/DX12)"
-    );
-    device
+    device.expect("нет адаптера wgpu: GPU-тесты требуют настоящего устройства (Metal/Vulkan/DX12)")
 }

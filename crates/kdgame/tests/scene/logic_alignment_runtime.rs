@@ -15,7 +15,7 @@
 //! `logic_enemy_detector` — их инлайн-покрытие в `logic::alignment::tests`, стирка и
 //! сейв-цикл — в тестах ниже.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -36,9 +36,6 @@ fn reset_party() {
 }
 
 fn load(base: &std::path::Path, level: &str) -> Option<GameScene> {
-    if !corpus_available(base) {
-        return None;
-    }
     reset_party();
     GameScene::load(Rc::new(Assets::new(base.to_path_buf())), level).ok()
 }
@@ -339,9 +336,6 @@ fn a_subteam_kill_of_a_named_hero_enemies_the_two_factions() {
 #[test]
 fn the_sewer_build_forgives_the_grudge_and_mottis_mercenary_guard_is_no_enemy() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     reset_party();
     let assets = Rc::new(Assets::new(base));
     let Some(mut scene) = GameScene::load(Rc::clone(&assets), "freezone").ok() else {
@@ -397,9 +391,6 @@ fn the_sewer_build_forgives_the_grudge_and_mottis_mercenary_guard_is_no_enemy() 
 #[test]
 fn a_full_level_load_from_a_save_keeps_the_grudges() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     reset_party();
     let assets = Rc::new(Assets::new(base));
     let Some(scene) = GameScene::load(Rc::clone(&assets), "h_sandbox").ok() else {
@@ -463,12 +454,8 @@ fn a_full_level_load_from_a_save_keeps_the_grudges() {
 /// `RuntimeEnemies`; «1 из 4 карт» аудита и значит, что четвёртый контейнер не держится —
 /// но на шипнутых данных эта ветка почти мертва, recon-faction-relations §2).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты command ×3 ≈ 17 с), выведен из дефолтных прогонов; запускать явно --ignored"]
 fn the_command_assault_stream_turns_enemy_through_the_syndicate_act() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     reset_party();
     let assets = Rc::new(Assets::new(base));
 

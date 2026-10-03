@@ -14,8 +14,8 @@
 //! `Y`/`N` (слот 37 `sub_477370`, как у всех вопросов порта). CPU-only, молча
 //! пропускается без корпуса.
 
+use crate::common::game_dir;
 use crate::common::maps_dir;
-use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -117,9 +117,6 @@ fn body_by_name(scene: &GameScene, sys_name: &str) -> usize {
 /// (`sub_589B10`: `sub_46D2B0(экран, 0, гейт && *(описание+108) != 0)`).
 #[test]
 fn the_dismiss_button_of_the_player_himself_is_gated() {
-    if !corpus_available(&game_dir()) {
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -147,9 +144,6 @@ fn the_dismiss_button_of_the_player_himself_is_gated() {
 /// реплики `dismiss`/`leave` уходят той же рассылкой, что у скриптового увольнения.
 #[test]
 fn answering_yes_removes_the_hero_from_the_squad() {
-    if !corpus_available(&game_dir()) {
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };
@@ -195,9 +189,6 @@ fn answering_yes_removes_the_hero_from_the_squad() {
 /// «Нет» не делает ничего: вопрос снят, лист открыт, боец в отряде.
 #[test]
 fn answering_no_keeps_the_hero_in_the_squad() {
-    if !corpus_available(&game_dir()) {
-        return;
-    }
     let Some(mut scene) = load() else {
         return;
     };

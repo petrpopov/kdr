@@ -21,7 +21,7 @@
 //! (команда 4) идёт 4938 -> дальний гекс через коридор 4191; враг `controller` ставится на
 //! соседний 4284, полиция становится враждебной, ход прерывается — враг замечен.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -140,10 +140,6 @@ fn spot_enemy_by_walk(scene: &mut GameScene) -> (usize, usize) {
 /// и без повторной видимости (у добавления sub_56C300 слагаемого видимости нет).
 #[test]
 fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let (walker, enemy) = spot_enemy_by_walk(&mut scene);
 

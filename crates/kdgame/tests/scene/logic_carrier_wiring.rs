@@ -18,7 +18,7 @@
 //! `first_scene_act`. Её сторона в данных — `enemy`, поэтому пассажиров ей дают из врагов той же
 //! стороны: слот 3 у оригинала пускает либо в ничейный носитель, либо в носитель СВОЕЙ стороны.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::observers::EntityEvent;
@@ -56,9 +56,6 @@ fn run_frames(scene: &mut GameScene, frames: usize) -> Vec<BusDispatch> {
 /// `spawnz`, которым это делает вступительная сцена игры.
 fn h_house_with_a_bus() -> Option<(GameScene, usize)> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();

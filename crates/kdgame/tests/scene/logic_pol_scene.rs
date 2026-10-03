@@ -18,7 +18,7 @@
 //! Every test skips silently when the game directory is not mounted, like every other test of this
 //! crate that reads shipped data.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -48,9 +48,6 @@ fn install_campaign(source: &str) {
 /// `h_house` with a campaign already installed, or `None` when the data is not mounted.
 fn level(source: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     install_campaign(source);
@@ -161,9 +158,6 @@ fn shipped_scene_chain(base: &Path) -> Option<String> {
 #[test]
 fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let Some(chain) = shipped_scene_chain(&base) else {
         eprintln!("skip: _bartolomiu.act holds no sscene(...) on `bartolomiu_1 / on start`");
         return;

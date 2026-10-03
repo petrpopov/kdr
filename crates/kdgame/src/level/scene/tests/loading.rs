@@ -604,16 +604,12 @@ fn squad_slots(scene: &GameScene) -> Vec<Option<usize>> {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_new_game_starts_from_a_wiped_registry() {
-    let Some(first) = real_h_house() else {
-        return;
-    };
+    let first = real_h_house();
     let occupied_before = first.entities().occupied();
     let slots_before = squad_slots(&first);
     drop(first);
     // Держатель теперь несёт реестр первой партии ([`super::entities::absorb`]).
-    let Some(second) = real_level("h_house") else {
-        return;
-    };
+    let second = real_level("h_house");
     assert_eq!(
         second.entities().occupied(),
         occupied_before,
@@ -1440,9 +1436,7 @@ fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouche
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
-    let Some(scene) = real_h_house() else {
-        return;
-    };
+    let scene = real_h_house();
     let armed = scene
         .bodies()
         .filter(|(_, placement)| {
@@ -1769,7 +1763,7 @@ fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shot_formula_reads_the_weapon_and_cartridge_rows() {
-    let Some(scene) = real_h_house() else { return };
+    let scene = real_h_house();
     let weapon = scene
         .item_tables
         .weapons

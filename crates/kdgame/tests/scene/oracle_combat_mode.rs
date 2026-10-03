@@ -13,7 +13,7 @@
 //!
 //! ⛔ Числа править нельзя. Если порт с ними разошёлся — разошёлся порт.
 
-use crate::common::{corpus_available, game_dir, gold};
+use crate::common::{game_dir, gold};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::{Alignment, PLAYER_FACTION};
 use kdgame::logic::tables::load_logic_table;
@@ -49,9 +49,6 @@ fn hostile(alignment: &Alignment, team: &str, subteam: &str) -> bool {
 #[test]
 fn player_is_the_first_row_of_the_shipped_alignment_table() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Assets::new(base.clone());
     let table = load_logic_table(&assets, "alignment").expect("разбор alignment.txt");
     let first = table.rows().next().expect("хотя бы одна строка");
@@ -68,9 +65,6 @@ fn player_is_the_first_row_of_the_shipped_alignment_table() {
 #[test]
 fn every_faction_matches_the_gold_hostility() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let alignment = alignment_of(&base);
 
     let rows = gold("combat_hostile_faction.tsv");
@@ -102,9 +96,6 @@ fn every_faction_matches_the_gold_hostility() {
 #[test]
 fn the_lookup_is_one_way_and_the_shipped_table_proves_it() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let alignment = alignment_of(&base);
     for (subject, object) in [("samlee", "bar_guard"), ("army", "syndicate")] {
         assert!(
@@ -131,9 +122,6 @@ fn the_lookup_is_one_way_and_the_shipped_table_proves_it() {
 #[test]
 fn every_shipped_placement_matches_the_gold_hostility() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let alignment = alignment_of(&base);
 
     let rows = gold("combat_hostile_placements.tsv");
@@ -177,9 +165,6 @@ fn every_shipped_placement_matches_the_gold_hostility() {
 #[test]
 fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base.clone()));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         panic!("h_house обязан грузиться");
@@ -236,9 +221,6 @@ fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
 #[test]
 fn combat_mode_at_level_entry_matches_the_gold_table() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base.clone()));
     let expected: BTreeMap<String, bool> = gold("combat_mode_at_load.tsv")
         .into_iter()

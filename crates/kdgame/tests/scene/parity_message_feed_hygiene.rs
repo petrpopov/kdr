@@ -17,7 +17,7 @@
 //! * техническое — «на курсоре: {icon}» клика по слоту инвентаря (путь к ресурсу в
 //!   ленте!) и «экран … не загружен» из [`GameScene::open_screen`].
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::level::scene::GameScene;
@@ -29,9 +29,6 @@ use kdgame::shell::Assets;
 /// что у `parity_message_feed_deaths.rs`.
 fn load() -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::install(PolRuntime::from_sources(Vec::new()));
     kdgame::logic::campaign::reset();
     kdgame::logic::squad::roster::reset();

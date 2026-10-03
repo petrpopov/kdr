@@ -14,9 +14,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -61,9 +59,7 @@ fn a_party_vehicle_off_the_crossing_closes_the_exit_and_a_robot_does_not() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene
         .entities
@@ -124,9 +120,7 @@ fn killing_both_street_traders_still_returns_the_guaranteed_tail_of_one() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn losing_the_focus_cancels_a_press_on_both_overlays() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -177,9 +171,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cmd_holds_the_use_manager_like_alt_through_both_sources() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -300,9 +292,7 @@ fn give_with_an_unknown_name_changes_nothing_and_does_not_panic() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
-    let Some(scene) = real_h_house() else {
-        return;
-    };
+    let scene = real_h_house();
     let patrols: Vec<usize> = scene
         .bodies()
         .filter(|(_, placement)| {
@@ -397,9 +387,7 @@ fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
 #[test]
 fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .bodies()
         .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
@@ -489,9 +477,7 @@ fn an_in_range_patrol_enemy_walks_during_its_own_turn() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let armed = scene
         .bodies()
         .find(|(_, placement)| {
@@ -570,9 +556,7 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows -- see Scripts/Spawn/h_house.txt");
     };
@@ -673,9 +657,7 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -727,9 +709,7 @@ fn police_aim_at_the_hacked_drone_directly_not_only_through_the_group_answer() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_robots_on_the_player_side_get_a_hack_panel() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -808,9 +788,7 @@ fn only_robots_on_the_player_side_get_a_hack_panel() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -859,9 +837,7 @@ fn a_hacked_robot_takes_a_top_panel_but_never_a_squad_row() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_far_robot_is_walked_up_to_before_the_roll() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -933,9 +909,7 @@ fn a_far_robot_is_walked_up_to_before_the_roll() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -969,9 +943,7 @@ fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_that_is_not_a_robot_is_refused_outright() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let hacker = scene
         .bodies()
         .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
@@ -1015,9 +987,7 @@ fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
     let mut checked_target_side = false;
     let mut checked_observer_side = false;
     for level in LEVELS {
-        let Some(mut scene) = real_level(level) else {
-            return;
-        };
+        let mut scene = real_level(level);
         // Whose visibility does the TARGET's own crouch change, and whose the OBSERVER's?
         let (target_pair, observer_pair) = {
             let Some(grid) = scene.sealed_grid.as_ref() else {
@@ -1118,9 +1088,7 @@ fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn shipped_assault_rows_reach_the_ai_as_the_assault_class() {
-    let Some(scene) = real_level(ASSAULT_LEVEL) else {
-        return;
-    };
+    let scene = real_level(ASSAULT_LEVEL);
     let mut assault = 0_usize;
     let mut other = 0_usize;
     for body in scene.body_numbers() {
@@ -1150,14 +1118,13 @@ fn shipped_assault_rows_reach_the_ai_as_the_assault_class() {
     );
 
     // The level the rest of this file uses has none, which is why the check moved here.
-    if let Some(h_house) = real_h_house() {
-        assert!(
-            h_house
-                .body_numbers()
-                .all(|body| !AiWorld::sense(&h_house, body).assault),
-            "h_house has no assault row -- a `sense` that said otherwise would be inventing"
-        );
-    }
+    let h_house = real_h_house();
+    assert!(
+        h_house
+            .body_numbers()
+            .all(|body| !AiWorld::sense(&h_house, body).assault),
+        "h_house has no assault row -- a `sense` that said otherwise would be inventing"
+    );
 }
 
 /// P1-18: the levels whose shipped `Spawn/*.txt` carries an `r_bot` row -- measured with
@@ -1186,10 +1153,7 @@ const REPAIR_BOT_LEVELS: &[&str] = &["factory", "service", "science", "radar", "
 fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
     let mut found = None;
     for name in REPAIR_BOT_LEVELS {
-        let Some(scene) = real_level(name) else {
-            // No game directory at all -- the same silent skip every other real-data test takes.
-            return;
-        };
+        let scene = real_level(name);
         let repair_bot = scene
             .body_numbers()
             .find(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::RepairBot));
@@ -1271,11 +1235,9 @@ fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
 /// заданной точки" branch) but ends its turn there, so the first shot can only fall on the turn
 /// after. That is the engine's own shape, not a delay this port added.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты factory), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
-    let Some(mut scene) = real_level("factory") else {
-        return;
-    };
+    let mut scene = real_level("factory");
     let bots: Vec<usize> = scene
         .body_numbers()
         .filter(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::RepairBot))
@@ -1332,9 +1294,7 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (assault, victim, witness) = seat_assault_grenadier(&mut scene);
     assert_ne!(assault, witness);
     // `sub_5B4310` в оригинале читает руки ПОСЛЕ `sub_5B7900` — гейт целиком, одной кнопкой.
@@ -1357,9 +1317,7 @@ fn an_assault_grenadier_hits_group_check_sees_the_cluster() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let civ = scene
         .body_numbers()
         .find(|&n| {

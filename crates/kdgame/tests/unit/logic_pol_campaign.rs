@@ -19,7 +19,7 @@
 //! * `level(X)` не проходит ни одной проверки и увозит куда сказано;
 //! * золотая таблица `oracle/gold/level_gates.tsv` — все 59 уровней, все 8 слотов каждого.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign::{self, Campaign};
 use kdgame::logic::levels::{LevelTable, SLOTS};
@@ -267,10 +267,6 @@ fn gold() -> Vec<Vec<String>> {
 #[test]
 fn every_exit_of_every_level_matches_the_golden_table() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — оракул выходов пропущен");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     let rows = gold();
@@ -322,10 +318,6 @@ fn every_exit_of_every_level_matches_the_golden_table() {
 #[test]
 fn every_exit_has_a_matching_entry_except_the_one_way_stubs() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — проверка целостности пропущена");
-        return;
-    }
     let levels = shipped_levels(&base);
     let mut one_way: Vec<String> = Vec::new();
     let mut gold_one_way: Vec<String> = Vec::new();
@@ -372,10 +364,6 @@ fn every_exit_has_a_matching_entry_except_the_one_way_stubs() {
 #[test]
 fn the_four_episodes_start_where_the_recon_says() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — эпизоды пропущены");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     for (level, episode) in [("h_house", 0), ("prison", 1), ("hall", 2), ("dock", 3)] {
@@ -414,10 +402,6 @@ const MONORAIL: &str = "
 #[test]
 fn the_monorail_airlock_shuts_and_reopens_the_exits_of_gigamarket() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — шлюз монорельса пропущен");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     campaign::with(|campaign| campaign.enter_level("gigamarket", &levels));
@@ -476,10 +460,6 @@ fn the_monorail_airlock_shuts_and_reopens_the_exits_of_gigamarket() {
 #[test]
 fn a_forbidden_level_stays_forbidden_after_a_level_change() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — запрет через уровень пропущен");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     campaign::with(|campaign| campaign.enter_level("hall", &levels));
@@ -519,10 +499,6 @@ fn a_forbidden_level_stays_forbidden_after_a_level_change() {
 #[test]
 fn the_phase_lives_inside_an_episode_on_the_shipped_table() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — тест фазы пропущен");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     campaign::with(|campaign| campaign.enter_level("h_house", &levels));
@@ -627,10 +603,6 @@ fn loosegame_is_a_single_takt_act() {
 #[test]
 fn the_bartolomiu_scene_asks_for_china_town_through_no_check_at_all() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — приёмка level(X) пропущена");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     campaign::with(|campaign| {
@@ -686,10 +658,6 @@ fn a_movie_without_a_level_only_plays_and_finishes_at_once() {
 #[test]
 fn a_movie_with_a_level_also_changes_the_level_and_takes_a_second_takt() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — movie(X, уровень) пропущен");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     campaign::with(|campaign| campaign.enter_level("lift_temp", &levels));
@@ -738,10 +706,6 @@ fn the_campaign_keeps_script_relations_in_the_order_they_were_set() {
 #[test]
 fn the_shipped_table_opens_a_hundred_exits_on_a_new_game() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("нет установки игры — счёт выходов пропущен");
-        return;
-    }
     campaign::reset();
     let levels = shipped_levels(&base);
     let mut per_level: BTreeMap<String, usize> = BTreeMap::new();

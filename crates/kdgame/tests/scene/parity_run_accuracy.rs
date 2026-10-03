@@ -31,7 +31,7 @@
 //!
 //! CPU-only, как сосед `logic_walk_interrupt.rs`; молча пропускается без корпуса.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -161,10 +161,6 @@ fn expected_fall(entered_hexes: usize, effective: i32) -> i32 {
 /// конца — вошёл в каждый гекс маршрута), и та же величина осела в долге H[68].
 #[test]
 fn a_completed_run_falls_by_trunc_of_entered_hexes_minus_one() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = prepare_runner(&mut scene);
 
@@ -204,10 +200,6 @@ fn a_completed_run_falls_by_trunc_of_entered_hexes_minus_one() {
 /// это счётчик вызовов драйвера, а не сам факт бега.
 #[test]
 fn a_single_hex_run_costs_nothing() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = prepare_runner(&mut scene);
     scene.set_gait(walker, Gait::Run);
@@ -228,10 +220,6 @@ fn a_single_hex_run_costs_nothing() {
 /// пока долг выше лимита; долг уменьшается ровно на восстановленную часть.
 #[test]
 fn the_turn_start_recovers_at_most_the_limit_and_debt_carries_the_rest() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = prepare_runner(&mut scene);
     scene.set_gait(walker, Gait::Run);
@@ -286,10 +274,6 @@ fn the_turn_start_recovers_at_most_the_limit_and_debt_carries_the_rest() {
 /// ход равен «база − текущий долг».
 #[test]
 fn several_runs_accumulate_the_debt_and_recovery_takes_several_turns() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = prepare_runner(&mut scene);
     scene.set_gait(walker, Gait::Run);
@@ -352,10 +336,6 @@ fn several_runs_accumulate_the_debt_and_recovery_takes_several_turns() {
 /// завершении движения, а не на кнопке (переключение gait туда-обратно — тоже не штраф).
 #[test]
 fn run_mode_without_movement_leaves_the_channel_alone() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = prepare_runner(&mut scene);
     let before = scene.body(walker).effective_accuracy();
@@ -390,10 +370,6 @@ fn run_mode_without_movement_leaves_the_channel_alone() {
 /// заводится только при режиме бега (`GraphHuman+44 == 1`).
 #[test]
 fn walking_the_same_route_costs_no_accuracy() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = prepare_runner(&mut scene);
     scene.set_gait(walker, Gait::Walk);

@@ -1333,8 +1333,9 @@ mod tests {
     use super::*;
     use crate::core::config::SystemConfig;
 
+    /// ≙ sub_558650.
     #[test]
-    fn variant_path_is_sub_558650_verbatim() {
+    fn variant_path_is_the_originals_verbatim() {
         // The shipped `weapons.txt` spells `shot_sound` with capitals; the original lower-cases.
         assert_eq!(variant_path("weapons/Amc4_s"), "sounds/weapons/amc4_s.wav");
         // ...and the suffix is added only when `rfind(".wav")` misses.
@@ -1368,8 +1369,9 @@ mod tests {
         assert_eq!(strip_whitespace("a b\tc"), "abc");
     }
 
+    /// ≙ sub_410060.
     #[test]
-    fn object_slots_pick_the_group_sub_410060_picks() {
+    fn object_slots_pick_the_group_the_original_picks() {
         // Both sides of both branches, and the unreachable slot 0.
         assert_eq!(object_slot_group(0), None);
         assert_eq!(object_slot_group(1), Some(GROUP_LODINAMIC));
@@ -1381,8 +1383,9 @@ mod tests {
         assert_ne!(object_slot_group(2), object_slot_group(3));
     }
 
+    /// ≙ sub_426bd0, sub_427ee0.
     #[test]
-    fn object_state_transitions_choose_slots_sub_426bd0_and_sub_427ee0_choose() {
+    fn object_state_transitions_choose_the_slots_the_original_chooses() {
         assert_eq!(object_motion_slot(0.0), 2);
         assert_eq!(object_motion_slot(1.0), 1);
         assert_eq!(object_motion_slot(0.25), 1);
@@ -1559,7 +1562,7 @@ mod tests {
     /// строкой, что и разбор колонки, — если бы `1.8` в файле и константа `0x694AF4` в образе
     /// разошлись хоть на бит, `ucomiss` не совпал бы и оригинал молчал бы тоже.
     #[test]
-    fn the_caliber_fork_of_sub_5805b0_names_four_rows_and_four_bits() {
+    fn the_caliber_fork_names_four_rows_and_four_bits() {
         let shotgun = weapon_voice("1.8".parse().unwrap()).expect("1.8");
         assert_eq!(shotgun.event, EVENT_GOT_SHOTGUN);
         assert_eq!(shotgun.bit, 0);

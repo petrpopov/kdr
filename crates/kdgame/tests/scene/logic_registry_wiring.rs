@@ -14,7 +14,7 @@
 //! Каждый тест молча пропускается, когда файлы игры не подключены, — как и всякий тест этого
 //! пакета, читающий поставку.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::{Body, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::death::DeathStrategy;
@@ -39,9 +39,6 @@ use winit::keyboard::KeyCode;
 /// Настоящая `h_house` с чистой кампанией — так же, как её строит `logic_pol_c4_wiring.rs`.
 fn h_house() -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     let assets = Rc::new(Assets::new(base));
@@ -51,9 +48,6 @@ fn h_house() -> Option<GameScene> {
 /// Настоящая карта по имени, с чистой кампанией — [`h_house`] для любого уровня.
 fn map(level: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     let assets = Rc::new(Assets::new(base));
@@ -87,9 +81,6 @@ fn install_campaign(source: &str) {
 /// объявление уровня читается на входе в него.
 fn level_with_campaign(level: &str, source: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     install_campaign(source);
@@ -437,9 +428,6 @@ fn a_disappeared_body_is_unreachable_and_its_number_is_handed_out_again() {
 #[test]
 fn recruiting_through_real_frames_rewrites_the_entrys_own_word() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -1537,9 +1525,6 @@ fn the_squad_walk_is_a_registry_mask_and_not_the_team_string() {
 #[test]
 fn the_squad_walk_yields_slot_numbers_in_ascending_order() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -1593,9 +1578,6 @@ fn the_squad_walk_yields_slot_numbers_in_ascending_order() {
 #[test]
 fn joining_an_empty_squad_selects_the_newcomer_and_joining_a_full_one_does_not() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -1684,9 +1666,6 @@ fn joining_an_empty_squad_selects_the_newcomer_and_joining_a_full_one_does_not()
 #[test]
 fn the_side_masks_yield_exactly_what_the_spawn_tables_team_column_says() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     // Карты берутся такие, где в колонке есть обе стороны: `h_house` несёт врагов и технику,
     // `china_town` вдобавок гражданских и торговцев.
     for level in ["h_house", "china_town"] {
@@ -1798,9 +1777,6 @@ fn the_side_masks_yield_exactly_what_the_spawn_tables_team_column_says() {
 #[test]
 fn the_recruit_broadcast_follows_the_mask_and_not_the_team_string() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();

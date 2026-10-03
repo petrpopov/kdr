@@ -21,7 +21,7 @@
 //!
 //! БезGameData — молчаливый пропуск (конвенция соседних corpus-тестов).
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -87,10 +87,6 @@ fn hack_the_robot(scene: &mut GameScene, hacker: usize, robot: usize) {
 /// робот НЕ появляется (событие 3 шлёт только смена команды) — расхождение F4 закрыто.
 #[test]
 fn hacking_a_robot_seats_it_in_the_vehicle_monitor_with_live_numbers() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = real_h_house();
     assert!(
         scene.debug_hack_vehicle_roster().is_empty(),
@@ -142,10 +138,6 @@ fn hacking_a_robot_seats_it_in_the_vehicle_monitor_with_live_numbers() {
 /// проверки команды (`0x570D69`/`0x570D7B`).
 #[test]
 fn a_dead_robot_leaves_the_monitor_and_a_recruited_human_never_enters() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = real_h_house();
     let (hacker, robot) = hacker_and_robot(&scene);
     hack_the_robot(&mut scene, hacker, robot);
@@ -187,10 +179,6 @@ fn a_dead_robot_leaves_the_monitor_and_a_recruited_human_never_enters() {
 /// `485..639 × 0..66` на базовой логике 640×480, масштабируемой в размер кадра.
 #[test]
 fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = real_h_house();
     let (hacker, robot) = hacker_and_robot(&scene);
     hack_the_robot(&mut scene, hacker, robot);
@@ -242,10 +230,6 @@ fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
 /// «новый процесс» → лоад из сейва → список и панель на месте.
 #[test]
 fn the_hacked_roster_survives_save_load() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     // Кампания-проба (как у parity_saves): пустой акт — гейт «мир осел» проходит,
     // кусок кампании в сейве не пуст.
@@ -299,10 +283,6 @@ fn the_hacked_roster_survives_save_load() {
 /// 154×66 (`485,0,639,66`), якорь `right_top`, `icon` — 2 состояния с `car_push.tga`.
 #[test]
 fn the_shipped_vehicle_monitor_sheet_measures_up() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let bytes = std::fs::read(assets.screen_file("VehicleMonitor"))
         .expect("Scripts/interface/VehicleMonitor.txt читается");

@@ -13,9 +13,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let want = scene.strings.get("gf_journal_updated").to_owned();
     assert!(
         !want.is_empty(),
@@ -77,9 +75,7 @@ fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let thrower = scene
         .bodies()
         .find(|(_, placement)| {
@@ -217,9 +213,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let thrower = scene
         .bodies()
         .find(|(_, placement)| {
@@ -309,9 +303,7 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_next_to_a_shipped_door_blows_it_open() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let thrower = scene
         .bodies()
         .find(|(_, placement)| {
@@ -415,9 +407,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let _hacker = a_player_hacker_at_the_atm(&mut scene, 75);
     scene.debug_set_frame_size(1280, 720);
     let atm_hex = scene
@@ -458,9 +448,7 @@ fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ai_throw_safety_reproduces_the_original_defect() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let thrower = scene
         .bodies()
         .find(|(_, placement)| placement.role.is_some())
@@ -668,9 +656,7 @@ fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_fiery_grenade_sets_real_ground_fire_on_h_house() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let thrower = scene
         .bodies()
         .find(|(_, placement)| {
@@ -714,9 +700,7 @@ fn a_fiery_grenade_sets_real_ground_fire_on_h_house() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let name = "cartonbox_05";
     let object = scene
         .level_objects
@@ -1025,9 +1009,7 @@ fn glass_triangles_are_cut_until_max_square_and_area_is_conserved() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_blast_object_plays_only_the_extra_explosion_effect() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let blast = scene
         .level_objects
         .iter()
@@ -1146,9 +1128,7 @@ fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
 #[test]
 fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
     const BLOOD_SPOTS: [&str; 3] = ["blood_spot", "blood_spot2", "blood_spot3"];
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let victim = scene
         .bodies()
         .find(|&(_, placement)| placement.health.is_some())
@@ -1168,7 +1148,7 @@ fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
     );
 
     // Тот же смертельный исход с выключенным флагом: декали НЕТ.
-    let mut quiet = real_level("h_sandbox").expect("уровень уже грузился");
+    let mut quiet = real_level("h_sandbox");
     let mut inv = quiet.unit_inv.expect("unit_inv.txt загружен");
     inv.blood = 0.0;
     quiet.unit_inv = Some(inv);

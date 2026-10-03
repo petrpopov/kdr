@@ -15,7 +15,7 @@
 //! `alignment.txt`), показ — текст виджета листа после настоящего кадра, отказ ходьбы —
 //! кликом тактического курсора. CPU-only, молча пропускается без корпуса.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -32,9 +32,6 @@ const HEIGHT: i32 = 600;
 
 fn load(seed: u32) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&game_dir()) {
-        return None;
-    }
     kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
         Vec::new(),
     ));

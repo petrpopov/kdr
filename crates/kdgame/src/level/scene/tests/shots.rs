@@ -16,11 +16,9 @@ use super::*;
 /// and five `controller`s (see
 /// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
-    let Some(mut scene) = real_level("prison") else {
-        return;
-    };
+    let mut scene = real_level("prison");
     // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     // The same search the other shot tests use: any pair the factory accepts, from a body
@@ -196,9 +194,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_the_player() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let enemy = scene
         .bodies()
         .find(|(_, placement)| {
@@ -329,9 +325,7 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Стрелок с оружием, чей автог даёт ≥3 пуль, и любая живая цель.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
@@ -422,9 +416,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tracer_visual_follows_the_actually_hit_bystander() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Враждебный стрелок с LineEffect-трассером в патроне.
     let mut shooter = None;
     for number in scene.body_numbers().collect::<Vec<_>>() {
@@ -606,9 +598,7 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_bullets_arrival_is_its_tracer_flight_time() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Любой стрелок с LineEffect-трассером в патроне и живая цель.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
@@ -725,9 +715,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_action_timer_measures_the_clip_actually_selected() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for &shooter in &numbers {
@@ -850,9 +838,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let shooter = scene
         .bodies()
         .find(|(_, placement)| {
@@ -918,9 +904,7 @@ fn an_ai_shot_through_a_hostile_body_is_allowed_and_through_a_friend_is_not() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let thrower = scene
         .bodies()
         .find(|(_, placement)| {
@@ -998,9 +982,7 @@ fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     // Any pair whose shot the resolver actually accepts (line of fire clear, weapon in hand).
@@ -1074,9 +1056,7 @@ fn the_shot_site_computes_the_rear_flag_from_the_targets_own_live_facing() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
@@ -1170,9 +1150,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     // Any pair whose shot the factory accepts, from a body with a real inventory weapon (so the
@@ -1285,9 +1263,7 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut wounded = None;
@@ -1403,7 +1379,6 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
 /// Точка броска — ПРОБНАЯ открытая клетка: диск огня не кладётся на рёбра стоимостью
 /// от 80 ([ДИЗ] предикат `sub_55AB90`), так что бросок «куда попало» мог бы честно дать
 /// ноль клиньев в замурованном кармане. Проба выбирает клетку, где диск точно ложится.
-#[test]
 /// Глазная доводка 10.09 (владелец): «с Ctrl зажатым в оригинале можно кинуть гранату
 /// в рандомное место». Голая земля под Attack-курсором + метательный активный предмет =
 /// бросок В ТОЧКУ курсора, а не отказ «no body under the cursor».
@@ -1524,10 +1499,8 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
 ///   равенстве обломок исчезает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn debris_pieces_follow_the_ctor_sub_4ee760_formulas_and_rng_budget() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
+    let mut scene = real_h_house();
     assert_eq!(scene.clock_seconds, 0.0, "свежая сцена: birth = 0");
     // Куб 1×1×1: r = объём^¼ = 1, слои дают int(Density)+3 = 53/153/53 обломков
     // (Density 50/150/50, кап 384 не достигнут).
@@ -1621,11 +1594,9 @@ fn debris_pieces_follow_the_ctor_sub_4ee760_formulas_and_rng_budget() {
 /// 85 стеклянных записей; обе записи ломаются одноразово, прилёт мимо всех коробок
 /// ничего не меняет.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     // (а) Скриптовый destruct по имени -- первая стеклянная запись карты.
     let glass = scene
         .level_objects
@@ -1773,11 +1744,9 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
 /// стекло разрушается точкой ПЕРЕСЕЧЕНИЯ (не прицела), прилёт за стекло не летит —
 /// разрушено ровно одно, и это стекло.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     // Стекло с полным габаритом и СВОИМИ дроу: по чему трассировать, то и ловить.
     // Габарит кандидата не должен пересекаться с ЧУЖИМ destructible-габаритом —
     // иначе прилёт пули в точку пересечения поймает и соседа, а проверка требует
@@ -1913,9 +1882,7 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let target = scene
         .bodies()
         .find(|(_, placement)| placement.health.is_some_and(|health| health.current > 1))
@@ -1956,7 +1923,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
     );
 
     // Линия-трассер (1) из набора `sub_49BF30` выпадает: трассер — отдельный вызов.
-    let mut quiet_tracer = real_level("h_sandbox").expect("уровень уже грузился");
+    let mut quiet_tracer = real_level("h_sandbox");
     quiet_tracer.apply_bullet_arrival(shooter, arrival(target), "trace_small_line_orange");
     assert!(
         quiet_tracer
@@ -1968,7 +1935,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
     );
 
     // Взрывная система даёт только декаль (31 ∈ TWO_POINT): дым/огонь/вспышки молчат.
-    let mut mark_only = real_level("h_sandbox").expect("уровень уже грузился");
+    let mut mark_only = real_level("h_sandbox");
     mark_only.apply_bullet_arrival(shooter, arrival(target), "hit_huge_g_explosion_fire");
     let materials: Vec<String> = mark_only
         .debug_effect_sprites(mark_only.clock_seconds)
@@ -2005,7 +1972,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
             reaction: None,
         },
     };
-    let mut quiet = real_level("h_sandbox").expect("уровень уже грузился");
+    let mut quiet = real_level("h_sandbox");
     quiet.apply_bullet_arrival(shooter, miss(target), "trace_small_line_orange");
     assert!(
         quiet.debug_effect_systems().is_empty(),
@@ -2023,9 +1990,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
-    let Some(mut scene) = real_level("h_house") else {
-        return;
-    };
+    let mut scene = real_level("h_house");
     let drone = scene
         .body_numbers()
         .find(|&number| {
@@ -2095,9 +2060,7 @@ fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_survived_hit_orders_the_victims_hurt_clip() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut picked = None;
     'search: for &shooter in &numbers {
@@ -2217,9 +2180,7 @@ fn a_survived_hit_orders_the_victims_hurt_clip() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let target = scene
         .bodies()
         .find(|&(number, placement)| {
@@ -2255,9 +2216,7 @@ fn a_heavy_reaction_orders_the_fall_clip_not_hurt() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Пара, чей выстрел заводится по-настоящему И ДОЛЕТАЕТ: стрелок с оружием в инвентаре,
     // живая цель. «завёлся» больше не значит «долетел» — выстрел сквозь стену
     // теперь стартует, а его пуля умирает в геометрии без события `shot_hit`; стенду

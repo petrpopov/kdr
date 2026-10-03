@@ -12,11 +12,9 @@ use super::*;
 /// Проверяются обе половины замера: клетка занята (сквозь него не пройти) и луч курсора его
 /// находит (значит курсор сменится и разговор начнётся).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let trader = scene
         .bodies()
         .find(|(_, placement)| placement.sys_name == "samlee")
@@ -64,9 +62,7 @@ fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_that_disappears_takes_the_person_camera_out_of_its_head() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let hero = scene
         .player_squad_people()
         .map(|(number, _)| number)
@@ -230,9 +226,7 @@ fn the_body_the_camera_looks_out_of_still_stops_a_bullet() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_click_routes_to_the_hud_and_never_grabs_the_camera() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house has a squad anchor");
@@ -388,11 +382,9 @@ fn a_used_door_opens_again_without_its_key() {
 /// (флагированная половина решётки, единственная в реестре; вторая (3,26) —
 /// нефлагированный след двойного имени, вне реестра по правилу волны 4-хвост).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn aliased_cells_equal_grid_cells() {
-    let Some(scene) = real_level("freezone") else {
-        return;
-    };
+    let scene = real_level("freezone");
     let alias = scene.doors.cells().cells("depot01a").to_vec();
     let grid_name = scene.doors.cells().cells("griddoor").to_vec();
     assert_eq!(
@@ -423,9 +415,7 @@ fn aliased_cells_equal_grid_cells() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_locked_shipped_door_wants_its_key_and_spends_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.set_possess_any(true);
     let door = "door2";
     let cells = scene.doors.cells().cells(door).to_vec();
@@ -531,9 +521,7 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let enemy = scene
         .bodies()
         .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
@@ -576,9 +564,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -620,9 +606,7 @@ fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_pointer_is_free_until_a_camera_button_grabs_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -666,9 +650,7 @@ fn the_pointer_is_free_until_a_camera_button_grabs_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some(_) = start_a_long_watched_walk(&mut scene) else {
         eprintln!("skip: h_house offered no walkable body/route");
         return;

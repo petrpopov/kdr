@@ -23,7 +23,7 @@
 //! соседа 4284 В СТОРОНЕ ОТ маршрута — враг, поставленный туда, не перекрывает маршрут,
 //! и оба прохода идут одним и тем же путём мимо него.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -150,10 +150,6 @@ fn first_walk_interrupts(scene: &mut GameScene, extra_police: &[&str]) -> usize 
 
 #[test]
 fn a_second_route_past_the_same_enemy_walks_to_the_end() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = body_by_name(&scene, "street_trader");
     let target = first_walk_interrupts(&mut scene, &["controller_n", "controller_w"]);
@@ -198,10 +194,6 @@ fn a_second_route_past_the_same_enemy_walks_to_the_end() {
 
 #[test]
 fn a_different_enemy_still_stops_the_walk() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_china_town();
     let walker = body_by_name(&scene, "street_trader");
     let seen_enemy = body_by_name(&scene, "controller");
@@ -241,10 +233,6 @@ fn a_different_enemy_still_stops_the_walk() {
 
 #[test]
 fn seen_memory_does_not_survive_a_level_reload() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     // Сцена 1: ходок увидел врага (память записана).
     let mut scene = load_china_town();
     let _ = first_walk_interrupts(&mut scene, &["controller_n", "controller_w"]);

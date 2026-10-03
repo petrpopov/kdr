@@ -19,8 +19,8 @@
 //! матрицы клипов (`sub_449800`) и предмет в руке (`sub_548020`) — такие же РАЗОВЫЕ пуши, как
 //! место, и пересборка теряла их ровно так же. Второй тест этого файла сторожит стойку.
 
+use crate::common::game_dir;
 use crate::common::gpu::test_device;
-use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -120,14 +120,7 @@ fn press(scene: &mut GameScene, code: KeyCode) {
 
 #[test]
 fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -216,14 +209,7 @@ fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
 /// Владелец увидел это так: HUD показывает «сидит», фигура стоит и ходит стоячей анимацией.
 #[test]
 fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -322,14 +308,7 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
 /// заново: восстановить обязана сама пересборка, из записи, а не следующий заказ.
 #[test]
 fn a_rebuilt_level_keeps_the_clip_a_body_is_in_the_middle_of() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -426,14 +405,7 @@ fn a_rebuilt_level_keeps_the_clip_a_body_is_in_the_middle_of() {
 /// зависит от истории вызовов, а не от состояния мира.
 #[test]
 fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -526,14 +498,7 @@ fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
 /// настоящей ходьбе настоящими тактами: пока строка не меняется, отсчёт обязан стоять.
 #[test]
 fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -620,14 +585,7 @@ fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
 /// потребовать, чтобы фигура осталась на месте гибели.
 #[test]
 fn a_corpse_survives_the_rebuild_where_it_fell() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -721,14 +679,7 @@ fn a_corpse_survives_the_rebuild_where_it_fell() {
 /// ANIM_DEATH`]).
 #[test]
 fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -815,14 +766,7 @@ fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
 /// переезде автобуса: на `china_town` `_bus_turn.act` пересобирает уровень КАЖДЫЙ ход.
 #[test]
 fn a_corpse_plays_a_death_clip_that_survives_every_rebuild() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");

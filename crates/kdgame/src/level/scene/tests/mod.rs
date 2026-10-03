@@ -61,18 +61,14 @@ fn pin_level_rng(name: &str) {
     crate::logic::rng::pin_seed(Some(level_population_seed(name)));
 }
 
-fn real_level(name: &str) -> Option<GameScene> {
-    let base = game_dir();
-    if !base.is_dir() {
-        eprintln!("skip: KDR game dir unavailable ({})", base.display());
-        return None;
-    }
+fn real_level(name: &str) -> GameScene {
+    let base = game_dir(); // нет установки — паника с понятным текстом (см. test_support::paths)
     pin_level_rng(name);
     let assets = Rc::new(Assets::new(base));
-    Some(GameScene::load(assets, name).unwrap_or_else(|error| panic!("{name} must load: {error}")))
+    GameScene::load(assets, name).unwrap_or_else(|error| panic!("{name} must load: {error}"))
 }
 
-fn real_h_house() -> Option<GameScene> {
+fn real_h_house() -> GameScene {
     real_level("h_house")
 }
 
@@ -229,7 +225,7 @@ fn kdr44_count(scene: &GameScene, sys_name: &str) -> usize {
 /// ([`crate::logic::spawn_runtime::Difficulty::Hard`] — умолчание `game.type`).
 fn kdr44_reach_china_town() -> Option<(GameScene, Vec<usize>)> {
     kdr44_reset();
-    let mut first_house = real_h_house()?;
+    let mut first_house = real_h_house();
     let Some(china) = first_house.arrive_at_named_level("china_town", None) else {
         panic!("china_town must load as a named-level destination");
     };
@@ -282,7 +278,7 @@ fn kdr112_reset() {
 /// диалог некем закрыть. В живой игре к свободной зоне интро давно закончено.
 fn kdr112_reach_freezone() -> Option<GameScene> {
     kdr112_reset();
-    let mut house = real_level("h_sandbox")?;
+    let mut house = real_level("h_sandbox");
     assert!(
         !house.squad().is_empty(),
         "СТЕНД НЕ СОБРАЛСЯ: h_sandbox обязан дать отряд из своей строки team=player"
@@ -511,7 +507,7 @@ fn r6_h_house_with_a_bus() -> Option<(GameScene, usize)> {
         )],
     ));
     // Единственный законный пропуск: файлов игры на этой машине нет.
-    let mut scene = real_h_house()?;
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for _ in 0..12 {
@@ -929,7 +925,7 @@ fn move_mouse(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
 /// really in when a player moves the mouse over it. The level already enters with its one squad
 /// member selected (`PLAN.md` F1), so nothing here has to select anything by hand.
 fn h_house_with_a_mouse() -> Option<GameScene> {
-    let mut scene = real_h_house()?;
+    let mut scene = real_h_house();
     scene.frame_size = (800, 600);
     Some(scene)
 }

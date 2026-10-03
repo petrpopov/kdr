@@ -13,9 +13,7 @@ const ALARMIST_LEVEL: &str = "cityhall";
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_advertising_bot_walks_after_a_peaceful_human() {
-    let Some(mut scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(CIVIL_LEVEL);
     let bot = bots_of(&scene)
         .into_iter()
         .find(|&bot| {
@@ -98,9 +96,7 @@ fn an_advertising_bot_walks_after_a_peaceful_human() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_in_hands_measures_position_by_throw_reach() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
     // Граната — в руки вместо ствола: гейт обязан пойти по классу 4 (`sub_4FB390 == 4`).
     let hands = crate::logic::death::Group::Hands
@@ -135,9 +131,7 @@ fn a_grenade_in_hands_measures_position_by_throw_reach() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_loaded_gun_measures_position_by_accuracy() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
     let hands = crate::logic::death::Group::Hands
         .range(scene.body(assault).inventory.slot_count())
@@ -178,9 +172,7 @@ fn a_loaded_gun_measures_position_by_accuracy() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_real_guard_row_passes_the_accuracy_threshold_at_combat_range() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (guard, victim, _witness) = seat_assault_grenadier(&mut scene);
     // Строка людей не трогается (accuracy 60 живой `police`), в руки — живой ствол
     // h_house-полиции с живым патроном; поведение значения не имеет: вопрос задает
@@ -223,9 +215,7 @@ fn a_real_guard_row_passes_the_accuracy_threshold_at_combat_range() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_magazine_makes_the_position_unsuitable() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
     // seat_assault_grenadier сажает ствол с rounds, но без патронного ряда — ровно
     // «нет cartridge» у движка.
@@ -244,9 +234,7 @@ fn an_empty_magazine_makes_the_position_unsuitable() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_assault_grenadier_throws_at_a_cluster_instead_of_shooting() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (assault, victim, _witness) = seat_assault_grenadier(&mut scene);
     // Цепочка кадра thinkAttack: гранатная ветка (`5A5B10:375-381`) ставит гранату в руки
     // ([`Self::ai_arm_grenade`]), и СЛЕДУЮЩИЙ fire уходит в ThrowActivity — активный
@@ -310,9 +298,7 @@ fn hex_center_y(scene: &GameScene, hex: usize) -> Option<f32> {
 #[test]
 fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -401,9 +387,7 @@ fn loris_patrol_walk_interrupted_by_a_sighting_fires_within_the_same_turn() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn shipped_bot_bus_and_alarmist_rows_reach_the_ai_as_their_own_classes() {
-    let Some(scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let scene = real_level(CIVIL_LEVEL);
     let mut seen = std::collections::BTreeMap::<&'static str, usize>::new();
     for body in scene.body_numbers() {
         let row = scene.body(body).behaviour.clone();
@@ -460,9 +444,7 @@ fn shipped_bot_bus_and_alarmist_rows_reach_the_ai_as_their_own_classes() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_alarmist_forces_itself_into_shock() {
-    let Some(mut scene) = real_level(ALARMIST_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(ALARMIST_LEVEL);
     let Some(body) = scene
         .body_numbers()
         .find(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::Alarmist))
@@ -498,9 +480,7 @@ fn a_shipped_alarmist_forces_itself_into_shock() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert!(
         !scene.panic_table.is_empty(),
         "panic.txt must load, or every roll is a no-op"
@@ -568,9 +548,7 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_panicking_enemy_writes_the_log_line_too() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some(body) = scene.body_numbers().find(|&body| {
         scene.body(body).team != squad::PLAYER_TEAM && scene.body(body).morale.is_some()
     }) else {
@@ -606,9 +584,7 @@ fn a_panicking_enemy_writes_the_log_line_too() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn patrol_draw_with_the_same_seed_redraws_the_same_cell() {
-    let Some(mut scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(CIVIL_LEVEL);
     let body = scene
         .body_numbers()
         .find(|&body| scene.body_budget_hexes(body) > 0)
@@ -649,9 +625,7 @@ fn patrol_draw_with_the_same_seed_redraws_the_same_cell() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands() {
-    let Some(scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let scene = real_level(CIVIL_LEVEL);
     let Some(body) = scene
         .body_numbers()
         .find(|&body| matches!(scene.body(body).behaviour, ai_table::Behaviour::TradingBot))
@@ -691,9 +665,7 @@ fn a_shipped_trading_bot_gets_a_real_zone_around_where_it_stands() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_bots_approach_cell_is_a_free_ring_cell_of_the_target_and_a_route_reaches_it() {
-    let Some(mut scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(CIVIL_LEVEL);
     let bots = bots_of(&scene);
     assert!(!bots.is_empty(), "{CIVIL_LEVEL} must carry bot rows");
     let occupancy = scene.occupancy_by_hex();
@@ -743,9 +715,7 @@ fn a_bots_approach_cell_is_a_free_ring_cell_of_the_target_and_a_route_reaches_it
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unreachable_target_yields_no_approach_cell() {
-    let Some(mut scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(CIVIL_LEVEL);
     let bot = bots_of(&scene)
         .first()
         .copied()
@@ -789,9 +759,7 @@ fn an_unreachable_target_yields_no_approach_cell() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_bot_chases_any_visible_human_and_never_a_vehicle() {
-    let Some(mut scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(CIVIL_LEVEL);
     let (bot, passerby) = bots_of(&scene)
         .into_iter()
         .find_map(|bot| {
@@ -886,10 +854,11 @@ fn bots_of(scene: &GameScene) -> Vec<usize> {
 /// «0 из 5»). Теперь механизм потери хода устранён, и замер KDR-51 на тех же зёрнах даёт
 /// `5 + 5 + 5`, а свип по шести — `5, 5, 5, 5, 5, 5` из пяти ботов. Порог держится на `10`
 /// — заметно ниже измеренного (поток жребия по-прежнему не контракт), но далеко не «хоть
-/// что-нибудь произошло»: просело ниже — идти в `sweep_china_town_bot_walks` за
-/// распределением, а не крутить порог.
+/// что-нибудь произошло»: просело ниже — снять распределение по зёрнам заново
+/// (`china_town_civilian_turn` на `зерно уровня + 0..5`; отдельный свип, печатавший его и
+/// ничего не утверждавший, удалён), а не крутить порог.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
     /// Измерено 2026-09-09 задачей KDR-51 на этих же трёх зёрнах: `5 + 5 + 5`
     /// (с настоящей кампанией и трамваями; свип по шести зёрнам — `5, 5, 5, 5, 5, 5`).
@@ -911,54 +880,16 @@ fn a_real_civilian_turn_on_china_town_walks_the_bots_and_ends() {
         moved_total >= FLOOR,
         "боты {CIVIL_LEVEL} сдвинулись {moved_total} раз(а) за три хода при пороге {FLOOR} \
              (мерено {MEASURED_TOTAL} 2026-09-09). По зёрнам (зерно, сдвинулось, всего ботов): \
-             {seen:?}. Распределение — sweep_china_town_bot_walks --ignored"
+             {seen:?}. Распределение — снять `china_town_civilian_turn` по зёрнам"
     );
-}
-
-/// Свип к предыдущей проверке: сколько ботов `china_town` трогается с места на КАЖДОМ из
-/// нескольких зёрен.
-///
-/// Заведён задачей `U3`, когда порядок секций расстановки пришлось менять на порядок
-/// оригинала. Прошлая попытка той же правки была откачена по одному прогону
-/// «0 из 5», и разобрать это одним прогоном нельзя: счёт ходящих ботов — жребий, который
-/// перещёлкивает ЛЮБОЕ возмущение потока. Мерить надо распределение, а не одно значение.
-/// Замеры задачи `U3` на семействе `зерно уровня + 0..5`, снятые ЭТИМ свипом:
-/// `1, 0, 1, 1, 0, 0` до перестановки секций, `0, 2, 1, 2, 1, 2` после.
-///
-/// С подходной клеткой из волны и НАСТОЯЩЕЙ кампанией распределение
-/// `5, 5, 5, 5, 5, 5` — ходят все пятеро на каждом зерне. Жребий исчез вместе с дефектом
-/// `bot_approach_cell`: больше некому терять ход в атаке.
-///
-/// ⚠️ Есть и более ранний замер того же жребия — «сжечь N чисел вместо посадки тел» даёт
-/// `1, 0, 0, 1, 1, 2, 0, 1` для N = 1..8, — но он ЧУЖОЙ (сессия 2026-08-19,
-/// `docs/bugs/2026-08-19-bot-walks-into-the-occupied-cell.md`, раздел «Почему это всплыло
-/// только сейчас»), снят на другом дереве и задачей `U3` не переснимался. Опираться на него
-/// нельзя — довод про лотерею держится на шести зёрнах выше, воспроизведённых в обе стороны.
-///
-/// ```text
-/// cargo test -p kdgame --lib -- sweep_china_town_bot_walks --ignored --nocapture
-/// ```
-#[test]
-#[ignore = "прибор: печатает распределение, ничего не утверждает"]
-fn sweep_china_town_bot_walks() {
-    let mut moved_total = 0;
-    let mut runs = 0;
-    for seed in (0..6).map(|step| level_population_seed(CIVIL_LEVEL).wrapping_add(step)) {
-        let Some((moved, bots)) = china_town_civilian_turn(seed) else {
-            return;
-        };
-        eprintln!("seed {seed:#x}: {moved} из {} ботов сдвинулись", bots.len());
-        moved_total += moved;
-        runs += 1;
-    }
-    eprintln!("итого {moved_total} сдвигов за {runs} прогонов");
 }
 
 /// Один целый ход мирной стороны на `china_town`, отыгранный по кадрам: сколько ботов
 /// поменяло клетку и где они стояли. `None` в ответе — файлы игры не подключены.
 ///
 /// Зерно ОБЯЗАТЕЛЬНОЕ, и это не придирка: оба вызывающих гоняют карту по нескольким потокам,
-/// потому что на одном счёт сдвинувшихся ботов — жребий (см. `sweep_china_town_bot_walks`).
+/// потому что на одном счёт сдвинувшихся ботов — жребий (замеры: `U3`, зёрна `+0..5` давали `0, 2, 1, 2, 1, 2`
+/// до исправления `bot_approach_cell` и `5, 5, 5, 5, 5, 5` после).
 /// Удобной ветки «возьми зерно по умолчанию» здесь нет, чтобы её нельзя было позвать случайно.
 fn china_town_civilian_turn(seed: u32) -> Option<(usize, Vec<(usize, usize)>)> {
     crate::logic::pol::runtime::reset();
@@ -1047,9 +978,7 @@ fn china_town_civilian_turn(seed: u32) -> Option<(usize, Vec<(usize, usize)>)> {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_pursuit_trigger_is_consumed_exactly_once() {
-    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(ASSAULT_LEVEL);
     scene.body_mut(1).shot_at_from = Some(31);
     scene.body_mut(1).reported_enemy_at = Some(77);
 
@@ -1079,9 +1008,7 @@ fn a_pursuit_trigger_is_consumed_exactly_once() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
-    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(ASSAULT_LEVEL);
     let Some(sealed) = scene.sealed_grid.as_ref() else {
         return;
     };
@@ -1137,9 +1064,7 @@ fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_reporter_takes_his_report_back() {
-    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(ASSAULT_LEVEL);
     scene.body_mut(1).reported_enemy_at = Some(31);
     scene.body_mut(1).reported_enemy_reporter = Some(2);
     scene.body_mut(2).reported_enemy_at = Some(77);
@@ -1168,9 +1093,7 @@ fn a_dead_reporter_takes_his_report_back() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_assault_stance_follows_health() {
-    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(ASSAULT_LEVEL);
     scene.body_mut(1).stance = movepoints::Stance::Crouch;
     scene.body_mut(1).health = Some(health::Health {
         current: 100,
@@ -1221,9 +1144,7 @@ fn the_assault_stance_follows_health() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let unit_inv = scene
         .unit_inv
         .expect("h_house must resolve unit_inv.txt, or there is no threshold to bill against");
@@ -1294,9 +1215,7 @@ fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_turn_bills_while_the_body_swings_not_only_when_it_lands() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.debug_pin_combat_mode(Some(true));
     let body = scene
         .bodies()

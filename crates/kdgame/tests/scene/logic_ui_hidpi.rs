@@ -8,7 +8,7 @@
 //! отрисовки), клик — настоящие `UiEvent::CursorPosition` (ФИЗИЧЕСКИЕ координаты окна) +
 //! `UiEvent::MouseButton` через `on_event`, то есть весь делитель физика→логика стоит на пути.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -134,10 +134,6 @@ fn open_journal(scene: &mut GameScene) {
 /// центрируется ровно там же, где при фактор-1 окне `1280×800` — «центр логического холста».
 #[test]
 fn retina_scale_two_centers_the_journal_in_logical_pixels() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut base = load_scaled(LOGICAL.0 as u32, LOGICAL.1 as u32, 1);
     open_journal(&mut base);
     let expected = base
@@ -170,10 +166,6 @@ fn retina_scale_two_centers_the_journal_in_logical_pixels() {
 /// делитель физика→логика стоит на настоящем пути ввода.
 #[test]
 fn a_physical_click_hits_the_widget_under_retina_scale() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_scaled(PHYSICAL.0, PHYSICAL.1, SCALE);
     open_journal(&mut scene);
     assert_eq!(static_state(&scene, "journal"), 0, "вкладка не зажата");
@@ -196,10 +188,6 @@ fn a_physical_click_hits_the_widget_under_retina_scale() {
 /// поэтому сравниваются две СВЕЖИЕ загрузки.
 #[test]
 fn the_interface_frame_draws_the_same_pictures_at_any_scale() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let _warmup = load_scaled(LOGICAL.0 as u32, LOGICAL.1 as u32, 1);
     let factor_one =
         load_scaled(LOGICAL.0 as u32, LOGICAL.1 as u32, 1).debug_interface_picture_keys();

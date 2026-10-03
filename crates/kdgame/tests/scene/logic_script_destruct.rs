@@ -16,7 +16,7 @@
 //! [`debug_pump_campaign`], наблюдение — телеметрия трассы (`object_smash`), которую
 //! пишет тот же код, что прячет меш. Пропуск, если корпус не смонтирован.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
 use kdgame::shell::Assets;
@@ -27,9 +27,6 @@ use std::time::Duration;
 /// глаголом, что и `moru_win_act`.
 fn freezone_with_destruct_probe() -> Option<(GameScene, Rc<Assets>)> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     runtime::install(PolRuntime::from_sources(vec![(
         "destruct_probe.act".to_owned(),

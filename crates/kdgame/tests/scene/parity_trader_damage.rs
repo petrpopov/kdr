@@ -29,7 +29,7 @@
 //! [`GameScene::debug_set_cursor_body`] и выделения теми же швами), граната — через
 //! `debug_throw_between` (та же, что клавиша `V` и ИИ).
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -48,9 +48,6 @@ use kdgame::shell::Assets;
 /// `parity_message_feed_deaths`.
 fn load() -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::install(PolRuntime::from_sources(Vec::new()));
     kdgame::logic::campaign::reset();
     kdgame::logic::squad::roster::reset();

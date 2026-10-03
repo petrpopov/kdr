@@ -19,7 +19,7 @@
 //! CPU-only: `GameScene::load_node_debug` не трогает wgpu, ввод и тики — чистая логика.
 //! Молча пропускается без корпуса (`KDR_GAME_DIR`/`KDR_MAPS`), как соседи по `tests/`.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -94,10 +94,6 @@ fn key(node: &mut SceneNode, ctx: &mut SceneCtx, code: KeyCode) {
 
 #[test]
 fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_headless() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     // Тот же посев, что у сценария harness: расстановка повторяется событие в событие.
     kdgame::logic::rng::pin_seed(Some(4242));
     // Снимок по умолчанию, а не пользовательский конфиг: `game.anispeed` = 1.5,

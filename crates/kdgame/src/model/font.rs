@@ -281,8 +281,9 @@ mod tests {
         bytes
     }
 
+    /// ≙ sub_4b9e40.
     #[test]
-    fn the_reader_walks_the_block_exactly_as_sub_4b9e40_does() {
+    fn the_reader_walks_the_block_exactly_as_the_original_does() {
         let font = Font::parse("synthetic.mlf", &synthetic()).expect("parse");
         assert_eq!(font.line_height, 7);
         assert_eq!((font.atlas_width, font.atlas_height), (64, 112));

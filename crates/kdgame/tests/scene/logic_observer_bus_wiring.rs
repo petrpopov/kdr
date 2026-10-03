@@ -16,7 +16,7 @@
 //!
 //! Карта — `h_house`: её вступительная сцена вербует и увольняет по-настоящему.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::{BusDispatch, BusKind, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::observers::{EntityEvent, EventArg, ManagerEvent, ObserverId};
@@ -90,9 +90,6 @@ fn run_frames_collecting(scene: &mut GameScene, frames: usize) -> Vec<BusDispatc
 /// Настоящая карта с уже поставленной кампанией.
 fn level_with_campaign(level: &str, source: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -107,9 +104,6 @@ fn level_with_campaign(level: &str, source: &str) -> Option<GameScene> {
 /// Чистая `h_house` без своей кампании.
 fn h_house() -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     let assets = Rc::new(Assets::new(base));

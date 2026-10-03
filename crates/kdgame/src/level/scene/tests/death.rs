@@ -9,7 +9,7 @@ use super::*;
 /// мутация (г) задачи: замени счётчик поимённым вето — обе строки `street_trader`
 /// (`quantity = 2`) возьмутся именем и карта опустеет.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_killed_street_trader_does_not_resurrect_but_one_still_stands() {
     let Some((mut china, mut traders)) = kdr44_reach_china_town() else {
         return;
@@ -32,7 +32,7 @@ fn a_killed_street_trader_does_not_resurrect_but_one_still_stands() {
 /// Доши (`toru`/`doshi`) — живые, в списке убитых не числятся и не исчезают
 /// (pending-eyes.md:23).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_dead_named_trader_stays_dead_and_his_neighbours_stand() {
     let Some((mut china, _)) = kdr44_reach_china_town() else {
         return;
@@ -91,7 +91,7 @@ fn a_dead_squad_member_is_not_counted() {
 /// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит (`[ДИЗ 0x5d019c] cmp eax,4 / jne`),
 /// отношений не касается никто — стриггер `kill_lor` на сигнал kind 0, а он не вышел.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn an_enemy_side_kill_of_lor_changes_no_relations() {
     let Some(mut scene) = kdr112_reach_freezone() else {
         return;
@@ -134,11 +134,9 @@ fn an_ownerless_death_of_lor_changes_no_relations() {
 /// ДАЛЁКИЙ банкомат при малой мудрости: подход всё равно случается, а отказ гейта
 /// печатается ПО ПРИБЫТИИ (`sub_566F50` живёт в слоте 2, не в клике).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_far_container_walks_first_and_refuses_on_arrival() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     neutralize_player_hostiles(&mut scene);
@@ -177,11 +175,9 @@ fn a_far_container_walks_first_and_refuses_on_arrival() {
 /// (деньги, `sub_52C360`), повторное вскрытие показывает остаток и не дублирует
 /// опыт (`sub_5C5130`).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -264,11 +260,9 @@ fn an_adjacent_container_opens_the_storebox_window_instead_of_dropping() {
 /// подхода — СОСЕДИ его клеток ([ДИЗ 0x430560], ветка `sub_429C70(+44)`), поэтому
 /// боец приходит ВПЛОТНУЮ, но не на сам сейф, и окно показывает penta2_normal.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     neutralize_player_hostiles(&mut scene);
@@ -364,9 +358,7 @@ fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let before_count = scene.bodies().count();
     // A body carrying BOTH kinds, so the two passes are told apart rather than assumed equal.
     let index = scene
@@ -466,9 +458,7 @@ fn death_destroys_the_implants_drops_the_rest_and_takes_the_entry_away() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Тело, которое РИСУЕТСЯ и за которым стоит вид: иначе половина полей дома законно пуста
     // и проверка ничего не сторожит.
     let index = scene
@@ -528,11 +518,9 @@ fn a_death_gives_the_corpse_a_home_carrying_every_rebuild_push() {
 /// вооружённого с загрузки, слепок сам держит оружие, и мутация «пушить None как раньше»
 /// видна только там, где захваченный вид отличается от слепочного.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
-    let Some(mut scene) = real_level("prison") else {
-        return;
-    };
+    let mut scene = real_level("prison");
     // Рисуемое тело с оружием в руке и другим предметом-носителем вида в рюкзаке — та же
     // раскладка, что у `the_prop_in_the_hand_follows_the_active_item`.
     let (index, _hands_kind, other_slot, other_kind) = scene
@@ -589,9 +577,7 @@ fn a_corpse_that_died_holding_an_item_pushes_it_to_the_rebuild() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_torn_apart_body_gets_no_home_at_all() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let index = scene
         .body_numbers()
         .find(|&number| scene.drawn_body(number).is_some())
@@ -624,9 +610,7 @@ fn a_torn_apart_body_gets_no_home_at_all() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_drone_gets_no_home_and_no_figure() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Техника h_house — patrol_drone/cyber_spider; отбираем по стратегии гибели, а не по
     // имени: механизм, под который пишет тест, сидит на поле записи (`Body::death_strategy`).
     let index = scene
@@ -680,9 +664,7 @@ fn a_dead_drone_gets_no_home_and_no_figure() {
 fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
     use crate::logic::pol::world::ScriptWorld;
 
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Труп нужен ПОЗДНЕЕ в плотном списке, чем то, что исчезнет: сдвигается только хвост.
     let mut drawn_bodies: Vec<(usize, usize)> = scene
         .body_numbers()
@@ -741,9 +723,7 @@ fn a_corpses_drawn_index_follows_the_shift_of_the_dense_list() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let index = scene
         .bodies()
         .find(|(_, body)| {
@@ -782,11 +762,9 @@ fn a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes() {
 /// Красный до правки: прежний фикc KDR-117 отвечал `CursorTarget::Named` (= `Use`)
 /// на гекс с дропом.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_drop_on_a_hex_reads_as_plain_ground() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -817,11 +795,9 @@ fn a_drop_on_a_hex_reads_as_plain_ground() {
 /// `click world` по настоящему пикингу; до правки трупа не было ни в луче, ни в
 /// цепи вовсе.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_corpse_offers_the_use_cursor() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -851,11 +827,9 @@ fn a_corpse_offers_the_use_cursor() {
 /// слот 6 по завершении `MoveActivity`). Красный до правки: клик по трупу не
 /// строил ни ходьбы, ни отложенного открытия.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     neutralize_player_hostiles(&mut scene);
@@ -943,9 +917,7 @@ fn a_far_corpse_is_walked_up_to_before_its_shelf_opens() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
-    let Some(mut scene) = real_level("h_house") else {
-        return;
-    };
+    let mut scene = real_level("h_house");
     scene.debug_set_frame_size(1280, 720);
     scene.set_possess_any(true);
     // Ходок с маршрутом и скоростью -- тот же отбор, что у rebuild-проверок ходьбы, плюс

@@ -11,7 +11,7 @@
 //! These live here rather than in a `#[cfg(test)] mod tests` inside `logic/hold.rs` only because
 //! the lib's unit-test target was being edited concurrently while this was written.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -363,9 +363,6 @@ const KNOWN_PROP_SKIN_ROT: [&str; 0] = [];
 #[test]
 fn every_shipped_item_row_resolves_to_a_class_and_a_prop_skin_that_ships() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Assets::new(base);
     let tables = ItemTables::load(&assets).expect("Scripts/Logic item tables");
 
@@ -437,9 +434,6 @@ fn a_name_that_lives_in_two_tables_resolves_in_the_one_the_script_named() {
     // own doc). Guessing picks the ammo row, which has no `hold_model` and no `hold_type` at all;
     // the grenade row has both.
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Assets::new(base);
     let tables = ItemTables::load(&assets).expect("Scripts/Logic item tables");
     assert!(tables.ammunition.contains_key("fiery_grenade"));
@@ -463,9 +457,6 @@ fn every_shipped_prop_skin_parses_into_a_mesh() {
     // Phase B draws these; if a shipped prop `.SKIN` does not survive `Skin::parse` +
     // `SkinMesh::build`, that is a phase-A finding, not a surprise for the renderer.
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Assets::new(base);
     let tables = ItemTables::load(&assets).expect("Scripts/Logic item tables");
     let mut built = 0usize;
@@ -528,9 +519,6 @@ fn load_clips(assets: &Assets, references: &[String]) -> Vec<Clip> {
 #[test]
 fn a_rifle_body_plays_the_rifle_column_clip_not_the_freehands_one() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base));
 
     // Data preconditions, asserted rather than assumed -- if a data drop makes the two columns

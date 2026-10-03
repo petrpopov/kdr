@@ -17,9 +17,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passenger() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Машину делаем «техникой» и своей: приказ идти отдают ВЫДЕЛЕННОЙ сущности, а выделяется
     // только своё. `patrol_drone` — робот, и колонку `type` подменяем фикстурой нарочно.
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
@@ -85,9 +83,7 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -310,11 +306,9 @@ fn a_seated_body_drops_out_of_the_cursor_ray_although_it_has_not_moved() {
 /// Настоящий путь до самой пересборки сторожит `tests/level_rebuild_transforms.rs` (там
 /// настоящий `GpuScene::render` и настоящая пересборка); здесь — правило отбора.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_rebuild_re_establishes_the_prop_the_hand_is_really_holding() {
-    let Some(mut scene) = real_level("prison") else {
-        return;
-    };
+    let mut scene = real_level("prison");
     assert!(
         scene.all_body_held_kinds().is_empty(),
         "на только что загруженной карте слепок и живой предмет совпадают у всех"
@@ -360,9 +354,7 @@ fn a_rebuild_re_establishes_the_prop_the_hand_is_really_holding() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_the_players_own_order_carries_the_path_show_decorator() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.debug_pin_combat_mode(Some(false));
     let body = scene.selected.expect("h_house enters with a body up");
     let start_hex = scene.body(body).hex;
@@ -402,9 +394,7 @@ fn only_the_players_own_order_carries_the_path_show_decorator() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_order_during_another_bodys_script_walk_kills_nothing() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let walkers: Vec<usize> = scene
         .bodies()
         .filter(|(_, placement)| {
@@ -484,9 +474,7 @@ fn a_player_order_during_another_bodys_script_walk_kills_nothing() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_overloaded_refusal_posts_the_weight_overload_line() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some(index) = scene
         .bodies()
         .filter(|(_, placement)| {
@@ -542,9 +530,7 @@ fn an_overloaded_refusal_posts_the_weight_overload_line() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_default_order_cannot_displace_a_forced_walk_of_the_same_body() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = scene
         .bodies()
         .find(|(_, placement)| {
@@ -613,11 +599,9 @@ fn a_default_order_cannot_displace_a_forced_walk_of_the_same_body() {
 /// Красный ДО правки курсора: менеджер над банкоматом resolves `Move`, клик уходил в
 /// ходьбу, и ни сообщения, ни содержимого не появлялось.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     let atm_hex = scene
         .object_hex("bmachine")
@@ -717,9 +701,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_that_turns_on_the_spot_pushes_its_new_facing_to_the_renderer() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = scene
         .body_numbers()
         .find(|&index| scene.body(index).team == squad::PLAYER_TEAM)
@@ -783,9 +765,7 @@ fn a_body_that_turns_on_the_spot_pushes_its_new_facing_to_the_renderer() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some(index) = start_a_long_watched_walk(&mut scene) else {
         eprintln!("skip: h_house offered no walkable body/route");
         return;
@@ -855,9 +835,7 @@ fn an_ordered_action_reaches_the_rebuild_with_its_chosen_clip() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_orphans_the_corpse_and_the_home_feeds_the_rebuild() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let index = scene
         .body_numbers()
         .find(|&number| scene.drawn_body(number).is_some() && scene.body_pools(number).is_some())
@@ -921,9 +899,7 @@ fn a_death_orphans_the_corpse_and_the_home_feeds_the_rebuild() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_pins_the_death_clip_in_the_home_from_the_bodys_own_row() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Тело стоячее (стойка при загрузке = SimpleStand), рисуемое, с непустой death-ячейкой:
     // иначе сверять колонку не с чем. Строку берём у ЛОГИКИ ([`Self::body_pools`]) — модульная
     // проверка рендера не собирает.
@@ -1073,9 +1049,7 @@ fn walking_ten_burning_cells_hurts_twice_and_standing_in_fire_hurts_never() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let vehicle = a_vehicle_of(&scene).expect("h_house places patrol_drone");
     scene.body_mut(vehicle).is_tech = true;
     scene.body_mut(vehicle).carrier_capacity = 6;

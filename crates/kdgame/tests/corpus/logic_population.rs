@@ -28,8 +28,8 @@
 //! names these full corpus sweeps as the real remaining lever on fast-gate time, so a new corpus
 //! measurement joins an existing sweep instead of adding one.
 
+use crate::common::game_dir;
 use crate::common::shipped_corpus;
-use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
@@ -127,10 +127,6 @@ fn population_for(assets: &Assets, level: &str, phase: i32) -> Option<LevelPopul
 #[test]
 fn h_house_population_at_phase_zero() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Assets::new(base);
     let Some(population) = population_for(&assets, "h_house", 0) else {
         eprintln!("skip: h_house data unavailable");
@@ -149,10 +145,6 @@ fn h_house_population_at_phase_zero() {
 #[test]
 fn population_across_every_shipped_level() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Assets::new(base.clone());
     let levels = shipped_levels(&base);
     if levels.is_empty() {
@@ -213,10 +205,6 @@ fn population_across_every_shipped_level() {
 #[test]
 fn rendered_population_matches_populate_across_every_shipped_level() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(base.clone()));
     let levels = shipped_levels(&base);
     if levels.is_empty() {
@@ -306,10 +294,6 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
 #[test]
 fn a_scripted_spawn_never_lands_on_a_hex_the_load_pass_already_claimed() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Assets::new(base.clone());
     let levels = shipped_levels(&base);
     if levels.is_empty() {
@@ -377,10 +361,6 @@ fn a_scripted_spawn_never_lands_on_a_hex_the_load_pass_already_claimed() {
 #[test]
 fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_sees() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Assets::new(base);
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/bardrinker.txt") else {
         eprintln!("skip: scripts/species/bardrinker.txt unavailable");
@@ -484,10 +464,6 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 #[test]
 fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(base.clone()));
     let levels = shipped_levels(&base);
     if levels.is_empty() {
@@ -647,10 +623,6 @@ fn levels_including_sandbox(base: &Path) -> Vec<String> {
 #[test]
 fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(base));
     let scene = match GameScene::load(Rc::clone(&assets), "h_house") {
         Ok(scene) => scene,
@@ -703,10 +675,6 @@ fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
 #[test]
 fn no_empty_phase_row_is_ever_placed_by_a_level_load() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(base.clone()));
     let levels = levels_including_sandbox(&base);
     assert!(!levels.is_empty(), "expected at least one shipped level");
@@ -778,10 +746,6 @@ fn no_empty_phase_row_is_ever_placed_by_a_level_load() {
 #[test]
 fn the_player_is_placed_on_every_map_whose_player_row_the_load_phase_accepts() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(base.clone()));
     let levels = levels_including_sandbox(&base);
     assert!(!levels.is_empty(), "expected at least one shipped level");

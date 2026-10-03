@@ -890,7 +890,7 @@ system.sound.volume \"100\"\r
     /// the Hex-Rays listing: the run is 46 scalar registrations followed by the ten
     /// `game.hidden_movement.*` ones (`0x490B2A..0x490BA0`).
     #[test]
-    fn the_registry_holds_every_key_sub_4908a0_registers_exactly_once() {
+    fn the_config_registry_holds_every_registered_key_exactly_once() {
         assert_eq!(DEFAULTS.len(), 56);
         let mut seen: Vec<&str> = DEFAULTS.iter().map(|(key, _)| *key).collect();
         seen.sort_unstable();

@@ -7,7 +7,7 @@
 //! or `kdgame::logic::spawn_runtime::populate` directly) and always runs.
 
 use crate::common::gpu::test_device;
-use crate::common::{corpus_available, game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::gpu::GpuLevel;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::grid::Grid;
@@ -80,10 +80,6 @@ fn hex_center_bits(grid: &Grid) -> std::collections::BTreeSet<[u32; 3]> {
 
 #[test]
 fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let base = game_dir();
     let maps = maps_dir();
     let assets_for_scene = Rc::new(Assets::new(base.clone()));
@@ -189,10 +185,6 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
 /// `ceil(2 * 0.8)`). It was 30 while the loader also ran the empty-phase pass.
 #[test]
 fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let scene =
         GameScene::load_with_phase(assets, "h_house", Some(2)).expect("load h_house at phase 2");
@@ -224,10 +216,6 @@ fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
 
 #[test]
 fn two_samples_of_the_same_clip_at_different_times_produce_different_deformed_positions() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let maps = maps_dir();
     let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
@@ -272,10 +260,6 @@ fn two_samples_of_the_same_clip_at_different_times_produce_different_deformed_po
 
 #[test]
 fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let maps = maps_dir();
     let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
@@ -311,10 +295,7 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
         })
         .sum();
 
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("level-character-color"),
         size: wgpu::Extent3d {
@@ -362,10 +343,6 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
 /// seating empty-phase rows (`level::scene::load_population`'s own doc).
 #[test]
 fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let scene = GameScene::load(assets, DEDUP_LEVEL).expect("the dedup level must load");
     let prepared = scene.prepared();
@@ -421,10 +398,6 @@ fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
 /// would change the shape of the feature, not just its numbers -- hence a test, not a comment.
 #[test]
 fn every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let tables = ItemTables::load(&assets).expect("Scripts/Logic item tables");
 
@@ -530,10 +503,6 @@ fn vehicle_mesh(assets: &Assets, name: &str) -> SkinMesh {
 /// stayed green under exactly that mutation before this test existed.
 #[test]
 fn a_placed_tech_body_draws_the_model_its_species_row_names() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let maps = maps_dir();
     let bytes = fs::read(maps.join("science.mllev")).expect("read map");
@@ -584,10 +553,6 @@ fn a_placed_tech_body_draws_the_model_its_species_row_names() {
 /// arms 6 bodies, too few for either half to mean anything.
 #[test]
 fn a_shipped_level_arms_its_population_from_deduplicated_prop_kinds() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let scene = GameScene::load(assets, DEDUP_LEVEL).expect("the dedup level must load");
     let prepared = scene.prepared();

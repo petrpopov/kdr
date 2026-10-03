@@ -582,7 +582,7 @@ mod tests {
     /// 21 из 49 шипнутых стволов (те самые `qty_in_auto_shot <= 1`) им отсечены, и это
     /// ЕДИНСТВЕННОЕ место отсечения: цена выше отвечает всем.
     #[test]
-    fn burst_available_matches_sub_53bbb0() {
+    fn burst_availability_matches_the_original() {
         assert!(!burst_available(&weapon(20, 0)));
         assert!(
             !burst_available(&weapon(20, 1)),

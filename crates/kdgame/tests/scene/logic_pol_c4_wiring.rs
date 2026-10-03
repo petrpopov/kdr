@@ -20,7 +20,7 @@
 //! Every test skips silently when the game directory is not mounted, like every other test of this
 //! crate that reads shipped data.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::campaign;
@@ -138,9 +138,6 @@ fn hostile(scene: &GameScene) -> usize {
 #[test]
 fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     let assets = Rc::new(Assets::new(base));
@@ -217,9 +214,6 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
 #[test]
 fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     let assets = Rc::new(Assets::new(base));
@@ -299,9 +293,6 @@ fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
 #[test]
 fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     let assets = Rc::new(Assets::new(base));
@@ -382,9 +373,6 @@ fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
 #[test]
 fn a_relation_the_script_set_survives_a_level_change() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     // `police` and `player` are enemies in the shipped `alignment.txt`; the shipped campaign makes
@@ -429,9 +417,6 @@ fn a_relation_the_script_set_survives_a_level_change() {
 #[test]
 fn the_verb_level_really_asks_for_another_map() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     // `[ДАН]` the shape of the shipped call, `_bartolomiu.act`: `addrec(...) & level(china_town)`.
@@ -539,9 +524,6 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
 #[test]
 fn disable_level_really_shuts_the_way_out_of_h_house() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     // No campaign at all yet: the exit must be open, which is the state a new game starts in
@@ -602,9 +584,6 @@ fn disable_level_really_shuts_the_way_out_of_h_house() {
 #[test]
 fn the_verb_exp_really_moves_a_fighters_experience() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     install_campaign("strigger c4_reward = context(h_house,0) : exp(600).\n");
@@ -673,9 +652,6 @@ fn squad_bodies(scene: &GameScene) -> Vec<String> {
 #[test]
 fn add_hero_alone_brings_a_body_into_the_squad() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -719,9 +695,6 @@ fn add_hero_alone_brings_a_body_into_the_squad() {
 #[test]
 fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -773,9 +746,6 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
 #[test]
 fn a_hero_who_joins_later_gets_his_portrait_loaded() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -827,9 +797,6 @@ fn a_hero_who_joins_later_gets_his_portrait_loaded() {
 #[test]
 fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -890,9 +857,6 @@ fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
 #[test]
 fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -949,9 +913,6 @@ fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
 #[test]
 fn the_squad_answers_a_newcomer_with_its_own_line() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();
@@ -997,9 +958,6 @@ fn the_squad_answers_a_newcomer_with_its_own_line() {
 #[test]
 fn the_number_row_and_the_panel_agree_on_who_is_first() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     kdgame::logic::squad::roster::reset();

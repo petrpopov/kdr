@@ -11,8 +11,8 @@
 //! Карта, у которой не прочитались данные, в слепок не попадает и говорит об этом в вывод
 //! (`stderr`) — то есть расхождение длины слепка всегда объясняется строкой выше.
 
+use crate::common::game_dir;
 use crate::common::shipped_corpus;
-use crate::common::{corpus_available, game_dir};
 use kdgame::logic::grid::Grid;
 use kdgame::logic::people::PeopleTables;
 use kdgame::logic::rng::Lehmer;
@@ -108,10 +108,6 @@ fn snapshot_text(base: &Path) -> String {
 #[test]
 fn every_shipped_level_seats_exactly_the_bodies_the_snapshot_records() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        eprintln!("skip: файлы игры не подключены");
-        return;
-    }
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(SNAPSHOT_PATH);
     let actual = snapshot_text(&base);
     if std::env::var_os("KDR_BLESS_SNAPSHOT").is_some() {

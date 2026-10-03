@@ -20,9 +20,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
-    let Some(mut from) = real_h_house() else {
-        return;
-    };
+    let mut from = real_h_house();
     let fighter = from
         .squad_body_indices()
         .next()
@@ -109,9 +107,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
 #[test]
 fn key_b_flips_the_active_item_source_and_opens_no_screen() {
     use crate::logic::screens::GameScreenState;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let neighbour = scene
         .body_numbers()
@@ -175,9 +171,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -255,9 +249,7 @@ fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let non_player_hex = scene
         .bodies()
         .find(|(_, placement)| placement.team != squad::PLAYER_TEAM)
@@ -305,11 +297,9 @@ fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
 /// a flame hit into healing -- the behaviour `implants`'s module doc exists for, previously
 /// unreachable in a running game.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты science), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn worn_implants_are_added_to_the_base_resistances_a_live_body_fights_with() {
-    let Some(scene) = real_level("science") else {
-        return;
-    };
+    let scene = real_level("science");
     let (_, body) = scene
         .bodies()
         .find(|(_, placement)| placement.sys_name == "oilrill")
@@ -341,11 +331,9 @@ fn worn_implants_are_added_to_the_base_resistances_a_live_body_fights_with() {
 ///   worn `always` effect into the resistances would give this body `+7` sight and `+6` health
 ///   worth of resistance and fail.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты science), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_body_wearing_nothing_of_a_resisted_flavour_keeps_exactly_its_table_resistances() {
-    let Some(scene) = real_level("science") else {
-        return;
-    };
+    let scene = real_level("science");
     let triple = |name: &str| {
         let (_, body) = scene
             .bodies()
@@ -378,11 +366,9 @@ fn a_body_wearing_nothing_of_a_resisted_flavour_keeps_exactly_its_table_resistan
 /// is authored on the cartridge and looked up live -- a port that filled this field for
 /// everybody would give every human shot a vehicle's explosion.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты science), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {
-    let Some(scene) = real_level("science") else {
-        return;
-    };
+    let scene = real_level("science");
     let (_, spider) = scene
         .bodies()
         .find(|(_, placement)| placement.sys_name == "cyber_spider_small")

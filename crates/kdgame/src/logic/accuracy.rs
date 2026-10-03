@@ -630,9 +630,10 @@ mod tests {
         );
     }
 
+    /// ≙ sub_516640.
     /// The fire-mode codes are the original's own `0`/`1`/`2`.
     #[test]
-    fn fire_mode_codes_match_sub_516640() {
+    fn fire_mode_codes_match_the_original() {
         assert_eq!(FireMode::Aimed.code(), 0);
         assert_eq!(FireMode::Snapshot.code(), 1);
         assert_eq!(FireMode::Autoshot.code(), 2);

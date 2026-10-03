@@ -63,4 +63,3 @@ mod parity_voice_lines;
 mod screen_content;
 mod script_data;
 mod shader_parser;
-mod visual_gate;

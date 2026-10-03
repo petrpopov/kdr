@@ -1121,8 +1121,9 @@ mod tests {
 
     // slot <-> field correspondence
 
+    /// ≙ sub_585d60.
     #[test]
-    fn draw_order_puts_joint_first_and_front_last_matching_sub_585d60() {
+    fn draw_order_puts_joint_first_and_front_last_matching_the_original() {
         // Literals, deliberately NOT `[SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT]` -- the same
         // "don't derive the expectation from the thing under test" rule as
         // `one_hex_is_six_vertices_and_the_fan_in_original_order`'s own indices. The fifth entry

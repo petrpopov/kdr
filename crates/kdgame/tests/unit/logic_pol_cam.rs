@@ -23,7 +23,7 @@
 //! * на настоящей карте `camfocus(bartolomiu)` из `_bartolomiu.act` действительно наводит камеру
 //!   на этого персонажа, а `camfocus` по имени убитого — на место, где он упал.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::camera::{Camera, CameraPose};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
@@ -490,9 +490,6 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 #[test]
 fn camfocus_of_bartolomiu_really_aims_the_camera_at_him_on_h_house() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     death_place::reset();
@@ -535,9 +532,6 @@ fn camfocus_of_bartolomiu_really_aims_the_camera_at_him_on_h_house() {
 #[test]
 fn a_body_that_died_is_still_a_camfocus_target_where_it_fell() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     campaign::reset();
     death_place::reset();

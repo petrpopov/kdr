@@ -91,9 +91,7 @@ fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_slot_h_house_does_not_use_stays_on_h_house() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let pose_before = scene.camera().pose();
     // h_house only occupies slots 1..=3 (`debug_flags.rs`'s own corpus fact); slot 4 is `none`.
     assert!(matches!(scene.go_through_exit(4, None), SceneCmd::Redraw));
@@ -111,9 +109,7 @@ fn a_slot_h_house_does_not_use_stays_on_h_house() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn exit_1_switches_the_scene_away_from_h_house() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `resolve_exit`'s own corpus gate (`tests/logic_transitions.rs`) independently pins
     // h_house's exit 1 to china_town; here the only thing under test is that the key-driven
     // glue actually performs a scene switch rather than staying, which -- being a
@@ -132,9 +128,7 @@ fn exit_1_switches_the_scene_away_from_h_house() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -162,9 +156,7 @@ fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Прямо со спавна: h_house сажает отряд не на стык.
     let masks = scene.party_joint_masks();
     assert!(
@@ -200,9 +192,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -257,9 +247,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((_hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -325,9 +313,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -383,9 +369,7 @@ fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower(
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
-    let Some(mut from) = real_h_house() else {
-        return;
-    };
+    let mut from = real_h_house();
     // Отряд из двух: свой боец и «завербованный» Джоб — ровно то, с чем владелец вернулся на
     // `china_town`. Джоб на этой карте есть в таблице расстановки, и без правила его строка
     // поставила бы вторую копию.
@@ -452,19 +436,15 @@ fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
 /// `erase_matching(0x700, 0xFFFFFFFB, 0x3B0000)` — люди и техника `h_house` переедут вместе с
 /// отрядом, и счётчик вырастет ровно на них.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_arrival_leaves_no_bodies_of_the_map_the_party_left() {
-    let Some(mut from) = real_h_house() else {
-        return;
-    };
+    let mut from = real_h_house();
     let squad_len = from.squad().len();
     assert!(squad_len > 0, "h_house supplies a squad for this test");
     let Some(arrived) = from.arrive_at_named_level("china_town", None) else {
         panic!("china_town must load as a named-level destination");
     };
-    let Some(virgin) = real_level("china_town") else {
-        return;
-    };
+    let virgin = real_level("china_town");
     assert_eq!(
         arrived.entities().occupied(),
         virgin.entities().occupied() + squad_len,
@@ -526,10 +506,10 @@ fn the_arrival_kills_non_people_of_any_side_even_the_player_side() {
 /// отличие строки одно — `quantity = 1` (при `killed = 1` формула даёт ровно `0`, без
 /// «гарантированного хвоста» `floor`).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_killed_lor_does_not_resurrect_on_freezone() {
     kdr44_reset();
-    let mut freezone = real_level("freezone").expect("freezone must load");
+    let mut freezone = real_level("freezone");
     let lor = freezone
         .bodies()
         .find_map(|(number, placement)| (placement.sys_name == "lor").then_some(number))
@@ -571,10 +551,10 @@ fn a_killed_lor_does_not_resurrect_on_freezone() {
 /// ПЕРЕХОДЫ (arrive, не новая игра — стёрка новой игры счётчики чистит отдельно) → в
 /// ростере `lor` НЕТ: `killed = 1` вычтен формулой без всяких поколений.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_killed_named_enemy_stays_dead_across_a_phase_change() {
     kdr44_reset();
-    let mut freezone = real_level("freezone").expect("freezone must load");
+    let mut freezone = real_level("freezone");
     let lor = freezone
         .bodies()
         .find_map(|(number, placement)| (placement.sys_name == "lor").then_some(number))
@@ -608,7 +588,7 @@ fn a_killed_named_enemy_stays_dead_across_a_phase_change() {
 /// сносов. В обоих случаях боец застревает пассажиром СНЕСЁННОЙ машины: бит места остаётся
 /// `0x20000`, а «носитель» указывает на пустой слот — обе половины проверки краснеют.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
     let Some((mut scene, bus)) = r6_h_house_with_a_bus() else {
         return;
@@ -660,11 +640,9 @@ fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
 /// ⛔ **Мутация:** в [`seat_bodies`] игнорировать `preassigned` и всегда `add` — приехавший
 /// отряд займёт первые дырки чужого диапазона, номера уедут.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_squad_keeps_its_entity_numbers_across_the_crossing() {
-    let Some(mut from) = real_h_house() else {
-        return;
-    };
+    let mut from = real_h_house();
     let slots_before: Vec<Option<usize>> = from
         .squad()
         .members
@@ -719,7 +697,7 @@ fn kdr112_count(scene: &GameScene, sys_name: &str) -> usize {
 /// менеджер `sub_576080()` просто держит состояние, здесь — журнал
 /// [`crate::logic::campaign::Campaign::alignment_overrides`] + replay на входе.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
     let Some(mut scene) = kdr112_reach_freezone() else {
         return;
@@ -772,7 +750,7 @@ fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
 /// ([`GameScene::replay_alignment_overrides`] ≙ глобального менеджера оригинала,
 /// который просто держит состояние) — отношение на месте, лента отношений пуста.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
     let Some(mut scene) = kdr112_reach_freezone() else {
         return;
@@ -816,9 +794,7 @@ fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
-    let Some(from) = real_h_house() else {
-        return;
-    };
+    let from = real_h_house();
     assert_eq!(
         from.squad().len(),
         1,
@@ -899,9 +875,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
-    let Some(from) = real_h_house() else {
-        return;
-    };
+    let from = real_h_house();
     let base = game_dir();
     let assets = Rc::new(Assets::new(base));
     let fresh = GameScene::load(assets.clone(), "h_house").expect("h_house must load stand-alone");
@@ -1017,9 +991,7 @@ const MODE2_CANCEL_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     use crate::shell::options_screen::OptionsMode;
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -1065,9 +1037,7 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -1116,9 +1086,7 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -1196,9 +1164,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -1227,9 +1193,7 @@ fn the_mode_2_escape_tears_the_level_down_while_mode_1_escape_still_closes() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -1268,9 +1232,7 @@ fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_release_under_the_exit_question_does_not_stick() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -1410,9 +1372,7 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Камеру уводим ЗАМЕТНО в сторону, чтобы приехавшую позу нельзя было спутать ни со
     // стартовой позой движка, ни с позой захода на `h_house`.
     scene.camera.place_at(CameraPose {

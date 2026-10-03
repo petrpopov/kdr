@@ -8,7 +8,7 @@
 //! CPU-only throughout -- `GameScene::load_from_bytes` never touches a GPU (`level/scene.rs`'s own
 //! doc), and neither does anything `logic::movement`/`logic::path` do.
 
-use crate::common::{corpus_available, game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::doors::{write_edges, Doors};
@@ -146,10 +146,6 @@ fn run_one_map(level: &str) -> Option<(String, usize, u32, i32)> {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn several_real_maps_walk_a_squad_member_to_completion_with_no_panics() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let maps = ["h_house", "science", "bar", "police_dept", "radar"];
     let mut exercised = 0usize;
     for level in maps {
@@ -185,10 +181,6 @@ fn several_real_maps_walk_a_squad_member_to_completion_with_no_panics() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let maps = ["h_house", "science", "bar", "police_dept", "radar"];
     let mut exercised = 0usize;
     for level in maps {
@@ -266,10 +258,6 @@ fn a_real_body_spends_its_live_mp_hex_by_hex_and_keeps_the_remainder() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -485,10 +473,6 @@ fn an_order_given_during_the_enemy_turn_never_reaches_the_body() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -589,10 +573,6 @@ fn the_start_of_a_turn_assigns_a_fresh_turns_worth_and_never_accumulates() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn combat_mode_is_derived_not_assumed() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     // `command` is one of the three shipped maps whose whole population is neutral to `player`
     // (`oracle/gold/combat_mode_at_load.tsv`); the rest carry hostiles.
     let maps = [
@@ -648,10 +628,6 @@ fn combat_mode_is_derived_not_assumed() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -707,10 +683,6 @@ fn a_second_move_in_the_same_turn_starts_from_what_the_first_one_left() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -807,10 +779,6 @@ fn the_move_range_and_the_cursor_price_both_read_the_live_balance() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "radar";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -890,10 +858,6 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_selection_ring_travels_with_the_walking_body() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "radar";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -989,10 +953,6 @@ fn the_selection_ring_travels_with_the_walking_body() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "radar";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -1093,10 +1053,6 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_end() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "radar";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -1195,10 +1151,6 @@ fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_e
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -1309,10 +1261,6 @@ fn a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_one_overloaded_shipped_body_cannot_be_walked_at_all() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "police_dept";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -1536,10 +1484,6 @@ fn assert_started_moving(scene: &GameScene, level: &str, start_hex: usize, targe
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -1642,10 +1586,6 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let maps = ["h_house", "science", "bar", "police_dept", "radar"];
     let mut total_people = 0usize;
     let mut with_walk_pool = 0usize;
@@ -1700,10 +1640,6 @@ fn walk_pool_coverage_across_several_real_maps_is_measured_not_assumed() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -1812,10 +1748,6 @@ fn a_real_walk_reports_action_walk_while_moving_and_action_stay_once_it_stops() 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
         eprintln!("skip: scripts/species/human.txt unavailable");
@@ -1867,10 +1799,6 @@ fn the_shipped_human_pistol_walk_clip_travels_at_the_originals_speed() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_second_shipped_walk_clip_is_measured_too_and_is_nowhere_near_the_old_reading() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
         eprintln!("skip: scripts/species/human.txt unavailable");
@@ -1942,10 +1870,6 @@ fn an_in_place_turn_at_the_shipped_anispeed_is_one_full_circle_per_second() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -2012,10 +1936,6 @@ fn switching_a_real_body_to_run_reprices_its_hex_exactly_as_the_formula_says() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     // (map, sys_name, why) -- found by scanning the shipped spawn tables, see
     // `tests/logic_movepoints.rs`'s own corpus verdict test for the full per-species breakdown.
     //
@@ -2110,10 +2030,6 @@ fn the_three_kinds_of_body_the_veto_refuses_all_stay_walking_on_real_maps() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -2138,10 +2054,6 @@ fn asking_for_the_gait_a_body_is_already_in_is_not_a_change() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_move_range_widens_the_moment_a_body_starts_running() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -2210,10 +2122,6 @@ fn the_move_range_widens_the_moment_a_body_starts_running() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let level = "h_house";
     let Some(scene) = load(level) else {
@@ -2283,10 +2191,6 @@ fn a_real_bodys_run_speed_is_its_run_clips_speed_and_beats_its_walk_clips() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_human_pistol_run_clip_is_a_different_clip_and_a_faster_one() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let Ok(species_bytes) = assets.asset_bytes("scripts/species/human.txt") else {
         eprintln!("skip: scripts/species/human.txt unavailable");
@@ -2346,10 +2250,6 @@ fn the_shipped_human_pistol_run_clip_is_a_different_clip_and_a_faster_one() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_running_body_reports_action_run_not_action_walk() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -2413,10 +2313,6 @@ fn first_body(
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_same_route_takes_fewer_ticks_running_than_walking() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let tick = Duration::from_secs_f32(1.0 / 30.0);
     let mut result: Vec<(Gait, usize, usize)> = Vec::new();
@@ -2484,10 +2380,6 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_cannot_pay() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -2605,10 +2497,6 @@ fn running_bills_the_exact_price_of_every_hex_and_refuses_the_first_one_it_canno
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_change_of_the_combat_flag_hands_every_body_a_full_turns_worth_back() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");

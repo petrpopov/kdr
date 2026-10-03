@@ -17,7 +17,7 @@
 //! * видеотека возвращает в ТОТ ЖЕ экран (`47B240` не заменяет объекты): выбранная строка
 //!   переживает просмотр, тема меню не перезапускается, заход в титры beforehand не мешает.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::core::config::{init_registry, registry, SystemConfig};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -113,10 +113,6 @@ fn story_movie_plays_holding_the_act_queue_then_the_tail_and_the_map_change() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры или перекодированные ролики недоступны");
-        return;
-    }
     let mut scene =
         level("counter c; strigger t = on_talk(bartolomiu) : movie(episode2,lift) & inc(c);");
     let mut ctx = Ctx::new();
@@ -218,10 +214,6 @@ fn a_story_movie_cuts_the_level_theme_and_restores_it_after() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры или перекодированные ролики недоступны");
-        return;
-    }
     let mut scene =
         level("counter c; strigger t = on_talk(bartolomiu) : movie(episode2) & inc(c);");
     let mut ctx = Ctx::new();
@@ -281,10 +273,6 @@ fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры или перекодированные ролики недоступны");
-        return;
-    }
     let format = muffle::pcm::AudioFormat {
         rate: 44100,
         channels: 2,
@@ -338,10 +326,6 @@ fn the_video_library_returns_to_the_same_screen_with_the_same_row() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры или перекодированные ролики недоступны");
-        return;
-    }
     let mut ctx = Ctx::new();
     let mut held = ctx.scene();
 

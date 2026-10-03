@@ -6,7 +6,7 @@
 //! convention `level_character.rs` uses, since this is the same kind of real-device gate.
 
 use crate::common::gpu::test_device;
-use crate::common::{corpus_available, game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir};
 use std::fs;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -117,10 +117,6 @@ fn population_passes<'a>(
 /// silently dropped between `PreparedLevel::characters` and `ShadowPass`).
 #[test]
 fn h_house_shadow_count_matches_the_placed_population() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let maps = maps_dir();
     let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
@@ -135,10 +131,7 @@ fn h_house_shadow_count_matches_the_placed_population() {
         "h_house's population must resolve `person_complex_shadow` on a real install"
     );
 
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("level-shadows-color"),
         size: wgpu::Extent3d {
@@ -190,10 +183,6 @@ fn h_house_shadow_count_matches_the_placed_population() {
 /// `rng.next_below(1) == 0`.
 #[test]
 fn a_real_characters_shadow_extents_match_independently_recomputed_projection() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let maps = maps_dir();
     let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
@@ -241,10 +230,7 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
         "a real human body must have a non-degenerate silhouette: {expected_half_u}, {expected_half_v}"
     );
 
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let camera_layout = test_camera_layout(&device);
     let texture = DecodedTexture::checkerboard();
     let materials: Vec<SkinMaterialSetup<'_>> = kind
@@ -352,14 +338,7 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
 /// quad-geometry assertions the tests above make.
 #[test]
 fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let camera_layout = test_camera_layout(&device);
     let maps = maps_dir();
     // A deliberately mixed sample: a house interior, an outdoor block, an industrial map and a
@@ -450,14 +429,7 @@ fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
 /// shadowless on screen.
 #[test]
 fn each_bodys_silhouette_lands_in_that_bodys_own_texture_layer() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let bytes = fs::read(maps_dir().join("h_house.mllev")).expect("read map");
     let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
@@ -565,14 +537,7 @@ fn light_basis_axes_are_not_degenerate() {
 /// горизонтали на каждую единицу подъёма, то есть визуально она исчезает.
 #[test]
 fn a_shadow_follows_the_body_that_climbed_to_another_height() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let bytes = fs::read(maps_dir().join("h_house.mllev")).expect("read map");
     let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
@@ -626,10 +591,6 @@ fn a_shadow_follows_the_body_that_climbed_to_another_height() {
 /// остальные тени живут; туман сняли — ближайшая пересборка возвращает силуэт.
 #[test]
 fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let maps = maps_dir();
     let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
@@ -640,10 +601,7 @@ fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
         "h_house places several bodies -- туман одного не должен трогать другого"
     );
 
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let camera_layout = test_camera_layout(&device);
     let texture = DecodedTexture::checkerboard();
     let (mut skin, mut shadows) =

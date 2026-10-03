@@ -258,10 +258,7 @@ fn shipped_levels_render_textured_geometry_offscreen() {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     // KDR_CAPTURE_POSE="x,y,z,yaw_deg,pitch_deg" aims the camera at a specific spot, which is how
     // texture-orientation questions get answered (a sign has to be legible on screen).
     let pose = std::env::var("KDR_CAPTURE_POSE").ok().and_then(|spec| {
@@ -420,10 +417,7 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
     if let Some(dir) = &capture_dir {
         fs::create_dir_all(dir).expect("create capture dir");
@@ -547,10 +541,7 @@ fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let capture_dir = std::env::var_os("KDR_CAPTURE_DIR").map(PathBuf::from);
     if let Some(dir) = &capture_dir {
         fs::create_dir_all(dir).expect("create capture dir");
@@ -626,10 +617,7 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
 
     let level = "final";
     let assets = Rc::new(Assets::new(base));
@@ -767,10 +755,7 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
         eprintln!("skip: canonical KDR level corpus unavailable");
         return;
     }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter available");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(base));
     let level = "h_house";
     let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
@@ -856,10 +841,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
         eprintln!("skip: canonical KDR level corpus unavailable");
         return;
     }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter available");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(base));
     let level = "h_house";
     let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
@@ -949,10 +931,7 @@ fn a_kill_scatters_models_that_reach_the_rendered_frame() {
         eprintln!("skip: KDR corpus not mounted");
         return;
     }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(base));
     let level = "china_town";
     let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");

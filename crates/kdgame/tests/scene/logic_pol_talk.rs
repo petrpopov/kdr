@@ -15,7 +15,7 @@
 //! * ключ сигнала — собеседник, а не тот, кто подошёл;
 //! * E3: пока скрипт ведёт игру (`sub_5C2060`), прилавок не открывается.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::{DebugOptions, GameScene};
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -27,9 +27,6 @@ use std::time::Duration;
 /// Уровень с подставленной кампанией и `-possess-any`, чтобы можно было вести любое тело.
 fn level(name: &str, source: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     runtime::install(PolRuntime::from_sources(vec![(

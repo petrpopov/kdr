@@ -16,7 +16,7 @@
 //! [`kdgame::logic::str_res::format1`], каким их собирает сцена: тест требует
 //! локализованную строку, а не ключ.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::level::scene::GameScene;
@@ -28,9 +28,6 @@ use kdgame::shell::Assets;
 /// что у `parity_levelup.rs`.
 fn load() -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::install(PolRuntime::from_sources(Vec::new()));
     kdgame::logic::campaign::reset();
     kdgame::logic::squad::roster::reset();

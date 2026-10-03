@@ -24,7 +24,7 @@
 //!
 //! Пропуск, если корпус не смонтирован.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::runtime::{self, PolRuntime, ACTS_DIRECTORY};
 use kdgame::shell::Assets;
@@ -105,9 +105,6 @@ fn alive(scene: &GameScene, sys_name: &str) -> bool {
 #[test]
 fn after_lor_dies_the_moru_win_scene_runs_and_tomas_leaves_the_level() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base));
     runtime::install(shipped_campaign_with_probes(&assets));
@@ -196,9 +193,6 @@ fn after_lor_dies_the_moru_win_scene_runs_and_tomas_leaves_the_level() {
 #[test]
 fn the_settled_scene_stays_settled() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base));
     runtime::install(shipped_campaign_with_probes(&assets));

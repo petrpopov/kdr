@@ -16,9 +16,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `patrol_drone` — единственная техника при фазе 0; вместимость ей даётся фикстурой (в
     // `tech.txt` у роботов колонка `capacity` нулевая), сторона у неё уже `enemy`.
     let carrier = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
@@ -100,9 +98,7 @@ fn a_dropped_passenger_never_lands_on_an_occupied_cell() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let carrier = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene.body_mut(carrier).carrier_capacity = 6;
     // Носитель делаем НИЧЕЙНЫМ: тогда в него сядет и наш, и чужой.
@@ -163,9 +159,7 @@ fn only_player_side_passengers_are_counted_on_the_carriers_scene_node() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn squad_body_indices_excludes_a_seated_member() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let on_foot = a_squad_body_of(&scene);
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     // Вместимость даётся фикстурой: в `tech.txt` у роботов колонка `capacity` нулевая
@@ -212,9 +206,7 @@ fn squad_body_indices_excludes_a_seated_member() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene.body_mut(vehicle).is_tech = true;
     scene.body_mut(vehicle).is_robot = false;
@@ -288,9 +280,7 @@ fn lift_edge_sum(scene: &GameScene, name: &str) -> i32 {
 fn the_h_house_lift_toggles_its_cells_and_back() {
     kdr44_reset();
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert!(
         scene.debug_lift_state("lift1").is_some(),
         "СТЕНД НЕ СОБРАЛСЯ: lift1 обязан зарегистрироваться (DynHeight-блоки h_house)"
@@ -362,9 +352,7 @@ fn the_h_house_lift_toggles_its_cells_and_back() {
 fn a_lift_used_mid_ride_keeps_going_instead_of_inverting() {
     kdr44_reset();
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .bodies()
         .find_map(|(number, placement)| (placement.team == "player").then_some(number))
@@ -401,9 +389,7 @@ fn a_lift_used_mid_ride_keeps_going_instead_of_inverting() {
 fn the_lift_carries_its_riders_up_and_back() {
     kdr44_reset();
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .bodies()
         .find_map(|(number, placement)| (placement.team == "player").then_some(number))
@@ -466,9 +452,7 @@ fn the_lift_carries_its_riders_up_and_back() {
 fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
     kdr44_reset();
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .bodies()
         .find_map(|(n, p)| (p.team == "player").then_some(n))
@@ -525,7 +509,7 @@ fn the_lift_ride_moves_the_cells_and_opens_the_upper_floor() {
 /// шипнутых таблиц; симметричные вызовы `(player, X)` молчат (слушатель гасит первое
 /// имя «player»).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
     let Some(mut scene) = kdr112_reach_freezone() else {
         return;
@@ -589,7 +573,7 @@ fn an_enemy_side_kill_of_lor_keeps_the_relation_feed_silent() {
 /// при любой паре и любом значении; та же запись через ДРУГОЕ значение строку пишет
 /// (контроль, что проверка вообще видит строки).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_noop_alignment_records_no_line_and_a_real_change_records_one() {
     let Some(mut scene) = kdr112_reach_freezone() else {
         return;
@@ -688,9 +672,7 @@ fn the_relation_line_carries_the_golden_cyrillic_display_name() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `sub_566F50` reads the ACTOR's keys and wisdom, so a use command now needs a body
     // behind it -- the original bails on the same test (`sub_567E20`: `mov eax,[esi+0x78];
     // test eax,eax; je`). Any body will do; `-possess-any` is how this port picks one.
@@ -812,9 +794,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
 #[test]
 fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
     crate::logic::door_memory::reset_for_tests();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let door = "door05";
     let cells = scene.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
@@ -986,11 +966,9 @@ fn depot01a_is_clickable_and_pickable() {
 /// ДАЛЁКИЙ банкомат: клик строит ходьбу и откладывает вскрытие до прибытия
 /// (`sub_568640` слот 1 → `sub_5AD870(0x8FBB)` → `sub_567E20` слот 2).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_far_container_is_walked_up_to_before_it_opens() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     neutralize_player_hostiles(&mut scene);
@@ -1251,9 +1229,7 @@ fn a_landing_click_unboards_the_selected_body_onto_a_free_cell() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_vehicle_plays_its_death_effect_blasts_its_neighbour_and_drops_the_crew() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоит patrol_drone");
     assert!(scene.body(vehicle).is_vehicle);
     // Экипаж: фикстура даёт вместимость (у роботов `capacity` нулевая), пассажир — враг.

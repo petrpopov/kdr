@@ -161,8 +161,9 @@ mod tests {
         StringTable::parse("str_res.txt", &bytes).expect("parse")
     }
 
+    /// ≙ sub_5230e0.
     #[test]
-    fn a_missing_key_resolves_to_the_empty_string_the_way_sub_5230e0_does() {
+    fn a_missing_key_resolves_to_the_empty_string_like_the_original() {
         let table = table();
         assert_eq!(table.get("open_fail"), "%s: shut!");
         // `byte_6820FC` is a zero byte: the original prints NOTHING for an unknown key.

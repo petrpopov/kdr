@@ -1131,7 +1131,7 @@ mod tests {
     /// 1074161254 / 1040187392 / 1008981770`). Слово `minimal-velocity` — `0x40066666` = **2.1**:
     /// единственное расхождение кода с файлом, файл перекрывает.
     #[test]
-    fn the_sub_40d840_defaults_are_the_code_words() {
+    fn the_grenade_defaults_are_the_code_words() {
         assert_eq!(DEFAULTS.segment_length.to_bits(), 0x3E80_0000); // 0.25
         assert_eq!(DEFAULTS.damping_factor.to_bits(), 0x3F19_999A); // 0.6
         assert_eq!(DEFAULTS.minimal_velocity.to_bits(), 0x4006_6666); // 2.1, НЕ файловые 2.0

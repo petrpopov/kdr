@@ -803,8 +803,9 @@ mod tests {
         assert!((SWEEP_SECOND_LEG - 4.0 * core::f32::consts::PI / 3.0).abs() < 1e-6);
     }
 
+    /// ≙ sub_5b7ec0.
     #[test]
-    fn the_normalizer_matches_sub_5b7ec0() {
+    fn the_activity_normalizer_matches_the_original() {
         // Positive stays put.
         assert_eq!(normalize_angle(0.0), 0.0);
         assert!((normalize_angle(1.0) - 1.0).abs() < 1e-6);
@@ -873,8 +874,9 @@ mod tests {
         );
     }
 
+    /// ≙ sub_5ad870.
     #[test]
-    fn the_masks_decompose_into_sub_5ad870s_own_bits() {
+    fn the_masks_decompose_into_the_originals_own_bits() {
         assert_eq!(MASK_MOVE, 0x200 | 0x100 | 0x80 | 0x20 | 0x4 | 0x2 | 0x1);
         assert_eq!(MASK_MOVE_REMEMBERED, 0x200 | 0x20 | 0x4 | 0x2 | 0x1);
         assert_eq!(MASK_ROTATE_SWEEP, 0x100 | 0x80 | 0x4 | 0x2 | 0x1);

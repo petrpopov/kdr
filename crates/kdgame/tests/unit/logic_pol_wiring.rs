@@ -9,7 +9,7 @@
 //! So: **no test here calls a `pol` function to make something happen.** They load a level, end a
 //! turn, walk through an exit — and then look at what the campaign did.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -64,9 +64,6 @@ fn campaign(source: &str) -> PolRuntime {
 #[test]
 fn ending_a_turn_moves_the_shipped_nturns_counter() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base.clone()));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -132,9 +129,6 @@ fn run_until(scene: &mut GameScene, frames: usize, wanted: impl Fn(i32) -> bool)
 #[test]
 fn the_turn_counter_is_moved_by_the_trigger_that_declares_it() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base.clone()));
     let Ok(_scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -189,9 +183,6 @@ fn a_freshly_built_campaign_knows_no_level_and_has_fired_nothing() {
 #[test]
 fn loading_a_level_leaves_a_campaign_that_both_knows_the_level_and_fired_on_it() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base.clone()));
     let Ok(_scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -217,9 +208,6 @@ fn loading_a_level_leaves_a_campaign_that_both_knows_the_level_and_fired_on_it()
 #[test]
 fn the_whole_shipped_acts_directory_is_parsed_once() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Assets::new(base);
     let campaign = PolRuntime::load(&assets);
     let stats = campaign.stats();
@@ -256,9 +244,6 @@ fn the_whole_shipped_acts_directory_is_parsed_once() {
 #[test]
 fn entering_a_level_gives_a_context_trigger_its_front() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base.clone()));
     let Ok(_scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -570,9 +555,6 @@ fn a_kill_by_the_squad_raises_on_kill_before_on_dead() {
 /// `sys_name` the `.act` grammar will accept as an identifier. `None` when there is no corpus.
 fn h_house_with_a_killer(side: turn::Side) -> Option<(GameScene, usize, usize)> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base));
     let scene = GameScene::load(assets, "h_house").ok()?;
@@ -615,9 +597,6 @@ fn is_an_identifier(name: &str) -> bool {
 #[test]
 fn ending_the_players_turn_signals_on_end_turn() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
@@ -663,9 +642,6 @@ fn ending_the_players_turn_signals_on_end_turn() {
 #[test]
 fn an_enemy_turn_does_not_signal_on_start_turn() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -1022,9 +998,6 @@ fn add_news_from_a_live_quest_reaches_the_news_feed() {
 #[test]
 fn killing_motty_on_the_sewer_files_the_shipped_news_item() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(assets, "sewer") else {
@@ -1116,9 +1089,6 @@ use kdgame::logic::carried::Carried;
 /// Уровень с подставленной кампанией из одного источника. `None`, когда файлов игры нет.
 fn level_with_campaign(source: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     runtime::install(campaign(source));
     let assets = Rc::new(Assets::new(base));

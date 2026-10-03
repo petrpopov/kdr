@@ -8,9 +8,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -86,9 +84,7 @@ fn a_person_after(scene: &GameScene, after: usize) -> usize {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_zero_hp_body_aborts_the_combat_enter_handout() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let squad = a_squad_body_of(&scene);
     let later = a_person_after(&scene, squad);
     scene.debug_pin_combat_mode(Some(false));
@@ -131,9 +127,7 @@ fn a_zero_hp_body_aborts_the_combat_enter_handout() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_zero_hp_body_aborts_the_combat_exit_recalc() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let squad = a_squad_body_of(&scene);
     let later = a_person_after(&scene, squad);
     scene.debug_pin_combat_mode(Some(true));
@@ -186,9 +180,7 @@ fn a_zero_hp_body_aborts_the_combat_exit_recalc() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let squad = a_squad_body_of(&scene);
     let later = a_person_after(&scene, squad);
     scene.debug_pin_combat_mode(Some(true));
@@ -241,9 +233,7 @@ fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn no_passes_the_turn_and_yes_leaves_the_level() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -292,9 +282,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_level_transition_question_answers_to_y_and_n() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -369,7 +357,7 @@ fn the_level_transition_question_answers_to_y_and_n() {
 ///   `combat_mode_at_load.tsv: freezone … 1`), и после смерти Лора он такой же —
 ///   [`Self::resync_combat_mode_silently`] его пересчитывает.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
     let Some(mut scene) = kdr112_reach_freezone() else {
         return;
@@ -430,9 +418,7 @@ fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_fresh_level_load_self_starts_the_players_turn() {
-    let Some(scene) = real_h_house() else {
-        return;
-    };
+    let scene = real_h_house();
     assert_eq!(
         scene.current_turn_side(),
         Some(turn::Side::Player),
@@ -451,9 +437,7 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
     // Кольцо меряется на пустой очереди — иначе гейт хода держал бы его, пока
     // играет вступительная сцена кампании ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -539,9 +523,7 @@ fn an_enemy_turn_shoots_the_player() {
     // трамвая с репликой, ждущей игрока, -- гейт хода держал бы кольцо весь её срок
     // ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
-    let Some(from) = real_h_house() else {
-        return;
-    };
+    let from = real_h_house();
     let base = game_dir();
     let mut scene = GameScene::load_arriving(
         Rc::new(Assets::new(base)),
@@ -646,9 +628,7 @@ fn an_enemy_turn_shoots_the_player() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_body_is_out_of_the_game() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .bodies()
         .find(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Player))
@@ -739,9 +719,7 @@ fn a_dead_body_is_out_of_the_game() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_repeat_enter_event_does_not_advance_the_turn() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -768,9 +746,7 @@ fn a_repeat_enter_event_does_not_advance_the_turn() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_end_turn_matches_the_enter_key() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
     scene.debug_end_turn();
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
@@ -788,9 +764,7 @@ fn debug_end_turn_matches_the_enter_key() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
-    let Some(mut scene) = real_level("h_house") else {
-        return;
-    };
+    let mut scene = real_level("h_house");
     let expected = scene.recompute_combat_mode();
     // Deliberately stale, the way it would be after a crouch that changed who sees whom.
     scene.combat_mode = !expected;
@@ -822,9 +796,7 @@ fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let unit_inv = scene.unit_inv.expect("h_house must resolve unit_inv.txt");
     let body = scene
         .bodies()

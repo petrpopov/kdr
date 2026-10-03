@@ -12,7 +12,7 @@
 //! `recon/annotations/kdgame-turn26.jsonl`, спека —
 //! `docs/superpowers/specs/2026-09-07-turn-steps-2-6.md`.
 
-use crate::common::{corpus_available, game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::ai_table::Behaviour;
 use kdgame::logic::campaign;
@@ -123,10 +123,6 @@ fn pick_stationary_civilian(scene: &GameScene) -> Option<usize> {
 /// потолка не поднимает.
 #[test]
 fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let Some(mut scene) = load("h_house") else {
         eprintln!("skip: h_house failed to load");
         return;
@@ -177,10 +173,6 @@ fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() 
 /// (`sub_526B50`, дельта/5, минимум 1). Тело без поля не меняется.
 #[test]
 fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let Some(mut scene) = load("h_house") else {
         eprintln!("skip: h_house failed to load");
         return;
@@ -230,10 +222,6 @@ fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
 /// трогает — поле дефолтно нулевое, механизм спит, как `person[+0xC4]` оригинала без писателей.
 #[test]
 fn a_body_without_periodic_damage_keeps_its_health_at_the_turn_start() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let Some(mut scene) = load("h_house") else {
         eprintln!("skip: h_house failed to load");
         return;
@@ -271,10 +259,6 @@ fn a_body_without_periodic_damage_keeps_its_health_at_the_turn_start() {
 /// установке поля и не на чужом ходу; кадры поверх трупа не падают и не убивают второй раз.
 #[test]
 fn a_body_burned_past_its_pool_dies_exactly_at_its_own_turn_start() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let Some(mut scene) = load("h_house") else {
         eprintln!("skip: h_house failed to load");
         return;
@@ -309,10 +293,6 @@ fn a_body_burned_past_its_pool_dies_exactly_at_its_own_turn_start() {
 /// гексы): `current_mp == turn_start_mp - correction`, зажим нулём. В бою, где списание работает.
 #[test]
 fn the_turn_start_takes_the_mp_correction_back_out_of_the_fresh_grant() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let Some(mut scene) = load("h_house") else {
         eprintln!("skip: h_house failed to load");
         return;
@@ -342,10 +322,6 @@ fn the_turn_start_takes_the_mp_correction_back_out_of_the_fresh_grant() {
 /// (замораживается только ход игрока), — и их баланс остаётся ровно полным.
 #[test]
 fn out_of_combat_the_mp_correction_does_not_fire() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let Some(mut scene) = load("h_house") else {
         eprintln!("skip: h_house failed to load");
         return;
@@ -375,10 +351,6 @@ fn out_of_combat_the_mp_correction_does_not_fire() {
 /// коррекции МП не доживает (досрочный return всего обработчика тела) — и второй раз не умирает.
 #[test]
 fn a_body_killed_by_periodic_damage_never_reaches_the_mp_correction() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let Some(mut scene) = load("h_house") else {
         eprintln!("skip: h_house failed to load");
         return;

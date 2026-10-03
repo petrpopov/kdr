@@ -1945,8 +1945,9 @@ mod tests {
         assert_eq!(change.cost, 7);
     }
 
+    /// ≙ sub_527f40.
     #[test]
-    fn the_refusal_carries_sub_527f40s_own_reason_code_three() {
+    fn the_refusal_carries_the_originals_own_reason_code_three() {
         assert_eq!(
             StanceRefusal::NotEnoughMovePoints.reason_code(),
             Some(StanceRefusal::REASON_NOT_ENOUGH_MP)

@@ -17,7 +17,7 @@
 //!   который `0x633AB0` кладёт обратно;
 //! * движение по скрипту **не тратит очки хода**: маска `0x80020` не несёт `UpdateMPDrv`.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::movepoints::Gait;
@@ -60,9 +60,6 @@ fn drained() -> u64 {
 /// Уровень `h_house` с подставленной кампанией. `None`, когда файлов игры нет.
 fn h_house(source: &str) -> Option<(Rc<Assets>, GameScene)> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     install_campaign(source);
@@ -238,9 +235,6 @@ fn a_refusal(source: &str, sys_id: &str) -> (usize, usize, usize) {
 /// Разведка §Q5, шаг 2: «при неудаче акт мгновенно готов».
 #[test]
 fn a_zone_name_no_cell_carries_finishes_the_act_at_once() {
-    if !corpus_available(&game_dir()) {
-        return;
-    }
     let (before, after, frames) = a_refusal(
         "strigger d1_nozone = context(h_house,0) : runz(player,no_such_zone_at_all).\n",
         "player",
@@ -253,9 +247,6 @@ fn a_zone_name_no_cell_carries_finishes_the_act_at_once() {
 /// `[ДАН]` `h_house` — 57×77, так что `(999,999)` заведомо снаружи.
 #[test]
 fn a_cell_outside_the_map_finishes_the_act_at_once() {
-    if !corpus_available(&game_dir()) {
-        return;
-    }
     let (before, after, frames) = a_refusal(
         "strigger d1_offmap = context(h_house,0) : walk(player,999,999).\n",
         "player",
@@ -268,10 +259,7 @@ fn a_cell_outside_the_map_finishes_the_act_at_once() {
 /// бойца, чтобы тест не зависел от того, где карта его посадила.
 #[test]
 fn a_body_already_on_the_target_cell_finishes_the_act_at_once() {
-    let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
+    let _base = game_dir();
     // Первый заход — только чтобы узнать, где боец стоит.
     let Some((_assets, scene)) = h_house("counter d1_unused = 0.\n") else {
         return;
@@ -298,9 +286,6 @@ fn a_body_already_on_the_target_cell_finishes_the_act_at_once() {
 /// которой сетка `h_house` не даёт пройти — глухая стена по краю карты, `(0,0)`.
 #[test]
 fn an_unreachable_cell_finishes_the_act_at_once_and_silently() {
-    if !corpus_available(&game_dir()) {
-        return;
-    }
     let (before, after, frames) = a_refusal(
         "strigger d1_nopath = context(h_house,0) : walk(player,0,0).\n",
         "player",
@@ -319,9 +304,6 @@ fn an_unreachable_cell_finishes_the_act_at_once_and_silently() {
 /// а не по количеству прогнанных кадров сцены.
 #[test]
 fn start_and_the_first_update_of_a_move_are_two_different_frames() {
-    if !corpus_available(&game_dir()) {
-        return;
-    }
     let Some((_assets, mut scene)) =
         h_house("strigger d1_nozone = context(h_house,0) : runz(player,no_such_zone_at_all).\n")
     else {

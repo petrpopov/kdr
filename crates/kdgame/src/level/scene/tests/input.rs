@@ -39,9 +39,7 @@ fn whole_ui_scale_rounds_the_os_factor_to_a_whole_number() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.frame_size = (800, 600);
     let selected = scene.selected.expect("вход на карту выделяет бойца");
     // Не сам выделенный: наведение на СЕБЯ оригинал отдаёт `NullCursorMgr`
@@ -137,9 +135,7 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .squad_body_indices()
         .next()
@@ -191,9 +187,7 @@ fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // The exact arithmetic `pick::MISS_DISTANCE`'s own doc cites -- printed here (not asserted
     // on directly; the corpus can shift) so a report reproducing this fix has the real numbers
     // for THIS build, not just the doc's own worked example. `Camera::from_bounds`'s own
@@ -234,9 +228,7 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor_hex = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
@@ -294,9 +286,7 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_one() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house has a squad anchor");
@@ -350,9 +340,7 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `-freelook`: without it the mouse cannot be captured at all and there is nothing to
     // release. See `GameScene::free_look_enabled`.
     scene.free_look_enabled = true;
@@ -393,9 +381,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn without_freelook_a_click_never_grabs_the_camera() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -438,9 +424,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -484,9 +468,7 @@ fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn losing_the_window_focus_clears_the_held_modifiers_too() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -643,11 +625,9 @@ fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
 ///
 /// Мутация: вернуть в `icon_frame` фильтр `side_of_team == Enemy` — проверка краснеет.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
-    let Some(scene) = real_level("china_town") else {
-        return;
-    };
+    let scene = real_level("china_town");
     // Данные игры: у Джоба `team="enemy"`, фракции нет вовсе.
     let job = scene
         .bodies()
@@ -694,9 +674,7 @@ fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -777,9 +755,7 @@ fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::e
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -813,9 +789,7 @@ fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
     let police = icon.body;
     let sound = SilentPlayer;
@@ -862,9 +836,7 @@ fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -947,9 +919,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn two_clicks_far_apart_in_time_are_not_a_double_click() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let _icon = an_enemy_icon_with_a_cursor_over_it(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -984,11 +954,9 @@ fn two_clicks_far_apart_in_time_are_not_a_double_click() {
 /// давал `Move`, и ЛКМ по банкомату шёл ходьбой: до «использования» игрок в окне не
 /// добирался вовсе.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn hovering_the_atm_offers_use_without_any_modifier() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let _hacker = a_player_hacker_at_the_atm(&mut scene, 75);
     scene.debug_set_frame_size(1280, 720);
     let atm_hex = scene
@@ -1018,9 +986,7 @@ fn hovering_the_atm_offers_use_without_any_modifier() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some(body) = scene.body_numbers().find(|&body| {
         scene.body(body).team == squad::PLAYER_TEAM && !scene.body(body).view_bone.is_empty()
     }) else {
@@ -1103,9 +1069,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -1167,15 +1131,13 @@ fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
 /// Свип под соседний гейт орбиты: точки, которые дают ХОДИБЕЛЬНЫЙ гекс и до орбиты, и после
 /// неё, и при этом гекс МЕНЯЕТСЯ. Инструмент, не проверка — гоняется руками (`--ignored`).
 #[test]
-#[ignore]
+#[ignore = "прибор: свип точек для гейта орбиты, гоняется руками"]
 fn sweep_orbit_click_point() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     for y in (60..=560).step_by(40) {
         for x in (60..=740).step_by(40) {
-            let Some(mut scene) = real_h_house() else {
-                return;
-            };
+            let mut scene = real_h_house();
             let mut ctx = silent_ctx(&sound, &text);
             scene.frame_size = (800, 600);
             scene.mouse_sensitivity = 1.0;
@@ -1243,9 +1205,7 @@ fn sweep_orbit_click_point() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -1356,9 +1316,7 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_turns() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);

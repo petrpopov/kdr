@@ -16,7 +16,7 @@
 //!   разъедется с оригиналом при внешне правильном окне (`recon` §2.3);
 //! * `say` с именем, которого нет на карте, не показывает ничего и кончается сразу.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::campaign;
 use kdgame::logic::pol::runtime::{self, PolRuntime};
@@ -31,9 +31,6 @@ use winit::keyboard::KeyCode;
 /// Уровень `h_house` с подставленной кампанией. `None`, когда файлов игры нет.
 fn h_house(source: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     campaign::reset();
     runtime::install(PolRuntime::from_sources(vec![(

@@ -12,9 +12,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_message_pane_draws_out_walks_two_steps_and_scrolls_by_line() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     scene.debug_clear_messages();
     use crate::level::hud::HudAction;
     let window = |scene: &GameScene| -> Vec<String> { scene.debug_message_window().to_vec() };
@@ -134,9 +132,7 @@ fn find_monitor_point(hud: &crate::level::hud::Hud, panel: usize) -> Option<(i32
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let rows = scene.hud_state().monitors;
     assert!(
         !rows.is_empty(),
@@ -190,9 +186,7 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_camera_key_released_under_the_open_menu_does_not_stay_stuck() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -303,9 +297,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
     // Пауза меню меряется на пустой очереди — иначе после закрытия меню гейт
     // хода держал бы кольцо до конца вступительной сцены ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -347,9 +339,7 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_back_button_closes_the_menu_and_returns_to_the_level() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -375,9 +365,7 @@ fn the_back_button_closes_the_menu_and_returns_to_the_level() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -432,9 +420,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.open_ingame_menu();
     // `marks` (record 0) is a checkbox on the tab the dialog opens on; flip it without `ok`.
     let rect = scene
@@ -484,9 +470,7 @@ fn the_ingame_settings_dialog_is_built_once_and_parked_not_rebuilt() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_press_dragged_off_the_back_button_closes_nothing() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -515,9 +499,7 @@ fn a_press_dragged_off_the_back_button_closes_nothing() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -546,9 +528,7 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_exit_button_asks_before_it_leaves_the_level() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -587,9 +567,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_menu_question_answers_to_y_and_n() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -639,9 +617,7 @@ fn the_menu_question_answers_to_y_and_n() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_huds_menu_button_lights_while_the_menu_is_open() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert_eq!(
         crate::level::hud::BUTTONS[crate::level::hud::MENU_BUTTON].0,
         "menu"
@@ -672,9 +648,7 @@ fn the_huds_menu_button_lights_while_the_menu_is_open() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.open_ingame_menu();
     let frame = scene.interface_overlay(800, 600);
 
@@ -734,9 +708,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_release_under_the_ingame_menu_does_not_stick() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -800,9 +772,7 @@ fn quest_log_snapshot() -> (usize, Vec<(String, String)>) {
 #[test]
 fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
     use crate::logic::screens::GameScreenState;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert!(
         scene.in_game_screens.contains_key("JournalScreen"),
         "JournalScreen.txt must load, or `open_screen` refuses and this measures nothing"
@@ -830,9 +800,7 @@ fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
 #[test]
 fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     use crate::logic::screens::GameScreenState;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -940,9 +908,7 @@ fn an_empty_journal_shows_the_originals_blank_placeholders() {
     // поэтому `addrec`-ов нет и журнал обязан показать заглушки оригинала:
     // пустые тексты и литерал `00/00` (хвост `sub_591CE0`).
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -972,9 +938,7 @@ fn an_empty_journal_shows_the_originals_blank_placeholders() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_editor_widgets_are_hidden_and_do_not_steal_clicks() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let scene = real_h_house();
     let sheet = scene
         .in_game_screens
         .get("JournalSheet")
@@ -1031,9 +995,7 @@ fn item_count(scene: &GameScene, index: usize) -> usize {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_with_a_database_set_files_the_knowledge_registry() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let backpack_before = squad_body(&scene);
     let items_before = item_count(&scene, backpack_before);
 
@@ -1090,9 +1052,7 @@ fn give_with_a_database_set_files_the_knowledge_registry() {
 #[test]
 fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     use crate::logic::screens::GameScreenState;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.give("database_organization", None);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -1219,9 +1179,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
 #[test]
 fn the_arrows_navigate_the_active_tab_only() {
     use crate::logic::screens::GameScreenState;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Квестовый лог наполняется триггером start_game (__sys.act), реестр — give'ом.
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -1264,9 +1222,7 @@ fn the_arrows_navigate_the_active_tab_only() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thing_give_writes_nothing_into_the_knowledge_registry() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.give("mac15c_normal", None);
     assert!(scene
         .handbook

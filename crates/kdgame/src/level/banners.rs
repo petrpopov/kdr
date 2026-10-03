@@ -137,8 +137,9 @@ pub fn place(x: f32, y: f32, text_width: i32) -> (i32, i32) {
 mod tests {
     use super::*;
 
+    /// ≙ sub_547ee0.
     #[test]
-    fn the_three_colours_of_sub_547ee0() {
+    fn the_three_banner_colours_match_the_original() {
         assert_eq!(colour(true, false), 0x0000_FF00);
         // Ветка «свой» стоит первой -- она побеждает даже там, где таблица отношений сказала бы
         // «враг». Проверяется именно порядок, а не значение.
@@ -157,9 +158,10 @@ mod tests {
         assert_eq!(place(0.0, 0.0, 0), (0, 0));
     }
 
+    /// ≙ sub_4979c0.
     /// Проекция и её собственный отказ: центр кадра, углы и то, что за камерой.
     #[test]
-    fn project_reproduces_sub_4979c0_including_its_rejections() {
+    fn banner_projection_reproduces_the_original_including_its_rejections() {
         let view = Mat4::look_to_rh(Vec3::ZERO, Vec3::X, Vec3::Z);
         let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_3, 4.0 / 3.0, 0.1, 100.0);
         let vp = proj * view;

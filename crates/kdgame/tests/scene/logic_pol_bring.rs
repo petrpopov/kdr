@@ -21,7 +21,7 @@
 //! * «нет»: предмет остаётся, квест стоит;
 //! * без предмета вопроса не бывает вовсе (порт-решение из §5 разведки).
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::death::Group;
 use kdgame::logic::pol::quest::QuestState;
@@ -37,9 +37,6 @@ use winit::keyboard::KeyCode;
 /// Уровень `h_house` с подставленной кампанией и `-possess-any`. `None`, когда файлов игры нет.
 fn level(source: &str) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::reset();
     runtime::install(PolRuntime::from_sources(vec![(
         "n5.act".to_owned(),
@@ -727,9 +724,6 @@ quest bring_case =
 #[test]
 fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     runtime::reset();
     let assets = Rc::new(Assets::new(base));
     // Настоящие .act-файлы игры, а не подставленный источник: квест crazy_mary_1 живёт

@@ -8,11 +8,9 @@ use super::*;
 /// дроп по точке "угол предмета", попадал в чужую группу-слот и отвечал
 /// «не влезает: aui_unsuitable_pack».
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 75);
@@ -84,9 +82,7 @@ fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert!(
         !scene.cursor_table.is_empty(),
         "Scripts/Interface/Cursors.txt must be read at level load"
@@ -121,9 +117,7 @@ fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     scene.frame_size = (800, 600);
@@ -233,9 +227,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_survives_the_hidden_movement_curtain() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.frame_size = (800, 600);
     scene.cursor_screen = Some((10.0, 20.0));
     scene.forms.enter_hm(
@@ -269,9 +261,7 @@ fn the_cursor_survives_the_hidden_movement_curtain() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor_hex = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
@@ -326,9 +316,7 @@ fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Боец с непустыми руками — иначе `weapon_icon` невидим и хит-тест его не отдаёт.
     let armed = scene
         .hud_state()
@@ -377,9 +365,7 @@ fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_click_does_not_close_the_say_window() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house has a squad anchor");
@@ -414,9 +400,7 @@ fn a_right_click_does_not_close_the_say_window() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house has a squad anchor");
@@ -526,9 +510,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -571,9 +553,7 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -635,9 +615,7 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
 #[test]
 fn key_i_is_the_only_key_that_opens_the_inventory() {
     use crate::logic::screens::GameScreenState;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert!(
         scene.in_game_screens.contains_key("InventoryScreen"),
         "InventoryScreen.txt must load, or `open_screen` refuses and this measures nothing"
@@ -663,9 +641,7 @@ fn key_i_is_the_only_key_that_opens_the_inventory() {
 #[test]
 fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
     use crate::logic::screens::GameScreenState;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -743,9 +719,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -805,9 +779,7 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hud_state_carries_the_selected_bodys_own_quick_access_flag() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let panel_flag = |scene: &GameScene| {
         scene
@@ -833,9 +805,7 @@ fn the_hud_state_carries_the_selected_bodys_own_quick_access_flag() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let panel = |scene: &GameScene| {
         scene
@@ -917,9 +887,7 @@ fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -972,9 +940,7 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -1037,9 +1003,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows -- see Scripts/Spawn/h_house.txt");
     };
@@ -1106,9 +1070,7 @@ fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone(
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -1145,9 +1107,7 @@ fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     assert!(
         scene.debug_consistency_violations().is_empty(),
         "на свежей h_house всё согласовано: {:?}",
@@ -1192,9 +1152,7 @@ fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows");
     };
@@ -1229,9 +1187,7 @@ fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let index = scene
         .bodies()
         .find(|(_, body)| {
@@ -1280,11 +1236,9 @@ fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
 /// Ключ выдаётся швом `debug_give_set("picklock")` -- набору `picklock = key(picklock)`
 /// из шипнутого `item_sets.txt` [ДАН].
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1351,11 +1305,9 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
 /// клик, пришедший раньше первого кадра, умирал молча: `inventory_layout` отвечал `None`.
 /// Красный ДО правки: клик по деньгам полки не зачисляет кошелёк.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_shelf_click_works_before_the_first_drawn_frame() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let _hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1384,11 +1336,9 @@ fn the_shelf_click_works_before_the_first_drawn_frame() {
 /// Шов -- НАРИСОВАННЫЙ слой: [`Self::debug_scattered_items`] строит тот же список, который
 /// уходит в рендер этим кадром, поэтому проверка мерит кадр, а не реестр.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1468,11 +1418,9 @@ fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
 /// Сегодня зелёный: половину пола волна KDR-85/86 не ломала; тест держит её красной при
 /// любой будущей правке полки.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1541,11 +1489,9 @@ fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
 /// 2652, то есть не далее ≈1.64 от бойца -- заведомо внутри 2.0. До правки фильтр
 /// «свой гекс» оставлял полку пустой.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     // Хакер -- на 2651, СОСЕДНЕМ к будущему гексу смерти 2652. НЕ телепортируем.
@@ -1621,11 +1567,9 @@ fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
 /// отсеян строгим знаком. До правки не было видно ни того, ни другого (оба -- чужие
 /// гексы для фильтра «свой гекс»).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_ground_shelf_radius_is_two_world_units_strict() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
     assert!(scene.debug_teleport_body(hacker, 2652));
     let placement = scene.body(hacker).clone();
@@ -1669,11 +1613,9 @@ fn the_ground_shelf_radius_is_two_world_units_strict() {
 /// Красный до правки: прежний фикс KDR-117 брал деньги в радиусе 2.0 от
 /// выделенного бойца (`take_ground_drop_at_cursor`) и клал их в кошелёк.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_dropped_money_leaves_it_on_the_ground() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1724,11 +1666,9 @@ fn a_click_on_dropped_money_leaves_it_on_the_ground() {
 /// **(переписано новой разведкой диза): ЛКМ по ВЕЩИ на земле тоже ничего
 /// не поднимает** — курсор `Move`, вещь лежит, курсора-предмета нет.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1780,11 +1720,9 @@ fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
 /// контрольным дропом далеко от трупа: на полке у него места нет. Красный до
 /// правки: клик по трупу не делал ничего — ни полки, ни кошелька.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1878,11 +1816,9 @@ fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
 /// штурмовика) через тот же клик по слоту `S_GROUND` открытой полки трупа —
 /// паритет с веткой ящика KDR-86.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1948,11 +1884,9 @@ fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
 /// В бою клик по трупу строит подход — отказа `gf_cant_trade` нет, полка откроется
 /// по прибытии, как вне боя.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn using_a_corpse_in_combat_builds_the_approach() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(true));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);

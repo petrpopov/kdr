@@ -8,7 +8,7 @@
 //! overrides, silent skip when the corpus is not mounted. CPU-only throughout --
 //! `GameScene::load_from_bytes` never touches a GPU.
 
-use crate::common::{corpus_available, game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::scene::{GameScene, PopulationPlacement};
 use kdgame::logic::hold;
 use kdgame::logic::movement::walking_speed;
@@ -121,10 +121,6 @@ fn placement(scene: &GameScene, index: usize) -> &PopulationPlacement {
 /// pin against the task brief's worked numbers.
 #[test]
 fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -193,10 +189,6 @@ fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
 /// stance the body is already in takes nothing and is not a change at all.
 #[test]
 fn a_real_flip_costs_seven_mp_and_a_repeat_request_costs_nothing() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -253,10 +245,6 @@ fn a_real_flip_costs_seven_mp_and_a_repeat_request_costs_nothing() {
 /// the refusal carries reason code `3`.
 #[test]
 fn a_body_that_cannot_afford_the_pose_change_stays_standing() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -319,10 +307,6 @@ fn a_body_that_cannot_afford_the_pose_change_stays_standing() {
 /// corpus fact and not a synthetic one.
 #[test]
 fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut suited = 0usize;
     for level in ["crossroad", "energy"] {
         let Some(mut scene) = load(level) else {
@@ -366,10 +350,6 @@ fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
 /// that number rather than the standing one.
 #[test]
 fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -466,10 +446,6 @@ fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
 /// route and the only difference left is the speed.
 #[test]
 fn the_same_route_takes_a_different_number_of_ticks_crouched() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let tick = Duration::from_secs_f32(1.0 / 30.0);
     let mut measured: Vec<(Stance, usize, f32)> = Vec::new();
@@ -557,10 +533,6 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
 /// reported instead of silently disarming the assertion.
 #[test]
 fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "redhot";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -639,10 +611,6 @@ fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
 /// unreachable here.
 #[test]
 fn sitting_forces_a_walk_and_running_forces_standing() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -695,10 +663,6 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
 /// docs call unreachable.
 #[test]
 fn a_gated_posture_button_writes_neither_field() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -827,10 +791,6 @@ fn a_gated_posture_button_writes_neither_field() {
 /// `KeyC` -> `toggle_selected_stance`, `KeyB` -> `toggle_selected_gait`.
 #[test]
 fn the_two_key_toggles_are_mutually_exclusive_the_way_the_buttons_are() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -877,10 +837,6 @@ fn the_two_key_toggles_are_mutually_exclusive_the_way_the_buttons_are() {
 /// which is precisely why `can_run` cannot be a load-time property of the BODY.
 #[test]
 fn mortimer_can_only_run_crouched_with_a_grenade() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let path = "Scripts/species/mortimer.txt";
     let bytes = assets
@@ -925,10 +881,6 @@ fn mortimer_can_only_run_crouched_with_a_grenade() {
 /// disagrees" is a visible measurement rather than a silently-passing test.
 #[test]
 fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut checked = 0usize;
     let mut disagreeing = 0usize;
     let mut levels: Vec<String> = std::fs::read_dir(maps_dir())
@@ -1026,10 +978,6 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
 /// moved.
 #[test]
 fn crouching_shrinks_the_highlighted_move_range() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let level = "h_house";
     let Some(mut scene) = load(level) else {
         eprintln!("skip: {level} failed to load");
@@ -1086,10 +1034,6 @@ fn crouching_shrinks_the_highlighted_move_range() {
 /// actually uses.
 #[test]
 fn can_run_over_the_corpus_counts_resolved_clips_not_spelled_names() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let assets = Assets::new(game_dir());
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let mut levels: Vec<String> = std::fs::read_dir(maps_dir())

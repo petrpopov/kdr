@@ -16,7 +16,7 @@
 //! геометрия — публичный снимок контуров сцены (тот же вызов, что кормит рендер).
 //! Сетка гексов проверяется соседним тестом: конусы слои меток не трогают.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -33,9 +33,6 @@ use winit::keyboard::KeyCode;
 /// Чистый уровень без вступительных актов — тот же приём, что у `parity_cursor_hints`.
 fn load(level: &str, seed: u32) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     runtime::install(PolRuntime::from_sources(Vec::new()));
     campaign::reset();
     kdgame::logic::squad::roster::reset();

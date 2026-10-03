@@ -13,8 +13,8 @@
 //! оконный драйвер), настоящая кнопка панели «глаз» (`HudAction::ToggleEyes`), настоящая кость из
 //! шипнутого скелета. Проверяется НАБЛЮДАЕМОЕ: куда смотрит камера относительно самого тела.
 
+use crate::common::game_dir;
 use crate::common::gpu::test_device;
-use crate::common::{corpus_available, game_dir};
 use std::rc::Rc;
 
 use kdgame::level::scene::GameScene;
@@ -81,14 +81,7 @@ fn render_frame(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queu
 /// то есть курс = `facing − 90°`.
 #[test]
 fn the_eye_view_looks_where_the_body_looks() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");
@@ -149,14 +142,7 @@ fn the_eye_view_looks_where_the_body_looks() {
 /// совпадают, ошибка перевода не видна вовсе и тест был бы зелёным при любом коде.
 #[test]
 fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR corpus not mounted");
-        return;
-    }
-    let Some((device, queue)) = test_device() else {
-        eprintln!("skip: no wgpu adapter");
-        return;
-    };
+    let (device, queue) = test_device();
     let assets = Rc::new(Assets::new(game_dir()));
     let Ok(mut scene) = GameScene::load(assets, "h_house") else {
         eprintln!("skip: h_house did not load");

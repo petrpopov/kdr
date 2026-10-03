@@ -9,7 +9,7 @@
 //! Тест идёт настоящим кадровым путём: `GameScene::debug_cursor_over_pick` — это
 //! `refresh_cursor_manager`, то есть `sub_570DA0`, а не вторая копия решения.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::cursor_manager::CursorManager;
 use kdgame::logic::cursors::CursorKind;
@@ -26,9 +26,6 @@ const FRAME: (i32, i32) = (1024, 768);
 #[test]
 fn the_cursor_over_a_closed_door_offers_use() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
@@ -66,9 +63,6 @@ fn the_cursor_over_a_closed_door_offers_use() {
 #[test]
 fn the_cursor_over_plain_ground_still_offers_move() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
@@ -117,9 +111,6 @@ fn the_cursor_over_plain_ground_still_offers_move() {
 #[test]
 fn an_open_registered_object_keeps_the_use_cursor_and_the_open_passage_stays_walkable() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
@@ -179,9 +170,6 @@ fn an_open_registered_object_keeps_the_use_cursor_and_the_open_passage_stays_wal
 #[test]
 fn a_repeat_click_on_an_open_door_shuts_it() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;
@@ -231,9 +219,6 @@ fn a_repeat_click_on_an_open_door_shuts_it() {
 #[test]
 fn a_repeat_click_on_an_open_container_reopens_the_shelf_window() {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return;
-    }
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         return;

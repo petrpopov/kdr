@@ -1295,7 +1295,7 @@ mod tests {
     /// green-by-construction test into an `unwrap` panic -- see `SkinMeshError`'s doc for why
     /// `sub_4562D0`'s zeroed accumulator makes an unbound vertex valid input, not a failure.
     #[test]
-    fn an_unbound_vertex_deforms_to_the_origin_like_sub_4562d0s_zeroed_accumulator() {
+    fn an_unbound_vertex_deforms_to_the_origin_like_the_originals_zeroed_accumulator() {
         // 2 vertices declared, only 1 bind record supplied -- vertex 1 is never targeted.
         let one_piece = piece("mat", 2, vec![]);
         let binds = vec![bind(&["bone"], 0, 0)];

@@ -12,7 +12,7 @@
 //! `Ctrl` — `on_event(UiEvent::Key)`, клик — `debug_tactical_click`, наведение —
 //! `debug_set_cursor_body`, строки — `debug_cursor_hint_lines` (тот же вызов, что делает кадр).
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 
 use kdgame::core::config::SystemConfig;
@@ -35,9 +35,6 @@ impl SoundPlayer for SilentPlayer {
 /// Чистый уровень без вступительных актов — тот же приём, что у `parity_voice_lines`.
 fn load(level: &str, seed: u32) -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
         Vec::new(),
     ));

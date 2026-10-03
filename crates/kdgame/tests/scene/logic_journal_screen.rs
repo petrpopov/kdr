@@ -10,7 +10,7 @@
 //! L1-прогона), кадровое наполнение — `debug_interface_picture_keys`, прогоняющий
 //! `interface_overlay` целиком без GPU (вместе с `sync_in_game_screens`).
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -165,10 +165,6 @@ fn journal_text(scene: &GameScene, sheet: &str, widget: &str) -> String {
 
 #[test]
 fn the_three_journal_tabs_click_and_light_where_they_are_drawn() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -197,10 +193,6 @@ fn the_three_journal_tabs_click_and_light_where_they_are_drawn() {
 
 #[test]
 fn the_database_subtabs_click_where_they_are_drawn() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     give(&mut scene, "database_organization"); // силы
     give(&mut scene, "database_06"); // вещи: оружие -> юнит outfit
@@ -256,10 +248,6 @@ fn reopening_the_journal_shows_the_news_sheet_again() {
     // не «только при непрочитанных». Прежний порт гейтил вход флагом has_unread и после
     // прочитанного пула открывал прежнюю вкладку. Статики-вкладки код 4 не трогает:
     // зажатие вкладки journal переживает закрытие, но активный ЛИСТ — новости.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -297,10 +285,6 @@ fn reopening_the_journal_shows_the_news_sheet_again() {
 /// ЗАПИСЬ, right = следующая запись**; зацикливание в пределах группы.
 #[test]
 fn journal_arrows_follow_the_original_numeric_codes() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     give(&mut scene, "database_organization");
     open_journal(&mut scene);
@@ -367,10 +351,6 @@ fn journal_arrows_follow_the_original_numeric_codes() {
 
 #[test]
 fn the_journal_opens_not_empty() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     // h_house при старте кладёт addrec-ы (__sys.act: strigger start_game) — квестовая
     // половина уже с записями; database даём набором.
@@ -392,10 +372,6 @@ fn the_quest_entry_body_shows_in_the_content_window() {
     // широкое окно `content` несёт ТЕЛО записи квеста, узкая полоса `theme_name` —
     // короткий заголовок темы. Своп давал обратное — «в квестах остались одни
     // заголовки, текст пропал».
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
 
@@ -445,10 +421,6 @@ fn leaf_through_database(scene: &mut GameScene) {
 
 #[test]
 fn the_database_indicator_lights_when_every_record_has_been_seen() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     give(&mut scene, "database_organization");
     give(&mut scene, "database_06");
@@ -487,10 +459,6 @@ fn the_database_indicator_lights_when_every_record_has_been_seen() {
 
 #[test]
 fn the_journal_indicator_lights_when_the_whole_diary_has_been_read() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -525,10 +493,6 @@ fn the_journal_indicator_lights_when_the_whole_diary_has_been_read() {
 
 #[test]
 fn the_navigation_indicator_tracks_a_new_map_until_the_tab_is_opened() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -552,10 +516,6 @@ fn the_navigation_indicator_tracks_a_new_map_until_the_tab_is_opened() {
 
 #[test]
 fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     let (x, y) = screen_widget_center(&mut scene, "navigation");
@@ -595,10 +555,6 @@ fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
 fn the_live_input_click_switches_the_journal_tab() {
     // Реальный путь мыши (CursorPosition + MouseButton через `on_event`), не шов: вкладки
     // журнала — статики, и KDR-118 правил их координатную арифметику именно на живом пути.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     press_key(&mut scene, KeyCode::KeyJ);
     assert_eq!(scene.current_screen(), Some("JournalScreen"));
@@ -653,10 +609,6 @@ fn the_news_pool_is_refilled_by_the_level_entry() {
     // «J показывает пустоту»): пул наполняется Refresh'ом наблюдателя спавнера
     // (`sub_52E960`→`sub_52EC30`, событие 1 = вход на уровень) — все строки news.txt,
     // чьи episode/phase проходят фильтр `sub_52CD60`. h_house: episode 0, phase 0.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -677,10 +629,6 @@ fn news_sheet_opens_first_and_shows_the_item() {
     // С рефрешом пула на входе (52E960) лист новостей непрочитан уже на
     // старте h_house, поэтому J открывает ЕГО; добавление debug_add_news ложится ПОВЕРХ
     // пула (push_back), как у акта add_news, и первой не является.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     press_key(&mut scene, KeyCode::KeyJ);
     run_frame(&mut scene);
@@ -702,10 +650,6 @@ fn the_news_sheet_lives_at_its_authored_place_inside_the_journal() {
     // журнала, раскладка не центрирует его в окне устройства. Бывшее центрирование
     // уводило лист с авторского места (140,81) на центр окна: текст новости вставал
     // справа-внизу поверх игры, внутри рамки журнала оставалась пустота.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -721,10 +665,6 @@ fn the_news_sheet_lives_at_its_authored_place_inside_the_journal() {
 
 #[test]
 fn repeat_click_on_the_active_tab_returns_to_news() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     press_key(&mut scene, KeyCode::KeyJ);
     run_frame(&mut scene);
@@ -749,10 +689,6 @@ fn news_arrows_switch_channels_and_entries() {
     // Пул после рефреша входа упорядочен как news.txt: RT16, затем UG,
     // затем PNC; от первой записи RT16 (news_02_rt) каналы листаются теми же кодами
     // 58EAF0, что и раньше.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     press_key(&mut scene, KeyCode::KeyJ);
     run_frame(&mut scene);
@@ -792,10 +728,6 @@ fn the_journal_editor_widgets_are_hidden_so_clicks_reach_the_text() {
     // `ok`/`cancel` при создании журнала; до правки `content_edit` (тот же регион, что у
     // `content`, позже по таблице) крал hit_test — «табы/текст не кликаются» и «первые
     // слова закрыты» (проба docs/audit/probes/2026-09-19-journal-probe.rs).
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let scene = load_h_house();
     for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
         assert_eq!(
@@ -816,10 +748,6 @@ fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
     // (N-1, разведдок §3): `sub_472560` кладёт картинку текущей новости
     // `pictures/interface/JournalScreen/News/<image>.tga` в `image_place` (виджет без
     // картинок в NewsSheet.txt), центрируя по фактическому размеру.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     let pictures = run_frame(&mut scene);
@@ -870,10 +798,6 @@ fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
     // `newtheme` → `sub_470CF0(...,0)` — показывается `theme_edit`, спрячутся
     // `theme_name`/`content`, появляются `ok`/`cancel`; принятие (команда 5) добавляет
     // тему с parent=0 и ВЫБИРАЕТ её (`sub_593180`+`sub_5910A0`).
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let themes_before = scene
@@ -942,10 +866,6 @@ fn newentry_adds_an_entry_under_the_selected_theme() {
     // Команда 6: запись с parent = id ВЫБРАННОЙ темы, выбранной становится
     // новая запись: её текст — в широком окне `content` (раскладка KDR-82,
     // восстановлена живым прогоном 2026-09-21), счётчик записи растёт.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
@@ -992,10 +912,6 @@ fn user_records_are_born_read_unlike_script_records() {
     // Стековая запись пользователя несёт flag = 0 (`sub_58ED90` команды 5/6:
     // `v31 = 0`/`v36 = 0`), сценарный addrec пишет единицу — по биту живёт
     // `journal_update`. Отдельных «защит» у сценарных записей нет: флаг и вопрос.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     // Сценарные записи h_house: flag = 1 (SCRIPT_FLAG).
     let script_records = scene
@@ -1032,10 +948,6 @@ fn user_records_are_born_read_unlike_script_records() {
 fn esc_cancels_the_editor_and_keeps_the_journal_open() {
     // `sub_471CC0`: Esc из открытого редактора отменяет РЕДАКТОР
     // (`sub_470830(...,1)`, без команды 5), а не журнал.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let themes_before = scene
@@ -1074,10 +986,6 @@ fn j_types_into_the_editor_instead_of_working_as_a_command() {
     // журнал не перезакрывается и не перещёлкивается. Живой путь одной буквы — ДВА
     // события: `Key{KeyJ}` (семантика клавиши) и `Text{"j"}` (её символ);
     // клавиша команду журнала не запускает, символ печатается.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
@@ -1108,10 +1016,6 @@ fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
     // кириллица, а не только EN-метки клавиш. Приёмка ТЗ: newtheme → Text("Привет") →
     // буфер содержит «Привет» → команда 5 (ok) → тема называется «Привет». Плюс
     // латиница и цифры по тому же каналу (и забой по ним).
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let themes_before = scene
@@ -1180,10 +1084,6 @@ fn text_event_ignores_control_characters_and_stays_behind_key() {
     // `KeyEvent.text` несёт и управляющие символы ("\r" Enter,
     // "\x7f" забой, "\x1b" Esc) — их семантика живёт в `UiEvent::Key`, текстовый
     // канал их в буфер не пишет (иначе Enter/Esc/Backspace сработали бы дважды).
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let records_before = scene.debug_journal_records().len();
@@ -1228,10 +1128,6 @@ fn deleting_an_entry_asks_first_y_answers_no_keeps() {
     // Команды 1/3: удаление идёт ТОЛЬКО через вопрос
     // `jf_can_erase_entry` (`sub_550A90` → модальный QuestionBox); «нет» оставляет
     // запись, «да» удаляет и показывает соседнюю.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
@@ -1293,10 +1189,6 @@ fn an_unknown_key_leaves_the_erase_question_up_until_n_answers() {
     // «Первое закрывается любой клавишей» — баг: насос снимал бокс даже при
     // `Answer::Pending`. Контракт `sub_477370`:Esc и всякая незнакомая клавиша бокс
     // держат; отвечает только Y/N.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
@@ -1325,10 +1217,6 @@ fn answering_no_leaves_theme_name_and_content_intact() {
     // «После закрытия текст журнала исчезает даже при НЕТ» — вторая половина бага:
     // «нет» при удалении ЗАПИСИ не трогает ни заголовок темы, ни текст (`sub_58ED90`
     // при отказе просто не зовёт слот удаления). Пинятся все три строки кадрового sync.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let entry_before = journal_text(&scene, "JournalSheet", "entry_number");
@@ -1363,10 +1251,6 @@ fn deltheme_closes_the_editor_so_the_question_stands_alone() {
     // редакторе (после newtheme) поднимал вопрос, не закрыв редактор. ≙ `sub_58ED90`
     // /`sub_472AC0`: у оригинала редактор и вопрос не сосуществуют — вопросу
     // предшествует закрытие редактора, и показ-виджеты возвращаются.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
 
@@ -1407,10 +1291,6 @@ fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
     // движения мыши, доходит до кнопки. Живой путь: позиция + кнопки через
     // `on_event`, без швов. До фикса позиция съедалась, `cursor_screen` оставался
     // пустым, и клик глотался целиком.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
@@ -1462,10 +1342,6 @@ fn the_citymap_switch_shows_the_episode_map_with_known_levels() {
     // `sub_472980(1)`: citymap — заголовок ЭПИЗОДА (`str_res js_episode0`)
     // и карта эпизода `MapEpisode1`; TD-J04a `sub_4728C0`: рисуются ИЗВЕСТНЫЕ уровни,
     // текущий — подсвеченной картинкой `_s`. localmap возвращает как было.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     let (x, y) = screen_widget_center(&mut scene, "navigation");
@@ -1525,10 +1401,6 @@ fn the_citymap_switch_shows_the_episode_map_with_known_levels() {
 fn clicking_the_lit_mode_button_unlights_it_and_clears_the_map() {
     // `sub_471BB0` case 3: клик по УЖЕ зажатой кнопке режима снимает зажатие и
     // контроллер НЕ вызывает — карта гаснет, пока не выбран режим снова.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     let (x, y) = screen_widget_center(&mut scene, "navigation");
@@ -1559,10 +1431,6 @@ fn a_flag_click_opens_the_modal_description_and_esc_closes_it() {
     // модальный `FlagDescScreen` на `journal + (238, 124)`; `sub_45EE50` — описание в
     // `content` и картинка места `Levels/Places/<image>.tga` в `image_place`;
     // `sub_45F7E0`: Esc закрывает (и журнал не трогает).
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     let (x, y) = screen_widget_center(&mut scene, "navigation");
@@ -1624,10 +1492,6 @@ fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
     // `sub_471D80`→`sub_470080`: подсказка строится по иерархии ключей
     // HotLine.txt. Стрелка `up` на листе новостей — «Предыдущий канал», на листе
     // дневника — «Предыдущая тема» (контекст меняет АКТИВНЫЙ лист, `sub_470610`).
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -1678,10 +1542,6 @@ fn the_update_line_is_dead_while_unread_and_navigates_the_news_when_read() {
     // включённости (`sub_470010` взводит его ПО НЕПРОЧИТАННОСТИ) и шлёт слот 2
     // АКТИВНОГО листа с индексом кнопки. Для NewsSheet слот 2 = `58EAF0`:
     // journal_update (индекс 1) — предыдущий канал.
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: корпус игры не смонтирован");
-        return;
-    }
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);

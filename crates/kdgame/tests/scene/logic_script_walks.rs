@@ -22,7 +22,7 @@
 //! (а) оба заказа принимаются; (б) обе ходьбы идут ОДНОВРЕМЕННО (два живых ходока в
 //! один кадр, оба тела сместились со старта до финиша первого); (в) обе доезжают.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -77,10 +77,6 @@ fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
 /// первый.
 #[test]
 fn two_overlapping_script_walks_run_in_parallel_and_both_arrive() {
-    if !corpus_available(&game_dir()) {
-        eprintln!("skip: KDR game dir unavailable");
-        return;
-    }
     let mut scene = load_h_house();
     let first = body_by_name(&scene, "bartolomiu");
     let second = body_by_name(&scene, "controller");

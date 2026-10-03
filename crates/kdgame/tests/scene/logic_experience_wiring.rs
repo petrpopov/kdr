@@ -10,7 +10,7 @@
 //! (сторона enemy), без вступительных актов. Данные строк: `controller` — `experience 32`,
 //! `fibre 0.7`, `morale 80`; `player` — `base_levelup 0`, `levelup_rise 8`.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::experience::Experience;
 use kdgame::logic::experience::LevelThresholds;
@@ -41,9 +41,6 @@ impl ExperienceState {
 /// Чистый `h_sandbox`: `player` и `controller`, без вступительных актов.
 fn h_sandbox() -> Option<GameScene> {
     let base = game_dir();
-    if !corpus_available(&base) {
-        return None;
-    }
     kdgame::logic::campaign::reset();
     kdgame::logic::pol::runtime::reset();
     kdgame::logic::squad::roster::reset();

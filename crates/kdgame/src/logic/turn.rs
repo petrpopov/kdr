@@ -339,8 +339,9 @@ mod tests {
 
     // Side / side_of_team
 
+    /// ≙ sub_557150.
     #[test]
-    fn side_codes_match_sub_557150s_own_literals() {
+    fn side_codes_match_the_originals_own_literals() {
         assert_eq!(Side::Player.code(), 4);
         assert_eq!(Side::Enemy.code(), 2);
         assert_eq!(Side::Civilian.code(), 8);

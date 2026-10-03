@@ -26,7 +26,7 @@
 //! `mac15c_normal eagle6_normal`, метка `p_p` → подкоманда `police`, враг `player`).
 //! CPU-only; молча пропускается без корпуса.
 
-use crate::common::{corpus_available, game_dir};
+use crate::common::game_dir;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -45,9 +45,6 @@ use kdgame::shell::Assets;
 const TICK: Duration = Duration::from_millis(1000 / 30);
 
 fn load() -> Option<GameScene> {
-    if !corpus_available(&game_dir()) {
-        return None;
-    }
     let base = game_dir();
     runtime::install(PolRuntime::from_sources(Vec::new()));
     kdgame::logic::campaign::reset();

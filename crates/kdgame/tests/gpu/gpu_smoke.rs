@@ -9,7 +9,7 @@ use kdgame::level::grid_pass::GridOverlayLayers;
 use kdgame::level::particles::ParticleSystem;
 use kdgame::level::shader::{BlendFactor, BlendMode, CullMode, MaterialState, UnmodeledDirectives};
 use skin_ui::scene::GpuFrame;
-use std::sync::{Arc, Once};
+use std::sync::Arc;
 use vis::algebra::{Matrix3, Point2, Point3, Vector3};
 use vis_mesh::geometry::Obb3;
 use vis_mesh::RenderPiece;
@@ -257,10 +257,7 @@ fn missing_uv_channel_falls_back_to_zeroed_coordinates() {
 
 #[test]
 fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let prepared = fixture();
     let camera = test_camera(&prepared.bounds);
     device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -310,12 +307,7 @@ fn gpu_renderer_renders_offscreen_and_recreates_only_size_or_format_resources() 
     );
 }
 
-fn skip_no_adapter() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| eprintln!("gpu_smoke skipped: no compatible wgpu adapter/device"));
-}
-
-fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+fn test_device() -> (wgpu::Device, wgpu::Queue) {
     pollster::block_on(async {
         let instance = wgpu::Instance::default();
         let adapter = instance
@@ -345,6 +337,7 @@ fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
             .await
             .ok()
     })
+    .expect("нет адаптера wgpu (даже запасного): GPU-тесты требуют устройства")
 }
 
 fn offscreen(
@@ -511,10 +504,7 @@ fn render_frames(
 
 #[test]
 fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let piece = |name: &str, y: f32| RenderPiece {
         name: name.into(),
         positions: vec![
@@ -606,10 +596,7 @@ fn nearer_triangle_hides_farther_triangle_and_format_rebuilds_only_pipeline() {
 
 #[test]
 fn ground_only_visibility_hides_the_numbered_upper_floor_and_reveals_what_is_behind_it() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let piece = |name: &str, y: f32| RenderPiece {
         name: name.into(),
         positions: vec![
@@ -698,10 +685,7 @@ fn ground_only_visibility_hides_the_numbered_upper_floor_and_reveals_what_is_beh
 
 #[test]
 fn ground_only_visibility_never_hides_unassigned_draws() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let piece = |name: &str, x: f32| RenderPiece {
         name: name.into(),
         positions: vec![
@@ -888,10 +872,7 @@ fn prepared_material_keys_deduplicate_and_reject_nonfinite_transform_or_zero_tex
 
 #[test]
 fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let piece = RenderPiece {
         name: "four-corner quad".into(),
         // Bottom-left, bottom-right, top-left, top-right in the Z-up world.
@@ -1063,10 +1044,7 @@ fn gradient_texture(width: usize, height: usize) -> DecodedTexture {
 
 #[test]
 fn generated_and_single_level_textures_both_render_without_wgpu_validation_errors() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let bounds = Obb3::aabb([0.0; 3], [1.0; 3]);
     let camera = test_camera(&bounds);
     for (width, height) in [(16usize, 8usize), (5, 3)] {
@@ -1120,10 +1098,7 @@ fn generated_and_single_level_textures_both_render_without_wgpu_validation_error
 
 #[test]
 fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_validation_errors() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     // 4x4 base + a shipped 2x2 and 1x1 level (M2.7 item 2's "prefer the shipped mips over
     // generated ones where they exist"): `create_texture`/`mip_upload_levels` must upload THESE
     // three levels, not a hand-generated chain, when `shipped_mips` is non-empty.
@@ -1194,10 +1169,7 @@ fn a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicke
     // error scope, matching the real `GameScene::render` -> `GpuLevel::create` production path, so
     // an unbounded count here previously reached wgpu's default uncaptured-error handler and
     // PANICKED THE PROCESS on this untrusted shipped-data path.
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
         .unwrap()
         .with_shipped_mips(vec![
@@ -1275,10 +1247,7 @@ fn assert_window_contains(
 
 #[test]
 fn gpu_level_rejects_same_length_prepared_resource_mutations() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let prepared = two_texture_fixture();
     let camera = test_camera(&prepared.bounds);
     device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -1640,10 +1609,7 @@ fn a_level_without_an_atlas_has_no_lightmap_texture() {
 
 #[test]
 fn offscreen_multiply_is_base_times_light_times_two() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     // Deliberately mid-range values so the 2x overbright neither saturates nor rounds to zero:
     // 0.5 base x 0.25 light x 2 = 0.25.
     let base = [128, 64, 32, 255];
@@ -1737,10 +1703,7 @@ fn offscreen_multiply_is_base_times_light_times_two() {
 #[test]
 fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided(
 ) {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let white = DecodedTexture::new(1, 1, vec![255, 255, 255, 255]).unwrap();
     let cull_back_state = MaterialState {
         cull: CullMode::Back,
@@ -1985,10 +1948,7 @@ fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
 /// by eye does not catch.
 #[test]
 fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let with_fire = fixture_with_fire(None);
     let without_fire = fixture();
     let camera = test_camera(&with_fire.bounds);
@@ -2089,10 +2049,7 @@ fn brightness_difference(lit: &[[u8; 4]], unlit: &[[u8; 4]]) -> (usize, usize) {
 /// this frame would be the lit one from the test above.
 #[test]
 fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let discarded = fixture_with_fire(Some(1.0));
     let drawn = fixture_with_fire(None);
     let without_fire = fixture();
@@ -2136,10 +2093,7 @@ fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
 /// RESOLVE, not that a device accepts the pipelines/buffers built from them.
 #[test]
 fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let texture = DecodedTexture::new(2, 2, vec![255; 16]).unwrap();
     let prepared = fixture()
         .with_grid_materials(GridMaterials {
@@ -2202,10 +2156,7 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
 fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_errors() {
     use kdgame::level::grid_pass::ContourStroke;
 
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let texture = DecodedTexture::new(2, 2, vec![255; 16]).unwrap();
     let prepared = fixture()
         .with_grid_materials(GridMaterials {
@@ -2283,10 +2234,7 @@ fn the_interface_overlay_lands_on_the_frame_after_the_present_blit() {
     use kdgame::logic::screens::apply_anchors;
     use kdgame::model::font::{Font, BLOCK_LEN, GLYPHS, MAGIC};
 
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     // A one-glyph font: every code points at the same solid 8x8 block, so any character draws.
     let font = {
         let mut bytes = Vec::new();
@@ -2424,10 +2372,7 @@ label\ttext\t0,0,64,8\t\t\tsolid\t16777215\txxxxxxxx\tleft|top\r\n";
 /// which no shade of the fixture's own dark-navy clear can pass.
 #[test]
 fn the_curtain_clears_the_whole_frame_to_black() {
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let prepared = fixture();
     let camera = test_camera(&prepared.bounds);
     let (width, height) = (64u32, 64u32);
@@ -2493,10 +2438,7 @@ fn a_cyan_texel_is_not_drawn_at_all() {
     use kdgame::level::ui::{UiBlend, UiFrame, UiQuad, UiTexture};
     use std::sync::Arc;
 
-    let Some((device, queue)) = test_device() else {
-        skip_no_adapter();
-        return;
-    };
+    let (device, queue) = test_device();
     let prepared = fixture();
     let camera = test_camera(&prepared.bounds);
     let (width, height) = (64u32, 64u32);

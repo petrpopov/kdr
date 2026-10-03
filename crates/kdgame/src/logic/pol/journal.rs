@@ -1027,6 +1027,11 @@ mod tests {
     fn the_hash_wraps_instead_of_overflowing() {
         // 32-bit `lea`/`add` wrap; a key long enough to overflow is legal input.
         let long = vec![b'z'; 64];
-        let _ = key_hash(&long);
+        // Независимый счёт: `h = 5*h + c` по модулю 2^32, без единой операции, способной
+        // переполниться в debug-сборке.
+        let expected = (0..64).fold(0u32, |hash, _| {
+            hash.wrapping_mul(5).wrapping_add(b'z'.into())
+        });
+        assert_eq!(key_hash(&long), expected);
     }
 }

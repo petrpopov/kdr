@@ -9,9 +9,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor_hex = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
@@ -62,9 +60,7 @@ fn selecting_a_body_moves_the_overlay_anchor_to_its_own_hex() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_front_layer_is_withheld_out_of_combat_and_drawn_in_combat() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor_hex = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
@@ -115,7 +111,7 @@ fn the_front_layer_is_withheld_out_of_combat_and_drawn_in_combat() {
 /// дальше всех от центра своей четверти занята, поэтому берётся ближайшая к её середине с
 /// маршрутом подлиннее.
 #[test]
-#[ignore]
+#[ignore = "прибор: пересъём H_HOUSE_HEX_POINTS, гоняется руками"]
 fn sweep_h_house_hex_points() {
     let Some(mut scene) = h_house_with_a_mouse() else {
         return;
@@ -257,9 +253,7 @@ fn dropping_the_selection_leaves_no_grey_route_behind() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     scene.set_path_preview(true);
     let grid = scene.grid.clone().expect("h_house ships a grid");
     let default_layers = scene.grid_overlay_layers();
@@ -296,9 +290,7 @@ fn debug_set_cursor_hex_routes_the_path_and_none_restores_the_farthest_fallback(
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placeholder() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let movement = scene
         .overlay_anchor_movement()
         .cloned()
@@ -361,9 +353,7 @@ fn front_grid_budget_uses_the_anchor_bodys_real_movement_not_the_fixed_placehold
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // The preview is only used here to NAME a reachable hex to price; the price itself
     // (`cursor_route_cost`) does not depend on the option at all.
     scene.set_path_preview(true);
@@ -408,9 +398,7 @@ fn cursor_route_cost_matches_the_movepoints_formula_for_a_reachable_hex() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cursor_route_cost_is_none_with_no_cursor_target() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let _ = scene.grid_overlay_layers();
     scene.debug_set_cursor_hex(None);
     assert_eq!(scene.cursor_route_cost(), None);

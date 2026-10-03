@@ -15,9 +15,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_number_row_only_selects_squad_members_with_or_without_shift() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -60,9 +58,7 @@ fn the_number_row_only_selects_squad_members_with_or_without_shift() {
 fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
     kdr44_reset();
     install_triggerless_campaign();
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .bodies()
         .find_map(|(number, placement)| (placement.team == "player").then_some(number))
@@ -122,7 +118,7 @@ fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
 /// 4. **вся подкоманда**: любой другой солдат той же подкоманды теперь враг player-стороне
 ///    ([`Self::is_hostile_to_player`] ≙ `sub_576130`), bar_guard'ы при своём.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты freezone), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
     let Some(mut scene) = kdr112_reach_freezone() else {
         return;
@@ -222,9 +218,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_body_the_camera_looks_out_of_drops_out_of_the_cursor_ray() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let squad: Vec<usize> = scene
         .player_squad_people()
         .map(|(number, _)| number)
@@ -256,9 +250,7 @@ fn the_body_the_camera_looks_out_of_drops_out_of_the_cursor_ray() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house has a squad anchor");
@@ -327,9 +319,7 @@ fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house has a squad anchor");
@@ -405,9 +395,7 @@ fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_click_turns_the_selected_body_toward_the_point() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -495,9 +483,7 @@ fn a_shift_click_turns_the_selected_body_toward_the_point() {
 fn a_disappeared_body_is_really_gone_and_was_never_dead() {
     use crate::logic::pol::world::ScriptWorld;
 
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let drops_before = scene.debug_world_drops().len();
     let (victim, sys_name) = scene
         .bodies()
@@ -601,9 +587,7 @@ fn a_disappeared_body_is_really_gone_and_was_never_dead() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
-    let Some(scene) = real_h_house() else {
-        return;
-    };
+    let scene = real_h_house();
     let grid_len = scene
         .grid
         .as_ref()
@@ -641,11 +625,9 @@ fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
 /// those belong to `spawnz(armored_vechicle)` in `first_scene_act` and a level load never seats
 /// them (`load_population`'s own doc), so at phase 0 that map holds nothing but `tiny` drones.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
-    let Some(scene) = real_level("prison") else {
-        return;
-    };
+    let scene = real_level("prison");
     let grid = scene.grid.as_ref().expect("prison ships a grid");
     let occupancy = scene.occupancy_by_hex();
     let mut saw_a_ringed_body = false;
@@ -677,9 +659,7 @@ fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -715,9 +695,7 @@ fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itsel
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_walking_body_freezes_only_its_own_node() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let mut enemies: Vec<usize> = scene
         .bodies()
         .filter(|(_, placement)| turn::side_of_team(&placement.team) == Some(turn::Side::Enemy))
@@ -754,9 +732,7 @@ fn a_walking_body_freezes_only_its_own_node() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_shot_passes_through_bodies_on_the_line() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let shooter = scene
         .bodies()
         .find(|(_, placement)| {
@@ -806,9 +782,7 @@ fn a_player_shot_passes_through_bodies_on_the_line() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // ⚠️ Уровень входится с УЖЕ выделенным первым бойцом (`select_on_level_entry` ≙
     // `sub_56EA70`), поэтому «пусто» проверяется явным снятием, а не на свежей сцене.
     scene.selected = None;
@@ -892,9 +866,7 @@ fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -974,9 +946,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn visible_bodies_resolves_for_a_real_squad_member() {
-    let Some(scene) = real_h_house() else {
-        return;
-    };
+    let scene = real_h_house();
     let index = scene
         .bodies()
         .find(|(_, placement)| placement.team == squad::PLAYER_TEAM)
@@ -997,9 +967,7 @@ fn visible_bodies_resolves_for_a_real_squad_member() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
-    let Some(scene) = real_h_house() else {
-        return;
-    };
+    let scene = real_h_house();
     let (seed, name) = a_subteam_of(&scene);
     let group = scene.subteam_walk(&name);
     assert!(group.contains(&seed), "само тело группы обход потерял");
@@ -1037,9 +1005,7 @@ fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (seed, name) = a_subteam_of(&scene);
     let original = scene
         .entities
@@ -1064,9 +1030,7 @@ fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_group_answers_when_one_member_spots_the_enemy() {
-    let Some(from) = real_h_house() else {
-        return;
-    };
+    let from = real_h_house();
     let mut scene = GameScene::load_arriving(
         Rc::new(Assets::new(game_dir())),
         "police_dept",
@@ -1148,9 +1112,7 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_group_answer_filters_out_everybody_nobody_is_hostile_to() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Два тела, которые ВИДЯТ друг друга, получают ОДНУ (выдуманную для проверки) фракцию,
     // ни с кем не враждебную: видимость есть, враждебности нет -- группа молчит.
     let pair: [usize; 2] = {
@@ -1225,9 +1187,7 @@ fn hovering_an_unowned_vehicle_with_a_selected_squad_member_offers_the_shipment_
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_is_selected_by_its_word_side_not_its_spawn_row() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let vehicle = a_vehicle_of(&scene).expect("h_house places patrol_drone");
     // Строка расстановки остаётся «enemy» (второй хозяин стороны), слово — сторона отряда.
     scene.body_mut(vehicle).is_tech = true;

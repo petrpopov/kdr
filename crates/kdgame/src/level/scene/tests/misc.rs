@@ -113,11 +113,9 @@ fn a_rank_refusal(scene: &GameScene) -> bool {
 /// ⛔ КРАСНЕЕТ на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил
 /// бы отказ `no_rank`, хотя тело `player` в отряде рангом `999` покупку разрешает.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let mut squad: Vec<usize> = scene
         .bodies()
         .filter(|(_, placement)| placement.section == Section::People)
@@ -153,11 +151,9 @@ fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
 ///
 /// ⛔ КРАСНЕЕТ на прежней реализации: ранг выделенного (`-1000`) дал бы отказ.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let chosen = scene
         .bodies()
         .find(|(_, placement)| placement.section == Section::People)
@@ -183,11 +179,9 @@ fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
 /// W1 ≙ `sub_5888C0`: отказ покупки по деньгам играет cue 26 (`logic_denied` →
 /// `interface/j_update`) вместе с сообщением `no_money`.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_money_refusal_sounds_logic_denied() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let buyer = scene
         .bodies()
         .find(|(_, placement)| placement.section == Section::People)
@@ -215,11 +209,9 @@ fn a_money_refusal_sounds_logic_denied() {
 /// `interface/sell`); пустой прилавок — тишина (его `trade_sell` отработал ранним
 /// выходом, как «if the area was not empty» оригинала).
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     let buyer = scene
         .bodies()
         .find(|(_, placement)| placement.section == Section::People)
@@ -322,9 +314,7 @@ fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового
     // набора записей), поэтому её роль исполняет настоящий patroller с настоящим стволом,
     // поставленный на её гекс 2567 — комната с ОДНОЙ дверью ([ДАН Spawn/h_house.txt: loris
@@ -396,9 +386,7 @@ fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let frame = |scene: &mut GameScene| {
@@ -530,9 +518,7 @@ fn the_rear_flag_runs_muzzle_to_aim_in_degrees_and_on_a_unit_direction() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let (_, name) = a_subteam_of(&scene);
     let group = scene.subteam_walk(&name);
     assert!(!group.is_empty());
@@ -574,9 +560,7 @@ fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
-    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(ASSAULT_LEVEL);
     // `R4a1`: номер тела — это номер слота реестра, а первый выдаваемый слот — `1`
     // (`[ДИЗ 0x516EB7: mov eax, 1]`). Прежде здесь стоял `0`.
     let shooter = 1_usize;
@@ -629,9 +613,7 @@ fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
-    let Some(mut scene) = real_level(ASSAULT_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(ASSAULT_LEVEL);
     // The body with the most same-side neighbours nearby, so the broadcast has an audience.
     let side_of = |scene: &GameScene, body: usize| turn::side_of_team(&scene.body(body).team);
     let speaker = scene
@@ -700,9 +682,7 @@ fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dashed_effect_column_plays_nothing_through_the_scene() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     scene.play_body_hit_effect("-", [10.0, 10.0, 1.0], [11.0, 10.0, 1.0]);
     scene.play_body_hit_effect("", [10.0, 10.0, 1.0], [11.0, 10.0, 1.0]);
     scene.play_tracer_effect("-", [0.0; 3], [1.0; 3]);
@@ -712,9 +692,7 @@ fn a_dashed_effect_column_plays_nothing_through_the_scene() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let before = scene
         .body(fighter)
@@ -758,9 +736,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     scene.debug_set_body_health(fighter, 3);
     let enemy = scene
@@ -803,9 +779,7 @@ fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     assert_eq!(
         scene.debug_cheat_squad_health(CHEAT_HP),
         scene
@@ -825,9 +799,7 @@ fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let native = scene
         .body(fighter)
@@ -893,9 +865,7 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let backpack = |scene: &GameScene| {
         scene
@@ -961,9 +931,7 @@ fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_items_key_creates_a_template_when_the_file_is_absent() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let backpack_count = |scene: &GameScene| {
         scene
@@ -1003,9 +971,7 @@ fn the_items_key_creates_a_template_when_the_file_is_absent() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cheat_keys_are_dead_while_a_screen_is_open() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -1041,9 +1007,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cheat_keys_are_dead_while_the_journal_is_open() {
-    let Some(mut scene) = real_level("h_sandbox") else {
-        return;
-    };
+    let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -1085,11 +1049,9 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
 /// Красный ДО правки: иконки `equipment/money` в нарисованном кадре нет, клик по полке
 /// нечем попасть, кошелёк не растёт.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let _hacker = a_player_hacker_at_the_atm(&mut scene, 61);
@@ -1151,11 +1113,9 @@ fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
 /// деньги на курсор, а деньги (kind 64) не ходят на курсоре нигде: полка ящика
 /// и полка трупа платят в кошелёк (`sub_52C360`) — пол замыкает тройку.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_plain_ground_shelf_money_pays_into_the_purse() {
-    let Some(mut scene) = real_level("china_town") else {
-        return;
-    };
+    let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);

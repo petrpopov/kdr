@@ -1315,7 +1315,7 @@ const SHIPPED_CAMERA_TXT: &str =
 
 /// Дефолты — зашитые в `sub_4B12D0` слова: 0.1 / 1.0 / 420 (КДР-файл перекрывает far до 600).
 #[test]
-fn the_sub_4b12d0_defaults_are_0_1_1_0_and_420() {
+fn the_camera_defaults_are_0_1_1_0_and_420() {
     assert_eq!(ClipPlanes::DEFAULTS.near_person.to_bits(), 0x3DCCCCCD); // 0.1
     assert_eq!(ClipPlanes::DEFAULTS.near_free.to_bits(), 0x3F800000); // 1.0
     assert_eq!(ClipPlanes::DEFAULTS.far.to_bits(), 0x43D20000); // 420.0

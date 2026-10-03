@@ -15,7 +15,7 @@
 //! metadata out of the corpus, rather than a fourth private copy of the same code.
 
 use crate::common::shipped_corpus;
-use crate::common::{corpus_available, game_dir, maps_dir};
+use crate::common::{game_dir, maps_dir};
 use kdgame::level::grid_pass::{build_hex_layer, UV_SCALE};
 use kdgame::shell::Assets;
 use shipped_corpus::{grids, SHIPPED_GRIDS};
@@ -109,13 +109,6 @@ fn an_empty_selection_from_a_real_grid_still_builds_empty_buffers() {
 /// gap. `GpuLevel`/`wgpu` are not needed at all: material resolution is CPU-only.
 #[test]
 fn h_house_resolves_all_four_grid_overlay_materials() {
-    if !corpus_available(&game_dir()) {
-        eprintln!(
-            "skip: KDR game corpus unavailable ({})",
-            game_dir().display()
-        );
-        return;
-    }
     let assets = Rc::new(Assets::new(game_dir()));
     let bytes = std::fs::read(maps_dir().join("h_house.mllev")).expect("read h_house.mllev");
     let scene =

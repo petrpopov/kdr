@@ -7,9 +7,7 @@ use super::*;
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_levelup_sounds_levelup_and_a_flat_give_stays_silent() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let player = scene
         .bodies()
         .find(|(_, placement)| placement.experience.is_some())
@@ -48,11 +46,9 @@ fn a_levelup_sounds_levelup_and_a_flat_give_stays_silent() {
 /// у Джоба они пусты, и первая половина краснеет (`Freehands`); разрешить класс, оставив
 /// проп кадровому диффу без общего источника, — краснеет вторая.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты china_town), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
-    let Some(mut china) = real_level("china_town") else {
-        return;
-    };
+    let mut china = real_level("china_town");
     crate::logic::squad::roster::reset();
     crate::logic::squad::roster::with(|roster| {
         assert!(roster.allow("job"), "job is admitted by the roster");
@@ -133,9 +129,7 @@ fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_running_squad_member_is_still_running_after_the_level_transition() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -203,9 +197,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -272,9 +264,7 @@ fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
 
     let any = carried::class::ANY;
@@ -323,9 +313,7 @@ fn the_active_item_comes_from_the_hands_or_from_the_quick_access_cursor() {
 #[test]
 fn the_active_item_is_filtered_by_the_class_mask() {
     use crate::logic::carried::class;
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
 
     // Hands: a weapon. The weapon mask finds it; the medikit mask does not.
@@ -377,9 +365,7 @@ fn the_active_item_is_filtered_by_the_class_mask() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -434,9 +420,7 @@ fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -484,9 +468,7 @@ fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -537,9 +519,7 @@ fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -596,11 +576,9 @@ fn the_backpack_hud_button_seats_the_cursor_through_a_pixel_of_tremor() {
 /// on an empty-phase row that a level load never seats — see
 /// [`the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item`]'s own doc.)
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_prop_in_the_hand_follows_the_active_item() {
-    let Some(mut scene) = real_level("prison") else {
-        return;
-    };
+    let mut scene = real_level("prison");
     // Somebody carrying a prop-bearing item in the hands AND a different one elsewhere --
     // `prison`'s `police` rows hold a gun and pack a `shock_grenade`/`electric_grenade`.
     let (body, hands_kind, other_slot, other_kind) = scene
@@ -679,11 +657,9 @@ fn the_prop_in_the_hand_follows_the_active_item() {
 /// [`GameScene::active_prop_kind`] проверялась и раньше, а вот путь до неё — нет: карта
 /// «слот → вид» строилась один раз на загрузке, и переложенный предмет из неё выпадал.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
-    let Some(mut scene) = real_level("prison") else {
-        return;
-    };
+    let mut scene = real_level("prison");
     let (body, hands_kind, other_slot, other_kind) = scene
         .body_numbers()
         .find_map(|index| {
@@ -758,11 +734,9 @@ fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
 /// rows that only `spawnz` may place (`load_population`'s own doc). `prison` seats seven police
 /// bodies at phase 0 carrying a gun in the hands AND grenades in a knee slot.
 #[test]
-#[ignore = "владелец 29.09: тяжёлый тест (полная загрузка карты prison), выведен из дефолтных прогонов; запускать явно --ignored"]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
-    let Some(scene) = real_level("prison") else {
-        return;
-    };
+    let scene = real_level("prison");
     let with_props = scene
         .body_numbers()
         .filter(|&index| !prop_slots(&scene, index).is_empty())
@@ -803,9 +777,7 @@ fn the_loader_resolves_a_prop_skin_for_every_carried_hand_holdable_item() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let hands = 3;
     let put = |scene: &mut GameScene, item: carried::Carried| {
@@ -864,9 +836,7 @@ fn the_throwing_mask_takes_a_camera_and_a_shield_too() {
 fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
     use crate::logic::pol::world::ScriptWorld;
 
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // ≙ `PoL::HeroAct` `0x5D11E0`: пускает в отряд только тех, кого объявили допущенными.
     crate::logic::squad::roster::with(|roster| {
         roster.allow("bartolomiu");
@@ -975,9 +945,7 @@ fn a_walk_outlives_the_selection_and_the_layer_goes_dark_when_the_walk_does() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let Some(index) = start_a_long_watched_walk(&mut scene) else {
         eprintln!("skip: h_house offered no walkable body/route");
         return;
@@ -1073,9 +1041,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let target = scene
         .entities
         .walk(
@@ -1157,9 +1123,7 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let victim = scene
         .bodies()
         .find(|(_, body)| {
@@ -1247,9 +1211,7 @@ fn what_a_corpse_drops_can_be_picked_back_up_and_it_costs_move_points() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     let victim = scene
         .bodies()
         .find(|(_, body)| {
@@ -1305,9 +1267,7 @@ fn a_body_without_move_points_refuses_the_pickup_with_the_originals_reason() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
-    let Some(mut scene) = real_h_house() else {
-        return;
-    };
+    let mut scene = real_h_house();
     // `R4a1`: перебор идёт по НОМЕРАМ тел, а не по длине списка с дырами.
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
@@ -1401,9 +1361,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {
-    let Some(mut scene) = real_level(CIVIL_LEVEL) else {
-        return;
-    };
+    let mut scene = real_level(CIVIL_LEVEL);
     let body = scene
         .body_numbers()
         .next()

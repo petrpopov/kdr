@@ -2666,7 +2666,7 @@ mod tests {
     /// the button set are both what `sub_4807E0` says.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
-    fn every_mode_starts_on_the_panel_sub_4807e0_selects() {
+    fn every_options_mode_starts_on_the_panel_the_original_selects() {
         let config = SystemConfig::default();
         let Some(view) = open_mode(OptionsMode::Options, &config) else {
             return;
