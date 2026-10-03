@@ -109,7 +109,7 @@ fn run_frames_answering(scene: &mut GameScene, frames: usize) {
 
 /// Кадры с закрытием реплик — [`GameScene::debug_dismiss_line`], тот же путь, которым окно
 /// закрывают клавиша `Esc`/`Enter`/`Пробел` и кнопка. Нужен там, где тест ждёт, пока очередь
-/// актов ДОИГРАЕТ: гейт хода KDR-71 ≙ `sub_510260` держит кольцо спящим, пока она непуста, а
+/// актов ДОИГРАЕТ: гейт хода ≙ `sub_510260` держит кольцо спящим, пока она непуста, а
 /// реплика в headless сама не кончается — без звукового устройства конец фразы не наступает, и
 /// окно стояло бы вечно (E1: «этот шов существует для тестов других подсистем, которым реплика
 /// просто мешает доиграть сцену»).
@@ -122,7 +122,7 @@ fn run_frames_dismissing(scene: &mut GameScene, frames: usize) {
     }
 }
 
-/// Слоты, которые выдаёт УЗКАЯ маска стороны `0x04` — та самая, которую вносят `R5`–`R9`.
+/// Слоты, которые выдаёт УЗКАЯ маска стороны `0x04`.
 fn player_squad_slots(registry: &Registry<Body>) -> Vec<usize> {
     registry
         .walk(ANY_KIND, u32::from(TEAM_PLAYER_SQUAD), ANY_PLACE)
@@ -130,7 +130,7 @@ fn player_squad_slots(registry: &Registry<Body>) -> Vec<usize> {
         .collect()
 }
 
-/// `R5b`: слоты стороны CIVILIAN (`0x08`) — с раздачей байта их на карте много и без
+/// Слоты стороны CIVILIAN (`0x08`) — с раздачей байта их на карте много и без
 /// увольнений, поэтому увольнение сверяется приращением этого списка.
 fn civilian_slots(registry: &Registry<Body>) -> Vec<usize> {
     registry
@@ -180,8 +180,6 @@ fn kind_of(section: Section) -> u32 {
 
 /// Загрузка карты кладёт в реестр КАЖДОЕ поставленное тело, по записи на тело, и номер слота
 /// есть номер этого тела.
-///
-/// Ни один вызов реестра здесь не делается руками: карта просто загружена.
 #[test]
 fn loading_a_level_registers_every_body_it_seated() {
     let Some(scene) = h_house() else {
@@ -195,7 +193,7 @@ fn loading_a_level_registers_every_body_it_seated() {
     let slots: Vec<usize> = entries.iter().map(|(slot, _)| *slot).collect();
     assert_eq!(slots, (1..=bodies).collect::<Vec<_>>());
 
-    // `R4a2`: за каждым занятым слотом стоит тело, а тела вне реестра не бывает по типу.
+    // За каждым занятым слотом стоит тело, а тела вне реестра не бывает по типу.
     assert_eq!(
         slots,
         every_occupied_slot_has_a_body(&scene),
@@ -322,8 +320,8 @@ fn the_opening_scene_erases_and_adds_registry_entries_through_real_frames() {
 /// `[ПСК 0x51F590]` у движка удаление из реестра ЕСТЬ уничтожение объекта: слот обнуляется
 /// (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4],0]`), и следом идёт удаляющий деструктор
 /// (`[ДИЗ 0x51F5CD: call [eax]]`); «отцепить, но оставить жить» там нет
-/// До `R4a2` порт запись снимал, а тело в
-/// хранилище только помечал, и по прежнему номеру оно ещё выдавалось.
+/// Реализация, которая запись снимает, а тело в
+/// хранилище лишь помечает, по прежнему номеру ещё выдаёт тело, — красная.
 #[test]
 fn a_disappeared_body_is_unreachable_and_its_number_is_handed_out_again() {
     let Some(mut scene) = h_house() else {
@@ -449,9 +447,9 @@ fn recruiting_through_real_frames_rewrites_the_entrys_own_word() {
 
 /// **Новое тело, занявшее освободившийся номер, НЕ наследует лист дерева поведения.**
 ///
-/// Причина — гейт хода KDR-71 ≙ `sub_510260`: кольцо ходов не тикает, пока очередь актов непуста, а
+/// Причина — гейт хода ≙ `sub_510260`: кольцо ходов не тикает, пока очередь актов непуста, а
 /// `first_scene_act` занимает её первым же кадром уровня и НАЧИНАЕТСЯ ровно с пяти `disappear` —
-/// при ней «листья ДО исчезновения» невыразимы в принципе, что и держало тест красным с 2026-09-04.
+/// при ней «листья ДО исчезновения» невыразимы в принципе.
 #[test]
 fn a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf() {
     let Some(mut scene) = level_with_campaign(
@@ -487,7 +485,6 @@ fn a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf() {
     );
 
     // Ход игрока сдан — думать начинает сторона врага, и она заводит лист на каждое своё тело.
-    // Гейт KDR-71 даёт кольцу тикать только при пустой очереди актов: крутим кадры до листьев.
     scene.debug_end_turn();
     let mut leaves_seen = false;
     for _ in 0..1200 {
@@ -539,8 +536,6 @@ fn a_reused_number_does_not_inherit_the_previous_tenants_ai_leaf() {
 }
 
 /// **Боец отряда отпускает номер, за которым его тела больше нет.**
-///
-/// Освободившийся номер достаётся новому телу — и на следующую карту уехала бы поза ЧУЖОГО тела.
 #[test]
 fn a_squad_member_lets_go_of_a_number_that_is_handed_out_again() {
     let Some(mut scene) = level_with_campaign(
@@ -693,7 +688,7 @@ fn dismissing_a_hero_through_real_frames_rewrites_the_entrys_own_word() {
         player_squad_slots(scene.entities()).contains(&number),
         "узкая маска 0x04 не выдала тело отряда -- тест мерил бы пустоту"
     );
-    // `R5b`: гражданские на карте теперь есть и без увольнения (сторону раздаёт колонка
+    // Гражданские на карте теперь есть и без увольнения (сторону раздаёт колонка
     // `team`), поэтому маска `0x08` сверяется ПРИРАЩЕНИЕМ, а не равенством одному номеру.
     let civilians_before = civilian_slots(scene.entities());
     assert!(
@@ -879,8 +874,6 @@ fn only_the_strategy_that_refuses_keeps_its_entry() {
 }
 
 /// **Новый жилец номера, освобождённого СМЕРТЬЮ, не наследует бойца отряда.**
-///
-/// Кампания своя, из одного объявления: в поставке нет акта, который убивал бы тело отряда.
 #[test]
 fn a_number_freed_by_a_death_does_not_hand_the_squad_member_to_its_new_tenant() {
     let Some(mut scene) = level_with_campaign(
@@ -1124,8 +1117,6 @@ fn a_number_freed_mid_turn_does_not_hand_the_rotation_to_its_new_tenant() {
 }
 
 /// **Новый жилец номера НЕ наследует подход «использовать» — ни как идущий, ни как цель.**
-///
-/// Отсюда два прохода: первый ищет пару, второй меряет.
 #[test]
 fn a_number_freed_mid_approach_does_not_hand_the_use_to_its_new_tenant() {
     // --- проход 1: к кому боец `h_house` вообще может подойти -----------------------------------
@@ -1293,7 +1284,7 @@ fn a_number_freed_mid_script_walk_does_not_hand_the_gait_to_its_new_tenant() {
     );
 }
 
-// `R5`: ШЕСТЬ УЗЛОВ ОБХОДА — отбор «свой» перестал быть сравнением строки.
+// ШЕСТЬ УЗЛОВ ОБХОДА — отбор «свой» перестал быть сравнением строки.
 //
 // `[ДИЗ]` четыре узла задачи несут одну и ту же тройку масок, буква в букву:
 //
@@ -1307,8 +1298,6 @@ fn a_number_freed_mid_script_walk_does_not_hand_the_gait_to_its_new_tenant() {
 // а пятый и шестой (`sub_5573C0` и `sub_557510`) берут `(0x700, сторона, 0x3B0000)`.
 
 /// **`R5.1`/`R5.2`/`R5.4`: отряд — это МАСКА ЗАПИСИ, а не строка `team` тела.**
-///
-/// Проверка ставит два тела в положение, где два хозяина расходятся, и смотрит, кого слушает обход.
 #[test]
 fn the_squad_walk_is_a_registry_mask_and_not_the_team_string() {
     let Some(mut scene) = h_house() else {
@@ -1552,7 +1541,7 @@ fn the_side_masks_yield_exactly_what_the_spawn_tables_team_column_says() {
         }
 
         // Маска `0x0A` -- «стороны 2 И 8» разом: ровно те две, у кого у оригинала бывает подкоманда
-        // (три обхода задачи `N3`).
+        // (три обхода).
         let mut both = want_enemy.clone();
         both.extend(want_civilian.iter().copied());
         both.sort_unstable();
@@ -1652,7 +1641,7 @@ fn the_recruit_broadcast_follows_the_mask_and_not_the_team_string() {
 /// **ЦИФРОВАЯ КЛАВИША ведёт к той же маске — путь до `squad_panel_order`.**
 ///
 /// `[ДИЗ 0x570C9E]` панель отряда спрашивает `AsHuman()` (вид `0x100`) ДО команды (`4`), то есть у
-/// её порядка та же пара масок, что у остальных узлов задачи `R5`. Клавиша `1` индексирует ровно
+/// её порядка та же пара масок, что у остальных узлов. Клавиша `1` индексирует ровно
 /// этот порядок (`sub_569D80` читает `byte_70DB8A`…`byte_70DB93`).
 #[test]
 fn the_squad_number_key_follows_the_mask_and_not_the_team_string() {
@@ -1671,7 +1660,7 @@ fn the_squad_number_key_follows_the_mask_and_not_the_team_string() {
         .expect("на `h_house` стоят патрульные дроны");
     scene.body_mut(member).team = String::new();
     scene.body_mut(vehicle).team = PLAYER_TEAM.to_owned();
-    // Контракт выделения — KDR-144 (`1a19b45e` ≙ `sub_515A30`): гейт читает СЛОВО записи
+    // Контракт выделения (≙ `sub_515A30`): гейт читает СЛОВО записи
     // (`can_select_byte(word_team, possess_any)`), строка расстановки — второй хозяин, на выделение
     // не влияющий.
     scene.set_possess_any(true);
@@ -1715,7 +1704,7 @@ fn the_squad_number_key_follows_the_mask_and_not_the_team_string() {
 /// кадра, добравшись до конца обхода, зовёт `sub_550490(FormMgr, 1)` — то самое «ход у игрока»,
 /// которое опускает занавес скрытого движения.
 ///
-/// Прежняя редакция ждала «голыми» кадрами и упиралась в сторож на 8000: гейт хода KDR-71 ≙
+/// Прежняя редакция ждала «голыми» кадрами и упиралась в сторож на 8000: гейт хода ≙
 /// `sub_510260` не тикает кольцо при непустой очереди актов, а шипнутая вступительная сцена держит
 /// очередь репликами, которые в headless никто не закрывал.
 ///
@@ -1757,7 +1746,7 @@ fn the_players_turn_is_a_registry_walk_and_its_end_hands_the_form_back() {
 
     // ...и ход, вернувшийся к игроку, опускает занавес КОНЦОМ ОБХОДА, а не событием.
     //
-    // Гейт KDR-71 ≙ `sub_510260` не тикает кольцо, пока кампания играет сцену, а шипнутый
+    // Гейт ≙ `sub_510260` не тикает кольцо, пока кампания играет сцену, а шипнутый
     // `first_scene_act` держит очередь репликами (`say_window_open` ≙ жетон `DialogScreen+92`:
     // «пока true, вся очередь стоит»); в headless конец фразы не наступает никогда, и ход врага не
     // начинался вовсе.
@@ -1866,7 +1855,7 @@ fn loading_a_level_puts_everyone_who_sees_a_hostile_into_the_guard_stance() {
 ///
 /// ⚠️ **На шипнутых данных эта ветка недостижима, и это замер, а не догадка.** Обход `(0x100, 6,
 /// 0x3B0000)` берёт только стороны `2` и `4`, а тела с `type == civilian` стоят на стороне `8`: по
-/// всем 32 картам игры в обход не попало НИ ОДНО такое тело (замер 2026-08-26, разово прогнанный по
+/// всем 32 картам игры в обход не попало НИ ОДНО такое тело (разовый замер по
 /// `Data_unpacked/kdr_maps/Models/*.grid`).
 #[test]
 fn a_civilian_never_takes_the_guard_stance() {
@@ -1911,8 +1900,6 @@ fn a_civilian_never_takes_the_guard_stance() {
 }
 
 /// Направление: `sub_528D60` спрашивает **«кого вижу Я»**, а не «кто видит меня».
-///
-/// Случай построен РАЗВОРОТОМ К НАБЛЮДАТЕЛЮ. Это и есть ответ на вопрос «кого вижу Я».
 #[test]
 fn the_guard_stance_asks_who_i_see_not_who_sees_me() {
     let Some(mut scene) = map("redhot") else {
@@ -2095,7 +2082,7 @@ fn loading_a_level_sends_event_three_to_every_entity_and_then_fifteen_to_the_man
     );
 }
 
-/// `R7`, узел «хвост кадра камеры» `sub_402CF0`: **клавиша `Y` включает вид из глаз ПЕРВОГО
+/// Узел «хвост кадра камеры» `sub_402CF0`: **клавиша `Y` включает вид из глаз ПЕРВОГО
 /// ВЫДЕЛЕННОГО бойца стороны `4`**, а на теле не из отряда молчит.
 ///
 /// Ввод настоящий — то же событие клавиши, что приходит из окна

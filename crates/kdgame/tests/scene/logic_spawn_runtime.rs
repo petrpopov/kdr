@@ -150,7 +150,7 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     // other two lose), `Cityhall`'s `chill` zone (`chill`/`bodyguard`, one hex) and `bar`'s
     // `jack_run` zone (`jack`/`young_people`, one hex).
     //
-    // Пятая жалоба заведена задачей `U3` 2026-08-22, когда расстановка пошла тремя проходами в
+    // Пятая жалоба появилась, когда расстановка пошла тремя проходами в
     // порядке ОРИГИНАЛА — техника, люди, торговцы (`spawn_runtime::SECTION_ORDER`, `sub_549BC0`).
     // Проверка «клетка свободна» у техники смотрит ВЕСЬ след (`sub_54E3B0` передаёт слоту 8 код
     // размера из `tech.txt`, см. `spawn_runtime::draw_free_hex`), и теперь паук занимает зону

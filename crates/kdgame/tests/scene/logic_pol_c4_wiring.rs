@@ -90,8 +90,7 @@ fn standing(scene: &GameScene) -> usize {
 }
 
 /// ...and how many of them are the map's `team = enemy` rows — the column
-/// `Scripts/Spawn/<level>.txt` spells, which is what
-/// `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §6 counts as «враждебных».
+/// `Scripts/Spawn/<level>.txt` spells, which is what the recon counts as «враждебных».
 fn hostile(scene: &GameScene) -> usize {
     scene
         .bodies()
@@ -186,7 +185,7 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
 /// `[ДИЗ 0x516EB7..0x516ECC]` добавление отдаёт первый свободный слот начиная с единицы, метки
 /// поколения нет ни одного бита; у оригинала спутать труп с новым жильцом нельзя по устройству —
 /// труп лежит не в реестре сущностей, а в СКЛАДЕ СЦЕНЫ, у которого своя независимая нумерация
-/// (`sub_401460`, `docs/audit/2026-08-23-registry-04-death.md` §3.3: «три независимых списка, три
+/// (`sub_401460`, «три независимых списка, три
 /// независимых нумерации»).
 #[test]
 fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
@@ -259,7 +258,7 @@ fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
 
 /// **труп, чей номер уже занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.**
 ///
-/// После `R4c` номер освобождается сразу и достаётся следующему созданному телу (`[ДИЗ
+/// Номер освобождается сразу и достаётся следующему созданному телу (`[ДИЗ
 /// 0x516EB7..0x516ECC]`), так что на первом же `spawnz` слот снова занят — и труп молча выпадал из
 /// всех пушей.
 #[test]
@@ -373,8 +372,6 @@ fn a_relation_the_script_set_survives_a_level_change() {
 // 3. `level(X)` carries the party off the map
 
 /// **Contract §6, and the acceptance of task C4's hardest half.**
-///
-/// ⚠️ The switch LOADS `china_town` for real, which is why this test is the slow one in the file.
 #[test]
 fn the_verb_level_really_asks_for_another_map() {
     let base = game_dir();
@@ -531,8 +528,6 @@ fn disable_level_really_shuts_the_way_out_of_h_house() {
 // 5. `exp(N)` moves the fighters' experience
 
 /// `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40` → `sub_526A20(total, 4)` → `sub_514190` per fighter.
-///
-/// `h_house` starts with a squad of one (`player`), so that one fighter takes the whole 600.
 #[test]
 fn the_verb_exp_really_moves_a_fighters_experience() {
     let base = game_dir();
@@ -590,9 +585,8 @@ fn squad_bodies(scene: &GameScene) -> Vec<String> {
         .collect()
 }
 
-/// **Приёмка правки 2026-08-20, по настоящему пути игры и без единого прямого вызова
-/// `ScriptWorld`.** Уровень загружается, скрипт исполняется кадрами, состав отряда считается до
-/// и после.
+/// **Приёмка правки, по настоящему пути игры и без единого прямого вызова `ScriptWorld`.** Уровень
+/// загружается, скрипт исполняется кадрами, состав отряда считается до и после.
 ///
 /// Пока порт держал, что реестр допущенных пишет только `force_add_hero`, этот тест был бы красным
 /// на любом из двенадцати вербуемых героев кампании: вступление (`sub_5C62E0`) открывается
@@ -780,7 +774,7 @@ fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// **Замер владельца 2026-08-20: «когда персонаж вступает в отряд, он говорит своё, а
+/// **Замер владельца: «когда персонаж вступает в отряд, он говорит своё, а
 /// остальные откликаются» — у порта не звучало ничего.**
 ///
 /// `sub_5287F0` шлёт новичку событие `46` (`come:`), затем обходит отряд и шлёт `47` (`new:`)

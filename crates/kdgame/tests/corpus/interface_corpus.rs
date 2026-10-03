@@ -505,7 +505,7 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
     }
 }
 
-/// W2 спеки script-coverage: звуковые колонки виджетов — корпус-гейт проводки
+/// Звуковые колонки виджетов — корпус-гейт проводки
 /// `button_sound_*`/`static_sound_click` в хотспоты меню.
 ///
 /// Каждое непустое имя обязано быть `effect`-блоком шипнутого `interface.seng` — так кнопка зовёт
@@ -588,8 +588,6 @@ fn widget_sound_columns_come_out_at_their_shipped_counts() {
 }
 
 /// The shipped HUD really becomes a draw list, at a resolution it was not authored for.
-///
-/// This is the corpus gate for the DRAWING half.
 #[test]
 fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     use kdgame::level::ui::{screen_assets, UiBuilder, UiResources};
@@ -601,7 +599,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
         return;
     };
     let mut screen = Screen::parse("GameScreen.txt", &bytes).expect("GameScreen parses");
-    // FORTY widgets, not the 41 `docs/audit/m8/recon-screens.md` §4.2 counted.
+    // FORTY widgets, not the 41 the recon report counted.
     assert_eq!(screen.widgets.len(), 40);
     assert_eq!(screen.sheet.bounds(), (0, 0, 640, 480));
     // 35 `left_bottom` + 5 `right_bottom` -- EVERY widget of the HUD is anchored, and not one to
@@ -723,7 +721,7 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     assert_eq!(frame.counts(), (9, 0), "four more pictures on screen");
 }
 
-/// M8 block 4: the four shipped sheets become a LIVING `GameScreen` — `sub_461C70` and every
+/// The four shipped sheets become a LIVING `GameScreen` — `sub_461C70` and every
 /// setter the running game calls on what it built.
 ///
 /// This one proves the pictures MOVE: a body with a weapon lights its own buttons, fills its own
@@ -974,7 +972,7 @@ fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
     );
 }
 
-/// M8 block 9: the shipped hidden-movement curtain, end to end on the real table and the real
+/// The shipped hidden-movement curtain, end to end on the real table and the real
 /// `.tga` files.
 #[test]
 fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {

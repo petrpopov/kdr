@@ -20,7 +20,7 @@ fn identity() -> Matrix3 {
     ])
 }
 
-/// These GPU pixel/lifecycle tests don't exercise M2.2 render state (the fixed single pipeline
+/// These GPU pixel/lifecycle tests don't exercise render state (the fixed single pipeline
 /// this file builds does not consume `PreparedDraw::state` yet); a plain opaque, unculled,
 /// non-alpha-tested state keeps them focused on what they actually assert.
 fn opaque_state() -> MaterialState {
@@ -405,7 +405,7 @@ fn render(
     )
 }
 
-/// Like `render`, but selects which floors draw (M2.4's per-frame filter in `GpuLevel::render`).
+/// Like `render`, but selects which floors draw (the per-frame filter in `GpuLevel::render`).
 fn render_with_floors(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -890,13 +890,13 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
         material_name: Some("four-corner".into()),
         world: identity(),
     };
-    // An 8x8 texture of four SOLID 4x4 quadrants, not a 2x2 four-texel one: M2.7 item 2 turned on
+    // An 8x8 texture of four SOLID 4x4 quadrants, not a 2x2 four-texel one: mipmapping turned on
     // real trilinear (bilinear + mip) filtering, so a UV sampled right at the boundary between two
     // single differently-colored texels (the old 2x2 fixture) is no longer a plateau of exact color
     // -- linear filtering blends it with its neighbor everywhere except an infinitesimal point,
     // which rasterization will not hit exactly.
     let texture = solid_quadrant_texture();
-    // `nomipmap` (M2.7 item 2): this test is about UV/V orientation through the pipeline, not
+    // `nomipmap` : this test is about UV/V orientation through the pipeline, not
     // mip filtering, so it opts the fixture texture out of the mip chain entirely -- belt and
     // braces alongside the larger solid-block texture above, since this test's fixed camera
     // distance/quad size was never chosen to pin down a specific mip level.
@@ -989,7 +989,7 @@ fn solid_quadrant_texture() -> DecodedTexture {
     DecodedTexture::new(SIZE as u32, SIZE as u32, rgba).unwrap()
 }
 
-// --- M2.7 item 2: mipmaps and filtering.
+// --- Mipmaps and filtering.
 
 fn single_quad_piece(texture_key: &'static str) -> RenderPiece {
     RenderPiece {
@@ -1084,7 +1084,7 @@ fn generated_and_single_level_textures_both_render_without_wgpu_validation_error
 #[test]
 fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_validation_errors() {
     let (device, queue) = test_device();
-    // 4x4 base + a shipped 2x2 and 1x1 level (M2.7 item 2's "prefer the shipped mips over
+    // 4x4 base + a shipped 2x2 and 1x1 level (the "prefer the shipped mips over
     // generated ones where they exist"): `create_texture`/`mip_upload_levels` must upload THESE
     // three levels, not a hand-generated chain, when `shipped_mips` is non-empty.
     let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
@@ -1281,8 +1281,8 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     ));
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
     limits = wgpu::Limits::downlevel_defaults();
-    // Room for the fixed-size `CameraUniform` (32 * 4 = 128 bytes, since M2.5 Task 6 added its own
-    // view matrix alongside view-projection), `DrawUniform` (40 * 4 = 160 bytes, since M2.6 added
+    // Room for the fixed-size `CameraUniform` (32 * 4 = 128 bytes: its own
+    // view matrix alongside view-projection), `DrawUniform` (40 * 4 = 160 bytes: includes
     // `tex_transform`/`color_multiplier`), and the 3-vertex fixture's vertex buffer
     // (3 * size_of::<GpuVertex>() = 120 bytes), but not for the oversized cases below.
     limits.max_buffer_size = 176;
@@ -1321,8 +1321,7 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
         })
     ));
     // `validate_gpu_requirements` checks `camera uniform` before `draw uniform`, unconditionally --
-    // a binding size of 79 rejects `CameraUniform` (128 bytes, since M2.5 Task 6) regardless of
-    // `DrawUniform`'s own size (160 bytes since M2.6, now actually the larger of the two), since
+    // a binding size of 79 rejects `CameraUniform` regardless of `DrawUniform`'s own size, since
     // the camera check runs first and returns immediately.
     limits = wgpu::Limits::downlevel_defaults();
     limits.max_uniform_buffer_binding_size = 79;
@@ -1568,7 +1567,7 @@ fn prepare_interleaves_both_uv_sets() {
 
 #[test]
 fn a_piece_without_lightmap_uvs_gets_a_zeroed_second_set() {
-    // Mirrors the M2 zero-fill hardening for a missing base UV: a piece with no lightmap UV must
+    // Mirrors the zero-fill hardening for a missing base UV: a piece with no lightmap UV must
     // still render rather than abort the level.
     let prepared = fixture();
     assert!(prepared.draws[0]
@@ -1621,7 +1620,7 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     let lit_texel = lit_pixels[center];
     let unlit_texel = unlit_pixels[center];
 
-    // Base-only must be the base color exactly -- the M2 path is unchanged.
+    // Base-only must be the base color exactly -- the base path is unchanged.
     assert_eq!(
         [unlit_texel[0], unlit_texel[1], unlit_texel[2]],
         [base[0], base[1], base[2]],
@@ -1666,10 +1665,10 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     );
 }
 
-// --- M2.7 item 1: `effective_cull`/`effective_front_face` now resolve `cull back`/`cull front` per
+// --- `effective_cull`/`effective_front_face` now resolve `cull back`/`cull front` per
 // placed-object ([`Floor::Unassigned`]) draw, using that draw's own majority-vote
 // `FrontFacePolarity` (`level/winding.rs`, `SHADER-RENDER-STATE.md`'s "Object-mesh winding — second
-// measurement round"), instead of the M2.2/M2.6 blanket `CullMode::None`.
+// measurement round"), instead of the blanket `CullMode::None`.
 
 #[test]
 fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided(
@@ -1987,8 +1986,6 @@ fn brightness_difference(lit: &[[u8; 4]], unlit: &[[u8; 4]]) -> (usize, usize) {
 }
 
 /// The material's `alphaFunc` threshold reaches the shader.
-///
-/// Same systems, same blend, same texture -- only the alpha test differs.
 #[test]
 fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
     let (device, queue) = test_device();
@@ -2152,8 +2149,6 @@ fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_error
 }
 
 /// The interface overlay really reaches the framebuffer — pictures AND glyphs.
-///
-/// This is the pass that puts the widget engine on the screen.
 #[test]
 fn the_interface_overlay_lands_on_the_frame_after_the_present_blit() {
     use kdgame::level::ui::{UiBuilder, UiResources};
@@ -2287,7 +2282,7 @@ label\ttext\t0,0,64,8\t\t\tsolid\t16777215\txxxxxxxx\tleft|top\r\n";
     assert_eq!(cleared, before, "an empty overlay draws nothing at all");
 }
 
-/// M8 block 9: the hidden-movement curtain really BLACKS THE FRAME.
+/// The hidden-movement curtain really BLACKS THE FRAME.
 ///
 /// `HiddenMovementScreen`'s render slot opens with `device->Clear(0, 0, D3DCLEAR_TARGET, dwColor =
 /// 0, 1.0f, 0)` (`sub_474CC0`, disassembled in `crate::logic::hidden_movement_screen`), so during a

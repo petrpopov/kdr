@@ -220,7 +220,6 @@ fn a_refusal(source: &str, sys_id: &str) -> (usize, usize, usize) {
 }
 
 /// Имени зоны нет ни на одной клетке ⇒ акт готов, никто не идёт, ошибки наружу нет.
-/// Разведка §Q5, шаг 2: «при неудаче акт мгновенно готов».
 #[test]
 fn a_zone_name_no_cell_carries_finishes_the_act_at_once() {
     let (before, after, frames) = a_refusal(
@@ -243,8 +242,7 @@ fn a_cell_outside_the_map_finishes_the_act_at_once() {
     assert!(frames <= 5, "акт держал очередь {frames} кадров");
 }
 
-/// Боец уже стоит в целевой клетке ⇒ акт готов (шаг 4, `sub_6336F0`). Координата берётся у самого
-/// бойца, чтобы тест не зависел от того, где карта его посадила.
+/// Боец уже стоит в целевой клетке ⇒ акт готов (шаг 4, `sub_6336F0`).
 #[test]
 fn a_body_already_on_the_target_cell_finishes_the_act_at_once() {
     let _base = game_dir();
@@ -270,8 +268,7 @@ fn a_body_already_on_the_target_cell_finishes_the_act_at_once() {
     assert!(frames <= 5, "акт держал очередь {frames} кадров");
 }
 
-/// Пути нет ⇒ акт готов немедленно, молча, без признака ошибки (шаг 5). Целью берётся клетка,
-/// которой сетка `h_house` не даёт пройти — глухая стена по краю карты, `(0,0)`.
+/// Пути нет ⇒ акт готов немедленно, молча, без признака ошибки (шаг 5).
 #[test]
 fn an_unreachable_cell_finishes_the_act_at_once_and_silently() {
     let (before, after, frames) = a_refusal(

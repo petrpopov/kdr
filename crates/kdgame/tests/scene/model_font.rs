@@ -128,9 +128,6 @@ fn the_advance_is_the_metric_sum_and_differs_from_the_rectangle_on_46_shipped_gl
 }
 
 /// The orientation, proved by pixels rather than by the fill loop.
-///
-/// `L` is the cleanest test character in a bitmap font: a vertical stem with a foot at the
-/// baseline.
 #[test]
 fn the_atlas_is_stored_the_right_way_up() {
     let Some(fonts) = fonts() else { return };

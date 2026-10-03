@@ -21,7 +21,7 @@ pub struct Sound {
     themes: ThemeManager,
     backend: Box<dyn Backend>,
     /// Диагностическая тень громкостей групп: последнее, что порт СКАЗАЛ mixer'у
-    /// (`SetGroupVolume`; класс швов KDR-93 — мерь решение). Смесью это не является:
+    /// (`SetGroupVolume`; класс швов — мерь решение). Смесью это не является:
     /// фактический звук проверяется блоком захвата в тестах. Умолчание слотов mixer'а — 1.0.
     group_gains: [f32; crate::mixer::GROUP_SLOTS],
 }
@@ -74,7 +74,7 @@ impl Sound {
     // ---- instance methods (the ISound methods + unexported virtuals) ----
 
     /// Load a `.seng` source into the script DB (the original lazy-loads on
-    /// first miss; we load explicitly at init — see KNOWN_DIVERGENCES).
+    /// first miss; we load explicitly at init).
     pub fn load_script(&mut self, src: &str) -> Result<usize, ParseError> {
         self.kernel.load_script(src)
     }
@@ -123,7 +123,7 @@ impl Sound {
             .unwrap_or(false)
     }
 
-    /// Диагностический шов (класс KDR-93): имя блока СЕЙЧАС играющей темы —
+    /// Диагностический шов (класс швов): имя блока СЕЙЧАС играющей темы —
     /// `"MAINMENU"`, `"CREDITS"`, `"THEME"`; `None` — тишина. Решение, а не звук.
     #[must_use]
     pub fn debug_theme_name(&self) -> Option<String> {
@@ -149,7 +149,7 @@ impl Sound {
             .send(Command::SetGroupVolume { group, gain });
     }
 
-    /// Диагностический шов (класс KDR-93): громкость группы, последняя отданная mixer'у
+    /// Диагностический шов (класс швов): громкость группы, последняя отданная mixer'у
     /// через [`Self::set_group_volume`]. Не состояние смесителя, а решение вызывающего —
     /// фактический звук мерится блоком захвата (`backends::CaptureBackend`).
     #[must_use]

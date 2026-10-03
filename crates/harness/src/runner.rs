@@ -1035,7 +1035,7 @@ fn sandbox(host: &mut Host, cmd: &SandboxCmd) -> (bool, String) {
             let Some(carrier_no) = host_snapshot_number(game, carrier) else {
                 return (false, format!("носитель под `{carrier}` не найден"));
             };
-            // Шов задачи `N2`: порядок аргументов (carrier, passenger).
+            // Шов: порядок аргументов (carrier, passenger).
             if game.debug_board_carrier(carrier_no, passenger_no) {
                 host.tick_frame();
                 (

@@ -53,7 +53,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     let mut total_zbias_draws = 0usize;
     // Item 3: measurement-first batching/culling numbers (draw calls, pipeline switches,
     // bind-group/texture switches) at each map's own default (bounds-framing) camera, summed and
-    // maxed across the whole corpus. See the M2.7 report for what this was used to decide.
+    // maxed across the whole corpus.
     let mut total_draw_calls = 0usize;
     let mut total_pipeline_switches = 0usize;
     let mut total_texture_switches = 0usize;
@@ -503,13 +503,7 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     );
     assert_eq!(
         texture_fallbacks.len(),
-        // Population resolution now reads a `.tga` reference for every distinct character
-        // skin material across all 32 maps (`Shaders.sys/units.shader`'s `hacker_*`/`boevik_*`/
-        // etc. materials), not just the one M4.5 hardcoded `player` character used to -- most of
-        // those resolve through the same `.dds`-sibling fallback level geometry already did,
-        // raising this count from the pre-M4.6 20.
-        //
-        // 2026-08-14 (round 3): the prop `.SKIN` is now resolved for every hand-holdable item a
+        // The prop `.SKIN` is now resolved for every hand-holdable item a
         // body CARRIES, not for its `hands` cell alone (`PopulationPlacement::prop_kinds` — the
         // model in the hand has to follow the ACTIVE item, `sub_548020`).
         55,
@@ -1216,7 +1210,7 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     }
 }
 
-/// W3.1 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
     let base = game_dir();
@@ -1277,7 +1271,7 @@ fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
     );
 }
 
-/// W3.2 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
     let base = game_dir();
@@ -1354,7 +1348,7 @@ fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
     );
 }
 
-/// W3.3 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
     let base = game_dir();
@@ -1432,7 +1426,7 @@ fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
     );
 }
 
-/// W3.4 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
     let base = game_dir();
@@ -1491,7 +1485,7 @@ fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
     );
 }
 
-/// W3.8 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
     let base = game_dir();
@@ -1549,8 +1543,7 @@ fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
     );
 }
 
-/// W3.10 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"LensFlareEffect"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
     let base = game_dir();
@@ -1606,8 +1599,7 @@ fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
     assert_eq!(flares, 60, "шипнуто ровно 60 слоёв-бликов: {flares}");
 }
 
-/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"RotateSpotEffect2"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
     let base = game_dir();
@@ -1659,8 +1651,7 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
     assert_eq!(rings, 3, "шипнуто ровно 3 слоя-кольца: {rings}");
 }
 
-/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"DirectExplosion"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_direct_explosion_system_gets_its_smoke_burst_drawn() {
     let base = game_dir();
@@ -1710,8 +1701,7 @@ fn every_shipped_direct_explosion_system_gets_its_smoke_burst_drawn() {
     assert_eq!(bursts, 1, "шипнут ровно 1 слой-взрыв: {bursts}");
 }
 
-/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"PlasmaBeamEffect"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_plasma_beam_system_gets_its_ribbon_drawn() {
     let base = game_dir();
@@ -1760,8 +1750,7 @@ fn every_shipped_plasma_beam_system_gets_its_ribbon_drawn() {
     assert_eq!(ribbons, 1, "шипнут ровно 1 слой-луч: {ribbons}");
 }
 
-/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"LightningEffect"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_lightning_system_gets_its_bolt_drawn() {
     let base = game_dir();
@@ -1811,8 +1800,7 @@ fn every_shipped_lightning_system_gets_its_bolt_drawn() {
     assert_eq!(bolts, 1, "шипнут ровно 1 слой-молния: {bolts}");
 }
 
-/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"FlyCylinderEffect"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_fly_cylinder_system_gets_its_shield_sparks_drawn() {
     let base = game_dir();
@@ -1864,8 +1852,7 @@ fn every_shipped_fly_cylinder_system_gets_its_shield_sparks_drawn() {
     assert_eq!(sparks, 2, "шипнуто ровно 2 слоя-цилиндра: {sparks}");
 }
 
-/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"LineBallEffect"` из `ParticleSystem::implements_class` -- недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_line_ball_system_gets_its_electric_balls_drawn() {
     let base = game_dir();
@@ -1912,8 +1899,7 @@ fn every_shipped_line_ball_system_gets_its_electric_balls_drawn() {
     assert_eq!(balls, 2, "шипнуто ровно 2 слоя-линии: {balls}");
 }
 
-/// W3.11 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"ShieldEffect"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
     let base = game_dir();
@@ -1960,8 +1946,7 @@ fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
     assert_eq!(domes, 1, "шипнут ровно 1 слой-щит: {domes}");
 }
 
-/// W3.7 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"TailCircleEffect"` из `ParticleSystem::implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
     let base = game_dir();
@@ -2023,8 +2008,7 @@ fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
     );
 }
 
-/// W3.6 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать
-/// `"TailParabolaEffect"` из `implements_class` — недорисовка растёт, тест красный.
+/// Гейт недорисовки слоёв `3DEffects.txt`.
 #[test]
 fn every_shipped_tail_parabola_system_gets_its_arc_layer_drawn() {
     let base = game_dir();
@@ -2080,8 +2064,7 @@ fn every_shipped_tail_parabola_system_gets_its_arc_layer_drawn() {
     );
 }
 
-/// W3.5/W3.6 (script-coverage): гейт недорисовки слоёв `3DEffects.txt`. Sabotage: убрать классы из
-/// `implements_class` — недорисовка растёт, тест красный.
+/// Sabotage: убрать классы из `implements_class` — недорисовка растёт, тест красный.
 #[test]
 fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
     let base = game_dir();
@@ -2144,7 +2127,7 @@ fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
     );
 }
 
-/// **U8**: источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
+/// Источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
 #[test]
 fn every_shipped_map_carries_its_own_sound_sources() {
     let maps = maps_dir();

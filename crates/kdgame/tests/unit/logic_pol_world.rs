@@ -25,7 +25,7 @@ enum Touch {
     },
     Money(i32),
     Alignment(String, String, Relation),
-    /// Всё, что сессия C ещё не оживила: имя метода без аргументов.
+    /// Всё, что ещё не оживлено: имя метода без аргументов.
     Other(&'static str),
 }
 
@@ -123,7 +123,7 @@ impl ScriptWorld for SpyWorld {
         self.touches.push(Touch::Other("end_game"));
     }
 
-    /// D2: камеру этот файл не проверяет — в мире, где никого и ничего нет, `camfocus` уходит в
+    /// Камеру этот файл не проверяет — в мире, где никого и ничего нет, `camfocus` уходит в
     /// ветку промаха. Камера разобрана в `logic_pol_cam.rs`.
     fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
         None
@@ -137,7 +137,7 @@ impl ScriptWorld for SpyWorld {
         self.touches.push(Touch::Other("camera_move_to"));
     }
 
-    /// D1 к задаче C1 отношения не имеет: шпион записывает вызов и отвечает «никто не пошёл»,
+    /// К миру это не относится: шпион записывает вызов и отвечает «никто не пошёл»,
     /// то есть акт движения кончается на первом же `update` — как у оригинала, когда сущность с
     /// таким `sys_id` не нашлась.
     fn script_move(
@@ -170,7 +170,7 @@ impl ScriptWorld for SpyWorld {
         self.touches.push(Touch::Other("leave_scene_mode"));
     }
 
-    /// E1: шпиону говорить нечем — ни экрана, ни сущностей у него нет, и `say` кончается в своём
+    /// Шпиону говорить нечем — ни экрана, ни сущностей у него нет, и `say` кончается в своём
     /// первом `update`, как у оригинала с ненайденным `sys_name`.
     fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
         false
@@ -296,8 +296,7 @@ fn a_penalty_reaches_the_world_negative_and_loses_its_remainder() {
     assert_eq!(total, -498, "остаток -2 испаряется, как в оригинале");
 }
 
-/// Шипнутый баг знака, доведённый до мира настоящим путём: штраф меньше отряда становится
-/// наградой. Держится намеренно (`2026-08-16-script-engine.md` §8).
+/// Шипнутый баг знака, доведённый до мира настоящим путём: штраф меньше отряда становится наградой.
 #[test]
 fn a_tiny_penalty_arrives_as_a_reward() {
     assert_eq!(
@@ -528,7 +527,6 @@ fn a_quest_hand_in_posts_one_reward_line() {
 }
 
 /// Награды нет — строки нет: вся печать `sub_624080` сидит внутри `if (exp || money || equip)`.
-/// Хук с одним `say` (как в `_samlee.act`) молчит; шпиону говорить нечем, акт доигрывает сразу.
 #[test]
 fn a_rewardless_hand_in_stays_silent() {
     let (_touches, feed) = quest_hand_in(&quest_source("say(samlee,samlee___0_success)"), 1);

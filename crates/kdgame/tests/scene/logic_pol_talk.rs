@@ -1,7 +1,7 @@
-//! Задачи E2 и E3: тракт разговора — клик по NPC, подход, `on_talk(X)`, и только потом прилавок.
+//! Тракт разговора — клик по NPC, подход, `on_talk(X)`, и только потом прилавок.
 //!
-//! Разведка: `docs/audit/recon-script-05-dialogs.md` §2.3 (шов от клика), §2.4 (`on_talk`),
-//! §2.8 (торговля). Контракт: `docs/superpowers/specs/2026-08-19-script-engine-session-e-say.md`.
+//! Разведка `recon-script-05-dialogs`: §2.3 (шов от клика), §2.4 (`on_talk`),
+//! §2.8 (торговля).
 //!
 //! ⚠️ Каждый тест грузит настоящий уровень и ходит настоящим бойцом по настоящему пути. Сигнал
 //! читается по его наблюдаемому следствию — сработавшему триггеру кампании, — а не вызовом
@@ -9,11 +9,11 @@
 //!
 //! Что здесь сторожится:
 //!
-//! * клик по обычному NPC поднимает `on_talk(<sys_name>)` — до E2 не поднимался НИКОГДА, и весь
+//! * клик по обычному NPC поднимает `on_talk(<sys_name>)` — раньше не поднимался НИКОГДА, и весь
 //!   сюжет (125 вхождений `on_talk` в живой кампании) был мёртв;
 //! * сигнал приходит по завершении ПОДХОДА, а не в момент клика;
 //! * ключ сигнала — собеседник, а не тот, кто подошёл;
-//! * E3: пока скрипт ведёт игру (`sub_5C2060`), прилавок не открывается.
+//! * пока скрипт ведёт игру (`sub_5C2060`), прилавок не открывается.
 
 use crate::common::game_dir;
 use kdgame::level::scene::{DebugOptions, GameScene};
@@ -88,7 +88,7 @@ fn pair(scene: &GameScene, target_sys: &str) -> Option<(usize, usize)> {
     Some((walker, target))
 }
 
-// 1. Главный тест E2
+// 1. Главный тест
 
 /// **Клик по обычному NPC поднимает `on_talk(<sys_name>)`.**
 ///
@@ -189,7 +189,7 @@ fn clicking_the_selected_body_itself_does_nothing() {
     assert_eq!(talks(), 0);
 }
 
-// 2. E3: порядок «сначала разговор, потом прилавок»
+// 2. Порядок «сначала разговор, потом прилавок»
 
 /// **`TradeScreen` не открывается, пока очередь скриптовых актов не пуста** — шаг 2 `sub_572110`,
 /// гейт `sub_5C2060()`.
@@ -224,7 +224,7 @@ fn a_trader_whose_script_holds_the_game_opens_the_counter_when_the_talk_ends() {
     let Some(mut scene) = level("china_town", "strigger e3 = on_talk(samlee) : wait(2).\n") else {
         return;
     };
-    // Двор samlee — шипнутая геометрия (разведка 2026-09-04, hex 5010): свободный гекс, из
+    // Двор samlee — шипнутая геометрия (hex 5010): свободный гекс, из
     // которого прилавок достижим волной (приём parity_bring_trade_order).
     let Some(trader) = scene
         .bodies()
@@ -469,7 +469,7 @@ fn an_approach_interrupted_adjacent_to_the_target_still_raises_on_talk() {
     // хотя запланированная клетка (route's end) осталась на полпути.
     assert!(scene.debug_teleport_body(doshi, 4938));
     // Враг — на СЛЕДУЮЩИЙ гекс маршрута, враждебность — пока ходок ещё не пошёл: войдя в
-    // route[0], ходок увидит его в упор и остановится (приёмка KDR-83).
+    // route[0], ходок увидит его в упор и остановится.
     assert!(scene.debug_teleport_body(enemy, route[1]));
     scene.debug_set_relation("player", "police", Relation::Enemy);
 

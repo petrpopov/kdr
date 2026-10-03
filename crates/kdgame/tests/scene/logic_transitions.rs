@@ -47,7 +47,7 @@ fn every_shipped_playable_exit_is_classified_with_the_measured_corpus_numbers() 
 
     // The 31 rows that both have a `levels.txt` entry AND ship a `.mllev` -- `suburbia_night`
     // ships a map with no row, and 27 rows name the dead Power of Law: Missions campaign, which
-    // ships no map (`docs/bugs/2026-07-31-shipped-data-rot.md`).
+    // ships no map.
     let playable = table.playable(&shipped);
     assert_eq!(playable.len(), 31);
 

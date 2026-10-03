@@ -493,7 +493,7 @@ fn only_wingame_reports_that_it_ends_the_game() {
     assert!(!plain.head_ends_game());
 }
 
-// C0/C3: мир доходит до акта — и его зовут ровно глаголы кампании
+// Мир доходит до акта — и его зовут ровно глаголы кампании
 
 /// Мир-шпион: записывает имя КАЖДОГО вызванного метода и ничего больше. `ScriptWorld` идёт от
 /// `GameScene::pump_campaign` через `PolRuntime::tick` и `ActQueue::tick` в `ActCtx`.
@@ -584,7 +584,7 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("script_move");
         Some(kdgame::logic::pol::world::ScriptMove {
             body: 0,
-            // `R4e`: номерок прогулки ≙ указатель `act+68` оригинала. Шпион держит один
+            // Номерок прогулки ≙ указатель `act+68` оригинала. Шпион держит один
             // номерок на все свои ответы — прогулка у него ровно одна, и сверять его тут не с
             // чем: сверяет его настоящий мир (`GameScene::script_move_tickets`).
             ticket: 1,
@@ -631,7 +631,7 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("leave_scene_mode");
     }
 
-    /// E1: у шпиона нет ни экрана, ни сущностей — говорить некому, и акт кончается в своём первом
+    /// У шпиона нет ни экрана, ни сущностей — говорить некому, и акт кончается в своём первом
     /// `update`, как у оригинала с ненайденным `sys_name`. Настоящее окно меряет [`TalkingWorld`].
     fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
         self.calls.push("say_show");
@@ -767,7 +767,7 @@ fn the_world_is_touched_only_by_the_verbs_that_are_already_alive() {
     );
 }
 
-// E1: модальная реплика замораживает очередь, а её время достаётся следующему акту
+// Модальная реплика замораживает очередь, а её время достаётся следующему акту
 
 /// Мир с НАСТОЯЩИМ окном: открывается по `say_show`, закрывается снаружи, как это делает игрок.
 ///

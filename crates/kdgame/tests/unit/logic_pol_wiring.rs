@@ -418,7 +418,7 @@ fn a_death_with_no_killer_raises_only_on_dead_in_the_game() {
     assert_eq!(counter("deaded"), Some(1));
 }
 
-/// W6-1 спеки script-coverage: смерть бойца роняет `hero(X)` и поднимает `nohero(X)`.
+/// Смерть бойца роняет `hero(X)` и поднимает `nohero(X)`.
 ///
 /// Оригинал (`/tmp/kdr_w456.exe`): `PoL::HeroCondition` — ОДИН класс для `hero`/`nohero` (правила
 /// `sub_5E31A0`/`sub_5E5BF0` → фабрики `sub_620BE0`/`sub_620F60` → ctor `sub_62D110` с флагом +32:
@@ -474,7 +474,7 @@ fn a_heroes_death_drops_the_hero_condition() {
     );
 }
 
-/// W6-2 спеки script-coverage: убийство стороной игрока поднимает ОБА сигнала, и `on_kill`
+/// Убийство стороной игрока поднимает ОБА сигнала, и `on_kill`
 /// приходит РАНЬШЕ `on_dead`.
 ///
 /// Оригинал: одна эмиссия смерти `sub_5D0020` кладёт kind 0 до kind 1 — `[ДИЗ]` `0x5D01B1 call
@@ -568,7 +568,7 @@ fn ending_the_players_turn_signals_on_end_turn() {
     );
 }
 
-/// W6-3 спеки script-coverage: `on_start_turn` — это ход ИГРОКА и только его; чужой ход
+/// `on_start_turn` — это ход ИГРОКА и только его; чужой ход
 /// сигнала не порождает вовсе.
 ///
 /// Оригинал (разведка R8 §2.5, `/tmp/kdr_w456.exe`): наблюдатель скриптового слоя `sub_556210` на
@@ -646,7 +646,7 @@ fn using_an_object_signals_the_object() {
     );
 }
 
-/// W6-4 спеки script-coverage: второй аргумент `on_use(<what>, <who>)` сужает ПОЛЬЗОВАТЕЛЕМ.
+/// Второй аргумент `on_use(<what>, <who>)` сужает ПОЛЬЗОВАТЕЛЕМ.
 ///
 /// Оригинал (разведка, `/tmp/kdr_w456.exe`): правило парсера `sub_5E83D0` передаёт строителю
 /// `sub_621B80` аргументы в порядке (who, what); ПУСТОЙ `who` строит `PoL::OnTaskDbSignal`

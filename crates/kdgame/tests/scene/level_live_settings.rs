@@ -143,8 +143,8 @@ fn a_setting_changed_mid_level_reaches_that_level() {
     {
         let mut config = registry().lock().unwrap_or_else(|e| e.into_inner());
         // ⚠️ Имена берутся из таблицы порта, а не переписываются руками: в ней десять записей на
-        // ВОСЕМЬ разных ключей (`enemy_related.move` стоит дважды — это воспроизведённый shipped-баг,
-        // `docs/bugs/2026-08-06-hidden-movement-enemy-shoot-checkbox.md`), и выдуманное имя тихо
+        // ВОСЕМЬ разных ключей (`enemy_related.move` стоит дважды — это воспроизведённый shipped-баг)
+        // и выдуманное имя тихо
         // ничего бы не выключило.
         for (key, _) in kdgame::logic::hidden_movement::CHECKBOX_TABLE {
             config.set_int(key, 0);

@@ -1,5 +1,5 @@
 //! Headless real-data gate for `logic::vision`: a visibility matrix over a handful of shipped
-//! levels, plus the M5.6 task's own "measure the price of the hex-grid LOS approximation" request
+//! levels, plus a measure of the price of the hex-grid LOS approximation
 //! (`logic::vision`'s own module doc, "The world ray trace" section). Mirrors
 //! `logic_movepoints.rs`'s style (same env override, same silent skip when the data volume is
 //! unavailable, same shared-`Occupancy` two-pass population shape).
@@ -56,7 +56,7 @@ fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Specta
 
 /// The visibility matrix over a handful of maps: no panics, and every directed pair this module
 /// can evaluate at all gets a consistent, symmetric-where-expected answer -- plus the LOS-cost
-/// measurement the M5.6 task report cites.
+/// measurement of the price of that approximation.
 #[test]
 fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -162,17 +162,17 @@ fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
     assert!(any_ran, "no sample level's data was available to measure");
 }
 
-/// **The M5.6-followup's own headline measurement**: how many directed visibility answers change
-/// once [`vision::body_visible`] traces the level's REAL `general/basis` geometry
+/// **Headline measurement**: how many directed visibility answers change once
+/// [`vision::body_visible`] traces the level's REAL `general/basis` geometry
 /// ([`kdgame::logic::world_trace::WorldTrace`], via [`GameScene::world_trace`]) instead of falling
-/// back to the hex-edge grid walk ([`vision::grid_line_of_sight`]) -- the concrete number
-/// `oracle/KNOWN_DIVERGENCES.md`'s M5.6 entry reports as the price the OLD approximation was
-/// paying. Same levels, same deterministic population, same sample cap as
-/// `visibility_matrix_and_los_cost_across_a_few_shipped_maps` above, so the two are directly
-/// comparable -- this one additionally loads a real [`GameScene`] per level purely to obtain its
-/// [`GameScene::world_trace`] (population itself still comes from the SAME direct
-/// `populate_into`/`Lehmer` construction the other test uses, not `GameScene`'s own population, so
-/// both tests trace the identical set of bodies).
+/// back to the hex-edge grid walk ([`vision::grid_line_of_sight`]) — the price the old
+/// approximation paid.
+///
+/// Same levels, population and sample cap as
+/// `visibility_matrix_and_los_cost_across_a_few_shipped_maps`; this one additionally loads a real
+/// [`GameScene`] per level to obtain its [`GameScene::world_trace`] (the population still comes
+/// from the same direct `populate_into`/`Lehmer` construction, so both tests trace the identical
+/// bodies).
 #[test]
 fn real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -401,10 +401,9 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
 /// **acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания; Лорис стреляла
 /// из здания".
 ///
-/// The test asks the production composition SINCE the KDR-107 fix:
+/// The test asks the production composition:
 /// [`GameScene::vision_world_trace`] (the trace `GameScene::visible_targets` feeds
 /// `vision::body_visible`) at the corrected eye height [`vision::eye_height`] ([ДИЗ sub_581870]: `z
-/// + 1.8` standing).
 ///
 /// Two causes, both fixed: the gameplay trace's halo/cursor mask rule excludes floor>1 ("roof cap")
 /// and transparent/nonsolid faces, which on `h_house` removed every wall face above ~2 world units;
@@ -446,7 +445,7 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
         .index(19, 21)
         .unwrap_or_else(|| panic!("hex (19,21) must exist on h_house"));
 
-    // The PRODUCTION composition since the KDR-107 fix AND the door followup: the vision
+    // The PRODUCTION composition: the vision
     // query's own trace PLUS the live doors. The straight west line from this hex leaves the
     // house through the door05 doorway, so the static trace alone (doors now excluded from
     // it, [ДИЗ sub_427D40]: the original's octree carries no doors) no longer answers this
@@ -509,7 +508,7 @@ fn kdr107_an_open_street_pair_stays_visible() {
         &sealed,
         from,
         to,
-        // The PRODUCTION path since the KDR-107 fix: the vision query's own trace.
+        // The PRODUCTION path: the vision query's own trace.
         Some(scene.vision_world_trace()),
     );
     assert!(
@@ -538,7 +537,7 @@ fn kdr107_doors_an_opened_door_stops_blocking_sight() {
     };
     let grid = Grid::parse("h_house", &grid_bytes).expect("h_house.grid must parse");
 
-    // Позиция створки: шов KDR-97 отдаёт мировую трансляцию детали (до toggle — позиция
+    // Позиция створки: шов отдаёт мировую трансляцию детали (до toggle — позиция
     // размещения). Двери h_house: door05, door4, door2.
     let door = ["door05", "door4", "door2"]
         .into_iter()

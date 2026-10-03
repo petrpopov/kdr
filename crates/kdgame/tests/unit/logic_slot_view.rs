@@ -1,4 +1,4 @@
-//! M8/B3-1: the screen half of the slots engine — [`slot_view`].
+//! The screen half of the slots engine — [`slot_view`].
 //!
 //! Split the way `tests/logic_slots.rs` and `tests/screen_content.rs` already are: the exact-value
 //! and boundary cases here are SYNTHETIC (a hand-written `InventorySlots`-shaped table, exactly like

@@ -499,7 +499,7 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
     );
 }
 
-/// The M5.9 review's second blocking finding: a body whose own `Sit`/`<class>`/`Walk` cell is blank
+/// A body whose own `Sit`/`<class>`/`Walk` cell is blank
 /// used to become IMMOBILE the moment it crouched -- `move_speed()` returned `None` and
 /// `start_move_to_cursor` refuses to route a body it has no speed for. That is a tactical veto the
 /// original does not have (movement while crouched is ungated, recon note `0x527930`) and it
@@ -628,10 +628,9 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
     assert_eq!(placement(&scene, index).gait, Gait::Walk);
 }
 
-/// The M5.9 review's blocking finding: the `sub_527F40` gate the three button handlers run sits in
-/// FRONT of both field writes (`je ret` jumps over `sub_545F70` AND `sub_545FC0` -- disassembled,
-/// recon note `0x573240`), so a body that cannot afford `mps_for_pose_change` has NOTHING applied
-/// to it.
+/// The review's blocking finding: the `sub_527F40` gate the three button handlers run sits in FRONT
+/// of both field writes (`je ret` jumps over `sub_545F70` AND `sub_545FC0` -- disassembled, recon
+/// note `0x573240`), so a body that cannot afford `mps_for_pose_change` has NOTHING applied to it.
 #[test]
 fn a_gated_posture_button_writes_neither_field() {
     let level = "h_house";
@@ -984,12 +983,11 @@ fn crouching_shrinks_the_highlighted_move_range() {
     );
 }
 
-// The M5.8 review's own corpus-gate correction
+// Corpus-gate correction
 
-/// Review fix: the M5.8 corpus gate counted `can_run`'s third term as `species.clips(...).len()` --
-/// the number of clip NAMES a cell spells -- while the live loader counts `IdlePools::run.len()`,
-/// the number of names whose `.SKEL` actually opened (`resolve_clip_pool` drops the rest,
-/// diagnosed).
+/// Review fix: corpus gate counted `can_run`'s third term as `species.clips(...).len()` -- the
+/// number of clip NAMES a cell spells -- while the live loader counts `IdlePools::run.len()`, the
+/// number of names whose `.SKEL` actually opened (`resolve_clip_pool` drops the rest, diagnosed).
 #[test]
 fn can_run_over_the_corpus_counts_resolved_clips_not_spelled_names() {
     let assets = Assets::new(game_dir());

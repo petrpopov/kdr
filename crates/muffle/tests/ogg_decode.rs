@@ -1,6 +1,6 @@
 //! OGG/Vorbis oracle: symphonia vs ffmpeg (independent reference decoder),
 //! per-sample within epsilon (Vorbis is spec-deterministic; implementations
-//! differ by ULPs — the user-chosen tolerant compare, see KNOWN_DIVERGENCES).
+//! differ by ULPs — the user-chosen tolerant compare).
 //! The reference is clamped to [-1, 1] to match symphonia's normalized-PCM
 //! output (ffmpeg's raw f32le keeps Vorbis peaks > 1.0 unclamped).
 //! Env-gated: skips cleanly without /Volumes/T7 or ffmpeg.

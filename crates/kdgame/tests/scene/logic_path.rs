@@ -1,6 +1,4 @@
 //! Headless real-data gate for pathfinding: `logic::path` layered on `logic::hex`/`logic::grid`.
-//! This is the M5 roadmap gate itself: "путь между двумя проходимыми гексами находится на каждой
-//! карте".
 
 use crate::common::shipped_corpus;
 use kdgame::logic::grid::EDGES;
@@ -121,7 +119,7 @@ const GOLDEN: &[(&str, usize, usize, usize, usize)] = &[
     ("suburbia", 4270, 3059, 86, 0),
 ];
 
-/// The M5 roadmap gate: on every shipped map, a path between two passable hexes is found, and it is
+/// The gate: on every shipped map, a path between two passable hexes is found, and it is
 /// a real connected walk.
 #[test]
 fn path_between_two_passable_hexes_is_found_on_every_shipped_map() {

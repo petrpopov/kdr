@@ -1,4 +1,4 @@
-//! M4 phase A: the held-prop attachment math (`kdgame::model::attachment`, `sub_444CB0`).
+//! The held-prop attachment math (`kdgame::model::attachment`, `sub_444CB0`).
 //!
 //! Composition order, the hardcoded `"Bip01 R Hand"` lookup, and the fact that there is no extra
 //! rotation between the bone matrix and the entity world matrix. No shipped data is needed —

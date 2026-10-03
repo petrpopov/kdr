@@ -1,4 +1,4 @@
-//! W5c спеки script-coverage: HUD-панель взломанной техники (`VehicleMonitor.txt`) и
+//! HUD-панель взломанной техники (`VehicleMonitor.txt`) и
 //! событийный список `HackVehicleMgr`.
 //!
 //! * `sub_461C70` строит ПУЛ `vm0..vm5` панелей `VehicleMonitor` (`sub_4637F0`, раскладка

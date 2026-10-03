@@ -133,7 +133,7 @@ fn valid_fixture() -> Vec<u8> {
     ])
 }
 
-/// A representative M2 archive: shared meshes are an asset repository, while rendered static
+/// A representative archive: shared meshes are an asset repository, while rendered static
 /// geometry is stored as one `MASCEV04` payload per `transient/floors/*/basis/mesh` path.
 fn fixture_with_static_floor_basis() -> Vec<u8> {
     let shared = entry(
@@ -206,8 +206,8 @@ fn placement_payload(
     for value in world {
         writer.write_bytes(&value.to_le_bytes());
     }
-    // Сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН], прибавка в
-    // docs/audit/recon-door-animation.md); минимальный хвост (44 байта) -- это она пустая (по
+    // Сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН]);
+    // минимальный хвост (44 байта) -- это она пустая (по
     // одному нулевому ключу на дорожку).
     let anim = [
         1u8, 0, 0, 0, // nTrans = 1
@@ -1225,7 +1225,7 @@ fn basis_unterminated_name_table_is_an_error() {
 
 #[test]
 fn a_document_without_a_basis_dat_leaf_simply_has_no_basis() {
-    // general/basis exists in every fixture already used by the M2 tests as an inert leaf; the
+    // general/basis exists in every fixture already used by the tests as an inert leaf; the
     // reader must stay silent rather than fail the document.
     let bytes = fixture_with_static_floor_basis();
     let document = LevelDocument::parse("fixture", &bytes).expect("document parses");

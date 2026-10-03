@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! `muffle` — the engine's audio engine (port of `muffle.dll`). Public contract = the original
-//! `Muffle::ISound` façade; internals are a thin layer over `symphonia` (decode) + `cpal` (output)
-//! + our mixer. See `recon/RECON.md`.
+//! `Muffle::ISound` façade; internals are a thin layer over `symphonia` (decode) + `cpal` (output) +
+//! our mixer. See `recon/RECON.md`.
 
 pub mod api;
 pub mod backend;

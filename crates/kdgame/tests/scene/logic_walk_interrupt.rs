@@ -1,7 +1,7 @@
 //! Ходьба прерывается, когда на пути открывается видимость на НОВОГО врага.
 //!
-//! Устройство снято с оригинала ([ДИЗ], спека
-//! `docs/superpowers/specs/2026-09-05-kdr83-walk-interrupt-on-enemy-spot.md`): в цепочке Drv
+//! Устройство снято с оригинала ([ДИЗ]):
+//! в цепочке Drv
 //! каждого заказа на ходьбу (кроме скриптового `0x80020`) стоят `OpponentViewDrv` (бит `0x100`,
 //! подписан на vismap отряда для команды 4) и `ReactionDrv` (бит `0x200`); гейт — слот 2 цепочки,
 //! который `sub_5BBA40` спрашивает ПОСЛЕ каждого вступленного гекса.
@@ -92,7 +92,7 @@ fn without_a_new_enemy_the_route_is_walked_to_the_end() {
     // ОБЩУЮ vismap отряда (`sub_52BB60`), и гейт смотрит её пополнения.
     assert!(scene.debug_set_body_team(walker, 4));
 
-    // Известно-свободный гекс соседнего теста KDR-70. ОД с запасом: иначе ходок встанет по
+    // Известно-свободный гекс соседнего теста. ОД с запасом: иначе ходок встанет по
     // исчерпанию очков ( StepLimitDrv ), а не на конце маршрута.
     assert!(scene.debug_teleport_body(walker, 4900));
     scene.debug_set_current_mp(walker, 400);
@@ -409,7 +409,7 @@ fn walking_through_an_open_door_past_an_enemy_still_detects_it() {
     scene.debug_set_current_mp(walker, 400);
     // Реакция: тот же вопрос готовности, что у `parity_reaction_shot` — ролл
     // `(99 − 1)/25` проходит всегда, точность в потолок, очки в запас (в бою
-    // готовность спрашивает ОЗ — п.12 аудита, [ДИЗ 0x5281C9..0x5281D8]).
+    // готовность спрашивает ОЗ — [ДИЗ 0x5281C9..0x5281D8]).
     scene.body_mut(walker).reaction = Some(1);
     scene.body_mut(enemy).reaction = Some(99);
     scene.body_mut(enemy).accuracy = Some(999.0);

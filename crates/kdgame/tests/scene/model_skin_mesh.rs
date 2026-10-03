@@ -40,7 +40,7 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 
 // Whole-corpus gate
 
-/// Every shipped `.SKIN` this reader parses (540 `SKN2` + the 72 legacy `SKIN\0` files KDR-102
+/// Every shipped `.SKIN` this reader parses (540 `SKN2` + the 72 legacy `SKIN\0` files
 /// taught it, the same set `tests/model_skn2.rs` pins) builds into a [`SkinMesh`] with no error,
 /// every vertex's influence weights summing to `1.0` (measured fact, not assumed — see the module
 /// doc), and the totals below matching what a Python byte-follower measured independently before
@@ -157,7 +157,7 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
 
 // Worked example: hacker_base.SKIN posed by ac_gs_fall.SKEL's first key
 
-/// The task's own worked example, re-measured here (not copied) against this crate's actual
+/// A worked example, measured here against this crate's actual
 /// reader/sampler/deformer rather than the Python byte-follower used to derive the numbers before
 /// this module was written: `hacker_base.SKIN` deformed by `ac_gs_fall.SKEL`'s first keyframe
 /// (`Clip::sample(0.0)`, which clamps every independently-timed track to its first key — see

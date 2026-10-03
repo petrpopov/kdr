@@ -1,11 +1,9 @@
-//! Real-corpus gate for `logic::squad` -- the party-transfer piece of M4: does a squad land WHOLE
-//! and UNDUPLICATED on a destination's crossing patch, across every shipped transition
+//! Real-corpus gate for `logic::squad` -- the party-transfer piece: does a squad land WHOLE and
+//! UNDUPLICATED on a destination's crossing patch, across every shipped transition
 //! (`tests/logic_transitions.rs`'s own 87-transition corpus, reused here by the same technique).
 //!
-//! **С `U5` `squad::land` берёт генератор** и разыгрывает им клетку и угол каждому приехавшему
-//! бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в её собственном доке). Поэтому «повторяемо» здесь
-//! значит «при том же входе И той же позе генератора», и гейт проверяет это прямо: два вызова с
-//! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.
+//! **`squad::land` берёт генератор** и разыгрывает им клетку и угол каждому приехавшему
+//! бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в её собственном доке).
 
 use crate::common::require_game_dir;
 use kdgame::logic::grid::Grid;
@@ -59,7 +57,7 @@ fn assets_and_table() -> Option<(Assets, LevelTable, Vec<String>)> {
     Some((assets, table, shipped))
 }
 
-/// Генератор с известными состояниями обоих потоков: `squad::land` с `U5` разыгрывает клетку и
+/// Генератор с известными состояниями обоих потоков: `squad::land` разыгрывает клетку и
 /// угол, и повторяемость держится ровно на том, что его заводят в одну и ту же позу.
 fn stream() -> Lehmer {
     Lehmer::with_states(20_140, 9_001)
@@ -119,7 +117,7 @@ fn h_house_forms_a_one_member_squad_from_its_own_spawn_table() {
 /// End to end on real data: the one-member h_house squad lands on exactly the hex `arrival` +
 /// `CrossingPoints` independently say china_town's crossing point 3 is made of. Проверяется
 /// ПРИНАДЛЕЖНОСТЬ участку, а не конкретная клетка: клетку внутри участка выбирает жребий
-/// (`U5`, `[ДИЗ 0x51096F]`).
+/// (`[ДИЗ 0x51096F]`).
 #[test]
 fn the_h_house_squad_lands_on_china_towns_own_crossing_point_3() {
     let Some((assets, table, _shipped)) = assets_and_table() else {
@@ -303,7 +301,7 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
 /// never put a squad member on a hex an ordinary NPC already occupies -- for every squad size this
 /// corpus ever exercises, including the sizes that force the overflow path.
 ///
-/// ⚠️ **Порядок здесь — НЕ порядок загрузки уровня.** С 2026-08-22 (`U4`) загрузка сажает
+/// ⚠️ **Порядок здесь — НЕ порядок загрузки уровня.** Загрузка сажает
 /// приехавший отряд ПЕРВЫМ, а население — вокруг него (`[ДИЗ]` `sub_54DD60`: событие пересадки
 /// отряда уходит на шину по `0x54E267`, расстановка зовётся только по `0x54E294`; разбор — в доке
 /// `level::scene::load_population`).

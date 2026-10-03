@@ -15,7 +15,7 @@ use kdgame::model::skin_mesh::{DeformedMesh, SkinMesh};
 use kdgame::model::skn2::Skin;
 use vis_mesh::mesh::Mesh as VisMesh;
 
-/// Every `.SKIN` file this reader parses: 540 stamped `SKN2\0` plus — since KDR-102 — the 72
+/// Every `.SKIN` file this reader parses: 540 stamped `SKN2\0` plus the 72
 /// legacy binary `SKIN\0` files whose transcoded skinning section carries the same shape. The
 /// plain-text `"Skin "` skins (2) stay foreign and are skipped.
 const SHIPPED_PARSED_FILES: usize = 612;
@@ -142,7 +142,7 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
         "shipped parsed .SKIN file count changed"
     );
     // Per-format split pinned so a dispatch regression in either direction moves a number:
-    // 540 SKN2 (1 107 pieces, 1 122 778 vertices, 1 679 229 triangles — the M4 totals) +
+    // 540 SKN2 (1 107 pieces, 1 122 778 vertices, 1 679 229 triangles) +
     // 72 legacy (210 pieces, 16 547 vertices, 20 632 triangles).
     assert_eq!(pieces, 1_317, "total pieces across the parsed corpus");
     assert_eq!(

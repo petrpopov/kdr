@@ -2,7 +2,7 @@
 //! and every cross-reference it carries (character, zone, label, item set) resolves — end to end,
 //! against the SAME independently-loaded tables the other `logic` corpus gates already trust
 //! (`logic_grid.rs`'s `Grid`, `logic_items.rs`'s `ItemSets`), never through `logic::people`, which
-//! a parallel M4 task is still writing.
+//! which this gate must not depend on.
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
@@ -98,8 +98,7 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
             }
         }
     }
-    // Measured over the real corpus (independently, in Python, before this reader was written — see
-    // the M4 report).
+    // Measured over the real corpus (independently, in Python, before this reader was written).
     assert_eq!((people, vehicles, traders), (569, 141, 15));
     assert_eq!(people + vehicles + traders, 725);
 }
@@ -230,7 +229,7 @@ fn every_people_section_name_exists_in_people_txt_and_nowhere_else() {
         missing.is_empty(),
         "unresolved people-section names: {missing:?}"
     );
-    // Measured fact reported in the M4 write-up: the "or tech.txt" fallback the task brief allows
+    // Measured fact: the "or tech.txt" fallback
     // is never actually exercised — every people-section name is in `people.txt` on its own.
     assert!(
         only_via_tech.is_empty(),

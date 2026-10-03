@@ -2,7 +2,7 @@
 //! по прочитанности, J открывается на последней просмотренной вкладке, navigation показывает
 //! карту уровня.
 //!
-//! Разведка: `docs/superpowers/specs/2026-09-07-kdr118-journal-deep.md` §1 и заметки
+//! Разведка: заметки
 //! `recon/annotations/kdgame-kdr118.jsonl` (0x4717E0 — клик вкладок, 0x58CF40+0x470010 —
 //! индикаторы, 0x591A70 — старт-состояние, 0x52C870/0x591650 — карты).
 
@@ -239,7 +239,7 @@ fn the_database_subtabs_click_where_they_are_drawn() {
 
 #[test]
 fn reopening_the_journal_shows_the_news_sheet_again() {
-    // (разведдок docs/audit/2026-09-19-journal-full-recon.md §1, J-1): `sub_591A70` на КАЖДОЕ
+    // `sub_591A70` на КАЖДОЕ
     // нажатие J посылает активному листу код 4 БЕЗУСЛОВНО — не «только при непрочитанных».
     let mut scene = load_h_house();
     open_journal(&mut scene);
@@ -268,9 +268,8 @@ fn reopening_the_journal_shows_the_news_sheet_again() {
     );
 }
 
-/// Восстановлено 2026-09-21 (живой прогон владельца). Коррекция J-3 (разведдок
-/// docs/audit/2026-09-19-journal-full-recon.md §5) переворачивала оси по байтовому прочтению «коды
-/// 0/1 роутятся в `sub_593180` = выводчик ЗАПИСИ» — того же, что опровергнутый своп текстов (J-2).
+/// Оси стрелок — по числовым кодам оригинала: живой прогон опроверг байтовое прочтение «коды 0/1
+/// роутятся в `sub_593180` = выводчик ЗАПИСИ», по которому оси были перевёрнуты.
 #[test]
 fn journal_arrows_follow_the_original_numeric_codes() {
     let mut scene = load_h_house();
@@ -356,7 +355,7 @@ fn the_journal_opens_not_empty() {
 
 #[test]
 fn the_quest_entry_body_shows_in_the_content_window() {
-    // Восстановлено 2026-09-21 (живой прогон владельца; своп волны J1 снят): широкое окно `content`
+    // Широкое окно `content`
     // несёт ТЕЛО записи квеста, узкая полоса `theme_name` — короткий заголовок темы.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
@@ -392,8 +391,7 @@ fn the_quest_entry_body_shows_in_the_content_window() {
 // (б) индикаторы: зелёные (state 2) — раздел прочитан, тёмные (state 0) — есть непрочитанное
 
 /// Пролистать базу данных стрелками журнала с запасом, чтобы каждая запись побывала на экране
-/// (навигация зациклена в пределах группы). KDR-82 (восстановлено, живой прогон
-/// 2026-09-21): записи — left/right, темы — up/down.
+/// (навигация зациклена в пределах группы). Записи — left/right, темы — up/down.
 fn leaf_through_database(scene: &mut GameScene) {
     for _ in 0..8 {
         for _ in 0..24 {
@@ -540,7 +538,7 @@ fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
 #[test]
 fn the_live_input_click_switches_the_journal_tab() {
     // Реальный путь мыши (CursorPosition + MouseButton через `on_event`), не шов: вкладки
-    // журнала — статики, и KDR-118 правил их координатную арифметику именно на живом пути.
+    // журнала — статики, а их координатная арифметика проверяется именно на живом пути.
     let mut scene = load_h_house();
     press_key(&mut scene, KeyCode::KeyJ);
     assert_eq!(scene.current_screen(), Some("JournalScreen"));
@@ -591,8 +589,8 @@ fn the_live_input_click_switches_the_journal_tab() {
 
 #[test]
 fn the_news_pool_is_refilled_by_the_level_entry() {
-    // (разведдок docs/audit/2026-09-19-journal-full-recon.md §2, симптом 1
-    // «J показывает пустоту»): пул наполняется Refresh'ом наблюдателя спавнера
+    // (симптом «J показывает пустоту»):
+    // пул наполняется Refresh'ом наблюдателя спавнера
     // (`sub_52E960`→`sub_52EC30`, событие 1 = вход на уровень) — все строки news.txt,
     // чьи episode/phase проходят фильтр `sub_52CD60`. h_house: episode 0, phase 0.
     let mut scene = load_h_house();
@@ -632,8 +630,7 @@ fn news_sheet_opens_first_and_shows_the_item() {
 
 #[test]
 fn the_news_sheet_lives_at_its_authored_place_inside_the_journal() {
-    // KDR-147-хвост (живой прогон владельца 2026-09-21): NewsSheet — ЧЕТВЁРТЫЙ ребёнок журнала,
-    // раскладка не центрирует его в окне устройства.
+    // NewsSheet — ЧЕТВЁРТЫЙ ребёнок журнала, раскладка не центрирует его в окне устройства.
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -708,10 +705,10 @@ fn news_arrows_switch_channels_and_entries() {
 
 #[test]
 fn the_journal_editor_widgets_are_hidden_so_clicks_reach_the_text() {
-    // (K-1, разведдок §4): `sub_46F210` прячет `theme_edit`/`content_edit`/
+    //  `sub_46F210` прячет `theme_edit`/`content_edit`/
     // `ok`/`cancel` при создании журнала; до правки `content_edit` (тот же регион, что у
     // `content`, позже по таблице) крал hit_test — «табы/текст не кликаются» и «первые
-    // слова закрыты» (проба docs/audit/probes/2026-09-19-journal-probe.rs).
+    // слова закрыты».
     let scene = load_h_house();
     for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
         assert_eq!(
@@ -753,7 +750,7 @@ fn the_news_sheet_draws_the_current_news_picture_in_image_place() {
 
 // (е) пользовательский дневник — редактор (`sub_58ED90`/`sub_470CF0`)
 
-/// Печать текстовым событием `UiEvent::Text` — то, что порт с KDR-147 получает из winit
+/// Печать текстовым событием `UiEvent::Text` — то, что порт получает из winit
 /// (`KeyEvent.text` / `Ime::Commit`), с учётом раскладки: кириллица входит.
 fn type_text(scene: &mut GameScene, text: &str) {
     let sound = SilentPlayer;
@@ -847,9 +844,8 @@ fn newtheme_opens_the_editor_and_ok_adds_a_user_theme() {
 
 #[test]
 fn newentry_adds_an_entry_under_the_selected_theme() {
-    // Команда 6: запись с parent = id ВЫБРАННОЙ темы, выбранной становится
-    // новая запись: её текст — в широком окне `content` (раскладка KDR-82,
-    // восстановлена живым прогоном 2026-09-21), счётчик записи растёт.
+    // Команда 6: запись с parent = id ВЫБРАННОЙ темы, выбранной становится новая запись: её текст —
+    // в широком окне `content`, счётчик записи растёт.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");

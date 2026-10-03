@@ -55,7 +55,7 @@ fn letterbox_uses_the_whole_surface_at_native_canvas_size() {
 /// The scale is snapped to a whole number. 1280×720 fits ×1.2 of the Canvas, but presenting at
 /// ×1.2 through the `Nearest` sampler duplicates some source columns and not others, which is what
 /// made the options sliders' 1 px separators come out `1,2,1,1,1,1` on screen
-/// (`docs/bugs/2026-08-14-slider-measurement.md`). So it presents ×1 and pads with black bars.
+///. So it presents ×1 and pads with black bars.
 #[test]
 fn letterbox_snaps_widescreen_and_ultrawide_surfaces_to_a_whole_scale() {
     assert_eq!(

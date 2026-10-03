@@ -144,7 +144,7 @@ impl ScriptWorld for SpyWorld {
         self.aims.push((point, seconds));
     }
 
-    /// D1 к задаче D2 отношения не имеет: «никто не пошёл», акт движения кончается на первом
+    /// К камере это не относится: «никто не пошёл», акт движения кончается на первом
     /// `update`. Шпион камеры движение не меряет — его меряет `logic_pol_move.rs`.
     fn script_move(
         &mut self,
@@ -161,7 +161,7 @@ impl ScriptWorld for SpyWorld {
 
     fn script_move_finish(&mut self, _handle: kdgame::logic::pol::world::ScriptMove) {}
 
-    /// D3 к задаче D2 отношения не имеет: шпион камеры режим катсцены не меряет — его меряет
+    /// К камере это не относится: шпион камеры режим катсцены не меряет — его меряет
     /// `logic_pol_scene.rs`. Ворота открыты, чтобы `sscene` в образцах не зависал.
     fn scene_gate_open(&self) -> bool {
         true
@@ -171,7 +171,7 @@ impl ScriptWorld for SpyWorld {
 
     fn leave_scene_mode(&mut self) {}
 
-    /// E1: шпиону говорить нечем — ни экрана, ни сущностей у него нет, и `say` кончается в своём
+    /// Шпиону говорить нечем — ни экрана, ни сущностей у него нет, и `say` кончается в своём
     /// первом `update`, как у оригинала с ненайденным `sys_name`.
     fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
         false
@@ -226,7 +226,7 @@ fn run_to_empty(queue: &mut ActQueue, dt: f32, world: &mut SpyWorld) -> u64 {
     queue.frame()
 }
 
-// 1. Ветка промаха — то самое отличие, которое задача D2 закрывает
+// 1. Ветка промаха — то самое отличие, которое тест закрепляет
 
 /// **Цель не нашлась ⇒ акт кончается на ПЕРВОМ `update` и камеру не трогает.**
 ///
@@ -387,8 +387,8 @@ fn camfollow_aims_every_frame_and_never_holds_a_parallel_group_up() {
 }
 
 /// Тела не было в момент `start` ⇒ `camfollow` не наведётся никогда, даже когда тело появится.
-/// `[ПСК]` `0x631E70` кладёт УКАЗАТЕЛЬ в `this+24`, а `0x631EA0` проверяет именно его (`if (*(this
-/// + 24) != nullptr)`), не имя; порт хранит ответ «нашли ли», что даёт то же поведение.
+/// `[ПСК]` `0x631E70` кладёт УКАЗАТЕЛЬ в `this+24`, а `0x631EA0` проверяет именно его (`if (*(this +
+/// 24) != nullptr)`), не имя; порт хранит ответ «нашли ли», что даёт то же поведение.
 #[test]
 fn a_camfollow_that_found_nobody_at_start_never_aims() {
     const SOURCE: &str = "chase = (camfollow(latecomer) | wait(1));";
@@ -451,7 +451,7 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     glam::Vec3::from_array(a).distance(glam::Vec3::from_array(b))
 }
 
-/// **Приёмка задачи: `camfocus(bartolomiu)` наводит камеру на самого Бартоломью.**
+/// **`camfocus(bartolomiu)` наводит камеру на самого Бартоломью.**
 ///
 /// `[ДАН]` строка шипнутая — `_bartolomiu.act:7`, `on start` квеста `bartolomiu_1`:
 /// `sscene(camfocus(bartolomiu) & wait(1) & say(player,shturm_start_game_05) & …)`, и `bartolomiu`

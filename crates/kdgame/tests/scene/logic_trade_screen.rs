@@ -1,4 +1,4 @@
-//! M8/B3-3: the trade SCREEN — `TradeSlots.txt`'s own shape, the five tab masks over a REAL rolled
+//! The trade SCREEN — `TradeSlots.txt`'s own shape, the five tab masks over a REAL rolled
 //! assortment, and the money/rank gates the way a screen actually exercises them (call `buy`/`sell_all`,
 //! only touch storage on success).
 //!
@@ -309,7 +309,7 @@ fn walk_it_out(scene: &mut GameScene) -> usize {
     frames
 }
 
-/// **E3:** дать скрипту доиграть — иначе гейт 5 (`sub_5C2060`) прилавок не пустит.
+/// Дать скрипту доиграть — иначе гейт 5 (`sub_5C2060`) прилавок не пустит.
 ///
 /// В живой игре она пустеет за несколько кадров, поэтому здесь она прокручивается явно.
 fn settle_script(scene: &mut GameScene) {
@@ -326,14 +326,14 @@ fn settle_script(scene: &mut GameScene) {
 /// Гвоздь блока C: боец идёт к торговцу НАСТОЯЩИМ путём, и по прибытии экран открывается САМ, а
 /// партнёром оказывается тот торговец, к которому подошли, — **не первый посаженный на уровне**.
 ///
-/// **Геометрия двора (разведка 2026-09-04, `docs/audit/2026-09-04-trade-approach-gate3.md`).**
+/// **Геометрия двора.**
 /// Двери запираются при сборке уровня (`Doors::seal_all` ≙ `sub_436100`), и `china_town` режется
 /// ими на компоненты: двор doshi вокруг гекса 4938 — 167 гексов, и ни одно из 47 ходячих тел карты
 /// не достаёт волной даже соседа samlee. Это поведение ОРИГИНАЛА, а не дефект порта: волна из-за
 /// запертой двери не пишет блокировщик-запись торговца, и курсор честно отвечает красным
 /// `gf_out_of_rng` (`sub_566C20` → `sub_52CBC0`; у порта — гейт 3, `use_approach_goal` → `None`).
 /// Гексы дворов — шипнутая карта (`[ДАН]`china_town.grid`), свобода гексов и достижимость прилавка
-/// из них проверены пробой 2026-09-04 на зерне этого файла.
+/// из них проверены пробой на зерне этого файла.
 #[test]
 fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
     let Some(mut scene) = trade_scene() else {
@@ -366,7 +366,7 @@ fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
             scene.debug_teleport_body(walker, yard_hex),
             "{yard_hex} is a free yard hex of {name}'s courtyard on the pinned seed"
         );
-        // E3: скрипт не должен вести игру в момент прибытия -- иначе `sub_572110` выходит на
+        // Скрипт не должен вести игру в момент прибытия -- иначе `sub_572110` выходит на
         // шаге 2 и прилавка не будет (это поведение оригинала, у него свой тест).
         settle_script(&mut scene);
         if !scene.debug_use_body(target) {
@@ -426,8 +426,7 @@ fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
     );
 }
 
-/// Гейт 4: пока боец идёт, экрана нет. Ловит реализацию, которая открыла бы прилавок прямо на
-/// клике, — а именно так выглядела бы «кнопка торговли», от которой блок C отказался.
+/// Гейт 4: пока боец идёт, экрана нет.
 #[test]
 fn the_screen_stays_shut_while_the_body_is_still_walking() {
     let Some(mut scene) = trade_scene() else {
@@ -529,8 +528,7 @@ fn the_hero_scroller_is_cut_to_five_units_around_the_trader() {
     }
 }
 
-/// Закрыли экран — партнёра больше нет. Иначе следующий `Inventory` рисовал бы прилавок торговца,
-/// от которого игрок уже ушёл.
+/// Закрыли экран — партнёра больше нет.
 #[test]
 fn closing_the_screen_forgets_the_partner() {
     let Some(mut scene) = trade_scene() else {
@@ -603,7 +601,7 @@ fn a_line_of_dialog_over_the_counter_keeps_the_partner_and_the_shelf() {
     );
 }
 
-// Товарная модель списка покупки (сверка с оригиналом 2026-09-22). Строка списка — РАЗЛИЧНЫЙ товар,
+// Товарная модель списка покупки (сверка с оригиналом). Строка списка — РАЗЛИЧНЫЙ товар,
 // а не экземпляр: `sub_513BF0`/`sub_536350` — компаратор map-ключа (тип, `sys_name`), листание
 // слотов 1/3/4 (`sub_588200`/`5883C0`/`5886C0`) ходит `lower_bound`/`upper_bound` по записям map'а,
 // `quantity` — счётчик экземпляров.

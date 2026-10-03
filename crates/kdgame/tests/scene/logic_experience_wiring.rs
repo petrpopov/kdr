@@ -1,7 +1,7 @@
 //! **Опыт за убийство, повышение уровня и штраф морали при смерти — на НАСТОЯЩЕЙ
 //! смерти.**
 //!
-//! Правило и его `[ДИЗ]`-обоснование — `docs/audit/recon-experience-for-kill.md`; карта —
+//! Правило и его `[ДИЗ]`-обоснование; карта —
 //! `h_sandbox` (`[ДАН] Spawn/h_sandbox.txt`): `player` (сторона 4, один) и `controller`
 //! (сторона enemy), без вступительных актов. Данные строк: `controller` — `experience 32`,
 //! `fibre 0.7`, `morale 80`; `player` — `base_levelup 0`, `levelup_rise 8`.

@@ -1,7 +1,5 @@
 //! Measurement + Part-C regression: how many bodies `crate::logic::spawn_runtime::populate`
-//! actually places at a level load, on `h_house` and across the whole shipped corpus. Also the
-//! "population count matches `populate`, on distinct hexes" gate the M4.6 task brief asks for, run
-//! against every shipped level rather than just `h_house`.
+//! actually places at a level load, on `h_house` and across the whole shipped corpus.
 //!
 //! It is not: it is the literal the script action `spawnz(X)` passes (`sub_54B490`, vtable slot
 //! 12), and it selects rows whose `phase` column is EMPTY. 118 - 6 = 112.
@@ -190,7 +188,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
             }
         };
         let rendered = scene.prepared().characters.len();
-        // 2026-08-20 (`9092e745` «Торговцы рисуются»): нарисованных секций ТРИ.
+        // Нарисованных секций ТРИ.
         let drawn_sections = expected.people + expected.vehicles + expected.traders;
         total_vehicles += expected.vehicles;
         println!(
@@ -212,7 +210,7 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     );
     // Measured across the 31 shipped spawn tables at phase 0 (`cargo run --example dump_tech`).
     //
-    // Was `194` before 2026-08-08: the difficulty rule (`sub_50D980`,
+    // The difficulty rule (`sub_50D980`,
     // `logic::spawn_runtime::difficulty_respawner_adjust`) now scales every record's `quantity` by
     // `game.type` -- `ceil(quantity * 0.8)` at the shipped default -- so seven of those vehicles
     // were bodies the original never places.
@@ -352,7 +350,7 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 /// (`sub_449660`'s `fmod` happens later, at the setter), and normalizing first would let the old
 /// positive readings masquerade as valid ones since the two ranges overlap mod 360.
 ///
-/// **The census dropped from `943`/`929` to `912`/`898` on 2026-08-08**, when the difficulty rule
+/// **The census is `912`/`898`**, because the difficulty rule
 /// (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`) was wired into
 /// `populate_into`: the original scales every spawn record's `quantity` by `game.type` before
 /// seating anything, and at the shipped default (`2`, "Сложная") that is `ceil(quantity * 0.8)`.
@@ -452,7 +450,7 @@ fn every_spawned_facing_is_a_clock_hour_the_original_tokenizer_can_emit() {
          bodies",
         levels.len()
     );
-    // Числа пересняты 2026-08-18, когда загрузка уровня перестала делать второй проход с
+    // Числа пересняты, когда загрузка уровня перестала делать второй проход с
     // `phase == -1`. Арифметика, сошедшаяся полностью (замер координатора, не рапорт агента):
     assert_eq!(
         checked, 800,
@@ -490,8 +488,6 @@ fn levels_including_sandbox(base: &Path) -> Vec<String> {
 }
 
 /// The owner's own live-run bug, pinned: entering `h_house` must show **7** hostile bodies, not 21.
-///
-/// Their absence is the stock game's own "before the scene runs" state, not a loss.
 #[test]
 fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
     let base = game_dir();

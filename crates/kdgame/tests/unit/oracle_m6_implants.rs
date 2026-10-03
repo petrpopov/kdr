@@ -100,9 +100,6 @@ fn the_original_does_not_clamp_from_below_either() {
 }
 
 /// Переполнение `i32`: оригинал молча ЗАВОРАЧИВАЕТ (обычный `add`).
-///
-/// Сам тест проверяет ровно то, что снято исполнением: арифметика оригинала —
-/// заворачивающая, а не насыщающая.
 #[test]
 fn the_original_wraps_on_i32_overflow_where_the_port_would_panic() {
     let rows = gold("implant_resistance_wrap.tsv");

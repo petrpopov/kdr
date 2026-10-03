@@ -204,7 +204,7 @@ fn the_corpus_totals_match_the_recon_reports_independent_count() {
             .map(|(_, script)| script.count(kind))
             .sum::<usize>()
     };
-    // `docs/audit/recon-script-01-grammar.md` §3.3, counted there with regular expressions over
+    // the recon report §3.3, counted there with regular expressions over
     // comment-stripped text -- a different method than this parser, which is the point
     assert_eq!(total(DeclKind::Trigger), 177);
     assert_eq!(total(DeclKind::Strigger), 135);

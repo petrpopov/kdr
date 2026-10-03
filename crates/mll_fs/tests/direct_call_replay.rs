@@ -78,7 +78,7 @@ fn parse_mask(line: &str) -> Option<(String, String, bool)> {
 // Our `Mask::matches` must agree with the ORIGINAL mask_regex::is_valid(name) — i.e. "does
 // <name> match DOS-mask <mask>" — on every well-defined golden captured from the original DLL.
 // (Degenerate masks that make the original's boost regex throw — empty, or containing '(' / ')'
-// — are excluded from the corpus and documented in the oracle's KNOWN_DIVERGENCES.md.)
+// — are excluded from the corpusand documented in the oracle.)
 #[test]
 fn mask_matches_original_dll() {
     let mut cases = 0;
@@ -139,8 +139,8 @@ fn env_or(key: &str, dflt: &str) -> String {
 // is_dir on every golden path (captured from the real kdr_scripts.pak). Env-gated on the pak.
 //
 // `date` is handled separately: the original interprets the entry's DOS date/time as LOCAL time,
-// so its value = our deterministic UTC value minus a whole timezone offset (see
-// oracle/KNOWN_DIVERGENCES.md). We confirm exactly that relationship — for every existing entry
+// so its value = our deterministic UTC value minus a whole timezone offset.
+// We confirm exactly that relationship — for every existing entry
 // `our_date - original_date` is a valid whole timezone offset (multiple of 900 s, |·| <= 14 h) —
 // rather than a raw equality that would be host-TZ-dependent.
 #[test]

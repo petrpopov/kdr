@@ -236,7 +236,7 @@ fn missing_assets_are_structured_and_texture_diagnostics_are_deduplicated() {
 
 #[test]
 fn texture_extension_fallback_resolves_a_dds_sibling_and_is_diagnosed() {
-    // Mirrors the shipped-corpus gap M2.3 fixes: shader text asks for `Art/Graffity_1.tga`,
+    // Mirrors a shipped-corpus gap: shader text asks for `Art/Graffity_1.tga`,
     // but only `Art/Graffity_1.dds` is on disk in the same directory.
     let fixture = Fixture::new();
     fixture.write(
@@ -367,7 +367,7 @@ fn dds_1x1_a8r8g8b8(r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
 }
 
 /// A 2x2 uncompressed `A8R8G8B8` DDS with `DDSD_MIPMAPCOUNT` set and one 1x1 mip level beyond the
-/// base -- M2.7 item 2's "prefer the shipped mips over generated ones" fixture.
+/// base -- the "prefer the shipped mips over generated ones" fixture.
 fn dds_2x2_a8r8g8b8_with_one_mip(base: (u8, u8, u8, u8), mip: (u8, u8, u8, u8)) -> Vec<u8> {
     let mut dds = vec![0u8; 128];
     dds[0..4].copy_from_slice(b"DDS ");

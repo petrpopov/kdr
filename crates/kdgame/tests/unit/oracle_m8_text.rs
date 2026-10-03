@@ -1,4 +1,4 @@
-//! M8 diff-oracle: the widget engine's geometry and text layout against golden tables taken by
+//! Diff-oracle: the widget engine's geometry and text layout against golden tables taken by
 //! EXECUTING the original's own bytes (`tools/gen_gold_m8_text.py`, see
 //! `crates/kdgame/oracle/EMULATOR-ORACLE.md`).
 //!

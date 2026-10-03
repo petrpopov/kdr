@@ -1,4 +1,4 @@
-//! W5a/W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`): читатели файлов
+//! Читатели файлов
 //! данных `Scripts/grenade.txt` (≙ `sub_40D840`) и `Scripts/camera.txt` (≙ `sub_4B12D0`),
 //! прогнанные через НАСТОЯЩИЙ оверлейный путь [`kdgame::shell::Assets`] — фикстуры во временных
 //! корнях (та же схема, что `level/skybox.rs`'s `ShaderFixture`), корпус-гейты на шипнутые файлы

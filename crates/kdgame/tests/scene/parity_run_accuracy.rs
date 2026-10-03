@@ -1,6 +1,6 @@
-//! D19/P4: бег снижает точность, долг восстанавливается началом хода.
+//! Бег снижает точность, долг восстанавливается началом хода.
 //!
-//! Контракты с адресами: docs/audit/2026-09-11-recon-contracts.md §2 — драйвер
+//! Драйвер
 //! `DecAccuracyDrv` (`sub_5C05B0`) создаётся фабрикой движения `sub_5AD870` при человеке,
 //! бите слова `0x800` и режиме бега (`GraphHuman+44 == 1`); слот 2 (`sub_5C0700`) считает
 //! ВХОДЫ В ГЕКСЫ (не метры и не секунды), слот 1 (`sub_5C0720`) на завершении активности
@@ -61,7 +61,7 @@ fn load_china_town() -> GameScene {
     scene
 }
 
-/// Дальнейший достижимый гекс от `start` — цель максимальной длины (приём KDR-83).
+/// Дальнейший достижимый гекс от `start` — цель максимальной длины.
 fn farthest_reachable(scene: &GameScene, start: usize) -> usize {
     let sealed: &SealedGrid = scene.debug_sealed_grid().expect("china_town has a grid");
     let field = PassField::compute(sealed, start, |_| None);

@@ -94,7 +94,7 @@ fn new_game_resets_live_campaign_state_without_a_process_restart() {
         "квест закрыт разговором: task и end_task в одном разговоре (предусловие)"
     );
 
-    // Переход карты состояние НЕ сбрасывает (T6/T7: кампания живёт через Incoming).
+    // Переход карты состояние НЕ сбрасывает (кампания живёт через Incoming).
     cross_to_china_town(&mut scene);
     assert_eq!(
         runtime::peek(|campaign| campaign.counter("c")),

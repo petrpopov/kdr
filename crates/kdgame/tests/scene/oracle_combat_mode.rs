@@ -100,10 +100,6 @@ fn the_lookup_is_one_way_and_the_shipped_table_proves_it() {
 }
 
 /// Таблица 2: каждая расстановка каждого шипнутого уровня.
-///
-/// Уровни и секции берутся из самой таблицы, значения — из шипнутых `Scripts/Spawn/*.txt` через
-/// разборщики порта. Это и есть замер расхождения из §2.4 разбора: старое правило порта
-/// (`team == "enemy"`) отличается от этого на 101 строке.
 #[test]
 fn every_shipped_placement_matches_the_gold_hostility() {
     let base = game_dir();
@@ -151,7 +147,7 @@ fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
         panic!("h_house обязан грузиться");
     };
-    // Тело — ЧЕЛОВЕК (`!is_vehicle`). С `M9` у техники есть свой снимок очков
+    // Тело — ЧЕЛОВЕК (`!is_vehicle`). У техники есть свой снимок очков
     // (`movepoints::vehicle_movement`), но на смене боевого флага оригинал технике очков НЕ
     // раздаёт: слот +20 записи (`AsHuman`) у машины отвечает NULL, и обход `sub_5C39D0` пропускает
     // её (`[ДИЗ 0x5C3A22: call [eax+0x14]; 0x5C3A27: je 0x5C3A61]`); пул техники — отдельный,

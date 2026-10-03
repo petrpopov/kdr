@@ -58,7 +58,7 @@ fn frame(scene: &mut GameScene) {
         present: None,
     };
     scene.tick(Duration::from_millis(50), &mut ctx);
-    // Реплика ждёт игрока — закрываем тем же швом, что и клавиша (E1).
+    // Реплика ждёт игрока — закрываем тем же швом, что и клавиша.
     scene.debug_dismiss_line();
 }
 

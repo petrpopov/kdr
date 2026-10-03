@@ -14,8 +14,8 @@ fn env_or(key: &str, dflt: &str) -> String {
         .unwrap_or_else(|| dflt.to_string())
 }
 
-/// Documented disk exception (audit 28.09, §E/mll_fs —
-/// `docs/archive/audit/2026-09-28-port-vs-original-audit.md`): the `Scripts/levels.txt`
+/// Documented disk exception:
+/// the `Scripts/levels.txt`
 /// stored in kdr_scripts.pak is self-consistent (13206 B; CRC verified against an
 /// independent ZipCrypto+inflate implementation), while the unpacked disk copy is
 /// 13411 B and differs by EXACTLY ONE extra line `h_sandbox` — a deliberate

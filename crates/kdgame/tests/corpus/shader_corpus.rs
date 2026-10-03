@@ -421,14 +421,14 @@ fn extracts_material_state_for_every_definition_in_all_45_shipped_shader_files()
     assert_eq!(unmodeled_depth_compare, 1);
 }
 
-// --- M2.5 Chunk 1 task 2: StageList extraction, corpus-pinned (design doc §1/§2) ---
+// --- StageList extraction, corpus-pinned ---
 //
 // `SHADER-CORPUS-CENSUS.md` §1/§3 measured these numbers with a disposable, since-deleted
 // example binary built directly on `ShaderDef`'s private stage-selection internals. This test
-// re-measures the same corpus through the real, permanent `ShaderDef::stage_list` API the M2.5
+// re-measures the same corpus through the real, permanent `ShaderDef::stage_list` API the
 // renderer actually calls, so a regression there fails a test instead of only changing a
 // document nobody re-runs. The signature deliberately differs from the census's raw
-// blendfunc-argument text: it groups by [`BlendMode`] (the same classification the M2.5 renderer
+// blendfunc-argument text: it groups by [`BlendMode`] (the same classification the renderer
 // itself sees -- case-insensitive, and shorthand-expanded, e.g. `blendfunc blend` joins the same
 // bucket as a literal `src_alpha inv_src_alpha`). That is coarser than the census's case-sensitive
 // raw text, so the two top-N tables are close but not identical -- see the numbers below, which
@@ -477,7 +477,7 @@ fn stage_signature(stage: &kdgame::level::shader::RenderStage) -> String {
 }
 
 /// The ordered stage-sequence pattern for one multi-stage definition (design doc §1's "Distinct
-/// stage-sequence patterns"), built from the real [`kdgame::level::shader::StageList`] the M2.5
+/// stage-sequence patterns"), built from the real [`kdgame::level::shader::StageList`] the
 /// renderer executes.
 fn stage_pattern_signature(stages: &[kdgame::level::shader::RenderStage]) -> String {
     stages
@@ -679,7 +679,7 @@ fn alpha_test_bucket(alpha_test: Option<f32>) -> String {
     }
 }
 
-// --- M2.5 Chunk 1 design doc §3 cross-check: `surfaceparam nolightmap` must never carry a
+// --- cross-check: `surfaceparam nolightmap` must never carry a
 // `$lightmap` stage.
 #[test]
 fn no_nolightmap_material_carries_a_lightmap_stage() {

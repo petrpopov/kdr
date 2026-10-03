@@ -34,9 +34,8 @@ fn every_hex_cost_is_in_the_measured_zero_to_one_hundred_range() {
 
 /// `Grid::world_to_hex` on a hex's OWN centre must return that same hex, for every hex of every
 /// shipped grid, with one known exception: [`CORRUPT_MAP`] carries 8 hexes whose file centre is not
-/// actually a multiple of the hex pitch (recon measurement, task brief M5.1 spec) — e.g. hex `(8,
-/// 25)`'s centre is written as `(5.5, 13.650635)`, and `13.650635 / 0.8660254 ≈ 15.76`, not an
-/// integer row.
+/// actually a multiple of the hex pitch — e.g. hex `(8, 25)`'s centre is written as `(5.5,
+/// 13.650635)`, and `13.650635 / 0.8660254 ≈ 15.76`, not an integer row.
 #[test]
 fn world_to_hex_finds_every_hexs_own_centre() {
     let grids = grids();
@@ -68,8 +67,7 @@ fn world_to_hex_finds_every_hexs_own_centre() {
             );
         }
     }
-    // Corpus-wide sanity check pinning the measured totals (task brief M5.1 spec): 142,333 hexes,
-    // all but 8 round-trip.
+    // Corpus-wide sanity check pinning the measured totals: 142,333 hexes, all but 8 round-trip.
     assert_eq!(total_hexes, 142_333);
     assert_eq!(total_mismatches, 8);
 }

@@ -70,7 +70,7 @@ impl Default for Listener {
     }
 }
 
-/// The original's control-float → amplitude law, exact (verified 2026-09-28,
+/// The original's control-float → amplitude law, exact (verified,
 /// `recon/RECON-VOLUME-UNITS.md`). muffle.dll multiplies ALL volume controls
 /// (master × group × mute × local) as floats, then converts the TOTAL once per
 /// DirectSound buffer to centidB [`ДИЗ` sub_10019330 @0x10019330]:
@@ -103,7 +103,7 @@ pub fn ds_volume_curve(v: f32) -> f32 {
 pub const DS3D_ROLLOFF_FACTOR: f32 = 5.0;
 
 /// `distance min max` rolloff — DirectSound3D's inverse model, exactly as the
-/// original configured it (verified 2026-09-28, `recon/RECON-VOLUME-UNITS.md`):
+/// original configured it (verified, `recon/RECON-VOLUME-UNITS.md`):
 ///
 /// ```text
 /// d <= min : 1.0

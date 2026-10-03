@@ -8,8 +8,8 @@
 //! and returns — it never fails for a missing golden.
 //!
 //! Tolerance: ONLY the documented MSVCR110-vs-Rust float divergence on `%f/%e/%g` is tolerated
-//! (half-away-from-even ties AND Windows' 3-digit exponent, e.g. `1.234568e+004`; see
-//! oracle/KNOWN_DIVERGENCES.md). Every non-float case must match the original byte-for-byte.
+//! (half-away-from-even ties AND Windows' 3-digit exponent, e.g. `1.234568e+004`).
+//! Every non-float case must match the original byte-for-byte.
 use mll_core::printf::{sprintf, Arg};
 
 fn parse_arg(v: &serde_json::Value) -> Arg {

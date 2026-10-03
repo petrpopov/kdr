@@ -79,7 +79,7 @@ fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
     assert_eq!(load.unrecognized.len(), 6);
 }
 
-/// The 21 `accuracy_*`/`grenade_*`/`explosion_damage_base` combat-math keys M6 added to `UnitInv`,
+/// The 21 `accuracy_*`/`grenade_*`/`explosion_damage_base` combat-math keys of `UnitInv`,
 /// read straight off the shipped file's bytes -- the corpus-side twin of
 /// `unit_inv.rs`'s own `all_twenty_one_combat_math_keys_read_the_documented_values` synthetic-fixture
 /// test, proving the real file agrees with that fixture's values, not just the parser's own logic.
@@ -312,15 +312,12 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         vec!["police_dept/bik14 (20.4 of 15.2)".to_owned()],
         "the one overloaded shipped body must stay identifiable"
     );
-    // M10 moved these three by a handful each (`ammo` 1405 -> 1389, `money` 137 -> 143, `key`
-    // unchanged) and that is expected, not a regression: the spawn seat search is now the
-    // original's own draw-with-retries (`sub_515B80`, `spawn_runtime::draw_free_hex`) instead of
-    // "first free hex in grid order", so it consumes RNG, and every `~(a|b|c)` item cell resolved
-    // after it reads a different point of the same stream. 2026-08-21 — тот же класс причины в
-    // третий раз (`ammo` 1321 -> 1325, `money` 143 -> 133): проверка «клетка свободна» у ТЕХНИКИ
-    // стала смотреть весь её след (`sub_54E3B0` передаёт слоту 8 код размера, см.
-    // `spawn_runtime::draw_free_hex`), значит попыток посадки у крупных машин больше, значит каждая
-    // ячейка `(~ a b c)` после них читает другую точку того же потока.
+    // The spawn seat search is the original's own draw-with-retries (`sub_515B80`,
+    // `spawn_runtime::draw_free_hex`), so it consumes RNG and every `(~ a b c)` item cell resolved
+    // after it reads a different point of the same stream; a vehicle's "cell is free" check looks
+    // at its whole footprint (`sub_54E3B0` passes slot 8 the size code), so large machines retry
+    // more. These totals therefore move by a few units whenever seating changes: expected, not a
+    // regression.
     assert_eq!(
         unweighed_category_counts,
         BTreeMap::from([
@@ -547,7 +544,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
             let wears_scuba = movepoints::wears_scuba(body, &item_tables, &item_sets);
 
             if wears_scuba {
-                // Recorded finding (M5.8 mutation testing): on the shipped corpus the scuba term is
+                // Recorded finding (mutation testing): on the shipped corpus the scuba term is
                 // UNOBSERVABLE -- every body wearing a `suit = scuba` armour is a `spacemarine`,
                 // and `space.txt`'s `Simple Stand` block has no `Run` clip in any column, so the
                 // clip-count term already refuses it.
@@ -595,7 +592,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     assert_eq!(scuba, 6);
     assert_eq!(heavy_class, 30);
     assert_eq!(no_run_clip, 17);
-    // 682 -> 658 on 2026-08-08: the three VETO counts are unchanged, only the population shrank
+    // The three VETO counts are unchanged, only the population shrank
     // (the difficulty rule, `sub_50D980` -- see the weight gate's own note above).
     assert_eq!(can_run, 658);
     // The one shipped body where the CLASS term is doing work the clip-count term cannot:

@@ -1,4 +1,4 @@
-//! **Живой прогон 2026-08-19, находка 3.3: «фигурка хакера пропала с места, где стоит кольцо,
+//! **«Фигурка хакера пропала с места, где стоит кольцо,
 //! и торчит из-под HUD в точке высадки; пошёл — вернулась».**
 //!
 //! Ходьба этого не показывала только потому, что она каждый кадр пушит трансформ заново.
@@ -193,7 +193,7 @@ fn a_rebuilt_level_keeps_every_body_where_the_game_thinks_it_is() {
     );
 }
 
-/// **Дефект L15.** Присесть настоящей клавишей, дать кадр, пересобрать уровень — и потребовать,
+/// Присесть настоящей клавишей, дать кадр, пересобрать уровень — и потребовать,
 /// чтобы фигура играла ТУ ЖЕ строку матрицы клипов, а не стоячую из слепка загрузки.
 #[test]
 fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
@@ -286,9 +286,6 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
 }
 
 /// **ЧЕТВЁРТЫЙ разовый пуш — текущее движение.**
-///
-/// Идущее тело сторожить бесполезно ровно по этой причине; сторожится ВЫСТРЕЛ — единственный
-/// длинный клип, который порт заказывает разово.
 #[test]
 fn a_rebuilt_level_keeps_the_clip_a_body_is_in_the_middle_of() {
     let (device, queue) = test_device();
@@ -514,7 +511,7 @@ fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
 
-    // ⛔ Номер ПЕРЕИСПОЛЬЗУЕТСЯ (`R4c`): скриптовый `disappear` на h_house снимает тела в первые же
+    // ⛔ Номер ПЕРЕИСПОЛЬЗУЕТСЯ: скриптовый `disappear` на h_house снимает тела в первые же
     // кадры, и освободившийся номер достаётся новому жильцу.
     let walker_name = scene.body(index).sys_name.clone();
     let mut previous: Option<(Action, f32)> = None;
@@ -554,9 +551,6 @@ fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
 }
 
 /// **труп переживает пересборку и остаётся там, где упал.**
-///
-/// Запись из реестра смерть снимает (`R4c`), так что все сборщики пересборки берут труп из его
-/// дома.
 #[test]
 fn a_corpse_survives_the_rebuild_where_it_fell() {
     let (device, queue) = test_device();

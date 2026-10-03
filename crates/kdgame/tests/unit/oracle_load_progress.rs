@@ -63,8 +63,7 @@ fn the_tables_hex_is_little_endian_bytes() {
     assert_eq!(float(&row, 0), -1.0);
 }
 
-/// Ради чего таблица: `sub_41C210` пишет КАЖДОЕ прочитанное число в ДВА слота. Проверено
-/// отравлением глобала и прогоном плиты — изменившиеся слоты и лежат в колонке `slots`.
+/// Ради чего таблица: `sub_41C210` пишет КАЖДОЕ прочитанное число в ДВА слота.
 #[test]
 fn each_middle_key_lands_in_two_overlapping_slots() {
     let rows = gold("load_progress_stores.tsv");

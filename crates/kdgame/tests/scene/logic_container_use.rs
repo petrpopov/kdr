@@ -110,7 +110,7 @@ fn a_containers_hack_threshold_is_the_wisdom_its_storage_authors() {
         wrong.len()
     );
     // Распределение АВТОРСКИХ порогов (storage wisdom) по корпусу — золотые числа
-    // замера 2026-09-04 (см. спеку §2.1): 76 контейнеров с порогом, 48 без.
+    // замера: 76 контейнеров с порогом, 48 без.
     let authored: BTreeMap<i32, usize> = BTreeMap::from([
         (20, 27),
         (30, 2),
@@ -129,7 +129,7 @@ fn a_containers_hack_threshold_is_the_wisdom_its_storage_authors() {
     assert_eq!(real, authored, "распределение порогов взлома контейнеров");
 }
 
-/// T1b (данные, первая половина кампании): конкретные банкомат и сейф china_town.
+/// Данные: конкретные банкомат и сейф china_town.
 #[test]
 fn china_towns_bmachine_and_safe_carry_their_authored_thresholds() {
     let Some(assets) = assets() else { return };
@@ -159,7 +159,7 @@ fn china_towns_bmachine_and_safe_carry_their_authored_thresholds() {
     assert_eq!(found, ["bmachine", "safe_06"], "оба объекта на месте");
 }
 
-/// T2 (поведение, живая china_town): хакер у банкомата — гейт по wisdom(60), содержимое
+/// Поведение (живая china_town): хакер у банкомата — гейт по wisdom(60), содержимое
 /// money1000 НА ПОЛКЕ ОКНА (пол ничего не получает), опыт +100; вторая попытка
 /// ничего не добавляет; мудрость ровно 60 (порог не достигнут) — отказ и пусто.
 #[test]

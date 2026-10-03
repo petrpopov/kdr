@@ -1,10 +1,7 @@
 //! Headless real-data gate for the five text sources of the game.
 //!
 //! Every number below was counted straight off the shipped bytes with an independent script, not
-//! read back out of this port. Two of these files (`Scripts/pol/locale.txt`,
-//! `Scripts/pol/locale2.txt`) are the only shipped tables that exercise the engine's "a bare LF is
-//! DATA" rule, and they are the reason `logic::table` was fixed on 2026-08-10 — synthetic
-//! fixtures did not and could not catch it, because `Scripts/Logic/` has no such record at all.
+//! read back out of this port.
 
 use crate::common::game_dir;
 use kdgame::logic::credits::Credits;
@@ -39,7 +36,7 @@ fn bytes(assets: &Assets, logical: &str) -> Vec<u8> {
 
 // the record grammar, on the two files that actually exercise it
 
-/// The whole point of the 2026-08-10 parser fix, measured on shipped bytes.
+/// The whole point of the parser fix, measured on shipped bytes.
 #[test]
 fn the_two_pol_files_split_into_exactly_the_records_the_engine_grammar_gives() {
     let Some(assets) = assets() else { return };
@@ -276,7 +273,7 @@ fn a_missing_phrase_is_printed_where_str_res_and_locale2_stay_silent() {
 
 // str_res -- the `%i` fix
 
-/// Five shipped lines carry `%i`; before 2026-08-10 the port printed the token itself.
+/// Five shipped lines carry `%i`; the old port printed the token itself.
 #[test]
 fn every_shipped_placeholder_is_filled() {
     let Some(assets) = assets() else { return };

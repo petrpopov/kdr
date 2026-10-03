@@ -1,4 +1,4 @@
-//! M8 block 9, the WIRING gate: the hidden-movement curtain really goes up when a computer
+//! The WIRING gate: the hidden-movement curtain really goes up when a computer
 //! side's turn begins, and really comes down when the turn returns to the player.
 //!
 //! A unit test of `FormMgr` cannot see that: it drives the manager itself. So this one drives
@@ -18,7 +18,7 @@ use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// `bar` is the level every M8 capture in this milestone used: it has an enemy side (four
+/// `bar` is the level used for the captures: it has an enemy side (four
 /// `patrol_drone`s) and a civilian one, so both halves of the backdrop set are reachable.
 const LEVEL: &str = "bar";
 
@@ -81,7 +81,7 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     assert!(!scene.hidden_movement_curtain_up());
     assert_eq!(scene.current_screen(), None);
 
-    // `PLAN.md` A5: with the shipped checkbox defaults every AI move is WATCHED, and a watched
+    // With the shipped checkbox defaults every AI move is WATCHED, and a watched
     // activity takes the curtain down through `CameraDeviceImp` slot 3 (`sub_54F3C0`) -- which is
     // the whole point of it.
     scene.debug_set_hidden_movement(0);
@@ -148,16 +148,9 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     assert_eq!(scene.current_screen(), None);
 }
 
-/// `PLAN.md` A5, the WIRING gate for the other half: on a shipped install the curtain does NOT
-/// stay up for the whole computer turn — a watched activity takes it down so the player can see it.
-///
-/// This is the defect the 2026-08-13 play-test hit. The port decided `camera=follows` for all
-/// thirty activities of an enemy turn and drew the backdrop over every one of them, because nothing
-/// wrote `HMForm+0xC`. Its only writer in the original is `CameraDeviceImp` slot 3 (`sub_54F3C0`),
-/// reached from `AIUtilsDetail::EntityTake`.
-///
-/// Deliberately asserted over the WHOLE turn rather than on one frame: which body gets the first
-/// watched activity is the AI's business, not this test's.
+/// The port decided `camera=follows` for all thirty activities of an enemy turn and drew the
+/// backdrop over every one of them, because nothing wrote `HMForm+0xC`. Its only writer in the
+/// original is `CameraDeviceImp` slot 3 (`sub_54F3C0`), reached from `AIUtilsDetail::EntityTake`.
 #[test]
 fn a_watched_activity_lifts_the_curtain_during_the_computer_turn() {
     let Some(mut scene) = scene() else {

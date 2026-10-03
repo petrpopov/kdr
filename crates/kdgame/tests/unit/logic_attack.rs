@@ -523,7 +523,7 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
     assert_ne!(result.health_after.current, health_before.current - 1);
 }
 
-/// M7: the three damage slots, end to end through a real shot.
+/// The three damage slots, end to end through a real shot.
 #[test]
 fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
     let inv = shipped_inv();
@@ -639,7 +639,7 @@ fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
     assert_ne!(result.reaction, None, "only death silences the reaction");
 }
 
-// M11-fix wave 3: a burst is N shots, not one -- `resolve_pull`
+// A burst is N shots, not one -- `resolve_pull`
 
 /// A five-round burst against a certain-hit target deals FIVE blocks of damage, not one.
 ///

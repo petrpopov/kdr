@@ -1,10 +1,8 @@
-//! Headless real-data gate for `logic::pick`'s own M5.4-followup measurement: how many cursor picks
-//! change hex once resolved against a real triangle trace
-//! ([`kdgame::logic::world_trace::WorldTrace::cast`], [`pick::pick_ray_world`]) instead of the
-//! height-field march ([`pick::ground_hit`], plain [`pick::pick_ray`]) -- the SAME methodology
-//! `examples/zz_review_pick_probe.rs` (the ORIGINAL M5.4 review's own throwaway script) used to
-//! find the height-field's own `30.4%`/`50.2%`/`66.0%` divergence in the first place, now as a
-//! proper, gated `#[test]` instead of a script a human has to remember to re-run by hand.
+//! Headless real-data gate for `logic::pick`: how many cursor picks change hex once resolved
+//! against a real triangle trace ([`kdgame::logic::world_trace::WorldTrace::cast`],
+//! [`pick::pick_ray_world`]) instead of the height-field march ([`pick::ground_hit`], plain
+//! [`pick::pick_ray`]). The same methodology measured the height-field's own
+//! `30.4%`/`50.2%`/`66.0%` divergence; here it is a gated `#[test]`.
 
 use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
@@ -23,7 +21,7 @@ fn assets() -> Option<kdgame::shell::Assets> {
     Some(kdgame::shell::Assets::new(base))
 }
 
-/// The SAME three interior levels the ORIGINAL M5.4 review measured.
+/// The same three interior levels as the original measurement.
 const SAMPLE_LEVELS: [&str; 3] = ["h_house", "china_town", "cybercenter"];
 
 /// A tactical camera above the middle of the map, looking down -- the EXACT construction
@@ -61,10 +59,10 @@ fn ray_direction(
     (right * ndc_x + up * ndc_y + forward).normalize()
 }
 
-/// Reproduces `examples/zz_review_pick_probe.rs`'s own "does the OLD height-field's reported hex
+/// Reproduces the review probe's own "does the OLD height-field's reported hex
 /// sit behind a solid wall column the ray crossed FIRST" check, so this test's own baseline is
-/// directly comparable to the numbers already recorded in `oracle/KNOWN_DIVERGENCES.md`'s M5.4
-/// entry: marches the SAME ray a second time (step `0.1`, matching [`pick::GROUND_TRACE_STEP`])
+/// directly comparable to the recorded numbers:
+/// marches the SAME ray a second time (step `0.1`, matching [`pick::GROUND_TRACE_STEP`])
 /// and looks for the first hex column [`hex_is_solid`] within one storey (`2.5` world units) of the
 /// wall's own base, stopping short of `old_distance` (the height field's own reported hit).
 fn through_a_solid_wall_column(

@@ -174,7 +174,7 @@ fn wheel_adjusts_speed_logarithmically_and_obeys_explicit_limits() {
     assert_eq!(camera.speed(), Camera::MIN_SPEED);
 }
 
-/// M8 (camera block): `sub_4C63D0`'s corridor, read out of the PE — `[0x684A08] = 7.0` and
+/// `sub_4C63D0`'s corridor, read out of the PE — `[0x684A08] = 7.0` and
 /// `[0x68A790] = 40.0`. Zooming past either end must SATURATE, never overshoot, and the eye must
 /// never travel farther than the corridor is wide.
 #[test]
@@ -243,7 +243,7 @@ fn wheel_notches_zoom_in_by_the_documented_step() {
     assert!((before - camera.orbit_distance() - Camera::ZOOM_PER_WHEEL_NOTCH).abs() < EPSILON);
 }
 
-/// The 2026-08-11 live-run defect itself: focusing must leave the soldier ELEVEN units away
+/// The live-run defect itself: focusing must leave the soldier ELEVEN units away
 /// (`sub_494300`'s `point − dir*11.0`) and centred in the view -- not 2.2 units away with `yaw`
 /// reset, which is what the old `Camera::from_bounds`-around-one-point did.
 #[test]
@@ -418,7 +418,7 @@ fn nonfinite_inputs_and_tiny_aspect_fall_back_to_finite_camera_state() {
     assert_eq!(camera.position(), start);
 }
 
-// M8 camera block, second pass: the flight (A2), the level clamp (A4) and the orbit pivot (A5).
+// The flight, the level clamp and the orbit pivot.
 
 /// Фокус с длительностью НЕ прилетает за тот же кадр, а летит `0.2 + 0.1` секунды: аргумент
 /// `seconds` — время конечного ключа на треке оригинала, чьи часы стартуют с `-0.1` (`0x4C6A29 mov
@@ -600,7 +600,7 @@ fn a_zero_second_flight_arrives_immediately() {
     }
 }
 
-/// A4 «чёрная пустота»: the original bounds the point FIFTEEN units ahead of the eye, not the eye
+/// «Чёрная пустота»: the original bounds the point FIFTEEN units ahead of the eye, not the eye
 /// (`sub_4C5C40`). A camera inside the box but AIMED out of it must therefore still be pushed.
 #[test]
 fn the_level_clamp_bounds_the_point_ahead_of_the_eye_not_the_eye() {
@@ -653,7 +653,7 @@ fn the_level_clamp_leaves_a_camera_looking_well_inside_the_map_alone() {
     assert_eq!(camera.pose(), before);
 }
 
-/// A5 «зумом одним к бойцу не подойти»: re-aiming the orbit moves the PIVOT, not the eye, and the
+/// «Зумом одним к бойцу не подойти»: re-aiming the orbit moves the PIVOT, not the eye, and the
 /// zoom then walks toward whatever the view is actually on.
 #[test]
 fn re_aiming_the_orbit_moves_the_pivot_without_moving_the_eye() {
@@ -679,7 +679,7 @@ fn re_aiming_the_orbit_moves_the_pivot_without_moving_the_eye() {
     assert_eq!(camera.orbit_distance(), Camera::MIN_ORBIT_DISTANCE);
 }
 
-/// The two halves of A5 together: aim the orbit at the thing in the middle of the view, then zoom,
+/// The two halves together: aim the orbit at the thing in the middle of the view, then zoom,
 /// and the eye ends up nearer to THAT point -- which is what "walk up to the soldier with the
 /// wheel alone" means.
 #[test]
@@ -858,7 +858,7 @@ fn camera_speed_starts_at_the_static_initializer_and_the_config_overwrites_it() 
     assert_eq!(camera.camera_speed(), Camera::MAX_CAMERA_SPEED);
 }
 
-/// M8 (A): the view-from-a-soldier mode is a MODE — while it is on, the bone owns the pose and
+/// The view-from-a-soldier mode is a MODE — while it is on, the bone owns the pose and
 /// nothing else may write it.
 #[test]
 fn the_person_camera_is_a_mode_that_locks_out_every_other_pose_writer() {
@@ -1100,7 +1100,7 @@ fn the_person_camera_angles_ride_on_top_of_the_bone_and_reset_on_entry() {
     assert!(camera.pose().yaw_radians.abs() < 1e-4);
 }
 
-// L7: поза, с которой камера оригинала начинает существовать
+// Поза, с которой камера оригинала начинает существовать
 
 /// `[ДИЗ] sub_4B0FD0`: глаз в начале координат, взгляд `(1/√2, 0, −1/√2)` — по `+X` и 45° вниз.
 /// Углы порта проверяются ПОСЛЕДСТВИЕМ (куда смотрит камера), а не своими значениями: конвенция
@@ -1279,12 +1279,11 @@ fn corpus_maps() -> Option<std::path::PathBuf> {
     maps.is_dir().then_some(maps)
 }
 
-// W5b (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`, 5b):
 // `Scripts/camera.txt` ≙ `sub_4B12D0` — три ключа клип-плоскостей в структуре `0x70E784`.
 
 use kdgame::level::camera::ClipPlanes;
 
-/// Текст шипнутого `Scripts/camera.txt` (данные игры, 2026-09-25; разделитель — таб).
+/// Текст шипнутого `Scripts/camera.txt` (данные игры; разделитель — таб).
 const SHIPPED_CAMERA_TXT: &str =
     "near-clip-plane-person\t0.1\nnear-clip-plane-free\t1.0\nfar-clip-plane\t600.0\n";
 

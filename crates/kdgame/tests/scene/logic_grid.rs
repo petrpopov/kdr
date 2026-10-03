@@ -597,7 +597,7 @@ fn door_placement_names(level: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// Корпусные числа РАСШИРЕННОГО реестра (золотые числа замера волны 4): суммарные `doors.len()` по
+/// Корпусные числа РАСШИРЕННОГО реестра (золотые числа замера): суммарные `doors.len()` по
 /// уровням и суммарные клетки.
 #[test]
 fn the_widened_registry_adopts_the_placed_furniture_footprints() {
@@ -645,7 +645,7 @@ fn the_widened_registry_adopts_the_placed_furniture_footprints() {
     );
 }
 
-/// Приёмка волны 4 (h_house): мусорный бак `GarbageSack01` и след `CartonBox_08` — ЗАПЕЧАТАНЫ после
+/// h_house: мусорный бак `GarbageSack01` и след `CartonBox_08` — ЗАПЕЧАТАНЫ после
 /// загрузочного прохода, хотя в файле их рёбра проходимы.
 #[test]
 fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
@@ -662,9 +662,9 @@ fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
     // оригинальном (from_grid) бак отсутствует вовсе — это и была дыра.
     assert!(doors.cells().cells("garbagesack01").len() == 1);
     // CartonBox_08 — ДВОЙНОЕ имя (флагированный блок 4 гекса + нефлагированный след
-    // (34,21)/(34,22)): след выбыл по правилу двойных имён волны 4-хвост (след двойного
+    // (34,21)/(34,22)): след выбыл по правилу двойных имён (след двойного
     // имени запечатывал живой проход, см. corpus-числа выше), в реестре остаётся
-    // флагированное тело — оно в реестре и до волны, запечатано им же.
+    // флагированное тело — оно в реестре и раньше, запечатано им же.
     assert!(doors.cells().cells("cartonbox_08").len() >= 4);
     let plain = Doors::from_grid(&grid);
     assert!(
@@ -697,7 +697,7 @@ fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
     );
 }
 
-/// Приёмка волны 4 (Freezone): коробочный штабель у каморки (TechBox_04/WoodBox_07 —
+/// Freezone: коробочный штабель у каморки (TechBox_04/WoodBox_07 —
 /// нефлагированные следы) запечатывается расширенным допуском, открывается кликом
 /// (toggle), а `destruct(depot01a)` поднимает запечатку решётки ПО СЛЕДУ РАЗМЕЩЕНИЯ:
 /// клетка решётки зовётся `griddoor`, именем размещения реестр не отвечает — и путь
@@ -716,14 +716,14 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     };
     let grid = Grid::parse("Freezone", &bytes).expect("Freezone.grid parses");
     let mut doors = Doors::from_grid_admitting_excluding(&grid, &door_placement_names("Freezone"));
-    // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor` (реестр и до волны); её ключ — griddoor, а не
+    // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor` (реестр и раньше); её ключ — griddoor, а не
     // depot01a: lookup по имени размещения пуст.
     assert_eq!(doors.cells().cells("griddoor").len(), 1);
     assert!(doors.cells().cells("depot01a").is_empty());
     // Нефлагированные следы штабеля вошли расширенным допуском. woodbox_07 — чистое
     // имя (6 гексов); techbox_04/woodbox_04 — двойные: в реестре их флагированные
     // тела (4 и 10), нефлагированные юбки (8 и 9 гексов) выбыли по правилу двойных
-    // имён волны 4-хвост — проходы живы, штабель держат флагированные тела.
+    // имён — проходы живы, штабель держат флагированные тела.
     assert_eq!(
         doors.cells().cells("woodbox_07").len(),
         6,
@@ -772,9 +772,8 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
             "{name} в реестре — открывается"
         );
     }
-    // В расширенном мире следы коробок запечатаны и открываются ЦЕЛИКОМ — дорожка через
-    // коробочный alley освобождается самим открытием штабеля (игрок делает это по ходу
-    // игры, KDR-76/85 click-цепочкой), решётка уже не нужна.
+    // В расширенном мире следы коробок запечатаны и открываются ЦЕЛИКОМ — дорожка через коробочный
+    // alley освобождается самим открытием штабеля, решётка уже не нужна.
     assert!(
         PassField::compute(&sealed, start, |_| None)
             .reachable(u32::MAX)

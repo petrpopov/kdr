@@ -42,7 +42,7 @@ fn pick_player(scene: &GameScene) -> usize {
 /// печатает в ленту `aiu_got_health`. `h_house` грузится в боевом режиме, поэтому перед лечением
 /// пополняется пул ОП (гейт `aiu_no_mps_for_treat` честный).
 fn setup_medikit(scene: &mut GameScene, actor: usize) {
-    // D6/контракт 516A10: лечение читает АКТИВНУЮ аптечку из РУКИ, не рюкзак.
+    // Контракт 516A10: лечение читает АКТИВНУЮ аптечку из РУКИ, не рюкзак.
     assert!(scene.debug_arm_medikit(actor, "standart_medikit", Some(999)));
 }
 

@@ -1,4 +1,4 @@
-//! Stage-order oracle for the M2 static-level loader.
+//! Stage-order oracle for the static-level loader.
 //!
 //! The optional original reference is produced by `oracle/capture_level.js`; it contains no
 //! game bytes or images, only the progress callback's logical event stream.
@@ -22,7 +22,7 @@ fn stage_names(trace: &LevelTrace) -> Vec<&str> {
 /// шаги ПО СМЫСЛУ, загрузчик ради красивого порядка не переставлен: перестановка настоящей
 /// загрузки ради отчёта была бы правкой поведения. Расхождение записано в
 ///
-/// До 2026-08-15 этот список СОВПАДАЛ с оригинальным — и это ничего не значило: шесть из
+/// Совпадение порядка с оригиналом ничего не значило бы: шесть из
 /// восьми стадий выстреливали пустым циклом в конце загрузчика, уже после того, как всё было
 /// загружено. Совпадающий порядок был свойством цикла, а не работы.
 const PORT_LOAD_STAGE_ORDER: [&str; 8] = [
@@ -126,8 +126,6 @@ fn the_lightmap_phase_is_gated_by_the_same_key_the_atlas_is() {
 }
 
 /// Захват с оригинала и порт проходят один и тот же НАБОР фаз.
-///
-/// Сверяется то, что осмысленно: ни одна фаза не потеряна и ни одна не выдумана.
 #[test]
 fn the_captured_original_and_the_port_walk_the_same_eight_stages() {
     let Some(path) = std::env::var_os("KDR_ORIGINAL_LEVEL_TRACE") else {

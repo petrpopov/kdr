@@ -77,9 +77,9 @@ fn string_precision_utf8_no_panic() {
 }
 
 // %g/%G ground truth was captured value-for-value from the ORIGINAL mll_core.dll under wine
-// (oracle/harness/direct_call, 2026-09-28). The ONLY adjustment vs the captured bytes is the
+// (oracle/harness/direct_call). The ONLY adjustment vs the captured bytes is the
 // documented exponent-width divergence: the original prints 3 exponent digits (`1.23457e+006`,
-// `1e-005`), the port prints a 2-digit minimum (`1.23457e+06`, `1e-05`) — KNOWN_DIVERGENCES.md.
+// `1e-005`), the port prints a 2-digit minimum (`1.23457e+06`, `1e-05`).
 #[test]
 fn g_style_selection_and_zero_stripping() {
     // |x| >= 1e6 → e-style; below → f-style with stripped trailing zeros.

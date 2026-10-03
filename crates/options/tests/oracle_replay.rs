@@ -14,8 +14,7 @@
 //! `key "value"` lines that differ are still accepted when both are a genuine float key (per
 //! `schema.has_float`) and both values parse to the identical `f32`. This is not a blanket
 //! escape hatch: an int/string mismatch, or a float mismatch that changes the stored bit
-//! pattern, still fails the case. See
-//! `Options/faithful/tests/golden/Options/KNOWN_DIVERGENCES.md` for why this exists at all
+//! pattern, still fails the case. Why the escape hatch exists at all:
 //! (`%f`'s last-digit rounding differs between the original's MSVCR110 and the host libc on a
 //! handful of boundary values) and `Config::render`'s doc comment for the empirical finding that
 //! Rust's `{:.6}` formatter rounds those same boundary values the SAME way glibc/macOS libc's

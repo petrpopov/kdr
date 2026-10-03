@@ -227,7 +227,7 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     for (name, scene) in [("без фазы", &without_phase), ("фаза 5", &scene)] {
         match scene.selected() {
             Some(index) => {
-                // L7-в: камера стоит в `FOCUS_DISTANCE` от ТОЧКИ НАВЕДЕНИЯ, а она на метр выше
+                // Камера стоит в `FOCUS_DISTANCE` от ТОЧКИ НАВЕДЕНИЯ, а она на метр выше
                 // места тела (`sub_530660`, `EntityTake::focus_point`).
                 let body = glam::Vec3::from_array(EntityTake::focus_point(
                     scene
@@ -250,10 +250,8 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     }
 }
 
-/// review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale the
-/// moment M4.6 wired `-phase` into [`load_population`]'s `populate` pass, and nothing in the test
-/// suite exercised the flag's actual EFFECT (only that it round-trips onto
-/// [`GameScene::campaign_phase`] and leaves the camera alone, both still true and still checked
+/// The flag's actual EFFECT: `-phase` changes which bodies [`load_population`]'s `populate` pass
+/// places (the round trip onto [`GameScene::campaign_phase`] and the untouched camera are checked
 /// above).
 #[test]
 fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
@@ -284,13 +282,10 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
         counts.push(scene.prepared().characters.len());
     }
     println!("club_out population by phase 0..=5: {counts:?}");
-    // Re-measured after M4 phase 3 started drawing `Section::Vehicles` bodies too (the `tech.txt`
-    // -> `species/vehicle.txt` join, `logic::people`'s module doc): phases 0..=2 each gained the
-    // tech the level places (+4, +9, +4), phases 3..=5 place none. Re-measured again 2026-08-08
-    // (`[51, 44, 29, 14, 28, 28]` -> `[49, 44, 29, 14, 27, 27]`): the difficulty rule is now wired
-    // into the spawn factory (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`),
-    // which scales every record's `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the
-    // shipped default of `2` -- before a body is seated.
+    // Counts by phase after the difficulty rule is wired into the spawn factory
+    // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): it scales every record's
+    // `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the shipped default of `2` -- before a
+    // body is seated.
     assert_eq!(
         counts,
         vec![50, 45, 30, 15, 28, 28],
@@ -371,7 +366,7 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
     // Тело #1 -- это то самое, чей отказ печатал живой прогон (`body 0 holds no grenade`), и оно
     // же то, которым игрок ходит. Гейт, который его не называет, дефекта бы не поймал.
     //
-    // `R4a1`: номер сдвинулся с `0` на `1` — тело адресуется номером слота реестра, а первый
+    // Номер сдвинулся с `0` на `1` — тело адресуется номером слота реестра, а первый
     // выдаваемый слот `1` (`[ДИЗ 0x516EB7: mov eax, 1]`). Живой прогон печатал ещё старый номер.
     assert!(
         grenades_after.contains(&1),
@@ -384,8 +379,8 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
 /// `GameScene::path_preview` through `DebugOptions`, and OFF is the default.
 ///
 /// The original draws no route under the cursor at all — layer `0` is `PathShowDrv`'s and lives
-/// exactly as long as a `MoveActivity` does (`sub_5AD870` under `test bl,0x10` @ `0x5AD99C`,
-/// `docs/audit/recon-path-preview.md`) — so a session started without the flag must not show one.
+/// exactly as long as a `MoveActivity` does (`sub_5AD870` under `test bl,0x10` @ `0x5AD99C`)
+/// — so a session started without the flag must not show one.
 ///
 /// ⛔ Also pins that the option is NOT a registry key: loading with a `SystemConfig` that has never
 /// heard of it still leaves the preview off, and `game.mark_path` (the key that DOES exist, default

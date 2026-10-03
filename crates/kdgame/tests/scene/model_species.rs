@@ -191,7 +191,7 @@ fn all_37_species_files_parse_with_measured_coverage() {
         dash_cells, 8_657,
         "cells reading '-' (no animation) or blank"
     );
-    // 14_803, not the 14_799 this gate carried until the M4 review: the reader now cuts a cell on
+    // 14_803, not the 14_799 this gate carried before: the reader now cuts a cell on
     // all five bytes the original's own tokenizers cut on (`", .;\t"`), which turns
     // `bardrinker.txt`'s four `drinker_lazy_03.drinker_lazy_04` cells into five references each
     // instead of four -- `+4` references, `+1` unique string (`drinker_lazy_03.drinker_lazy_04`

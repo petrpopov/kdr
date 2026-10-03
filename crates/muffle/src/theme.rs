@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
-/// Crossfade window when switching themes (behavioral; see KNOWN_DIVERGENCES).
+/// Crossfade window when switching themes (behavioral).
 pub const THEME_FADE_SECONDS: f32 = 0.5;
 
 pub struct ThemeSession {

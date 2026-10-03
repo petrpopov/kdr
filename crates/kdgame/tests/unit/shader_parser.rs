@@ -254,8 +254,7 @@ fn reports_y_axis_scale_overflow_at_the_later_y_number() {
     assert!(error.message.contains("scale product"));
 }
 
-// --- MaterialState: every observed keyword/argument spelling from the M2.2 plan's census table
-// (`docs/superpowers/plans/2026-07-28-kdgame-m2.2-draw-state.md`). ---
+// --- MaterialState: every observed keyword/argument spelling from the census table ---
 
 #[test]
 fn absent_directives_produce_the_conservative_default_state() {
@@ -449,7 +448,7 @@ fn a_genuine_one_zero_or_absent_blendfunc_is_not_flagged_as_unmodeled() {
 
 #[test]
 fn modulate_family_fallback_still_defaults_depth_write_on() {
-    // The M2.2 design renders the modulate-family exception opaque, so its depth-write default
+    // The design renders the modulate-family exception opaque, so its depth-write default
     // follows the opaque rule, not the blended one.
     let state = material_state_for_stage("blendFunc DST_COLOR SRC_COLOR");
     assert!(state.depth_write);
@@ -595,7 +594,7 @@ fn material_state_is_extracted_from_the_same_stage_base_material_selects() {
     assert_eq!(state.alpha_test, None);
 }
 
-// --- M2.5 Chunk 1: StageList extraction (design doc §1) ---
+// --- StageList extraction ---
 
 #[test]
 fn stage_list_extracts_the_dominant_base_plus_lightmap_sequence_in_source_order() {
@@ -697,11 +696,11 @@ fn stage_list_is_empty_for_a_definition_with_no_renderable_stage() {
         .is_empty());
 }
 
-// --- M2.5 Chunk 1: the folded-fast-path predicate (design doc §3) ---
+// --- the folded-fast-path predicate ---
 
 #[test]
 fn folds_to_lightmap_pair_is_true_for_the_dominant_two_stage_pattern() {
-    // Census pattern #1 (freq=1878/2937), the exact shape M2.1's `lightmap.wgsl` already draws.
+    // Census pattern #1 (freq=1878/2937), the exact shape `lightmap.wgsl` already draws.
     let file = parse(
         "fon {\n {\n  map textures/brick/plyta2.tga\n  blendFunc ONE ZERO\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );
@@ -783,7 +782,7 @@ fn folds_to_lightmap_pair_is_false_for_a_single_stage_or_empty_material() {
         .folds_to_lightmap_pair());
 }
 
-// --- M2.7 item 2: `nomipmap`/`nopicmip` are bare per-stage directives (40/39 occurrences,
+// --- `nomipmap`/`nopicmip` are bare per-stage directives (40/39 occurrences,
 // `SHADER-CORPUS-CENSUS.md` §"per-stage directives").
 
 #[test]

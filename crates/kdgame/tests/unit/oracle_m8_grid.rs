@@ -1,4 +1,4 @@
-//! Дифф-оракл ГЕОМЕТРИИ СЕТКИ СЛОТОВ (M8, блок 3): порт против ТОГО, ЧТО СЧИТАЕТ ОРИГИНАЛ.
+//! Дифф-оракл ГЕОМЕТРИИ СЕТКИ СЛОТОВ  порт против ТОГО, ЧТО СЧИТАЕТ ОРИГИНАЛ.
 //!
 //! Тот же принцип, что и в `oracle_m8_slots.rs`: таблицы в `crates/kdgame/oracle/gold/` сняты
 //! ИСПОЛНЕНИЕМ байтов `kdgame.exe` (`tools/emu_oracle.py` + `tools/gen_gold_m8_grid.py`), а не
@@ -282,9 +282,6 @@ fn the_fill_grid_contains_the_degenerate_the_inverted_and_the_overflowing() {
 }
 
 /// `sub_4860E0` (`0x4860E0`): раскладка полей и пиксельный регион.
-///
-/// Строки с ОТРИЦАТЕЛЬНЫМ размером сюда не попадают — это известное расхождение, оно проверяется
-/// отдельным тестом ниже.
 #[test]
 fn the_constructor_region_matches_the_original_row_for_row() {
     let rows = gold("grid_ctor_region.tsv");
@@ -363,8 +360,6 @@ fn the_constructor_grid_is_the_shipped_one_plus_the_degenerate() {
 }
 
 /// ⚠️ РАСХОЖДЕНИЕ ПОРТА, зафиксированное таблицей, а не починенное здесь.
-///
-/// Порт (`Grid::new`) зажимает размер нулём (`width.max(0)`) и отдаёт `100`.
 #[test]
 fn a_negative_size_is_a_known_divergence_recorded_by_the_table() {
     let rows = gold("grid_ctor_region.tsv");

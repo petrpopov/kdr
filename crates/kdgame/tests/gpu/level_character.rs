@@ -106,7 +106,7 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
         .iter()
         .filter(|body| body.section == Section::People)
         .count();
-    // M4 phase 3: `Section::Vehicles` bodies render too, through the `tech.txt` -> `vehicle name`
+    // `Section::Vehicles` bodies render too, through the `tech.txt` -> `vehicle name`
     // -> `species/vehicle.txt` join (`logic::people`'s module doc).
     let expected_vehicle_bodies = all_placed
         .iter()
@@ -305,7 +305,7 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
     assert_eq!(index_count, expected_indices);
 }
 
-/// Measurement for the M4.6 report: how much the per-KIND dedup actually saves, printed as "naive"
+/// Measurement : how much the per-KIND dedup actually saves, printed as "naive"
 /// (what a per-BODY-not-per-kind design would have built: one texture/bind-group/pipeline-slot per
 /// body per piece) vs. "actual" (what this port really builds: one per KIND per piece, shared by
 /// every body of that kind).
@@ -354,7 +354,7 @@ fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
     assert!(actual_piece_slots <= naive_piece_slots);
 }
 
-/// The measurement M4 phase B's whole placement rests on: **every** prop a `weapons.txt`
+/// The measurement the whole placement rests on: **every** prop a `weapons.txt`
 /// `hold_model` names is a ONE-BONE mesh whose bone is `Bip01 R Hand` -- the same bone `sub_444CB0`
 /// hardcodes as the attachment point -- with a single, full-weight influence per vertex.
 #[test]

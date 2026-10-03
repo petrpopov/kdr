@@ -154,7 +154,7 @@ impl ScriptWorld for SpyWorld {
         self.calls.push(format!("end_game({win})"));
     }
 
-    /// D2: глаголы сущностей камеры не трогают — мир без тел и объектов.
+    /// Глаголы сущностей камеры не трогают — мир без тел и объектов.
     fn entity_position(&self, _sys_id: &str) -> Option<[f32; 3]> {
         None
     }
@@ -168,7 +168,7 @@ impl ScriptWorld for SpyWorld {
             .push(format!("camera_move_to({point:?},{seconds})"));
     }
 
-    /// D1 к задаче C2 отношения не имеет: «никто не пошёл», акт движения кончается на первом
+    /// К отряду это не относится: «никто не пошёл», акт движения кончается на первом
     /// же `update`.
     fn script_move(
         &mut self,
@@ -200,7 +200,7 @@ impl ScriptWorld for SpyWorld {
         self.calls.push("leave_scene_mode".to_owned());
     }
 
-    /// E1: шпиону говорить нечем — ни экрана, ни сущностей у него нет, и `say` кончается в своём
+    /// Шпиону говорить нечем — ни экрана, ни сущностей у него нет, и `say` кончается в своём
     /// первом `update`, как у оригинала с ненайденным `sys_name`.
     fn say_show(&mut self, _who: &str, _phrase_key: &str) -> bool {
         false
@@ -325,7 +325,7 @@ fn destruct_reaches_the_world_and_its_damage_constant_is_the_one_in_the_image() 
     );
 }
 
-// 2. Двери — ЕДИНСТВЕННЫЕ длительные акты сессии C
+// 2. Двери — ЕДИНСТВЕННЫЕ длительные акты этого набора
 
 /// Дверь спрашивают в `start`, а отсчитывают в `update` — и акт НЕ заканчивается в кадре, где
 /// начался.
@@ -624,8 +624,8 @@ fn spawnz_of_a_name_whose_row_carries_a_phase_places_nothing_and_says_nothing() 
 }
 
 /// Сцена целиком, числами §6.2: `h_house` при фазе 0 несёт **17** тел, из них 7 враждебных; пять
-/// `disappear` уносят эти 7, пять `spawnz` ставят **12** — остаётся **22** (1 игрок + 9 гражданских
-/// + 12 враждебных). Уход тел считается арифметикой: `disappear` живёт на стороне уровня
+/// `disappear` уносят эти 7, пять `spawnz` ставят **12** — остаётся **22** (1 игрок + 9 гражданских +
+/// 12 враждебных). Уход тел считается арифметикой: `disappear` живёт на стороне уровня
 /// (`ScriptWorld::disappear`), а снятие проверяет `crates/kdgame/src/level/scene.rs`, тест
 /// `a_vanished_body_leaves_every_gate_without_ever_being_dead`. Здесь — сколько тел ставит скрипт и
 /// куда: в ЖИВУЮ `Occupancy` карты, а не свежую.

@@ -69,7 +69,7 @@ pub enum Cmd {
     DumpObjects,
     /// `dump trade` — партнёр/прилавок/кошелёк и последние сообщения экрана.
     DumpTrade,
-    /// `R9`: `dump exits` — зоны выхода текущей карты (слот → гексы), чтобы сценарий не
+    /// `dump exits` — зоны выхода текущей карты (слот → гексы), чтобы сценарий не
     /// хардкодил координаты стыка.
     DumpExits,
     /// п.4 аудита 28.09: `dump layers` — сколько гексов несёт каждый тактический слой
@@ -158,19 +158,19 @@ pub enum SandboxCmd {
     /// `sandbox seam_click <x> <y>` — L1-швы `debug_screen_click`/`debug_screen_release`
     /// (диагностика: отличает «клик не дошёл по конвейеру событий» от «экран отказал»).
     SeamClick(i32, i32),
-    /// `R9`: `sandbox board <пассажир> <носитель>` — посадка (`debug_board_carrier`, слот 3
+    /// `sandbox board <пассажир> <носитель>` — посадка (`debug_board_carrier`, слот 3
     /// оригинала со всеми его гейтами).
     Board { passenger: String, carrier: String },
-    /// `R9`: `sandbox unboard <пассажир>` — высадка (`debug_leave_carrier`), если носитель
+    /// `sandbox unboard <пассажир>` — высадка (`debug_leave_carrier`), если носитель
     /// не доехал или пассажира надо вернуть на карту.
     Unboard { passenger: String },
-    /// `R9`: `sandbox teleport_exit <имя> [слот]` — телепорт тела на первый гекс зоны выхода
+    /// `sandbox teleport_exit <имя> [слот]` — телепорт тела на первый гекс зоны выхода
     /// `слот` (или первой существующей зоны).
     TeleportExit { name: String, slot: Option<u32> },
-    /// `R9`: `sandbox team <имя> <player|enemy|civilian>` — переписать байт команды тела (та же
+    /// `sandbox team <имя> <player|enemy|civilian>` — переписать байт команды тела (та же
     /// операция, которой оригинал вербует, `[ДИЗ 0x528A3C]`).
     Team { name: String, team: String },
-    /// `R9`: `sandbox hp <имя> <n>` — выставить живое HP тела (максимум не трогается) — чтобы
+    /// `sandbox hp <имя> <n>` — выставить живое HP тела (максимум не трогается) — чтобы
     /// сценарий мог РАНИТЬ бойца и проверить лечение выходом из боя.
     Hp { name: String, hp: i32 },
     /// `sandbox give_set <набор> [кому]` — положить предметы НАБОРА
@@ -245,7 +245,7 @@ pub enum Cond {
     /// `selected <имя>` — игрок выделил тело с этим `sys_name`.
     Selected { name: String },
     /// `trade [partner~<подстрока>]` — торговля открыта; с `partner~` — ещё и партнёр по
-    /// подстроке имени (KDR-70-соседство: экран открылся на ТОМ торговце, к которому подошли).
+    /// подстроке имени (экран открылся на ТОМ торговце, к которому подошли).
     Trade { partner: Option<String> },
     /// `say` — открыто окно реплики. `say line~<префикс>` — окно открыто И строка
     /// реплики начинается с `<префикса>` (у оригинала реплика всегда «Имя: текст»,
@@ -255,9 +255,9 @@ pub enum Cond {
     Message(String),
     /// `turn <player|enemy|civilian>` — чей ход.
     Turn(String),
-    /// `R9`: `level <имя>` — имя текущей карты (`debug_level_name`).
+    /// `level <имя>` — имя текущей карты (`debug_level_name`).
     Level(String),
-    /// `R9`: `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
+    /// `exit_question` / `exit_question no` — поднят ли модальный вопрос «выйти на
     /// уровень?» (`debug_exit_question_pending`).
     ExitQuestion { raised: bool },
     /// `game_ended [win|lose|no]` — флаг конца игры ([`kdgame::level::scene::
@@ -379,7 +379,7 @@ pub enum BodyPred {
     TargetIsNone(bool),
     /// `hp<CMP><n>` — у всех живых тел списка ОЗ соотносится с `n`.
     Hp(Cmp, i32),
-    /// `R9`: `mp<CMP><n>` — у всех живых тел списка очки хода соотносится с `n`
+    /// `mp<CMP><n>` — у всех живых тел списка очки хода соотносится с `n`
     /// (тела без баланса — техника/торговец — предикат пропускают).
     Mp(Cmp, i32),
 }
@@ -781,7 +781,7 @@ fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
                 "cursor" => Ok(Cmd::DumpCursor),
                 "objects" => Ok(Cmd::DumpObjects),
                 "trade" => Ok(Cmd::DumpTrade),
-                // `R9`: зоны выхода текущей карты — слот 1..=8 и его гексы.
+                // Зоны выхода текущей карты — слот 1..=8 и его гексы.
                 "exits" => Ok(Cmd::DumpExits),
                 // п.4 аудита 28.09: слои тактических меток текущего кадра — сколько
                 // гексов несёт каждый (path/front/joint/land), до GPU.
@@ -1755,7 +1755,7 @@ mod tests {
         );
     }
 
-    // -- `R9`: DSL приёмки выхода с уровня ---------------------------------------------------
+    // -- DSL приёмки выхода с уровня ---------------------------------------------------
 
     // одинарный клик против двойного -----------------------------------------------
 
@@ -1851,7 +1851,7 @@ mod tests {
                 to: None,
             })
         );
-        // Деньги в рюкзак, полка трупа и взятие с неё -- новый ввод задачи.
+        // Деньги в рюкзак, полка трупа и взятие с неё -- отдельный ввод.
         assert_eq!(
             parse_one("sandbox put_backpack 62 money500"),
             Cmd::Sandbox(SandboxCmd::PutBackpack {

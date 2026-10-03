@@ -1,4 +1,4 @@
-//! Headless real-data gate for the trading economy (M8, block 7): the shipped
+//! Headless real-data gate for the trading economy the shipped
 //! `Scripts/Logic/traders.txt`, its 15 columns, and what they price and stock.
 //!
 //! The arithmetic itself is held by `oracle_m8_trade.rs` (golden tables taken by EXECUTING
@@ -177,8 +177,7 @@ fn every_shipped_trader_trades() {
     }
 }
 
-/// Rolling the whole shipped corpus: every column, many seeds. Nothing may stock an item its own
-/// column does not list, and the whole thing has to stay inside the ranges the cells authorize.
+/// Rolling the whole shipped corpus: every column, many seeds.
 #[test]
 fn rolling_every_shipped_column_stays_inside_the_authored_ranges() {
     let Some(assets) = assets() else { return };

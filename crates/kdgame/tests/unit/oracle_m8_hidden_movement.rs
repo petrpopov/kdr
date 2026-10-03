@@ -1,4 +1,4 @@
-//! Diff-oracle for M8 block 9 — the hidden-movement curtain against the ORIGINAL'S OWN BYTES.
+//! Diff-oracle for the hidden-movement curtain against the ORIGINAL'S OWN BYTES.
 //!
 //! That distinction is the whole point: every other test in this milestone confirms the port
 //! against OUR READING, and a misread instruction would pass all of them.

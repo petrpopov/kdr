@@ -1,4 +1,4 @@
-//! Дифф-оракл арифметики ТОРГОВЛИ (M8, блок 7): порт против ТОГО, ЧТО СЧИТАЕТ ОРИГИНАЛ.
+//! Дифф-оракл арифметики ТОРГОВЛИ  порт против ТОГО, ЧТО СЧИТАЕТ ОРИГИНАЛ.
 //!
 //! Тот же принцип, что и в `oracle_m6_math.rs`/`oracle_m7_math.rs`/`oracle_m8_math.rs`: таблицы в
 //! `crates/kdgame/oracle/gold/` сняты ИСПОЛНЕНИЕМ байтов `kdgame.exe` (`tools/emu_oracle.py` +
@@ -130,8 +130,6 @@ fn the_sell_factor_matches_the_original_bit_for_bit() {
 
 /// Главное, ради чего снималась третья таблица: константа `0.7f` доказана ИСПОЛНЕНИЕМ ветки
 /// промаха, а не чтением байтов по `0x684B14`.
-///
-/// Порт, у которого обе ветки одинаковы, здесь падает.
 #[test]
 fn a_missing_item_sells_at_zero_point_seven_and_buys_at_one() {
     let sell = gold("trade_sell_factor.tsv");

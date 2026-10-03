@@ -222,9 +222,6 @@ fn the_turn_start_mp_grid_reaches_the_negative_side_of_the_clamp() {
 // -- sub_516B20: предел переноски ------------------------------------------------------
 
 /// Предел переноски: `сила / max_weight_factor`, бит-в-бит.
-///
-/// Сверяются строки БЕЗ бонуса силы — см. следующий тест о том, почему остальные сверить
-/// нечем.
 #[test]
 fn the_max_weight_matches_the_original_bit_for_bit() {
     let rows = gold("max_weight.tsv");

@@ -407,7 +407,7 @@ fn tech_skin_is_a_species_key_not_a_skin_basename() {
 /// `Animations/Anims/vehicles/` — except two rotten cells, reproduced rather than repaired. The
 /// original drops an unloadable clip silently (`sub_447200` counts a clip only when the resource
 /// handle came back non-null), so these cost their rows one animation each and nothing more;
-/// neither is an idle cell, so neither affects what M4 draws.
+/// neither is an idle cell, so neither affects what is drawn.
 #[test]
 fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
     let Some(assets) = assets() else { return };
@@ -428,7 +428,7 @@ fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
             missing.push(format!("{}: {clip}", vehicle.name));
         }
     }
-    // 404 across 55 rows, not the 417 across 56 this gate used to assert: `small_rat.txt`'s one
+    // 404 across 55 rows, `small_rat.txt`'s one
     // row (13 clip references) is no longer part of the join, because the original's loader opens
     // only `vehicle.txt` -- see `the_vehicle_join_reads_only_the_file_the_original_opens`.
     assert_eq!(

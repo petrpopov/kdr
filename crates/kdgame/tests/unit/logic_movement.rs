@@ -808,7 +808,7 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
     );
 }
 
-/// **L4** (живой прогон 2026-08-19, находка 6): кольцо выделения ЕДЕТ С БОЙЦОМ.
+/// Кольцо выделения ЕДЕТ С БОЙЦОМ.
 ///
 /// Тест сторожит и это, чтобы правка кольца не утащила за собой оверлей.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -1307,7 +1307,7 @@ fn pick_a_long_route(scene: &GameScene) -> Option<(usize, usize, usize, u32)> {
     })
 }
 
-/// Same, restricted to the PLAYER's own side -- the two P1 move-point tests at the bottom of this
+/// Same, restricted to the PLAYER's own side -- the two move-point tests at the bottom of this
 /// file reproduce a live run in which the player ran his own body, and `pick_a_long_route`'s
 /// map-wide winner on `h_house` is an enemy `specops` with a different `people.txt` row (`94` MP,
 /// already running) whose numbers would say nothing about what the player saw.
@@ -1706,8 +1706,8 @@ fn a_second_shipped_walk_clip_is_measured_too_and_is_nowhere_near_the_old_readin
 }
 
 /// Turning in place is scaled by the same `anispeed` the walk is (`sub_443A50`: `step = min(delta,
-/// 4.18879 * dt * anispeed)`), so the shipped default fixes the in-place turn rate too: `240 deg/s
-/// * 1.5 = 360 deg/s`, i.e. a full circle per second, not the `480 deg/s` the `2.0` reading
+/// 4.18879 * dt * anispeed)`), so the shipped default fixes the in-place turn rate too: `240 deg/s *
+/// 1.5 = 360 deg/s`, i.e. a full circle per second, not the `480 deg/s` the `2.0` reading
 /// implied.
 #[test]
 fn an_in_place_turn_at_the_shipped_anispeed_is_one_full_circle_per_second() {

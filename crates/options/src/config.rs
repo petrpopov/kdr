@@ -36,7 +36,7 @@ impl Config {
 
     /// Register all 34 variables with their type and default value, in `sub_407C20`'s own
     /// registration order (kept here purely so this table can be diffed line-by-line against
-    /// the disassembly in `docs/audit/recon-options-exe-keys.md`).
+    /// the disassembly).
     pub fn load_defaults(&mut self) {
         // --- ints (sub_406D90), 26 ---
         self.set_int("system.video.driver", 0);
