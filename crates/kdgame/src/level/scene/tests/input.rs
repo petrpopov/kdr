@@ -207,7 +207,7 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
         "the first Escape must clear the selection"
     );
     assert_eq!(
-        scene.level_name, "h_house",
+        scene.level.name, "h_house",
         "the first Escape must not have left the level"
     );
     assert!(
@@ -225,7 +225,7 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
         scene.shell.options.is_some(),
         "the second Escape opens the menu"
     );
-    assert_eq!(scene.level_name, "h_house");
+    assert_eq!(scene.level.name, "h_house");
 
     // Третий закрывает снова (`sub_54F770`: весь покадровый тик оверлея — «Esc нажат → controller->slot1()»).
     let third = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);

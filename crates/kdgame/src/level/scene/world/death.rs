@@ -74,7 +74,7 @@ impl GameScene {
             .map(|placement| placement.sys_name.clone())
         {
             // Мост: деструкция сущности — сигнал 14 словаря TaskDatabase, отдельный от on_dead; снимает наблюдаемого у eliminate.
-            crate::logic::pol::runtime::with(&self.assets, |campaign| {
+            crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                 campaign.eliminate_destroy(&name);
             });
         }
@@ -149,13 +149,15 @@ impl GameScene {
             entities,
             rng,
             grid,
-            level_name,
             bus: EventBus {
                 death_strategies_run,
                 ..
             },
             objects: WorldObjects {
                 drops: world_drops, ..
+            },
+            level: LevelData {
+                name: level_name, ..
             },
             ..
         } = self;
@@ -318,10 +320,10 @@ impl GameScene {
             radius,
             damage: [(code, damage.amount as f32), (0, 0.0), (0, 0.0)],
         };
-        let Some(inv) = self.unit_inv else {
+        let Some(inv) = self.level.unit_inv else {
             eprintln!(
                 "kdr level {}: no unit_inv.txt, vehicle death blast is silent",
-                self.level_name
+                self.level.name
             );
             return;
         };
@@ -340,7 +342,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: vehicle death blast at {point:?}: r {radius}, dmg {damage:?}, \
              {} bodies caught",
-            self.level_name,
+            self.level.name,
             hits.len(),
         );
         for hit in hits {
@@ -361,7 +363,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}:   death blast hit body {index}: {:.2} units out, falloff {:.4}, \
                  hp {before} -> {}{}",
-                self.level_name,
+                self.level.name,
                 hit.distance,
                 hit.falloff,
                 hit.health_after.current,
@@ -410,7 +412,7 @@ impl GameScene {
         }
         // Декаль смерти ≙ `sub_546CC0`: обе ЧЕЛОВЕЧЕСКИЕ стратегии гибели (`sub_582180` и торговая `sub_5823E0`) играют систему `hit_blood_spot` ([`effects::HIT_BLOOD_SPOT`], «большое пятно крови») в позиции тела — «посадкой на землю» `sub_49CE60`, декаль-слой (31) на посадочной z + 0.1.
         // Гейт — ключ `blood` из `unit_inv.txt` ([`crate::logic::unit_inv::UnitInv::blood`], поставочный `1`): выключенный флаг — пятна не играются. `RemovedFromScene` (бит `0x200000`, тело разорвано) сюда не доходит; порядок «пятно vs слот показа» у оригинала не дочитан — ОТСТУПЛЕНИЕ.
-        if self.unit_inv.is_some_and(|inv| inv.blood > 0.0)
+        if self.level.unit_inv.is_some_and(|inv| inv.blood > 0.0)
             && effects::playable(effects::HIT_BLOOD_SPOT)
         {
             let ground = self.ground_z_at(position);

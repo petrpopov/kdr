@@ -41,13 +41,12 @@ impl GameScene {
         else {
             eprintln!(
                 "kdr level {}: the cursor is over nothing to use",
-                self.level_name
+                self.level.name
             );
             return false;
         };
         let Self {
             sealed_grid: Some(sealed),
-            level_name,
             entities,
             selected,
             objects:
@@ -56,6 +55,9 @@ impl GameScene {
                     level: level_objects,
                     ..
                 },
+            level: LevelData {
+                name: level_name, ..
+            },
             ..
         } = self
         else {
@@ -197,7 +199,7 @@ impl GameScene {
         let Some(actor) = self.selected else {
             eprintln!(
                 "kdr level {}: nobody is selected to use the corpse #{number}",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -208,7 +210,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: corpse #{number} lies off the grid at {center:?} -- nowhere \
                  to approach",
-                self.level_name
+                self.level.name
             );
             return true;
         };
@@ -221,7 +223,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: corpse #{number} at hex {goal} is unreachable from hex \
                  {actor_hex} -- sub_55CB60 refuses, gf_out_of_rng",
-                self.level_name
+                self.level.name
             );
             self.post_str_res("gf_out_of_rng");
             return true;
@@ -235,7 +237,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{actor} walks {} hexes to corpse #{number} (hex {goal}) \
                  -- the ground shelf opens on arrival (sub_5683A0 -> sub_572110)",
-                self.level_name,
+                self.level.name,
                 route.len()
             );
             self.approaches.corpse = Some(PendingCorpseUse {
@@ -340,7 +342,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{} stopped at hex {reached} short of hex {} -- the \
                  container stays shut (slot 2 sub_567E20 never ran)",
-                self.level_name, pending.actor, pending.goal_hex
+                self.level.name, pending.actor, pending.goal_hex
             );
             return (false, false);
         }
@@ -369,12 +371,7 @@ impl GameScene {
                     dirty: grid_overlay_dirty,
                     ..
                 },
-            level_name,
             entities,
-            strings,
-            item_sets,
-            item_tables,
-            level_thresholds,
             objects:
                 WorldObjects {
                     doors,
@@ -382,6 +379,15 @@ impl GameScene {
                     ..
                 },
             audio: AudioOut { sound, .. },
+            level:
+                LevelData {
+                    name: level_name,
+                    strings,
+                    item_sets,
+                    item_tables,
+                    level_thresholds,
+                    ..
+                },
             ..
         } = self
         else {
@@ -640,7 +646,7 @@ impl GameScene {
             format!("name={name} open={open} move_seconds={move_seconds:.3}"),
         );
         // `on_use(<object>[, <who>])` — здесь, а не в начале функции: каждый ранний возврат выше — использование, которого НЕ было (нет объекта, не используем, замок отказал ключу). Сообщение шины `kind = 2` оригинал шлёт тоже уже после движения.
-        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
             campaign.object_used(name, Some(&actor_name));
         });
         // Строки успеха гейта постятся после конца заёма.

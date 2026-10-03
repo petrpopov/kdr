@@ -4,7 +4,7 @@ use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Диагностика на Canvas остаётся доступной, даже если GPU-сцена не создавалась. `system_config` едет в [`DiagnosticScene`], чтобы её обработчик «назад в главное меню» передал ТЕ ЖЕ настройки в [`MenuScene::open`], а не потерял их (почему значение нельзя перечитывать с диска посреди сессии — в доке поля [`GameScene::system_config`]).
+    /// Диагностика на Canvas остаётся доступной, даже если GPU-сцена не создавалась. `system_config` едет в [`DiagnosticScene`], чтобы её обработчик «назад в главное меню» передал ТЕ ЖЕ настройки в [`MenuScene::open`], а не потерял их (почему значение нельзя перечитывать с диска посреди сессии — в доке поля [`LevelData::system_config`]).
     pub fn diagnostic_node(
         assets: Rc<Assets>,
         message: impl Into<String>,
@@ -80,7 +80,7 @@ impl GameScene {
         }
     }
 
-    /// [`Self::load`] плюс все переопределения [`DebugOptions`] (`-pose`/`-entry`/`-phase`/`-possess-any`); возвращает конкретную сцену, а не непрозрачный `SceneNode`, чтобы вызывающий (на практике тест) мог проверить камеру, [`Self::campaign_phase`] и [`DebugFlags::possess_any`] напрямую ([`Self::load_node_debug`] — то же в обёртке для shell).
+    /// [`Self::load`] плюс все переопределения [`DebugOptions`] (`-pose`/`-entry`/`-phase`/`-possess-any`); возвращает конкретную сцену, а не непрозрачный `SceneNode`, чтобы вызывающий (на практике тест) мог проверить камеру, [`LevelData::campaign_phase`] и [`DebugFlags::possess_any`] напрямую ([`Self::load_node_debug`] — то же в обёртке для shell).
     /// `options.pose` побеждает `options.entry`: `-pose` гарантирует точный воспроизводимый кадр, `-entry` — лишь приближённый, нацеленный на точку перехода. `options.possess_any` применяется через [`Self::set_possess_any`] сразу после построения (почему post-construction, а не поле конструктора — в доке сеттера).
     /// Один `&DebugOptions` заменил пару-близнецов `load_debug`/`load_debug_with_possession` (и пару `load_node_debug`): у каждой уже шесть позиционных параметров, последний — голый `bool`, который вызывающий мог передать не в той позиции; следующий флаг отладки добавит поле [`DebugOptions`], а не третью функцию-близнеца.
     /// `system_config` — ОТДЕЛЬНЫЙ параметр, а не поле [`DebugOptions`], нарочно: [`DebugOptions::default`] значит «ничего не переопределено», а [`SystemConfig::default`] — настоящее осмысленное значение (каждый ключ по умолчанию реестра), которое вызывающий должен выбрать сознательно; вложенное в `DebugOptions`, оно позволило бы забыть его молча. Это единственный вход настоящей игры, разрешающий поведение за `system.cfg` по настоящему файлу (`shell::app::route_scene`, значение читает один раз `shell::app::run` при старте).
@@ -304,7 +304,7 @@ impl GameScene {
                 magic: SAVE_MAGIC,
                 format_version: SAVE_FORMAT_VERSION,
                 // Уровень — СО СЦЕНЫ: ключ секций дверей/убитых, где сохранялись.
-                level: self.level_name.clone(),
+                level: self.level.name.clone(),
                 episode: campaign.episode,
                 phase: campaign.phase,
                 unix_time: std::time::SystemTime::now()

@@ -44,7 +44,7 @@ impl GameScene {
         if self.is_gone(shooter_index) || self.is_gone(target_index) {
             return Err(ShotProbeRefusal::NothingToDo);
         }
-        let Some(inv) = self.unit_inv.as_ref() else {
+        let Some(inv) = self.level.unit_inv.as_ref() else {
             return Err(ShotProbeRefusal::NothingToDo);
         };
         let (Some(shooter_body), Some(target_body)) = (
@@ -53,13 +53,13 @@ impl GameScene {
         ) else {
             return Err(ShotProbeRefusal::NothingToDo);
         };
-        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.item_tables) else {
+        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
             return Err(ShotProbeRefusal::NothingToDo);
         };
         let Some(health) = target_body.health else {
             return Err(ShotProbeRefusal::NothingToDo);
         };
-        let loaded = Self::active_weapon_slot_of(shooter_body, &self.item_tables)
+        let loaded = Self::active_weapon_slot_of(shooter_body, &self.level.item_tables)
             .map_or(None, |(_, rounds)| rounds);
         if !shot::has_rounds(loaded) {
             // `sub_528330` отвечает кодом `1` — «Магазин пуст» — и фабрика не зовётся.
@@ -93,7 +93,7 @@ impl GameScene {
         let worn_armor = target_body
             .inventory
             .iter_group(crate::logic::death::Group::Body)
-            .find_map(|(_, item)| item.armor(&self.item_tables));
+            .find_map(|(_, item)| item.armor(&self.level.item_tables));
         let bare_armor;
         let armor = match worn_armor {
             Some(armor) => armor,
@@ -120,7 +120,7 @@ impl GameScene {
             0,
             // Гейт ОЗ боевой (`sub_528330`: отказ только при `ОЗ < цены && бой`); подсказка спрашивает тот же предикат, что фабрика.
             self.combat_mode.current,
-            Some(&self.world_trace),
+            Some(&self.level.world_trace),
             &bystanders,
             &mut self.rng,
         ) {
@@ -147,7 +147,7 @@ impl GameScene {
         let Some(shooter_index) = self.selected else {
             eprintln!(
                 "kdr level {}: no body selected to fire with",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -165,7 +165,7 @@ impl GameScene {
             }
             eprintln!(
                 "kdr level {}: no body under the cursor to fire at",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -191,7 +191,7 @@ impl GameScene {
         if target_index == shooter_index {
             eprintln!(
                 "kdr level {}: a body cannot fire at itself",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -199,21 +199,21 @@ impl GameScene {
         if self.is_gone(shooter_index) {
             eprintln!(
                 "kdr level {}: body {shooter_index} is dead and cannot fire",
-                self.level_name
+                self.level.name
             );
             return false;
         }
         if self.is_gone(target_index) {
             eprintln!(
                 "kdr level {}: body {target_index} is already dead",
-                self.level_name
+                self.level.name
             );
             return false;
         }
-        let Some(inv) = self.unit_inv else {
+        let Some(inv) = self.level.unit_inv else {
             eprintln!(
                 "kdr level {}: no unit_inv.txt, no shot arithmetic",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -245,23 +245,23 @@ impl GameScene {
             return false;
         };
         // Один поиск оружия для обоих видов тел — `Self::body_weapon`.
-        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.item_tables) else {
+        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
             eprintln!(
                 "kdr level {}: body {shooter_index} holds no weapon",
-                self.level_name
+                self.level.name
             );
             return false;
         };
         let Some(health) = target_body.health else {
             eprintln!(
                 "kdr level {}: body {target_index} has no HP pool to shoot at",
-                self.level_name
+                self.level.name
             );
             return false;
         };
         // Магазин: `armed_slot` — `None` у машины (её орудие — строка `tech.txt`, не предмет инвентаря; `AmmoDec` оригинала достаёт магазин ЧЕРЕЗ держимый предмет), тело без предмета патрон не платит.
         let (weapon_slot, loaded) =
-            match Self::active_weapon_slot_of(shooter_body, &self.item_tables) {
+            match Self::active_weapon_slot_of(shooter_body, &self.level.item_tables) {
                 Some((slot, rounds)) => (Some(slot), rounds),
                 None => (None, None),
             };
@@ -271,7 +271,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body {shooter_index}'s weapon is empty (aiu_no_ammo) -- reload it \
                  with `E`; the original does not reload on a dry trigger either",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -322,7 +322,7 @@ impl GameScene {
         let worn_armor = target_body
             .inventory
             .iter_group(crate::logic::death::Group::Body)
-            .find_map(|(_, item)| item.armor(&self.item_tables));
+            .find_map(|(_, item)| item.armor(&self.level.item_tables));
         let bare_armor;
         let armor = match worn_armor {
             Some(armor) => armor,
@@ -358,7 +358,7 @@ impl GameScene {
             0,
             // Гейт ОЗ боевой (`sub_528330`, `attack::resolve_pull`): вне боя фабрика не спрашивает очки и реакционный выстрел не сгорает на NotEnoughMovePoints.
             self.combat_mode.current,
-            Some(&self.world_trace),
+            Some(&self.level.world_trace),
             &bystanders,
             &mut self.rng,
         );
@@ -366,7 +366,7 @@ impl GameScene {
             Err(rejected) => {
                 eprintln!(
                     "kdr level {}: shot {shooter_index} -> {target_index} rejected: {rejected:?}",
-                    self.level_name
+                    self.level.name
                 );
                 return false;
             }
@@ -395,7 +395,7 @@ impl GameScene {
             "kdr level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
              ({target_name}): {rounds_spent} round(s) of {fire_mode:?} at {:.1} units, acc {}% \
              (cone {:.0}\u{b0}, falloff {:.0}), {} MP (camera={})",
-            self.level_name,
+            self.level.name,
             pull.distance,
             pull.accuracy_percent,
             formula.cone_angle_degrees,
@@ -451,7 +451,7 @@ impl GameScene {
         if self.is_gone(shooter_index) {
             eprintln!(
                 "kdr level {}: body {shooter_index} is dead and cannot fire",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -465,22 +465,22 @@ impl GameScene {
             return false;
         };
         // `sub_5B23E0` + `sub_4714D0`: `"no weapon or ammo"` (`0x697BB8`). Робот-ремонтник — машина `tech.txt`, разрешается через `tech_weapon`: строка `repair_bot` несёт `weapons/hcyber` и `24,energy`, поэтому ветка достижима на поставочных данных.
-        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.item_tables) else {
+        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
             eprintln!(
                 "kdr level {}: body {shooter_index} holds no weapon (no weapon or ammo)",
-                self.level_name
+                self.level.name
             );
             return false;
         };
         let (weapon_slot, loaded) =
-            match Self::active_weapon_slot_of(shooter_body, &self.item_tables) {
+            match Self::active_weapon_slot_of(shooter_body, &self.level.item_tables) {
                 Some((slot, rounds)) => (Some(slot), rounds),
                 None => (None, None),
             };
         if !shot::has_rounds(loaded) {
             eprintln!(
                 "kdr level {}: body {shooter_index}'s weapon is empty (no weapon or ammo)",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -511,7 +511,7 @@ impl GameScene {
         if needed > mp_at_pull {
             eprintln!(
                 "kdr level {}: body {shooter_index} has {mp_at_pull} MP, needs {needed}",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -526,13 +526,13 @@ impl GameScene {
         let lof = shot::line_of_fire(
             muzzle,
             Vec3::new(aim[0], aim[1], aim[2]),
-            Some(&self.world_trace),
+            Some(&self.level.world_trace),
             &bystanders,
         );
         if !matches!(lof, shot::LineOfFire::Clear { .. }) {
             eprintln!(
                 "kdr level {}: shot {shooter_index} -> point blocked: {lof:?} (not safe shoot)",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -542,7 +542,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: SHOOT {shooter_index} -> point [{:.1}, {:.1}, {:.1}]: {rounds_spent} \
              round(s) of {fire_mode:?}, {needed} MP (camera={})",
-            self.level_name,
+            self.level.name,
             aim[0],
             aim[1],
             aim[2],
@@ -707,7 +707,7 @@ impl GameScene {
         self.shoot_snd_player_activity_finished(shooter);
         eprintln!(
             "kdr level {}: SHOT DONE {shooter} -> {target:?} (camera={}, {} fired)",
-            self.level_name,
+            self.level.name,
             if shot.watched.is_some() {
                 "follows"
             } else {
@@ -747,7 +747,7 @@ impl GameScene {
                 return;
             }
         };
-        let Some(inv) = self.unit_inv else {
+        let Some(inv) = self.level.unit_inv else {
             return;
         };
         // Заимствование по частям, как у брата-выстрела выше.
@@ -757,7 +757,7 @@ impl GameScene {
         ) else {
             return;
         };
-        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.item_tables) else {
+        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
             return;
         };
         let Some(health) = target_body.health else {
@@ -791,7 +791,7 @@ impl GameScene {
         let worn_armor = target_body
             .inventory
             .iter_group(crate::logic::death::Group::Body)
-            .find_map(|(_, item)| item.armor(&self.item_tables));
+            .find_map(|(_, item)| item.armor(&self.level.item_tables));
         let bare_armor;
         let armor = match worn_armor {
             Some(armor) => armor,
@@ -832,7 +832,7 @@ impl GameScene {
             1,
             // Полёт пули СОЗДАННОГО выстрела (состояние 13 ≙ `sub_5BA230`) гейта ОЗ не имеет: цену спрашивает фабрика (`sub_528330`), активность летит без повторного вопроса — иначе принятый фабрикой выстрел сгорал бы тут.
             false,
-            Some(&self.world_trace),
+            Some(&self.level.world_trace),
             &bystanders,
             &mut self.rng,
         ) {
@@ -840,7 +840,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: bullet {shooter_index} -> {target_index} not fired: \
                      {rejected:?}",
-                    self.level_name
+                    self.level.name
                 );
                 return;
             }
@@ -872,7 +872,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: bullet {shooter_index} -> {target_index} died in the level \
                  geometry at [{:.1}, {:.1}, {:.1}] -- no damage, round spent",
-                self.level_name, point[0], point[1], point[2],
+                self.level.name, point[0], point[1], point[2],
             );
             shot.activity.push_bullet(shoot_activity::PendingHit {
                 arrive_at,
@@ -894,13 +894,15 @@ impl GameScene {
         let first_bullet = shot.activity.manager.take_bullet_ordinal() == 1;
         let (bullet, stray_target) = if first_bullet && !bullet.hit {
             let fresh_shooter = Self::body_of(&self.entities, shooter_index).and_then(|body| {
-                Self::body_weapon(body, &self.item_tables).map(|(weapon, ammo)| attack::Shooter {
-                    muzzle,
-                    weapon,
-                    ammo,
-                    unit_accuracy: body.effective_accuracy(),
-                    sitting: body.stance == movepoints::Stance::Crouch,
-                    current_mp: shot.mp_at_pull,
+                Self::body_weapon(body, &self.level.item_tables).map(|(weapon, ammo)| {
+                    attack::Shooter {
+                        muzzle,
+                        weapon,
+                        ammo,
+                        unit_accuracy: body.effective_accuracy(),
+                        sitting: body.stance == movepoints::Stance::Crouch,
+                        current_mp: shot.mp_at_pull,
+                    }
                 })
             });
             let cone_deg = fresh_shooter
@@ -929,7 +931,7 @@ impl GameScene {
                         let worn = victim_body
                             .inventory
                             .iter_group(crate::logic::death::Group::Body)
-                            .find_map(|(_, item)| item.armor(&self.item_tables));
+                            .find_map(|(_, item)| item.armor(&self.level.item_tables));
                         let bare;
                         let armor = match worn {
                             Some(armor) => armor,
@@ -1009,7 +1011,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: bullet {shooter_index} -> {target_index} caught by object \
                  {name:?} (исход 4) at [{:.1}, {:.1}, {:.1}] -- тело без урона, пуля израсходована",
-                self.level_name, point[0], point[1], point[2],
+                self.level.name, point[0], point[1], point[2],
             );
             self.destroy_object(&name, "bullet", Some(point));
             shot.activity.push_bullet(shoot_activity::PendingHit {
@@ -1068,14 +1070,14 @@ impl GameScene {
         eprintln!(
             "kdr level {}: bullet {shooter_index} -> point [{:.1}, {:.1}, {:.1}] (no target \
              entity: sub_5B71F0's descriptor names the shooter)",
-            self.level_name, point[0], point[1], point[2],
+            self.level.name, point[0], point[1], point[2],
         );
         // «Исход 4»: тот же перехват мешем, что у выстрела по телу — сегмент дуло → точка прицела, ближайший целый destructible ДО точки; пуля израсходована стеклом: прилёт переносится в ТОЧКУ ПЕРЕСЕЧЕНИЯ.
         if let Some((name, hit_point)) = self.destructible_mesh_hit(muzzle, point) {
             eprintln!(
                 "kdr level {}: bullet {shooter_index} -> point caught by object {name:?} \
                  (исход 4) at [{:.1}, {:.1}, {:.1}]",
-                self.level_name, hit_point[0], hit_point[1], hit_point[2],
+                self.level.name, hit_point[0], hit_point[1], hit_point[2],
             );
             self.destroy_object(&name, "bullet", Some(hit_point));
             shot.activity.push_bullet(shoot_activity::PendingHit {

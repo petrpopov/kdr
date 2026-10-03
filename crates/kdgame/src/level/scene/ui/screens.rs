@@ -6,7 +6,7 @@ impl GameScene {
     /// Имя, которым сообщение называет носимый предмет: `name` карточки предмета ([`item_common`]), для вариантов без таблицы — `sys_name`.
     #[must_use]
     pub(in crate::level::scene) fn item_label(&self, item: &carried::Carried) -> String {
-        item_common(item, &self.item_tables)
+        item_common(item, &self.level.item_tables)
             .map(|common| common.name.clone())
             .filter(|name| !name.is_empty())
             .or_else(|| item.sys_name().map(str::to_owned))
@@ -31,7 +31,7 @@ impl GameScene {
         let weapon_card = self.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             let (weapon, ammo) =
-                carried::weapon_in_hands_with_ammo(&placement.inventory, &self.item_tables)?;
+                carried::weapon_in_hands_with_ammo(&placement.inventory, &self.level.item_tables)?;
             let name = weapon.common.name.clone();
             let description = weapon.common.description.clone();
             let weight = weapon.weight.to_string();
@@ -230,7 +230,7 @@ impl GameScene {
         // `cost` — цена ПОКУПКИ ([`crate::logic::trade::buy_price`]) выделенного товара, а не то, что за него дал бы прилавок.
         let cost = match (&trader_info, &trade_item) {
             (Some(trader), Some(item)) => {
-                crate::logic::trade::buy_price(trader, item, &self.item_tables)
+                crate::logic::trade::buy_price(trader, item, &self.level.item_tables)
             }
             _ => 0,
         };
@@ -239,16 +239,18 @@ impl GameScene {
             self.trade
                 .counter
                 .iter()
-                .map(|lot| crate::logic::trade::sell_price(trader, &lot.item, &self.item_tables))
+                .map(|lot| {
+                    crate::logic::trade::sell_price(trader, &lot.item, &self.level.item_tables)
+                })
                 .sum::<i32>()
         });
         let commodity = trade_item
             .as_ref()
-            .and_then(|item| item_common(item, &self.item_tables))
+            .and_then(|item| item_common(item, &self.level.item_tables))
             .map_or(String::new(), |common| common.name.clone());
         let item_description = trade_item
             .as_ref()
-            .and_then(|item| item_common(item, &self.item_tables))
+            .and_then(|item| item_common(item, &self.level.item_tables))
             .map_or(String::new(), |common| common.description.clone());
         // «Сколько в наличии» = число ЭКЗЕМПЛЯРОВ товара на полке торговца: полка не сворачивает одинаковые предметы в счётчик, как не сворачивал их прилавок `sub_53F8A0` оригинала.
         let quantity = trade_item.as_ref().map_or(0, |item| {
@@ -429,7 +431,7 @@ impl GameScene {
                 if self.ui.screens.current_name() == Some("JournalScreen")
                     && self.ui.screen_page == JOURNAL_NEWS_PAGE
                 {
-                    crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                    crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                         campaign.news_mark_shown(cursor);
                     });
                 }
@@ -440,7 +442,7 @@ impl GameScene {
         // Гасится ровно то, что на экране, и только пока вкладка journal открыта: у оригинала гашение в показывателях листа, а не в общем тике.
         if self.ui.screens.current_name() == Some("JournalScreen") && self.ui.screen_page == 1 {
             if let Some((theme_id, entry_id)) = journal_line.4 {
-                crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                     campaign.journal_mark_shown(theme_id, entry_id);
                 });
             }
@@ -476,7 +478,7 @@ impl GameScene {
         self.ensure_navigation_flags();
         let navigation_map = format!(
             "pictures/interface/JournalScreen/Levels/{}.tga",
-            self.level_name
+            self.level.name
         );
         self.navigation.map = Some(navigation_map.clone());
         self.navigation.flags = self
@@ -485,7 +487,7 @@ impl GameScene {
             .as_ref()
             .map(|rows| {
                 rows.iter()
-                    .filter(|row| row.level == self.level_name)
+                    .filter(|row| row.level == self.level.name)
                     .map(|row| NavigationFlag {
                         picture: format!(
                             "pictures/interface/JournalScreen/Levels/Flags/{}_n.tga",
@@ -501,10 +503,15 @@ impl GameScene {
             .unwrap_or_default();
         // `sub_472980`, ветки 0/1: localmap — имя и карта ТЕКУЩЕГО уровня; citymap — заголовок ЭПИЗОДА (`sub_470F80`: ключ `str_res` `js_episode<N>` по эпизоду кампании) и альтернативная карта. После клика по активной кнопке режима (`usize::MAX`) имя гаснет — в байтах ветку «снять зажатие» контроллер не вызывает.
         let navigation_name: String = match self.navigation.mode {
-            0 => self.level_name.clone(),
+            0 => self.level.name.clone(),
             1 => crate::logic::pol::runtime::peek(|runtime| {
                 let episode = runtime.registry().episode();
-                Some(self.strings.get(&format!("js_episode{episode}")).to_owned())
+                Some(
+                    self.level
+                        .strings
+                        .get(&format!("js_episode{episode}"))
+                        .to_owned(),
+                )
             })
             .flatten()
             .unwrap_or_default(),
@@ -517,7 +524,7 @@ impl GameScene {
         if self.navigation.episode.is_none() {
             let episode = crate::logic::pol::runtime::peek(|runtime| runtime.registry().episode());
             if let Some(episode) = episode {
-                let loaded = EpisodeMap::load(&self.assets, episode);
+                let loaded = EpisodeMap::load(&self.level.assets, episode);
                 let pictures: Vec<String> = loaded
                     .as_ref()
                     .map(|map| {
@@ -579,7 +586,7 @@ impl GameScene {
             let labels: Vec<&str> = card
                 .stats
                 .iter()
-                .map(|(key, _)| self.strings.get(key))
+                .map(|(key, _)| self.level.strings.get(key))
                 .collect();
             let values: Vec<&str> = card.stats.iter().map(|(_, value)| value.as_str()).collect();
             set_widget_text(screen, "left", labels.join("\n"));
@@ -687,7 +694,7 @@ impl GameScene {
         }
         // `self.inventory.held` намеренно переживает закрытие `InventoryScreen`: курсор `DragDropManager` оригинала — синглтон уровня, а не свойство экрана, который его рисует. Гейтится на `InventoryScreen` только РИСОВАНИЕ удерживаемого предмета; сам предмет остаётся на курсоре, как указатель мыши игрока при любом другом меню.
         if let Some(name) = state.screen_name() {
-            eprintln!("kdr level {}: screen {name} shown", self.level_name);
+            eprintln!("kdr level {}: screen {name} shown", self.level.name);
         }
     }
 }

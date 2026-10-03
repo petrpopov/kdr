@@ -49,7 +49,7 @@ impl GameScene {
         if self.is_gone(index) {
             eprintln!(
                 "kdr level {}: body {index} is dead and cannot move",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -65,7 +65,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{index} sys_name={:?}: no movement snapshot (vehicle/trader, \
                  or unit_inv.txt unavailable) -- cannot walk it",
-                self.level_name, placement.sys_name
+                self.level.name, placement.sys_name
             );
             return false;
         };
@@ -73,7 +73,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{index} sys_name={:?}: no measurable {:?}/{:?} root-motion \
                  speed -- cannot move it",
-                self.level_name, placement.sys_name, placement.stance, placement.gait
+                self.level.name, placement.sys_name, placement.stance, placement.gait
             );
             return false;
         };
@@ -101,13 +101,13 @@ impl GameScene {
         ) else {
             // [ДИЗ sub_572470] Калькулятор цены маршрута при `вес > лимита` печатает в бегущую строку `gf_weight_overload` («Слишком большой вес.», цвет 0xFF00): иначе отказ первого шага выглядит как «сломалась ходьба». Ветка MP сообщения не несёт.
             if movement_snapshot.overloaded {
-                let line = self.strings.get("gf_weight_overload").to_owned();
+                let line = self.level.strings.get("gf_weight_overload").to_owned();
                 self.post_message(line);
             }
             eprintln!(
                 "kdr level {}: body #{index}: {} on a {}-hex route -- not moving (sub_5BB8B0's \
                  first-step gate)",
-                self.level_name,
+                self.level.name,
                 if movement_snapshot.overloaded {
                     format!(
                         "carrying {:.1} of a {:.1} limit",
@@ -134,7 +134,7 @@ impl GameScene {
             "kdr level {}: MOVE body #{index} {:?} [{}] hex {from_hex} ({:.1},{:.1}) -> \
              hex {to_hex} ({:.1},{:.1}) | {:?}/{:?} {} of {} hexes \
              (mp_per_hex={} mp={current_mp} combat_mode={} speed={speed:.2}u/s camera={})",
-            self.level_name,
+            self.level.name,
             placement.sys_name,
             placement.team,
             from_xy[0],
@@ -168,7 +168,7 @@ impl GameScene {
         let run_accuracy = mask & activity::DRV_ACCURACY_FALL != 0
             && !self.body(index).is_vehicle
             && self.body(index).gait == movepoints::Gait::Run
-            && self.unit_inv.is_some();
+            && self.level.unit_inv.is_some();
         let known_hostiles = if interruptible {
             let placement = self.body(index);
             let mut known: std::collections::HashSet<usize> = self
@@ -217,7 +217,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: move order for #{index} {who:?} REFUSED: the body is walking \
                      a FORCED (scripted) route -- RealEntity+596 latch (sub_449ED0)",
-                    self.level_name
+                    self.level.name
                 );
                 return false;
             }
@@ -236,7 +236,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: move order for #{index} {who:?} REPLACES its own walking route \
                  (per-body mover, sub_449ED0/sub_448EA0)",
-                self.level_name
+                self.level.name
             );
         }
         self.movement.active.push(ActiveMovement {
@@ -348,7 +348,7 @@ impl GameScene {
                         eprintln!(
                             "kdr level {}: body #{walker}: a non-crushable body is under the \
                              hull at hex {live_hex} -- halting, \"доехал и встал\" (PassDrv)",
-                            self.level_name
+                            self.level.name
                         );
                         self.halt_walk_at_hex(walker, live_hex, position, facing);
                         continue;
@@ -400,7 +400,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}) -- \
                  unwatched walk, played in full (sub_52AB50)",
-                self.level_name, final_hex, final_position.x, final_position.y,
+                self.level.name, final_hex, final_position.x, final_position.y,
             );
         }
         // Ходьба уже снята с вектора вызывающим — здесь её хвост. Движение доиграло: на ПУСТОМ балансе это код `7` «кончились мувпоинты» (`sub_5AD6D0(this+8, 7)`): завершение хода — событие активности, не вывод узла из `can_act`.
@@ -497,7 +497,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: the object use at hex {} did not land -- the actor never \
                      reached the goal, slot 2 (sub_567E20) never ran, nothing opens",
-                    self.level_name, pending.goal_hex
+                    self.level.name, pending.goal_hex
                 );
             }
         }
@@ -515,7 +515,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: body #{} stopped short of corpse hex {} -- the approach \
                      was interrupted, Accept never runs, nothing opens (sub_570460)",
-                    self.level_name, pending.actor, pending.goal_hex
+                    self.level.name, pending.actor, pending.goal_hex
                 );
             }
         }
@@ -645,7 +645,7 @@ impl GameScene {
             return false;
         };
         // `sub_516A10(person, 1)` — оружие в руках; техника отвечает своей пушкой.
-        let Some((weapon, _ammo)) = Self::body_weapon(placement, &self.item_tables) else {
+        let Some((weapon, _ammo)) = Self::body_weapon(placement, &self.level.item_tables) else {
             return false;
         };
         if self.combat_mode.current {
@@ -697,7 +697,7 @@ impl GameScene {
             }
             let armed = self
                 .try_body(shooter)
-                .is_some_and(|body| Self::body_weapon(body, &self.item_tables).is_some());
+                .is_some_and(|body| Self::body_weapon(body, &self.level.item_tables).is_some());
             if armed {
                 self.fire_between(shooter, walker);
             }
@@ -813,7 +813,7 @@ impl GameScene {
             observer_placement.hex,
             target.1.hex,
             // Линия видимости спрашивает СОБСТВЕННЫЙ трейс запроса видимости (его маска сохраняет верхние этажи, крышки и прозрачные грани, которые геймплейный трейс отбрасывает).
-            Some(&self.vision_world_trace),
+            Some(&self.level.vision_world_trace),
             // Живые двери — вторая стадия того же запроса оригинала ([ДИЗ sub_427D40]): открытая створка луч пропускает.
             &mut |from, to| self.door_vision_occluded(from, to),
         )
@@ -844,7 +844,7 @@ impl GameScene {
             live_hex,
             target.1.hex,
             // Собственный трейс запроса видимости, как у `walk_eye_sees`.
-            Some(&self.vision_world_trace),
+            Some(&self.level.vision_world_trace),
             // Живые двери, как у `walk_eye_sees`.
             &mut |from, to| self.door_vision_occluded(from, to),
         )
@@ -917,13 +917,13 @@ impl GameScene {
             });
         // [ДАН str_res.txt `enemy_spotted` = "%s: обнаружен враг!!!"], [ДИЗ sub_5C0FF0: ветка режима 2 → `sub_56E350`] — только у слова игрока (бит `0x8000`).
         if active.spot_message {
-            let line = str_res::format1(self.strings.get("enemy_spotted"), &name);
+            let line = str_res::format1(self.level.strings.get("enemy_spotted"), &name);
             self.post_message(line);
         }
         eprintln!(
             "kdr level {}: walk interrupted at hex {hex}: new enemy spotted \
              (body #{walker} {:?} -> #{enemy} {enemy_name:?}, route dropped)",
-            self.level_name,
+            self.level.name,
             self.try_body(walker).map_or("?", |p| p.sys_name.as_str()),
         );
         self.note_trace(
@@ -971,7 +971,7 @@ impl GameScene {
         walker: usize,
         entered_hexes: u32,
     ) {
-        let Some(factor) = self.unit_inv.map(|inv| inv.accuracy_fall_factor) else {
+        let Some(factor) = self.level.unit_inv.map(|inv| inv.accuracy_fall_factor) else {
             return;
         };
         let Some(placement) = self.try_body_mut(walker) else {
@@ -1071,7 +1071,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: the object use at hex {} did not land -- the actor never \
                      reached the goal, slot 2 (sub_567E20) never ran, nothing opens",
-                    self.level_name, pending.goal_hex
+                    self.level.name, pending.goal_hex
                 );
             }
         }
@@ -1087,7 +1087,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: walk to the corpse shelf at hex {} interrupted -- the shelf \
                      never opens (one click, one attempt)",
-                    self.level_name, pending.goal_hex
+                    self.level.name, pending.goal_hex
                 );
             }
         }

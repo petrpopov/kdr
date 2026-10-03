@@ -94,7 +94,7 @@ fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
 
 /// Отказ гейта ранга — единственная строка покупки, которую оригинал несёт в ЛЕНТУ (`no_rank` из str_res). Позитивная строка «куплено за …» была отсебятиной порта и ушла в stderr (`tech_note`), так что успех проверяют кошельком.
 fn a_rank_refusal(scene: &GameScene) -> bool {
-    let no_rank = scene.strings.get("no_rank").to_owned();
+    let no_rank = scene.level.strings.get("no_rank").to_owned();
     scene
         .debug_messages()
         .iter()
@@ -176,7 +176,7 @@ fn a_money_refusal_sounds_logic_denied() {
     scene.trade.purse.set(0); //_money: кошелёк пуст, цена положительна -- отказ
     let before = scene.debug_ui_cue_log().len();
     scene.trade_buy();
-    let refusal = scene.strings.get("no_money").to_owned();
+    let refusal = scene.level.strings.get("no_money").to_owned();
     assert!(
         scene.messages.lines.contains(&refusal),
         "отказ по деньгам постит no_money; лента: {:?}",
@@ -375,6 +375,7 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
     // `briggit` — шипнутый ствол калибра `1.8`, то есть ровно первая ветка `sub_5805B0`.
     assert_eq!(
         scene
+            .level
             .item_tables
             .weapons
             .get("briggit")

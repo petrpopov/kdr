@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
     let mut scene = real_h_house();
-    let want = scene.strings.get("gf_journal_updated").to_owned();
+    let want = scene.level.strings.get("gf_journal_updated").to_owned();
     assert!(
         !want.is_empty(),
         "gf_journal_updated обязан резолвиться из str_res shipped-данных"
@@ -72,7 +72,11 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
         .map(|(number, _)| number)
         .expect("h_house places a player body with people.txt stats");
     assert!(
-        scene.item_tables.grenades.contains_key("handy_grenade"),
+        scene
+            .level
+            .item_tables
+            .grenades
+            .contains_key("handy_grenade"),
         "grenades.txt must carry handy_grenade, or nothing here can be thrown"
     );
     // Один юнит: внутри дальности любой шипнутой гранаты, арифметика не становится причиной провала фазы.
@@ -212,7 +216,11 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
 
     // Шипнутая граната в руки метателя: `handy_grenade` — `range 4`, `basic_dmg 30 strike`, строка, которую расписывает тест `explosion::Blast::from_grenade`.
     assert!(
-        scene.item_tables.grenades.contains_key("handy_grenade"),
+        scene
+            .level
+            .item_tables
+            .grenades
+            .contains_key("handy_grenade"),
         "grenades.txt must carry handy_grenade"
     );
     let hands = crate::logic::death::Group::Hands
@@ -389,7 +397,7 @@ fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
     );
     assert_eq!(
         scene.debug_messages().last().map(String::as_str),
-        Some(scene.strings.get("gf_no_ent_4_hack")),
+        Some(scene.level.strings.get("gf_no_ent_4_hack")),
         "контейнер -- не сущность: «Нельзя взломать» (gf_no_ent_4_hack)"
     );
     assert!(
@@ -571,7 +579,7 @@ fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
     for (_, ground) in scene.objects.drops.iter() {
         if matches!(ground.item, carried::Carried::Money(_)) {
             assert_eq!(
-                scattered_skin_path(&ground.item, &scene.item_tables)
+                scattered_skin_path(&ground.item, &scene.level.item_tables)
                     .as_deref()
                     .unwrap_or_default(),
                 "animations/skins/items/equipment/money.skin",
@@ -1052,7 +1060,7 @@ fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
         .map(|(number, _)| number)
         .expect("на h_sandbox есть живое тело");
     assert!(
-        scene.unit_inv.is_some(),
+        scene.level.unit_inv.is_some(),
         "unit_inv.txt загружен — гейт `blood` читается из данных"
     );
     scene.debug_kill_body(victim, None);
@@ -1066,9 +1074,9 @@ fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
 
     // Тот же смертельный исход с выключенным флагом: декали НЕТ.
     let mut quiet = real_level("h_sandbox");
-    let mut inv = quiet.unit_inv.expect("unit_inv.txt загружен");
+    let mut inv = quiet.level.unit_inv.expect("unit_inv.txt загружен");
     inv.blood = 0.0;
-    quiet.unit_inv = Some(inv);
+    quiet.level.unit_inv = Some(inv);
     quiet.debug_kill_body(victim, None);
     let laid_quiet = quiet.debug_effect_sprites(quiet.clock_seconds);
     assert!(

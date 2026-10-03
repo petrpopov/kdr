@@ -1249,7 +1249,7 @@ fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
     let armed = scene
         .bodies()
         .filter(|(_, placement)| {
-            carried::weapon_in_hands(&placement.inventory, &scene.item_tables).is_some()
+            carried::weapon_in_hands(&placement.inventory, &scene.level.item_tables).is_some()
         })
         .count();
     assert!(
@@ -1258,7 +1258,7 @@ fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
     );
     // Таблицы, через которые идёт поиск, пережили загрузку — смысл `logic::carried`.
     assert!(
-        !scene.item_tables.weapons.is_empty(),
+        !scene.level.item_tables.weapons.is_empty(),
         "the scene must own the item tables, not borrow them from a dropped loader"
     );
 }
@@ -1557,16 +1557,19 @@ fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
 fn the_shot_formula_reads_the_weapon_and_cartridge_rows() {
     let scene = real_h_house();
     let weapon = scene
+        .level
         .item_tables
         .weapons
         .get("k16")
         .expect("shipped k16 row");
     let army = scene
+        .level
         .item_tables
         .ammunition
         .get("standart_army_shell")
         .expect("shipped army cartridge");
     let fiery = scene
+        .level
         .item_tables
         .ammunition
         .get("fiery_army_shell")

@@ -8,7 +8,7 @@ impl GameScene {
         let Some(next) = crate::logic::trade::scroll_hero(&heroes, self.selected, forward) else {
             eprintln!(
                 "kdr level {}: RadiusHeroScroller is empty -- nobody within {} of the trader",
-                self.level_name,
+                self.level.name,
                 crate::logic::trade::HERO_SCROLLER_RADIUS
             );
             return;
@@ -35,7 +35,7 @@ impl GameScene {
         let Some(buyer_index) = self.selected else {
             return;
         };
-        let min_rank = item_min_rank(&item, &self.item_tables);
+        let min_rank = item_min_rank(&item, &self.level.item_tables);
         // `sub_5882C0` (`[ДИЗ 0x5882CB: push 0x3b0000; 0x5882D0: push 4; 0x5882D2: push 0x100]`): ранг покупателя — НЕ у выделенного, а у тела с именем `player`, найденного ОБХОДОМ отряда `(0x100, 4, 0x3B0000)`; имя сравнивается со строкой `"player"` (`[ДИЗ 0x5882F4..0x588317]`, `char_traits::compare`). Никого не нашли — гейт ранга снимается: `[ДИЗ 0x588349: return v9 <= 0xFFFF]`, у порта это форма [`crate::logic::trade::rank_allows`] (`unwrap_or(0xFFFF)`). Ранг читает геттер пула `sub_5166A0` — [`PopulationPlacement::rank`]. ⚠️ Предмет по-прежнему кладётся ВЫДЕЛЕННОМУ (`buyer_index` ниже): кто получает покупку, этот узел не решает (`sub_5888C0`, см. док покупки).
         let player_rank = self
             .player_squad_people()
@@ -45,7 +45,7 @@ impl GameScene {
             &mut self.trade.purse,
             &trader,
             &item,
-            &self.item_tables,
+            &self.level.item_tables,
             min_rank,
             player_rank,
         );
@@ -80,11 +80,11 @@ impl GameScene {
             Err(crate::logic::trade::BuyRefusal::Rank) => {
                 // ≙ `sub_5888C0`: отказу сопутствует cue 26 (`logic_denied`): у оригинала оба гейта (ранг/деньги) играют его ПЕРЕД сообщением.
                 self.play_logic_cue(crate::logic::logic_sounds::CUE_LOGIC_DENIED);
-                self.post_message(self.strings.get("no_rank").to_owned());
+                self.post_message(self.level.strings.get("no_rank").to_owned());
             }
             Err(crate::logic::trade::BuyRefusal::Money) => {
                 self.play_logic_cue(crate::logic::logic_sounds::CUE_LOGIC_DENIED);
-                self.post_message(self.strings.get("no_money").to_owned());
+                self.post_message(self.level.strings.get("no_money").to_owned());
             }
         }
     }
@@ -110,7 +110,7 @@ impl GameScene {
             &mut self.trade.purse,
             &trader,
             &items,
-            &self.item_tables,
+            &self.level.item_tables,
         );
         // ≙ `sub_588B00`: продажа непустого прилавка играет cue 22 (`sell_to_trader` → `interface/sell`); пустой прилавок вернулся выше — тишина («if the area was not empty»).
         self.play_logic_cue(crate::logic::logic_sounds::CUE_SELL_TO_TRADER);
@@ -167,7 +167,7 @@ impl GameScene {
         self.trade.selected = 0;
         eprintln!(
             "kdr level {}: TradeScreen opens with trader #{trader} {:?} (sub_550E90)",
-            self.level_name,
+            self.level.name,
             self.try_body(trader)
                 .map_or("?", |body| body.sys_name.as_str())
         );

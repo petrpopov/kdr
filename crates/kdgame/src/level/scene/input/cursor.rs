@@ -208,7 +208,7 @@ impl GameScene {
             origin,
             direction,
             grid,
-            Some(&self.world_trace),
+            Some(&self.level.world_trace),
             &self.cursor.body_scratch,
             &self.cursor.object_scratch,
             max_distance,

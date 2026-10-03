@@ -88,7 +88,7 @@ impl GameScene {
         let Some(thrower_index) = self.selected else {
             eprintln!(
                 "kdr level {}: no body selected to throw with",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -102,7 +102,7 @@ impl GameScene {
             Some(Pick::Miss { .. }) | None => {
                 eprintln!(
                     "kdr level {}: the cursor is over nothing to throw at",
-                    self.level_name
+                    self.level.name
                 );
                 return false;
             }
@@ -205,14 +205,14 @@ impl GameScene {
         if self.is_gone(thrower_index) {
             eprintln!(
                 "kdr level {}: body {thrower_index} is dead and cannot throw",
-                self.level_name
+                self.level.name
             );
             return false;
         }
-        let Some(inv) = self.unit_inv else {
+        let Some(inv) = self.level.unit_inv else {
             eprintln!(
                 "kdr level {}: no unit_inv.txt, no throw arithmetic",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -223,27 +223,27 @@ impl GameScene {
         let Some(slot) = Self::throw_item_slot_of(thrower) else {
             eprintln!(
                 "kdr level {}: body {thrower_index} has no throwable active item",
-                self.level_name
+                self.level.name
             );
             return false;
         };
-        // Владеемая копия: взрыв доставляется, пока тела `self.entities` пишутся обратно, и ничто не должно держать `self.item_tables` через запись.
+        // Владеемая копия: взрыв доставляется, пока тела `self.entities` пишутся обратно, и ничто не должно держать `self.level.item_tables` через запись.
         let Some(grenade) = thrower
             .inventory
             .slot(slot)
-            .and_then(|item| item.grenade(&self.item_tables))
+            .and_then(|item| item.grenade(&self.level.item_tables))
             .cloned()
         else {
             eprintln!(
                 "kdr level {}: body {thrower_index} holds a grenade no grenades.txt row backs",
-                self.level_name
+                self.level.name
             );
             return false;
         };
         let (Some(strength), Some(dexterity)) = (thrower.strength, thrower.dexterity) else {
             eprintln!(
                 "kdr level {}: body {thrower_index} has no strength/dexterity to throw with",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -262,7 +262,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: throw {thrower_index} -> {aim:?} rejected: out of range \
                  ({distance:.1} units, acc {accuracy_percent}%)",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -283,7 +283,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: THROW {thrower_index} ({thrower_name}) -> {aim:?}: \
              {distance:.1} units, acc {accuracy_percent}%, activity queued",
-            self.level_name,
+            self.level.name,
         );
         true
     }
@@ -291,7 +291,7 @@ impl GameScene {
     /// Кадр летящей гранаты — `sub_5BC8F0`, слот 1 `ThrowActivity`. Машина ([`throw_activity::ThrowActivity`]) даёт заказы:
     /// * [`ThrowOrder::Turn`] — доворот, тот же [`movement::step_turn`], что у выстрела;
     /// * [`ThrowOrder::Play`] — заказ клипа через [`CharacterOutbox::throw`] и дедлайн из длины клипа (`anim_seconds`);
-    /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола ([`grenade::flight`] по [`Self::world_trace`], константы `scripts/grenade.txt`), снятие предмета с хранения (`sub_51F670`) и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
+    /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола ([`grenade::flight`] по [`LevelData::world_trace`], константы `scripts/grenade.txt`), снятие предмета с хранения (`sub_51F670`) и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
     /// Затем детонация: часы СТРОГО больше порога — `sub_5BE9C0` рвёт гранату ([`Self::detonate_grenade`]). Активность живёт до детонации, даже когда машина уже в `2`.
     pub(in crate::level::scene) fn advance_active_throw(&mut self, dt: f32) {
         if self.inflight.throws.is_empty() {
@@ -412,12 +412,13 @@ impl GameScene {
         &mut self,
     ) -> crate::logic::grenade::GrenadePhysics {
         if self.inflight.grenade_physics.is_none() {
-            self.inflight.grenade_physics = Some(crate::logic::grenade::load_physics(&self.assets));
+            self.inflight.grenade_physics =
+                Some(crate::logic::grenade::load_physics(&self.level.assets));
         }
         self.inflight.grenade_physics.unwrap()
     }
 
-    /// Кадр раскрытия руки — `sub_5BE6C0`, manager vtbl[2]. Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по параболе ([`grenade::flight`], шаг-рейкаст по [`Self::world_trace`], константы `scripts/grenade.txt` через [`CombatInFlight::grenade_physics`] ≙ ленивый `sub_40D840`)
+    /// Кадр раскрытия руки — `sub_5BE6C0`, manager vtbl[2]. Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по параболе ([`grenade::flight`], шаг-рейкаст по [`LevelData::world_trace`], константы `scripts/grenade.txt` через [`CombatInFlight::grenade_physics`] ≙ ленивый `sub_40D840`)
     /// и снятие предмета с хранения (`sub_516A10` + `sub_51F670` — первое действие оригинального слота). Эффект полёта — спрайт-маркер по полилинии ([`Self::grenade_flight_sprites`]), его длительность и есть порог детонации.
     pub(in crate::level::scene) fn release_grenade(
         &mut self,
@@ -426,7 +427,7 @@ impl GameScene {
         aim: [f32; 3],
         flight: &mut Option<(crate::logic::grenade::Flight, f32)>,
     ) {
-        let Some(inv) = self.unit_inv else {
+        let Some(inv) = self.level.unit_inv else {
             return;
         };
         let Some(placement) = self.try_body(thrower) else {
@@ -452,7 +453,7 @@ impl GameScene {
                 Err(rejected) => {
                     eprintln!(
                         "kdr level {}: grenade {thrower} release rejected: {rejected:?}",
-                        self.level_name
+                        self.level.name
                     );
                     return;
                 }
@@ -464,7 +465,8 @@ impl GameScene {
         // Полёт: один прогон, `sub_520FE0` → `sub_40DA40`; шаг-рейкаст — только геометрия уровня, сущности не задеваются. Точка прицела поднимается ДО ТРАССИРУЕМОЙ поверхности (вниз-луч): логический z клетки бывает НИЖЕ виденного пола (0.0999 против 0.11 на china_town) — дуга «прокусывает» пол за ~0.15 до цели, первый отскок начинается у порога, а не в точке прицела.
         let mut aim = resolved.landing;
         if let Some(hit) =
-            self.world_trace
+            self.level
+                .world_trace
                 .cast([aim[0], aim[1], aim[2] + 2.0], [0.0, 0.0, -1.0], 50.0)
         {
             aim[2] = aim[2].max(hit.point[2]);
@@ -472,7 +474,7 @@ impl GameScene {
         let started = self.clock_seconds;
         let physics = self.grenade_physics();
         let computed = {
-            let trace = &self.world_trace;
+            let trace = &self.level.world_trace;
             let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
                 trace
                     .cast(origin, direction, max_distance)
@@ -483,7 +485,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: grenade {thrower} released: scatter r {:.2}, landed {:?}, \
              flight {:.2}s, {} bounces",
-            self.level_name,
+            self.level.name,
             resolved.scatter_radius,
             computed.landing,
             computed.duration,
@@ -506,7 +508,7 @@ impl GameScene {
         landing: [f32; 3],
     ) {
         self.inflight.last_blast = Some(landing);
-        let Some(inv) = self.unit_inv.as_ref() else {
+        let Some(inv) = self.level.unit_inv.as_ref() else {
             return;
         };
         let blast = explosion::Blast::from_grenade(grenade, landing);
@@ -579,7 +581,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: BOOM: grenade of {thrower_index} went off at {landing:?}: \
              blast r {:.1}, dmg {:?}, {} bodies caught",
-            self.level_name,
+            self.level.name,
             blast.radius,
             blast.damage,
             hits.len(),
@@ -604,7 +606,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}:   blast hit body {index}: {:.2} units out, falloff {:.4}, \
                  hp {before} -> {}{}{}",
-                self.level_name,
+                self.level.name,
                 hit.distance,
                 hit.falloff,
                 hit.health_after.current,

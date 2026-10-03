@@ -72,12 +72,12 @@ impl GameScene {
                 // Положить: `sub_5B1530` + `sub_5B0650`. Сцена разбирается на поля: телу правится инвентарь, а рядом читаются таблицы предметов и боевой режим ([`Self::body_of_mut`]).
                 let Self {
                     entities,
-                    item_tables,
                     combat_mode:
                         CombatMode {
                             current: combat_mode,
                             ..
                         },
+                    level: LevelData { item_tables, .. },
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
@@ -268,7 +268,7 @@ impl GameScene {
         if !matches!(item, carried::Carried::Implant(_)) {
             return;
         }
-        let Some(info) = item.equipment(&self.item_tables) else {
+        let Some(info) = item.equipment(&self.level.item_tables) else {
             return;
         };
         let Some(channel) = crate::logic::implants::effect_channel(&info.basic_effect_type) else {
@@ -352,12 +352,12 @@ impl GameScene {
                 // Заимствование по частям — как у брата-обработчика выше.
                 let Self {
                     entities,
-                    item_tables,
                     combat_mode:
                         CombatMode {
                             current: combat_mode,
                             ..
                         },
+                    level: LevelData { item_tables, .. },
                     ..
                 } = self;
                 let combat_mode = *combat_mode;
@@ -646,7 +646,7 @@ impl GameScene {
             self.tech_note(format!("подобрано {amount} монет"));
             return;
         }
-        let item_tables = self.item_tables.clone();
+        let item_tables = self.level.item_tables.clone();
         let held = crate::logic::slot_drag::Held {
             footprint: crate::logic::slots::footprint(&ground_item, &item_tables).unwrap_or((1, 1)),
             icon: crate::logic::slot_view::icon_path(&ground_item, &item_tables)
@@ -685,7 +685,7 @@ impl GameScene {
             self.trade.purse.set(before.saturating_add(amount));
             eprintln!(
                 "kdr level {}: taken from the box: money({amount}) -- purse {before} -> {}",
-                self.level_name,
+                self.level.name,
                 self.trade.purse.amount()
             );
             self.tech_note(format!("подобрано {amount} монет"));
@@ -694,10 +694,10 @@ impl GameScene {
         let Some(placement) = self.try_body(index) else {
             return false;
         };
-        let Some(facts) = crate::logic::slots::facts_for(&item, &self.item_tables) else {
+        let Some(facts) = crate::logic::slots::facts_for(&item, &self.level.item_tables) else {
             eprintln!(
                 "kdr level {}: body #{index} cannot weigh {item:?} -- no item-table record",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -720,7 +720,7 @@ impl GameScene {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
             eprintln!(
                 "kdr level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -741,7 +741,7 @@ impl GameScene {
             Err(full) => {
                 eprintln!(
                     "kdr level {}: body #{index} has nowhere to put {item:?}: {full}",
-                    self.level_name
+                    self.level.name
                 );
                 return false;
             }
@@ -752,7 +752,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{index} took {item:?} from the box into slot {slot} for {cost} MP \
              (weight {:.2} kg) -- sub_5275C0",
-            self.level_name, facts.weight
+            self.level.name, facts.weight
         );
         true
     }

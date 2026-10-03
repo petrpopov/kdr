@@ -368,7 +368,7 @@ impl GameScene {
                                     }
                                     // Текущий уровень — `_s`-картинка (`sub_4728C0`: подсветка текущей метки).
                                     let picture =
-                                        if *level == self.level_name && !highlighted.is_empty() {
+                                        if *level == self.level.name && !highlighted.is_empty() {
                                             highlighted
                                         } else {
                                             normal

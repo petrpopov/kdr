@@ -64,14 +64,18 @@ impl GameScene {
 
     /// Живой пересчёт движения — вес, перевес, цена шага и стартовые ОЗ хода из ТЕКУЩЕГО инвентаря и ТЕКУЩИХ каналов, теми же формулами, что строили снимок при загрузке ([`movepoints::character_movement`]). У оригинала читатели (`sub_516B20` веса, `sub_581A90` перевеса, цена шага) ходят по ЖИВЫМ каналам; снимок порта протухал при любом изменении снаряжения после загрузки (подбор, торговля, drag&drop) и при ранах (ловкость — цена шага). Зовётся там, где спрашивает оригинал: врата ходьбы, лист персонажа/прилавок (показ веса), после пересчёта ран. Базы силы/ловкости — сами каналы (раненая ловкость уже в них), бонус силы — живое поле.
     pub(in crate::level::scene) fn refresh_movement_of(&mut self, index: usize) {
-        let Some(unit_inv) = self.unit_inv else {
+        let Some(unit_inv) = self.level.unit_inv else {
             return;
         };
         // Разбор по полям: телу нужен mutable заём реестра, а весу — таблицы.
         let Self {
             entities,
-            item_tables,
-            item_sets,
+            level:
+                LevelData {
+                    item_tables,
+                    item_sets,
+                    ..
+                },
             ..
         } = self;
         let Some(placement) = Self::body_of_mut(entities, index) else {
@@ -148,7 +152,7 @@ impl GameScene {
         let Some(target_index) = hit.target else {
             return;
         };
-        let Some(inv) = self.unit_inv else {
+        let Some(inv) = self.level.unit_inv else {
             return;
         };
         if self.is_gone(target_index) {
@@ -220,7 +224,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: HIT {shooter} -> {target_index}: acc {}% {}{}, zone {:?}, \
                  hp {} -> {}{}",
-                self.level_name,
+                self.level.name,
                 bullet.accuracy_percent,
                 roll_note,
                 damage_note,
@@ -240,7 +244,7 @@ impl GameScene {
         } else {
             eprintln!(
                 "kdr level {}: MISS {shooter} -> {target_index}: acc {}% vs {}, zone -",
-                self.level_name, bullet.accuracy_percent, roll_note,
+                self.level.name, bullet.accuracy_percent, roll_note,
             );
         }
         if bullet.hit {

@@ -437,7 +437,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: spawnz({sys_id}) seated {placed} body(ies) but the registry grew \
                  by none -- nothing to teleport",
-                self.level_name
+                self.level.name
             );
             return 0;
         };
@@ -892,7 +892,7 @@ impl GameScene {
         let Some(hex) = self.object_hex(name) else {
             eprintln!(
                 "kdr level {}: object {name:?} not found on this level",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -920,7 +920,7 @@ impl GameScene {
         let Some(hex) = self.object_hex(name) else {
             eprintln!(
                 "kdr level {}: object {name:?} not found on this level",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -929,7 +929,7 @@ impl GameScene {
         self.refresh_cursor_manager(width, height);
         eprintln!(
             "kdr level {}: click object {name:?} at hex {hex} -- cursor manager {:?}",
-            self.level_name, self.cursor.manager
+            self.level.name, self.cursor.manager
         );
         self.handle_tactical_click();
         true
@@ -952,7 +952,8 @@ impl GameScene {
     /// Порт-онли: сколько предметов набора `item` несёт сторона игрока — шов приёмки bring-тракта: у ключей и денег `sys_name` нет ([`crate::logic::carried::Carried::sys_name`]), «сосчитать по имени» нельзя, а видеть нужно и ключ, и деньги набора.
     #[doc(hidden)]
     pub fn debug_set_carried_count(&self, item: &str) -> usize {
-        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.level.item_sets, item)
+        else {
             return 0;
         };
         let carried = |wanted: &crate::logic::carried::Carried| -> bool {
@@ -986,7 +987,7 @@ impl GameScene {
     #[must_use]
     pub fn debug_rounds(&self, index: usize) -> Option<i32> {
         let placement = self.try_body(index)?;
-        let (slot, _rounds) = Self::active_weapon_slot_of(placement, &self.item_tables)?;
+        let (slot, _rounds) = Self::active_weapon_slot_of(placement, &self.level.item_tables)?;
         match placement.inventory.slot(slot) {
             Some(carried::Carried::Weapon { ammo, rounds, .. }) => match (ammo, rounds) {
                 // Ствол с журналом — счётчик журнала; ствол без магазина — «0 патронов».

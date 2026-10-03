@@ -248,7 +248,8 @@ fn kdr112_settle(scene: &mut GameScene, max_frames: usize) {
         present: None,
     };
     for _ in 0..max_frames {
-        let idle = crate::logic::pol::runtime::with(&scene.assets, |rt| rt.queue().is_empty());
+        let idle =
+            crate::logic::pol::runtime::with(&scene.level.assets, |rt| rt.queue().is_empty());
         if idle {
             return;
         }
@@ -490,7 +491,7 @@ fn r6_line(scene: &GameScene, shooter: usize, target: usize) -> shot::LineOfFire
     shot::line_of_fire(
         muzzle,
         aim,
-        Some(&scene.world_trace),
+        Some(&scene.level.world_trace),
         &scene.line_bodies_for_shot(shooter, &[target]),
     )
 }
@@ -517,7 +518,7 @@ fn r6_block_the_line(scene: &mut GameScene, shooter: usize, target: usize, block
 
 /// Патроны в стволе стрелка — наблюдаемое «пуля вылетела»: [`GameScene::fire_one_bullet`] списывает ровно один патрон ПОСЛЕ ответа трассировки «линия чиста», при отказе — ничего.
 fn r6_rounds_left(scene: &GameScene, body: usize) -> Option<i32> {
-    GameScene::active_weapon_slot_of(scene.try_body(body)?, &scene.item_tables)
+    GameScene::active_weapon_slot_of(scene.try_body(body)?, &scene.level.item_tables)
         .and_then(|(_slot, rounds)| rounds)
 }
 
@@ -525,7 +526,7 @@ fn r6_rounds_left(scene: &GameScene, body: usize) -> Option<i32> {
 fn r6_load_magazine(scene: &mut GameScene, body: usize, rounds: i32) -> bool {
     let Some(slot) = scene
         .try_body(body)
-        .and_then(|placement| GameScene::active_weapon_slot_of(placement, &scene.item_tables))
+        .and_then(|placement| GameScene::active_weapon_slot_of(placement, &scene.level.item_tables))
         .map(|(slot, _)| slot)
     else {
         return false;
@@ -700,7 +701,7 @@ fn a_body_with_a_gappy_storage(scene: &mut GameScene) -> usize {
     body
 }
 
-/// Каждый слот тела, чей предмет РИСУЕТСЯ в руке, с видом, которым он рисуется. Карта уровня ([`GameScene::prop_kinds`]) ключуется моделью, а «в каком слоте что» тесты считают здесь — прямо из инвентаря, как игра (раньше ключом был слот, и переложенный предмет из карты выпадал).
+/// Каждый слот тела, чей предмет РИСУЕТСЯ в руке, с видом, которым он рисуется. Карта уровня ([`LevelData::prop_kinds`]) ключуется моделью, а «в каком слоте что» тесты считают здесь — прямо из инвентаря, как игра (раньше ключом был слот, и переложенный предмет из карты выпадал).
 fn prop_slots(scene: &GameScene, body: usize) -> Vec<(usize, usize)> {
     scene
         .body(body)

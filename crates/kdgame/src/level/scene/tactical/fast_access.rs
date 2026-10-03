@@ -30,7 +30,7 @@ impl GameScene {
         let on = placement.fast_access;
         eprintln!(
             "kdr level {}: body #{index} active item source = {} (storage+72, sub_56B780)",
-            self.level_name,
+            self.level.name,
             if on {
                 "быстрый доступ"
             } else {
@@ -294,7 +294,7 @@ impl GameScene {
     /// фильтрует [`crate::logic::carried::fits_in_hands`] (шесть рукодержимых классов
     /// `sub_52D0E0`); на модели порта ответы совпадают, расшифруют бит — учить эту строку [ВЫВОД
     /// ПОРТА]. Имя модели — от ПРЕДМЕТА, разрешается сейчас ([`crate::logic::hold::resolve_as`]),
-    /// таблица — только на шаге имя→вид ([`Self::prop_kinds`]): иначе «оружие не рисуется после
+    /// таблица — только на шаге имя→вид ([`LevelData::prop_kinds`]): иначе «оружие не рисуется после
     /// перекладывания». КЛАСС той же `sub_548020` едет тем же покадровым диффом
     /// ([`Self::take_held_kind_changes`], [`Self::active_held_item`],
     /// [`Self::reread_weapon_class`]): колонка и модель не расходятся (один `sub_516A10`,
@@ -307,16 +307,19 @@ impl GameScene {
         self.prop_kind_of(item)
     }
 
-    /// Поиск [`Self::prop_kinds`] для ОДНОГО носимого предмета: `hold_model` → рисуемый вид. Выделен из [`Self::active_prop_kind`], потому что путь загрузки разрешает те же два шага ([`crate::logic::hold::resolve_as`], затем `.SKIN`), и их удобно сравнивать.
+    /// Поиск [`LevelData::prop_kinds`] для ОДНОГО носимого предмета: `hold_model` → рисуемый вид. Выделен из [`Self::active_prop_kind`], потому что путь загрузки разрешает те же два шага ([`crate::logic::hold::resolve_as`], затем `.SKIN`), и их удобно сравнивать.
     /// `resolve_as`, не `resolve`: ТАБЛИЦА известна из варианта [`carried::Carried`], ничего не угадывается (`hold::resolve` ошибается на `fiery_grenade`).
     #[must_use]
     pub(in crate::level::scene) fn prop_kind_of(&self, item: &carried::Carried) -> Option<usize> {
         if !carried::fits_in_hands(item) {
             return None;
         }
-        let resolved = hold::resolve_as(&self.item_tables, item.sys_name()?, item.table()?)?;
+        let resolved = hold::resolve_as(&self.level.item_tables, item.sys_name()?, item.table()?)?;
         let skin_logical = resolved.skin_logical?;
-        self.prop_kinds.get(&skin_logical.to_lowercase()).copied()
+        self.level
+            .prop_kinds
+            .get(&skin_logical.to_lowercase())
+            .copied()
     }
 
     /// Тела, чей проп расходится с тем, что рендеру сказали в прошлый раз, с видом, который они должны держать, — запись обновляется, следующий кадр ничего не пушит. ДИФФ, а не покадровый пин: смена пропа перераспределяет per-piece staging-буферы на стороне GPU (`crate::level::skin_pass::SkinPass::set_held_kind`), пуш каждого тела каждый кадр пересобирал бы вершинные буферы каждого вооружённого тела шестьдесят раз в секунду.
@@ -334,7 +337,7 @@ impl GameScene {
                 .try_body(index)
                 .filter(|placement| placement.weapon_class.is_some())
                 .map(|placement| {
-                    Self::active_held_item(placement, &self.item_tables)
+                    Self::active_held_item(placement, &self.level.item_tables)
                         .and_then(|item| item.class)
                         .unwrap_or(hold::EMPTY_HANDS_CLASS)
                 });
@@ -366,36 +369,36 @@ impl GameScene {
         if placement.weapon_class.is_none() {
             return;
         }
-        let class = Self::active_held_item(placement, &self.item_tables)
+        let class = Self::active_held_item(placement, &self.level.item_tables)
             .and_then(|item| item.class)
             .unwrap_or(hold::EMPTY_HANDS_CLASS);
         if placement.weapon_class == Some(class) {
             return;
         }
         let species_path = placement.animations.clone();
-        let assets = Rc::clone(&self.assets);
+        let assets = Rc::clone(&self.level.assets);
         let mut diagnostics = BTreeSet::new();
         let Some(pools) = resolve_idle_pools(
             &assets,
             &species_path,
             class,
-            &mut self.clip_caches,
+            &mut self.level.clip_caches,
             &mut diagnostics,
         ) else {
             for diagnostic in diagnostics {
-                eprintln!("kdr level {}: {diagnostic}", self.level_name);
+                eprintln!("kdr level {}: {diagnostic}", self.level.name);
             }
             eprintln!(
                 "kdr level {}: body #{index}: class {class:?} resolves no clip pools; the old \
                  column stays",
-                self.level_name
+                self.level.name
             );
             return;
         };
         for diagnostic in diagnostics {
-            eprintln!("kdr level {}: {diagnostic}", self.level_name);
+            eprintln!("kdr level {}: {diagnostic}", self.level.name);
         }
-        let unit_inv = self.unit_inv;
+        let unit_inv = self.level.unit_inv;
         let Some(placement) = self.try_body_mut(index) else {
             return;
         };

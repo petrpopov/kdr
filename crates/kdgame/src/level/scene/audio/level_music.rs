@@ -15,13 +15,14 @@ impl GameScene {
     /// Ключ таблицы — имя карты, при промахе номер эпизода (`sub_558B90`). Заодно `game.audio.sound.musicvol` доезжает до группы 1 muffle — слот +40 с `vol*0.01` (`[ДИЗ 0x480C74]`); оригинал подаёт то же значение на старте (`sub_402650`) и из меню.
     pub(in crate::level::scene) fn start_level_music(&mut self) {
         // Слот 7 таблицы `off_7035F8` = `system.sound.themes` (`[ДАН]` дамп таблицы); 0 гасит музыку целиком (байт `ThemesManager+8`).
-        let disabled = self.system_config.get_int("system.sound.themes") == Some(0);
-        let table = match std::fs::read(self.assets.asset("Scripts/ThemesManager/Themes.txt")) {
+        let disabled = self.level.system_config.get_int("system.sound.themes") == Some(0);
+        let table = match std::fs::read(self.level.assets.asset("Scripts/ThemesManager/Themes.txt"))
+        {
             Ok(bytes) => crate::logic::music::ThemeTable::parse(&bytes),
             Err(error) => {
                 eprintln!(
                     "kdr level {}: no Themes.txt ({error}); the level runs silent",
-                    self.level_name
+                    self.level.name
                 );
                 crate::logic::music::ThemeTable::default()
             }
@@ -31,12 +32,12 @@ impl GameScene {
         if let Some(cue) = self
             .audio
             .music
-            .enter_level(table, &self.level_name, episode, disabled)
+            .enter_level(table, &self.level.name, episode, disabled)
         {
             self.play_theme_cue(&cue);
         }
         // Громкости всех четырёх групп из реестра: `sub_402650` применяет их слотом +40 с `vol*0.01` (`[ДИЗ 0x480C74]`) — music→1, voices→2, effects→3, ambient→5.
-        crate::logic::sound::apply_registry_volumes(&self.system_config);
+        crate::logic::sound::apply_registry_volumes(&self.level.system_config);
     }
 
     /// Отдать запрос темы звуковому движку. Без устройства `Sound::with` = `None` — тихий пропуск, как у остальных мостов сцены.

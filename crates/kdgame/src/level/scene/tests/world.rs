@@ -210,7 +210,7 @@ fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
 
     scene.handle_tactical_click();
 
-    let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+    let want = scene.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
     assert!(
         !scene.messages.lines[before..].contains(&want),
         "машина с водителем всё равно сказала «нет водителя»: гейт sub_516360 пропущен"
@@ -947,7 +947,7 @@ fn a_far_container_is_walked_up_to_before_it_opens() {
     assert!(
         scene.debug_messages().iter().any(|line| *line
             == str_res::format1(
-                scene.strings.get("open_success"),
+                scene.level.strings.get("open_success"),
                 scene.body(hacker).sys_name.as_str()
             )),
         "по прибытии гейт прошёл: «вскрыто» (open_success), есть {:?}",
@@ -1074,7 +1074,7 @@ fn a_shipment_click_on_a_foreign_full_vehicle_answers_gf_full_veh() {
         None,
         "наш боец сел во вражескую машину через клик посадки"
     );
-    let refusal = scene.strings.get("gf_full_veh").to_owned();
+    let refusal = scene.level.strings.get("gf_full_veh").to_owned();
     assert!(
         scene
             .debug_messages()

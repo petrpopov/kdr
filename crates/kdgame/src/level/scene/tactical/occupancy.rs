@@ -165,7 +165,7 @@ impl GameScene {
                     "kdr level {}: body #{walker}: the hull strip is blocked at step {step} \
                      (hex {from} -> {next}) -- cutting the route short, \"доехал и встал\" \
                      (sub_55AD30)",
-                    self.level_name
+                    self.level.name
                 );
                 return path[..step].to_vec();
             }
@@ -215,7 +215,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{walker} runs over hostile #{victim} around hex \
                  {centre_hex} -- crushed, guaranteed (PassDrv sub_5BF570)",
-                self.level_name
+                self.level.name
             );
             self.retire_dead_body(victim, true, Some(walker));
         }
@@ -268,7 +268,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{walker} crossed burning hex {hex} -- fire step {fire_steps}, \
              {points} flame damage, hp {before} -> {}{}",
-            self.level_name,
+            self.level.name,
             after.current,
             if died { ", DEAD" } else { "" },
         );

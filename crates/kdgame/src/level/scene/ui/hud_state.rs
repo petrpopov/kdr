@@ -111,8 +111,8 @@ impl GameScene {
                 .and_then(|slot| placement.inventory.slot(slot));
             // Предусловие ветки `1`: оружие, чью строку ещё несут таблицы.
             let armed = active.and_then(|item| {
-                let weapon = item.weapon(&self.item_tables)?;
-                Some((weapon, item.ammo(&self.item_tables)))
+                let weapon = item.weapon(&self.level.item_tables)?;
+                Some((weapon, item.ammo(&self.level.item_tables)))
             });
             let shot_costs = [
                 accuracy::FireMode::Aimed,
@@ -141,7 +141,7 @@ impl GameScene {
                 fast_access: placement.fast_access,
                 // Иконка берётся с АКТИВНОГО предмета любого класса, потому что все три `sub_56F860`/`sub_56F750`/`sub_56F640` кончаются одним `sub_466B30(hud, name)`. Колонка — `item_shader`, а не `item_model` (корпус: 181/182 разрешаются через `item_shader`, только 45/182 через `item_model`; см. `crate::level::hud::ICON_PREFIX`).
                 weapon_icon: active
-                    .and_then(|item| item_common(item, &self.item_tables))
+                    .and_then(|item| item_common(item, &self.level.item_tables))
                     .map(|common| common.item_shader.clone())
                     .filter(|stem| !stem.is_empty()),
                 // [ВЫВОД ПОРТА] ветки не-оружия тоже пишут ЗДЕСЬ что-то (`sub_55EE80` для аптечки, `sub_55ED90` для прочего), но что именно они форматируют — не восстановлено. Пустая строка ничего не выдумывает; имя патрона было бы ложью, у него только ветка оружия.
@@ -155,7 +155,7 @@ impl GameScene {
                 current_mp: placement.current_mp.unwrap_or(0),
                 can_reload: Self::active_item_slot_of(placement, carried::class::WEAPON)
                     .is_some_and(|slot| {
-                        carried::can_reload(&placement.inventory, &self.item_tables, slot)
+                        carried::can_reload(&placement.inventory, &self.level.item_tables, slot)
                     }),
             })
         });

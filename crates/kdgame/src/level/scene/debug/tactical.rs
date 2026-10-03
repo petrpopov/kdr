@@ -366,7 +366,7 @@ impl GameScene {
 
     /// Шов: настоящее начисление опыта телу — `Experience::give` (`sub_514190`) с порогами сцены и `levelup_rise` тела, как зовёт [`Self::grant_experience`] из раздачи за убийство; подъём уровня платит очки — вход leveluper'а.
     pub fn debug_give_experience(&mut self, number: usize, delta: i32) {
-        let thresholds = self.level_thresholds.clone();
+        let thresholds = self.level.level_thresholds.clone();
         let Some(placement) = self.try_body_mut(number) else {
             panic!("тела {number} нет на карте");
         };
@@ -717,7 +717,9 @@ impl GameScene {
     /// Шов: завести новость в пул кампании тем же путём, что акт `add_news` — лист новостей журнала проверяется без своего сценария.
     #[doc(hidden)]
     pub fn debug_add_news(&mut self, sys_name: &str) -> bool {
-        crate::logic::pol::runtime::with(&self.assets, |campaign| campaign.debug_add_news(sys_name))
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
+            campaign.debug_add_news(sys_name)
+        })
     }
 
     pub fn debug_give_set(&mut self, item: &str) -> bool {
@@ -730,17 +732,18 @@ impl GameScene {
     /// Порт-онли шов выдачи: то же, но адресат — тело с этим `sys_name` (на картах без отряда носителем в приёмке бывает местный житель).
     #[doc(hidden)]
     pub fn debug_give_set_to(&mut self, item: &str, to: Option<&str>) -> bool {
-        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.level.item_sets, item)
+        else {
             eprintln!(
                 "kdr level {}: debug_give_set({item}) -- имени нет в item_sets.txt",
-                self.level_name
+                self.level.name
             );
             return false;
         };
         let target = to.and_then(|name| self.body_by_sys_name(name));
         let mut given_any = false;
         // sandbox-дверь `give_set` ведёт к ТОМУ ЖЕ реестру знаний, что скриптовый `give` ([`Self::give`]): «одна дверь, два входа». info-записи набора (`database_*`) инвентарных вещей не создают, но пишут в архивы; дубль гасит архив, счётчик двигается на настоящем добавлении.
-        if let Some(set) = self.item_sets.get(item) {
+        if let Some(set) = self.level.item_sets.get(item) {
             for spec in &set.script.items {
                 if let crate::logic::things::ThingSpec::Info { category, key } = spec {
                     let (side, mask) = crate::logic::handbook::info_slot(*category);
@@ -749,7 +752,7 @@ impl GameScene {
                         given_any = true;
                         eprintln!(
                             "kdr level {}: debug_give_set({item}) -- handbook + {key} ({side:?})",
-                            self.level_name
+                            self.level.name
                         );
                     }
                 }
@@ -762,7 +765,7 @@ impl GameScene {
                     self.trade.purse.set(before.saturating_add(amount));
                     eprintln!(
                         "kdr level {}: debug_give_set({item}) -- кошелёк {before} -> {}",
-                        self.level_name,
+                        self.level.name,
                         self.trade.purse.amount()
                     );
                     given_any = true;
@@ -771,7 +774,7 @@ impl GameScene {
                     let Some(index) = target else {
                         eprintln!(
                             "kdr level {}: debug_give_set({item}) -- тела игрока нет",
-                            self.level_name
+                            self.level.name
                         );
                         continue;
                     };
@@ -786,13 +789,13 @@ impl GameScene {
                         Ok(slot) => {
                             eprintln!(
                                 "kdr level {}: debug_give_set({item}) -> {owner}, рюкзак, слот {slot}",
-                                self.level_name
+                                self.level.name
                             );
                             given_any = true;
                         }
                         Err(_) => eprintln!(
                             "kdr level {}: debug_give_set({item}) -> {owner}: рюкзак отказал",
-                            self.level_name
+                            self.level.name
                         ),
                     }
                 }

@@ -25,7 +25,7 @@ impl AiWorld for GameScene {
             return ai_turn::Sensed::default();
         };
         // Орудие машины — её строка `tech.txt`, а не что-то в руках.
-        let has_usable_weapon = Self::body_weapon(placement, &self.item_tables).is_some();
+        let has_usable_weapon = Self::body_weapon(placement, &self.level.item_tables).is_some();
         let own_target = self.ai_target_for(body);
         // `sub_5B4AC0` — набор видимых врагов ГРУППЫ, спрашивается в порядке веток `thinkBase` (только когда собственный набор пуст) и при попадании кормит тело целью: набор — номера сущностей, `FixedEnemyNode::thinkBase` берёт один как любого врага (диапазонный гейт `sub_5B6130`).
         // ПЕРВЫЙ номер — порядок обхода набора (`std::set`, по возрастанию); какого из них движок отдаёт телу, не читано — ОТСТУПЛЕНИЕ.
@@ -206,7 +206,7 @@ impl AiWorld for GameScene {
             .and_then(|placement| {
                 Self::throw_item_slot_of(placement).and_then(|slot| placement.inventory.slot(slot))
             })
-            .and_then(|item| item.grenade(&self.item_tables))
+            .and_then(|item| item.grenade(&self.level.item_tables))
             .map(|grenade| grenade.range as f32);
         if let Some(item_range) = item_range {
             if let Some(aim) = self.body_aim_point(target) {
@@ -214,7 +214,7 @@ impl AiWorld for GameScene {
                     eprintln!(
                         "kdr level {}: body {body} will not throw at {aim:?}: the blast would \
                          catch the group or a civilian",
-                        self.level_name
+                        self.level.name
                     );
                     return false;
                 }
@@ -426,14 +426,15 @@ impl AiWorld for GameScene {
     /// Пара задаёт два разных вопроса узла: [`carried::armed_slot`] сообщает патроны, пустой магазин читается как незаряженный.
     fn civilian_loaded_weapon(&self, body: usize) -> bool {
         self.try_body(body)
-            .and_then(|placement| Self::active_weapon_slot_of(placement, &self.item_tables))
+            .and_then(|placement| Self::active_weapon_slot_of(placement, &self.level.item_tables))
             .is_some_and(|(_slot, rounds)| rounds.is_some_and(|rounds| rounds > 0))
     }
 
     /// `sub_516A10(character, 1)` без уточнения — оружие в руках, заряженное или нет.
     fn civilian_has_weapon(&self, body: usize) -> bool {
-        self.try_body(body)
-            .is_some_and(|placement| Self::body_weapon(placement, &self.item_tables).is_some())
+        self.try_body(body).is_some_and(|placement| {
+            Self::body_weapon(placement, &self.level.item_tables).is_some()
+        })
     }
 
     /// Перезарядка собственного контейнера `sub_599EA0` — тот же [`Self::reload_body`], что у клавиши игрока: гражданский платит (`mp2reload`) и получает отказ (`sub_566AD0`) как тело игрока.
@@ -592,7 +593,7 @@ impl AiWorld for GameScene {
     /// `*(byte)(entity->slot5() + 36) = 1` — принудить селектор паники тела в `shock`. Запись и чтение — две половины одного механизма, которых у порта не было связать: [`crate::logic::panic::PanicSelector::evaluate`] принимает флаг `forced_shock` («поле тела, аналога которого у порта нет»), `sub_59C6C0` — единственный писатель во всём движке ([`crate::logic::ai_civil`]).
     /// Применяется немедленной оценкой селектора: ветка движка `sub_5834E0` отвечает `shock` по флагу БЕЗ обращения к генератору, откладывать нечего.
     fn force_shock(&mut self, body: usize) {
-        let table = std::mem::take(&mut self.panic_table);
+        let table = std::mem::take(&mut self.level.panic_table);
         // Заимствование по частям ([`Self::body_of_mut`]): у тела правится паника, бросок идёт из общего генератора сцены.
         let Self { entities, rng, .. } = self;
         if let Some(placement) = Self::body_of_mut(entities, body) {
@@ -604,27 +605,27 @@ impl AiWorld for GameScene {
             if before != after {
                 eprintln!(
                     "kdr level {}: alarmist body {body}: {before:?} -> {after:?} (forced)",
-                    self.level_name
+                    self.level.name
                 );
             }
         }
-        self.panic_table = table;
+        self.level.panic_table = table;
     }
 
     /// ≙ первая половина `sub_5AD060` (`sub_5AD200`): оценить селектор паники тела — мораль против `panic.txt`, флаг `+36` съедается первым — и вернуть состояние, которым синглтон парковал тело. Единственный вызывающий — `AiSide::panic_gate` на ПЕРВОМ кадре хода узла (строку показывает `sub_550B40`): оригинал оценивает панику ТОЛЬКО там (решение владельца сняло вторую дверь «по попаданию»).
     /// Побочный эффект — строка в ленту (`sub_550B40`): состоянию с поведением отвечает ключ `aiu_*_panic`, `%s` = отображаемое имя бойца (`sub_52B5B0`); пишется телу ЛЮБОЙ стороны (гейта «своё/чужое» нет). Экрана путь не открывает: `PanicScreen.txt` в поставке КДР нет, `sub_550B40` пишет только строку («просто в игровом логе справа внизу пишется»).
     /// `None` — «тела/морали/таблицы нет», вызывающий читает как `Normal`.
     fn refresh_panic(&mut self, body: usize) -> Option<panic::PanicState> {
-        if self.panic_table.is_empty() {
+        if self.level.panic_table.is_empty() {
             return None;
         }
-        let table = std::mem::take(&mut self.panic_table);
+        let table = std::mem::take(&mut self.level.panic_table);
         // Заимствование по частям, как у `force_shock`: селектор правится у тела, бросок идёт из общего генератора, строка — из str_res в общую ленту.
         let Self {
             entities,
             rng,
-            strings,
             messages,
+            level: LevelData { strings, .. },
             ..
         } = self;
         let placement = Self::body_of_mut(entities, body)?;
@@ -649,7 +650,7 @@ impl AiWorld for GameScene {
             let line = crate::logic::str_res::format1(strings.get(key), &placement.display_name);
             messages.lines.push(line);
         }
-        self.panic_table = table;
+        self.level.panic_table = table;
         Some(state)
     }
 

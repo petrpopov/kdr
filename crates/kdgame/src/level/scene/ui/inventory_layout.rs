@@ -8,7 +8,7 @@ impl GameScene {
         if self.inventory.slot_table.is_some() {
             return;
         }
-        match crate::logic::slots::SlotTable::load(&self.assets, "InventorySlots") {
+        match crate::logic::slots::SlotTable::load(&self.level.assets, "InventorySlots") {
             Ok(table) => self.inventory.slot_table = Some(table),
             // Отказ загрузки ресурса — диагностика, в ленту не идёт.
             Err(error) => self.tech_note(format!("InventorySlots.txt не загрузился: {error}")),
@@ -29,7 +29,7 @@ impl GameScene {
             &crate::logic::slots::INVENTORY_SLOT_BINDINGS,
             &placement.inventory,
             &ground,
-            &self.item_tables,
+            &self.level.item_tables,
             &self.inventory.cells,
         ))
     }
@@ -122,7 +122,7 @@ impl GameScene {
         if self.trade.slot_table.is_some() {
             return;
         }
-        match crate::logic::slots::SlotTable::load(&self.assets, "TradeSlots") {
+        match crate::logic::slots::SlotTable::load(&self.level.assets, "TradeSlots") {
             Ok(table) => self.trade.slot_table = Some(table),
             // Отказ загрузки ресурса — диагностика, в ленту не идёт.
             Err(error) => self.tech_note(format!("TradeSlots.txt не загрузился: {error}")),
@@ -134,7 +134,7 @@ impl GameScene {
         if self.trade.trader_table.is_some() {
             return;
         }
-        match crate::logic::trade::TraderTable::load(&self.assets) {
+        match crate::logic::trade::TraderTable::load(&self.level.assets) {
             Ok(table) => self.trade.trader_table = Some(table),
             // Отказ загрузки ресурса — диагностика, в ленту не идёт.
             Err(error) => self.tech_note(format!("traders.txt не загрузился: {error}")),
@@ -167,7 +167,7 @@ impl GameScene {
     ) -> Option<(String, crate::level::ui::Rect)> {
         // Иконка НАСТОЯЩЕГО экземпляра полки, а не пересобранного из имени завода предмета.
         let item = self.trade_selected_item()?;
-        let icon = crate::logic::slot_view::icon_path(item, &self.item_tables)?;
+        let icon = crate::logic::slot_view::icon_path(item, &self.level.item_tables)?;
         let screen = self.ui.in_game_screens.get("TradeScreen")?;
         let widget = screen.widget("commodity")?;
         let (left, top, right, bottom) = widget.region.bounds();
@@ -206,7 +206,7 @@ impl GameScene {
             &crate::logic::slots::TRADE_SLOT_BINDINGS[..1],
             &empty_inventory,
             &counter_items,
-            &self.item_tables,
+            &self.level.item_tables,
             &self.trade.cells,
         );
         let pockets = crate::logic::slot_view::SlotLayout::build_with_memory(
@@ -214,7 +214,7 @@ impl GameScene {
             &crate::logic::slots::TRADE_SLOT_BINDINGS[1..],
             &placement.inventory,
             &ground,
-            &self.item_tables,
+            &self.level.item_tables,
             &self.trade.cells.rebased(counter.groups.len()),
         );
         let mut groups = counter.groups;

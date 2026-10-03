@@ -47,7 +47,7 @@ fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
     let brooklin = crate::logic::carried::Carried::from_kind(
         "brooklin",
         crate::logic::items::ItemKind::Weapon,
-        &china.item_tables,
+        &china.level.item_tables,
     )
     .expect("brooklin is a weapon");
     china
@@ -56,7 +56,7 @@ fn a_recruited_fighter_arrives_playing_his_own_weapons_column() {
         .insert(crate::logic::death::Group::Hands, brooklin)
         .expect("руки пусты, место есть");
     assert!(
-        GameScene::body_weapon(china.body(job), &china.item_tables).is_some(),
+        GameScene::body_weapon(china.body(job), &china.level.item_tables).is_some(),
         "у вступившего бойца в живом инвентаре есть ствол"
     );
 
@@ -120,7 +120,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
         .map(|movement| movement.mp_per_hex);
 
     let arrived = cross_over_by_answering_yes(&mut scene);
-    assert_eq!(arrived.level_name, "china_town");
+    assert_eq!(arrived.level.name, "china_town");
     let landed = squad_body(&arrived);
     assert_eq!(
         arrived.body(landed).gait,
@@ -183,7 +183,7 @@ fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
         .map(|movement| movement.mp_per_hex);
 
     let arrived = cross_over_by_answering_yes(&mut scene);
-    assert_eq!(arrived.level_name, "china_town");
+    assert_eq!(arrived.level.name, "china_town");
     let landed = squad_body(&arrived);
     assert_eq!(
         arrived.body(landed).stance,
@@ -918,10 +918,11 @@ fn the_ai_throw_gate_refuses_the_throw_the_blast_would_catch() {
         .expect("на h_house стоит сильный боец кроме игрока");
     scene.body_mut(thrower).subteam = "police".to_owned();
     let kind = scene
+        .level
         .item_tables
         .kind_of("handy_grenade")
         .expect("handy_grenade есть в grenades.txt");
-    let grenade = carried::Carried::from_kind("handy_grenade", kind, &scene.item_tables)
+    let grenade = carried::Carried::from_kind("handy_grenade", kind, &scene.level.item_tables)
         .expect("handy_grenade разворачивается в предмет");
     let slot = scene
         .body_mut(thrower)
@@ -1122,7 +1123,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     let (shooter, target) = pair.expect("h_house must offer at least one resolvable shot");
     // Цикл поиска выше стрелял по-настоящему, а выстрел — активность, ещё играющая к выходу из цикла. Оригинал не читает ввод игрока, пока активность летит (`sub_569F30`, `0x56A0FC cmp [edi+0x10], 0; je` — ветка к `UsualInputManager` нулевая), поэтому `toggle_selected_fire_mode` ниже отказал бы. Остаток активности сбрасывается: тест про ЦЕНУ режима, а не про гейт ввода (его покрывает `a_second_order_mid_walk_is_ignored`).
     scene.inflight.shot = None;
-    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         .expect("a body that fired holds a weapon");
     let aimed = shot::mp_cost(weapon, accuracy::FireMode::Aimed);
     let snapshot = shot::mp_cost(weapon, accuracy::FireMode::Snapshot);
@@ -1166,8 +1167,9 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
         scene.body_mut(shooter).fire_mode = mode;
         scene.body_mut(shooter).current_mp = Some(5000);
         let full = scene.body(target).health;
-        let (slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
-            .unwrap_or((3, None));
+        let (slot, _) =
+            carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
+                .unwrap_or((3, None));
         carried::set_rounds(&mut scene.body_mut(shooter).inventory, slot, 100);
         assert!(scene.fire_between(shooter, target));
         scene.body_mut(target).health = full;

@@ -1734,7 +1734,7 @@ fn using_a_corpse_in_combat_builds_the_approach() {
     );
     scene.debug_tactical_click();
 
-    let refusal = scene.strings.get("gf_cant_trade");
+    let refusal = scene.level.strings.get("gf_cant_trade");
     assert!(
         !scene.debug_messages().iter().any(|line| line == refusal),
         "труп не «отказывает торговать» -- строки быть не должно: {:?}",

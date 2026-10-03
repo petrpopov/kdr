@@ -88,7 +88,7 @@ impl GameScene {
                         // `on_start_turn`: ходом считается только ход ИГРОКА — фильтр оригинала: скриптовый наблюдатель `sub_556210` отбрасывает все стороны кроме 4 до рождения сигнала (`[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4`, `crate::logic::pol::runtime::PolRuntime::start_turn`).
                         // ПОСЛЕ `begin_side_turn`: скрипт, читающий мир, видит ход уже начатым.
                         if started == turn::Side::Player {
-                            crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                            crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                                 campaign.start_turn();
                             });
                             // ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150` вещает перед баннером `game_new_turn`): наблюдатель музыки `sub_5102B0` гасит пик опасности — hold--; hold <= 0 → peak = 0.
@@ -98,7 +98,7 @@ impl GameScene {
                     None => eprintln!(
                         "kdr level {}: turn began for unregistered side code {side} -- no bodies \
                          restored",
-                        self.level_name
+                        self.level.name
                     ),
                 },
                 TurnEvent::Ended { side } => {
@@ -111,21 +111,21 @@ impl GameScene {
                     eprintln!(
                         "kdr level {}: turn ended for side code {side} (combat_mode={}, \
                          {} effect(s) live)",
-                        self.level_name,
+                        self.level.name,
                         self.combat_mode.current,
                         self.audio.effects.len(),
                     );
                     // `on_end_turn` — зеркало `on_start_turn` под тем же гейтом: скриптовый наблюдатель `sub_556210` берёт сообщение `2` и отвергает всё, кроме стороны 4 (`[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4`), затем фазу `1` ведёт в `sub_5C2150` → вид 5 (`[ДИЗ]` `0x5563e1`/`0x5563ea`).
                     // Ни один поставочный `.act` не подписан; подключено всё равно (`crate::logic::pol::runtime::PolRuntime::end_turn`).
                     if turn::Side::from_code(side) == Some(turn::Side::Player) {
-                        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+                        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                             campaign.end_turn();
                         });
                     }
                 }
                 TurnEvent::Message(message) => {
                     // ⚠️ `game_new_*_turn` по-прежнему никуда не идёт, намеренно: эти три сообщения шлются в порт сообщений QUEST-сервера (`qsend`), не в шину сигналов, и драйвер не шлёт их на ветке вне боя — потому `on_start_turn` висит на `TurnEvent::Started` (`crate::logic::pol::runtime::PolRuntime::start_turn`).
-                    eprintln!("kdr level {}: script message {message}", self.level_name);
+                    eprintln!("kdr level {}: script message {message}", self.level.name);
                 }
             }
         }
@@ -158,7 +158,7 @@ impl GameScene {
         self.turn.last_progress_logged = step;
         eprintln!(
             "kdr level {}: AI turn {:.0}% played out (side code {:?})",
-            self.level_name,
+            self.level.name,
             progress * 100.0,
             self.turn.ring.current_side_code(),
         );
@@ -196,7 +196,7 @@ impl GameScene {
         };
         let billing_mark = placement.facing_degrees.to_radians();
         // `sub_527830` в точке вызова `sub_5AE170`: без `unit_inv.txt` порога нет, цены нет — бесплатный поворот, а не выдуманный.
-        let (mp_reserve, billing_threshold) = match self.unit_inv {
+        let (mp_reserve, billing_threshold) = match self.level.unit_inv {
             Some(unit_inv) => (
                 i32::try_from(movepoints::turn_cost(
                     billing_mark,
@@ -336,7 +336,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: TURNED body #{index} {name:?} {:.1} -> {:.1} deg (camera={}, \
                  {spent} MP on this last tick, {left:?} MP left)",
-                self.level_name,
+                self.level.name,
                 current.to_degrees(),
                 next.to_degrees(),
                 if camera_follows { "follows" } else { "hidden" },

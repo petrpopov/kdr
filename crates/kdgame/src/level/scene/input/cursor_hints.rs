@@ -175,7 +175,7 @@ impl GameScene {
                     }
                     TreatmentVerdict::OutOfMovePoints => {
                         lines[1] = Some((
-                            self.strings.get("aiu_no_mps_for_treat").to_owned(),
+                            self.level.strings.get("aiu_no_mps_for_treat").to_owned(),
                             HINT_REFUSAL,
                         ));
                     }
@@ -193,10 +193,14 @@ impl GameScene {
                         lines[3] = Some((format!("{:.0}", probe.distance), HINT_TEXT));
                     }
                     Err(ShotProbeRefusal::NoAmmo) => {
-                        lines[1] = Some((self.strings.get("aiu_no_ammo").to_owned(), HINT_REFUSAL));
+                        lines[1] = Some((
+                            self.level.strings.get("aiu_no_ammo").to_owned(),
+                            HINT_REFUSAL,
+                        ));
                     }
                     Err(ShotProbeRefusal::NoMovePoints) => {
-                        lines[1] = Some((self.strings.get("gf_no_mps").to_owned(), HINT_REFUSAL));
+                        lines[1] =
+                            Some((self.level.strings.get("gf_no_mps").to_owned(), HINT_REFUSAL));
                     }
                     // Строки отказа в образе нет ни для одной из этих причин (см. док выше).
                     Err(ShotProbeRefusal::NothingToDo) => {}
@@ -217,7 +221,7 @@ impl GameScene {
                     }
                     Err(refusal) => {
                         lines[1] = Some((
-                            self.strings.get(refusal.str_res_key()).to_owned(),
+                            self.level.strings.get(refusal.str_res_key()).to_owned(),
                             HINT_REFUSAL,
                         ));
                     }

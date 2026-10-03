@@ -22,10 +22,10 @@ impl GameScene {
         eprintln!(
             "\n================ ROSTER: {} bodies on {} ================",
             self.bodies().count(),
-            self.level_name,
+            self.level.name,
         );
         for (index, placement) in self.bodies_on_map() {
-            let armed = if Self::body_weapon(placement, &self.item_tables).is_some() {
+            let armed = if Self::body_weapon(placement, &self.level.item_tables).is_some() {
                 "armed"
             } else {
                 "unarmed"

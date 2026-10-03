@@ -21,7 +21,7 @@ impl GameScene {
         let Some(grid) = self.grid.as_ref() else {
             eprintln!(
                 "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
-                self.level_name
+                self.level.name
             );
             return 0;
         };
@@ -37,9 +37,9 @@ impl GameScene {
             .map(|(number, _)| number)
             .collect();
         // Жребий — из ТОГО ЖЕ генератора, что всё остальное: у движка он один на процесс (`dword_702B40`/`dword_702B44`, `crate::logic::rng`), «зерна на проход» у скриптовой расстановки нет.
-        let level_name = self.level_name.clone();
-        let assets = Rc::clone(&self.assets);
-        let system_config = self.system_config.clone();
+        let level_name = self.level.name.clone();
+        let assets = Rc::clone(&self.level.assets);
+        let system_config = self.level.system_config.clone();
         let mut rng = self.rng;
         let mut diagnostics = BTreeSet::new();
         let population = load_population(
@@ -85,7 +85,10 @@ impl GameScene {
         // Скриптовый проход разрешил свои виды из пустого кеша, поэтому уже известная уровню модель возвращается со вторым, свежим индексом. `or_insert` оставляет тот, что сцена уже выдаёт:
         // оба рисуют один `.SKIN`, а по старому измерен каждый `drawn_prop_kind` на карте.
         for (model, kind) in population.prop_kinds {
-            self.prop_kinds.entry(model).or_insert(kind + kind_offset);
+            self.level
+                .prop_kinds
+                .entry(model)
+                .or_insert(kind + kind_offset);
         }
         match self
             .prepared
@@ -106,7 +109,7 @@ impl GameScene {
             .map(|slot| slot.map(|index| index + character_offset))
             .collect();
         load_portraits(
-            &self.assets,
+            &self.level.assets,
             placements.iter().flatten(),
             &mut self.ui.resources,
         );
@@ -126,13 +129,13 @@ impl GameScene {
         );
         // Скриптовый проход разбирает виды в СВОЁМ кеше; сцена продлевает им свой, чтобы смена класса на живой карте не перечитывала разобранное.
         for (key, pool) in population.clip_caches.pools {
-            self.clip_caches.pools.insert(key, pool);
+            self.level.clip_caches.pools.insert(key, pool);
         }
         for (key, clip) in population.clip_caches.clips {
-            self.clip_caches.clips.insert(key, clip);
+            self.level.clip_caches.clips.insert(key, clip);
         }
         for (key, species) in population.clip_caches.species {
-            self.clip_caches.species.insert(key, species);
+            self.level.clip_caches.species.insert(key, species);
         }
         // Тела на карте; картинка догоняет в следующем кадре.
         self.gpu = None;
@@ -167,7 +170,7 @@ impl GameScene {
                     eprintln!(
                         "kdr level {}: respawned hull #{hull} picked up {boarded} waiting \
                          passenger(s) of a vanished carrier ({} still waiting)",
-                        self.level_name,
+                        self.level.name,
                         self.respawn_crew
                             .iter()
                             .map(|crew| crew.passengers.len())
@@ -198,7 +201,7 @@ impl GameScene {
         }
         eprintln!(
             "kdr level {}: {} script-set faction relation(s) replayed over alignment.txt",
-            self.level_name,
+            self.level.name,
             overrides.len()
         );
     }
@@ -291,7 +294,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             eprintln!(
                 "kdr level {}: disappear #{number} carries {} passenger(s) -- waiting for the \
                  respawned hull (sub_5824F0's drop is the fallback, not the first move)",
-                self.level_name,
+                self.level.name,
                 passengers.len()
             );
             // Дедлайн фолбэка: 2 с игрового времени — запас поверх межкадровых разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
@@ -323,7 +326,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         eprintln!(
             "kdr level {}: disappear({sys_id}) -- {} body(ies) taken off the level",
-            self.level_name,
+            self.level.name,
             bodies.len()
         );
         bodies.len()
@@ -343,7 +346,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if let Some(centre) = self.destroy_object(name, "script", None) {
             eprintln!(
                 "kdr level {}: destruct({name}) -- разрушен, центр {centre:?}",
-                self.level_name
+                self.level.name
             );
             return;
         }
@@ -351,19 +354,19 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if self.objects.level.is_destroyed(name) {
             eprintln!(
                 "kdr level {}: destruct({name}) -- уже разрушена, повтор ничего не делает",
-                self.level_name
+                self.level.name
             );
             return;
         }
         let Some(placement) = self.objects.level.smash_unconditionally(name) else {
             eprintln!(
                 "kdr level {}: destruct({name}) -- записи с таким именем на карте нет",
-                self.level_name
+                self.level.name
             );
             return;
         };
         // Та же память карт, что у взрыва.
-        crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
+        crate::logic::destroyed_memory::record_destroyed(&self.level.name, name);
         let object = self
             .objects
             .level
@@ -408,7 +411,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                     self.overlay.dirty = true;
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
-                        self.level_name
+                        self.level.name
                     );
                 }
                 opened
@@ -420,7 +423,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 eprintln!(
                     "kdr level {}: destruct({name}) -- реестр по имени молчит; запечатка снята \
                      ПО СЛЕДУ РАЗМЕЩЕНИЯ: {} гекс(ов) {traced_cells:?} (sub_437170, open)",
-                    self.level_name,
+                    self.level.name,
                     traced_cells.len(),
                 );
             }
@@ -428,7 +431,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         eprintln!(
             "kdr level {}: destruct({name}) -- script-разрушение без прочности: материал \
              {crush:?}, центр {at:?}, скрыто дроу {hidden}",
-            self.level_name
+            self.level.name
         );
         self.note_trace(
             "object_smash",
@@ -464,14 +467,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .as_mut()
             .map(crate::logic::hex::SealedGrid::door_edges_mut)
         else {
-            eprintln!("kdr level {}: {name}: no grid, no doors", self.level_name);
+            eprintln!("kdr level {}: {name}: no grid, no doors", self.level.name);
             return 0.0;
         };
         let now = self.clock_seconds;
         let Some(seconds) = self.objects.doors.set_open(&key, grid, open, now) else {
             eprintln!(
                 "kdr level {}: {}({name}) -- no such door on this map",
-                self.level_name,
+                self.level.name,
                 if open { "open" } else { "close" }
             );
             return 0.0;
@@ -479,7 +482,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.overlay.dirty = true;
         eprintln!(
             "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
-            self.level_name,
+            self.level.name,
             if open { "open" } else { "close" },
             if seconds > doors::MOVE_TAIL_SECONDS {
                 "moving"
@@ -506,7 +509,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// Деление — [`crate::logic::pol::act_world::split_experience`] (с арифметикой оригинала, включая знаковую ошибку). Тело без пула опыта (машина, торговец) получателем быть не может: фильтр держится [`Section::People`].
     fn grant_experience(&mut self, per_member: &[i32]) {
         let recipients = self.experience_recipients();
-        let thresholds = self.level_thresholds.clone();
+        let thresholds = self.level.level_thresholds.clone();
         for (&index, &share) in recipients.iter().zip(per_member) {
             let rise = self
                 .try_body(index)
@@ -523,7 +526,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         eprintln!(
             "kdr level {}: exp -- {:?} handed to {} fighter(s)",
-            self.level_name,
+            self.level.name,
             per_member,
             recipients.len().min(per_member.len())
         );
@@ -568,32 +571,37 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let Some(index) = target else {
             eprintln!(
                 "kdr level {}: give({item}{}) -- no such body on this map",
-                self.level_name,
+                self.level.name,
                 to.map_or_else(String::new, |name| format!(",{name}"))
             );
             return;
         };
         // [ДАН] Резолвер читает item_sets.txt (сверено по kdgame.exe): 62 из 90 различных имён `give(...)` поставочных актов — имена наборов, а НИ ОДНО из остальных 28 (мёртвые данные: `ann_letter`, `order_1`, `database_security`, …)
         // не несёт и ни одна из пяти таблиц предметов, так что откат на таблицу не сработал бы там, где оригинал молчит.
-        let Some(set) = self.item_sets.get(item) else {
-            let broken = self.item_sets.diagnostics().iter().any(|d| d.name == item);
+        let Some(set) = self.level.item_sets.get(item) else {
+            let broken = self
+                .level
+                .item_sets
+                .diagnostics()
+                .iter()
+                .any(|d| d.name == item);
             if broken {
                 eprintln!(
                     "kdr level {}: give({item}) -- parseThingScript: ошибочный набор предметов \
                      <{item}> в item_sets.txt; nothing given",
-                    self.level_name
+                    self.level.name
                 );
             } else {
                 eprintln!(
                     "kdr level {}: give({item}) -- parseThingScript: нет набора предметов <{item}> \
                      в item_sets.txt; nothing given",
-                    self.level_name
+                    self.level.name
                 );
             }
             return;
         };
         let script = set.script.clone();
-        let instantiated = crate::logic::inventory::instantiate(&script, &self.item_tables);
+        let instantiated = crate::logic::inventory::instantiate(&script, &self.level.item_tables);
         let mut things = Vec::with_capacity(instantiated.items.len());
         let mut money = 0i32;
         for instance in &instantiated.items {
@@ -607,7 +615,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                         self.database.stamp += 1;
                         eprintln!(
                             "kdr level {}: give({item}) -- handbook + {key} ({side:?})",
-                            self.level_name
+                            self.level.name
                         );
                     }
                 }
@@ -623,11 +631,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.trade.purse.set(before.saturating_add(money));
             eprintln!(
                 "kdr level {}: give({item}) -- purse {before} -> {}",
-                self.level_name,
+                self.level.name,
                 self.trade.purse.amount()
             );
         }
-        let level = self.level_name.clone();
+        let level = self.level.name.clone();
         let owner = self
             .try_body(index)
             .map_or_else(String::new, |body| body.sys_name.clone());
@@ -658,7 +666,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.trade.purse.set(before.saturating_add(amount));
         eprintln!(
             "kdr level {}: money({amount}) -- purse {before} -> {}",
-            self.level_name,
+            self.level.name,
             self.trade.purse.amount()
         );
     }
@@ -715,7 +723,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         eprintln!(
             "kdr level {}: alignment({a},{b},{relation:?})",
-            self.level_name
+            self.level.name
         );
     }
 
@@ -730,7 +738,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         });
         eprintln!(
             "kdr level {}: roster {sys_id} {} (changed={changed})",
-            self.level_name,
+            self.level.name,
             if allowed { "allowed" } else { "struck out" }
         );
     }
@@ -748,14 +756,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if !squad::roster::peek(|roster| roster.allows(sys_id)) {
             eprintln!(
                 "kdr level {}: add_hero({sys_id}) -- not in the roster; nothing happens",
-                self.level_name
+                self.level.name
             );
             return false;
         }
         let Some(index) = self.body_by_sys_name(sys_id) else {
             eprintln!(
                 "kdr level {}: add_hero({sys_id}) -- no such body on this map",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -768,11 +776,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Ворота три и четыре `sub_5C62E0` в порядке оригинала: оба отказывают для скрипта МОЛЧА (акт получает `false`), но постят строку `str_res`, игрок узнаёт причину.
         let (candidate_rank, candidate_cannot_dismiss) = (placement.rank, placement.cannot_dismiss);
         if let Some(refusal) = self.join_refusal(candidate_rank, candidate_cannot_dismiss) {
-            let line = str_res::format1(self.strings.get(refusal), sys_id);
+            let line = str_res::format1(self.level.strings.get(refusal), sys_id);
             self.post_message(line);
             eprintln!(
                 "kdr level {}: add_hero({sys_id}) -- refused, {refusal}",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -821,11 +829,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .map(|placement| placement.display_name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| sys_id.to_owned());
-        let line = str_res::format1(self.strings.get("aiu_join"), &shown);
+        let line = str_res::format1(self.level.strings.get("aiu_join"), &shown);
         self.post_message(line);
         eprintln!(
             "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
-            self.level_name,
+            self.level.name,
             self.squad.len()
         );
         true
@@ -848,18 +856,19 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| sys_id.to_owned());
         let sentence = self
+            .level
             .strings
             .get(RECRUIT_QUESTION_KEY)
             .replacen("%s", &shown, 1);
         let Some(question) = crate::shell::question_box::QuestionBox::ask(
-            &self.assets,
-            &self.strings,
+            &self.level.assets,
+            &self.level.strings,
             sentence,
             (width, height),
         ) else {
             eprintln!(
                 "kdr level {}: add_hero({sys_id}) -- нечем спросить, беру без вопроса",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -896,10 +905,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ПЕРЕНОСИМЫМ слотам ([`Inventory::iter_items_outside`]): установленный имплант (группа 6)
     /// предметом набора не считается ([`crate::logic::bring`]).
     fn squad_carries(&self, item: &str) -> bool {
-        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.level.item_sets, item)
+        else {
             eprintln!(
                 "kdr level {}: bring {item} -- имени нет в item_sets.txt, скан не состоялся",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -918,7 +928,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ≙ `ThingsTaker` (`sub_628DF0` → `sub_628FA0`): исполнить набор БЕЗУСЛОВНО по порядку строки (`sub_6294e7`: у Taker-акта нет ни суммы, ни флага): вещевой токен изымает ПЕРВЫЙ матч из хранилищ стороны игрока (`sub_51F670` + уничтожение),
     /// `money(N)` вычитает из кошелька — изъятие ЧАСТИЧНОЕ (`sub_628CE0: sub_52BCE0() - N → sub_52F9E0`; выключатель денег гейтит только запись, [`Purse::set`]).
     fn take_from_squad(&mut self, item: &str) -> bool {
-        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
+        let Some(checks) = crate::logic::bring::resolve_set_checks(&self.level.item_sets, item)
+        else {
             return false;
         };
         let mut took_any = false;
@@ -945,8 +956,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         let (width, height) = self.ui_canvas_i32();
         let Some(question) = crate::shell::question_box::QuestionBox::open(
-            &self.assets,
-            &self.strings,
+            &self.level.assets,
+            &self.level.strings,
             BRING_QUESTION_KEY,
             (width, height),
         ) else {
@@ -962,8 +973,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         eprintln!(
             "kdr level {}: bring {item} -> {who}: «{}»",
-            self.level_name,
-            self.strings.get(BRING_QUESTION_KEY)
+            self.level.name,
+            self.level.strings.get(BRING_QUESTION_KEY)
         );
         self.questions.bring = Some(BringQuestion {
             question,
@@ -983,7 +994,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ≙ `sub_5230E0`: ключ → собственная таблица строк уровня (`str_res.txt`), промах — пустая строка (как у оригинала). Читает репортёр наград для «Команда получила: …».
     fn str_res(&self, key: &str) -> String {
-        self.strings.get(key).to_owned()
+        self.level.strings.get(key).to_owned()
     }
 
     /// ≙ `sub_56E350(строка, 0)`: строка в ленту справа. Репортёр наград зовёт её в кадр завершения хук-акта квеста — синхронно с тиком, как dispose записи отчёта у оригинала (`0x624440` → `0x624080` → `0x56E350`): прямой вызов мира, не опрос.
@@ -1055,11 +1066,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .map(|placement| placement.display_name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| sys_id.to_owned());
-        let line = str_res::format1(self.strings.get("aiu_leave"), &shown);
+        let line = str_res::format1(self.level.strings.get("aiu_leave"), &shown);
         self.post_message(line);
         eprintln!(
             "kdr level {}: remove_hero({sys_id}) -- left, squad is now {}",
-            self.level_name,
+            self.level.name,
             self.squad.len()
         );
         true
@@ -1072,7 +1083,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let open = self.open_exit_slots();
         eprintln!(
             "kdr level {}: exit zones now open: {open:?}",
-            self.level_name
+            self.level.name
         );
     }
 
@@ -1081,7 +1092,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn request_level(&mut self, destination: &str) {
         eprintln!(
             "kdr level {}: level({destination}) -- level change requested",
-            self.level_name
+            self.level.name
         );
         self.shell.pending_level_change = Some(destination.to_owned());
     }
@@ -1099,11 +1110,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     fn play_movie(&mut self, name: &str) {
         // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из КОПИИ имени с расширением, как в таблице роликов (`episode2.bik`).
         crate::logic::movies::mark_watched([format!("{name}.bik")]);
-        let Some(source) = video::Openh264Source::open(&self.assets.film(name)) else {
+        let Some(source) = video::Openh264Source::open(&self.level.assets.film(name)) else {
             // Ошибка декодирования/отсутствия файла — ВИДИМАЯ: диагностический экран следующего кадра, а не «плёнка кончилась, играем дальше».
             let message = format!(
                 "kdr level {}: movie({name}): нет перекодированного ролика Video/{name}.h264",
-                self.level_name
+                self.level.name
             );
             eprintln!("{message}");
             self.gpu_error = Some(format!("movie {name}: no transcoded .h264 beside the .bik"));
@@ -1112,14 +1123,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
         muffle::Sound::with(|sound| sound.stop_theme());
         self.audio.music.film_cut_theme();
-        let audio = self.assets.film_audio(name);
+        let audio = self.level.assets.film_audio(name);
         self.shell.movie = Some(FilmScene::overlay(vec![FilmClip::playing(
             Box::new(source),
             Some(audio),
         )]));
         eprintln!(
             "kdr level {}: movie({name}) -- the film is up; the act queue holds",
-            self.level_name
+            self.level.name
         );
     }
 
@@ -1144,7 +1155,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.note_trace("game_over", None, None, format!("win={win}"));
         eprintln!(
             "kdr level {}: {} -- the game is over ({})",
-            self.level_name,
+            self.level.name,
             if win { "wingame" } else { "loosegame" },
             if win {
                 "credits next; deferred switch"
@@ -1189,7 +1200,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         else {
             eprintln!(
                 "kdr level {}: script move: no entity with sys_id {sys_id:?}",
-                self.level_name
+                self.level.name
             );
             return None;
         };
@@ -1205,7 +1216,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 None => {
                     eprintln!(
                         "kdr level {}: script move: no cell on this map is labelled {name:?}",
-                        self.level_name
+                        self.level.name
                     );
                     return None;
                 }
@@ -1215,14 +1226,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
             eprintln!(
                 "kdr level {}: script move: ({x},{y}) is off the map",
-                self.level_name
+                self.level.name
             );
             return None;
         };
         let Some(target_hex) = grid.index(x, y) else {
             eprintln!(
                 "kdr level {}: script move: ({x},{y}) is off a {}x{} map",
-                self.level_name, grid.width, grid.height
+                self.level.name, grid.width, grid.height
             );
             return None;
         };
@@ -1231,7 +1242,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if start_hex == target_hex {
             eprintln!(
                 "kdr level {}: script move: {sys_id} already stands on ({x},{y})",
-                self.level_name
+                self.level.name
             );
             return None;
         }
@@ -1246,7 +1257,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             eprintln!(
                 "kdr level {}: script move: hex {target_hex} is unreachable from {start_hex} for \
                  {sys_id} -- the act finishes, silently, as the original's does",
-                self.level_name
+                self.level.name
             );
             return None;
         }
@@ -1277,7 +1288,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.script_restore_gait(handle);
         eprintln!(
             "kdr level {}: script move of body #{} finished on hex {}",
-            self.level_name,
+            self.level.name,
             handle.body,
             self.try_body(handle.body)
                 .map_or(usize::MAX, |placement| placement.hex)
@@ -1372,7 +1383,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if let Some(forced) = self.ui.scene_mode.acquire(stage, anispeed) {
             eprintln!(
                 "kdr level {}: sscene -- cutscene mode on, anispeed {anispeed} -> {forced}",
-                self.level_name
+                self.level.name
             );
             self.set_anispeed(forced);
         }
@@ -1390,7 +1401,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if let Some(restored) = self.ui.scene_mode.release(stage) {
             eprintln!(
                 "kdr level {}: sscene -- cutscene mode off, anispeed back to {restored}",
-                self.level_name
+                self.level.name
             );
             self.set_anispeed(restored);
         }

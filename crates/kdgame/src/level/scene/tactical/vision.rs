@@ -3,24 +3,29 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Трасса ВИДИМОСТИ уровня по настоящим треугольникам ([`Self::vision_world_trace`]): тот же тип [`WorldTrace`], построенный по маске [`vision_trace_geometry`] — верхние этажи, крыши и прозрачные/`nonsolid` грани остаются, потому что маска запроса видимости ([ДИЗ sub_581CA0] = `1`, [ДИЗ sub_425B50]) игнорирует только грани бита 0. Открыта для тех же вызывающих, что [`Self::world_trace`] (корпусные тесты, меряющие ответ боевого пути видимости).
+    /// Трасса ВИДИМОСТИ уровня по настоящим треугольникам ([`LevelData::vision_world_trace`]): тот же тип [`WorldTrace`], построенный по маске [`vision_trace_geometry`] — верхние этажи, крыши и прозрачные/`nonsolid` грани остаются, потому что маска запроса видимости ([ДИЗ sub_581CA0] = `1`, [ДИЗ sub_425B50]) игнорирует только грани бита 0. Открыта для тех же вызывающих, что [`LevelData::world_trace`] (корпусные тесты, меряющие ответ боевого пути видимости).
     #[must_use]
     pub fn vision_world_trace(&self) -> &WorldTrace {
-        &self.vision_world_trace
+        &self.level.vision_world_trace
     }
 
     /// ПРОИЗВОДСТВЕННЫЙ запрос «что стоит между двумя точками» — статичная vision-трасса ПЛЮС живые двери. Отвечает вопросу оригинала `sub_521180`: октодерево (`sub_424530`) чисто → объектный проход (`sub_433BC0` → `sub_427D40`); у порта те же два источника, сведённые в один предикат.
     /// Зовётся тремя потребителями видимости ([`Self::walk_eye_sees`], [`Self::walk_eye_trace_sees`], [`Self::visible_targets`]) через [`vision::body_visible_occluders`], который зовёт дверное замыкание на КАЖДУЮ пробу цели; метод — его дверная половина и шов тестов/капчур.
     #[must_use]
     pub fn vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
-        self.vision_world_trace.occluded(from, to) || self.door_vision_occluded(from, to)
+        self.level.vision_world_trace.occluded(from, to) || self.door_vision_occluded(from, to)
     }
 
     /// Живая дверная половина [`Self::vision_occluded`]. Для каждой анимируемой детали: forced-дверь пропускается целиком ([ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: байт `владелец+400 != 0` → объект обходится; пишут флаг только конструктор `sub_436100` нулём и `Entity::ForceOpen sub_4368E0` единицей — путь взрыва); прочая трассируется в фазе [`crate::logic::doors::Door::phase_at`]: мировая матрица = выборка дорожки × локальная матрица куска (как у [`Self::door_part_pushes`], ≙ `+595`), сегмент переводится обратной — ≙ `+611` оригинала. Деталь вне реестра дверей (анимированная вывеска) стоит в позе загрузки: фазы ей никто не двигает.
     /// Публичен как ПОЛОВИНА запроса (для [`vision::body_visible_occluders`] и проверок); полный вопрос — [`Self::vision_occluded`].
     #[must_use]
     pub fn door_vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
-        for (part, traces) in self.objects.anim_parts.iter().zip(self.door_vision.iter()) {
+        for (part, traces) in self
+            .objects
+            .anim_parts
+            .iter()
+            .zip(self.level.door_vision.iter())
+        {
             let phase = match self.objects.doors.get(&part.name) {
                 Some(door) if door.forced => continue,
                 Some(door) => door.phase_at(self.clock_seconds),
@@ -244,7 +249,7 @@ impl GameScene {
         }
     }
 
-    /// Номера всех ДРУГИХ сущностей, которых тело `index` видит сейчас ([`crate::logic::vision::body_visible`]) — минимальная проводка «кого видит выбранное тело»; живого тумана/кэша за ней нет (у оригинала тоже, см. `logic::vision`), ответ свежий на каждый вызов. `None`, если [`Self::sealed_grid`] недоступна или [`Self::spectator_of`] даёт `None`. Проходит через [`Self::world_trace`], то есть решает по настоящим треугольникам; обход по рёбрам сетки остаётся запасным ([`vision::body_visible`]), когда [`Self::world_trace`] пуста (уровень без `general/basis`).
+    /// Номера всех ДРУГИХ сущностей, которых тело `index` видит сейчас ([`crate::logic::vision::body_visible`]) — минимальная проводка «кого видит выбранное тело»; живого тумана/кэша за ней нет (у оригинала тоже, см. `logic::vision`), ответ свежий на каждый вызов. `None`, если [`Self::sealed_grid`] недоступна или [`Self::spectator_of`] даёт `None`. Проходит через [`LevelData::world_trace`], то есть решает по настоящим треугольникам; обход по рёбрам сетки остаётся запасным ([`vision::body_visible`]), когда [`LevelData::world_trace`] пуста (уровень без `general/basis`).
     #[must_use]
     pub(in crate::level::scene) fn visible_bodies(&self, index: usize) -> Option<Vec<usize>> {
         self.visible_bodies_matching(index, |_| true)
@@ -271,7 +276,7 @@ impl GameScene {
             .is_some_and(|mut targets| targets.next().is_some())
     }
 
-    /// Общее тело двух методов выше: каждое другое размещение, которое принимает `keep` и которое тело `index` видит сейчас, ЛЕНИВЫМ итератором — трассируется только то, что вытянули. `keep` идёт ДО трассы — вся суть метода: `vision::body_visible` кончается трассой окклюзии по [`Self::world_trace`], на порядок самой дорогой частью пути, поэтому вызывающий, которому нужна часть тел (`Self::ai_target_for`: только враждебные), обязан сказать это здесь, а не фильтровать ответ потом (так платили полной трассой за каждое дружественное и гражданское тело карты, чтобы выбросить результат).
+    /// Общее тело двух методов выше: каждое другое размещение, которое принимает `keep` и которое тело `index` видит сейчас, ЛЕНИВЫМ итератором — трассируется только то, что вытянули. `keep` идёт ДО трассы — вся суть метода: `vision::body_visible` кончается трассой окклюзии по [`LevelData::world_trace`], на порядок самой дорогой частью пути, поэтому вызывающий, которому нужна часть тел (`Self::ai_target_for`: только враждебные), обязан сказать это здесь, а не фильтровать ответ потом (так платили полной трассой за каждое дружественное и гражданское тело карты, чтобы выбросить результат).
     #[must_use]
     pub(in crate::level::scene) fn visible_targets<'a>(
         &'a self,
@@ -301,8 +306,8 @@ impl GameScene {
                         grid,
                         from_hex,
                         target.hex,
-                        // Собственная трасса запроса видимости: её маска оставляет грани, которые игровая трасса отбрасывает (см. [`Self::vision_world_trace`]).
-                        Some(&self.vision_world_trace),
+                        // Собственная трасса запроса видимости: её маска оставляет грани, которые игровая трасса отбрасывает (см. [`LevelData::vision_world_trace`]).
+                        Some(&self.level.vision_world_trace),
                         // Живые двери, как у `walk_eye_sees`.
                         &mut |from, to| self.door_vision_occluded(from, to),
                     )

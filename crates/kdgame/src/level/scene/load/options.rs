@@ -144,7 +144,7 @@ pub struct DebugOptions {
     pub pose: Option<[f32; 5]>,
     /// `-entry N` — см. [`GameScene::aim_camera_at_entry`]. Уступает `pose`, когда заданы оба (док [`GameScene::load_debug`]).
     pub entry: Option<u8>,
-    /// `-phase N` — см. [`GameScene::campaign_phase`]/[`load_population`].
+    /// `-phase N` — см. [`LevelData::campaign_phase`]/[`load_population`].
     pub phase: Option<u32>,
     /// `-possess-any` — см. [`DebugFlags::possess_any`].
     pub possess_any: bool,

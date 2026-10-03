@@ -190,7 +190,7 @@ impl GameScene {
         if logical.is_empty() || self.ui.resources.picture(logical).is_some() {
             return;
         }
-        match self.assets.texture_rgba(logical) {
+        match self.level.assets.texture_rgba(logical) {
             Ok(image) => self.ui.resources.insert_picture(logical, image),
             Err(error) => {
                 // Ничего не вставляем и говорим об этом один раз: виджет тогда не рисует ничего — как незагруженный `WidgetImage` оригинала (`sub_460320` отвечает 0).
@@ -209,6 +209,7 @@ impl GameScene {
             return;
         }
         let path = self
+            .level
             .assets
             .asset(&crate::model::font_mgr::FontMgr::path(name));
         let font = match std::fs::read(&path) {
@@ -269,7 +270,7 @@ impl GameScene {
         if self.ui.resources.picture(&logical).is_some() {
             return;
         }
-        if let Ok(image) = self.assets.texture_rgba(&logical) {
+        if let Ok(image) = self.level.assets.texture_rgba(&logical) {
             self.ui.resources.insert_picture(&logical, image);
             return;
         }
@@ -331,7 +332,12 @@ impl GameScene {
                         else {
                             return IconVariant::Base;
                         };
-                        icon_variant(taker.as_ref(), &item, interest.as_ref(), &self.item_tables)
+                        icon_variant(
+                            taker.as_ref(),
+                            &item,
+                            interest.as_ref(),
+                            &self.level.item_tables,
+                        )
                     })
                     .collect()
             })

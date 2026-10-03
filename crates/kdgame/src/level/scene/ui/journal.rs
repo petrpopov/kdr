@@ -155,7 +155,7 @@ impl GameScene {
             // 5 принять заголовок: добавить тему (parent=0, flag=0) и выбрать её (`sub_593180` + `sub_5910A0`).
             5 => {
                 let text = std::mem::take(&mut self.journal.editor_text);
-                let new_id = crate::logic::pol::runtime::with(&self.assets, |runtime| {
+                let new_id = crate::logic::pol::runtime::with(&self.level.assets, |runtime| {
                     runtime.journal_add_user_theme(&text)
                 });
                 self.journal_select_theme_by_id(new_id);
@@ -173,9 +173,10 @@ impl GameScene {
                 })
                 .flatten();
                 if let Some(theme_id) = theme_id {
-                    let entry_id = crate::logic::pol::runtime::with(&self.assets, |runtime| {
-                        runtime.journal_add_user_entry(theme_id, &text)
-                    });
+                    let entry_id =
+                        crate::logic::pol::runtime::with(&self.level.assets, |runtime| {
+                            runtime.journal_add_user_entry(theme_id, &text)
+                        });
                     self.journal_select_entry_by_id(entry_id);
                 }
                 self.journal_editor_close();
@@ -304,7 +305,7 @@ impl GameScene {
         let Some((description, place_image)) = flag_owned else {
             return;
         };
-        let path = self.assets.screen_file("FlagDescScreen");
+        let path = self.level.assets.screen_file("FlagDescScreen");
         let Ok(bytes) = std::fs::read(&path) else {
             eprintln!("kdr interface: no FlagDescScreen.txt ({})", path.display());
             return;
@@ -314,7 +315,7 @@ impl GameScene {
             eprintln!("kdr interface: FlagDescScreen.txt не парсится");
             return;
         };
-        screen.resolve_tips(&self.strings);
+        screen.resolve_tips(&self.level.strings);
         set_widget_text(&mut screen, "content", description);
         // Ресурсы листа берутся сразу: окно должно быть нарисовано целиком в первом же кадре.
         let screen_assets = crate::level::ui::screen_assets(&screen);
@@ -414,7 +415,7 @@ impl GameScene {
         }
         // Модуль [`crate::logic::hotline`] парсит тот же файл той же грамматикой; сцена держит плоские ключи `<колонка>.<строка>`, как их ищет `hot_line_lookup`.
         let mut map = std::collections::BTreeMap::new();
-        match crate::logic::hotline::HotLine::load(&self.assets) {
+        match crate::logic::hotline::HotLine::load(&self.level.assets) {
             Ok(hotline) => {
                 for control in hotline.controls() {
                     for context in hotline.contexts() {
@@ -586,7 +587,7 @@ impl GameScene {
                 })
                 .flatten();
                 if let Some((id, has_next, index, _count)) = plan {
-                    crate::logic::pol::runtime::with(&self.assets, |runtime| {
+                    crate::logic::pol::runtime::with(&self.level.assets, |runtime| {
                         runtime.journal_remove(id);
                     });
                     // Следующая тема — та же позиция, если есть (`58CCC0`: сосед ДО удаления); на последней — предыдущая (clamp ниже).
@@ -610,7 +611,7 @@ impl GameScene {
                 })
                 .flatten();
                 if let Some((id, index)) = plan {
-                    crate::logic::pol::runtime::with(&self.assets, |runtime| {
+                    crate::logic::pol::runtime::with(&self.level.assets, |runtime| {
                         runtime.journal_remove(id);
                     });
                     // Соседняя запись: та же позиция (сдвинулась на место удалённой), на конце — предыдущая.
@@ -643,8 +644,8 @@ impl GameScene {
         }
         let (width, height) = self.ui_canvas_i32();
         if let Some(question) = crate::shell::question_box::QuestionBox::open(
-            &self.assets,
-            &self.strings,
+            &self.level.assets,
+            &self.level.strings,
             key,
             (width, height),
         ) {
@@ -723,11 +724,11 @@ impl GameScene {
         if self.database.catalog.is_some() {
             return;
         }
-        match crate::logic::handbook::HandbookCatalog::load(&self.assets) {
+        match crate::logic::handbook::HandbookCatalog::load(&self.level.assets) {
             Ok(catalog) => self.database.catalog = Some(catalog),
             Err(error) => eprintln!(
                 "kdr level {}: справочники карточек не читаются: {error}",
-                self.level_name
+                self.level.name
             ),
         }
     }
@@ -737,7 +738,7 @@ impl GameScene {
         if self.navigation.flag_rows.is_some() {
             return;
         }
-        let rows = load_navigation_flag_rows(&self.assets);
+        let rows = load_navigation_flag_rows(&self.level.assets);
         self.navigation.flag_rows = Some(rows);
     }
 
@@ -752,8 +753,8 @@ impl GameScene {
             unit,
             &self.database.handbook,
             catalog,
-            &self.item_tables,
-            &self.strings,
+            &self.level.item_tables,
+            &self.level.strings,
         ))
     }
 
@@ -859,8 +860,8 @@ impl GameScene {
         let (_, records) = view.topics.get(self.database.cursor[page].0)?;
         let node = records.get(self.database.cursor[page].1)?;
         Some(DatabaseCard {
-            name: catalog.display_name(unit.side, &node.sys_name, &self.item_tables),
-            description: catalog.description(unit.side, &node.sys_name, &self.item_tables),
+            name: catalog.display_name(unit.side, &node.sys_name, &self.level.item_tables),
+            description: catalog.description(unit.side, &node.sys_name, &self.level.item_tables),
             stats: catalog.stat_rows(unit.side, &node.sys_name),
             banner: format!("{}{}.tga", unit.banner_dir, node.sys_name),
         })

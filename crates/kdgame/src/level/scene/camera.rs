@@ -27,6 +27,7 @@ impl GameScene {
     pub fn aim_camera_at_entry(&mut self, point: u8) -> Result<(), String> {
         let Some(grid) = self.grid.as_ref() else {
             let reason = self
+                .level
                 .grid_diagnostic
                 .as_deref()
                 .unwrap_or("no grid available");
@@ -37,7 +38,7 @@ impl GameScene {
         if hexes.is_empty() {
             return Err(format!(
                 "-entry {point}: level {:?} has no crossing point {point}",
-                self.level_name
+                self.level.name
             ));
         }
         let centers: Vec<Point3> = hexes
@@ -200,7 +201,7 @@ impl GameScene {
 
     /// Просвет луча от `target` к `candidate` до остановки уровнем — единственное место замера для
     /// `sub_4939E0` (16 кандидатов; фокус и [`Self::debug_focus_clearances`] не расходятся).
-    /// Трассируется по [`CameraRig::trace`], НЕ [`Self::world_trace`]: оригинал гонит маску `4`
+    /// Трассируется по [`CameraRig::trace`], НЕ [`LevelData::world_trace`]: оригинал гонит маску `4`
     /// (только крыша), а `103` курсора и `23` ореола роняют ещё прозрачную и `nonsolid`
     /// ([`camera_clearance_geometry`]).
     /// ОТСТУПЛЕНИЕ: оригинал мерит в двух мирах (грани уровня — `PoLGameLevel` слот 13 →
@@ -458,7 +459,8 @@ impl GameScene {
 
     /// Как далеко то, НА ЧТО смотрит камера, — замер для [`Camera::aim_orbit_at`], по лучу вида тем же мировым трейсом, что у пикера курсора. `None`, когда вид ни во что не упирается (небо): дистанция орбиты остаётся, центр не выдумывается.
     pub(in crate::level::scene) fn distance_to_view_target(&self) -> Option<f32> {
-        self.world_trace
+        self.level
+            .world_trace
             .cast(
                 self.rig.camera.position().to_array(),
                 self.rig.camera.forward().to_array(),

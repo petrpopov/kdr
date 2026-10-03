@@ -11,7 +11,7 @@ impl GameScene {
         };
         if mode == accuracy::FireMode::Autoshot {
             let burst = self.try_body(index).is_some_and(|placement| {
-                Self::body_weapon(placement, &self.item_tables)
+                Self::body_weapon(placement, &self.level.item_tables)
                     .is_some_and(|(weapon, _ammo)| shot::burst_available(weapon))
             });
             if !burst {
@@ -47,7 +47,7 @@ impl GameScene {
     /// ([`movepoints::GaitChange`]), с вето `sub_514A70` ([`PopulationPlacement::can_run`]). Смена,
     /// помимо поля: 1) пересчитывает цену гекса (`sub_583730`, [`movepoints::mp_per_hex`]):
     /// [`crate::logic::movepoints::CharacterMovement::mp_per_hex`] по ловкости и
-    /// [`Self::unit_inv`]; 2) сбрасывает кэш оверлея дальности ([`GridOverlay::anchored`]: ширина
+    /// [`LevelData::unit_inv`]; 2) сбрасывает кэш оверлея дальности ([`GridOverlay::anchored`]: ширина
     /// `MP / mp_per_hex` изменилась; оригинал подписан на событие `0x15` от `sub_583730`); 3) не
     /// трогает идущий маршрут: `sub_5AD870` снимает цену в `UpdateMPDrv+12` при создании ходока —
     /// со СЛЕДУЮЩЕГО. Смена походки ничего не стоит: `sub_545F70` не трогает MP, в отличие от
@@ -59,7 +59,7 @@ impl GameScene {
         index: usize,
         requested: movepoints::Gait,
     ) -> Option<movepoints::GaitChange> {
-        let unit_inv = self.unit_inv;
+        let unit_inv = self.level.unit_inv;
         let placement = self.try_body_mut(index)?;
         let change = movepoints::set_gait(placement.gait, requested, placement.can_run);
         placement.gait = change.gait;
@@ -105,7 +105,7 @@ impl GameScene {
         index: usize,
         requested: movepoints::Stance,
     ) -> Option<movepoints::StanceChange> {
-        let unit_inv = self.unit_inv?;
+        let unit_inv = self.level.unit_inv?;
         let combat_mode = self.combat_mode.current;
         let placement = self.try_body_mut(index)?;
         let change = movepoints::set_stance(
@@ -196,7 +196,7 @@ impl GameScene {
         gait: movepoints::Gait,
         stance: movepoints::Stance,
     ) {
-        let unit_inv = self.unit_inv;
+        let unit_inv = self.level.unit_inv;
         let Some(placement) = self.try_body_mut(body) else {
             return;
         };
@@ -262,7 +262,7 @@ impl GameScene {
         Option<movepoints::StanceChange>,
         Option<movepoints::GaitChange>,
     ) {
-        let Some(unit_inv) = self.unit_inv else {
+        let Some(unit_inv) = self.level.unit_inv else {
             return (None, None);
         };
         let Some(placement) = self.try_body(index) else {
@@ -403,7 +403,7 @@ impl GameScene {
         }
         let index = self.selected?;
         let placement = self.try_body(index)?;
-        let burst_available = Self::body_weapon(placement, &self.item_tables)
+        let burst_available = Self::body_weapon(placement, &self.level.item_tables)
             .is_some_and(|(weapon, _ammo)| shot::burst_available(weapon));
         let next = match placement.fire_mode {
             accuracy::FireMode::Aimed => accuracy::FireMode::Snapshot,

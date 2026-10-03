@@ -71,7 +71,7 @@ impl GameScene {
         let (Some(shooter), Some(_victim)) = (self.try_body(body), self.try_body(target)) else {
             return false;
         };
-        let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.item_tables) else {
+        let Some((weapon, _ammo)) = Self::body_weapon(shooter, &self.level.item_tables) else {
             return false;
         };
         // Цена в режиме, на котором тело РЕАЛЬНО стоит: проверка «хватает ли ОД» у ИИ и списание `Self::fire_between` не могут разойтись в цене выстрела.
@@ -81,7 +81,7 @@ impl GameScene {
         }
         // Пустой магазин — первый отказ `sub_5BA800`: без проверки ИИ выбирал бы выстрел, который `Self::fire_between` отклоняет, и тратил на это весь ход.
         if !shot::has_rounds(
-            Self::active_weapon_slot_of(shooter, &self.item_tables)
+            Self::active_weapon_slot_of(shooter, &self.level.item_tables)
                 .and_then(|(_slot, rounds)| rounds),
         ) {
             return false;
@@ -171,11 +171,11 @@ impl GameScene {
         let comparator = ai_node::HexComparator::new(
             [mover.position[0], mover.position[1]],
             [victim.position[0], victim.position[1]],
-            Self::ai_weapon_range(mover, &self.item_tables),
+            Self::ai_weapon_range(mover, &self.level.item_tables),
         )
         .with_armament(
-            Self::ai_assault_armament(mover, &self.item_tables, self.unit_inv.as_ref()),
-            self.unit_inv.map_or(
+            Self::ai_assault_armament(mover, &self.level.item_tables, self.level.unit_inv.as_ref()),
+            self.level.unit_inv.map_or(
                 crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
                 |inv| inv.damage_fall_off_factor,
             ),
@@ -226,14 +226,15 @@ impl GameScene {
         let Some(placement) = self.try_body(body) else {
             return 0;
         };
-        let (Some(unit_inv), Some(movement)) = (self.unit_inv, placement.movement.as_ref()) else {
+        let (Some(unit_inv), Some(movement)) = (self.level.unit_inv, placement.movement.as_ref())
+        else {
             return 0;
         };
         let full_turn_mp =
             ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians());
         // `sub_5B55B0` на теле без пригодного в руках резервирует ноль.
         let shot_mp =
-            Self::body_weapon(placement, &self.item_tables).map_or([0; 3], |(weapon, _)| {
+            Self::body_weapon(placement, &self.level.item_tables).map_or([0; 3], |(weapon, _)| {
                 // Порядок лестницы: режим 0, затем 2, затем 1 (`0x59FD3E`/`0x59FD45`).
                 [
                     shot::mp_cost(weapon, accuracy::FireMode::Aimed),

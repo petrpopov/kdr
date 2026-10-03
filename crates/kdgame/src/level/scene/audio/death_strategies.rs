@@ -23,7 +23,7 @@ impl GameScene {
         let label = placement.label.clone();
         let zone = placement.spawn_zone.clone();
         let hero_side = crate::logic::kills::DeadHeroes::is_hero_side(section, &placement.team);
-        let level = self.level_name.clone();
+        let level = self.level.name.clone();
         // Диагностика: ключ поиска записи счётчика и результат; разрыв звена видно в run.log.
         let counted = crate::logic::kills::with(|kills| {
             // 1) Счётчик рядовых. Запись рождается по ЗАПРОСУ РАССТАНОВКИ, не смертью: нет записи — OnDeath ничего не делает.
@@ -77,7 +77,7 @@ impl GameScene {
 
         // `lgc_death` — первый шаг `sub_50F7F0`: «%s: Смерть.» собирается `sub_492000` с именем из `sub_52B5B0` (`[ДИЗ 0x50F84F: push 'lgc_death']` → `sub_5230E0` → `sub_492000` → `0x50F8B7: call 0x56E350`) и уходит в ленту (`sub_56E350` ≙ [`Self::post_message`]). Имя — [`PopulationPlacement::display_name`]. Гейтов нет: печатается сама смерть, один отправитель (оповещение `3`).
         self.post_message(str_res::format1(
-            self.strings.get("lgc_death"),
+            self.level.strings.get("lgc_death"),
             &victim_display,
         ));
 
@@ -125,7 +125,7 @@ impl GameScene {
         // `team_got_exp` печатается ВНУТРИ раздачи `sub_526770` ДО распределения (текст собирает `sub_492000`; `[ДИЗ 0x5267A3..0x526807]`, `0x526807: call 0x56E350` раньше цикла начисления). Гейты: величина ≠ 0 (`[ДИЗ 0x526798: test esi,esi; je 0x52690A]` — при нуле не делается ничего; порт даёт пустой [`share_kill_exp`]) и сторона убийцы 4 (`[ДИЗ 0x5267AD: cmp eax, 4]`).
         if victim_exp != 0 {
             self.post_message(str_res::format1(
-                self.strings.get("team_got_exp"),
+                self.level.strings.get("team_got_exp"),
                 &victim_exp.to_string(),
             ));
         }
@@ -155,7 +155,7 @@ impl GameScene {
             &members,
         );
         // Клон порогов, чтобы `give` не держал `&self` вместе с `try_body_mut`.
-        let thresholds = self.level_thresholds.clone();
+        let thresholds = self.level.level_thresholds.clone();
         for share in shares {
             let rise = self
                 .try_body(share.body)
@@ -483,7 +483,7 @@ impl GameScene {
         // Шов наблюдения порядка: оповещение `3` стоит МЕЖДУ кодом `6` и стратегией гибели (`[ДИЗ 0x518BF9]` против `[ДИЗ 0x518C14]`), слот 3 ещё не отработал.
         // Журнал рассылок знает лишь их относительный порядок, не место вызова стратегии, поэтому отметка берёт независимый признак — счётчик отработавших стратегий. `corpse.is_none()` был бы вечным `true` (тем же выражением взведён сторож рассылки) — проверка тавтологии.
         self.bus.death_notice_after_strategies = Some(self.bus.death_strategies_run);
-        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
             campaign.body_died(&sys_name, killed_by_player_side, died_at);
         });
     }

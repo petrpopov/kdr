@@ -72,7 +72,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: say({who},{phrase_key}) -- нет сущности с таким sys_name; \
                  реплика молча не показывается",
-                self.level_name
+                self.level.name
             );
             return false;
         };
@@ -81,7 +81,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: say({who},{phrase_key}) -- окно реплики уже открыто; это дефект \
                  планировщика, а не данных",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -111,7 +111,7 @@ impl GameScene {
         }
         eprintln!(
             "kdr level {}: say({who},{phrase_key}) -- {}",
-            self.level_name, record.line
+            self.level.name, record.line
         );
         self.say.window = Some(crate::logic::say::SayWindow::new(record, owner));
         true
@@ -141,7 +141,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: {sys_name} -- нечего сказать: в random_phrases.txt нет строки или \
                  её корзина для эпизода {episode} пуста",
-                self.level_name
+                self.level.name
             );
             return;
         }
@@ -156,7 +156,7 @@ impl GameScene {
         };
         eprintln!(
             "kdr level {}: болтовня {sys_name} -> {key} (эпизод {episode}, sub_5D0D00)",
-            self.level_name
+            self.level.name
         );
         self.show_say_window(sys_name, &key, crate::logic::say::SayOwner::Chatter);
     }
@@ -182,7 +182,7 @@ impl GameScene {
         window.open = false;
         eprintln!(
             "kdr level {}: окно реплики закрыто игроком",
-            self.level_name
+            self.level.name
         );
         true
     }

@@ -69,7 +69,7 @@ impl GameScene {
             .map(|(index, ground)| {
                 (
                     index,
-                    scattered_skin_path(&ground.item, &self.item_tables)
+                    scattered_skin_path(&ground.item, &self.level.item_tables)
                         .unwrap_or_else(|| WHAT_IS_SKIN_KEY.to_owned()),
                 )
             })
@@ -85,7 +85,7 @@ impl GameScene {
             if self.destruction.scattered_kinds.contains_key(key) {
                 continue;
             }
-            let kind = resolve_scattered_kind(&self.assets, key);
+            let kind = resolve_scattered_kind(&self.level.assets, key);
             if kind.is_none() {
                 eprintln!("kdr scattered item: skin {key:?} не загрузился -- предмет без модели");
             }
@@ -128,7 +128,7 @@ impl GameScene {
         // 6. Обломки разрушенных объектов — тот же конвейер видов, но летящий обломок отдаёт ТЕКУЩУЮ точку и полный поворот Rz·Ry·Rx ([`Debris::angles`], тик [`Self::advance_destruction`] ≙ sub_4EF230); подъёма «пол + 0.1» у него нет — z из полёта.
         for debris in &self.destruction.debris {
             if !self.destruction.scattered_kinds.contains_key(&debris.skin) {
-                let kind = resolve_scattered_kind(&self.assets, &debris.skin);
+                let kind = resolve_scattered_kind(&self.level.assets, &debris.skin);
                 if kind.is_none() {
                     eprintln!(
                         "kdr scattered debris: skin {:?} не загрузился -- обломок без модели",
@@ -191,7 +191,6 @@ impl GameScene {
                     dirty: grid_overlay_dirty,
                     ..
                 },
-            level_name,
             objects:
                 WorldObjects {
                     doors,
@@ -199,6 +198,9 @@ impl GameScene {
                     ..
                 },
             audio: AudioOut { sound, .. },
+            level: LevelData {
+                name: level_name, ..
+            },
             ..
         } = self
         else {
@@ -280,11 +282,11 @@ impl GameScene {
     /// [`doors::write_edges`]); мемо [`crate::logic::door_memory`] — юз не спросит ключ у
     /// несуществующей двери.
     pub(in crate::level::scene) fn restore_destroyed_objects(&mut self) {
-        let names = crate::logic::destroyed_memory::names_for(&self.level_name);
+        let names = crate::logic::destroyed_memory::names_for(&self.level.name);
         if names.is_empty() {
             return;
         }
-        let level_name = self.level_name.clone();
+        let level_name = self.level.name.clone();
         let mut restored = 0usize;
         for name in names {
             // (1) флаг + индекс; имени на этой карте нет (память чужой карты) — молча мимо.
@@ -349,7 +351,7 @@ impl GameScene {
         // (1) Фильтр фазы 2 + взведение флага; одноразовость здесь. Индекс записи нужен ниже: `sub_4368E0` прячет ви-узел именно НАЙДЕННОЙ сущности, а не всех одноимённых — дубликат имени (edoor×2 на h_house) остаётся стоять.
         let placement = self.objects.level.smash(name)?;
         // Разрушение пишется в память карт — переживает уход/возврат (в процессе) и levels.dat (на диске), как секция `level_objects_data` оригинала.
-        crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
+        crate::logic::destroyed_memory::record_destroyed(&self.level.name, name);
         let object = self.objects.level.get(placement)?;
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
@@ -386,7 +388,7 @@ impl GameScene {
                     self.overlay.dirty = true;
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
-                        self.level_name
+                        self.level.name
                     );
                 }
             }
@@ -437,7 +439,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: SMASH {name:?}: материал {crush:?}, центр {at:?}, сломал {cause}, \
              скрыто дроу {hidden}, обломков {debris_spawned}, осколков {shards_spawned}",
-            self.level_name,
+            self.level.name,
         );
         // Телеметрия headless-прогона: сценарий ждёт `wait until trace has object_smash`.
         self.note_trace(
@@ -481,7 +483,7 @@ impl GameScene {
         if smashed > 0 {
             eprintln!(
                 "kdr level {}: blast smashed {smashed} destructible(s): {:?}",
-                self.level_name, names,
+                self.level.name, names,
             );
         }
     }
@@ -536,7 +538,7 @@ impl GameScene {
         else {
             eprintln!(
                 "kdr level {}: у слоя GlassDestruct неполные параметры -- стекло без осколков",
-                self.level_name
+                self.level.name
             );
             return 0;
         };
@@ -671,7 +673,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: SHARDS {name}: {spawned} осколков, макс area {max_area:.4} \
              (MaxSquare {max_square})",
-            self.level_name,
+            self.level.name,
         );
         spawned
     }
@@ -806,7 +808,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: DEBRIS {name}: {} обломков ({} слоёв ModelDestructEffect, объём^¼ \
              {volume_root:.3})",
-            self.level_name,
+            self.level.name,
             spawned,
             layers.len(),
         );
@@ -862,7 +864,7 @@ impl GameScene {
                 .retain(|shard| now - shard.birth <= shard.lifetime);
             eprintln!(
                 "kdr level {}: осколков истекло {survivors}, живо {}",
-                self.level_name,
+                self.level.name,
                 self.destruction.shards.len()
             );
         }

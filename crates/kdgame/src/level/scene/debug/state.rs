@@ -84,11 +84,11 @@ impl GameScene {
 
     // Швы приёмочного сценария выхода с уровня (`crates/harness/scenarios/kdr8_exit.kdr`). У каждого живой вызывающий — DSL-команда харнесса; перечень — в доке команд `crates/harness/README.md`.
 
-    /// Шов headless-прогона: имя текущей карты ([`Self::level_name`]) — «expect level».
+    /// Шов headless-прогона: имя текущей карты ([`LevelData::name`]) — «expect level».
     #[doc(hidden)]
     #[must_use]
     pub fn debug_level_name(&self) -> &str {
-        &self.level_name
+        &self.level.name
     }
 
     /// Шов headless-прогона: поднят ли модальный вопрос «выйти на уровень?» ([`Questions::exit`]) — «expect exit_question». Само окно с кнопками шву не нужно: сценарий отвечает клавишами `Y`/`N` ([`Self::pump_exit_question`], слот 37 оригинала), как живой игрок.
@@ -160,7 +160,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_str_res(&self, key: &str) -> String {
-        self.strings.get(key).to_owned()
+        self.level.strings.get(key).to_owned()
     }
 
     // Для «sandbox board <пассажир> <носитель>» шов УЖЕ ЕСТЬ — [`Self::debug_board_carrier`] (порядок аргументов `(carrier, passenger)`); второй не заводится, DSL зовёт его.

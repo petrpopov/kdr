@@ -74,7 +74,7 @@ fn a_slot_h_house_does_not_use_stays_on_h_house() {
     // h_house занимает только слоты 1..=3 (факт корпуса, `debug_flags.rs`); слот 4 = `none`.
     assert!(matches!(scene.go_through_exit(4, None), SceneCmd::Redraw));
     assert_eq!(
-        scene.level_name, "h_house",
+        scene.level.name, "h_house",
         "a `NoExit` slot must not switch levels"
     );
     assert_eq!(
@@ -336,7 +336,7 @@ fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
     // Тела не возятся: боец приезжает СВОИМ телом из живого реестра, поэтому `from` сдаёт реестр держателю до постройки сцены назначения (как настоящий переход в `arrive_through_exit`).
     from.stow_entities_for_arrival();
     let next = GameScene::load_arriving(
-        from.assets.clone(),
+        from.level.assets.clone(),
         "china_town",
         incoming,
         &SystemConfig::default(),
@@ -689,7 +689,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
         handbook: None,
     };
     let next = GameScene::load_arriving(
-        from.assets.clone(),
+        from.level.assets.clone(),
         "china_town",
         incoming,
         &SystemConfig::default(),
@@ -977,7 +977,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
     )
     .expect("write save0");
     if let Some(view) = scene.shell.options.as_mut() {
-        let rows = crate::logic::saves::slot_rows(&dir, &scene.assets);
+        let rows = crate::logic::saves::slot_rows(&dir, &scene.level.assets);
         view.refresh_save_slots(rows.to_vec());
         let [l, t, r, b] = view.slot_row_rect(0, 800, 600).expect("строка save0");
         click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);
@@ -1097,7 +1097,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
     // Вопрос закрыт «нет»: уровень тот же, модификатор не залип.
     click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
     assert!(scene.questions.exit.is_none());
-    assert_eq!(scene.level_name, "h_house");
+    assert_eq!(scene.level.name, "h_house");
     assert!(!scene.input.pressed.shift);
 }
 
@@ -1187,7 +1187,7 @@ fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
     let arrived = scene
         .arrive_through_exit(1, None)
         .expect("h_house's exit 1 leads to china_town, which ships a map");
-    assert_eq!(arrived.level_name, "china_town");
+    assert_eq!(arrived.level.name, "china_town");
 
     let eye = arrived.camera().position();
     assert!(

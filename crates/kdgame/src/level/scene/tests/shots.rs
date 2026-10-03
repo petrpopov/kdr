@@ -14,7 +14,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     // Тот же поиск, что у других тестов выстрела: любая пара, которую принимает фабрика, от тела с настоящим оружием в инвентаре.
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
-        if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
             continue;
         }
         for target in numbers.iter().copied() {
@@ -39,8 +39,9 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     }
     let (shooter, target) =
         pair.expect("prison must offer one shot from a body holding a real weapon");
-    let (hands_slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
-        .expect("the search only accepted a body with an inventory weapon");
+    let (hands_slot, _) =
+        carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
+            .expect("the search only accepted a body with an inventory weapon");
 
     // Граната и ВТОРОЕ оружие в рюкзаке, чтобы «руки» и «активный предмет» могли разойтись.
     let grenade_slot = scene
@@ -76,7 +77,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     scene.body_mut(shooter).current_mp = Some(500);
     let full = scene.body(target).health;
     assert!(
-        GameScene::body_weapon(scene.body(shooter), &scene.item_tables).is_none(),
+        GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables).is_none(),
         "`sub_516A10(inv, 1)` answers nullptr for a grenade and `sub_5AE2E0` returns early"
     );
     scene.fire_between(shooter, target);
@@ -86,7 +87,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
         scene.body_mut(target).health = full;
     }
     assert_eq!(
-        carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables),
+        carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables),
         Some((hands_slot, Some(100))),
         "a refused shot spends nothing"
     );
@@ -126,7 +127,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
     ));
     // 2. Активный предмет — запасное оружие в РЮКЗАКЕ: стреляет и списывается именно его магазин.
     scene.body_mut(shooter).fast_access_slot = Some(spare_slot);
-    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         .expect("the active item is a weapon again");
     assert_eq!(
         weapon.common.sys_name, "du",
@@ -284,10 +285,11 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for &shooter in &numbers {
-        if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
             continue;
         }
-        let Some((weapon, _ammo)) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+        let Some((weapon, _ammo)) =
+            GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         else {
             continue;
         };
@@ -317,7 +319,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     }
     let (shooter, target) =
         pair.expect("h_house обязана предложить автог на ≥3 пули с живой целью");
-    let slot = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+    let slot = carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
         .expect("стрелок найден по оружию")
         .0;
     assert!(carried::set_rounds(
@@ -328,7 +330,7 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     scene.body_mut(shooter).current_mp = Some(500);
     scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
     scene.body_mut(shooter).accuracy_bonus = -10_000;
-    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         .expect("стрелок при оружии");
     let rounds = shot::rounds_per_pull(weapon, accuracy::FireMode::Autoshot, Some(100));
     assert!(
@@ -349,8 +351,9 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     }
     assert!(!scene.debug_shot_playing(), "очередь обязана доиграться");
 
-    let (_slot, loaded) = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
-        .expect("стрелок при оружии");
+    let (_slot, loaded) =
+        carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
+            .expect("стрелок при оружии");
     assert_eq!(
         loaded,
         Some(100 - rounds),
@@ -377,10 +380,12 @@ fn the_tracer_visual_follows_the_actually_hit_bystander() {
         {
             continue;
         }
-        let Some((slot, _)) = carried::armed_slot(&placement.inventory, &scene.item_tables) else {
+        let Some((slot, _)) = carried::armed_slot(&placement.inventory, &scene.level.item_tables)
+        else {
             continue;
         };
-        let Some((_weapon, ammo)) = GameScene::body_weapon(placement, &scene.item_tables) else {
+        let Some((_weapon, ammo)) = GameScene::body_weapon(placement, &scene.level.item_tables)
+        else {
             continue;
         };
         let Some(ammo) = ammo else {
@@ -551,11 +556,12 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
     let mut pair = None;
     'search: for &shooter in &numbers {
         let Some((slot, _)) =
-            carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+            carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
         else {
             continue;
         };
-        let Some((_weapon, ammo)) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+        let Some((_weapon, ammo)) =
+            GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         else {
             continue;
         };
@@ -666,7 +672,7 @@ fn the_action_timer_measures_the_clip_actually_selected() {
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for &shooter in &numbers {
-        if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
             continue;
         }
         for &target in &numbers {
@@ -974,7 +980,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
-        if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
             continue;
         }
         for target in numbers.iter().copied() {
@@ -997,9 +1003,9 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     }
     let (shooter, target) =
         pair.expect("h_house must offer one shot from a body holding a real weapon");
-    let (slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+    let (slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
         .expect("the search only accepted a body with an inventory weapon");
-    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         .expect("the same body resolves a weapon record");
     let mode = scene.body(shooter).fire_mode;
     let expected = shot::rounds_per_pull(weapon, mode, Some(100));
@@ -1017,7 +1023,7 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
     scene.debug_finish_shot();
     scene.body_mut(target).health = full;
     assert_eq!(
-        carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables),
+        carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables),
         Some((slot, Some(100 - expected))),
         "one pull must take `rounds_per_pull` rounds, not a constant"
     );
@@ -1055,7 +1061,7 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     // Любая пара, чей выстрел принимает фабрика, от тела с настоящим оружием в инвентаре (магазин, а значит число пуль, под контролем теста).
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
-        if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
             continue;
         }
         for target in numbers.iter().copied() {
@@ -1082,14 +1088,14 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
     }
     let (shooter, target) =
         pair.expect("h_house must offer one shot from a body holding a real weapon");
-    let (slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+    let (slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
         .expect("the search only accepted a body with an inventory weapon");
     assert!(carried::set_rounds(
         &mut scene.body_mut(shooter).inventory,
         slot,
         100
     ));
-    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+    let (weapon, _ammo) = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         .expect("the same body resolves a weapon record");
     let mode = scene.body(shooter).fire_mode;
     let rounds = shot::rounds_per_pull(weapon, mode, Some(100));
@@ -1904,12 +1910,13 @@ fn a_survived_hit_orders_the_victims_hurt_clip() {
     let mut picked = None;
     'search: for &shooter in &numbers {
         let Some((slot, _)) =
-            carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables)
+            carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
         else {
             continue;
         };
         // Сумма ФИЗИЧЕСКИХ слотов оружия — та, что читает `damage::hit_reaction`: Flame и компания в неё не входят (`contributes_to_total`).
-        let Some((weapon, ammo)) = GameScene::body_weapon(scene.body(shooter), &scene.item_tables)
+        let Some((weapon, ammo)) =
+            GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
         else {
             continue;
         };
@@ -2050,7 +2057,7 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
     let numbers: Vec<usize> = scene.body_numbers().collect();
     let mut pair = None;
     'search: for shooter in numbers.iter().copied() {
-        if carried::armed_slot(&scene.body(shooter).inventory, &scene.item_tables).is_none() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
             continue;
         }
         for target in numbers.iter().copied() {
@@ -2084,7 +2091,7 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
     // Ссылки-владельцы живут в таблицах, а не в теле: до мутаций снимаем имена записей и переищем по имени — те же строки, то же содержимое.
     let names = {
         let body = scene.body(shooter);
-        let (weapon, ammo) = GameScene::body_weapon(body, &scene.item_tables)
+        let (weapon, ammo) = GameScene::body_weapon(body, &scene.level.item_tables)
             .expect("the shooter resolves a weapon record");
         (
             weapon.common.sys_name.clone(),
@@ -2094,9 +2101,13 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
             body.fire_mode,
         )
     };
-    let inv = scene.unit_inv.expect("h_house ships unit_inv constants");
+    let inv = scene
+        .level
+        .unit_inv
+        .expect("h_house ships unit_inv constants");
     // Копии записей: ссылки на таблицы сцены переживают мутации сцены только по значению.
     let weapon = scene
+        .level
         .item_tables
         .weapons
         .get(names.0.as_str())
@@ -2104,6 +2115,7 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
         .clone();
     let ammo = names.1.as_deref().map(|name| {
         scene
+            .level
             .item_tables
             .ammunition
             .get(name)

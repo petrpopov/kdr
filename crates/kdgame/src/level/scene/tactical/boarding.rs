@@ -7,12 +7,16 @@ impl GameScene {
 
     /// Цена посадки в технику — [`crate::logic::unit_inv::UnitInv::movepoints_for_shipment`] (`dword_703F4C`); нет `unit_inv.txt` — нет и цены, как у [`Self::rotate_to_cursor`].
     pub(in crate::level::scene) fn shipment_price(&self) -> i32 {
-        self.unit_inv.map_or(0, |inv| inv.movepoints_for_shipment)
+        self.level
+            .unit_inv
+            .map_or(0, |inv| inv.movepoints_for_shipment)
     }
 
     /// Цена высадки из техники — [`crate::logic::unit_inv::UnitInv::movepoints_for_landing`] (`dword_703F50`, та же фабрика `sub_5AD740`).
     pub(in crate::level::scene) fn landing_price(&self) -> i32 {
-        self.unit_inv.map_or(0, |inv| inv.movepoints_for_landing)
+        self.level
+            .unit_inv
+            .map_or(0, |inv| inv.movepoints_for_landing)
     }
 
     /// Проверка МП посадки/высадки ≙ `sub_564520` `[0x564B00]`: в бою `*(*(ctx(груз)+0x4C)+0xC) < цена` → `gf_no_mps`, действия нет. Вне боя цена не спрашивается вовсе (`sub_5C3800`, тот же признак боя, что у [`Self::rotate_to_cursor`]).
@@ -77,7 +81,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: vehicle #{target} at hex {target_hex} is unreachable from hex \
                  {actor_hex} -- sub_52CBC0 refuses, gf_out_of_rng",
-                self.level_name
+                self.level.name
             );
             self.post_str_res("gf_out_of_rng");
             return;
@@ -141,7 +145,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{passenger} walks {} hexes to board #{carrier} (goal hex \
              {goal_hex}) -- ShipmentActivity fires on arrival (sub_56AE20 -> sub_567DF0)",
-            self.level_name,
+            self.level.name,
             route.len()
         );
         self.approaches.shipment = Some(pending);
@@ -157,7 +161,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{} stopped at hex {reached}, not adjacent to vehicle #{} -- \
                  no boarding (sub_570460's own wave re-ask, slot 4 of the manager)",
-                self.level_name, pending.passenger, pending.carrier
+                self.level.name, pending.passenger, pending.carrier
             );
             return;
         }
@@ -169,7 +173,7 @@ impl GameScene {
         let boarded = self.board_carrier(pending.carrier, pending.passenger);
         eprintln!(
             "kdr level {}: body #{} boarding #{} at hex {reached}: {} (sub_567DF0)",
-            self.level_name,
+            self.level.name,
             pending.passenger,
             pending.carrier,
             if boarded { "seated" } else { "refused" },
@@ -233,7 +237,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: no free drop cell around vehicle #{carrier} for body \
                  #{passenger} -- staying aboard",
-                self.level_name
+                self.level.name
             );
             return;
         };
@@ -245,7 +249,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{passenger} alights from #{carrier} onto hex {cell} \
              (sub_569020 -> sub_5AD740)",
-            self.level_name
+            self.level.name
         );
     }
 }

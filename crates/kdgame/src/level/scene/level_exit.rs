@@ -122,7 +122,7 @@ impl GameScene {
         }
         let masks = self.party_joint_masks();
         let mask = transitions::shared_joint_mask(masks.iter().map(|&(_, _, mask)| mask))?;
-        let table = LevelTable::load(&self.assets).ok()?;
+        let table = LevelTable::load(&self.level.assets).ok()?;
         transitions::slots_of_mask(mask).find_map(|slot| {
             let destination = self.exit_destination(&table, slot)?;
             let named = table
@@ -148,8 +148,8 @@ impl GameScene {
         slot: u8,
     ) -> Option<String> {
         let ExitOutcome::Arrives { destination, .. } =
-            resolve_exit(table, &self.level_name, slot, |name| {
-                self.assets.has_level(name)
+            resolve_exit(table, &self.level.name, slot, |name| {
+                self.level.assets.has_level(name)
             })
         else {
             return None;
@@ -158,7 +158,7 @@ impl GameScene {
             .checked_sub(1)
             .filter(|index| usize::from(*index) < crate::logic::levels::SLOTS)?;
         let verdict = crate::logic::campaign::peek(|campaign| {
-            (campaign.current_level() == self.level_name).then(|| campaign.query_exit(1u32 << bit))
+            (campaign.current_level() == self.level.name).then(|| campaign.query_exit(1u32 << bit))
         });
         match verdict {
             // Нет кампании или она на другой карте: один `levels.txt`.
@@ -176,7 +176,7 @@ impl GameScene {
         let Some(grid) = self.grid.as_ref() else {
             return Vec::new();
         };
-        let Ok(table) = LevelTable::load(&self.assets) else {
+        let Ok(table) = LevelTable::load(&self.level.assets) else {
             return Vec::new();
         };
         CrossingPoints::from_grid(grid)
@@ -206,20 +206,21 @@ impl GameScene {
         };
         let (width, height) = self.ui_canvas_i32();
         // `sub_492000(buf, str_res("gf_can_exit_level"), sub_5229E0(dest))` — один `%s`, колонка `LevelName` назначения. Подставляется, а не форматируется: предложение — поставочные данные, `format!` не берёт шаблон времени выполнения.
-        let sentence = self
-            .strings
-            .get(EXIT_LEVEL_QUESTION_KEY)
-            .replacen("%s", &destination, 1);
+        let sentence =
+            self.level
+                .strings
+                .get(EXIT_LEVEL_QUESTION_KEY)
+                .replacen("%s", &destination, 1);
         let Some(question) = crate::shell::question_box::QuestionBox::ask(
-            &self.assets,
-            &self.strings,
+            &self.level.assets,
+            &self.level.strings,
             sentence,
             (width, height),
         ) else {
             // Нет `QuestionBox.txt` — игрока не спросить, а того, кого не спросить, нельзя переводить на другую карту за спиной. Ход проходит, как раньше.
             eprintln!(
                 "kdr level {}: exit {slot} -> {destination:?}: no QuestionBox to ask with; ending the turn instead",
-                self.level_name
+                self.level.name
             );
             self.turn.ring.end_turn_current();
             return;
@@ -234,7 +235,7 @@ impl GameScene {
         }
         eprintln!(
             "kdr level {}: end turn: the party shares crossing point {slot} -> {destination:?}; asking",
-            self.level_name
+            self.level.name
         );
         self.questions.exit = Some(ExitQuestion { question, slot });
     }
@@ -351,7 +352,7 @@ impl GameScene {
             pending.answer = Some(said);
             eprintln!(
                 "kdr level {}: «Взять {} в команду?» -- {}",
-                self.level_name,
+                self.level.name,
                 pending.sys_id,
                 if said { "да" } else { "нет" }
             );
@@ -384,11 +385,11 @@ impl GameScene {
                 name
             }
         };
-        let text = str_res::format1(self.strings.get("if_can_dismiss"), &shown);
+        let text = str_res::format1(self.level.strings.get("if_can_dismiss"), &shown);
         let (width, height) = self.ui_canvas_i32();
         let Some(question) = crate::shell::question_box::QuestionBox::ask(
-            &self.assets,
-            &self.strings,
+            &self.level.assets,
+            &self.level.strings,
             text,
             (width, height),
         ) else {
@@ -518,7 +519,7 @@ impl GameScene {
             pending.answer = Some(said);
             eprintln!(
                 "kdr level {}: «отдать {} ({})?» -- {}",
-                self.level_name,
+                self.level.name,
                 pending.item,
                 pending.who,
                 if said { "да" } else { "нет" }
@@ -544,7 +545,7 @@ impl GameScene {
     /// Строит сцену НАЗНАЧЕНИЯ для выхода через `slot`; `None`, если уходить некуда (слот пуст,
     /// карта не поставлена, загрузка упала) — игрок остаётся, причина в stderr. Тонкая: правила
     /// слота — [`crate::logic::transitions::resolve_exit`]. При `ExitOutcome::Arrives` построение
-    /// `next` заимствует лишь `self.assets`/`self.level_name` (скопированы до отбрасывания `self`);
+    /// `next` заимствует лишь `self.level.assets`/`self.level.name` (скопированы до отбрасывания `self`);
     /// `SceneDriver::apply` (`skin_ui::scene`) бросает прежний `SceneNode`. `present` — ручной
     /// Present из [`SceneCtx`] (`skin_ui::window`): переход показывает ТОТ ЖЕ экран загрузки, что
     /// запуск; единственное место, где уровень грузится в обработчике события, а не из
@@ -556,32 +557,32 @@ impl GameScene {
         slot: u8,
         present: Option<&mut (dyn Presenter + '_)>,
     ) -> Option<GameScene> {
-        let table = match LevelTable::load(&self.assets) {
+        let table = match LevelTable::load(&self.level.assets) {
             Ok(table) => table,
             Err(error) => {
                 eprintln!(
                     "kdr level {}: exit {slot}: cannot read levels.txt: {error}",
-                    self.level_name
+                    self.level.name
                 );
                 return None;
             }
         };
-        let assets = self.assets.clone();
-        let outcome = resolve_exit(&table, &self.level_name, slot, |name| {
+        let assets = self.level.assets.clone();
+        let outcome = resolve_exit(&table, &self.level.name, slot, |name| {
             assets.has_level(name)
         });
         match outcome {
             ExitOutcome::NoExit => {
                 eprintln!(
                     "kdr level {}: exit {slot} leads nowhere; staying",
-                    self.level_name
+                    self.level.name
                 );
                 None
             }
             ExitOutcome::UnshippedDestination(destination) => {
                 eprintln!(
                     "kdr level {}: exit {slot} leads to {destination:?}, which ships no map; staying",
-                    self.level_name
+                    self.level.name
                 );
                 None
             }
@@ -589,7 +590,7 @@ impl GameScene {
                 destination,
                 crossing,
             } => {
-                let from = self.level_name.clone();
+                let from = self.level.name.clone();
                 // `on_leave_level(<from>[, <to>])` — ДО построения следующего уровня:
                 // `clear_nturns_a = on_leave_level(h_house) | … : reset(nturns)` должен сработать,
                 // пока кампания ещё на `h_house`; второй аргумент — НАЗНАЧЕНИЕ (`a_system.act:137`:
@@ -600,7 +601,7 @@ impl GameScene {
                 // сигнальный хвост: чужие акты (хвост стартовой сцены, отложенный `inc(nturns)`)
                 // переживают шов и доигрывают на новой карте; флеш всего мгновенного префикса
                 // схлопнул бы транзиент счётчика в кадр (регресс `ending_a_turn`).
-                let assets = std::rc::Rc::clone(&self.assets);
+                let assets = std::rc::Rc::clone(&self.level.assets);
                 crate::logic::pol::runtime::with(&assets, |campaign| {
                     campaign.leave_level_flushing_signal(&from, Some(&destination), self);
                 });
@@ -627,8 +628,8 @@ impl GameScene {
                 // Между сдачей и приёмником `self` тел не читает — бойцы сняты выше, в `carried_squad`. Уход с карты — событие 0 спавнера — пишет `saves\levels.dat` ([`crate::logic::levels_dat`]); снимок берётся ДО постройки назначения.
                 crate::logic::levels_dat::write_on_leave();
                 self.stow_entities_for_arrival();
-                let assets = self.assets.clone();
-                let system_config = self.system_config.clone();
+                let assets = self.level.assets.clone();
+                let system_config = self.level.system_config.clone();
                 let next = match crate::shell::loading_screen::with_loading_screen(
                     &assets,
                     &destination,
@@ -675,7 +676,7 @@ impl GameScene {
         self.input.pressed.clear();
         Some(SceneCmd::Switch(SceneNode::Canvas(Box::new(
             MenuScene::open(
-                self.assets.clone(),
+                self.level.assets.clone(),
                 form,
                 crate::core::config::registry_snapshot(),
             ),
@@ -704,18 +705,18 @@ impl GameScene {
         destination: &str,
         present: Option<&mut (dyn Presenter + '_)>,
     ) -> Option<GameScene> {
-        let from = self.level_name.clone();
-        if !self.assets.has_level(destination) {
+        let from = self.level.name.clone();
+        if !self.level.assets.has_level(destination) {
             eprintln!("kdr level {from}: level({destination}) -- that map is not shipped; staying");
             return None;
         }
         // `on_leave_level(<from>, <to>)` ДО построения следующего уровня, как в `arrive_through_exit` (триггер на него должен сработать, пока кампания ещё здесь). И здесь мгновенные акты сигнала ухода доигрываются сразу ([`crate::logic::pol::runtime::PolRuntime::leave_level_flushing_signal`]) — до объявления context назначением;
         // ⚠️ только сигнальный хвост, чужие акты доигрывают по кадру (разбор — у брата выше).
-        let assets = std::rc::Rc::clone(&self.assets);
+        let assets = std::rc::Rc::clone(&self.level.assets);
         crate::logic::pol::runtime::with(&assets, |campaign| {
             campaign.leave_level_flushing_signal(&from, Some(destination), self);
         });
-        let crossing = LevelTable::load(&self.assets)
+        let crossing = LevelTable::load(&self.level.assets)
             .ok()
             .and_then(|table| transitions::arrival(&table, destination, &from));
         let incoming = Incoming {
@@ -738,8 +739,8 @@ impl GameScene {
         // Реестр сдаётся в держатель перед постройкой сцены назначения — тот же протокол, что у [`Self::arrive_through_exit`]. Уход с карты пишет `saves\levels.dat` — `level(X)` второй носитель события 0 спавнера.
         crate::logic::levels_dat::write_on_leave();
         self.stow_entities_for_arrival();
-        let assets = self.assets.clone();
-        let system_config = self.system_config.clone();
+        let assets = self.level.assets.clone();
+        let system_config = self.level.system_config.clone();
         let next = match crate::shell::loading_screen::with_loading_screen(
             &assets,
             destination,

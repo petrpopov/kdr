@@ -25,7 +25,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: used lift {key:?} while it is moving -- the ride continues \
                  (UseActivity busy, UNRESOLVED hold)",
-                self.level_name
+                self.level.name
             );
             return (true, false);
         }
@@ -96,7 +96,7 @@ impl GameScene {
             if !riders.is_empty() {
                 eprintln!(
                     "kdr level {}: lift {key:?} carries {} rider(s) (z follows the platform)",
-                    self.level_name,
+                    self.level.name,
                     riders.len()
                 );
                 self.objects.lift_riders.push(LiftRide {
@@ -113,12 +113,12 @@ impl GameScene {
         eprintln!(
             "kdr level {}: used lift {key:?} -- platform {} (ride {ride:.3}s, {} platform \
              cell(s), sub_437920/sub_437A10)",
-            self.level_name,
+            self.level.name,
             if moving_up { "up" } else { "down" },
             platform.len(),
         );
         // `on_use(<объект>[, <кто>])` — тот же сигнал, что у дверей (`kind = 2`).
-        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
             campaign.object_used(name, Some(&actor));
         });
         self.note_trace(

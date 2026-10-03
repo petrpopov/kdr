@@ -9,7 +9,7 @@ impl GameScene {
         if self.player_input_locked() {
             eprintln!(
                 "kdr level {}: input locked -- take_from_corpse_shelf refused",
-                self.level_name
+                self.level.name
             );
             return false;
         }
@@ -37,7 +37,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: debug_open_screen(Trade) with no approached trader -- \
                      standing in the level's FIRST seated trader #{first} (capture seam only)",
-                    self.level_name
+                    self.level.name
                 );
                 self.open_trade_with(first);
                 return;
@@ -512,7 +512,7 @@ impl GameScene {
 
         // 4. subteam ↔ ai.txt.
         let mut diagnostics = BTreeSet::new();
-        let table = read_table_bytes(&self.assets, AI_TABLE_LOGICAL_PATH, &mut diagnostics)
+        let table = read_table_bytes(&self.level.assets, AI_TABLE_LOGICAL_PATH, &mut diagnostics)
             .and_then(|bytes| ai_table::AiTable::parse(&bytes).ok());
         if let Some(table) = table.as_ref() {
             for (number, entry) in

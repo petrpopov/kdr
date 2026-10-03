@@ -425,7 +425,7 @@ fn a_shipped_alarmist_forces_itself_into_shock() {
 fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
     let mut scene = real_h_house();
     assert!(
-        !scene.panic_table.is_empty(),
+        !scene.level.panic_table.is_empty(),
         "panic.txt must load, or every roll is a no-op"
     );
     let Some(body) = scene.body_numbers().find(|&body| {
@@ -453,7 +453,7 @@ fn a_panic_evaluation_writes_the_log_line_and_never_a_screen() {
         crate::logic::panic::PanicState::Berserk => crate::logic::panic::LOG_KEY_BERSERK,
         crate::logic::panic::PanicState::Normal => unreachable!("has_behaviour отсеял"),
     };
-    let want = crate::logic::str_res::format1(scene.strings.get(key), &name);
+    let want = crate::logic::str_res::format1(scene.level.strings.get(key), &name);
     assert!(
         scene.messages.lines.contains(&want),
         "строка не дошла до ленты сообщений: {:?}",
@@ -979,6 +979,7 @@ fn the_assault_stance_follows_health() {
 fn a_sweep_leg_bills_the_body_exactly_turn_costs_movement_points() {
     let mut scene = real_h_house();
     let unit_inv = scene
+        .level
         .unit_inv
         .expect("h_house must resolve unit_inv.txt, or there is no threshold to bill against");
     // `sub_5C3800`: вне боя не списывается ничего — гейт должен быть открыт, иначе тест ничего не увидит.

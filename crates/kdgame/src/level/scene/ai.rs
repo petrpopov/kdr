@@ -159,7 +159,7 @@ impl GameScene {
             else {
                 continue;
             };
-            let cost = Self::ai_pickup_cost(&cost_item, &self.item_tables);
+            let cost = Self::ai_pickup_cost(&cost_item, &self.level.item_tables);
             let mp = self
                 .try_body(body)
                 .and_then(|live| live.current_mp)
@@ -218,11 +218,11 @@ impl GameScene {
         let mut inventory = placement.inventory.clone();
         // `sub_5B7900` → `sub_5B77E0` → цикл с `sub_5B67D0`.
         if !ai_inv::switch_to_grenade(&mut inventory)
-            && !ai_inv::equip_best(&mut inventory, &self.item_tables, comparator)
+            && !ai_inv::equip_best(&mut inventory, &self.level.item_tables, comparator)
             && self.ai_pick_up_ground(body, GROUND_CLASS_WEAPON_OR_GRENADE, true)
         {
             loop {
-                if ai_inv::equip_best(&mut inventory, &self.item_tables, comparator)
+                if ai_inv::equip_best(&mut inventory, &self.level.item_tables, comparator)
                     || ai_inv::switch_to_grenade(&mut inventory)
                 {
                     break;
@@ -232,7 +232,8 @@ impl GameScene {
                 }
             }
             // `sub_5B4510` — оставить ≤2 стволов, лишние на землю рядом (тело функции `sub_53DD60`/`sub_546900` пишет их в мировой реестр по позиции тела).
-            let dropped = ai_inv::normalize_weapons(&mut inventory, &self.item_tables, comparator);
+            let dropped =
+                ai_inv::normalize_weapons(&mut inventory, &self.level.item_tables, comparator);
             if !dropped.is_empty() {
                 if let Some(at) = self.try_body(body).map(|placement| placement.position) {
                     for item in dropped {
@@ -315,7 +316,7 @@ impl GameScene {
         let Some(held) = placement
             .inventory
             .iter_group(crate::logic::death::Group::Hands)
-            .find_map(|(_slot, item)| item.grenade(&self.item_tables))
+            .find_map(|(_slot, item)| item.grenade(&self.level.item_tables))
         else {
             return false;
         };
@@ -356,12 +357,12 @@ impl GameScene {
         let here = [placement.position[0], placement.position[1]];
         let there = [victim.position[0], victim.position[1]];
         let distance = ai_node::plane_distance(here, there);
-        let fall_off_factor = self.unit_inv.as_ref().map_or(
+        let fall_off_factor = self.level.unit_inv.as_ref().map_or(
             crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
             |inv| inv.damage_fall_off_factor,
         );
         // `sub_516A10(я, 5)` — предмет в руках: ствол (класс 1) — K2/K3, граната (класс 4) — дальность броска (`0x5B34F4 subss` + `0x5B3509 cmovbe` — `max(throw-1.0, 1.0)`).
-        match Self::body_weapon(placement, &self.item_tables) {
+        match Self::body_weapon(placement, &self.level.item_tables) {
             // Класс 1 с ПУСТЫМ магазином: `sub_538050(в_руках) == 0 → return false` — «пустой магазин → 0».
             Some((_weapon, None)) => false,
             Some((weapon, Some(ammo))) => {
@@ -384,7 +385,7 @@ impl GameScene {
                     }
                 }
                 // K3: шанс попадания (в целых процентах, конус `sub_527930` включён) не ниже своего порога точности `ai[+420]`.
-                let Some(inv) = self.unit_inv.as_ref() else {
+                let Some(inv) = self.level.unit_inv.as_ref() else {
                     return false;
                 };
                 let inputs = ShotInputs {
@@ -413,8 +414,8 @@ impl GameScene {
             // Не ствол: граната в руках → класс 4; пустые руки/постороннее (`v11 == nullptr` и `sub_4FB390 ∉ {1,4}`) → `true`, мерить нечего.
             None => match Self::ai_assault_armament(
                 placement,
-                &self.item_tables,
-                self.unit_inv.as_ref(),
+                &self.level.item_tables,
+                self.level.unit_inv.as_ref(),
             ) {
                 AssaultArmament::Grenade { throw_distance } => {
                     distance <= (throw_distance - 1.0).max(1.0)
@@ -483,7 +484,7 @@ impl GameScene {
         };
         let armed = ai_inv::equip_best(
             &mut inventory,
-            &self.item_tables,
+            &self.level.item_tables,
             ai_inv::WeaponComparator::Assault,
         );
         // `sub_5B7900`: гранаты нет — гейт закрыт, руки не тронуты.
@@ -502,7 +503,7 @@ impl GameScene {
             };
             ai_inv::equip_best(
                 &mut inventory,
-                &self.item_tables,
+                &self.level.item_tables,
                 ai_inv::WeaponComparator::Assault,
             );
             if let Some(live) = self.try_body_mut(body) {
@@ -560,11 +561,11 @@ impl GameScene {
         let comparator = ai_node::HexComparator::new(
             [mover.position[0], mover.position[1]],
             [victim.position[0], victim.position[1]],
-            Self::ai_weapon_range(mover, &self.item_tables),
+            Self::ai_weapon_range(mover, &self.level.item_tables),
         )
         .with_armament(
-            Self::ai_assault_armament(mover, &self.item_tables, self.unit_inv.as_ref()),
-            self.unit_inv.map_or(
+            Self::ai_assault_armament(mover, &self.level.item_tables, self.level.unit_inv.as_ref()),
+            self.level.unit_inv.map_or(
                 crate::logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT,
                 |inv| inv.damage_fall_off_factor,
             ),
@@ -626,7 +627,7 @@ impl GameScene {
         let mut inventory = placement.inventory.clone();
         let dropped = ai_inv::normalize_weapons(
             &mut inventory,
-            &self.item_tables,
+            &self.level.item_tables,
             ai_inv::WeaponComparator::Patrol,
         );
         if !dropped.is_empty() {
@@ -704,7 +705,7 @@ impl GameScene {
         if !ai_inv::switch_to_grenade(&mut inventory) {
             let _ = ai_inv::equip_best(
                 &mut inventory,
-                &self.item_tables,
+                &self.level.item_tables,
                 ai_inv::WeaponComparator::Patrol,
             );
         }

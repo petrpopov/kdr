@@ -5,7 +5,7 @@ use crate::level::scene::*;
 impl GameScene {
     #[must_use]
     pub fn load_trace(&self) -> &LevelTrace {
-        &self.load_trace
+        &self.level.load_trace
     }
 
     #[must_use]
@@ -13,10 +13,10 @@ impl GameScene {
         &self.prepared
     }
 
-    /// Трасса геометрии уровня для игрового процесса ([`Self::world_trace`]) — для вызывающего, которому нужна ТА ЖЕ трасса, что у выбора курсором (на деле — корпусной тест, меряющий, как изменились ответы [`pick::pick_ray_world`]/[`vision::body_visible`] после замены прежних грубых приближений), без повторного [`gameplay_trace_geometry`]. Линия видимости имеет СВОЮ трассу — [`Self::vision_world_trace`].
+    /// Трасса геометрии уровня для игрового процесса ([`LevelData::world_trace`]) — для вызывающего, которому нужна ТА ЖЕ трасса, что у выбора курсором (на деле — корпусной тест, меряющий, как изменились ответы [`pick::pick_ray_world`]/[`vision::body_visible`] после замены прежних грубых приближений), без повторного [`gameplay_trace_geometry`]. Линия видимости имеет СВОЮ трассу — [`LevelData::vision_world_trace`].
     #[must_use]
     pub fn world_trace(&self) -> &WorldTrace {
-        &self.world_trace
+        &self.level.world_trace
     }
 
     #[must_use]
@@ -27,7 +27,7 @@ impl GameScene {
     /// Значение `-phase N`, с которым стартовала сцена, если есть. Читателей пока нет; зачем поле существует — в его собственной доке.
     #[must_use]
     pub fn campaign_phase(&self) -> Option<u32> {
-        self.campaign_phase
+        self.level.campaign_phase
     }
 
     /// Отряд игрока; чем «свежая» загрузка отличается от «прибытия» — в доке поля `squad` у [`GameScene`].

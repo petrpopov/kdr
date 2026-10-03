@@ -301,7 +301,7 @@ fn the_back_button_closes_the_menu_and_returns_to_the_level() {
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(!matches!(command, SceneCmd::Switch(_)));
     assert!(scene.shell.options.is_none(), "`back` closes the menu");
-    assert_eq!(scene.level_name, "h_house", "and stays on the level");
+    assert_eq!(scene.level.name, "h_house", "and stays on the level");
 }
 
 /// Тот же `back`, но как ведёт РУКА: курсор двигается между нажатием и отпусканием. [`click_interface`] выше ставит `cursor_screen` и шлёт два ребра кнопки без промежутка — жест, которого игрок сделать не может: реальная мышь всегда шлёт `CursorPosition` пару раз, пока кнопка зажата. Этот путь отдавал диалогу зашитое «кнопка поднята» (`OptionsScreenView::on_mouse_move(x, y)`), оно роняло нажатую кнопку в `Hover`, а `Hotspot::on_release` срабатывает только из `Pressed`: в шипнутой сборке в меню нельзя было кликнуть НИЧЕГО, а все тесты оставались зелёными.
@@ -352,7 +352,7 @@ fn the_ingame_menu_back_button_survives_a_pixel_of_tremor() {
         scene.shell.options.is_none(),
         "`back` closes the menu after a tremor"
     );
-    assert_eq!(scene.level_name, "h_house", "and stays on the level");
+    assert_eq!(scene.level.name, "h_house", "and stays on the level");
 }
 
 /// `M` → тянем слайдер → `back` → `M` снова показывает слайдер ТАМ, ГДЕ ЕГО ПОТЯНУЛИ: `sub_465160` строит дочерний диалог один раз («создать, если нужно»), `back` — `controller->slot1()`, который ставит `active := false` и ничего больше (ни `Apply`, ни `Revert`, `dirtyNew` остаётся). Порт ронял весь объект при закрытии, и каждая неприменённая правка, открытая вкладка и выбранный совет дня умирали вместе с ним.
@@ -464,7 +464,7 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
         "«нет» dismisses the question"
     );
     assert!(scene.shell.options.is_some(), "...and leaves the menu open");
-    assert_eq!(scene.level_name, "h_house");
+    assert_eq!(scene.level.name, "h_house");
 }
 
 /// `exit` (`+116`) спрашивает сначала. Три отдельные проверки: вопрос появляется, `no` возвращает игрока в меню с целым уровнем, `yes` уходит.
@@ -488,7 +488,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
         scene.shell.options.is_some(),
         "the menu is still underneath"
     );
-    assert_eq!(scene.level_name, "h_house");
+    assert_eq!(scene.level.name, "h_house");
 
     // 2. `no` снимает вопрос и возвращает мышь меню.
     let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
@@ -498,7 +498,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
         "`no` dismisses the question"
     );
     assert!(scene.shell.options.is_some(), "...and leaves the menu open");
-    assert_eq!(scene.level_name, "h_house", "the level was not left");
+    assert_eq!(scene.level.name, "h_house", "the level was not left");
 
     // 3. `yes` — единственное, что уходит с уровня вовсе.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
@@ -550,7 +550,7 @@ fn the_menu_question_answers_to_y_and_n() {
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(scene.questions.menu.is_none(), "`N` ≙ `+0x60 := 0`");
     assert!(scene.shell.options.is_some(), "...и меню осталось открытым");
-    assert_eq!(scene.level_name, "h_house");
+    assert_eq!(scene.level.name, "h_house");
 
     // 2. `Y` — то же, что клик по `yes`: `OptionsScreen+160 := 1`, уровень снесён.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
@@ -624,7 +624,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
     // Число выше заодно доказывает, что `mila_s` вообще загружен: гарнитуры, которой нет в `UiResources`, `UiBuilder::styled_text` записывает в `missing` и НИЧЕГО не рисует, так что незагруженный шрифт виден как ноль глифов, а не как странный текст. Зелёный: `65280` → `(0, 1, 0)`.
     assert_eq!(glyphs[0].color, [0.0, 1.0, 0.0, 1.0]);
     // Текст — первая запись шипнутого файла, а не заглушка.
-    let tips = crate::logic::tips::Tips::load(&scene.assets).expect("Tips.txt");
+    let tips = crate::logic::tips::Tips::load(&scene.level.assets).expect("Tips.txt");
     assert_eq!(tips.len(), 22);
     assert!(tips
         .get(0)

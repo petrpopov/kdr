@@ -9,9 +9,9 @@ impl GpuScene for GameScene {
         if let Some(error) = self.gpu_error.take() {
             self.input.captured = false;
             return SceneCmd::Switch(Self::diagnostic_node(
-                self.assets.clone(),
-                format!("level {:?} GPU error: {error}", self.level_name),
-                self.system_config.clone(),
+                self.level.assets.clone(),
+                format!("level {:?} GPU error: {error}", self.level.name),
+                self.level.system_config.clone(),
             ));
         }
         // ≙ ветка вложенного цикла `sub_46BCE0`: пока сюжетный ролик на экране, кадровая функция уровня не выполняется вовсе
@@ -403,7 +403,7 @@ impl GpuScene for GameScene {
                     if let Some(dik) = Self::say_closing_key(code) {
                         eprintln!(
                             "kdr level {}: реплика закрыта клавишей DIK {dik:#04x}",
-                            self.level_name
+                            self.level.name
                         );
                         self.close_say_window();
                         return SceneCmd::Redraw;
@@ -575,7 +575,7 @@ impl GpuScene for GameScene {
                         self.debug.possess_any = !self.debug.possess_any;
                         eprintln!(
                             "kdr level {}: possess_any = {}",
-                            self.level_name, self.debug.possess_any
+                            self.level.name, self.debug.possess_any
                         );
                     }
                     // `Y` — вид из глаз, и эта клавиша У ОРИГИНАЛА ЕСТЬ: `[ДИЗ 0x403435: cmp byte ptr [ebp-9], 0]` в хвосте кадра камеры (`sub_402CF0`),
@@ -590,11 +590,11 @@ impl GpuScene for GameScene {
                             match self.use_medikit(index) {
                                 Some(done) => eprintln!(
                                     "kdr level {}: body #{index} treated: +{}",
-                                    self.level_name, done.restored
+                                    self.level.name, done.restored
                                 ),
                                 None => eprintln!(
                                     "kdr level {}: body #{index} has no usable medikit",
-                                    self.level_name
+                                    self.level.name
                                 ),
                             }
                         }
@@ -616,7 +616,7 @@ impl GpuScene for GameScene {
                         let on = self.debug_god_squad_toggle();
                         eprintln!(
                             "kdr level {}: god (отряд) = {}",
-                            self.level_name,
+                            self.level.name,
                             if on {
                                 "ВКЛ -- урон пулями зажимается на 1 ОЗ"
                             } else {
@@ -632,7 +632,7 @@ impl GpuScene for GameScene {
                             eprintln!(
                                 "kdr level {}: здоровье отряда = {CHEAT_HP} у {touched} бойца(ов) \
                                  (до первой раненой отметки; мёртвые не тронуты)",
-                                self.level_name
+                                self.level.name
                             );
                         }
                     }
@@ -644,7 +644,7 @@ impl GpuScene for GameScene {
                             eprintln!(
                                 "kdr level {}: очки действия = {CHEAT_MP} у {touched} бойца(ов) \
                                  (до конца хода)",
-                                self.level_name
+                                self.level.name
                             );
                         }
                     }
@@ -1059,7 +1059,7 @@ impl GpuScene for GameScene {
 pub(in crate::level::scene) struct DiagnosticScene {
     pub(in crate::level::scene) assets: Rc<Assets>,
     pub(in crate::level::scene) message: String,
-    /// Настройки сессии, чтобы возврат в главное меню ([`MenuScene::open`]) их не терял ([`GameScene::system_config`]).
+    /// Настройки сессии, чтобы возврат в главное меню ([`MenuScene::open`]) их не терял ([`LevelData::system_config`]).
     pub(in crate::level::scene) system_config: SystemConfig,
 }
 

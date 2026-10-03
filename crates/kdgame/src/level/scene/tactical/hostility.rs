@@ -184,7 +184,7 @@ impl GameScene {
             .get(subject)
             .map(|faction| faction.name.as_str())
             .unwrap_or(subject);
-        let template = self.strings.get(word);
+        let template = self.level.strings.get(word);
         let line = crate::logic::str_res::format2(template, target_name, subject_name);
         self.post_message(line);
     }

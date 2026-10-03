@@ -1,0 +1,58 @@
+use crate::level::scene::*;
+
+/// Данные уровня: ресурсы, настройки, имя, фаза кампании, таблицы предметов, трассы и строки; после загрузки только читаются.
+pub(in crate::level::scene) struct LevelData {
+    pub(in crate::level::scene) assets: Rc<Assets>,
+    /// Настройки, с которыми загружена сцена: переиспользуются при переходе между уровнями и возврате в меню
+    /// (оригинал читает реестр настроек один раз за процесс).
+    pub(in crate::level::scene) system_config: SystemConfig,
+    pub(in crate::level::scene) name: String,
+    /// Статическая геометрия уровня как CPU-трейс ([`gameplay_trace_geometry`]), строится один раз при загрузке.
+    /// Служит выбору курсором и проверкам линии огня; видимость — отдельный трейс [`Self::vision_world_trace`].
+    /// НЕ делить с halo-геометрией [`GpuLevel`]: маски граней различаются.
+    pub(in crate::level::scene) world_trace: WorldTrace,
+    /// Трейс линии видимости ([`vision_trace_geometry`]): правило граней запроса видимости
+    /// (`[ДИЗ sub_581CA0]` маска `1`, `[ДИЗ sub_425B50]` — грань блокирует, если в её флагах нет бита 0)
+    /// оставляет верхние этажи и прозрачные грани, которые [`Self::world_trace`] отбрасывает.
+    pub(in crate::level::scene) vision_world_trace: WorldTrace,
+    /// Грани анимируемых деталей (двери) в сыром кадре, по [`WorldTrace`] на дроу; параллельно [`WorldObjects::anim_parts`].
+    /// Статичное октодерево оригинала двери не содержит (`[ДИЗ sub_427D40]`): их обходит объектный проход по живой матрице `+595`/`+611`.
+    pub(in crate::level::scene) door_vision: Box<[Box<[WorldTrace]>]>,
+    pub(in crate::level::scene) load_trace: LevelTrace,
+    /// `-phase N`: выбирает записи `Scripts/Spawn/<level>.txt` с этой фазой; `None` — флаг не задан (фаза 0).
+    pub(in crate::level::scene) campaign_phase: Option<u32>,
+    /// Почему [`GameScene::grid`] пуст (для отчёта `aim_camera_at_entry`).
+    pub(in crate::level::scene) grid_diagnostic: Option<String>,
+    /// Константы `Scripts/pol/unit_inv.txt`: смена походки заново оценивает гекс (`sub_583730` = формула `sub_57EA80`),
+    /// а `mp_per_hex` нужны их коэффициенты. `None`, когда у всех расстановок `movement` пуст.
+    pub(in crate::level::scene) unit_inv: Option<unit_inv::UnitInv>,
+    /// Таблицы предметов поставки на весь уровень; носимый предмет называет запись по `sys_name` (`crate::logic::carried`).
+    pub(in crate::level::scene) item_tables: ItemTables,
+    /// `Scripts/Logic/item_sets.txt` этого захода, на всю карту. Потребители: хранилище контейнера (`storage items(<набор>)`,
+    /// хвост [`GameScene::use_object_at_cursor`]) и имя предмета квеста `bring(...)` — это имя НАБОРА этого файла (все 28 живых `task : bring(...)`);
+    /// скан носительства разрешает его при каждом разговоре ([`crate::logic::bring::resolve_set_checks`]).
+    pub(in crate::level::scene) item_sets: ItemSets,
+    /// Кеш клипов от прохода расстановки (`PopulationAssembly::clip_caches`); читает только [`GameScene::reread_weapon_class`] (переразрешение пулов при смене класса оружия).
+    pub(in crate::level::scene) clip_caches: ClipCaches,
+    /// Пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`; читаются при загрузке населения.
+    pub(in crate::level::scene) level_thresholds: crate::logic::experience::LevelThresholds,
+    /// ≙ аргумент `Person::sub_449850` от `sub_548020`: `hold_model` предмета → индекс в
+    /// [`crate::level::gpu::PreparedLevel::character_kinds`], ключ — путь `.SKIN` в нижнем регистре
+    /// (как у [`resolve_character_kind`]).
+    /// ```text
+    /// 0x548098  push 0x305                    ; the ACTIVE item, whatever slot it sits in
+    /// 0x54809F  call 0x516a10
+    /// 0x548105  call 0x449850                 ; Person:: weapon class + MODEL NAME
+    /// ```
+    /// [ДИЗ] Проп — функция ПРЕДМЕТА, не слота (запись читается заново при каждой пересборке
+    /// частей). Заполняется только при ЗАГРУЗКЕ (таблицы предметов, материалы `units.shader` и виды
+    /// не переживают `load_population`; вид нельзя добавить в [`crate::level::gpu::PreparedLevel`]
+    /// после сборки): покрывает любую модель, с которой спавнилось тело (и перенесённый предмет),
+    /// но не принесённую никем. [ВЫВОД ПОРТА] Нет модели без `hold_model` (броня, патроны, ключи,
+    /// деньги) или с неразрешённым `.SKIN`: рука пуста (пустая ветка `sub_548020`).
+    pub(in crate::level::scene) prop_kinds: BTreeMap<String, usize>,
+    /// `Scripts/Logic/panic.txt`: распределение «мораль → состояние» для каждого броска паники ([`crate::logic::panic`]); пустая таблица — все спокойны.
+    pub(in crate::level::scene) panic_table: panic::PanicTable,
+    /// `Scripts/Logic/str_res.txt` — текст за каждым ключом движка; пусто при нечитаемой таблице: сообщение для неизвестного ключа пустое, как у `sub_5230E0`.
+    pub(in crate::level::scene) strings: crate::logic::str_res::StringTable,
+}

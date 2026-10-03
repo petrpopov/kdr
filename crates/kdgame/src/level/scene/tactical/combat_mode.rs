@@ -100,7 +100,7 @@ impl GameScene {
         };
         eprintln!(
             "kdr level {}: COMBAT MODE {} -- {} ({} bodies on the level)",
-            self.level_name,
+            self.level.name,
             if self.combat_mode.current {
                 "ON"
             } else {

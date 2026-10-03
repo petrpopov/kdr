@@ -19,7 +19,7 @@ fn the_number_row_only_selects_squad_members_with_or_without_shift() {
         matches!(bare, SceneCmd::Redraw),
         "a bare `1` is the original's squad selection and must not leave the level"
     );
-    assert_eq!(scene.level_name, "h_house");
+    assert_eq!(scene.level.name, "h_house");
     assert!(
         scene.selected().is_some(),
         "a bare `1` selects squad slot 1"
@@ -34,7 +34,7 @@ fn the_number_row_only_selects_squad_members_with_or_without_shift() {
         "`Shift`+`1` must select too -- this port's own `exit_N` shortcut is gone"
     );
     assert_eq!(
-        scene.level_name, "h_house",
+        scene.level.name, "h_house",
         "`Shift`+`1` must not leave the level"
     );
 }

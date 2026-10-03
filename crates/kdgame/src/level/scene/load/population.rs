@@ -15,7 +15,7 @@ pub(in crate::level::scene) struct PopulationAssembly {
     pub(in crate::level::scene) preassigned: BTreeMap<usize, usize>,
     /// Каждое расставленное тело, сведённое к `hex`/`team`/`section` ([`GameScene::bodies`]).
     pub(in crate::level::scene) placements: Vec<PopulationPlacement>,
-    /// Кеш клипов прохода: сцена продлевает им свой ([`GameScene::clip_caches`]), чтобы смена класса оружия (`GameScene::reread_weapon_class`) не перечитывала `.SKEL` с диска.
+    /// Кеш клипов прохода: сцена продлевает им свой ([`LevelData::clip_caches`]), чтобы смена класса оружия (`GameScene::reread_weapon_class`) не перечитывала `.SKEL` с диска.
     pub(in crate::level::scene) clip_caches: ClipCaches,
     /// ⛔ `placements` и `characters` — РАЗНЫЕ нумерации: для индекса из [`Self::placements`] здесь индекс в [`Self::characters`] (`None` — тело не рисуется). Заполняется тем же циклом.
     /// Замер (`h_house` → `china_town`, конец хода): `placements=71`, `characters=68` — три торговца (`toru`, `samlee`, `doshi`) не рисуются, отрядный боец стоит в `placements[70]` и `characters[67]`:
@@ -28,16 +28,16 @@ pub(in crate::level::scene) struct PopulationAssembly {
     pub(in crate::level::scene) stance_pools: Vec<Option<BodyPools>>,
     /// Таблицы предметов этой загрузки, которыми владеет сцена: носимый предмет хранит `sys_name` ([`crate::logic::carried`]), его разрешение нужно живыми на весь уровень.
     pub(in crate::level::scene) item_tables: ItemTables,
-    /// `item_sets.txt` этого захода рядом с [`Self::item_tables`]: контейнер резолвится через него после загрузки ([`Self::use_object_at_cursor`]), скан bring-квеста — по имени набора (`crate::logic::bring::resolve_set_checks`).
+    /// `item_sets.txt` этого захода рядом с [`LevelData::item_tables`]: контейнер резолвится через него после загрузки ([`Self::use_object_at_cursor`]), скан bring-квеста — по имени набора (`crate::logic::bring::resolve_set_checks`).
     pub(in crate::level::scene) item_sets: ItemSets,
     /// Пороги уровней (`Scripts/Logic/levelups.txt`), с которыми созданы компоненты опыта расстановки; сцена держит их для начислений.
     pub(in crate::level::scene) level_thresholds: crate::logic::experience::LevelThresholds,
-    /// Каждый `hold_model`, разрешённый в рисуемый вид, по нижнерегистровому логическому пути `.SKIN` ([`GameScene::prop_kinds`]).
+    /// Каждый `hold_model`, разрешённый в рисуемый вид, по нижнерегистровому логическому пути `.SKIN` ([`LevelData::prop_kinds`]).
     /// На уровень, а не на тело: одинаковое оружие у двух тел — ОДИН вид (кеш `resolve_character_kind`), а копия на тело не отвечала бы за перенесённый предмет.
     pub(in crate::level::scene) prop_kinds: BTreeMap<String, usize>,
     /// `alignment.txt`: ИИ спрашивает его каждый кадр каждого хода компьютера ([`GameScene::alignment`]).
     pub(in crate::level::scene) alignment: alignment::Alignment,
-    /// `panic.txt` ([`GameScene::panic_table`]).
+    /// `panic.txt` ([`LevelData::panic_table`]).
     pub(in crate::level::scene) panic_table: panic::PanicTable,
     /// Ассортимент каждого посаженного торговца — бросок [`crate::logic::trade::assortment`] из [`populate_into_with_difficulty`], ключ — индексы [`Self::placements`]
     /// (перекладывается, когда приехавший отряд фильтрует/переупорядочивает население; см. [`load_population`]).
@@ -1345,7 +1345,7 @@ pub(in crate::level::scene) fn load_population(
                     diagnostics,
                 )
             });
-        // То же разрешение по каждому носимому предмету: проп следует за АКТИВНЫМ предметом в рантайме (`GraphHuman` слот 9 читает `sub_516A10(inv, 0x305)`, не слот 3 — [`GameScene::prop_kinds`]).
+        // То же разрешение по каждому носимому предмету: проп следует за АКТИВНЫМ предметом в рантайме (`GraphHuman` слот 9 читает `sub_516A10(inv, 0x305)`, не слот 3 — [`LevelData::prop_kinds`]).
         // `.SKIN` стоит держать только для рукодержимых классов: whitelist группы 3 `sub_52D0E0` — ровно то, из чего предмет может быть активным и нарисованным.
         // Карта ключуется МОДЕЛЬЮ на весь уровень: что тело несёт, решает лишь, какие модели загрузятся, а не кто их рисует; ключ по слоту протухал, как только предмет переезжал.
         let carried_props: Vec<(String, crate::logic::items::ItemKind)> = placements

@@ -27,7 +27,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{target} at hex {target_hex} is unreachable from hex \
                  {actor_hex} -- sub_52CBC0 refuses, gf_out_of_rng",
-                self.level_name
+                self.level.name
             );
             self.post_str_res("gf_out_of_rng");
             return true;
@@ -59,7 +59,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{actor} walks {} hexes to body #{target} (hex {target_hex}) -- \
              on_talk fires on arrival (sub_56AE20 -> sub_56FD70 -> Accept)",
-            self.level_name,
+            self.level.name,
             route.len()
         );
         self.approaches.use_ = Some(pending);
@@ -135,7 +135,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{} stopped at hex {reached}, not adjacent to body #{} -- \
                  no talk, no TradeScreen (sub_570460: the wave distance to the target is not 1)",
-                self.level_name, pending.actor, pending.target
+                self.level.name, pending.actor, pending.target
             );
             return;
         }
@@ -146,7 +146,7 @@ impl GameScene {
         else {
             return;
         };
-        let assets = std::rc::Rc::clone(&self.assets);
+        let assets = std::rc::Rc::clone(&self.level.assets);
         // Флаг Finder-акта уходит в разговор (образ подписчика BringSignal, который в обходе `on_talk` стоит раньше remind-подписчика: `sub_629260` → `sub_625B20`).
         let chatter_allowed = crate::logic::pol::runtime::with(&assets, |campaign| {
             campaign.talk(&target_name, &mut |item| {
@@ -176,7 +176,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: TradeScreen отложен до конца разговора -- очередь скриптовых \
                  актов не пуста (sub_5C2060, шаг 2 sub_572110, п.27)",
-                self.level_name
+                self.level.name
             );
             self.trade.pending = Some(pending.target);
             return;
@@ -198,7 +198,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: TradeScreen отложен до конца разговора -- bring-заявка этого \
                  разговора задаст вопрос (KDR-136/баг26, шаг 2 sub_572110)",
-                self.level_name
+                self.level.name
             );
             self.trade.pending = Some(pending.target);
             return;

@@ -73,7 +73,7 @@ impl GameScene {
             if !item.matches_class(carried::class::WEAPON) {
                 continue;
             }
-            let Some(weapon) = item.weapon(&self.item_tables) else {
+            let Some(weapon) = item.weapon(&self.level.item_tables) else {
                 continue;
             };
             let Some(voice) = sound::weapon_voice(weapon.caliber) else {

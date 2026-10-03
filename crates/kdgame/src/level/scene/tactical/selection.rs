@@ -63,7 +63,7 @@ impl GameScene {
             if self.debug.refused_selection_diagnostics.insert(index) {
                 eprintln!(
                     "kdr level {}: cannot select body #{index} sys_name={sys_name:?}: it is dead",
-                    self.level_name
+                    self.level.name
                 );
             }
             return false;
@@ -79,7 +79,7 @@ impl GameScene {
                     "kdr level {}: cannot select body #{index} sys_name={sys_name:?} (team \
                      {team:?}); pass -possess-any or press KeyP to enable the M5.4 debug \
                      possession mode",
-                    self.level_name
+                    self.level.name
                 );
             }
             return false;
@@ -142,7 +142,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: selected body #{index} sys_name={:?} record={} team={:?} hex={} \
              pos=({:.3}, {:.3}, {:.3}) nearest_neighbor={neighbor} movement=[{movement}] sees=[{sees}]",
-            self.level_name,
+            self.level.name,
             placement.sys_name,
             placement.record,
             placement.team,
@@ -196,14 +196,14 @@ impl GameScene {
     /// Снимает [`Self::selected`], если что-то выбрано; единственный вызывающий — `Escape` в `Self::on_event`. НЕ зовётся кликом по самому выбранному: ветка [`CursorManager::Null`] в [`Self::handle_tactical_click`] пуста нарочно, не `self.deselect()` — бриф описывает только «target == selected → idx 0 (Null)», no-op менеджер курсора, без поведения «клик снимает выделение» где-либо в цепочке оригинала.
     pub(in crate::level::scene) fn deselect(&mut self) {
         if self.selected.take().is_some() {
-            eprintln!("kdr level {}: selection cleared", self.level_name);
+            eprintln!("kdr level {}: selection cleared", self.level.name);
         }
     }
 
     /// `Shift+1..8`: выбирает слот отряда `slot` (с 1) — что такое «слот», в доке [`Self::squad_member_index`]. Повторное нажатие того же слота подряд центрирует камеру на нём вместо повторного выбора, как у оригинала: «цифры 1..8 — i-й слот отряда, причём повторное нажатие по уже выделенному центрирует камеру».
     pub(in crate::level::scene) fn select_squad_slot(&mut self, slot: usize) {
         let Some(index) = self.squad_member_index(slot) else {
-            eprintln!("kdr level {}: squad slot {slot} is empty", self.level_name);
+            eprintln!("kdr level {}: squad slot {slot} is empty", self.level.name);
             return;
         };
         if self.selected == Some(index) {

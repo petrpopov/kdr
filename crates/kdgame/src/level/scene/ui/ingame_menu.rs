@@ -23,7 +23,7 @@ impl GameScene {
             None => {
                 let config = crate::core::config::registry_snapshot();
                 let Some(view) =
-                    OptionsScreenView::open(&self.assets, OptionsMode::InGame, &config)
+                    OptionsScreenView::open(&self.level.assets, OptionsMode::InGame, &config)
                 else {
                     // Диагностика загрузчика ресурса — только stderr.
                     self.tech_note("экран настроек не загружен");
@@ -47,7 +47,7 @@ impl GameScene {
         if let Some(hud) = self.ui.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, true);
         }
-        eprintln!("kdr level {}: in-game menu opened", self.level_name);
+        eprintln!("kdr level {}: in-game menu opened", self.level.name);
     }
 
     /// ≙ хвост `FormMgr::pump`, снимающий оверлей, плюс `GameForm::on_enter` (`sub_56F9F0`), чьё первое действие — `sub_466610(gs, 8, 0)`.
@@ -67,12 +67,13 @@ impl GameScene {
         use crate::shell::options_screen::{OptionsMode, OptionsScreenView};
         let config = crate::core::config::registry_snapshot();
         self.shell.parked_options = None;
-        let Some(mut view) = OptionsScreenView::open(&self.assets, OptionsMode::LoadOnly, &config)
+        let Some(mut view) =
+            OptionsScreenView::open(&self.level.assets, OptionsMode::LoadOnly, &config)
         else {
             // Экран не собрался (нет `OptionsScreen.txt`): флаг всё равно поднят, уровень замер; окно нечем показать — то же «честное обеднение», что у [`Self::open_ingame_menu`].
             eprintln!(
                 "kdr level {}: game over -- OptionsScreen.txt не собрался, окно режима 2 нечем показать",
-                self.level_name
+                self.level.name
             );
             return;
         };
@@ -96,7 +97,7 @@ impl GameScene {
         self.input.captured = false;
         self.input.pressed.clear();
         SceneCmd::Switch(SceneNode::Canvas(Box::new(MenuScene::open(
-            self.assets.clone(),
+            self.level.assets.clone(),
             "MainMenu",
             crate::core::config::registry_snapshot(),
         ))))
@@ -110,8 +111,8 @@ impl GameScene {
     ) {
         let (width, height) = self.ui_canvas_i32();
         self.questions.menu = crate::shell::question_box::QuestionBox::open(
-            &self.assets,
-            &self.strings,
+            &self.level.assets,
+            &self.level.strings,
             key,
             (width, height),
         )
@@ -133,7 +134,7 @@ impl GameScene {
 
     /// Перечитать строки слотов в ОТКРЫТУЮ панель сейвов. Меню закрыто (`options` нет) — делать нечего: перечитывание случится при открытии.
     pub(in crate::level::scene) fn refresh_save_slots(&mut self) {
-        let rows = crate::logic::saves::slot_rows(&self.shell.saves_dir, &self.assets);
+        let rows = crate::logic::saves::slot_rows(&self.shell.saves_dir, &self.level.assets);
         if let Some(view) = self.shell.options.as_mut() {
             view.refresh_save_slots(rows.to_vec());
         }
@@ -147,7 +148,7 @@ impl GameScene {
                 match crate::logic::saves::save_to_file(path, &data) {
                     Ok(()) => {
                         // `str_res` здесь недоступен (метод trait-impl ScriptWorld): читается та же таблица напрямую.
-                        let line = self.strings.get("mm_gamesaved").to_owned();
+                        let line = self.level.strings.get("mm_gamesaved").to_owned();
                         self.post_message(if line.is_empty() {
                             String::from("Игра сохранена.")
                         } else {
@@ -178,10 +179,10 @@ impl GameScene {
                 self.input.captured = false;
                 self.input.pressed.clear();
                 SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
-                    self.assets.clone(),
+                    self.level.assets.clone(),
                     data,
                     DebugOptions::default(),
-                    self.system_config.clone(),
+                    self.level.system_config.clone(),
                 ))
             }
             Err(error) => {
@@ -208,10 +209,10 @@ impl GameScene {
                 self.input.captured = false;
                 self.input.pressed.clear();
                 SceneCmd::Switch(crate::shell::loading_screen::LoadingScene::saved_node(
-                    self.assets.clone(),
+                    self.level.assets.clone(),
                     data,
                     DebugOptions::default(),
-                    self.system_config.clone(),
+                    self.level.system_config.clone(),
                 ))
             }
             Err(error) => {

@@ -11,7 +11,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: tactical click REFUSED: player_input_locked \
                  (activity_in_flight={}, player_side_has_the_turn={})",
-                self.level_name,
+                self.level.name,
                 self.activity_in_flight(),
                 self.player_side_has_the_turn()
             );
@@ -25,7 +25,7 @@ impl GameScene {
         // Диагностика «молчаливых выходов» (баг lift): что кадровая цепочка выбрала на клик.
         eprintln!(
             "kdr level {}: tactical click: manager={:?} pick={:?} selected={:?}",
-            self.level_name, self.cursor.manager, self.cursor.pick, self.selected
+            self.level.name, self.cursor.manager, self.cursor.pick, self.selected
         );
         match self.cursor.manager {
             CursorManager::Menu | CursorManager::Null => {}
@@ -95,7 +95,7 @@ impl GameScene {
                 // Менеджер `sub_561A90`. `sub_56ED30` этот индекс не отдаёт никогда (см. док модуля), так что попадание сюда — дефект цепочки, не клика.
                 eprintln!(
                     "kdr level {}: DebugCursorMgr resolved -- the selector cannot produce it",
-                    self.level_name
+                    self.level.name
                 );
             }
         }
@@ -123,7 +123,7 @@ impl GameScene {
             return;
         }
         let wanted = crate::logic::facing::facing_from_heading(delta);
-        let Some(unit_inv) = self.unit_inv else {
+        let Some(unit_inv) = self.level.unit_inv else {
             return;
         };
         // Нет `unit_inv.txt` — нет порога и цены: разворот молча бесплатен, как в [`Self::queue_rotation`].
@@ -135,7 +135,7 @@ impl GameScene {
                 .current_mp
                 .is_none_or(|mp| i64::from(mp) >= i64::from(mp_reserve));
             if !affordable {
-                let message = self.strings.get("gf_no_mps").to_owned();
+                let message = self.level.strings.get("gf_no_mps").to_owned();
                 self.post_message(&message);
                 return;
             }
@@ -153,7 +153,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: move order REFUSED: player_input_locked (activity_in_flight={}, \
                  player_side_has_the_turn={})",
-                self.level_name,
+                self.level.name,
                 self.activity_in_flight(),
                 self.player_side_has_the_turn()
             );
@@ -162,14 +162,14 @@ impl GameScene {
         let Some(index) = self.selected else {
             eprintln!(
                 "kdr level {}: move order REFUSED: nothing is selected",
-                self.level_name
+                self.level.name
             );
             return;
         };
         let Some(sealed) = self.sealed_grid.as_ref() else {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
-                self.level_name
+                self.level.name
             );
             return;
         };
@@ -189,14 +189,14 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: cursor pick is not a hex \
                  ({:?})",
-                self.level_name, self.cursor.pick
+                self.level.name, self.cursor.pick
             );
             return;
         };
         let Some(placement) = self.try_body(index) else {
             eprintln!(
                 "kdr level {}: move order REFUSED: selected body #{index} is not on the map",
-                self.level_name
+                self.level.name
             );
             return;
         };
@@ -205,7 +205,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: cursor is on its own hex \
                  {start_hex}",
-                self.level_name
+                self.level.name
             );
             return;
         }
@@ -215,7 +215,7 @@ impl GameScene {
         let Some(path) = field.path_to(sealed, target_hex) else {
             eprintln!(
                 "kdr level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
-                self.level_name
+                self.level.name
             );
             return;
         };
@@ -223,7 +223,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: the wave returned an empty \
                  route to hex {target_hex}",
-                self.level_name
+                self.level.name
             );
             return;
         }
@@ -231,7 +231,7 @@ impl GameScene {
         let path = self.cut_path_at_swept_blockade(index, path);
         eprintln!(
             "kdr level {}: move order ACCEPTED for body #{index}: {} hexes, {} -> {target_hex}",
-            self.level_name,
+            self.level.name,
             path.len(),
             start_hex
         );
@@ -350,7 +350,7 @@ impl GameScene {
         if let Some(passenger) = aboard {
             self.dispatch_entity_event(passenger, EntityEvent::ENTRY_FAILED, EventArg::None);
         }
-        let line = self.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+        let line = self.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
         self.post_message(line);
     }
 }

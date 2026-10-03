@@ -17,7 +17,7 @@ impl GameScene {
         let Some(record) = placement
             .inventory
             .slot(slot)
-            .and_then(|item| item.equipment(&self.item_tables))
+            .and_then(|item| item.equipment(&self.level.item_tables))
         else {
             return no_medikit;
         };
@@ -78,7 +78,7 @@ impl GameScene {
             } => (slot, effect, charge, price),
             TreatmentVerdict::NoMedikit => return None,
             TreatmentVerdict::OutOfMovePoints => {
-                self.post_message(self.strings.get("aiu_no_mps_for_treat").to_owned());
+                self.post_message(self.level.strings.get("aiu_no_mps_for_treat").to_owned());
                 return None;
             }
         };
@@ -116,7 +116,7 @@ impl GameScene {
 
     /// ≙ `sub_529C10` — «пациенту стало лучше»: сообщение `aiu_got_health` и эффект `hit_medikit` в точке пациента (слои 31/33 живут в наборе GROUND, точка сажается на землю под ним — `sub_547070`). Общий хвост лечения: им пользуются аптечка ([`Self::use_medikit`]) и регенерация импланта в начале хода тела (конец `sub_530710`) — у оригинала ОДНА функция.
     pub(in crate::level::scene) fn announce_healing(&mut self, at: [f32; 3]) {
-        self.post_message(self.strings.get("aiu_got_health").to_owned());
+        self.post_message(self.level.strings.get("aiu_got_health").to_owned());
         // Хит-тханк (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка сажается на землю под пациентом. `sub_547070` передаёт позицию пациента и как `to`, и как `from` ([ДИЗ] `0x5470EB..0x5470ED` — три push одного адреса): направление вырождено, декаль MarkEffect живёт на посадочной z + 0.1 ([`effects::MARK_GROUND_LIFT`]).
         let ground = self.ground_z_at(at);
         let clock = self.clock_seconds;
@@ -144,7 +144,7 @@ impl GameScene {
         let weapon_slot = Self::active_item_slot_of(placement, carried::class::WEAPON);
         // Причина отказа названа, а не спрятана в общий текст: «трофейный ствол с ЧУЖИМ пустым журналом — E молчит, игрок не знает, что сначала нужна разрядка» сидел в безымянном `false` (`sub_566AD0` кода отказа не даёт, вопрос лишь гасит кнопку; [`carried::ReloadBlocker`] — порт-словарь его вопросов).
         let blocker = weapon_slot.and_then(|slot| {
-            carried::reload_blocker(&placement.inventory, &self.item_tables, slot)
+            carried::reload_blocker(&placement.inventory, &self.level.item_tables, slot)
         });
         if let Some(blocker) = blocker {
             let hint = match &blocker {
@@ -155,27 +155,27 @@ impl GameScene {
             };
             eprintln!(
                 "kdr level {}: body #{index} cannot reload: {blocker:?}{hint} -- sub_566AD0",
-                self.level_name
+                self.level.name
             );
             return None;
         }
         let weapon_slot = weapon_slot?;
         // Предикат уже установил, что слот держит оружие, строку которого несёт таблица, поэтому поиск не провалится: он здесь за ценой, не за проверкой.
-        let (weapon, _ammo) = Self::body_weapon(placement, &self.item_tables)?;
+        let (weapon, _ammo) = Self::body_weapon(placement, &self.level.item_tables)?;
         let cost = weapon.mp_to_reload;
         let balance = placement.current_mp.unwrap_or(0);
         if !carried::reload_affordable(balance, cost, self.combat_mode.current) {
             eprintln!(
                 "kdr level {}: body #{index} cannot afford a reload (needs {cost} MP, has \
                  {balance}) -- aui_no_movepnts",
-                self.level_name
+                self.level.name
             );
             return None;
         }
         // Заимствование по частям: телу правится инвентарь, таблицы предметов читаются рядом.
         let Self {
             entities,
-            item_tables,
+            level: LevelData { item_tables, .. },
             ..
         } = self;
         let placement = Self::body_of_mut(entities, index)?;
@@ -185,7 +185,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{index} reloaded {} {} -> {} (capacity), {cost} MP, drawn from \
              {:?}, emptied {:?}",
-            self.level_name, done.ammo, done.before, done.after, done.drawn_from, done.emptied
+            self.level.name, done.ammo, done.before, done.after, done.drawn_from, done.emptied
         );
         // Телеметрия headless-прогона: сценарий закрепляет перезарядку настоящим путём ввода (`press E` → `HudAction::Reload` → сюда).
         self.note_trace(
@@ -217,7 +217,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: unload refused -- the drag cursor is not empty (sub_5B2CF0's \
                  kind==0 gate)",
-                self.level_name
+                self.level.name
             );
             return None;
         }
@@ -243,7 +243,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: unload refused -- body #{index}'s weapon carries a magazine with \
                  no tracked count (can_reload's port-decision paragraph)",
-                self.level_name
+                self.level.name
             );
             return None;
         };
@@ -252,9 +252,9 @@ impl GameScene {
             ammo: ammo.clone(),
             count: Some(rounds),
         };
-        let footprint =
-            crate::logic::slots::footprint(&carried_item, &self.item_tables).unwrap_or((1, 1));
-        let icon = crate::logic::slot_view::icon_path(&carried_item, &self.item_tables)
+        let footprint = crate::logic::slots::footprint(&carried_item, &self.level.item_tables)
+            .unwrap_or((1, 1));
+        let icon = crate::logic::slot_view::icon_path(&carried_item, &self.level.item_tables)
             .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned());
         // `ammo: None, rounds: None` — пустой слот журнала; оригинал хранит журнал ПРЕДМЕТОМ в слоте оружия (`sub_53BCF0(оружие, 0)`), порт — парой на стволе.
         let placement = self.try_body_mut(index)?;
@@ -278,7 +278,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{index} unloaded {rounds} x {ammo} onto the cursor \
              (sub_5B2CF0: magazine -> cursor, no MP cost)",
-            self.level_name
+            self.level.name
         );
         Some(WeaponUnload {
             ammo,
@@ -316,10 +316,10 @@ impl GameScene {
         let Some((entry, item)) = self.ground_entries_under(placement).into_iter().next() else {
             return PickUp::Nothing;
         };
-        let Some(facts) = crate::logic::slots::facts_for(&item, &self.item_tables) else {
+        let Some(facts) = crate::logic::slots::facts_for(&item, &self.level.item_tables) else {
             eprintln!(
                 "kdr level {}: body #{index} cannot weigh {item:?} -- no item-table record",
-                self.level_name
+                self.level.name
             );
             return PickUp::Nothing;
         };
@@ -343,7 +343,7 @@ impl GameScene {
             let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
             eprintln!(
                 "kdr level {}: body #{index} refuses {item:?} -- {refusal:?} ({key}) -- sub_527F80",
-                self.level_name
+                self.level.name
             );
             return PickUp::Refused { refusal, key };
         }
@@ -365,7 +365,7 @@ impl GameScene {
             Err(full) => {
                 eprintln!(
                     "kdr level {}: body #{index} has nowhere to put {item:?}: {full}",
-                    self.level_name
+                    self.level.name
                 );
                 return PickUp::Nothing;
             }
@@ -374,7 +374,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{index} picked up {item:?} into slot {slot} for {cost} MP \
              (weight {:.2} kg) -- sub_5275C0",
-            self.level_name, facts.weight
+            self.level.name, facts.weight
         );
         PickUp::Taken { slot, cost }
     }

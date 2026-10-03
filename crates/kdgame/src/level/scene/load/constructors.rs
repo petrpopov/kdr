@@ -93,7 +93,7 @@ impl GameScene {
     }
 
     /// Читает байты `level_name` из `assets` и грузит как назначение настоящего перехода (`Self::go_through_exit`, ветка `ExitOutcome::Arrives`): единственный вызывающий, строящий [`Incoming`], а значит единственный путь,
-    /// где [`Self::squad`] переезжает без изменений. `system_config` — всегда [`GameScene::system_config`] СТАРОЙ сцены: переход посреди сессии использует настройки, с которыми она стартовала, а не перечитывает `system.cfg`.
+    /// где [`Self::squad`] переезжает без изменений. `system_config` — всегда [`LevelData::system_config`] СТАРОЙ сцены: переход посреди сессии использует настройки, с которыми она стартовала, а не перечитывает `system.cfg`.
     /// `progress` — приёмник загрузочной полосы; на этом пути он живой: `on_event` отдаёт [`Self::go_through_exit`] свой `SceneCtx::present`, тот заворачивает вызов в [`crate::shell::loading_screen::with_loading_screen`], переход показывает тот же экран, что запуск.
     pub(in crate::level::scene) fn load_arriving(
         assets: Rc<Assets>,
@@ -125,7 +125,7 @@ impl GameScene {
     /// [`Self::load_debug`] ([`DebugOptions::give`]). `system_config` — настройки, по которым
     /// загрузка разрешает поля, зависящие от реестра (лайтмапы, скрытое движение, `anispeed`,
     /// `game.type`, `game.environment`, скорость камеры, флаги меток); передаётся вызывающим: игра
-    /// читает `system.cfg` один раз ([`GameScene::system_config`], `crate::shell::app::run`), у
+    /// читает `system.cfg` один раз ([`LevelData::system_config`], `crate::shell::app::run`), у
     /// тестов — [`SystemConfig::default`] (`sub_4908A0`). `progress` — загрузочная полоса
     /// ([`LoadProgressSink`], числа `Scripts/loadprogress.txt` — [`super::load_progress`]).
     /// # ⚠️ Порядок эмиссий НЕ совпадает с порядком оригинала
@@ -760,7 +760,7 @@ impl GameScene {
         let world_trace = gameplay_trace_geometry(&assembly.prepared);
         // Строится тут же и тогда же, чисто CPU, из того же `assembly.prepared`, до переноса в `Self::prepared`.
         let camera_trace = camera_clearance_geometry(&assembly.prepared);
-        // Собственный трейс запроса видимости: тот же момент и источник, своя маска (`vision_trace_geometry`). Дверные дроу из него уходят: живую половину несёт [`Self::door_vision`].
+        // Собственный трейс запроса видимости: тот же момент и источник, своя маска (`vision_trace_geometry`). Дверные дроу из него уходят: живую половину несёт [`LevelData::door_vision`].
         let vision_world_trace = vision_trace_geometry(&assembly.prepared, &anim_skip_draws);
         eprintln!(
             "kdr level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
@@ -790,13 +790,26 @@ impl GameScene {
             &mut ui_resources,
         );
         let mut scene = Self {
-            assets,
-            system_config: system_config.clone(),
-            level_name: level_name.to_owned(),
+            level: LevelData {
+                assets,
+                system_config: system_config.clone(),
+                name: level_name.to_owned(),
+                world_trace,
+                vision_world_trace,
+                door_vision,
+                load_trace: load_trace.clone(),
+                campaign_phase: phase,
+                grid_diagnostic,
+                unit_inv,
+                item_tables,
+                item_sets,
+                level_thresholds,
+                prop_kinds,
+                clip_caches,
+                panic_table,
+                strings,
+            },
             prepared: assembly.prepared,
-            world_trace,
-            vision_world_trace,
-            door_vision,
             rig: CameraRig {
                 trace: camera_trace,
                 camera,
@@ -823,11 +836,9 @@ impl GameScene {
             },
             gpu: None,
             gpu_error: None,
-            load_trace: load_trace.clone(),
             floor_visibility: FloorVisibility::default(),
             clock_seconds: 0.0,
             gamma: video_config.gamma,
-            campaign_phase: phase,
             shell: ShellState {
                 // На кадре построения уровня смены уровня никто не просил.
                 pending_level_change: None,
@@ -844,7 +855,6 @@ impl GameScene {
             },
             grid,
             sealed_grid,
-            grid_diagnostic,
             squad,
             entities,
             // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
@@ -871,7 +881,6 @@ impl GameScene {
                 hit: None,
                 stopped: Vec::new(),
             },
-            unit_inv,
             sighting: Sighting {
                 // Общего гейта тактических слоёв («сетки хексов») нет — она рисуется ВСЕГДА. [ДИЗ] У оригинала ни клавиши, ни выключателя: все 10 мест записи флагов слоёв (`sub_547BB0`) — вход в уровень (`0x50E61B`, `0x50F5E4`),
                 // выделение (`0x52700B..0x52C62B`) и `PathShowDrv` (`0x5C0208..0x5C0379`), ни одного из ввода; `sub_522910` форсит `mark_exit_zone`/`mark_lands` в 1, `joint` включается при входе и не гасится.
@@ -988,11 +997,6 @@ impl GameScene {
                 schemes: sound_schemes,
                 logic_sounds,
             },
-            item_tables,
-            item_sets,
-            level_thresholds,
-            prop_kinds,
-            clip_caches,
             audio: AudioOut {
                 sound: sound::SoundBridge::default(),
                 // Плеер музыки пуст до `start_level_music` в хвосте загрузки: там читаются Themes.txt, эпизод и `system.sound.themes`.
@@ -1013,7 +1017,6 @@ impl GameScene {
                 scattered_kinds: BTreeMap::new(),
             },
             alignment: alignment_graph,
-            panic_table,
             anispeed,
             ui: UiRoot {
                 fonts,
@@ -1132,7 +1135,6 @@ impl GameScene {
             },
             respawn_crew: Vec::new(),
             script_kill_queue: Vec::new(),
-            strings,
             say: SayState {
                 phrases,
                 // До первого `say` окна нет: состояние «очередь актов идёт своим ходом».

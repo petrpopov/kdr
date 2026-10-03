@@ -6,7 +6,7 @@ impl GameScene {
     /// Один кадр драйвера ходов (`sub_557150` через [`crate::logic::turn_ring::TurnRing::frame`]) плюс собственная реакция сцены на его результат. Зовётся из [`GpuScene::tick`] каждый кадр и один раз в [`Self::load`]/[`Self::load_arriving`] для часового кадра драйвера. [`CombatMode::current`] пересчитывается ПЕРВЫМ: его читает внебоевая ветка драйвера (`sub_5C3800`), и кольцо берёт его инвертированным — «вне боя игрок держит ход».
     /// ОТСТУПЛЕНИЕ: пересчёт идёт КАЖДЫЙ КАДР (раньше раз на смену хода) и это полный проход по каждой паре игрок-враг. Оригинал так не делает: `sub_5C3800` читает КЭШИРОВАННЫЙ байт, который `sub_5C3D60`/`sub_5C3A80` обновляют по событию видимости; чтобы совпасть, нужно событие видимости, которого порт ещё не поднимает, поэтому каденция — осознанное временное расхождение, и первое место, куда смотреть, если на людной карте просядет время кадра.
     /// [`TurnEvent::Started`] несёт шаг 1 `sub_530710`: телам новой стороны возвращаются очки хода ([`Self::begin_side_turn`]). [`TurnEvent::Message`] — вызов скрипта `game_new_*_turn` оригинала; скриптовой VM, которой его слать, у порта нет, он логируется и отбрасывается.
-    /// Ниже — док `announce_level_to_campaign`: сообщить кампании, на каком уровне она и кто в отряде. ≙ то, на что подписаны `PoL::ContextCondition` и `PoL::HeroCondition`; зовётся раз на вход в уровень из конструктора, ВЫШЕ часового кадра хода (порядок несущий, см. комментарий на месте вызова). Фаза — КАМПАНИИ ([`crate::logic::campaign::Campaign::phase`]), решается при загрузке `Campaign::enter_level`: переживает смену карты внутри эпизода и обнуляется сменой эпизода (раньше была [`Self::campaign_phase`] — один флаг `-phase`, и `phase(N)` двигал число, которого никто не читал). [`Self::campaign_phase`] остаётся флагом и запасным вариантом для сцены без кампании; оба стартуют с 0, против чего написан `context(h_house,0)` — самый первый триггер игры. Имена отряда — [`crate::logic::squad::SquadMember::person`], то есть `sys_name` из `people.txt` — тот же алфавит, в котором написан `hero(player)`.
+    /// Ниже — док `announce_level_to_campaign`: сообщить кампании, на каком уровне она и кто в отряде. ≙ то, на что подписаны `PoL::ContextCondition` и `PoL::HeroCondition`; зовётся раз на вход в уровень из конструктора, ВЫШЕ часового кадра хода (порядок несущий, см. комментарий на месте вызова). Фаза — КАМПАНИИ ([`crate::logic::campaign::Campaign::phase`]), решается при загрузке `Campaign::enter_level`: переживает смену карты внутри эпизода и обнуляется сменой эпизода (раньше была [`LevelData::campaign_phase`] — один флаг `-phase`, и `phase(N)` двигал число, которого никто не читал). [`LevelData::campaign_phase`] остаётся флагом и запасным вариантом для сцены без кампании; оба стартуют с 0, против чего написан `context(h_house,0)` — самый первый триггер игры. Имена отряда — [`crate::logic::squad::SquadMember::person`], то есть `sys_name` из `people.txt` — тот же алфавит, в котором написан `hero(player)`.
     pub(in crate::level::scene) fn announce_level_to_campaign(&mut self) {
         let heroes: Vec<String> = self
             .squad
@@ -15,13 +15,13 @@ impl GameScene {
             .map(|member| member.person.clone())
             .collect();
         let phase = crate::logic::campaign::peek(crate::logic::campaign::Campaign::phase)
-            .unwrap_or_else(|| i32::try_from(self.campaign_phase.unwrap_or(0)).unwrap_or(0));
-        let level = self.level_name.clone();
+            .unwrap_or_else(|| i32::try_from(self.level.campaign_phase.unwrap_or(0)).unwrap_or(0));
+        let level = self.level.name.clone();
         eprintln!(
             "kdr pol: entering level {level} phase {phase} with {} hero(es): {heroes:?}",
             heroes.len(),
         );
-        crate::logic::pol::runtime::with(&self.assets, |campaign| {
+        crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
             campaign.enter_level(&level, phase, &heroes);
         });
         // ≙ событие 1 наблюдателя спавнера (`UsualLevelEnter` `sub_5107C0`, `[ДИЗ 0x54E267]`): пул новостей перечитывается из news.txt по (episode, phase) кампании (`sub_52E960`→`sub_52EC30`). Без этого J на старте уровня показывал пустой лист — порт наполнял пул только актами add_news, которых в стартовых скриптах нет.
@@ -37,7 +37,7 @@ impl GameScene {
             .map(|(_, placement)| (placement.sys_name.clone(), placement.subteam.clone()))
             .collect();
         if !spawns.is_empty() {
-            crate::logic::pol::runtime::with(&self.assets, |campaign| {
+            crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                 for (name, group) in spawns {
                     campaign.eliminate_spawn(&name, &group);
                 }
@@ -47,8 +47,8 @@ impl GameScene {
 
     /// Один кадр планировщика актов кампании ≙ `sub_5C27D0`, который ведёт покадровый апдейт оригинала; `dt` — та же реальная дельта, что взяли остальные активности кадра.
     pub(in crate::level::scene) fn pump_campaign(&mut self, dt: f32) {
-        // `self.assets` — `Rc`, а замыканию ниже нужен свободный `self`: клонируем ручку, чтобы заём `self` кончился до того, как `with` возьмёт свой.
-        let assets = std::rc::Rc::clone(&self.assets);
+        // `self.level.assets` — `Rc`, а замыканию ниже нужен свободный `self`: клонируем ручку, чтобы заём `self` кончился до того, как `with` возьмёт свой.
+        let assets = std::rc::Rc::clone(&self.level.assets);
         crate::logic::pol::runtime::with(&assets, |campaign| {
             // Акты получают ЭТУ СЦЕНУ: всё, что делают `spawnz`/`disappear`/`open`/`exp`/`alignment`/`level`, они делают с уровнем, на который смотрит игрок (`impl ScriptWorld for GameScene`); до этой строки каждый из шестнадцати глаголов уходил в `NoWorld`, то есть в никуда.
             campaign.tick(dt, self);
@@ -120,7 +120,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: passenger #{passenger} of a vanished carrier dropped visible \
                      beside hex {} -- no respawned hull picked them up",
-                    self.level_name, crew.hex
+                    self.level.name, crew.hex
                 );
             }
         }
@@ -150,7 +150,7 @@ impl GameScene {
         self.database.seen = self.database.stamp;
         // ≙ cue 27 из той же головы `sub_569F30` (звук до/после сообщения не различим: оба в одном кадре).
         self.play_logic_cue(crate::logic::logic_sounds::CUE_JOURNAL_WAS_UPDATED);
-        self.post_message(self.strings.get("gf_journal_updated").to_owned());
+        self.post_message(self.level.strings.get("gf_journal_updated").to_owned());
     }
 }
 

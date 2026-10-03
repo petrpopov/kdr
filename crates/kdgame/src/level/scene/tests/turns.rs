@@ -220,7 +220,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(scene.questions.exit.is_none(), "«нет» closes the question");
-    assert_eq!(scene.level_name, "h_house", "...and stays on the level");
+    assert_eq!(scene.level.name, "h_house", "...and stays on the level");
     for _ in 0..8 {
         scene.pump_turn_ring();
     }
@@ -275,12 +275,12 @@ fn the_level_transition_question_answers_to_y_and_n() {
             scene.questions.exit.is_some(),
             "{code:?} must not answer the question"
         );
-        assert_eq!(scene.level_name, "h_house");
+        assert_eq!(scene.level.name, "h_house");
     }
     let command = scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
     assert!(matches!(command, SceneCmd::Redraw));
     assert!(scene.questions.exit.is_none(), "`N` ≙ `+0x60 := 0`");
-    assert_eq!(scene.level_name, "h_house", "...и уровень не покинут");
+    assert_eq!(scene.level.name, "h_house", "...и уровень не покинут");
     for _ in 0..8 {
         scene.pump_turn_ring();
     }
@@ -661,7 +661,10 @@ fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
 #[test]
 fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
     let mut scene = real_h_house();
-    let unit_inv = scene.unit_inv.expect("h_house must resolve unit_inv.txt");
+    let unit_inv = scene
+        .level
+        .unit_inv
+        .expect("h_house must resolve unit_inv.txt");
     let body = scene
         .bodies()
         .find(|(_, placement)| placement.current_mp.is_some())

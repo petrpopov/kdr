@@ -145,7 +145,8 @@ fn a_far_container_walks_first_and_refuses_on_arrival() {
     assert!(
         messages
             .iter()
-            .any(|line| *line == str_res::format1(scene.strings.get("gf_no_wisdom"), &actor_name)),
+            .any(|line| *line
+                == str_res::format1(scene.level.strings.get("gf_no_wisdom"), &actor_name)),
         "отказ гейта напечатан на месте, есть {messages:?}"
     );
     assert!(

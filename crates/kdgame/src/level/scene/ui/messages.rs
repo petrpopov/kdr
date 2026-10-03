@@ -9,7 +9,7 @@ impl GameScene {
     /// ⚠️ Что оригинал делает со вторым аргументом `sub_56E350` (`0` у обычных строк, `1` у `open_fail`) — не установлено (цвет, звук или приоритет); порт различия не несёт, а не выдумывает.
     pub fn post_message(&mut self, line: impl Into<String>) {
         let line = line.into();
-        eprintln!("kdr level {}: {line}", self.level_name);
+        eprintln!("kdr level {}: {line}", self.level.name);
         // ≙ `sub_56E350` + `sub_464590`: перед добавлением строки утопленная лента поднимается на полушаг (отсюда «уменьшенный размер по умолчанию»), а показ текстбокса тем же вызовом (`+220`, код `3`) ПРИЖИМАЕТСЯ к концу — новое сообщение возвращает читателя к свежим строкам, откуда бы он ни листал.
         if self.messages.extent == MessageExtent::Hidden {
             self.messages.extent = MessageExtent::Half;
@@ -20,7 +20,7 @@ impl GameScene {
 
     /// Техническая диагностика — ТОЛЬКО в stderr, не в окно. Зеркало [`Self::post_message`] для строк, которых в окно `sub_56E350` оригинала никто не шлёт: сбои загрузки ресурсов и таблиц (`InventorySlots.txt`, `traders.txt`), отладочное состояние, заглушки порта. Лог их хранит (его читают тесты и записи прогонов), лента игрока — нет.
     pub(in crate::level::scene) fn tech_note(&self, line: impl Into<String>) {
-        eprintln!("kdr level {}: {}", self.level_name, line.into());
+        eprintln!("kdr level {}: {}", self.level.name, line.into());
     }
 
     /// Видимое окно ленты: последние `message_extent.lines()` строк, поднятые на [`MessageLog::scroll`] (≡ построчный скролл текстбокса, `sub_465BD0`). Утопленная лента ничего не показывает.
@@ -100,12 +100,12 @@ impl GameScene {
 
     /// Строка `str_res.txt` без аргументов — шесть отказов `sub_562040` все голые подписи. ЭКРАН получает ответ [`str_res::StringTable::get`] как есть (неизвестный ключ ничего не печатает — поведение `sub_5230E0`); ЛОГ — диагностическую форму, чтобы пропавший ключ был виден.
     pub(in crate::level::scene) fn post_str_res(&mut self, key: &str) {
-        let text = self.strings.get(key).to_owned();
+        let text = self.level.strings.get(key).to_owned();
         if text.is_empty() {
             eprintln!(
                 "kdr level {}: str_res key {key:?} resolves to nothing -- {}",
-                self.level_name,
-                self.strings.resolve(key)
+                self.level.name,
+                self.level.strings.resolve(key)
             );
             return;
         }

@@ -8,7 +8,7 @@ impl GameScene {
         self.hack_mode = hack::toggle_hack_mode(self.hack_mode);
         eprintln!(
             "kdr level {}: hack mode {} (GameForm+40 bit 2, sub_56B700)",
-            self.level_name,
+            self.level.name,
             if self.hack_mode { "ARMED" } else { "off" }
         );
     }
@@ -67,7 +67,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: body #{target} is unreachable from hex {actor_hex} -- no approach \
                  to build, gf_out_of_rng",
-                self.level_name
+                self.level.name
             );
             self.post_str_res("gf_out_of_rng");
             return true;
@@ -91,7 +91,7 @@ impl GameScene {
         eprintln!(
             "kdr level {}: body #{actor} walks {} hexes to hack #{target} (goal hex {goal_hex}) \
              -- the roll happens on arrival (sub_56AE20 state 2 -> sub_570460)",
-            self.level_name,
+            self.level.name,
             route.len()
         );
         self.approaches.hack = Some(PendingHack {
@@ -110,7 +110,7 @@ impl GameScene {
         if reached != pending.goal_hex {
             eprintln!(
                 "kdr level {}: body #{} stopped at hex {reached} short of hex {} -- no hack",
-                self.level_name, pending.actor, pending.goal_hex
+                self.level.name, pending.actor, pending.goal_hex
             );
             return;
         }
@@ -143,7 +143,7 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: hack refused ({refusal:?}, {}) -- actor {actor_index:?} \
                      target {target_index:?} wisdom_eff={} intelligence={} mp={:?}",
-                    self.level_name,
+                    self.level.name,
                     refusal.str_res_key(),
                     attempt.wisdom_eff,
                     attempt.intelligence,
@@ -173,7 +173,7 @@ impl GameScene {
                     "kdr level {}: body #{actor_index} {actor_name:?} did not reach \
                      #{target_index} {target_name:?} (cost {:?}, sub_56DA70) -- the hack is \
                      cancelled, as sub_570460 cancels it",
-                    self.level_name,
+                    self.level.name,
                     blocker.map(|entry| entry.cost),
                 );
                 return false;
@@ -196,7 +196,7 @@ impl GameScene {
             // Сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова записи реестра ([`GameScene::recruit_into_player_squad`]).
             self.recruit_into_player_squad(target_index);
             // `sub_526650` → `sub_514190`: `stats[+0x14] += xp` с пересчётом уровня (половина level-up воспроизведена — [`crate::logic::experience::Experience::give`]).
-            let thresholds = self.level_thresholds.clone();
+            let thresholds = self.level.level_thresholds.clone();
             if let Some(actor) = self.try_body_mut(actor_index) {
                 let rise = actor.levelup_rise;
                 if let Some(experience) = actor.experience.as_mut() {
@@ -207,7 +207,7 @@ impl GameScene {
             }
         }
         let line = str_res::format2(
-            self.strings.get(outcome.message_key),
+            self.level.strings.get(outcome.message_key),
             &actor_name,
             &target_name,
         );
@@ -215,7 +215,7 @@ impl GameScene {
             "kdr level {}: HACK body #{actor_index} {actor_name:?} -> #{target_index} \
              {target_name:?}: chance={chance:.4} roll={roll:.4} => {} (event {:#04x}, \
              -{} MP: {:?} -> {:?}, xp +{})",
-            self.level_name,
+            self.level.name,
             if outcome.success {
                 "SUCCESS, the robot is the player's forever"
             } else {

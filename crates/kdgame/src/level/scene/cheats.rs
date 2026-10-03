@@ -24,7 +24,7 @@ impl GameScene {
                 if let Err(write_error) = std::fs::write(&path, CHEATS_TEMPLATE) {
                     eprintln!(
                         "kdr level {}: cheats: шаблон {} не записан ({write_error})",
-                        self.level_name,
+                        self.level.name,
                         path.display()
                     );
                     return;
@@ -36,7 +36,7 @@ impl GameScene {
                 });
                 eprintln!(
                     "kdr level {}: cheats: шаблон создан по пути {} -- впиши предмета, сними # и нажми ещё раз",
-                    self.level_name,
+                    self.level.name,
                     absolute.display()
                 );
                 return;
@@ -44,7 +44,7 @@ impl GameScene {
             Err(error) => {
                 eprintln!(
                     "kdr level {}: cheats: {} не прочитан ({error}); ничего не выдано",
-                    self.level_name,
+                    self.level.name,
                     path.display()
                 );
                 return;
@@ -58,28 +58,28 @@ impl GameScene {
         if names.is_empty() {
             eprintln!(
                 "kdr level {}: cheats: {} не называет ни одного предмета (все строки пусты или закомментированы)",
-                self.level_name,
+                self.level.name,
                 path.display()
             );
             return;
         }
-        let sets = match ItemSets::load(&self.assets) {
+        let sets = match ItemSets::load(&self.level.assets) {
             Ok(sets) => sets,
             Err(error) => {
                 eprintln!(
                     "kdr level {}: cheats: item_sets.txt не прочитан ({error}); ничего не выдано",
-                    self.level_name
+                    self.level.name
                 );
                 return;
             }
         };
         // Локальная копия имени уровня: диагностике внутри цикла выдачи нужна своя строка, пока жив изменяемый заём тела (`try_body_mut`).
-        let level = self.level_name.clone();
+        let level = self.level.name.clone();
         for name in names {
             let Some(set) = sets.get(name) else {
                 // Не набор — одиночное имя пяти таблиц, удобство чита: у оригинала `give` одиночных имён не знает (`sub_537C60` читает только item_sets.txt), поэтому через [`Self::give`] имя не идёт.
-                let resolved = self.item_tables.kind_of(name).and_then(|kind| {
-                    crate::logic::carried::Carried::from_kind(name, kind, &self.item_tables)
+                let resolved = self.level.item_tables.kind_of(name).and_then(|kind| {
+                    crate::logic::carried::Carried::from_kind(name, kind, &self.level.item_tables)
                 });
                 let Some(thing) = resolved else {
                     eprintln!(
@@ -120,7 +120,8 @@ impl GameScene {
                 continue;
             };
             // Дверь спавна рюкзаков: мгновенный снимок набора -> свои (`Carried`) вещи.
-            let instantiated = crate::logic::inventory::instantiate(&set.script, &self.item_tables);
+            let instantiated =
+                crate::logic::inventory::instantiate(&set.script, &self.level.item_tables);
             for unresolved in &instantiated.unresolved {
                 eprintln!(
                     "kdr level {}: cheats: набор {name} называет {} -- ни в одной таблице его нет, пропущено",

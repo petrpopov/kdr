@@ -54,3 +54,5 @@ mod audio_out;
 pub(in crate::level::scene) use self::audio_out::AudioOut;
 mod ui_root;
 pub(in crate::level::scene) use self::ui_root::UiRoot;
+mod level_data;
+pub(in crate::level::scene) use self::level_data::LevelData;

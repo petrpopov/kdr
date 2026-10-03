@@ -54,7 +54,7 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
     scene.selected = Some(vehicle);
     scene.cursor.manager = CursorManager::Move;
     scene.cursor.pick_dirty = false;
-    let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+    let want = scene.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
 
     // `patrol_drone` как есть — РОБОТ: `[ДИЗ 0x56BB83]` отсекает его первым.
     assert!(scene.body(vehicle).is_robot && !scene.body(vehicle).is_tech);
@@ -142,7 +142,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
         !matches!(command, SceneCmd::Switch(_)),
         "a «да» cancelled by Alt-Tab must not tear the level down"
     );
-    assert_eq!(scene.level_name, "h_house");
+    assert_eq!(scene.level.name, "h_house");
 }
 
 /// Добавка порта: `Cmd` (Super) — второй физический источник `use_` (`HeldKeys::logo`). Работают оба входа: ребро клавиши (`KeyCode::SuperLeft`/`SuperRight`) и полный стейт платформы (`UiEvent::Modifiers { logo }`), который один не протухает при возврате фокуса. Владелец привык к `Cmd`+клику из Wine-запусков оригинала (мак-драйвер Wine доставляет `Cmd` как `VK_MENU`); родной модификатор оригинала — Alt (`sub_56DCE0`).
@@ -278,7 +278,10 @@ fn a_patrolling_body_is_held_near_the_fight_by_its_own_reserve() {
             .as_ref()
             .expect("filtered on `movement.is_some()`")
             .mp_per_hex;
-        let unit_inv = scene.unit_inv.expect("a real level loads unit_inv.txt");
+        let unit_inv = scene
+            .level
+            .unit_inv
+            .expect("a real level loads unit_inv.txt");
         // ФИКСИРОВАННАЯ половина резерва, которую не вернёт ни одна ступень режима огня: полный разворот плюс смена позы. `8 + 7` на шипнутом файле, вычисляется, а не пишется, чтобы утверждение не менялось при оверлее данных.
         let fixed = ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians())
             + unit_inv.mps_for_pose_change;
@@ -410,7 +413,7 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
         .bodies()
         .find(|(_, placement)| {
             !placement.is_vehicle
-                && carried::armed_slot(&placement.inventory, &scene.item_tables)
+                && carried::armed_slot(&placement.inventory, &scene.level.item_tables)
                     .is_some_and(|(_slot, rounds)| rounds.is_some_and(|rounds| rounds > 0))
         })
         .map(|(number, _)| number)
@@ -420,7 +423,7 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
     assert!(AiWorld::civilian_loaded_weapon(&scene, armed));
 
     // Магазин пуст: два вопроса теперь РАЗЛИЧАЮТСЯ — в этом и смысл.
-    let slot = carried::armed_slot(&scene.body(armed).inventory, &scene.item_tables)
+    let slot = carried::armed_slot(&scene.body(armed).inventory, &scene.level.item_tables)
         .expect("just checked")
         .0;
     // Измерено на данных: НИ У ОДНОГО тела `h_house` нет запасной коробки своего калибра, поэтому половине перезарядки её нужно дать — иначе `sub_566AD0` отказывает, и шов проверялся бы только через «нет». Поиск выше писался с требованием коробки и не нашёл ничего на всём уровне.
@@ -554,7 +557,7 @@ fn arming_hack_mode_and_clicking_a_robot_takes_it_for_the_player_forever() {
     );
     assert_eq!(
         scene.debug_messages().last().map(String::as_str),
-        Some(scene.strings.get("gf_can_not_hack_teammate")),
+        Some(scene.level.strings.get("gf_can_not_hack_teammate")),
     );
 }
 
@@ -787,7 +790,7 @@ fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
     assert!(!scene.debug_hack(robot));
     assert_eq!(
         scene.debug_messages().last().map(String::as_str),
-        Some(scene.strings.get("gf_no_wisdom_4_hack")),
+        Some(scene.level.strings.get("gf_no_wisdom_4_hack")),
     );
     assert_ne!(scene.body(robot).team, squad::PLAYER_TEAM);
 
@@ -798,7 +801,7 @@ fn a_robot_brighter_than_the_hacker_refuses_with_the_shipped_line() {
     let _rolled = scene.debug_hack(robot);
     assert_ne!(
         scene.debug_messages().last().map(String::as_str),
-        Some(scene.strings.get("gf_no_wisdom_4_hack")),
+        Some(scene.level.strings.get("gf_no_wisdom_4_hack")),
         "the refusal must be gone"
     );
 }
@@ -826,7 +829,7 @@ fn a_vehicle_that_is_not_a_robot_is_refused_outright() {
     assert!(!scene.debug_hack(vehicle));
     assert_eq!(
         scene.debug_messages().last().map(String::as_str),
-        Some(scene.strings.get("gf_no_ent_4_hack")),
+        Some(scene.level.strings.get("gf_no_ent_4_hack")),
     );
 }
 
@@ -844,7 +847,7 @@ fn visibility_is_traced_at_the_live_stance_of_both_bodies() {
             let Some(grid) = scene.sealed_grid.as_ref() else {
                 continue;
             };
-            let trace = Some(&scene.world_trace);
+            let trace = Some(&scene.level.world_trace);
             let mut target_pair = None;
             let mut observer_pair = None;
             for observer_index in scene.body_numbers() {
@@ -999,7 +1002,7 @@ fn a_shipped_repair_bot_really_fires_and_damages_nobody() {
     );
     // В строке `repair_bot` `tech.txt` есть `weapons/hcyber` и `24,energy`, поэтому `sub_4714D0` есть чем ответить. Строка без них была бы ответом ДАННЫХ, и сказать это лучше зелёного теста, который ничего не доказывает.
     assert!(
-        GameScene::body_weapon(scene.body(body), &scene.item_tables).is_some(),
+        GameScene::body_weapon(scene.body(body), &scene.level.item_tables).is_some(),
         "{level}: the repair bot's own tech row must carry a weapon"
     );
     let before: Vec<Option<i32>> = scene

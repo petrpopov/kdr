@@ -44,7 +44,7 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
         sent.contains(&(Some(ours), EntityEvent::ENTRY_FAILED.raw())),
         "сидящий не получил код 0x33 по своей шине: {sent:?}"
     );
-    let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
+    let want = scene.level.strings.get(carrier::NO_DRIVER_KEY).to_owned();
     assert!(
         scene.messages.lines.contains(&want),
         "сообщение gf_no_driver не показано, хотя пассажира нашли"
@@ -82,7 +82,7 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
     let mut arrived = scene
         .arrive_through_exit(1, None)
         .expect("h_house's exit 1 leads to china_town, which ships a map");
-    assert_eq!(arrived.level_name, "china_town");
+    assert_eq!(arrived.level.name, "china_town");
 
     // 3. Перекос, названный числами.
     let player = arrived
@@ -430,7 +430,7 @@ fn an_overloaded_refusal_posts_the_weight_overload_line() {
         })
         .expect("a route exists");
     // Тест-шов: `start_move_along` пересчитывает снапшот (`refresh_movement_of`) из живого инвентаря, затирая ручную мутацию; без `unit_inv` пересчёт холостой, и подготовленный перевес доживает до гейта первого шага.
-    scene.unit_inv = None;
+    scene.level.unit_inv = None;
     if let Some(movement) = scene
         .try_body_mut(index)
         .and_then(|placement| placement.movement.as_mut())
@@ -544,13 +544,14 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
     assert!(
         messages
             .iter()
-            .any(|line| *line == str_res::format1(scene.strings.get("gf_no_wisdom"), &actor_name)),
+            .any(|line| *line
+                == str_res::format1(scene.level.strings.get("gf_no_wisdom"), &actor_name)),
         "отказ гейта называет gf_no_wisdom, есть {messages:?}"
     );
     assert!(
-        messages
-            .iter()
-            .any(|line| *line == str_res::format1(scene.strings.get("open_fail"), &actor_name)),
+        messages.iter().any(
+            |line| *line == str_res::format1(scene.level.strings.get("open_fail"), &actor_name)
+        ),
         "и open_fail (`%s: не поддаётся!`)"
     );
     assert!(
@@ -575,7 +576,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
     assert!(
         scene.debug_messages().iter().any(|line| *line
             == str_res::format1(
-                scene.strings.get("open_success"),
+                scene.level.strings.get("open_success"),
                 scene.body(hacker).sys_name.as_str()
             )),
         "успех гейта печатает «вскрыто» (open_success), есть {:?}",
