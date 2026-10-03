@@ -400,6 +400,7 @@ impl<T> Registry<T> {
     /// # Паника
     /// Номер вне массива либо слот уже занят.
     #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn seed_for_tests(&mut self, slot: usize, word: EntityWord, payload: T) {
         let cell = self
             .slots

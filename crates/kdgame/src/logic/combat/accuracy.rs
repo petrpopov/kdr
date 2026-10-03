@@ -112,6 +112,7 @@ pub fn rolled_fire_mode(roll: f32, band: AiFireBand) -> FireMode {
 impl FireMode {
     /// Код, который `sub_516640` возвращает для режима.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn code(self) -> i32 {
         match self {
             FireMode::Aimed => 0,

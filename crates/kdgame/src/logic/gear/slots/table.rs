@@ -131,6 +131,7 @@ impl SlotTable {
     ///
     /// # Errors
     /// Что отвергнет [`Table::parse`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse(name: &str, bytes: &[u8]) -> Result<SlotTable, TableError> {
         SlotTable::from_table(name, &Table::parse(name, bytes)?)
     }
@@ -152,13 +153,9 @@ impl SlotTable {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.slots.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
     }
 }
 

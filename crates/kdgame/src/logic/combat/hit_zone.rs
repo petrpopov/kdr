@@ -56,6 +56,7 @@ pub const LEGS_PROBABILITY: f32 = 0.3;
 
 /// Собственный код зоны оригинала: head `1`, body `2`, hands `3`, legs `4`.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn zone_code(zone: HitZone) -> i32 {
     match zone {
         HitZone::Head => 1,
@@ -67,6 +68,7 @@ pub fn zone_code(zone: HitZone) -> i32 {
 
 /// Обратное к [`zone_code`]. `None` для кода, которого собственный переключатель оригинала не называет.
 #[must_use]
+#[cfg(test)]
 pub fn zone_of_code(code: i32) -> Option<HitZone> {
     match code {
         1 => Some(HitZone::Head),

@@ -70,6 +70,7 @@ pub const SNAPSHOT_MP_FACTOR: f32 = 2.5;
 pub const AUTOSHOT_MP_FACTOR: f32 = 1.5;
 
 /// Маска, с которой `sub_5BDE90` строит трассировщик линии огня — таблица в модульном доке.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const LINE_OF_FIRE_MASK: u32 = 128;
 
 /// Маска, с которой `sub_55D980` строит трассировщик КУРСОРА; лежит рядом для сравнения и проверки,
@@ -85,6 +86,7 @@ pub struct TracerMask(pub u32);
 impl TracerMask {
     /// `+96` (`mask & 1`): считаются ли крыши кандидатами.
     #[must_use]
+    #[cfg(test)]
     pub const fn counts_roof(self) -> bool {
         self.0 & 0x01 != 0
     }
@@ -102,6 +104,7 @@ impl TracerMask {
     /// у функции нет вызывающих, и цитата завела бы в реестре запись без вызывающего. ⇒ функция
     /// отвечает про БИТ маски и только про него; ни один вызывающий порта на неё не смотрит.
     #[must_use]
+    #[cfg(test)]
     pub const fn only_visible_bodies(self) -> bool {
         self.0 & 0x02 != 0
     }
@@ -109,6 +112,7 @@ impl TracerMask {
     /// `+98` (`mask & 4`): смысл ИНВЕРТИРОВАН, как у оригинала — взведённый бит значит «спрайты НЕ
     /// трассируются».
     #[must_use]
+    #[cfg(test)]
     pub const fn skips_sprites(self) -> bool {
         self.0 & 0x04 != 0
     }
@@ -129,6 +133,7 @@ impl TracerMask {
     /// (`sub_403F60`), которого разведка не разрешила; ни одна из двух масок модуля до него с
     /// известным ответом не доходит, а угадывание вписало бы бит без доказательства.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn level_query_flags(self) -> u32 {
         let mut flags = 0;
         if self.0 & 0x10 != 0 {
@@ -149,6 +154,7 @@ impl TracerMask {
 /// Обе матрицы параметрами: модуль не зависит от слоя скиннинга/рендера (`logic` не импортирует
 /// `level`, а матрица кости живёт там).
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec3) -> Vec3 {
     body_world.transform_point3(weapon_bone_local.transform_point3(barrel_local))
 }
@@ -272,6 +278,7 @@ pub enum LineOfFire {
 impl LineOfFire {
     /// Достигает ли выстрел точки прицеливания.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn is_clear(&self) -> bool {
         matches!(self, LineOfFire::Clear { .. })
     }

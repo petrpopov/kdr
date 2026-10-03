@@ -340,6 +340,7 @@ pub fn carry(loadout: &Loadout<'_>) -> Inventory<Carried> {
 /// Это не ствол, из которого стреляет курсор: он берётся от АКТИВНОГО предмета ([`crate::level::scene::GameScene::body_weapon`], маска оружия); они совпадают
 /// лишь при опущенном флаге быстрого доступа. Боевой путь эту функцию спрашивать не должен.
 #[must_use]
+#[cfg(test)]
 pub fn weapon_in_hands<'a>(
     inventory: &Inventory<Carried>,
     tables: &'a ItemTables,
@@ -365,6 +366,7 @@ pub fn weapon_in_hands_with_ammo<'a>(
 /// СЛОТ, из которого стреляет тело, и сколько патронов в нём заряжено: слот нужен, чтобы записать обойму назад ([`spend_rounds`]), а заимствование таблиц через
 /// мутацию не удержать. Какой предмет считается — как у [`weapon_in_hands`]; боевые пути берут слот АКТИВНОГО предмета, а эта осталась вопросом «что физически в руках» для тестов и рук ИИ.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn armed_slot(
     inventory: &Inventory<Carried>,
     tables: &ItemTables,
@@ -396,6 +398,7 @@ pub fn spend_rounds(inventory: &mut Inventory<Carried>, slot: usize, count: i32)
 
 /// Загрузить обойму напрямую, без правил ([`spend_rounds`], [`reload`]): нужно тесту и восстановлению из сейва; в игре этого нет, загрузчик оригинала `sub_568A90` воспроизведён [`reload`].
 /// `false` для слота не с оружием.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn set_rounds(inventory: &mut Inventory<Carried>, slot: usize, count: i32) -> bool {
     match inventory.slot_mut(slot) {
         Some(Carried::Weapon { rounds, .. }) => {
@@ -685,6 +688,7 @@ pub const fn reload_affordable(current_mp: i32, mp_to_reload: i32, in_combat: bo
 /// (`GameScene::throw_item_slot_of`, `ThingThrowManager`); остался узкий вопрос про [`Group::Hands`] для гейта `-give` и тестов броска. Рантайм его не зовёт,
 /// новый потребитель в боевом пути вернул бы то же расхождение.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn grenade_slot(inventory: &Inventory<Carried>) -> Option<usize> {
     inventory
         .iter_group(Group::Hands)
@@ -696,6 +700,7 @@ pub fn grenade_slot(inventory: &Inventory<Carried>) -> Option<usize> {
 /// Гипотеза: Из какого кармана тянет оригинал, не установлено: `sub_5B4490` (всегда включённый путь импланта, [`crate::logic::treatment`]) берёт предмет из названного слота по маске типа, а как выбирает кнопка аптечки
 /// интерфейса, не прослежено. Обход всех карманов по порядку слотов — выбор порта и единственный порядок, которым пользуется оригинал в этом модуле.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Option<i32>)> {
     inventory
         .iter_group(Group::Everything)

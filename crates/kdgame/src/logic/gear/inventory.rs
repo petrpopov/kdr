@@ -223,6 +223,7 @@ pub fn fill<'a>(
 ///
 /// `None`, когда нет ни одного. Поставляемый корпус не ставит оба на один объект (все 32 карты), так что `storage` пробуется первым лишь как тай-брейк, который ничью не разбивает.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn fill_object<'a>(
     object: &LevelObject,
     sets: &ItemSets,

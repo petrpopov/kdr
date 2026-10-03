@@ -127,6 +127,7 @@ pub const VANISH_BIT: u32 = 0x0020_0000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
     /// Группа 0, слот 0. Вставка сюда не делается (`sub_516F50` перенаправляет её в [`Group::Backpack`]), проходы смерти его не читают.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Reserved,
     Head,
     Body,
@@ -172,6 +173,7 @@ impl Group {
 
     /// Обратное к [`Group::code`]; `None` для всего, что оригинал не передаёт.
     #[must_use]
+    #[cfg(test)]
     pub const fn from_code(code: usize) -> Option<Self> {
         match code {
             0 => Some(Group::Reserved),
@@ -188,6 +190,7 @@ impl Group {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn spawn_column(self) -> Option<&'static str> {
         GROUPS
             .iter()
@@ -274,6 +277,7 @@ impl<T> Inventory<T> {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty_of_items(&self) -> bool {
         self.slots.iter().all(Option::is_none)
     }
@@ -562,11 +566,13 @@ impl<D> Corpses<D> {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -675,11 +681,13 @@ impl<T> WorldDrops<T> {
 
     /// Число записей вместе с дырками: `(end - begin) / 8` оригинала.
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

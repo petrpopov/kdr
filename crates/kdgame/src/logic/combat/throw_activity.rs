@@ -87,11 +87,13 @@ pub enum ThrowOrder {
 #[derive(Debug, Clone)]
 pub struct ThrowActivity {
     /// `+44`: сущность-бросающий, номером тела этого порта.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub thrower: usize,
     /// `+24..32`: точка прицела.
     pub aim: [f32; 3],
     /// `+36`: точность броска долей единицы (`sub_5AE600` пишет `accuracy * 0.01f`); машина её не
     /// читает, но она едет в расчёт разброса при [`ThrowOrder::ThrowNow`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub accuracy_probability: f32,
     /// `+40`: дедлайн, абсолютные секунды. Ctor ставит `0` — первый тик действует сразу.
     deadline: f32,
@@ -130,16 +132,19 @@ impl ThrowActivity {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub const fn state(&self) -> ThrowState {
         self.state
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn deadline(&self) -> f32 {
         self.deadline
     }
 
     #[must_use]
+    #[cfg(test)]
     pub const fn flags(&self) -> u32 {
         self.flags
     }

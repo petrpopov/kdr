@@ -64,6 +64,7 @@ pub enum ShotRejected {
 
 /// Что случилось. Промах тоже результат, не ошибка: на него потрачены очки хода.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub struct ShotResolved {
     pub mp_spent: i32,
     pub distance: f32,
@@ -224,6 +225,7 @@ pub struct PullResolved {
 
 /// Разрешить одну ПУЛЮ от начала до конца: однопатронная форма [`resolve_pull`], которую хочет большинство вызывающих (и каждый тест, закрепляющий один бросок). Конус и оба затухания читаются у оружия и патрона стрелка
 /// ([`cone_angle_degrees`], [`accuracy_falloff`], [`damage_falloff`]): те же поля тех же записей, что читает процедура точности оригинала, поэтому не параметры.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn resolve_shot(
     inv: &UnitInv,
     shooter: &Shooter,

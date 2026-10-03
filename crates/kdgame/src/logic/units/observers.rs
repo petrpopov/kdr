@@ -405,11 +405,13 @@ impl<E> ObserverBus<E> {
     /// Сколько узлов в списке ПРЯМО СЕЙЧАС — мера свойства 2: отписка во время рассылки её НЕ
     /// меняет, зануляется только наблюдатель (`[ДИЗ 0x5ACB9F]`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn len(&self) -> usize {
         self.len
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -556,6 +558,7 @@ impl<E: Copy + Ord> ObserverBus<E> {
     /// личности, а не по коду» — несущее свойство, иначе его нечем выразить и проверить. Адреса
     /// оставлены в доке модуля: цитата здесь завела бы в реестре соответствий запись без
     /// вызывающего (как у [`crate::logic::registry::Registry::erase_matching`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn unsubscribe(&mut self, observer: ObserverId) {
         if self.depth > 0 {
             for slot in self.node_order() {
@@ -666,6 +669,7 @@ impl<E: Copy + Ord> ObserverBus<E> {
     /// снаружи не видны.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn codes_of(&self, observer: ObserverId) -> Vec<E> {
         self.node_order()
             .into_iter()
@@ -677,6 +681,7 @@ impl<E: Copy + Ord> ObserverBus<E> {
     /// Все коды списка по порядку — шов для проверки сортировки.
     #[doc(hidden)]
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn codes(&self) -> Vec<E> {
         self.node_order()
             .into_iter()

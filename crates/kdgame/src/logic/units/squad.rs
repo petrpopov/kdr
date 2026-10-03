@@ -367,16 +367,19 @@ impl HeroRoster {
     }
 
     /// Все допущенные `sys_id` по порядку — для диагностики и тестов.
+    #[cfg(test)]
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.counts.keys().map(String::as_str)
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.counts.len()
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.counts.is_empty()
     }
@@ -413,6 +416,7 @@ pub mod roster {
     }
 
     /// Очистить состав: новый запуск или тест, который хочет сказать стартовое состояние вслух.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn reset() {
         ROSTER.with(|cell| *cell.borrow_mut() = HeroRoster::new());
     }

@@ -91,11 +91,13 @@ impl Grid {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn width(&self) -> i32 {
         self.width
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn height(&self) -> i32 {
         self.height
     }
@@ -106,6 +108,7 @@ impl Grid {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn expansion(&self) -> Expansion {
         self.expansion
     }
@@ -119,6 +122,7 @@ impl Grid {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn fills_from_right(&self) -> bool {
         self.fill_from_right
     }

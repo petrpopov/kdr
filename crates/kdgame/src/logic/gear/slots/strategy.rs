@@ -28,6 +28,7 @@ impl StrategyKind {
 
     /// Слот 6 (`AutoPlace`, быстрый перенос): у земли и прилавка это `sub_43D2D0`, то есть `return 0`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn can_auto_place(self) -> bool {
         !matches!(self, StrategyKind::Ground | StrategyKind::Market)
     }
@@ -37,6 +38,7 @@ impl StrategyKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decorator {
     /// `0x6978E0` — прозрачный форвардер, все восемь слотов заполнены (не абстрактный).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Plain,
     /// `0x6979A4` — два звука: `+8` при взятии, `+12` при укладке.
     UsualSound,

@@ -281,19 +281,17 @@ pub enum Refusal {
     NoStrength = 5,
     NoMovePoints = 6,
     /// `7` — `sub_527F80` не выдаёт; `BodySlotStrategy` его глотает.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     CannonSpacesuit = 7,
     /// `8` — то же.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     SpacesuitCannon = 8,
 }
 
 impl Refusal {
-    #[must_use]
-    pub const fn code(self) -> i32 {
-        self as i32
-    }
-
     /// Код отказа обратно в значение — для дифф-оракла и чтения чужих данных.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn from_code(code: i32) -> Option<Refusal> {
         Some(match code {
             0 => Refusal::None,

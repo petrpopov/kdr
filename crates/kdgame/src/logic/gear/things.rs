@@ -232,6 +232,7 @@ impl ThingScript {
     /// Все `sys_name`, на которые ссылается скрипт, — для сверки с таблицами предметов.
     /// Ключи энциклопедии из `info(…)` предметами не являются и исключены.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn referenced_names(&self) -> Vec<&str> {
         let mut names = Vec::new();
         for item in &self.items {

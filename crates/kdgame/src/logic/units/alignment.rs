@@ -126,13 +126,9 @@ impl Alignment {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.factions.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.factions.is_empty()
     }
 
     /// Перечисляет ли `subject` `other` среди собственных врагов. `false`, когда `subject` вообще неизвестная фракция (неизвестное имя врагов не объявляет).
@@ -144,6 +140,7 @@ impl Alignment {
 
     /// Тот же поиск как [`Relation`]: [`Relation::Enemy`], когда `subject` перечисляет `other` врагом, [`Relation::Friend`], когда другом, иначе [`Relation::Neutral`]. ОТСТУПЛЕНИЕ: ветка FRIEND — чтение порта: собственный вопрос оригинала «враг ли» список друзей не смотрит.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn relation(&self, subject: &str, other: &str) -> Relation {
         let Some(faction) = self.get(subject) else {
             return Relation::Neutral;
@@ -231,6 +228,7 @@ pub enum KillSide {
     /// Именованный герой: собственное имя, а не подкоманда.
     Named(String),
     /// Рядовой NPC: имя его подкоманды.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     Subteam(String),
 }
 
@@ -397,6 +395,7 @@ impl RuntimeEnemies {
 
     /// Пусты ли оба контейнера: тестовый шов и гейт сейв-раскладок.
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.name_to_subteams.is_empty() && self.subteam_to_names.is_empty()
     }

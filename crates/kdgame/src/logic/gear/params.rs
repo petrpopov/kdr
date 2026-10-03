@@ -66,6 +66,7 @@ impl Params {
 
     /// Whether the key appears at all — `number` cannot distinguish "absent" from `0`.
     #[must_use]
+    #[cfg(test)]
     pub fn has(&self, key: &str) -> bool {
         self.text.contains(key)
     }

@@ -86,6 +86,7 @@ impl LevelThresholds {
     /// Сколько порогов: тестовый шов.
     #[doc(hidden)]
     #[must_use]
+    #[cfg(test)]
     pub fn debug_len(&self) -> usize {
         self.thresholds.len()
     }

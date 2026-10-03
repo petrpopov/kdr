@@ -192,6 +192,7 @@ impl SlotLayout {
     /// гарантию не полагается: ВТОРОЙ предмет `OneItem`-сетки сам уходит в `overflow` без второго
     /// вызова [`Grid::place`], который снова ответил бы `Some`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn build(
         table: &SlotTable,
         bindings: &[(&str, u8, Option<Decorator>)],
@@ -545,12 +546,14 @@ pub enum IconVariant {
     /// относится к товару в магазине (`CommodityItem`, `+0x54`), кто его пишет — **UNRESOLVED**.
     /// Порт СИНТЕЗИРУЕТ его (растр — часть доказанного алгоритма), но [`icon_variant`] его не
     /// выбирает.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     NoRank,
 }
 
 impl IconVariant {
     /// Номер слота в четвёрке текстур — то, что `sub_486360` пишет в `[+0x6C]`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn index(self) -> usize {
         match self {
             IconVariant::Base => 0,

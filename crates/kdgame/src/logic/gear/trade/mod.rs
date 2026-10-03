@@ -354,6 +354,7 @@ impl TraderTable {
     ///
     /// # Errors
     /// То, что отвергает [`Table::parse_transposed`].
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn parse(name: &str, bytes: &[u8], locale2: &Locale2) -> Result<TraderTable, TableError> {
         Ok(TraderTable::from_table(
             &Table::parse_transposed(name, bytes)?,
@@ -364,16 +365,6 @@ impl TraderTable {
     #[must_use]
     pub fn get(&self, sys_name: &str) -> Option<&TraderInfo> {
         self.traders.get(sys_name)
-    }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.traders.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.traders.is_empty()
     }
 }
 
@@ -969,11 +960,13 @@ impl DeadTraders {
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.names.len()
     }
 
     #[must_use]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }

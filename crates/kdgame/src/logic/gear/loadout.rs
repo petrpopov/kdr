@@ -24,10 +24,13 @@ use crate::logic::spawn_runtime::PlacedCharacter;
 pub struct Loadout<'a> {
     pub inventory: Inventory<ItemInstance<'a>>,
     /// Предметы, выданные `instantiate`, чей вызов скрипта назвал запись, которой нет ни в одной таблице.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub unresolved: Vec<UnresolvedItem>,
     /// Имена колонок, не совпавшие ни с набором предметов, ни с прямым поиском в таблице предметов.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub unknown_names: Vec<String>,
     /// Предметы, на которые оригинал бросил бы `CasusImprovisus` (группа полна). Порт игру не роняет, но и факт не прячет: поэтому отдельное поле.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub overflow: Vec<(Group, ItemInstance<'a>)>,
 }
 

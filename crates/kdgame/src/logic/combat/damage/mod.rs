@@ -443,6 +443,7 @@ pub enum HitReaction {
 impl HitReaction {
     /// Число, которое пушит оригинал.
     #[must_use]
+    #[cfg(test)]
     pub const fn code(self) -> i32 {
         match self {
             HitReaction::Light => 4,

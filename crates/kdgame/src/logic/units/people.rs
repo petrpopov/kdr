@@ -520,11 +520,13 @@ impl PeopleTables {
     /// Записи `people.txt` + `tech.txt`; [`Self::vehicles`] НЕ считается: это пара каталогов двух
     /// таблиц, `tests/logic_people.rs` фиксирует 166 + 59.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.people.len() + self.tech.len()
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

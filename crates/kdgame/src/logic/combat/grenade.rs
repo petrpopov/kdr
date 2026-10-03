@@ -128,6 +128,7 @@ pub struct GrenadePhysics {
 }
 
 /// Значения поставляемого `scripts/grenade.txt` ([`GrenadePhysics`]). Боевой путь читает файл ([`load_physics`]); константа нужна юнит-тестам [`flight`], которым диск не нужен.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub const SHIPPED: GrenadePhysics = GrenadePhysics {
     segment_length: 0.25,
     damping_factor: 0.6,

@@ -175,6 +175,7 @@ pub const RETURN_TOLERANCE: f32 = 0.2;
 /// Маска `sub_5B7360`: выстрел по СУЩНОСТИ — путь всех боевых классов ИИ. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ:
 /// `0x5b7499  6887700100  push 0x17087` — третий аргумент `sub_5AE2E0`, пушится сразу за
 /// дескриптором `sub_5AD550`, построенным из `ebx` — entity id ЦЕЛИ.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const MASK_SHOOT_ENTITY: u32 = 0x1_7087;
 
 /// Маска `sub_5B71F0`: выстрел в ТОЧКУ (док модуля). ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `0x5b72fc  6885000100
@@ -183,6 +184,7 @@ pub const MASK_SHOOT_ENTITY: u32 = 0x1_7087;
 /// читают дескриптор как ЦЕЛЬ, а точечный выстрел не ставит ни одного. Другие два второстепенны:
 /// `0x1000` выбирает слово флагов менеджера `59` вместо `25`, `0x2` добавляет декоратор
 /// `sub_5C0B00` (`UpdateVisMapDrv`), без которого точечный выстрел обходится.
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const MASK_SHOOT_POINT: u32 = 0x1_0085;
 
 /// На что нацелен спуск — четвёртый аргумент `sub_5AE2E0`, дескриптор цели.
@@ -204,6 +206,7 @@ pub enum ShootTarget {
 impl ShootTarget {
     /// Тело, которое этот спуск может повредить, или `None` для точечного выстрела — `*(descriptor + 28)` есть `EntityRef` самого стрелка, а не чужой.
     #[must_use]
+    #[cfg(test)]
     pub const fn body(self) -> Option<usize> {
         match self {
             Self::Body(index) => Some(index),
@@ -213,6 +216,7 @@ impl ShootTarget {
 
     /// Какую маску получил `sub_5AE2E0` для этого вида спуска.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub const fn mask(self) -> u32 {
         match self {
             Self::Body(_) => MASK_SHOOT_ENTITY,
@@ -480,21 +484,25 @@ impl ShootActivity {
     }
 
     /// Эффект `sub_5AEB10(activity, 1, 0)`: остановить очередь на следующем проходе состояния 13.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn interrupt(&mut self) {
         self.manager.interrupted = true;
     }
 
     #[must_use]
+    #[cfg(test)]
     pub const fn state(&self) -> ShootState {
         self.state
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub const fn deadline(&self) -> f32 {
         self.deadline
     }
 
     #[must_use]
+    #[cfg(test)]
     pub const fn flags(&self) -> u32 {
         self.flags
     }

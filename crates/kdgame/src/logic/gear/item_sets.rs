@@ -81,15 +81,12 @@ impl ItemSets {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn len(&self) -> usize {
         self.sets.len()
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.sets.is_empty()
-    }
-
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn iter(&self) -> impl Iterator<Item = &ItemSet> {
         self.sets.values()
     }
