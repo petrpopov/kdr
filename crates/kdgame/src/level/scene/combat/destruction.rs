@@ -7,14 +7,14 @@ impl GameScene {
     /// Форсированная дверь не анимируется вовсе: `sub_437120` пропускает её до цикла ([ДИЗ 0x43712D]), пушей нет, остаётся загрузочная матрица.
     pub(in crate::level::scene) fn door_part_pushes(&self) -> Vec<(usize, [f32; 16])> {
         let mut pushes = Vec::new();
-        for part in &self.anim_parts {
+        for part in &self.objects.anim_parts {
             // Лифт живёт в СВОЁМ реестре фаз — та же выборка дорожки на `фаза × длительность`, что у створок (ElevatorProperty едет тем же `DynObject::UpdateAnim`).
-            let phase = if let Some(door) = self.doors.get(&part.name) {
+            let phase = if let Some(door) = self.objects.doors.get(&part.name) {
                 if door.forced {
                     continue;
                 }
                 door.phase_at(self.clock_seconds)
-            } else if let Some(lift) = self.lifts.get(&part.name) {
+            } else if let Some(lift) = self.objects.lifts.get(&part.name) {
                 lift.phase_at(self.clock_seconds)
             } else {
                 continue;
@@ -29,7 +29,7 @@ impl GameScene {
     }
 
     /// Модели лежащих предметов ЭТОГО кадра — список для [`super::gpu::GpuLevel::set_scattered_items`] и источник [`Self::debug_scattered_items`]. Зовётся из [`Self::render`] каждый кадр до `&mut self.gpu` (порядок как у дверей и событийных эффектов); список пушится целиком КАЖДЫЙ кадр, пересборка уровня его не теряет.
-    /// `[ДИЗ 0x53DD60]`: запись реестра дропа и модель рождаются ОДНИМ жестом — `sub_546160` создаёт `ScatteredItem` рядом с записью, `[ДИЗ 0x545B60]`/`sub_401720`: подъём стирает модель вместе с записью; здесь то же «реестр — хозяин»: список строится обходом [`Self::world_drops`].
+    /// `[ДИЗ 0x53DD60]`: запись реестра дропа и модель рождаются ОДНИМ жестом — `sub_546160` создаёт `ScatteredItem` рядом с записью, `[ДИЗ 0x545B60]`/`sub_401720`: подъём стирает модель вместе с записью; здесь то же «реестр — хозяин»: список строится обходом [`WorldObjects::drops`].
     /// `[ДИЗ 0x40F350..0x40F632]`: ScatteredItem несёт позицию (z = земля + 0.1, `sub_40E580` + `[0x682D40]`), случайный поворот `rand01()*100` (`[0x682AC4]`) и случайный масштаб `1.0 + rand01()` (`[0x68210C]`).
     /// Броски — ОДИН раз на предмет, при первом рисовании записи (`[ВЫВ]` решение порта; у оригинала те же формулы в конструкторе, значения случайны и не совпадают бросок в бросок).
     pub(in crate::level::scene) fn scattered_item_frame(
@@ -41,10 +41,11 @@ impl GameScene {
         // 1. Записей, которых больше нет (подъём, `take_from_ground`), выгляд уносят с собой — как `sub_545B60` → `sub_401720`.
         self.destruction
             .scattered_looks
-            .retain(|index, _| self.world_drops.get(*index).is_some());
+            .retain(|index, _| self.objects.drops.get(*index).is_some());
         // 2. Свежим записям — случайные угол и масштаб, по одному броску на предмет.
         let fresh: Vec<usize> = self
-            .world_drops
+            .objects
+            .drops
             .iter()
             .map(|(index, _)| index)
             .filter(|index| !self.destruction.scattered_looks.contains_key(index))
@@ -62,7 +63,8 @@ impl GameScene {
         }
         // 3. Ключ скина каждой записи: `item_model` её табличной строки — `ThingInfo+0x58`, которое оригинал кладёт в имя скина (`sub_537C50`, `[ДИЗ 0x40F350]` + `[ДИЗ 0x537C50]`); у записей без таблицы (деньги, записки) имени нет — сразу fallback `What_is`.
         let primaries: Vec<(usize, String)> = self
-            .world_drops
+            .objects
+            .drops
             .iter()
             .map(|(index, ground)| {
                 (
@@ -107,7 +109,7 @@ impl GameScene {
             let Some(look) = self.destruction.scattered_looks.get(index) else {
                 continue;
             };
-            let Some(ground) = self.world_drops.get(*index) else {
+            let Some(ground) = self.objects.drops.get(*index) else {
                 continue;
             };
             items.push(crate::level::gpu::ScatteredItemDraw {
@@ -171,7 +173,7 @@ impl GameScene {
     /// выбор (иначе клик посылал труп ходить), остаток очков хода, идущая ходьба. Порядок
     /// оригинала: `sub_582180` гонит два прохода по инвентарю ([`crate::logic::death`]), потом
     /// ветвление: группа 6 (импланты) уничтожается, группа 8 (слот 1, содержит 6) выпадает в
-    /// [`Self::world_drops`] ([`crate::logic::death::die_over_hex`] — оба прохода + разброс из
+    /// [`WorldObjects::drops`] ([`crate::logic::death::die_over_hex`] — оба прохода + разброс из
     /// четырёх бросков на предмет).
     /// `torn_apart` — бит `0x200000` (ставит конвейер урона,
     /// [`crate::logic::damage::tears_the_body_apart`]) решает только
@@ -184,8 +186,6 @@ impl GameScene {
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
         let Self {
             sealed_grid: Some(sealed),
-            doors,
-            level_objects,
             sound,
             overlay:
                 GridOverlay {
@@ -193,6 +193,12 @@ impl GameScene {
                     ..
                 },
             level_name,
+            objects:
+                WorldObjects {
+                    doors,
+                    level: level_objects,
+                    ..
+                },
             ..
         } = self
         else {
@@ -247,8 +253,8 @@ impl GameScene {
     /// [`objects::LevelObjects::smash`]). Порядок оригинала:
     /// 1. Пометить ([`objects::LevelObjects::smash`]) — единственный писатель флага, как
     ///    `sub_4368E0`. 2. Скрыть меш (у оригинала `sub_4368E0` снимает ви-узел): опустошить
-    ///    индексы дроу размещений имени в [`Self::prepared`] ([`Self::object_draws`]; индекс
-    ///    размещения == индекс [`Self::level_objects`], оба из одного `document.object_placements`)
+    ///    индексы дроу размещений имени в [`Self::prepared`] ([`WorldObjects::object_draws`]; индекс
+    ///    размещения == индекс [`WorldObjects::level`], оба из одного `document.object_placements`)
     ///    и [`Self::gpu`]`= None` — как скриптовый спавн; трассы построены на загрузке, пуля ходит
     ///    по [`Destruction::object_traces`] (для разрушенного имени не строится). 3. Освободить гексы —
     ///    [`doors::Doors::force_open`], если объект в [`doors::DoorCells`] (разрушаемая мебель там
@@ -282,11 +288,12 @@ impl GameScene {
         let mut restored = 0usize;
         for name in names {
             // (1) флаг + индекс; имени на этой карте нет (память чужой карты) — молча мимо.
-            let Some(placement) = self.level_objects.smash_unconditionally(&name) else {
+            let Some(placement) = self.objects.level.smash_unconditionally(&name) else {
                 continue;
             };
             // (2) скрыть дроу записи — та же пара «индексы дроу → опустошить геометрию», что у живого разрушения.
             let draw_indices: Vec<usize> = self
+                .objects
                 .object_draws
                 .get(&placement)
                 .into_iter()
@@ -300,11 +307,11 @@ impl GameScene {
                 }
             }
             // (3) открыть клетки: сначала реестр (алиас имени размещения стоит в реестре с загрузки), затем след размещения.
-            let object = self.level_objects.get(placement).cloned();
-            let registered = !self.doors.cells().cells(&name).is_empty();
+            let object = self.objects.level.get(placement).cloned();
+            let registered = !self.objects.doors.cells().cells(&name).is_empty();
             if registered {
                 if let Some(grid) = self.sealed_grid.as_mut() {
-                    self.doors.force_open(&name, grid.door_edges_mut());
+                    self.objects.doors.force_open(&name, grid.door_edges_mut());
                 }
             } else if let Some(object) = object {
                 let cells = self
@@ -319,7 +326,7 @@ impl GameScene {
                 }
             }
             // (4) мемо употребления.
-            self.doors.mark_used(&name);
+            self.objects.doors.mark_used(&name);
             crate::logic::door_memory::record_used(&name);
             restored += 1;
             eprintln!(
@@ -340,10 +347,10 @@ impl GameScene {
         hitpoint: Option<[f32; 3]>,
     ) -> Option<[f32; 3]> {
         // (1) Фильтр фазы 2 + взведение флага; одноразовость здесь. Индекс записи нужен ниже: `sub_4368E0` прячет ви-узел именно НАЙДЕННОЙ сущности, а не всех одноимённых — дубликат имени (edoor×2 на h_house) остаётся стоять.
-        let placement = self.level_objects.smash(name)?;
+        let placement = self.objects.level.smash(name)?;
         // Разрушение пишется в память карт — переживает уход/возврат (в процессе) и levels.dat (на диске), как секция `level_objects_data` оригинала.
         crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
-        let object = self.level_objects.get(placement)?;
+        let object = self.objects.level.get(placement)?;
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
         let aabb = object.box_aabb();
@@ -355,6 +362,7 @@ impl GameScene {
         };
         // (2) Скрыть меш: опустошить геометрию дроу разрушенной записи в слепке.
         let draw_indices: Vec<usize> = self
+            .objects
             .object_draws
             .get(&placement)
             .into_iter()
@@ -372,9 +380,9 @@ impl GameScene {
         // Пересборка уровня следующим кадром — механизм скриптового спавна.
         self.gpu = None;
         // (3) Освободить гексы, если объект их держит, — `sub_4368E0` + `sub_4370A0`.
-        if !self.doors.cells().cells(name).is_empty() {
+        if !self.objects.doors.cells().cells(name).is_empty() {
             if let Some(grid) = self.sealed_grid.as_mut() {
-                if self.doors.force_open(name, grid.door_edges_mut()) {
+                if self.objects.doors.force_open(name, grid.door_edges_mut()) {
                     self.overlay.dirty = true;
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
@@ -442,10 +450,11 @@ impl GameScene {
     /// Записи без `box_size` пропускаются молча: [ДАН] все destructible-записи h_house (89/89) и china_town (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
     pub(in crate::level::scene) fn smash_destructibles(&mut self, blast: &explosion::Blast) {
         let names: Vec<String> = self
-            .level_objects
+            .objects
+            .level
             .iter()
             .filter(|object| {
-                object.is_destructible() && !self.level_objects.is_destroyed(&object.name)
+                object.is_destructible() && !self.objects.level.is_destroyed(&object.name)
             })
             .filter(|object| {
                 object.box_aabb().is_some_and(|(low, high)| {
@@ -529,6 +538,7 @@ impl GameScene {
         // 1. Треугольники дроу размещения в МИРОВЫХ координатах (вершины дроу локальные, матрица размещения — в `PreparedDraw::model`), с UV/нормалями; за каждым его дроу-источник: текстура осколка = материал объекта.
         let mut collected: Vec<(ShardTriangle, usize)> = Vec::new();
         for draw_index in self
+            .objects
             .object_draws
             .get(&placement)
             .into_iter()
@@ -879,6 +889,7 @@ impl GameScene {
             .or_insert_with(|| {
                 let mut triangles = Vec::new();
                 for draw_index in self
+                    .objects
                     .object_draws
                     .get(&placement)
                     .into_iter()
@@ -918,11 +929,12 @@ impl GameScene {
         to: [f32; 3],
     ) -> Option<(String, [f32; 3])> {
         let candidates: Vec<(usize, String, [f32; 3], [f32; 3])> = self
-            .level_objects
+            .objects
+            .level
             .iter()
             .enumerate()
             .filter(|(_, object)| {
-                object.is_destructible() && !self.level_objects.is_destroyed(&object.name)
+                object.is_destructible() && !self.objects.level.is_destroyed(&object.name)
             })
             .filter_map(|(index, object)| {
                 let (low, high) = object.box_aabb()?;

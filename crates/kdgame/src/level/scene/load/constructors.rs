@@ -872,10 +872,20 @@ impl GameScene {
                 stopped: Vec::new(),
             },
             unit_inv,
-            // Общего гейта тактических слоёв («сетки хексов») нет — она рисуется ВСЕГДА. [ДИЗ] У оригинала ни клавиши, ни выключателя: все 10 мест записи флагов слоёв (`sub_547BB0`) — вход в уровень (`0x50E61B`, `0x50F5E4`),
-            // выделение (`0x52700B..0x52C62B`) и `PathShowDrv` (`0x5C0208..0x5C0379`), ни одного из ввода; `sub_522910` форсит `mark_exit_zone`/`mark_lands` в 1, `joint` включается при входе и не гасится.
-            // Поле — липкий бит конусной подсистемы (кнопка 9): на входе L отпущена, кнопка не нажата ⇒ выключен ([ВЫВ]; конусов у порта нет, поле моделирует бит `GameForm+40`).
-            visibility_zones_sticky: false,
+            sighting: Sighting {
+                // Общего гейта тактических слоёв («сетки хексов») нет — она рисуется ВСЕГДА. [ДИЗ] У оригинала ни клавиши, ни выключателя: все 10 мест записи флагов слоёв (`sub_547BB0`) — вход в уровень (`0x50E61B`, `0x50F5E4`),
+                // выделение (`0x52700B..0x52C62B`) и `PathShowDrv` (`0x5C0208..0x5C0379`), ни одного из ввода; `sub_522910` форсит `mark_exit_zone`/`mark_lands` в 1, `joint` включается при входе и не гасится.
+                // Поле — липкий бит конусной подсистемы (кнопка 9): на входе L отпущена, кнопка не нажата ⇒ выключен ([ВЫВ]; конусов у порта нет, поле моделирует бит `GameForm+40`).
+                zones_sticky: false,
+                // Пусто на каждую загрузку: оригинал сбрасывает память «видели» там же (`sub_555550` из `sub_50E610`).
+                ever_seen: std::collections::HashSet::new(),
+                // Список значков пуст на каждую загрузку: у оригинала его чистит событие спавнера 4 (`sub_5705C0` → `sub_4646D0`), восстанавливает ctor формы из ключей матрицы (`sub_55DD70`), там же сброшенных.
+                enemy_icon_roster: Vec::new(),
+                // Список взломанной техники пуст на каждую загрузку: чистит то же событие спавнера 4 (`sub_570D30` → `sub_4646D0`), восстанавливает ТОЛЬКО сейв (`sub_56D630`); на новом уровне роботов «игрока» нет (событие 3 шлёт только смена команды).
+                hack_vehicle_roster: Vec::new(),
+                seen_danger: SeenDanger { live: 0, pin: None },
+                squad_hostiles: Vec::new(),
+            },
             overlay: GridOverlay {
                 // `game.mark_path` / `game.mark_wave_front` — единственные из четырёх, которые конфиг может заглушить.
                 marks_path: system_config.flag("game.mark_path"),
@@ -886,9 +896,19 @@ impl GameScene {
                 dirty: true,
                 anchored: None,
             },
-            // ⛔ Засеивается из РЕЕСТРА, намеренно не из `system_config` — они обычно различаются: поле — «что реестр сказал последним», не «на чём идёт уровень»; `refresh_live_settings` пишет поле сцены, только когда реестр УХОДИТ от этой базы.
-            // Из `system_config` сломало бы всех, кто грузит уровень с явным конфигом (каждая съёмка и тест): первый тик увидел бы различие, которого игрок не вносил, и заменил закреплённые настройки профилем разработчика.
-            live_settings: LiveSettings::observed(),
+            debug: DebugFlags {
+                // ⛔ Засеивается из РЕЕСТРА, намеренно не из `system_config` — они обычно различаются: поле — «что реестр сказал последним», не «на чём идёт уровень»; `refresh_live_settings` пишет поле сцены, только когда реестр УХОДИТ от этой базы.
+                // Из `system_config` сломало бы всех, кто грузит уровень с явным конфигом (каждая съёмка и тест): первый тик увидел бы различие, которого игрок не вносил, и заменил закреплённые настройки профилем разработчика.
+                live_settings: LiveSettings::observed(),
+                // Стартует `false` независимо от желаемого: `-possess-any` через этот конструктор потребовал бы параметра во все СЕМЬ загрузчиков ради значения, которое есть только у вызывающего [`Self::load_debug`] (`shell::app::route_scene`).
+                // [`Self::set_possess_any`] — тот же шов «построить простым, переопределить после», что [`Self::set_clock_seconds`]/[`Self::set_gamma`]; [`Self::load_debug`] зовёт его сразу после построения.
+                possess_any: false,
+                selection_diagnostics: true,
+                refused_selection_diagnostics: BTreeSet::new(),
+                god_teams: HashSet::new(),
+                god_bodies: HashSet::new(),
+                cheats_path: None,
+            },
             cursor: CursorState {
                 body_scratch: Vec::new(),
                 object_scratch: Vec::new(),
@@ -898,14 +918,20 @@ impl GameScene {
                 // Клик `NullCursorMgr` — `nullsub_1` (док поля).
                 manager: CursorManager::Null,
             },
-            // Стартует `false` независимо от желаемого: `-possess-any` через этот конструктор потребовал бы параметра во все СЕМЬ загрузчиков ради значения, которое есть только у вызывающего [`Self::load_debug`] (`shell::app::route_scene`).
-            // [`Self::set_possess_any`] — тот же шов «построить простым, переопределить после», что [`Self::set_clock_seconds`]/[`Self::set_gamma`]; [`Self::load_debug`] зовёт его сразу после построения.
-            possess_any: false,
             selected: None,
-            lift_riders: Vec::new(),
+            objects: WorldObjects {
+                lift_riders: Vec::new(),
+                doors: level_doors,
+                lift_cells,
+                lifts,
+                anim_parts,
+                object_draws,
+                level: objects::LevelObjects::from_document(&document),
+                drops: crate::logic::death::WorldDrops::new(),
+                // На свежей карте трупов нет; дом живёт одну карту, как сцена.
+                corpses: crate::logic::death::Corpses::new(),
+            },
             squad_introduced: false,
-            selection_diagnostics: true,
-            refused_selection_diagnostics: BTreeSet::new(),
             bus: EventBus {
                 teammate_broadcast: Vec::new(),
                 // `N1`: подписки на шину менеджера — кампания и `RespawnerDeadList`, оба слушают «кто-то погиб». Заводятся здесь, не в пути гибели: у оригинала наблюдатель подписывается один раз, при рождении.
@@ -937,9 +963,6 @@ impl GameScene {
                 death_strategies_run: 0,
                 death_notice_after_strategies: None,
             },
-            god_teams: HashSet::new(),
-            god_bodies: HashSet::new(),
-            cheats_path: None,
             movement: MovementState {
                 active: Vec::new(),
                 sighting_interrupts: BTreeMap::new(),
@@ -958,8 +981,6 @@ impl GameScene {
                 arrivals_live: None,
                 last_shot_from_rear: None,
             },
-            // Пусто на каждую загрузку: оригинал сбрасывает память «видели» там же (`sub_555550` из `sub_50E610`).
-            ever_seen_hostiles: std::collections::HashSet::new(),
             voices: Voices {
                 // Наблюдатели звука строятся на каждое тело заново (композит `sub_57EBA0` живёт на сущности): память пуста на каждую загрузку.
                 vis_memory: std::collections::BTreeMap::new(),
@@ -967,10 +988,6 @@ impl GameScene {
                 schemes: sound_schemes,
                 logic_sounds,
             },
-            // Список значков пуст на каждую загрузку: у оригинала его чистит событие спавнера 4 (`sub_5705C0` → `sub_4646D0`), восстанавливает ctor формы из ключей матрицы (`sub_55DD70`), там же сброшенных.
-            enemy_icon_roster: Vec::new(),
-            // Список взломанной техники пуст на каждую загрузку: чистит то же событие спавнера 4 (`sub_570D30` → `sub_4646D0`), восстанавливает ТОЛЬКО сейв (`sub_56D630`); на новом уровне роботов «игрока» нет (событие 3 шлёт только смена команды).
-            hack_vehicle_roster: Vec::new(),
             item_tables,
             item_sets,
             level_thresholds,
@@ -979,19 +996,12 @@ impl GameScene {
             sound: sound::SoundBridge::default(),
             // Плеер музыки пуст до `start_level_music` в хвосте загрузки: там читаются Themes.txt, эпизод и `system.sound.themes`.
             music: crate::logic::music::MusicDirector::new(),
-            seen_danger: SeenDanger { live: 0, pin: None },
-            squad_seen_hostiles: Vec::new(),
             // Менеджер видит тот же глобальный множитель качества эффектов, что статические партикли уровня (`sub_49B820`, поле `+24`): взрыв на «низком качестве» редеет как костёр на карте.
             effects: effects::EffectManager::new(video_config.effects_quality),
             // Разобранные источники звука карты. Активация уровня — НИЖЕ, в самом конце загрузки, как шаг 4 `sub_402990`.
             sound_placements: document.sound_placements.clone(),
             sounds: LevelSounds::default(),
             effect_table,
-            doors: level_doors,
-            lift_cells,
-            lifts,
-            anim_parts,
-            object_draws,
             destruction: Destruction {
                 debris: Vec::new(),
                 shards: Vec::new(),
@@ -1000,7 +1010,6 @@ impl GameScene {
                 scattered_looks: BTreeMap::new(),
                 scattered_kinds: BTreeMap::new(),
             },
-            level_objects: objects::LevelObjects::from_document(&document),
             alignment: alignment_graph,
             panic_table,
             anispeed,
@@ -1143,9 +1152,6 @@ impl GameScene {
                 current: true,
                 pin: None,
             },
-            world_drops: crate::logic::death::WorldDrops::new(),
-            // На свежей карте трупов нет; дом живёт одну карту, как сцена.
-            corpses: crate::logic::death::Corpses::new(),
             // Бит режима стартует вниз: `+40` `GameForm` обнуляет конструктор, поднимает только клавиша.
             hack_mode: false,
         };

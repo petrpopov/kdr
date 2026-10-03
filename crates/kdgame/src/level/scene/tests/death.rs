@@ -247,7 +247,7 @@ fn the_registered_safe_is_approached_to_a_neighbour_cell_and_opens_the_window() 
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
     neutralize_player_hostiles(&mut scene);
-    let safe_cells = scene.doors.cells().cells("safe_06").to_vec();
+    let safe_cells = scene.objects.doors.cells().cells("safe_06").to_vec();
     assert!(
         !safe_cells.is_empty(),
         "Safe_06 зарегистрирован в china_town.grid"

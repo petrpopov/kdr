@@ -1281,7 +1281,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load stand-alone");
     first.set_possess_any(true);
     let door05 = "door05";
-    let cells05 = first.doors.cells().cells(door05).to_vec();
+    let cells05 = first.objects.doors.cells().cells(door05).to_vec();
     assert!(!cells05.is_empty(), "h_house names `{door05}` on its grid");
     let actor = select_a_body_with_wisdom(&mut first);
     assert!(actor > 0, "нужен боец, способный открыть незапертую дверь");
@@ -1294,15 +1294,21 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         .expect("the door hex exists");
     first.debug_set_cursor_hex(Some(hex05));
     assert!(first.debug_use_at_cursor(), "клик открывает door05");
-    assert_eq!(first.doors.get(door05).map(|door| door.open), Some(true));
+    assert_eq!(
+        first.objects.doors.get(door05).map(|door| door.open),
+        Some(true)
+    );
 
     let door4 = "door4";
     assert!(
-        !first.doors.cells().cells(door4).is_empty(),
+        !first.objects.doors.cells().cells(door4).is_empty(),
         "h_house names `{door4}` on its grid"
     );
     first.door(door4, true);
-    assert_eq!(first.doors.get(door4).map(|door| door.open), Some(true));
+    assert_eq!(
+        first.objects.doors.get(door4).map(|door| door.open),
+        Some(true)
+    );
 
     let squad = first.squad().clone();
     assert!(!squad.is_empty(), "h_house даёт отряд для возврата");
@@ -1328,7 +1334,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
 
     // Открытость НЕ восстанавливается (`sub_524280` на нормальных перезаходах не исполняется): обычная дверь запирается каждый заход. Дверь ЗАКРЫТА и запечатана, окна движения нет.
     assert_eq!(
-        again.doors.get(door05).map(|door| door.open),
+        again.objects.doors.get(door05).map(|door| door.open),
         Some(false),
         "клик-открытая дверь при возврате ЗАПЕРТА: дерево 1 хранит только «уже \
              употреблено», открытость между заходами не переносится [ВЕЩ]"
@@ -1338,7 +1344,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         !open && !moving,
         "никакого SetOpen при входе -- дверь стоит в загрузочном состоянии"
     );
-    let cells = again.doors.cells().cells(door05).to_vec();
+    let cells = again.objects.doors.cells().cells(door05).to_vec();
     assert!(
         !cells.is_empty(),
         "the re-entered scene registered the same doors"
@@ -1362,11 +1368,11 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
 
     // Мемо «уже вскрывали» пережило: повторный клик пускает без ключа.
     assert!(
-        again.doors.was_used(door05),
+        again.objects.doors.was_used(door05),
         "употребление помнится -- гейт «already used» пускает повторный клик без ключа"
     );
     assert_eq!(
-        again.doors.get(door4).map(|door| door.open),
+        again.objects.doors.get(door4).map(|door| door.open),
         Some(false),
         "скрипто-открытая дверь при возврате ЗАПЕРТА: дерево 1 наполняет только клик \
              (sub_57A960 ← sub_56FE80), скриптовые open() переигрываются триггерами заново \
@@ -1410,7 +1416,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
     )
     .expect("china_town must load with an incoming squad");
     let door = "door_02";
-    let cells = china.doors.cells().cells(door).to_vec();
+    let cells = china.objects.doors.cells().cells(door).to_vec();
     assert_eq!(
         cells,
         vec![(44, 78)],
@@ -1427,7 +1433,10 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
         .expect("the door hex exists");
     china.debug_set_cursor_hex(Some(door_hex));
     assert!(china.debug_use_at_cursor(), "клик открывает door_02");
-    assert_eq!(china.doors.get(door).map(|state| state.open), Some(true));
+    assert_eq!(
+        china.objects.doors.get(door).map(|state| state.open),
+        Some(true)
+    );
     let squad = china.squad().clone();
     drop(china);
 
@@ -1449,7 +1458,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
     )
     .expect("china_town must load with an incoming squad");
     assert_eq!(
-        again.doors.get(door).map(|state| state.open),
+        again.objects.doors.get(door).map(|state| state.open),
         Some(false),
         "дверь к Сам-Ли заперта каждым заходом -- наблюдение владельца #4 [ВЕЩ]"
     );
@@ -1469,7 +1478,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
         "все шесть рёбер двери запечатаны -- путь через проём закрыт"
     );
     assert!(
-        again.doors.was_used(door),
+        again.objects.doors.was_used(door),
         "мемо «уже вскрывали» пережило перезаход (дерево 1, sub_57A760)"
     );
 }

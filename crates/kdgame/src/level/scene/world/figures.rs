@@ -58,7 +58,7 @@ impl GameScene {
             body.drawn = Some(instance - below);
         }
         // Сдвиг доходит и до ТРУПОВ: их номер рисуемого тела указывает в тот же плотный список, и без петли фигура трупа после каждого `disappear` получала бы чужой трансформ (а `Scripts/acts/_bus_turn.act` делает `disappear` каждый ход). Записи у трупа нет, пересчитать её негде, кроме здесь.
-        for corpse in self.corpses.iter_mut() {
+        for corpse in self.objects.corpses.iter_mut() {
             let display = corpse.display_mut();
             let Some(instance) = display.drawn else {
                 continue;
@@ -99,7 +99,7 @@ impl GameScene {
                 body.drawn = Some(slot - 1);
             }
         }
-        for corpse in self.corpses.iter_mut() {
+        for corpse in self.objects.corpses.iter_mut() {
             let display = corpse.display_mut();
             let Some(slot) = display.drawn else { continue };
             if slot > drawn {
@@ -133,7 +133,7 @@ impl GameScene {
                 body.drawn = Some(current + 1);
             }
         }
-        for corpse in self.corpses.iter_mut() {
+        for corpse in self.objects.corpses.iter_mut() {
             let display = corpse.display_mut();
             let Some(current) = display.drawn else {
                 continue;

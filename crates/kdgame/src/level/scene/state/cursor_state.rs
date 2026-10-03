@@ -5,7 +5,7 @@ pub(in crate::level::scene) struct CursorState {
     /// Переиспользуемый буфер кандидатов-тел для [`GameScene::update_cursor_pick`] (без выделения на каждое движение мыши).
     pub(in crate::level::scene) body_scratch: Vec<BodyCandidate>,
     /// Переиспользуемый буфер кандидатов вида 4 для [`GameScene::update_cursor_pick`].
-    /// Индекс — позиция записи в [`GameScene::level_objects`]; обратно в имя — [`GameScene::object_name_by_index`].
+    /// Индекс — позиция записи в [`WorldObjects::level`]; обратно в имя — [`GameScene::object_name_by_index`].
     pub(in crate::level::scene) object_scratch: Vec<crate::logic::pick::ObjectCandidate>,
     /// Результат единого трейса курсора (`crate::logic::pick::pick_ray`), производное от позы камеры, [`InputState::cursor_screen`], [`InputState::frame_size`], [`GameScene::bodies`].
     /// `None` до первого обновления или без [`GameScene::grid`]; обновление — по [`GameScene::cursor_pick_dirty`].

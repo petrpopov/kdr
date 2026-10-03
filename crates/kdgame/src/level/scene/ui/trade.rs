@@ -149,7 +149,7 @@ impl GameScene {
                     .map(|body| body.position)
                     .or(trader_position)
                     .unwrap_or([0.0, 0.0, 0.0]);
-                self.world_drops.add(lot.item, position);
+                self.objects.drops.add(lot.item, position);
                 // Владельца нет — диагностика, только stderr.
                 self.tech_note("владелец лота исчез: непроданное упало на землю");
             }
@@ -185,7 +185,7 @@ impl GameScene {
         self.bodies()
             .filter(|(index, body)| {
                 body.section == Section::People
-                    && squad::can_select(&body.team, self.possess_any)
+                    && squad::can_select(&body.team, self.debug.possess_any)
                     && !self.is_gone(*index)
                     && crate::logic::trade::within_hero_radius(centre, body.position)
             })

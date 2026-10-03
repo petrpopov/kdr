@@ -34,7 +34,7 @@ impl GameScene {
         ))
     }
 
-    /// Источник `S_GROUND`: что нашёл бы [`Self::pick_up_from_ground`] под `placement` по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не только гекс под ногами. ⚠️ Не ВСЁ, что показал бы настоящий `S_GROUND`: прилавок `S_TRADE` рынка — отдельный источник (строка `None`-группы в [`crate::logic::slots::TRADE_SLOT_BINDINGS`]); и `self.world_drops` читается заново на каждый вызов — дёшево (реестр дропа уровня — десятки записей).
+    /// Источник `S_GROUND`: что нашёл бы [`Self::pick_up_from_ground`] под `placement` по тому же правилу — предметы в радиусе 2.0 мировых единицы от центра гекса бойца (`UsualGround`/`sub_569660`+`sub_53BC50`+`sub_546BE0`), не только гекс под ногами. ⚠️ Не ВСЁ, что показал бы настоящий `S_GROUND`: прилавок `S_TRADE` рынка — отдельный источник (строка `None`-группы в [`crate::logic::slots::TRADE_SLOT_BINDINGS`]); и `self.objects.drops` читается заново на каждый вызов — дёшево (реестр дропа уровня — десятки записей).
     #[must_use]
     pub(in crate::level::scene) fn ground_under(
         &self,
@@ -52,13 +52,13 @@ impl GameScene {
             .collect()
     }
 
-    /// Фильтр [`Self::ground_under`] с индексом записи [`crate::logic::death::WorldDrops`] при каждом предмете — индекс, которого `SlotLayout::build` не видит (получает обычный `Vec`), и единственное, что нужно [`Self::click_inventory_slot`], чтобы реально ВЫНУТЬ предмет из реестра, а не просто показать. k-я запись здесь по построению тот же предмет, что показывает k-й слот [`Self::ground_under`]: оба идут по `self.world_drops.iter()` в том же порядке по тому же фильтру, и между двумя вызовами одного клика ([`Self::inventory_layout`], затем этот) реестр не меняется.
+    /// Фильтр [`Self::ground_under`] с индексом записи [`crate::logic::death::WorldDrops`] при каждом предмете — индекс, которого `SlotLayout::build` не видит (получает обычный `Vec`), и единственное, что нужно [`Self::click_inventory_slot`], чтобы реально ВЫНУТЬ предмет из реестра, а не просто показать. k-я запись здесь по построению тот же предмет, что показывает k-й слот [`Self::ground_under`]: оба идут по `self.objects.drops.iter()` в том же порядке по тому же фильтру, и между двумя вызовами одного клика ([`Self::inventory_layout`], затем этот) реестр не меняется.
     #[must_use]
     pub(in crate::level::scene) fn ground_entries_under(
         &self,
         placement: &PopulationPlacement,
     ) -> Vec<(usize, carried::Carried)> {
-        // Индексы активной полки ящика — позиции в [`InventoryUi::storebox`], не в [`Self::world_drops`]; [`Self::take_from_ground`] читает их той же веткой.
+        // Индексы активной полки ящика — позиции в [`InventoryUi::storebox`], не в [`WorldObjects::drops`]; [`Self::take_from_ground`] читает их той же веткой.
         if self.inventory.storebox_open {
             if let Some(state) = &self.inventory.storebox {
                 return state
@@ -73,7 +73,8 @@ impl GameScene {
         if let Some(shelf) = &self.inventory.corpse_shelf {
             let center = shelf.center;
             return self
-                .world_drops
+                .objects
+                .drops
                 .iter()
                 .filter(|(_, ground)| Self::within_ground_shelf_radius(center, ground.position))
                 .map(|(entry, ground)| (entry, ground.item.clone()))
@@ -82,7 +83,8 @@ impl GameScene {
         let standing =
             crate::logic::hex::world_to_hex_coords(placement.position[0], placement.position[1]);
         let center = self.standing_hex_center(standing);
-        self.world_drops
+        self.objects
+            .drops
             .iter()
             .filter(|(_, ground)| Self::within_ground_shelf_radius(center, ground.position))
             .map(|(entry, ground)| (entry, ground.item.clone()))

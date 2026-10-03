@@ -208,6 +208,72 @@ def do_move(args):
     leftovers(mapping)
 
 
+
+def split_items(body):
+    items, depth, cur = [], 0, ""
+    for ch in body:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            items.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        items.append(cur)
+    return [i.strip() for i in items if i.strip()]
+
+
+def fix_destructures(text, mapping, var, group):
+    """`let Self { old, f: pat, .. } = ..` -> `let Self { var: Group { new: old, new2: pat, .. }, .. } = ..`"""
+    out, pos = [], 0
+    for m in re.finditer(r"let Self \{", text):
+        if m.start() < pos:
+            continue
+        i = m.end()
+        depth = 1
+        while depth:
+            c = text[i]
+            depth += (c == "{") - (c == "}")
+            i += 1
+        body = text[m.end() : i - 1]
+        items = split_items(body)
+        moved, kept, existing = [], [], None
+        for it in items:
+            name = re.match(r"^([a-z_0-9]+)", it)
+            name = name.group(1) if name else ""
+            if name in mapping and not it.startswith(name + ": " + group):
+                rest = it[len(name):].strip()
+                if rest.startswith(":"):
+                    moved.append("%s: %s" % (mapping[name], rest[1:].strip()))
+                else:
+                    moved.append(name if mapping[name] == name else "%s: %s" % (mapping[name], name))
+            elif name == var and it.startswith(var + ":"):
+                existing = it
+            else:
+                kept.append(it)
+        if not moved:
+            continue
+        if existing:
+            mm = re.match(r"^%s:\s*%s\s*\{(.*)\}$" % (var, group), existing, re.S)
+            inner = split_items(mm.group(1))
+            inner = [x for x in inner if x != ".."] + moved + [".."]
+        else:
+            inner = moved + [".."]
+        has_rest = ".." in kept
+        kept = [k for k in kept if k != ".."]
+        kept.append("%s: %s { %s }" % (var, group, ", ".join(inner)))
+        if has_rest:
+            kept.append("..")
+        out.append(text[pos : m.end()])
+        out.append(" " + ", ".join(kept) + " ")
+        pos = i - 1
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def rewrite_all(mapping, var, group, skip=()):
     for p in sorted(SCENE.rglob("*.rs")):
         if p in skip:
@@ -215,6 +281,7 @@ def rewrite_all(mapping, var, group, skip=()):
         t = p.read_text()
         # не трогаем литерал-конструктор: он уже переписан, а `self.x` там нет
         n = rewrite_text(t, mapping, var, group)
+        n = fix_destructures(n, mapping, var, group)
         if n != t:
             p.write_text(n)
 

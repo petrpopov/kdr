@@ -167,7 +167,7 @@ impl GameScene {
     /// ⚡ Достижимо КАЖДЫЙ ХОД (`china_town` `_bus_turn.act`: `disappear` двух автобусов и `spawnz`
     /// двух новых). Список ПОЛНЫЙ: заводя хранилище с ключом-номером, дописывай сюда — иначе новое
     /// тело получит чужую точку патруля, врага, бойца отряда или прилавок.
-    /// Чистятся: [`CharacterOutbox::facing`], [`Self::refused_selection_diagnostics`],
+    /// Чистятся: [`CharacterOutbox::facing`], [`DebugFlags::refused_selection_diagnostics`],
     /// [`TurnState::sweep_origin`], [`turn_ring::TurnRing::forget_body`],
     /// [`crate::logic::squad::SquadMember::body`], [`TradeUi::with`], [`CombatInFlight::shot`],
     /// [`CharacterOutbox::shot`], [`TurnState::active_rotation`], [`Self::active_movement`],
@@ -194,7 +194,7 @@ impl GameScene {
     /// его ловить ⇒ гасится как кнопка «глаза» ([`Camera::detach_from_person`]).
     pub(in crate::level::scene) fn forget_body_number(&mut self, number: usize) {
         self.outbox.facing.remove(&number);
-        self.refused_selection_diagnostics.remove(&number);
+        self.debug.refused_selection_diagnostics.remove(&number);
         self.turn.sweep_origin.remove(&number);
         // Непоставленное «кончились мувпоинты» прежнего тела не достаётся новому жильцу номера ([`MovementState::point_interruptions`]).
         self.movement.point_interruptions.remove(&number);

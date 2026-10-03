@@ -156,7 +156,8 @@ impl AiWorld for GameScene {
         // Первый лежащий ствол на этой клетке — в РУКИ (группа 3).
         let sealed = self.sealed_grid.clone();
         let taken = self
-            .world_drops
+            .objects
+            .drops
             .iter()
             .find(|(_, ground)| {
                 if !ground.item.matches_class(carried::class::WEAPON) {
@@ -176,7 +177,7 @@ impl AiWorld for GameScene {
         let Some(entry) = taken else {
             return false;
         };
-        let Some(item) = self.world_drops.take(entry) else {
+        let Some(item) = self.objects.drops.take(entry) else {
             return false;
         };
         if let Some(live) = self.try_body_mut(body) {

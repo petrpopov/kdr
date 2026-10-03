@@ -146,7 +146,7 @@ pub struct DebugOptions {
     pub entry: Option<u8>,
     /// `-phase N` — см. [`GameScene::campaign_phase`]/[`load_population`].
     pub phase: Option<u32>,
-    /// `-possess-any` — см. [`GameScene::possess_any`].
+    /// `-possess-any` — см. [`DebugFlags::possess_any`].
     pub possess_any: bool,
     /// `-give <sys_name>` — что это называет и зачем нужно, см. [`crate::core::cli::LaunchOptions::give`]. Применяется в [`load_population`], а не post-construction, как `pose`/`entry`/`possess_any`: смена предмета в руке меняет, в какой проп `.SKIN` разрешается `held_kind`, а он запечён в GPU-пакет персонажей на загрузке, дешёвого способа применить это потом нет. Меняются только тела, чей слот `hands` УЖЕ разрешает предмет ([`hold::held_item`] даёт `Some`): `None` покрывает всех безоружных (гражданские с пустой ячейкой `hands`) и все [`Section::Vehicles`]/[`Section::Traders`] (до [`hold::held_item`] не доходят), так что проверка — ровно «не трогает никого, кого флаг не касается».
     pub give: Option<String>,

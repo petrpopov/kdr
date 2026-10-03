@@ -346,11 +346,11 @@ impl GameScene {
         self.hack_body(Some(target))
     }
 
-    /// W5c test seam: содержимое списка `HackVehicleMgr` ([`Self::hack_vehicle_roster`]) —
+    /// W5c test seam: содержимое списка `HackVehicleMgr` ([`Sighting::hack_vehicle_roster`]) —
     /// порядок взлома. Безголовые проверки панели `VehicleMonitor` читают его, а не
     /// пересебирают кадровый предикат (который с W5c списком больше не является).
     pub fn debug_hack_vehicle_roster(&self) -> &[usize] {
-        &self.hack_vehicle_roster
+        &self.sighting.hack_vehicle_roster
     }
 
     /// W5c test seam: строки панелей `VehicleMonitor` этого кадра — ровно то, что

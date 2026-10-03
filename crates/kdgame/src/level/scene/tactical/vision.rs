@@ -20,8 +20,8 @@ impl GameScene {
     /// Публичен как ПОЛОВИНА запроса (для [`vision::body_visible_occluders`] и проверок); полный вопрос — [`Self::vision_occluded`].
     #[must_use]
     pub fn door_vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
-        for (part, traces) in self.anim_parts.iter().zip(self.door_vision.iter()) {
-            let phase = match self.doors.get(&part.name) {
+        for (part, traces) in self.objects.anim_parts.iter().zip(self.door_vision.iter()) {
+            let phase = match self.objects.doors.get(&part.name) {
                 Some(door) if door.forced => continue,
                 Some(door) => door.phase_at(self.clock_seconds),
                 None => 0.0,
@@ -55,17 +55,17 @@ impl GameScene {
     /// (`sub_572F80`/`sub_571F50` через `ActiveContext::SetActive` `0x51F950` → событие `11` →
     /// `sub_570CE0`), признаком «взломана» быть не может (флаг был бы константой). ⚠️ Подсветка и
     /// наличие в списке — РАЗНЫЕ условия: наличие — с первого замечания до смерти/смены
-    /// враждебности ([`Self::enemy_icon_roster`]), рамка — когда врага видит [`Self::selected`]
+    /// враждебности ([`Sighting::enemy_icon_roster`]), рамка — когда врага видит [`Self::selected`]
     /// сейчас.
     /// ОТСТУПЛЕНИЕ: мёртвые исключены из ОБОИХ списков (критерии про смерть молчат; оригинал ведёт
     /// списки по СОБЫТИЯМ, порт перебирает — оставил бы иконку на трупе); у врагов колонка из
-    /// [`Self::enemy_icon_roster`] ([`Self::memorize_sighted`], [`Self::observe_squad_sight`]),
+    /// [`Sighting::enemy_icon_roster`] ([`Self::memorize_sighted`], [`Self::observe_squad_sight`]),
     /// фильтр — страховка (ctor-восстановление `sub_55DD70` идёт по ключам матрицы, ключи умершего
     /// снимают `sub_5553C0`/`sub_555470`). ОТСТУПЛЕНИЕ: событийной модели видимости нет —
     /// [`Self::visible_bodies`] заново на вызов, кеша и тумана нет; для техники расхождение
     /// сильнее: оригинал ведёт СПИСОК, порт — предикат; `seen_by_selected` — живая видимость
     /// выбранного (оригинал — ячейка строки выделенного, ленивый кэш, [ДИЗ sub_56EF20]).
-    /// Док `memorize_sighted`: замеченных врагов в [`Self::enemy_icon_roster`] — порт события «цель
+    /// Док `memorize_sighted`: замеченных врагов в [`Sighting::enemy_icon_roster`] — порт события «цель
     /// появилась» спектатора ([ДИЗ sub_570650: код 1 → sub_56C300]): «ещё нет в списке»
     /// (`sub_465100`) и «враждебна» (`sub_576130`; гарантирована входом); порядок = порядок
     /// замечания, номер на значке порядковый ([ДИЗ sub_464BE0: `sprintf("%d", len+1)`]);
@@ -76,15 +76,15 @@ impl GameScene {
         sighted: impl IntoIterator<Item = usize>,
     ) {
         for index in sighted {
-            if !self.enemy_icon_roster.contains(&index) {
-                self.enemy_icon_roster.push(index);
+            if !self.sighting.enemy_icon_roster.contains(&index) {
+                self.sighting.enemy_icon_roster.push(index);
             }
         }
     }
 
-    /// Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Self::ever_seen_hostiles`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченный на маршруте: у оригинала оба случая — одно событие «ячейка стала 1» ([ДИЗ sub_5853B0: события 1/2 только при смене значения], ключ цели вставляется при первой встрече, `sub_554FE0`).
+    /// Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченный на маршруте: у оригинала оба случая — одно событие «ячейка стала 1» ([ДИЗ sub_5853B0: события 1/2 только при смене значения], ключ цели вставляется при первой встрече, `sub_554FE0`).
     /// Из списка вычитаются только честные гашения оригинала: тело умерло/исчезло (ключи умершего с матрицы снимают `sub_5553C0`/`sub_555470`, [ДИЗ sub_582180], [ДИЗ sub_5C6960]; значок снимает событие 2 → `sub_466260`); тело перестало быть враждебным ([ДИЗ sub_5738A0: `sub_576130(entity) != 1` → `sub_56E6F0`]).
-    /// Возврат враждебности значок ВОЗВРАЩАЕТ и БЕЗ повторной видимости: добавление `sub_56C300` спрашивает только «ещё нет в списке» ([ДИЗ `0x56C3CA..0x56C3D1`]) и «враждебна» ([ДИЗ `0x56C3DB..0x56C3E3`]), обработчик отношений добавляет СОБЫТИЕМ вверх ([ДИЗ sub_5738A0: `0x5738FA` → `0x57390C`]), восстановление из ключей матрицы ([ДИЗ sub_55DD70: `0x55DE32..0x55DE53`]) тоже без видимости. Три ветки сходятся в «когда-то виденный ∩ враждебный ∩ живой», поэтому пополнение идёт по [`Self::ever_seen_hostiles`] (≙ ключи матрицы), а не по одному `seen_now`.
+    /// Возврат враждебности значок ВОЗВРАЩАЕТ и БЕЗ повторной видимости: добавление `sub_56C300` спрашивает только «ещё нет в списке» ([ДИЗ `0x56C3CA..0x56C3D1`]) и «враждебна» ([ДИЗ `0x56C3DB..0x56C3E3`]), обработчик отношений добавляет СОБЫТИЕМ вверх ([ДИЗ sub_5738A0: `0x5738FA` → `0x57390C`]), восстановление из ключей матрицы ([ДИЗ sub_55DD70: `0x55DE32..0x55DE53`]) тоже без видимости. Три ветки сходятся в «когда-то виденный ∩ враждебный ∩ живой», поэтому пополнение идёт по [`Sighting::ever_seen`] (≙ ключи матрицы), а не по одному `seen_now`.
     /// Потеря видимости значок НЕ снимает: формула значения ([ДИЗ sub_585720]) не содержит «виден сейчас», событию 2 неоткуда взяться на одной потере ЛОС. Зовётся из [`Self::tick`] раз в кадр; стоимость — один проход видимости отряда, тот же вопрос, который [`Self::icon_frame`] задаёт на отрисовке.
     pub(in crate::level::scene) fn observe_squad_sight(&mut self) {
         let hostile: HashSet<usize> = self
@@ -110,7 +110,7 @@ impl GameScene {
         }
         if !seen_now.is_empty() {
             // Первая встреча — одно событие на обоих потребителей: память гейта хода и список значков.
-            self.ever_seen_hostiles.extend(seen_now.iter().copied());
+            self.sighting.ever_seen.extend(seen_now.iter().copied());
         }
         // Реплики наблюдения отряда — по-кадровое событие обнаружения (у оригинала — переход ячейки матрицы видимости в `1`); повторную видимость отсеет карта «уже отреагированных» (`vis_snd_player_notices`).
         for (observer, visible) in observers {
@@ -149,45 +149,52 @@ impl GameScene {
         }
         // Пополнение из ПАМЯТИ, а не из кадра: возврат враждебности (или глобальное включение {4,0}) возвращает значок и невидимому врагу — у трёх ветвей добавления оригинала слагаемого видимости нет (см. док выше).
         let mut fresh: Vec<usize> = self
-            .ever_seen_hostiles
+            .sighting
+            .ever_seen
             .iter()
             .copied()
-            .filter(|index| hostile.contains(index) && !self.enemy_icon_roster.contains(index))
+            .filter(|index| {
+                hostile.contains(index) && !self.sighting.enemy_icon_roster.contains(index)
+            })
             .collect();
         fresh.sort_unstable();
-        self.enemy_icon_roster.extend(fresh);
+        self.sighting.enemy_icon_roster.extend(fresh);
         let dimmed: Vec<usize> = self
+            .sighting
             .enemy_icon_roster
             .iter()
             .copied()
             .filter(|index| self.is_gone(*index) || !self.is_hostile_to_player(*index))
             .collect();
-        self.enemy_icon_roster
+        self.sighting
+            .enemy_icon_roster
             .retain(|index| !dimmed.contains(index));
         // ≙ события сущности 1/6 → `sub_56E8A0` → `sub_4662C0` (снять панель): честные гашения списка взлома — только смерть/уход (`is_gone`). Смена команды НАЗАД гасителем у оригинала не служит (обработчик слушает 1/6/11 и не подписан на 3), порт её не спрашивает; «перевербовать» робота у оригинала нельзя (`sub_5287F0` в сторону 4 необратим, см. hack.rs).
         let hacked_gone: Vec<usize> = self
+            .sighting
             .hack_vehicle_roster
             .iter()
             .copied()
             .filter(|index| self.is_gone(*index))
             .collect();
-        self.hack_vehicle_roster
+        self.sighting
+            .hack_vehicle_roster
             .retain(|index| !hacked_gone.contains(index));
         // Тот же проход кормит музыку. Сумма `danger_points` по ВИДИМЫМ врагам — вход `sub_50E110` (у оригинала changer сам ходит по ключам видимости spectator'а и суммирует веса записей; у порта набор уже собран здесь тем же вопросом, что значки). Смена НАБОРА видимых ≙ оповещение spectator'а (`sub_510340`): взводит пересчёт опасности на следующем опросе плеера.
         let mut seen_sorted: Vec<usize> = seen_now.iter().copied().collect();
         seen_sorted.sort_unstable();
-        if seen_sorted != self.squad_seen_hostiles {
-            self.squad_seen_hostiles = seen_sorted;
+        if seen_sorted != self.sighting.squad_hostiles {
+            self.sighting.squad_hostiles = seen_sorted;
             self.music.notice_danger_change();
         }
-        self.seen_danger.live = seen_now
+        self.sighting.seen_danger.live = seen_now
             .iter()
             .map(|index| self.try_body(*index).map_or(0, |body| body.danger_points))
             .sum();
     }
 
     /// Туман войны — РЕНДЕР-ГЕЙТ незамеченных врагов («на картах видно всех врагов и NPC, так в ориге не бывает»). Враждебное тело ([`Self::is_hostile_to_player`]), которого отряд ЕЩЁ НИ РАЗУ не видел на этой карте, не рисуется — ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком.
-    /// Память — [`Self::ever_seen_hostiles`] («уже видели», ≙ ключи матрицы видимости): не чистится при потере прямой видимости, поэтому «увиденный однажды рисуется и дальше» — «уже известные префилятся» (`sub_554EF0`/`sub_5556A0`, обход строки матрицы) и та же память, что у списка значков («потеря видимости значок НЕ снимает»). Видимость пересчитывает [`Self::observe_squad_sight`] раз в кадр.
+    /// Память — [`Sighting::ever_seen`] («уже видели», ≙ ключи матрицы видимости): не чистится при потере прямой видимости, поэтому «увиденный однажды рисуется и дальше» — «уже известные префилятся» (`sub_554EF0`/`sub_5556A0`, обход строки матрицы) и та же память, что у списка значков («потеря видимости значок НЕ снимает»). Видимость пересчитывает [`Self::observe_squad_sight`] раз в кадр.
     /// Только ВРАЖДЕБНЫЕ: значки оригинал ведёт только по врагам (`EnemyIconMgr`), и корпус не даёт места, где мирного прятали бы от рендера. Труп незамеченного врага тоже скрыт (единое правило по номеру тела); увиденный и убитый остаётся в кадре.
     /// ⚠️ Точный механизм «матрица → отрисовка» у оригинала корпусом не пинуется (рендер-гейт `sub_443EA0` читает `+584`/`+585`, чьи писатели — спавн/смерть/сцена); поведение задано решением владельца: «не рисовать невиданных», без «чёрных клеток» тумана (только гейт сущностей).
     #[must_use]
@@ -198,7 +205,7 @@ impl GameScene {
         }
         self.bodies()
             .filter(|(index, _)| {
-                self.is_hostile_to_player(*index) && !self.ever_seen_hostiles.contains(index)
+                self.is_hostile_to_player(*index) && !self.sighting.ever_seen.contains(index)
             })
             .filter_map(|(index, _)| self.drawn_body(index))
             .collect()
@@ -210,7 +217,7 @@ impl GameScene {
         if self.scene_mode.is_active() {
             return false;
         }
-        self.is_hostile_to_player(index) && !self.ever_seen_hostiles.contains(&index)
+        self.is_hostile_to_player(index) && !self.sighting.ever_seen.contains(&index)
     }
 
     /// Строит [`vision::Spectator`] для тела с номером `index` по его загрузочному снимку [`PopulationPlacement::sight`]. `None`, если `index` вне диапазона, снимка `sight` нет ([`Section::Traders`] или неразрешённый `sys_name`) или [`Section`] не зритель (в [`vision::Spectator`] отображаются лишь [`Section::People`]/[`Section::Vehicles`], как в [`vision::spectator_for`]).
@@ -304,10 +311,10 @@ impl GameScene {
         )
     }
 
-    /// ≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 ([`Self::visibility_zones_sticky`], `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, [`PressedKeys::l`]). Оригинал пересчитывает его КАЖДЫЙ кадр и пишет `sub_547CC0(0, …)`; здесь то же — читатели спрашивают заново.
+    /// ≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 ([`Sighting::zones_sticky`], `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, [`PressedKeys::l`]). Оригинал пересчитывает его КАЖДЫЙ кадр и пишет `sub_547CC0(0, …)`; здесь то же — читатели спрашивают заново.
     #[must_use]
     pub fn visibility_zones_on(&self) -> bool {
-        self.visibility_zones_sticky || self.input.pressed.l
+        self.sighting.zones_sticky || self.input.pressed.l
     }
 
     /// ≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,

@@ -12,7 +12,7 @@ pub(in crate::level::scene) struct TradeUi {
     /// `people` там давно вышел из области видимости, а второе чтение маленького файла дешевле переделки владения.
     pub(in crate::level::scene) trader_table: Option<crate::logic::trade::TraderTable>,
     /// Содержимое `S_TRADE` — предметы, выложенные игроком на продажу в этой сессии. Это область ПРОДАЖИ, не склад торговца ([`crate::logic::slots::TRADE_SLOT_BINDINGS`]):
-    /// за декоратором `S_TRADE` (`MarketSlotDecorator`) нет `Inventory`, как и за землёй (`S_GROUND`, [`GameScene::world_drops`]); очищает `sell` в [`GameScene::click_trade_slot`].
+    /// за декоратором `S_TRADE` (`MarketSlotDecorator`) нет `Inventory`, как и за землёй (`S_GROUND`, [`WorldObjects::drops`]); очищает `sell` в [`GameScene::click_trade_slot`].
     /// (D22/`589060`): лот — НАСТОЯЩИЙ экземпляр предмета ([`CounterLot`]) плюс номер выложившего тела: при закрытии непроданное возвращается исходному владельцу,
     /// а не «нынешнему выделенному бойцу», поэтому владелец запоминается в момент выкладывания и переживает смену героя.
     pub(in crate::level::scene) counter: Vec<CounterLot>,

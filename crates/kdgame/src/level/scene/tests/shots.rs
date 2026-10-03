@@ -1459,14 +1459,15 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
     let mut scene = real_level("china_town");
     // (а) Скриптовый destruct по имени — первая стеклянная запись карты.
     let glass = scene
-        .level_objects
+        .objects
+        .level
         .iter()
         .find(|object| object.crush_type == objects::CrushType::Glass && object.is_destructible())
         .expect("china_town ставит стекло")
         .clone();
     crate::logic::pol::world::ScriptWorld::destruct(&mut scene, &glass.name);
     assert!(
-        scene.level_objects.is_destroyed(&glass.name),
+        scene.objects.level.is_destroyed(&glass.name),
         "DestructAct ломает без проверки прочности (hp {:?})",
         glass.hitpoints
     );
@@ -1477,11 +1478,13 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
     );
     // Меш скрыт тем же механизмом, что у взрыва.
     let placement_index = scene
-        .level_objects
+        .objects
+        .level
         .iter()
         .position(|object| object.name == glass.name)
         .expect("размещение найдено");
     for &draw_index in scene
+        .objects
         .object_draws
         .get(&placement_index)
         .into_iter()
@@ -1506,12 +1509,13 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
 
     // (б) Пуля: прилёт БЕЗ цели внутрь AABB ЦЕЛОГО стекла (с ненулевым габаритом — бывают и нулевые компоненты) — разрушение безусловное.
     let target = scene
-        .level_objects
+        .objects
+        .level
         .iter()
         .find(|object| {
             object.crush_type == objects::CrushType::Glass
                 && object.is_destructible()
-                && !scene.level_objects.is_destroyed(&object.name)
+                && !scene.objects.level.is_destroyed(&object.name)
                 && object
                     .box_size
                     .is_some_and(|size| size.iter().all(|axis| axis.abs() > f32::EPSILON))
@@ -1520,9 +1524,10 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
         .clone();
     let centre = target.box_centre().expect("box_size есть");
     let destroyed_before = scene
-        .level_objects
+        .objects
+        .level
         .iter()
-        .filter(|object| scene.level_objects.is_destroyed(&object.name))
+        .filter(|object| scene.objects.level.is_destroyed(&object.name))
         .count();
     scene.apply_bullet_arrival(
         0,
@@ -1542,7 +1547,7 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
         },
         "trace_small_line_orange",
     );
-    assert!(scene.level_objects.is_destroyed(&target.name));
+    assert!(scene.objects.level.is_destroyed(&target.name));
     // (в) Прилёт мимо всех коробок не ломает ничего.
     scene.apply_bullet_arrival(
         0,
@@ -1564,9 +1569,10 @@ fn a_point_shot_arrival_and_a_script_destruct_break_glass_on_china_town() {
     );
     assert_eq!(
         scene
-            .level_objects
+            .objects
+            .level
             .iter()
-            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .filter(|object| scene.objects.level.is_destroyed(&object.name))
             .count(),
         destroyed_before + 1,
         "ровно одно новое разрушение -- мимо коробок пуля ничего не ломает"
@@ -1604,21 +1610,22 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
     let mut scene = real_level("china_town");
     // Стекло с полным габаритом и СВОИМИ дроу: габарит кандидата не должен пересекаться с ЧУЖИМ destructible-габаритом, иначе прилёт в точку пересечения поймает и соседа, а проверка требует ровно одно разрушение.
     let glass = scene
-        .level_objects
+        .objects
+        .level
         .iter()
         .enumerate()
         .find(|(_, object)| {
             object.crush_type == objects::CrushType::Glass
                 && object.is_destructible()
-                && !scene.level_objects.is_destroyed(&object.name)
+                && !scene.objects.level.is_destroyed(&object.name)
                 && object
                     .box_size
                     .is_some_and(|size| size.iter().all(|axis| axis.abs() > 0.2))
                 && object.box_aabb().is_some_and(|own| {
-                    scene.level_objects.iter().all(|other| {
+                    scene.objects.level.iter().all(|other| {
                         other.name == object.name
                             || !other.is_destructible()
-                            || scene.level_objects.is_destroyed(&other.name)
+                            || scene.objects.level.is_destroyed(&other.name)
                             || !other.box_aabb().is_some_and(|(low, high)| {
                                 // Пересечение AABB по всем осям; касающиеся коробки (общая грань, зазор < 1e-3) тоже считаются: прилёт на грань ловит соседа включительно.
                                 (0..3).all(|axis| {
@@ -1632,6 +1639,7 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
         .map(|(index, object)| (index, object.clone()))
         .expect("china_town ставит уединённое стекло");
     let draws: Vec<usize> = scene
+        .objects
         .object_draws
         .get(&glass.0)
         .cloned()
@@ -1684,9 +1692,10 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
     ];
     // Разрушение ИМЕННОЕ (одно имя — один флаг), счёт по УНИКАЛЬНЫМ именам: у china_town есть дубликаты записей (light03×2) с общим флагом.
     let destroyed_before: usize = scene
-        .level_objects
+        .objects
+        .level
         .iter()
-        .filter(|object| scene.level_objects.is_destroyed(&object.name))
+        .filter(|object| scene.objects.level.is_destroyed(&object.name))
         .map(|object| object.name.clone())
         .collect::<BTreeSet<_>>()
         .len();
@@ -1696,13 +1705,14 @@ fn a_point_shot_through_intact_glass_breaks_the_glass_and_nothing_else() {
     );
     scene.debug_finish_shot();
     assert!(
-        scene.level_objects.is_destroyed(&glass.1.name),
+        scene.objects.level.is_destroyed(&glass.1.name),
         "стекло разрушено пулей «исходом 4»"
     );
     let destroyed_names: BTreeSet<String> = scene
-        .level_objects
+        .objects
+        .level
         .iter()
-        .filter(|object| scene.level_objects.is_destroyed(&object.name))
+        .filter(|object| scene.objects.level.is_destroyed(&object.name))
         .map(|object| object.name.clone())
         .collect();
     assert_eq!(

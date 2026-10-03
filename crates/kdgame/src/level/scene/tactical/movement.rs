@@ -156,7 +156,7 @@ impl GameScene {
         // слова, как гейты `sub_5AD870`. Снимок известных враждебных — аналог «уже известно» обоих
         // драйверов: враг в поле зрения СЕЙЧАС ходьбу не прервёт, вошедший ПОЗЖЕ (по гексу) —
         // прервёт. Для ходока отряда «уже известно» несёт и память на уровень
-        // ([`Self::ever_seen_hostiles`]) — как ctor `ReactionDrv` ([ДИЗ `sub_5BFA80`], набор из
+        // ([`Sighting::ever_seen`]) — как ctor `ReactionDrv` ([ДИЗ `sub_5BFA80`], набор из
         // строки ходока матрицы видимости). Враги в поле зрения СЕЙЧАС пишутся В память: вход в
         // видимость вставляет ключ цели в матрицу, прервана ходьба или нет.
         let interruptible = mask & activity::DRV_SPOT_INTERRUPT != 0;
@@ -182,10 +182,10 @@ impl GameScene {
                 .into_iter()
                 .collect();
             if placement.team == squad::PLAYER_TEAM {
-                self.ever_seen_hostiles.extend(known.iter().copied());
+                self.sighting.ever_seen.extend(known.iter().copied());
                 // То же событие первой встречи держит список значков формы (+148) — [`Self::memorize_sighted`].
                 self.memorize_sighted(known.iter().copied());
-                known.extend(self.ever_seen_hostiles.iter().copied());
+                known.extend(self.sighting.ever_seen.iter().copied());
             }
             known
         } else {
@@ -583,12 +583,12 @@ impl GameScene {
             &std::collections::HashSet::new(),
         );
         self.vis_snd_player_notices(walker, &spotted, &visible_hostiles);
-        // Заметивший врага взгляд пишет и память: замеченный враг входит в «уже видели» ([`Self::ever_seen_hostiles`]; матрица оригинала получает ключ цели в тот же момент), и СЛЕДУЮЩИЙ маршрут мимо него уже не прерывается (n.log:554/593). Только глаза отряда.
+        // Заметивший врага взгляд пишет и память: замеченный враг входит в «уже видели» ([`Sighting::ever_seen`]; матрица оригинала получает ключ цели в тот же момент), и СЛЕДУЮЩИЙ маршрут мимо него уже не прерывается (n.log:554/593). Только глаза отряда.
         if self
             .try_body(walker)
             .is_some_and(|p| p.team == squad::PLAYER_TEAM)
         {
-            self.ever_seen_hostiles.insert(enemy);
+            self.sighting.ever_seen.insert(enemy);
             // Значок замеченного врага ставится ЭТИМ ЖЕ событием ([ДИЗ sub_570650: код 1 → sub_56C300]), а не пересборкой кадра.
             self.memorize_sighted([enemy]);
         }
@@ -1111,7 +1111,7 @@ pub(in crate::level::scene) struct ActiveMovement {
     /// Постится ли сообщение о замеченном враге при прерывании: слово несло `crate::logic::activity::DRV_SPOT_MESSAGE` (`0x8000`, только слово игрока). [ДИЗ `sub_5C0FF0`: режим 2 → сообщение `enemy_spotted`].
     pub(in crate::level::scene) spot_message: bool,
     /// Враждебные в поле зрения при СТАРТЕ ходьбы — аналог «уже известного» набора обоих драйверов (ctor `ReactionDrv` предзаполняет его из реестра маркеров `sub_554EF0`; набор `OpponentViewDrv` стартует пустым, а ходьба не переживает собственный первый отказ, знания в ней не растут).
-    /// Враг из набора гейт по гексу не триггерит, вне набора — триггерит. Для ходока отряда — sight-now ∪ [`GameScene::ever_seen_hostiles`]: предзаполнение оригинала читает строку ходока той же матрицы, ключи которой — когда-либо замеченные враги ([ДИЗ `sub_5BFA80`]); «новый» = «ни разу не виден на уровне».
+    /// Враг из набора гейт по гексу не триггерит, вне набора — триггерит. Для ходока отряда — sight-now ∪ [`Sighting::ever_seen`]: предзаполнение оригинала читает строку ходока той же матрицы, ключи которой — когда-либо замеченные враги ([ДИЗ `sub_5BFA80`]); «новый» = «ни разу не виден на уровне».
     pub(in crate::level::scene) known_hostiles: std::collections::HashSet<usize>,
     /// На скольких гексах гейт уже спрашивали: оригинал спрашивает слот 2 цепочки раз на ВОШЕДШИЙ гекс (порядок `sub_5BBA40`: списать, затем спросить), не каждый кадр.
     pub(in crate::level::scene) gated_hexes: u32,

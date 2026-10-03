@@ -348,14 +348,14 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return;
         }
         // Обычный путь отказал: различаем «уже разрушена» (одноразовость +400, повтор ничего не делает, как у оригинала) от «не прошла по прочности».
-        if self.level_objects.is_destroyed(name) {
+        if self.objects.level.is_destroyed(name) {
             eprintln!(
                 "kdr level {}: destruct({name}) -- уже разрушена, повтор ничего не делает",
                 self.level_name
             );
             return;
         }
-        let Some(placement) = self.level_objects.smash_unconditionally(name) else {
+        let Some(placement) = self.objects.level.smash_unconditionally(name) else {
             eprintln!(
                 "kdr level {}: destruct({name}) -- записи с таким именем на карте нет",
                 self.level_name
@@ -365,13 +365,15 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Та же память карт, что у взрыва.
         crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
         let object = self
-            .level_objects
+            .objects
+            .level
             .get(placement)
             .expect("индекс из smash_unconditionally всегда валиден");
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
         // (2) Скрыть меш — приём хвоста destroy_object: опустошить геометрию дроу разрушенной записи в слепке и пересобрать уровень следующим кадром.
         let draw_indices: Vec<usize> = self
+            .objects
             .object_draws
             .get(&placement)
             .into_iter()
@@ -400,8 +402,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             traced_cells = placement_trace_cells(grid, object);
         }
         if let Some(grid) = self.sealed_grid.as_mut() {
-            let opened_by_name = !self.doors.cells().cells(name).is_empty() && {
-                let opened = self.doors.force_open(name, grid.door_edges_mut());
+            let opened_by_name = !self.objects.doors.cells().cells(name).is_empty() && {
+                let opened = self.objects.doors.force_open(name, grid.door_edges_mut());
                 if opened {
                     self.overlay.dirty = true;
                     eprintln!(
@@ -466,7 +468,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return 0.0;
         };
         let now = self.clock_seconds;
-        let Some(seconds) = self.doors.set_open(&key, grid, open, now) else {
+        let Some(seconds) = self.objects.doors.set_open(&key, grid, open, now) else {
             eprintln!(
                 "kdr level {}: {}({name}) -- no such door on this map",
                 self.level_name,
@@ -1336,7 +1338,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// `[ВЫВ]` три подряд float читаются как мировая ПОЗИЦИЯ объекта (`recon-script-04-acts` §Q9); у порта — трансляция матрицы размещения ([`crate::logic::objects::LevelObject::world`], векторы-строки, элементы 12/13/14, те же три читают эффекты `GameScene`).
     /// ⚠️ ПЕРВОЕ размещение имени побеждает: имена повторяются (`h_house` ставит две разные двери `edoor`, [`objects::LevelObjects::by_name`]); `sub_4315D0` — поиск с единственным ответом по тому же списку.
     fn object_position(&self, name: &str) -> Option<[f32; 3]> {
-        let object = self.level_objects.by_name(name).next()?;
+        let object = self.objects.level.by_name(name).next()?;
         let position = [object.world.0[12], object.world.0[13], object.world.0[14]];
         position
             .iter()

@@ -80,7 +80,7 @@ impl GameScene {
         }
     }
 
-    /// [`Self::load`] плюс все переопределения [`DebugOptions`] (`-pose`/`-entry`/`-phase`/`-possess-any`); возвращает конкретную сцену, а не непрозрачный `SceneNode`, чтобы вызывающий (на практике тест) мог проверить камеру, [`Self::campaign_phase`] и [`Self::possess_any`] напрямую ([`Self::load_node_debug`] — то же в обёртке для shell).
+    /// [`Self::load`] плюс все переопределения [`DebugOptions`] (`-pose`/`-entry`/`-phase`/`-possess-any`); возвращает конкретную сцену, а не непрозрачный `SceneNode`, чтобы вызывающий (на практике тест) мог проверить камеру, [`Self::campaign_phase`] и [`DebugFlags::possess_any`] напрямую ([`Self::load_node_debug`] — то же в обёртке для shell).
     /// `options.pose` побеждает `options.entry`: `-pose` гарантирует точный воспроизводимый кадр, `-entry` — лишь приближённый, нацеленный на точку перехода. `options.possess_any` применяется через [`Self::set_possess_any`] сразу после построения (почему post-construction, а не поле конструктора — в доке сеттера).
     /// Один `&DebugOptions` заменил пару-близнецов `load_debug`/`load_debug_with_possession` (и пару `load_node_debug`): у каждой уже шесть позиционных параметров, последний — голый `bool`, который вызывающий мог передать не в той позиции; следующий флаг отладки добавит поле [`DebugOptions`], а не третью функцию-близнеца.
     /// `system_config` — ОТДЕЛЬНЫЙ параметр, а не поле [`DebugOptions`], нарочно: [`DebugOptions::default`] значит «ничего не переопределено», а [`SystemConfig::default`] — настоящее осмысленное значение (каждый ключ по умолчанию реестра), которое вызывающий должен выбрать сознательно; вложенное в `DebugOptions`, оно позволило бы забыть его молча. Это единственный вход настоящей игры, разрешающий поведение за `system.cfg` по настоящему файлу (`shell::app::route_scene`, значение читает один раз `shell::app::run` при старте).
@@ -265,12 +265,14 @@ impl GameScene {
         // ≙ секция `logic_objects_mgr` (`sub_57A810` пишет, `sub_524280` ставит): открытые DynObject-наборы — байтом фазы. Байт = «открыто»: флаг состояния (`Door::open`) ИЛИ фаза за половиной (у `sub_522C10` оригинала читается фаза; флаг добавлен, потому что форс-открытие взрывом у порта фазу не анимирует — иначе снесённую взрывом дверь лоад запер бы обратно). Закрытые не пишутся: свежая сборка строит все двери запертыми.
         let clock = self.clock_seconds;
         let door_phases: Vec<(String, u8)> = self
+            .objects
             .doors
             .cells()
             .names()
             .filter(|name| {
-                self.doors.get(name).is_some_and(|door| door.open)
+                self.objects.doors.get(name).is_some_and(|door| door.open)
                     || self
+                        .objects
                         .doors
                         .phase(name, clock)
                         .is_some_and(|phase| phase > 0.5)
@@ -335,9 +337,9 @@ impl GameScene {
                 integer_state,
                 real_state,
             }),
-            ground: Some(self.world_drops.clone()),
+            ground: Some(self.objects.drops.clone()),
             // ≙ `sub_56D630` (запись): обход списка `HackVehicleMgr` и eid каждого узла (+ терминатор-ноль, который у порта несёт длина вектора). Порядок = порядок взлома — он же порядок панелей и номеров значков.
-            hacked_vehicles: Some(self.hack_vehicle_roster.clone()),
+            hacked_vehicles: Some(self.sighting.hack_vehicle_roster.clone()),
             // Открытые DynObject-наборы байтом фазы (см. сборку куска выше).
             door_phases: (!door_phases.is_empty()).then_some(door_phases),
         })
@@ -411,11 +413,11 @@ impl GameScene {
             }
         }
         if let Some(ground) = &save.ground {
-            self.world_drops = ground.clone();
+            self.objects.drops = ground.clone();
         }
         // ≙ `sub_56D630` (чтение): список чистится и восстанавливается поиском сущности по eid (у порта eid = номер слота реестра, уже восстановленный куском `entities`) через ту же дверь, что добавляла. Номер без тела пропускается: у оригинала `sub_516550`/`sub_515C40` ответили бы пустым указателем. `None` (файл ≤ v4) остаётся пустым списком — списковое членство не выдумывается.
         if let Some(hacked) = &save.hacked_vehicles {
-            self.hack_vehicle_roster = hacked
+            self.sighting.hack_vehicle_roster = hacked
                 .iter()
                 .copied()
                 .filter(|number| self.try_body(*number).is_some())
@@ -444,7 +446,9 @@ impl GameScene {
         // ≙ `sub_57A810`/`sub_524280`: сохранённые фазы дверей ставятся на СВЕЖУЮ сборку — она построила все двери запертыми, лоад открывает записанные. `Doors::set_open` — тот же `SetOpen sub_4367F0`, каким ставит фазу оригинал: флаг + фаза + ПЕРЕЗАПИСЬ РЁБЕР (проём становится проходимым). Часы новой сцены не двигались: окно движения двери после лоада живёт хвостом и тут же гаснет.
         if let Some(phases) = &save.door_phases {
             let Self {
-                doors, sealed_grid, ..
+                sealed_grid,
+                objects: WorldObjects { doors, .. },
+                ..
             } = self;
             let now = self.clock_seconds;
             if let Some(sealed) = sealed_grid.as_mut() {

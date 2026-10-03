@@ -129,11 +129,12 @@ impl GameScene {
         if hit.target.is_none() {
             let point = hit.point;
             let victim = self
-                .level_objects
+                .objects
+                .level
                 .iter()
                 .find(|object| {
                     object.is_destructible()
-                        && !self.level_objects.is_destroyed(&object.name)
+                        && !self.objects.level.is_destroyed(&object.name)
                         && object.box_aabb().is_some_and(|(low, high)| {
                             (0..3).all(|axis| low[axis] <= point[axis] && point[axis] <= high[axis])
                         })
@@ -162,10 +163,10 @@ impl GameScene {
         after.apply_delta(-lost);
         // Режим «бога» headless-прогона ([`Self::debug_god_mode`]): защищённое тело ОЗ не теряет ниже единицы. Зажим ПОСЛЕ обычного применения — урон считается честно, зажимает только итог; мёртвым защищённое тело от пули стать не может.
         if after.current < 1
-            && (self.god_bodies.contains(&target_index)
+            && (self.debug.god_bodies.contains(&target_index)
                 || self
                     .try_body(target_index)
-                    .is_some_and(|body| self.god_teams.contains(&body.team)))
+                    .is_some_and(|body| self.debug.god_teams.contains(&body.team)))
         {
             after.current = 1;
         }

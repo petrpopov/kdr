@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Клик ЛКМ по слоту инвентаря — «клик взял, клик положил» (доказано дизассемблером; отпускания кнопки у оригинала нет вовсе). Пусто на курсоре → [`crate::logic::slot_drag::take`]; непусто → [`crate::logic::slot_drag::drop_into`]. Земля (`S_GROUND`) — особый случай ОБЕИХ веток: за ней нет собственного [`crate::logic::death::Inventory`], только [`Self::world_drops`], пересобираемый в [`Self::ground_under`] каждый кадр; [`crate::logic::slot_drag`] структурно не может этим владеть и правильно не пытается (см. [`crate::logic::slot_drag::DropOutcome::NoStorage`]).
+    /// Клик ЛКМ по слоту инвентаря — «клик взял, клик положил» (доказано дизассемблером; отпускания кнопки у оригинала нет вовсе). Пусто на курсоре → [`crate::logic::slot_drag::take`]; непусто → [`crate::logic::slot_drag::drop_into`]. Земля (`S_GROUND`) — особый случай ОБЕИХ веток: за ней нет собственного [`crate::logic::death::Inventory`], только [`WorldObjects::drops`], пересобираемый в [`Self::ground_under`] каждый кадр; [`crate::logic::slot_drag`] структурно не может этим владеть и правильно не пытается (см. [`crate::logic::slot_drag::DropOutcome::NoStorage`]).
     /// ОТСТУПЛЕНИЕ: `can_use_scuba` недоступен — тот же пробел, что у [`Self::pick_up_from_ground`] (`people.txt::can_use_scuba` не снят ни на одном поле [`PopulationPlacement`]). Передаётся `false`, и здесь это РЕАЛЬНАЯ неточность (подъём с земли эту ветку никогда не бьёт): при дропе скафандра в `S_BODY` [`crate::logic::slots::Refusal::Scuba`] может отказать бойцу, который на самом деле обучен его носить.
     pub(in crate::level::scene) fn click_inventory_slot(&mut self, x: i32, y: i32) {
         use crate::logic::slot_drag::{self, DropOutcome, TakeOutcome};
@@ -234,7 +234,7 @@ impl GameScene {
                         let kind = layout.groups.get(group).map(|view| view.strategy.kind);
                         if kind == Some(StrategyKind::Ground) {
                             let icon = held.icon.clone();
-                            self.world_drops.add(held.item.clone(), position);
+                            self.objects.drops.add(held.item.clone(), position);
                             // Укладка на землю — пара (11, `drop_to_ground` → `interface/ground`); [ВЫВ] потребитель пары в образе не прочитан (см. `logic::logic_sounds`).
                             if let Some(variant) = self
                                 .voices
@@ -452,7 +452,7 @@ impl GameScene {
                         match kind {
                             Some(StrategyKind::Ground) => {
                                 let icon = held.icon.clone();
-                                self.world_drops.add(held.item.clone(), position);
+                                self.objects.drops.add(held.item.clone(), position);
                                 // Как у инвентарного брата — `drop_to_ground`.
                                 if let Some(variant) = self
                                     .voices
@@ -533,7 +533,7 @@ impl GameScene {
         self.tech_note(format!("снято с прилавка: {icon}"));
     }
 
-    /// Земля — особый случай `Take`. У `S_GROUND` нет собственного [`crate::logic::death::Inventory`] (группу [`Self::inventory_layout`] собирает заново из [`Self::world_drops`] каждый кадр, [`Self::ground_under`]), поэтому [`crate::logic::slot_drag::take`] буквально неприменим: он умеет вынимать только из живого `Inventory`. Оригинал при взятии ничего не проверяет (только `Drop` зовёт `CanAccept`), предиката отказа здесь и нет — только снятие с земли на курсор.
+    /// Земля — особый случай `Take`. У `S_GROUND` нет собственного [`crate::logic::death::Inventory`] (группу [`Self::inventory_layout`] собирает заново из [`WorldObjects::drops`] каждый кадр, [`Self::ground_under`]), поэтому [`crate::logic::slot_drag::take`] буквально неприменим: он умеет вынимать только из живого `Inventory`. Оригинал при взятии ничего не проверяет (только `Drop` зовёт `CanAccept`), предиката отказа здесь и нет — только снятие с земли на курсор.
     pub(in crate::level::scene) fn take_from_ground(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
@@ -599,7 +599,7 @@ impl GameScene {
         }
         // Деньги с ПОЛА тоже не ходят на курсор («kind 64 не ходит на курсоре нигде»): полки ящика и трупа платят в кошелёк (`sub_52C360`), ветка пола замыкает тройку (деньги на нижней полке листа персонажа кликом не брались).
         if let carried::Carried::Money(Some(amount)) = ground_item {
-            self.world_drops.take(entry);
+            self.objects.drops.take(entry);
             let before = self.trade.purse.amount();
             self.trade.purse.set(before.saturating_add(amount));
             self.tech_note(format!("подобрано {amount} монет"));
@@ -613,7 +613,7 @@ impl GameScene {
             icon: slot_item.icon.clone(),
             grab: (cursor.0 - slot_item.rect[0], cursor.1 - slot_item.rect[1]),
         };
-        self.world_drops.take(entry);
+        self.objects.drops.take(entry);
         let icon = held.icon.clone();
         self.inventory.held = Some(held);
         self.tech_note(format!("поднято с земли: {icon}"));
@@ -626,7 +626,7 @@ impl GameScene {
         ground_item: carried::Carried,
     ) {
         if let carried::Carried::Money(Some(amount)) = ground_item {
-            self.world_drops.take(entry);
+            self.objects.drops.take(entry);
             let before = self.trade.purse.amount();
             self.trade.purse.set(before.saturating_add(amount));
             self.tech_note(format!("подобрано {amount} монет"));
@@ -642,7 +642,7 @@ impl GameScene {
             from_slot: 0,
             grab: (0, 0),
         };
-        self.world_drops.take(entry);
+        self.objects.drops.take(entry);
         let icon = held.icon.clone();
         self.inventory.held = Some(held);
         self.tech_note(format!("поднято с земли: {icon}"));

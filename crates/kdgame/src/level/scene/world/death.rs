@@ -147,13 +147,15 @@ impl GameScene {
         let mut keeps_a_figure = false;
         let Self {
             entities,
-            world_drops,
             rng,
             grid,
             level_name,
             bus: EventBus {
                 death_strategies_run,
                 ..
+            },
+            objects: WorldObjects {
+                drops: world_drops, ..
             },
             ..
         } = self;
@@ -457,7 +459,7 @@ impl GameScene {
         if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.gpu.as_mut()) {
             gpu.set_character_action_clip_override(drawn, playing.action(), death_clip);
         }
-        self.corpses.lay(index, display);
+        self.objects.corpses.lay(index, display);
     }
 }
 

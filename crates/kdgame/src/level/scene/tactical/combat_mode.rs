@@ -22,14 +22,14 @@ impl GameScene {
 
     /// Подменить суммарную опасность видимых врагов, которую сцена подаёт плееру музыки. Пишется из [`Self::load_debug`] флагом `-seedanger N` ([`crate::core::cli::LaunchOptions::seen_danger`]) — аналог того, как `-sandbox` пишет пин боевого режима: живой замер требует свести бойца с врагом ходьбой, а снимку/проверке проводки важен сам канал «сцена → плеер». `None` возвращает живой замер ([`Self::observe_squad_sight`]). Взводит пересчёт опасности ([`Self::music`]): пин для мира неотличим от смены картины видимости, а changer замечает её только по оповещению (`sub_510340`).
     pub(in crate::level::scene) fn pin_seen_danger(&mut self, danger: Option<i32>) {
-        self.seen_danger.pin = danger;
+        self.sighting.seen_danger.pin = danger;
         self.music.notice_danger_change();
     }
 
     /// Действующий вход опасности: пин или живой замер этого кадра.
     #[must_use]
     pub(in crate::level::scene) fn effective_seen_danger(&self) -> i32 {
-        self.seen_danger.effective()
+        self.sighting.seen_danger.effective()
     }
 
     /// `sub_5C3AC0` — ТИХАЯ пересинхронизация, второй писатель флага у оригинала: записывает свежий флаг и больше ничего — ни раздачи MP, ни события. Единственный вызывающий — `sub_5C2970`, RESET игровой логики, из `sub_5C2A50` (вход на уровень): «тихо сбросить логику, построить уровень, затем громкая версия (`sub_5C3D60(1)`)». Догадка, что он глотает лишние раздачи MP при мерцании, не подтвердилась.

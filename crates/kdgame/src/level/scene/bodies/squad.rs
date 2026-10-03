@@ -105,9 +105,9 @@ impl GameScene {
         if let Some(placement) = self.try_body(number) {
             if placement.is_vehicle
                 && placement.is_robot
-                && !self.hack_vehicle_roster.contains(&number)
+                && !self.sighting.hack_vehicle_roster.contains(&number)
             {
-                self.hack_vehicle_roster.push(number);
+                self.sighting.hack_vehicle_roster.push(number);
             }
         }
         true

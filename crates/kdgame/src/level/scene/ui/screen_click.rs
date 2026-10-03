@@ -44,7 +44,7 @@ impl GameScene {
                 .map(|row| HudAction::SelectSquadMember(row.body)),
             // ≙ слот 12 `HackVehicleMgr::IconAsWidget` (`sub_465730`): клик по строке панели идёт тем же словарём, что клик по 22×15 значку (код 2 → выделить `sub_56B0E0`, код 8 → камера 0.2f). Индекс панели = индекс строки списка (`hack_vehicle_roster`), по нему резолвится тело.
             HudHit::VehicleMonitor(index) => {
-                if let Some(&body) = self.hack_vehicle_roster.get(index) {
+                if let Some(&body) = self.sighting.hack_vehicle_roster.get(index) {
                     self.click_icon(
                         body,
                         crate::level::enemy_icons::IconKind::Vehicle,
@@ -154,7 +154,7 @@ impl GameScene {
             // ≙ `sub_56B670` — переключить ЛИПКИЙ БИТ конусов (`GameForm+40` бит 2); нажатое состояние кнопки 9 обновит `sync` через `HudState::visibility_shown` (оригинал передаёт тот же бит в `sub_466610(…, 9, …)`).
             // Бит РИСУЕТ: конусы зон видимости строит [`Self::visibility_cone_contours`] (OR с удержанием `L` там же); к сетке тактических меток бит отношения не имеет — у той выключателя нет.
             HudAction::ToggleVisibility => {
-                self.visibility_zones_sticky = !self.visibility_zones_sticky;
+                self.sighting.zones_sticky = !self.sighting.zones_sticky;
             }
             // Не `end_turn_current` напрямую: конец хода — ещё и «уйти с карты» ([`Self::request_end_turn`]). Кнопка панели и `Enter` идут одним путём: у оригинала обе поднимают одно состояние `6` формы (`sub_56A420` для клавиши, `GameScreenController` для кнопки), решение — `sub_569F30` в одном месте.
             HudAction::EndTurn => {

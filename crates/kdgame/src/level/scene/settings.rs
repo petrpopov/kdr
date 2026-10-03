@@ -45,29 +45,29 @@ impl GameScene {
     /// наблюдаемо то же, кроме пересчёта скоростей ниже.
     pub(in crate::level::scene) fn refresh_live_settings(&mut self) {
         let live = LiveSettings::observed();
-        if live == self.live_settings {
+        if live == self.debug.live_settings {
             return;
         }
-        if live.gamma != self.live_settings.gamma {
+        if live.gamma != self.debug.live_settings.gamma {
             self.gamma = live.gamma;
         }
-        if live.checkboxes != self.live_settings.checkboxes {
+        if live.checkboxes != self.debug.live_settings.checkboxes {
             self.turn.hidden_movement_checkboxes = live.checkboxes;
         }
-        if live.marks_path != self.live_settings.marks_path {
+        if live.marks_path != self.debug.live_settings.marks_path {
             self.overlay.marks_path = live.marks_path;
         }
-        if live.marks_wave_front != self.live_settings.marks_wave_front {
+        if live.marks_wave_front != self.debug.live_settings.marks_wave_front {
             self.overlay.marks_wave_front = live.marks_wave_front;
         }
-        if live.anispeed != self.live_settings.anispeed {
+        if live.anispeed != self.debug.live_settings.anispeed {
             self.rescale_walk_speeds(self.anispeed, live.anispeed);
             self.anispeed = live.anispeed;
         }
-        if live.sensitivity != self.live_settings.sensitivity {
+        if live.sensitivity != self.debug.live_settings.sensitivity {
             self.input.mouse_sensitivity = live.sensitivity;
         }
-        self.live_settings = live;
+        self.debug.live_settings = live;
     }
 
     /// ≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛЗУНКА: у смены значения те же следствия, кто бы её ни сделал — поле питает рендерер, а скорости тел измерены при старом. Отдельно, а не внутри того метода, потому что сцена НЕ идёт через реестр настроек: оригинал пишет две движковые ячейки и не трогает ключ реестра — потому и значение игрока остаётся на месте, чтобы его восстановить.
@@ -112,12 +112,12 @@ impl GameScene {
     /// Отладочный флаг: что именно он обходит — [`crate::logic::squad::can_select`]. [`Self::load_debug`] зовёт сеттер один раз сразу после построения для `-possess-any`; `KeyP` (`Self::on_event`) — снова, вживую, переключить посреди сессии.
     #[must_use]
     pub fn possess_any(&self) -> bool {
-        self.possess_any
+        self.debug.possess_any
     }
 
-    /// Перекрывает [`Self::possess_any`] — см. его док.
+    /// Перекрывает [`DebugFlags::possess_any`] — см. его док.
     pub fn set_possess_any(&mut self, possess_any: bool) {
-        self.possess_any = possess_any;
+        self.debug.possess_any = possess_any;
     }
 
     /// Собственный предпросмотр маршрута под курсором порта — почему это опция, а не поведение, см. [`GridOverlay::path_preview`]. `false` (значение конструктора) совпадает с оригиналом; единственный боевой вызывающий с `true` — [`Self::load_debug`] для `-path-preview`.
@@ -133,9 +133,9 @@ impl GameScene {
         self.overlay.dirty = true;
     }
 
-    /// Перекрывает [`Self::selection_diagnostics`] (по умолчанию `true`): `false` глушит stderr-строку [`Self::select`] для капчуры/теста, выбирающих много тел в цикле.
+    /// Перекрывает [`DebugFlags::selection_diagnostics`] (по умолчанию `true`): `false` глушит stderr-строку [`Self::select`] для капчуры/теста, выбирающих много тел в цикле.
     pub fn set_selection_diagnostics(&mut self, enabled: bool) {
-        self.selection_diagnostics = enabled;
+        self.debug.selection_diagnostics = enabled;
     }
 }
 

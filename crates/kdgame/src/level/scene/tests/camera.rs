@@ -243,7 +243,7 @@ fn a_used_door_opens_again_without_its_key() {
     )
     .expect("china_town must load with an incoming squad");
     let door = "door_08";
-    let cells = china.doors.cells().cells(door).to_vec();
+    let cells = china.objects.doors.cells().cells(door).to_vec();
     assert_eq!(
         cells,
         vec![(36, 49), (37, 49)],
@@ -268,7 +268,10 @@ fn a_used_door_opens_again_without_its_key() {
         .expect("the door hex exists");
     china.debug_set_cursor_hex(Some(door_hex));
     assert!(china.debug_use_at_cursor(), "ключ вскрыл door_08");
-    assert_eq!(china.doors.get(door).map(|state| state.open), Some(true));
+    assert_eq!(
+        china.objects.doors.get(door).map(|state| state.open),
+        Some(true)
+    );
     assert!(
         china.body(actor_number).inventory.slot(key_slot).is_none(),
         "ключ списан при вскрытии -- sub_566F50 уничтожает его"
@@ -294,7 +297,7 @@ fn a_used_door_opens_again_without_its_key() {
     )
     .expect("china_town must load with an incoming squad");
     assert_eq!(
-        again.doors.get(door).map(|state| state.open),
+        again.objects.doors.get(door).map(|state| state.open),
         Some(false),
         "перезаход запер дверь (баг #4: открытость не переносится)"
     );
@@ -313,7 +316,10 @@ fn a_used_door_opens_again_without_its_key() {
         again.debug_use_at_cursor(),
         "уже вскрытая дверь открывается БЕЗ ключа: гейт коротит по was_used (sub_57A7F0)"
     );
-    assert_eq!(again.doors.get(door).map(|state| state.open), Some(true));
+    assert_eq!(
+        again.objects.doors.get(door).map(|state| state.open),
+        Some(true)
+    );
 }
 
 // Решётка depot01a не вскрывается. Клетки решётки каморки Катрин на freezone несёт `ManObjName:griddoor`, а РАЗМЕЩЕНИЕ зовётся `depot01a` (`use=uo_backdoor, usekey=picklock`): у оригинала реестр проходимости ключуется ИМЕНЕМ РАЗМЕЩЕНИЯ, и дверь всегда вскрывается отмычкой. Порт собирал реестр только из `.grid`-имён — клик отказывал «no use property».
@@ -323,8 +329,8 @@ fn a_used_door_opens_again_without_its_key() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn aliased_cells_equal_grid_cells() {
     let scene = real_level("freezone");
-    let alias = scene.doors.cells().cells("depot01a").to_vec();
-    let grid_name = scene.doors.cells().cells("griddoor").to_vec();
+    let alias = scene.objects.doors.cells().cells("depot01a").to_vec();
+    let grid_name = scene.objects.doors.cells().cells("griddoor").to_vec();
     assert_eq!(
         grid_name,
         vec![(4, 26)],
@@ -344,11 +350,12 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
     let mut scene = real_h_house();
     scene.set_possess_any(true);
     let door = "door2";
-    let cells = scene.doors.cells().cells(door).to_vec();
+    let cells = scene.objects.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
     assert_eq!(
         scene
-            .level_objects
+            .objects
+            .level
             .by_name(door)
             .find_map(|object| object.use_key.clone())
             .as_deref(),
@@ -356,7 +363,8 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
     );
     assert_eq!(
         scene
-            .level_objects
+            .objects
+            .level
             .by_name(door)
             .map(|object| object.use_wisdom)
             .next(),
@@ -384,7 +392,10 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         !scene.debug_use_at_cursor(),
         "no key and wisdom <= 60: gf_need_key, and the door stays shut"
     );
-    assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
+    assert_eq!(
+        scene.objects.doors.get(door).map(|state| state.open),
+        Some(false)
+    );
     // Отказ теперь ВИДЕН: две строки `str_res`, которые постит `sub_566F50`, разрешены через шипнутую таблицу и заполнены именем актёра. Сверка по шипнутому русскому тексту — читатель, потерявший таблицу или `%s`, проявится здесь.
     assert_eq!(
         scene.debug_messages(),
@@ -405,7 +416,10 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         )
         .expect("the backpack has room");
     assert!(scene.debug_use_at_cursor(), "the key opens it");
-    assert_eq!(scene.doors.get(door).map(|state| state.open), Some(true));
+    assert_eq!(
+        scene.objects.doors.get(door).map(|state| state.open),
+        Some(true)
+    );
     assert_eq!(
         scene.debug_messages().last().map(String::as_str),
         Some(format!("{actor_name}: вскрыто!").as_str()),
@@ -425,12 +439,15 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
     );
 
     // Мемо проводит тело мимо замка, который оно больше не вскроет.
-    assert!(scene.doors.was_used(door));
+    assert!(scene.objects.doors.was_used(door));
     assert!(
         scene.debug_use_at_cursor(),
         "an already-used object needs no key the second time"
     );
-    assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
+    assert_eq!(
+        scene.objects.doors.get(door).map(|state| state.open),
+        Some(false)
+    );
 }
 
 /// Маска скрытого движения действительно ставится на каждый ход и решает по категориям. Переписан: тест утверждал `for_computer_turn(0)` и называл это «шипнутым дефолтом» — это была собственная догадка порта. Реестр (`sub_4908A0`) регистрирует все десять чекбоксов как `1`, так что на шипнутой установке ход ИИ показывается.

@@ -47,11 +47,15 @@ impl GameScene {
         };
         let Self {
             sealed_grid: Some(sealed),
-            doors,
-            level_objects,
             level_name,
             entities,
             selected,
+            objects:
+                WorldObjects {
+                    doors,
+                    level: level_objects,
+                    ..
+                },
             ..
         } = self
         else {
@@ -78,12 +82,13 @@ impl GameScene {
             None => {
                 // Клетка ПЛАТФОРМЫ лифта называет лифт и для клика (как для курсора, [`Self::usable_object_on_hex`]): AABB юза статичен и остаётся внизу, а гекс над краем площадки иначе отказывал «carries no usable object».
                 let mut lift_on_hex = None;
-                for lift_name in self.lift_cells.names() {
+                for lift_name in self.objects.lift_cells.names() {
                     if self
+                        .objects
                         .lift_cells
                         .group(lift_name)
                         .is_some_and(|group| group.platform.contains(&(x, y)))
-                        && self.lifts.contains_key(lift_name)
+                        && self.objects.lifts.contains_key(lift_name)
                     {
                         lift_on_hex = Some(lift_name.to_owned());
                         break;
@@ -181,7 +186,7 @@ impl GameScene {
         if self.try_body(number).is_some() {
             return false;
         }
-        let Some(corpse) = self.corpses.of_number(number).last() else {
+        let Some(corpse) = self.objects.corpses.of_number(number).last() else {
             return false;
         };
         if !corpse.display().orphaned {
@@ -262,7 +267,8 @@ impl GameScene {
             .corpse_shelf
             .as_ref()
             .map(|shelf| {
-                self.world_drops
+                self.objects
+                    .drops
                     .iter()
                     .filter(|(_, ground)| {
                         Self::within_ground_shelf_radius(shelf.center, ground.position)
@@ -289,14 +295,14 @@ impl GameScene {
         let sealed = self.sealed_grid.as_ref()?;
         let mut candidates: Vec<usize> = Vec::new();
         // Клетки платформы лифта ПРОХОДИМЫ, поэтому подход юза ведёт НА них — как на клетку трупа ([`Self::use_corpse_at_cursor`]), а не на соседнюю, как у запечатанной двери. Иначе боец стоял бы РЯДОМ, платформа уезжала без него. Боец на платформе получает пустой маршрут и юзает на месте.
-        if let Some(group) = self.lift_cells.group(&name.to_ascii_lowercase()) {
+        if let Some(group) = self.objects.lift_cells.group(&name.to_ascii_lowercase()) {
             for &(x, y) in &group.platform {
                 if let Some(candidate) = sealed.index(x, y) {
                     candidates.push(candidate);
                 }
             }
         } else {
-            let registered_cells = self.doors.cells().cells(name);
+            let registered_cells = self.objects.doors.cells().cells(name);
             let mut cells: Vec<(usize, usize)> = registered_cells.to_vec();
             if cells.is_empty() {
                 // Клетка размещения — та же, на которую шов [`Self::object_hex`] ставит курсор.
@@ -353,13 +359,11 @@ impl GameScene {
         hex: usize,
     ) -> (bool, bool) {
         // Лифт — свой тракт, до дверного разбора полей (у него нет ключей, мудрости и прилавка, рёбра переписывает правило высот).
-        if self.lifts.contains_key(&name.to_ascii_lowercase()) {
+        if self.objects.lifts.contains_key(&name.to_ascii_lowercase()) {
             return self.use_lift(name, actor_number);
         }
         let Self {
             sealed_grid: Some(sealed),
-            doors,
-            level_objects,
             sound,
             overlay:
                 GridOverlay {
@@ -372,6 +376,12 @@ impl GameScene {
             item_sets,
             item_tables,
             level_thresholds,
+            objects:
+                WorldObjects {
+                    doors,
+                    level: level_objects,
+                    ..
+                },
             ..
         } = self
         else {
@@ -664,7 +674,7 @@ impl GameScene {
 
     /// Гекс размещения объекта — индекс сетки, на который шов [`Self::debug_use_object`] ставит курсор. Позиция читается как в `ScriptWorld::object_position`: первая запись имени, элементы 12/13/14.
     pub(in crate::level::scene) fn object_hex(&self, name: &str) -> Option<usize> {
-        let object = self.level_objects.by_name(name).next()?;
+        let object = self.objects.level.by_name(name).next()?;
         let position = [object.world.0[12], object.world.0[13], object.world.0[14]];
         let (gx, gy) = crate::logic::hex::world_to_hex_coords(position[0], position[1]);
         let grid = self.grid.as_ref()?;

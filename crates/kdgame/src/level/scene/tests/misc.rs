@@ -650,7 +650,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
     assert!(
-        scene.god_teams.contains(squad::PLAYER_TEAM),
+        scene.debug.god_teams.contains(squad::PLAYER_TEAM),
         "нажатие Q обязано взвести дверь sandbox god"
     );
     scene.apply_bullet_arrival(0, cheat_bullet(fighter, before), "");
@@ -660,7 +660,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     // `Q` ещё раз: выкл — снова раним до смерти. Смерть СНИМАЕТ тело из списка, поэтому наблюдаем её снятием записи, а не чтением пула.
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
     assert!(
-        !scene.god_teams.contains(squad::PLAYER_TEAM),
+        !scene.debug.god_teams.contains(squad::PLAYER_TEAM),
         "повторное Q обязано снять неуязвимость"
     );
     scene.apply_bullet_arrival(0, cheat_bullet(fighter, 1), "");
@@ -926,7 +926,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
         scene.on_event(key_event(code, true), &mut ctx);
     }
     assert!(
-        scene.god_teams.is_empty(),
+        scene.debug.god_teams.is_empty(),
         "под открытым экраном Q не взводит бога"
     );
     assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
@@ -936,7 +936,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert_eq!(scene.screens.current().screen_name(), None);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
-    assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
+    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -961,7 +961,10 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
     for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO, KeyCode::KeyD] {
         scene.on_event(key_event(code, true), &mut ctx);
     }
-    assert!(scene.god_teams.is_empty(), "под журналом Q не взводит бога");
+    assert!(
+        scene.debug.god_teams.is_empty(),
+        "под журналом Q не взводит бога"
+    );
     assert_eq!(scene.body(fighter).health, health_before, "A не дошла");
     assert_eq!(scene.body(fighter).current_mp, mp_before, "O не дошла");
 
@@ -969,7 +972,7 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert_eq!(scene.screens.current().screen_name(), None);
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
-    assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
+    assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
 }
 
 /// Полка окна банкомата РИСУЕТ деньги и отдаёт их КЛИКОМ по полке — вход, которым игрок уносит содержимое. Состояние (`storebox` = `money(1000)`, ожидание `box` харнесса) было зелёным, а окно у владельца ПУСТОЕ: [`crate::logic::slots::footprint`] отвечал `None` для `Carried::Money`, [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow, ни иконки, ни клика не существовало. У оригинала вид предмета (`SEItemView`, `sub_4834C0`) занимает свою ячейку всегда: нет картинки — рисуется `wrong_image.tga` [аннотация 0x4834C0], полка предметов не теряет. Краснел: иконки `equipment/money` в кадре нет, клик по полке нечем попасть, кошелёк не растёт.

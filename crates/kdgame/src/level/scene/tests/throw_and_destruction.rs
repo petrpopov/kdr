@@ -278,7 +278,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
 
     // Настоящая дверь настоящей карты и её настоящие гексы. `door4`, а не `edoor`: оба блока `EDoor` на `h_house` несут `DynamicManeuverability:0`, движок дверью её вообще не делает (`doors::DoorCells`), выбор её был выбором по имени, а не по флагу. `door2` и `door05` подошли бы так же.
     let door = "door4";
-    let cells = scene.doors.cells().cells(door).to_vec();
+    let cells = scene.objects.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
     let blocked = |scene: &GameScene| {
         let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
@@ -291,7 +291,10 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
             .count()
     };
     assert!(blocked(&scene) > 0, "a shut door blocks something");
-    assert_eq!(scene.doors.get(door).map(|door| door.open), Some(false));
+    assert_eq!(
+        scene.objects.doors.get(door).map(|door| door.open),
+        Some(false)
+    );
 
     // Метатель на гексе самой двери, чтобы взрыв заведомо достал, и шипнутая `handy_grenade` (`range 4`) в руки.
     let centre = scene
@@ -320,19 +323,20 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
         0,
         "the blast opened every edge of the door"
     );
-    let state = scene.doors.get(door).expect(door);
+    let state = scene.objects.doors.get(door).expect(door);
     assert!(state.open && state.forced);
     // Открыты двери, которые ДОСТАЛО, а не все на карте: проверка радиуса, ничего не делающая, открыла бы все — этот провал и закреплён.
     let opened = scene
+        .objects
         .doors
         .cells()
         .names()
-        .filter(|name| scene.doors.get(name).is_some_and(|door| door.open))
+        .filter(|name| scene.objects.doors.get(name).is_some_and(|door| door.open))
         .count();
     assert!(
-        opened < scene.doors.len(),
+        opened < scene.objects.doors.len(),
         "{opened} of {} doors opened -- a 4-unit blast must not reach the whole map",
-        scene.doors.len()
+        scene.objects.doors.len()
     );
 
     // Второй взрыв ничего не меняет: `sub_4368E0` выходит рано, когда `+400` уже стоит. Точка второго взрыва — точка РЕАЛЬНОЙ детонации (двери меряются по 3D, посадка параболы по высоте не обязана совпадать с центром гекса).
@@ -558,12 +562,13 @@ fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
         scene.debug_kill_body(index, None);
     }
     let money_drops = scene
-        .world_drops
+        .objects
+        .drops
         .iter()
         .filter(|(_, ground)| matches!(ground.item, carried::Carried::Money(_)))
         .count();
     assert!(money_drops > 0, "у мирных есть деньги в карманах");
-    for (_, ground) in scene.world_drops.iter() {
+    for (_, ground) in scene.objects.drops.iter() {
         if matches!(ground.item, carried::Carried::Money(_)) {
             assert_eq!(
                 scattered_skin_path(&ground.item, &scene.item_tables)
@@ -619,7 +624,8 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     let mut scene = real_h_house();
     let name = "cartonbox_05";
     let object = scene
-        .level_objects
+        .objects
+        .level
         .by_name(name)
         .find(|object| object.is_destructible())
         .expect("h_house ставит разрушаемый CartonBox_05")
@@ -628,9 +634,10 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     let centre = object.box_centre().expect("box_size есть");
     // Снапшот ДО броска: всё разрушенное после — дело рук этого взрыва.
     let destroyed_before: std::collections::BTreeSet<String> = scene
-        .level_objects
+        .objects
+        .level
         .iter()
-        .filter(|object| scene.level_objects.is_destroyed(&object.name))
+        .filter(|object| scene.objects.level.is_destroyed(&object.name))
         .map(|object| object.name.clone())
         .collect();
     assert!(destroyed_before.is_empty(), "на входе ничего не разрушено");
@@ -671,7 +678,8 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         .expect("граната детонировала");
     // Разрушено ровно то, что предикат фазы 1 требует от фактической точки, а не только то, во что целились: докат гранаты — физика оригинала.
     let expected: std::collections::BTreeSet<String> = scene
-        .level_objects
+        .objects
+        .level
         .iter()
         .filter(|object| object.is_destructible())
         .filter(|object| {
@@ -691,9 +699,10 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         "взрыв в мебели обязан что-то сломать: точка {blast_at:?}"
     );
     let destroyed_after: std::collections::BTreeSet<String> = scene
-        .level_objects
+        .objects
+        .level
         .iter()
-        .filter(|object| scene.level_objects.is_destroyed(&object.name))
+        .filter(|object| scene.objects.level.is_destroyed(&object.name))
         .map(|object| object.name.clone())
         .collect();
     assert_eq!(
@@ -715,9 +724,10 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     });
     assert_eq!(
         scene
-            .level_objects
+            .objects
+            .level
             .iter()
-            .filter(|object| scene.level_objects.is_destroyed(&object.name))
+            .filter(|object| scene.objects.level.is_destroyed(&object.name))
             .count(),
         destroyed_after.len(),
         "повторный взрыв не ломает"
@@ -741,7 +751,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         radius: 2.0,
         damage: [(1, 1000.0), (0, 0.0), (0, 0.0)],
     });
-    assert!(scene.level_objects.is_destroyed(name));
+    assert!(scene.objects.level.is_destroyed(name));
     assert_eq!(
         scene.destroy_object(name, "blast", None),
         None,
@@ -750,11 +760,13 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
 
     // Меш скрыт: дроу размещения опустошены в слепке, пересборка заказана.
     let placement_index = scene
-        .level_objects
+        .objects
+        .level
         .iter()
         .position(|object| object.name == name)
         .expect("размещение с тем же индексом, что запись");
     let draws: &[usize] = scene
+        .objects
         .object_draws
         .get(&placement_index)
         .map(Vec::as_slice)
@@ -769,13 +781,17 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     assert!(scene.gpu.is_none(), "заказана пересборка уровня");
 
     // Гексы освобождены: ящик — «дверь» глазами движка (DoorCells), force_open прошёл.
-    let cells = scene.doors.cells().cells(name).to_vec();
+    let cells = scene.objects.doors.cells().cells(name).to_vec();
     assert!(
         !cells.is_empty(),
         "cartonbox_05 в реестре динамической проходимости"
     );
     assert_eq!(
-        scene.doors.get(name).map(|door| (door.open, door.forced)),
+        scene
+            .objects
+            .doors
+            .get(name)
+            .map(|door| (door.open, door.forced)),
         Some((true, true)),
         "взрыв форсировал объект (sub_4368E0)"
     );
@@ -793,9 +809,10 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
 
     // Обломки: скины wood_1..5 (round-robin), стартуют ВНУТРИ объёма СВОЕЙ части и ЛЕТЯТ (тик `sub_4EF230` двигает их, LifeTime слоёв 10/7/12 с убирает). Реальный бросок сломал несколько частей: каждый обломок меряется габаритом СВОЕГО источника, то есть попадает хотя бы в один из разрушенных габаритов.
     let smashed_aabbs: Vec<([f32; 3], [f32; 3])> = scene
-        .level_objects
+        .objects
+        .level
         .iter()
-        .filter(|object| scene.level_objects.is_destroyed(&object.name))
+        .filter(|object| scene.objects.level.is_destroyed(&object.name))
         .filter_map(objects::LevelObject::box_aabb)
         .collect();
     let drawn = scene.debug_scattered_items();
@@ -913,7 +930,8 @@ fn glass_triangles_are_cut_until_max_square_and_area_is_conserved() {
 fn a_blast_object_plays_only_the_extra_explosion_effect() {
     let mut scene = real_h_house();
     let blast = scene
-        .level_objects
+        .objects
+        .level
         .iter()
         .find(|object| object.crush_type == objects::CrushType::Blast && object.is_destructible())
         .expect("h_house ставит blast-объекты")
@@ -923,7 +941,7 @@ fn a_blast_object_plays_only_the_extra_explosion_effect() {
         "blast",
         Some(blast.box_centre().unwrap_or([0.0; 3])),
     );
-    assert!(scene.level_objects.is_destroyed(&blast.name));
+    assert!(scene.objects.level.is_destroyed(&blast.name));
     // Виден ровно доп. взрыв (9 слоёв системы — по живому эффекту на слой) и ничего больше: ни model_destruct, ни wood_destruct.
     let systems = scene.debug_effect_systems();
     assert!(

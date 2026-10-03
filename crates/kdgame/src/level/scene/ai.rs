@@ -51,7 +51,7 @@ impl GameScene {
     ) -> Option<usize> {
         let sealed = self.sealed_grid.as_ref()?;
         let mut best: Option<(f32, usize)> = None;
-        for (_entry, ground) in self.world_drops.iter() {
+        for (_entry, ground) in self.objects.drops.iter() {
             if !ground.item.matches_class(mask) {
                 continue;
             }
@@ -141,7 +141,8 @@ impl GameScene {
         };
         let here = placement.position;
         let entries: Vec<usize> = self
-            .world_drops
+            .objects
+            .drops
             .iter()
             .filter(|(_, ground)| {
                 ground.item.matches_class(mask) && Self::within_pickup_radius(here, ground.position)
@@ -151,7 +152,8 @@ impl GameScene {
         let mut any = false;
         for entry in entries {
             let Some(cost_item) = self
-                .world_drops
+                .objects
+                .drops
                 .get(entry)
                 .map(|ground| ground.item.clone())
             else {
@@ -166,7 +168,7 @@ impl GameScene {
                 // «Нехватка MP прекращает обход» — `sub_5B23E0` против цены, `break`.
                 break;
             }
-            self.world_drops.take(entry);
+            self.objects.drops.take(entry);
             let Some(live) = self.try_body_mut(body) else {
                 return any;
             };
@@ -234,7 +236,7 @@ impl GameScene {
             if !dropped.is_empty() {
                 if let Some(at) = self.try_body(body).map(|placement| placement.position) {
                     for item in dropped {
-                        self.world_drops.add(item, at);
+                        self.objects.drops.add(item, at);
                     }
                 }
             }
@@ -630,7 +632,7 @@ impl GameScene {
         if !dropped.is_empty() {
             if let Some(at) = self.try_body(body).map(|placement| placement.position) {
                 for item in dropped {
-                    self.world_drops.add(item, at);
+                    self.objects.drops.add(item, at);
                 }
             }
         }

@@ -393,7 +393,7 @@ impl GpuScene for GameScene {
                 // `purewhite`, «Зоны видимости (Заж. L)», str_res:297). К слоям-меткам («сетка
                 // хексов») L не относится. Состояние — [`PressedKeys::l`] в прологе `on_event`;
                 // рисует [`Self::visibility_cone_contours`], липкая половина —
-                // [`Self::visibility_zones_sticky`].
+                // [`Sighting::zones_sticky`].
 
                 // Пока висит реплика, четыре клавиши закрывают ЕЁ и дальше не идут. `[ПСК]` `sub_45F6F0` гасит сработавший флаг, нажатие «съедается»: иначе `Пробел` увёл бы камеру, а `Enter` сдал бы ход из-под окна.
                 // Перед веткой `Esc` и перед «при открытом экране клавиши мира мертвы»: `DialogScreen` снимает акт, а не игрок ([`Self::handle_screen_widget`]).
@@ -569,10 +569,10 @@ impl GpuScene for GameScene {
                     }
                     // `P`: отладочный флаг `-possess-any`.
                     KeyCode::KeyP if !repeat => {
-                        self.possess_any = !self.possess_any;
+                        self.debug.possess_any = !self.debug.possess_any;
                         eprintln!(
                             "kdr level {}: possess_any = {}",
-                            self.level_name, self.possess_any
+                            self.level_name, self.debug.possess_any
                         );
                     }
                     // `Y` — вид из глаз, и эта клавиша У ОРИГИНАЛА ЕСТЬ: `[ДИЗ 0x403435: cmp byte ptr [ebp-9], 0]` в хвосте кадра камеры (`sub_402CF0`),

@@ -282,7 +282,7 @@ impl GameScene {
     }
 
     /// Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через
-    /// [`crate::logic::slots::can_take`] и [`crate::logic::slots::mp_cost`] ([`Self::world_drops`]
+    /// [`crate::logic::slots::can_take`] и [`crate::logic::slots::mp_cost`] ([`WorldObjects::drops`]
     /// раньше был односторонним: `sub_582180` клал, достать не мог никто). Шаги оригинала: 1) под
     /// ногами: слот `S_GROUND` заполняется из реестра `sub_53DD60` радиусом 2.0 от центра гекса
     /// (`sub_569660`/`sub_53BC50`/`sub_546BE0`); здесь первый предмет полки —
@@ -364,7 +364,7 @@ impl GameScene {
                 return PickUp::Nothing;
             }
         };
-        self.world_drops.take(entry);
+        self.objects.drops.take(entry);
         eprintln!(
             "kdr level {}: body #{index} picked up {item:?} into slot {slot} for {cost} MP \
              (weight {:.2} kg) -- sub_5275C0",

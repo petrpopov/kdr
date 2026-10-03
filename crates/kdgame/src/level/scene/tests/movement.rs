@@ -558,7 +558,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
         "отказ не высыпает содержимое"
     );
     assert!(
-        !scene.doors.was_used("bmachine"),
+        !scene.objects.doors.was_used("bmachine"),
         "отказ не отмечает объект использованным"
     );
 

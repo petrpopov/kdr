@@ -166,11 +166,12 @@ impl GameScene {
             monitors,
             in_combat: self.combat_mode.current,
             roofs_hidden: self.floor_visibility == FloorVisibility::GroundOnly,
-            visibility_shown: self.visibility_zones_sticky,
+            visibility_shown: self.sighting.zones_sticky,
             messages: self.message_window().to_vec(),
             message_extent_px: self.messages.extent_anim.round() as i32,
             // Строки `VehicleMonitor` — из СПИСКА-СОСТОЯНИЯ (`HackVehicleMgr`), порядок = порядок взлома; значения живые, как у `monitors`. Пул панелей берёт первые [`crate::level::hud::VEHICLE_MONITORS`] строк.
             vehicles: self
+                .sighting
                 .hack_vehicle_roster
                 .iter()
                 .copied()

@@ -110,7 +110,8 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_use_objects_with_aabb(&self) -> Vec<(String, [f32; 3], [f32; 3])> {
-        self.level_objects
+        self.objects
+            .level
             .iter()
             .enumerate()
             .filter(|(_, object)| object.is_usable())
@@ -133,7 +134,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_door_cells(&self, name: &str) -> Option<Vec<(usize, usize)>> {
-        let cells = self.doors.cells().cells(name);
+        let cells = self.objects.doors.cells().cells(name);
         (!cells.is_empty()).then(|| cells.to_vec())
     }
 
@@ -141,14 +142,19 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_object_on_cell(&self, x: usize, y: usize) -> Option<String> {
-        self.doors.object_on_cell(x, y).map(str::to_owned)
+        self.objects.doors.object_on_cell(x, y).map(str::to_owned)
     }
 
     /// Тестовый шов: имена всех дверей реестра — зонд ищет дверь со сменой видимости через проём.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_door_names(&self) -> Vec<String> {
-        self.doors.cells().names().map(str::to_owned).collect()
+        self.objects
+            .doors
+            .cells()
+            .names()
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Тестовый шов: вскрыть дверь взрывным путём `ForceOpen` (`doors::Doors::force_open` ≙ `sub_4368E0`) — тракт, которым destruct открывает `depot01a`: рёбра открыты, створка выбывает из зрения (`forced`), фаза остаётся. `false` — нет имени или уже вскрыта.
@@ -157,7 +163,7 @@ impl GameScene {
         let Some(grid) = self.sealed_grid.as_mut() else {
             return false;
         };
-        self.doors.force_open(name, grid.door_edges_mut())
+        self.objects.doors.force_open(name, grid.door_edges_mut())
     }
 
     /// Тестовый шов: слоты инвентаря тела с `key(<имя>)` — что `give(troy_key)` сел в рюкзак ключом и вскрытие его потратило.
@@ -305,26 +311,26 @@ impl GameScene {
         match (team, number) {
             (Some(team), _) => {
                 if on {
-                    self.god_teams.insert(team.to_owned());
+                    self.debug.god_teams.insert(team.to_owned());
                 } else {
-                    self.god_teams.remove(team);
+                    self.debug.god_teams.remove(team);
                 }
             }
             (None, Some(number)) => {
                 if on {
-                    self.god_bodies.insert(number);
+                    self.debug.god_bodies.insert(number);
                 } else {
-                    self.god_bodies.remove(&number);
+                    self.debug.god_bodies.remove(&number);
                 }
             }
             (None, None) => {}
         }
     }
 
-    /// Чит-клавиша `Q`: тумблер неуязвимости ВСЕЙ команды игрока — тот же [`Self::god_teams`], что у `sandbox god player on|off`; возвращает НОВОЕ состояние. Множество читает только [`Self::apply_bullet_arrival`] (зажим урона на 1 ОЗ), выключенное состояние обычный путь не меняет.
+    /// Чит-клавиша `Q`: тумблер неуязвимости ВСЕЙ команды игрока — тот же [`DebugFlags::god_teams`], что у `sandbox god player on|off`; возвращает НОВОЕ состояние. Множество читает только [`Self::apply_bullet_arrival`] (зажим урона на 1 ОЗ), выключенное состояние обычный путь не меняет.
     #[doc(hidden)]
     pub fn debug_god_squad_toggle(&mut self) -> bool {
-        let on = !self.god_teams.contains(squad::PLAYER_TEAM);
+        let on = !self.debug.god_teams.contains(squad::PLAYER_TEAM);
         self.debug_god_mode(Some(squad::PLAYER_TEAM), None, on);
         on
     }
@@ -398,7 +404,7 @@ impl GameScene {
     /// Чит-клавиша `D`: тестовый шов пути `cheats.txt` ([`Self::cheat_give_items`]); `None` — поведение живой игры (файл в рабочем каталоге процесса). У окна писателя нет, шов нужен проверкам с временным файлом.
     #[doc(hidden)]
     pub fn debug_set_cheats_path(&mut self, path: Option<std::path::PathBuf>) {
-        self.cheats_path = path;
+        self.debug.cheats_path = path;
     }
 
     /// Шов headless-прогона: телепортировать тело на гекс — позиция из центра гекса той же сетки, [`PopulationPlacement::hex`] перезаписывается вместе с ней; оверлеи на старом месте сбрасываются как концом ходьбы. Содержимое гекса не проверяется: sandbox-шов, не игра.
@@ -735,7 +741,8 @@ impl GameScene {
     /// Сколько трупов на карте и под какими номерами они лежали при жизни — у дома трупа пока нет своего видимого следствия.
     #[must_use]
     pub fn debug_corpse_numbers(&self) -> Vec<usize> {
-        self.corpses
+        self.objects
+            .corpses
             .iter()
             .map(crate::logic::death::Corpse::was_number)
             .collect()
@@ -744,7 +751,8 @@ impl GameScene {
     /// Шов проверок: показ трупа под номером `number` — [`CorpseFacts`]. Отдаётся шестёркой, а не [`CorpseDisplay`] (тип приватный, в нём клипы уровня). Несколько трупов под одним номером законны ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
     #[must_use]
     pub fn debug_corpse_display(&self, number: usize) -> Vec<CorpseFacts> {
-        self.corpses
+        self.objects
+            .corpses
             .of_number(number)
             .map(|corpse| {
                 let display = corpse.display();
@@ -760,22 +768,23 @@ impl GameScene {
             .collect()
     }
 
-    /// Тестовый шов: реестр выпавшей добычи уровня ([`Self::world_drops`]).
+    /// Тестовый шов: реестр выпавшей добычи уровня ([`WorldObjects::drops`]).
     #[must_use]
     pub fn debug_world_drops(&self) -> &crate::logic::death::WorldDrops<carried::Carried> {
-        &self.world_drops
+        &self.objects.drops
     }
 
     /// Тестовый шов: положить предмет на пол в ТОЧКУ `position` — номер записи реестра; тот же [`crate::logic::death::WorldDrops::add`], что зовут смерть и дроп с рук. Для проверок радиуса полки с точностью до сантиметров: естественные пути рассыпают вокруг центра гекса и до границы радиуса 2.0 не достают.
     #[doc(hidden)]
     pub fn debug_add_world_drop(&mut self, item: carried::Carried, position: [f32; 3]) -> usize {
-        self.world_drops.add(item, position)
+        self.objects.drops.add(item, position)
     }
 
     /// Тестовый шов: описание КАЖДОГО предмета на полу — для условия `ground <подстрока> count>=<n>` харнесса; имя то же, каким предмет называет себя в голове: `money(1000)`, `key(picklock)`, либо `sys_name` таблиц (`penta2_normal`, …), `info` для записок.
     #[must_use]
     pub fn debug_ground_descriptions(&self) -> Vec<String> {
-        self.world_drops
+        self.objects
+            .drops
             .iter()
             .map(|(_, ground)| carried_description(&ground.item))
             .collect()
@@ -784,7 +793,13 @@ impl GameScene {
     /// Тестовый шов: закрепить курсор над ТРУПОМ под прежним номером `number` — зеркало [`Self::debug_set_cursor_body`] для `Pick::Body`: `(id = was_number, точка = позиция показа)` из дома трупов. Пиннинг заменяет луч камеры (настоящий луч по трупу гоняет харнесс, `click world <гекс смерти>`). `None` — трупов под номером нет.
     #[doc(hidden)]
     pub fn debug_set_cursor_corpse(&mut self, number: usize) -> Option<[f32; 3]> {
-        let point = self.corpses.of_number(number).last()?.display().position;
+        let point = self
+            .objects
+            .corpses
+            .of_number(number)
+            .last()?
+            .display()
+            .position;
         self.cursor.pick_dirty = false;
         self.cursor.pick = Some(Pick::Body {
             id: number as u32,
@@ -812,7 +827,8 @@ impl GameScene {
         let Some(shelf) = &self.inventory.corpse_shelf else {
             return Vec::new();
         };
-        self.world_drops
+        self.objects
+            .drops
             .iter()
             .filter(|(_, ground)| Self::within_ground_shelf_radius(shelf.center, ground.position))
             .map(|(_, ground)| carried_description(&ground.item))
@@ -995,7 +1011,7 @@ impl GameScene {
 
     /// Порт-онли шов чтения: «видна ли сетка» — по устройству оригинала ВСЕГДА «да»: у слоёв тактических меток нет ни клавиши, ни глобального выключателя — все 10 мест записи флагов слоёв не из ввода, а `joint` горит с загрузки карты ([ДИЗ]).
     /// Оставлен сценарию харнесса (`expect grid`). За швом больше НЕТ состояния, пока его никто не вернул, упасть он не может: «L сетку не меняет» держится отсутствием ветки ввода. Смысл — единственная точка чтения видимости сетки: возврат выключателя вновь делает сценарий осмысленным.
-    /// Липкий бит конусной подсистемы (кнопка 9) — [`Self::visibility_zones_sticky`].
+    /// Липкий бит конусной подсистемы (кнопка 9) — [`Sighting::zones_sticky`].
     #[doc(hidden)]
     #[must_use]
     pub fn debug_grid_overlay_visible(&self) -> bool {

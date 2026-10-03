@@ -3,9 +3,10 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Что искать и создавать: путь [`Self::cheats_path`] или `cheats.txt` рабочего каталога. Абсолютную форму печатает отладочный вывод.
+    /// Что искать и создавать: путь [`DebugFlags::cheats_path`] или `cheats.txt` рабочего каталога. Абсолютную форму печатает отладочный вывод.
     pub(in crate::level::scene) fn cheats_file_path(&self) -> std::path::PathBuf {
-        self.cheats_path
+        self.debug
+            .cheats_path
             .clone()
             .unwrap_or_else(|| std::path::PathBuf::from(CHEATS_FILE_NAME))
     }

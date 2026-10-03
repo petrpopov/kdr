@@ -293,7 +293,7 @@ impl GameScene {
         }
         // Живой баг (катсцена без актёров): кинокамера ПОКАЗЫВАЕТ цель, значит отряд её «увидел» (у оригинала в занавесе матрицу видимости кормит и сцена). Цель take помечается увиденной, чтобы враждебные тела не гасились туманом ни под занавесом, ни сразу после.
         if self.is_hostile_to_player(target) {
-            self.ever_seen_hostiles.insert(target);
+            self.sighting.ever_seen.insert(target);
         }
         self.center_camera_on_body(position);
     }

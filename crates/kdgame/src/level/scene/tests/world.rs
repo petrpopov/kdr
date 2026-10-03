@@ -613,7 +613,7 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     );
 
     let door = "door05";
-    let cells = scene.doors.cells().cells(door).to_vec();
+    let cells = scene.objects.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
     // Использование — слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; боец ставится вплотную (ходьбу меряют далёкие проверки контейнера).
     let actor_number = scene.selected.expect("помощник выделил бойца");
@@ -621,14 +621,16 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     // У `door05` нет ни `usekey`, ни `usewisdom`, порог `0`, и тихая ветка гейта (`0x56725E test esi,esi; je`) открывает её кому угодно с любой мудростью.
     assert_eq!(
         scene
-            .level_objects
+            .objects
+            .level
             .by_name(door)
             .find_map(|object| object.use_key.clone()),
         None
     );
     assert_eq!(
         scene
-            .level_objects
+            .objects
+            .level
             .by_name(door)
             .map(|object| object.use_wisdom)
             .next(),
@@ -636,7 +638,8 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     );
     // И у неё есть свойство `use`, делающее её кликабельной (`+32 & 4` в `sub_436BC0`): шипнутое значение `uo_wooddoor`, «Деревянная дверь».
     let label = scene
-        .level_objects
+        .objects
+        .level
         .by_name(door)
         .find_map(|object| object.use_label.clone());
     assert_eq!(label.as_deref(), Some("uo_wooddoor"));
@@ -671,29 +674,40 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
     scene.debug_set_cursor_hex(Some(hex));
     assert!(scene.debug_use_at_cursor(), "the use lands");
     assert_eq!(blocked(&scene), 0, "the door is open on the routing table");
-    assert_eq!(scene.doors.get(door).map(|state| state.open), Some(true));
+    assert_eq!(
+        scene.objects.doors.get(door).map(|state| state.open),
+        Some(true)
+    );
     // `sub_4370F0` не трогает `+400`, поэтому использованная дверь остаётся дверью, которую взрыв может форсировать.
-    assert_eq!(scene.doors.get(door).map(|state| state.forced), Some(false));
+    assert_eq!(
+        scene.objects.doors.get(door).map(|state| state.forced),
+        Some(false)
+    );
 
     // Повторное использование — в этом вся разница с `force_open`.
     assert!(scene.debug_use_at_cursor());
     assert_eq!(blocked(&scene), cells.len(), "using it again shuts it");
-    assert_eq!(scene.doors.get(door).map(|state| state.open), Some(false));
+    assert_eq!(
+        scene.objects.doors.get(door).map(|state| state.open),
+        Some(false)
+    );
 
     // Гекс без зарегистрированного объекта не используем, как и зарегистрированный объект без свойства `use`: мусорки и ящики `h_house` лежат в том же реестре, что двери (`doors::DoorCells`), и на команду использования отвечать НЕ должны.
     let scenery = scene
+        .objects
         .doors
         .cells()
         .names()
         .map(str::to_owned)
         .find(|name| {
             scene
-                .level_objects
+                .objects
+                .level
                 .by_name(name)
                 .all(|object| object.use_label.is_none())
         })
         .expect("h_house registers at least one blocking object with no `use`");
-    let scenery_cell = scene.doors.cells().cells(&scenery)[0];
+    let scenery_cell = scene.objects.doors.cells().cells(&scenery)[0];
     let scenery_hex = scene
         .sealed_grid
         .as_ref()
@@ -713,7 +727,7 @@ fn a_script_open_opens_the_sealed_grid_the_pathfinder_reads() {
     crate::logic::door_memory::reset_for_tests();
     let mut scene = real_h_house();
     let door = "door05";
-    let cells = scene.doors.cells().cells(door).to_vec();
+    let cells = scene.objects.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
     let blocked = |scene: &GameScene| {
         let grid = scene.sealed_grid.as_ref().expect("h_house has a grid");
@@ -812,13 +826,16 @@ fn depot01a_is_clickable_and_pickable() {
     )
     .expect("freezone must load with an incoming squad");
     // Клетки алиаса непусты, и дверь «используема» со своей подписью.
-    let cells = scene.doors.cells().cells("depot01a").to_vec();
+    let cells = scene.objects.doors.cells().cells("depot01a").to_vec();
     assert!(
         !cells.is_empty(),
         "клетки depot01a зарегистрированы алиасом"
     );
     assert!(
-        scene.doors.is_usable("depot01a", Some("uo_backdoor")),
+        scene
+            .objects
+            .doors
+            .is_usable("depot01a", Some("uo_backdoor")),
         "is_usable(depot01a, uo_backdoor) = true -- клик больше не отказывает"
     );
 
@@ -848,7 +865,7 @@ fn depot01a_is_clickable_and_pickable() {
         "клик по depot01a съеден (подход/вскрытие), а не отказ «no use property»"
     );
     assert_eq!(
-        scene.doors.get("depot01a").map(|state| state.open),
+        scene.objects.doors.get("depot01a").map(|state| state.open),
         Some(true),
         "решётка вскрыта отмычкой"
     );

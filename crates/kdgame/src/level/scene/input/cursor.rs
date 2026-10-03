@@ -170,7 +170,8 @@ impl GameScene {
         // Труп — такая же цель луча, как живое тело. У оригинала смерть стирает ЗАПИСЬ сущности (`sub_51F590`), но узел показа остаётся в мире, и трасса курсора (`sub_5208F0`, маска 0x10000) продолжает в него попадать — иначе use-клик по трупу (`sub_572110`, полка земли) был бы недостижим.
         // Порт достраивает кандидатов из дома трупов: ТОЛЬКО осиротевшие (запись стёрта; у не-осиротевших, как у техники, живой кандидат уже стоит выше с тем же номером и позицией), и только пока номер НЕ живёт снова — иначе пик по трупу засчитался бы новому жильцу номера (у оригинала оба узла кликабельны по отдельности; расхождение записано в backlog).
         scratch.extend(
-            self.corpses
+            self.objects
+                .corpses
                 .iter()
                 .filter(|corpse| corpse.display().orphaned)
                 .filter(|corpse| self.try_body(corpse.was_number()).is_none())
@@ -187,7 +188,8 @@ impl GameScene {
         let mut objects = std::mem::take(&mut self.cursor.object_scratch);
         objects.clear();
         objects.extend(
-            self.level_objects
+            self.objects
+                .level
                 .iter()
                 .enumerate()
                 .filter(|(index, object)| u32::try_from(*index).is_ok() && object.is_usable())
@@ -273,7 +275,7 @@ impl GameScene {
             // в лифт» сам переключал лифт.
             Some(Pick::Hex { hex, .. }) => match self.usable_object_on_hex(hex) {
                 Some(name) => CursorTarget::Named {
-                    walkable: self.lifts.contains_key(&name.to_ascii_lowercase()),
+                    walkable: self.objects.lifts.contains_key(&name.to_ascii_lowercase()),
                 },
                 None => CursorTarget::Hex,
             },
@@ -285,7 +287,7 @@ impl GameScene {
                     .and_then(|name| self.usable_named_object(&name))
                 {
                     Some(name) => CursorTarget::Named {
-                        walkable: self.lifts.contains_key(&name.to_ascii_lowercase()),
+                        walkable: self.objects.lifts.contains_key(&name.to_ascii_lowercase()),
                     },
                     None => CursorTarget::Hex,
                 }
@@ -294,10 +296,11 @@ impl GameScene {
         }
     }
 
-    /// Имя размещения по индексу кандидата пика ([`CursorState::object_scratch`] несёт индексы записей [`Self::level_objects`]).
+    /// Имя размещения по индексу кандидата пика ([`CursorState::object_scratch`] несёт индексы записей [`WorldObjects::level`]).
     #[must_use]
     pub(in crate::level::scene) fn object_name_by_index(&self, index: usize) -> Option<String> {
-        self.level_objects
+        self.objects
+            .level
             .get(index)
             .map(|object| object.name.clone())
     }
@@ -307,12 +310,13 @@ impl GameScene {
     #[must_use]
     pub(in crate::level::scene) fn usable_named_object(&self, name: &str) -> Option<String> {
         let use_label = self
-            .level_objects
+            .objects
+            .level
             .by_name(name)
             .find_map(|object| object.use_label.as_deref())
             .map(str::to_owned)?;
-        let registered = !self.doors.cells().cells(name).is_empty();
-        if registered && !self.doors.is_usable(name, Some(&use_label)) {
+        let registered = !self.objects.doors.cells().cells(name).is_empty();
+        if registered && !self.objects.doors.is_usable(name, Some(&use_label)) {
             return None;
         }
         Some(name.to_owned())
@@ -325,12 +329,13 @@ impl GameScene {
         let (x, y) = grid.coords(hex)?;
         // Клетка ПЛАТФОРМЫ лифта отвечает его именем, как гекс размещения («Alt+клик по краю площадки не юзает лифт»): AABB юза у порта статичен (на нижней высоте), луч над краем площадки попадает в пол верхнего этажа раньше AABB, Named-пик молчит и Alt+клик по периметру отказывал «carries no usable object».
         // У оригинала пик идёт по МЕШУ платформы и едет вместе с ней; гексовая рука по клеткам платформы — тот же ответ «под курсором лифт».
-        for name in self.lift_cells.names() {
+        for name in self.objects.lift_cells.names() {
             if self
+                .objects
                 .lift_cells
                 .group(name)
                 .is_some_and(|group| group.platform.contains(&(x, y)))
-                && self.lifts.contains_key(name)
+                && self.objects.lifts.contains_key(name)
             {
                 return Some(name.to_owned());
             }
@@ -343,17 +348,19 @@ impl GameScene {
         // как клик (`sub_56FE80` → vt+16 = toggle), а `sub_436BC0` (`use && IsClosed`) гейтит лишь
         // ПОДПИСЬ (`sub_522080` → `sub_567540`): повторный клик закрывает дверь / открывает остаток
         // полки (`container reopened`), проходимость — в рёбрах сетки (`Entity::Toggle`).
-        if let Some(name) = self.doors.object_on_cell(x, y) {
+        if let Some(name) = self.objects.doors.object_on_cell(x, y) {
             let use_label = self
-                .level_objects
+                .objects
+                .level
                 .by_name(name)
                 .find_map(|object| object.use_label.as_deref())
                 .map(str::to_owned);
             return self
+                .objects
                 .doors
                 .is_usable(name, use_label.as_deref())
                 .then(|| name.to_owned());
         }
-        self.level_objects.usable_on_hex(x as i32, y as i32)
+        self.objects.level.usable_on_hex(x as i32, y as i32)
     }
 }

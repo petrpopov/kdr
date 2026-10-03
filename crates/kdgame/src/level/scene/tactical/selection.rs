@@ -49,7 +49,7 @@ impl GameScene {
             .find(|&number| number == selected)
     }
 
-    /// ЕДИНСТВЕННЫЙ гейт на всех путях в [`Self::select`]: `Select`/`Use` в [`Self::handle_tactical_click`] и [`Self::debug_select`] зовут его, а не проверяют [`crate::logic::squad::can_select`] каждый по-своему (раньше проверка дублировалась на обоих местах вызова — разрыв «два места согласны по договорённости, а не по построению»). Возвращает, состоялся ли выбор; отказывает (и сообщает причину, с троттлингом — [`Self::refused_selection_diagnostics`]), когда `index` вне диапазона или гейт отказывает владеющему телу.
+    /// ЕДИНСТВЕННЫЙ гейт на всех путях в [`Self::select`]: `Select`/`Use` в [`Self::handle_tactical_click`] и [`Self::debug_select`] зовут его, а не проверяют [`crate::logic::squad::can_select`] каждый по-своему (раньше проверка дублировалась на обоих местах вызова — разрыв «два места согласны по договорённости, а не по построению»). Возвращает, состоялся ли выбор; отказывает (и сообщает причину, с троттлингом — [`DebugFlags::refused_selection_diagnostics`]), когда `index` вне диапазона или гейт отказывает владеющему телу.
     pub(in crate::level::scene) fn try_select(&mut self, index: usize) -> bool {
         // Имя и команда снимаются копией: ниже пишется собственный список пожаловавшихся, живущий в той же сцене, что и тело.
         let Some((sys_name, team)) = self
@@ -60,7 +60,7 @@ impl GameScene {
         };
         // Труп — не солдат. Пока этого гейта не было, тело с нулевым HP оставалось выбираемым, получало пополнение очков каждый ход и стреляло (живой прогон: МЁРТВЫЙ игрок убил врага на ходу после собственной смерти).
         if self.is_gone(index) {
-            if self.refused_selection_diagnostics.insert(index) {
+            if self.debug.refused_selection_diagnostics.insert(index) {
                 eprintln!(
                     "kdr level {}: cannot select body #{index} sys_name={sys_name:?}: it is dead",
                     self.level_name
@@ -73,8 +73,8 @@ impl GameScene {
             .entities
             .entry(index)
             .map_or(0u8, |entry| entry.word().team());
-        if !squad::can_select_byte(word_team, self.possess_any) {
-            if self.refused_selection_diagnostics.insert(index) {
+        if !squad::can_select_byte(word_team, self.debug.possess_any) {
+            if self.debug.refused_selection_diagnostics.insert(index) {
                 eprintln!(
                     "kdr level {}: cannot select body #{index} sys_name={sys_name:?} (team \
                      {team:?}); pass -possess-any or press KeyP to enable the M5.4 debug \
@@ -89,11 +89,11 @@ impl GameScene {
     }
 
     /// Единственный сеттер выделения — эквивалент `sub_56B0E0`, который разведка устанавливает как НЕЗАВИСИМЫЙ ОТ КОМАНДЫ (делает одно и то же для любого тела). Гейт по команде — [`Self::try_select`] ([`crate::logic::squad::can_select`]), по выводу брифа «овладение — это снятие двух проверок на местах вызова, а не новая механика в сеттере»: этот метод `possess_any` не проверяет вовсе и приватен (его зовут [`Self::try_select`] и [`Self::cycle_squad_selection`]/[`Self::select_squad_slot`], называющие уже-командные `player` тела).
-    /// Печатает диагностическую строку, которую просил закрывающий чеклист расследования наложения персонажей (`sys_name`, `record`, индекс гекса, позиция в мире, дистанция до ближайшего ДРУГОГО тела) — в stderr, а не оверлеем: у сцены нет текстового композитинга для прямого-`wgpu` [`GpuScene`] (в отличие от Canvas-основы [`DiagnosticScene`] с совсем другим CPU-растровым путём), и строить его ради одной диагностики сочли вне объёма. Под [`Self::selection_diagnostics`] (по умолчанию `true`), а не безусловно: цикл `Tab`/`Shift+N` по отряду или капчура с выбором многих тел в цикле иначе спамили бы строкой при обычной игре.
+    /// Печатает диагностическую строку, которую просил закрывающий чеклист расследования наложения персонажей (`sys_name`, `record`, индекс гекса, позиция в мире, дистанция до ближайшего ДРУГОГО тела) — в stderr, а не оверлеем: у сцены нет текстового композитинга для прямого-`wgpu` [`GpuScene`] (в отличие от Canvas-основы [`DiagnosticScene`] с совсем другим CPU-растровым путём), и строить его ради одной диагностики сочли вне объёма. Под [`DebugFlags::selection_diagnostics`] (по умолчанию `true`), а не безусловно: цикл `Tab`/`Shift+N` по отряду или капчура с выбором многих тел в цикле иначе спамили бы строкой при обычной игре.
     /// К той же строке добавляется снимок [`PopulationPlacement::movement`] этого тела (`mp_per_hex`/`turn_start_mp`/вес/перегруз). Цена маршрута к цели под курсором НЕ включена: выбор лишь двигает [`Self::overlay_anchor_hex`] на этот вызов, а [`GridOverlay::anchored`] обновит только СЛЕДУЮЩИЙ [`Self::grid_overlay_layers`] (обычно следующий `render`), и [`Self::cursor_route_cost`] изнутри `select` почти всегда читал бы ПРОТУХШЕЕ поле прежнего якоря; метод остаётся публичным для вызывающего, который знает, что `grid_overlay_layers` в этом кадре отработал. Также добавляется, КОГО тело видит сейчас ([`Self::visible_bodies`], `crate::logic::vision`) — на ту же единственную диагностическую строку, не на новый HUD.
     pub(in crate::level::scene) fn select(&mut self, index: usize) {
         self.selected = Some(index);
-        if !self.selection_diagnostics {
+        if !self.debug.selection_diagnostics {
             return;
         }
         let Some(placement) = self.try_body(index) else {

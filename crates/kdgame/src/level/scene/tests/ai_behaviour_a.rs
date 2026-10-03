@@ -1144,7 +1144,7 @@ fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
         })
         .expect("h_house seats an unarmed civilian");
     let at = scene.body(civ).position;
-    scene.world_drops.add(
+    scene.objects.drops.add(
         carried::Carried::Weapon {
             weapon: "amc4".to_owned(),
             ammo: None,
@@ -1165,7 +1165,7 @@ fn an_unarmed_civilian_takes_a_reachable_ground_weapon_into_the_hands() {
         "ствол обязан оказаться в руках"
     );
     assert!(
-        scene.world_drops.iter().all(|(_, ground)| !ground
+        scene.objects.drops.iter().all(|(_, ground)| !ground
             .item
             .matches_class(carried::class::WEAPON)
             || {

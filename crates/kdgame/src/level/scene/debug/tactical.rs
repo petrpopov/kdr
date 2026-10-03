@@ -164,7 +164,8 @@ impl GameScene {
 
     /// Реестр разрушаемых объектов для `dump objects` харнесса: `(имя, материал, прочность, гекс размещения, разрушен?)` — калибровка сценариев взрыва без угадывания по данным карты.
     pub fn debug_destructibles(&self) -> Vec<(String, String, i32, usize, bool)> {
-        self.level_objects
+        self.objects
+            .level
             .iter()
             .filter(|object| object.is_destructible())
             .map(|object| {
@@ -182,7 +183,7 @@ impl GameScene {
                     format!("{:?}", object.crush_type),
                     object.hitpoints.unwrap_or(0),
                     hex,
-                    self.level_objects.is_destroyed(&object.name),
+                    self.objects.level.is_destroyed(&object.name),
                 )
             })
             .collect()
@@ -248,7 +249,8 @@ impl GameScene {
     /// Шов: открыть именованный объект ТЕМ ЖЕ путём, что `open(X)` скрипта — `ScriptWorld::door` → [`crate::logic::doors::Doors::toggle`], которым кончается и клик. Отвечает, открыт ли объект. Шов, а не `Doors::toggle` на клоне сетки: тест, правящий свою копию, ничего не доказал бы про дверь, у которой СЦЕНА рисует курсор.
     pub fn debug_open_object(&mut self, name: &str) -> bool {
         crate::logic::pol::world::ScriptWorld::door(self, name, true);
-        self.doors
+        self.objects
+            .doors
             .get(&name.to_ascii_lowercase())
             .is_some_and(|door| door.open)
     }
@@ -257,10 +259,11 @@ impl GameScene {
     #[must_use]
     pub fn debug_door_state(&self, name: &str) -> Option<(bool, bool)> {
         let open = self
+            .objects
             .doors
             .get(&name.to_ascii_lowercase())
             .map(|door| door.open)?;
-        Some((open, self.doors.moving(name, self.clock_seconds)))
+        Some((open, self.objects.doors.moving(name, self.clock_seconds)))
     }
 
     /// Шов: ВИДИМАЯ половина двери — `(фаза, [x, y, z])`: `фаза` — чем движется дорожка ([`crate::logic::doors::Doors::phase`]), тройка — интерполированная трансляция СТВОРКИ на `фаза × длительность` ([`super::keyanim::KeyTracks::sample_translation`]).
@@ -268,8 +271,12 @@ impl GameScene {
     #[must_use]
     pub fn debug_door_part(&self, name: &str) -> Option<(f32, [f32; 3])> {
         let key = name.to_ascii_lowercase();
-        let phase = self.doors.phase(&key, self.clock_seconds)?;
-        let part = self.anim_parts.iter().find(|part| part.name == key)?;
+        let phase = self.objects.doors.phase(&key, self.clock_seconds)?;
+        let part = self
+            .objects
+            .anim_parts
+            .iter()
+            .find(|part| part.name == key)?;
         let time = phase * part.tracks.duration();
         Some((phase, part.tracks.sample_translation(time)))
     }
@@ -278,7 +285,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_lift_state(&self, name: &str) -> Option<(bool, bool)> {
-        let lift = self.lifts.get(&name.to_ascii_lowercase())?;
+        let lift = self.objects.lifts.get(&name.to_ascii_lowercase())?;
         Some((lift.open, self.clock_seconds < lift.moving_until))
     }
 
@@ -286,7 +293,8 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_lift_platform_cells(&self, name: &str) -> Vec<(usize, usize)> {
-        self.lift_cells
+        self.objects
+            .lift_cells
             .group(name)
             .map(|group| group.platform.clone())
             .unwrap_or_default()
@@ -414,9 +422,9 @@ impl GameScene {
         self.observe_squad_sight();
     }
 
-    /// Шов: пометить тело «отряд уже видел» (память тумана [`Self::ever_seen_hostiles`]) БЕЗ прохода зрения — для тестов механики, ортогональной туману (маски курсора, посадка, подписи), на врагах вне зоны видимости отряда. Живая игра пишет эту память только событием зрения ([`Self::observe_squad_sight`]); никакой другой гейт шов не обходит.
+    /// Шов: пометить тело «отряд уже видел» (память тумана [`Sighting::ever_seen`]) БЕЗ прохода зрения — для тестов механики, ортогональной туману (маски курсора, посадка, подписи), на врагах вне зоны видимости отряда. Живая игра пишет эту память только событием зрения ([`Self::observe_squad_sight`]); никакой другой гейт шов не обходит.
     pub fn debug_mark_ever_seen(&mut self, number: usize) {
-        self.ever_seen_hostiles.insert(number);
+        self.sighting.ever_seen.insert(number);
     }
 
     /// Шов: продвигает [`Self::active_movement`] на `dt` секунд без полного [`GpuScene::tick`] (камера/часы анимации) — [`Self::advance_active_movement`].
@@ -519,7 +527,7 @@ impl GameScene {
     /// Тестовый шов: отладочная одержимость (`-possess-any`, клавиша `P`) — чтобы проверка
     /// могла выделить тело не из отряда и убедиться, что маска стороны его всё равно не выдаёт.
     pub fn debug_possess_any(&mut self, on: bool) {
-        self.possess_any = on;
+        self.debug.possess_any = on;
     }
 
     /// Тестовый шов: кто занимает эту клетку сетки ([`Self::occupancy_by_hex`]).
