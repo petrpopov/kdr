@@ -3,10 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// M8 block 8: `sub_56B700` -- toggle the sticky hack mode (`GameForm+40` bit 2), the `H` key.
-    ///
-    /// The bit is the ONLY way `HackCursorMgr` is ever chosen: `sub_56ED30`'s selection chain
-    /// cannot produce it ([`crate::logic::cursor_manager`]'s own module doc).
+    /// `sub_56B700` — переключатель липкого режима взлома (`GameForm+40` бит 2), клавиша `H`. Бит — ЕДИНСТВЕННЫЙ способ выбрать `HackCursorMgr`: цепочка выбора `sub_56ED30` его породить не может (док модуля [`crate::logic::cursor_manager`]).
     pub fn toggle_hack_mode(&mut self) {
         self.hack_mode = hack::toggle_hack_mode(self.hack_mode);
         eprintln!(
@@ -16,8 +13,7 @@ impl GameScene {
         );
     }
 
-    /// M8 block 8: `HackCursorMgr::onClick` (`sub_568FB0`) — the left click while the hack mode is
-    /// armed.
+    /// `HackCursorMgr::onClick` (`sub_568FB0`) — левый клик при взведённом режиме взлома:
     ///
     /// ```text
     /// if (selected && (gf+40 & 4) && ...) sub_56B700(gf);   // the mode bit goes DOWN first
@@ -26,22 +22,14 @@ impl GameScene {
     /// sub_56AE20(sub_569820());                             // GameForm::runManager
     /// ```
     ///
-    /// This port has no manager object to fill and no activity queue to hand it to, so the chain
-    /// collapses into one call: the gates and the chance ([`Self::hack_body`]) run at the click
-    /// instead of at the hover. **The number the roll is made against is the same either way** —
-    /// nothing between hover and click can change it — but the player does not see the chance
-    /// before committing, which is recorded in `oracle/KNOWN_DIVERGENCES.md` rather than papered
-    /// over: the cursor hint (`sub_562040`'s tip type 6, "name / chance% / cost / —") needs the
-    /// widget engine.
+    /// У порта нет объекта-менеджера, который заполнять, и очереди активностей, которой его отдавать, поэтому цепочка схлопывается в один вызов: гейты и шанс ([`Self::hack_body`]) идут на клике, а не на наведении. Число, против которого бросается жребий, то же в обоих вариантах (между наведением и кликом оно измениться не может), но игрок не видит шанс до решения. ОТСТУПЛЕНИЕ: подсказка курсора (`sub_562040`, тип подсказки 6, «имя / шанс% / цена / —») требует движка виджетов.
     pub(in crate::level::scene) fn hack_at_cursor(&mut self) -> bool {
-        // P1-17: `HackCursorMgr` is reached only through the input branch `sub_569F30` skips while
-        // an activity plays -- [`Self::player_input_locked`].
+        // `HackCursorMgr` достигается только через ветку ввода, которую `sub_569F30` пропускает, пока играет активность ([`Self::player_input_locked`]).
         if self.player_input_locked() {
             return false;
         }
         self.refresh_cursor_pick_if_dirty();
-        // `sub_568FB0` lowers the mode bit at the click, before anything else and regardless of
-        // what the click found: one press, one attempt.
+        // `sub_568FB0` опускает бит режима на клике, первым делом и независимо от того, что клик нашёл: одно нажатие — одна попытка.
         self.hack_mode = false;
         let target = match self.cursor_pick {
             Some(Pick::Body { id, .. }) => Some(id as usize),
@@ -50,12 +38,7 @@ impl GameScene {
         self.hack_body(target)
     }
 
-    /// Запись таблицы `dword_70FFD0` для одной цели: волна проходимости от `actor_hex` и то, что
-    /// она записала о `target` — [`crate::logic::path::Blocker`].
-    ///
-    /// ≙ `sub_55C270(actor, 0, 0, 3)` + `sub_55CAA0(target)`. Волна считается заново на каждый
-    /// вопрос, как и у оригинала (`sub_55A080` сбрасывает всю таблицу в `-1` перед каждым заходом),
-    /// поэтому кешировать её здесь нечего.
+    /// Запись таблицы `dword_70FFD0` для одной цели: волна проходимости от `actor_hex` и то, что она записала о `target` ([`crate::logic::path::Blocker`]); ≙ `sub_55C270(actor, 0, 0, 3)` + `sub_55CAA0(target)`. Волна считается заново на каждый вопрос, как у оригинала (`sub_55A080` сбрасывает всю таблицу в `-1` перед каждым заходом), кешировать здесь нечего.
     #[must_use]
     pub(in crate::level::scene) fn blocker_toward(
         &self,
@@ -68,15 +51,7 @@ impl GameScene {
         field.blocker(u32::try_from(target).ok()?).copied()
     }
 
-    /// Слот 1 `EntityHackManager` (`sub_5683A0`): построить ходьбу к цели и отложить сам взлом до
-    /// прибытия.
-    ///
-    /// `[ДИЗ 0x5683A0]`: `sub_55CAA0(target)` → `sub_55C2E0(actor, v3[1], v3[2], &out)` →
-    /// `sub_5AD870(actor, &out, 0x8FBB)`. То есть идти надо в клетку, ЗАПИСАННУЮ волной рядом с
-    /// целью ([`crate::logic::path::Blocker::from`]), а маска маршрута — та же `0x8FBB`, что у
-    /// обычного приказа идти и у подхода к собеседнику ([`Self::start_use_approach`]).
-    ///
-    /// Отвечает `true` в любом случае, кроме отказа мувера: щелчок съеден, дальше решает прибытие.
+    /// Слот 1 `EntityHackManager` (`sub_5683A0`): построить ходьбу к цели и отложить сам взлом до прибытия. `[ДИЗ 0x5683A0]`: `sub_55CAA0(target)` → `sub_55C2E0(actor, v3[1], v3[2], &out)` → `sub_5AD870(actor, &out, 0x8FBB)`: идти надо в клетку, ЗАПИСАННУЮ волной рядом с целью ([`crate::logic::path::Blocker::from`]), а маска маршрута та же `0x8FBB`, что у обычного приказа идти и подхода к собеседнику ([`Self::start_use_approach`]). Отвечает `true` в любом случае, кроме отказа мувера: щелчок съеден, дальше решает прибытие.
     pub(in crate::level::scene) fn start_hack_approach(
         &mut self,
         actor: usize,
@@ -84,7 +59,7 @@ impl GameScene {
         actor_hex: usize,
         blocker: Option<crate::logic::path::Blocker>,
     ) -> bool {
-        // Волна цель не встретила вовсе — у оригинала это `cost == -1`, и идти некуда.
+        // Волна цель не встретила вовсе — у оригинала это `cost == -1`, идти некуда.
         let Some(goal_hex) = blocker.map(|entry| entry.from) else {
             eprintln!(
                 "kdr level {}: body #{target} is unreachable from hex {actor_hex} -- no approach \
@@ -124,8 +99,7 @@ impl GameScene {
         true
     }
 
-    /// Подход кончился: `sub_570460` в состоянии `2`. Дошёл до намеченной клетки — гейты и бросок
-    /// заново; не дошёл — действие отменяется, как отменяет его и оригинал.
+    /// Подход кончился: `sub_570460` в состоянии `2`. Дошёл до намеченной клетки — гейты и бросок заново; не дошёл — действие отменяется, как у оригинала.
     pub(in crate::level::scene) fn finish_hack_approach(&mut self, pending: PendingHack) {
         let Some(reached) = self.try_body(pending.actor).map(|body| body.hex) else {
             return;
@@ -144,41 +118,14 @@ impl GameScene {
         self.hack_body_inner(Some(pending.target), false);
     }
 
-    /// M8 block 8: `HackCursorMgr::test` (`sub_562040`) followed by `EntityHackManager` slot 6
-    /// (`sub_56FBF0`) — the whole mechanic, against an explicit target.
-    ///
-    /// Split from [`Self::hack_at_cursor`] so a test can name a robot without driving a camera and
-    /// a picking ray, the same way [`Self::start_move_along`] is split out of the click that
-    /// builds its route.
-    ///
-    /// `false` when nothing happened: one of the six gates refused (its `str_res` line is posted).
-    ///
-    /// # Подход к цели ≙ `sub_56AE20`, состояние `2`
-    ///
-    /// Слот 4 (`sub_56DA70`, [`crate::logic::hack::needs_approach`]) говорит, надо ли сперва дойти,
-    /// слот 1 (`sub_5683A0`) строит эту ходьбу обычной `MoveActivity`, а по её концу состояние
-    /// формы `2` разбирает `sub_570460`. Здесь то же самое в терминах порта: подход ставится
-    /// [`Self::start_hack_approach`], а по прибытии [`Self::finish_hack_approach`] проходит гейты
-    /// ЗАНОВО — ровно как `sub_570460` заново спрашивает слот 4 и отменяет действие, если боец не
-    /// дошёл.
-    ///
-    /// ⛔ **До 2026-08-29 порт вместо подхода ОТКАЗЫВАЛ**, и держалось это на неверном чтении
-    /// таблицы `dword_70FFD0` (разбор — [`crate::logic::hack::needs_approach`]): считалось, что
-    /// подход нужен лишь четырём робо-строкам из 22, а всякий дрон взламывается с любого места.
-    /// Замер владельца на живой игре: «хакер не подбегает к роботу, очки тратятся только на взлом».
-    ///
-    /// ⚠️ **Поворота к цели тут по-прежнему нет.** У оригинала за подходом идёт состояние `3` —
-    /// слот 5 (`sub_56DBF0`) спрашивает, надо ли повернуться, слот 3 (`sub_5687D0`) строит
-    /// `RotateActivity`. Это следующий шаг, а не забытый: он общий для всех менеджеров действий и
-    /// его стоит подключать сразу всем, а не одному взлому.
+    /// `HackCursorMgr::test` (`sub_562040`), затем слот 6 `EntityHackManager` (`sub_56FBF0`) — вся механика против явной цели. Отделён от [`Self::hack_at_cursor`], чтобы тест мог назвать робота без камеры и луча пикинга (как [`Self::start_move_along`] выделен из клика, строящего маршрут). `false`, когда ничего не произошло: один из шести гейтов отказал (его строка `str_res` поставлена).
+    /// Подход к цели ≙ `sub_56AE20`, состояние `2`: слот 4 (`sub_56DA70`, [`crate::logic::hack::needs_approach`]) говорит, надо ли сперва дойти, слот 1 (`sub_5683A0`) строит ходьбу обычной `MoveActivity`, по её концу состояние формы `2` разбирает `sub_570460`. У порта то же: подход ставит [`Self::start_hack_approach`], по прибытии [`Self::finish_hack_approach`] проходит гейты ЗАНОВО — как `sub_570460` заново спрашивает слот 4 и отменяет действие, если боец не дошёл. Раньше порт вместо подхода ОТКАЗЫВАЛ из-за неверного чтения таблицы `dword_70FFD0` (разбор — [`crate::logic::hack::needs_approach`]): считалось, что подход нужен лишь четырём робо-строкам из 22 («хакер не подбегает к роботу, очки тратятся только на взлом»).
+    /// ⚠️ Поворота к цели нет и сейчас: у оригинала за подходом идёт состояние `3` — слот 5 (`sub_56DBF0`) спрашивает, надо ли повернуться, слот 3 (`sub_5687D0`) строит `RotateActivity`. Это следующий шаг, а не забытый: он общий для всех менеджеров действий, и подключать его стоит сразу всем, а не одному взлому.
     pub(in crate::level::scene) fn hack_body(&mut self, target: Option<usize>) -> bool {
         self.hack_body_inner(target, true)
     }
 
-    /// [`Self::hack_body`] с одним переключателем: строить ли подход, если цель не вплотную.
-    ///
-    /// `allow_approach == false` — это второй заход, уже ПОСЛЕ ходьбы (`sub_570460` в состоянии
-    /// `2`): если цель всё ещё не вплотную, действие отменяется, а не назначается второй подход.
+    /// [`Self::hack_body`] с одним переключателем: строить ли подход, если цель не вплотную. `allow_approach == false` — второй заход, уже ПОСЛЕ ходьбы (`sub_570460` в состоянии `2`): цель всё ещё не вплотную — действие отменяется, а не назначается второй подход.
     pub(in crate::level::scene) fn hack_body_inner(
         &mut self,
         target: Option<usize>,
@@ -203,8 +150,7 @@ impl GameScene {
                 return false;
             }
         };
-        // Both indices are `Some` past `hack::test`: gate 1 refuses a missing actor and gate 2 a
-        // missing target.
+        // Оба индекса `Some` после `hack::test`: гейт 1 отказывает на отсутствующем актёре, гейт 2 — на отсутствующей цели.
         let (Some(actor_index), Some(target_index)) = (actor_index, target_index) else {
             return false;
         };
@@ -216,7 +162,7 @@ impl GameScene {
             let target = self.body(target_index);
             (target.sys_name.clone(), target.experience_for_hack)
         };
-        // Слот 4 `sub_56DA70`: волна проходимости от бойца, и «вплотную ли» = `cost == 1`.
+        // Слот 4 `sub_56DA70`: волна проходимости от бойца, «вплотную ли» = `cost == 1`.
         let blocker = self.blocker_toward(actor_hex, target_index);
         if hack::needs_approach(actor_index, target_index, blocker.map(|entry| entry.cost)) {
             if !allow_approach {
@@ -231,10 +177,10 @@ impl GameScene {
             }
             return self.start_hack_approach(actor_index, target_index, actor_hex, blocker);
         }
-        // `sub_510BE0`, the same generator every other roll in this port draws from.
+        // `sub_510BE0` — тот же генератор, из которого берут все остальные броски порта.
         let roll = self.rng.next_f32();
         let outcome = hack::resolve(chance, roll, experience_for_hack);
-        // `sub_567AD0`: the tail BOTH branches fall into -- event, ten move points, one line.
+        // `sub_567AD0`: хвост, в который падают ОБЕ ветки — событие, десять очков хода, одна строка.
         let combat_mode = self.combat_mode;
         if let Some(actor) = self.try_body_mut(actor_index) {
             if let Some(current_mp) = actor.current_mp.as_mut() {
@@ -242,21 +188,16 @@ impl GameScene {
             }
         }
         if let Some(side) = outcome.joins {
-            // `sub_5287F0(target, 4)`. This port encodes a side as the spawn table's own `team`
-            // string ([`crate::logic::turn::side_of_team`] is the mapping), so joining side 4 is
-            // written as joining `squad::PLAYER_TEAM` -- which is what makes the robot selectable,
-            // countable in the squad slots, and skipped by the enemy turn, all at once.
+            // `sub_5287F0(target, 4)`. Сторону порт кодирует строкой `team` таблицы расстановки ([`crate::logic::turn::side_of_team`] — отображение), поэтому вступление в сторону 4 пишется как вступление в `squad::PLAYER_TEAM` — это сразу делает робота выделяемым, считаемым в слотах отряда и пропускаемым ходом врага.
             debug_assert_eq!(side, turn::Side::Player);
-            // `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова
-            // записи реестра ([`GameScene::recruit_into_player_squad`]).
+            // Сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова записи реестра ([`GameScene::recruit_into_player_squad`]).
             self.recruit_into_player_squad(target_index);
-            // `sub_526650` -> `sub_514190`: `stats[+0x14] += xp` с пересчётом уровня
-            // (половина level-up воспроизведена — [`crate::logic::experience::Experience::give`]).
+            // `sub_526650` → `sub_514190`: `stats[+0x14] += xp` с пересчётом уровня (половина level-up воспроизведена — [`crate::logic::experience::Experience::give`]).
             let thresholds = self.level_thresholds.clone();
             if let Some(actor) = self.try_body_mut(actor_index) {
                 let rise = actor.levelup_rise;
                 if let Some(experience) = actor.experience.as_mut() {
-                    // W1 ≙ [0x5141EA]: взлом поднял уровень — cue 25.
+                    // ≙ [0x5141EA]: взлом поднял уровень — cue 25.
                     let raised = experience.give(&thresholds, outcome.experience, rise);
                     self.play_levelup_if_raised(raised);
                 }
@@ -285,14 +226,13 @@ impl GameScene {
         );
         self.post_message(line);
         if outcome.select_target {
-            // `sub_56B0E0(GameForm(), target, 0)` -- the hacked robot becomes the selected unit.
+            // `sub_56B0E0(GameForm(), target, 0)`: взломанный робот становится выделенным юнитом.
             self.select(target_index);
         }
         outcome.success
     }
 
-    /// M8 block 8: the six inputs `HackCursorMgr::test` (`sub_562040`) branches on, gathered from
-    /// this scene -- see [`crate::logic::hack::HackAttempt`] for what each one is in the original.
+    /// Шесть входов, по которым ветвится `HackCursorMgr::test` (`sub_562040`), собранные со сцены; что каждый из них у оригинала — в [`crate::logic::hack::HackAttempt`].
     #[must_use]
     pub(in crate::level::scene) fn hack_attempt(
         &self,
