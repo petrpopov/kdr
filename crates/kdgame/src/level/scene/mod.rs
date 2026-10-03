@@ -155,10 +155,8 @@ pub use self::tactical::*;
 pub use self::ui::*;
 pub use self::world::*;
 
-/// **`R8`: смерть сцены возвращает реестр держателю** ([`super::entities::absorb`]) — если он
-/// ещё при ней. Сдавший наследство (`super::entities::stow`, флаг [`GameScene::
-/// entities_lent_out`]) уносит пустую заглушку, и держатель не перебивается: там уже лежит
-/// реестр карты назначения.
+/// Смерть сцены возвращает реестр сущностей держателю (`super::entities::absorb`), если он ещё при ней.
+/// Сдавший наследство (`entities_lent_out`) уносит пустую заглушку и держатель не перебивается.
 impl Drop for GameScene {
     fn drop(&mut self) {
         if !self.entities_lent_out {
@@ -171,45 +169,24 @@ impl Drop for GameScene {
 /// Static-level inspection scene. Loading is CPU-only; [`GpuLevel`] is created only by `render`.
 pub struct GameScene {
     assets: Rc<Assets>,
-    /// The settings this scene was loaded with, carried on `self` (the same reason `assets` is)
-    /// so a mid-session level transition ([`Self::go_through_exit`], through [`Self::load_arriving`])
-    /// and a return to the main menu on a load error both reuse the EXACT values this scene loaded
-    /// with, rather than each re-reading `system.cfg` off disk. The original fills its own settings
-    /// registry once at process start and never again -- see [`crate::core::config`]'s own module
-    /// doc; this field is that registry's lifetime translated onto a value handed down instead of a
-    /// global.
+    /// Настройки, с которыми загружена сцена: переиспользуются при переходе между уровнями и возврате в меню
+    /// (оригинал читает реестр настроек один раз за процесс).
     system_config: SystemConfig,
     level_name: String,
     prepared: PreparedLevel,
-    /// The level's static geometry as a CPU-walkable triangle trace ([`gameplay_trace_geometry`]),
-    /// built ONCE at load time (CPU-only, no GPU device needed -- unlike [`Self::gpu`]'s own
-    /// `occlusion_geometry`-derived halo trace, which only exists once a render actually happens)
-    /// and shared by [`Self::update_cursor_pick`] ([`pick::pick_ray_world`]) and the line-of-fire
-    /// checks -- see `crate::logic::world_trace`'s own module doc for why one primitive backs
-    /// M5.4's cursor pick and the shot path's segment checks. Deliberately its OWN
-    /// [`WorldTrace`], not [`GpuLevel`]'s halo occlusion geometry -- see
-    /// [`gameplay_trace_geometry`]'s own doc for why the two must not be shared. **Line of
-    /// sight is NOT on this trace any more**: the vision query's face rule is a
-    /// different mask, see [`Self::vision_world_trace`].
+    /// Статическая геометрия уровня как CPU-трейс ([`gameplay_trace_geometry`]), строится один раз при загрузке.
+    /// Служит выбору курсором и проверкам линии огня; видимость — отдельный трейс [`Self::vision_world_trace`].
+    /// НЕ делить с halo-геометрией [`GpuLevel`]: маски граней различаются.
     world_trace: WorldTrace,
-    /// The vision line-of-sight trace ([`vision_trace_geometry`]) -- the vision
-    /// query's own face rule ([ДИЗ sub_581CA0] mask `1`, [ДИЗ sub_425B50]: a face blocks
-    /// unless its flag byte has bit 0) keeps the upper-floor/roof-cap and transparent/
-    /// `nonsolid` faces that [`Self::world_trace`]'s halo/cursor-mask rule drops, so the two
-    /// cannot share one trace. Built at the same moment and from the same `assembly.prepared`
-    /// as [`Self::world_trace`]. Consumers: [`Self::visible_targets`], [`Self::walk_eye_sees`],
-    /// [`Self::walk_eye_trace_sees`].
+    /// Трейс линии видимости ([`vision_trace_geometry`]): правило граней запроса видимости
+    /// (`[ДИЗ sub_581CA0]` маска `1`, `[ДИЗ sub_425B50]` — грань блокирует, если в её флагах нет бита 0)
+    /// оставляет верхние этажи и прозрачные грани, которые [`Self::world_trace`] отбрасывает.
     vision_world_trace: WorldTrace,
-    /// KDR-107-двери: грани анимируемых деталей в СЫРОМ кадре, по одному [`WorldTrace`] на
-    /// дроу, вектор параллелен [`Self::anim_parts`] (а внутри — [`AnimatedPart::draws`]).
-    /// Живая половина трейса видимости: статичное октодерево оригинала дверей не содержит
-    /// ([ДИЗ sub_427D40]), их обходит объектный проход по живой матрице `+595`/`+611`.
-    /// Сборка — рядом с [`Self::anim_parts`], из того же `assembly.prepared`.
+    /// Грани анимируемых деталей (двери) в сыром кадре, по [`WorldTrace`] на дроу; параллельно [`Self::anim_parts`].
+    /// Статичное октодерево оригинала двери не содержит (`[ДИЗ sub_427D40]`): их обходит объектный проход по живой матрице `+595`/`+611`.
     door_vision: Box<[Box<[WorldTrace]>]>,
-    /// L7-в: the SEPARATE, wider trace the camera's focus search measures clearance against
-    /// ([`camera_clearance_geometry`], the original's tracer mask `4`). Not a share of
-    /// [`Self::world_trace`] because the two masks genuinely differ -- `4` skips only the roof cap,
-    /// the cursor's `103` and the halo's `23` skip four more flag bits each.
+    /// Отдельный, более широкий трейс для замера просвета камеры (маска трейсера `4`: пропускает только крышу).
+    /// Не делится с [`Self::world_trace`] — маски курсора (`103`) и halo (`23`) режут ещё по четыре бита флагов.
     camera_trace: WorldTrace,
     camera: Camera,
     pressed: PressedKeys,
@@ -217,592 +194,232 @@ pub struct GameScene {
     gpu: Option<GpuLevel>,
     gpu_error: Option<String>,
     load_trace: LevelTrace,
-    /// Which floors render, cycled by `KeyF`. Defaults to every floor visible.
+    /// Какие этажи рисуются (переключение `KeyF`); по умолчанию все.
     floor_visibility: FloorVisibility,
-    /// The level's own animation clock, in seconds (recon `ANIMATION-AND-COLOR.md`'s
-    /// `dword_70D960` -- a monotonically increasing wall-clock accumulator). Advanced by real
-    /// elapsed time in `tick`; [`Self::set_clock_seconds`] lets a test/capture pin it to an exact
-    /// value instead, so animation stays deterministic wherever determinism is required.
+    /// Часы анимации уровня, секунды (`dword_70D960`, монотонный накопитель). `tick` двигает реальным временем,
+    /// [`Self::set_clock_seconds`] фиксирует для тестов.
     clock_seconds: f32,
-    /// Детектор пары кликов ≙ `CMouse` оригинала
-    /// ([`crate::level::double_click`], спека
-    /// `docs/superpowers/specs/2026-09-04-kdr68-icon-click-single-vs-double.md`).
-    /// Обновляется на каждое нажатие левой тактической ветки ввода, до разбора, куда клик
-    /// пришёл: у оригинала пара живёт на МЫШИ, а не на виджете, и код `8` получает тот
-    /// виджет, под которым курсор оказался на втором нажатии.
+    /// Детектор пары кликов ≙ `CMouse` оригинала ([`crate::level::double_click`]).
+    /// Обновляется на каждое нажатие левой кнопки до разбора: пара живёт на МЫШИ, а не на виджете.
     double_click: crate::level::double_click::DoubleClick,
-    /// `system.video.gamma`, already clamped (`VideoConfig::gamma`) -- the present/blit pass's
-    /// whole-frame tone-curve exponent (recon `LIGHTING-AND-GAMMA.md` Q2). Read once at load time,
-    /// the same way `lightmaps_enabled` above is; [`Self::set_gamma`] lets a capture/test override
-    /// it, matching the pattern [`Self::set_clock_seconds`] already established.
+    /// `system.video.gamma` (уже ограничена) — показатель тоновой кривой финального прохода; `set_gamma` переопределяет.
     gamma: f32,
-    /// `-phase N` (`LaunchOptions::phase`). this now DOES drive behaviour -- it selects which
-    /// phase-tagged `Scripts/Spawn/<level>.txt` entries join the level-load population (see
-    /// [`load_population`]) -- but the stored value itself is unchanged from M3: `None` when no
-    /// `-phase` flag was given (population then defaults to phase `0`, see [`load_population`]'s
-    /// call site), `Some(n)` otherwise.
+    /// `-phase N`: выбирает записи `Scripts/Spawn/<level>.txt` с этой фазой; `None` — флаг не задан (фаза 0).
     campaign_phase: Option<u32>,
-    /// C4: the level the script asked for with `level(X)`, waiting for the END of the frame.
-    ///
-    /// ≙ nothing of the original as a FIELD: there `sub_523B10` hands the name to the screen manager
-    /// (`dword_70D3F4`) and the manager changes the level between frames. This port has no screen
-    /// manager; a scene replaces itself by returning [`SceneCmd::Switch`] out of its own `tick`, and
-    /// `tick` is exactly where the act queue is running when the act asks. So the name is parked
-    /// here and acted on a few lines later, in [`GpuScene::tick`]'s tail — contract §6.
-    ///
-    /// ⛔ Handling it inside [`Self::pump_campaign`] is not merely awkward, it is impossible: the
-    /// campaign is borrowed for the duration of that call and this very scene is the world it is
-    /// running against.
+    /// Уровень, запрошенный скриптом `level(X)`, переключение — в конце кадра.
+    /// У оригинала `sub_523B10` отдаёт имя менеджеру экранов (`dword_70D3F4`); у порта сцена заменяет себя
+    /// через [`SceneCmd::Switch`] из `tick`, поэтому имя паркуется здесь и обрабатывается в хвосте [`GpuScene::tick`].
+    /// Из [`Self::pump_campaign`] нельзя: кампания там занята, а сцена — её мир.
     pending_level_change: Option<String>,
-    /// Сюжетный ролик, поднятый `movie()` ([`ScriptWorld::play_movie`]), —
-    /// настоящий полноэкранный проигрыватель ([`FilmScene::overlay`]) ПОВЕРХ живого уровня.
-    ///
-    /// ≙ вложенный цикл проигрывателя `sub_46BCE0`, который `PoL::MovieAct` (`0x630350`)
-    /// крутит ВНУТРИ своего start-вызова: пока он идёт, кадровой функции уровня нет вовсе —
-    /// ни ввода, ни камеры, ни логики хода, ни кольца, ни насоса очереди актов (сам акт
-    /// держится вопросом [`ScriptWorld::movie_playing`]). По выходе из цикла управление
-    /// продолжается тем же актом ТОГО ЖЕ мира — поэтому это оверлей на той же сцене, а не
-    /// переключение: пересборка уровня сбросила бы живое состояние (трупы, двери, спавн),
-    /// которого у оригинала после плёнки не бывает.
-    ///
-    /// ⛔ Поднимается ИЗНУТРИ [`Self::pump_campaign`] — то есть из собственного тика, где
-    /// сцене нельзя заменить саму себя (contract §6) — и потому живёт полем, а не
-    /// [`SceneCmd::Switch`]. Кадр фильма рендерится в [`GpuScene::render`] поверх занавеса,
-    /// ввод разбирает сам [`FilmScene`] (политика TD-V01), дорожка — `.ogg` ролика
-    /// тема уровня на время плёнки заглушена ([`MusicDirector::film_cut_theme`]).
+    /// Сюжетный ролик от `movie()` ([`ScriptWorld::play_movie`]): полноэкранный проигрыватель ПОВЕРХ живого уровня.
+    /// ≙ вложенный цикл `sub_46BCE0` внутри `PoL::MovieAct` (`0x630350`): пока он идёт, ни ввода, ни камеры, ни хода.
+    /// Это оверлей, а не [`SceneCmd::Switch`]: пересборка сбросила бы живое состояние (трупы, двери, спавн),
+    /// а поднимается он изнутри [`Self::pump_campaign`], где сцена себя заменить не может.
     movie: Option<FilmScene>,
-    /// п.28 аудита (docs/archive/audit/2026-09-28-port-vs-original-audit.md §A5): защёлка
-    /// зазора «разговор -> окно реплики». У оригинала реплика модальна — `SayAct` крутит
-    /// вложенный цикл (`sub_550FB0`/`sub_4AF750`), форма игрока не тикает, и второго
-    /// `on_talk` физически не бывает. Порт качает очередь актов кадрами, и между «talk()
-    /// поставил акты» и «окно реплики открылось» проваливался второй тактический Use-клик.
-    /// Защёлка ставится ТОЛЬКО в [`Self::finish_use_approach`] (клик-разговор — случай
-    /// аудита) и снимается в [`Self::pump_campaign`] на опустевшей очереди: ЧУЖИЕ акты
-    /// (`wait`/`walk` катсцен без разговора) ввод не запирают — у оригинала нет такого
-    /// гейта, и приёмка `logic_headless_walk` кликает именно в такой зазор.
+    /// Защёлка зазора «разговор → окно реплики»: у оригинала `SayAct` модален (`sub_550FB0`/`sub_4AF750`), второго `on_talk` не бывает.
+    /// Порт качает акты кадрами, и в зазоре проваливался второй Use-клик. Ставится в [`Self::finish_use_approach`],
+    /// снимается в [`Self::pump_campaign`] на пустой очереди; чужие акты (катсцены) ввод не запирают.
     talk_hold: bool,
-    /// The level's `.grid`, parsed once at load time and kept around so [`Self::aim_camera_at_entry`]
-    /// (`-entry N`) never has to re-read and re-parse the same file a second time. `None` when the
-    /// level ships no `.grid` at all, or it fails to parse -- [`Self::grid_diagnostic`] carries why.
+    /// `.grid` уровня, разобранный один раз при загрузке (для `-entry N`); `None` — файла нет или не разобрался (причина в `grid_diagnostic`).
     grid: Option<Grid>,
-    /// [`Self::grid`], SEALED ([`SealedGrid::seal`]) once at load time and kept alongside it,
-    /// rather than re-derived on demand -- [`Self::grid_overlay_layers`] is the only consumer today,
-    /// but its own doc used to build a fresh [`SealedGrid`] (a real allocation: a full
-    /// `Vec<Hex>`/`Vec<HexProperty>` clone, `~390 KB` on `h_house`) on EVERY call, which was fine
-    /// while nothing called it more than once per level load. A review ahead of M5.4 (which will
-    /// call the equivalent of this on every cursor move) flagged that as a trap waiting for a
-    /// caller that assumes "cheap" from the doc alone; sealing once here removes the trap
-    /// structurally instead of relying on every future caller reading the fine print. `None`
-    /// exactly when [`Self::grid`] is.
+    /// [`Self::grid`] в запечатанном виде ([`SealedGrid::seal`]); печать один раз, потому что клон ~390 КБ на `h_house` недёшев.
     sealed_grid: Option<SealedGrid>,
-    /// Why [`Self::grid`] is `None`, for [`Self::aim_camera_at_entry`] to report; `None` alongside a
-    /// present [`Self::grid`].
+    /// Почему [`Self::grid`] пуст (для отчёта `aim_camera_at_entry`).
     grid_diagnostic: Option<String>,
-    /// The player's squad (`crate::logic::squad`). Formed from this level's OWN `team == "player"`
-    /// spawn-table rows when this load carried none in (in practice the first level of a run, but
-    /// see that module's doc for why this is a structural distinction, not a level-name check);
-    /// otherwise the SAME [`Squad`] the caller arrived with, unchanged -- see
-    /// [`Self::go_through_exit`] and [`load_population`]'s own doc for exactly where each case
-    /// applies.
+    /// Отряд игрока (`crate::logic::squad`): из строк `team == "player"` спавн-таблицы этого уровня,
+    /// а если загрузка принесла отряд с собой — тот же [`Squad`] без изменений.
     squad: Squad,
-    /// Every body [`load_population`] placed this load, reduced to just `hex`/`team`/
-    /// `section` ([`PopulationPlacement`]) -- a SLIM projection rather than the single
-    /// `Option<usize>` (one squad member's anchor hex) an earlier revision of this field carried,
-    /// because M5.4 (click-to-select any body, not just "the" squad anchor) needs to look up an
-    /// arbitrary placement by hex, and `PlacedCharacterInstance` itself keeps neither `hex` nor
-    /// `team` (`level/gpu.rs`'s own doc on that type) -- so if this module doesn't retain the
-    /// mapping here, at population-build time, nothing else in the loaded scene can recover it
-    /// later. [`Self::squad_anchor_hex`] is the M5.3 debug overlay's own narrow read of this list;
-    /// a future selection feature reads the same list by a different rule instead of `load_population`
-    /// growing a second bespoke return field for it.
-    ///
-    /// **`R4a1`: адресуется НОМЕРОМ СУЩНОСТИ, а не позицией в списке.** `[ДИЗ 0x516E90..0x516F38]`
-    /// у оригинала тело живёт в слоте реестра, и `mov [ecx+4], eax` кладёт номер слота внутрь самой
-    /// сущности: второго адреса у тела нет вовсе.
-    ///
-    /// **`R4a2`: и самого списка тел больше нет — тело ЛЕЖИТ В ЗАПИСИ** ([`Body`],
-    /// [`Self::entities`]). Дверь прежняя: [`Self::body`], [`Self::body_mut`], [`Self::try_body`],
-    /// [`Self::try_body_mut`], [`Self::bodies`].
-    ///
-    /// `R3`: **общий список сущностей** — то, чем у движка адресуется всё живое на карте.
-    ///
-    /// `[ДИЗ 0x516550]` у оригинала это один статический массив на 256 слотов (`0x70F648`), где
-    /// индекс слота ЕСТЬ номер сущности, и живёт он до конца процесса. **`R8`: теперь и у
-    /// порта** — хранит его [`super::entities`] (держатель на весь запуск, там протокол аренды),
-    /// а сцена держит его в аренду на время своей жизни: конструктор берёт ([`super::entities::
-    /// lease`]), уход с карты сдаёт ([`super::entities::stow`]), смерть возвращает
-    /// ([`std::ops::Drop`] сцены → [`super::entities::absorb`]). Через смену карты реестр
-    /// переживает команда `0x04` — теми же записями и с теми же номерами слотов; сносят чужих на
-    /// заходе [`level_enter_sweep`] и стёрка новой игры, оба места стоят в конструкторе.
-    ///
-    /// **`R4a2`: нагрузка записи ЕСТЬ тело целиком.** `[ДИЗ 0x516F38: mov [edx+eax*4], ecx]` —
-    /// в слоте у оригинала лежит сам объект. До этой задачи нагрузка была пуста, а тело лежало
-    /// рядом, в четырёх хранилищах с ключом-номером; расхождение «слот занят, а тела нет» держалось
-    /// на договорённости и один раз уже случилось (`disappear`). Теперь оно невыразимо по типу.
-    ///
-    /// Пишут реестр три места, и все три отвечают местам оригинала: [`load_population`] (проход
-    /// расстановки, `sub_549BC0`), [`Self::script_spawn`] (`spawnz`, слот 12 `sub_54B490`) и
-    /// `ScriptWorld::disappear` (`PoL::DisappearAct`, чей `sub_5C6960` и зовёт удаление из
-    /// реестра, `sub_51F590`).
+    /// Общий список сущностей: всё живое на карте, адресуется НОМЕРОМ СЛОТА, а не позицией в списке.
+    /// `[ДИЗ 0x516550]` у оригинала — статический массив на 256 слотов (`0x70F648`), индекс слота ЕСТЬ номер сущности,
+    /// живёт до конца процесса; `[ДИЗ 0x516E90..0x516F38]` `mov [ecx+4], eax` кладёт номер слота в саму сущность.
+    /// Нагрузка записи — тело целиком (`[ДИЗ 0x516F38: mov [edx+eax*4], ecx]`): [`Body`]; доступ — `body`, `body_mut`, `try_body`, `try_body_mut`, `bodies`.
+    /// Хранит реестр [`super::entities`] (держатель на весь запуск, протокол аренды): конструктор берёт, уход с карты сдаёт, `Drop` возвращает.
+    /// Через смену карты реестр переживает команда `0x04`; чужих сносят [`level_enter_sweep`] и стирка новой игры.
+    /// Пишут три места, как у оригинала: [`load_population`] (`sub_549BC0`), [`Self::script_spawn`] (слот 12 `sub_54B490`),
+    /// `ScriptWorld::disappear` (`PoL::DisappearAct`, `sub_5C6960` → `sub_51F590`).
     entities: registry::Registry<Body>,
-    /// **`R8`: сцена сдала реестр в держатель (`super::entities::stow`) и ждёт приёмника.**
-    ///
-    /// Между сдачей и приёмником (или [`Self::entities_give_back`] при неудачной перезагрузке)
-    /// поле [`Self::entities`] — пустая заглушка, и любой читатель тел увидел бы пустую карту.
-    /// Флаг существует, чтобы `Drop` сцены НЕ возвращал заглушку в держатель поверх чужого
-    /// ([`super::entities::absorb`] и так защищён, но флаг делает намерение явным), а вызовы
-    /// дверей тела в этом окне оставались бы честным отказом, а не тихой пустотой. В живой игре
-    /// это окно не читается: бойцы сняты в `carried_squad` ДО сдачи, а после загрузки сцена
-    /// заменяется целиком.
+    /// Сцена сдала реестр держателю (`super::entities::stow`) и ждёт приёмника: [`Self::entities`] пока пустая заглушка.
+    /// Флаг не даёт `Drop` вернуть заглушку поверх чужого реестра; в живой игре окно не читается (бойцы сняты до сдачи).
     entities_lent_out: bool,
-    /// **`R5.6`: обход реестра, ПЕРЕЖИВАЮЩИЙ КАДР** — пятёрка итератора `HumanPlayer`.
-    ///
-    /// `[ДИЗ 0x557576]` `sub_557510` (слот 1 второй таблицы `HumanPlayer`, приём «начался ход»)
-    /// копирует пятёрку `sub_5205F0(0x700, моя команда, 0x3B0000)` В ПОЛЯ ОБЪЕКТА — `lea ecx,
-    /// [edi+4]` при `edi = объект+8`, то есть по абсолютным смещениям `+0x0C … +0x1C`; а
-    /// `[ДИЗ 0x5570C9]` тик кадра `sub_557090` двигает её оттуда же: `lea ecx,[edi+0xC]; call
-    /// 0x513af0` при `edi = объект+0`, сверяясь с концом парой `[edi+0x18]`/`[edi+0x1C]`.
-    ///
-    /// ⇒ **ход игрока у движка — это обход реестра, растянутый по кадрам.** Ровно ради этого
-    /// [`registry::Cursor`] сделан значением (`Copy`), а не заимствующим `Iterator`: заимствуй он
-    /// реестр, полем он бы не стал.
-    ///
-    /// ⛔ **«Одна запись за кадр» — НЕВЕРНО, и порт, зашивший это, разошёлся бы.**
-    /// `[ДИЗ 0x5570FF]` и `[ДИЗ 0x557133]` — оба хвоста тела прыгают обратно на вершину цикла
-    /// `0x5570A0`. Кадр кончается только по одному из двух условий вершины: обход упёрся в конец
-    /// (`0x5570BE`) либо `sub_5AD010()` ответил «занято» (`0x5570C7`). То есть за кадр проходит
-    /// столько записей, сколько подряд НЕ породили длящегося действия. Разбор —
-    ///
-    /// ⚠️ **Правило перенесено, а условие остановки у порта ВЫРОЖДЕНО.** Длящихся реакций паники
-    /// у порта нет ни одной ([`crate::logic::panic::PanicPlayer::busy`] — свой док: `Mood`
-    /// разрешает состояние в один акт в том же кадре), поэтому «занято» не отвечает никогда и
-    /// обход всякий раз укладывается в один кадр. Это разные вещи, и путать их нельзя: зашей
-    /// порт «ровно одну запись за кадр» — и он разошёлся бы на сущностях без обработчика, которых
-    /// оригинал проскакивает в том же кадре. Свойство «переживает кадр» держится устройством
-    /// (курсор — поле, шаг — цикл с проверкой занятости), а не обещанием: появится реакция —
-    /// обход растянется сам.
-    ///
-    /// Между ходами и до первого хода здесь стоит [`registry::Cursor::end`] — «обходить нечего».
+    /// Обход реестра, ПЕРЕЖИВАЮЩИЙ КАДР — пятёрка итератора `HumanPlayer`; ход игрока у движка растянут по кадрам.
+    /// `[ДИЗ 0x557576]` `sub_557510` (слот 1 второй таблицы, «начался ход») копирует `sub_5205F0(0x700, моя команда, 0x3B0000)`
+    /// в поля объекта (`+0x0C…+0x1C`); `[ДИЗ 0x5570C9]` тик `sub_557090` двигает её оттуда (`call 0x513af0`).
+    /// Поэтому [`registry::Cursor`] — значение (`Copy`), а не заимствующий итератор.
+    /// ⛔ «Одна запись за кадр» неверно: `[ДИЗ 0x5570FF]`, `[ДИЗ 0x557133]` прыгают на вершину цикла `0x5570A0`; кадр кончается
+    /// концом обхода (`0x5570BE`) или ответом `sub_5AD010()` «занято» (`0x5570C7`).
+    /// ОТСТУПЛЕНИЕ: «занято» у порта не отвечает никогда (длящихся реакций паники нет, [`crate::logic::panic::PanicPlayer::busy`]),
+    /// обход всегда укладывается в кадр; «ровно одну запись» зашивать нельзя. Вне хода — [`registry::Cursor::end`].
     player_turn_walk: registry::Cursor,
-    /// `(entity number, that stance's pools)` waiting for the next [`Self::render`] to hand
-    /// to [`GpuLevel::set_character_stance_pools_override`] -- the same
-    /// "the scene decides, `render` is the only thing holding a `&mut GpuLevel`" shape
-    /// [`Self::just_stopped_movement`] already uses for a one-shot action push. A `Vec` rather than
-    /// an `Option` purely because nothing structurally limits a frame to one stance change (a
-    /// future AI/script caller could do several), unlike `active_movement`, which really is one
-    /// body at a time.
+    /// `(номер сущности, пулы стойки)` для следующего `render` → [`GpuLevel::set_character_stance_pools_override`];
+    /// `Vec`, потому что за кадр стойка может смениться у нескольких тел.
     pending_stance_pools: Vec<(usize, StancePools)>,
-    /// The level's own `Scripts/pol/unit_inv.txt` constants, kept because a gait change has to
-    /// REPRICE a body's hex on the spot (`sub_583730`, which is `sub_57EA80`'s formula re-run) and
-    /// [`crate::logic::movepoints::mp_per_hex`] needs the file's factors to do that. The only two
-    /// inputs that formula takes are a dexterity (already on
-    /// [`crate::logic::movepoints::CharacterMovement`]) and these constants, so nothing else of the
-    /// table set this scene throws away after [`load_population`] has to be kept alive alongside it.
-    /// `None` exactly when every placement's `movement` is `None` (`PopulationAssembly::unit_inv`).
+    /// Константы `Scripts/pol/unit_inv.txt`: смена походки заново оценивает гекс (`sub_583730` = формула `sub_57EA80`),
+    /// а `mp_per_hex` нужны их коэффициенты. `None`, когда у всех расстановок `movement` пуст.
     unit_inv: Option<unit_inv::UnitInv>,
-    /// **Липкий бит ЗОН ВИДИМОСТИ (белые контуры обзора), НЕ сетка.** ≙ бит 2 слова
-    /// `GameForm+40`: кнопка панели 9 его переключает ([ДИЗ] `sub_56B670` `0x56B670`:
-    /// `*(this+10) ^= 2`, затем `sub_466610(widgets, 9, бит)` — нажатое состояние кнопки), а
-    /// пролог `sub_56A420` складывает его по ИЛИ с удержанием `L` и КАЖДЫЙ кадр пишет
-    /// `sub_547CC0(0, …)` — флаг `ParadiseWorld+617`
-    /// (`docs/audit/kdr95-grid-vs-visibility-zones.md` §2–3).
-    ///
-    /// Конусы перенесены — итоговый гейт читает
-    /// [`Self::visibility_zones_on`], геометрию строит [`Self::visibility_cone_contours`]
-    /// (слот 22 `sub_443FA0`, белый контур `purewhite`). От сетки тактических меток бит
-    /// отделён: у той ни клавиши, ни выключателя нет вообще, она рисуется всегда
-    /// ([ДИЗ] `docs/audit/recon-tactical-markers.md` §3, §6).
+    /// Липкий бит ЗОН ВИДИМОСТИ (белые контуры обзора), НЕ сетка: бит 2 слова `GameForm+40`.
+    /// Кнопка панели 9 переключает его ([ДИЗ] `sub_56B670` `0x56B670`: `*(this+10) ^= 2`, `sub_466610(widgets, 9, бит)`);
+    /// пролог `sub_56A420` складывает его по ИЛИ с удержанием `L` и каждый кадр пишет `sub_547CC0(0, …)` (`ParadiseWorld+617`).
+    /// Читает [`Self::visibility_zones_on`], геометрию строит [`Self::visibility_cone_contours`] (слот 22 `sub_443FA0`, `purewhite`).
+    /// Сетка тактических меток от бита не зависит: ни клавиши, ни выключателя, рисуется всегда [ДИЗ].
     visibility_zones_sticky: bool,
-    /// `game.mark_path` (`sub_522910` index 0) — the route of the body that is WALKING, `path_grid`.
-    ///
-    /// ⛔ This doc used to read «the route preview under the cursor», which described an invention of
-    /// the port and not the engine: the layer is `PathShowDrv`'s alone, lit at
-    /// `MoveActivity` construction and gone with it (`Self::grid_overlay_layers`'s own `path`
-    /// section, `docs/audit/recon-path-preview.md`). Дефолт ключа — `1` ([ДИЗ] `0x490AC4`:
-    /// `push 1` / `push 0x6826F8` («game.mark_path») / `call 0x48FC80`).
+    /// `game.mark_path` (`sub_522910` index 0): маршрут ИДУЩЕГО тела, `path_grid`.
+    /// Слой принадлежит одному `PathShowDrv`: включается при создании `MoveActivity` и гаснет вместе с ним.
+    /// Дефолт ключа `1` ([ДИЗ] `0x490AC4`: `push 1` / `push 0x6826F8` («game.mark_path») / `call 0x48FC80`).
     marks_path: bool,
-    /// `game.mark_wave_front` (index 1) — the selected body's reachable area, `front_grid`.
-    ///
-    /// The other two layers have no field: `game.mark_exit_zone` and `game.mark_lands` are indices
-    /// `2` and `3`, and `sub_522910` returns `1` for those two before consulting the config at all.
+    /// `game.mark_wave_front` (index 1): зона досягаемости выбранного тела, `front_grid`.
+    /// У `game.mark_exit_zone` и `game.mark_lands` (индексы `2`, `3`) полей нет: `sub_522910` отвечает `1`, не глядя в конфиг.
     marks_wave_front: bool,
-    /// **A DEBUG OPTION OF THE PORT, off by default** (`-path-preview`, [`Self::set_path_preview`]):
-    /// draw the route to the hex under the CURSOR in `path_grid`, before any order is given.
-    ///
-    /// ⛔ The original does no such thing — recon `docs/audit/recon-path-preview.md` closed that
-    /// question: layer 0 is filled from exactly two points ([ДИЗ] `0x5C01F8`, `0x5C032D`), both
-    /// inside `PathShowDrv`, and switched on/off from exactly four ([ДИЗ] `0x5C0208`, `0x5C0271`,
-    /// `0x5C033D`, `0x5C0379`), all four inside the same class. There is no mouse-move handler
-    /// anywhere in that chain. Kept (rather than deleted) on the owner's own direction — «если
-    /// выдумка — не удалять, а сделать дополнительной опцией», 2026-08-15 — because the preview is
-    /// genuinely useful while inspecting pathfinding.
-    ///
-    /// ⛔ Deliberately NOT a key of [`crate::core::config::SystemConfig`]: that registry reproduces
-    /// the 56 keys `sub_4908A0` really writes, and an invented 57th has no business there.
+    /// ОТЛАДОЧНАЯ ОПЦИЯ ПОРТА, выключена (`-path-preview`, [`Self::set_path_preview`]): маршрут до гекса под КУРСОРОМ в `path_grid`.
+    /// Оригинал так не делает: слой 0 наполняется из двух мест ([ДИЗ] `0x5C01F8`, `0x5C032D`) и включается/гасится из четырёх
+    /// ([ДИЗ] `0x5C0208`, `0x5C0271`, `0x5C033D`, `0x5C0379`), все внутри `PathShowDrv`; обработчика движения мыши в цепочке нет.
+    /// Оставлено по решению владельца как полезное при отладке путей. Не ключ [`crate::core::config::SystemConfig`]:
+    /// там ровно 56 ключей, что пишет `sub_4908A0`.
     path_preview: bool,
-    /// The overlay's four layers, cached and keyed by [`GridOverlayKey`] so a frame where
-    /// nothing the key covers has changed neither re-runs [`Self::grid_overlay_layers`]'s wave
-    /// flood nor re-uploads anything to the GPU (`GridPass::update`'s own content-equality check
-    /// handles the upload half; this field is what avoids recomputing the CPU side at all).
+    /// Четыре слоя оверлея, кэш по [`GridOverlayKey`]: без изменений не пересчитывается волна и не перезаливается GPU.
     grid_overlay: Option<(GridOverlayKey, GridOverlayLayers)>,
-    /// `true` whenever [`Self::render`] has not yet pushed the CURRENT desired overlay
-    /// content (whatever [`Self::grid_overlay`] holds; since KDR-95 it is drawn ALWAYS -- no
-    /// visibility gate) to [`GpuLevel::set_grid_overlay`] -- set on every event that
-    /// could change what should be drawn (a cache-key miss, any layer-content change), cleared once `render` acts on
-    /// it. Exists so the GameScene <-> GpuLevel boundary has an explicit "there is new content
-    /// waiting" signal instead of `render` re-pushing unconditionally every frame (harmless today,
-    /// since `GridPass::update` already no-ops on unchanged content, but the review that asked for
-    /// this wanted the CONTRACT itself spelled out as a field, not just as an accidentally-cheap
-    /// no-op two layers down).
+    /// `true`, пока [`Self::render`] не отправил текущее содержимое оверлея в [`GpuLevel::set_grid_overlay`].
+    /// Явный сигнал «есть новое» на границе сцена ↔ GPU вместо безусловной отправки каждый кадр.
     grid_overlay_dirty: bool,
-    /// The ANCHOR-only half of [`Self::grid_overlay_layers`]'s work
-    /// ([`AnchoredOverlay`]'s own doc) -- `None` before the first call, or whenever there is no
-    /// [`Self::overlay_anchor_hex`] to key it by.
+    /// Часть работы [`Self::grid_overlay_layers`], зависящая только от якоря ([`AnchoredOverlay`]); `None` до первого вызова или без [`Self::overlay_anchor_hex`].
     anchored_overlay: Option<AnchoredOverlay>,
-    /// [`Self::update_cursor_pick`]'s reusable body-candidate scratch buffer, so a mouse move
-    /// (potentially several times a second while the cursor is dragged across a level) does not
-    /// allocate a fresh `Vec` every time -- the lowest-priority of the three overlay/pick
-    /// performance fixes the M5.4 review asked for (after the lazy-`farthest`/split-cache fixes
-    /// [`Self::grid_overlay_layers`] and [`AnchoredOverlay`]'s own docs cover), included because it
-    /// was cheap once those two were already in place.
+    /// Переиспользуемый буфер кандидатов-тел для [`Self::update_cursor_pick`] (без выделения на каждое движение мыши).
     pick_body_scratch: Vec<BodyCandidate>,
-    /// [`Self::update_cursor_pick`]'s reusable kind-4 candidate buffer — тот же
-    /// приём против покадровых выделений, что и [`Self::pick_body_scratch`]. Индекс —
-    /// позиция записи в [`Self::level_objects`]; потребители разворачивают его назад в имя
-    /// через [`Self::object_name_by_index`].
+    /// Переиспользуемый буфер кандидатов вида 4 для [`Self::update_cursor_pick`].
+    /// Индекс — позиция записи в [`Self::level_objects`]; обратно в имя — [`Self::object_name_by_index`].
     pick_object_scratch: Vec<crate::logic::pick::ObjectCandidate>,
-    /// `KeyT` toggle for the tactical mouse cursor (picking/selection with a free, visible
-    /// pointer) vs. this scene's M2 inspection mode (click-drag free-look camera, mouse captured).
-    ///
-    /// **Starts `true` since 2026-08-11, and the previous default was a real defect.** It used
-    /// to start `false` so "a fresh load behaves exactly as M2-M5.3 always did" -- but M2-M5.3 was
-    /// a renderer with no game in it. Once the game had a squad, a HUD and a cursor chain, the
-    /// old default meant the FIRST left click grabbed the mouse and span the camera instead of
-    /// selecting a soldier, and nothing on screen said `T` was the way out. A live run found it in
-    /// under a minute (user report, 2026-08-11: «если кликнуть мышью щас вращается камера во все
-    /// стороны»).
-    ///
-    /// Free-look is now opt-in: it needs [`crate::core::cli::LaunchOptions::free_look`] (`-freelook`),
-    /// and without that flag `T` does nothing at all. The original has no free-look mode whatsoever
-    /// -- its camera cannot be aimed with the mouse -- so this is a debug seam, and a debug seam
-    /// must not be what a player lands in by default.
+    /// Клавиша `T`: тактический курсор (выбор свободным видимым указателем) против режима осмотра (свободная камера мышью).
+    /// Стартует `true`: оригинал не умеет крутить камеру мышью, поэтому свободная камера — отладочный шов,
+    /// включается флагом `-freelook` ([`crate::core::cli::LaunchOptions::free_look`]); без него `T` ничего не делает.
     tactical_cursor: bool,
-    /// `-freelook` -- may the mouse ever grab the camera at all. Off by default; the original has
-    /// no such mode, and with it off a stray click can never steal the camera out from under the
-    /// tactical cursor.
+    /// `-freelook`: может ли мышь вообще захватывать камеру. По умолчанию нет (в оригинале режима нет).
     free_look_enabled: bool,
-    /// M8 (A): the free camera's pose from the instant the `eyes` mode was entered, so leaving
-    /// it flies back where the player was rather than to wherever the head happened to be pointing.
-    ///
-    /// The original keeps its pre-mode state inside the strategy object it destroys on the way out
-    /// (`sub_4942B0`); this port has no such object, so the pose lives here. `None` whenever the
-    /// camera is not riding a bone.
+    /// Поза свободной камеры на момент входа в режим `eyes`: выход возвращает туда, где игрок был.
+    /// Оригинал держит её в уничтожаемом объекте-стратегии (`sub_4942B0`); `None`, пока камера не едет на кости.
     person_camera_return: Option<crate::level::camera::CameraPose>,
-    /// Debug flag (`-possess-any` / live `KeyP`) — see [`crate::logic::squad::can_select`]'s
-    /// own doc for exactly what this bypasses. Starts at
-    /// [`crate::core::cli::LaunchOptions::possess_any`]'s value from load time; `KeyP` flips it
-    /// live so a session does not have to restart to reach it.
+    /// Отладка (`-possess-any` / `KeyP` вживую): обходит проверку [`crate::logic::squad::can_select`].
     possess_any: bool,
-    /// Где чит-клавиша `D` ищет `cheats.txt` — [`Self::cheat_give_items`].
-    /// `None` (вся живая игра) — `cheats.txt` в РАБОЧЕМ КАТАЛОГЕ процесса, то есть там,
-    /// откуда игра запущена. Переопределяется только тестовым швом
-    /// [`Self::debug_set_cheats_path`] (проверки с временным файлом), у окна писателя нет.
+    /// Где чит-клавиша `D` ищет `cheats.txt` ([`Self::cheat_give_items`]). `None` — рабочий каталог процесса;
+    /// переопределяет только тестовый шов [`Self::debug_set_cheats_path`].
     cheats_path: Option<std::path::PathBuf>,
-    /// The currently selected body — an entity number, the
-    /// port's whole-scene equivalent of the original's single `GameForm` selection field
-    /// (`sub_56B0E0`'s target, task brief's own "одно поле" note). `None` when nothing is selected.
-    ///
-    /// ⛔ An earlier revision of this doc claimed "the original starts with nothing selected too".
-    /// **That was false** — `UsualSpawner`'s slot 11 selects a squad member the moment the level's
-    /// bodies are placed ([`Self::select_on_level_entry`]).
+    /// Выбранное тело (номер сущности) — аналог единственного поля выбора `GameForm` оригинала (цель `sub_56B0E0`).
+    /// Выбор не пуст с самого начала: слот 11 `UsualSpawner` выбирает бойца при расстановке ([`Self::select_on_level_entry`]).
     selected: Option<usize>,
-    /// The physical pixel size [`Self::render`] last saw in its own [`GpuFrame`] — cached here
-    /// because [`Self::update_cursor_pick`] (which needs it for [`Camera::cursor_ray`]) can run
-    /// from the EVENT loop too, with no `GpuFrame` of its own to read a live size off. `(0, 0)`
-    /// before the first `render` call, which [`Self::update_cursor_pick`] treats as "nothing to
-    /// pick against yet" rather than dividing by zero. [`Self::render`] marks
-    /// [`Self::cursor_pick_dirty`] whenever this actually changes value.
+    /// Физический размер кадра по последнему [`Self::render`]; нужен [`Self::update_cursor_pick`], который бывает из цикла событий.
+    /// `(0, 0)` до первого кадра = «целиться не во что».
     frame_size: (u32, u32),
-    /// HiDPI: ЦЕЛЫЙ масштаб интерфейсного слоя —
-    /// [`skin_ui::scene::GpuFrame::whole_ui_scale`] от фактора окна. Всё, что раскладывает и
-    /// хит-тестит интерфейс, живёт в ЛОГИЧЕСКИХ пикселях «[`Self::frame_size`] ÷
-    /// [`Self::ui_scale`]» ([`Self::ui_canvas`]), потому что иначе HUD 640×480 ложится в
-    /// физические пиксели retina 1:1 — тот замер владельца «HUD и инвентарь невероятно мелкие на
-    /// нативном retina». Физический кадр ([`Self::frame_size`]) остаётся физическим: луч пикинга
-    /// ([`Self::update_cursor_pick`]) умножает логический курсор обратно, заливка квадов
-    /// (`crate::level::ui_pass::UiPass::set_frame`) — прямоугольники.
-    ///
-    /// Пишется из кадра ([`Self::render`]) и из [`UiEvent::ScaleFactorChanged`] (событие может
-    /// прийти раньше следующего кадра, а раскладка по событию уже идёт), читается через
-    /// [`Self::ui_canvas`]. `1` до первого кадра: дефолт воспроизводит прежнее поведение РОВНО —
-    /// на фактор-1 дисплеях не меняется ни один пиксель.
+    /// HiDPI: ЦЕЛЫЙ масштаб интерфейсного слоя ([`skin_ui::scene::GpuFrame::whole_ui_scale`]).
+    /// Раскладка и хит-тест интерфейса идут в логических пикселях «[`Self::frame_size`] ÷ [`Self::ui_scale`]» ([`Self::ui_canvas`]),
+    /// иначе HUD 640×480 на retina был бы мелким. Физическим остаётся кадр; пишется из [`Self::render`] и [`UiEvent::ScaleFactorChanged`]. `1` до первого кадра.
     ui_scale: u32,
-    /// **Собственный курсор порта** ≙ `CMouse+0x10`/`+0x14` (снимок кадра — `dword_70DA40`/
-    /// `dword_70DA44`), в физических пикселях кадра.
-    ///
-    /// ⛔ Это больше НЕ позиция ОС-указателя. Её двигают относительные счётчики устройства
-    /// (`UiEvent::RelativeMouseMotion` -> [`Self::advance_own_cursor`], ≙ [ДИЗ] `0x4AD1F3`), и она
-    /// зажата в **`[-1, W] × [-1, H]`** ([ДИЗ] `0x46AE56`: `sub_4AD600(-1, -1, width, height)`) —
-    /// то есть на единицу ШИРЕ кадра с каждой стороны. Вся арифметика и её голдены — в
-    /// [`crate::logic::cursor`].
-    ///
-    /// Зачем: полоса краевого скролла — `x < 2.0` слева и `x > W - 3` справа ([ДИЗ] `0x682300`,
-    /// `0x403094`), и обе точки насыщения (`-1` и `W`) лежат ВНУТРИ неё. Пока позиция бралась у
-    /// ОС, события за кромкой окна просто прекращались, позиция замирала внутри кадра, и полосы
-    /// не было вовсе — ровно жалоба живого прогона «краевой скролл почти не ловится».
-    ///
-    /// `None` до первого кадра: границы зажима — это [`Self::frame_size`], которого до первого
-    /// [`Self::render`] нет. Как только размер известен, [`Self::own_cursor`] СЕЯЕТ позицию
-    /// центром кадра — и это тоже дизассемблер, а не выдумка порта: `sub_46AE20` зовёт
-    /// `sub_4AD640(width >> 1, height >> 1)` сразу за постановкой границ ([ДИЗ] `0x46AE61`).
+    /// Собственный курсор порта ≙ `CMouse+0x10`/`+0x14` (снимок кадра `dword_70DA40`/`dword_70DA44`), физические пиксели кадра.
+    /// Не позиция ОС-указателя: его двигают относительные счётчики (`UiEvent::RelativeMouseMotion` → [`Self::advance_own_cursor`], ≙ [ДИЗ] `0x4AD1F3`),
+    /// зажим `[-1, W] × [-1, H]` ([ДИЗ] `0x46AE56`: `sub_4AD600(-1, -1, width, height)`), арифметика и голдены в [`crate::logic::cursor`].
+    /// Зачем: полоса краевого скролла (`x < 2.0` слева, `x > W - 3` справа, [ДИЗ] `0x682300`, `0x403094`) содержит обе точки насыщения;
+    /// с позицией от ОС события за кромкой пропадали и полосы не было.
+    /// `None` до первого кадра; затем [`Self::own_cursor`] сеет центром кадра (`sub_46AE20` → `sub_4AD640(width >> 1, height >> 1)`, [ДИЗ] `0x46AE61`).
     cursor_screen: Option<(f32, f32)>,
-    /// 's single cursor trace result (`crate::logic::pick::pick_ray`), a DERIVED value of
-    /// (camera pose, [`Self::cursor_screen`], [`Self::frame_size`], [`Self::bodies`])
-    /// -- see [`Self::cursor_pick_dirty`]'s own doc for exactly when it is refreshed. `None`
-    /// before the first refresh, or whenever there is no [`Self::grid`] to trace against at all.
+    /// Результат единого трейса курсора (`crate::logic::pick::pick_ray`), производное от позы камеры, [`Self::cursor_screen`], [`Self::frame_size`], [`Self::bodies`].
+    /// `None` до первого обновления или без [`Self::grid`]; обновление — по [`Self::cursor_pick_dirty`].
     cursor_pick: Option<Pick>,
-    /// `true` whenever [`Self::cursor_pick`] no longer reflects the CURRENT camera pose /
-    /// cursor position / frame size -- i.e. an input to [`Self::update_cursor_pick`] changed since
-    /// the last time it ran. Set on every event that can move one of those inputs (a `WASDQE`/`R`
-    /// camera pose change in [`Self::tick`], [`Self::center_camera_on_over`], a `CursorPosition` event,
-    /// `KeyT` turning tactical mode ON, a [`Self::frame_size`] change in [`Self::render`]);
-    /// cleared, and [`Self::update_cursor_pick`] actually called, by
-    /// [`Self::refresh_cursor_pick_if_dirty`] -- the ONE place that check-and-clear happens, called
-    /// once per `render` (before [`GridOverlayKey`] is built) and once more at the top of
-    /// [`Self::handle_tactical_click`] (idempotent if `render` already ran this frame; a safety net
-    /// against a click arriving in the same input batch as the `CursorMoved`/camera-move event that
-    /// dirtied this, before this frame's own `render` gets a chance to run first).
-    ///
-    /// This field exists BECAUSE an earlier revision only ever refreshed
-    /// [`Self::cursor_pick`] from `UiEvent::CursorPosition` itself -- correct only for "mouse moved,
-    /// camera still", and silently stale the instant the camera moves under a stationary cursor
-    /// (`WASDQE`, `KeyR`, [`Self::select_squad_slot`]'s "press twice to center" case): the `path`
-    /// overlay would visibly aim at whatever hex used to be under the cursor before the camera
-    /// moved, and — once M5.5 turns a click into a move order — a click would send a body to the
-    /// WRONG hex. Recomputing unconditionally on every `render` would also fix this, but at the
-    /// cost of a full [`crate::logic::pick::pick_ray`] trace every frame regardless of whether
-    /// anything actually moved; this flag keeps that cost paid only when something did.
+    /// `true`, когда [`Self::cursor_pick`] устарел: сменились поза камеры, курсор или размер кадра.
+    /// Ставится на каждом таком событии; сбрасывает единственное место [`Self::refresh_cursor_pick_if_dirty`]
+    /// (раз за `render` и ещё раз в начале [`Self::handle_tactical_click`] — на случай клика в одной пачке с движением).
+    /// Обновления только по `CursorPosition` не хватало: камера под неподвижным курсором оставляла выбор на старом гексе,
+    /// а безусловный трейс каждый кадр дорог.
     cursor_pick_dirty: bool,
-    /// M8 (camera block, A4): the level's own horizontal extent, `[min_x, min_y, max_x, max_y]`,
-    /// derived once from [`Self::grid`]'s hex centres and handed to
-    /// [`crate::level::camera::Camera::clamp_to_level`] every frame. The original takes it from the
-    /// level object's INTEGER grid dimensions (`sub_4C5C40` reading `dword_70FC4C+4`/`+8`), so the
-    /// grid is the right source here too; caching it keeps a per-frame clamp from re-scanning
-    /// several thousand hexes. `None` until first asked, and for a level with no grid at all.
+    /// Горизонтальный размах уровня `[min_x, min_y, max_x, max_y]` из центров гексов [`Self::grid`], для [`crate::level::camera::Camera::clamp_to_level`].
+    /// Оригинал берёт целочисленные размеры сетки (`sub_4C5C40`, `dword_70FC4C+4`/`+8`). `None` до первого запроса и без сетки.
     grid_world_extent: Option<[f32; 4]>,
-    /// M8 (camera block, `sub_402CF0`): which mouse buttons are held, for the camera's own
-    /// gestures — `(left, right, middle)`.
-    ///
-    /// ⚠️ WHICH original global is which button is UNRESOLVED (recon §7.3 names `dword_70DA68`,
-    /// `dword_70DA5C` and `dword_70DA74` without identifying them). What IS known is the shape:
-    /// one button orbits, that button TOGETHER with a second drags the zoom, and a third drags the
-    /// scene. This port maps orbit to the right button, the zoom drag to left+right, and the scene
-    /// drag to the middle — the only assignment compatible with the left button already being the
-    /// tactical click. Recorded in `oracle/KNOWN_DIVERGENCES.md`.
+    /// Зажатые кнопки мыши `(left, right, middle)` для жестов камеры (`sub_402CF0`).
+    /// ПСК: какая глобальная оригинала (`dword_70DA68`, `dword_70DA5C`, `dword_70DA74`) какая кнопка — не определено.
+    /// ОТСТУПЛЕНИЕ: орбита — правая кнопка, зум — левая+правая, сдвиг сцены — средняя (левая занята тактическим кликом).
     held_mouse_buttons: (bool, bool, bool),
-    /// How far the mouse moved since the last tick, already scaled by
-    /// [`Self::mouse_sensitivity`] — the original's `dword_70DA48`/`dword_70DA4C`, which it divides
-    /// by the screen size before use.
-    ///
-    /// ⛔ **Accumulated from `UiEvent::RelativeMouseMotion`, NOT from the difference between two
-    /// `UiEvent::CursorPosition` values**, and the distinction is the whole of the "camera feels
-    /// slow and has inertia" defect a live run found. The original reads DirectInput's own relative
-    /// counters (`CMouse::poll`, [ДИЗ] `0x4AD1AA`); an OS cursor position has already been through
-    /// the pointer-acceleration curve, so the same physical flick produced a different number
-    /// depending on how fast it was made. `CursorPosition` still drives the pick and the edge
-    /// scroll — it just no longer drives the camera.
+    /// Сдвиг мыши с прошлого тика, уже умноженный на [`Self::mouse_sensitivity`] (`dword_70DA48`/`dword_70DA4C`).
+    /// Копится из `UiEvent::RelativeMouseMotion`, а НЕ из разности `CursorPosition`: оригинал читает относительные счётчики
+    /// DirectInput (`CMouse::poll`, [ДИЗ] `0x4AD1AA`), а позиция ОС уже прошла кривую ускорения. `CursorPosition` ведёт только выбор и краевой скролл.
     cursor_delta: (f32, f32),
-    /// Bodies whose heading [`Self::set_body_facing`] changed since the last frame, drained by
-    /// [`Self::take_facing_changes`] into GPU transform pushes. See `set_body_facing`'s own doc for
-    /// the defect this exists to prevent.
+    /// Тела, чей курс изменил [`Self::set_body_facing`]; [`Self::take_facing_changes`] превращает их в пуши трансформов GPU.
     facing_pushes: BTreeSet<usize>,
-    /// `system.input.sensitivity` — `CMouse+0xC`, the factor the original applies **inside the
-    /// device** ([ДИЗ] `0x4AD1AA..0x4AD1BF`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`;
-    /// `+= [edi+0x18]`).
-    ///
-    /// Living in the device rather than in the camera is load-bearing: it scales the orbit, the
-    /// middle-button scene drag and the two-button zoom drag alike, and it does NOT scale the wheel
-    /// (the wheel arrives on its own path). Registered default `1.7` ([ДИЗ] `sub_4908A0`,
-    /// `0x3fd9999a`) — this port had no sensitivity multiplier at all, so every camera drag ran at
-    /// `1/1.7` of the original's rate.
-    ///
-    /// ⚡ Live: the settings slider applies immediately (`sub_4AD680`), so this field follows the
-    /// registry through [`Self::refresh_live_settings`].
+    /// `system.input.sensitivity` — `CMouse+0xC`, множитель внутри устройства ([ДИЗ] `0x4AD1AA..0x4AD1BF`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`; `+= [edi+0x18]`).
+    /// Масштабирует орбиту, сдвиг и зум-перетаскивание, но не колесо. Дефолт `1.7` ([ДИЗ] `sub_4908A0`, `0x3fd9999a`).
+    /// Ползунок настроек действует сразу (`sub_4AD680`): поле обновляет [`Self::refresh_live_settings`].
     mouse_sensitivity: f32,
-    /// M8 (camera block, A6): whether the level's opening camera move has already been made.
-    ///
-    /// UNRESOLVED in the original, and deliberately marked as such. Ruled out by recon
-    /// `left`/`top` in `levels.txt` (zero on all 39 levels),
-    /// `Scripts/camera.txt` (clip planes only), `sub_4B0FD0` (FOV/clips, never a position) and
-    /// `sub_4C5540` (`SetCamera`, called only by the spline camera). The recon's own most-likely
-    /// hypothesis is that the original has no start POSE at all, only a `LookAt(squad, 0.2)` right
-    /// after the squad is placed — which is what this port does, and what this flag makes happen
-    /// exactly once. Listed in `oracle/KNOWN_DIVERGENCES.md` as a hypothesis, not a finding.
+    /// Сделан ли уже начальный ход камеры уровня.
+    /// ПСК: у оригинала нет стартовой позы, лишь `LookAt(squad, 0.2)` после расстановки отряда (исключено: `left`/`top` в `levels.txt` — нули на всех 39 уровнях,
+    /// `Scripts/camera.txt`, `sub_4B0FD0`, `sub_4C5540` — `SetCamera` зовёт только сплайновая камера); порт делает это ровно один раз.
     squad_introduced: bool,
-    /// Whether [`Self::select`] prints its diagnostic line at all -- `true` by default (the
-    /// 2026-08-01 overlapping-characters investigation's own closing checklist explicitly wants
-    /// this output), `false` for a capture/test that selects many bodies in a loop and does not
-    /// want stderr spammed once per selection ([`Self::set_selection_diagnostics`]). Does not gate
-    /// [`Self::handle_tactical_click`]'s "cannot select" refusal line -- that one is throttled a
-    /// different way, see [`Self::refused_selection_diagnostics`]'s own doc.
+    /// Печатать ли диагностику в [`Self::select`] (по умолчанию да; `false` для тестов с массовым выбором, [`Self::set_selection_diagnostics`]).
+    /// Отказ в [`Self::handle_tactical_click`] этим не гасится: у него свой фильтр [`Self::refused_selection_diagnostics`].
     selection_diagnostics: bool,
-    /// Which НОМЕРА СУЩНОСТЕЙ [`Self::handle_tactical_click`] has already printed a
-    /// "cannot select" refusal for -- so idly hovering/clicking the SAME forbidden body over and
-    /// over (normal while scouting a level in `possess_any == false` tactical mode) prints the
-    /// reason ONCE, not once per click, while a genuinely NEW refused body still gets its own line.
-    ///
-    /// ⚠️ **`R4a1b`: «причина отказа за сессию не меняется» — снятая правда.** Держалась она на
-    /// том, что номер тела принадлежал одному телу до конца уровня. Теперь номер освобождается
-    /// (`disappear`) и выдаётся заново `[ДИЗ 0x516EB7..0x516ECC]`, а новый жилец слота может быть
-    /// другой команды — поэтому чистится при освобождении номера
-    /// ([`GameScene::forget_body_number`]). Внутри жизни ОДНОГО тела прежнее рассуждение в силе:
-    /// команда фиксируется на загрузке, а `possess_any` заставил бы клик пройти, а не отказать
-    /// заново.
+    /// Номера сущностей, для которых [`Self::handle_tactical_click`] уже печатал отказ «нельзя выбрать» (причина печатается один раз).
+    /// Номер освобождается (`disappear`) и выдаётся заново `[ДИЗ 0x516EB7..0x516ECC]`, а новый жилец может быть другой команды,
+    /// поэтому запись чистится при освобождении ([`GameScene::forget_body_number`]).
     refused_selection_diagnostics: BTreeSet<usize>,
-    /// **`R5f`: кому ушла последняя рассылка реплик отряда** — шов НАБЛЮДЕНИЯ, а не второе
-    /// хранилище состояния.
-    ///
-    /// Сама рассылка ([`Self::broadcast_teammate_voices`]) слышна только кубиком: `sub_445AD0`
-    /// сперва бросает «звучать ли» (у `new:` это `70 %` почти у всех), и генератор у него общий на
-    /// весь процесс. То есть кто получил сигнал, из очереди звука не восстановить, и точечный
-    /// откат — «вернуть в рассылку строковый фильтр, оставив общую дверь на месте» — остался бы
-    /// незамеченным. Список пишется ровно в момент рассылки и живёт до следующей; ключом-номером
-    /// он ничего не держит, поэтому в [`Self::forget_body_number`] ему делать нечего.
+    /// Кому ушла последняя рассылка реплик отряда — шов НАБЛЮДЕНИЯ, не второе хранилище состояния.
+    /// Рассылка ([`Self::broadcast_teammate_voices`]) слышна только кубиком (`sub_445AD0` бросает «звучать ли», у `new:` это `70 %`,
+    /// генератор общий на процесс), получателей из очереди звука не восстановить. Номеров не держит — в [`Self::forget_body_number`] не нужен.
     teammate_broadcast: Vec<usize>,
-    /// **`N1`: шина оповещений МЕНЕДЖЕРА сущностей** — вторая из трёх шин оригинала.
-    ///
-    /// `[ДИЗ 0x518BF0: call 0x52b9d0]` — у движка это синглтон, отдельный от сущностей объект, и
-    /// рассылка по нему идёт с отправителем `0` (`[ДИЗ 0x518BFB: push 0]`). Здесь он полем сцены,
-    /// потому что менеджер сущностей у порта и есть сцена.
-    ///
-    /// ⛔ **Со словарём шины сущности не пересекается**: число `4` там «параметры обзора
-    /// изменились», а здесь «тело снято с уровня». Типы кодов разные нарочно
-    /// ([`observers::ManagerEvent`] против [`observers::EntityEvent`]).
+    /// Шина оповещений МЕНЕДЖЕРА сущностей — вторая из трёх шин оригинала.
+    /// `[ДИЗ 0x518BF0: call 0x52b9d0]` — синглтон, рассылка с отправителем `0` (`[ДИЗ 0x518BFB: push 0]`); у порта менеджер сущностей и есть сцена.
+    /// Словарь не пересекается со словарём шины сущности (там `4` = «параметры обзора изменились», здесь «тело снято с уровня»):
+    /// типы кодов разные нарочно ([`observers::ManagerEvent`], [`observers::EntityEvent`]).
     manager_bus: observers::ObserverBus<observers::ManagerEvent>,
-    /// `N1` test seam: последние оповещения, дошедшие до наблюдателей, — обеих шин сразу.
-    ///
-    /// Пишется в момент доставки ([`Self::dispatch_entity_event`],
-    /// [`Self::dispatch_manager_event`]); длина ограничена, потому что рассылка идёт всю игру.
-    /// Наблюдение нужно ровно затем, что иначе неразличимы две реализации: «код 3 ушёл по шине
-    /// МЕНЕДЖЕРА с отправителем `0`» и «код 3 ушёл по шине сущности с отправителем-жертвой», —
-    /// а вторая и есть та самая склейка двух словарей, которую запрещает разведка.
+    /// Тестовый шов: последние оповещения обеих шин, дошедшие до наблюдателей ([`Self::dispatch_entity_event`], [`Self::dispatch_manager_event`]); длина ограничена.
+    /// Отличает «код 3 по шине менеджера от отправителя `0`» от «код 3 по шине сущности от жертвы» — склейку словарей запрещает разведка.
     bus_log: std::collections::VecDeque<BusDispatch>,
-    /// Шов телеметрии headless-прогона: журнал событий игры ([`TraceEvent`]) — выстрелы,
-    /// ходьба, ходы, спавн, смерти, отношения, экраны. Пишется в МОМЕНТ события теми же
-    /// функциями, которые его совершают; читается только через
-    /// [`Self::debug_drain_trace`], как [`Self::bus_log`] через свой шов. Писателей не имеет
-    /// в живой игре — ни один путь окна его не читает.
+    /// Шов телеметрии headless-прогона: журнал событий игры ([`TraceEvent`]), пишется в момент события, читается через [`Self::debug_drain_trace`].
     trace: std::collections::VecDeque<TraceEvent>,
-    /// Сколько тиков (кадров логики) прожила сцена — номер тика в [`TraceEvent`] и
-    /// [`WorldSnapshot`]. У оригинала номера кадров нет (время — только часы `dword_70D960`),
-    /// так что это собственный счётчик порта, растущий на 1 за каждый [`Self::tick`].
+    /// Сколько тиков прожила сцена — номер тика в [`TraceEvent`] и [`WorldSnapshot`] (у оригинала номеров кадров нет, только часы `dword_70D960`).
     trace_tick: u64,
-    /// Режим «бога» headless-прогона: команды (`team`), чьи тела не могут упасть ниже 1 ОЗ.
-    /// Пусто по умолчанию; пишет только [`Self::debug_god_mode`], читает
-    /// [`Self::apply_bullet_arrival`] — единственное место, где пуля забирает ОЗ.
+    /// Режим «бога» headless-прогона: команды (`team`), чьи тела не падают ниже 1 ОЗ. Пишет [`Self::debug_god_mode`], читает [`Self::apply_bullet_arrival`].
     god_teams: HashSet<String>,
-    /// Тела-исключения того же режима: номера, которые режим защищает поимённо (когда
-    /// сценарию нужен конкретный боец, а не вся команда).
+    /// Тела-исключения того же режима: защищаются поимённо.
     god_bodies: HashSet<usize>,
-    /// `N1f` test seam: сколько раз за жизнь этой сцены отработала стратегия гибели.
-    ///
-    /// Считается ВНУТРИ блока раздевания ([`GameScene::retire_dead_body`]) — там же, где падают
-    /// вещи и ставится поза трупа, то есть ровно на слоте 3 стратегии
-    /// (`[ДИЗ 0x518C14: call eax]`). Признак независимый: сторож рассылки его не трогает.
+    /// Тестовый шов: сколько раз отработала стратегия гибели.
+    /// Считается в блоке раздевания ([`GameScene::retire_dead_body`]) — на слоте 3 стратегии (`[ДИЗ 0x518C14: call eax]`).
     death_strategies_run: usize,
-    /// `N1f` test seam: чему равнялся [`Self::death_strategies_run`] в тот миг, когда кампании
-    /// сказали о смерти. `None` — смерти в этой сцене ещё не случалось.
-    ///
-    /// Разбор, зачем отметка нужна, — [`GameScene::campaign_hears_a_death`].
+    /// Тестовый шов: значение [`Self::death_strategies_run`] в миг, когда кампании сказали о смерти; `None` — смертей не было ([`GameScene::campaign_hears_a_death`]).
     death_notice_after_strategies: Option<usize>,
-    /// п.2-бис (директива 29.09, «ходьбы параллельны»): ПЕР-ТЕЛЬНЫЕ активности движения —
-    /// у каждого тела СВОЯ, как мувер у оригинала.
-    ///
-    /// [ДИЗ] у оригинала мувер живёт НА СУЩНОСТИ: `RealEntity::slot8` (`sub_449ED0`) —
-    /// `if (this[+596] == 0) { delete this[+44]; this[+44] = new mover(sub_44E1C0) }`, а тикает
-    /// его `Person::update` (`sub_44AF50`) КАЖДОГО тела отдельно (`sub_4507D0` → `sub_4501A0`).
-    /// Хозяин активности — тоже не сцена: скриптовый акт держит свою цепочку в `+64`
-    /// (`sub_633810`: `sub_5AD870(entity, path, 0x80020)` → `act+64`), ИИ-узел — свою
-    /// (`sub_598B80`: `this+28`), курсорная сторона — свою (`sub_5B8750`: `this+16`). Поэтому
-    /// ходьбы двух тел сосуществуют и итерируются кадром независимо — мультиселект игрока и
-    /// вовсе собирает их в `PoL::MultiMoveActivity` (`sub_5ADBC0` → `sub_5BD4B0`, тик
-    /// `sub_5BD7A0` — по слоту 1 КАЖДОЙ под-активности). `[ДАН]` язык сцен подтверждает:
-    /// `(runz(specops_1,…) | runz(specops_2,…) | …)` — `_helen.act:23`, до шести ходьб разом.
-    ///
-    /// Инвариант порта: **не более одной записи на тело** (индексы уникальны). Новый заказ телу
-    /// с живой ходьбой — семантика того же `sub_449ED0`/`sub_448EA0`, см.
-    /// [`Self::start_move_along`]. Порядок вектора — порядок стартов; «первый» (для камерных и
-    /// диагностических ответов, которым нужен ОДИН ходок) — голова, т.е. самый ранний.
+    /// ПЕР-ТЕЛЬНЫЕ активности движения: у каждого тела СВОЯ, как мувер у оригинала.
+    /// [ДИЗ] мувер живёт НА СУЩНОСТИ: `RealEntity::slot8` (`sub_449ED0`) — `if (this[+596] == 0) { delete this[+44]; this[+44] = new mover(sub_44E1C0) }`,
+    /// тикает `Person::update` (`sub_44AF50`) каждого тела (`sub_4507D0` → `sub_4501A0`). Скриптовый акт держит цепочку в `+64` (`sub_633810`:
+    /// `sub_5AD870(entity, path, 0x80020)`), ИИ-узел — в `this+28` (`sub_598B80`), курсорная сторона — в `this+16` (`sub_5B8750`).
+    /// Мультиселект игрока — `PoL::MultiMoveActivity` (`sub_5ADBC0` → `sub_5BD4B0`, тик `sub_5BD7A0` по слоту 1 каждой под-активности).
+    /// [ДАН] `(runz(specops_1,…) | runz(specops_2,…) | …)` — `_helen.act:23`, до шести ходьб разом.
+    /// Инвариант: не более одной записи на тело. Новый заказ телу с живой ходьбой — см. [`Self::start_move_along`] (`sub_449ED0`/`sub_448EA0`).
+    /// Порядок — порядок стартов; «первый» (для ответов, которым нужен один ходок) — самый ранний.
     active_movements: Vec<ActiveMovement>,
-    /// The one body currently turning on the spot, if any -- see [`ActiveRotation`]. Like
-    /// [`Self::active_movement`] there is at most one, and the two never overlap: a turn is queued
-    /// only by a body that is not walking.
+    /// Единственное тело, поворачивающее на месте ([`ActiveRotation`]); не пересекается с ходьбой — поворот ставит только неидущее тело.
     active_rotation: Option<ActiveRotation>,
-    /// M13 (P1-16): the one body currently SHOOTING, if any -- the port's `ShootActivity`
-    /// (`sub_5BBA80`, vtable `0x697ED4`, tick `sub_5BBE30`), built by
-    /// [`Self::fire_between`] the way `sub_5AE2E0` builds it.
-    ///
-    /// It sits beside [`Self::active_movement`]/[`Self::active_rotation`] because in the original
-    /// all three are the same thing: an object in the node's slot `+0x10`, ticked once per frame,
-    /// which answers for itself whether the frame is spent. Before M13 a whole trigger pull was
-    /// resolved inside one call and there was no object at all -- so nothing ever asked a body to
-    /// play its `Shoot`/`Shoot Recoil` clips, and the player could not see who had fired.
+    /// Единственное тело, которое СТРЕЛЯЕТ: `ShootActivity` (`sub_5BBA80`, vtable `0x697ED4`, тик `sub_5BBE30`), строится [`Self::fire_between`] как `sub_5AE2E0`.
+    /// Рядом с движением и поворотом, потому что у оригинала это один и тот же объект в слоте узла `+0x10`, тикаемый раз за кадр.
     active_shot: Option<ActiveShot>,
-    /// M13 (P1-16): the `(entity number, action, clip)` the shooting activity asked for since
-    /// [`Self::render`] last consumed it -- the port's side of `GraphEntity` slot 6.
-    ///
-    /// A one-shot push exactly like [`Self::just_stopped_movement`]'s, and for the same reason:
-    /// `crate::level::skin_pass::Instance::request_action` is an EVENT, not a state, and the scene
-    /// cannot reach the renderer from inside its own tick.
-    ///
-    /// P7: тройка, а не пара — ВАРИАНТ клипа здесь, выбранный жребием записи
-    /// ([`Self::note_action_played`]) в момент заказа, а не при разборе пуша. Именно этим
-    /// вариантом меряется дедлайн активности (`+0x58`), поэтому рендер обязан играть его же;
-    /// повторный жребий на стороне пуша разошёлся бы с таймером (ячейки `Shoot`/`ShootRecoil`
-    /// ретриггерятся — `idle::RETRIGGERABLE_MASK` — и перекатывали бы вариант каждый кадр).
+    /// `(номер сущности, действие, клип)`, заказанные активностью стрельбы с прошлого [`Self::render`] (сторона порта слота 6 `GraphEntity`).
+    /// Разовый пуш, как у [`Self::just_stopped_movement`]: `request_action` — событие, а сцена не достаёт рендерер из своего тика.
+    /// Тройка: вариант клипа выбран жребием записи ([`Self::note_action_played`]) при заказе, им меряется дедлайн активности (`+0x58`);
+    /// повторный жребий при пуше разошёлся бы с таймером (`Shoot`/`ShootRecoil` ретриггерятся, `idle::RETRIGGERABLE_MASK`).
     pending_shot_action: Option<(usize, Action, Option<usize>)>,
-    /// Летящие гранаты — `GrenadeThrowManager`+`ThrowActivity` (`sub_5AE600`), тикаются
-    /// в [`Self::advance_active_throw`]. Вектор, а не один слот: активности живут на телах, и
-    /// бросок одного тела не обязан ждать чужой детонации.
+    /// Летящие гранаты — `GrenadeThrowManager`+`ThrowActivity` (`sub_5AE600`), тик [`Self::advance_active_throw`]; вектор, потому что активности живут на телах.
     active_throws: Vec<ActiveThrow>,
-    /// W5a ≙ флаг `dword_70BE18` + `sub_40D840`: константы физики гранаты читаются из
-    /// `Scripts/grenade.txt` при ПЕРВОМ полёте (как у оригинала — не при загрузке сцены),
-    /// [`None`] = «ещё не читали». Аксессор — [`Self::grenade_physics`].
+    /// ≙ флаг `dword_70BE18` + `sub_40D840`: константы физики гранаты из `Scripts/grenade.txt` читаются при ПЕРВОМ полёте; [`None`] — ещё не читали ([`Self::grenade_physics`]).
     grenade_physics: Option<crate::logic::grenade::GrenadePhysics>,
-    /// Разовый заказ клипа броска ([`Self::pending_shot_action`]'s twin) —
-    /// [`Self::take_throw_action`], тот же шов `GraphEntity` slot 6. Тройка с выбранным
-    /// вариантом — та же причина, что у выстрела выше.
+    /// Разовый заказ клипа броска ([`Self::take_throw_action`]), тот же шов `GraphEntity` slot 6; тройка — по той же причине, что у выстрела.
     pending_throw_action: Option<(usize, Action, Option<usize>)>,
-    /// Ранения (симптом владельца «когда в персонажа попадают — фигурка стоит без движения»):
-    /// разовый заказ клипа `Hurt`/`Fall` ЖЕРТВЕ, тот же шов `GraphEntity` slot 6, что у выстрела
-    /// и броска. Заказ делает повреждатель `sub_584D60` ПОВЕРХ текущего движения жертвы
-    /// (`[0x584E9E..0x584EB5]`: код 4, или 7 при сумме физ. слотов урона более 40 —
-    /// [`damage::hit_reaction`] — через тот же переводчик `sub_545CF0`, чью таблицу разбирает
-    /// `shoot_activity::anim_action`: 4 → `Action::Hurt`, 7 → `Action::Fall`). Это НЕ очередь
-    /// активностей — прямой заказ клипа поверх текущего, поэтому поле — одноразовый пуш рядом
-    /// с [`Self::pending_shot_action`], потребляет его [`Self::take_character_pushes`], где
-    /// поздний заказ побеждает (прилетевшая пуля перебивает и ходьбу, и стреляющего).
+    /// Разовый заказ клипа `Hurt`/`Fall` ЖЕРТВЕ, тот же шов `GraphEntity` slot 6, что у выстрела и броска.
+    /// Заказ делает повреждатель `sub_584D60` поверх текущего движения (`[0x584E9E..0x584EB5]`: код 4, или 7 при сумме физ. слотов урона более 40,
+    /// [`damage::hit_reaction`]; переводчик `sub_545CF0`, таблица в `shoot_activity::anim_action`: 4 → `Hurt`, 7 → `Fall`).
+    /// Не очередь активностей: потребляет [`Self::take_character_pushes`], поздний заказ побеждает.
     pending_hit_action: Option<(usize, Action, Option<usize>)>,
-    /// Test seam: точка ПОСЛЕДНЕЙ детонации ([`Self::detonate_grenade`]). Двери
-    /// взрываются по 3D-дистанции, и проверке «уже взломанную дверь не пишут дважды» нужна
-    /// ровно та точка, где реально рвалась граната, — воспроизводить её в тесте вручную
-    /// значило бы дублировать физику полёта.
+    /// Тестовый шов: точка ПОСЛЕДНЕЙ детонации ([`Self::detonate_grenade`]); двери рвутся по 3D-дистанции, нужна точка настоящего взрыва.
     debug_last_blast: Option<[f32; 3]>,
-    /// P7 test seam: сколько раз за всю жизнь сцены first-ветка подбора отклонения
-    /// первой пули (`sub_5BDF90`) крутила жребий направления. Приёмка контракта
-    /// «устойчивый счётчик первой пули»: очередь из N пуль с промахами обязана дать РОВНО ОДИН
-    /// подбор — прилетевшие пули очередь не опустошают ([`ShootManager::bullets_fired`]).
+    /// Тестовый шов: сколько раз ветка подбора отклонения первой пули (`sub_5BDF90`) бросала жребий направления.
+    /// Очередь из N пуль даёт РОВНО ОДИН подбор: прилетевшие пули её не опустошают ([`ShootManager::bullets_fired`]).
     scatter_picks: usize,
-    /// Глазная доводка 10.09: полилиния последней детонации (для приёмочных проверок
-    /// «куда легла граната»).
+    /// Тестовый шов: полилиния последней детонации.
     debug_last_flight: Option<crate::logic::grenade::Flight>,
-    /// How many turns have begun this session -- the number in the turn banner
-    /// ([`GameScene::begin_side_turn`]). Diagnostics only; nothing reads it back.
+    /// Сколько ходов началось за сессию — номер в баннере хода ([`GameScene::begin_side_turn`]); только диагностика.
     turn_counter: u32,
-    /// Where each body was facing when its look-round sweep began, by entity number.
-    ///
-    /// The sweep's second and third legs are measured from this, not from the body's live facing --
-    /// see [`GameScene::start_sweep_leg`]. An entry lives only for the duration of one sweep.
+    /// Куда смотрело тело в начале обзорного разворота (по номеру сущности): второй и третий отрезки меряются от этого, а не от живого курса ([`GameScene::start_sweep_leg`]).
     sweep_origin: BTreeMap<usize, f32>,
     /// Debug seam (`-autoturn`): end the player's turn as soon as the ring hands it over.
     ///
@@ -915,873 +532,417 @@ pub struct GameScene {
     /// gap keeps the old slot, while the original's remove-then-append moved the icon to
     /// the end.
     enemy_icon_roster: Vec<usize>,
-    /// W5c ≙ список `GameScreen::HackVehicleMgr` (`GameScreen+152`): взломанные роботы,
-    /// добавленные СОБЫТИЕМ смены команды, а не пересбором перебора. Эмиттер —
-    /// [`Self::recruit_into_player_squad`] (порт `sub_5287F0(тело, 4)`: событие 3 рождается
-    /// ровно там [ДИЗ 0x528AC9]), гейты — `sub_570D30`: `AsVehicle() != NULL` (слот 7),
-    /// `vehicle_size == robot` (`sub_517300`), маска команды РОВНО `player` (`cmp eax,4`).
-    /// Удаление — события сущности 1/6 (`sub_570CE0` → `sub_56E8A0` → `sub_4662C0`), у порта
-    /// — честные гашения `is_gone` в [`Self::observe_squad_sight`] (смерть/уход; точная
-    /// семантика 1/6 в оригинале не снималась — [ВЫВ], отчёт `recon-vehicle-monitor.md`).
-    /// Сериализация — [`Self::snapshot`] (≙ `sub_56D630`: список — СОСТОЯНИЕ, едет в сейв).
+    /// ≙ список `GameScreen::HackVehicleMgr` (`GameScreen+152`): взломанные роботы, добавленные СОБЫТИЕМ смены команды.
+    /// Эмиттер — [`Self::recruit_into_player_squad`] (порт `sub_5287F0(тело, 4)`: событие 3 рождается там [ДИЗ 0x528AC9]);
+    /// условия — `sub_570D30`: `AsVehicle() != NULL` (слот 7), `vehicle_size == robot` (`sub_517300`), команда РОВНО `player` (`cmp eax,4`).
+    /// Удаление у оригинала — события сущности 1/6 (`sub_570CE0` → `sub_56E8A0` → `sub_4662C0`); у порта гашение `is_gone` в
+    /// [`Self::observe_squad_sight`] (точная семантика 1/6 не снималась — [ВЫВ]). Список — СОСТОЯНИЕ, едет в сейв ([`Self::snapshot`], ≙ `sub_56D630`).
     hack_vehicle_roster: Vec<usize>,
-    /// `sub_557150`'s own seven-slot ring of side players, ticked EVERY FRAME from
-    /// [`GpuScene::tick`] -- `crate::logic::turn_ring`'s module doc carries the driver's listing.
-    /// Replaces M5.6's discrete `crate::logic::turn::TurnManager::advance_turn`: a side no longer
-    /// has its turn taken from it, it REPORTS from inside its own tick that the turn is played out,
-    /// which is the only shape an AI turn (computed and shown in the same frame) can take.
-    ///
-    /// Slots `0`/`1`/`2` hold [`turn::Side::Player`]/`Enemy`/`Civilian` in
-    /// [`turn::REGISTERED_SIDES`]' own order; `3..7` stay empty, as they do in every shipped level.
-    /// Slot 0 is a `turn_ring::HumanPlayer` (finishes only when `Enter` asks -- [`Self::on_event`]),
-    /// the other two are `turn_ring::ComputerPlayer` stubs that finish in one frame, which is what
-    /// the original's own leaf nodes do with no combat to think about (that type's own doc).
+    /// Кольцо из семи игроков-сторон `sub_557150`, тикается КАЖДЫЙ кадр из [`GpuScene::tick`] (листинг драйвера — в `crate::logic::turn_ring`).
+    /// Сторона сама сообщает из своего тика, что ход отыгран — единственная форма хода ИИ, считаемого и показываемого в одном кадре.
+    /// Слоты `0`/`1`/`2` — [`turn::Side::Player`]/`Enemy`/`Civilian` в порядке [`turn::REGISTERED_SIDES`], `3..7` пусты (как на всех уровнях).
+    /// Слот 0 — `turn_ring::HumanPlayer` (кончает по `Enter`, [`Self::on_event`]), остальные — заглушки `ComputerPlayer`, кончающие за кадр.
     turn_ring: TurnRing,
-    /// The shipped item tables, alive for the whole level. Every carried item names its
-    /// record by `sys_name` (`crate::logic::carried`) and is resolved back through these.
+    /// Таблицы предметов поставки на весь уровень; носимый предмет называет запись по `sys_name` (`crate::logic::carried`).
     item_tables: ItemTables,
-    /// `Scripts/Logic/item_sets.txt` этого захода, живой для всей карты. Два потребителя:
-    /// Хранилище контейнера (`storage items(<набор>)`) резолвится через него в хвосте
-    /// вскрытия (см. [`Self::use_object_at_cursor`]); KDR-77 — имя предмета квеста
-    /// `bring(...)` есть имя НАБОРА этого файла (`docs/audit/recon-bring-tract.md` §4: все 28
-    /// живых `task : bring(...)` — такие строки), и скан носительства разрешает его при
-    /// каждом разговоре ([`crate::logic::bring::resolve_set_checks`]). Живёт уровнем рядом
-    /// с [`Self::item_tables`] по той же причине: расстановка читает только при спавне,
-    /// а вскрытие банкомата и квестовый скан случаются потом.
+    /// `Scripts/Logic/item_sets.txt` этого захода, на всю карту. Потребители: хранилище контейнера (`storage items(<набор>)`,
+    /// хвост [`Self::use_object_at_cursor`]) и имя предмета квеста `bring(...)` — это имя НАБОРА этого файла (все 28 живых `task : bring(...)`);
+    /// скан носительства разрешает его при каждом разговоре ([`crate::logic::bring::resolve_set_checks`]).
     item_sets: ItemSets,
-    /// Кеш клипов, продлённый последним проходом расстановки
-    /// ([`load_population`] отдаёт свой через `PopulationAssembly::clip_caches`). Единственный
-    /// читатель — [`Self::reread_weapon_class`]: переразрешение пулов при смене оружейного
-    /// класса идёт из разобранного при загрузке, не с диска.
+    /// Кеш клипов от прохода расстановки (`PopulationAssembly::clip_caches`); читает только [`Self::reread_weapon_class`] (переразрешение пулов при смене класса оружия).
     clip_caches: ClipCaches,
-    /// Пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`;
-    /// читаются один раз при загрузке населения и живут уровнем.
+    /// Пороги уровней `Scripts/Logic/levelups.txt` ≙ синглтон `sub_52BA60`; читаются при загрузке населения.
     level_thresholds: crate::logic::experience::LevelThresholds,
-    /// 2026-08-20 ≙ the argument `sub_548020` hands to `Person::sub_449850`: the `hold_model`
-    /// NAME an item names, resolved to an index into
-    /// [`crate::level::gpu::PreparedLevel::character_kinds`]. Keyed by the lowercased logical
-    /// `.SKIN` path — the same key [`resolve_character_kind`]'s own dedup cache uses.
-    ///
+    /// ≙ аргумент, который `sub_548020` отдаёт `Person::sub_449850`: имя `hold_model` предмета → индекс в
+    /// [`crate::level::gpu::PreparedLevel::character_kinds`]. Ключ — логический путь `.SKIN` в нижнем регистре (как у кеша [`resolve_character_kind`]).
     /// ```text
     /// 0x548098  push 0x305                    ; the ACTIVE item, whatever slot it sits in
     /// 0x54809F  call 0x516a10
     /// 0x548105  call 0x449850                 ; Person:: weapon class + MODEL NAME
     /// ```
-    ///
-    /// [ДИЗ], `docs/audit/recon-fastaccess-hands.md` §4. The prop is a function of the ITEM and of
-    /// nothing else — the original never keys it by slot, because it never keeps a table at all: it
-    /// re-reads the item's own record every time it rebuilds the body's parts.
-    ///
-    /// ⛔ **This replaces `PopulationPlacement::prop_kinds`, which was keyed by SLOT** and was
-    /// therefore only correct until an item first moved. Owner's measurement 2026-08-20: Job's
-    /// shotgun, dragged into the hands, landed in a slot the load-time per-body map had no row for
-    /// and the hand drew nothing; the hacker's gun kept working only because it had lain in the
-    /// hands since the load.
-    ///
-    /// Still filled at LOAD and only at load, for the reason the per-body map was: the item tables,
-    /// the `units.shader` materials and the kind list do not outlive `load_population`, and a kind
-    /// cannot be added to [`crate::level::gpu::PreparedLevel`] after the GPU level is built. So the
-    /// map answers for every model SOME body on this level spawned carrying — which now covers an
-    /// item moved between bodies as well, and still cannot cover a model no body on the map brought
-    /// with it. [ВЫВОД ПОРТА]
-    ///
-    /// A model is absent when its item names no `hold_model` (armour, ammunition, keys, money) or
-    /// when the `.SKIN` failed to resolve — both are "the hand draws nothing", which is
-    /// `sub_548020`'s own empty arm.
+    /// [ДИЗ] Проп — функция ПРЕДМЕТА, а не слота: оригинал заново читает запись предмета при каждой пересборке частей тела.
+    /// Заполняется только при ЗАГРУЗКЕ: таблицы предметов, материалы `units.shader` и список видов не переживают `load_population`,
+    /// а вид нельзя добавить в [`crate::level::gpu::PreparedLevel`] после сборки GPU-уровня. Покрывает любую модель, с которой хоть одно тело
+    /// спавнилось (в том числе перенесённый предмет), но не модель, которую не принёс никто. [ВЫВОД ПОРТА]
+    /// Модели нет, если у предмета нет `hold_model` (броня, патроны, ключи, деньги) или `.SKIN` не разрешился: рука ничего не рисует (пустая ветка `sub_548020`).
     prop_kinds: BTreeMap<String, usize>,
-    /// The playable side of `Muffle::ISound` for this level: what `SndPlayerImp` is in the
-    /// original ([`crate::logic::sound::SoundBridge`]). Plays nothing at all when the audio engine
-    /// was never initialised, which is the state every headless test and capture runs in.
+    /// Играющая сторона `Muffle::ISound` уровня (`SndPlayerImp` оригинала, [`crate::logic::sound::SoundBridge`]); без звукового движка (все headless-прогоны) ничего не играет.
     sound: sound::SoundBridge,
-    /// Фоновая музыка уровней ≙ `ThemesManager` + `EnemyMusicChanger` +
-    /// плеер `sub_557700` (`crate::logic::music`). Заводится при загрузке уровня
-    /// ([`Self::start_level_music`]), тикается из [`GpuScene::tick`] рядом с насосом кольца
-    /// ходов (в оригинале оба живут в одном `sub_510280`). Без звуковой системы запросы
-    /// директора никуда не уходят — решение остаётся наблюдаемым в [`Self::debug_theme`].
+    /// Фоновая музыка ≙ `ThemesManager` + `EnemyMusicChanger` + плеер `sub_557700` (`crate::logic::music`).
+    /// Заводится [`Self::start_level_music`], тикается из [`GpuScene::tick`] рядом с кольцом ходов (у оригинала оба в `sub_510280`);
+    /// без звуковой системы решение видно в [`Self::debug_theme`].
     music: crate::logic::music::MusicDirector,
-    /// Суммарная «опасность» того, что отряд видит ПРЯМО СЕЙЧАС — сумма
-    /// `danger_points` видимых врагов ([`Self::observe_squad_sight`], тот же проход, что
-    /// держит значки врагов KDR-94). Вход `sub_50E110`; в оригинале сумму считает сам
-    /// changer по ключам видимости spectator'а, у порта набор уже собран этим проходом.
+    /// Сумма `danger_points` видимых отрядом врагов (вход `sub_50E110`; считается проходом [`Self::observe_squad_sight`]).
+    /// У оригинала сумму считает сам changer по ключам видимости spectator'а.
     squad_seen_danger: i32,
-    /// НАБОР видимых врагов прошлого кадра (отсортирован) — детектор изменений
-    /// для [`Self::music`]: любое его изменение ≙ оповещение spectator'а `sub_510340`,
-    /// взводящее пересчёт опасности.
+    /// Отсортированный НАБОР видимых врагов прошлого кадра: изменение ≙ оповещение spectator'а `sub_510340`, взводящее пересчёт опасности для [`Self::music`].
     squad_seen_hostiles: Vec<usize>,
-    /// test/capture pin for [`Self::squad_seen_danger`] — written once at load by
-    /// the `-seedanger N` flag ([`Self::pin_seen_danger`]). `None` in every ordinary session.
+    /// Закрепление [`Self::squad_seen_danger`] для тестов и съёмки: флаг `-seedanger N` ([`Self::pin_seen_danger`]).
     squad_seen_danger_override: Option<i32>,
-    /// `Scripts/species/sounds.txt` -- the per-character sound schemes (`sub_448F40`). Empty when
-    /// the file would not load, and an empty table simply plays no voice.
+    /// `Scripts/species/sounds.txt` — звуковые схемы персонажей (`sub_448F40`); пустая таблица — без голоса.
     sound_schemes: sound::SoundSchemes,
-    /// **W1** (спека script-coverage): `Scripts/Logic/logic_sounds.txt` ≙ cue-таблица
-    /// `SndPlayerImp` (`sub_558100` → `sub_558BF0`; ленивая инициализация — флаг
-    /// `dword_70FEE8` + читатель `sub_557790`, первый вызов). Пустая таблица — все пять
-    /// точек W1 (перетаскивание, отказ покупки, продажа, levelup, журнал) молчат.
+    /// `Scripts/Logic/logic_sounds.txt` ≙ cue-таблица `SndPlayerImp` (`sub_558100` → `sub_558BF0`; ленивая инициализация: флаг `dword_70FEE8`, читатель `sub_557790`).
+    /// Пустая — молчат перетаскивание, отказ покупки, продажа, levelup, журнал.
     logic_sounds: crate::logic::logic_sounds::LogicSounds,
-    /// `Scripts/Effects/3DEffects.txt`, kept for the whole level so a hit or an explosion can ask
-    /// which sound its named effect system carries ([`EffectTable::system_sound`]).
+    /// `Scripts/Effects/3DEffects.txt` на весь уровень: звук именованной системы эффектов ([`EffectTable::system_sound`]).
     effect_table: EffectTable,
-    /// Блок D: живые СОБЫТИЙНЫЕ эффекты — `EffectManager` (`0x4A2490`, `level/effects.rs`).
-    ///
-    /// До него бой был визуально нем: [`Self::play_effect_sound`] играл звук попадания и на этом
-    /// всё. Кадровый тик — в [`GpuScene::tick`], рядом с часами уровня; походовый — на смене хода
-    /// в [`Self::pump_turn_ring`]; спрайты уходят в рендер в [`GpuScene::render`].
+    /// Живые событийные эффекты — `EffectManager` (`0x4A2490`, `level/effects.rs`).
+    /// Кадровый тик — в [`GpuScene::tick`], походовый — на смене хода в [`Self::pump_turn_ring`]; спрайты — в [`GpuScene::render`].
     effects: effects::EffectManager,
-    /// **U8: источники звука самой карты** — узлы `general/floors/*/sound/*`, фаза `G`
-    /// загрузки (`sub_41FED0`, `0x41FED0`). Вектор поля уровня `+0x8E0`.
-    ///
-    /// Хранятся отдельно от [`Self::sounds`] потому, что активация уровня (`sub_420A50`) читает
-    /// их уже ПОСЛЕ полной загрузки, а до неё они просто лежат разобранными.
+    /// Источники звука самой карты — узлы `general/floors/*/sound/*`, фаза `G` загрузки (`sub_41FED0`, `0x41FED0`); вектор поля уровня `+0x8E0`.
+    /// Отдельно от [`Self::sounds`]: активация уровня (`sub_420A50`) читает их уже после полной загрузки.
     sound_placements: Vec<super::document::SoundPlacement>,
-    /// **U8: те же источники в работе** — заведённые зацикленные голоса и сроки случайных.
-    ///
-    /// Заводится в конце загрузки ([`Self::activate_level_sounds`] ≙ `sub_420A50`), тикает
-    /// каждый кадр в [`GpuScene::tick`] ≙ `sub_4210E0`, `PoLGameLevel` слот 3.
+    /// Те же источники в работе: зацикленные голоса и сроки случайных. Заводит [`Self::activate_level_sounds`] ≙ `sub_420A50`,
+    /// тикает [`GpuScene::tick`] ≙ `sub_4210E0` (`PoLGameLevel` слот 3).
     sounds: LevelSounds,
-    /// The level's doors and the hexes each of them governs ([`crate::logic::doors`]). Every one
-    /// starts shut, as `sub_436100` starts them.
+    /// Двери уровня и гексы каждой ([`crate::logic::doors`]); все стартуют закрытыми, как в `sub_436100`.
     doors: doors::Doors,
-    /// Клетки лифтов карты ([`crate::logic::doors::LiftCells`]) — третий реестр
-    /// загрузчика, параллельный дверному; живые фазы лифтов — [`Self::lifts`].
+    /// Клетки лифтов ([`crate::logic::doors::LiftCells`]) — третий реестр загрузчика, параллельный дверному; живые фазы — [`Self::lifts`].
     lift_cells: doors::LiftCells,
-    /// Живые фазы лифтов — тот же носитель арифметики KDR-97/90, что и двери
-    /// ([`crate::logic::doors::Door`]: фаза, окно движения, клип), но рёбра переписывает
-    /// правило ВЫСОТ ([`crate::logic::doors::write_lift_edges`]), а не дверной флаг. Читает
-    /// [`Self::use_lift`], визуальную половину двигает [`Self::door_part_pushes`].
+    /// Живые фазы лифтов: та же арифметика, что у дверей ([`crate::logic::doors::Door`]), но рёбра пишет правило ВЫСОТ ([`crate::logic::doors::write_lift_edges`]).
+    /// Читает [`Self::use_lift`], визуальную половину двигает [`Self::door_part_pushes`].
     lifts: BTreeMap<String, doors::Door>,
-    /// 2026-09-23, живой баг «платформа проехала сквозь хакера»: пассажиры едущего
-    /// лифта — тела, стоявшие на клетках платформы в момент юза. Каждый кадр
-    /// ([`Self::carry_lift_riders`]) их Z следует за фазой платформы, тем же ходом,
-    /// каким матрицу платформы двигает [`Self::door_part_pushes`]. У оригинала
-    /// переносит сама высота клетки (перестановка `sub_437A10` меняет высоту клеток
-    /// платформы, а Z тела следует клетке); порт хранит мировую позицию тела, поэтому
-    /// дельту высоты ведёт отдельная запись на время окна движения.
+    /// Пассажиры едущего лифта: тела, стоявшие на клетках платформы в момент юза.
+    /// Их Z каждый кадр следует за фазой платформы ([`Self::carry_lift_riders`]). У оригинала переносит сама высота клетки
+    /// (`sub_437A10` меняет высоты клеток платформы); порт хранит мировую позицию тела, поэтому дельту ведёт отдельная запись на время движения.
     lift_riders: Vec<LiftRide>,
-    /// Детали уровня с непустой дорожкой ключей — визуальная половина дверей.
-    /// Логическая половина живёт в [`Self::doors`] (фаза, [`crate::logic::doors::Door`]),
-    /// дорожки ключей — здесь ([`super::keyanim::KeyTracks`]); каждый кадр
-    /// [`Self::door_part_pushes`] выбирает дорожку на `фаза × длительность` и кладёт
-    /// матрицу в рендер ([`GpuScene::set_draw_model_override`]) — ≙ `DynObject+2380`,
-    /// который оригинал перезаписывает `sub_4282E0`'ом.
+    /// Детали уровня с непустой дорожкой ключей — визуальная половина дверей (логическая — [`Self::doors`]).
+    /// [`Self::door_part_pushes`] выбирает дорожку на `фаза × длительность` и кладёт матрицу в рендер ([`GpuScene::set_draw_model_override`]) ≙ `DynObject+2380`, который оригинал пишет `sub_4282E0`.
     anim_parts: Box<[AnimatedPart]>,
-    /// The `.mllev` object placements' behaviour properties, kept because a door that opens has to
-    /// find its own `sounds=` slots ([`crate::logic::objects::LevelObject::sounds`]).
+    /// Свойства поведения размещений `.mllev`; открывающейся двери нужны её слоты `sounds=` ([`crate::logic::objects::LevelObject::sounds`]).
     level_objects: objects::LevelObjects,
-    /// Индексы дроу каждого размещения объектов — `индекс размещения в
-    /// `document.object_placements` → индексы дроу`. Даёт сборка
-    /// ([`StaticAssembly::object_draws`], по тем же меткам, что [`StaticAssembly::anim_draws`],
-    /// но для ВСЕХ размещений, не только анимируемых): скрыть разрушенный объект — значит
-    /// опустошить геометрию его дроу в [`Self::prepared`] ([`Debris`] и [`Self::gpu`]).
+    /// Индексы дроу каждого размещения объектов (`индекс в document.object_placements` → дроу), для ВСЕХ размещений ([`StaticAssembly::object_draws`]).
+    /// Скрыть разрушенный объект — опустошить геометрию его дроу в [`Self::prepared`] ([`Debris`], [`Self::gpu`]).
     object_draws: BTreeMap<usize, Vec<usize>>,
-    /// Обломки разрушенных объектов уровня — скины
-    /// `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН], все пятнадцать в
-    /// поставке), вылетающие из объёма части. Рисуются тем же конвейером, что дроп с трупа
-    /// ([`Self::scattered_item_frame`]); полёт — [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230`
-    /// (слои `ModelDestructEffect`), двигает [`Self::advance_destruction`] в [`Self::tick`].
+    /// Обломки разрушенных объектов — скины `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН], все пятнадцать в поставке).
+    /// Рисуются как дроп с трупа ([`Self::scattered_item_frame`]); полёт — [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230` (слои `ModelDestructEffect`), двигает [`Self::advance_destruction`].
     debris: Vec<Debris>,
-    /// ОСКОЛКИ стекла — треугольники меша разрушенного объекта ([ДИЗ] ctor
-    /// `sub_4D0430` + тик `sub_4D1570`, слой `GlassDestruct` системы `wood_destruct`).
-    /// Геометрия каждого живёт отдельным дроу в [`Self::prepared`] (`shard:{obj}:{i}`),
-    /// матрица положения/вращения пушится в рендер каждый кадр
-    /// ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`], механизм
-    /// дверей KDR-97); тик — [`Self::advance_destruction`] в [`Self::tick`].
+    /// ОСКОЛКИ стекла — треугольники меша разрушенного объекта ([ДИЗ] ctor `sub_4D0430` + тик `sub_4D1570`, слой `GlassDestruct` системы `wood_destruct`).
+    /// Геометрия — отдельный дроу в [`Self::prepared`] (`shard:{obj}:{i}`), матрица пушится каждый кадр ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`]); тик — [`Self::advance_destruction`].
     shards: Vec<Shard>,
-    /// «исход 4»: ленивые трейсы мешей destructible-размещений —
-    /// `индекс размещения → WorldTrace` мировых треугольников его дроу. Строится по
-    /// первому запросу пули ([`Self::destructible_mesh_hit`]) из
-    /// [`super::gpu::draw_raw_triangles`] с модельной матрицей дроу; уже разрушенные имена
-    /// не запрашиваются (гейт в вызывающем), поэтому кэш не инвалидируется никогда —
-    /// геометрия объекта статична.
+    /// Ленивые трейсы мешей destructible-размещений: `индекс размещения → WorldTrace` мировых треугольников его дроу.
+    /// Строится по первому запросу пули ([`Self::destructible_mesh_hit`]) из [`super::gpu::draw_raw_triangles`]; геометрия статична, кэш не инвалидируется.
     object_traces: BTreeMap<usize, WorldTrace>,
-    /// `Scripts/Logic/alignment.txt` -- who counts as an enemy of whom, by SUBTEAM
-    /// ([`PopulationPlacement::subteam`]). This is what the AI's target search asks; without it a
-    /// computer side has no notion of an enemy at all. Empty when the file would not load, which
-    /// makes every body neutral rather than failing the level.
+    /// `Scripts/Logic/alignment.txt`: кто чей враг, по ПОДКОМАНДЕ ([`PopulationPlacement::subteam`]); по нему ИИ ищет цель.
+    /// Пусто, если файл не загрузился: все тела нейтральны.
     alignment: alignment::Alignment,
-    /// `Scripts/Logic/panic.txt` -- the morale-to-state distribution every panic roll goes
-    /// through ([`crate::logic::panic`]). Empty when the file would not load, and an empty table
-    /// selects nothing, so every body simply stays calm.
+    /// `Scripts/Logic/panic.txt`: распределение «мораль → состояние» для каждого броска паники ([`crate::logic::panic`]); пустая таблица — все спокойны.
     panic_table: panic::PanicTable,
-    /// Блок F-b: `PanicPlayerDetails::PanicPlayerImp` глазами СЕАНСА, а не узла ИИ —
-    /// `sub_556CA0`/`sub_557090`, обход реестра, который зовёт `PanicPlayer::assign` и при
-    /// наличии поведения показывает экран паники (`sub_550B40`).
-    ///
-    /// ⚠️ **У оригинала объект ОДИН на всю игру, у порта их теперь `N + 1`**, и это названо
-    /// расхождением, а не воспроизведением: `AiSide` уже носит свою копию
-    /// ([`crate::logic::ai_turn`]) для второго рода вызывающих — узлов ИИ (`sub_5AD060` как гейт
-    /// хода), — и ссылки на сцену у неё нет. Пока
-    /// [`crate::logic::ai_turn::AiWorld::panic_reaction_playing`] отвечает `false`, обе копии
-    /// назначаются и освобождаются внутри одного кадра, так что делить им нечего; это перестанет
-    /// быть верным ровно тогда, когда появится реакция, живущая дольше кадра. Записано в
+    /// `PanicPlayerDetails::PanicPlayerImp` глазами СЕАНСА, не узла ИИ: `sub_556CA0`/`sub_557090`, обход реестра, зовущий `PanicPlayer::assign`
+    /// и при наличии поведения показывающий экран паники (`sub_550B40`).
+    /// ОТСТУПЛЕНИЕ: у оригинала объект один на игру, у порта `N + 1` — `AiSide` уже носит свою копию ([`crate::logic::ai_turn`]) для узлов ИИ
+    /// (`sub_5AD060` как гейт хода) без ссылки на сцену. Пока [`crate::logic::ai_turn::AiWorld::panic_reaction_playing`] отвечает `false`,
+    /// обе копии живут в пределах кадра и не пересекаются; с реакцией дольше кадра это перестанет быть верным.
     panic_player: panic::PanicPlayer,
-    /// The hidden-movement mask installed for the turn in progress
-    /// ([`crate::logic::hidden_movement`]), refreshed on every [`TurnEvent::Started`]: empty on the
-    /// player's own turn, `BASE_MASK | checkboxes` on a computer side's.
-    ///
-    /// What it decides HERE: whether an AI move is played out where the player can watch it, or
-    /// happens at once. The original does this with a camera decorator on the activity -- while the
-    /// camera has not finished, the activity reports "not done" and the leaf hands the frame back;
-    /// with nothing to show, the whole turn spins out in a single frame. This port has no activity
-    /// chain to decorate, so an unshown walk is completed instantly instead of being animated,
-    /// which is the same observable split.
+    /// Маска скрытого движения на текущий ход ([`crate::logic::hidden_movement`]), обновляется на каждом [`TurnEvent::Started`]:
+    /// пуста на ходу игрока, `BASE_MASK | checkboxes` на ходу компьютера.
+    /// Решает, играется ли ход ИИ на виду или происходит сразу. Оригинал делает это камерным декоратором активности (пока камера не доехала,
+    /// активность «не закончена»); цепочки активностей для декорирования у порта нет, поэтому непоказанная ходьба завершается мгновенно.
     camera_mask: hidden_movement::CameraMask,
-    /// Блок E ≙ the `AIUtilsDetail::EntityTake` `CameramanImp`'s slot 3 (`sub_52AB50`) builds:
-    /// the timer that RE-ISSUES the camera's `LookAt` every 0.2 s while a watched activity runs
-    /// ([`crate::logic::camera_take::EntityTake`], ticked by [`Self::advance_camera_take`]).
-    ///
-    /// `Some` from the moment a watched activity is built ([`Self::look_at_shown_activity`]) until
-    /// the frame that activity ends; the camera rides the body for exactly that long.
+    /// ≙ таймер слота 3 `CameramanImp` из `AIUtilsDetail::EntityTake` (`sub_52AB50`): каждые 0.2 с заново выдаёт `LookAt` камеры, пока идёт наблюдаемая активность
+    /// ([`crate::logic::camera_take::EntityTake`], тик [`Self::advance_camera_take`]). `Some` от постройки активности ([`Self::look_at_shown_activity`]) до её конца.
     camera_take: Option<EntityTake>,
-    /// `PLAN.md` A2: the ten `game.hidden_movement.*` checkbox bits the mask is built from,
-    /// assembled by [`hidden_movement::checkboxes`] from the settings registry — the port's stand-in
-    /// for the configurator `sub_50DC20`, which walks `off_7035F8[9..=18]` and ORs `0x100 << (i-9)`.
-    ///
-    /// ⛔ **Previous revisions hard-coded `0` here and the reasoning was wrong.** The note said the
-    /// original's default was "unrecovered" because the shipped `system.cfg` carries no such key.
-    /// A key absent from the file resolves to its REGISTERED default, and `sub_4908A0` registers
-    /// all ten as `1` (disassembled at `0x490B2A..0x490BA0`). The zero is why the camera never
-    /// followed a body in a live run, which is exactly the symptom the 2026-08-13 play-test hit.
-    ///
-    /// ⚠️ At the shipped defaults every AI move is therefore SHOWN, and a side of sixteen
-    /// patrolling bodies takes real wall-clock time to play out. That is the original's behaviour;
-    /// the player turns it off in the options screen. For a dev run, clear the word through
-    /// [`Self::debug_set_hidden_movement`].
+    /// Десять битов `game.hidden_movement.*`, из которых строится маска; собирает [`hidden_movement::checkboxes`] из реестра настроек
+    /// (замена конфигуратора `sub_50DC20`: обход `off_7035F8[9..=18]`, `0x100 << (i-9)`).
+    /// Ключ, которого нет в файле, получает ЗАРЕГИСТРИРОВАННЫЙ дефолт: `sub_4908A0` регистрирует все десять как `1` (`0x490B2A..0x490BA0`).
+    /// Нуль здесь означал, что камера не следовала за телом. При дефолтах каждый ход ИИ ПОКАЗЫВАЕТСЯ (отключается в экране опций);
+    /// для разработки — [`Self::debug_set_hidden_movement`].
     hidden_movement_checkboxes: u32,
-    /// A3 ≙ `game.anispeed`: the live playback multiplier, read off the settings registry at
-    /// load instead of the compile-time [`crate::model::pose::DEFAULT_ANISPEED`] every consumer
-    /// used to bake in.
-    ///
-    /// In `kdgame.exe` this is not scene state at all — every `Person`/`Vehicle` ctor re-reads the
-    /// key (`0x441FE4`, `0x4423B0`) into `dword_70C378`/`dword_6F1EAC`, so the whole level runs on
-    /// ONE number. This field is that number, and it must reach BOTH halves or the port breaks in a
-    /// way no unit test would see: the RENDERER scales clip time by it
-    /// (`crate::level::skin_pass::SkinPass::set_anispeed`, fed from [`Self::render`]) and the
-    /// LOGIC divides root motion by it ([`crate::logic::movement::walking_speed`],
-    /// [`crate::logic::movement::step_turn`], [`Self::anim_seconds`]). Feed one and not the other
-    /// and a body's legs cycle at a speed its travel does not match.
-    ///
-    /// `1.5` on a stock install (no key in `system.cfg`); `3.0` once the original's `Options.exe`
-    /// has saved once — see `docs/audit/recon-config-readers.md`.
+    /// ≙ `game.anispeed`: множитель воспроизведения, прочитанный из реестра настроек при загрузке (вместо [`crate::model::pose::DEFAULT_ANISPEED`]).
+    /// В `kdgame.exe` это не состояние сцены: ctor каждого `Person`/`Vehicle` перечитывает ключ (`0x441FE4`, `0x4423B0`) в `dword_70C378`/`dword_6F1EAC` — одно число на уровень.
+    /// Оно должно дойти до ОБЕИХ половин: рендер масштабирует время клипа (`crate::level::skin_pass::SkinPass::set_anispeed`, из [`Self::render`]),
+    /// логика делит на него корневое движение ([`crate::logic::movement::walking_speed`], [`crate::logic::movement::step_turn`], [`Self::anim_seconds`]); иначе ноги не совпадут с ходом.
+    /// `1.5` на стоковой установке; `3.0` после первого сохранения `Options.exe`.
     anispeed: f32,
-    /// The last registry values [`Self::refresh_live_settings`] saw, so a change made by the
-    /// in-game options screen reaches this running level and a value pinned by a test does not get
-    /// overwritten. See that method's own doc.
+    /// Последние значения реестра, виденные [`Self::refresh_live_settings`]: правка из экрана опций доходит до уровня, а закреплённое тестом не затирается.
     live_settings: LiveSettings,
-    /// The last AI turn progress this scene logged, so the line is printed on real change
-    /// rather than every frame. `sub_557040`'s quotient is what the original's own `HMForm`
-    /// progress bar draws; this port has no overlay over the 3D frame at all, so the number goes to
-    /// the log ([`Self::pump_turn_ring`]).
+    /// Последний залогированный прогресс хода ИИ (печать только при изменении). Частное `sub_557040` оригинал рисует прогресс-баром `HMForm`; у порта номер идёт в лог ([`Self::pump_turn_ring`]).
     last_progress_logged: f32,
-    /// ≙ `FontMgr` (`sub_4B89E0`, singleton `dword_70E848`): every `.mlf` face the interface
-    /// has asked for, loaded at most once. Empty when the font directory is missing -- the game
-    /// still runs, it just has no text, which is exactly the state this port was in before M8.
-    ///
-    /// Which screen uses which face is decided BY NAME in `Scripts/interface/*.txt`
-    /// (`sub_48DB70` asks the manager for the widget's own `text_font`), so a single hard-coded
-    /// face is not enough: `GameScreen.txt` alone names two (`oskar`, `mila_s`).
+    /// ≙ `FontMgr` (`sub_4B89E0`, синглтон `dword_70E848`): каждое лицо `.mlf` загружается не более одного раза; пусто без каталога шрифтов (игра идёт без текста).
+    /// Лицо выбирается ПО ИМЕНИ в `Scripts/interface/*.txt` (`sub_48DB70` спрашивает `text_font` виджета): один `GameScreen.txt` называет два (`oskar`, `mila_s`).
     fonts: crate::model::font_mgr::FontMgr,
-    /// M8 block 4 ≙ `GameScreen` (`sub_461C70`): the HUD, its six person monitors and its message
-    /// window, all four sheets loaded and wired ([`crate::level::hud::Hud`]). `None` when
-    /// `Scripts/interface/GameScreen.txt` is missing or is not a screen.
+    /// ≙ `GameScreen` (`sub_461C70`): HUD, шесть мониторов персон и окно сообщений ([`crate::level::hud::Hud`]); `None`, если `Scripts/interface/GameScreen.txt` нет или это не экран.
     hud: Option<crate::level::hud::Hud>,
-    /// M8 block 4: the decoded pictures and glyph atlases [`Self::hud`] and the in-game screens
-    /// draw from, loaded once beside the level and topped up when a weapon icon is first needed.
+    /// Картинки и атласы глифов для [`Self::hud`] и внутриигровых экранов; грузятся один раз, иконки оружия — по первой надобности.
     ui_resources: crate::level::ui::UiResources,
-    /// M8 block 4 ≙ `sub_4816D0`'s singleton: which in-game screen is over the HUD.
+    /// ≙ синглтон `sub_4816D0`: какой внутриигровой экран поверх HUD.
     screens: crate::logic::screens::Screens,
-    /// M8 block 9 ≙ `FormMgr` (`sub_54F5D0`, singleton `dword_70FDE0`) and the curtain it owns:
-    /// the hidden-movement screen that covers the world while a computer side takes its turn.
-    ///
-    /// Raised from [`Self::pump_turn_ring`] on the [`TurnEvent::Started`] of a non-player side
-    /// (≙ `ComputerPlayer`'s vtable-2 slot 1, `sub_5574D0` → `FormMgr::enter_hm`), lowered on the
-    /// player's own (≙ `sub_556CA0`/`sub_557090` → `FormMgr::enter_game`).
+    /// ≙ `FormMgr` (`sub_54F5D0`, синглтон `dword_70FDE0`) и его занавес: экран скрытого движения, закрывающий мир на ходу компьютера.
+    /// Поднимается из [`Self::pump_turn_ring`] на [`TurnEvent::Started`] не-игрока (≙ слот 1 vtable-2 `ComputerPlayer`, `sub_5574D0` → `FormMgr::enter_hm`),
+    /// опускается на ходу игрока (`sub_556CA0`/`sub_557090` → `FormMgr::enter_game`).
     forms: crate::logic::hidden_movement_screen::FormMgr,
-    /// D3 ≙ the counter `dword_711688` and the state `sub_634BD0`/`sub_6350B0` swap around it:
-    /// the `sscene(...)` cutscene MODE ([`crate::logic::script_scene::ScriptSceneMode`]).
-    ///
-    /// Raised and lowered by the campaign's own acts through
-    /// [`crate::logic::pol::world::ScriptWorld::enter_scene_mode`] — nothing else may touch it, the
-    /// way nothing but a `SceneLock` touches the original's counter.
+    /// ≙ счётчик `dword_711688` и состояние, которое меняют `sub_634BD0`/`sub_6350B0`: РЕЖИМ катсцены `sscene(...)` ([`crate::logic::script_scene::ScriptSceneMode`]).
+    /// Поднимают и опускают только акты кампании ([`crate::logic::pol::world::ScriptWorld::enter_scene_mode`]), как у оригинала только `SceneLock`.
     scene_mode: crate::logic::script_scene::ScriptSceneMode,
-    /// The device size [`Self::interface_overlay`] last drew at, which is what
-    /// [`crate::logic::script_scene::ScriptSceneScreen`] measures its two bars against
-    /// (≙ `sub_493130`/`sub_493140`, which the original reads inside the screen's constructor).
-    /// Seeded with the authored base, so a scene that starts before the first frame still gets
-    /// bars of the right proportion.
+    /// Размер устройства по последней отрисовке [`Self::interface_overlay`], от него меряются две полосы [`crate::logic::script_scene::ScriptSceneScreen`]
+    /// (≙ `sub_493130`/`sub_493140` в конструкторе экрана). Засеян авторской базой.
     scene_mode_size: (i32, i32),
-    /// M8 block 4: the five other screens of the milestone, each parsed from its own
-    /// `Scripts/interface/*.txt` and keyed by the stem
-    /// [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name)
-    /// returns. A screen whose file would not load is simply absent, and
-    /// [`Self::interface_overlay`] then draws the HUD as if nothing were open.
-    ///
-    /// ⚠️ **Most of these are still FRAMES, not working screens.** Each is built, anchored,
-    /// hit-tested and drawn; what the journal's three tabs show and what `HeroInfoScreen`'s
-    /// biography says are separate blocks of M8 and belong to other hands
-    /// ([`crate::logic::trade`]). `InventoryScreen` is the exception since M8/B3-1: see
-    /// [`Self::inventory_layout`].
+    /// Остальные пять экранов: каждый разобран из своего `Scripts/interface/*.txt`, ключ — [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name).
+    /// Не загрузился — отсутствует, HUD рисуется как без открытого. Большинство пока КАРКАСЫ (построены, якорены, кликаются, рисуются);
+    /// вкладки журнала и биография `HeroInfoScreen` — отдельная работа ([`crate::logic::trade`]); `InventoryScreen` — исключение, см. [`Self::inventory_layout`].
     in_game_screens: BTreeMap<String, crate::logic::interface::Screen>,
-    /// M8 block 4: which of [`Self::in_game_screens`] the player last had up, so `Esc` can close
-    /// it. Mirrors [`Self::screens`] and exists only because
-    /// [`crate::logic::screens::Screens`] deliberately keeps ONE current screen and no stack --
-    /// the receiver of the original's event `0xE` was never read (`recon-screens.md` §11.1).
+    /// Какой из [`Self::in_game_screens`] игрок открыл последним, чтобы `Esc` его закрыл: [`crate::logic::screens::Screens`] хранит ОДИН текущий экран без стека
+    /// (получатель события `0xE` оригинала не читался).
     screen_page: usize,
-    /// Which THEME of the quest log the `journal` tab is showing, and which ENTRY under
-    /// it — positions (0-based) in [`crate::logic::pol::journal::Diary::themes`] and
-    /// [`crate::logic::pol::journal::Diary::entries_of`].
-    ///
-    /// ≙ the pair the original's `JF_DiarySheet` keeps at `+28`/`+32` and SERIALIZES with the
-    /// sheet (`sub_58E3C0` reads/writes both; `sub_593180` stores the theme there,
-    /// `sub_591CE0` the entry), so the choice survives closing and reopening the journal:
-    /// [`Self::open_screen`]'s `screen_page = 0` deliberately does not touch these.
+    /// Тема дневника и запись в ней, показанные вкладкой `journal` (0-based в [`crate::logic::pol::journal::Diary::themes`] и [`crate::logic::pol::journal::Diary::entries_of`]).
+    /// ≙ пара `JF_DiarySheet` в `+28`/`+32`, которую лист СЕРИАЛИЗУЕТ (`sub_58E3C0`; `sub_593180` пишет тему, `sub_591CE0` запись):
+    /// выбор переживает закрытие журнала, `screen_page = 0` в [`Self::open_screen`] их не трогает.
     journal_theme: usize,
-    /// See [`Self::journal_theme`].
+    /// См. [`Self::journal_theme`].
     journal_entry: usize,
     /// Курсор листа новостей — индекс в [`crate::logic::pol::journal::NewsPool`].
-    /// Канал выводится из самой записи (`NewsInfo::channel`); up/down (`58EAF0` коды 0/1)
-    /// циклично меняют канал, left/right (2/3) — запись внутри канала.
+    /// Канал берётся из записи (`NewsInfo::channel`); up/down (`58EAF0` коды 0/1) циклично меняют канал, left/right (2/3) — запись внутри канала.
     news_cursor: usize,
-    /// Открытый редактор дневника — `sub_470CF0`: `Some(Header)` — ввод
-    /// заголовка новой темы (`theme_edit` виден), `Some(Content)` — ввод текста новой
-    /// записи (`content_edit`); `None` — обычный показ. Закрывают его `ok` (принять,
-    /// команды 5/6) и `cancel`/`Esc` (`sub_470830(...,1)`, `sub_471CC0`).
+    /// Открытый редактор дневника (`sub_470CF0`): `Some(Header)` — заголовок новой темы (`theme_edit`), `Some(Content)` — текст записи (`content_edit`).
+    /// Закрывают `ok` (команды 5/6) и `cancel`/`Esc` (`sub_470830(...,1)`, `sub_471CC0`).
     journal_editor: Option<JournalEditorKind>,
-    /// Буфер ввода — то, что оригинал читает из виджета `edit` слотом
-    /// `sub_471210(0|1)` при принятии. Держится сценой, потому что ввод приходит
-    /// клавишами (`UiEvent::Key`), а не через тело виджета.
+    /// Буфер ввода: оригинал читает его из виджета `edit` слотом `sub_471210(0|1)`; у порта ввод приходит клавишами (`UiEvent::Key`).
     journal_editor_text: String,
-    /// Вопрос об удалении, ждущий ответа — `sub_58ED90` команды 1/3 показывают
-    /// `jf_can_erase_theme`/`jf_can_erase_entry` (`sub_550A90` → модальный `QuestionBox`)
-    /// и удаляют ТОЛЬКО на «да». Поле несёт вопрос ВМЕСТЕ с тем, чей он: у вопроса
-    /// журнала свой насос — [`Self::pump_journal_question`] — потому что общий
-    /// [`Self::question`] живёт под оверлеем меню (`pump_ingame_menu`), а дневник
-    /// спрашивает при закрытом меню.
+    /// Вопрос об удалении, ждущий ответа: команды 1/3 `sub_58ED90` показывают `jf_can_erase_theme`/`jf_can_erase_entry` (`sub_550A90` → модальный `QuestionBox`), удаляют ТОЛЬКО на «да».
+    /// У вопроса журнала свой насос [`Self::pump_journal_question`]: общий [`Self::question`] живёт под оверлеем меню, а дневник спрашивает при закрытом меню.
     journal_question: Option<(crate::shell::question_box::QuestionBox, JournalEraseKind)>,
-    /// Модальное описание флага (`FlagDescScreen`, `sub_45DCF0`) — `None` пока
-    /// игрок не кликнул по маркеру карты. Пока висит, ест весь ввод (`45F7E0`).
+    /// Модальное описание флага (`FlagDescScreen`, `sub_45DCF0`); `None`, пока игрок не кликнул по маркеру карты. Пока висит — ест весь ввод (`45F7E0`).
     flag_desc: Option<FlagDescWindow>,
-    /// Нажатие на `ok` модального окна — закрывает только отпускание над той же
-    /// кнопкой (`sub_45EA50`, фаза 3).
+    /// Нажатие на `ok` модального окна; закрывает только отпускание над той же кнопкой (`sub_45EA50`, фаза 3).
     flag_desc_ok_pressed: bool,
-    /// Режим карты NavigationSheet — `sub_471BB0` кнопки `localmap`/`citymap`,
-    /// показ через `sub_472980(0|1)`. Конструктор (`sub_46F5B0`) зажигает `localmap`
-    /// (`this+124 = 1`), поэтому 0 — стартовое значение.
+    /// Режим карты NavigationSheet: `sub_471BB0` кнопки `localmap`/`citymap`, показ `sub_472980(0|1)`; конструктор `sub_46F5B0` зажигает `localmap` (`this+124 = 1`), поэтому старт — 0.
     navigation_mode: usize,
-    /// Карта эпизода (`MapEpisode<эпизод+1>` — runtime-диалог `sub_471FB0`),
-    /// разобранная в виджеты для рисования и кликов по меткам уровней.
+    /// Карта эпизода (`MapEpisode<эпизод+1>`, runtime-диалог `sub_471FB0`), разобранная в виджеты для рисования и кликов по меткам уровней.
     navigation_episode: Option<EpisodeMap>,
-    /// Последний ключ HotLine — чтобы менять текст только при изменении
-    /// (`sub_470080`'s хвост: сравнение с текущим текстом `hot_line` перед SetText).
+    /// Последний ключ HotLine: текст меняется только при изменении (хвост `sub_470080` сравнивает с текущим `hot_line` перед SetText).
     hot_line_key: String,
-    /// `Scripts/interface/HotLine.txt` — дерево ключей «контекст.виджет →
-    /// строка». Ключ листа = `<колонка>.<имя строки>` (колонка `default` — строка как
-    /// есть). Читается лениво, один раз, как остальные таблицы.
+    /// `Scripts/interface/HotLine.txt` — дерево «контекст.виджет → строка». Ключ листа `<колонка>.<имя строки>` (колонка `default` — строка как есть); читается лениво.
     hot_line_table: Option<std::collections::BTreeMap<String, String>>,
-    /// Реестр знаний игрока ≙ глобалы `0x70F5C4/C8/CC` оригинала (см.
-    /// [`crate::logic::handbook`]) — то, что вкладка `database` журнала показывает.
+    /// Реестр знаний игрока ≙ глобалы `0x70F5C4/C8/CC` ([`crate::logic::handbook`]); его показывает вкладка `database`.
     handbook: crate::logic::handbook::Handbook,
-    /// Какая из четырёх под-вкладок листа `DatabaseSheet` активна — индекс в
-    /// [`crate::logic::handbook::UNITS`]. ≙ `sheet+22` (`sub_471FA0`); при ОТКРЫТИИ журнала
-    /// берётся первая непустая (`sub_5913A0`, ветка `a2 == 1` — безусловный выбор первой
-    /// непустой, прежний выбор не хранится).
+    /// Активная под-вкладка `DatabaseSheet` — индекс в [`crate::logic::handbook::UNITS`] ≙ `sheet+22` (`sub_471FA0`).
+    /// При открытии журнала берётся первая непустая (`sub_5913A0`, ветка `a2 == 1`), прежний выбор не хранится.
     database_page: usize,
-    /// Позиция просмотра каждого юнита: `(тема, запись)` по
-    /// [`crate::logic::handbook::Unit`] — ≙ `this+1` внутри юнитов оригинала (переживает
-    /// закрытие журнала; `open_screen`'s `screen_page = 0` её не трогает).
+    /// Позиция просмотра каждого юнита: `(тема, запись)` ≙ `this+1` внутри юнитов оригинала; переживает закрытие журнала.
     database_cursor: [(usize, usize); 4],
-    /// Таблицы для карточек (`people.txt`/`tech.txt`/`forces.txt` + `locale2`) ≙ фабрики
-    /// `Info`-объектов. Грузится лениво при первом показе вкладки — тем же приёмом, что
-    /// [`Self::trader_table`] (чтение при показе экрана, не при загрузке уровня).
+    /// Таблицы карточек (`people.txt`/`tech.txt`/`forces.txt` + `locale2`) ≙ фабрики `Info`-объектов; грузятся лениво при первом показе вкладки (как [`Self::trader_table`]).
     handbook_catalog: Option<crate::logic::handbook::HandbookCatalog>,
-    /// Счётчик изменений реестра ≙ `dword_710F24`, который `sub_57CBF0` дёргает и из
-    /// `Diary::Add`, и из `Archive::Add`: «В журнал добавлена запись» ([`Self::poll_journal`])
-    /// отвечает и на info-записи, не только на квестовые.
+    /// Счётчик изменений реестра ≙ `dword_710F24`, который `sub_57CBF0` дёргает из `Diary::Add` и `Archive::Add`:
+    /// «В журнал добавлена запись» ([`Self::poll_journal`]) отвечает и на info-записи.
     handbook_stamp: u64,
     /// Снимок [`Self::handbook_stamp`] последнего оповещения ≙ `dword_710F20` (`sub_57CC60`).
     handbook_seen: u64,
-    /// Баннер карточки, посчитанный [`Self::sync_in_game_screens`] на кадр — отрисовка
-    /// ([`Self::interface_overlay`]) кладёт его в `image_place` поверх листа, тем же приёмом,
-    /// что портрет окна реплики: виджет `image_place` объявлен типом `widget` и картинок в
-    /// таблице не несёт.
+    /// Баннер карточки, посчитанный [`Self::sync_in_game_screens`] и кладущийся отрисовкой в `image_place` (как портрет окна реплики: у `widget` картинок в таблице нет).
     database_banner: Option<String>,
-    /// Реестр карт — имена уровней, где побывал игрок. ≙ список синглтона
-    /// `0x70FC14` (`sub_52B920`), который `sub_52C870` наполняет на КАЖДОМ входе в уровень
-    /// (`UsualLevelEnter`, `0x510A51`): имя уже в списке — no-op, новое — push_back и
-    /// `sub_57CBF0()` (общий счётчик «В журнал добавлена запись»). Переезжает между уровнями
-    /// в [`Incoming::maps`], как камера и генератор; новая игра сносит его (`sub_50E530`).
+    /// Реестр карт — имена уровней, где побывал игрок ≙ список синглтона `0x70FC14` (`sub_52B920`).
+    /// `sub_52C870` наполняет его на КАЖДОМ входе в уровень (`UsualLevelEnter`, `0x510A51`): имя в списке — no-op, новое — push_back и `sub_57CBF0()`.
+    /// Переезжает между уровнями в [`Incoming::maps`]; новая игра сносит (`sub_50E530`).
     visited_levels: Vec<String>,
-    /// «появилась новая карта» ≙ `byte_70FC20` реестра. Взводится добавлением
-    /// нового имени ([`Self::visited_levels`]), гасится активацией листа navigation — кликом
-    /// по вкладке (`sub_591650`); им жив [`Self::navigation_update_lit`], предикат
-    /// `sub_58D9E0` → `sub_52D190`.
+    /// «Появилась новая карта» ≙ `byte_70FC20`: взводится новым именем ([`Self::visited_levels`]), гасится активацией листа navigation кликом по вкладке (`sub_591650`);
+    /// от него [`Self::navigation_update_lit`] (предикат `sub_58D9E0` → `sub_52D190`).
     navigation_dirty: bool,
-    /// Выбор первой непустой под-вкладки database (`sub_5913A0`, ветка `a2 == 1`)
-    /// выполнен на этом уровне. Форма журнала у оригинала живёт СЕССИЮ (`unk_70FDB4`), так что
-    /// выбор с началом не повторяется; порт живёт уровнем — на нём и гасим флаг.
+    /// Выбор первой непустой под-вкладки database (`sub_5913A0`, ветка `a2 == 1`) выполнен на этом уровне.
+    /// Форма журнала оригинала живёт СЕССИЮ (`unk_70FDB4`), порт — уровнем: флаг гасится на нём.
     database_activated: bool,
-    /// Локальная карта вкладки navigation — `Levels/<уровень>.tga`, посчитанная
-    /// [`Self::sync_in_game_screens`]; рисуется в `level_map` тем же приёмом, что баннер
-    /// database (`widget` картинок в таблице не несёт; `sub_472980`, ветка localmap).
+    /// Локальная карта вкладки navigation — `Levels/<уровень>.tga`, считает [`Self::sync_in_game_screens`], рисуется в `level_map` (`sub_472980`, ветка localmap).
     navigation_map: Option<String>,
-    /// Точки [`NAVIGATION_FLAG_TABLE`] текущего уровня — маркеры
-    /// `Levels/Flags/<цвет>_n.tga` в координатах картинки карты [ДАН].
+    /// Точки [`NAVIGATION_FLAG_TABLE`] текущего уровня — маркеры `Levels/Flags/<цвет>_n.tga` в координатах картинки карты [ДАН].
     navigation_flags: Vec<NavigationFlag>,
-    /// Полная таблица [`NAVIGATION_FLAG_TABLE`], прочитанная один раз лениво — та же роль, что
-    /// у [`Self::handbook_catalog`] и [`Self::trader_table`].
+    /// Полная таблица [`NAVIGATION_FLAG_TABLE`], прочитанная лениво один раз.
     navigation_flag_rows: Option<Vec<NavigationFlagRow>>,
-    /// **Кнопка открытого экрана, ЗАЖАТАЯ прямо сейчас** — `Button+0x40 == 1` (`Pushed`) у
-    /// оригинала, и одновременно ответ на вопрос «по какой кнопке было нажатие», без которого
-    /// отпускание не знает, чьё действие выполнять.
-    ///
-    /// `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`) разводит их так: НАЖАТИЕ ставит `Pushed` и больше ничего,
-    /// а действие (слот 48 у хозяина) выполняет ОТПУСКАНИЕ, возвращая кнопку в `Selected`. Порт
-    /// делал действие прямо на нажатии, поэтому нажатую картинку не успевал показать никто:
-    /// окно реплики закрывалось в том же кадре (находка владельца 2026-08-19, находка 2).
-    /// P2/K-3: пара `(лист-диспетчер, виджет)` — отпускание должно знать и то, куда
-    /// диспетчировать действие (вложенный лист журнала диспетчится СВОИМ именем), и что
-    /// именно было вдавлено.
+    /// Кнопка открытого экрана, ЗАЖАТАЯ сейчас: `Button+0x40 == 1` (`Pushed`) у оригинала; отпускание по ней узнаёт, чьё действие выполнять.
+    /// `[ДИЗ]` `sub_4BD3E0` (`0x4BD3E0`): НАЖАТИЕ ставит `Pushed` и только, действие (слот 48 хозяина) выполняет ОТПУСКАНИЕ, возвращая `Selected`;
+    /// иначе окно реплики закрывалось в том же кадре и нажатую картинку никто не успевал показать.
+    /// Пара `(лист-диспетчер, виджет)`: вложенный лист журнала диспетчится СВОИМ именем.
     armed_screen_button: Option<(String, String)>,
-    /// B3 ≙ `GameScreen`'s OWN `OptionsScreen` child, the one `sub_465160` news with
-    /// `operator new(0xA8)` -> `sub_47CCC0` and immediately puts into **mode 1** (`0x4651E6
-    /// push 1; call 0x4807E0`). `M` (DIK `0x32`) and HUD button 8 both open it (`sub_56B350`), and
-    /// while it is up `FormMgr::pump` (`sub_54F6E0`) does not tick the game form at all --
-    /// [`Self::tick`]'s own pause.
-    ///
-    /// ⚠️ **Structural divergence, deliberate.** In the original this is a CHILD SCREEN of
-    /// `GameScreen` (`Screens::show(7)` makes it the active child, exactly like `InventoryScreen`),
-    /// so it would belong in [`IN_GAME_SCREENS`]. This port models it as a separate OVERLAY
-    /// instead, because [`crate::shell::options_screen::OptionsScreenView`] is a widget with its
-    /// own state (25 staged values, a live `OptionsWrapper`, a drag) rather than a sheet the table
-    /// renderer can draw -- and putting `Options` in [`IN_GAME_SCREENS`] would have the table
-    /// renderer paint an empty sheet straight over it.
+    /// ≙ собственный `OptionsScreen` у `GameScreen`: `sub_465160` создаёт его (`operator new(0xA8)` → `sub_47CCC0`) и сразу переводит в **режим 1** (`0x4651E6 push 1; call 0x4807E0`).
+    /// Открывают `M` (DIK `0x32`) и кнопка HUD 8 (`sub_56B350`); пока он открыт, `FormMgr::pump` (`sub_54F6E0`) форму игры не тикает — пауза [`Self::tick`].
+    /// ОТСТУПЛЕНИЕ: у оригинала это дочерний экран `GameScreen` (место в [`IN_GAME_SCREENS`]), порт держит отдельным оверлеем: [`crate::shell::options_screen::OptionsScreenView`]
+    /// — виджет со своим состоянием (25 правок, живой `OptionsWrapper`, перетаскивание), а табличный рендерер закрасил бы пустой лист поверх него.
     options: Option<crate::shell::options_screen::OptionsScreenView>,
-    /// The SAME dialog as [`Self::options`] while it is down — `sub_465160` builds its child once
-    /// and `back` only clears the child's active flag, so the staged values, the raised `dirtyNew`
-    /// flags, the open tab and the chosen tip of the day all survive a close in the original.
-    ///
-    /// Two fields rather than one object plus a flag because `self.options.is_some()` is what a
-    /// dozen readers already mean by "the menu is up" — including [`Self::tick`]'s pause. Moving the
-    /// object aside keeps every one of them honest; adding a flag would have left each of them able
-    /// to get it wrong.
+    /// Тот же диалог, что [`Self::options`], пока он закрыт: `sub_465160` строит ребёнка один раз, `back` лишь гасит флаг активности — правки, `dirtyNew`, вкладка и совет дня переживают закрытие.
+    /// Два поля, а не объект с флагом: `self.options.is_some()` уже значит «меню открыто» у десятка читателей (в том числе пауза [`Self::tick`]).
     parked_options: Option<crate::shell::options_screen::OptionsScreenView>,
-    /// ≙ байт `+18` синглтона `dword_7112EC` — «игра кончена» (`sub_5C37F0` его
-    /// читает). `None` — игра идёт; `Some(win)` — флаг поднят (`true` — `wingame`, `false` —
-    /// `loosegame`). Пишут его только два акта конца игры — то же четыре места записи, что
-    /// снял побайтовый скан оригинала: `0x5C32B1` (ctor, 0), `0x5C3AC3` (0 — сброс новой игры),
-    /// `0x630BCB` (`WinGameAct`, 1), `0x63331C` (`LooseGameAct`, 1).
-    ///
-    /// ⚠️ **Лежит на СЦЕНЕ, а не в `PolRuntime`**, хотя у оригинала байт — поле скриптового
-    /// синглтона: читатель флага — кадровый цикл УРОВНЯ ([`GpuScene::tick`] ≙ ветка флага
-    /// `sub_46B900`, `[ДИЗ 0x46bb21: test al,al; jne 0x46bb2c]`), а в оригинале флаг держится
-    /// до сброса новой игры (`sub_5C3AC0`). Порт достигает того же наблюдаемого: сцена с
-    /// поднятым флагом сносится сменой сцены (титры/меню), и любая новая игра строит сцену
-    /// заново, с флагом вниз — это и есть роль ctor-сброса.
+    /// ≙ байт `+18` синглтона `dword_7112EC` — «игра кончена» (читает `sub_5C37F0`). `None` — идёт; `Some(win)` — флаг поднят (`true` — `wingame`, `false` — `loosegame`).
+    /// Пишут только акты конца игры; четыре места записи по побайтовому скану оригинала: `0x5C32B1` (ctor, 0), `0x5C3AC3` (0 — сброс новой игры), `0x630BCB` (`WinGameAct`, 1), `0x63331C` (`LooseGameAct`, 1).
+    /// ОТСТУПЛЕНИЕ: лежит на сцене, а не в `PolRuntime`: читатель — кадровый цикл УРОВНЯ ([`GpuScene::tick`] ≙ ветка флага `sub_46B900`, `[ДИЗ 0x46bb21: test al,al; jne 0x46bb2c]`);
+    /// оригинал держит флаг до сброса новой игры (`sub_5C3AC0`), порт сносит сцену сменой сцены, новая игра строит её с флагом вниз.
     game_ended: Option<bool>,
-    /// Отложенная смена сцены на ФОРМУ МЕНЮ — победный путь `wingame`
-    /// (`sub_47B240(sub_403D20(), off_6F28AC)`, `off_6F28AC` = `CreditsMenu`,
-    /// recon-menu-graph). Второй потребитель контракта §6 рядом с
-    /// [`Self::pending_level_change`]: `end_game` зовётся ИЗНУТРИ тика очереди актов
-    /// ([`Self::pump_campaign`]), где сцена не может заменить сама себя.
+    /// Отложенная смена сцены на ФОРМУ МЕНЮ — победный путь `wingame` (`sub_47B240(sub_403D20(), off_6F28AC)`, `off_6F28AC` = `CreditsMenu`).
+    /// Как [`Self::pending_level_change`]: `end_game` зовётся из тика очереди актов ([`Self::pump_campaign`]), где сцена себя не заменит.
     pending_shell_menu: Option<&'static str>,
-    /// B3: the `exit` button's confirmation (`sub_47A9C0` on `mm_exitfromgame`). Lives beside
-    /// the menu rather than inside it because the original's is a nested `ModalLoop` and this port
-    /// cannot block -- see [`crate::shell::question_box`]. While it is up it takes the mouse first.
+    /// Подтверждение кнопки `exit` (`sub_47A9C0` на `mm_exitfromgame`); рядом с меню, потому что у оригинала это вложенный `ModalLoop`, а порт блокировать не может ([`crate::shell::question_box`]). Берёт мышь первым.
     question: Option<crate::shell::question_box::QuestionBox>,
-    /// ЧЕЙ вопрос сейчас висит в [`Self::question`] — выхода
-    /// ([`OptionsOutcome::ConfirmExit`]) или перезаписи занятого слота (`mm_resaving`,
-    /// `sub_47DC30`). У вопроса перезаписи свой «да» — не снос уровня, а запись сейва.
-    /// `None` при поднятом `question` — вопрос выхода (так его ставили до волны 3).
+    /// Чей вопрос висит в [`Self::question`]: выхода ([`OptionsOutcome::ConfirmExit`]) или перезаписи занятого слота (`mm_resaving`, `sub_47DC30`; его «да» пишет сейв).
+    /// `None` при поднятом `question` — вопрос выхода.
     resave_question: Option<crate::logic::saves::SaveSlot>,
-    /// Каталог сейвов `<игра>/saves`, откуда пишутся и читаются слоты.
-    /// По умолчанию — рядом с корнем ассетов; тесты подменяют швом
-    /// [`Self::debug_set_saves_dir`].
+    /// Каталог сейвов `<игра>/saves`; по умолчанию рядом с корнем ассетов, тесты подменяют [`Self::debug_set_saves_dir`].
     saves_dir: std::path::PathBuf,
-    /// «Вы действительно хотите выйти на уровень %s?» — the SECOND place the original raises the
-    /// yes/no box, and the one the 2026-08-16 live run found missing entirely.
-    ///
-    /// **[ДАН]** the sentence is `gf_can_exit_level` in `Scripts/Logic/str_res.txt:105`; **[ДИЗ]**
-    /// `sub_569F30`'s state `6` (`0x569F30`, the only xref of that key) formats it with the
-    /// destination's `LevelName` and passes it to `sub_550A90` → `sub_46B260` → `sub_47A9C0`, the
-    /// same box [`Self::question`] already is.
-    ///
-    /// A SEPARATE field rather than a second user of [`Self::question`]: that one is the in-game
-    /// menu's, answered inside [`Self::pump_ingame_menu`], which only runs while
-    /// [`Self::options`] is up — and this question is asked with no menu open at all. Two fields
-    /// also keep the two `yes` branches (quit to the main menu / walk to the next map) from ever
-    /// being confused for one another.
+    /// «Вы действительно хотите выйти на уровень %s?» — второе место, где оригинал поднимает окно да/нет.
+    /// [ДАН] фраза `gf_can_exit_level` в `Scripts/Logic/str_res.txt:105`; [ДИЗ] состояние `6` `sub_569F30` (`0x569F30`, единственный xref ключа)
+    /// форматирует её с `LevelName` назначения и отдаёт `sub_550A90` → `sub_46B260` → `sub_47A9C0`.
+    /// Отдельное поле, а не второй пользователь [`Self::question`]: тот отвечает в [`Self::pump_ingame_menu`], который идёт только при поднятом [`Self::options`],
+    /// а этот вопрос задаётся без меню; две ветки `yes` (выход в меню / переход на карту) не должны путаться.
     exit_question: Option<ExitQuestion>,
-    /// **V1b** окно `gqs_add_hero` «Взять %s в команду?».
-    ///
-    /// Третье модальное окно уровня и третье отдельное поле — по той же причине, что и второе:
-    /// у каждого свой «да». Здесь «да» не делает НИЧЕГО сам, он только кладёт ответ, а вступление
-    /// выполняет акт `add_hero`, который всё это время держит очередь
-    /// ([`crate::logic::pol::act_entity::recruit_update`]). Так и у оригинала: окно показывает
-    /// `sub_5C71E0` изнутри `sub_5C62E0`, и вступление идёт следующей строкой той же функции.
+    /// Окно `gqs_add_hero` «Взять %s в команду?» — третье модальное окно уровня, у каждого свой «да».
+    /// Здесь «да» лишь кладёт ответ, вступление выполняет акт `add_hero`, держащий очередь ([`crate::logic::pol::act_entity::recruit_update`]);
+    /// у оригинала окно показывает `sub_5C71E0` изнутри `sub_5C62E0`, вступление — следующей строкой.
     recruit_question: Option<RecruitQuestion>,
-    /// п.30 аудита (§D): висящий вопрос увольнения из экрана героя — см.
-    /// [`DismissQuestion`]. Модален: пока висит, ест весь ввод
-    /// ([`Self::pump_dismiss_question`]).
+    /// Висящий вопрос увольнения из экрана героя ([`DismissQuestion`]); модален — ест весь ввод ([`Self::pump_dismiss_question`]).
     dismiss_question: Option<DismissQuestion>,
-    /// **N5.** «Вы желаете отдать предметы?» (`qqs_want_give_item`) — модальная форма тракта
-    /// «принеси предмет» (`sub_629330` → `sub_550A90`). Четвёртое модальное окно уровня и
-    /// четвёртое отдельное поле — по той же причине, что и предыдущие три: у каждого свой «да».
-    /// Поднимается кампанией из кадра
-    /// ([`crate::logic::pol::world::ScriptWorld::bring_ask`]), кормится событиями, ответ ждёт
-    /// [`crate::logic::pol::world::ScriptWorld::bring_answer`].
+    /// «Вы желаете отдать предметы?» (`qqs_want_give_item`) — модальная форма тракта «принеси предмет» (`sub_629330` → `sub_550A90`), четвёртое окно со своим «да».
+    /// Поднимает кампания из кадра ([`crate::logic::pol::world::ScriptWorld::bring_ask`]); ответ ждёт [`crate::logic::pol::world::ScriptWorld::bring_answer`].
     bring_question: Option<BringQuestion>,
-    /// M8/B3-1: `Scripts/interface/InventorySlots.txt`, read once and memoized -- the original
-    /// keeps this table in a global (`dword_7111F0`) rather than re-parsing it every frame,
-    /// [`InventoryFormImp3::ctor`]'s own choice ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]'s
-    /// doc). `None` until [`Self::inventory_layout`] first needs it, and permanently `None` (with
-    /// one [`Self::post_message`]) if the shipped table fails to load at all.
+    /// `Scripts/interface/InventorySlots.txt`, читается один раз: оригинал держит таблицу в глобале (`dword_7111F0`), выбор [`InventoryFormImp3::ctor`] ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]).
+    /// `None` до первого [`Self::inventory_layout`]; навсегда `None` (с одним [`Self::post_message`]), если таблица не загрузилась.
     inventory_slot_table: Option<crate::logic::slots::SlotTable>,
-    /// `Scripts/Logic/str_res.txt` — the text behind every key the engine carries around.
-    /// Empty when the table is unreadable, which makes every message resolve to the blank
-    /// `sub_5230E0` itself produces for an unknown key.
+    /// `Scripts/Logic/str_res.txt` — текст за каждым ключом движка; пусто при нечитаемой таблице: сообщение для неизвестного ключа пустое, как у `sub_5230E0`.
     strings: crate::logic::str_res::StringTable,
-    /// **E1: `Scripts/pol/locale.txt`** — текст и озвучка каждой реплики кампании.
-    ///
-    /// ≙ ленивому синглтону `sub_5C6100` оригинала. Лежит на сцене, а не в
-    /// [`crate::logic::pol::runtime::PolRuntime`] (где своя копия уже есть — её читает `addrec`),
-    /// потому что спрашивает его МИР: `say` доходит до уровня через
-    /// [`crate::logic::pol::world::ScriptWorld::say_show`], а тот вызван ИЗНУТРИ
-    /// `runtime::with(...)` — второй заход в тот же `RefCell` был бы отказом на ровном месте.
-    /// Файл читается один раз на загрузку уровня; промах ключа не ошибка, а показанная игроку
-    /// строка `No such phrase: <key>` ([`crate::logic::locale::Locale::say`]).
+    /// `Scripts/pol/locale.txt` — текст и озвучка каждой реплики кампании ≙ ленивый синглтон `sub_5C6100`.
+    /// На сцене, а не в [`crate::logic::pol::runtime::PolRuntime`] (там своя копия для `addrec`): `say` доходит до уровня через
+    /// [`crate::logic::pol::world::ScriptWorld::say_show`] ИЗНУТРИ `runtime::with(...)`, второй заход в тот же `RefCell` невозможен.
+    /// Читается один раз на загрузку уровня; промах ключа показывает игроку `No such phrase: <key>` ([`crate::logic::locale::Locale::say`]).
     phrases: crate::logic::locale::Locale,
-    /// **E4: `Scripts/pol/random_phrases.txt`** — кому какие типовые фразы позволены.
-    /// ≙ ленивому синглтону `dword_71135C` (`sub_5CD4C0`). Пустая таблица = болтовня молчит, и это
-    /// поведение оригинала без файла.
+    /// `Scripts/pol/random_phrases.txt` — кому какие типовые фразы позволены ≙ ленивый синглтон `dword_71135C` (`sub_5CD4C0`). Пусто — болтовня молчит, как у оригинала без файла.
     random_phrases: crate::logic::random_phrases::RandomPhrases,
-    /// **E1: открытое окно реплики** — ≙ `DialogScreen` в состоянии «жетон `+92` ещё не взведён».
-    ///
-    /// `Some` ровно тогда, когда очередь скриптовых актов заморожена ожиданием игрока
-    /// ([`crate::logic::pol::act_say`]). Закрывают его только кнопка `back` и четыре клавиши
-    /// [`crate::logic::say::CLOSING_KEYS`] — ни таймера, ни автозакрытия по звуку в оригинале нет
+    /// Открытое окно реплики ≙ `DialogScreen` в состоянии «жетон `+92` ещё не взведён».
+    /// `Some`, пока очередь скриптовых актов заморожена ожиданием игрока ([`crate::logic::pol::act_say`]); закрывают кнопка `back` и четыре клавиши
+    /// [`crate::logic::say::CLOSING_KEYS`], таймера и автозакрытия по звуку у оригинала нет.
     say_window: Option<crate::logic::say::SayWindow>,
-    /// **E1:** какой экран был открыт ДО реплики. `[ПСК]` `sub_45D720` запоминает состояние
-    /// каждого брата-виджета в битовую маску и восстанавливает его на выходе; у порта «братья» —
-    /// это один текущий экран ([`crate::logic::screens::Screens`]'s own doc), поэтому и
-    /// запоминается один.
+    /// Экран, открытый ДО реплики. `[ПСК]` `sub_45D720` запоминает состояние каждого брата-виджета битовой маской и восстанавливает на выходе; у порта «брат» один — текущий экран ([`crate::logic::screens::Screens`]).
     say_screen_before: crate::logic::screens::GameScreenState,
-    /// ≙ the original's message pane -- the lines `sub_56E350` posts, newest last.
-    ///
-    /// ACCUMULATIVE, like the original's textbox storage —
-    /// its scroll returns early lines, so nothing is ever drained here. [`MESSAGE_WINDOW_LINES`]
-    /// bounds only what [`Self::hud_state`] shows, never this model. (The original's pane fades
-    /// entries out on a timer this port has not read; a made-up timeout would have been a
-    /// made-up NUMBER, so the port never carried one.)
+    /// ≙ панель сообщений: строки, которые постит `sub_56E350`, свежие последними. Накопительна, как хранилище текстбокса оригинала (его скролл возвращает ранние строки):
+    /// [`MESSAGE_WINDOW_LINES`] ограничивает только показ [`Self::hud_state`]. Таймера затухания у порта нет — выдуманное число было бы выдуманным.
     messages: Vec<String>,
-    /// Сколько строк лента прокручена ВВЕРХ от низа (`0` — прижата к
-    /// свежим). ≙ скролл собственного `textbox` ленты: стрелки `message_scroll_up`/
-    /// `message_scroll_down` (левый столбик `MessageWindow.txt`) крутят его ПОСТРОЧНО —
-    /// `sub_465BD0` жмёт `textbox`-слот 55 (`+220`) с шагом `1` — а `sub_464590` (пост строки)
-    /// тем же слотом с кодом `3` ПРИЖИМАЕТ показ к концу: новое сообщение возвращает читателя
-    /// к свежим строкам, откуда бы он ни листал.
+    /// На сколько строк лента прокручена ВВЕРХ от низа (`0` — прижата к свежим) ≙ скролл `textbox` ленты.
+    /// Стрелки `message_scroll_up`/`message_scroll_down` (`MessageWindow.txt`) крутят построчно (`sub_465BD0`, `textbox`-слот 55 `+220`, шаг `1`);
+    /// `sub_464590` (пост строки) тем же слотом с кодом `3` прижимает показ к концу.
     message_scroll: usize,
-    /// Насколько лента ВЫДВИНУТА — три ступени `GameScreen::MessageWindow`
-    /// (`this+96`, цель `f24`, диапазон `this+84..this+88`). Каждое нажатие правого столбика
-    /// (`message_up`/`message_down`, зоны `GameScreen.txt`) или `Num +`/`Num −` двигает цель на
-    /// ПОЛОВИНУ высоты окна (`sub_464BA0`/`sub_4647A0`: `pos ± (max−min)·0.5`, клампы), анимация
-    /// `sub_467620` везёт туда текущую позицию (`this+92`) со скоростью `144.96 px/s` (`this+100`)
-    /// и по пути СЖИМАЕТ регион текстбокса. Конструктор `sub_463200` оставляет окно утопленным
-    /// (`f24 = f22`), и `sub_56E350` перед каждым постом поднимает утопленную ленту ровно на один
-    /// шаг — потому «по умолчанию лента в уменьшенном размере»: её подняло первое же сообщение
-    /// уровня.
+    /// Насколько лента ВЫДВИНУТА — три ступени `GameScreen::MessageWindow` (`this+96`, цель `f24`, диапазон `this+84..this+88`).
+    /// Правый столбик (`message_up`/`message_down`) или `Num +`/`Num −` двигает цель на половину высоты окна (`sub_464BA0`/`sub_4647A0`: `pos ± (max−min)·0.5`);
+    /// анимация `sub_467620` везёт позицию (`this+92`) со скоростью `144.96 px/s` (`this+100`), сжимая регион текстбокса.
+    /// Конструктор `sub_463200` оставляет окно утопленным (`f24 = f22`), а `sub_56E350` перед постом поднимает его на шаг: поэтому по умолчанию лента уменьшена.
     message_extent: MessageExtent,
-    /// Текущая ВИДИМАЯ высота ленты в пикселях — летит к
-    /// `message_extent.pixels()` со скоростью `sub_467620` (`144.96 px/s`). Пока летит, лист
-    /// рисунка сдвинут вниз на разницу (низ окна прижат к низу экрана), а окно строк уже
-    /// финальное: текстбокс оригинала прижат к концу, верхние строки просто обрезаются клипом.
+    /// Текущая ВИДИМАЯ высота ленты, px: летит к `message_extent.pixels()` со скоростью `sub_467620` (`144.96 px/s`).
+    /// Лист рисунка сдвинут вниз на разницу, окно строк финальное: текстбокс оригинала прижат к концу, верхние строки обрезаются клипом.
     message_extent_anim: f32,
-    /// Левый столбик ленты ПОД курсором и сколько повтора накопилось —
-    /// hover-скролл `message_scroll_up`/`message_scroll_down` (`sub_465BD0` крутит и на Press,
-    /// и на событие `4`). Код `4` у остальных виджетов — это приход курсора, и стреляет он
-    /// однократно; повтор «с определённой скоростью» — [ДИЗ] допущение порта: пока курсор стоит
-    /// на стрелке, скролл повторяется каждые [`MESSAGE_ARROW_REPEAT`] мс.
+    /// Левый столбик ленты ПОД курсором и накопленный повтор — hover-скролл (`sub_465BD0` крутит и на Press, и на событие `4`).
+    /// Код `4` у прочих виджетов — приход курсора, однократный; повтор каждые [`MESSAGE_ARROW_REPEAT`] мс — [ДИЗ] допущение порта.
     message_arrow_hover: Option<(MessageArrow, f32)>,
-    /// ≙ `dword_710F20`: this form's SNAPSHOT of the diary change counter
-    /// ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`). Taken the
-    /// moment [`Self::poll_journal`] decides the pane must be told — the same split the original
-    /// has: the counter belongs to the diary, the snapshot to `GameFormImp` (`sub_57CC60` writes
-    /// its own global).
+    /// ≙ `dword_710F20`: снимок формы счётчика изменений дневника ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`).
+    /// Берётся, когда [`Self::poll_journal`] решает, что панели нужно сказать; счётчик принадлежит дневнику, снимок — `GameFormImp` (`sub_57CC60`).
     journal_stamp: u64,
-    /// ≙ `GameFormImp+84`: the level-clock reading the next diary poll is due at.
-    /// Re-armed to `clock + [`JOURNAL_POLL_PERIOD`]` on every poll, exactly as `sub_569F30`'s
-    /// `this+84 = this+85 + dword_70D960` does.
+    /// ≙ `GameFormImp+84`: показание часов уровня, когда должен идти следующий опрос дневника; перевзводится на `clock + `[`JOURNAL_POLL_PERIOD`] (`sub_569F30`: `this+84 = this+85 + dword_70D960`).
     journal_poll_due: f32,
-    /// The scene's own generator. The original keeps two global states and draws from them
-    /// for every combat decision; this port had none outside level generation at all, so a shot
-    /// fired from the running game had nothing to roll against.
-    ///
-    /// Seeded from the level name, the same way the population's own generator is, so a session is
-    /// reproducible. ⚠️ What the ORIGINAL seeds its generators with is unresolved (recon note
-    /// `0x510BE0`), so this is the port's own choice and not a recovered one.
+    /// Собственный генератор сцены: оригинал держит два глобальных состояния и тянет из них каждое боевое решение.
+    /// Сидится от имени уровня, как генератор населения (воспроизводимость). ПСК: чем сидит оригинал — не выяснено (`0x510BE0`), выбор порта собственный.
     rng: Lehmer,
-    /// `sub_5C3800`'s global flag -- **combat mode**, i.e. "is there a body hostile to the
-    /// PLAYER'S FACTION on this level at all". `sub_5C3D60` recomputes `sub_5C38F0()` and, on a
-    /// change, enters (`sub_5C39D0`, event `0x18`) or leaves (`sub_5C3AE0`, event `0x17`) combat.
-    /// Everything that reads it reads it INVERTED -- hence the name here and on every parameter
-    /// this is passed to: `true` = in combat = MP accounting on.
-    ///
-    /// ⛔ **`sub_5C3800` returns the OPPOSITE of this field**, and the reading is now a
-    /// disassembler fact rather than a Hex-Rays guess: `0x5C3800` is
-    /// `cmp byte [ecx+0x10], al; sete al`, i.e. "NOT in combat", and its consumer
-    /// (`0x468328`) takes the `"--"` branch exactly when it answers non-zero.
-    ///
-    /// **There is NO visibility term in the original's predicate** -- see
-    /// [`Self::recompute_combat_mode`] and `docs/audit/recon-combat-mode-k1-k3.md` §2.
-    /// What it gates, per recon note `0x5C3800`: MP deduction (`sub_518DF0`), the
-    /// accessibility overlay (`sub_530530`: out of combat EVERY reachable hex is in range), the
-    /// cursor's price/shortfall readout (`sub_572470`), and turn passing (`sub_557150`: out of
-    /// combat the PLAYER's turn does not pass at all).
-    ///
-    /// Derived by [`Self::recompute_combat_mode`] from the level's POPULATION and
-    /// `alignment.txt`, which is what the original derives it from.
+    /// Глобальный флаг `sub_5C3800` — РЕЖИМ БОЯ: «есть ли на уровне тело, враждебное ФРАКЦИИ игрока». `sub_5C3D60` пересчитывает `sub_5C38F0()` и при смене входит
+    /// (`sub_5C39D0`, событие `0x18`) или выходит (`sub_5C3AE0`, событие `0x17`). `true` = в бою = учёт ОД включён.
+    /// ⛔ `sub_5C3800` возвращает ПРОТИВОПОЛОЖНОЕ полю (дизассемблер: `0x5C3800` = `cmp byte [ecx+0x10], al; sete al`, «НЕ в бою»; потребитель `0x468328` берёт ветку `"--"`, когда ответ ненулевой).
+    /// Условия видимости в предикате оригинала НЕТ ([`Self::recompute_combat_mode`]). Гейтит (`0x5C3800`): списание ОД (`sub_518DF0`), оверлей доступности (`sub_530530`: вне боя в зоне ВСЕ достижимые гексы),
+    /// показ цены/нехватки у курсора (`sub_572470`), передачу хода (`sub_557150`: вне боя ход игрока не передаётся).
+    /// Выводится [`Self::recompute_combat_mode`] из ПОПУЛЯЦИИ уровня и `alignment.txt`.
     combat_mode: bool,
-    /// test/capture pin for [`Self::combat_mode`] -- [`Self::debug_pin_combat_mode`]'s own doc.
-    /// `None` in every ordinary session: the flag is then whatever the population says.
+    /// Закрепление [`Self::combat_mode`] для тестов и съёмки ([`Self::debug_pin_combat_mode`]); `None` — флаг по популяции.
     combat_mode_override: Option<bool>,
-    /// M11-fix test/capture seam: what the LAST shot this scene resolved was told about its
-    /// target's back ([`attack::Target::from_rear`]), or `None` before any shot.
-    ///
-    /// It exists because the audit's finding was not "the formula is wrong" but "the call site
-    /// hands the formula a constant" (`docs/audit/m6-combat.md` F6) -- and no test can tell a
-    /// computed flag from a hardcoded one without seeing what the resolver was actually given. The
-    /// same reason [`Self::combat_mode_override`] is a field rather than a local.
-    ///
-    /// Written by [`Self::fire_between`] on every shot it resolves, including a miss (the flag is
-    /// computed before the roll, so a miss says just as much about the wiring as a hit).
+    /// Тестовый шов: что последнему выстрелу сказали про спину цели ([`attack::Target::from_rear`]); `None` до первого выстрела.
+    /// Нужен, чтобы отличить вычисленный флаг от зашитой константы: пишет [`Self::fire_between`] на каждом выстреле (включая промах — флаг считается до броска).
     last_shot_from_rear: Option<bool>,
-    /// M11-fix: everything the dead have dropped on this level -- `sub_53DD60`'s world registry
-    /// (`crate::logic::death::WorldDrops`), scattered over the hexes their owners fell on.
-    ///
-    /// It is a SEPARATE registry rather than items left in the corpse's own inventory precisely
-    /// because the audit's blocker was renumbering (`docs/audit/m6-combat.md` F7): a entity number
-    /// is this scene's body id everywhere, so nothing may be removed from
-    /// [`Self::bodies`] -- but the loot has to leave the body, and a registry keyed
-    /// by its own index is exactly how the original stores it.
-    ///
-    /// ⚠️ **Nothing picks an item back up.** `WorldDrops::take` exists and is the original's own
-    /// "pick it up" seam; this port has no inventory screen, so what a drop produces today is a
-    /// registry entry and a log line.
-    /// Рисовать дроп СТАЛО -- модели лежащих предметов строит
-    /// [`Self::scattered_item_frame`] из этого реестра (у оригинала запись и модель тоже
-    /// рождаются одним жестом, `[ДИЗ 0x53DD60]`).
+    /// Всё, что выронили мёртвые на уровне — мировой реестр `sub_53DD60` ([`crate::logic::death::WorldDrops`]), разбросанный по гексам падения.
+    /// Отдельный реестр, а не предметы в инвентаре трупа: номер сущности — id тела везде, из [`Self::bodies`] ничего не удаляется, а добыча должна покинуть тело;
+    /// оригинал хранит так же (запись и модель рождаются одним жестом, `[ДИЗ 0x53DD60]`). Модели лежащих предметов строит [`Self::scattered_item_frame`].
     world_drops: crate::logic::death::WorldDrops<carried::Carried>,
     /// Случайные угол и масштаб каждой лежащей вещи, по одному броску на предмет
     /// (`[ДИЗ 0x40F5CF..0x40F604]`). Ключ -- номер записи реестра; записи, которых больше нет,
     /// выгляд вместе с моделью (`sub_545B60` -> `sub_401720`), что и делает
     /// [`Self::scattered_item_frame`]'s `retain`.
     scattered_looks: BTreeMap<usize, ScatteredLook>,
-    /// Разрешённые виды лежащих предметов по ключу скина. `None` -- «не открылся
-    /// даже What_is» (диагностика дана один раз на ключ); кэш живёт на сцене, чтобы вид
-    /// грузился один раз, как скин у оригинала грузится один раз на предмет.
+    /// Разрешённые виды лежащих предметов по ключу скина; `None` — не открылся даже What_is (диагностика один раз на ключ). Кэш на сцене: вид грузится один раз на предмет, как у оригинала.
     scattered_kinds: BTreeMap<String, Option<std::sync::Arc<super::gpu::ScatteredItemKind>>>,
-    /// **`R4b`: дом трупа** — всё, что от погибшего тела осталось после того, как `R4c` сняла его
-    /// запись из общего списка.
-    ///
-    /// `[ДИЗ 0x518C5B..0x518C63]` смерть НЕ снимает узел показа со сцены (у `sub_50B960` и
-    /// `sub_5C6960` на этом месте стоит `sub_546430`, у смерти его нет), а `sub_51F590` тут же
-    /// уничтожает саму сущность ⇒ труп у оригинала есть только на стороне отрисовки. Устройство,
-    /// доказательства и «почему список, а не таблица по номеру» — в доке
-    /// [`crate::logic::death::Corpse`]; состав показа — [`CorpseDisplay`].
-    ///
-    /// Заполняется [`Self::retire_dead_body`], сдвигается [`Self::undraw_bodies`], читается тремя
-    /// сборщиками пересборки ([`Self::all_body_transforms`] и соседи).
+    /// Дом трупа: всё, что осталось от погибшего тела после того, как его запись снята из общего списка.
+    /// `[ДИЗ 0x518C5B..0x518C63]` смерть НЕ снимает узел показа (у `sub_50B960` и `sub_5C6960` здесь `sub_546430`, у смерти его нет), а `sub_51F590` сразу уничтожает сущность:
+    /// труп у оригинала есть только на стороне отрисовки. Доказательства и выбор «список, а не таблица по номеру» — [`crate::logic::death::Corpse`]; состав показа — [`CorpseDisplay`].
+    /// Заполняет [`Self::retire_dead_body`], сдвигает [`Self::undraw_bodies`], читают сборщики пересборки ([`Self::all_body_transforms`] и соседи).
     corpses: crate::logic::death::Corpses<CorpseDisplay>,
-    /// M8 block 8: the sticky HACK mode -- `GameForm+40` bit 2, toggled by `sub_56B700`
-    /// (`*(this+10) ^= 4`) off the `H` key and cleared again by `HackCursorMgr::onClick`
-    /// (`sub_568FB0`), so one press arms exactly one attempt.
-    ///
-    /// While it is up, [`crate::logic::cursor_manager::adviser`] reports `hack` whatever the cursor
-    /// is over -- the bit is tested BEFORE `sub_56ED30`'s chain, not inside it.
+    /// Липкий режим ВЗЛОМА: бит 2 `GameForm+40`, переключается `sub_56B700` (`*(this+10) ^= 4`) клавишей `H`, сбрасывается `HackCursorMgr::onClick` (`sub_568FB0`): одно нажатие = одна попытка.
+    /// Пока поднят, [`crate::logic::cursor_manager::adviser`] отвечает `hack` над чем угодно: бит проверяется ДО цепочки `sub_56ED30`.
     hack_mode: bool,
-    /// M8 block 5: which of the five modifier keys are physically down this frame -- the
-    /// `byte_70DC88[DIK]` half of every `UsualCursorAdviser` predicate (`sub_56DCE0`,
-    /// `sub_56DA30`, `sub_56D9D0`, `sub_56DCB0`, `sub_56DCD0`).
-    ///
-    /// The original reads a DirectInput array that is simply THERE whenever a predicate asks; a
-    /// winit port only learns about a key from an event, so the state has to be latched. This
-    /// field is that latch, and it is the reason the port can reach `Use`, `Attack`, `Treatment`,
-    /// `Rotate` and `Swap` at all -- every one of them is modifier-driven, and a port that
-    /// classified the target first could never produce them.
+    /// Какие из пяти клавиш-модификаторов зажаты в этом кадре — половина `byte_70DC88[DIK]` каждого предиката `UsualCursorAdviser` (`sub_56DCE0`, `sub_56DA30`, `sub_56D9D0`, `sub_56DCB0`, `sub_56DCD0`).
+    /// Оригинал читает массив DirectInput; winit узнаёт о клавише из события, поэтому состояние защёлкивается. Через него достижимы `Use`, `Attack`, `Treatment`, `Rotate`, `Swap`.
     held_keys: cursor_manager::HeldKeys,
-    /// Блок B: `Scripts/Interface/Cursors.txt`, каким его держит `MenuMgr::ic_MouseCursor`
-    /// (`0x478430`) — двенадцать строк, порядок строки = индекс картинки.
-    ///
-    /// Читается один раз в [`load_interface`], рядом с остальными листами интерфейса. Пустая
-    /// таблица (файла нет) — не ошибка: [`Self::cursor_mode`] тогда оставляет системный курсор
-    /// видимым, вместо того чтобы отнять у игрока и системный, и свой.
+    /// `Scripts/Interface/Cursors.txt` как его держит `MenuMgr::ic_MouseCursor` (`0x478430`): двенадцать строк, порядок строки = индекс картинки. Читается в [`load_interface`].
+    /// Пустая таблица — не ошибка: [`Self::cursor_mode`] оставляет системный курсор видимым.
     cursor_table: crate::logic::cursors::CursorTable,
-    /// Блок B: менеджер курсора ЭТОГО кадра — то, что `sub_570DA0` (`GameForm::updateCursor`)
-    /// пересчитывает каждый кадр перед тем, как снимок устройства нарисует картинку.
-    ///
-    /// ⚠️ **Переехало сюда из клика.** До 2026-08-13 `sub_56ED30`'s chain был посчитан только
-    /// внутри [`Self::handle_tactical_click`], то есть один раз на нажатие; рисовать курсор так
-    /// нельзя — картинка отставала бы на клик. Разведка
-    /// говорит прямо: цепочка живёт в кадровом
-    /// `sub_570DA0`, а `mgr->onClick` (слот 1) вызывается ПОСЛЕ неё и только при ЛКМ. Значит
-    /// кадровый пересчёт — это не оптимизация порта, а собственный порядок оригинала.
-    ///
-    /// Стартовое значение — [`CursorManager::Null`], чей `onClick` — `nullsub_1`: клик, успевший
-    /// прийти до первого кадра, не сделает ничего, а не сделает что-то не то.
+    /// Менеджер курсора ЭТОГО кадра: `sub_570DA0` (`GameForm::updateCursor`) пересчитывает его каждый кадр до отрисовки картинки.
+    /// Цепочка `sub_56ED30` живёт в кадровом `sub_570DA0`, а `mgr->onClick` (слот 1) зовётся ПОСЛЕ неё и только при ЛКМ — иначе картинка отставала бы на клик.
+    /// Старт — [`CursorManager::Null`] (`onClick` = `nullsub_1`): клик до первого кадра ничего не делает.
     cursor_manager: CursorManager,
-    /// M8/B3-2: предмет «на курсоре» -- `DragDropManager`'s собственное состояние, а не
-    /// per-body поле: разведка не знает отпускания кнопки
-    /// вовсе, только клик-взял/клик-положил, и оба хода идут через ОДИН общий курсор игрока, а не
-    /// через выделенное тело. Замена прежнему `selected_item` (M8/B3-1): раньше клик по слоту
-    /// просто ПОМЕЧАЛ предмет для карточки, которой ещё не было; теперь клик СНИМАЕТ предмет с
-    /// экрана либо кладёт снятый раньше -- отдельного «выделения» в оригинале не существует вовсе.
-    /// `None` — курсор пуст, как при заходе на уровень.
+    /// Предмет «на курсоре» — состояние `DragDropManager`, а не поле тела: отпускания кнопки у оригинала нет, только клик-взял/клик-положил через ОДИН общий курсор игрока.
+    /// Клик СНИМАЕТ предмет с экрана либо кладёт снятый ранее; отдельного «выделения» нет. `None` — курсор пуст.
     held_item: Option<crate::logic::slot_drag::Held>,
-    /// Блок A: где лежат предметы `InventoryScreen`, пока экран открыт —
-    /// [`crate::logic::slot_view::CellMemory`], то есть объект вида оригинала ([ДИЗ]
-    /// `0x48436C–0x48437C`), а не поле предмета.
-    ///
-    /// До этого блока [`Self::interface_overlay`] пересобирал раскладку first-fit'ом КАЖДЫЙ КАДР,
-    /// и предмет уезжал из ячейки, куда его положил игрок, на первом же кадре после сброса.
-    /// Обнуляется в [`Self::open_screen`] — `SlotStrategy::Fill` (`sub_5B2190`).
+    /// Где лежат предметы `InventoryScreen`, пока экран открыт: [`crate::logic::slot_view::CellMemory`] — объект вида оригинала ([ДИЗ] `0x48436C–0x48437C`).
+    /// Без него раскладка first-fit пересобиралась каждый кадр и предмет уезжал из ячейки игрока. Обнуляется в [`Self::open_screen`] — `SlotStrategy::Fill` (`sub_5B2190`).
     inventory_cells: crate::logic::slot_view::CellMemory,
-    /// Восемь временных прибавок `StandartLeveluper`
-    /// (`this+12..this+40`), в порядке [`crate::logic::levelup`]: сила, ловкость, реакция,
-    /// точность, интеллект, механика, зрение, HP.
-    ///
-    /// Живут, пока лист персонажа распределён: плюс/минус (`sub_58A310`/`sub_589AF0` через
-    /// [`Self::handle_screen_widget`]) пишут ТОЛЬКО их — каналы тела и `free_points` не тронуты
-    /// до применения (`sub_589840`, [`Self::leveluper_commit`]), которое делает закрытие листа
-    /// или смена героя (`sub_58AA00`); после применения массив снова нулевой, поэтому «повторное
-    /// открытие — прибавки обнулены». Деструктор (в оригинале `sub_5897B0`) коммита не вызывает.
+    /// Восемь временных прибавок `StandartLeveluper` (`this+12..this+40`) в порядке [`crate::logic::levelup`]: сила, ловкость, реакция, точность, интеллект, механика, зрение, HP.
+    /// Плюс/минус (`sub_58A310`/`sub_589AF0` через [`Self::handle_screen_widget`]) пишут только их; тело и `free_points` не тронуты до применения
+    /// (`sub_589840`, [`Self::leveluper_commit`]) при закрытии листа или смене героя (`sub_58AA00`). Деструктор (`sub_5897B0`) коммит не вызывает.
     leveluper_temps: [i32; crate::logic::levelup::TRAIT_COUNT],
-    /// Блок A: то же самое для `TradeScreen`. Отдельное поле, а не общее с
-    /// [`Self::inventory_cells`]: индексы групп у двух экранов свои
-    /// ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`] против
-    /// [`crate::logic::slots::TRADE_SLOT_BINDINGS`]), и общая карта означала бы, что ячейка,
-    /// назначенная в рюкзаке, применяется к прилавку.
+    /// То же для `TradeScreen`. Отдельно от [`Self::inventory_cells`]: индексы групп свои ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`] против [`crate::logic::slots::TRADE_SLOT_BINDINGS`]).
     trade_cells: crate::logic::slot_view::CellMemory,
-    /// Блок F: над каким предметом висит курсор и как давно —
-    /// [`crate::logic::slot_view::IconInterest`], вход подсветки «патрон подходит стволу».
-    ///
-    /// Одно поле на оба экрана (инвентарь и торговля): держит оно ПАРУ `(группа, номер)` внутри
-    /// той раскладки, что нарисована сейчас, а нарисована всегда ровно одна — открытый экран
-    /// забирает кадр целиком ([`Self::interface_overlay`]). Гасится в [`Self::open_screen`]
-    /// вместе с ячейками.
+    /// Над каким предметом висит курсор и как давно ([`crate::logic::slot_view::IconInterest`]): вход подсветки «патрон подходит стволу».
+    /// Одно поле на оба экрана: открытый экран забирает кадр целиком ([`Self::interface_overlay`]); гасится в [`Self::open_screen`] вместе с ячейками.
     icon_interest: crate::logic::slot_view::IconInterest,
-    /// M8/B3-2: `dword_70FBAC`, кошелёк отряда -- [`crate::logic::trade::Purse`]. До этого блока
-    /// нигде в живой игре не читался и не писался: деньги сквозь `Take` (`sub_52C360`) -- первый
-    /// путь, который их вообще куда-то зачисляет.
+    /// `dword_70FBAC` — кошелёк отряда ([`crate::logic::trade::Purse`]); деньги сквозь `Take` (`sub_52C360`) — первый путь, который их зачисляет.
     purse: crate::logic::trade::Purse,
-    /// M8/B3-3: `Scripts/interface/TradeSlots.txt`, memoized the same way
-    /// [`Self::inventory_slot_table`] is -- see that field's own doc, `dword_7111F0` serves both
-    /// `InventoryFormImp3::ctor` and `ShopFormImp::ctor`.
+    /// `Scripts/interface/TradeSlots.txt`, читается лениво один раз, как [`Self::inventory_slot_table`] (`dword_7111F0` служит и `InventoryFormImp3::ctor`, и `ShopFormImp::ctor`).
     trade_slot_table: Option<crate::logic::slots::SlotTable>,
-    /// M8/B3-3: `Scripts/Logic/traders.txt`, memoized the same lazy-load-once way
-    /// [`Self::trade_slot_table`] is. Not threaded up from [`load_population`] alongside
-    /// [`Self::item_tables`] (which reads the SAME file, through `PeopleTables::traders`)
-    /// because that function's `people` goes out of scope long before this screen exists to want
-    /// it -- a second, screen-scoped read is one small file, not a redesign of that function's
-    /// ownership for a caller most levels never reach.
+    /// `Scripts/Logic/traders.txt`, лениво один раз, как [`Self::trade_slot_table`]. Не тянется из [`load_population`] вместе с [`Self::item_tables`] (тот же файл, `PeopleTables::traders`):
+    /// `people` там давно вышел из области видимости, а второе чтение маленького файла дешевле переделки владения.
     trader_table: Option<crate::logic::trade::TraderTable>,
-    /// M8/B3-3: `S_TRADE`'s own contents -- the items the player has put up for sale this session.
-    /// ⚠️ **This is the SELLING area, not the trader's stock** -- see
-    /// [`crate::logic::slots::TRADE_SLOT_BINDINGS`]'s own doc and `docs/audit/m8/recon-trade.md`
-    /// §2: `S_TRADE`'s decorator (`MarketSlotDecorator`) has no `Inventory` behind it any more than
-    /// the floor (`S_GROUND`, [`Self::world_drops`]) does, so it is this scene's own `Vec`, cleared
-    /// by [`Self::click_trade_slot`]'s `sell` handler rather than tied to any body or hex.
-    ///
-    /// **(D22/`589060`):** лот прилавка — это НАСТОЯЩИЙ экземпляр предмета
-    /// ([`CounterLot`]) плюс номер тела, который его выложил. Контракт закрытия торговли
-    /// требует возврата непроданного «исходные экземпляры исходному владельцу» и прямо
-    /// запрещает связывать его с «нынешним выделенным бойцом»: поэтому владелец запоминается
-    /// В МОМЕНТ выкладывания, при [`Self::click_trade_slot`], и переживает смену героя.
+    /// Содержимое `S_TRADE` — предметы, выложенные игроком на продажу в этой сессии. Это область ПРОДАЖИ, не склад торговца ([`crate::logic::slots::TRADE_SLOT_BINDINGS`]):
+    /// за декоратором `S_TRADE` (`MarketSlotDecorator`) нет `Inventory`, как и за землёй (`S_GROUND`, [`Self::world_drops`]); очищает `sell` в [`Self::click_trade_slot`].
+    /// (D22/`589060`): лот — НАСТОЯЩИЙ экземпляр предмета ([`CounterLot`]) плюс номер выложившего тела: при закрытии непроданное возвращается исходному владельцу,
+    /// а не «нынешнему выделенному бойцу», поэтому владелец запоминается в момент выкладывания и переживает смену героя.
     trade_counter: Vec<CounterLot>,
-    /// M8/B3-3: which item of the CURRENT tab's filtered stock list is highlighted --
-    /// `up_buy`/`down_buy` page through it, `buy` reads off it. Clamped to the current tab's list
-    /// length wherever it is read, rather than kept in range on every write, because the list itself
-    /// changes size the moment a `buy` empties one row.
+    /// Выделенный предмет в отфильтрованном списке ТЕКУЩЕЙ вкладки: `up_buy`/`down_buy` листают, `buy` читает. Зажимается там, где читается, потому что `buy` меняет длину списка.
     trade_selected: usize,
-    /// Блок C: **с КАКИМ торговцем** идёт торговля — тем, к телу которого игрок кликнул и к
-    /// которому боец подошёл, а не «первым посаженным на уровне».
-    ///
-    /// В оригинале этого поля нет и быть не может: `sub_572110` (`0x572110`) получает торговца
-    /// АРГУМЕНТОМ — визитор вызван на конкретной сущности через `TraderEntity::Accept`
-    /// (`0x5AFC70`, слот 2) — и передаёт его прямо в `sub_550E90` (`0x550E90`), открывающий экран.
-    /// У порта экран и его данные живут в `GameScene`, а не в объекте формы, поэтому аргумент
-    /// приходится где-то держать; это поле и есть тот аргумент.
-    ///
-    /// Заполняется [`Self::open_trade_with`] и обнуляется [`Self::open_screen`] на любом ДРУГОМ
-    /// экране: закрыли торговлю — партнёра больше нет.
+    /// С КАКИМ торговцем идёт торговля — тем, к телу которого кликнули и к которому подошёл боец.
+    /// У оригинала поля нет: `sub_572110` (`0x572110`) получает торговца АРГУМЕНТОМ (`TraderEntity::Accept`, `0x5AFC70`, слот 2) и передаёт в `sub_550E90` (`0x550E90`);
+    /// у порта данные экрана живут в `GameScene`, поэтому аргумент хранится здесь. Заполняет [`Self::open_trade_with`], обнуляет [`Self::open_screen`] на другом экране.
     trade_with: Option<usize>,
-    /// **/баг26:** прилавок, отложенный до конца разговора. У оригинала вопрос выдачи
-    /// «Вы желаете отдать предметы?» модален ВНУТРИ обхода подписчиков `on_talk` (`sub_629330` →
-    /// `sub_550A90`), поэтому шаг 2 визитора торговца `sub_572110` — гейт `sub_5C2060` — видит
-    /// его ИСХОД: на «да» очередь уже несёт акты `on success`, и экран в этот клик не открывается
-    /// вовсе; реплика играется ДО прилавка, а не поверх него. Порт поднимает вопрос кадрами
-    /// позже ([`crate::logic::pol::runtime::PolRuntime::pump_bring_deliveries`]), поэтому визитор
-    /// ставит сюда торговца, а открывает экран кадровый насос ([`Self::pump_campaign`]) — когда
-    /// разговор доигран (очередь пуста и выдача resolved).
-    ///
-    /// Сбрасывается открытием экрана ([`Self::open_trade_with`]) и заменой новым визитором.
+    /// Прилавок, отложенный до конца разговора. У оригинала вопрос выдачи «Вы желаете отдать предметы?» модален внутри обхода подписчиков `on_talk` (`sub_629330` → `sub_550A90`),
+    /// поэтому шаг 2 визитора торговца `sub_572110` (гейт `sub_5C2060`) видит его ИСХОД: на «да» очередь несёт акты `on success`, экран не открывается, реплика играется ДО прилавка.
+    /// Порт поднимает вопрос кадрами позже ([`crate::logic::pol::runtime::PolRuntime::pump_bring_deliveries`]): визитор ставит торговца сюда, экран открывает [`Self::pump_campaign`] после разговора.
+    /// Сбрасывается открытием экрана ([`Self::open_trade_with`]) и новым визитором.
     trade_pending: Option<usize>,
-    /// Блок C, E2: цель, к которой боец ИДЁТ прямо сейчас — «подход», между кликом и
-    /// разговором (а для торговца — и открытием экрана).
-    ///
-    /// Оригинал ничего подобного не хранит: `EntityUseManager` (`sub_56AE20`) держит цель внутри
-    /// себя и сам вызывает `TraderEntity::Accept` слотом 6 (`sub_56FD70`) по завершении
-    /// `MoveActivity`. У порта менеджеров-объектов нет — активность одна, [`Self::active_movement`],
-    /// и она ничего за собой не тянет, — поэтому «что сделать по прибытии» хранится рядом с ней.
+    /// Цель, к которой боец ИДЁТ — «подход» между кликом и разговором (для торговца — и открытием экрана).
+    /// У оригинала цель держит `EntityUseManager` (`sub_56AE20`) и по завершении `MoveActivity` зовёт `TraderEntity::Accept` слотом 6 (`sub_56FD70`);
+    /// у порта менеджеров-объектов нет, «что сделать по прибытии» хранится рядом с единственной активностью [`Self::active_movement`].
     pending_use: Option<PendingUse>,
-    /// То же самое для ВЗЛОМА: `EntityHackManager` слот 1 построил подход, слот 6 ждёт прибытия.
-    /// См. [`GameScene::start_hack_approach`].
+    /// То же для ВЗЛОМА: `EntityHackManager` слот 1 строит подход, слот 6 ждёт прибытия ([`GameScene::start_hack_approach`]).
     pending_hack: Option<PendingHack>,
-    /// То же самое для ПОСАДКИ: `HumanShipmentManager` слот 1 (`sub_5683A0`) построил
-    /// подход, слот 2 (`sub_567DF0` → `ShipmentActivity`) ждёт прибытия.
-    /// См. [`GameScene::board_at_cursor`].
+    /// То же для ПОСАДКИ: `HumanShipmentManager` слот 1 (`sub_5683A0`) строит подход, слот 2 (`sub_567DF0` → `ShipmentActivity`) ждёт прибытия ([`GameScene::board_at_cursor`]).
     pending_shipment: Option<PendingShipment>,
-    /// Экипажи исчезнувших носителей, ждущие нового корпуса того же скриптового
-    /// переезда (`disappear`+`spawnz` одним актом) — [`RespawnCrew`]. Чистится в
-    /// [`GameScene::pump_campaign`] видимым выбросом, если новый корпус не пришёл.
+    /// Экипажи исчезнувших носителей, ждущие нового корпуса того же скриптового переезда (`disappear`+`spawnz` одним актом) — [`RespawnCrew`].
+    /// [`GameScene::pump_campaign`] чистит их видимым выбросом, если корпус не пришёл.
     respawn_crew: Vec<RespawnCrew>,
-    /// Отложенные сценарные смерти (`die(X)`/`kill(A,B)`). Акт исполняется
-    /// ВНУТРИ `runtime::with`, а гибель рассылает оповещение кампании через тот же
-    /// `with` — реентрантно это невозможно, поэтому шов кладёт заявку сюда, а кадр
-    /// ([`Self::pump_campaign`]) выполняет её сразу после прогона очереди актов.
+    /// Отложенные сценарные смерти (`die(X)`/`kill(A,B)`): акт идёт внутри `runtime::with`, а гибель рассылает оповещение через тот же `with` (реентрантно нельзя),
+    /// поэтому заявка кладётся сюда и выполняется в [`Self::pump_campaign`] после прогона очереди.
     script_kill_queue: Vec<(String, Option<String>)>,
-    /// То же самое для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`)
-    /// построил подход, слот 2 (`sub_567E20`) ждёт прибытия.
-    /// См. [`GameScene::finish_object_use`].
+    /// То же для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`) строит подход, слот 2 (`sub_567E20`) ждёт прибытия ([`GameScene::finish_object_use`]).
     pending_object_use: Option<PendingObjectUse>,
-    /// То же самое для ТРУПА: клик «использовать» по трупу строит подход к его
-    /// клетке, полка земли (`UsualGround`-эквивалент) открывается по прибытии.
-    /// См. [`GameScene::use_corpse_at_cursor`].
+    /// То же для ТРУПА: «использовать» по трупу строит подход к его клетке, полка земли (`UsualGround`) открывается по прибытии ([`GameScene::use_corpse_at_cursor`]).
     pending_corpse_use: Option<PendingCorpseUse>,
-    /// Активное окно-хранилище контейнера (`StoreBoxGround2`). См. [`StoreBoxState`].
+    /// Активное окно-хранилище контейнера (`StoreBoxGround2`), см. [`StoreBoxState`].
     storebox: Option<StoreBoxState>,
-    /// Показано ли ПРЯМО СЕЙЧАС окно-хранилище (полка ящика в листе
-    /// персонажа). У оригинала открыватель `sub_550850` получает `StoreBoxGround2`
-    /// АРГУМЕНТОМ: обычный инвентарь по `I` полку ящика не показывает, даже пока
-    /// [`Self::storebox`] с остатком жив; закрытие экрана гасит флаг, но не остаток.
+    /// Показано ли СЕЙЧАС окно-хранилище (полка ящика в листе персонажа). Открыватель `sub_550850` получает `StoreBoxGround2` АРГУМЕНТОМ:
+    /// обычный инвентарь по `I` полку не показывает, даже пока [`Self::storebox`] жив; закрытие экрана гасит флаг, но не остаток.
     storebox_open: bool,
-    /// Активное окно полки трупа (`UsualGround`-эквивалент оригинала). Пока
-    /// оно открыто, нижняя полка `S_GROUND` листа персонажа показывает землю вокруг
-    /// ТРУПА, а не вокруг выделенного бойца. См. [`GameScene::open_corpse_shelf`].
+    /// Активное окно полки трупа (аналог `UsualGround`): пока открыто, `S_GROUND` показывает землю вокруг ТРУПА, а не выделенного бойца ([`GameScene::open_corpse_shelf`]).
     corpse_shelf: Option<CorpseShelf>,
-    /// **`R4e`: чья прогулка идёт по этому номеру — то, чем порт заменяет УКАЗАТЕЛЬ `act+68`.**
-    ///
-    /// `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start` кладёт в `act+68` УКАЗАТЕЛЬ на ходока
-    /// и подписывает свой `EntityObserver` на его код 6; `[ДИЗ 0x6336A0..0x6336DE]` слот 1 этого
-    /// наблюдателя обнуляет `act+68`, а `[ПСК 0x633AB0]` `update` возвращает походку только при
-    /// `*(this+68) != 0`. ⇒ у оригинала «моя ли это ещё сущность» — сравнение указателей, и
-    /// переиспользованный номер на него не отвечает «да».
-    ///
-    /// ⛔ **У порта указателя нет** (тела живут в слотах реестра, номер переиспользуется), поэтому
-    /// каждая начатая прогулка получает свой номерок, и он же лежит в
-    /// [`crate::logic::pol::world::ScriptMove`]. Совпали — прогулка та же самая; не совпали или
-    /// записи нет вовсе — возвращать походку некому ([`Self::script_restore_gait`]). Снимает запись
-    /// [`Self::forget_body_number`], то есть та же дверь, что и всё остальное с ключом-номером.
+    /// Чья прогулка идёт по этому номеру — замена УКАЗАТЕЛЯ `act+68`.
+    /// `[ДИЗ 0x633A11..0x633A19]` `PoL::MovePersonAct::start` кладёт в `act+68` указатель на ходока и подписывает свой `EntityObserver` на код 6;
+    /// `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя обнуляет `act+68`; `[ПСК 0x633AB0]` `update` возвращает походку только при `*(this+68) != 0`.
+    /// У оригинала «моя ли ещё сущность» — сравнение указателей; переиспользованный номер не даст «да».
+    /// ОТСТУПЛЕНИЕ: у порта указателя нет (номер переиспользуется), поэтому каждая прогулка получает номерок, он же в [`crate::logic::pol::world::ScriptMove`];
+    /// не совпал или записи нет — возвращать походку некому ([`Self::script_restore_gait`]). Снимает [`Self::forget_body_number`].
     script_move_tickets: BTreeMap<usize, u64>,
-    /// Откуда берутся номерки [`Self::script_move_tickets`]: просто следующий, никогда не
-    /// повторяется за запуск уровня.
+    /// Источник номерков [`Self::script_move_tickets`]: просто следующий, за запуск уровня не повторяется.
     next_script_move_ticket: u64,
 }
