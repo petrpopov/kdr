@@ -457,8 +457,8 @@ impl GameScene {
         }
         // `is_tip_back` = «Закрыть (Esc)», и каждый из пяти листов несёт для него одно имя виджета (`back` у инвентаря и торговли, `ok` у информации о герое, `power` у журнала).
         if matches!(widget, "back" | "ok" | "cancel" | "power") {
-            // (D22/`5B0770`) Кнопка закрытия торговли (`587B70`) допускает выход только при пустом DragDropManager (`5B0770 == 0`); предмет на курсоре ([`Self::held_item`]) — запрет: закрытие унесло бы прилавок ([`Self::return_unsold_goods`]) вместе с предметом в руке игрока.
-            if screen == "TradeScreen" && self.held_item.is_some() {
+            // (D22/`5B0770`) Кнопка закрытия торговли (`587B70`) допускает выход только при пустом DragDropManager (`5B0770 == 0`); предмет на курсоре ([`InventoryUi::held`]) — запрет: закрытие унесло бы прилавок ([`Self::return_unsold_goods`]) вместе с предметом в руке игрока.
+            if screen == "TradeScreen" && self.inventory.held.is_some() {
                 return;
             }
             self.open_screen(GameScreenState::None);
@@ -648,7 +648,7 @@ impl GameScene {
         if screen == "TradeScreen" {
             if let Some(page) = TRADE_TABS.iter().position(|(tab, _)| *tab == widget) {
                 self.screen_page = page;
-                self.trade_selected = 0;
+                self.trade.selected = 0;
                 for (index, (tab, _)) in TRADE_TABS.iter().enumerate() {
                     if let Some(button) = self
                         .in_game_screens
@@ -673,16 +673,16 @@ impl GameScene {
         }
     }
 
-    /// `up_buy`/`down_buy` листают [`Self::trade_selected`] по списку ТЕКУЩЕЙ вкладки с замыканием, а не зажимом: «за концом» оригиналу не нужно выключать свои две стрелки (`ts_tip_up_buy` = «Следующий предмет», `ts_tip_down_buy` = «Предыдущий предмет», о границе ни слова).
+    /// `up_buy`/`down_buy` листают [`TradeUi::selected`] по списку ТЕКУЩЕЙ вкладки с замыканием, а не зажимом: «за концом» оригиналу не нужно выключать свои две стрелки (`ts_tip_up_buy` = «Следующий предмет», `ts_tip_down_buy` = «Предыдущий предмет», о границе ни слова).
     pub(in crate::level::scene) fn trade_page(&mut self, forward: bool) {
         let len = self.trade_tab_stock().len();
         if len == 0 {
             return;
         }
-        self.trade_selected = if forward {
-            (self.trade_selected + 1) % len
+        self.trade.selected = if forward {
+            (self.trade.selected + 1) % len
         } else {
-            (self.trade_selected + len - 1) % len
+            (self.trade.selected + len - 1) % len
         };
     }
 }

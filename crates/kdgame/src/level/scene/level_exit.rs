@@ -619,7 +619,7 @@ impl GameScene {
                         self.navigation.dirty,
                     )),
                     // Кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
-                    purse: Some(self.purse),
+                    purse: Some(self.trade.purse),
                     // Справочник знаний — архив запуска (50EC10 — часть сохранения).
                     handbook: Some(self.database.handbook.clone()),
                 };
@@ -731,7 +731,7 @@ impl GameScene {
                 self.navigation.dirty,
             )),
             // Кошелёк кампании — тем же поездом (52BAD0 — синглтон запуска).
-            purse: Some(self.purse),
+            purse: Some(self.trade.purse),
             // Справочник знаний — архив запуска (50EC10 — часть сохранения).
             handbook: Some(self.database.handbook.clone()),
         };

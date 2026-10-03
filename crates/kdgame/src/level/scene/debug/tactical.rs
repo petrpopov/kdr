@@ -353,7 +353,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_levelup_temps(&self) -> [i32; crate::logic::levelup::TRAIT_COUNT] {
-        self.leveluper_temps
+        self.inventory.leveluper_temps
     }
 
     /// Шов: настоящее начисление опыта телу — `Experience::give` (`sub_514190`) с порогами сцены и `levelup_rise` тела, как зовёт [`Self::grant_experience`] из раздачи за убийство; подъём уровня платит очки — вход leveluper'а.
@@ -672,7 +672,7 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_held_description(&self) -> Option<String> {
-        let held = self.held_item.as_ref()?;
+        let held = self.inventory.held.as_ref()?;
         Some(match &held.item {
             carried::Carried::Ammo { ammo, count } => match count {
                 Some(count) => format!("{ammo} x{count}"),
@@ -744,12 +744,12 @@ impl GameScene {
         for check in checks {
             match check {
                 crate::logic::bring::CarryCheck::Money(amount) => {
-                    let before = self.purse.amount();
-                    self.purse.set(before.saturating_add(amount));
+                    let before = self.trade.purse.amount();
+                    self.trade.purse.set(before.saturating_add(amount));
                     eprintln!(
                         "kdr level {}: debug_give_set({item}) -- кошелёк {before} -> {}",
                         self.level_name,
-                        self.purse.amount()
+                        self.trade.purse.amount()
                     );
                     given_any = true;
                 }

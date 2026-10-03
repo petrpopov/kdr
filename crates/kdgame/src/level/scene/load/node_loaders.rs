@@ -312,7 +312,7 @@ impl GameScene {
             },
             campaign: Some(campaign),
             pol: Some(pol),
-            purse: Some(self.purse.saved()),
+            purse: Some(self.trade.purse.saved()),
             handbook: Some(self.database.handbook.saved()),
             levels_visited: Some(SaveLevels {
                 visited: self.navigation.visited_levels.clone(),
@@ -325,7 +325,7 @@ impl GameScene {
                 pose: saved_camera_pose(self.rig.camera.pose()),
                 person_return: self.rig.person_return.map(saved_camera_pose),
             }),
-            depot: self.storebox.as_ref().map(|state| SaveDepot {
+            depot: self.inventory.storebox.as_ref().map(|state| SaveDepot {
                 name: state.name.clone(),
                 items: state.items.clone(),
             }),
@@ -346,7 +346,7 @@ impl GameScene {
     /// Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::load_saved_debug_with_progress`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах ([`crate::logic::saves::apply`] ДО построения). Тела: полная реставрация раскладки 256 слотов — занятый слот получает логику сейва (рендер и шина свежей записи остаются: их в файле нет), пустой в сейве слот освобождается, живой в сейве, но не знакомый свежей расстановке — засеивается (скриптовый спавн, без фигуры, `drawn: None`). Оружие у отсутствующих кусков (`None`) НЕ трогается: файл старой волны обязан грузиться в новую сборку.
     pub fn apply_loaded(&mut self, save: &crate::logic::saves::SaveData) {
         if let Some(purse) = &save.purse {
-            self.purse.apply_saved(purse);
+            self.trade.purse.apply_saved(purse);
         }
         if let Some(handbook) = &save.handbook {
             self.database.handbook.apply_saved(handbook);
@@ -427,12 +427,12 @@ impl GameScene {
         }
         // Открытость окна — состояние кадра: полка восстанавливается закрытой.
         if let Some(depot) = &save.depot {
-            self.storebox = Some(StoreBoxState {
+            self.inventory.storebox = Some(StoreBoxState {
                 name: depot.name.clone(),
                 items: depot.items.clone(),
             });
         }
-        self.storebox_open = false;
+        self.inventory.storebox_open = false;
         if let Some(turn_current) = save.turn_current {
             self.turn_ring.restore_current(turn_current);
         }

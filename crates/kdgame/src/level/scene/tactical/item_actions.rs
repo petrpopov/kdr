@@ -207,7 +207,7 @@ impl GameScene {
     pub(in crate::level::scene) fn unload_selected_weapon(&mut self) -> Option<WeaponUnload> {
         use crate::logic::death::Group;
         // Шаг 1: курсор свободен.
-        if self.held_item.is_some() {
+        if self.inventory.held.is_some() {
             eprintln!(
                 "kdr level {}: unload refused -- the drag cursor is not empty (sub_5B2CF0's \
                  kind==0 gate)",
@@ -260,7 +260,7 @@ impl GameScene {
         } else {
             return None;
         }
-        self.held_item = Some(crate::logic::slot_drag::Held {
+        self.inventory.held = Some(crate::logic::slot_drag::Held {
             item: carried_item,
             // Источник сброса: значение имеет только отличие от земли (`slot_id == 6`, `slot_drag::source_of`); руки — не земля при любом индексе раскладки.
             from_group: 0,

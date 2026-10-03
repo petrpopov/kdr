@@ -169,7 +169,7 @@ impl GameScene {
     /// тело получит чужую точку патруля, врага, бойца отряда или прилавок.
     /// Чистятся: [`Self::facing_pushes`], [`Self::refused_selection_diagnostics`],
     /// [`Self::sweep_origin`], [`turn_ring::TurnRing::forget_body`],
-    /// [`crate::logic::squad::SquadMember::body`], [`Self::trade_with`], [`Self::active_shot`],
+    /// [`crate::logic::squad::SquadMember::body`], [`TradeUi::with`], [`Self::active_shot`],
     /// [`Self::pending_shot_action`], [`Self::active_rotation`], [`Self::active_movement`],
     /// [`Self::pending_use`], [`Self::script_move_tickets`], [`CursorState::pick_dirty`],
     /// [`Camera::attached_body`]; [`Self::selected`] — у вызывающего ([`GameScene::disappear`]).
@@ -207,8 +207,8 @@ impl GameScene {
             }
         }
         // Прилавок лежит внутри записи и исчез вместе с ней, а номер партнёра остался бы — открытый экран показывал бы товар нового жильца.
-        if self.trade_with == Some(number) {
-            self.trade_with = None;
+        if self.trade.with == Some(number) {
+            self.trade.with = None;
         }
         // СТРЕЛОК. Цель записи очереди остаётся номером нарочно (док двери).
         if self

@@ -251,13 +251,14 @@ impl GameScene {
         grid.index(usize::try_from(gx).ok()?, usize::try_from(gy).ok()?)
     }
 
-    /// Открыть полку трупа — образ `sub_572110` → `sub_550E90`: тот же открыватель листа персонажа, что у [`Self::open_storebox_window`], но нижняя полка — [`Self::corpse_shelf`] (центр = труп), а не [`Self::storebox`]. Как у прецедента, при незагруженном экране инвентаря `open_screen` выйдет раньше, а полка всё равно ставится.
+    /// Открыть полку трупа — образ `sub_572110` → `sub_550E90`: тот же открыватель листа персонажа, что у [`Self::open_storebox_window`], но нижняя полка — [`InventoryUi::corpse_shelf`] (центр = труп), а не [`InventoryUi::storebox`]. Как у прецедента, при незагруженном экране инвентаря `open_screen` выйдет раньше, а полка всё равно ставится.
     pub(in crate::level::scene) fn open_corpse_shelf(&mut self, center: [f32; 3]) {
         self.open_screen(crate::logic::screens::GameScreenState::Inventory);
         // Обе полки кормят ОДНУ нижнюю строку `S_GROUND`: у оригинала активна та, чья форма открыта последней (`StoreBoxGround2`/`UsualGround` передаются открывателю аргументом), одновременно они не показываются.
-        self.storebox_open = false;
-        self.corpse_shelf = Some(CorpseShelf { center });
+        self.inventory.storebox_open = false;
+        self.inventory.corpse_shelf = Some(CorpseShelf { center });
         let items = self
+            .inventory
             .corpse_shelf
             .as_ref()
             .map(|shelf| {
@@ -454,7 +455,7 @@ impl GameScene {
             posted.push(str_res::format1(strings.get("open_success"), &actor_name));
         }
         // (б) + хвост успеха для КОНТЕЙНЕРА ≙ `sub_5729A0` (слот 1 второй vtable `ObjectUseManager`, 0x693B18): событие 7 визитором отдаёт объект `BoxVisitor`, окно-хранилище строится над `storage items(<набор>)` (`sub_537C60` + GetItemSetStr `sub_570160`, полка `StoreBoxGround2` — та же оконная семья, что у торговли: `sub_550850` с парой `SingleHumanScroller`/`GroundBin`), в хвосте `sub_526650` даёт актёру опыт записи (+64, его же пишет парсер `storage experience(N)`, [ДИЗ 0x42AE34]).
-        // Пол содержимое НЕ получает (всё сразу на пол не кладётся): остаток живёт в [`Self::storebox`], повторное вскрытие показывает окно с остатком (чтение хранилища у `sub_5729A0` стоит за множеством «уже использованных», хвост окна — вне его), опыт не дублируется (`sub_5C5130` — [`LevelObjects::take_container`] отдаёт payload один раз).
+        // Пол содержимое НЕ получает (всё сразу на пол не кладётся): остаток живёт в [`InventoryUi::storebox`], повторное вскрытие показывает окно с остатком (чтение хранилища у `sub_5729A0` стоит за множеством «уже использованных», хвост окна — вне его), опыт не дублируется (`sub_5C5130` — [`LevelObjects::take_container`] отдаёт payload один раз).
         let mut new_storebox: Option<StoreBoxState> = None;
         let mut storebox_opened = false;
         let payload = level_objects.take_container(name);
@@ -512,6 +513,7 @@ impl GameScene {
             }
         } else if doors.was_used(name)
             && self
+                .inventory
                 .storebox
                 .as_ref()
                 .is_some_and(|state| state.name == name)
@@ -591,7 +593,7 @@ impl GameScene {
                 self.post_message(line);
             }
             if let Some(state) = new_storebox {
-                self.storebox = Some(state);
+                self.inventory.storebox = Some(state);
             }
             return (true, storebox_opened);
         };
@@ -636,18 +638,22 @@ impl GameScene {
             self.post_message(line);
         }
         if let Some(state) = new_storebox {
-            self.storebox = Some(state);
+            self.inventory.storebox = Some(state);
         }
         (true, storebox_opened)
     }
 
-    /// Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`Self::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.
+    /// Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.
     pub(in crate::level::scene) fn open_storebox_window(&mut self, name: &str) {
         self.open_screen(crate::logic::screens::GameScreenState::Inventory);
-        self.storebox_open = true;
+        self.inventory.storebox_open = true;
         // Обе полки кормят одну нижнюю строку `S_GROUND`, активна одна (см. [`Self::open_corpse_shelf`]).
-        self.corpse_shelf = None;
-        let items = self.storebox.as_ref().map_or(0, |state| state.items.len());
+        self.inventory.corpse_shelf = None;
+        let items = self
+            .inventory
+            .storebox
+            .as_ref()
+            .map_or(0, |state| state.items.len());
         self.note_trace(
             "storebox_open",
             None,

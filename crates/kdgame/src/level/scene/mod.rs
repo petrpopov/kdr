@@ -501,9 +501,8 @@ pub struct GameScene {
     armed_screen_button: Option<(String, String)>,
     /// Модальные вопросы: меню, выход, найм, увольнение, доставка.
     questions: Questions,
-    /// `Scripts/interface/InventorySlots.txt`, читается один раз: оригинал держит таблицу в глобале (`dword_7111F0`), выбор [`InventoryFormImp3::ctor`] ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]).
-    /// `None` до первого [`Self::inventory_layout`]; навсегда `None` (с одним [`Self::post_message`]), если таблица не загрузилась.
-    inventory_slot_table: Option<crate::logic::slots::SlotTable>,
+    /// Инвентарь: рука с предметом, память ячеек, таблица слотов, прибавки лвл-апа, интерес к значкам, ящик и полка трупа.
+    inventory: InventoryUi,
     /// `Scripts/Logic/str_res.txt` — текст за каждым ключом движка; пусто при нечитаемой таблице: сообщение для неизвестного ключа пустое, как у `sub_5230E0`.
     strings: crate::logic::str_res::StringTable,
     /// Окно реплики и фразовые таблицы: само окно, экран до него, локаль и случайные фразы.
@@ -540,44 +539,8 @@ pub struct GameScene {
     /// Липкий режим ВЗЛОМА: бит 2 `GameForm+40`, переключается `sub_56B700` (`*(this+10) ^= 4`) клавишей `H`, сбрасывается `HackCursorMgr::onClick` (`sub_568FB0`): одно нажатие = одна попытка.
     /// Пока поднят, [`crate::logic::cursor_manager::adviser`] отвечает `hack` над чем угодно: бит проверяется ДО цепочки `sub_56ED30`.
     hack_mode: bool,
-    /// Предмет «на курсоре» — состояние `DragDropManager`, а не поле тела: отпускания кнопки у оригинала нет, только клик-взял/клик-положил через ОДИН общий курсор игрока.
-    /// Клик СНИМАЕТ предмет с экрана либо кладёт снятый ранее; отдельного «выделения» нет. `None` — курсор пуст.
-    held_item: Option<crate::logic::slot_drag::Held>,
-    /// Где лежат предметы `InventoryScreen`, пока экран открыт: [`crate::logic::slot_view::CellMemory`] — объект вида оригинала ([ДИЗ] `0x48436C–0x48437C`).
-    /// Без него раскладка first-fit пересобиралась каждый кадр и предмет уезжал из ячейки игрока. Обнуляется в [`Self::open_screen`] — `SlotStrategy::Fill` (`sub_5B2190`).
-    inventory_cells: crate::logic::slot_view::CellMemory,
-    /// Восемь временных прибавок `StandartLeveluper` (`this+12..this+40`) в порядке [`crate::logic::levelup`]: сила, ловкость, реакция, точность, интеллект, механика, зрение, HP.
-    /// Плюс/минус (`sub_58A310`/`sub_589AF0` через [`Self::handle_screen_widget`]) пишут только их; тело и `free_points` не тронуты до применения
-    /// (`sub_589840`, [`Self::leveluper_commit`]) при закрытии листа или смене героя (`sub_58AA00`). Деструктор (`sub_5897B0`) коммит не вызывает.
-    leveluper_temps: [i32; crate::logic::levelup::TRAIT_COUNT],
-    /// То же для `TradeScreen`. Отдельно от [`Self::inventory_cells`]: индексы групп свои ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`] против [`crate::logic::slots::TRADE_SLOT_BINDINGS`]).
-    trade_cells: crate::logic::slot_view::CellMemory,
-    /// Над каким предметом висит курсор и как давно ([`crate::logic::slot_view::IconInterest`]): вход подсветки «патрон подходит стволу».
-    /// Одно поле на оба экрана: открытый экран забирает кадр целиком ([`Self::interface_overlay`]); гасится в [`Self::open_screen`] вместе с ячейками.
-    icon_interest: crate::logic::slot_view::IconInterest,
-    /// `dword_70FBAC` — кошелёк отряда ([`crate::logic::trade::Purse`]); деньги сквозь `Take` (`sub_52C360`) — первый путь, который их зачисляет.
-    purse: crate::logic::trade::Purse,
-    /// `Scripts/interface/TradeSlots.txt`, читается лениво один раз, как [`Self::inventory_slot_table`] (`dword_7111F0` служит и `InventoryFormImp3::ctor`, и `ShopFormImp::ctor`).
-    trade_slot_table: Option<crate::logic::slots::SlotTable>,
-    /// `Scripts/Logic/traders.txt`, лениво один раз, как [`Self::trade_slot_table`]. Не тянется из [`load_population`] вместе с [`Self::item_tables`] (тот же файл, `PeopleTables::traders`):
-    /// `people` там давно вышел из области видимости, а второе чтение маленького файла дешевле переделки владения.
-    trader_table: Option<crate::logic::trade::TraderTable>,
-    /// Содержимое `S_TRADE` — предметы, выложенные игроком на продажу в этой сессии. Это область ПРОДАЖИ, не склад торговца ([`crate::logic::slots::TRADE_SLOT_BINDINGS`]):
-    /// за декоратором `S_TRADE` (`MarketSlotDecorator`) нет `Inventory`, как и за землёй (`S_GROUND`, [`Self::world_drops`]); очищает `sell` в [`Self::click_trade_slot`].
-    /// (D22/`589060`): лот — НАСТОЯЩИЙ экземпляр предмета ([`CounterLot`]) плюс номер выложившего тела: при закрытии непроданное возвращается исходному владельцу,
-    /// а не «нынешнему выделенному бойцу», поэтому владелец запоминается в момент выкладывания и переживает смену героя.
-    trade_counter: Vec<CounterLot>,
-    /// Выделенный предмет в отфильтрованном списке ТЕКУЩЕЙ вкладки: `up_buy`/`down_buy` листают, `buy` читает. Зажимается там, где читается, потому что `buy` меняет длину списка.
-    trade_selected: usize,
-    /// С КАКИМ торговцем идёт торговля — тем, к телу которого кликнули и к которому подошёл боец.
-    /// У оригинала поля нет: `sub_572110` (`0x572110`) получает торговца АРГУМЕНТОМ (`TraderEntity::Accept`, `0x5AFC70`, слот 2) и передаёт в `sub_550E90` (`0x550E90`);
-    /// у порта данные экрана живут в `GameScene`, поэтому аргумент хранится здесь. Заполняет [`Self::open_trade_with`], обнуляет [`Self::open_screen`] на другом экране.
-    trade_with: Option<usize>,
-    /// Прилавок, отложенный до конца разговора. У оригинала вопрос выдачи «Вы желаете отдать предметы?» модален внутри обхода подписчиков `on_talk` (`sub_629330` → `sub_550A90`),
-    /// поэтому шаг 2 визитора торговца `sub_572110` (гейт `sub_5C2060`) видит его ИСХОД: на «да» очередь несёт акты `on success`, экран не открывается, реплика играется ДО прилавка.
-    /// Порт поднимает вопрос кадрами позже ([`crate::logic::pol::runtime::PolRuntime::pump_bring_deliveries`]): визитор ставит торговца сюда, экран открывает [`Self::pump_campaign`] после разговора.
-    /// Сбрасывается открытием экрана ([`Self::open_trade_with`]) и новым визитором.
-    trade_pending: Option<usize>,
+    /// Торговля: память ячеек, таблицы слотов и торговца, прилавок, выбор, партнёр, ожидание и кошелёк.
+    trade: TradeUi,
     /// Цель, к которой боец ИДЁТ — «подход» между кликом и разговором (для торговца — и открытием экрана).
     /// У оригинала цель держит `EntityUseManager` (`sub_56AE20`) и по завершении `MoveActivity` зовёт `TraderEntity::Accept` слотом 6 (`sub_56FD70`);
     /// у порта менеджеров-объектов нет, «что сделать по прибытии» хранится рядом с единственной активностью [`Self::active_movement`].
@@ -596,13 +559,6 @@ pub struct GameScene {
     pending_object_use: Option<PendingObjectUse>,
     /// То же для ТРУПА: «использовать» по трупу строит подход к его клетке, полка земли (`UsualGround`) открывается по прибытии ([`GameScene::use_corpse_at_cursor`]).
     pending_corpse_use: Option<PendingCorpseUse>,
-    /// Активное окно-хранилище контейнера (`StoreBoxGround2`), см. [`StoreBoxState`].
-    storebox: Option<StoreBoxState>,
-    /// Показано ли СЕЙЧАС окно-хранилище (полка ящика в листе персонажа). Открыватель `sub_550850` получает `StoreBoxGround2` АРГУМЕНТОМ:
-    /// обычный инвентарь по `I` полку не показывает, даже пока [`Self::storebox`] жив; закрытие экрана гасит флаг, но не остаток.
-    storebox_open: bool,
-    /// Активное окно полки трупа (аналог `UsualGround`): пока открыто, `S_GROUND` показывает землю вокруг ТРУПА, а не выделенного бойца ([`GameScene::open_corpse_shelf`]).
-    corpse_shelf: Option<CorpseShelf>,
     /// Чья прогулка идёт по этому номеру — замена УКАЗАТЕЛЯ `act+68`: `[ДИЗ 0x633A11..0x633A19]`
     /// `PoL::MovePersonAct::start` кладёт в `act+68` указатель на ходока и подписывает
     /// `EntityObserver` на код 6; `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя обнуляет `act+68`;

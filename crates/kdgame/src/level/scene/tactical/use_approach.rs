@@ -178,7 +178,7 @@ impl GameScene {
                  актов не пуста (sub_5C2060, шаг 2 sub_572110, п.27)",
                 self.level_name
             );
-            self.trade_pending = Some(pending.target);
+            self.trade.pending = Some(pending.target);
             return;
         }
         // Шаг 3, гейт 6.
@@ -200,7 +200,7 @@ impl GameScene {
                  разговора задаст вопрос (KDR-136/баг26, шаг 2 sub_572110)",
                 self.level_name
             );
-            self.trade_pending = Some(pending.target);
+            self.trade.pending = Some(pending.target);
             return;
         }
         self.open_trade_with(pending.target);

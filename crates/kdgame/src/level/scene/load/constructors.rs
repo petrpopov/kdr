@@ -1072,25 +1072,32 @@ impl GameScene {
                 activated: false,
             },
             armed_screen_button: None,
-            inventory_slot_table: None,
-            held_item: None,
-            // Память пуста до первого открытия экрана — состояние, которое оставляет `SlotStrategy::Fill`.
-            inventory_cells: crate::logic::slot_view::CellMemory::new(),
-            // Свежий leveluper без прибавок: `sub_58AA00` обнуляет `this+12..+40`.
-            leveluper_temps: [0; crate::logic::levelup::TRAIT_COUNT],
-            trade_cells: crate::logic::slot_view::CellMemory::new(),
-            icon_interest: crate::logic::slot_view::IconInterest::new(),
-            purse: incoming
-                .as_ref()
-                .and_then(|incoming| incoming.purse)
-                .unwrap_or_else(crate::logic::trade::Purse::new),
-            trade_slot_table: None,
-            trader_table: None,
-            trade_counter: Vec::new(),
-            trade_selected: 0,
-            // До первого клика по торговцу партнёра нет — состояние «открывать экран торговли не с кем», не пустое значение по умолчанию.
-            trade_with: None,
-            trade_pending: None,
+            inventory: InventoryUi {
+                slot_table: None,
+                held: None,
+                // Память пуста до первого открытия экрана — состояние, которое оставляет `SlotStrategy::Fill`.
+                cells: crate::logic::slot_view::CellMemory::new(),
+                // Свежий leveluper без прибавок: `sub_58AA00` обнуляет `this+12..+40`.
+                leveluper_temps: [0; crate::logic::levelup::TRAIT_COUNT],
+                icon_interest: crate::logic::slot_view::IconInterest::new(),
+                corpse_shelf: None,
+                storebox: None,
+                storebox_open: false,
+            },
+            trade: TradeUi {
+                cells: crate::logic::slot_view::CellMemory::new(),
+                purse: incoming
+                    .as_ref()
+                    .and_then(|incoming| incoming.purse)
+                    .unwrap_or_else(crate::logic::trade::Purse::new),
+                slot_table: None,
+                trader_table: None,
+                counter: Vec::new(),
+                selected: 0,
+                // До первого клика по торговцу партнёра нет — состояние «открывать экран торговли не с кем», не пустое значение по умолчанию.
+                with: None,
+                pending: None,
+            },
             talk_hold: false,
             pending_use: None,
             pending_hack: None,
@@ -1100,9 +1107,6 @@ impl GameScene {
             pending_object_use: None,
             // Полки трупа и подхода к нему до первого клика нет — то же состояние «открывать не о чем», что у `trade_with`.
             pending_corpse_use: None,
-            corpse_shelf: None,
-            storebox: None,
-            storebox_open: false,
             script_move_tickets: BTreeMap::new(),
             next_script_move_ticket: 1,
             strings,

@@ -89,7 +89,7 @@ fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
         "у doshi открыт вкладка с товаром"
     );
     scene.selected = Some(buyer);
-    scene.purse.set(1_000_000);
+    scene.trade.purse.set(1_000_000);
 }
 
 /// Отказ гейта ранга — единственная строка покупки, которую оригинал несёт в ЛЕНТУ (`no_rank` из str_res). Позитивная строка «куплено за …» была отсебятиной порта и ушла в stderr (`tech_note`), так что успех проверяют кошельком.
@@ -130,7 +130,7 @@ fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
         scene.debug_messages()
     );
     assert!(
-        scene.purse.amount() < 1_000_000,
+        scene.trade.purse.amount() < 1_000_000,
         "и кошелёк реально уменьшился"
     );
 }
@@ -157,7 +157,7 @@ fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
         scene.debug_messages()
     );
     assert!(
-        scene.purse.amount() < 1_000_000,
+        scene.trade.purse.amount() < 1_000_000,
         "покупка реально прошла: кошелёк уменьшился (строку «куплено» порт больше в ленту              не пишет)"
     );
 }
@@ -173,7 +173,7 @@ fn a_money_refusal_sounds_logic_denied() {
         .map(|(number, _)| number)
         .expect("на china_town стоят люди");
     a_doshi_counter(&mut scene, buyer);
-    scene.purse.set(0); //_money: кошелёк пуст, цена положительна -- отказ
+    scene.trade.purse.set(0); //_money: кошелёк пуст, цена положительна -- отказ
     let before = scene.debug_ui_cue_log().len();
     scene.trade_buy();
     let refusal = scene.strings.get("no_money").to_owned();
@@ -207,7 +207,7 @@ fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
         scene.debug_ui_cue_log()[before..].is_empty(),
         "пустой прилавок молчит"
     );
-    scene.trade_counter.push(CounterLot {
+    scene.trade.counter.push(CounterLot {
         owner: buyer,
         item: carried::Carried::Medikit {
             equipment: "standart_medikit".to_owned(),
@@ -812,7 +812,7 @@ fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
             .collect::<Vec<_>>()
     };
     let before = backpack(&scene);
-    let purse_before = scene.purse.amount();
+    let purse_before = scene.trade.purse.amount();
     let path = std::env::temp_dir().join(format!("kdr75_cheats_{}.txt", std::process::id()));
     std::fs::write(
         &path,
@@ -845,7 +845,7 @@ fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
     );
     // Нога money у набора — СЧЁТЧИК КОШЕЛЬКА отряда (`sub_628CB0`/`sub_628CE0`): bring-скан читает только кошелёк, предметом в рюкзаке денег нет.
     assert_eq!(
-        scene.purse.amount(),
+        scene.trade.purse.amount(),
         purse_before + 500,
         "набор money500 обязан пополнить кошелёк, а не рюкзак"
     );
@@ -1014,7 +1014,7 @@ fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
     let [left, top, right, bottom] = ground.items[0].rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
     assert!(
-        scene.held_item.is_none(),
+        scene.inventory.held.is_none(),
         "деньги на курсоре не ходят (sub_52C360)"
     );
     assert_eq!(
@@ -1067,7 +1067,7 @@ fn a_click_on_plain_ground_shelf_money_pays_into_the_purse() {
         before + 500,
         "клик по деньгам полки пола платит в кошелёк отряда (sub_52C360)"
     );
-    assert!(scene.held_item.is_none(), "деньги на курсоре не ходят");
+    assert!(scene.inventory.held.is_none(), "деньги на курсоре не ходят");
     assert!(
         !scene
             .debug_ground_descriptions()

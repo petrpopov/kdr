@@ -305,8 +305,11 @@ impl GameScene {
                 crate::logic::slot_view::SlotHit::Item { group, item } => Some((group, item)),
                 crate::logic::slot_view::SlotHit::Cell { .. } => None,
             });
-        let ripe = self.icon_interest.update(self.clock_seconds, hovered);
-        let interest: Option<crate::logic::carried::Carried> = match self.held_item.as_ref() {
+        let ripe = self
+            .inventory
+            .icon_interest
+            .update(self.clock_seconds, hovered);
+        let interest: Option<crate::logic::carried::Carried> = match self.inventory.held.as_ref() {
             Some(held) => Some(held.item.clone()),
             None => ripe.and_then(|(group, item)| {
                 let slot_item = layout.groups.get(group)?.items.get(item)?;
@@ -364,7 +367,7 @@ impl GameScene {
         // ИМЯ строки таблицы, а не индекс: `TRADE_SLOT_BINDINGS` держит обе, `INVENTORY_SLOT_
         // BINDINGS` -- только `S_GROUND`.
         if view.def.name.trim() == "S_TRADE" {
-            return self.trade_counter.get(slot).map(|lot| lot.item.clone());
+            return self.trade.counter.get(slot).map(|lot| lot.item.clone());
         }
         let placement = self.try_body(self.selected?)?;
         self.ground_under(placement).get(slot).cloned()

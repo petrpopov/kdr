@@ -42,7 +42,7 @@ impl GameScene {
             .find(|(_, placement)| placement.sys_name == squad::PLAYER_TEAM)
             .map(|(_, placement)| placement.rank);
         let outcome = crate::logic::trade::buy(
-            &mut self.purse,
+            &mut self.trade.purse,
             &trader,
             &item,
             &self.item_tables,
@@ -51,7 +51,7 @@ impl GameScene {
         );
         match outcome {
             Ok(price) => {
-                // ≙ «передать вещь» из `sub_5888C0`: с полки торговца уходит ОДИН экземпляр выбранного товара и переезжает покупателю (раньше полка опустошалась уменьшением счётчика по имени, а покупатель получал пересозданную с нуля вещь). Строка стоит на своём товаре, пока `quantity > 0`, поэтому [`Self::trade_selected`] здесь НЕ трогается — «активный предмет не перескакивает». Снимается ПОСЛЕДНИЙ экземпляр имени (`rposition`): проданное легло в конец полки ([`Self::trade_sell`] — `extend`), и контракт «продал → выкупил → ТОТ ЖЕ экземпляр» выполняется именно на нём; для одинаковых заводских экземпляров выбор неотличим. Полка сжалась — строка уходит на следующий различный товар, только когда экземпляров не осталось вовсе (кламп [`Self::trade_selected_index`]).
+                // ≙ «передать вещь» из `sub_5888C0`: с полки торговца уходит ОДИН экземпляр выбранного товара и переезжает покупателю (раньше полка опустошалась уменьшением счётчика по имени, а покупатель получал пересозданную с нуля вещь). Строка стоит на своём товаре, пока `quantity > 0`, поэтому [`TradeUi::selected`] здесь НЕ трогается — «активный предмет не перескакивает». Снимается ПОСЛЕДНИЙ экземпляр имени (`rposition`): проданное легло в конец полки ([`Self::trade_sell`] — `extend`), и контракт «продал → выкупил → ТОТ ЖЕ экземпляр» выполняется именно на нём; для одинаковых заводских экземпляров выбор неотличим. Полка сжалась — строка уходит на следующий различный товар, только когда экземпляров не осталось вовсе (кламп [`Self::trade_selected_index`]).
                 let purchased = {
                     let Some(stock) = self.body_stock_mut(trader_index) else {
                         return;
@@ -89,7 +89,7 @@ impl GameScene {
         }
     }
 
-    /// `sell` ≙ `sub_588B00`: [`crate::logic::trade::sell_all`] над содержимым [`Self::trade_counter`], затем прилавок пустеет. Продажа ПЕРЕДАЁТ ЭКЗЕМПЛЯРЫ торговцу: после расчёта цены оригинал проходит предметы прилавка, забирает каждый из слотов и через `sub_517210` (хранилище `TraderThing`) дописывает в хранилище торговца ([`Body::stock`]). Раньше было `trade_counter.clear()` без пополнения полки: обратная покупка проданного невозможна, состояние магазина после продажи расходилось. Ценовые формулы не тронуты ([`crate::logic::trade`]): там, как у оригинала, нет ни харизмы, ни торга.
+    /// `sell` ≙ `sub_588B00`: [`crate::logic::trade::sell_all`] над содержимым [`TradeUi::counter`], затем прилавок пустеет. Продажа ПЕРЕДАЁТ ЭКЗЕМПЛЯРЫ торговцу: после расчёта цены оригинал проходит предметы прилавка, забирает каждый из слотов и через `sub_517210` (хранилище `TraderThing`) дописывает в хранилище торговца ([`Body::stock`]). Раньше было `trade_counter.clear()` без пополнения полки: обратная покупка проданного невозможна, состояние магазина после продажи расходилось. Ценовые формулы не тронуты ([`crate::logic::trade`]): там, как у оригинала, нет ни харизмы, ни торга.
     pub(in crate::level::scene) fn trade_sell(&mut self) {
         let Some(trader_index) = self.trade_partner() else {
             return;
@@ -97,21 +97,26 @@ impl GameScene {
         let Some(trader) = self.trade_partner_info().cloned() else {
             return;
         };
-        if self.trade_counter.is_empty() {
+        if self.trade.counter.is_empty() {
             return;
         }
         let items: Vec<carried::Carried> = self
-            .trade_counter
+            .trade
+            .counter
             .iter()
             .map(|lot| lot.item.clone())
             .collect();
-        let total =
-            crate::logic::trade::sell_all(&mut self.purse, &trader, &items, &self.item_tables);
+        let total = crate::logic::trade::sell_all(
+            &mut self.trade.purse,
+            &trader,
+            &items,
+            &self.item_tables,
+        );
         // ≙ `sub_588B00`: продажа непустого прилавка играет cue 22 (`sell_to_trader` → `interface/sell`); пустой прилавок вернулся выше — тишина («if the area was not empty»).
         self.play_logic_cue(crate::logic::logic_sounds::CUE_SELL_TO_TRADER);
         self.tech_note(format!("продано на {total}"));
         // ≙ `sub_517210`: экземпляры уходят с прилавка в хранилище торговца ЦЕЛИКОМ, каждый со своим состоянием.
-        let sold: Vec<carried::Carried> = std::mem::take(&mut self.trade_counter)
+        let sold: Vec<carried::Carried> = std::mem::take(&mut self.trade.counter)
             .into_iter()
             .map(|lot| lot.item)
             .collect();
@@ -123,7 +128,7 @@ impl GameScene {
     /// Возврат НЕПРОДАННОГО при закрытии торговли (`589060`). Оба пути закрытия (`587BA0` Esc, `587B70` кнопка) зовут её перед `587CC0(None)`: пройти все лоты прилавка и вернуть КАЖДЫЙ ИСХОДНЫЙ ЭКЗЕМПЛЯР его исходному владельцу, затем очистить прилавок и ссылку владельца. Это НЕ продажа: кошелёк не двигается, полка торговца не пополняется. Владелец — тот, кто записан в лот ([`CounterLot::owner`]) при выкладывании, а не «нынешний выделенный боец», как прямо требует контракт. ОТСТУПЛЕНИЕ (решение порта): карман возврата — [`crate::logic::death::Group::Backpack`] (единственная группа, которую [`crate::logic::death::Inventory::insert`] не может отказать — как у покупки). Владелец исчез с карты (умер/убыт) — экземпляр не пропадает: падает на землю у прилавка.
     pub(in crate::level::scene) fn return_unsold_goods(&mut self) {
         use crate::logic::death::Group;
-        let lots: Vec<CounterLot> = std::mem::take(&mut self.trade_counter);
+        let lots: Vec<CounterLot> = std::mem::take(&mut self.trade.counter);
         let trader_position = self
             .trade_partner()
             .and_then(|index| self.try_body(index))
@@ -153,13 +158,13 @@ impl GameScene {
 
     /// ≙ `sub_550E90` (`0x550E90`) — единственный открыватель экрана торговли во всём образе, у него ровно ОДИН вызывающий — `sub_572110`. Разделено с [`Self::finish_use_approach`] по границе оригинала: там гейты визитора, здесь открытие сессии экрана. `trade_with` пишется ДО [`Self::open_screen`], потому что тот уже на первом кадре наполняет `TradeScreen` через [`Self::trade_partner`].
     pub(in crate::level::scene) fn open_trade_with(&mut self, trader: usize) {
-        self.trade_with = Some(trader);
+        self.trade.with = Some(trader);
         // Экран открыт: отложенного открытия больше не ждёт никто.
-        self.trade_pending = None;
+        self.trade.pending = None;
         // Ассортимент и слоты подтягиваются лениво: на экране без них были бы пустые полки.
         self.ensure_trader_table();
         self.ensure_trade_slot_table();
-        self.trade_selected = 0;
+        self.trade.selected = 0;
         eprintln!(
             "kdr level {}: TradeScreen opens with trader #{trader} {:?} (sub_550E90)",
             self.level_name,

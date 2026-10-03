@@ -419,7 +419,7 @@ impl GpuScene for GameScene {
                     if self.screens.current().screen_name().is_some() {
                         // (D22/`5B0770`) Esc закрытия торговли (`587BA0`) начинается с того же гейта, что кнопка (`587B70`): `5B0770 != 0` (активный drag) — выход запрещён, каскад отмен не идёт.
                         if self.screens.current() == crate::logic::screens::GameScreenState::Trade
-                            && self.held_item.is_some()
+                            && self.inventory.held.is_some()
                         {
                             return SceneCmd::Redraw;
                         }

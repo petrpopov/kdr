@@ -596,7 +596,7 @@ fn an_item_clicked_into_the_hands_is_the_one_the_hand_draws() {
 
     scene.click_inventory_slot(from_x, from_y);
     assert!(
-        scene.held_item.is_some(),
+        scene.inventory.held.is_some(),
         "первый клик обязан поднять предмет на курсор"
     );
     scene.click_inventory_slot(hands_x, hands_y);

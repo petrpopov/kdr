@@ -26,3 +26,7 @@ mod questions;
 pub(in crate::level::scene) use self::questions::{MenuQuestion, Questions};
 mod shell_state;
 pub(in crate::level::scene) use self::shell_state::ShellState;
+mod inventory_ui;
+pub(in crate::level::scene) use self::inventory_ui::InventoryUi;
+mod trade_ui;
+pub(in crate::level::scene) use self::trade_ui::TradeUi;

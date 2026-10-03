@@ -57,11 +57,11 @@ impl GameScene {
                 self.talk_hold = false;
             }
             // Отложенный прилавок открывается, когда разговор доигран: очередь актов пуста И выдача bring разрешена (ни вопроса, ни отложенного ответа). Так реплика «рад, что принёс» играется ДО прилавка, а не поверх него, и вопрос «Вы желаете отдать предметы?» не встаёт над открытым экраном торговли.
-            if let Some(trader) = self.trade_pending {
+            if let Some(trader) = self.trade.pending {
                 let quiet =
                     !campaign.script_holds_the_game() && campaign.bring_deliveries_settled();
                 if quiet {
-                    self.trade_pending = None;
+                    self.trade.pending = None;
                     if self.try_body(trader).is_some_and(|body| !body.is_gone()) {
                         self.open_trade_with(trader);
                     }

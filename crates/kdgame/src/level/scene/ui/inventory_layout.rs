@@ -3,24 +3,24 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Запоминает [`Self::inventory_slot_table`]: читается один раз и держится до конца уровня — роль `dword_7111F0` оригинала (`InventoryFormImp3::ctor` и `ShopFormImp::ctor` читают ОДИН глобал, а не перепарсивают файл при каждом открытии экрана).
+    /// Запоминает [`InventoryUi::slot_table`]: читается один раз и держится до конца уровня — роль `dword_7111F0` оригинала (`InventoryFormImp3::ctor` и `ShopFormImp::ctor` читают ОДИН глобал, а не перепарсивают файл при каждом открытии экрана).
     pub(in crate::level::scene) fn ensure_inventory_slot_table(&mut self) {
-        if self.inventory_slot_table.is_some() {
+        if self.inventory.slot_table.is_some() {
             return;
         }
         match crate::logic::slots::SlotTable::load(&self.assets, "InventorySlots") {
-            Ok(table) => self.inventory_slot_table = Some(table),
+            Ok(table) => self.inventory.slot_table = Some(table),
             // Отказ загрузки ресурса — диагностика, в ленту не идёт.
             Err(error) => self.tech_note(format!("InventorySlots.txt не загрузился: {error}")),
         }
     }
 
-    /// Собственная сетка слотов `InventoryScreen` для ВЫБРАННОГО тела: [`crate::logic::slot_view::SlotLayout::build`] над [`Self::inventory_slot_table`], [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`], [`crate::logic::death::Inventory`] тела и ответом [`Self::ground_under`] для `S_GROUND`. `None` без выбора или до первого [`Self::ensure_inventory_slot_table`] (её надо звать первой — метод не зовёт нарочно: он берёт `&self`, и вызывающему, которому рядом нужен [`Self::held_item`] или другое поле `&self`, не нужно бороться с заимствованием ради загрузки таблицы, происходящей один раз).
+    /// Собственная сетка слотов `InventoryScreen` для ВЫБРАННОГО тела: [`crate::logic::slot_view::SlotLayout::build`] над [`InventoryUi::slot_table`], [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`], [`crate::logic::death::Inventory`] тела и ответом [`Self::ground_under`] для `S_GROUND`. `None` без выбора или до первого [`Self::ensure_inventory_slot_table`] (её надо звать первой — метод не зовёт нарочно: он берёт `&self`, и вызывающему, которому рядом нужен [`InventoryUi::held`] или другое поле `&self`, не нужно бороться с заимствованием ради загрузки таблицы, происходящей один раз).
     #[must_use]
     pub(in crate::level::scene) fn inventory_layout(
         &self,
     ) -> Option<crate::logic::slot_view::SlotLayout> {
-        let table = self.inventory_slot_table.as_ref()?;
+        let table = self.inventory.slot_table.as_ref()?;
         let placement = self.try_body(self.selected?)?;
         let ground = self.ground_under(placement);
         // С памятью ячеек: иначе каждый кадр раскладывал бы заново first-fit'ом.
@@ -30,7 +30,7 @@ impl GameScene {
             &placement.inventory,
             &ground,
             &self.item_tables,
-            &self.inventory_cells,
+            &self.inventory.cells,
         ))
     }
 
@@ -40,9 +40,9 @@ impl GameScene {
         &self,
         placement: &PopulationPlacement,
     ) -> Vec<carried::Carried> {
-        // Пока открыто ОКНО контейнера, нижняя полка — ПОЛКА ЯЩИКА (`StoreBoxGround2` вместо `UsualGround`, `sub_5729A0` → `sub_550850`), а не пол под ногами. Остаток ([`Self::storebox`]) живёт дольше экрана.
-        if self.storebox_open {
-            if let Some(state) = &self.storebox {
+        // Пока открыто ОКНО контейнера, нижняя полка — ПОЛКА ЯЩИКА (`StoreBoxGround2` вместо `UsualGround`, `sub_5729A0` → `sub_550850`), а не пол под ногами. Остаток ([`InventoryUi::storebox`]) живёт дольше экрана.
+        if self.inventory.storebox_open {
+            if let Some(state) = &self.inventory.storebox {
                 return state.items.clone();
             }
         }
@@ -58,9 +58,9 @@ impl GameScene {
         &self,
         placement: &PopulationPlacement,
     ) -> Vec<(usize, carried::Carried)> {
-        // Индексы активной полки ящика — позиции в [`Self::storebox`], не в [`Self::world_drops`]; [`Self::take_from_ground`] читает их той же веткой.
-        if self.storebox_open {
-            if let Some(state) = &self.storebox {
+        // Индексы активной полки ящика — позиции в [`InventoryUi::storebox`], не в [`Self::world_drops`]; [`Self::take_from_ground`] читает их той же веткой.
+        if self.inventory.storebox_open {
+            if let Some(state) = &self.inventory.storebox {
                 return state
                     .items
                     .iter()
@@ -70,7 +70,7 @@ impl GameScene {
             }
         }
         // Пока открыто окно полки ТРУПА (`sub_572110` → `sub_550E90`, `UsualGround` окна центрирован на subject формы — труп, `sub_587FB0` `this+16`), нижняя полка — ЗЕМЛЯ ВОКРУГ ТРУПА. Радиус тот же предикат [`Self::within_ground_shelf_radius`] (2.0, `sub_569660` `0x40000000`), что у Z-полки: отличается только ЦЕНТР. Индексы — настоящие записи реестра.
-        if let Some(shelf) = &self.corpse_shelf {
+        if let Some(shelf) = &self.inventory.corpse_shelf {
             let center = shelf.center;
             return self
                 .world_drops
@@ -115,34 +115,34 @@ impl GameScene {
         GROUND_SHELF_RADIUS * GROUND_SHELF_RADIUS > dx * dx + dy * dy
     }
 
-    /// Запоминает [`Self::trade_slot_table`] — `TradeSlots.txt`, та же дисциплина «грузить раз», что [`Self::ensure_inventory_slot_table`] у `InventorySlots.txt` (половина `dword_7111F0` конструктора `ShopFormImp`).
+    /// Запоминает [`TradeUi::slot_table`] — `TradeSlots.txt`, та же дисциплина «грузить раз», что [`Self::ensure_inventory_slot_table`] у `InventorySlots.txt` (половина `dword_7111F0` конструктора `ShopFormImp`).
     pub(in crate::level::scene) fn ensure_trade_slot_table(&mut self) {
-        if self.trade_slot_table.is_some() {
+        if self.trade.slot_table.is_some() {
             return;
         }
         match crate::logic::slots::SlotTable::load(&self.assets, "TradeSlots") {
-            Ok(table) => self.trade_slot_table = Some(table),
+            Ok(table) => self.trade.slot_table = Some(table),
             // Отказ загрузки ресурса — диагностика, в ленту не идёт.
             Err(error) => self.tech_note(format!("TradeSlots.txt не загрузился: {error}")),
         }
     }
 
-    /// Запоминает [`Self::trader_table`] — `Scripts/Logic/traders.txt`, читается раз по той же причине, что [`Self::ensure_trade_slot_table`]: `buy`/`sell` ([`Self::trade_buy`]/[`Self::trade_sell`]) на каждом клике нужны [`crate::logic::trade::TraderInfo::trades`] и его карта факторов, а не сырой текст `traders.txt`.
+    /// Запоминает [`TradeUi::trader_table`] — `Scripts/Logic/traders.txt`, читается раз по той же причине, что [`Self::ensure_trade_slot_table`]: `buy`/`sell` ([`Self::trade_buy`]/[`Self::trade_sell`]) на каждом клике нужны [`crate::logic::trade::TraderInfo::trades`] и его карта факторов, а не сырой текст `traders.txt`.
     pub(in crate::level::scene) fn ensure_trader_table(&mut self) {
-        if self.trader_table.is_some() {
+        if self.trade.trader_table.is_some() {
             return;
         }
         match crate::logic::trade::TraderTable::load(&self.assets) {
-            Ok(table) => self.trader_table = Some(table),
+            Ok(table) => self.trade.trader_table = Some(table),
             // Отказ загрузки ресурса — диагностика, в ленту не идёт.
             Err(error) => self.tech_note(format!("traders.txt не загрузился: {error}")),
         }
     }
 
-    /// С каким торговцем `TradeScreen` торгует — тот, к которому подошёл боец. Закрывает прежнее решение порта (`trader_stock.keys().next()` — первый посаженный торговец уровня, пометка «решение порта, не реверс»: путь клика к `ShopFormImp::ctor` считался непрослеживаемым). Он прослеживается: у `sub_550E90` (`0x550E90`, открыватель экрана) во всём образе РОВНО ОДИН вызывающий — `sub_572110` (`0x572110`), визитор торговца, вызванный `TraderEntity::Accept` (`0x5AFC70`, слот 2) на КОНКРЕТНОЙ сущности: торговец — аргумент, и порт его носит ([`Self::trade_with`]). `None`, пока ни к одному торговцу не подошли: на уровне без торговцев, до первого клика и сразу после закрытия экрана.
+    /// С каким торговцем `TradeScreen` торгует — тот, к которому подошёл боец. Закрывает прежнее решение порта (`trader_stock.keys().next()` — первый посаженный торговец уровня, пометка «решение порта, не реверс»: путь клика к `ShopFormImp::ctor` считался непрослеживаемым). Он прослеживается: у `sub_550E90` (`0x550E90`, открыватель экрана) во всём образе РОВНО ОДИН вызывающий — `sub_572110` (`0x572110`), визитор торговца, вызванный `TraderEntity::Accept` (`0x5AFC70`, слот 2) на КОНКРЕТНОЙ сущности: торговец — аргумент, и порт его носит ([`TradeUi::with`]). `None`, пока ни к одному торговцу не подошли: на уровне без торговцев, до первого клика и сразу после закрытия экрана.
     #[must_use]
     pub(in crate::level::scene) fn trade_partner(&self) -> Option<usize> {
-        self.trade_with
+        self.trade.with
     }
 
     /// [`crate::logic::trade::TraderInfo`] партнёра [`Self::trade_partner`] — колонка торговца, нужная [`crate::logic::trade::buy_price`]/[`sell_price`]/[`buy`]/[`sell_all`]; ищется по `sys_name` тела ([`PopulationPlacement::sys_name`], у [`Section::Traders`] это и есть заголовок колонки `traders.txt`, [`spawn_runtime`]: `PlacedCharacter::person`). `None` до [`Self::ensure_trader_table`], без торговца на уровне или (на шипнутых данных не встречалось) у торговца с `people`, которого нет в таблице.
@@ -152,11 +152,11 @@ impl GameScene {
     ) -> Option<&crate::logic::trade::TraderInfo> {
         let index = self.trade_partner()?;
         let sys_name = &self.try_body(index)?.sys_name;
-        self.trader_table.as_ref()?.get(sys_name)
+        self.trade.trader_table.as_ref()?.get(sys_name)
     }
 
     /// Собственная сетка слотов `TradeScreen` — в ДВА прохода [`crate::logic::slot_view::SlotLayout::build`]: функция берёт ровно ОДИН срез `ground` на все привязки с `strategy.group == None`, а в [`crate::logic::slots::TRADE_SLOT_BINDINGS`] таких строк ДВЕ (`S_TRADE`, `S_GROUND`), у [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`] была одна. Сделано здесь, швом над публичным API `slot_view`, а не в модуле — тот закончен и доказан.
-    /// Проход один — `S_TRADE` отдельно, `ground` = [`Self::trade_counter`]; проход два — все остальные строки (`S_GROUND` … `S_HEAD`), `ground` = [`Self::ground_under`] ВЫБРАННОГО тела, как у [`Self::inventory_layout`]. Векторы `groups` склеиваются в порядке [`crate::logic::slots::TRADE_SLOT_BINDINGS`] (`0` — `S_TRADE`, `1` — `S_GROUND`, `2..9` — семь карманов), и [`crate::logic::slot_view::SlotItem::group`] каждого предмета переписывается: `build` второго прохода нумерует группы `0..8` (не зная, что это не весь экран), и без правки поле читалось бы на единицу меньше. Сегодня его никто не читает ([`crate::logic::slot_view::SlotLayout::hit`] сам пересчитывает индекс группы обходом `groups`), но неверное значение хуже того, которого просто никто пока не требует.
+    /// Проход один — `S_TRADE` отдельно, `ground` = [`TradeUi::counter`]; проход два — все остальные строки (`S_GROUND` … `S_HEAD`), `ground` = [`Self::ground_under`] ВЫБРАННОГО тела, как у [`Self::inventory_layout`]. Векторы `groups` склеиваются в порядке [`crate::logic::slots::TRADE_SLOT_BINDINGS`] (`0` — `S_TRADE`, `1` — `S_GROUND`, `2..9` — семь карманов), и [`crate::logic::slot_view::SlotItem::group`] каждого предмета переписывается: `build` второго прохода нумерует группы `0..8` (не зная, что это не весь экран), и без правки поле читалось бы на единицу меньше. Сегодня его никто не читает ([`crate::logic::slot_view::SlotLayout::hit`] сам пересчитывает индекс группы обходом `groups`), но неверное значение хуже того, которого просто никто пока не требует.
     /// `None` при тех же трёх условиях, что [`Self::inventory_layout`]: таблица не загружена, тело не выбрано или (новое) на уровне нет торговца ([`Self::trade_partner`]).
     /// Ниже — док метода «путь картинки текущего товара и прямоугольник, в котором её центрирует оригинал»: прямоугольник — регион ТЕКСТОВОГО виджета `commodity` того же экрана; иконку движок создаёт кодом (`sub_488BD0` → `sub_488AD0`, имя `"commodity_item"`), а бокс берёт у виджета по имени (`0x489A2C`); см. [`Self::interface_overlay`].
     #[must_use]
@@ -186,7 +186,7 @@ impl GameScene {
     pub(in crate::level::scene) fn trade_layout(
         &self,
     ) -> Option<crate::logic::slot_view::SlotLayout> {
-        let table = self.trade_slot_table.as_ref()?;
+        let table = self.trade.slot_table.as_ref()?;
         self.trade_partner()?;
         let placement = self.try_body(self.selected?)?;
         let ground = self.ground_under(placement);
@@ -194,7 +194,8 @@ impl GameScene {
             crate::logic::death::Inventory::new();
         // Обе половины строятся С ПАМЯТЬЮ. Прилавок идёт первым, поэтому его номера групп совпадают со склеенными; карманам нужна та же память, сдвинутая на длину прилавка (`CellMemory::rebased` — портовая сантехника склейки, не факт оригинала). Прилавок — лоты [`CounterLot`], раскладке нужен срез предметов: снимается покомпонентно (прилавок мал, клоны дёшевы относительно кадра).
         let counter_items: Vec<carried::Carried> = self
-            .trade_counter
+            .trade
+            .counter
             .iter()
             .map(|lot| lot.item.clone())
             .collect();
@@ -204,7 +205,7 @@ impl GameScene {
             &empty_inventory,
             &counter_items,
             &self.item_tables,
-            &self.trade_cells,
+            &self.trade.cells,
         );
         let pockets = crate::logic::slot_view::SlotLayout::build_with_memory(
             table,
@@ -212,7 +213,7 @@ impl GameScene {
             &placement.inventory,
             &ground,
             &self.item_tables,
-            &self.trade_cells.rebased(counter.groups.len()),
+            &self.trade.cells.rebased(counter.groups.len()),
         );
         let mut groups = counter.groups;
         for mut group in pockets.groups {
@@ -258,7 +259,7 @@ impl GameScene {
         rows
     }
 
-    /// Подсвеченная строка вкладки — ПОЗИЦИЯ ТОВАРА, на которую указывает [`Self::trade_selected`], зажатая длиной [`Self::trade_tab_stock`], а не удерживаемая в диапазоне на каждой записи: список сжимается из-под индекса только когда `buy` забирает ПОСЛЕДНИЙ экземпляр товара. `None` на пустой вкладке.
+    /// Подсвеченная строка вкладки — ПОЗИЦИЯ ТОВАРА, на которую указывает [`TradeUi::selected`], зажатая длиной [`Self::trade_tab_stock`], а не удерживаемая в диапазоне на каждой записи: список сжимается из-под индекса только когда `buy` забирает ПОСЛЕДНИЙ экземпляр товара. `None` на пустой вкладке.
     #[must_use]
     pub(in crate::level::scene) fn trade_selected_index(&self) -> Option<usize> {
         let list = self.trade_tab_stock();
@@ -266,7 +267,7 @@ impl GameScene {
         if len == 0 {
             return None;
         }
-        list.into_iter().nth(self.trade_selected.min(len - 1))
+        list.into_iter().nth(self.trade.selected.min(len - 1))
     }
 
     /// НАСТОЯЩИЙ экземпляр под выделением списка покупки: цена (`cost`/`buy_price`) и сама покупка обязаны читать один и тот же предмет (`sub_5888C0` считает цену на вещи, которую потом и передаёт игроку). Строка — различный товар (см. [`Self::trade_tab_stock`]); здесь это ПЕРВЫЙ экземпляр этого `sys_name` на полке. Цена по имени у всех экземпляров одна, так что цена строки корректна, пока `quantity > 0`.

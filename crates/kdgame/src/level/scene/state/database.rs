@@ -13,7 +13,7 @@ pub(in crate::level::scene) struct Database {
     pub(in crate::level::scene) page: usize,
     /// Позиция просмотра каждого юнита: `(тема, запись)` ≙ `this+1` внутри юнитов оригинала; переживает закрытие журнала.
     pub(in crate::level::scene) cursor: [(usize, usize); 4],
-    /// Таблицы карточек (`people.txt`/`tech.txt`/`forces.txt` + `locale2`) ≙ фабрики `Info`-объектов; грузятся лениво при первом показе вкладки (как [`GameScene::trader_table`]).
+    /// Таблицы карточек (`people.txt`/`tech.txt`/`forces.txt` + `locale2`) ≙ фабрики `Info`-объектов; грузятся лениво при первом показе вкладки (как [`TradeUi::trader_table`]).
     pub(in crate::level::scene) catalog: Option<crate::logic::handbook::HandbookCatalog>,
     /// Счётчик изменений реестра ≙ `dword_710F24`, который `sub_57CBF0` дёргает из `Diary::Add` и `Archive::Add`:
     /// «В журнал добавлена запись» ([`GameScene::poll_journal`]) отвечает и на info-записи.

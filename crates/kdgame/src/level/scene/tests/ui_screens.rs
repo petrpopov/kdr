@@ -29,7 +29,7 @@ fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
         .expect("mag31 на полке")
         .rect;
     scene.click_inventory_slot((l + r) / 2, (t + b) / 2);
-    assert!(scene.held_item.is_some(), "mag31 на курсоре");
+    assert!(scene.inventory.held.is_some(), "mag31 на курсоре");
 
     let hands_group = |scene: &GameScene| {
         scene
@@ -61,11 +61,12 @@ fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
     );
     assert!(
         scene
-            .held_item
+            .inventory
+            .held
             .as_ref()
             .is_some_and(|held| held.icon.contains("griffon")),
         "своп: вытесненный гриффон на курсоре, а не отказ: {:?}",
-        scene.held_item.as_ref().map(|held| held.icon.clone())
+        scene.inventory.held.as_ref().map(|held| held.icon.clone())
     );
 }
 
@@ -1152,7 +1153,7 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
     // КЛИК по полке: ключ на курсор, с полки исчезает (семья `sub_5B0FB0`).
     let [left, top, right, bottom] = key.rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
-    assert!(scene.held_item.is_some(), "ключ встал на курсор");
+    assert!(scene.inventory.held.is_some(), "ключ встал на курсор");
     assert!(
         !scene
             .inventory_layout()
@@ -1255,7 +1256,10 @@ fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
     assert!(!ground.items.is_empty(), "полка пуста -- поднимать нечего");
     let [left, top, right, bottom] = ground.items[0].rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
-    assert!(scene.held_item.is_some(), "предмет с пола встал на курсор");
+    assert!(
+        scene.inventory.held.is_some(),
+        "предмет с пола встал на курсор"
+    );
     let after = scene.debug_scattered_items();
     assert_eq!(
         after.len(),
@@ -1319,7 +1323,10 @@ fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
     // КЛИК по первому предмету полки: предмет на курсор, с пола исчезает.
     let [left, top, right, bottom] = ground.items[0].rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
-    assert!(scene.held_item.is_some(), "предмет с пола встал на курсор");
+    assert!(
+        scene.inventory.held.is_some(),
+        "предмет с пола встал на курсор"
+    );
     assert_eq!(
         scene.debug_ground_descriptions().len(),
         dropped.len() - 1,
@@ -1389,7 +1396,7 @@ fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
     let [left, top, right, bottom] = ground.items[0].rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
     assert!(
-        scene.held_item.is_some(),
+        scene.inventory.held.is_some(),
         "предмет с соседнего гекса встал на курсор"
     );
     assert_eq!(
@@ -1486,7 +1493,7 @@ fn a_click_on_dropped_money_leaves_it_on_the_ground() {
         scene.debug_world_drops().get(entry).is_some(),
         "деньги так и лежат на земле"
     );
-    assert!(scene.held_item.is_none(), "и на курсор не встают");
+    assert!(scene.inventory.held.is_none(), "и на курсор не встают");
 }
 
 /// ЛКМ по ВЕЩИ на земле тоже ничего не поднимает: курсор `Move`, вещь лежит, курсора-предмета нет.
@@ -1530,7 +1537,7 @@ fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
     scene.debug_tactical_click();
 
     assert!(
-        scene.held_item.is_none(),
+        scene.inventory.held.is_none(),
         "вещь с земли кликом не поднимается: механики подбора кликом нет"
     );
     assert!(
@@ -1626,7 +1633,7 @@ fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
             .any(|item| item == "money(500)"),
         "взятые деньги с полки ушли"
     );
-    assert!(scene.held_item.is_none(), "деньги на курсоре не ходят");
+    assert!(scene.inventory.held.is_none(), "деньги на курсоре не ходят");
 }
 
 /// ВЕЩЬ с полки трупа встаёт на курсор: вещь лута смерти (броня штурмовика) через тот же клик по слоту `S_GROUND` открытой полки — паритет с веткой ящика ([`Self::open_storebox_window`]).
@@ -1679,7 +1686,8 @@ fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
 
     let held = scene
-        .held_item
+        .inventory
+        .held
         .as_ref()
         .expect("вещь с полки трупа встала на курсор");
     assert!(

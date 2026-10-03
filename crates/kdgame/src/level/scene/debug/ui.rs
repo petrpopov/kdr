@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Шов теста/капчуры: «забрать» с полки трупа предмет, чьё описание содержит `what` — тот же хвост [`Self::take_corpse_shelf_item`], каким идёт настоящий клик по слоту; двойник [`Self::debug_take_from_box`] для харнесса (`sandbox take_shelf <имя> <подстрока>`). Полка трупа читается у тела `index` (признак «открыта» — [`Self::corpse_shelf`]). Без ОТКРЫТОЙ полки или при запертом вводе шов отказывает: иначе он брал бы с пола напрямую, воспроизводя убранный клик-подбор.
+    /// Шов теста/капчуры: «забрать» с полки трупа предмет, чьё описание содержит `what` — тот же хвост [`Self::take_corpse_shelf_item`], каким идёт настоящий клик по слоту; двойник [`Self::debug_take_from_box`] для харнесса (`sandbox take_shelf <имя> <подстрока>`). Полка трупа читается у тела `index` (признак «открыта» — [`InventoryUi::corpse_shelf`]). Без ОТКРЫТОЙ полки или при запертом вводе шов отказывает: иначе он брал бы с пола напрямую, воспроизводя убранный клик-подбор.
     #[doc(hidden)]
     pub fn debug_take_from_corpse_shelf(&mut self, index: usize, what: &str) -> bool {
         if self.player_input_locked() {
@@ -13,7 +13,7 @@ impl GameScene {
             );
             return false;
         }
-        if self.corpse_shelf.is_none() {
+        if self.inventory.corpse_shelf.is_none() {
             return false;
         }
         let Some(placement) = self.try_body(index) else {
@@ -32,7 +32,7 @@ impl GameScene {
 
     /// Шов: [`Self::open_screen`] без клика и клавиши — тот же путь `Screens::show` (`sub_4816D0`), так что капчура доказывает настоящий. У `TradeScreen` есть аргумент — торговец ([`Self::trade_partner`]), и снимок без него показал бы пустые полки; поэтому здесь и ТОЛЬКО здесь партнёром становится торговец с НАИМЕНЬШИМ номером, если игрок ни к кому не подошёл — отладочный шов, не игровая логика (настоящий путь — клик по торговцу, [`Self::start_use_approach_at_cursor`]). Товар лежит внутри записи, обход идёт по возрастанию НОМЕРА, а не по месту в списке расстановки: «первый посаженный» — снятая правда.
     pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
-        if state == crate::logic::screens::GameScreenState::Trade && self.trade_with.is_none() {
+        if state == crate::logic::screens::GameScreenState::Trade && self.trade.with.is_none() {
             if let Some(first) = self.first_trader_with_stock() {
                 eprintln!(
                     "kdr level {}: debug_open_screen(Trade) with no approached trader -- \
@@ -299,7 +299,9 @@ impl GameScene {
         let [left, top, right, bottom] = slot_item.rect;
         self.input.cursor_screen = Some(((left + right) as f32 / 2.0, (top + bottom) as f32 / 2.0));
         let started = self.clock_seconds - crate::logic::slot_view::HIGHLIGHT_HOVER_SECONDS - 1.0;
-        self.icon_interest.update(started, Some((group, item)));
+        self.inventory
+            .icon_interest
+            .update(started, Some((group, item)));
         Some((group, item))
     }
 

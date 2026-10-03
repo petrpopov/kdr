@@ -617,12 +617,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         drop(instantiated);
         if money != 0 {
-            let before = self.purse.amount();
-            self.purse.set(before.saturating_add(money));
+            let before = self.trade.purse.amount();
+            self.trade.purse.set(before.saturating_add(money));
             eprintln!(
                 "kdr level {}: give({item}) -- purse {before} -> {}",
                 self.level_name,
-                self.purse.amount()
+                self.trade.purse.amount()
             );
         }
         let level = self.level_name.clone();
@@ -652,12 +652,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ≙ `PoL::GiveMoneyAct` `0x631A90` → `sub_52C360(n)`: `n` ПРИБАВЛЯЕТСЯ к единому кошельку отряда (`dword_70FBAC`, [`crate::logic::trade::Purse`]) — поэтому отрицательный аргумент допустим (`money(-50)` в поставочных файлах).
     /// `[ДАН]` ноль вызовов в 19 живых `.act`; слово встречается 19 раз по каталогу — файл, ставший живым, найдёт глагол рабочим.
     fn give_money(&mut self, amount: i32) {
-        let before = self.purse.amount();
-        self.purse.set(before.saturating_add(amount));
+        let before = self.trade.purse.amount();
+        self.trade.purse.set(before.saturating_add(amount));
         eprintln!(
             "kdr level {}: money({amount}) -- purse {before} -> {}",
             self.level_name,
-            self.purse.amount()
+            self.trade.purse.amount()
         );
     }
 
@@ -901,7 +901,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return false;
         };
-        crate::logic::bring::finder_ok(&checks, self.purse.amount(), |wanted| {
+        crate::logic::bring::finder_ok(&checks, self.trade.purse.amount(), |wanted| {
             self.body_numbers()
                 .filter_map(|number| self.try_body(number))
                 .filter(|body| squad::side_of(&body.team) == TargetSide::Player)
@@ -924,8 +924,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             match check {
                 crate::logic::bring::CarryCheck::Money(amount) => {
                     // Знаковое вычитание, как у оригинала (`sub eax, [arg]`): уход в минус кошельку не мешает — Finder при нехватке вопроса не даёт.
-                    let before = self.purse.amount();
-                    self.purse.set(before.wrapping_sub(amount));
+                    let before = self.trade.purse.amount();
+                    self.trade.purse.set(before.wrapping_sub(amount));
                     took_any = true;
                 }
                 crate::logic::bring::CarryCheck::Thing(wanted) => {

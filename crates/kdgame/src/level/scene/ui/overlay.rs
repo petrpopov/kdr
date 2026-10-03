@@ -85,7 +85,7 @@ impl GameScene {
             }
         }
         // Строится ДО того, как `builder` ниже займёт `self.ui_resources` (см. `Self::inventory_layout`: загрузка и построение разделены). Грузится лениво, когда экран реально поднят — тогда же `InventoryFormImp3::ctor` оригинала впервые тронул бы `dword_7111F0`.
-        // Идёт ДО `sync_in_game_screens` ниже: тот читает [`Self::trader_table`]/[`Self::trade_partner_info`] для виджетов `TradeScreen`, и более поздняя загрузка оставила бы первый кадр экрана пустым.
+        // Идёт ДО `sync_in_game_screens` ниже: тот читает [`TradeUi::trader_table`]/[`Self::trade_partner_info`] для виджетов `TradeScreen`, и более поздняя загрузка оставила бы первый кадр экрана пустым.
         if self.screens.current_name() == Some("InventoryScreen") {
             self.ensure_inventory_slot_table();
         }
@@ -129,7 +129,7 @@ impl GameScene {
             }
         }
         // Предмет на курсоре рисуется поверх сетки ([`draw_inventory_slots`]) и требует той же ленивой загрузки: ни один виджет `InventoryScreen.txt` его не называет.
-        if let Some(held) = &self.held_item {
+        if let Some(held) = &self.inventory.held {
             let icon = held.icon.clone();
             self.ensure_picture(&icon);
         }
@@ -241,7 +241,8 @@ impl GameScene {
                 }
                 if name == "TradeScreen" {
                     if let (Some(sys_name), Some(widget)) = (
-                        self.trade_with
+                        self.trade
+                            .with
                             .and_then(|index| self.try_body(index))
                             .map(|placement| placement.sys_name.clone()),
                         screen.widget("trader"),
@@ -392,7 +393,7 @@ impl GameScene {
                             &mut builder,
                             layout,
                             &inventory_variants,
-                            self.held_item.as_ref(),
+                            self.inventory.held.as_ref(),
                             cursor_point,
                             (origin_x, origin_y),
                             clip,
@@ -411,7 +412,7 @@ impl GameScene {
                             &mut builder,
                             layout,
                             &trade_variants,
-                            self.held_item.as_ref(),
+                            self.inventory.held.as_ref(),
                             cursor_point,
                             (origin_x, origin_y),
                             clip,

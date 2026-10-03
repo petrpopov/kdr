@@ -11,7 +11,8 @@ impl GameScene {
         placement: &PopulationPlacement,
         index: usize,
     ) -> Option<i32> {
-        hero_max_trait_values(placement)[index].map(|value| value + self.leveluper_temps[index])
+        hero_max_trait_values(placement)[index]
+            .map(|value| value + self.inventory.leveluper_temps[index])
     }
 
     /// Восемь значений «B + временные» — вход предиката пределов [`crate::logic::levelup::can_raise`] (`5899B0` читает слот 4, не каналы A).
@@ -39,30 +40,30 @@ impl GameScene {
             .experience
             .map_or(0, |experience| experience.free_points);
         let b_plus_temps = self.leveluper_b_plus_temps(placement);
-        if levelup::free_points(free, &self.leveluper_temps) <= 0 {
+        if levelup::free_points(free, &self.inventory.leveluper_temps) <= 0 {
             return;
         }
         if !levelup::can_raise(&b_plus_temps, index) {
             return;
         }
-        self.leveluper_temps[index] += 1;
+        self.inventory.leveluper_temps[index] += 1;
         self.note_trace(
             "levelup_plus",
             Some(number),
             Some(number),
-            format!("trait={index} temps={:?}", self.leveluper_temps),
+            format!("trait={index} temps={:?}", self.inventory.leveluper_temps),
         );
     }
 
     /// ≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.
     pub(in crate::level::scene) fn leveluper_minus(&mut self, index: usize) {
-        if self.leveluper_temps[index] > 0 {
-            self.leveluper_temps[index] -= 1;
+        if self.inventory.leveluper_temps[index] > 0 {
+            self.inventory.leveluper_temps[index] -= 1;
             self.note_trace(
                 "levelup_minus",
                 self.selected,
                 self.selected,
-                format!("trait={index} temps={:?}", self.leveluper_temps),
+                format!("trait={index} temps={:?}", self.inventory.leveluper_temps),
             );
         }
     }
@@ -71,7 +72,10 @@ impl GameScene {
     /// Вызов — из [`Self::open_screen`] при уходе с листа (Esc `58A060`, кнопка `back` `58A030`) и из обработчика `prev_hero`/`next_hero` (`58A140`); деструктор (`sub_5897B0`) коммита не зовёт — пустые временные здесь честный no-op.
     pub(in crate::level::scene) fn leveluper_commit(&mut self) {
         use crate::logic::levelup;
-        let temps = std::mem::replace(&mut self.leveluper_temps, [0; levelup::TRAIT_COUNT]);
+        let temps = std::mem::replace(
+            &mut self.inventory.leveluper_temps,
+            [0; levelup::TRAIT_COUNT],
+        );
         let spent: i32 = temps.iter().sum();
         if spent == 0 {
             return;

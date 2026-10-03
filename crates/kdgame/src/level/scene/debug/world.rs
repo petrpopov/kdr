@@ -491,8 +491,8 @@ impl GameScene {
     pub fn debug_trade_overview(&self) -> Option<(usize, usize, i32)> {
         Some((
             self.trade_partner()?,
-            self.trade_counter.len(),
-            self.purse.amount(),
+            self.trade.counter.len(),
+            self.trade.purse.amount(),
         ))
     }
 
@@ -500,7 +500,7 @@ impl GameScene {
     #[doc(hidden)]
     pub fn debug_trade_tab_stock(&self) -> (usize, Option<usize>) {
         let stock = self.trade_tab_stock().len();
-        let selected = (self.screen_page < TRADE_TABS.len()).then_some(self.trade_selected);
+        let selected = (self.screen_page < TRADE_TABS.len()).then_some(self.trade.selected);
         (stock, selected)
     }
 
@@ -528,7 +528,8 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_trade_counter_descriptions(&self) -> Vec<String> {
-        self.trade_counter
+        self.trade
+            .counter
             .iter()
             .map(|lot| carried_description(&lot.item))
             .collect()
@@ -555,7 +556,7 @@ impl GameScene {
     /// Порт-онли шов записи: кошелёк отряда — то же [`crate::logic::trade::Purse::set`], каким пишет игра; parity-тесту D22 нужен для гейта «денег не хватает» выкупа. Зеркально [`Self::debug_set_current_mp`].
     #[doc(hidden)]
     pub fn debug_set_money(&mut self, amount: i32) {
-        self.purse.set(amount);
+        self.trade.purse.set(amount);
     }
 
     /// Шов headless-прогона: строка открытого окна реплики ([`Self::say_line`]) — «диалог открылся» для сценариев.
@@ -805,10 +806,10 @@ impl GameScene {
             .is_ok()
     }
 
-    /// Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только [`Self::corpse_shelf`], как у оригинала — `UsualGround` живёт, пока открыта форма (`sub_550E90`).
+    /// Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только [`InventoryUi::corpse_shelf`], как у оригинала — `UsualGround` живёт, пока открыта форма (`sub_550E90`).
     #[must_use]
     pub fn debug_corpse_shelf_items(&self) -> Vec<String> {
-        let Some(shelf) = &self.corpse_shelf else {
+        let Some(shelf) = &self.inventory.corpse_shelf else {
             return Vec::new();
         };
         self.world_drops
@@ -826,18 +827,21 @@ impl GameScene {
             .map(|pending| (pending.actor, pending.goal_hex))
     }
 
-    /// Тестовый шов: описания предметов НА ПОЛКЕ активного окна-хранилища (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для условия `box <подстрока> count<N>`. Пусто без активного окна: полку показывает только [`Self::storebox_open`] (остаток без окна виден повторным вскрытием; синглтон `StoreBoxGround2` читает открыватель).
+    /// Тестовый шов: описания предметов НА ПОЛКЕ активного окна-хранилища (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для условия `box <подстрока> count<N>`. Пусто без активного окна: полку показывает только [`InventoryUi::storebox_open`] (остаток без окна виден повторным вскрытием; синглтон `StoreBoxGround2` читает открыватель).
     #[must_use]
     pub fn debug_storebox_items(&self) -> Vec<String> {
-        if !self.storebox_open {
+        if !self.inventory.storebox_open {
             return Vec::new();
         }
-        self.storebox.as_ref().map_or(Vec::new(), |state| {
-            state.items.iter().map(carried_description).collect()
-        })
+        self.inventory
+            .storebox
+            .as_ref()
+            .map_or(Vec::new(), |state| {
+                state.items.iter().map(carried_description).collect()
+            })
     }
 
-    /// Тестовый шов: ключи КАЖДОЙ картинки НАРИСОВАННОГО кадра интерфейса — слоя, который игрок видит. Состояние (`world_drops`, [`Self::storebox`]) и видимость расходились на банкомате china_town: предмет в хранилище, а на полке не нарисован
+    /// Тестовый шов: ключи КАЖДОЙ картинки НАРИСОВАННОГО кадра интерфейса — слоя, который игрок видит. Состояние (`world_drops`, [`InventoryUi::storebox`]) и видимость расходились на банкомате china_town: предмет в хранилище, а на полке не нарисован
     /// (нет табличного футпринта — [`crate::logic::slots::footprint`] отвечал `None`, [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow), при зелёном [`Self::debug_storebox_items`]. Кадр строит тот же [`Self::interface_overlay`], что [`GpuScene::render`]: условие харнесса `picture` мерит ИМЕННО отрисованное.
     #[must_use]
     pub fn debug_interface_picture_keys(&mut self) -> Vec<String> {
@@ -954,7 +958,7 @@ impl GameScene {
     /// Порт-онли: кошелёк отряда (`dword_70FBAC`, [`crate::logic::trade::Purse`]) — что показывает виджет `money`; деньги набора bring живут тут же.
     #[doc(hidden)]
     pub fn debug_money(&self) -> i32 {
-        self.purse.amount()
+        self.trade.purse.amount()
     }
 
     /// Порт-онли шов чтения: счётчик магазина АКТИВНОГО ствола — предмета, который перезаряжает `E` ([`Self::reload_body`]) и который дегает `AmmoDec`. `None` — тела нет или активный предмет не ствол; ствол без магазина и с пустым оба `0`:

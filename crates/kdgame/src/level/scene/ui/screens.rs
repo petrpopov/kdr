@@ -120,7 +120,7 @@ impl GameScene {
         }
 
         // InventoryScreen. Виджет `money` — деньги ОТРЯДА, один глобальный счётчик (`dword_70FBAC`, геттер `sub_52BCE0`), а не кошелёк бойца: оттого `money`, а не `<имя>_money`. Стартовое значение `dword_703F60` = 100; стартовый текст `0` в таблице — плейсхолдер до первого апдейта, не локализация.
-        let money = self.purse.amount();
+        let money = self.trade.purse.amount();
         // Экран героя (`InventoryScreen.txt` — лист персонажа с `move`, `moral`, `weight` и семью характеристиками) ≙ `sub_46D580`: вне боя ТЕКУЩИЕ очки действия маскируются, максимум остаётся ([`crate::level::hud::hero_move_text`]: разбор и обе строки формата).
         // Оба числа — оттуда же, откуда строка монитора ([`Self::hud_state`]): живой баланс `current_mp` и `turn_start_mp` снаряжения.
         let hero_move = self.selected.and_then(|index| {
@@ -144,7 +144,7 @@ impl GameScene {
         let hero_name = selected_display_name.clone();
         let hero_traits = hero_sheet.map(hero_trait_values);
         // Правая колонка (`maxstrength`…`maxhealth`), остаток очков и временные прибавки leveluper'а снимаются тем же «read first, write back»: показ ≙ `sub_589D00`/`sub_589BE0` (геттер + временная) и `sub_589CC0` (free − сумма временных).
-        let leveluper_temps = self.leveluper_temps;
+        let leveluper_temps = self.inventory.leveluper_temps;
         let hero_max_traits = hero_sheet.map(hero_max_trait_values);
         let hero_free_points = hero_sheet
             .and_then(|placement| placement.experience)
@@ -236,7 +236,8 @@ impl GameScene {
         };
         // `sale_cost` — Σ `sell_price` по содержимому `S_TRADE` (`sub_5875E0`), не константа: [`crate::logic::trade::sell_price`] зовётся на каждый предмет, как [`crate::logic::trade::sell_all`] при нажатии [`Self::trade_sell`], так что числа не разойдутся.
         let sale_cost = trader_info.as_ref().map_or(0, |trader| {
-            self.trade_counter
+            self.trade
+                .counter
                 .iter()
                 .map(|lot| crate::logic::trade::sell_price(trader, &lot.item, &self.item_tables))
                 .sum::<i32>()
@@ -652,18 +653,18 @@ impl GameScene {
         // `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): ОТКРЫТИЕ экрана раскладывает предметы заново четырьмя проходами по типам, и выровненное руками теряется — воспроизводится, а не «чинится»: координата живёт в объекте вида, который умирает вместе с экраном.
         // ⚠️ Тело `sub_5B2190` дизассемблером не прочитано — воспроизводится КОНТРАКТ.
         match state {
-            GameScreenState::Inventory => self.inventory_cells.clear(),
-            GameScreenState::Trade => self.trade_cells.clear(),
+            GameScreenState::Inventory => self.inventory.cells.clear(),
+            GameScreenState::Trade => self.trade.cells.clear(),
             _ => {}
         }
-        // Полка ящика показывается, пока открыт ЕЁ экран. Уход (Esc, любой другой экран) гасит ФЛАГ: у оригинала открыватель получает `StoreBoxGround2` аргументом, и обычный инвентарь по `I` полку ящика не показывает. Остаток ([`Self::storebox`]) живёт: содержимое ящика не исчезает от закрытия окна, повторное вскрытие покажет его снова.
+        // Полка ящика показывается, пока открыт ЕЁ экран. Уход (Esc, любой другой экран) гасит ФЛАГ: у оригинала открыватель получает `StoreBoxGround2` аргументом, и обычный инвентарь по `I` полку ящика не показывает. Остаток ([`InventoryUi::storebox`]) живёт: содержимое ящика не исчезает от закрытия окна, повторное вскрытие покажет его снова.
         if state != GameScreenState::Inventory {
-            self.storebox_open = false;
+            self.inventory.storebox_open = false;
             // Полка трупа гасится вместе с её экраном — как полка ящика (`UsualGround` окна живёт, пока открыта его форма, `sub_550E90`).
-            self.corpse_shelf = None;
+            self.inventory.corpse_shelf = None;
         }
         // Вместе с раскладкой умирает и «интерес»: он адресует предмет ПАРОЙ `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
-        self.icon_interest.clear();
+        self.inventory.icon_interest.clear();
         // Партнёр живёт, пока открыт ЕГО экран: у оригинала само собой (торговец — аргумент
         // `sub_550E90`, умирает с формой), у порта поле гасится руками (иначе `Esc` и повторное
         // открытие инвентаря показали бы прилавок ушедшего торговца). Окно реплики (`Dialog`) —
@@ -682,9 +683,9 @@ impl GameScene {
         // формы попадают Esc, кнопка и переход на другой экран.
         if state != GameScreenState::Trade && state != GameScreenState::Dialog {
             self.return_unsold_goods();
-            self.trade_with = None;
+            self.trade.with = None;
         }
-        // `self.held_item` намеренно переживает закрытие `InventoryScreen`: курсор `DragDropManager` оригинала — синглтон уровня, а не свойство экрана, который его рисует. Гейтится на `InventoryScreen` только РИСОВАНИЕ удерживаемого предмета; сам предмет остаётся на курсоре, как указатель мыши игрока при любом другом меню.
+        // `self.inventory.held` намеренно переживает закрытие `InventoryScreen`: курсор `DragDropManager` оригинала — синглтон уровня, а не свойство экрана, который его рисует. Гейтится на `InventoryScreen` только РИСОВАНИЕ удерживаемого предмета; сам предмет остаётся на курсоре, как указатель мыши игрока при любом другом меню.
         if let Some(name) = state.screen_name() {
             eprintln!("kdr level {}: screen {name} shown", self.level_name);
         }
