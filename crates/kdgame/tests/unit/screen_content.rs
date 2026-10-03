@@ -64,6 +64,9 @@ fn set_widget_text_writes_into_a_text_and_into_a_textbox_alike() {
 }
 
 /// Экран героя вне боя: `move` показывает `---/NNN`, в бою — `NNN/NNN`.
+/// Идёт тем же путём, что и кадр игры (`GameScene::sync_in_game_screens` → `set_hero_move`), и по
+/// НАСТОЯЩЕЙ строке шипнутого `InventoryScreen.txt`; авторский текст `000/000` не декорация — он
+/// подтверждает три знакоместа под каждое число.
 #[test]
 fn out_of_combat_the_hero_screen_shows_only_the_maximum_movepoints() {
     let table = "\

@@ -6,6 +6,9 @@
 //!
 //! Рёбра — из `debug_sealed_grid` (реестр `Doors::from_grid` называет клетку решётки `griddoor`;
 //! алиас размещения `depot01a` на неё ставит сцена, баг #6b).
+//! «Возврат на карту» гоняется НАСТОЯЩИМ путём — пересборкой с `Incoming`
+//! (`GameScene::load_saved_debug_with_progress`, как переход через выход): plain `GameScene::load`
+//! без `Incoming` — это НОВАЯ ИГРА, она память обязана чистить.
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;

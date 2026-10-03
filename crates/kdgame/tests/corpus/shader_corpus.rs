@@ -87,7 +87,8 @@ fn collect_shader_files(
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("shader"))
             // Шейдер уровня называется по уровню: `Shaders/h_sandbox.shader` — файл ПЕСОЧНИЦЫ,
             // которую разработчик держит на диске для ручного теста, а `._*.shader` — метаданные
-            // macOS.
+            // macOS. Числа этого файла (45 физических шейдеров, гистограммы на 3603 материала)
+            // меряют ШИПНУТЫЙ корпус, поэтому в него ни то ни другое не входит.
             && shipped_corpus::is_shipped_path(&path)
         {
             let relative = path.strip_prefix(root).expect("descendant of overlay root");
@@ -681,6 +682,8 @@ fn alpha_test_bucket(alpha_test: Option<f32>) -> String {
 
 // --- cross-check: `surfaceparam nolightmap` must never carry a
 // `$lightmap` stage.
+// Это несущее допущение разделения рендера на «свёрнутый быстрый путь» и «`nolightmap` не нуждается
+// в `$lightmap`»: при нарушении слой лайтмапа молча пропал бы, поэтому тест обязан падать громко.
 #[test]
 fn no_nolightmap_material_carries_a_lightmap_stage() {
     let base = game_dir();

@@ -82,6 +82,11 @@ fn maneuver_objects_name_mllev_placements() {
     // `ManObjName` is how a hex knows which door blocks it: the value equals the `Name` property
     // of an object placement in the level's `.mllev`, compared case-insensitively because the
     // original lower-cases the grid side on read (`sub_532750`).
+    // 168 из 2162 ссылок (7.8%) называют объект, которого НЕТ на карте (`redhot` теряет 17
+    // `strlamp_*` и 12 `object*`): грид запечён по старой версии карты. Безвредно: проходимость уже
+    // в ценах гексов, объект нужен лишь динамической части. Точные числа закреплены, чтобы
+    // регрессия чтения (потеря lower-case удваивает мёртвых до 302) падала здесь, а не молча
+    // отцепляла двери.
     let grids = grids();
     if grids.is_empty() {
         return;
@@ -176,6 +181,9 @@ fn the_maneuver_side_dynamic_maneuverability_is_zero_across_the_whole_corpus() {
 /// from the name→hexes registry `sub_532750` builds — not from the file this port reads.
 ///
 /// Recon note `0x532750` has what is and is not recovered of the runtime half.
+/// Это измерение за «спецназ прошёл сквозь закрытую дверь»: порт честно применяет шипнутые цены, а
+/// они пропускают. Закреплено, чтобы реализация состояния дверей видела одним числом, что она
+/// должна изменить.
 #[test]
 fn a_third_of_all_door_hexes_are_fully_passable_by_edge_cost_alone() {
     use kdgame::logic::hex::MOVE_BLOCK_THRESHOLD;
@@ -209,6 +217,8 @@ fn a_third_of_all_door_hexes_are_fully_passable_by_edge_cost_alone() {
 /// edges. `sub_436100`'s tail runs `sub_437170` with the SHUT flag over every door's cells the
 /// moment the level's entities are built, so what the pathfinder sees is the file's costs
 /// overwritten by `Doors::seal_all`.
+/// Числа закреплены, чтобы регрессия в любой половине была видна числом, а не ИИ, проходящим сквозь
+/// дверь.
 #[test]
 fn every_door_on_every_shipped_grid_is_shut_by_the_post_load_pass() {
     use kdgame::logic::doors::Doors;
@@ -555,6 +565,11 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
 // Вердикт диза `sub_532750` (кэш `~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`, SHA-256
 // копии = шипнутому exe): `+16`/`+32` записи свойств — сами байты двух `DynamicManeuverability`
 // (`istream >>` + `v != 0`), имя — строка `+20`; реестр A admittит только `+16 != 0 && +32 == 0`.
+// Данные — дыра, не движок: НЕфлагированные блоки размещённой мебели (GarbageSack01,
+// CartonBox_08-след, TechBox_04/WoodBox_07 Freezone) у оригинала не admittятся никуда, и файл
+// оставляет их проходимыми. Сцена строит реестр расширенным допуском
+// [`DoorCells::from_grid_admitting`] (имя в расстановках + не лифт + след ≤ 16 гексов),
+// оригинальное правило живёт в [`Doors::from_grid`] и гейтится тестом выше (1797/7251).
 
 /// Кладезь имён расстановок уровня — то, что сцена передаёт расширенному допуску.
 fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
@@ -718,6 +733,9 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     let mut doors = Doors::from_grid_admitting_excluding(&grid, &door_placement_names("Freezone"));
     // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor` (реестр и раньше); её ключ — griddoor, а не
     // depot01a: lookup по имени размещения пуст.
+    // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor`; её ключ griddoor, а не depot01a. Вторая половина
+    // (3,26) — нефлагированный след ТОГО ЖЕ двойного имени: она выбыла из реестра (проходима, как у
+    // оригинала); замок пути Томаса держит флагированная половина (4,26) вместе с лабиринтом.
     assert_eq!(doors.cells().cells("griddoor").len(), 1);
     assert!(doors.cells().cells("depot01a").is_empty());
     // Нефлагированные следы штабеля вошли расширенным допуском. woodbox_07 — чистое
@@ -751,6 +769,8 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     // Открытие штабеля (кликом, use_permission — в сцене) освобождает клетки ящиков: коридор Томаса
     // заперт КУЧЕЙ кликабельных коробок (cartonbox_01..06, depot01/depot_s, simplebox01,
     // techbox_*), игроки открывают их по ходу игры.
+    // Коридор Томаса заперт КУЧЕЙ кликабельных коробок; расширенный допуск открывает весь след
+    // каждого имени, а не только флагированные клетки.
     for name in [
         "cartonbox_01",
         "cartonbox_04",
@@ -828,6 +848,8 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
 
 /// Баг владельца #7: дверные ПРОЁМЫ не запечатываются расширением. У оригинала оба проёма открыты
 /// ВСЕГДА: его реестр (`sub_532750`) берёт только флаг, а у `edoor`/`door01` флага нет.
+/// Контраст — правый/центральный коридоры command за ФЛАГИРОВАННЫМИ `door04`/`door14`: они
+/// запечатаны до use, как в оригинале.
 #[test]
 fn door_placements_stay_open_ways_not_walls() {
     use kdgame::logic::doors::Doors;

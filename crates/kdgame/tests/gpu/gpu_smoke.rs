@@ -124,6 +124,8 @@ fn legacy_single_stage_path_threads_material_state_clamp_into_the_prepared_stage
     // every other single-stage material goes through) used to hard-code `clamp: false` on its one
     // `PreparedStage` regardless of what `MaterialState` said -- because `MaterialState` had no
     // `clamp` field to say anything with.
+    // Проводка проверяется целиком в обе стороны, чтобы регрессия и на стороне `false`, и на
+    // стороне `true` ловилась.
     let texture = DecodedTexture::checkerboard();
     let piece = |name: &str| RenderPiece {
         name: name.into(),
@@ -895,6 +897,9 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
     // single differently-colored texels (the old 2x2 fixture) is no longer a plateau of exact color
     // -- linear filtering blends it with its neighbor everywhere except an infinitesimal point,
     // which rasterization will not hit exactly.
+    // Образец 8x8 из четырёх СПЛОШНЫХ квадрантов 4x4, а не 2x2: при трилинейной фильтрации UV на
+    // границе двух текселей уже не плато цвета, а UV 0.25/0.75 попадают в СЕРЕДИНУ блока, и
+    // фильтрация даёт точный цвет.
     let texture = solid_quadrant_texture();
     // `nomipmap` : this test is about UV/V orientation through the pipeline, not
     // mip filtering, so it opts the fixture texture out of the mip chain entirely -- belt and
@@ -1011,11 +1016,13 @@ fn single_quad_piece(texture_key: &'static str) -> RenderPiece {
 /// A gradient of the requested size, for exercising the generated mip chain through the actual GPU
 /// upload (not just the pure-Rust unit tests in `level::mipmap`).
 ///
-/// **16x8** is the ordinary power-of-two case: the original's generator halves by rounding up,
-/// which for a power of two is the same as wgpu's `base >> level`, so the whole chain (8x4 and 4x2
-/// -- it stops once the shorter side reaches 2, since the original never creates a level with a
-/// side of 1: `sub_4BF530` @ `0x4BF530`) really is uploaded, level by level, through
-/// `queue.write_texture`.
+/// Both sizes the caller uses matter. **16x8** is the ordinary power-of-two case: the original's
+/// generator halves by rounding up, which for a power of two is the same as wgpu's `base >> level`,
+/// so the whole chain (8x4 and 4x2 -- it stops once the shorter side reaches 2, since the original
+/// never creates a level with a side of 1: `sub_4BF530` @ `0x4BF530`) really is uploaded, level by
+/// level, through `queue.write_texture`. **5x3** is non-power-of-two, where the two
+/// halving rules disagree from the first level on, so `mip_upload_levels` stops the chain and
+/// uploads the base alone -- also a path that must not produce a wgpu validation error.
 fn gradient_texture(width: usize, height: usize) -> DecodedTexture {
     let mut rgba = vec![0u8; width * height * 4];
     for y in 0..height {
@@ -1627,7 +1634,9 @@ fn offscreen_multiply_is_base_times_light_times_two() {
         "the lightmaps-off path must stay byte-identical to M2"
     );
 
-    // base * light * 2 in GAMMA space. Multiplying the linearized samples instead would crush
+    // base * light * 2 in GAMMA space. The original is a fixed-function 8-bit DirectDraw blend, so
+    // the arithmetic runs directly on the encoded values -- which is what makes a lightmap texel of
+    // 0.5 neutral under the 2x overbright. Multiplying the linearized samples instead would crush
     // mid-grey to roughly a third of its value.
     for channel in 0..3 {
         let gamma = |value: u8| f64::from(value) / 255.0;
@@ -1648,7 +1657,8 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     }
 
     // The defining property of the 2x overbright: a lightmap value of 128 is NEUTRAL, leaving the
-    // base untouched.
+    // base untouched. Channel 1 above is exactly that case (light = 128), and it is only true
+    // because the multiply runs in gamma space.
     assert_eq!(light[1], 128, "channel 1 is the neutral-lightmap case");
     assert_eq!(
         lit_texel[1], base[1],
@@ -1768,7 +1778,15 @@ fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambig
 
     // --- Half 1: a majority-polarity asset (one triangle -- its vote is trivially 100% one
     // polarity, never ambiguous) now honors `cull back` under `Floor::Unassigned` too, instead of
-    // the old blanket `CullMode::None`.
+    // the old blanket `CullMode::None`. Note this is NOT tested by flipping the SAME triangle's
+    // winding and comparing the two independently: `effective_front_face` deliberately picks
+    // `Cw`/`Ccw` PER ASSET so that piece's own (self-consistent) winding renders correctly --
+    // flipping one lone triangle's winding produces a SECOND, independently-consistent asset
+    // whose vote and paired front face are just as internally self-consistent as the first, so
+    // both would (correctly) still render. The actual `cull back` effect is a SINGLE fixed
+    // asset viewed from two different camera angles: its own front (outward-normal) side must
+    // render, and its back must not -- exactly the gap this closes, since the old
+    // code rendered both.
     let object_piece = single_triangle([0, 2, 1]);
     assert!(
         visible(object_piece.clone(), Floor::Unassigned, &front_camera),
@@ -1855,6 +1873,9 @@ fn small_flame_def() -> EffectDef {
 }
 
 /// The `fixture()` level with one `small_flame` burning between the camera and its triangle.
+///
+/// `alpha_test` is a parameter because the shipped materials disagree about it (only `smoke` has
+/// one) and because it is the cheapest way to prove the per-material uniform reaches the shader.
 fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
     // Opaque white, so the only thing the frame's added light can come from is the particle
     // colours: `FireSystem` emits `(a, 0.7a, 0.5a, a)`.
@@ -1946,7 +1967,10 @@ fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
         "fire changed only {brighter} pixels of 4096 -- the pass is not reaching the framebuffer"
     );
 
-    // One more frame, at ten seconds -- several times `small_flame`'s 1.8s `LifeTime`.
+    // One more frame, at ten seconds -- several times `small_flame`'s 1.8s `LifeTime`. The
+    // simulation is advanced by the pass itself, so a pass that asked for `sprites(now)` without
+    // calling `update(now)` first would find every particle long past the end of its life and
+    // faded to nothing, and this frame would come out identical to the particle-free one.
     let late = render_frames(
         &device,
         &queue,
@@ -1986,6 +2010,11 @@ fn brightness_difference(lit: &[[u8; 4]], unlit: &[[u8; 4]]) -> (usize, usize) {
 }
 
 /// The material's `alphaFunc` threshold reaches the shader.
+///
+/// Same systems, same blend, same texture -- only the alpha test differs. `1.0` keeps nothing (the
+/// test is "keep when `alpha > threshold`" and a particle's alpha never exceeds one), so the frame
+/// must come out byte-identical to the one with no particles at all. If the uniform were ignored,
+/// this frame would be the lit one from the test above.
 #[test]
 fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
     let (device, queue) = test_device();
@@ -2149,6 +2178,14 @@ fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_error
 }
 
 /// The interface overlay really reaches the framebuffer — pictures AND glyphs.
+///
+/// This is the pass that puts the widget engine on the screen. The assertion is deliberately
+/// end-to-end rather than a unit test of `UiPass`: the whole point of the pass is that it survives
+/// `GpuLevel::render`'s present blit, which CLEARS its attachment — an overlay placed even one
+/// statement earlier would be wiped and every unit test would still pass.
+///
+/// The screen is synthetic, not shipped: this test must run wherever the GPU does, and the corpus
+/// gates for the real tables and fonts are `tests/interface_corpus.rs` and `tests/model_font.rs`.
 #[test]
 fn the_interface_overlay_lands_on_the_frame_after_the_present_blit() {
     use kdgame::level::ui::{UiBuilder, UiResources};

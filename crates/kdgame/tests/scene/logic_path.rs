@@ -7,6 +7,12 @@ use kdgame::logic::path::PassField;
 use shipped_corpus::{grids, SHIPPED_GRIDS};
 
 /// Picks a representative, non-trivial starting hex for one map's gate run.
+/// ПЕРВЫЙ непроходимый гекс в порядке файла — плохой выбор: на шести из 31 карт он в крошечном
+/// отдельном кармане (`Freezone`: 21 из 4270 гексов, `final` 161 из 8118, `service` 166 из 4340,
+/// `spaceport` 202 из 6486, `factory` 349 из 5795), и проверка гоняла бы кладовку, а не уровень.
+/// Поэтому берётся зона `player` ([`kdgame::logic::grid::Grid::regions`]), иначе — крупнейшая слабо
+/// связная проходимая компонента (НЕнаправленная группировка: для поиска большой игровой области
+/// хватает, но направленный [`PassField`] не заменяет).
 fn representative_start(sealed: &SealedGrid) -> usize {
     if let Some(player_zone) = sealed.regions().get("player") {
         if let Some(&first) = player_zone.iter().min() {
@@ -60,6 +66,10 @@ fn representative_start(sealed: &SealedGrid) -> usize {
 /// Every consecutive pair of `path` is a genuine grid neighbour (always true by construction of
 /// [`PassField::path_to`] — see its own doc — checked here as a corpus-wide confirmation, not a
 /// hope), and returns how many of those steps cross an edge [`hex::edge_passable`] would reject.
+/// Счёт НЕ утверждается нулевым (модульный док `logic::path`, пример `bar.grid`): `path_to` не
+/// проверяет проходимость при спуске, как оригинал, и гекс того же яруса по чужому маршруту может
+/// выиграть tie-break. Ноль был бы ложью про верно воспроизведённый алгоритм; точные числа
+/// закреплены в [`GOLDEN`].
 fn walk_stats(level: &str, grid: &SealedGrid, start: usize, path: &[usize]) -> usize {
     let mut previous = start;
     let mut impassable_steps = 0usize;
@@ -85,6 +95,9 @@ fn walk_stats(level: &str, grid: &SealedGrid, start: usize, path: &[usize]) -> u
 
 /// One row per shipped map: `(level, hexes, reachable_from_start, path_len_to_farthest,
 /// impassable_steps)`.
+/// Measured against the disassembly-faithful `PassField::path_to` (an over-cautious design would
+/// give `path_len` one hex longer per differing path). Sorted by level name; the test looks each
+/// map up by name rather than assuming file order.
 const GOLDEN: &[(&str, usize, usize, usize, usize)] = &[
     ("Cityhall", 4736, 3584, 123, 0),
     ("Freezone", 4270, 3354, 114, 0),
@@ -121,6 +134,9 @@ const GOLDEN: &[(&str, usize, usize, usize, usize)] = &[
 
 /// The gate: on every shipped map, a path between two passable hexes is found, and it is
 /// a real connected walk.
+/// Target is the farthest hex the flood reaches; ties go to the LAST maximal element (`max_by_key`
+/// semantics). Both are picked deterministically from the data, not by hand per map; numbers pinned
+/// in [`GOLDEN`] so a regression is caught rather than merely printed.
 #[test]
 fn path_between_two_passable_hexes_is_found_on_every_shipped_map() {
     let grids = grids();

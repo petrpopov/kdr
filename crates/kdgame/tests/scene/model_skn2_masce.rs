@@ -158,6 +158,8 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
 #[test]
 fn a_converted_skin_carries_its_deformed_positions_uvs_and_indices_verbatim() {
     // Sharper companion to the corpus counts: one real skin, compared by VALUE.
+    // Mutation guard for a converter that emitted the right shapes with zeroed / reordered /
+    // wrong-piece vertices — every count assertion above would still pass.
     let base = game_dir();
     let mut paths = Vec::new();
     find_skin_files(&base.join("Data_unpacked"), &mut paths);

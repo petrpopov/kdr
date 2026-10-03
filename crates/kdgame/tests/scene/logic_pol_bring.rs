@@ -291,6 +291,11 @@ fn a_no_keeps_the_item_and_the_quest_open() {
 ///
 /// У оригинала форма `qqs_want_give_item` (`sub_550A90` внутри `sub_629330`) — модальное окно
 /// поверх всего: игрок видит его, отвечает, и только потом игра идёт дальше.
+/// Порт держал вопрос состоянием и кормил его вводом ПЕРВЫМ, но не раскладывал и не рисовал: форма
+/// была НЕВИДИМЫМ модальным окном, съедавшим Esc и клики (второе разговорное окно открывается
+/// вместе с вопросом выдачи, кошелёк ≥ 72). Зелёное СОСТОЯНИЕ (`debug_bring_question_pending`) не
+/// значит «видно» — мерим НАРИСОВАННЫЙ кадр: фон `MessageBox/ask.tga` обязан лежать в ключах
+/// картинки.
 #[test]
 fn the_give_question_is_drawn_while_it_waits_for_the_answer() {
     let Some(mut scene) = level(CAMPAIGN) else {
@@ -635,6 +640,7 @@ quest bring_notebook =
 
 /// Имя ключа — из ВЫЗОВА скрипта, не из имени набора: [ДАН] `item_sets.txt:216`
 /// `item_sets.txt:216`: `toshi_case` -> `key(case)`.
+/// Квест `bring(toshi_case,…)` обязан закрыться ключом `case`.
 #[test]
 fn bring_toshi_case_matches_the_key_the_set_calls_case() {
     let source = "\
@@ -751,6 +757,9 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     };
 
     // Разговор 1: samlee выдаёт ОБА квеста (один триггер inc'ает оба счётчика).
+    // Первое использование торговца может отдать случайную реплику вместо квеста — зовём, пока
+    // квест не выдан. Между кликами очередь актов обязана ОПУСТЕТЬ (`settle_script`): тактический
+    // Use-клик заперт, пока скрипт ведёт игру (у оригинала реплика модальна).
     for _ in 0..3 {
         if !scene.debug_use_body(target) {
             break;
@@ -841,6 +850,9 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
 //
 // [ДАН] `Spawn/h_house.txt:2` — колонка `implants` строки `player` несёт `database`: база знаний
 // ВСТАВЛЕНА в хакера на старте, а вынимать импланты игра не даёт.
+// Скан Finder/Taker обязан видеть только переносимые слоты: имплант в гнезде — часть тела, как он
+// ни предмет хранилища ([`Group::Implants`] — «destroyed with the body rather than dropped»); иначе
+// по «да» порт ВЫНИМАЛ имплант `database` из тела, а игра вынимать импланты не даёт.
 const IMPLANT_CAMPAIGN: &str = "\
 counter bring_started = 0.
 strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started).

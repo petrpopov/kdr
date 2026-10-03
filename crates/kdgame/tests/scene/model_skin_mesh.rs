@@ -5,6 +5,10 @@
 //! index derivation, the ignored 5th weight float, case-insensitive bone matching) lives in
 //! `src/model/skin_mesh.rs`'s own `#[cfg(test)]` module, built against hand-constructed `Skin`
 //! values so each test can shape exactly the bind layout it wants to exercise.
+//! A whole-corpus build (540 `SKN2` + 72 legacy `SKIN\0`) checks that invariants measured earlier
+//! (weight sums to 1.0, bind targets inside their piece) hold for this reader's own code; the
+//! worked example `hacker_base.SKIN` posed by `ac_gs_fall.SKEL`'s first key must give a connected
+//! human body with a specific measured bounding box and edge-length distribution.
 
 use crate::common::require_game_dir;
 use std::path::{Path, PathBuf};
@@ -47,6 +51,11 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 /// this reader was written (SKN2: 540 files, 1,122,778 vertices, 1,486,789 influences; legacy
 /// transcode: 16,547 vertices, 19,084 influences) — a regression in either direction changes one
 /// of these numbers.
+/// One measured legacy exception to the weight-sum invariant is allowed and pinned: the original
+/// transcode has bucket builders only for k = 1..5, so a vertex with more influences gets no bind
+/// (weight sum 0). The corpus ships exactly one — `businesswoman.SKIN` piece 0 vertex 294 (7
+/// influences) — and the original renders it at the origin too; any OTHER unbound vertex is
+/// refused.
 #[test]
 fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     let Some(base) = game_dir() else {

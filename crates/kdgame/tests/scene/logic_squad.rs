@@ -4,6 +4,8 @@
 //!
 //! **`squad::land` берёт генератор** и разыгрывает им клетку и угол каждому приехавшему
 //! бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в её собственном доке).
+//! Поэтому «повторяемо» здесь значит «при том же входе И той же позе генератора»: два вызова с
+//! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.
 
 use crate::common::require_game_dir;
 use kdgame::logic::grid::Grid;
@@ -85,6 +87,8 @@ fn synthetic_squad(size: usize) -> Squad {
 
 /// `h_house.txt`'s own spawn table names exactly one `team == "player"` row (`Squad::form`'s own
 /// module doc): the protagonist, `sys_name` `player`.
+/// Measured directly here, independently of `level::scene`, so a change to `h_house.txt` or to
+/// `Squad::form`'s filter fails the test rather than silently changing behaviour.
 #[test]
 fn h_house_forms_a_one_member_squad_from_its_own_spawn_table() {
     let Some((assets, _table, _shipped)) = assets_and_table() else {
@@ -305,6 +309,8 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
 /// приехавший отряд ПЕРВЫМ, а население — вокруг него (`[ДИЗ]` `sub_54DD60`: событие пересадки
 /// отряда уходит на шину по `0x54E267`, расстановка зовётся только по `0x54E294`; разбор — в доке
 /// `level::scene::load_population`).
+/// Проверка сознательно строит обратный порядок вручную: она сторожит свойство самой
+/// [`squad::land`] — «не садиться на занятое», — а не путь загрузки.
 #[test]
 fn a_landing_squad_never_shares_a_hex_with_the_destinations_own_ordinary_population() {
     let Some((assets, table, shipped)) = assets_and_table() else {

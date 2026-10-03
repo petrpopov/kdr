@@ -3,6 +3,16 @@
 //! * `level::grid_pass::build_hex_layer` against every shipped `.grid`'s FULL hex list -- builds
 //!   without panicking, and the resulting geometry counts are exactly what the pure math promises
 //!   (`12 * hexes` indices regardless of dedup, every index in range, real dedup on packed data).
+//! * `GameScene::load_from_bytes("h_house")` resolves all FOUR tactical overlay materials --
+//!   `PreparedLevel::with_grid_materials`'s own contract, and the specific regression review found
+//!   for this module: a shader material NAME typo (`"front_grid"` -> `"front_grid_"`) makes that
+//!   slot resolve to `None` -- the level still loads, the layer is just silently never drawn -- and
+//!   nothing before this test would have failed on that.
+//!
+//! Mirrors `logic_hex.rs`/`logic_grid.rs`'s corpus-gate style (same env override, same silent skip
+//! when the data volume is unavailable); the grid list itself comes from `shipped_corpus`, the
+//! shared helper that also filters the developer's `h_sandbox` playground and macOS AppleDouble
+//! metadata out of the corpus, rather than a fourth private copy of the same code.
 
 use crate::common::shipped_corpus;
 use crate::common::{game_dir, maps_dir};
@@ -90,11 +100,12 @@ fn an_empty_selection_from_a_real_grid_still_builds_empty_buffers() {
 }
 
 /// All four tactical overlay materials resolve on a real, shipped level -- the gate a shader
-/// material NAME typo (review's own example: `"front_grid"` -> `"front_grid_"`) would fail, where
-/// NOTHING else in this port's test suite would have: `GridMaterials`/`GridLayerMaterial`'s own
-/// fields have no `#[must_use]` or non-`Option` type to lean on, and a `None` layer is a perfectly
-/// valid (if less complete) level load by design (`PreparedLevel::with_grid_materials`'s own
-/// per-layer-tolerant contract) -- so only a real content assertion like this one closes the gap.
+/// material NAME typo (review's own example: `"front_grid"` -> `"front_grid_"`) would fail,
+/// where NOTHING else in this port's test suite would have: `GridMaterials`/`GridLayerMaterial`'s
+/// own fields have no `#[must_use]` or non-`Option` type to lean on, and a `None` layer is a
+/// perfectly valid (if less complete) level load by design (`PreparedLevel::with_grid_materials`'s
+/// own per-layer-tolerant contract) -- so only a real content assertion like this one closes the
+/// gap. `GpuLevel`/`wgpu` are not needed at all: material resolution is CPU-only.
 #[test]
 fn h_house_resolves_all_four_grid_overlay_materials() {
     let assets = Rc::new(Assets::new(game_dir()));

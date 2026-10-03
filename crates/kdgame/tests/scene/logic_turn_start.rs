@@ -110,6 +110,7 @@ fn pick_stationary_civilian(scene: &GameScene) -> Option<usize> {
 /// Шаг 2a `[ДИЗ 0x530765..0x5307b3]`: мораль тела в начале его хода поднимается на `(fibre * 10.0)
 /// как i32` (`sub_514480` = `Experience::apply_morale_delta`, зажим `0..=morale_max` внутри,
 /// сообщение 0xE), пока меньше потолка.
+/// Второй ход подряд выше потолка мораль не поднимает.
 #[test]
 fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() {
     let Some(mut scene) = load("h_house") else {

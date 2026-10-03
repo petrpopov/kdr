@@ -59,6 +59,8 @@ fn frame(scene: &mut GameScene) {
 /// Закрыть окно реплики, если оно открыто, — тем же событием ввода, что и живой игрок.
 ///
 /// Без этого шага сцена не кончилась бы никогда — что и есть доказательство, что окно работает.
+/// Реплики шипнутой сцены `_bartolomiu.act` ждут нажатия: `PoL::SayAct::update` не возвращается,
+/// пока открыто модальное окно, а очередь актов стоит на реентрантном замке.
 fn dismiss_line(scene: &mut GameScene) {
     if scene.say_line().is_none() {
         return;
@@ -207,6 +209,9 @@ fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
 ///
 /// `dword_711688` is why (`sub_634B80` enters only on `0 -> 1`, `sub_634BB0` leaves only on `1 ->
 /// 0`).
+/// Без счётчика выход внутренней сцены вернул бы HUD посреди внешней, и шторки упали бы раньше.
+/// Меряется на настоящем уровне: глубина доходит до **2**, падает до 1 при поднятых шторках и
+/// опущенном HUD и только потом до 0.
 #[test]
 fn a_nested_scene_does_not_end_the_outer_one() {
     let Some(mut scene) = level(
@@ -259,6 +264,9 @@ fn a_nested_scene_does_not_end_the_outer_one() {
 
 /// **A cutscene does NOT pause the level.** §Q7: the clock keeps going (otherwise `wait` could not
 /// tick), bodies keep walking, `dt` keeps flowing.
+/// **Кат-сцена НЕ ставит уровень на паузу**: часы идут (иначе `wait` не тикал бы), тела ходят.
+/// Меряется: часы уровня идут при включённом режиме, и `wait(1)` ВНУТРИ сцены считает — об этом
+/// говорит то, что после него происходит (`disappear(controller)` снимает тела с карты).
 #[test]
 fn the_level_keeps_ticking_while_a_cutscene_runs() {
     let Some(mut scene) = level(
@@ -335,6 +343,10 @@ fn the_level_keeps_ticking_while_a_cutscene_runs() {
 ///
 /// The enter pushes each child's name and its two bits (`0x634DFD` onwards); the exit looks each
 /// name up again and writes the saved bit back (`0x635233..0x635376`).
+/// Обе половины доходят до настоящего `GameScreen.txt`: три именованные строки внизу внутри сцены и
+/// снова вверху после неё. ⚠️ Вторая половина «по имени» (уже скрытая строка остаётся скрытой)
+/// здесь не выставляется без пинка виджета снаружи; она доказана там, где состояние собирается
+/// честно: `a_row_that_was_already_hidden_is_still_hidden_afterwards` в `logic::script_scene`.
 #[test]
 fn the_hud_goes_down_for_the_scene_and_comes_back_by_name() {
     let Some(mut scene) = level("strigger d3_rows = context(h_house,0) : sscene(wait(1)).\n")

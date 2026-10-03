@@ -6,6 +6,10 @@
 //! * the atlas is stored the right way up, checked by looking at actual glyph pixels rather than by
 //!   trusting the fill loop in `sub_4B9B00` (whose descending destination pointer made the first
 //!   version of recon note `0x4B9E40` claim the opposite — see note `0x4B9B00`).
+//!
+//! The atlas orientation is checked by looking at actual glyph pixels rather than trusting the fill
+//! loop (its descending destination pointer made the first version of the recon note claim the
+//! opposite).
 
 use crate::common::game_dir;
 use kdgame::model::font::{Font, GLYPHS};
@@ -110,6 +114,8 @@ fn the_glyph_rectangles_tile_the_atlas_in_rows_of_the_line_height() {
 
 /// The pen advance equals the rectangle width on the overwhelming majority of glyphs, and where
 /// it does not, that is AUTHORED spacing: `sub_4B9580` adds all three metrics unconditionally.
+/// Pinned by count so that a reader which silently started using the rectangle width instead (a
+/// tempting simplification that agrees 98% of the time) fails here.
 #[test]
 fn the_advance_is_the_metric_sum_and_differs_from_the_rectangle_on_46_shipped_glyphs() {
     let Some(fonts) = fonts() else { return };

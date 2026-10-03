@@ -162,6 +162,8 @@ fn the_window_opens_holds_the_queue_and_the_space_key_closes_it() {
 ///
 /// `[ДИЗ]` `sub_461C70` регистрирует `DialogScreen` как ребёнка `GameScreen` с меткой `5`
 /// (`center`), а слот 40 (`sub_45CC10`) на самом окне не вызывается никогда.
+/// Окно `0,0,500,300` стоит ПО ЦЕНТРУ устройства, а кнопка `back` — на авторском месте ВНУТРИ
+/// рамки; тест меряет то, что видит игрок: куда кадр рисует кнопку, туда попадает клик.
 #[test]
 fn the_window_is_centred_and_the_ok_button_takes_a_mouse_click() {
     let Some(mut scene) =
@@ -532,6 +534,7 @@ fn a_wait_right_after_a_line_is_eaten_by_the_time_the_player_spent_reading() {
 }
 
 /// Обратная сторона того же правила: если игрок закрыл окно БЫСТРО, `wait` отрабатывает остаток.
+/// Иначе «съедание» превратилось бы в «wait после say не работает никогда».
 #[test]
 fn a_wait_after_a_quickly_closed_line_still_waits_out_the_remainder() {
     let Some(mut scene) = h_house(

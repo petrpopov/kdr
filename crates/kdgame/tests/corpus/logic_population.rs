@@ -3,6 +3,10 @@
 //!
 //! It is not: it is the literal the script action `spawnz(X)` passes (`sub_54B490`, vtable slot
 //! 12), and it selects rows whose `phase` column is EMPTY. 118 - 6 = 112.
+//! Второй проход при `phase == -1` ставил ВСЮ таблицу (на `h_house` 21 враг вместо 7): «фаза N» и
+//! «пустая фаза» не пересекаются и вместе покрывают таблицу. Итог корпуса 912 -> 800: 118 тел в
+//! строках с пустой фазой, шесть новых сели без конкуренции за гексы. Числа печатаются, а не
+//! зашиты: источник истины — шипнутые таблицы, утверждения ловят лишь грубые регрессии.
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
@@ -31,6 +35,11 @@ const POPULATION_PROBE_SEED: u32 = 0xC0FF_EE42;
 
 /// Every level name with a `Scripts/Spawn/<level>.txt` table, across both overlays -- the same
 /// enumeration `examples/dump_spawn.rs` uses for its own "every shipped level" pass.
+///
+/// Пропущено через `shipped_corpus`: золотое «912 тел на всём корпусе» меряет ШИПНУТУЮ поставку,
+/// а в каталоге лежат ещё и `Spawn/h_sandbox.txt` (песочница разработчика, которую он завёл
+/// копией `h_house` для ручного теста и убирать не будет — её 11 строк `people` давали 923) и
+/// AppleDouble-двойники macOS `._*.txt`, которые вообще не файлы игры.
 fn shipped_levels(base: &Path) -> Vec<String> {
     let unpacked = base.join("Data_unpacked");
     let mut levels: Vec<String> = Vec::new();
@@ -162,6 +171,9 @@ fn population_across_every_shipped_level() {
 /// DRAWN-section bodies `populate` placed for that level, UNLESS a body's own skin/species/clip
 /// data failed to resolve (never observed on the shipped corpus, per this test's own assertion) --
 /// printed per level so a real loss would be visible, not silently averaged away.
+/// Все три счётчика сравниваются по уровню, а не только их сумма: регрессия, потерявшая всю технику
+/// и набравшая равное число людей-призраков, не пройдёт. У торговца есть рисуемая личность, и он
+/// стоит в `PreparedLevel::characters` наравне со всеми.
 #[test]
 fn rendered_population_matches_populate_across_every_shipped_level() {
     let base = game_dir();
@@ -179,6 +191,9 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
             continue;
         };
         // Обе половины сравнения должны тянуть числа из ОДНОГО потока.
+        // Живая загрузка сеет генератор часами, как движок, а `population_for` берёт известное
+        // зерно — закрепляем его же, иначе тесные зоны раздают клетки по-разному и счётчики
+        // расходятся не по существу.
         kdgame::logic::rng::pin_seed(Some(POPULATION_PROBE_SEED));
         let scene = match GameScene::load(Rc::clone(&assets), level) {
             Ok(scene) => scene,
@@ -217,6 +232,8 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
     assert_eq!(
         // 187 -> 156, разница ровно 31 -- столько тел в строках `vehicles` с ПУСТОЙ колонкой фазы
         // во всех 33 таблицах.
+        // Техника сошлась БЕЗ ОСТАТКА (187 -> 156, ровно 31 тело): ни одна машина не терялась на
+        // конкуренции за клетки.
         total_vehicles,
         156,
         "placed `Section::Vehicles` bodies across the whole shipped corpus at phase 0"
@@ -225,6 +242,23 @@ fn rendered_population_matches_populate_across_every_shipped_level() {
 
 /// A SCRIPTED spawn (`phase == -1`, the selector `spawnz(X)` uses) must never seat a body on a hex
 /// the level's own load pass already gave to somebody else.
+///
+/// The order here is the order the game will run them in: the load pass at the campaign phase
+/// first, then the `-1` selection on top of the SAME [`Occupancy`] -- which is what the original
+/// does too, since `PoL::SpawnAct` spawns into the live map rather than into a fresh one
+/// Both passes here are still
+/// `populate_into` calls, so this stays a pure `logic::spawn_runtime` property; the scripted
+/// entry point itself does not exist yet.
+///
+/// **Why it is worth a corpus sweep.** When the two passes ran against INDEPENDENT occupancy, a
+/// prior review pinned exactly 2 collisions at phase 0 -- `h_house` hex 1476
+/// (`patrol_drone_1`/`player`) and `lift` hex 1143 (`tom_1`/`tom`) -- and judged both invisible.
+/// Sweeping every phase a shipped table references (`0..=`[`MAX_SHIPPED_PHASE`]) finds a third that
+/// review missed and that is genuinely visible: `h_house`'s `specops` row (empty phase, zone
+/// `mercenaries`, quantity 4) and its `mercenaries` row (phase `2.3`, the SAME zone, quantity 4)
+/// claim the identical 4 hexes once the campaign reaches phase 2 or 3 -- both `Section::People`
+/// bodies that DO resolve and DO render. That is a real "two characters fused onto one hex" a
+/// player could see, and it is exactly the case `spawnz(specops)` will hit mid-campaign.
 #[test]
 fn a_scripted_spawn_never_lands_on_a_hex_the_load_pass_already_claimed() {
     let base = game_dir();
@@ -346,11 +380,25 @@ fn bardrinker_lazy_cell_yields_all_five_shipped_clips_the_original_tokenizer_see
 /// closed range hours `1..=12` map onto (`logic::facing::facing_degrees_from_clock_hour`, the one
 /// place that conversion lives).
 ///
-/// The range is checked UNNORMALIZED on purpose -- the original never wraps this value either
-/// (`sub_449660`'s `fmod` happens later, at the setter), and normalizing first would let the old
-/// positive readings masquerade as valid ones since the two ranges overlap mod 360.
+/// This is the corpus-level guard on the WIRING, not on the formula (`logic::facing`'s own unit
+/// tests pin the arithmetic): a spawn site that went back to open-coding `hour * 30` would emit
+/// `[30, 360]` instead and fail here on the first body of the first level, and a spawn site that
+/// forgot to convert AT ALL would emit `[1, 12]`. Every body here comes from a shipped
+/// `direction` cell — `GameScene::load` carries no incoming squad, so the "no direction data"
+/// sentinel (stored `0.0`, itself outside this range on purpose) is not among them; that branch is
+/// pinned in `logic::squad`'s own tests instead. The range is checked
+/// UNNORMALIZED on purpose -- the original never wraps this value either (`sub_449660`'s `fmod`
+/// happens later, at the setter), and normalizing first would let the old positive readings
+/// masquerade as valid ones since the two ranges overlap mod 360.
+///
+/// It also pins that the population's facings genuinely SPREAD (more than a couple of distinct
+/// 30-degree buckets across a level), which is what caught the earlier "read the raw cell as
+/// degrees" bug and would catch any future collapse to a constant.
 ///
 /// **The census is `912`/`898`**, because the difficulty rule
+/// Проверяется на каждом теле: свежепоставленное тело имеет полное здоровье; `None` бывает только у
+/// `Section::Traders` или нерезолвленного `sys_name`; точное разбиение корпуса — `912` тел, из них
+/// `898` с живым пулом HP и `14` торговцев (пересчитывать тем же прогоном, а не править руками).
 /// (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`) was wired into
 /// `populate_into`: the original scales every spawn record's `quantity` by `game.type` before
 /// seating anything, and at the shipped default (`2`, "Сложная") that is `ceil(quantity * 0.8)`.
@@ -532,6 +580,8 @@ fn h_house_places_seven_hostiles_at_phase_zero_and_nobody_a_script_owes() {
 /// `sub_54AA10` accepts an empty phase cell only for the argument `-1`, and `-1` is passed by the
 /// script entry (`sub_54B490`, vtable slot 12 = `PoL::SpawnAct`) alone; the level loader takes slot
 /// 11 (`sub_54DD60`) with the campaign-phase global.
+/// Тест идёт через настоящий [`GameScene::load`] и сверяет размещения загрузчика запись за записью,
+/// а не пересчитывает через `phase_matches` (у него свои тесты, и он согласился бы с собой).
 ///
 /// [ДАН] 94 rows across the shipped tables carry an empty `phase`, worth 117 bodies at the shipped
 /// default difficulty (118 raw, minus one on `cityhall` where `ceil(5 * 0.8) == 4`), 99 of them

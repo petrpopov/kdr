@@ -2,6 +2,8 @@
 //!
 //! That distinction is the whole point: every other test in this milestone confirms the port
 //! against OUR READING, and a misread instruction would pass all of them.
+//! The tables were taken by executing `kdgame.exe` in an x86-32 emulator
+//! (`tools/gen_gold_m8_hidden_movement.py`), not by reading the disassembly.
 //!
 //! Two functions are covered, both named as golden-table candidates by the recon report
 //!
@@ -49,6 +51,10 @@ progress\tstatic\t{x1},437,{},452\t1\tbar.tga\r\n",
 }
 
 /// `sub_475000` bit for bit, on 70 points taken by executing `0x475050..0x47506D`.
+/// The fraction is carried as an `f32` BIT PATTERN, not a decimal, because four rows exist purely
+/// to tell single precision from double (on `0x3E9F5D3E` the original answers 313, the same
+/// arithmetic in `f64` answers 312); they were found by search (`DISCRIMINATING`) — without them
+/// the table would accept a port that promoted to `f64`.
 #[test]
 fn the_progress_bar_matches_the_originals_own_arithmetic() {
     let Some(rows) = gold("hm_progress_width.tsv") else {

@@ -278,6 +278,8 @@ fn an_empty_squad_still_reaches_the_world_and_gets_nothing() {
 ///
 /// Знаковый `setl` оригинала (`[ДИЗ]` `0x526B13`) сравнивает с ОТРИЦАТЕЛЬНЫМ остатком, и бонус не
 /// достаётся никому.
+/// Это поведение оригинала (знаковый `setl` сравнивает с ОТРИЦАТЕЛЬНЫМ остатком), а не округление
+/// порта: `-500 / 6 = -83`, шестеро по -83 — это -498.
 #[test]
 fn a_penalty_reaches_the_world_negative_and_loses_its_remainder() {
     let touches = on_death(
@@ -297,6 +299,7 @@ fn a_penalty_reaches_the_world_negative_and_loses_its_remainder() {
 }
 
 /// Шипнутый баг знака, доведённый до мира настоящим путём: штраф меньше отряда становится наградой.
+/// Держится намеренно: шипнутый баг знака воспроизведён, а не исправлен.
 #[test]
 fn a_tiny_penalty_arrives_as_a_reward() {
     assert_eq!(
@@ -409,6 +412,7 @@ fn every_shipped_relation_word_reaches_the_world() {
 ///
 /// В оригинале поле `+12` в этом случае остаётся непроинициализированным (`[ДИЗ]` `0x631AB0`:
 /// конструктор пишет его только в трёх ветвях), то есть отношение ставится случайное.
+/// Неопределённое поведение портировать нельзя — порт молчит. В файлах игры такого слова нет.
 #[test]
 fn an_unknown_relation_word_touches_nothing() {
     let mut runtime =

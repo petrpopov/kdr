@@ -85,6 +85,9 @@ fn walk_until_stopped(scene: &mut GameScene) {
 /// подкоманде сразу (`debug_set_relation("player","police",…)`, [ДАН alignment.txt]), а радиус
 /// зрения торговца — 20 при конусе 120° ([ДАН people.txt]), и без этого второй маршрут ловит
 /// взглядом СВЕЖЕГО полицейского где-то дальше коридора.
+/// Враждебность ставится ВСЕЙ подкоманде сразу, а радиус зрения торговца — 20 при конусе 120°, и
+/// без этого второй маршрут ловит взглядом СВЕЖЕГО полицейского дальше коридора; спрашивается про
+/// «ТОГО ЖЕ врага», прочие полицейские не должны мешать.
 fn first_walk_interrupts(scene: &mut GameScene, extra_police: &[&str]) -> usize {
     let walker = body_by_name(scene, "street_trader");
     let enemy = body_by_name(scene, "controller");

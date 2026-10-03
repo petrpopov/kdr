@@ -6,6 +6,9 @@
 //! клик**, — лечение через гейт `use_medikit`, стрельба через `attack::resolve_pull` с нулём
 //! выстрелов (тот же вызов, что стоит на фабрике клика), а не вторыми копиями правил. Отказ в
 //! подсказке и отказ клика потому не могут разойтись.
+//! Тесты ведутся настоящими путями: `Ctrl` — `on_event(UiEvent::Key)`, клик —
+//! `debug_tactical_click`, наведение — `debug_set_cursor_body`, строки — `debug_cursor_hint_lines`
+//! (тот же вызов, что делает кадр).
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -227,6 +230,10 @@ fn a_patient_out_of_move_points_shows_the_refusal_and_the_click_refuses_the_same
 /// **стрельба: наведение на врага с `Ctrl` — имя + вероятность/дистанция.**
 ///
 /// `AttackCursorMgr::test` (`sub_561730`/`sub_56F360`) пишет имя зелёным и подсказки «шанс/AP».
+/// Порт обязан показывать цену спуска (`shot::mp_cost` — за очередь) и вероятность с дистанцией —
+/// ЧИСЛАМИ того же `attack::resolve_pull(…, 0 выстрелов, …)`, которым гейтится фабрика клика.
+/// Жребий не тратится: второй вызов подсказки обязан дать тот же ответ (петля пуль при счётчике 0
+/// не ходит, кубик не бросается).
 #[test]
 fn hovering_an_enemy_with_ctrl_shows_the_name_cost_probability_and_distance() {
     let Some(mut scene) = load("china_town", 0x0d02) else {

@@ -1,9 +1,10 @@
 //! The WIRING gate: the hidden-movement curtain really goes up when a computer
 //! side's turn begins, and really comes down when the turn returns to the player.
 //!
-//! A unit test of `FormMgr` cannot see that: it drives the manager itself. So this one drives
-//! `GpuScene::tick` — the per-frame call the running game makes — over a real level, and asserts on
-//! the state the RING left behind.
+//! `docs/06-spec-driven-porting.md` exists because five modules of this port were written, proven
+//! against golden tables and never called. A unit test of `FormMgr` cannot see that: it drives the
+//! manager itself. So this one drives `GpuScene::tick` — the per-frame call the running game makes
+//! — over a real level, and asserts on the state the RING left behind.
 //!
 //! No GPU is touched.
 
@@ -91,6 +92,8 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     // Pinned IN COMBAT first: out of combat `sub_557150`'s own branch gives the player's turn
     // straight back to the player and the ring never reaches another side at all
     // (`crate::logic::turn_ring`'s module doc).
+    // `bar` starts out of combat because the player's side has no bodies on it — a property of the
+    // map, not of this block.
     scene.debug_pin_combat_mode(Some(true));
     scene.debug_end_turn();
     frame(&mut scene);
@@ -151,6 +154,9 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
 /// The port decided `camera=follows` for all thirty activities of an enemy turn and drew the
 /// backdrop over every one of them, because nothing wrote `HMForm+0xC`. Its only writer in the
 /// original is `CameraDeviceImp` slot 3 (`sub_54F3C0`), reached from `AIUtilsDetail::EntityTake`.
+/// Deliberately asserted over the WHOLE turn, not on one frame: which body gets the first watched
+/// activity is the AI's business. The defect: the port decided `camera=follows` for all thirty
+/// activities of an enemy turn because nothing wrote `HMForm+0xC`.
 #[test]
 fn a_watched_activity_lifts_the_curtain_during_the_computer_turn() {
     let Some(mut scene) = scene() else {

@@ -105,6 +105,8 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 ///
 /// `[ДИЗ]` `sub_52AD60`: ветка `team(v4) != team(a2)` стоит ПЕРЕД всяким матчером, а гейт `mask &
 /// 0x4` входит в базу 255 (`sub_50DC20`), которую ход компьютера ставит всегда.
+/// Красным до правки: порт спрашивал move-вопрос про стрелка, и без чекбоксов выстрел оставался
+/// скрытым — камера не летела вовсе.
 #[test]
 fn a_shot_at_another_team_moves_the_camera_onto_the_target_even_without_checkboxes() {
     let Some(mut scene) = scene() else {

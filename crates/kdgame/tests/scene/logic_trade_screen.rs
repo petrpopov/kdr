@@ -5,6 +5,9 @@
 //! `logic/trade.rs`'s own `#[cfg(test)]` module already proves the arithmetic
 //! (`buying_checks_rank_then_money_and_debits_the_price` etc.) — that file is done and is not
 //! touched here.
+//! This file is the ONE layer up: the screen's own decisions (which slot table, which five masks,
+//! "does a refusal ever touch storage") against the shipped corpus, so a mutant that wires the tabs
+//! wrong or forgets a gate still gets caught.
 //!
 //! Samples: `tests/logic_slot_view.rs` (real-data skip pattern), `tests/logic_trade.rs`
 //! (`TraderTable`/`assortment` over the shipped corpus).
@@ -234,6 +237,9 @@ fn selling_an_empty_counter_yields_zero_and_leaves_the_purse_alone() {
 }
 
 // Блок C — экран торговли ОТКРЫВАЕТСЯ.
+// Всё выше проверяло арифметику и раскладку экрана, который в живой игре открыть было нечем; ниже
+// проводка, гоняемая по НАСТОЯЩЕМУ уровню через настоящие клик, путь и подход, а не по собранной
+// руками сцене: модуль, доказанный ораклом и не вызываемый игрой, проверки проходит.
 
 /// `china_town` — три торговца на одной карте, то есть единственный уровень, на котором вообще
 /// можно отличить «подошёл к ЭТОМУ» от «взял первого посаженного».
@@ -243,6 +249,8 @@ const TRADE_LEVEL: &str = "china_town";
 ///
 /// `possess_any` — потому что отряд приходит из состояния кампании, а на уровне с торговцами своих
 /// `team == "player"` тел нет вовсе (это же и в плане блока: живая проверка требует того же флага).
+/// `sandbox` — потому что вне боя очки хода маршрут не режут, и подход доходит до конца; проверка
+/// про ЦЕПОЧКУ, а не про экономику ОД.
 const TRADE_SEED: u32 = 12;
 
 fn trade_scene() -> Option<GameScene> {
@@ -259,6 +267,7 @@ fn trade_scene() -> Option<GameScene> {
     // ⚠️ Зерно закрепляется ЯВНО, а не берётся умолчанием: проверки этого файла держатся на
     // РАСКЛАДКЕ (кто стоит в пяти единицах от прилавка, дошёл ли подход ровно до его клетки), и
     // менять её вместе с общим умолчанием библиотеки нельзя.
+    // Само число значения не имеет — важно, что оно одно и то же от прогона к прогону.
     kdgame::logic::rng::pin_seed(Some(TRADE_SEED));
     let options = DebugOptions {
         possess_any: true,
@@ -312,6 +321,8 @@ fn walk_it_out(scene: &mut GameScene) -> usize {
 /// Дать скрипту доиграть — иначе гейт 5 (`sub_5C2060`) прилавок не пустит.
 ///
 /// В живой игре она пустеет за несколько кадров, поэтому здесь она прокручивается явно.
+/// Тест двигает тела `debug_advance_movement`'ом, кампанию не крутит, и очередь актов сама не
+/// пустеет: в ней с загрузки висит `inc(nturns)`.
 fn settle_script(scene: &mut GameScene) {
     for _ in 0..2000 {
         if !scene.script_leads_the_game() {
@@ -327,6 +338,8 @@ fn settle_script(scene: &mut GameScene) {
 /// партнёром оказывается тот торговец, к которому подошли, — **не первый посаженный на уровне**.
 ///
 /// **Геометрия двора.**
+/// Второе утверждение — смысл теста: раньше `trade_partner` возвращал `trader_stock.keys().next()`,
+/// и мутант, вернувший эту строчку, обязан упасть; поэтому цель — торговец ЗАВЕДОМО не первый.
 /// Двери запираются при сборке уровня (`Doors::seal_all` ≙ `sub_436100`), и `china_town` режется
 /// ими на компоненты: двор doshi вокруг гекса 4938 — 167 гексов, и ни одно из 47 ходячих тел карты
 /// не достаёт волной даже соседа samlee. Это поведение ОРИГИНАЛА, а не дефект порта: волна из-за
@@ -334,6 +347,10 @@ fn settle_script(scene: &mut GameScene) {
 /// `gf_out_of_rng` (`sub_566C20` → `sub_52CBC0`; у порта — гейт 3, `use_approach_goal` → `None`).
 /// Гексы дворов — шипнутая карта (`[ДАН]`china_town.grid`), свобода гексов и достижимость прилавка
 /// из них проверены пробой на зерне этого файла.
+/// Живой игрок сначала отпирает дверь рынка и ВХОДИТ во двор, поэтому тест повторяет геометрию:
+/// ходока телепортирует на свободный гекс двора (как сценарий `walk_to_trader.kdr` и
+/// `logic_headless_walk`). Гексы дворов — шипнутая карта; свобода гексов и достижимость прилавка
+/// проверены пробой.
 #[test]
 fn walking_up_to_a_trader_opens_the_screen_on_that_very_trader() {
     let Some(mut scene) = trade_scene() else {
@@ -529,6 +546,7 @@ fn the_hero_scroller_is_cut_to_five_units_around_the_trader() {
 }
 
 /// Закрыли экран — партнёра больше нет.
+/// Иначе следующий `Inventory` рисовал бы прилавок торговца, от которого игрок уже ушёл.
 #[test]
 fn closing_the_screen_forgets_the_partner() {
     let Some(mut scene) = trade_scene() else {
@@ -565,6 +583,9 @@ fn a_line_of_dialog_over_the_counter_keeps_the_partner_and_the_shelf() {
     // ⚠️ Не capture-фолбэк `debug_open_screen(Trade)`: он берёт ПЕРВОГО торговца с прилавком, а
     // «Some(пусто)» у toru тоже `is_some` -- на зерне этого файла первым выходит именно он ([ДАН]
     // traders.txt: все ячейки toru "1;0.5;0", вероятность 0), и тест мерил бы пустую полку.
+    // ⚠️ Не capture-фолбэк `debug_open_screen(Trade)`: он берёт ПЕРВОГО торговца с прилавком, а
+    // «Some(пусто)» у toru тоже `is_some`, и тест мерил бы пустую полку. Сам Ли — прилавок с
+    // товаром: ячейка amc4 «1;0.6;1;1-2», вероятность 1.
     let partner = traders_of(&scene)
         .into_iter()
         .find(|&index| scene.body(index).sys_name == "samlee")
@@ -605,6 +626,12 @@ fn a_line_of_dialog_over_the_counter_keeps_the_partner_and_the_shelf() {
 // а не экземпляр: `sub_513BF0`/`sub_536350` — компаратор map-ключа (тип, `sys_name`), листание
 // слотов 1/3/4 (`sub_588200`/`5883C0`/`5886C0`) ходит `lower_bound`/`upper_bound` по записям map'а,
 // `quantity` — счётчик экземпляров.
+// Строка списка — РАЗЛИЧНЫЙ товар, а не экземпляр (компаратор map-ключа, листание
+// `lower_bound`/`upper_bound`): ловит оба симптома — «стрелку надо жать много раз» (листание по
+// дубликатам) и «при покупке активный предмет перескакивает» (сжатие полки под некорректированным
+// выделением). Полка строится НАСТОЯЩИМ путём: аптечки в рюкзак, перетаскивание кликами, `sell`; у
+// `advanced_medikit`/`medic_toolkit` ячейка `0` — они не приходят в закатанном ассортименте,
+// поэтому «продали N → ОДНА строка» детерминирована при любом раскате.
 
 const WIDTH: i32 = 1280;
 const HEIGHT: i32 = 720;
@@ -767,6 +794,8 @@ fn stock_instances_of(scene: &GameScene, trader: usize, name: &str) -> usize {
 
 /// Строка списка покупки — РАЗЛИЧНЫЙ товар, а не экземпляр: полка с тремя одинаковыми аптечками (+
 /// одна другая) даёт по ОДНОЙ строке на каждое имя, хотя экземпляров ≥ 4.
+/// Прежняя экземплярная модель выдала бы по строке на каждый экземпляр — «кнопки листания надо жать
+/// много раз».
 #[test]
 fn the_buy_list_rows_are_distinct_items_not_instances() {
     let Some(mut scene) = trade_scene() else {
@@ -843,6 +872,7 @@ fn the_buy_list_rows_are_distinct_items_not_instances() {
 
 /// Один клик стрелки листания — ровно ОДИН различный товар: с удвоенного товара (2 экземпляра на
 /// полке) клик `up_buy` уводит на СОСЕДНЕЕ другое имя, а не на второй экземпляр того же.
+/// Экземплярная модель здесь краснеет: рядом с первой строкой advanced_medikit стояла бы вторая.
 #[test]
 fn one_arrow_click_flips_exactly_one_distinct_item() {
     let Some(mut scene) = trade_scene() else {
@@ -996,6 +1026,8 @@ fn dragging_backpack_to_counter_sounds_pickup_then_market() {
 /// Продажа (`sell`) звучит `sell_to_trader` → `interface/sell`, отказ покупки по деньгам —
 /// `logic_denied` → `interface/j_update` (те же cue 22/26, что у оригинала:
 /// `sub_588B00`/`sub_5888C0`).
+/// Кошелёк опустошается настоящими покупками, а не сеттером, чтобы отказ прошёл живым путём
+/// `trade_buy`.
 #[test]
 fn selling_and_a_money_refusal_sound_their_cues() {
     let Some(assets) = assets() else {

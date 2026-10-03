@@ -291,6 +291,9 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
     // Pinned regression guard, measured once against the real corpus (not merely self-consistent
     // with the independent recomputation above, which would not catch a bug shared by both -- e.g.
     // a wrong `LIGHT_DIR` sign that both this test and `ShadowPass` happened to use).
+    // Допуск мягче, чем у проверки самосогласованности выше: она ловит лишь изменение на порядок
+    // больше шума `f32`. Силуэт зависит от выбранного клипа (`Stay`-ячейка первого тела `h_house`):
+    // другой настоящий клип даёт другой настоящий силуэт, это не баг.
     assert!(
         (half_u - 0.5368).abs() < 0.01,
         "half_u drifted from its measured value: {half_u}"
@@ -320,7 +323,10 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
 }
 
 /// Every placed body of several real maps, through the real `ComplexShadow` rasterizer: nobody may
-/// panic, produce a `NaN` quad, or come out with a blank silhouette.
+/// panic, produce a `NaN` quad, or come out with a blank silhouette. Blankness is the interesting
+/// half -- a silhouette that rasterizes to nothing is exactly what a broken projection, a wrong
+/// winding rule or an empty triangle stream produces, and it would be invisible to the
+/// quad-geometry assertions the tests above make.
 #[test]
 fn every_body_on_every_sampled_map_rasterizes_a_non_empty_silhouette() {
     let (device, queue) = test_device();
@@ -511,6 +517,11 @@ fn light_basis_axes_are_not_degenerate() {
 /// Тень проецируется на землю под телом, и землю надо брать из ЖИВОГО положения тела, а не из
 /// слепка расстановки: `[ДИЗ]` `sub_43F230` каждую пересборку спрашивает высоту у ландшафта под
 /// текущей точкой владельца (`sub_40E580`), никакого слепка у тени нет.
+///
+/// Замер: подвинуть тело ВВЕРХ (как будто оно забежало по ступеням) и потребовать, чтобы плоскость
+/// его тени поднялась ровно на столько же. До правки квад оставался на высоте клетки, где тело
+/// заспавнилось, — при `LIGHT_DIR.z` это уводит тень из-под ног примерно на 1.4 единицы по
+/// горизонтали на каждую единицу подъёма, то есть визуально она исчезает.
 #[test]
 fn a_shadow_follows_the_body_that_climbed_to_another_height() {
     let (device, queue) = test_device();

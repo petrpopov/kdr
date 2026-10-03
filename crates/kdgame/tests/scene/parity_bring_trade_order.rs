@@ -19,6 +19,12 @@ use winit::keyboard::KeyCode;
 /// `strigger` с `(camfocus | wait(2))`/`addrec`/`reset`, remind-триггер на счётчике `on_start_turn`
 /// — и параллельный `samlee_notebook` (второй bring на том же получателе, с `on pre_success`),
 /// выданный тем же стартовым триггером (`inc(samlee_notebook_started)`).
+/// Объявлена В ФАЙЛЕ ПЕРЕД `samlee_notebook`: обход `on_talk` паркуется на первой незавершённой
+/// bring в ОБРАТНОМ порядке подписки, поэтому `start_task` формы Б доигрывается хвостом
+/// приостановленного обхода (`bring_resume_walk` через `settle_bring_claims`) — как в живой
+/// кампании. «Форма Б» — живая форма `samlee___1` того же файла: `task` на другом получателе +
+/// `start_task : talk(samlee)` + `on start` с репликой и `addrec`, выдана `passed(samlee___0)`
+/// после сдачи денег.
 const SAMLEE_LIVE_CAMPAIGN: &str = "\
 counter samlee___0_started;
 counter samlee_notebook_started;
@@ -227,6 +233,8 @@ fn talk_recording(scene: &mut GameScene, trader: usize, budget: usize) -> Vec<Ev
 /// Сценарий выдачи «формой Б» на живой структуре. Возвращает ленты РАЗГОВОРА-ВЫДАЧИ и СЛЕДУЮЩЕГО
 /// разговора: у выдачи реплика `on start` обязана играть ДО всякого прилавка, прилавок — только
 /// следующим кликом (у торговца очередь из хвоста обхода держит гейт `sub_5C2060` этого же клика).
+/// Сценарий: выдача samlee___0 → сдача 500 кредитов (квест закрыт, `passed(samlee___0)` включил
+/// follow_up) → разговор-выдача follow_up.
 fn form_b_handout_scenario() -> Option<(Vec<Event>, Vec<Event>)> {
     let mut scene = level(SAMLEE_LIVE_CAMPAIGN)?;
     let Some(trader) = scene

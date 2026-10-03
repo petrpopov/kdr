@@ -375,6 +375,10 @@ fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
 
     // ...and an INDEPENDENT anchor for what "the crouch block" means: the `Sit`/`class`/`Walk` cell
     // of this body's own `species/*.txt`, read straight off the shipped file.
+    // Without this independent anchor the assertion above only says `crouch_walk_speed` agrees with
+    // the pools it was measured from — both would move together if the loader read the wrong stance
+    // block (verified by mutation: pointing the crouch resolver at `Stance::SimpleStand` leaves
+    // that assertion passing).
     let assets = Assets::new(game_dir());
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let person = people
@@ -504,6 +508,10 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
 /// `start_move_to_cursor` refuses to route a body it has no speed for. That is a tactical veto the
 /// original does not have (movement while crouched is ungated, recon note `0x527930`) and it
 /// contradicts this port's own stated rule that a blank `Sit` block is a RENDER fallback only.
+/// Deliberately driven from `first_without_a_crouch_walk_clip`, the set every other test here skips
+/// (`redhot` places 11 of the 31 such bodies); the test FAILS rather than skips if none is found,
+/// so a data/loader change that empties the set is reported instead of silently disarming the
+/// assertion.
 #[test]
 fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
     let level = "redhot";
@@ -631,6 +639,9 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
 /// The review's blocking finding: the `sub_527F40` gate the three button handlers run sits in FRONT
 /// of both field writes (`je ret` jumps over `sub_545F70` AND `sub_545FC0` -- disassembled, recon
 /// note `0x573240`), so a body that cannot afford `mps_for_pose_change` has NOTHING applied to it.
+/// The port used to apply the gait half of a refused click, which walked a running body that was
+/// refused the crouch and put a crouched body into the crouch+run combination the port's own docs
+/// call unreachable.
 #[test]
 fn a_gated_posture_button_writes_neither_field() {
     let level = "h_house";
@@ -741,6 +752,10 @@ fn a_gated_posture_button_writes_neither_field() {
     // ---- the `je ret` half: "sit" on an already crouching body returns before `sub_545F70`, so it
     // writes NOTHING, not even the gait -- unlike the other two handlers, whose head test is `jne
     // skip_gate`.
+    // **Mutation-tested and NOT killed, deliberately reported as such:** through the three buttons
+    // alone a crouching body is always already walking, so falling through to the writes gives the
+    // identical state; the distinction is observable only via the `set_stance`/`set_gait` seams. It
+    // is reproduced because the disassembly says so, not because anything reachable depends on it.
     scene.debug_set_current_mp(index, 100);
     scene.switch_to_sit(index);
     assert_eq!(placement(&scene, index).stance, Stance::Crouch);
@@ -936,6 +951,9 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
 
 /// Requirement 8: the highlighted move range SHRINKS the moment a body crouches -- both the budget
 /// in hexes and the drawn `front` border layer, which is the thing a player actually sees.
+/// The border half pins `GameScene::set_stance`'s cache drop: `AnchoredOverlay` is keyed on the
+/// anchor HEX alone, not the budget, so without an explicit invalidation the border would keep its
+/// standing width until the body moved.
 #[test]
 fn crouching_shrinks_the_highlighted_move_range() {
     let level = "h_house";

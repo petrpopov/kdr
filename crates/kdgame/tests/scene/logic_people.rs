@@ -452,6 +452,8 @@ fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
 }
 
 // Gate 4: `description` resolves to a `str_res.txt` key.
+// Both tables ship it empty/`-` everywhere (measured), so this is a corpus-truth assertion as much
+// as a cross-reference check: a reader that starts inventing descriptions would show up here.
 
 #[test]
 fn no_shipped_people_or_tech_row_actually_authors_a_description() {

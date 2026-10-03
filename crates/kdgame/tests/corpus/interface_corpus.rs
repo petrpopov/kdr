@@ -508,9 +508,10 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
 /// Звуковые колонки виджетов — корпус-гейт проводки
 /// `button_sound_*`/`static_sound_click` в хотспоты меню.
 ///
-/// Каждое непустое имя обязано быть `effect`-блоком шипнутого `interface.seng` — так кнопка зовёт
-/// звук по имени блока (`sub_48AF60` → `sub_4BD680`), и опечатка в листе осталась бы навсегда
-/// неслышной, если бы этот тест её не ловил.
+/// Все числа — измерения по 43 листам `kdr_scripts/Scripts/interface` (половина `datavz`
+/// звуковых колонок не несёт). Каждое непустое имя обязано быть `effect`-блоком шипнутого
+/// `interface.seng` — так кнопка зовёт звук по имени блока (`sub_48AF60` → `sub_4BD680`),
+/// и опечатка в листе осталась бы навсегда неслышной, если бы этот тест её не ловил.
 #[test]
 fn widget_sound_columns_come_out_at_their_shipped_counts() {
     let Some(survey) = survey() else {
@@ -932,6 +933,10 @@ fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
 }
 
 /// Экран героя на ШИПНУТОМ `InventoryScreen.txt` ≙ блок виджета `move` в `sub_46D580`.
+///
+/// Вне боя лист персонажа прячет только ТЕКУЩИЕ очки действия (`---/%0.3d` << max), в бою пишет
+/// оба (`%0.3d/%0.3d`). ⚠️ С монитором бойца это НЕ совпадает — там вне боя маскируются оба — и
+/// расхождение воспроизводится как есть.
 #[test]
 fn the_shipped_hero_screen_masks_only_the_current_movepoints_out_of_combat() {
     use kdgame::level::scene::set_hero_move;

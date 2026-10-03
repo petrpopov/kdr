@@ -94,6 +94,8 @@ fn pair(scene: &GameScene, target_sys: &str) -> Option<(usize, usize)> {
 ///
 /// `[ДАН]` в живой кампании `on_talk` встречается 125 раз, и вход в каждый шипнутый квест с задачей
 /// `dead(X)` — через него.
+/// Раньше эмитента сигнала в порту не было: клик по NPC проваливался в объектную ветку. `on_talk`
+/// встречается в живой кампании 125 раз.
 #[test]
 fn walking_up_to_an_npc_raises_on_talk_with_the_targets_name() {
     let Some(mut scene) = level(
@@ -193,6 +195,9 @@ fn clicking_the_selected_body_itself_does_nothing() {
 
 /// **`TradeScreen` не открывается, пока очередь скриптовых актов не пуста** — шаг 2 `sub_572110`,
 /// гейт `sub_5C2060()`.
+/// Тест ставит триггер, вешающий на разговор с торговцем долгую цепочку (`wait(5)`), и проверяет: в
+/// этот клик прилавка нет. Это поведение ОРИГИНАЛА: «поговорить» и «торговать» — одно действие,
+/// торговля идёт ПОСЛЕ всех `on_talk`-триггеров.
 #[test]
 fn a_trader_with_a_script_line_does_not_open_the_counter_in_that_click() {
     let Some(mut scene) = level("china_town", "strigger e3 = on_talk(doshi) : wait(5).\n") else {
@@ -375,6 +380,8 @@ fn a_passer_by_the_script_says_nothing_about_answers_with_a_typical_line() {
 
 /// И обратное: **если скрипт заговорил, болтовни нет**. Условие 3 `sub_5D04B0` — «очередь актов
 /// пуста»; триггер, поставивший акт, её занял.
+/// Тест ставит на того же прохожего свой `on_talk`-триггер с долгой цепочкой и проверяет, что
+/// показана СЮЖЕТНАЯ реплика, а не типовая.
 #[test]
 fn a_script_line_silences_the_chatter() {
     let Some(mut scene) = level(

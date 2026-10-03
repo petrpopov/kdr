@@ -443,6 +443,9 @@ fn a_partial_merge_changes_both_stacks_and_reports_not_consumed() {
 /// `[ДИЗ sub_485680]` кладёт дроп в сетку ПОД МЫШЬЮ
 /// (`sub_5B26F0` берёт стратегию `[grid+80]`) при любом grab; grab задаёт ЯЧЕЙКУ в этой сетке
 /// (`0x485708..0x485740` + `sub_485EE0`).
+/// Здесь: одна широкая сетка, мышь в (0,0); grab (2,0) даёт ячейку (0,0), grab (12,0) — угол (-1,0)
+/// вне сетки, спираль возвращает ближайшую свободную (0,0); группа и слот одни и те же. Дроп
+/// кладётся в сетку ПОД МЫШЬЮ при любом grab; grab задаёт лишь ЯЧЕЙКУ в ней.
 #[test]
 fn the_drop_target_is_the_items_corner_not_the_raw_cursor() {
     const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
@@ -519,6 +522,10 @@ S_WIDE\t510\t0\t4\t4\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
 /// `Source` при сбросе -- `Ground` ровно когда предмет ВЗЯТ из группы со `SlotId == 6` (земля), и
 /// `Held` иначе; курсор при сбросе никогда не пуст, так что вся проверка `sub_527F80`'s own
 /// `from_not_ground` сводится к сравнению `SlotId`.
+/// `Source` при сбросе — `Ground` ровно когда предмет ВЗЯТ из группы со `SlotId == 6` (земля),
+/// иначе `Held`; курсор при сбросе никогда не пуст, поэтому проверка `from_not_ground` сводится к
+/// сравнению `SlotId`. Видно по цене: та же граната (вес `5.0`) стоит на карман `0` очков, если
+/// взята НЕ с земли, и добавляет вес, если взята С неё.
 #[test]
 fn the_source_reflects_where_the_item_was_taken_from_not_where_it_lands() {
     const FIXTURE: &[u8] = b"\xed\xe0\xe7\xe2\xe0\xed\xe8\xe5 \xf1\xeb\xee\xf2\xe0\tx\ty\twidth\theight\tone_item\tleft_align\tunlimited\tselected_image\tsi_x\tsi_y\texpansion_mode\talways_busy\tregion0\tregion2\tregion3\r\n\
@@ -598,6 +605,8 @@ S_KNEE\t100\t0\t1\t1\t0\t1\t0\t\t0\t0\t\t0\t\t\t\r\n";
 /// Промах мимо кликнутой клетки — не отказ: «не влез
 /// в кликнутую клетку» ещё не значит «отказ, даже если место в группе есть»: тело
 /// `sub_486600` -- СПИРАЛЬНЫЙ поиск свободного прямоугольника вокруг желаемой ячейки.
+/// Клик в `(1, 0)` сетки `2×1` предметом `2×1` кладёт его на ближайшее свободное `(0, 0)`; предмет,
+/// не влезающий ВОВСЕ (`3×1` в `2×1`), отказывает — и это единственный отказ свободной цели.
 #[test]
 fn a_footprint_that_misses_the_clicked_cell_lands_at_the_nearest_free_spot_or_refuses() {
     let table = table();
@@ -1003,6 +1012,7 @@ fn hands_load_of_a_different_cartridge_swaps_the_magazines_through_the_cursor() 
 /// Другой патрон, стопка БОЛЬШЕ ёмкости: отказ отдельным исходом (`sub_5B1890` отвечает 0, предмет
 /// остаётся на курсоре). Квирк оригинала: `sub_5B1300` дебетирует ОД ДО `sub_5B1890`, поэтому на
 /// ЭТОТ отказ очки всё равно уходят — порт возвращает их в `mp_spent` и при отказе.
+/// Живой баг «оружее заряжено» при пустом журнале сидел в том, что отказ маскировался под успех.
 #[test]
 fn hands_load_refuses_an_oversized_clip_of_a_different_cartridge() {
     let mut tables = ItemTables::default();

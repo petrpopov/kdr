@@ -3,6 +3,10 @@
 //!
 //! The measurement below deliberately does NOT compute its expected numbers by calling
 //! `resolve_exit` itself (that would just check the function against its own answer).
+//! Instead it reads `LevelEntry::exits` directly and reuses `arrival` (a separate, unit-tested
+//! primitive) the way a human auditing `levels.txt` would, and only THEN cross-checks
+//! `resolve_exit` against that independent classification: checking `resolve_exit` against its own
+//! answer would prove nothing.
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
@@ -14,6 +18,8 @@ use std::rc::Rc;
 
 /// The stem of every shipped `.mllev`, i.e. every map name a `resolve_exit` `is_shipped` predicate
 /// should accept. Read straight off the `Maps` directory, independently of `LevelTable`.
+/// Через `shipped_corpus`: иначе к 32 шипнутым картам добавятся `h_sandbox.mllev` и
+/// AppleDouble-двойники, и золотое «31 играбельная строка» перестанет мерить ПОСТАВКУ.
 fn shipped_map_names() -> Vec<String> {
     let maps = game_dir().join("Data_unpacked/kdr_maps/Maps");
     shipped_corpus::shipped_stems(&maps, "mllev")

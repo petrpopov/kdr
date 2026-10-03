@@ -86,6 +86,8 @@ fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_he
     kdgame::logic::rng::pin_seed(Some(4242));
     // Снимок по умолчанию, а не пользовательский конфиг: `game.anispeed` = 1.5, как на машине без
     // сохранённых настроек.
+    // Снимок по умолчанию, а не пользовательский конфиг (`game.anispeed` = 1.5); `-possess-any`,
+    // без `-sandbox`: боевой режим как в живой игре, ОД списываются.
     let options = DebugOptions {
         possess_any: true,
         ..DebugOptions::default()

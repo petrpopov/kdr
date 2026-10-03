@@ -88,6 +88,9 @@ fn through_a_solid_wall_column(
 
 /// Plus a same-loop timing measurement of one [`pick::pick_ray_world`] call and, separately, the
 /// cost of building the trace itself.
+/// `hex_changed` is a BROADER metric than the original-methodology count: the real trace also
+/// resolves clicks against clutter/uneven ground the height field never modelled, so `hex_changed
+/// >= through_wall` on every sampled level.
 #[test]
 fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -188,6 +191,9 @@ fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
 
 /// (баг 18, карта lift): вертикальный луч над КАЖДЫМ ходовым гексом верхнего города обязан отвечать
 /// ЭТОТ ЖЕ гекс.
+/// Раньше луч, встретив горизонтальную конструкцию над улицей (мост/этаж, z≈5.9 над полом),
+/// резолвился в чужой гекс — клики по земле lift умирали. Фикс — проскок «летящих» горизонтальных
+/// попаданий в [`pick::geometry_hit`]; контроль на china_town даёт точные гексы и после фикса.
 #[test]
 fn a_vertical_ray_over_every_walkable_hex_of_lift_resolves_to_that_hex() {
     let Some(assets) = assets() else { return };

@@ -714,6 +714,9 @@ fn folds_to_lightmap_pair_is_true_for_the_dominant_two_stage_pattern() {
 #[test]
 fn folds_to_lightmap_pair_is_false_for_a_reflection_stage_in_between() {
     // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap.
+    // Base -> reflection -> lightmap: при сборке без стадии reflection строка сворачивалась в
+    // свёрнутую пару и отражение молча не рисовалось; теперь стадия reflection рисуется
+    // по-настоящему, поэтому сворачиваться НЕ должно: свёртка снова пропустила бы её.
     let file = parse(
         "refl {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );
@@ -757,6 +760,8 @@ fn folds_to_lightmap_pair_is_false_when_the_base_stage_carries_tcgen_reflection(
     // was a fact about the shipped corpus (a real reflection-then-lightmap material always has a
     // THIRD stage in between, so it never looks like this exact two-stage shape), not a fact this
     // predicate enforced.
+    // Zero shipped occurrences of this exact two-stage shape, but nothing structurally prevented
+    // it: had it existed, folding would silently drop the reflection layer.
     let file = parse(
         "hypothetical {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );

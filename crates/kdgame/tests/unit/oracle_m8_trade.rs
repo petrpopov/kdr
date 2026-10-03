@@ -199,6 +199,7 @@ fn the_factor_grids_are_the_shipped_ones() {
     };
     let buy = distinct("trade_buy_factor.tsv");
     let sell = distinct("trade_sell_factor.tsv");
+    // 21 различное поле 1 и 10 различных полей 2 — посчитано по шипнутому traders.txt.
     // Разведка обещала девять значений поля 1; в файле их 21.
     assert_eq!(buy.len(), 21, "различных множителей покупки");
     assert_eq!(sell.len(), 10, "различных множителей продажи");

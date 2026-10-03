@@ -332,6 +332,7 @@ fn firearms_are_offered_to_the_grid_before_grenades() {
 //
 // Сетка везде `S_MEM` -- `3×1`, `left_align = 1` (обычный first-fit слева направо), стратегия `9`
 // (`Group::Backpack`).
+// Ожидаемые ячейки посчитаны РУКАМИ по этой геометрии, а не снятием с проверяемого кода.
 
 const MEM_BINDINGS: &[(&str, u8, Option<Decorator>)] = &[("S_MEM", 9, None)];
 
@@ -652,6 +653,8 @@ fn amc4_icon_path_uses_item_shader_not_item_model() {
 
 /// Every shipped item's `icon_path` resolves through [`Assets`] except exactly one --
 /// `armors::base`, whose `item_shader` (`inventory.base`) names a `.tga` the overlay never shipped.
+/// Pinned as an explicit exception list so a regression back to `item_model` (which resolves for
+/// only 45 of the 182 shipped items) fails LOUD rather than merely losing icons.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_shipped_item_icon_resolves_through_assets_except_armors_base() {

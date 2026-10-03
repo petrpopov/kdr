@@ -94,6 +94,8 @@ fn the_pixel_to_cell_matches_the_original_row_for_row() {
 }
 
 /// ⚠️ ГЛАВНОЕ, ради чего снималась таблица: деление ЗНАКОВОЕ и усекается К НУЛЮ.
+/// Сетка обязана содержать строки, где знаковое усечение к нулю отличается от округления вниз,
+/// иначе первый тест прошёл бы и на порте с `div_euclid`.
 #[test]
 fn the_pixel_grid_really_separates_truncation_from_flooring() {
     let rows = gold("grid_pixel_to_cell.tsv");
@@ -282,6 +284,8 @@ fn the_fill_grid_contains_the_degenerate_the_inverted_and_the_overflowing() {
 }
 
 /// `sub_4860E0` (`0x4860E0`): раскладка полей и пиксельный регион.
+/// Строки с ОТРИЦАТЕЛЬНЫМ размером сюда не попадают — это известное расхождение, оно проверяется
+/// отдельным тестом ниже.
 #[test]
 fn the_constructor_region_matches_the_original_row_for_row() {
     let rows = gold("grid_ctor_region.tsv");
@@ -360,6 +364,10 @@ fn the_constructor_grid_is_the_shipped_one_plus_the_degenerate() {
 }
 
 /// ⚠️ РАСХОЖДЕНИЕ ПОРТА, зафиксированное таблицей, а не починенное здесь.
+/// Оригинал кладёт размер в поля КАК ЕСТЬ: `Grid::new(100, 100, -3, 5)` даёт у него правый край
+/// `70`, левее левого; порт зажимает размер нулём (`width.max(0)`) и отдаёт `100`. На шипнутых
+/// данных отрицательных размеров нет (`atoi` пустой ячейки — `0`), поэтому в игре разница не видна;
+/// приводить ли порт к букве оригинала — решать не оракулу.
 #[test]
 fn a_negative_size_is_a_known_divergence_recorded_by_the_table() {
     let rows = gold("grid_ctor_region.tsv");

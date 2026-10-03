@@ -36,6 +36,8 @@ use kdgame::logic::unit_inv::UnitInv;
 
 /// Шипнутый `Scripts/pol/unit_inv.txt` в той части, которая нужна этому файлу; остальные
 /// поля заполнены нулями, потому что ни одна проверяемая здесь функция их не читает.
+/// Литерал, а не [`kdgame::logic::unit_inv::load`], намеренно: тест обязан быть жёстким гейтом, а
+/// не молча пропускаться, когда тома с игрой нет.
 fn unit_inv(factor1: f32, factor2: f32, factor3: f32, run: f32, crouch: f32) -> UnitInv {
     UnitInv {
         hex_cost_factor1: factor1,
@@ -114,6 +116,8 @@ fn the_hex_price_matches_the_original_exactly() {
 
 /// Сетка обязана накрывать и зажим, и оба множителя, и набор констант, на котором порядок
 /// «присед ПЕРВЫМ» отличим от «бег ПЕРВЫМ».
+/// Без этого предыдущий тест зелен и на порте с переставленным порядком: на шипнутом
+/// `hex_cost_crouch_factor = 2.0` умножение точно, и оба порядка совпадают бит-в-бит.
 #[test]
 fn the_hex_price_grid_makes_the_crouch_run_order_observable() {
     let rows = gold("mp_per_hex.tsv");
@@ -131,6 +135,7 @@ fn the_hex_price_grid_makes_the_crouch_run_order_observable() {
     );
 
     // Набор с приседом НЕ степенью двойки: только на нём порядок вообще может быть наблюдаем.
+    // На шипнутом `2.0` умножение точно, и оба порядка совпадают бит-в-бит ДЛЯ ЛЮБЫХ входов.
     let probe_crouch = f32_from_hex("402b2178");
     let observable: Vec<&Vec<String>> = rows
         .iter()
@@ -251,6 +256,10 @@ fn the_max_weight_matches_the_original_bit_for_bit() {
 ///
 /// `sub_516B20` читает `[obj+0x54] + [obj+0x2C]` — те же два слагаемых, что и `sub_5165F0`, у
 /// которого порт второе слагаемое уже принимал (`turn_start_mp(strength, strength_bonus, …)`).
+/// `max_weight` принимала ОДНО число, поэтому тело с бонусом силы получало заниженный предел
+/// переноски и **ложный перегруз**, а перегруженное тело не двигается вовсе. Ни один тест по
+/// дизассемблеру этого не видел — расхождение поймало ИСПОЛНЕНИЕ байтов оригинала; теперь тест
+/// падает, если бонус снова уронят.
 #[test]
 fn the_carry_limit_folds_in_the_strength_bonus_exactly_as_the_original_does() {
     let rows = gold("max_weight.tsv");
@@ -479,6 +488,9 @@ fn the_route_grid_covers_both_sides_of_the_shortfall_switch() {
 // -- sub_527830: цена разворота --------------------------------------------------------
 
 /// Разобрать `turn_cost.tsv`: `turn_angle_for_1mp`, порог, курс, цель, цена.
+/// Таблица передаётся аргументом, а не читается здесь: `tools/portmap_gen.py` считает функцию
+/// сверенной с БАЙТАМИ оригинала по тому, что вызов `gold(` и имя порта стоят в ОДНОМ теле —
+/// спрятав чтение в помощник, мы отняли бы у себя отметку `verified: gold`.
 fn turn_rows(raw: Vec<Vec<String>>) -> Vec<(f32, u32, f32, f32, i32)> {
     raw.iter()
         .map(|row| {
@@ -534,6 +546,8 @@ fn the_turn_price_matches_the_original_bit_for_bit() {
 /// Сетка обязана накрывать всё, ради чего в `sub_527830` вообще есть инструкции: `fmod`
 /// (углы за пределом одного оборота), сгиб через π (обе стороны), `ceil` (соседние ULP вокруг
 /// ровно одного шага порога) и нулевую цену.
+/// Без этой проверки таблица могла бы оказаться вырожденной, и дифф-тест выше был бы зелен на
+/// порте, у которого нет ни `fmod`, ни сгиба (та же ловушка, что поймала `hit_zone_of_roll`).
 #[test]
 fn the_turn_grid_exercises_fmod_the_fold_and_the_ceiling() {
     let rows: Vec<_> = turn_rows(gold("turn_cost.tsv"))
@@ -585,6 +599,11 @@ fn the_turn_grid_exercises_fmod_the_fold_and_the_ceiling() {
 }
 
 /// ⚠️ РАСХОЖДЕНИЕ, ЗАПИСАННОЕ, А НЕ ЗАМАСКИРОВАННОЕ: `turn_angle_for_1mp = 0`.
+/// У оригинала нет проверки порога: `divss` делит на ноль, `ceil` пропускает `inf`/`NaN`, и
+/// `cvttss2si` отдаёт `0x80000000` ([`i32::MIN`]) на КАЖДОМ входе. Порт возвращает `0` (ранний
+/// выход по `threshold <= 0.0`): в Rust `as u32` из `f32` насыщает, а не отдаёт битовый узор x86.
+/// Достижимости нет — шипнутый `unit_inv.txt` кладёт `90.0` — но точка зафиксирована исполнением,
+/// чтобы «порт возвращает ноль» не приняли за поведение оригинала.
 #[test]
 fn the_zero_threshold_is_the_ports_single_knowing_divergence() {
     let rows: Vec<_> = turn_rows(gold("turn_cost.tsv"))

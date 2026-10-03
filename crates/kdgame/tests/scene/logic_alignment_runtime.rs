@@ -377,6 +377,10 @@ fn the_sewer_build_forgives_the_grudge_and_mottis_mercenary_guard_is_no_enemy() 
 /// [`campaign::Campaign::apply_saved_enemy_detector`]) возвращает кусок `logic_enemy_detector`
 /// поверх стёрки — как `sub_5744A0` (Load) у оригинала, который идёт ПОСЛЕ построения и побеждает
 /// его.
+/// Порядок порта: куски ДО построения ([`saves::apply`]), а построение уровня — событие 4 спавнера,
+/// стирающее контейнеры; хвост лоада возвращает кусок `logic_enemy_detector` поверх стёрки, как
+/// `Load` оригинала (идёт ПОСЛЕ построения и побеждает его). Обида засеивается напрямую:
+/// фракционные убийства теперь пишут статическую таблицу, а этот кусок наполняет только сейв.
 #[test]
 fn a_full_level_load_from_a_save_keeps_the_grudges() {
     let base = game_dir();
@@ -468,6 +472,8 @@ fn the_command_assault_stream_turns_enemy_through_the_syndicate_act() {
     );
 
     // (2) Акт провальной ветки — дословно syndicate_6 failure.
+    // Context-триггер вооружается на РЕБРЕ входа в карту (установка кампании ПОСЛЕ загрузки
+    // опоздала бы — проверено прогоном), поэтому сброс и установка идут ДО загрузки.
     drop(scene);
     runtime::reset();
     runtime::install(PolRuntime::from_sources(vec![(

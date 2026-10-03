@@ -6,6 +6,14 @@
 //! Shares the corpus-discovery approach with `tests/model_skel.rs` (case-insensitive `*.SKEL`
 //! walk, split across `datavz/Animations/Anims` + `kdr_animations/Animations/anims`) rather than
 //! duplicating a second copy of that walk's edge cases.
+//!
+//! Duration is checked as `>= 0.0`, not `> 0.0`: 28 of the 2461 shipped files (e.g.
+//! `items/Bone.SKEL`, `vehicles/train_stay_01.SKEL`) carry exactly one rotation key and one
+//! position key per track, all timestamped `0.0` — genuinely static single-pose "clips" (idle
+//! props, parked vehicles), not truncated or corrupt data. `Clip::duration` reports `0.0` for
+//! these, which is correct, not a bug to work around. The sweep below pins that count at exactly
+//! `28`, not just `>= 0`, so a regression that made *more* clips report zero duration (e.g. a
+//! `track_max_time` that stopped reading one of the two key arrays) wouldn't quietly slip by.
 
 use crate::common::data_unpacked_dir;
 use kdgame::model::pose::Clip;

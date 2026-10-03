@@ -107,7 +107,10 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
         .filter(|body| body.section == Section::People)
         .count();
     // `Section::Vehicles` bodies render too, through the `tech.txt` -> `vehicle name`
-    // -> `species/vehicle.txt` join (`logic::people`'s module doc).
+    // -> `species/vehicle.txt` join (`logic::people`'s module doc). At phase 0 h_house seats 2 of
+    // them (`patrol_drone`, `ceil(2 * 0.8) == 2`); the other three -- `patrol_drone_1` and the two
+    // `armored_vechicle` -- sit on empty-phase rows only `spawnz` may place. The count is asserted
+    // separately so a regression that silently drops tech again cannot hide inside the total.
     let expected_vehicle_bodies = all_placed
         .iter()
         .filter(|body| body.section == Section::Vehicles)
@@ -157,6 +160,15 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
 /// (`level::scene::load_population`, which the squad landing draws from as well) makes the loser
 /// report `NoSpace` and not appear, per the task's own "a body that no longer fits does not appear
 /// at all" rule.
+///
+/// **The two entries no longer even meet at load**: `specops` sits on an
+/// EMPTY-phase row, which only `spawnz` may place, so a phase-2 load seats `mercenaries` into a
+/// free zone. The collision returns the moment `PoL::SpawnAct` spawns `specops` onto the live map,
+/// and it is the same `Occupancy` that has to answer for it then -- which is why this gate stays.
+///
+/// Measured roster at phase 2: **18** `Section::People` bodies (`bartolomiu`, five `controller*`,
+/// four `mercenaries`, seven civilians) plus **2** `Section::Vehicles` (`patrol_drone`,
+/// `ceil(2 * 0.8)`). It was 30 while the loader also ran the empty-phase pass.
 #[test]
 fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -309,6 +321,8 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
 /// (what a per-BODY-not-per-kind design would have built: one texture/bind-group/pipeline-slot per
 /// body per piece) vs. "actual" (what this port really builds: one per KIND per piece, shared by
 /// every body of that kind).
+/// Измерено на `prison`, а не на `h_house`: `character_kinds` считает и PROP-меши, поэтому нужен
+/// уровень с достаточным числом повторяющихся тел; у `h_house` в фазе 0 17 тел на 18 видов.
 #[test]
 fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -357,6 +371,13 @@ fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
 /// The measurement the whole placement rests on: **every** prop a `weapons.txt`
 /// `hold_model` names is a ONE-BONE mesh whose bone is `Bip01 R Hand` -- the same bone `sub_444CB0`
 /// hardcodes as the attachment point -- with a single, full-weight influence per vertex.
+///
+/// That is what makes `SkinMesh::rest_positions` the right unposed geometry for a prop: the
+/// vertices are already authored in the wielder's hand-bone space, so `objWorld ∘ boneMatrix`
+/// applied to them is the entire chain, with no prop skeleton to pose and no bind pose to invert.
+/// Measured over the shipped tree (all 49 distinct `hold_model` cells, resolved through the overlay
+/// index): 49/49 parse, 49/49 one bone, 49/49 that bone. A shipped file that broke any of those
+/// would change the shape of the feature, not just its numbers -- hence a test, not a comment.
 #[test]
 fn every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh() {
     let assets = Assets::new(game_dir());
@@ -505,6 +526,13 @@ fn a_placed_tech_body_draws_the_model_its_species_row_names() {
 /// A shipped level actually arms its population: bodies carry a resolved `held_kind`, and those
 /// props are DEDUPLICATED into far fewer kinds than there are armed bodies -- the "49 models for
 /// 434 bodies" budget, in miniature, on a level that can be checked without loading all 31.
+///
+/// The dedup half is the load-bearing assertion: nothing else in this suite would notice a
+/// regression that gave every armed body its own copy of the same weapon mesh and texture.
+///
+/// [`DEDUP_LEVEL`] rather than `h_house` for the same reason as
+/// [`a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings`]: at phase 0 `h_house`
+/// arms 6 bodies, too few for either half to mean anything.
 #[test]
 fn a_shipped_level_arms_its_population_from_deduplicated_prop_kinds() {
     let assets = Rc::new(Assets::new(game_dir()));

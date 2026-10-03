@@ -176,6 +176,8 @@ fn the_level_table_and_start_level_read_from_the_shipped_scripts() {
     let mut table = LevelTable::load(&assets).expect("levels.txt must parse");
     // Песочница разработчика (`h_sandbox`) добавляет в живой `Scripts/levels.txt` 59-ю строку и в
     // `Maps/` 33-й `.mllev`; там же временами заводятся AppleDouble-двойники macOS.
+    // Оба числа (58/32) меряют ШИПНУТУЮ поставку, поэтому и таблица, и каталог проходят через
+    // `shipped_corpus` — не наоборот.
     shipped_corpus::retain_shipped_levels(&mut table);
     // 58 rows for 32 shipped maps: the surplus are Power of Law: Missions levels with no `.mllev`.
     assert_eq!(table.levels.len(), 58);

@@ -1,12 +1,24 @@
 //! Торговца МОЖНО ранить и убить — Ctrl-огонь и гранаты.
+//! Симптом владельца: Ctrl-клик по торговцу (`toru`/`samlee`/`doshi`, секция `traders` в
+//! `china_town.txt`) даёт прицельный курсор, но выстрел не делается вовсе — ни разворота, ни
+//! анимации, ни расхода патронов; граната рядом ломает деревянное, но торговцу урона не приносит.
 //!
 //! Диагноз: тела секции `traders` строились с `health: None` («пула нет»), и ВСЕ три
 //! пути урона молча отказывали на одном и том же вопросе:
 //!
+//! Причины: `GameScene::fire_between` (`let Some(health) = target_body.health else { return false
+//! }`, гейт фабрики выстрела) отказывает ДО очереди активности, поэтому ни анимации, ни расхода;
+//! `apply_bullet_arrival` (прилёт пули) и `detonate_grenade` (фильтр жертв
+//! `placement.health.is_some()`) тоже требуют здоровья.
 //! В оригинале смерть торговца — штатная операция: у движка есть `TraderDeathStrategy`
 //! (`sub_5823E0`, фабрика `sub_5806C0`, код вида 1), и квесты требуют убивать торговцев
 //! (`_syndicate.act`: `task : dead(motty) dead(dinara)`; `_samlee.act`: `samlee___5a_kill =
 //! on_kill(toru)`).
+//! HP торговца движок ниоткуда не читает (в `traders.txt` колонки здоровья нет, в `people.txt`
+//! торговцев нет, контекст торговца — `TraderContext`, 0x44 байта без блока характеристик):
+//! значение пула назначено решением порта, см. `TRADER_HEALTH`. Карта — `china_town`, единственная
+//! расстановка с секцией `traders`. Тесты идут теми же дверями, что и игра: клик-огонь через
+//! `debug_fire_at_cursor`, граната через `debug_throw_between` (та же, что клавиша `V` и ИИ).
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -254,6 +266,8 @@ fn a_grenade_beside_the_trader_hurts_him_and_breaks_wood() {
 /// `on_kill(toru)` в `_samlee.act` и `dead(motty)` в `_syndicate.act` существуют только потому, что
 /// смерть торговца — штатное событие: стратегия `TraderDeathStrategy` (`sub_5823E0`) снимает тело с
 /// карты без трупа.
+/// `on_kill(toru)` и `dead(motty)` существуют только потому, что смерть торговца — штатное событие.
+/// Ожидаемая строка собирается из шипнутого `str_res.txt` тем же `format1`, что и в сцене.
 #[test]
 fn a_traders_death_is_real_and_reaches_the_message_feed() {
     let Some(mut scene) = load() else {

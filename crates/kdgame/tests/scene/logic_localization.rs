@@ -2,6 +2,9 @@
 //!
 //! Every number below was counted straight off the shipped bytes with an independent script, not
 //! read back out of this port.
+//! Two of these files (`Scripts/pol/locale.txt`, `locale2.txt`) are the only shipped tables that
+//! exercise the engine's "a bare LF is DATA" rule; synthetic fixtures could not catch it, since
+//! `Scripts/Logic/` has no such record.
 
 use crate::common::game_dir;
 use kdgame::logic::credits::Credits;
@@ -427,9 +430,15 @@ fn hotline_is_a_control_by_context_matrix() {
 
 /// `Scripts/interface/*.txt`'s `tip` column is a `str_res` key in 46 of its 74 shipped values and
 /// literal Cyrillic in the other 28 (all in `MapEpisode1..4`).
+/// Nothing is unresolved — pinned because the widget engine will have to choose between the two
+/// readings.
 ///
 /// The original does not care — `sub_5CC950` finds a column by name and the reader simply indexes
 /// the record, so trailing fields are ignored.
+/// ⚠️ Read through [`split_records`] rather than [`Table`] on purpose: `MapEpisode2.txt` has
+/// records LONGER than its header (14 columns named, up to 27 fields), and [`Table::parse`] rejects
+/// that; the original does not care (it finds a column by name). Nothing reads `MapEpisode2.txt`
+/// today, so the test only records the fact.
 #[test]
 fn the_tip_column_of_the_screen_files_is_either_a_str_res_key_or_literal_text() {
     let Some(assets) = assets() else { return };

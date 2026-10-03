@@ -103,6 +103,8 @@ fn a_player_side_kill_feeds_lgc_death_then_team_got_exp() {
 ///
 /// `lgc_death` печатается на смерть как таковую; цена жертвы в гейте печати опыта проверяется ДО
 /// всего тела `sub_526770` (`[ДИЗ 0x526798]`), поэтому нулевая цена — ни строки, ни раздачи.
+/// «Опыт 0 у жертвы» выставляется в живом снимке тела тем же публичным швом, каким тесты правят
+/// состояние (`try_body_mut`).
 #[test]
 fn a_zero_price_death_feeds_lgc_death_but_never_team_got_exp() {
     let Some(mut scene) = load() else {

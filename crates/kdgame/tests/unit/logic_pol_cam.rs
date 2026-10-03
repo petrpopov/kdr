@@ -387,8 +387,8 @@ fn camfollow_aims_every_frame_and_never_holds_a_parallel_group_up() {
 }
 
 /// Тела не было в момент `start` ⇒ `camfollow` не наведётся никогда, даже когда тело появится.
-/// `[ПСК]` `0x631E70` кладёт УКАЗАТЕЛЬ в `this+24`, а `0x631EA0` проверяет именно его (`if (*(this +
-/// 24) != nullptr)`), не имя; порт хранит ответ «нашли ли», что даёт то же поведение.
+/// `[ПСК]` `0x631E70` кладёт УКАЗАТЕЛЬ в `this+24`, а `0x631EA0` проверяет именно его
+/// (`if (*(this + 24) != nullptr)`), не имя; порт хранит ответ «нашли ли», что даёт то же поведение.
 #[test]
 fn a_camfollow_that_found_nobody_at_start_never_aims() {
     const SOURCE: &str = "chase = (camfollow(latecomer) | wait(1));";

@@ -12,6 +12,9 @@
 //! [ДАН] PE: `accuracy_fall_factor` @0x703EF0 = 1.0f (тот же ключ `unit_inv.txt`),
 //! лимит восстановления @0x703EF4 = 20.
 //!
+//! Штраф обязан жить в КАНАЛЕ, который читают и выстрел (`unit_accuracy` =
+//! [`PopulationPlacement::effective_accuracy`]), и лист персонажа ([`hero_trait_values`]) — поэтому
+//! тест меряет дельту через `effective_accuracy`.
 //! Тест гоняет НАСТОЯЩЕЕ движение игрока (`debug_select` → `debug_set_cursor_hex` →
 //! `debug_start_move` → `debug_advance_movement`; бег — публичный `set_gait`, тот же
 //! `sub_545F70`) на реальной china_town, приёмки брифа:

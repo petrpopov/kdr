@@ -1,8 +1,12 @@
 //! Оракл боевого режима: `sub_5C38F0` / `sub_576A80` против золотых таблиц.
 //!
+//! Таблицы снимает `tools/gen_gold_combat_mode.py` по шипнутым данным алгоритмом, снятым
+//! дизассемблером; они лежат в `crates/kdgame/oracle/gold/` и читаются с диска, а не переписаны в
+//! файл, чтобы регенерация была видна диффом, а не правкой теста.
 //! Три вопроса, каждый на своей таблице:
 //!
 //! 1. `combat_hostile_faction.tsv` — какая фракция `alignment.txt` враждебна `player`;
+//! 2. `combat_hostile_placements.tsv` — какая расстановка шипнутого уровня враждебна ему же;
 //! 3. `combat_mode_at_load.tsv` — включён ли боевой режим на входе в уровень.
 //!
 //! ⛔ Числа править нельзя. Если порт с ними разошёлся — разошёлся порт.
@@ -38,6 +42,9 @@ fn hostile(alignment: &Alignment, team: &str, subteam: &str) -> bool {
 /// [ДИЗ] `0x576360` пишет `mov dword ptr [ecx+0x40], 1` перед загрузчиком, то есть id выдаются С
 /// ЕДИНИЦЫ. Если бы они шли с нуля, `player` получил бы `0`, и охрана `pid == 0` внутри
 /// `sub_576A80` погасила бы боевой режим НАВСЕГДА.
+/// id выдаются С ЕДИНИЦЫ: иначе `player` получил бы `0`, и охрана `pid == 0` погасила бы боевой
+/// режим НАВСЕГДА. Тест сторожит строку данных, из-за которой это важно: переставь `player` не
+/// первым — находка перестанет что-либо значить, и тест это заметит.
 #[test]
 fn player_is_the_first_row_of_the_shipped_alignment_table() {
     let base = game_dir();
@@ -78,6 +85,10 @@ fn every_faction_matches_the_gold_hostility() {
 ///
 /// [ДИЗ] `0x576BA0..0x576BE5` берёт `enemies[pid]` ровно один раз и ищет в нём чужой id — обратного
 /// взгляда там нет.
+/// Проверяются две из девяти по-настоящему асимметричных пар, обе НЕ трогают `player`: тест ловит
+/// направление поиска, а не список врагов игрока. ⚠️ Все пять врагов `player` ВЗАИМНЫ, поэтому
+/// симметризацию на самом игроке не поймать: `enemies(a).contains(b) || enemies(b).contains(a)`
+/// прошла бы.
 #[test]
 fn the_lookup_is_one_way_and_the_shipped_table_proves_it() {
     let base = game_dir();
@@ -100,6 +111,8 @@ fn the_lookup_is_one_way_and_the_shipped_table_proves_it() {
 }
 
 /// Таблица 2: каждая расстановка каждого шипнутого уровня.
+/// Значения — из шипнутых `Scripts/Spawn/*.txt` через разборщики порта; это замер расхождения:
+/// старое правило порта (`team == "enemy"`) отличается от этого на 101 строке.
 #[test]
 fn every_shipped_placement_matches_the_gold_hostility() {
     let base = game_dir();
@@ -140,6 +153,9 @@ fn every_shipped_placement_matches_the_gold_hostility() {
 ///
 /// ⚠️ **На входе в уровень обе версии дают одно и то же состояние**, и это записано честно: у
 /// свежерасставленного тела очки и так полные, так что раздача `sub_5C39D0` там идемпотентна.
+/// Поэтому проводка (`GameScene::load`) наблюдаемой разницы не даёт, а сторожится этим контрактом:
+/// реализуй `resync_combat_mode_silently` через `refresh_combat_mode` — тест упадёт на
+/// восстановленных очках.
 #[test]
 fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
     let base = game_dir();
@@ -186,6 +202,10 @@ fn the_silent_resync_stores_the_flag_without_handing_out_move_points() {
 }
 
 /// Таблица 3: боевой режим на входе в уровень, через НАСТОЯЩУЮ `GameScene::load`.
+/// Тест падал бы на старом предикате: тот спрашивал видимость и включал бой на `command`, `factory`
+/// и `suburbia`, где ни одна расстановка `player` не враждебна. ⚠️ Таблица считает СТРОКИ
+/// расстановки, а сцена ставит ТЕЛА (фазы и `quantity`), поэтому сверяется булев исход, а не число;
+/// уровни без `.grid`/`.mllev` пропускаются молча (их гейт — `logic_population.rs`).
 #[test]
 fn combat_mode_at_level_entry_matches_the_gold_table() {
     let base = game_dir();

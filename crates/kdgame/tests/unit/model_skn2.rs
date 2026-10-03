@@ -194,6 +194,7 @@ fn parses_a_minimal_single_piece_file_to_exact_eof() {
 
 /// `Vehicles/drone.SKIN` ships pieces with 0 vertices and 0 indices; the reader must accept that as
 /// valid data, not reject it.
+/// Mutation coverage: a `vertices.is_empty()` special-case error would fail this.
 #[test]
 fn accepts_an_empty_piece() {
     let empty = PieceSpec {
@@ -211,6 +212,10 @@ fn accepts_an_empty_piece() {
 
 /// Mutation coverage: dropping the length check in `Cursor::take` (reading past the buffer) would
 /// panic instead of returning this error; each cut point lands inside a different field.
+/// Every truncated buffer also gets its `payloadSize` field patched to match the shortened length
+/// (where the field survives the cut); otherwise `payloadSize`'s own consistency check would catch
+/// every cut past offset 9 and the deeper per-field `Cursor::take` guards this test exists to cover
+/// would never run.
 #[test]
 fn truncated_input_is_rejected_at_every_stage_not_a_panic() {
     let bytes = build_valid_skin(&[one_vertex_piece("mat")], "Bip01 Head");
@@ -232,6 +237,9 @@ fn truncated_input_is_rejected_at_every_stage_not_a_panic() {
 
 /// Covers the module doc's central claim: a `"Skin "`-magic file (the one shipped legacy example) is
 /// rejected as a distinguishable different-format outcome, not parsed and not a panic.
+/// Mutation coverage: comparing only the first 4 bytes of the magic (dropping the explicit NUL)
+/// would pass by accident since `b"Skin "[..4] != b"SKN2"` anyway, so a second assertion pins the
+/// exact 5 bytes returned.
 #[test]
 fn rejects_the_legacy_text_magic_as_a_distinct_outcome() {
     let mut bytes = b"Skin version:0.200000\n".to_vec();
@@ -980,6 +988,9 @@ fn truncation_inside_the_legacy_skinning_section_is_an_error_not_a_panic() {
 /// of droppable items (`weapons.txt`..`equipment.txt` column resolved through the
 /// kdr_animations>datavz overlay, exactly what `resolve_scattered_kind` reads) plus the `What_is`
 /// fallback.
+/// Each must parse to exact EOF, build into a mesh, and carry REAL geometry in its influences (rest
+/// positions are accumulated from influence offsets, so an all-zero transcode would render every
+/// dropped item as a dot at its hex centre).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_legacy_item_drop_skins_parse_and_build() {

@@ -74,6 +74,8 @@ fn named_placement<'a>(
 }
 
 /// У контейнера «use + storage wisdom(N) без usewisdom» порог взлома — N, а не 0.
+/// На неперенесённой половине все такие объекты читают порог 0, то есть «открывается молча кем
+/// угодно».
 #[test]
 fn a_containers_hack_threshold_is_the_wisdom_its_storage_authors() {
     let Some(assets) = assets() else { return };
@@ -174,6 +176,10 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
 
     // Актёр: тело с текущей карты, переведённое в отряд игрока, -- те же швы, что у сценариев
     // харнесса (spawn/team/select/wisdom).
+    // Боец встаёт на уличную клетку 2651 ВПЛОТНУЮ к банкомату, а не на его гекс: 2744 заперт со
+    // всех шести рёбер («киоск»), подход из кармана невозможен. `stormtrooper_2` — единственные
+    // ЛЮДИ china_town с пустой фазой, которых умеет ставить spawnz (строки карты с фазой не
+    // годятся).
     const ATM_ADJACENT_HEX: usize = 2651;
     let hacker = scene.debug_spawn_at("stormtrooper_2", ATM_ADJACENT_HEX);
     assert_ne!(hacker, 0, "актёр заспавнился");

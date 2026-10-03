@@ -107,6 +107,11 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
 /// evidence behind `logic::spawn_runtime::resolve_direction`'s "no shipped table reaches the
 /// empty-cell sentinel" and `logic::facing::facing_degrees_from_clock_hour`'s "no shipped endpoint
 /// needs the `> 12` / `== 0` guards".
+/// **Ноль из 725 записей оставляют `direction` пустым**: «пустой» шестой столбец в `grep` — это
+/// строки-заполнители в хвосте файла (в `service.txt` 18), которые `logic::table::Table`
+/// отбрасывает как разделители до появления `SpawnEntry`; тест считает ЗАПИСИ. Это не делает
+/// sentinel мёртвым кодом: `logic::squad::land` идёт этой веткой для каждого перевозимого бойца,
+/// поэтому она обязана давать готовый хранимый курс (`0.0`, вдоль `-Y`), а не сырой часовой час.
 #[test]
 fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() {
     let Some(assets) = assets() else { return };
@@ -173,6 +178,9 @@ fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
     // Independent of `shipped_levels` (which drives every other test here): this walks the
     // `Scripts/Spawn` directory itself, so a spawn file with no `.grid` counterpart — or vice versa
     // — would show up as a mismatch rather than silently not being iterated at all.
+    // Это СВОЙ обход каталога, а не `shipped_levels`; общий только фильтр «шипнутый корпус» — без
+    // него сюда попадают `Spawn/h_sandbox.txt` и AppleDouble-двойники, и золотое
+    // [`SHIPPED_SPAWN_TABLES`] = 31 перестаёт мерить ПОСТАВКУ.
     let spawn_dir = assets.base.join("Data_unpacked/kdr_scripts/Scripts/Spawn");
     let spawn_files: Vec<String> = shipped_corpus::shipped_stems(&spawn_dir, "txt")
         .into_iter()

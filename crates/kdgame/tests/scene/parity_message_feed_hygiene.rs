@@ -41,6 +41,7 @@ fn pick_player(scene: &GameScene) -> usize {
 /// Одно игровое лечение через настоящий хвост `sub_529C10`: ранить до 1, лечить. Каждый успех
 /// печатает в ленту `aiu_got_health`. `h_house` грузится в боевом режиме, поэтому перед лечением
 /// пополняется пул ОП (гейт `aiu_no_mps_for_treat` честный).
+/// Аптечка подкладывается один раз на тест — [`setup_medikit`].
 fn setup_medikit(scene: &mut GameScene, actor: usize) {
     // Контракт 516A10: лечение читает АКТИВНУЮ аптечку из РУКИ, не рюкзак.
     assert!(scene.debug_arm_medikit(actor, "standart_medikit", Some(999)));
@@ -80,6 +81,7 @@ fn more_than_eight_game_messages_keep_the_whole_history() {
 
 /// **Игровые события остаются в ленте.** Хвост лечения `sub_529C10` печатает `aiu_got_health` через
 /// `sub_56E350` — порт печатает ту же строку из шипнутого `str_res.txt`.
+/// Техническую чистку нельзя выносить вместе с этой строкой.
 #[test]
 fn aiu_got_health_is_a_game_event_and_stays_in_the_feed() {
     let Some(mut scene) = load() else {

@@ -631,6 +631,8 @@ fn news_sheet_opens_first_and_shows_the_item() {
 #[test]
 fn the_news_sheet_lives_at_its_authored_place_inside_the_journal() {
     // NewsSheet — ЧЕТВЁРТЫЙ ребёнок журнала, раскладка не центрирует его в окне устройства.
+    // Бывшее центрирование уводило лист с авторского места (140,81) на центр окна: текст новости
+    // вставал справа-внизу поверх игры, внутри рамки журнала оставалась пустота.
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -963,6 +965,8 @@ fn esc_cancels_the_editor_and_keeps_the_journal_open() {
 fn j_types_into_the_editor_instead_of_working_as_a_command() {
     // «J не работает как команда при вводе текста» — буква печатается, журнал не перезакрывается и
     // не перещёлкивается.
+    // Живой путь одной буквы — ДВА события: `Key{KeyJ}` (семантика клавиши, команду журнала не
+    // запускает) и `Text{"j"}` (символ, печатается).
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
@@ -991,6 +995,9 @@ fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
     // Winit отдаёт вводимый текст с учётом раскладки (`KeyEvent.text` / `Ime::Commit` →
     // `UiEvent::Text`), поэтому в редакторе дневника печатается кириллица, а не только EN-метки
     // клавиш.
+    // Winit отдаёт текст с учётом раскладки (`KeyEvent.text`/`Ime::Commit` → `UiEvent::Text`),
+    // поэтому в редакторе дневника печатается кириллица, а не только EN-метки клавиш: newtheme →
+    // Text «Привет» → буфер → команда 5 (ok) → тема называется «Привет».
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let themes_before = scene
@@ -1264,6 +1271,9 @@ fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
     // «Мышь замирает»: `CursorPosition` под вопросом пропускается (`return None`, как у
     // меню-вопроса) и пишет позицию курсора — поэтому клик, пришедший ПОСЛЕ движения мыши, доходит
     // до кнопки.
+    // `CursorPosition` под вопросом пропускается (`return None`, как у меню-вопроса) и пишет
+    // позицию курсора — поэтому клик ПОСЛЕ движения мыши доходит до кнопки; иначе позиция
+    // съедалась, `cursor_screen` оставался пустым, и клик глотался.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");

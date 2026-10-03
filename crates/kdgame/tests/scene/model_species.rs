@@ -227,6 +227,10 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
     // Lower-cased, because the original runs on a case-insensitive filesystem and this port's own
     // asset layer already matches that: `shell::assets::normalize_logical` lower-cases every index
     // key AND every lookup.
+    // Four references only look broken under a literal compare — `giant_rf_sT_shoot.SKEL` and
+    // `MechanicBot_lazy_0{1,2,3}.SKEL` carry stray capitals that Windows resolves and a
+    // case-sensitive gate would report as missing clips the game plainly plays; 2058 basenames
+    // collapse to 2054.
     let skel_basenames: BTreeSet<String> = skel_files
         .iter()
         .filter_map(|path| path.file_stem().and_then(|stem| stem.to_str()))
@@ -271,6 +275,9 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
     let missing: Vec<String> = missing.into_iter().collect();
     // Shipped data rot, reproduced rather than fixed: 23 clip names no `.SKEL` file backs under any
     // casing, so the original cannot play them either.
+    // Shipped data rot, reproduced rather than fixed: 23 clip names no `.SKEL` backs under any
+    // casing. The number is asserted by name so a reader regression shows up as a longer list
+    // rather than a plausible-looking one.
     //
     // Registry §11 is retracted accordingly.
     assert_eq!(

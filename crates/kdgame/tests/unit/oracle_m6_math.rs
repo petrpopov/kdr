@@ -59,6 +59,8 @@ fn scatter_radius_matches_the_original_bit_for_bit() {
 }
 
 /// Точность броска, `sub_527310`, на той же сетке.
+/// Квирк деления на ноль измерен: при нулевом радиусе оригинал отдаёт `0`, а не `100`; это выход
+/// исполненного кода, а не наш вывод из инструкций.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn throw_accuracy_matches_the_original() {
@@ -169,6 +171,10 @@ fn the_tear_apart_threshold_matches_the_original() {
 
 /// Точность СТРЕЛЬБЫ, `sub_527930`, исполненная целиком: 6912 точек по шести осям
 /// (меткость бойца, меткость ствола, затухание, дистанция, режим огня, стойка).
+/// Угол конуса в таблице широкий нарочно: меряется САМА формула — ни ранний выход, ни интерполяция
+/// не срабатывают. Финальный зажим в `[0, 100]` и усечение к нулю входят в измеренный ответ,
+/// поэтому порт зовётся через [`accuracy::resolve_with_cone`] с радиусом заведомо больше
+/// `max_scatter`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn shot_accuracy_matches_the_original() {
@@ -214,6 +220,8 @@ fn shot_accuracy_matches_the_original() {
 }
 
 /// Гейт конуса, та же функция при разных углах разброса.
+/// Мерялся ИСХОД гейта, поэтому таблица разрешает три режима: «сразу 100», интерполяция, чистая
+/// формула.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cone_gate_matches_the_original() {

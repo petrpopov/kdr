@@ -192,6 +192,9 @@ fn the_vertical_counter_accumulates_and_clamps_exactly_as_the_original() {
 
 /// Ради чего всё: точки насыщения оригинала лежат ВНУТРИ полосы краевого скролла, поэтому «увести
 /// курсор мимо полосы» физически нельзя.
+/// Ради этого: точки насыщения оригинала лежат ВНУТРИ полосы краевого скролла, поэтому «увести
+/// курсор мимо полосы» физически нельзя. Считается по строкам таблицы, а не по нашей формуле:
+/// берутся только строки, где оригинал сам вернул границу.
 #[test]
 fn every_saturation_point_the_original_produces_is_inside_the_edge_scroll_margin() {
     use kdgame::logic::camera_input::{EDGE_SCROLL_FAR_MARGIN, EDGE_SCROLL_NEAR_MARGIN};

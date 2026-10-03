@@ -18,6 +18,10 @@ use vis_mesh::geometry::transform_point;
 const CHECKERBOARD_KEY: &str = "__kdr_checkerboard__";
 
 /// Все `.mllev` ШИПНУТОГО корпуса — «32 карты» ниже меряет именно поставку.
+///
+/// Перечисление идёт через `shipped_corpus`, иначе в список попадут `h_sandbox.mllev` (песочница
+/// разработчика, которую он кладёт руками и не убирает) и AppleDouble-двойники macOS `._*.mllev`
+/// — и золотое 32 станет 33/34 при неизменной поставке.
 fn map_files(root: &Path) -> Vec<PathBuf> {
     shipped_corpus::shipped_files(root, "mllev")
 }
@@ -131,7 +135,10 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
                 basis.names.len()
             );
         }
-        // The `+12` field is the face's floor index.
+        // The `+12` field is the face's floor index. Real range across the whole shipped
+        // corpus is `{1, 2}` (see `crates/kdgame/recon/ROOFS-AND-FLOORS.md`); a value outside that
+        // would mean the "small enum" recon call is wrong and needs revisiting, not silently
+        // accepted.
         let mut floor1_faces = 0usize;
         let mut floor2_faces = 0usize;
         for face in &basis.faces {
@@ -310,8 +317,16 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             !prepared.draws.is_empty(),
             "{level}: no prepared draw packets"
         );
-        // Orientation guard. World geometry comes from general/basis while placed objects come from
-        // shared repositories carrying their own rest pose, so the two must agree on world space.
+        // Orientation guard. World geometry comes from general/basis while placed objects come
+        // from shared repositories carrying their own rest pose, so the two must agree on world
+        // space. A component-order slip in the rest-rotation quaternion previously mirrored the
+        // repositories on Y and Z, putting essentially every object a level-width outside the
+        // world. Checked as a fraction rather than as absolute bounds because designers do park
+        // the odd unused prop far off-map (gigamarket has exactly one, at x = -386).
+        // The floor repositories hold the same geometry as general/basis, so projecting them
+        // through their rest pose must land on the basis world. That pins the rest-rotation
+        // quaternion decode: reading its stream order as (x,y,z,w) rather than (w,x,y,z) turns
+        // every node's identity rotation into a 180-degree turn about X, mirroring Y and Z.
         if let Some(basis) = document.basis.as_ref() {
             let mut posed_min = [f32::MAX; 3];
             let mut posed_max = [f32::MIN; 3];
@@ -506,6 +521,11 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
         // The prop `.SKIN` is now resolved for every hand-holdable item a
         // body CARRIES, not for its `hands` cell alone (`PopulationPlacement::prop_kinds` — the
         // model in the hand has to follow the ACTIVE item, `sub_548020`).
+        // Named rather than counted, so a future change that quietly pulls in a DIFFERENT skin is
+        // not absorbed by the number. Направление важнее числа: тел стало меньше, значит сносок
+        // могло только убавиться; рост означал бы чужой скин. 36 видов встречаются ИСКЛЮЧИТЕЛЬНО в
+        // строках с пустой фазой (их ставит только `spawnz`), но большинство делит материалы с
+        // видами фазы 0 — поэтому сносок убыло семь, а не тридцать шесть.
         55,
         "unexpected texture-extension fallback count across the shipped corpus"
     );
@@ -543,6 +563,14 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
 /// Pins the baked atlas's row order against the whole shipped corpus (`level/lightmap.rs`'s module
 /// doc): the payload is bottom-up, so the reader flips it, and sampling it the other way up puts
 /// every surface's lighting on the wrong part of the atlas.
+///
+/// The measurement is structural rather than visual. Two triangles that share a world-space edge
+/// and lie in the same plane are two halves of one continuous surface, so a correct lightmap UV
+/// makes them sample ADJACENT atlas texels and the luminance either side of the shared edge must
+/// agree. This renders that agreement as a number and asserts the flipped reading beats the
+/// un-flipped one — which is exactly the comparison that found the bug (identity lost on 32 maps
+/// out of 32). Deliberately not an absolute threshold: the point is the ORDERING between the two
+/// readings, which is what a regression would invert.
 #[test]
 fn the_baked_atlas_is_read_bottom_up() {
     let maps = maps_dir();
@@ -573,10 +601,20 @@ fn the_baked_atlas_is_read_bottom_up() {
     }
 }
 
-/// The original has THREE stage-draw drivers and only ONE of them draws a `$lightmap` stage (recon
-/// annotation on `0x4B3900`): `general/basis` geometry goes through `sub_4B4020`, which draws every
-/// stage; meshes go through `sub_4B3900`/`sub_4B40D0`, which skip a type-3 stage outright and set
-/// the material's `+1836` to `-1` so `sub_4B36B0` also refuses the folded base+lightmap pair.
+/// The original has THREE stage-draw drivers and only ONE of them draws a `$lightmap` stage
+/// (recon annotation on `0x4B3900`): `general/basis` geometry goes through `sub_4B4020`, which
+/// draws every stage; meshes go through `sub_4B3900`/`sub_4B40D0`, which skip a type-3 stage
+/// outright and set the material's `+1836` to `-1` so `sub_4B36B0` also refuses the folded
+/// base+lightmap pair. No placed object receives the atlas by either route.
+///
+/// The port expresses that through the data rather than through a driver split: `general/basis` is
+/// the only container carrying a second UV set, so geometry whose `lm_uv` is entirely zero is
+/// exactly the geometry the original would have drawn through a mesh driver. Before this was
+/// fixed, 5478 draws / 122053 triangles across the 32 shipped maps were multiplied by whatever
+/// single texel sits at the atlas's `(0,0)` corner -- on `h_house` that is `[21,24,40]`, i.e. a
+/// factor of `(0.16,0.19,0.31)` under the 2x overbright: every prop, sign and billboard three to
+/// six times too dark, and blue-shifted. The visible case was `h_house`'s `PosterPic_2Shad`
+/// billboard ("NPD POLICE"), a play-test complaint.
 #[test]
 fn no_lightmapped_draw_is_built_from_geometry_without_a_second_uv_set() {
     use kdgame::level::gpu::StageSource;
@@ -782,8 +820,10 @@ fn cross_edge_discontinuity(
     (jump[0] / mean[0].max(1e-6), jump[1] / mean[1].max(1e-6))
 }
 
-/// (сток ВЗ): 17 стоковых карт ВЗ:ПИ — 5 формата 1.0 и 12 формата 1.1 — читаются структурным
-/// ридером целиком.
+/// (сток ВЗ): 17 стоковых карт ВЗ:ПИ — 5 формата 1.0 и 12 формата 1.1 — читаются
+/// структурным ридером целиком. Затвор — по файлу `<KDR_GAME_DIR>/maps/academy.mllev`:
+/// у КДР-дерева корневого `maps/` нет, поэтому на своём корпусе тест молчит, а на ВЗ
+/// закрепляет измерения probe'а.
 #[test]
 fn the_vz_stock_maps_read_including_format_1_1() {
     let maps = game_dir().join("maps");
@@ -869,6 +909,11 @@ fn the_vz_stock_maps_read_including_format_1_1() {
 
 /// Every `general/floors/*/effect/*` record in the corpus is read, and every halo among them
 /// resolves against the shipped `3DEffects.txt`.
+///
+/// This is the gate that would have caught the object-placement bug this port already shipped
+/// once: a size rule that looked reasonable silently discarded 464 of 3420 records. Here the
+/// per-system counts are pinned, the deferred bucket must stay empty, and every resolved system
+/// must be one the port can actually draw.
 #[test]
 fn every_shipped_halo_placement_is_read_and_resolved() {
     let maps = maps_dir();
@@ -965,6 +1010,10 @@ fn every_shipped_halo_placement_is_read_and_resolved() {
 
 /// The particle half of the same census: which of the corpus's effect placements resolve to a
 /// particle system this port models, per system name.
+///
+/// Pinned for the same reason the halo counts are: these numbers were measured before the loader
+/// existed, so a resolver that quietly stopped recognising a class — or started recognising one it
+/// cannot really draw — moves them.
 #[test]
 fn every_shipped_particle_placement_resolves_to_a_modelled_system() {
     let maps = maps_dir();
@@ -1114,7 +1163,12 @@ fn prepared_draw_bounds(prepared: &kdgame::level::gpu::PreparedLevel) -> Vec<([f
 /// Real-data gate on where effects are spawned: `h_house`'s fire must burn INSIDE the barrel and
 /// its fireflies must swarm ON the street lamps they belong to.
 ///
-/// This is the regression the box-centre fix (`sub_4385F0`, `0x4385F0`) closes.
+/// This is the regression the box-centre fix (`sub_4385F0`, `0x4385F0`) closes. Reading the record
+/// matrix's translation row put the fire at `(23.52, 13.34, 0.56)` — outside the barrel, which
+/// starts at `x = 23.62` — and the fireflies half a metre diagonally off their lamp post. The
+/// record is the level editor's UNIT BOX, so the effect belongs at its centre; each assertion below
+/// is checked against the placement's translation too, and would pass for both readings if it were
+/// not tight enough to tell them apart.
 #[test]
 fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     let maps = maps_dir();
@@ -1130,7 +1184,9 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     let prepared = scene.prepared();
     let bounds = prepared_draw_bounds(prepared);
 
-    // "Prop" = a draw no wider than 2m on either horizontal axis.
+    // "Prop" = a draw no wider than 2m on either horizontal axis. Without this the test would be
+    // vacuous: the room shells around the barrel (a 20x2m wall run, a 23x24m floor) contain both
+    // the right and the wrong position.
     let props: Vec<([f32; 3], [f32; 3])> = bounds
         .iter()
         .copied()
@@ -1211,6 +1267,8 @@ fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
     let base = game_dir();
@@ -1272,6 +1330,8 @@ fn every_shipped_tail_tracer_system_gets_its_tail_layer_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
     let base = game_dir();
@@ -1349,6 +1409,8 @@ fn every_shipped_shine_spot_tracer_system_gets_its_spot_layer_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
     let base = game_dir();
@@ -1427,6 +1489,8 @@ fn every_shipped_line_dlight_tracer_system_gets_its_light_layer_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
     let base = game_dir();
@@ -1486,6 +1550,8 @@ fn every_shipped_rotate_spot_tracer_system_gets_its_ring_layer_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
     let base = game_dir();
@@ -1544,6 +1610,8 @@ fn every_shipped_spangle_tracer_system_gets_its_spark_layer_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
     let base = game_dir();
@@ -1600,6 +1668,8 @@ fn every_shipped_lens_flare_tracer_system_gets_its_flare_layers_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
     let base = game_dir();
@@ -1652,6 +1722,8 @@ fn every_shipped_rotate_spot2_system_gets_its_decor_ring_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_direct_explosion_system_gets_its_smoke_burst_drawn() {
     let base = game_dir();
@@ -1702,6 +1774,8 @@ fn every_shipped_direct_explosion_system_gets_its_smoke_burst_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_plasma_beam_system_gets_its_ribbon_drawn() {
     let base = game_dir();
@@ -1751,6 +1825,8 @@ fn every_shipped_plasma_beam_system_gets_its_ribbon_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_lightning_system_gets_its_bolt_drawn() {
     let base = game_dir();
@@ -1801,6 +1877,8 @@ fn every_shipped_lightning_system_gets_its_bolt_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_fly_cylinder_system_gets_its_shield_sparks_drawn() {
     let base = game_dir();
@@ -1853,6 +1931,8 @@ fn every_shipped_fly_cylinder_system_gets_its_shield_sparks_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_line_ball_system_gets_its_electric_balls_drawn() {
     let base = game_dir();
@@ -1900,6 +1980,8 @@ fn every_shipped_line_ball_system_gets_its_electric_balls_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
     let base = game_dir();
@@ -1947,6 +2029,8 @@ fn every_shipped_shield_system_gets_its_dome_flash_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
     let base = game_dir();
@@ -2009,6 +2093,8 @@ fn every_shipped_tail_circle_system_gets_its_disc_layer_drawn() {
 }
 
 /// Гейт недорисовки слоёв `3DEffects.txt`.
+/// Все шипнутые системы с этим слоем обязаны проходить `implements_class` (иначе строка выпадает из
+/// `particle_effects` и система остаётся немой) и собираться `from_def`.
 #[test]
 fn every_shipped_tail_parabola_system_gets_its_arc_layer_drawn() {
     let base = game_dir();
@@ -2065,6 +2151,8 @@ fn every_shipped_tail_parabola_system_gets_its_arc_layer_drawn() {
 }
 
 /// Sabotage: убрать классы из `implements_class` — недорисовка растёт, тест красный.
+/// Классы обязаны проходить `implements_class` (иначе слой не рисуется) и собираться `from_def`;
+/// колонки материала несут ПАРУ skel/skin.
 #[test]
 fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
     let base = game_dir();
@@ -2128,6 +2216,9 @@ fn every_shipped_model_tracer_system_parses_its_skeleton_and_skin() {
 }
 
 /// Источники звука `general/floors/*/sound/*` на ВСЕЙ поставке.
+/// Числа сняты своим разбором 32 карт. Проверка нужна ради трёх утверждений, на которых стоит
+/// разбор: у каждой записи хвост ровно на матрицу, `Type` встречается только в трёх написаниях, а
+/// разделитель `##` в поставке ЕСТЬ (отчёт разведки утверждал обратное).
 #[test]
 fn every_shipped_map_carries_its_own_sound_sources() {
     let maps = maps_dir();

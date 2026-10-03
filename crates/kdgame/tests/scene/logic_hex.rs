@@ -75,6 +75,11 @@ fn world_to_hex_finds_every_hexs_own_centre() {
 /// The other direction of the same round trip: [`hex::hex_to_world`] on a hex's own `(x, y)` (its
 /// grid coordinates, not its file centre) must reproduce that centre, for every hex of every
 /// shipped grid bar the same 8 known-corrupt ones on [`CORRUPT_MAP`].
+/// Это проверка, которая реально пришпиливает [`hex::HEX_STEP_Y`] и сдвиг нечётных рядов `+0.5` к
+/// 142,333 НАСТОЯЩИМ центрам: юнит-тесты строят фикстуры из `hex_to_world`, и неверная константа
+/// проходит их, соглашаясь с собой. Сравнение с малым epsilon: порядок умножения `y * step` даёт
+/// расхождения в несколько ULP; epsilon лежит глубоко на плато (число несовпадений одинаково от
+/// `1e-5` до `5e-2`).
 #[test]
 fn hex_to_world_matches_every_shipped_centre() {
     let grids = grids();
@@ -118,6 +123,9 @@ fn hex_to_world_matches_every_shipped_centre() {
 /// The same round trip as [`world_to_hex_finds_every_hexs_own_centre`], but on random points
 /// scattered near (not exactly on) each hex's centre — catches a formula that happens to be right
 /// only at exact integer coordinates.
+/// Выборка равномерна по ПЛОЩАДИ диска (`radius = MAX_RADIUS * sqrt(u)`), чтобы точки у края гекса,
+/// где важны диагональные ветки `world_to_hex_coords`, не недосэмплировались; `MAX_RADIUS` меньше
+/// половины шага. Детерминированно: `Lehmer`, не `rand`.
 #[test]
 fn world_to_hex_finds_the_right_hex_from_a_nearby_random_point() {
     const MAX_RADIUS: f32 = 0.42;

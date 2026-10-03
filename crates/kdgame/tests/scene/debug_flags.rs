@@ -200,9 +200,11 @@ fn pose_wins_over_entry_when_both_are_given() {
 /// `-phase` не имеет СВОЕГО потребителя со стороны камеры: он двигает население, и всё, что
 /// камера от этого чувствует, приходит через ВЫДЕЛЕНИЕ.
 ///
-/// Теперь заход наводит камеру на выделенного бойца (как `sub_569F30`, состояние `0`), а на
-/// `h_house` при фазе `5` бойцов игрока на карте нет вовсе: выделять некого, наводить не на что, и
-/// камера остаётся в стартовой позе движка.
+/// Раньше этот тест требовал буквального равенства поз, и это
+/// было верно, только пока камера при заходе вставала по габаритам карты — величине, от населения
+/// не зависящей. Теперь заход наводит камеру на выделенного бойца (как `sub_569F30`, состояние
+/// `0`), а на `h_house` при фазе `5` бойцов игрока на карте нет вовсе: выделять некого, наводить
+/// не на что, и камера остаётся в стартовой позе движка. Проверяется поэтому ПРАВИЛО, а не число.
 #[test]
 fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     if skip_if_corpus_unavailable() {
@@ -253,6 +255,9 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
 /// The flag's actual EFFECT: `-phase` changes which bodies [`load_population`]'s `populate` pass
 /// places (the round trip onto [`GameScene::campaign_phase`] and the untouched camera are checked
 /// above).
+/// `club_out` — настоящий уровень, чьё население заметно перетасовывается по фазам; числа измерены
+/// напрямую (`prepared().characters.len()`), как увидел бы запуск с `-phase`, и закреплены как
+/// регресс-гейт.
 #[test]
 fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     let assets_dir = game_dir();
@@ -286,6 +291,12 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): it scales every record's
     // `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the shipped default of `2` -- before a
     // body is seated.
+    // Фазы, где число не сдвинулось, — те, чьи записи просят количество, которое потолок не меняет.
+    // На `club_out.txt` ровно ОДНА строка с пустой фазой (`beyker`, зона `beyker`), её ставит
+    // только `spawnz`: поэтому прежний второй проход добавлял ровно по одному телу на каждой фазе,
+    // а форма кривой не менялась. Расстановку ведёт генератор движка с зерном потока, одним на все
+    // шесть загрузок, отсюда ровно две строки разницы на всех фазах. Проверяется форма кривой: фаза
+    // РЕШАЕТ, кого ставить.
     assert_eq!(
         counts,
         vec![50, 45, 30, 15, 28, 28],
@@ -301,6 +312,8 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
 
 /// Подмена доходила только до [`hold::HeldItem`] — колонки матрицы видов и пропа `.SKIN`, — а
 /// бросок, выстрел и ИИ читают `PopulationPlacement::inventory`, карман `Group::Hands`.
+/// Проверяется тем же предикатом, который печатал ту строку (`carried::grenade_slot`), на том же
+/// уровне; лог живого запуска этого не заменяет (нужно окно).
 #[test]
 fn give_fills_the_hands_pocket_not_only_the_held_model() {
     let assets_dir = game_dir();
@@ -381,6 +394,7 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
 /// The original draws no route under the cursor at all — layer `0` is `PathShowDrv`'s and lives
 /// exactly as long as a `MoveActivity` does (`sub_5AD870` under `test bl,0x10` @ `0x5AD99C`)
 /// — so a session started without the flag must not show one.
+/// Флаг — собственная отладочная опция порта, оставлена по указанию владельца, а не удалена.
 ///
 /// ⛔ Also pins that the option is NOT a registry key: loading with a `SystemConfig` that has never
 /// heard of it still leaves the preview off, and `game.mark_path` (the key that DOES exist, default

@@ -57,6 +57,11 @@ fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Specta
 /// The visibility matrix over a handful of maps: no panics, and every directed pair this module
 /// can evaluate at all gets a consistent, symmetric-where-expected answer -- plus the LOS-cost
 /// measurement of the price of that approximation.
+/// **Это стоимость GRID-ONLY FALLBACK** ([`vision::body_visible`] с `world_trace: None`): боевой
+/// путь — настоящий [`crate::logic::world_trace::WorldTrace`], число остаётся документацией того,
+/// во что обходится запасной путь на уровне без проходимой геометрии. «Стоимость» — среди
+/// направленных пар, проходящих [`Spectator::point_in_cone`], доля тех, что
+/// [`vision::grid_line_of_sight`] дополнительно блокирует.
 #[test]
 fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -400,6 +405,9 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
 
 /// **acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания; Лорис стреляла
 /// из здания".
+/// Позиции взяты из `selected body` того же прогона: игрок вошёл в дом-засаду через `door05` и
+/// стоял на гексе 2027 (26.5, 21.7, z 0.455); улица к западу от дома (20.0, 21.7, z 0.1) — за
+/// западной стеной, прямо через неё.
 ///
 /// The test asks the production composition:
 /// [`GameScene::vision_world_trace`] (the trace `GameScene::visible_targets` feeds
@@ -523,6 +531,13 @@ fn kdr107_an_open_street_pair_stays_visible() {
 /// обходит резервный проход по объектам уровня, трассируя грани детали по ЖИВОЙ матрице
 /// (`sub_427EE0` → `sub_4282E0` пишет `+595`/`+611` из фазы), и пропуская целиком объекты с байтом
 /// принудительного открытия `+400 != 0`.
+/// В оригинале дверей в статичном октодереве нет: их обходит резервный проход по объектам уровня,
+/// трассируя грани детали по ЖИВОЙ матрице и пропуская целиком объекты с байтом принудительного
+/// открытия. Открытая створка уезжает из проёма, и луч проходит геометрически. Тест ищет на
+/// `h_house` пару гексов, чей отрезок пересекает закрытую створку (production-запрос отвечает «не
+/// видно»), открывает дверь тем же toggle, что щелчок игрока, доводит часы за `клип + 0.2` и
+/// требует, чтобы ТА ЖЕ пара стала видимой; дверные грани раньше стояли в статичном трейсе в позе
+/// загрузки.
 #[test]
 fn kdr107_doors_an_opened_door_stops_blocking_sight() {
     let Some(assets) = assets() else { return };

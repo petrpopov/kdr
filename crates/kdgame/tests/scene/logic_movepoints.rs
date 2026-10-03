@@ -115,6 +115,9 @@ fn the_twenty_one_combat_math_keys_match_the_shipped_file_exactly() {
 /// `strength`/`dexterity`, no carried weight at all, see
 /// [`every_placed_bodys_weight_and_mp_after_expanding_item_sets`] below for the corpus check that
 /// actually exercises weight) matches an EXACT, pinned distribution -- not just a sane range.
+/// A mere range check (`1..=12`) would pass a formula regression staying inside the bounds (e.g. an
+/// off-by-one in `hex_cost_factor2`); the numbers below were independently re-derived with a
+/// separate `people.txt` parser.
 #[test]
 fn every_people_txt_row_gets_the_exact_pinned_mp_per_hex_and_turn_start_mp() {
     let Some(assets) = assets() else { return };
@@ -180,6 +183,10 @@ fn every_people_txt_row_gets_the_exact_pinned_mp_per_hex_and_turn_start_mp() {
 /// `carried_weight = 0.0`, so a regression in the weight-expansion path
 /// (`character_movement`'s own doc: equipment cells are `item_sets.txt` KEYS, not bare `sys_name`s)
 /// could not have been caught here even in principle.
+/// Закрепляет и категории [`movepoints::CharacterMovement::unweighed_items`] по корпусу: после
+/// [`kdgame::logic::inventory::fill`] остаются только `ammo(...)` (у `ammunition.txt` нет колонки
+/// `weight`), `key(...)` и `money(...)`; появление `weapon(...)`/`armor(...)` значило бы, что
+/// разворот снова теряет настоящие предметы.
 #[test]
 fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     let Some(assets) = assets() else { return };
@@ -477,6 +484,9 @@ fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
 /// armour (`armors.txt`'s `suit` column through `item_sets.txt`), the species-matrix column the
 /// `hands` cell puts the body in (`hold::weapon_class_of`), and whether that column's `Run` cell
 /// resolves any clip name at all.
+/// Точные счётчики отказов по ПРИЧИНАМ: население «тела, которые не могут бежать» — измеренное
+/// число, а регрессия, молча роняющая один из трёх терминов, видна как смена счётчика, а не как
+/// правдоподобный итог.
 #[test]
 fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     let Some(assets) = assets() else { return };
@@ -534,6 +544,10 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
             // Review fix: count the clips that RESOLVE, not the names the cell spells. Same
             // `clip_logical_path` prefix, same `Skel::parse`, same nine-LOADED-clips bound
             // (`MAX_CLIPS_PER_CELL`).
+            // Считаем клипы, которые РАЗРЕШАЮТСЯ, а не имена в ячейке: третий член `can_run` —
+            // `IdlePools::run.len()`, а `resolve_clip_pool` молча отбрасывает имена, чей `.SKEL` не
+            // читается; счёт по именам мерил бы другой предикат и пропустил бы ячейку из одних
+            // несуществующих клипов.
             let run_clips = species.as_ref().map_or(0, |species| {
                 resolved_clip_count(
                     &assets,
@@ -548,6 +562,11 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
                 // UNOBSERVABLE -- every body wearing a `suit = scuba` armour is a `spacemarine`,
                 // and `space.txt`'s `Simple Stand` block has no `Run` clip in any column, so the
                 // clip-count term already refuses it.
+                // НЕНАБЛЮДАЕМО на корпусе: каждый носитель `suit = scuba` — `spacemarine`, а
+                // `Simple Stand` у `space.txt` не имеет клипа `Run`, так что член по числу клипов
+                // уже отказывает; удаление `!wears_scuba` из `can_run` не меняет вердиктов, ловят
+                // только юнит-тесты `movepoints`. Закреплено утверждением, чтобы расхождение членов
+                // после смены данных проявилось ЗДЕСЬ.
                 assert_eq!(
                     run_clips, 0,
                     "{level}: {:?} wears scuba AND has run clips -- the two veto terms have stopped \
