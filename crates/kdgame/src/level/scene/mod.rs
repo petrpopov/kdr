@@ -265,11 +265,8 @@ pub struct GameScene {
     visibility_zones_sticky: bool,
     /// Слои сетки: флаги пометок, предпросмотр пути, кэш слоёв и якорный слой.
     overlay: GridOverlay,
-    /// Переиспользуемый буфер кандидатов-тел для [`Self::update_cursor_pick`] (без выделения на каждое движение мыши).
-    pick_body_scratch: Vec<BodyCandidate>,
-    /// Переиспользуемый буфер кандидатов вида 4 для [`Self::update_cursor_pick`].
-    /// Индекс — позиция записи в [`Self::level_objects`]; обратно в имя — [`Self::object_name_by_index`].
-    pick_object_scratch: Vec<crate::logic::pick::ObjectCandidate>,
+    /// Курсор: выбранное под ним, признак пересчёта, буферы выбора, таблица и менеджер курсоров.
+    cursor: CursorState,
     /// Клавиша `T`: тактический курсор (выбор свободным видимым указателем) против режима осмотра (свободная камера мышью).
     /// Стартует `true`: оригинал не умеет крутить камеру мышью, поэтому свободная камера — отладочный шов,
     /// включается флагом `-freelook` ([`crate::core::cli::LaunchOptions::free_look`]); без него `T` ничего не делает.
@@ -287,15 +284,6 @@ pub struct GameScene {
     /// Выбранное тело (номер сущности) — аналог единственного поля выбора `GameForm` оригинала (цель `sub_56B0E0`).
     /// Выбор не пуст с самого начала: слот 11 `UsualSpawner` выбирает бойца при расстановке ([`Self::select_on_level_entry`]).
     selected: Option<usize>,
-    /// Результат единого трейса курсора (`crate::logic::pick::pick_ray`), производное от позы камеры, [`InputState::cursor_screen`], [`InputState::frame_size`], [`Self::bodies`].
-    /// `None` до первого обновления или без [`Self::grid`]; обновление — по [`Self::cursor_pick_dirty`].
-    cursor_pick: Option<Pick>,
-    /// `true`, когда [`Self::cursor_pick`] устарел: сменились поза камеры, курсор или размер кадра.
-    /// Ставится на каждом таком событии; сбрасывает единственное место [`Self::refresh_cursor_pick_if_dirty`]
-    /// (раз за `render` и ещё раз в начале [`Self::handle_tactical_click`] — на случай клика в одной пачке с движением).
-    /// Обновления только по `CursorPosition` не хватало: камера под неподвижным курсором оставляла выбор на старом гексе,
-    /// а безусловный трейс каждый кадр дорог.
-    cursor_pick_dirty: bool,
     /// Горизонтальный размах уровня `[min_x, min_y, max_x, max_y]` из центров гексов [`Self::grid`], для [`crate::level::camera::Camera::clamp_to_level`].
     /// Оригинал берёт целочисленные размеры сетки (`sub_4C5C40`, `dword_70FC4C+4`/`+8`). `None` до первого запроса и без сетки.
     grid_world_extent: Option<[f32; 4]>,
@@ -613,13 +601,6 @@ pub struct GameScene {
     /// Липкий режим ВЗЛОМА: бит 2 `GameForm+40`, переключается `sub_56B700` (`*(this+10) ^= 4`) клавишей `H`, сбрасывается `HackCursorMgr::onClick` (`sub_568FB0`): одно нажатие = одна попытка.
     /// Пока поднят, [`crate::logic::cursor_manager::adviser`] отвечает `hack` над чем угодно: бит проверяется ДО цепочки `sub_56ED30`.
     hack_mode: bool,
-    /// `Scripts/Interface/Cursors.txt` как его держит `MenuMgr::ic_MouseCursor` (`0x478430`): двенадцать строк, порядок строки = индекс картинки. Читается в [`load_interface`].
-    /// Пустая таблица — не ошибка: [`Self::cursor_mode`] оставляет системный курсор видимым.
-    cursor_table: crate::logic::cursors::CursorTable,
-    /// Менеджер курсора ЭТОГО кадра: `sub_570DA0` (`GameForm::updateCursor`) пересчитывает его каждый кадр до отрисовки картинки.
-    /// Цепочка `sub_56ED30` живёт в кадровом `sub_570DA0`, а `mgr->onClick` (слот 1) зовётся ПОСЛЕ неё и только при ЛКМ — иначе картинка отставала бы на клик.
-    /// Старт — [`CursorManager::Null`] (`onClick` = `nullsub_1`): клик до первого кадра ничего не делает.
-    cursor_manager: CursorManager,
     /// Предмет «на курсоре» — состояние `DragDropManager`, а не поле тела: отпускания кнопки у оригинала нет, только клик-взял/клик-положил через ОДИН общий курсор игрока.
     /// Клик СНИМАЕТ предмет с экрана либо кладёт снятый ранее; отдельного «выделения» нет. `None` — курсор пуст.
     held_item: Option<crate::logic::slot_drag::Held>,

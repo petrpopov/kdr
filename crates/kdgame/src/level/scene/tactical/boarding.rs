@@ -191,7 +191,7 @@ impl GameScene {
             self.post_str_res("gf_no_mps");
             return;
         }
-        let cursor_hex = match self.cursor_pick {
+        let cursor_hex = match self.cursor.pick {
             Some(Pick::Hex { hex, .. }) => Some(hex),
             _ => None,
         };

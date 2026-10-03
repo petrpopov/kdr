@@ -56,17 +56,17 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     };
 
     scene.input.cursor_screen = Some((x, y));
-    scene.cursor_pick_dirty = true;
+    scene.cursor.pick_dirty = true;
     let frame = scene.interface_overlay(800, 600);
-    let Some(Pick::Body { id, .. }) = scene.cursor_pick else {
+    let Some(Pick::Body { id, .. }) = scene.cursor.pick else {
         eprintln!("skip: луч не попал в тело {target} на ({x}, {y})");
         return;
     };
     let name = scene.body(id as usize).display_name.clone();
     assert!(
-        scene.cursor_manager.writes_target_name(),
+        scene.cursor.manager.writes_target_name(),
         "менеджер {:?} над телом обязан писать имя",
-        scene.cursor_manager
+        scene.cursor.manager
     );
     assert_eq!(
         scene.cursor_hint_lines()[0],
@@ -78,7 +78,8 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     use crate::level::ui;
     let green = ui::text_color(crate::logic::cursors::HINT_TEXT);
     let (dx, dy) = scene
-        .cursor_table
+        .cursor
+        .table
         .for_kind(scene.cursor_kind())
         .expect("строка таблицы")
         .text_offsets[0];
@@ -91,7 +92,7 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     assert!(
         !glyphs.is_empty(),
         "имени в кадре нет вовсе (менеджер {:?}, имя {name:?})",
-        scene.cursor_manager
+        scene.cursor.manager
     );
     assert!(
         glyphs
@@ -168,7 +169,8 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
     scene.tactical_cursor = true;
     scene.update_cursor_pick();
     let pick = scene
-        .cursor_pick
+        .cursor
+        .pick
         .expect("update_cursor_pick must have computed something");
     assert!(
         !matches!(pick, Pick::Miss { .. }),
@@ -261,7 +263,7 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
     scene.debug_set_cursor_hex(Some(sealed_hex));
     let _ = scene.refresh_cursor_manager(800, 600);
     assert!(
-        matches!(scene.cursor_manager, cursor_manager::CursorManager::Move),
+        matches!(scene.cursor.manager, cursor_manager::CursorManager::Move),
         "предусловие: курсор над гексом без сущности держит ходовой менеджер"
     );
     assert_eq!(

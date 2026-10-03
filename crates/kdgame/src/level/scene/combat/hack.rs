@@ -34,7 +34,7 @@ impl GameScene {
         self.refresh_cursor_pick_if_dirty();
         // `sub_568FB0` опускает бит режима на клике, первым делом и независимо от того, что клик нашёл: одно нажатие — одна попытка.
         self.hack_mode = false;
-        let target = match self.cursor_pick {
+        let target = match self.cursor.pick {
             Some(Pick::Body { id, .. }) => Some(id as usize),
             _ => None,
         };

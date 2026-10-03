@@ -203,8 +203,8 @@ fn a_vehicle_that_has_a_driver_says_nothing_at_all() {
 
     scene.debug_pin_combat_mode(Some(false));
     scene.selected = Some(vehicle);
-    scene.cursor_manager = CursorManager::Move;
-    scene.cursor_pick_dirty = false;
+    scene.cursor.manager = CursorManager::Move;
+    scene.cursor.pick_dirty = false;
     let before = scene.messages.lines.len();
     let _ = scene.debug_drain_bus_log();
 

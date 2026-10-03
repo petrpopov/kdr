@@ -3,16 +3,16 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Обновляет [`Self::cursor_pick`] через [`Self::update_cursor_pick`], но ТОЛЬКО когда [`Self::cursor_pick_dirty`] говорит, что вход сменился с прошлого обновления (все места установки и почему обновления лишь из `UiEvent::CursorPosition` не хватало — в доке этого поля: пик молча устаревал, когда камера двигалась под неподвижным курсором).
+    /// Обновляет [`CursorState::pick`] через [`Self::update_cursor_pick`], но ТОЛЬКО когда [`CursorState::pick_dirty`] говорит, что вход сменился с прошлого обновления (все места установки и почему обновления лишь из `UiEvent::CursorPosition` не хватало — в доке этого поля: пик молча устаревал, когда камера двигалась под неподвижным курсором).
     /// Зовётся раз за [`Self::render`] (до построения [`GridOverlayKey`], чтобы оверлей того же кадра отражал свежий пик) и ещё раз в начале [`Self::handle_tactical_click`]: клик может прийти в одной пачке с событием, что запачкало флаг, раньше `render`; идемпотентно, лишний вызов — одна ветка, не второй трейс.
     pub(in crate::level::scene) fn refresh_cursor_pick_if_dirty(&mut self) {
-        if !self.cursor_pick_dirty {
+        if !self.cursor.pick_dirty {
             return;
         }
         if self.tactical_cursor && !self.input.captured {
             self.update_cursor_pick();
         }
-        self.cursor_pick_dirty = false;
+        self.cursor.pick_dirty = false;
     }
 
     /// Позиция собственного курсора порта, посеянная центром кадра при первом обращении. Посев — [ДИЗ], а не подстановка: `sub_46AE20` ставит границы (`0x46AE56`) и тут же зовёт `sub_4AD640(width >> 1, height >> 1)` (`0x46AE61..0x46AE79`) — курсор оригинала стартует в середине экрана.
@@ -42,7 +42,7 @@ impl GameScene {
         let ui_scale = skin_ui::scene::GpuFrame::whole_ui_scale(scale_factor);
         if self.input.ui_scale != ui_scale {
             self.input.ui_scale = ui_scale;
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
         }
     }
 
@@ -77,7 +77,7 @@ impl GameScene {
             crate::logic::cursor::clamp(position, (canvas.0 as f32, canvas.1 as f32))
         };
         self.input.cursor_screen = Some(position);
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
         self.notify_options_of_cursor(position);
     }
 
@@ -98,9 +98,9 @@ impl GameScene {
         }
     }
 
-    /// Пересчитывает [`Self::cursor_pick`] из [`InputState::cursor_screen`], [`Self::camera`],
+    /// Пересчитывает [`CursorState::pick`] из [`InputState::cursor_screen`], [`Self::camera`],
     /// [`InputState::frame_size`], [`Self::bodies`] — ПРОИЗВОДНАЯ, не «обработчик события» (звать через
-    /// [`Self::refresh_cursor_pick_if_dirty`]; почему — [`Self::cursor_pick_dirty`]). No-op (пик →
+    /// [`Self::refresh_cursor_pick_if_dirty`]; почему — [`CursorState::pick_dirty`]). No-op (пик →
     /// `None`), пока нет [`Self::grid`], позиции курсора или кадра `(0, 0)`. `max_distance` =
     /// [`Camera::far_plane`]: [`pick::MISS_DISTANCE`] (`50.0`, тактическая камера ОРИГИНАЛА,
     /// `~10..15` над землёй) не годится — дефолтная камера порта кадрирует уровень с `2.2 *
@@ -132,12 +132,12 @@ impl GameScene {
         let (Some(grid), Some((screen_x, screen_y))) =
             (self.grid.as_ref(), self.input.cursor_screen)
         else {
-            self.cursor_pick = None;
+            self.cursor.pick = None;
             return;
         };
         let (width, height) = self.input.frame_size;
         if width == 0 || height == 0 {
-            self.cursor_pick = None;
+            self.cursor.pick = None;
             return;
         }
         let origin = self.camera.position();
@@ -149,7 +149,7 @@ impl GameScene {
         let max_distance = self.camera.far_plane();
         // Торговец ЛОВИТСЯ лучом наравне со всеми. Раньше исключался как «не рисуется вовсе»; фигура есть, и замер владельца показал обратную сторону исключения: курсор над Сам-Ли не менялся, будто игра его не видит. Тот же разворот у [`Self::occupancy_by_hex`]: маршрут и наведение обязаны отвечать про одно тело одинаково.
         // Буфер вынимается из сцены на время заполнения — обход тел держит `&self`, писать в поле сцены нельзя; `mem::take` оставляет тот же буфер, выделения памяти на кадр по-прежнему нет (ради чего поле и заведено).
-        let mut scratch = std::mem::take(&mut self.pick_body_scratch);
+        let mut scratch = std::mem::take(&mut self.cursor.body_scratch);
         scratch.clear();
         // Предикат ④: спрашиваем МАСКУ курсора, а не «привязана ли камера».
         let camera_body = shot::TracerMask(shot::CURSOR_MASK)
@@ -181,9 +181,9 @@ impl GameScene {
                     base: corpse.display().position,
                 }),
         );
-        self.pick_body_scratch = scratch;
+        self.cursor.body_scratch = scratch;
         // kind-4 кандидаты: каждое размещение с `use` и `box_size` ловит луч своим AABB ([`crate::logic::pick::ObjectCandidate`]); у оригинала трасса по мешу, AABB — та же аппроксимация, что у пули. Идентификатор — индекс записи в `level_objects`; [`Self::cursor_target`] и [`Self::use_object_at_cursor`] разворачивают его в имя.
-        let mut objects = std::mem::take(&mut self.pick_object_scratch);
+        let mut objects = std::mem::take(&mut self.cursor.object_scratch);
         objects.clear();
         objects.extend(
             self.level_objects
@@ -200,22 +200,22 @@ impl GameScene {
                         })
                 }),
         );
-        self.pick_object_scratch = objects;
-        self.cursor_pick = Some(pick::pick_ray_world(
+        self.cursor.object_scratch = objects;
+        self.cursor.pick = Some(pick::pick_ray_world(
             origin,
             direction,
             grid,
             Some(&self.world_trace),
-            &self.pick_body_scratch,
-            &self.pick_object_scratch,
+            &self.cursor.body_scratch,
+            &self.cursor.object_scratch,
             max_distance,
         ));
     }
 
-    /// [`Self::cursor_pick`], превращённый в [`CursorTarget`], по которому ветвится цепочка [`crate::logic::cursor_manager::choose_cursor_manager`]. Разрешение team → [`TargetSide`] живёт в [`squad::side_of`], не здесь: чтобы научить порт настоящей таблице сторон, меняется ОДНО место, рядом с [`crate::logic::squad::can_select`] — второй половиной того же вопроса про строку команды.
+    /// [`CursorState::pick`], превращённый в [`CursorTarget`], по которому ветвится цепочка [`crate::logic::cursor_manager::choose_cursor_manager`]. Разрешение team → [`TargetSide`] живёт в [`squad::side_of`], не здесь: чтобы научить порт настоящей таблице сторон, меняется ОДНО место, рядом с [`crate::logic::squad::can_select`] — второй половиной того же вопроса про строку команды.
     #[must_use]
     pub(in crate::level::scene) fn cursor_target(&self) -> CursorTarget {
-        match self.cursor_pick {
+        match self.cursor.pick {
             Some(Pick::Body { id, .. }) => {
                 let index = id as usize;
                 let is_selected = self.selected == Some(index);
@@ -293,7 +293,7 @@ impl GameScene {
         }
     }
 
-    /// Имя размещения по индексу кандидата пика ([`Self::pick_object_scratch`] несёт индексы записей [`Self::level_objects`]).
+    /// Имя размещения по индексу кандидата пика ([`CursorState::object_scratch`] несёт индексы записей [`Self::level_objects`]).
     #[must_use]
     pub(in crate::level::scene) fn object_name_by_index(&self, index: usize) -> Option<String> {
         self.level_objects

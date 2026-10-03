@@ -28,7 +28,8 @@ fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
     scene.tactical_cursor = true;
     scene.update_cursor_pick();
     let pick = scene
-        .cursor_pick
+        .cursor
+        .pick
         .expect("наведение обязано что-то посчитать");
     assert!(
         matches!(pick, Pick::Body { id, .. } if id as usize == trader),

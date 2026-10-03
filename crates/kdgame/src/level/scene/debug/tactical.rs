@@ -124,13 +124,13 @@ impl GameScene {
     /// Вернуть камеру в позу, с которой начинается ВХОД на уровень ([`Camera::ENGINE_START_POSE`]), чтобы измерение спрашивало, что поиск решил ПРИ ВХОДЕ, а не оттуда, куда камеру увёл фокус входа. Иначе каждая таблица просветов после `load` — другой вопрос: шестнадцать кандидатов раскладываются от `atan2(target − eye)`, а глаз уже сдвинулся.
     pub fn debug_place_camera_at_engine_start(&mut self) {
         self.camera.place_at(Camera::ENGINE_START_POSE);
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
     }
 
     /// Поставить камеру в ЗАДАННУЮ позу, минуя поиск фокуса — [`Camera::place_at`], как у [`Self::debug_place_camera_at_engine_start`], но с позой от снимающего; для измерений конкретного места мира, а не выбора поиска ([`Self::debug_focus_camera_on_selected`]).
     pub fn debug_place_camera_at(&mut self, pose: crate::level::camera::CameraPose) {
         self.camera.place_at(pose);
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
     }
 
     /// Шов цикла крыш клавиши `Home` ([`Self::toggle_roofs`], `sub_570080`): съёмка изнутри здания иначе смотрит сквозь крышу, автоскрытие крыш оригинала порт сознательно не воспроизвёл.
@@ -141,7 +141,7 @@ impl GameScene {
     /// Шов камеры: `wheel_units` щелчков зума колеса ([`Camera::zoom_from_wheel`], `sub_4C63D0`), положительные — приближение.
     pub fn debug_zoom_camera(&mut self, wheel_units: f32) {
         self.camera.zoom_from_wheel(wheel_units);
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
     }
 
     /// Шов камеры: кнопка `eyes` ([`Self::toggle_person_camera`]) — тот же путь, что виджет HUD; чтобы отчёт не утверждал про кнопку, толкнув только камеру.
@@ -197,11 +197,11 @@ impl GameScene {
         self.sealed_grid.as_ref()
     }
 
-    /// Закрепляет [`Self::cursor_pick`] на гексе, минуя экранную проекцию [`Self::update_cursor_pick`] — для детерминированного оверлея `path`/`front` без окна, позиции курсора и размера кадра. `None` снимает закрепление (как «навели на ничто»).
-    /// Заодно сбрасывает [`Self::cursor_pick_dirty`] (на свежей сцене `true`): иначе первый потребитель [`Self::refresh_cursor_pick_if_dirty`] ([`Self::handle_tactical_click`], [`Self::use_object_at_cursor`]) выбросил бы закреплённое и вывел `None` из сцены без позиции курсора и размера кадра — шов молча ничего не делал бы для тех, кому нужнее всего.
+    /// Закрепляет [`CursorState::pick`] на гексе, минуя экранную проекцию [`Self::update_cursor_pick`] — для детерминированного оверлея `path`/`front` без окна, позиции курсора и размера кадра. `None` снимает закрепление (как «навели на ничто»).
+    /// Заодно сбрасывает [`CursorState::pick_dirty`] (на свежей сцене `true`): иначе первый потребитель [`Self::refresh_cursor_pick_if_dirty`] ([`Self::handle_tactical_click`], [`Self::use_object_at_cursor`]) выбросил бы закреплённое и вывел `None` из сцены без позиции курсора и размера кадра — шов молча ничего не делал бы для тех, кому нужнее всего.
     pub fn debug_set_cursor_hex(&mut self, hex: Option<usize>) {
-        self.cursor_pick_dirty = false;
-        self.cursor_pick = hex.and_then(|hex| {
+        self.cursor.pick_dirty = false;
+        self.cursor.pick = hex.and_then(|hex| {
             let grid = self.grid.as_ref()?;
             let point = grid.hexes.get(hex)?.center;
             Some(Pick::Hex {
@@ -212,10 +212,10 @@ impl GameScene {
         });
     }
 
-    /// Закрепляет [`Self::cursor_pick`] на ТЕЛЕ — зеркало [`Self::debug_set_cursor_hex`] для `Pick::Body`: проверка ЦЕПОЧКИ курсора (какой менеджер, какая картинка) над известным телом без окна и камеры. `None` снимает. Тот же контракт со сбросом [`Self::cursor_pick_dirty`]; потребляет та же кадровая цепочка [`Self::refresh_cursor_manager`].
+    /// Закрепляет [`CursorState::pick`] на ТЕЛЕ — зеркало [`Self::debug_set_cursor_hex`] для `Pick::Body`: проверка ЦЕПОЧКИ курсора (какой менеджер, какая картинка) над известным телом без окна и камеры. `None` снимает. Тот же контракт со сбросом [`CursorState::pick_dirty`]; потребляет та же кадровая цепочка [`Self::refresh_cursor_manager`].
     pub fn debug_set_cursor_body(&mut self, index: Option<usize>) {
-        self.cursor_pick_dirty = false;
-        self.cursor_pick = index.and_then(|index| {
+        self.cursor.pick_dirty = false;
+        self.cursor.pick = index.and_then(|index| {
             let placement = self.try_body(index)?;
             Some(Pick::Body {
                 id: index as u32,

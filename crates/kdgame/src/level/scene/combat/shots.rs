@@ -151,16 +151,16 @@ impl GameScene {
             );
             return false;
         };
-        let Some(Pick::Body { id, .. }) = self.cursor_pick else {
+        let Some(Pick::Body { id, .. }) = self.cursor.pick else {
             // «В оригинале с Ctrl можно кинуть гранату в рандомное место» (владелец). Активный предмет метательный, под курсором НЕТ тела (голая земля/геометрия) — бросок В ТОЧКУ курсора (`Pick::point`, слот `+116..124` пика оригинала).
             // В MISS-точку (луч ни во что не попал) не кидаем: прицел оригинала живёт на геометрии уровня.
-            if matches!(self.cursor_pick, Some(Pick::Hex { .. }))
+            if matches!(self.cursor.pick, Some(Pick::Hex { .. }))
                 && self
                     .try_body(shooter_index)
                     .and_then(Self::throw_item_slot_of)
                     .is_some()
             {
-                let aim = self.cursor_pick.map_or([0.0; 3], |pick| pick.point());
+                let aim = self.cursor.pick.map_or([0.0; 3], |pick| pick.point());
                 return self.throw_between(shooter_index, aim);
             }
             eprintln!(

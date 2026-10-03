@@ -52,8 +52,8 @@ fn an_empty_vehicle_still_names_gf_no_driver_and_a_robot_never_does() {
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
     scene.debug_pin_combat_mode(Some(false));
     scene.selected = Some(vehicle);
-    scene.cursor_manager = CursorManager::Move;
-    scene.cursor_pick_dirty = false;
+    scene.cursor.manager = CursorManager::Move;
+    scene.cursor.pick_dirty = false;
     let want = scene.strings.get(carrier::NO_DRIVER_KEY).to_owned();
 
     // `patrol_drone` как есть — РОБОТ: `[ДИЗ 0x56BB83]` отсекает его первым.

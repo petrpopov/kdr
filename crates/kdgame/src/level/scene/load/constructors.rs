@@ -851,8 +851,15 @@ impl GameScene {
             // ⛔ Засеивается из РЕЕСТРА, намеренно не из `system_config` — они обычно различаются: поле — «что реестр сказал последним», не «на чём идёт уровень»; `refresh_live_settings` пишет поле сцены, только когда реестр УХОДИТ от этой базы.
             // Из `system_config` сломало бы всех, кто грузит уровень с явным конфигом (каждая съёмка и тест): первый тик увидел бы различие, которого игрок не вносил, и заменил закреплённые настройки профилем разработчика.
             live_settings: LiveSettings::observed(),
-            pick_body_scratch: Vec::new(),
-            pick_object_scratch: Vec::new(),
+            cursor: CursorState {
+                body_scratch: Vec::new(),
+                object_scratch: Vec::new(),
+                pick: None,
+                pick_dirty: true,
+                table: cursor_table,
+                // Клик `NullCursorMgr` — `nullsub_1` (док поля).
+                manager: CursorManager::Null,
+            },
             // Тактический курсор — то, с чего стартует тактическая игра; свободная камера просится явно (док поля).
             tactical_cursor: true,
             free_look_enabled: false,
@@ -862,8 +869,6 @@ impl GameScene {
             possess_any: false,
             selected: None,
             lift_riders: Vec::new(),
-            cursor_pick: None,
-            cursor_pick_dirty: true,
             grid_world_extent: None,
             facing_pushes: BTreeSet::new(),
             squad_introduced: false,
@@ -1123,9 +1128,6 @@ impl GameScene {
             corpses: crate::logic::death::Corpses::new(),
             // Бит режима стартует вниз: `+40` `GameForm` обнуляет конструктор, поднимает только клавиша.
             hack_mode: false,
-            cursor_table,
-            // Клик `NullCursorMgr` — `nullsub_1` (док поля).
-            cursor_manager: CursorManager::Null,
         };
         // Sentinel-кадр драйвера: `current == 7` стартует ход слота 0 и никого не тикает (`crate::logic::turn_ring`). У оригинала это первый кадр после входа; здесь прокачивается один раз при загрузке, чтобы очки хода были восстановлены до любого чтения, дальше — `GpuScene::tick`.
         // Ростер печатается один раз до любого хода: иначе живой лог называет тела индексами и не говорит, кто это и откуда стартовал.

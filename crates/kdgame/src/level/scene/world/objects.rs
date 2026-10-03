@@ -28,12 +28,14 @@ impl GameScene {
         self.refresh_cursor_pick_if_dirty();
         // Попадание вида 4 (AABB `use`-размещения) называет объект НАПРЯМУЮ — это и есть «луч по мешу», которым оригинал находил объекты вне реестра. Гейт — [`Self::usable_named_object`] (те же конъюнкты `sub_436BC0`); гекс похода — гекс размещения (у AABB его нет). Гексовая рука ниже обслуживает лучи мимо кандидатов.
         let named = self
-            .cursor_pick
+            .cursor
+            .pick
             .and_then(|pick| pick.named())
             .and_then(|index| self.object_name_by_index(index as usize))
             .and_then(|name| self.usable_named_object(&name));
         let Some(hex) = self
-            .cursor_pick
+            .cursor
+            .pick
             .and_then(|pick| pick.hex())
             .or_else(|| named.as_ref().and_then(|name| self.object_hex(name)))
         else {
@@ -169,7 +171,7 @@ impl GameScene {
             return false;
         }
         self.refresh_cursor_pick_if_dirty();
-        let Some(id) = self.cursor_pick.and_then(|pick| pick.body()) else {
+        let Some(id) = self.cursor.pick.and_then(|pick| pick.body()) else {
             return false;
         };
         let Ok(number) = usize::try_from(id) else {

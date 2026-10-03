@@ -440,7 +440,7 @@ fn r6_move_mouse_and_pick(scene: &mut GameScene, at: (f64, f64)) -> Option<usize
     let mut ctx = silent_ctx(&sound, &text);
     scene.on_event(UiEvent::CursorPosition { physical: at }, &mut ctx);
     let _ = scene.debug_cursor_over_pick(800, 600);
-    match scene.cursor_pick {
+    match scene.cursor.pick {
         Some(Pick::Body { id, .. }) => Some(id as usize),
         _ => None,
     }

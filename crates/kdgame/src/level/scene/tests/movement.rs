@@ -28,8 +28,8 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
 
     scene.debug_pin_combat_mode(Some(false));
     scene.selected = Some(vehicle);
-    scene.cursor_manager = CursorManager::Move;
-    scene.cursor_pick_dirty = false;
+    scene.cursor.manager = CursorManager::Move;
+    scene.cursor.pick_dirty = false;
     let _ = scene.debug_drain_bus_log();
 
     scene.handle_tactical_click();
@@ -945,7 +945,7 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
 
     // Высадка возвращает фигуру: та же длина списка и тот же слот.
     scene.selected = Some(ours);
-    scene.cursor_manager = crate::logic::cursor_manager::CursorManager::Landing;
+    scene.cursor.manager = crate::logic::cursor_manager::CursorManager::Landing;
     let grid = scene.debug_grid().expect("grid").clone();
     let free = vec![false; grid.hexes.len()];
     if let Some(hex) = crate::logic::carrier::drop_cells(
@@ -957,7 +957,7 @@ fn boarding_parks_the_figure_off_the_map_and_alighting_restores_it() {
     .first()
     .copied()
     {
-        scene.cursor_pick = Some(crate::logic::pick::Pick::Hex {
+        scene.cursor.pick = Some(crate::logic::pick::Pick::Hex {
             hex,
             point: [0.0; 3],
             distance: 0.0,

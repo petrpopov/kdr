@@ -40,7 +40,7 @@ impl GameScene {
     /// ```
     ///
     /// Выбор менеджера кадровый, клик — его потребитель (порт делал наоборот: весь `sub_570DA0` жил
-    /// в обработчике нажатия, картинку курсора рисовать было нечем, [`Self::cursor_manager`]). ⚠️
+    /// в обработчике нажатия, картинку курсора рисовать было нечем, [`CursorState::manager`]). ⚠️
     /// `mgr->test` (слот 2) НЕ портирован ни для одного из тринадцати менеджеров: порт
     /// воспроизводит СЕЛЕКТОР `sub_56ED30` ([`Self::cursor_kind`]).
     pub(in crate::level::scene) fn refresh_cursor_manager(
@@ -56,7 +56,7 @@ impl GameScene {
             cursor_manager::adviser(self.input.held_keys, self.sticky_modes()),
             self.cursor_target(),
         );
-        self.cursor_manager = manager;
+        self.cursor.manager = manager;
         manager
     }
 
@@ -70,7 +70,7 @@ impl GameScene {
         }
         // Ходовой курсор над клеткой без единого проходимого ребра — «нельзя» (запечатанный контейнер/стена/рамка карты; `sub_563700` пишет код 9 до веток приёма).
         if matches!(
-            self.cursor_manager,
+            self.cursor.manager,
             cursor_manager::CursorManager::Move | cursor_manager::CursorManager::Rotate
         ) {
             let sealed = self
@@ -84,15 +84,16 @@ impl GameScene {
                     })
                 });
             if sealed {
-                return self.cursor_manager.refused_kind();
+                return self.cursor.manager.refused_kind();
             }
         }
-        self.cursor_manager
+        self.cursor
+            .manager
             .written_kind(self.cursor_target())
             .unwrap_or(CursorKind::Normal)
     }
 
-    /// ≙ `sub_47AB80`: путь картинки курсора и прямоугольник, куда её положить ([`crate::level::cursor_draw::cursor_blit`] поверх [`Self::cursor_table`]). `None`, когда рисовать нечего: мышь ещё не приходила, `Cursors.txt` не прочитан или картинка целиком за краем экрана.
+    /// ≙ `sub_47AB80`: путь картинки курсора и прямоугольник, куда её положить ([`crate::level::cursor_draw::cursor_blit`] поверх [`CursorState::table`]). `None`, когда рисовать нечего: мышь ещё не приходила, `Cursors.txt` не прочитан или картинка целиком за краем экрана.
     #[must_use]
     pub(in crate::level::scene) fn cursor_quad(
         &self,
@@ -100,7 +101,7 @@ impl GameScene {
         height: i32,
     ) -> Option<(String, crate::level::ui::Rect)> {
         let (x, y) = self.input.cursor_screen?;
-        let picture = self.cursor_table.for_kind(self.cursor_kind())?;
+        let picture = self.cursor.table.for_kind(self.cursor_kind())?;
         crate::level::cursor_draw::cursor_blit(picture, (x as i32, y as i32), (width, height))
     }
 
@@ -136,17 +137,18 @@ impl GameScene {
         use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
         let mut lines: [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] =
             Default::default();
-        if self.player_input_locked() || !self.cursor_manager.writes_target_name() {
+        if self.player_input_locked() || !self.cursor.manager.writes_target_name() {
             return lines;
         }
         if self
-            .cursor_manager
+            .cursor
+            .manager
             .written_kind(self.cursor_target())
             .is_none()
         {
             return lines;
         }
-        let Some(Pick::Body { id, .. }) = self.cursor_pick else {
+        let Some(Pick::Body { id, .. }) = self.cursor.pick else {
             return lines;
         };
         let Some(placement) = self.try_body(id as usize) else {
@@ -158,7 +160,7 @@ impl GameScene {
         let target = id as usize;
         lines[0] = Some((placement.display_name.clone(), HINT_TEXT));
         // Факты активного менеджера — ТЕМИ ЖЕ предикатами, что гейтят клик.
-        match self.cursor_manager {
+        match self.cursor.manager {
             CursorManager::Treatment => {
                 // Активная аптечка — у ЛЕКАРЯ (выделенного тела, `516A10` его хранилища); у пациента под курсором проверяется только HP. Самолечение — healer == target, тот же путь.
                 let healer = self.selected.unwrap_or(target);
@@ -254,7 +256,7 @@ impl GameScene {
         let Some((x, y)) = self.input.cursor_screen else {
             return Vec::new();
         };
-        let Some(picture) = self.cursor_table.for_kind(self.cursor_kind()) else {
+        let Some(picture) = self.cursor.table.for_kind(self.cursor_kind()) else {
             return Vec::new();
         };
         let positions =

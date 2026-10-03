@@ -19,11 +19,11 @@ impl GameScene {
         }
         let (width_px, height_px) = (width as i32, height as i32);
         let clip = [0, 0, width_px, height_px];
-        // ≙ `sub_570DA0`: менеджер курсора этого КАДРА считается здесь, а не на клике ([`Self::cursor_manager`]): от него зависит рисуемая картинка, а клик — потребитель уже посчитанного.
+        // ≙ `sub_570DA0`: менеджер курсора этого КАДРА считается здесь, а не на клике ([`CursorState::manager`]): от него зависит рисуемая картинка, а клик — потребитель уже посчитанного.
         self.refresh_cursor_manager(width_px, height_px);
         let cursor_quad = self.cursor_quad(width_px, height_px);
         // Строки подсказки того же кадра: имя цели под курсором и её цвет ([`Self::cursor_hint_lines`]). Шрифт общий на весь `Cursors.txt` (`MenuMgr+796`) и догружается лениво, как картинка: перепись гарнитур на загрузке ходит по листам интерфейса, а `Cursors.txt` листом не является.
-        let cursor_font = self.cursor_table.font().to_owned();
+        let cursor_font = self.cursor.table.font().to_owned();
         self.ensure_font(&cursor_font);
         let cursor_hints = self.cursor_hint_quads();
         // Подписи над головами (`Tab`): шрифт `tip` тоже не назван ни одним листом интерфейса.

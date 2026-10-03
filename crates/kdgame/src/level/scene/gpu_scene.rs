@@ -64,7 +64,7 @@ impl GpuScene for GameScene {
         self.settle_camera();
         if self.camera.pose() != pose_before {
             // Камера под неподвижным курсором тоже инвалидирует `Self::cursor_pick` (см. `Self::cursor_pick_dirty`).
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
         }
         // Часы уровня двигает реальное время (`dword_70D960 += elapsed`); `set_clock_seconds` — для
         // тестов. ≙ `FormMgr::pump` (`sub_54F6E0`): пока форма PENDING (меню), ветка тика игровой
@@ -549,7 +549,7 @@ impl GpuScene for GameScene {
                     KeyCode::KeyF => {
                         self.camera.reset();
                         // Сброс камеры — смена позы, которой сравнение до/после в `Self::tick` не видит (идёт в `on_event`).
-                        self.cursor_pick_dirty = true;
+                        self.cursor.pick_dirty = true;
                     }
                     // `G` — модификатор курсора `swap` (защёлкнут выше), слоями меток не управляет: у оригинала переключателя нет, метки включены с входа на уровень.
                     // `T`: свободная камера ⇄ тактический курсор; у оригинала свободной камеры нет, переключатель существует только при `-freelook`, иначе `T` инертна.
@@ -558,11 +558,11 @@ impl GpuScene for GameScene {
                         if self.tactical_cursor {
                             self.input.captured = false;
                             self.input.pressed.clear();
-                            self.cursor_pick_dirty = true;
+                            self.cursor.pick_dirty = true;
                             self.refresh_cursor_pick_if_dirty();
                         } else {
-                            self.cursor_pick = None;
-                            self.cursor_pick_dirty = false;
+                            self.cursor.pick = None;
+                            self.cursor.pick_dirty = false;
                         }
                     }
                     // `P`: отладочный флаг `-possess-any`.
@@ -766,7 +766,7 @@ impl GpuScene for GameScene {
                     self.camera.zoom_from_wheel(units);
                 }
                 // Зум двигает глаз, гекс под неподвижным курсором меняется — та же инвалидация, что в `Self::tick` после `Camera::update`.
-                self.cursor_pick_dirty = true;
+                self.cursor.pick_dirty = true;
                 SceneCmd::Redraw
             }
             UiEvent::Focused(false) => {
@@ -822,7 +822,7 @@ impl GpuScene for GameScene {
         let new_frame_size = (frame.width, frame.height);
         if new_frame_size != self.input.frame_size {
             self.input.frame_size = new_frame_size;
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
         }
         // HiDPI: кадр — источник истины о факторе окна ([`InputState::ui_scale`]); смена множителя двигает физическое место логического курсора, [`Self::set_ui_scale`] метит пикинг грязным.
         // Интерфейс кадра раскладывается в ЛОГИЧЕСКОМ холсте `(ui_w, ui_h)`; обратно умножает [`crate::level::ui_pass::UiPass::set_frame`].
@@ -887,7 +887,7 @@ impl GpuScene for GameScene {
         // ≙ `sub_4B84E0`: пока камера едет на кости, её поза пересобирается здесь по позе, которую обновление популяции оставило на теле.
         // ОТСТУПЛЕНИЕ: поза на кадр старше — `SkinPass::update` идёт внутри `GpuLevel::render` ниже; второй выбор клипа здесь поставил бы глаз на позу, в которой тело не рисуется (та же ловушка, что у `Instance::update_held` для оружия в руке).
         if self.drive_person_camera() {
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
         }
         // Пересчёт только когда ТЕКУЩИЙ ключ (`Self::overlay_anchor_hex` + `Self::cursor_target_hex`) не совпал с тем, под которым закэширован `Self::grid_overlay` (зачем именованный ключ, а не «всегда Some после первого вызова» — в доке `GridOverlayKey`). Промах ключа взводит и «грязность» оверлея: СОДЕРЖИМОЕ изменилось, GPU нужно новое; слои рисуются безусловно (проверки видимости нет).
         let current_key = GridOverlayKey {
@@ -1032,7 +1032,7 @@ impl GpuScene for GameScene {
         let camera_gesture = self.input.mouse.camera_gesture();
         if self.input.captured || camera_gesture {
             CursorMode::Captured
-        } else if self.cursor_table.is_empty() {
+        } else if self.cursor.table.is_empty() {
             // Рисовать нечего — остаётся системная стрелка, иначе игрок без курсора вовсе.
             CursorMode::Released
         } else {

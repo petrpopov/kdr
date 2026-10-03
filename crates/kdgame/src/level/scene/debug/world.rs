@@ -274,7 +274,7 @@ impl GameScene {
         }
     }
 
-    /// Шов headless-прогона: размер кадра БЕЗ настоящей отрисовки. В живом окне [`InputState::frame_size`] пишет только [`Self::render`], а клику вне окна нечего анпроецировать; размер поднимается по тому же правилу — «изменилось ⇒ [`Self::cursor_pick_dirty`]». Масштаб интерфейса не трогает (`1`), см. [`Self::debug_set_frame_size_scaled`].
+    /// Шов headless-прогона: размер кадра БЕЗ настоящей отрисовки. В живом окне [`InputState::frame_size`] пишет только [`Self::render`], а клику вне окна нечего анпроецировать; размер поднимается по тому же правилу — «изменилось ⇒ [`CursorState::pick_dirty`]». Масштаб интерфейса не трогает (`1`), см. [`Self::debug_set_frame_size_scaled`].
     #[doc(hidden)]
     pub fn debug_set_frame_size(&mut self, width: u32, height: u32) {
         self.debug_set_frame_size_scaled(width, height, 1);
@@ -286,12 +286,12 @@ impl GameScene {
         let size = (width, height);
         if size != self.input.frame_size {
             self.input.frame_size = size;
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
         }
         // Тот же инвариант смены множителя, что у [`Self::set_ui_scale`], без входа-дроби: тест задаёт целое.
         if self.input.ui_scale != ui_scale.max(1) {
             self.input.ui_scale = ui_scale.max(1);
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
         }
     }
 
@@ -410,7 +410,7 @@ impl GameScene {
         placement.hex = hex;
         placement.position = center;
         self.overlay.invalidate();
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
         true
     }
 
@@ -446,7 +446,7 @@ impl GameScene {
         };
         placement.position = [here[0] + 1.0, here[1], here[2]];
         self.overlay.invalidate();
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
         true
     }
 
@@ -576,7 +576,7 @@ impl GameScene {
     #[doc(hidden)]
     pub fn debug_cursor_pick_note(&mut self, width: i32, height: i32) -> String {
         let (manager, kind) = self.debug_cursor_over_pick(width, height);
-        let pick = match &self.cursor_pick {
+        let pick = match &self.cursor.pick {
             Some(pick::Pick::Body { id, .. }) => format!("body {id}"),
             // Kind 4 — индекс размещения, разворачивается в имя.
             Some(pick @ pick::Pick::Named { id, .. }) => {
@@ -780,8 +780,8 @@ impl GameScene {
     #[doc(hidden)]
     pub fn debug_set_cursor_corpse(&mut self, number: usize) -> Option<[f32; 3]> {
         let point = self.corpses.of_number(number).last()?.display().position;
-        self.cursor_pick_dirty = false;
-        self.cursor_pick = Some(Pick::Body {
+        self.cursor.pick_dirty = false;
+        self.cursor.pick = Some(Pick::Body {
             id: number as u32,
             point,
             distance: 0.0,
@@ -902,7 +902,7 @@ impl GameScene {
         self.refresh_cursor_manager(width, height);
         eprintln!(
             "kdr level {}: click object {name:?} at hex {hex} -- cursor manager {:?}",
-            self.level_name, self.cursor_manager
+            self.level_name, self.cursor.manager
         );
         self.handle_tactical_click();
         true

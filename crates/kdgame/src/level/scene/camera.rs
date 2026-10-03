@@ -89,7 +89,7 @@ impl GameScene {
                 .take()
                 .unwrap_or_else(|| self.camera.pose());
             self.camera.detach_from_person(destination);
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
             return;
         }
         let Some(index) = self.first_selected_squad_body() else {
@@ -107,7 +107,7 @@ impl GameScene {
         }
         self.person_camera_return = Some(self.camera.pose());
         self.camera.attach_to_person(index);
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
     }
 
     /// ≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).
@@ -184,7 +184,7 @@ impl GameScene {
         let direction = self.focus_direction_for(target);
         self.camera.focus_on(target, direction, seconds);
         // Смена позы вне сравнения до/после в `Self::tick` — см. список инвалидаций в доке `Self::cursor_pick_dirty`.
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
     }
 
     /// В какую сторону камере смотреть на `target` — проводка [`crate::logic::camera_focus::choose_focus_direction`], `sub_4939E0` оригинала. Сам поиск чист и живёт в `logic/`, здесь то, чего он знать не может, — замер просвета ([`Self::focus_clearance`]).
@@ -359,7 +359,7 @@ impl GameScene {
         if moved {
             // Как у свободной камеры: игрок держит камеру сам ([`Self::suspend_camera_take`], решение порта).
             self.suspend_camera_take();
-            self.cursor_pick_dirty = true;
+            self.cursor.pick_dirty = true;
         }
     }
 

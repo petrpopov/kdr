@@ -91,7 +91,7 @@ impl GameScene {
             );
             return false;
         };
-        let aim = match self.cursor_pick {
+        let aim = match self.cursor.pick {
             Some(Pick::Body { id, .. }) => match self.body_aim_point(id as usize) {
                 Some(point) => point,
                 None => return false,

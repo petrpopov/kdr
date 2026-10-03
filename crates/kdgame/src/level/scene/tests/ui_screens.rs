@@ -75,7 +75,7 @@ fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
 fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
     let mut scene = real_h_house();
     assert!(
-        !scene.cursor_table.is_empty(),
+        !scene.cursor.table.is_empty(),
         "Scripts/Interface/Cursors.txt must be read at level load"
     );
     scene.input.frame_size = (800, 600);
@@ -436,7 +436,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
         scene.input.frame_size = (800, 600);
         scene.input.cursor_screen = Some(aim);
         scene.update_cursor_pick();
-        scene.cursor_pick.as_ref().is_some_and(|pick| {
+        scene.cursor.pick.as_ref().is_some_and(|pick| {
             matches!(pick, crate::logic::pick::Pick::Body { id, .. } if *id as usize == target)
         })
     };

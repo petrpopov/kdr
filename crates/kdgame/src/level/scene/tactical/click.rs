@@ -4,7 +4,7 @@ use crate::level::scene::*;
 
 impl GameScene {
     /// `over_ui` больше не литерал `false`: HUD есть, и ответ [`Self::cursor_over_ui`] питает цепочку — клик над интерфейсом разрешается в [`CursorManager::Menu`], который ничего не делает, вместо хода тела на гекс за панелью.
-    /// Метод больше НЕ выбирает менеджер: `mgr->onClick` (слот 1) у оригинала вызывается из `sub_570DA0` уже над выбранным менеджером — выбор кадровый, он в [`Self::refresh_cursor_manager`]. Здесь остался диспетчер по [`Self::cursor_manager`], иначе картинка курсора и действие клика считались бы по двум копиям цепочки и разошлись бы.
+    /// Метод больше НЕ выбирает менеджер: `mgr->onClick` (слот 1) у оригинала вызывается из `sub_570DA0` уже над выбранным менеджером — выбор кадровый, он в [`Self::refresh_cursor_manager`]. Здесь остался диспетчер по [`CursorState::manager`], иначе картинка курсора и действие клика считались бы по двум копиям цепочки и разошлись бы.
     pub(in crate::level::scene) fn handle_tactical_click(&mut self) {
         if self.player_input_locked() {
             // Диагностика «молчаливых выходов» (баг lift): клик не дошёл до менеджеров.
@@ -18,23 +18,23 @@ impl GameScene {
             return;
         }
         // Страховка того же вида, что у `Self::refresh_cursor_pick_if_dirty` для пика: мышь могла сдвинуться после последнего кадра, и менеджер кадра посчитан для прежней точки. Пересчёт идёт ТЕМ ЖЕ методом, а не второй копией цепочки.
-        if self.cursor_pick_dirty {
+        if self.cursor.pick_dirty {
             let (width, height) = self.ui_canvas_i32();
             self.refresh_cursor_manager(width, height);
         }
         // Диагностика «молчаливых выходов» (баг lift): что кадровая цепочка выбрала на клик.
         eprintln!(
             "kdr level {}: tactical click: manager={:?} pick={:?} selected={:?}",
-            self.level_name, self.cursor_manager, self.cursor_pick, self.selected
+            self.level_name, self.cursor.manager, self.cursor.pick, self.selected
         );
-        match self.cursor_manager {
+        match self.cursor.manager {
             CursorManager::Menu | CursorManager::Null => {}
             CursorManager::Hack => {
                 self.hack_at_cursor();
             }
             CursorManager::Select => {
                 // `sub_5692D0` → `sub_56B0E0(target, 1)`. Нет тела под курсором (голый гекс, пустота): `Select` покрывает и «ещё ничего не выбрано, курсор над пустотой», где кликать не по чему.
-                if let Some(Pick::Body { id, .. }) = self.cursor_pick {
+                if let Some(Pick::Body { id, .. }) = self.cursor.pick {
                     self.try_select(id as usize);
                 }
             }
@@ -52,7 +52,7 @@ impl GameScene {
             }
             CursorManager::Treatment => {
                 // `sub_569350`. Оригинал лечит тело ПОД КУРСОРОМ, `Self::use_medikit` порта — тело по индексу, поэтому аргумент — тело курсора: так Ctrl-клик по союзнику отличается от `K` «лечить себя».
-                if let Some(Pick::Body { id, .. }) = self.cursor_pick {
+                if let Some(Pick::Body { id, .. }) = self.cursor.pick {
                     let patient = id as usize;
                     // Лекарь — выделенное тело (заряд/МП его), пациент — под курсором (ОЗ его). Без выделения — самолечение пациента.
                     let healer = self.selected.unwrap_or(patient);
@@ -108,7 +108,7 @@ impl GameScene {
             return;
         };
         // `device->hex` оригинала: мировая точка существует только под курсором на земле ([`Pick::Hex`]); над телом трасса гекс не отдаёт — как у оригинала.
-        let Some(Pick::Hex { point, .. }) = self.cursor_pick else {
+        let Some(Pick::Hex { point, .. }) = self.cursor.pick else {
             return;
         };
         let Some(placement) = self.try_body(index) else {
@@ -176,7 +176,8 @@ impl GameScene {
         let Some(target_hex) = self.cursor_target_hex().or_else(|| {
             // «Зайти на платформу лифта»: клик по Named-объекту с `walkable = true` приходит БЕЗ гекса (у [`Pick::Named`] его нет по устройству пика). Гекс берётся от ТОЧКИ попадания луча — клетка, на которую игрок кликнул глазами (та же проекция, что у [`Self::object_hex`]); без добора заход на платформу отказывался бы «cursor pick is not a hex».
             let point = self
-                .cursor_pick
+                .cursor
+                .pick
                 .as_ref()
                 .map(crate::logic::pick::Pick::point)?;
             let (gx, gy) = crate::logic::hex::world_to_hex_coords(point[0], point[1]);
@@ -188,7 +189,7 @@ impl GameScene {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: cursor pick is not a hex \
                  ({:?})",
-                self.level_name, self.cursor_pick
+                self.level_name, self.cursor.pick
             );
             return;
         };
@@ -242,7 +243,7 @@ impl GameScene {
     /// `None`, когда под курсором не тело, тело уже вне игры или тот самый боец, которым играют (гейт 2; до сюда он не доходит — [`crate::logic::cursor_manager::visit_human`] отдаёт на себе `Null`, а не `Use`, — но проверка стоит там же, где у оригинала).
     #[must_use]
     pub(in crate::level::scene) fn body_at_cursor(&self) -> Option<usize> {
-        let Some(Pick::Body { id, .. }) = self.cursor_pick else {
+        let Some(Pick::Body { id, .. }) = self.cursor.pick else {
             return None;
         };
         let index = id as usize;

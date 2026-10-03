@@ -795,7 +795,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         "⛔ позиция курсора обязана следовать за мышью и во время орбиты"
     );
     assert!(
-        scene.cursor_pick_dirty,
+        scene.cursor.pick_dirty,
         "и пикинг обязан перечитаться -- иначе клик уходит в старую точку"
     );
     // Движение устройства продолжает копиться отдельно от позиции.

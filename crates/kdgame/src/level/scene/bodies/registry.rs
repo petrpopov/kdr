@@ -171,7 +171,7 @@ impl GameScene {
     /// [`Self::sweep_origin`], [`turn_ring::TurnRing::forget_body`],
     /// [`crate::logic::squad::SquadMember::body`], [`Self::trade_with`], [`Self::active_shot`],
     /// [`Self::pending_shot_action`], [`Self::active_rotation`], [`Self::active_movement`],
-    /// [`Self::pending_use`], [`Self::script_move_tickets`], [`Self::cursor_pick_dirty`],
+    /// [`Self::pending_use`], [`Self::script_move_tickets`], [`CursorState::pick_dirty`],
     /// [`Camera::attached_body`]; [`Self::selected`] — у вызывающего ([`GameScene::disappear`]).
     /// Стрелок ([`Self::active_shot`]) у оригинала УКАЗАТЕЛЬ: `[ДИЗ 0x5BA702..0x5BA712]` очередь
     /// пуль (`sub_5BA6B0`) спрашивает `call 0x523a40` и при отказе обнуляет исполнителя; `[ДИЗ
@@ -187,7 +187,7 @@ impl GameScene {
     /// гашение — в [`Self::script_move_tickets`], [`Self::script_restore_gait`] права вернуть
     /// походку лишена.
     /// [`Self::pending_use`]/[`Self::active_rotation`] — порт-сторонние;
-    /// [`Self::cursor_pick_dirty`] — кэш (оригинал ходит по реестру без кэша, `[ДИЗ 0x5208F0]`):
+    /// [`CursorState::pick_dirty`] — кэш (оригинал ходит по реестру без кэша, `[ДИЗ 0x5208F0]`):
     /// без сброса подсказка висела бы над исчезнувшим телом. Камера вида из глаз держит НОМЕР
     /// ([`Camera::attached_body`], проверка [`Self::drive_person_camera`] каждый кадр): новый жилец
     /// слота оставил бы её в ЧУЖОМ теле, а [`Self::update_cursor_pick`] (предикат ④) перестал бы
@@ -266,7 +266,7 @@ impl GameScene {
         // Скриптовое движение. Сохранённое значение лежит в акте ВНЕ сцены, но возвращает его сцена — здесь у неё отбирают это право.
         self.script_move_tickets.remove(&number);
         // Кэш наведения; иначе подсказка над свежим трупом висела бы до первого движения мыши.
-        self.cursor_pick_dirty = true;
+        self.cursor.pick_dirty = true;
         // Камера вида из глаз — раздел про `Camera::attached_body` в доке двери.
         if self.camera.attached_body() == Some(number) {
             let destination = self
