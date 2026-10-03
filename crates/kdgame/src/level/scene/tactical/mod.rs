@@ -20,6 +20,7 @@ mod use_approach;
 mod vision;
 
 pub(in crate::level::scene) use self::boarding::*;
+pub(in crate::level::scene) use self::body_transforms::CharacterPushes;
 #[cfg(test)]
 pub(in crate::level::scene) use self::combat_mode::*;
 pub use self::hidden_movement::*;
