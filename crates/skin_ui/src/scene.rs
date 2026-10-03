@@ -42,7 +42,7 @@ pub enum UiWheelDelta {
 /// Input events delivered to a scene. Canvas pointer coordinates are logical pixels; all GPU
 /// coordinates, resize values and relative deltas are physical surface pixels.
 ///
-/// ⭐ KDR-147: because of the [`UiEvent::Text`](UiEvent::Text) variant carrying owned text this
+/// Because of the [`UiEvent::Text`](UiEvent::Text) variant carrying owned text this
 /// enum is [`Clone`] but no longer `Copy`; every scene hook already takes its event by value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
@@ -61,7 +61,7 @@ pub enum UiEvent {
         state: UiElementState,
         repeat: bool,
     },
-    /// ⭐ KDR-147: the text a key press PRODUCED, not which key was pressed — what an
+    /// The text a key press PRODUCED, not which key was pressed — what an
     /// edit field wants. Sourced from winit's `KeyEvent::text` (layout-aware, so a Russian
     /// layout types Cyrillic) and from `Ime::Commit` (dead keys, IME); one variant because
     /// a scene should not care which of the two carried the characters. May arrive alongside
@@ -84,7 +84,7 @@ pub enum UiEvent {
         physical_size: (u32, u32),
     },
     Focused(bool),
-    /// ⭐ The CURRENT state of the modifier keys, as the platform knows it — not an edge.
+    /// The CURRENT state of the modifier keys, as the platform knows it — not an edge.
     ///
     /// winit reports this whenever the modifier set changes, including when a window regains the
     /// focus with a modifier already held, so it is the one source that cannot go stale. A scene
@@ -112,7 +112,7 @@ pub enum CursorMode {
     /// pointer stops producing absolute positions, so this is not usable by a scene that needs to
     /// know where the mouse is.
     Captured,
-    /// ⭐ 2026-08-13: hidden, but **not grabbed** — the scene draws a cursor picture of its own
+    /// Hidden, but **not grabbed** — the scene draws a cursor picture of its own
     /// and the OS arrow would double it. Added for `kdgame`'s tactical cursor, which blits
     /// `Cursors.txt`'s own `.tga` at the pointer position (`kdgame::level::cursor_draw`, the port
     /// of `sub_47AB80`) and therefore needs absolute cursor events to keep arriving. `Captured`
@@ -136,7 +136,7 @@ pub enum SceneNode {
 
 /// Ручной Present: положить готовый холст на экран ПРЯМО СЕЙЧАС, не возвращая управление драйверу.
 ///
-/// ⭐ Это не удобство, а форма оригинала. У `kdgame.exe` Present во время загрузки уровня — прыжок
+/// Это не удобство, а форма оригинала. У `kdgame.exe` Present во время загрузки уровня — прыжок
 /// через глобальный указатель, `sub_4931C0` = `jmp dword_70D994`, и каждый `setProgress`/`setText`
 /// экрана загрузки сам делает `Clear` → отрисовку интерфейса (`sub_46B3B0`) → этот прыжок
 /// (`docs/superpowers/specs/2026-08-15-loading-screen.md` §1.9). Цикла сообщений внутри загрузки
@@ -176,7 +176,7 @@ pub struct GpuFrame<'a> {
     pub width: u32,
     /// Physical surface pixels — see [`Self::scale_factor`].
     pub height: u32,
-    /// ⭐ HiDPI: OS scale factor (`window.scale_factor()`) of the window this frame belongs to.
+    /// HiDPI: OS scale factor (`window.scale_factor()`) of the window this frame belongs to.
     /// `1.0` wherever a real window is absent (offscreen captures, tests), so a host that never
     /// heard of it sees no change. The whole-number UI scale derived from it lives in
     /// [`Self::ui_scale`] — why it is WHOLE and who divides by it is that method's story.
@@ -184,7 +184,7 @@ pub struct GpuFrame<'a> {
 }
 
 impl GpuFrame<'_> {
-    /// ⭐ HiDPI-фактор интерфейсного слоя, ЦЕЛОЧИСЛЕННЫЙ: [`Self::whole_ui_scale`].
+    /// HiDPI-фактор интерфейсного слоя, ЦЕЛОЧИСЛЕННЫЙ: [`Self::whole_ui_scale`].
     ///
     /// Порт раскладывает интерфейс в логические пиксели «физика ÷ [`Self::ui_scale`]» и умножает
     /// квады обратно при заливке вершин (`kdgame::level::ui_pass`), потому что иначе на retina
@@ -414,7 +414,7 @@ impl VideoWidget {
     /// [ДИЗ `sub_4BD1C0`]); декорация — нативным размером в скретч кадрового размера
     /// ([ДИЗ `sub_4F1D00`]).
     ///
-    /// ⭐ TD-V02: отвечает, лёг ли СЕГОНДНЯ новый кадр — диагностический шов «фильм показан,
+    /// Отвечает, лёг ли СЕГОНДНЯ новый кадр — диагностический шов «фильм показан,
     /// кадры пошли», на который опирается [`super`]-потребитель `FilmScene::frames_shown`.
     /// Прежние вызовы-выражения от возвращаемого `bool` не меняются.
     pub fn tick(&mut self, dt: Duration) -> bool {
@@ -518,7 +518,7 @@ mod widget_tests {
             false
         }
     }
-    /// ⭐ R1, настоящие числа шипнутых роликов, а не выдуманные: `episode1..4` и `add_final` —
+    /// R1, настоящие числа шипнутых роликов, а не выдуманные: `episode1..4` и `add_final` —
     /// `640×320`, холст — `800×600` [ДАН, `ffprobe` по `Video/*.bik`]. Оригинал центрирует кадр
     /// БЕЗ масштабирования [ДИЗ `sub_4BD1C0`: `destx=(surfW−frameW)>>1`]: поля `80/140`,
     /// размер кадра не меняется.
@@ -661,7 +661,7 @@ mod widget_tests {
         assert_eq!(c.px[12], 0xFF00_0000, "нижнее поле обязано быть чёрным");
     }
 
-    /// ⭐ R8, настоящие числа шипнутых данных: `bink1..3` нативно `95×52` [ДАН, заголовок
+    /// R8, настоящие числа шипнутых данных: `bink1..3` нативно `95×52` [ДАН, заголовок
     /// `binks-kdr/bink1.bik`], и ТАКОЙ ЖЕ регион даёт таблица интерфейса (`38,250,133,302`)
     /// [ДАН]. Нативный кадр обязан заполнить регион точно, не растянувшись в него.
     #[test]

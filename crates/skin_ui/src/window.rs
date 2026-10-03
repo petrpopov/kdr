@@ -68,7 +68,7 @@ impl Viewport {
 /// Compute the physical viewport a fixed-size Canvas is presented in, centred in `surface`.
 /// A zero logical or surface dimension has no drawable viewport.
 ///
-/// ⭐ **The scale is snapped to a whole number** (`k = min(sw/lw, sh/lh)`, integer division), and
+/// **The scale is snapped to a whole number** (`k = min(sw/lw, sh/lh)`, integer division), and
 /// that is a bug fix, not a preference. The Canvas is a *pixel* sheet: the menu is shipped art at
 /// 800×600, and it is presented by stretching one texture over this viewport through a
 /// `FilterMode::Nearest` sampler. At a fractional scale nearest-resampling has to duplicate some
@@ -579,7 +579,7 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
         // covers the Windows taskbar/window icon and the Linux/X11 window icon. macOS ignores
         // `with_window_icon` (its icon lives in the Dock), so we set that separately below.
         let icon = self.win.icon_png.as_deref().and_then(decode_icon);
-        // ⭐ HiDPI: LOGICAL points, not physical pixels — the same decision the scene window made
+        // HiDPI: LOGICAL points, not physical pixels — the same decision the scene window made
         // (see `SceneRuntime::resumed`). A physical request on a factor-2 display opened the
         // launcher at half its intended on-screen size. `canvas_mouse` below divides incoming
         // cursor positions by the live factor, so hotspot hit-testing keeps working in canvas
@@ -1066,9 +1066,7 @@ fn present_canvas(
     None
 }
 
-// ---------------------------------------------------------------------------
 // Scene driver: Canvas and direct-GPU scenes share one winit window and one wgpu device.
-// ---------------------------------------------------------------------------
 use crate::scene::{
     CursorMode, GpuFrame, SceneCmd, SceneCtx, SceneDriver, SceneNode, UiElementState, UiEvent,
     UiMouseButton, UiWheelDelta,
@@ -1234,7 +1232,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         } else {
             self.cursor_grabbed = false;
             let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
-            // ⭐ 2026-08-13: [`CursorMode::Hidden`] hides the OS arrow WITHOUT grabbing, so a
+            // [`CursorMode::Hidden`] hides the OS arrow WITHOUT grabbing, so a
             // scene that blits its own cursor picture is not drawn on top of the system one.
             // Gated on focus for the same reason `Captured` is: an unfocused window whose
             // pointer vanished would leave the player with no cursor and nothing drawing one.
@@ -1404,7 +1402,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         // (`Fullscreen::Borderless`) stays undecorated -- a title bar there is both pointless and
         // visually wrong.
         //
-        // ⭐ HiDPI: the request goes out as LOGICAL points, not physical pixels. `with_inner_size`
+        // HiDPI: the request goes out as LOGICAL points, not physical pixels. `with_inner_size`
         // stores what it is given verbatim as the window's initial size; handed physical pixels on
         // a retina display (factor 2) the window opens at half the intended ON-SCREEN size — the
         // owner's launch of the port opened a 1600×1200-pixels window as 800×600 points. Points
@@ -1469,7 +1467,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 self.dispatch(event, el);
                 self.apply_cursor();
             }
-            // ⭐ Состояние модификаторов приходит от платформы целиком, а не рёбрами: это то же
+            // Состояние модификаторов приходит от платформы целиком, а не рёбрами: это то же
             // самое, что для оригинала делает DirectInput своим массивом «клавиша нажата».
             WindowEvent::ModifiersChanged(state) => {
                 let event = self.input.modifiers(&state);
@@ -1491,7 +1489,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 let event = self.input.wheel(delta);
                 self.dispatch(event, el)
             }
-            // ⭐ KDR-147: one physical press reaches a scene as TWO events, mirroring the
+            // One physical press reaches a scene as TWO events, mirroring the
             // original's DirectInput (WM_KEYDOWN) + WM_CHAR pair: the `Key` with the keycode
             // first, then — when the platform produced characters for the press — the
             // layout-aware `Text` (`KeyEvent::text`; Cyrillic on a Russian layout comes out
