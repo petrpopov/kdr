@@ -1,31 +1,17 @@
-//! The `.act` syntax tree: what [`super::parse`] builds and what every later `PoL::` task reads.
+//! Синтаксическое дерево `.act`: то, что строит [`super::parse`] и читают все модули `PoL::`.
 //!
-//! The original is a two-pass ANTLR 2.7 grammar. Pass one (`ActScriptParser`, rule `script` =
-//! `sub_6105E0`) builds a tree whose subtree roots are ANTLR "imaginary" tokens 4..=125 —
-//! `ACT_DEFINE`, `TRIGGER_DEFINE`, `SEQUENTIAL_ACT`, `SAY_ACT`, `OR_COND`, … — and pass two
-//! (`ActTreeParser`, `sub_5EA860`) walks that tree and allocates the runtime `PoL::*` objects.
-//! This module is pass one's output only: no runtime object is created here, exactly as in the
-//! original.
+//! Оригинал — двухпроходная грамматика ANTLR 2.7. Проход один (`ActScriptParser`, правило `script` = `sub_6105E0`) строит дерево, корни поддеревьев которого — «мнимые» токены 4..=125
+//! (`ACT_DEFINE`, `TRIGGER_DEFINE`, `SEQUENTIAL_ACT`, `SAY_ACT`, `OR_COND`, …); проход два (`ActTreeParser`, `sub_5EA860`) обходит дерево и создаёт рантайм-объекты `PoL::*`.
+//! Модуль — только выход прохода один, объектов рантайма здесь нет. Каждый узел несёт номер мнимого токена оригинала ([`Node`], столбец `node` таблиц сигнатур) — дамп сверяется с нумерацией `off_7097F8` (264 записи).
 //!
-//! Every node carries the original's imaginary-token number in [`Node`] / the `node` column of the
-//! signature tables, so a dump of this tree is directly diffable against the original's numbering
-//! (`off_7097F8`, 264 entries).
+//! # Два оператора, одно написание, два смысла
 //!
-//! # Two operators, one spelling, two meanings
-//!
-//! `&` and `|` mean different things on the two sides of `:`, and the tree says so with TYPES, not
-//! with a flag:
-//!
-//! * left of `:` — a condition. [`CondExpr::And`] / [`CondExpr::Or`] are ordinary boolean logic
-//!   with no memory.
-//! * right of `:` — an action. [`ActExpr::Sequential`] / [`ActExpr::Parallel`] are TEMPORAL
-//!   composition: run one after the other, or run them at once.
-//!
-//! Mixing the two up is exactly the kind of mistake a "works on the corpus" parser hides, which is
-//! why `ActExpr` and `CondExpr` are separate enums that cannot be substituted for one another.
+//! `&` и `|` по разные стороны `:` значат разное, и дерево различает это ТИПАМИ, не флагом:
+//! * слева — условие: [`CondExpr::And`]/[`CondExpr::Or`] — обычная логика без памяти;
+//! * справа — акт: [`ActExpr::Sequential`]/[`ActExpr::Parallel`] — ВРЕМЕННАЯ композиция (один за другим / одновременно).
+//! Поэтому `ActExpr` и `CondExpr` — разные enum, взаимно неподставимые.
 
-/// An operand of a counter test or of a verb argument: the language has no expressions, only
-/// identifiers and numbers.
+/// Операнд теста счётчика или аргумента глагола: выражений в языке нет, только идентификаторы и числа.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operand {
     /// `IDENTIFIER` (token 165) — a counter, quest, entity, zone or phrase name.
@@ -35,7 +21,6 @@ pub enum Operand {
 }
 
 impl Operand {
-    /// The identifier, when this operand is one.
     #[must_use]
     pub fn as_ident(&self) -> Option<&str> {
         match self {
@@ -44,7 +29,6 @@ impl Operand {
         }
     }
 
-    /// The integer, when this operand is one.
     #[must_use]
     pub fn as_int(&self) -> Option<i64> {
         match self {
@@ -54,12 +38,8 @@ impl Operand {
     }
 }
 
-/// One argument of a verb.
-///
-/// The language has exactly three argument LEXEMES — `IDENTIFIER`, a number and `STRING` — and two
-/// places where a whole expression nests inside a verb (`sscene(actExpr)`, `report(actExpr)` and
-/// `completed(taskExpr)`). `Str` never occurs in shipped data: `print` is the only verb that
-/// accepts it and no shipped file calls `print`.
+/// Один аргумент глагола. Лексем аргумента три — `IDENTIFIER`, число, `STRING` — и два места вложенного выражения (`sscene(actExpr)`, `report(actExpr)`, `completed(taskExpr)`).
+/// `Str` в данных не встречается: принимает его только `print`, а `print` в `.act` нет.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Arg {
     Ident(String),
@@ -68,11 +48,8 @@ pub enum Arg {
     Float(f64),
     /// `STRING` (token 246), `print` only.
     Str(String),
-    /// The second argument of `qsend` — one of six fixed keywords, not a free identifier.
     QuestMsg(QuestMsg),
-    /// A nested action expression: `sscene(...)`, `report(...)`.
     Act(Box<ActExpr>),
-    /// A nested task expression: `completed(eliminate(f,lvl))`, `notcompleted(...)`.
     Task(TaskExpr),
 }
 
@@ -93,7 +70,6 @@ impl Arg {
         }
     }
 
-    /// The argument as a number, whichever of the two numeric lexemes it arrived as.
     #[must_use]
     pub fn as_number(&self) -> Option<f64> {
         match self {
@@ -105,10 +81,7 @@ impl Arg {
     }
 }
 
-/// The six `qsend` messages, tokens 239..=244.
-///
-/// ⚠️ There are six, not two: the recon corpus' token-name table names `quest_task_*`,
-/// `quest_start_task_*` and `quest_end_task_*`, each with a `completed`/`failed` half.
+/// Шесть сообщений `qsend`, токены 239..=244. ⚠️ Шесть, а не два: таблица имён токенов рекона даёт `quest_task_*`, `quest_start_task_*`, `quest_end_task_*`, у каждого половины `completed`/`failed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuestMsg {
     /// `quest_task_completed`, token 239.
@@ -127,43 +100,28 @@ pub enum QuestMsg {
 
 // action expressions -- the right-hand side of `:`
 
-/// An action expression: the right-hand side of a trigger, of an `on <hook>` quest field or of a
-/// named act.
+/// Выражение акта: правая часть триггера, поля `on <hook>` квеста или именованного акта. ≙ `sub_5FE970` (обёртка) → `sub_60F270` (`|`) → `sub_617CD0` (`&`) → `sub_60FC40` (скобки).
 ///
-/// ≙ `sub_5FE970` (wrapper) → `sub_60F270` (`|`) → `sub_617CD0` (`&`) → `sub_60FC40` (parens).
-///
-/// ⚠️ `&` binds TIGHTER than `|` and both are RIGHT-associative, so `a & b | c & d` parses as
-/// `Parallel(Sequential(a, b), Sequential(c, d))` and `a & b & c` as
-/// `Sequential(a, Sequential(b, c))`. The nesting is the observable part: getting it backwards
-/// still parses every shipped file, and still runs the campaign in the wrong order.
+/// ⚠️ `&` связывает ТУЖЕ `|`, оба ПРАВОассоциативны: `a & b | c & d` = `Parallel(Sequential(a, b), Sequential(c, d))`, `a & b & c` = `Sequential(a, Sequential(b, c))`.
+/// Вложенность наблюдаема: обратная всё равно разберёт все файлы кампании и сыграет её в неверном порядке.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ActExpr {
     /// `|` — `PARALLEL_ACT` (node 6): start both, finish when the last TERMINATING child does.
     Parallel(Box<ActExpr>, Box<ActExpr>),
     /// `&` — `SEQUENTIAL_ACT` (node 7): run the left one, then the right one.
     Sequential(Box<ActExpr>, Box<ActExpr>),
-    /// A built-in verb: `say(...)`, `wait(...)`, `run(...)`, …
     Verb(ActVerb),
-    /// `REF_ACT` (node 25): a reference to an act declared by name, possibly in another file.
     Ref(ActRef),
 }
 
-/// `IDENT [ "(" (IDENT|INTEGER) { "," (IDENT|INTEGER) } ")" ]` in action position — a call of a
-/// named act. ≙ `sub_616A60` → `sub_608970`.
-///
-/// Every reference in shipped data is bare (no parentheses); the argument list is grammar the data
-/// never uses.
+/// `IDENT [ "(" (IDENT|INTEGER) { "," (IDENT|INTEGER) } ")" ]` на месте акта — вызов именованного акта ≙ `sub_616A60` → `sub_608970`. В данных все ссылки голые; список аргументов — грамматика, которой данные не пользуются.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActRef {
     pub name: String,
     pub args: Vec<Operand>,
 }
 
-/// A built-in action verb with its already-arity-checked arguments.
-///
-/// The arity and the argument types come from [`super::parse::ACT_VERBS`], one row per rule of the
-/// original's 46-way dispatcher `sub_6030B0`; a call that does not match its row is a parse error
-/// and its declaration is dropped, which is what the original does too (silently).
+/// Встроенный глагол акта с проверенной арностью. Арность и типы — из [`super::parse::ACT_VERBS`] (строка на правило 46-стороннего диспетчера `sub_6030B0`); несовпавший вызов — ошибка разбора, объявление отбрасывается (как у оригинала, молча).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActVerb {
     pub kind: ActVerbKind,
@@ -171,20 +129,18 @@ pub struct ActVerb {
 }
 
 impl ActVerb {
-    /// Argument `index` as an identifier.
     #[must_use]
     pub fn ident(&self, index: usize) -> Option<&str> {
         self.args.get(index)?.as_ident()
     }
 
-    /// Argument `index` as an integer.
     #[must_use]
     pub fn int(&self, index: usize) -> Option<i64> {
         self.args.get(index)?.as_int()
     }
 }
 
-/// Which action verb. The doc of each variant is its imaginary-token name in `off_7097F8`.
+/// Какой глагол акта; doc варианта — имя мнимого токена в `off_7097F8`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ActVerbKind {
     /// `walk` → `WALK_ACT` (8)
@@ -293,13 +249,8 @@ pub enum ActVerbKind {
 
 // condition expressions -- the left-hand side of `:`
 
-/// A condition (or signal) expression: the left-hand side of a trigger, a `remind`/`depends_on`
-/// quest field, or a counter clause.
-///
-/// ≙ `sub_604680` (wrapper) → `sub_60EEF0` (`|`) → `sub_6008C0` (`&`) → `sub_60FF70` (parens).
-///
-/// Same precedence as [`ActExpr`]: `&` binds tighter, both right-associative. Same spelling,
-/// different meaning — this side is boolean logic with no memory (`AND_COND` 72 / `OR_COND` 71).
+/// Выражение условия (или сигнала): левая часть триггера, поля `remind`/`depends_on` квеста или клаузы счётчика. ≙ `sub_604680` (обёртка) → `sub_60EEF0` (`|`) → `sub_6008C0` (`&`) → `sub_60FF70` (скобки).
+/// Приоритет как у [`ActExpr`]; здесь булева логика без памяти (`AND_COND` 72 / `OR_COND` 71).
 #[derive(Debug, Clone, PartialEq)]
 pub enum CondExpr {
     /// `|` — `OR_COND` (71).
@@ -308,21 +259,14 @@ pub enum CondExpr {
     And(Box<CondExpr>, Box<CondExpr>),
     /// A built-in predicate or signal: `context(...)`, `on_talk(...)`, `passed(...)`, …
     Verb(CondVerb),
-    /// A bare name (`REF_COND`, 84) or a comparison against a counter.
-    ///
-    /// `counter_x > 5` is the comparison form; `counter_x` alone is the reference form, whose
-    /// truth is the counter/condition it names. ⚠️ The dispatcher `sub_603840` sends INTEGER here
-    /// too, so `5 > counter_x` is syntactically legal — the corpus contains none.
+    /// Голое имя (`REF_COND`, 84) или сравнение со счётчиком: `counter_x > 5` — сравнение, `counter_x` — ссылка. ⚠️ Диспетчер `sub_603840` пускает сюда и INTEGER, так что `5 > counter_x` синтаксически законно (в данных нет).
     Test {
         left: Operand,
         compare: Option<(RelOp, Operand)>,
     },
 }
 
-/// The six comparison operators, tokens 167..=171 plus `=`.
-///
-/// ⚠️ There is no `==`: equality is the single `=` (token 127, `EQUALS`), the same lexeme that
-/// introduces a declaration body.
+/// Шесть операторов сравнения, токены 167..=171 плюс `=`. ⚠️ `==` нет: равенство — одиночное `=` (токен 127, `EQUALS`), та же лексема, что открывает тело объявления.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelOp {
     /// `>` — `GREATER_COND` (78)
@@ -339,8 +283,7 @@ pub enum RelOp {
     NotEqual,
 }
 
-/// A built-in condition/signal verb with its arity-checked arguments.
-/// Rows: [`super::parse::COND_VERBS`], from the 20-way dispatcher `sub_603840`.
+/// Встроенный глагол условия/сигнала с проверенной арностью; строки — [`super::parse::COND_VERBS`] из 20-стороннего диспетчера `sub_603840`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CondVerb {
     pub kind: CondVerbKind,
@@ -359,10 +302,7 @@ impl CondVerb {
     }
 }
 
-/// Which condition verb.
-///
-/// ⚠️ The six `on_*` entries are SIGNALS, not states: the original raises them to 1, notifies, and
-/// drops them back to 0 in the same call (`sub_62E2A0`). Two signals joined by `&` never coincide.
+/// Какой глагол условия. ⚠️ Шесть `on_*` — СИГНАЛЫ, не состояния: оригинал поднимает их в 1, уведомляет и роняет в 0 в том же вызове (`sub_62E2A0`); два сигнала через `&` не совпадают.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CondVerbKind {
     /// `completed(<quest>)` → `COMPLETED_QUEST_COND` (73)
@@ -371,8 +311,7 @@ pub enum CondVerbKind {
     FailedQuest,
     /// `started(<quest>)` → `STARTED_QUEST_COND` (75)
     StartedQuest,
-    /// `passed(<quest>)` → `PASSED_QUEST_COND` (76). ⚠️ `passed` ≠ `completed`: "finished with any
-    /// outcome".
+    /// `passed(<quest>)` → `PASSED_QUEST_COND` (76). ⚠️ `passed` ≠ `completed`: «закончен с любым исходом».
     PassedQuest,
     /// `not_started(<quest>)` → `NOTSTARTED_QUEST_COND` (77)
     NotStartedQuest,
@@ -412,22 +351,15 @@ pub enum CondVerbKind {
 
 // task expressions -- the completion criterion of a quest
 
-/// A task expression. ≙ `sub_61A400` → `sub_61AFF0`.
-///
-/// ⚠️ This is NOT an operator expression: it is a bare LIST of primitives with no separator and no
-/// parentheses, and every member must be satisfied —
-/// `task : dead(andre) dead(max) dead(rocky) dead(aaron);` (`_tom.act:65`). The loop rule
-/// `sub_61AFF0` accepts tokens 157..=190 only, and `(` (155) is outside that window, so a
-/// parenthesised task expression is a syntax error in the original.
+/// Выражение задачи ≙ `sub_61A400` → `sub_61AFF0`. ⚠️ Это НЕ операторное выражение, а голый СПИСОК примитивов без разделителей и скобок, выполнить надо каждый:
+/// `task : dead(andre) dead(max) dead(rocky) dead(aaron);` (`_tom.act:65`). Цикл `sub_61AFF0` принимает только токены 157..=190, `(` (155) вне окна — задача в скобках в оригинале ошибка синтаксиса.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskExpr {
     pub parts: Vec<TaskPrim>,
 }
 
-/// One member of a [`TaskExpr`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskPrim {
-    /// A built-in task verb.
     Verb(TaskVerb),
     /// `REF_TASK` (64): a reference to a task declared by name.
     Ref(String),
@@ -437,11 +369,9 @@ pub enum TaskPrim {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskVerb {
     pub kind: TaskVerbKind,
-    /// Always identifiers: no task verb takes a number.
     pub args: Vec<String>,
 }
 
-/// Which task verb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TaskVerbKind {
     /// `bring(<item>, <who>)` → `BRING_TASK` (59)
@@ -466,11 +396,8 @@ pub enum TaskVerbKind {
 
 // declarations
 
-/// One top-level declaration.
-///
-/// All six live in one namespace shared by every `.act` file: the original parses the whole
-/// directory into a single registry and resolves names in a separate pass afterwards
-/// (`sub_5C8420`), so a file may reference a name declared in another file, before or after it.
+/// Объявление верхнего уровня. Все шесть видов живут в одном пространстве имён на все `.act`: оригинал разбирает весь каталог в один реестр и разрешает имена отдельным проходом (`sub_5C8420`),
+/// так что файл может ссылаться на имя из другого файла, до или после него.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decl {
     /// `counter NAME;` → `COUNTER_DEFINE` (111)
@@ -488,8 +415,7 @@ pub enum Decl {
 }
 
 impl Decl {
-    /// The declared name. Names are matched case-insensitively when resolved (`sub_5C97D0`
-    /// lowercases the key), but stored here exactly as written.
+    /// Объявленное имя. При разрешении имена сравниваются без учёта регистра (`sub_5C97D0` приводит ключ к нижнему), хранятся как написано.
     #[must_use]
     pub fn name(&self) -> Option<&str> {
         match self {
@@ -502,7 +428,6 @@ impl Decl {
         }
     }
 
-    /// Which of the six kinds this is — the axis the corpus gate counts along.
     #[must_use]
     pub fn kind(&self) -> DeclKind {
         match self {
@@ -517,8 +442,7 @@ impl Decl {
     }
 }
 
-/// The declaration kinds, counted separately for `trigger` and `strigger` because those are two
-/// different imaginary tokens (94 and 95) and two different runtime classes.
+/// Виды объявлений; `trigger` и `strigger` считаются отдельно — это два мнимых токена (94 и 95) и два класса рантайма.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DeclKind {
     Counter,
@@ -536,8 +460,7 @@ pub struct CounterDef {
     pub name: String,
     /// `counter disabled X` — `COUNTER_DISABLED` (114). Zero occurrences in shipped data.
     pub disabled: bool,
-    /// `= N`. Absent in every shipped counter, which is why the initial value must come from the
-    /// runtime and not from a guess made here.
+    /// `= N`. Нет ни у одного счётчика кампании, поэтому начальное значение обязан давать рантайм, а не догадка отсюда.
     pub initial: Option<i64>,
     /// `inc :`/`dec :` clauses — `INC_COUNTER` (112) / `DEC_COUNTER` (113). Zero in shipped data.
     pub clauses: Vec<CounterClause>,
@@ -631,15 +554,10 @@ pub enum QuestHook {
     PreSuccess,
 }
 
-// the parsed file
-
-/// One parsed `.act` file: the declarations that survived, and a note per declaration that did not.
+/// Один разобранный `.act`: уцелевшие объявления и заметка о каждом отброшенном.
 ///
-/// ⚠️ **Deliberate divergence, argued in [`super::parse`]:** the original drops a malformed
-/// declaration in complete silence (`Parser::reportError` is `nullsub_2`, and the image holds no
-/// ANTLR diagnostic string at all). The port keeps the original's RECOVERY — the declaration is
-/// dropped, parsing continues with the next one — but records what it dropped in [`Self::skipped`]
-/// so the port can log it. Losing data with no trace is a defect this project has paid for before.
+/// ОТСТУПЛЕНИЕ: оригинал отбрасывает битое объявление в полной тишине (`Parser::reportError` = `nullsub_2`, диагностических строк ANTLR в образе нет). Порт сохраняет РЕКАВЕРИ оригинала
+/// (объявление отброшено, разбор идёт дальше), но записывает отброшенное в [`Self::skipped`] для лога: потеря данных без следа — дефект, за который проект уже платил.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Script {
     pub decls: Vec<Decl>,
@@ -647,13 +565,12 @@ pub struct Script {
 }
 
 impl Script {
-    /// Is this file entirely comment and whitespace? 35 of the 53 shipped files are.
+    /// Файл целиком из комментариев и пробелов? Таких 35 из 53.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.decls.is_empty() && self.skipped.is_empty()
     }
 
-    /// How many declarations of one kind this file holds — the corpus gate's unit of measure.
     #[must_use]
     pub fn count(&self, kind: DeclKind) -> usize {
         self.decls.iter().filter(|decl| decl.kind() == kind).count()
@@ -667,8 +584,7 @@ pub struct Skipped {
     pub line: u32,
     /// 1-based column of that token.
     pub column: u32,
-    /// What was expected and what was found, in the port's own words — the original prints
-    /// nothing, so nothing here can be diffed against it.
+    /// Что ожидалось и что найдено, словами порта (оригинал не печатает ничего, сверять не с чем).
     pub message: String,
     /// How many tokens the recovery threw away, the first offending one included.
     pub dropped_tokens: usize,

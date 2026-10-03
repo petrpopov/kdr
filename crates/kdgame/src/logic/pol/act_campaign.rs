@@ -1,12 +1,6 @@
-//! The six campaign verbs, hung on the world seam — task C3.
+//! Шесть глаголов кампании, повешенные на шов мира.
 //!
-//! Recon: `docs/audit/recon-script-06-campaign.md` (§1 for the slot table each verb is a wrapper
-//! over, §Q2 for `level`, §Q4 for `phase`, §Q6 for `wingame`/`loosegame`, §Q7 for `movie`). Contract:
-//! `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`, decisions 3 and 6.
-//!
-//! Every one of these acts is a thin wrapper over a virtual slot of the spawner
-//! ([`Campaign`](crate::logic::campaign::Campaign)) plus, where the effect leaves the campaign and
-//! touches the level, one call into [`ScriptWorld`](super::world::ScriptWorld):
+//! Каждый — тонкая обёртка над виртуальным слотом спавнера ([`Campaign`](crate::logic::campaign::Campaign)) плюс, где эффект выходит на уровень, один вызов [`ScriptWorld`](super::world::ScriptWorld):
 //!
 //! | verb | act, VA | slot | campaign | world |
 //! |---|---|---|---|---|
@@ -18,55 +12,36 @@
 //! | `wingame` | `WinGameAct` `0x630BA0` | — | — | `end_game(true)` on the SECOND takt |
 //! | `loosegame` | `LooseGameAct` `0x6332F0` | — | — | `end_game(false)` |
 //!
-//! # `enable_level`/`disable_level` are TWO actions, and both are mandatory
+//! # `enable_level`/`disable_level` — ДВА действия, оба обязательны
 //!
-//! `sub_549CF0` edits the global list of forbidden levels AND immediately rewrites the bit mask of
-//! the current map's active exit zones. The port splits them — the list is global, the mask belongs
-//! to the level — so the second half is the [`ScriptWorld::refresh_exit_mask`](super::world::ScriptWorld::refresh_exit_mask) call right here. With
-//! only the first half the airlock in `_monorail.act`
-//! (`context(gigamarket) & monorail_turns = 2 : … & disable_level(police_dept) &
-//! disable_level(suburbia)`) would not shut until the map was reloaded, and the recon says so in as
-//! many words.
+//! `sub_549CF0` правит глобальный список запрещённых уровней И сразу пересчитывает битовую маску активных зон выхода текущей карты. Порт делит их (список глобален,
+//! маска принадлежит уровню); вторая половина — [`ScriptWorld::refresh_exit_mask`](super::world::ScriptWorld::refresh_exit_mask). Без неё шлюз в `_monorail.act`
+//! (`context(gigamarket) & monorail_turns = 2 : … & disable_level(police_dept) & disable_level(suburbia)`) не закрылся бы до перезагрузки карты.
 //!
-//! # ⚠️ `level(X)` passes no check at all
+//! # ⚠️ `level(X)` не проверяет НИЧЕГО
 //!
-//! `recon-script-06` §Q2, verbatim: the ordinary way out of a level (`sub_569F30` → `sub_566740` →
-//! the transition screen) has to clear three tests — not in combat, the whole party on one exit
-//! zone, that zone permitted — and **`level(X)` clears none of them**: "ни боя, ни зон, ни списка
-//! запретов, ни `levels.txt` — увозит куда сказано и откуда угодно". Nothing below tests anything.
-//! `[ДАН]` The shipped campaign uses it exactly once, `_bartolomiu.act`: the Bartolomiu scene ends
-//! with `addrec(bartolomiu_1q,…) & level(china_town)`.
+//! Обычный выход с уровня (`sub_569F30` → `sub_566740` → экран перехода) требует трёх проверок — не в бою, весь отряд на одной зоне выхода, зона разрешена — а **`level(X)` не проходит ни одной**:
+//! «ни боя, ни зон, ни списка запретов, ни `levels.txt` — увозит куда сказано и откуда угодно». `[ДАН]` Кампания зовёт его один раз, в `_bartolomiu.act`: сцена кончается
+//! `addrec(bartolomiu_1q,…) & level(china_town)`.
 
 use super::act::ActCtx;
 use super::ast::{ActVerbKind, Arg};
 use crate::logic::campaign;
 
-/// The per-act state the two multi-takt campaign verbs need.
-///
-/// ≙ the two fields of the original's act objects that are neither "started" nor "done":
-/// `WinGameAct+12` (the takt counter) and `MovieAct+34` ("not played yet"). It lives on
-/// [`super::act::LeafAct`] because that is where the original keeps them — on the act object, not on
-/// the campaign — and a second `wingame` in a second script would get its own counter.
+/// Состояние двух многотактных глаголов: `WinGameAct+12` (счётчик тактов) и `MovieAct+34` («ещё не играли»). Лежит на [`super::act::LeafAct`], как у оригинала на объекте акта
+/// (второй `wingame` во втором скрипте получит свой счётчик).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CampaignState {
-    /// ≙ `WinGameAct+12`, `[ПСК]` `v = this[12]++`. 0 on the first `update`, 1 on the second.
+    /// ≙ `WinGameAct+12`, `[ПСК]` `v = this[12]++`: 0 на первом `update`, 1 на втором.
     takt: i32,
-    /// ≙ the inverse of `MovieAct+34` (which the ctor holds at 1 = "not played yet"): true from
-    /// the frame the film has been raised.
+    /// ≙ обратное `MovieAct+34` (конструктор держит 1 = «не играли»): истинно с кадра, когда фильм поднят.
     movie_started: bool,
-    /// ≙ `MovieAct+33`, the act's own done flag: the original sets it on the REPEAT call
-    /// (`if (!this[34]) { this[33] = 1; return; }`), the tail sets it the same way here.
+    /// ≙ `MovieAct+33`, флаг done самого акта: оригинал ставит его на ПОВТОРНОМ вызове (`if (!this[34]) { this[33] = 1; return; }`), хвост здесь — так же.
     movie_done: bool,
 }
 
-/// Run whatever campaign effect this verb has, and answer whether the act may finish now.
-///
-/// Called from [`super::act::LeafAct::update`] for EVERY verb; a verb this module does not own
-/// answers `true` and changes nothing, which is exactly what the stub did before.
-///
-/// The return value exists for one verb and one shape: `wingame` is a **two-takt act**, the only one
-/// among the acts the recon took apart, and `movie(X, level)` needs a second takt for the same
-/// reason its original does. `false` means "not done with this one yet".
+/// Выполнить эффект кампании и ответить, может ли акт завершиться сейчас. Зовётся из [`super::act::LeafAct::update`] для КАЖДОГО глагола; чужой отвечает `true` и ничего не меняет.
+/// Возврат нужен одному случаю: `wingame` — **двухтактный акт** (единственный разобранный), и `movie(X, level)` требует второго такта по той же причине. `false` — «ещё не закончил».
 pub fn perform(
     verb: ActVerbKind,
     args: &[Arg],
@@ -86,11 +61,8 @@ pub fn perform(
     true
 }
 
-/// `enable_level(X)` / `disable_level(X)` — `PoL::EnableLevelAct` `0x633D60`, spawner slot 10.
-///
-/// `[ПСК]` The act's whole body is `(*(spawner_vt + 40))(dword_70FD74, this + 8, this[20]); this[21]
-/// = 1;` — one call into slot 10 with the name and the flag, then done. Slot 10 itself is the two
-/// actions described in this module's doc.
+/// `enable_level(X)` / `disable_level(X)` — `PoL::EnableLevelAct` `0x633D60`, слот 10 спавнера.
+/// `[ПСК]` всё тело: `(*(spawner_vt + 40))(dword_70FD74, this + 8, this[20]); this[21] = 1;` — один вызов слота 10 с именем и флагом; сам слот — два действия из дока модуля.
 fn set_level_enabled(args: &[Arg], on: bool, ctx: &mut ActCtx<'_>) {
     let Some(name) = args.first().and_then(Arg::as_ident) else {
         return;
@@ -104,15 +76,13 @@ fn set_level_enabled(args: &[Arg], on: bool, ctx: &mut ActCtx<'_>) {
             "LEVEL FORBIDDEN"
         }
     );
-    // The second half of `sub_549CF0`: the current map's exit-zone mask, recomputed at once.
+    // Вторая половина `sub_549CF0`: маска зон выхода текущей карты пересчитывается сразу.
     ctx.world().refresh_exit_mask();
 }
 
-/// `phase(N)` — `PoL::PhaseAct` `0x630210`, spawner slot 3 `sub_54BFD0`.
-///
-/// `[ПСК]` `(*(spawner_vt + 12))(dword_70FD74, *(int*)(this + 12)); this[9] = 1;` — the literal from
-/// the script goes into slot 3, which STORES it (`dword_70FD68 = n`). ⚠️ Assignment, never an
-/// increment. `[ДАН]` 16 calls in the shipped campaign, values 1..5.
+/// `phase(N)` — `PoL::PhaseAct` `0x630210`, слот 3 спавнера `sub_54BFD0`.
+/// `[ПСК]` `(*(spawner_vt + 12))(dword_70FD74, *(int*)(this + 12)); this[9] = 1;` — число из скрипта кладётся в слот 3, который его ЗАПОМИНАЕТ (`dword_70FD68 = n`).
+/// ⚠️ Присваивание, не приращение. `[ДАН]` 16 вызовов в кампании, значения 1..5.
 fn phase(args: &[Arg]) {
     let Some(value) = args.first().and_then(Arg::as_int) else {
         return;
@@ -120,23 +90,21 @@ fn phase(args: &[Arg]) {
     #[allow(clippy::cast_possible_truncation)]
     let value = value as i32;
     campaign::with(|campaign| campaign.set_phase(value));
-    // ≙ событие 2 наблюдателя спавнера (хвост слота 3 `sub_54BFD0` —
-    // `sub_50F660(&dword_70FD78, spawner, 2, 0)`): смена фазы перечитывает пул новостей
-    // по новому фильтру (разведдок docs/audit/2026-09-19-journal-full-recon.md §2).
+    // ≙ событие 2 наблюдателя спавнера (хвост слота 3 `sub_54BFD0` — `sub_50F660(&dword_70FD78, spawner, 2, 0)`): смена фазы перечитывает пул новостей по новому фильтру.
     crate::logic::pol::runtime::refresh_news_if_loaded();
     eprintln!("kdr campaign: phase = {value}");
 }
 
-/// `level(X)` — `PoL::ChangeLevelAct` `0x634050`, spawner slot 8 `sub_549ED0`.
+/// `level(X)` — `PoL::ChangeLevelAct` `0x634050`, слот 8 спавнера `sub_549ED0`.
 ///
-/// `[ПСК]` the whole act:
+/// `[ПСК]` всё тело:
 ///
 /// ```text
 /// (*(spawner_vt + 32))(dword_70FD74, this + 8);   // slot 8
 /// this[21] = 1;                                    // done AT ONCE, in the same takt
 /// ```
 ///
-/// See this module's doc for why there is no check of any kind here.
+/// Почему здесь нет проверок — в доке модуля.
 fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let Some(destination) = args.first().and_then(Arg::as_ident) else {
         return;
@@ -147,8 +115,7 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
 
 /// `movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`.
 ///
-/// `[ПСК]` the body, with the fields the recon named (`+8` the movie, `+20` the level after it,
-/// `+34` "not played yet"):
+/// `[ПСК]` тело с полями, названными реконом (`+8` фильм, `+20` уровень после, `+34` «не играли»):
 ///
 /// ```text
 /// if (!this[34]) { this[33] = 1; return; }     // a repeat call only marks it done
@@ -159,42 +126,31 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
 /// else (*(spawner_vt + 28))(spawner, this + 20, from);          // slot 7 = ChangeLevel(to, from)
 /// ```
 ///
-/// **The movie's name is passed with no path and no extension** — `sub_46AF10` builds a
-/// `std::vector<std::string>` of that one string and hands it to the playlist player `sub_46BCE0`.
-/// That is the seam, and the port keeps it: [`ScriptWorld::play_movie`](super::world::ScriptWorld::play_movie) gets the bare name.
+/// **Имя фильма передаётся без пути и расширения**: `sub_46AF10` строит `std::vector<std::string>` из одной строки и отдаёт проигрывателю плейлиста `sub_46BCE0`.
+/// Порт сохраняет шов: [`ScriptWorld::play_movie`](super::world::ScriptWorld::play_movie) получает голое имя.
 ///
-/// **The act HOLDS THE QUEUE while the film plays.** `sub_46BCE0` runs its playback as a
-/// nested loop INSIDE the start call — no `update` of this act (nor of anything behind it in the
-/// queue) happens until the film is over or legally skipped, and the level change of the tail only
-/// follows the film. The port has no nested loop: `play_movie` raises the player and the act asks
-/// [`ScriptWorld::movie_playing`](super::world::ScriptWorld::movie_playing) —
+/// **Акт ДЕРЖИТ ОЧЕРЕДЬ, пока идёт фильм.** `sub_46BCE0` крутит воспроизведение вложенным циклом ВНУТРИ вызова start: ни один `update` этого акта и всего за ним не идёт, пока фильм
+/// не кончился или его законно не пропустили; смена уровня хвоста — только после фильма. У порта вложенного цикла нет: `play_movie` поднимает проигрыватель, акт спрашивает
+/// [`ScriptWorld::movie_playing`](super::world::ScriptWorld::movie_playing):
 ///
-/// * a player that answers `true` holds the act (and the queue behind it) frame by frame until the
-///   film is over — the port's spelling of the nested loop, [`GameScene`](crate::level::scene::GameScene);
-/// * a player that answers `false` — the SYNCHRONOUS player of the original, whose `play_movie`
-///   only returns once the film has played — falls through to the tail IN THE SAME CALL, exactly
-///   the shape of `sub_630350` above: `movie(X)` marks `+33` right there (start + one takt), and
-///   `movie(X, level)` issues slot 7 and leaves `+33` to the repeat call (start + two takts).
+/// * `true` — держим акт (и очередь за ним) кадр за кадром до конца фильма — запись вложенного цикла у [`GameScene`](crate::level::scene::GameScene);
+/// * `false` — СИНХРОННЫЙ проигрыватель оригинала (`play_movie` возвращается по окончании) — падаем в хвост В ТОМ ЖЕ вызове: `movie(X)` ставит `+33` сразу (start + такт),
+///   `movie(X, level)` зовёт слот 7 и оставляет `+33` повторному вызову (start + два такта).
 ///
-/// The tail itself is one or two calls: `movie(X)` marks done as soon as the film is over;
-/// `movie(X, level)` issues `change_level(L, Some(here))` + `request_level(L)` and marks done on
-/// the next call (`slot 7` leaves `+33` alone; the repeat call sets it).
+/// Хвост — один-два вызова: `movie(X)` помечает готовность, как только фильм кончился; `movie(X, level)` делает `change_level(L, Some(here))` + `request_level(L)` и помечает готовность
+/// на следующем вызове (слот 7 `+33` не трогает).
 ///
-/// ⚠️ The MIDDLE of `sub_630350` is UNRESOLVED (`recon-script-06` §3 item 3): Hex-Rays shows a
-/// `sub_54B1B0`/`sub_523B10` pair before the movie starts whose arguments it has plainly lost, and
-/// nobody has read it with a disassembler. The tail — movie, then slot 7 — is unambiguous and is
-/// what this reproduces.
+/// ⚠️ СЕРЕДИНА `sub_630350` НЕ РАЗОБРАНА: Hex-Rays показывает пару `sub_54B1B0`/`sub_523B10` до старта фильма с явно потерянными аргументами, дизассемблером не читали.
+/// Хвост — фильм, затем слот 7 — однозначен, его и воспроизводим.
 ///
-/// `[ДАН]` All four shipped calls: `movie(episode2,lift)`, `movie(episode3,hall)`,
-/// `movie(episode4,dock)` — the three episode changes — and `movie(add_final)` before `wingame`.
+/// `[ДАН]` все четыре вызова: `movie(episode2,lift)`, `movie(episode3,hall)`, `movie(episode4,dock)` (смены эпизодов) и `movie(add_final)` перед `wingame`.
+/// Тело — `sub_630350` (середина не разобрана, см. выше).
 fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool {
-    // The repeat call after the tail: only marks the act done (`this[33] = 1`).
+    // Повторный вызов после хвоста: только помечает акт готовым (`this[33] = 1`).
     if state.movie_done {
         return true;
     }
-    // Raise the film once; while the world's player keeps it on the screen — and that is
-    // EVERY update of the real scene, not just the first — the act, and the whole queue
-    // behind it, stand still.
+    // Поднять фильм один раз; пока проигрыватель мира держит его на экране (а в настоящей сцене это КАЖДЫЙ `update`) — акт и вся очередь за ним стоят.
     if !state.movie_started {
         let Some(name) = args.first().and_then(Arg::as_ident) else {
             return true;
@@ -205,14 +161,13 @@ fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool 
     if ctx.world().movie_playing() {
         return false;
     }
-    // The film is over (or the player was synchronous and it is over already): the tail.
+    // Фильм кончился (или проигрыватель синхронный и уже кончил): хвост.
     state.movie_done = true;
     let Some(destination) = args.get(1).and_then(Arg::as_ident) else {
-        // `this[33] = 1` right in the start call: a movie and nothing else.
+        // `this[33] = 1` прямо в start: только фильм.
         return true;
     };
-    // Slot 7 `sub_549EB0(to, from)`: unlike slot 8 the entry point is named outright, and what it
-    // is named is `from = sub_522AE0()` — the level the film is being watched from.
+    // Слот 7 `sub_549EB0(to, from)`: в отличие от слота 8 точка входа названа прямо, и это `from = sub_522AE0()` — уровень, откуда смотрят фильм.
     campaign::with(|campaign| {
         let from = campaign.current_level().to_owned();
         campaign.change_level(destination, Some(&from));
@@ -221,7 +176,7 @@ fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool 
     false
 }
 
-/// `wingame` — `PoL::WinGameAct` `0x630BA0`. **Two takts, the only such act taken apart.**
+/// `wingame` — `PoL::WinGameAct` `0x630BA0`. **Два такта, единственный такой разобранный акт.**
 ///
 /// `[ПСК]`:
 ///
@@ -233,18 +188,10 @@ fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool 
 ///                    this[9] = 1; }                            //          done
 /// ```
 ///
-/// The two-takt shape is reproduced literally because it is observable: the act holds the queue for
-/// one extra frame, and everything behind it in the act queue waits.
-///
-/// ⚠️ What takt 1 actually does is NOT established — `sub_54F5D0` and `sub_550A10` are not
-/// identified anywhere in the recon, and guessing would be prohibition 1. The port spends the takt
-/// and touches nothing.
-///
-/// `off_6F28AC` is the victory screen (the same id `sub_475270` and `sub_478FD0` use); raising the
-/// flag and going there is [`ScriptWorld::end_game`](super::world::ScriptWorld::end_game), whose picture is task C4's.
-///
-/// `[ДАН]` `__sys.act:792` — `context(final) & completed(eliminate(...)) : wait(3) &
-/// movie(add_final) & wingame`.
+/// Двухтактная форма воспроизведена буквально, она наблюдаема: акт держит очередь лишний кадр, и всё за ним ждёт.
+/// ⚠️ Что делает такт 1, НЕ установлено (`sub_54F5D0` и `sub_550A10` в рекон не опознаны, гадать нельзя): порт тратит такт и ничего не трогает.
+/// `off_6F28AC` — экран победы (тот же id у `sub_475270` и `sub_478FD0`); флаг и переход — [`ScriptWorld::end_game`](super::world::ScriptWorld::end_game), картинка на стороне мира.
+/// `[ДАН]` `__sys.act:792` — `context(final) & completed(eliminate(...)) : wait(3) & movie(add_final) & wingame`.
 fn win_game(state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool {
     let takt = state.takt;
     state.takt += 1;
@@ -258,14 +205,10 @@ fn win_game(state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool {
     }
 }
 
-/// `loosegame` — `PoL::LooseGameAct` `0x6332F0`. One takt.
-///
-/// `[ПСК]` it raises the same `*(sub_5C3960() + 18) = 1` flag, then finds the MAIN GAME screen
-/// (`off_6F20F4`) and the widget inside it (`off_6F27E4`), hides that widget and raises a modal —
-/// i.e. defeat does not leave for a screen of its own the way victory does. What is drawn is task
-/// C4's; the flag is [`ScriptWorld::end_game`](super::world::ScriptWorld::end_game).
-///
-/// `[ДАН]` The shipped campaign never calls it: losing is the engine's business, not the script's.
+/// `loosegame` — `PoL::LooseGameAct` `0x6332F0`, один такт.
+/// `[ПСК]` поднимает тот же флаг `*(sub_5C3960() + 18) = 1`, находит ГЛАВНЫЙ экран игры (`off_6F20F4`) и виджет в нём (`off_6F27E4`), прячет виджет и поднимает модальное окно:
+/// поражение не уходит на свой экран, как победа. Рисует мир; флаг — [`ScriptWorld::end_game`](super::world::ScriptWorld::end_game).
+/// `[ДАН]` Кампания его не зовёт: проигрыш — дело движка, не скрипта.
 fn loose_game(ctx: &mut ActCtx<'_>) {
     ctx.world().end_game(false);
 }

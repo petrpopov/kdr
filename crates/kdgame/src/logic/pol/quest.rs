@@ -1,22 +1,17 @@
-//! `PoL::Quest` — a ten-state machine over three tasks, and the seven acts hung off its edges.
+//! `PoL::Quest` — машина из десяти состояний над тремя задачами и семь актов на её рёбрах.
 //!
-//! Plan tasks B1 and B3.
+//! # Десять состояний
 //!
-//! # The ten states
-//!
-//! `[ДАН]` The names are the image's own: the run-time initialiser `sub_67D890` builds ten
-//! `std::string`s at `0x7115D0` (stride 12) out of the literals at `0x69A054`+, and the destructor
-//! `sub_6802F0` confirms the length. In order:
+//! `[ДАН]` Имена — образа: инициализатор `sub_67D890` строит десять `std::string` по `0x7115D0` (шаг 12) из литералов `0x69A054`+, длину подтверждает деструктор `sub_6802F0`. По порядку:
 //!
 //! ```text
 //! 0 NotStarted   1 Started    2 ReadyToPass    3 Passed         4 Failed
 //! 5 TaskDone     6 Completed  7 ReadyToFail    8 ReadyToPassBad 9 Destroyed
 //! ```
 //!
-//! `Passed`, `Failed` and `Completed` are terminal; `Destroyed` appears in no transition at all (the
-//! jump table at `0x625ED8` covers 0..=8) and nothing in the image was found to set it.
+//! `Passed`, `Failed`, `Completed` — конечные; `Destroyed` не встречается ни в одном переходе (таблица `0x625ED8` покрывает 0..=8), и ничего в образе его не ставит.
 //!
-//! # The machine is a LOOP, not a step
+//! # Машина — ЦИКЛ, а не шаг
 //!
 //! `[ПСК]` `Quest::recalc` = `sub_625E10`:
 //!
@@ -27,52 +22,30 @@
 //! }
 //! ```
 //!
-//! One fact can therefore carry a quest through several transitions inside a single call, and it has
-//! to: `job_join` (`__sys.act`) has neither `start_task` nor `end_task`, so both count as
-//! `Completed` from the start, and `talk(job)` takes it `Started → TaskDone → Completed` in one go.
-//! A machine that made one transition per event would lose the quest silently.
+//! Один факт проводит квест через несколько переходов в одном вызове, и обязан: у `job_join` (`__sys.act`) нет ни `start_task`, ни `end_task`, оба считаются `Completed` с начала, и `talk(job)` ведёт его
+//! `Started → TaskDone → Completed` разом. Машина с одним переходом на событие молча потеряла бы квест. Проверка `enabled` стоит в ВЕРХУ цикла: выключенный квест не двигается даже на шаг.
 //!
-//! Note also where the `enabled` test sits — at the TOP of the loop, so a disabled quest does not
-//! move at all, not even one step.
+//! # Обработчики — не в машине
 //!
-//! # The handlers are not in the machine
+//! Они в таблице переходов (`0x709E48`, 32 слота по 16 байт, заполняется `sub_67D800`, используются пять), которую смотрит `Quest::setState` (`sub_625750`): сначала ПИШЕТ новое состояние, затем зовёт обработчик, затем извещает подписчиков.
+//! [`TRANSITIONS`] — эта таблица. ⇒ `complons` и `failons` расшифровываются как **completed-on-start** и **failed-on-start** — по машине, а не по словам: `ReadyToPass` и `ReadyToPassBad` достижимы только из `NotStarted`,
+//! т.е. когда цель уже достигнута или потеряна до выдачи квеста.
 //!
-//! They live in a transition table (`0x709E48`, 32 slots of 16 bytes, filled at start-up by
-//! `sub_67D800`, five of them used) which `Quest::setState` (`sub_625750`) looks up. `setState`
-//! writes the new state FIRST and calls the handler afterwards, then notifies its own subscribers.
-//! [`TRANSITIONS`] is that table.
+//! # Почему награда не платится дважды
 //!
-//! ⇒ `complons` and `failons` decode as **completed-on-start** and **failed-on-start**, and that is
-//! read off the machine rather than off the words: `ReadyToPass` and `ReadyToPassBad` are reachable
-//! from `NotStarted` only, i.e. only when the objective was already met or already lost before the
-//! quest was handed out.
+//! `on complons` и `on failons` безусловно ставят `Quest+96` (`[ПСК]` `0x625A10`: запись после блока `if (act)`), а `on success` — один `if` вокруг всего тела (`[ПСК]` `0x625C00`: `if (*(this+96) == 0)`).
+//! Короткий путь ЗАМЕНЯЕТ `on success`, а не дополняет: `bartolomiu_2` платит 200 опыта один раз, как ни играй.
 //!
-//! # Why the reward is not paid twice
+//! # Два умолчания, похожие на баги
 //!
-//! `on complons` and `on failons` set `Quest+96` unconditionally (`[ПСК]` `0x625A10`: the write sits
-//! after the `if (act)` block), and `on success` is one `if` around its whole body
-//! (`[ПСК]` `0x625C00`: `if (*(this+96) == 0)`). So the short-circuit path REPLACES `on success`
-//! rather than adding to it, and `bartolomiu_2` pays 200 experience once whichever way it is played.
+//! * `[ПСК]` `Quest::reset` (`sub_625F40`) даёт ОТСУТСТВУЮЩЕМУ слоту задачи `Completed`, не `NotCompleted`: `*(this+11) = task ? task->published : 1` — так вообще работает `job_join` (квест с одним `task`).
+//! * `[ПСК]` `Quest::setEnabled` (`sub_625A50`) — `if ((state == NotStarted || v) && enabled != v)`: начавшийся квест `depends_on` может только снова ВКЛЮЧИТЬ.
 //!
-//! # Two defaults that look like bugs and are not
+//! # Исполнение синхронно
 //!
-//! * `[ПСК]` `Quest::reset` (`sub_625F40`) gives an ABSENT task slot `Completed`, not
-//!   `NotCompleted`: `*(this+11) = task ? task->published : 1`. That is what makes `job_join` — a
-//!   quest with only a `task` — work at all.
-//! * `[ПСК]` `Quest::setEnabled` (`sub_625A50`) is `if ((state == NotStarted || v) && enabled != v)`:
-//!   once a quest has started, its `depends_on` can only ever switch it back ON.
-//!
-//! # Execution is synchronous
-//!
-//! Recon §3, argued from the image: no `PoL::Quest`/`Task`/`Act`/`Condition` function touches
-//! `PoL::WorkingThread`, the act queue is a single-threaded FIFO ticked from the frame function, and
-//! the one blocking wait in the whole quest layer (`on pre_success`, `sub_625B20`) is a RECURSIVE
-//! pump of that same queue on the same stack. The port keeps the three properties that follow —
-//! the fixed-point loop, the blocking `pre_success` and re-entrant `qsend` — and drops the threads.
-//!
-//! Re-entrancy is spelled as a work list here rather than as recursion: [`Registry::quest_touch`]
-//! collects the quests a change reached and drains them to exhaustion, so a `qsend` fired from
-//! inside a handler cannot re-enter a half-updated quest.
+//! Рекон §3, из образа: ни одна функция `PoL::Quest`/`Task`/`Act`/`Condition` не трогает `PoL::WorkingThread`, очередь актов — однопоточный FIFO из кадровой функции, а единственное блокирующее ожидание квестового слоя
+//! (`on pre_success`, `sub_625B20`) — РЕКУРСИВНАЯ прокачка той же очереди на том же стеке. Порт сохраняет три следствия — цикл до неподвижной точки, блокирующий `pre_success`, реентерабельный `qsend` — и отбрасывает потоки.
+//! Реентерабельность — рабочий список, а не рекурсия: [`Registry::quest_touch`] собирает затронутые квесты и разбирает до исчерпания, так что `qsend` из обработчика не войдёт в полуобновлённый квест.
 
 use super::act::ActLog;
 use super::ast::{ActVerbKind, Arg, QuestField, QuestHook, QuestMsg, TaskExpr};
@@ -80,11 +53,7 @@ use super::cond::{CondId, QuestPred};
 use super::registry::{ActId, FiredAct, QuestId, Registry};
 use super::task::{TaskNodeId, TaskState};
 
-/// The ten states of `PoL::Quest`, in the order the image's own name table holds them.
-///
-/// `Serialize`/`Deserialize` — state идёт в сейв как есть
-/// (проект §2.1, поле `Quest.state`, ≙ `Quest+20` — «the number the original stores
-/// in `Quest+20` and serialises»).
+/// Десять состояний `PoL::Quest` в порядке таблицы имён образа. `Serialize`/`Deserialize` — состояние идёт в сейв как есть (≙ `Quest+20`).
 #[derive(
     Debug,
     Clone,
@@ -99,37 +68,37 @@ use super::task::{TaskNodeId, TaskState};
     serde::Deserialize,
 )]
 pub enum QuestState {
-    /// `0` — the quest has not been handed out.
+    /// `0` — квест не выдан.
     #[default]
     NotStarted,
-    /// `1` — handed out, objective open.
+    /// `1` — выдан, цель открыта.
     Started,
-    /// `2` — the objective was met BEFORE the quest was handed out.
+    /// `2` — цель достигнута ДО выдачи квеста.
     ReadyToPass,
-    /// `3` — closed without a proper hand-in. ⚠️ Not what the predicate `passed(X)` tests.
+    /// `3` — закрыт без настоящей сдачи. ⚠️ Не то, что проверяет предикат `passed(X)`.
     Passed,
-    /// `4` — failed and reported.
+    /// `4` — провален и доложен.
     Failed,
-    /// `5` — objective met, hand-in outstanding.
+    /// `5` — цель достигнута, сдача впереди.
     TaskDone,
-    /// `6` — closed successfully.
+    /// `6` — закрыт успешно.
     Completed,
-    /// `7` — objective lost, hand-in outstanding.
+    /// `7` — цель потеряна, сдача впереди.
     ReadyToFail,
-    /// `8` — the objective was lost BEFORE the quest was handed out.
+    /// `8` — цель потеряна ДО выдачи квеста.
     ReadyToPassBad,
-    /// `9` — in no transition of `sub_625E10`; nothing found sets it (recon UNRESOLVED 6).
+    /// `9` — ни в одном переходе `sub_625E10`; ничто его не ставит (рекон НЕ УСТАНОВЛЕНО 6).
     Destroyed,
 }
 
 impl QuestState {
-    /// The number the original stores in `Quest+20` and serialises.
+    /// Число, которое оригинал хранит в `Quest+20` и сериализует.
     #[must_use]
     pub fn code(self) -> u32 {
         self as u32
     }
 
-    /// The name from the image's table at `0x7115D0`.
+    /// Имя из таблицы образа по `0x7115D0`.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -146,7 +115,7 @@ impl QuestState {
         }
     }
 
-    /// Is there any way out of this state? `Passed`, `Failed` and `Completed` have none.
+    /// Есть ли выход из состояния; у `Passed`, `Failed`, `Completed` нет.
     #[must_use]
     pub fn is_terminal(self) -> bool {
         matches!(
@@ -156,28 +125,25 @@ impl QuestState {
     }
 }
 
-/// Which of a quest's three task slots. The numbering is the object's own: `start_task` is `+24`
-/// with its mirror at `+44`, `task` is `+28`/`+48`, `end_task` is `+32`/`+52`.
+/// Какой из трёх слотов задач квеста; нумерация объекта: `start_task` — `+24` с зеркалом `+44`, `task` — `+28`/`+48`, `end_task` — `+32`/`+52`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum QuestTaskSlot {
-    /// `+24` / `+44` — what hands the quest out.
+    /// `+24` / `+44` — что выдаёт квест.
     Start,
-    /// `+28` / `+48` — the objective.
+    /// `+28` / `+48` — цель.
     Main,
-    /// `+32` / `+52` — what closes the quest.
+    /// `+32` / `+52` — что закрывает квест.
     End,
 }
 
 impl QuestTaskSlot {
-    /// The index into [`QuestNode::tasks`] and [`QuestNode::task_states`].
     #[must_use]
     pub fn index(self) -> usize {
         self as usize
     }
 }
 
-/// The transition table `0x709E48`, filled by `sub_67D800`. Five entries, and only these five
-/// transitions run anything.
+/// Таблица переходов `0x709E48`, заполняется `sub_67D800`. Пять записей, и только эти переходы что-то запускают.
 ///
 /// | from → to | handler | field |
 /// |---|---|---|
@@ -214,7 +180,7 @@ pub const TRANSITIONS: [(QuestState, QuestState, QuestHook); 5] = [
     ),
 ];
 
-/// The handler `0x709E48` holds for one edge, if any. ≙ the lookup `sub_625820`.
+/// Обработчик, который `0x709E48` держит для ребра ≙ поиск `sub_625820`.
 #[must_use]
 pub fn transition_hook(from: QuestState, to: QuestState) -> Option<QuestHook> {
     TRANSITIONS
@@ -223,19 +189,15 @@ pub fn transition_hook(from: QuestState, to: QuestState) -> Option<QuestHook> {
         .map(|(_, _, hook)| *hook)
 }
 
-/// How many handler fields a quest has. ⚠️ Seven, not six — `on pre_success` is real.
+/// Сколько полей-обработчиков у квеста. ⚠️ Семь, не шесть: `on pre_success` настоящий.
 pub const QUEST_HOOKS: usize = 7;
 
-/// Жетон завершения pre_success-акта. Оригинал ждёт `isFinished()`
-/// КОНКРЕТНОГО обёрнутого акта (`sub_625B20` качает планировщик, пока тот сам не ответит
-/// «да»); в порту ожидающая сторона не владеет очередью, поэтому конкретность ожидания
-/// несёт этот общий флаг: обёртка [`super::act::PreSuccessMark`] взводит его из
-/// планировщика, [`Registry::quest_pre_success_pending`] держит его рядом с квестом,
+/// Жетон завершения pre_success-акта. Оригинал ждёт `isFinished()` КОНКРЕТНОГО обёрнутого акта (`sub_625B20` качает планировщик, пока тот не ответит «да»); ожидающая сторона порта очередью не владеет,
+/// поэтому конкретность ожидания несёт этот общий флаг: обёртка [`super::act::PreSuccessMark`] взводит его из планировщика, [`Registry::quest_pre_success_pending`] держит рядом с квестом,
 /// [`super::runtime::PolRuntime::drain_pre_success`] снимает ожидание по взведённым.
 pub(super) type PreSuccessToken = std::rc::Rc<std::cell::Cell<bool>>;
 
-/// The slot one `on <hook>` field occupies, in the object's own order: `+68` start, `+72` failure,
-/// `+76` success, `+80` remind, `+84` complons, `+88` failons, `+92` pre_success.
+/// Слот поля `on <hook>` в порядке объекта: `+68` start, `+72` failure, `+76` success, `+80` remind, `+84` complons, `+88` failons, `+92` pre_success.
 #[must_use]
 pub fn hook_index(hook: QuestHook) -> usize {
     match hook {
@@ -249,7 +211,6 @@ pub fn hook_index(hook: QuestHook) -> usize {
     }
 }
 
-/// The keyword one handler field is written with, for a log line.
 #[must_use]
 pub const fn hook_keyword(hook: QuestHook) -> &'static str {
     match hook {
@@ -263,45 +224,37 @@ pub const fn hook_keyword(hook: QuestHook) -> &'static str {
     }
 }
 
-/// One live quest. ≙ `PoL::Quest`, `operator new(0x140)` in `sub_622830`.
+/// Один живой квест ≙ `PoL::Quest`, `operator new(0x140)` в `sub_622830`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuestNode {
-    /// `+16` — driven by `depends_on`.
+    /// `+16` — ведётся `depends_on`.
     pub enabled: bool,
-    /// `+17` — the master permission out of the declaration (`quest NAME disabled`). `reset` folds
-    /// it in as `enabled = enabled && master`.
+    /// `+17` — общее разрешение из объявления (`quest NAME disabled`); `reset` сворачивает как `enabled = enabled && master`.
     pub master: bool,
-    /// `+20`.
     pub state: QuestState,
-    /// `+24` / `+28` / `+32`, indexed by [`QuestTaskSlot`].
+    /// `+24` / `+28` / `+32` по [`QuestTaskSlot`].
     pub tasks: [Option<TaskNodeId>; 3],
-    /// `+44` / `+48` / `+52` — the quest's own mirror of what each task last published.
+    /// `+44` / `+48` / `+52` — собственное зеркало того, что последний раз опубликовала каждая задача.
     pub task_states: [TaskState; 3],
-    /// `+36`.
     pub remind: Option<CondId>,
-    /// `+40`.
     pub depends_on: Option<CondId>,
-    /// `+56` — the character who hands the quest out. Looked up by `on start` (`sub_5C6A50`).
+    /// `+56` — персонаж, выдающий квест; ищется `on start` (`sub_5C6A50`).
     pub holder: String,
-    /// `+68`…`+92`, indexed by [`hook_index`].
+    /// `+68`…`+92` по [`hook_index`].
     pub acts: [Option<ActId>; QUEST_HOOKS],
-    /// `+96` — "a short-circuit handler has run". The one thing that stops a double reward.
+    /// `+96` — «короткий обработчик отработал»: единственное, что не даёт двойной награды.
     pub short_circuit: bool,
-    /// `+100` — номер рассылки разговора, в которой импульс «нашёл» последний раз
-    /// прошёл. ≙ `Quest+100`: конструктор пишет `-1` (`[ДИЗ sub_6247C0: *(this+25) = -1]`), a
-    /// `sub_625B20` при каждом импульсе переписывает его счётчиком рассылок
+    /// `+100` — номер рассылки разговора, где импульс «нашёл» прошёл последним ≙ `Quest+100`: конструктор пишет `-1` (`[ДИЗ sub_6247C0: *(this+25) = -1]`), `sub_625B20` на каждом импульсе перезаписывает счётчиком рассылок
     /// (`if (byte[singleton+144]) *(this+100) = dword[singleton+148]`). `None` ≙ `-1`.
     pub pre_success_talk: Option<u64>,
 }
 
 impl QuestNode {
-    /// The act one handler field holds.
     #[must_use]
     pub fn act(&self, hook: QuestHook) -> Option<ActId> {
         self.acts[hook_index(hook)]
     }
 
-    /// What one slot last published.
     #[must_use]
     pub fn task_state(&self, slot: QuestTaskSlot) -> TaskState {
         self.task_states[slot.index()]
@@ -309,54 +262,35 @@ impl QuestNode {
 }
 
 impl Registry {
-    // -- reading ------------------------------------------------------------
 
-    /// One quest's machine.
     #[must_use]
     pub fn quest(&self, id: QuestId) -> &QuestNode {
         &self.quests()[id.index()].node
     }
 
-    /// One quest's state, by name — the shape a log line or a test wants.
     #[must_use]
     pub fn quest_state(&self, name: &str) -> Option<QuestState> {
         self.quest_by_name(name).map(|id| self.quest(id).state)
     }
 
-    // -- construction -------------------------------------------------------
-
-    /// Build one quest's tasks, conditions and handler acts, and hang the subscriptions.
-    ///
-    /// ⚠️ The grammar allows a field to repeat and imposes no order; the original's 13-way
-    /// dispatcher `sub_614470` writes the member each time, so the LAST spelling wins. Shipped data
-    /// never repeats one.
+    /// Построить задачи, условия и акты-обработчики одного квеста и повесить подписки. ⚠️ Грамматика допускает повтор поля и порядок не навязывает; 13-сторонний диспетчер оригинала `sub_614470` пишет член каждый раз, ПОБЕЖДАЕТ последнее написание (в данных повторов нет).
     pub(super) fn construct_quest(&mut self, id: QuestId, file: &str) {
         let slot = &self.quests()[id.index()];
         let owner = slot.name.clone();
         let fields = slot.def.fields.clone();
         let disabled = slot.def.disabled;
 
-        // ≙ the constructor `sub_6247C0`, which fills BOTH `+16` and `+17` from one byte of the
-        // descriptor: a quest is switched on unless the declaration says `disabled`, and `reset`
-        // only ever narrows that with `depends_on`. Starting `enabled` at false instead would leave
-        // every quest without a `depends_on` — 21 of the campaign's 105 — dead for the whole game.
+        // ≙ конструктор `sub_6247C0`, заполняющий И `+16`, И `+17` одним байтом дескриптора: квест включён, если объявление не говорит `disabled`, а `reset` лишь сужает это `depends_on`.
+        // `enabled` с false оставил бы мёртвым на всю игру каждый квест без `depends_on` — 21 из 105 в кампании.
         let mut node = QuestNode {
             enabled: !disabled,
             master: !disabled,
             ..QuestNode::default()
         };
-        // **KDR-136/137-хвост** (живой прогон владельца 21.09, сдача `samlee___0`):
-        // три задачи квеста строятся — и встают на шину — в ФИКСИРОВАННОМ порядке слотов
-        // Start, End, Main, а не в порядке полей текста. Обход шины идёт в ОБРАТНОМ порядке
-        // подписки, и живой bring паркует обход на своей позиции — хвост
-        // `sub_629330` после ответа «да» продолжает обход со СЛЕДУЮЩИХ подписчиков, где
-        // обязана стоять `end_task`: главная задача к этому моменту решена, `recalcEnabled`
-        // включил end, и его завершение тем же импульсом закрывает квест — реплика
-        // `on success` играется до прилавка (владелец: вопрос → «да» → реплика → торговля;
-        // спека KDR-104 §1.2: «последующие подписчики (end_task, remind) видят уже решённую
-        // задачу»). При порядке полей (`task` раньше `end_task` в данных) end ходит ВПЕРЕДИ
-        // bring'а, выключенным отказывает и никогда не доигрывается — квест висел в
-        // `TaskDone` до следующего разговора, реплика приёмки съезжала на повторный клик.
+        // Три задачи квеста строятся — и встают на шину — в ФИКСИРОВАННОМ порядке слотов Start, End, Main, а не в порядке полей текста. Обход шины идёт в ОБРАТНОМ порядке подписки, и живой bring паркует обход
+        // на своей позиции — хвост `sub_629330` после «да» продолжает со СЛЕДУЮЩИХ подписчиков, где обязана стоять `end_task`: главная задача к тому моменту решена, `recalcEnabled` включил end, и его завершение тем же
+        // импульсом закрывает квест — реплика `on success` играется до прилавка (вопрос → «да» → реплика → торговля). При порядке полей (`task` раньше `end_task`) end ходил бы ВПЕРЕДИ bring, отказывал выключенным
+        // и не доигрывался — квест висел в `TaskDone` до следующего разговора, реплика приёмки съезжала на повторный клик (живой прогон, сдача `samlee___0`).
         let mut task_exprs: [Option<TaskExpr>; 3] = [None, None, None];
         for field in &fields {
             match field {
@@ -411,14 +345,11 @@ impl Registry {
         if let Some(cond) = node.remind {
             self.subscribe_cond(cond, super::cond::Subscriber::QuestRemind(id));
         }
-        // `on pre_success` subscribes to the sub-object a `BringTask` hands out through slot 8,
-        // not to the task itself (`sub_625B00`, and only when the pointer is non-null) — which is
-        // why the field only ever appears on `bring(...)` quests. Nine live occurrences.
+        // `on pre_success` подписывается на подобъект, который `BringTask` отдаёт слотом 8, а не на саму задачу (`sub_625B00`, и только если указатель не нулевой) — поэтому поле встречается только у `bring(...)`-квестов (9 живых вхождений).
         self.set_quest_node(id, node);
     }
 
-    /// Bring every quest to its declared defaults, once the condition graph has settled.
-    /// ≙ `PoL::Persistent`'s "load defaults" slot running over the whole registry.
+    /// Привести каждый квест к объявленным умолчаниям, когда граф условий устаканился ≙ слот «загрузить умолчания» `PoL::Persistent` по всему реестру.
     pub(super) fn quest_reset_all(&mut self) {
         for index in 0..self.quest_count() {
             self.quest_reset(QuestId(index as u32));
@@ -453,12 +384,7 @@ impl Registry {
         self.quest_touch(id);
     }
 
-    // -- the machine --------------------------------------------------------
-
-    /// Where one iteration of `sub_625E10` sends a quest, given its state and its three mirrors.
-    ///
-    /// The order of the tests is the order of the machine code (`0x625E33`…`0x625EB7`) and it is
-    /// observable: from `NotStarted`, a failed objective beats a completed `start_task`.
+    /// Куда один шаг `sub_625E10` отправляет квест по состоянию и трём зеркалам. Порядок проверок — порядок машинного кода (`0x625E33`…`0x625EB7`) и наблюдаем: из `NotStarted` проваленная цель бьёт завершённый `start_task`.
     #[must_use]
     pub fn quest_step(state: QuestState, tasks: [TaskState; 3]) -> QuestState {
         let start = tasks[QuestTaskSlot::Start.index()];
@@ -530,13 +456,8 @@ impl Registry {
         }
     }
 
-    /// Mark a quest as needing a recalculation and drain the work list to exhaustion.
-    ///
-    /// ⚠️ Everything that changes a quest goes through here, and nothing calls
-    /// [`Registry::quest_recalc`] directly. `Quest::recalcEnabled` switches tasks on, a task that is
-    /// switched on may publish a banked state, and that publication reaches a quest — so the
-    /// original re-enters `sub_625E10` on its own stack. Spelling it as a work list keeps the port
-    /// out of a borrow it cannot express, and reaches the same fixed point.
+    /// Пометить квест на пересчёт и разобрать рабочий список до исчерпания. ⚠️ Всё, что меняет квест, идёт через это, и никто не зовёт [`Registry::quest_recalc`] напрямую: `Quest::recalcEnabled` включает задачи,
+    /// включённая задача может опубликовать накопленное состояние, и оно доходит до квеста — оригинал реентерабельно зовёт `sub_625E10` на своём стеке. Рабочий список держит порт вне заимствования, которого он не выразит, и приходит в ту же неподвижную точку.
     pub(super) fn quest_touch(&mut self, id: QuestId) {
         self.quest_dirty.push(id);
         if self.quest_draining {
@@ -550,7 +471,7 @@ impl Registry {
         self.quest_draining = false;
     }
 
-    /// ≙ `Quest::recalc`, `sub_625E10` — the loop, not one step.
+    /// ≙ `Quest::recalc`, `sub_625E10` — цикл, а не шаг.
     fn quest_recalc(&mut self, id: QuestId) {
         loop {
             if !self.quest(id).enabled {
@@ -567,9 +488,7 @@ impl Registry {
         }
     }
 
-    /// ≙ `Quest::setState`, `sub_625750`: look the edge up in `0x709E48`, write the new state, run
-    /// the handler, then notify. The write comes BEFORE the handler, so a handler that asks for the
-    /// state sees the new one.
+    /// ≙ `Quest::setState`, `sub_625750`: найти ребро в `0x709E48`, записать новое состояние, запустить обработчик, известить. Запись идёт ДО обработчика — он видит новое состояние.
     fn quest_set_state(&mut self, id: QuestId, from: QuestState, to: QuestState) {
         self.quest_node_mut(id).state = to;
         if let Some(hook) = transition_hook(from, to) {
@@ -579,12 +498,12 @@ impl Registry {
         self.quest_publish_state(id);
     }
 
-    /// Run one handler field, with the two gates the original puts on them.
+    /// Запустить поле-обработчик с двумя гейтами оригинала.
     fn quest_run_hook(&mut self, id: QuestId, hook: QuestHook) {
         match hook {
-            // `[ПСК]` `0x625C00`: the whole body is `if (*(this+96) == 0)`.
+            // `[ПСК]` `0x625C00`: всё тело — `if (*(this+96) == 0)`.
             QuestHook::Success if self.quest(id).short_circuit => return,
-            // `[ПСК]` `0x625A10` / `0x625AC0`: the flag is set whether or not the field exists.
+            // `[ПСК]` `0x625A10` / `0x625AC0`: флаг ставится, есть поле или нет.
             QuestHook::CompletedOnStart | QuestHook::FailedOnStart => {
                 self.quest_node_mut(id).short_circuit = true;
             }
@@ -593,20 +512,12 @@ impl Registry {
         self.quest_queue_act(id, hook, None);
     }
 
-    /// Put one handler's act on the queue the scheduler drains. ≙ `Quest::runAct` (`sub_625870`) +
-    /// `sub_5C2B60`.
+    /// Поставить акт обработчика в очередь планировщика ≙ `Quest::runAct` (`sub_625870`) + `sub_5C2B60`.
     ///
-    /// The original wraps the act twice on the way — in `QuestContextAct` when the
-    /// report flag `sub_5CF9E0()+144` is set (the port has no context object, so that half never
-    /// fires, as in `sub_625CF0`'s own gate), and ALWAYS in `QuestReportAct`. The second wrapper is
-    /// the reward REPORTER: it opens a report on start, the `exp`/`money`/`give` leaves sum into
-    /// it, and on the hook act's completion it prints the one line «Команда получила: …» into the
-    /// message pane (`[ДИЗ 0x625870`, семь вызывающих; `0x624080 → 0x56E350]`). The wrapping
-    /// itself happens where this queue entry is drained — [`super::runtime::PolRuntime::pump`]
-    /// recognises a hook by `trigger: None` and decorates it with [`super::act::ReportAct`].
-    ///
-    /// `token` — жетон завершения, который `pump` повернёт в обёртку акта
-    /// ([`super::act::PreSuccessMark`]); `None` у всех хуков, кроме `on pre_success`.
+    /// Оригинал заворачивает акт дважды: в `QuestContextAct`, когда поднят флаг отчёта `sub_5CF9E0()+144` (у порта контекстного объекта нет, эта половина не срабатывает, как у гейта `sub_625CF0`), и ВСЕГДА в `QuestReportAct`.
+    /// Второй — репортёр наград: открывает отчёт на старте, листья `exp`/`money`/`give` суммируются в него, на завершении акта-хука печатает одну строку «Команда получила: …» в панель сообщений
+    /// (`[ДИЗ 0x625870`, семь вызывающих; `0x624080 → 0x56E350]`). Заворачивание происходит там, где разбирается запись очереди: [`super::runtime::PolRuntime::pump`] узнаёт хук по `trigger: None` и оборачивает [`super::act::ReportAct`].
+    /// `token` — жетон завершения, который `pump` повернёт в обёртку ([`super::act::PreSuccessMark`]); `None` у всех хуков, кроме `on pre_success`.
     fn quest_queue_act(&mut self, id: QuestId, hook: QuestHook, token: Option<PreSuccessToken>) {
         let Some(act) = self.quest(id).act(hook) else {
             return;
@@ -624,7 +535,7 @@ impl Registry {
         });
     }
 
-    /// ≙ `Quest::recalcEnabled`, `sub_6256A0`, transcribed branch for branch:
+    /// ≙ `Quest::recalcEnabled`, `sub_6256A0`, ветка в ветку:
     ///
     /// ```text
     /// if (!enabled) { start.off; end.off; task.off; remind.off }
@@ -636,8 +547,7 @@ impl Registry {
     /// }
     /// ```
     ///
-    /// The `else` branch is easy to miss and it is the whole reason a quest with no `task` closes
-    /// as soon as its `end_task` does.
+    /// Ветку `else` легко пропустить; из-за неё квест без `task` закрывается, как только закрылся его `end_task`.
     fn quest_recalc_enabled(&mut self, id: QuestId) {
         let node = self.quest(id).clone();
         if !node.enabled {
@@ -679,18 +589,11 @@ impl Registry {
         }
     }
 
-    // -- what moves a quest -------------------------------------------------
-
-    /// One of the three tasks published. ≙ `sub_625DC0` (start), `sub_625C70` (task),
-    /// `sub_625A80` (end).
-    ///
-    /// The three differ, and the differences are load-bearing:
-    ///
-    /// * all three refuse to write `Completed` over a mirror that already says `Failed`;
-    /// * the START callback switches the `remind` condition on when it completes;
-    /// * the MAIN callback switches `end_task` on for BOTH outcomes — that is what opens the hand-in
-    ///   once the objective has resolved either way;
-    /// * `NotCompleted` does nothing at all, in all three.
+    /// Одна из трёх задач опубликовала состояние ≙ `sub_625DC0` (start), `sub_625C70` (task), `sub_625A80` (end). Три различаются, и различия несущие:
+    /// * все три отказываются писать `Completed` поверх зеркала, уже говорящего `Failed`;
+    /// * callback START при завершении включает условие `remind`;
+    /// * callback MAIN включает `end_task` при ОБОИХ исходах — так открывается сдача, когда цель решилась любым образом;
+    /// * `NotCompleted` не делает ничего ни в одном из трёх.
     pub(super) fn quest_on_task_state(
         &mut self,
         id: QuestId,
@@ -717,7 +620,7 @@ impl Registry {
         self.quest_touch(id);
     }
 
-    /// `depends_on` published. ≙ `Quest::setEnabled`, `sub_625A50`.
+    /// Опубликовано `depends_on` ≙ `Quest::setEnabled`, `sub_625A50`.
     pub(super) fn quest_set_enabled(&mut self, id: QuestId, enabled: bool) {
         let node = self.quest(id);
         if (node.state != QuestState::NotStarted && !enabled) || node.enabled == enabled {
@@ -728,17 +631,11 @@ impl Registry {
         self.quest_touch(id);
     }
 
-    /// The `remind` condition published. ≙ `sub_625CD0`:
-    /// `if (value && state(start) == Completed && state(task) == NotCompleted) onRemind()`.
+    /// Опубликовано условие `remind` ≙ `sub_625CD0`: `if (value && state(start) == Completed && state(task) == NotCompleted) onRemind()`.
     ///
-    /// `sub_625CF0` then adds the talk gate:
-    /// `if (byte[singleton+144] != 0 && Quest+100 == dword[singleton+148]) return;` — «внутри
-    /// этой же рассылки импульс „нашёл“ уже прошёл» (`sub_625B20` записал `Quest+100` ЭТОЙ
-    /// рассылкой). Правило одного разговора: несём предмет — реплика pre_success и вопрос,
-    /// remind молчит; не несём — remind-реплика. Вне рассылки (+144 == 0,
-    /// `self.talk_context == None`) remind играет всегда. Прежнее чтение («контекст изменился
-    /// с момента старта», recon-script-03 §2.2) неверно: писатель `Quest+100` — `sub_625B20`,
-    /// не старт квеста; поправлено в спеке KDR-104.
+    /// `sub_625CF0` добавляет гейт разговора: `if (byte[singleton+144] != 0 && Quest+100 == dword[singleton+148]) return;` — «внутри этой же рассылки импульс „нашёл“ уже прошёл» (`sub_625B20` записал `Quest+100` ЭТОЙ рассылкой).
+    /// Правило одного разговора: несём предмет — реплика pre_success и вопрос, remind молчит; не несём — remind-реплика. Вне рассылки (+144 == 0, `self.talk_context == None`) remind играет всегда.
+    /// Писатель `Quest+100` — `sub_625B20`, а не старт квеста («контекст изменился с момента старта» — прежнее неверное чтение рекона).
     pub(super) fn quest_on_remind(&mut self, id: QuestId, value: bool) {
         if !value {
             return;
@@ -755,27 +652,14 @@ impl Registry {
         self.quest_queue_act(id, QuestHook::Remind, None);
     }
 
-    /// A `bring` task found its half. ≙ `sub_625B20`, `on pre_success`.
+    /// `bring`-задача нашла свою половину ≙ `sub_625B20`, `on pre_success`.
     ///
-    /// ⚠️ **The one blocking act in the quest layer.** The original queues the act and then pumps
-    /// the scheduler itself until it finishes (`for (s = act->isFinished(); !s; s = …) sub_5C2750();`),
-    /// which is a coroutine on the stack rather than a thread. The port cannot re-enter its own
-    /// scheduler from here — the registry does not own it — so the act is queued like any other and
-    /// the BLOCKING half is what
-    /// [`Registry::quest_pre_success_pending`] reports: the delivery seam waits for the queue to
-    /// drain and then completes ITS OWN suspended task through
-    /// [`Registry::bring_resume_walk`] (только свою — `629330` меняет поля
-    /// одного `this`, массового закрытия пары item/who у оригинала нет).
-    ///
-    /// Ожидание — ЖЕТОН конкретного акта, а не пустая очередь. Если у квеста
-    /// поля `on pre_success` нет (`runAct` не создал акт — `sub_625870` выходит, не поставив
-    /// ничего), ждать нечего, и заявка в `pending` не попадает вовсе.
-    ///
-    /// The `Quest+100` recording that `sub_625B20` does before the act check lives
-    /// in [`Registry::note_bring_finder`] — in the port the finder half runs at talk time, at the
-    /// walk position of the BringSignal subscriber (before the remind subscriber), which is what
-    /// makes the recording able to suppress the remind of the SAME talk. This method keeps only
-    /// the act half.
+    /// ⚠️ **Единственный блокирующий акт квестового слоя.** Оригинал ставит акт и сам качает планировщик до его конца (`for (s = act->isFinished(); !s; s = …) sub_5C2750();`) — корутина на стеке, не поток.
+    /// Порт не может реентерабельно зайти в свой планировщик отсюда (реестр им не владеет), поэтому акт ставится как обычный, а БЛОКИРУЮЩУЮ половину сообщает [`Registry::quest_pre_success_pending`]: шов выдачи ждёт опустошения очереди
+    /// и затем завершает СВОЮ приостановленную задачу через [`Registry::bring_resume_walk`] (только свою — `629330` меняет поля одного `this`, массового закрытия пары item/who у оригинала нет).
+    /// Ожидание — ЖЕТОН конкретного акта, а не пустая очередь. Если поля `on pre_success` нет (`runAct` не создал акт — `sub_625870` выходит, ничего не поставив), ждать нечего, и заявка в `pending` не попадает.
+    /// Запись `Quest+100`, которую `sub_625B20` делает до проверки акта, живёт в [`Registry::note_bring_finder`]: у порта половина «нашёл» идёт во время разговора на позиции подписчика BringSignal (раньше подписчика remind),
+    /// и потому запись подавляет remind ЭТОГО ЖЕ разговора. Этот метод держит только половину акта.
     pub(super) fn quest_pre_success(&mut self, task: TaskNodeId) {
         let owners: Vec<QuestId> = (0..self.quest_count())
             .map(|index| QuestId(index as u32))
@@ -787,7 +671,7 @@ impl Registry {
             })
             .collect();
         for id in owners {
-            // Поля нет — акта не будет, и ждать нечего: `sub_625B20` в этом случае не ждёт.
+            // Поля нет — акта не будет, ждать нечего: `sub_625B20` в этом случае не ждёт.
             if self.quest(id).act(QuestHook::PreSuccess).is_none() {
                 continue;
             }
@@ -797,32 +681,25 @@ impl Registry {
         }
     }
 
-    /// The quests whose `on pre_success` has been queued and whose delivery must wait for it —
-    /// парой с жетоном завершения их актов. Пусто значит: ждать нечего, все СВОИ
-    /// pre_success-акты завершились, — даже если в очереди ещё играет ЧУЖОЙ акт.
-    ///
-    /// The explicit form of the original's stack coroutine: nothing here re-enters the scheduler, so
-    /// the caller that owns the scheduler is the one that has to wait.
+    /// Квесты с поставленным в очередь `on pre_success`, чья выдача ждёт его, — в паре с жетоном завершения их актов. Пусто = ждать нечего: все СВОИ pre_success-акты завершились, даже если ещё играет ЧУЖОЙ.
+    /// Явная форма стековой корутины оригинала: ничто здесь не входит в планировщик, ждёт тот, кто им владеет.
     #[must_use]
     pub fn quest_pre_success_pending(&self) -> &[(QuestId, PreSuccessToken)] {
         &self.quest_pre_success_pending
     }
 
-    /// Forget the pending `pre_success` list once the scheduler has drained it.
+    /// Забыть список ожидающих `pre_success`, когда планировщик его разобрал.
     pub fn quest_pre_success_clear(&mut self) {
         self.quest_pre_success_pending.clear();
     }
 
-    /// Снять с ожидания тех, чей жетон взведён обёрткой акта: их pre_success
-    /// завершился, выдача может идти, пока остальные ещё ждут.
+    /// Снять с ожидания тех, чей жетон взведён обёрткой акта: их pre_success завершился, выдача может идти, пока остальные ещё ждут.
     pub fn quest_pre_success_retain_undone(&mut self) {
         self.quest_pre_success_pending
             .retain(|(_, done)| !done.get());
     }
 
-    // -- qsend ---------------------------------------------------------------
-
-    /// `qsend(<quest>, <message>)`. ≙ `Quest::onMessage`, `sub_626060`, `switch` over codes 0..=5.
+    /// `qsend(<quest>, <message>)` ≙ `Quest::onMessage`, `sub_626060`, `switch` по кодам 0..=5.
     ///
     /// | keyword | token | code | what it does |
     /// |---|---|---|---|
@@ -833,16 +710,9 @@ impl Registry {
     /// | `quest_end_task_completed` | 243 | 2 | `state(end) = Completed` unless already `Failed` |
     /// | `quest_end_task_failed` | 244 | 5 | `state(end) = Failed` |
     ///
-    /// ⚠️ The asymmetry is easy to drop: a "completed" message does NOT overwrite a slot that
-    /// already reads `Failed` (`if (*(this+n) != 2)`), a "failed" message overwrites `Completed`
-    /// unconditionally.
-    ///
-    /// [ДАН] Only three of the six occur in the live campaign — `quest_task_completed` 22,
-    /// `quest_task_failed` 5, `quest_start_task_completed` 4, 31 calls in all. The other three are
-    /// built because the engine dispatches them, not because the campaign needs them.
-    ///
-    /// ⚠️ The message goes STRAIGHT to the quest's mirror, not through the task: a `stub` task can
-    /// never publish anything, and six shipped quests are driven this way and no other.
+    /// ⚠️ Асимметрия: «completed» НЕ перезаписывает слот, уже читающий `Failed` (`if (*(this+n) != 2)`), «failed» перезаписывает `Completed` безусловно.
+    /// [ДАН] В кампании встречаются три из шести — `quest_task_completed` 22, `quest_task_failed` 5, `quest_start_task_completed` 4, всего 31 вызов; остальные построены, потому что их диспетчит движок.
+    /// ⚠️ Сообщение идёт ПРЯМО в зеркало квеста, не через задачу: `stub` ничего не опубликует, и шесть квестов кампании ведутся только так.
     pub fn quest_message(&mut self, id: QuestId, message: QuestMsg) {
         let (slot, value) = match message {
             QuestMsg::TaskCompleted => (QuestTaskSlot::Main, TaskState::Completed),
@@ -852,14 +722,13 @@ impl Registry {
             QuestMsg::EndTaskCompleted => (QuestTaskSlot::End, TaskState::Completed),
             QuestMsg::EndTaskFailed => (QuestTaskSlot::End, TaskState::Failed),
         };
-        // `[ПСК]` cases 0 and 3 only: neither `quest_end_task_*` nor `quest_start_task_failed`
-        // touches `end_task`.
+        // `[ПСК]` только случаи 0 и 3: ни `quest_end_task_*`, ни `quest_start_task_failed` не трогают `end_task`.
         if slot == QuestTaskSlot::Main {
             if let Some(end) = self.quest(id).tasks[QuestTaskSlot::End.index()] {
                 self.task_set_enabled(end, true);
             }
         }
-        // `[ПСК]` case 1 only.
+        // `[ПСК]` только случай 1.
         if message == QuestMsg::StartTaskCompleted {
             if let Some(cond) = self.quest(id).remind {
                 self.cond_set_enabled(cond, true);
@@ -872,9 +741,7 @@ impl Registry {
         self.quest_touch(id);
     }
 
-    /// `qsend` addressed by name. ≙ `SendQuestMessageAct::execute` (`0x634770`), which starts with
-    /// `test ecx, ecx; je done`: an act that named a quest nobody declared is a silent no-op forever,
-    /// and the port keeps that rather than logging every frame.
+    /// `qsend` по имени ≙ `SendQuestMessageAct::execute` (`0x634770`), начинающийся `test ecx, ecx; je done`: акт, назвавший необъявленный квест, — вечный тихий no-op; порт так и оставляет, а не логирует каждый кадр.
     pub fn quest_message_by_name(&mut self, quest: &str, message: QuestMsg) -> bool {
         match self.quest_by_name(quest) {
             Some(id) => {
@@ -885,8 +752,7 @@ impl Registry {
         }
     }
 
-    /// Apply every `qsend` the act log has produced since `from`, and return how many events were
-    /// consumed. The seam a scheduler owner calls once a frame.
+    /// Применить все `qsend`, которые журнал актов дал с `from`; вернуть, сколько событий поглощено. Шов, который владелец планировщика зовёт раз в кадр.
     pub fn quest_apply_act_log(&mut self, log: &ActLog, from: usize) -> usize {
         let events: Vec<(ActVerbKind, Vec<Arg>)> = log.events()[from..]
             .iter()
@@ -908,10 +774,7 @@ impl Registry {
         count
     }
 
-    // -- predicates ----------------------------------------------------------
-
-    /// What one `completed`/`started`/`passed`/`not_started`/`failed` node answers.
-    /// ≙ `QuestCondition::eval`, `sub_62DFA0`, whose five branches are (with `q` possibly null):
+    /// Что отвечает узел `completed`/`started`/`passed`/`not_started`/`failed` ≙ `QuestCondition::eval`, `sub_62DFA0`; пять ветвей (`q` может быть null):
     ///
     /// | kind | formula | set of states |
     /// |---|---|---|
@@ -921,18 +784,10 @@ impl Registry {
     /// | 3 | `q != null && (s==6 \|\| s==4 \|\| s==3)` | `{Completed, Failed, Passed}` |
     /// | 4 | `q != null && (s==3 \|\| s==4)` | `{Passed, Failed}` |
     ///
-    /// ⚠️ **`passed` is not the state `Passed`.** The predicate is "finished with any outcome" and
-    /// covers `Completed`, `Failed` and `Passed`; the STATE `Passed` is the one specific outcome
-    /// "closed without a proper hand-in". 52 shipped `depends_on : passed(...)` fields turn on the
-    /// difference.
-    ///
-    /// ⚠️ **Which keyword carries which kind number is recon UNRESOLVED 1** — the formulas are
-    /// measured, the mapping is not. The port maps kind 4 to `failed(<quest>)` rather than to
-    /// `notcompleted(<quest>)`, and that is a correction to the recon report, backed by two
-    /// measurements: `notcompleted` is token **91** and takes a TASK EXPRESSION, and [ДАН] all
-    /// seven of its live uses are `notcompleted(eliminate(...))`, never a quest name. `failed` is
-    /// token 74, takes a quest name, and occurs **0** times in live data — so nothing in the shipped
-    /// campaign can tell the two readings apart either way.
+    /// ⚠️ **`passed` — не состояние `Passed`**: предикат «закончен с любым исходом» (`Completed`, `Failed`, `Passed`), СОСТОЯНИЕ `Passed` — один исход «закрыт без настоящей сдачи» (от разницы зависят 52 поля `depends_on : passed(...)`).
+    /// ⚠️ **Какое слово несёт какой номер kind — рекон НЕ УСТАНОВЛЕНО 1**: формулы измерены, соответствие нет. Порт сопоставляет kind 4 с `failed(<quest>)`, а не с `notcompleted(<quest>)` — поправка к отчёту рекона по двум замерам:
+    /// `notcompleted` — токен **91** и берёт ВЫРАЖЕНИЕ ЗАДАЧИ, [ДАН] все семь живых употреблений — `notcompleted(eliminate(...))`, не имя квеста; `failed` — токен 74, берёт имя квеста и встречается **0** раз,
+    /// так что кампания различить два чтения не может.
     #[must_use]
     pub fn quest_predicate(&self, pred: QuestPred, quest: &str) -> bool {
         let state = self.quest_state(quest);
@@ -947,12 +802,8 @@ impl Registry {
         }
     }
 
-    /// The quest's state changed: re-derive every predicate node that names it.
-    ///
-    /// ≙ the late binding through `PoL::QuestRef` (`sub_5D1B80`): the ref subscribes to the quest,
-    /// and every `QuestCondition` built over that ref is re-evaluated and republishes. The port's
-    /// index is keyed by NAME for the same reason the original's map is — a predicate may be written
-    /// before the quest it names is declared, in another file.
+    /// Состояние квеста изменилось: пересчитать все узлы предикатов, называющие его ≙ позднее связывание через `PoL::QuestRef` (`sub_5D1B80`): ссылка подписана на квест, каждый `QuestCondition` над ней пересчитывается и публикует заново.
+    /// Индекс порта по ИМЕНИ, как у карты оригинала: предикат может быть написан раньше объявления квеста, в другом файле.
     fn quest_publish_state(&mut self, id: QuestId) {
         let key = self.quests()[id.index()].name.to_ascii_lowercase();
         for node in self.quest_pred_leaves(&key) {

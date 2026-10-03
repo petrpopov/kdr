@@ -1,72 +1,40 @@
-//! The `.act` lexer — `ActScriptLexer`, ≙ `sub_5F9330` (constructor) and `sub_5F9910`
-//! (`initLiterals`).
+//! Лексер `.act` — `ActScriptLexer`, ≙ `sub_5F9330` (конструктор) и `sub_5F9910` (`initLiterals`).
 //!
-//! What the recon corpus handed over, and what this module therefore does not have to guess:
+//! Что дал рекон-корпус:
+//! * таблица имён токенов оригинала `off_7097F8` — 264 записи, индекс И ЕСТЬ номер токена. Токены 4..=125 — «мнимые» узлы ANTLR, которых лексер не порождает (они в [`super::ast`]);
+//!   126..=244 — настоящие лексические; 245..=263 — защищённые правила лексера, до парсера доходят только `STRING` и `PRINT_ACT`;
+//! * `initLiterals` регистрирует ровно **103** ключевых слова, каждое пишется буква в букву как имя токена; синонимов нет. [`KEYWORDS`] — эта таблица в порядке номеров
+//!   (из токенов 126..=244 шестнадцать — пунктуация и классы, 119 − 16 = 103);
 //!
-//! * the original's token-name table `off_7097F8` has 264 entries, and the table index IS the
-//!   token number. Tokens 4..=125 are ANTLR "imaginary" node types the lexer never produces (they
-//!   live in [`super::ast`]); 126..=244 are the real lexical tokens; 245..=263 are protected lexer
-//!   rules, of which only `STRING` and `PRINT_ACT` reach the parser.
-//! * `initLiterals` registers exactly **103** keyword literals, and every one of them is spelled
-//!   letter-for-letter like its token name. There are no synonyms and no hidden aliases.
-//!   [`KEYWORDS`] is that table, in token-number order.
-//! * of tokens 126..=244, sixteen are punctuation or lexical classes; 119 − 16 = 103, which is why
-//!   [`KEYWORDS`] has exactly as many rows as `initLiterals` has literals.
+//! Лексические правила (дизассемблер, рекон §2.4):
+//! * **с учётом регистра** — `CharScanner(buf, /*case_sensitive=*/true)`: `Counter` — идентификатор, не ключевое слово (поиск имён позже без учёта регистра — дело реестра);
+//! * `/* … */` **без вложенности** и `//` до конца строки — `mSLASH` = `sub_5FBDA0` (`0x5FBDA0`): `match('/')`, затем `LA(1) == '*'` — `match('*')`, содержимое `sub_5FD000`
+//!   (съедает `\r\n`/`\r`/`\n` с учётом `newline()`, `*` не перед `/`) и `match("*/")` (слот vtable +48 — `CharScanner::match(const char*)`), токена нет; иначе `LA(1) == '/'` — до `\r`/`\n`, токена нет;
+//!   иначе `NoViableAltForCharException`. Путь тоже измерен: `nextToken` (`sub_5FDF70`, слот 0 vtable `ActScriptLexer` `0x699514`) шлёт символ 47 в `mWS` (`sub_5FDE00`), `mWS` case 47 — в `sub_5FBDA0`.
+//!   Обе формы живые: 35 из 53 файлов — по одному `/* … */` (отключённые скрипты ремастера; оригиналы в `PowerOfLawMissions/Scripts/acts/` открытым текстом), 9 `//` — в `__sys.act`, `_samlee.act`, `_syndicate.act`;
+//! * идентификатор `(LETTER|'_') (LETTER|'_'|DIGIT)*`, **не начинается с цифры** — таблица первых символов `0x5FC598` ведёт `'0'..'9'` в правило числа;
+//! * число `[+|-] DIGIT+ [ '.' DIGIT+ ] [ (e|E) [+|-] DIGIT+ ]` (`INT_OR_FLOAT`, `sub_5FC630`): знак — часть литерала (`exp(-500)` — один токен), дроби есть (`wait(0.5)`), хотя живые файлы их не используют;
+//! * одиночное `!` — не токен, только `"!="`; `==` нет; `{` и `}` лексируются, но ни одно правило парсера их не берёт.
 //!
-//! Lexical rules, each taken from the disassembler (recon §2.4):
+//! # Кодировка
 //!
-//! * **case-sensitive** — `CharScanner(buf, /*case_sensitive=*/true)`. `Counter` is an identifier,
-//!   not the keyword. (Name LOOKUP later is case-insensitive, but that is the registry's business,
-//!   not the lexer's.)
-//! * `/* … */`, **not nested**, and `//` to end of line — measured, `mSLASH` = `sub_5FBDA0`
-//!   (`0x5FBDA0`): `match('/')`, then if `LA(1) == '*'` — `match('*')`, the content rule
-//!   `sub_5FD000` (eats `\r\n`/`\r`/`\n` with `newline()` bookkeeping, `*` not in front of `/`)
-//!   and `match("*/")` (the vtable slot +48 is `CharScanner::match(const char*)`), producing no
-//!   token; else if `LA(1) == '/'` — to the next `\r`/`\n`, consumed, no token; anything else
-//!   throws `NoViableAltForCharException`. The route is measured too: `nextToken` (`sub_5FDF70`,
-//!   `ActScriptLexer` vtable slot 0 at `0x699514`) sends char 47 to `mWS` (`sub_5FDE00`), and
-//!   `mWS` case 47 goes to `sub_5FBDA0`. Both forms really occur in live data — 35 of the 53
-//!   shipped files are one `/* … */` each (the remaster's disabled scripts; their stock
-//!   originals in `PowerOfLawMissions/Scripts/acts/` are open text), and 9 `//` comments live
-//!   in `__sys.act`, `_samlee.act` and `_syndicate.act`.
-//! * an identifier is `(LETTER|'_') (LETTER|'_'|DIGIT)*` and **cannot start with a digit** — the
-//!   first-character index table at `0x5FC598` routes `'0'..'9'` into the number rule instead.
-//! * a number is `[+|-] DIGIT+ [ '.' DIGIT+ ] [ (e|E) [+|-] DIGIT+ ]` (`INT_OR_FLOAT`,
-//!   `sub_5FC630`): the sign is part of the literal, so `exp(-500)` is one token, and floats exist
-//!   (`wait(0.5)`) even though no live file uses one.
-//! * `!` alone is not a token; only `"!="` is. There is no `==`.
-//! * `{` and `}` lex, but no parser rule matches them — dead tokens.
-//!
-//! # Encoding
-//!
-//! Files are CP1251, decoded through [`mll_core::text::decode_cp1251`] like every other shipped
-//! text file. Measured on the corpus: outside comments all 53 files are pure ASCII, so the
-//! decoding matters only for the Russian prose inside `/* … */` — but it must still happen, or a
-//! byte ≥ 0x80 inside a comment would break the UTF-8 invariant of the input string.
+//! CP1251 через [`mll_core::text::decode_cp1251`], как все текстовые файлы. Вне комментариев все 53 файла чистый ASCII; декодирование нужно для русской прозы в `/* … */`:
+//! байт ≥ 0x80 в комментарии иначе сломал бы UTF-8-инвариант входной строки.
 
 use mll_core::text::decode_cp1251;
 
-/// The `"` that opens and closes a `STRING`, spelled as an escape on purpose.
-///
-/// ⚠️ Not style: `tools/portmap_gen.py` blanks string literals before it looks for call sites, and
-/// its scanner reads a bare `'"'` CHARACTER literal as an opening quote. One such literal makes it
-/// swallow everything up to the next `"` — 12 kB of this file, measured — so every private method
-/// in that stretch is reported as having no callers. Writing the codepoint keeps the ledger honest.
+/// `"`, открывающая и закрывающая `STRING`, записана escape-ом намеренно. ⚠️ Не стиль: `tools/portmap_gen.py` глушит строковые литералы до поиска вызовов, и голый литерал `'"'`
+/// он принимает за открывающую кавычку и проглатывает до следующей `"` (12 КБ этого файла) — все приватные методы там отчитываются как без вызывающих.
 const QUOTE: char = '\u{22}';
 
-/// A lexical token type, numbered exactly as the original numbers it in `off_7097F8`.
-///
-/// Keeping the original's numbers (rather than a fresh 0..N) is what makes a token dump diffable
-/// against the golden table taken out of the image.
+/// Тип лексического токена с номером оригинала из `off_7097F8` (а не 0..N): дамп токенов сверяется с эталонной таблицей из образа.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u16)]
 pub enum TokenKind {
-    /// ANTLR's end-of-file token, number 1. Produced once, at the end of the stream.
+    /// Токен конца файла ANTLR, номер 1; один раз в конце потока.
     Eof = 1,
 
-    // ---- 126..=244: real lexical tokens ----------------------------------
     Counter = 126,
-    /// `=`
     Equals = 127,
     /// `.` — a terminator, interchangeable with `;`.
     Dot = 128,
@@ -74,7 +42,6 @@ pub enum TokenKind {
     Semicolon = 129,
     Disabled = 130,
     Inc = 131,
-    /// `:`
     Colon = 132,
     Dec = 133,
     Condition = 134,
@@ -102,12 +69,10 @@ pub enum TokenKind {
     Sequential = 154,
     /// `(` — named `LBRACE` by the original's own token table, brace or not.
     LBrace = 155,
-    /// `)`
     RBrace = 156,
     Dead = 157,
     Alive = 158,
     Context = 159,
-    /// `,`
     Comma = 160,
     OnLeaveLevel = 161,
     Episode = 162,
@@ -115,15 +80,10 @@ pub enum TokenKind {
     NoHero = 164,
     Identifier = 165,
     Integer = 166,
-    /// `>`
     Greater = 167,
-    /// `<`
     Less = 168,
-    /// `>=`
     GreaterEqual = 169,
-    /// `<=`
     LessEqual = 170,
-    /// `!=`
     NotEqual = 171,
     OnKill = 172,
     OnDead = 173,
@@ -199,7 +159,6 @@ pub enum TokenKind {
     QuestEndTaskCompleted = 243,
     QuestEndTaskFailed = 244,
 
-    // ---- 245..=251: lexer rules that still reach the parser ---------------
     /// A number with a fractional part. Accepted by `wait`, `cam`/`camspline`, `inc`/`dec` only.
     FloatType = 245,
     /// `"…"`. Accepted by `print` only; zero occurrences in shipped data.
@@ -211,27 +170,19 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
-    /// The original's token number, for diffing a token dump against the image's own table.
     #[must_use]
     pub fn id(self) -> u16 {
         self as u16
     }
 
-    /// Is this token one of the two interchangeable declaration terminators?
-    ///
-    /// ⚠️ `.` and `;` are the SAME terminator, proven at `0x5FE828`..`0x5FE838`: the `DOT` branch
-    /// and the `SEMICOLON` branch push different token numbers and then fall into one and the same
-    /// `match` call, with no code after the join that could tell them apart.
+    /// Один из двух взаимозаменяемых терминаторов объявления? ⚠️ `.` и `;` — ОДИН терминатор (`0x5FE828`..`0x5FE838`): ветки `DOT` и `SEMICOLON` кладут разные номера и падают в один `match`, после слияния кода, различающего их, нет.
     #[must_use]
     pub fn is_terminator(self) -> bool {
         matches!(self, TokenKind::Dot | TokenKind::Semicolon)
     }
 }
 
-/// The 103 keyword literals of `initLiterals` (`sub_5F9910`), in token-number order.
-///
-/// Order is deliberate: it is the order of the original's own table, so this array can be diffed
-/// row-for-row against a golden `act_tokens.tsv` taken out of the image.
+/// 103 ключевых слова `initLiterals` (`sub_5F9910`) в порядке номеров токенов — порядок таблицы оригинала, массив сверяется построчно с эталонным `act_tokens.tsv` из образа.
 pub const KEYWORDS: [(&str, TokenKind); 103] = [
     ("counter", TokenKind::Counter),
     ("disabled", TokenKind::Disabled),
@@ -341,10 +292,7 @@ pub const KEYWORDS: [(&str, TokenKind); 103] = [
     ("quest_end_task_failed", TokenKind::QuestEndTaskFailed),
 ];
 
-/// The keyword table looked up case-SENSITIVELY, or `None` for an ordinary identifier.
-///
-/// A linear scan over 103 rows: it keeps [`KEYWORDS`] in the original's token order (the property
-/// that makes it diffable), and the whole shipped corpus is 300 kB of text.
+/// Таблица ключевых слов с учётом РЕГИСТРА; `None` — обычный идентификатор. Линейный скан по 103 строкам: так сохраняется порядок оригинала, а корпус — 300 КБ текста.
 #[must_use]
 pub fn keyword(word: &str) -> Option<TokenKind> {
     KEYWORDS
@@ -353,26 +301,18 @@ pub fn keyword(word: &str) -> Option<TokenKind> {
         .map(|(_, kind)| *kind)
 }
 
-/// One token, with the source position the diagnostics need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub kind: TokenKind,
-    /// The lexeme exactly as written. For [`TokenKind::String`] the quotes are already stripped.
+    /// Лексема как написана; у [`TokenKind::String`] кавычки уже сняты.
     pub text: String,
-    /// 1-based line.
     pub line: u32,
-    /// 1-based column, counted in characters. Tabs count as one: the original never calls ANTLR's
-    /// `tab()`, so it does not expand tab stops either.
+    /// Столбец с 1, в символах; табуляция — один: оригинал не зовёт `tab()` ANTLR и стопы табуляции не раскрывает.
     pub column: u32,
 }
 
-/// A character the lexer could not begin any token with.
-///
-/// ⚠️ UNRESOLVED in the recon (§4.1): where a lexical error goes in the ORIGINAL is not known.
-/// ANTLR wraps it in `TokenStreamRecognitionException`, which is not a `RecognitionException` and
-/// so is NOT caught by a rule's recovery handler; no catch for it was found in `sub_5C8420`. The
-/// port therefore does the only defensible thing — it drops the character, records it here and
-/// keeps lexing — and says out loud that this is a choice, not a measurement.
+/// Символ, с которого не начинается ни один токен. ⚠️ НЕ УСТАНОВЛЕНО (рекон §4.1): куда идёт лексическая ошибка у оригинала. ANTLR оборачивает её в `TokenStreamRecognitionException`, не являющуюся
+/// `RecognitionException` и потому НЕ ловимую обработчиком правила; ловушки в `sub_5C8420` не найдено. Порт: символ отбрасывается, записывается здесь, лексирование идёт дальше — это выбор, не замер.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexError {
     pub line: u32,
@@ -380,21 +320,18 @@ pub struct LexError {
     pub message: String,
 }
 
-/// The token stream of one file, plus whatever the lexer had to throw away.
+/// Поток токенов одного файла и то, что лексер выбросил.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Lexed {
-    /// Always ends with one [`TokenKind::Eof`].
     pub tokens: Vec<Token>,
     pub errors: Vec<LexError>,
 }
 
-/// Tokenize CP1251 `.act` bytes.
 #[must_use]
 pub fn lex(bytes: &[u8]) -> Lexed {
     lex_str(&decode_cp1251(bytes))
 }
 
-/// Tokenize already-decoded source.
 #[must_use]
 pub fn lex_str(source: &str) -> Lexed {
     Lexer::new(source).run()
@@ -423,9 +360,7 @@ impl Lexer {
         self.chars.get(self.at + ahead).copied()
     }
 
-    /// Consume one character, keeping the line/column cursor. `\r\n` counts as one line break, and
-    /// a lone `\r` is a line break too — the original's WHITESPACE rule (`sub_5FDE00`) accepts all
-    /// three spellings.
+    /// Съесть символ с курсором строки/столбца. `\r\n` — один перевод строки, одиночный `\r` — тоже: правило WHITESPACE оригинала (`sub_5FDE00`) принимает все три написания.
     fn bump(&mut self) -> Option<char> {
         let c = self.peek(0)?;
         self.at += 1;
@@ -490,16 +425,9 @@ impl Lexer {
         (0..count).filter_map(|_| self.bump()).collect()
     }
 
-    /// Whitespace and both comment forms, `/* … */` (not nested) and `//` to end of line.
-    ///
-    /// ≙ `sub_5FBDA0` (`0x5FBDA0`), measured against the image, not chosen: the original's own
-    /// lexer skips `/* … */` to the first `*/`, newlines included, and a bare `*/` therefore
-    /// opens an unterminated block that swallows the rest of the file silently — exactly what
-    /// this loop does through [`Self::bump`]'s line accounting. That reading is what makes 35 of
-    /// the 53 shipped files lex to nothing: they are scripts the mod disabled by wrapping the
-    /// whole file in one comment. A lone `/` is no token on either side — the original throws
-    /// `NoViableAltForCharException` out of `mSLASH` and `nextToken`'s recovery consumes one
-    /// character and goes on, which is the record-and-continue error below.
+    /// Пробелы и обе формы комментариев ≙ `sub_5FBDA0` (`0x5FBDA0`), измерено по образу: `/* … */` пропускается до первого `*/`, включая переводы строк, а голый `*/` открывает
+    /// незакрытый блок, молча глотающий остаток файла — именно поэтому 35 из 53 файлов лексируются в ничто (скрипты, отключённые обёрткой в один комментарий).
+    /// Одиночный `/` — не токен: оригинал бросает `NoViableAltForCharException` из `mSLASH`, рекавери `nextToken` съедает символ и идёт дальше (запись-и-продолжение).
     fn skip_trivia(&mut self) {
         loop {
             match (self.peek(0), self.peek(1)) {
@@ -529,7 +457,6 @@ impl Lexer {
         }
     }
 
-    /// The punctuation token starting here, longest match first (`>=` before `>`).
     fn punctuation(&self, c: char) -> Option<TokenKind> {
         let next = self.peek(1);
         Some(match (c, next) {
@@ -566,11 +493,7 @@ impl Lexer {
         word
     }
 
-    /// `INT_OR_FLOAT` ≙ `sub_5FC630`.
-    ///
-    /// The `.` is only eaten when a digit follows it: a terminator can legally sit right behind a
-    /// number (`counter x = 5.`), and the original's parser runs at LL(4), so it has the lookahead
-    /// to tell the two apart.
+    /// `INT_OR_FLOAT` ≙ `sub_5FC630`. `.` съедается, только если за ней цифра: терминатор законно стоит сразу за числом (`counter x = 5.`), парсер оригинала LL(4) отличает их просмотром.
     fn number(&mut self) -> (TokenKind, String) {
         let mut text = String::new();
         let mut kind = TokenKind::Integer;
@@ -603,7 +526,7 @@ impl Lexer {
         (kind, text)
     }
 
-    /// `"…"` with the quotes stripped. An unterminated literal runs to end of file.
+    /// `"…"` без кавычек; незакрытый литерал идёт до конца файла.
     fn string_literal(&mut self) -> String {
         self.bump();
         let mut text = String::new();
@@ -617,13 +540,11 @@ impl Lexer {
     }
 }
 
-/// Does a number start here? Only when a sign is directly followed by a digit — otherwise `-` is
-/// not a token at all and would be reported as stray.
+/// Число начинается, только если за знаком сразу цифра; иначе `-` вообще не токен и будет сообщён как посторонний.
 fn starts_number(c: char, next: Option<char>) -> bool {
     c.is_ascii_digit() || (matches!(c, '+' | '-') && matches!(next, Some(d) if d.is_ascii_digit()))
 }
 
-/// How many characters a punctuation token spells.
 fn kind_len(kind: TokenKind) -> usize {
     match kind {
         TokenKind::GreaterEqual | TokenKind::LessEqual | TokenKind::NotEqual => 2,
@@ -652,7 +573,6 @@ mod tests {
         let before = seen.len();
         seen.dedup();
         assert_eq!(seen.len(), before, "a keyword is listed twice");
-        // the table is in token-number order, which is the property that makes it diffable
         for pair in KEYWORDS.windows(2) {
             assert!(
                 pair[0].1.id() < pair[1].1.id(),
@@ -674,8 +594,7 @@ mod tests {
 
     #[test]
     fn a_digit_cannot_open_an_identifier_so_0_trigger_is_two_tokens() {
-        // `0_trigger.act` is a FILE NAME, not an identifier: the first-character table at
-        // 0x5FC598 routes digits into the number rule, so this text lexes as INTEGER + IDENTIFIER.
+        // `0_trigger.act` — ИМЯ ФАЙЛА, не идентификатор: таблица первых символов `0x5FC598` ведёт цифры в правило числа, текст лексируется как INTEGER + IDENTIFIER.
         let lexed = lex_str("0_trigger");
         assert_eq!(
             lexed.tokens.iter().map(|t| t.kind).collect::<Vec<_>>(),
@@ -712,25 +631,20 @@ mod tests {
     fn both_comment_forms_disappear_and_block_comments_do_not_nest() {
         assert_eq!(kinds("/* counter x; */ quest"), [TokenKind::Quest]);
         assert_eq!(kinds("// counter x;\nquest"), [TokenKind::Quest]);
-        // not nested: the FIRST `*/` closes, and what follows is code again -- here the trailing
-        // `*/` is then two characters the lexer has no token for, which is the whole point
+        // Не вложенный: ПЕРВЫЙ `*/` закрывает, дальше снова код; хвостовой `*/` — два символа без токена.
         let lexed = lex_str("/* /* */ quest */");
         assert_eq!(
             lexed.tokens.iter().map(|t| t.kind).collect::<Vec<_>>(),
             [TokenKind::Quest, TokenKind::Eof]
         );
         assert_eq!(lexed.errors.len(), 2, "the orphaned `*/` must be reported");
-        // unterminated block comment swallows the rest of the file
         assert_eq!(kinds("/* quest"), []);
     }
 
     #[test]
     fn a_file_wrapped_in_one_block_comment_lexes_to_nothing_the_thirty_five_dead_files() {
-        // lower.act is exactly this shape: `/*\r\n`, then hundreds of lines of real code, then
-        // `\r\n*/`. Measured against the original: `mSLASH` (`sub_5FBDA0`, `0x5FBDA0`) skips it
-        // all and returns no token, so the file contributes no declaration and no error — that
-        // is WHY the remaster's disabled scripts are wrapped, and a port that lexes them as
-        // code would disagree with the binary it ports.
+        // `lower.act` — ровно такая форма: `/*\r\n`, сотни строк кода, `\r\n*/`. `mSLASH` (`sub_5FBDA0`, `0x5FBDA0`) пропускает всё без токена и без ошибки: файл не даёт объявлений.
+        // Отсюда и обёртка отключённых скриптов ремастера; порт, лексирующий их как код, разошёлся бы с бинарником.
         let lexed =
             lex_str("/*\r\n\r\nstrigger start_mission = context(plaza): first_mission.\r\n*/");
         assert_eq!(
@@ -739,8 +653,7 @@ mod tests {
         );
         assert!(lexed.errors.is_empty(), "a comment is not an error");
 
-        // the block's newlines still move the line counter: `sub_5FD000` calls `newline()` for
-        // every `\r\n` it eats, and the token behind the comment knows its real line
+        // Переводы строк блока двигают счётчик строк: `sub_5FD000` зовёт `newline()` на каждый `\r\n`, токен за комментарием знает свою настоящую строку.
         let lexed = lex_str("/* one\r\ntwo\r\nthree */ quest");
         assert_eq!(
             lexed
@@ -781,7 +694,7 @@ mod tests {
 
     #[test]
     fn cp1251_prose_inside_a_comment_survives_decoding() {
-        // "эпизод первый" as CP1251 bytes, inside a comment, exactly as `__sys.act` writes it
+        // «эпизод первый» в байтах CP1251 внутри комментария, как пишет `__sys.act`.
         let mut bytes = b"/* ".to_vec();
         bytes.extend_from_slice(&[0xFD, 0xEF, 0xE8, 0xE7, 0xEE, 0xE4]);
         bytes.extend_from_slice(b" */ counter x;");
