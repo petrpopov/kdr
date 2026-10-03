@@ -495,8 +495,9 @@ pub enum StanceRefusal {
     /// оплатить [`stance_change_cost`], вызывающему отдаётся
     /// [`StanceRefusal::REASON_NOT_ENOUGH_MP`]. **Код `3` — СООБЩЕНИЕ, а не серая кнопка**:
     /// `sub_561630` при `0` шлёт код в `sub_52F380` (`3` → `aiu_no_mps`) и показывает `sub_56E350`.
-    /// Кнопки гасит `sub_571D00` через `sub_464830`: [`can_crouch`] (`sub_514AF0`, `game.button.sit`)
-    /// и [`can_run`] (`sub_514A70`, `game.button.run`); баланс они не смотрят (рекон `0x573240`).
+    /// Кнопки гасит `sub_571D00` через `sub_464830`: [`can_crouch`] (`sub_514AF0`,
+    /// `game.button.sit`) и [`can_run`] (`sub_514A70`, `game.button.run`); баланс они не смотрят
+    /// (рекон `0x573240`).
     /// Адреса: sub_527F40
     NotEnoughMovePoints,
     /// [`can_crouch`] сказал «нет» — тело в скафандре.
@@ -547,7 +548,7 @@ pub struct StanceChange {
 /// if (mp >= dword_703EA4) return 1;                 // dword_703EA4 = mps_for_pose_change = 7
 /// if (a2) *a2 = 3;                                  // refusal code 3, shown to the player
 /// return 0;
-/// 
+///
 /// // sub_545FC0(modeObj, a2), the setter itself:
 /// if (a2 == 1) { if (sub_514AF0(body)) { *(this+12) = 1; sub_449800(body, 4); } }  // crouch: row Sit
 /// else if (a2 == 2) { *(this+12) = 2; sub_449800(body, (*(this+13) != 2) + 1); }  // stand up

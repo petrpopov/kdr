@@ -24,20 +24,18 @@ pub(super) fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, arg
 }
 
 /// Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра
-/// ([`Registry::set_hero`]);
-/// нужны сцене спасения Томаса (`__sys.act:121-137`) и всем веткам на `hero(...)`/`nohero(...)`.
-/// Без них `hero(X)` оставался на значении, снятом при входе на уровень, и условия вроде
-/// `nohero(moru)` были ложны вечно.
+/// ([`Registry::set_hero`]); нужны сцене спасения Томаса (`__sys.act:121-137`) и всем веткам на
+/// `hero(...)`/`nohero(...)` (без них `hero(X)` оставался на значении входа на уровень, и
+/// `nohero(moru)` был ложен вечно).
 ///
 /// # Почему `AddHero` ставит бит ПО СОБЫТИЮ СТАРТА акта, а не по ответу игрока
 ///
-/// `[ДИЗ]` `PoL::HeroAct` увеличивает roster-счётчик (`sub_5CA090`) ДО вопроса `sub_5C71E0` и отказ
-/// его не откатывает:
-/// `hero(X)` читает «допущен ростером», а не «вступил» (UNRESOLVED-5 в `super::cond`). Событие
-/// появляется на первом
-/// `update` акта — когда `super::act_entity::recruit_update` делает шаг 1 (`roster_set`), так что порядок
-/// «реестр → вопрос» получается сам. `RemoveHero` и `ForceAddHero` мгновенные.
-/// Повторное применение безопасно: [`Registry::set_hero`] пересчитывает только hero-листья.
+/// `[ДИЗ]` `PoL::HeroAct` увеличивает roster-счётчик (`sub_5CA090`) ДО вопроса `sub_5C71E0`, и
+/// отказ его не откатывает: `hero(X)` читает «допущен ростером», а не «вступил» (UNRESOLVED-5 в
+/// `super::cond`). Событие появляется на первом `update` акта — когда
+/// `super::act_entity::recruit_update` делает шаг 1 (`roster_set`), так что порядок «реестр →
+/// вопрос» получается сам. `RemoveHero` и `ForceAddHero` мгновенные. Повторное применение
+/// безопасно: [`Registry::set_hero`] пересчитывает только hero-листья.
 pub(super) fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) {
     let Some(name) = args.first().and_then(Arg::as_ident) else {
         return;
@@ -50,12 +48,10 @@ pub(super) fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: 
 }
 
 /// Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и
-/// `PoL::AddNewsAct::Do` (`sub_6308C0`).
-///
-/// Локаль спрашивается ЗДЕСЬ (дважды), журналу отдаётся ТЕКСТ — `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`.
-/// Возвращает, вырос ли журнал заданий (только `addrec` с новым ключом): от этого зависит
-/// [`PolRuntime::journal_stamp`]
-/// (≙ `Diary::Add`, `sub_57CBF0`).
+/// `PoL::AddNewsAct::Do` (`sub_6308C0`). Локаль спрашивается ЗДЕСЬ (дважды), журналу отдаётся ТЕКСТ
+/// — `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`. Возвращает, вырос ли журнал заданий (только
+/// `addrec` с новым ключом): от этого зависит [`PolRuntime::journal_stamp`] (≙ `Diary::Add`,
+/// `sub_57CBF0`).
 pub(super) fn apply_journal_verb(
     journal: &mut QuestLog,
     news: &mut NewsPool,
