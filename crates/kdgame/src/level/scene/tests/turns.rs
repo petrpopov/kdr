@@ -2,9 +2,7 @@
 
 use super::*;
 
-/// Сам дефект, событиями: боец на стыке + `Enter` ⇒ вопрос «выйти на уровень?», и ход НЕ
-/// передан. До правки этот тест падал на первом же `assert`: `Enter` уходил прямо в кольцо
-/// ходов, вопроса не появлялось, и следующим ходил AI.
+/// Боец на стыке + `Enter` ⇒ вопрос «выйти на уровень?», и ход НЕ передан (раньше `Enter` уходил прямо в кольцо ходов, вопроса не появлялось, ходил следующим AI).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn() {
@@ -13,7 +11,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
     };
-    // The whole party (one body here) shares the patch -- `sub_566740`'s AND accumulator.
+    // Вся партия (здесь одно тело) делит площадку — аккумулятор `sub_566740` по И.
     let masks = scene.party_joint_masks();
     assert_eq!(masks.len(), 1, "h_house's squad is exactly one body");
     assert_eq!(masks[0].1, hex);
@@ -43,10 +41,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
         scene.exit_question.as_ref().map(|pending| pending.slot),
         Some(1)
     );
-    // ...and the turn really has not moved. Counted rather than read off the SIDE: h_house's
-    // ring hands the player his own next turn (only one side has bodies once the walk has
-    // ended combat), so `current_turn_side` reads `Player` either way and would pass a mutant
-    // that ended the turn anyway.
+    // Ход действительно не сдвинулся: считается, а не читается по СТОРОНЕ — кольцо h_house возвращает игроку его же ход (после ходьбы, кончившей бой, тела только у одной стороны), `current_turn_side` в обоих случаях `Player` и пропустил бы мутанта, всё равно кончающего ход.
     for _ in 0..8 {
         scene.pump_turn_ring();
     }
@@ -56,8 +51,7 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
     );
 }
 
-/// Первый человек ПОСЛЕ номера `after` — любой враг: обход смены боевого режима идёт по
-/// возрастанию слота и НЕ сужает сторону (`[ДИЗ 0x5C39EB: push 0xff]`).
+/// Первый человек ПОСЛЕ номера `after` — любой враг: обход смены боевого режима идёт по возрастанию слота и НЕ сужает сторону (`[ДИЗ 0x5C39EB: push 0xff]`).
 fn a_person_after(scene: &GameScene, after: usize) -> usize {
     scene
         .bodies()
@@ -71,16 +65,7 @@ fn a_person_after(scene: &GameScene, after: usize) -> usize {
         .expect("на h_house стоят люди-враги после отряда")
 }
 
-/// **`R9`: труп обрывает ВХОД в бой, и последующие тел своих очков не получают.**
-///
-/// `[ДИЗ 0x5C3A42: je 0x5C3A6B]` — прыжок на эпилог всей функции, причём ПОСЛЕ проверки
-/// и ДО заливки MP самого трупа (`0x5C3A5C`).
-///
-/// ⛔ КРАСНЕЕТ на `continue`: тогда враг ПОСЛЕ трупа получил бы полный запас.
-/// ⛔ КРАСНЕЕТ на `break`: обход вернул бы «дошёл до конца». У самого входа различие
-/// `return`/`break` ненаблюдаемо (обе ветки уходят в один эпилог `0x5C3A6B`, хвоста у него
-/// нет); итог перечисления несёт ПАРНЫЙ узел (`0x5C3B7A` → мимо хвоста `0x5C3D42`), и
-/// перечисление у порта одно на оба — форма обязана совпадать.
+/// Труп обрывает ВХОД в бой, и последующие тела своих очков не получают: `[ДИЗ 0x5C3A42: je 0x5C3A6B]` — прыжок на эпилог всей функции, ПОСЛЕ проверки и ДО заливки MP самого трупа (`0x5C3A5C`). Краснеет на `continue` (враг после трупа получил бы полный запас) и на `break` (обход вернул бы «дошёл до конца»). У входа `return`/`break` ненаблюдаемы (обе ветки в один эпилог `0x5C3A6B`, хвоста нет); итог перечисления несёт ПАРНЫЙ узел (`0x5C3B7A` → мимо хвоста `0x5C3D42`), перечисление у порта одно на оба — форма обязана совпадать.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_zero_hp_body_aborts_the_combat_enter_handout() {
@@ -88,8 +73,7 @@ fn a_zero_hp_body_aborts_the_combat_enter_handout() {
     let squad = a_squad_body_of(&scene);
     let later = a_person_after(&scene, squad);
     scene.debug_pin_combat_mode(Some(false));
-    // Труп — МЛАДШИЙ слот (отряд), наблюдаемый — СТАРШИЙ (враг). Порядок обхода — по
-    // возрастанию номера, поэтому враг стоит ЗА трупом.
+    // Труп — МЛАДШИЙ слот (отряд), наблюдаемый — СТАРШИЙ (враг): обход по возрастанию номера, враг стоит ЗА трупом.
     scene.body_mut(squad).health = Some(health::Health {
         current: 0,
         max: scene.body(squad).health.map_or(0, |h| h.max),
@@ -116,14 +100,7 @@ fn a_zero_hp_body_aborts_the_combat_enter_handout() {
     );
 }
 
-/// **`R9`: труп обрывает ВЫХОД из боя до ВСЕХ записей текущего тела.**
-///
-/// `[ДИЗ 0x5C3B7A: je 0x5C3D4E]` — эпилог МИМО хвоста `0x5C3D42`; в итерации до обрыва не
-/// доходит ни одна запись: ни MP (`0x5C3B98`), ни сброс пяти слотов (`0x5C3C60`), ни лечение
-/// (`0x5C3CAA`).
-///
-/// ⛔ КРАСНЕЕТ на `continue` (враг после трупа вылечился бы) и на `break` (обход отчитался
-/// бы «дошёл до конца»).
+/// Труп обрывает ВЫХОД из боя до ВСЕХ записей текущего тела: `[ДИЗ 0x5C3B7A: je 0x5C3D4E]` — эпилог МИМО хвоста `0x5C3D42`; до обрыва не доходит ни одна запись: ни MP (`0x5C3B98`), ни сброс пяти слотов (`0x5C3C60`), ни лечение (`0x5C3CAA`). Краснеет на `continue` (враг после трупа вылечился бы) и на `break` (обход отчитался бы «дошёл до конца»).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_zero_hp_body_aborts_the_combat_exit_recalc() {
@@ -170,13 +147,7 @@ fn a_zero_hp_body_aborts_the_combat_exit_recalc() {
     );
 }
 
-/// **`R9`: вторая половина `sub_5C3AE0` — выход из боя лечит ДО ПОЛНОГО и сбрасывает
-/// пять слотов ранений.** Порядок на тело снят дизассемблером (док
-/// [`Self::combat_exit_recalc`]); «лечение» — именно здоровье: цель `sub_516500` делит HP в
-/// полоске (`sub_5697A0`) и значит «здоров полностью» (`sub_526B50`).
-///
-/// ⛔ КРАСНЕЕТ на реализации, которая переносит только половину MP (`KNOWN_DIVERGENCES`,
-/// прежняя запись): раненый после боя остался бы раненым, слоты — ненулевыми.
+/// Вторая половина `sub_5C3AE0`: выход из боя лечит ДО ПОЛНОГО и сбрасывает пять слотов ранений. Порядок на тело снят дизассемблером ([`Self::combat_exit_recalc`]); «лечение» — именно здоровье: цель `sub_516500` делит HP в полоске (`sub_5697A0`) и значит «здоров полностью» (`sub_526B50`). Краснеет на реализации, переносящей только MP: раненый после боя остался бы раненым, слоты ненулевыми.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
@@ -228,8 +199,7 @@ fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
     assert_eq!(scene.combat_exit_recalc(), CombatFlipWalk::Completed);
 }
 
-/// «нет» ≙ `sub_569F30` оставляет уже записанное состояние `4`: карта не меняется, а ход всё
-/// равно передаётся. «да» ≙ состояние `2`: сцена подменяется.
+/// «Нет» ≙ `sub_569F30` оставляет записанное состояние `4`: карта не меняется, ход всё равно передаётся. «Да» ≙ состояние `2`: сцена подменяется.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn no_passes_the_turn_and_yes_leaves_the_level() {
@@ -259,8 +229,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
         "«нет» still ends the turn -- `this[6] = 4` was written BEFORE the question"
     );
 
-    // 2. «да» -- the player is up again (h_house's ring is one side), so the key is not
-    // swallowed by `player_input_locked`.
+    // 2. «да»: игрок снова ходит (кольцо h_house — одна сторона), так что клавиша не проглочена `player_input_locked`.
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(scene.exit_question.is_some(), "asked again");
@@ -272,13 +241,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     assert!(scene.exit_question.is_none());
 }
 
-/// ⌨️ Тот же вопрос, но с клавиатуры — **[ДИЗ]** `sub_477370` (слот 37 vtable `0x687C24`):
-/// `Y` ≙ `+0x60 := 1`, `N` ≙ `+0x60 := 0`. Живой прогон владельца 2026-08-16: «кнопки Да и Нет
-/// должны также выбираться клавишами `y` и `n` — не реализовано».
-///
-/// Отдельный тест от `the_menu_question_answers_to_y_and_n` намеренно: вопрос
-/// поднимается из ДВУХ мест, и проводка одного из них — ровно тот дефект, за который проект
-/// платил аудитом («сделано, доказано, зовётся не отовсюду»).
+/// Тот же вопрос с клавиатуры — [ДИЗ] `sub_477370` (слот 37 vtable `0x687C24`): `Y` ≙ `+0x60 := 1`, `N` ≙ `+0x60 := 0` («кнопки Да и Нет должны выбираться клавишами `y` и `n`»). Отдельный тест от `the_menu_question_answers_to_y_and_n` намеренно: вопрос поднимается из ДВУХ мест, и проводка одного — дефект «сделано, доказано, зовётся не отовсюду».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_level_transition_question_answers_to_y_and_n() {
@@ -292,13 +255,11 @@ fn the_level_transition_question_answers_to_y_and_n() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.frame_size = (800, 600);
 
-    // 1. «нет» с клавиатуры: карта та же, ход всё равно передан (`this[6] = 4` уже записано).
+    // 1. «нет» с клавиатуры: карта та же, ход передан (`this[6] = 4` уже записано).
     let before = scene.turn_counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(scene.exit_question.is_some());
-    // ⛔ Сторож против «добавил удобство от себя»: в теле `sub_477370` ровно ДВА `cmp byte ptr`
-    // по массиву клавиатуры, поэтому ни `Enter` (та самая клавиша, что вопрос и подняла), ни
-    // `Esc`, ни `Space` не отвечают — они по-прежнему проглатываются модальным вопросом.
+    // Сторож против «добавил удобство от себя»: в теле `sub_477370` ровно ДВА `cmp byte ptr` по массиву клавиатуры, поэтому ни `Enter` (клавиша, поднявшая вопрос), ни `Esc`, ни `Space` не отвечают — модальный вопрос их проглатывает.
     for code in [
         KeyCode::Enter,
         KeyCode::Escape,
@@ -340,22 +301,10 @@ fn the_level_transition_question_answers_to_y_and_n() {
     assert!(scene.exit_question.is_none());
 }
 
-/// Сам дефект владельца, по правилу ОРИГИНАЛА: выстрел игрока в Лора включает враждебность
-/// bar_guard'ов — и НИЧЕГО кроме.
-///
-/// * ровно ОДНА запись в журнале отношений — `alignment(bar_guard,player,enemy)`
-///   (`_syndicate.act:4`); симметрия (`(B,A)`) живёт внутри [`alignment::Alignment::set_relation`],
-///   как внутри двух вызовов `sub_577D30` у акта;
-/// * `syndicate` остаётся нейтральным — **красно** наивному правилу «фракция жертвы становится
-///   врагом»: `kill_lor` (`_syndicate.act:4`) трогает только bar_guard, а единственный
-///   «охранный» триггер `syndicate_under_attack` (`lower.act:86`) мёртв — файл целиком в
-///   `/* … */`, мод отключил старую кампанию (см. соседний тест про охрану). Живые пути
-///   вражды с синдикатом: `kill_deny`, провалы `syndicate_6/8/9a`, квест Тома,
-///   `trade_doshi_1a` (разговор с toshi);
-/// * боевой режим НЕ меняется смертью Лора: на фазе 0 он и так включён (пять наёмников,
-///   subteam `mercenaries` — враг игрока по `alignment.txt`; золотая строка
-///   `combat_mode_at_load.tsv: freezone … 1`), и после смерти Лора он такой же —
-///   [`Self::resync_combat_mode_silently`] его пересчитывает.
+/// Выстрел игрока в Лора включает враждебность bar_guard'ов по правилу ОРИГИНАЛА — и НИЧЕГО кроме:
+/// * ровно ОДНА запись в журнале отношений — `alignment(bar_guard,player,enemy)` (`_syndicate.act:4`); симметрия живёт внутри [`alignment::Alignment::set_relation`], как внутри двух вызовов `sub_577D30` у акта;
+/// * `syndicate` остаётся нейтральным — красно наивному правилу «фракция жертвы становится врагом»: `kill_lor` трогает только bar_guard, а единственный «охранный» триггер `syndicate_under_attack` (`lower.act:86`) мёртв — файл целиком в `/* … */`, мод отключил старую кампанию. Живые пути вражды с синдикатом: `kill_deny`, провалы `syndicate_6/8/9a`, квест Тома, `trade_doshi_1a`;
+/// * боевой режим смертью Лора НЕ меняется: на фазе 0 он включён (пять наёмников, subteam `mercenaries` — враг игрока по `alignment.txt`; золотая строка `combat_mode_at_load.tsv: freezone … 1`), после смерти такой же ([`Self::resync_combat_mode_silently`]).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
@@ -372,9 +321,7 @@ fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
     scene.debug_kill_body(lor, Some(killer));
     kdr112_run_frames(&mut scene, 12);
 
-    // 2026-09-23 (переснятый контракт, docs/audit/recon-faction-relations-model.md):
-    // движок sub_575330 пишет syndicate↔player САМ (имя жертвы — «syndicate», слот 3
-    // контекста), скрипт kill_lor добавляет bar_guard↔player. Обе пары — ПОСТОЯННЫЕ.
+    // Движок `sub_575330` пишет syndicate↔player САМ (имя жертвы — «syndicate», слот 3 контекста), скрипт kill_lor добавляет bar_guard↔player. Обе пары ПОСТОЯННЫЕ.
     let overrides = kdr112_overrides();
     for faction in ["syndicate", "bar_guard"] {
         assert!(
@@ -413,7 +360,7 @@ fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
     );
 }
 
-// Turn order and vision, wired through the scene.
+// Порядок ходов и видимость через сцену.
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -426,16 +373,11 @@ fn a_fresh_level_load_self_starts_the_players_turn() {
     );
 }
 
-/// The end-turn key no longer PASSES the turn -- it hands the interface's own "end turn" command to
-/// the seated player, and `sub_557150`'s driver picks it up on the next frame
-/// ([`GameScene::pump_turn_ring`]). Both halves are asserted here, because the gap between them
-/// IS the change: the side must still be the player's immediately after the key, and only the
-/// frame may move it.
+/// Клавиша конца хода больше не ПЕРЕДАЁТ ход: она отдаёт «end turn» интерфейса посаженному игроку, и драйвер `sub_557150` подхватывает его на следующем кадре ([`GameScene::pump_turn_ring`]). Проверяются обе половины, потому что разрыв между ними и есть изменение: сразу после клавиши сторона всё ещё игрока, сдвинуть её может только кадр.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn enter_asks_and_the_next_frame_passes_the_turn() {
-    // Кольцо меряется на пустой очереди — иначе гейт хода держал бы его, пока
-    // играет вступительная сцена кампании ([`install_triggerless_campaign`]).
+    // Кольцо меряется на пустой очереди: иначе гейт хода держал бы его, пока играет вступительная сцена ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
     let mut scene = real_h_house();
     let sound = SilentPlayer;
@@ -448,9 +390,7 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
     let frame = std::time::Duration::from_millis(16);
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
 
-    // M8 block 4, part C: `Enter`, not `N` -- `gs_tip_end_turn` reads «Передать ход (Enter)»
-    // and `sub_56A420` tests `byte_70DBA4` (`DIK_RETURN`) beside `byte_70DC24`
-    // (`DIK_NUMPADENTER`). `N` is the hero scroller now, which is what it is in the original.
+    // `Enter`, а не `N`: `gs_tip_end_turn` читает «Передать ход (Enter)», и `sub_56A420` проверяет `byte_70DBA4` (`DIK_RETURN`) рядом с `byte_70DC24` (`DIK_NUMPADENTER`). `N` теперь — скроллер героев, как у оригинала.
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert_eq!(
         scene.current_turn_side(),
@@ -460,17 +400,7 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
     scene.tick(frame, &mut ctx);
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
 
-    // A computer side no longer finishes inside one frame -- it holds the turn while its
-    // behaviour tree plays its bodies out (`turn_ring::ComputerPlayer`, `logic::ai_turn`). So
-    // the ring is pumped until it comes back round, with a frame budget generous enough for a
-    // whole enemy and civilian turn and small enough to fail rather than hang.
-    //
-    // Raised that budget from 4000 to 12000, and the reason is the milestone's whole
-    // point: an AI walk is no longer fast-forwarded when the camera is not watching it, so a
-    // side's turn now costs the frames its bodies actually spend walking. Measured on this very
-    // level, both computer sides together take ~6160 frames of 16ms -- about a minute and a half
-    // of game time for 21 enemies and the civilians. The budget is twice that: enough to be a
-    // hang detector, not a stopwatch.
+    // Компьютерная сторона не кончает за один кадр: держит ход, пока дерево поведения отыгрывает тела (`turn_ring::ComputerPlayer`, `logic::ai_turn`). Кольцо качается, пока не вернётся к игроку, с запасом кадров на целый ход врага и гражданских — достаточным, чтобы упасть, а не зависнуть. Запас поднят с 4000 до 12000: ИИ-ходьба больше не перематывается, когда камера не смотрит, ход стороны стоит кадров, которые тела тратят на ходьбу; на этом уровне обе компьютерные стороны вместе ~6160 кадров по 16 мс (~полторы минуты игрового времени на 21 врага и гражданских). Запас вдвое больше: детектор зависания, а не секундомер.
     let mut frames = 0;
     while scene.current_turn_side() != Some(turn::Side::Player) {
         scene.tick(frame, &mut ctx);
@@ -481,13 +411,13 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
             scene.current_turn_side()
         );
     }
-    // Both computer sides really did play -- the ring did not skip straight past them.
+    // Обе компьютерные стороны отыграли: кольцо не проскочило мимо них.
     assert!(
         frames >= 2,
         "each computer side needs at least its own frame"
     );
 
-    // ...and back on the player, the ring parks again until the key is pressed once more.
+    // Назад на игроке: кольцо паркуется, пока клавишу не нажмут снова.
     scene.tick(frame, &mut ctx);
     assert_eq!(
         scene.current_turn_side(),
@@ -496,32 +426,12 @@ fn enter_asks_and_the_next_frame_passes_the_turn() {
     );
 }
 
-/// The enemy side's turn is not a formality any more -- its bodies find the player
-/// through `alignment.txt` and shoot at him.
-///
-/// This is the test the arithmetic ones cannot be: everything it needs (a faction graph, a
-/// visible target, a loaded weapon, a resolved shot) comes from the shipped data through the
-/// real scene, which is exactly where the M7.1 damage defect hid from 1100 green tests.
-///
-/// **The stage is a squad ARRIVING on a hostile map**, which is how the game delivers a player
-/// body onto one: `police_dept`, whose own crossing point 1 has [ДАН] a phase-0 enemy standing
-/// 4.4 units off the patch, and whose 43 hostile bodies are one faction (`police`) rather than
-/// two that would rather fight each other.
-///
-/// `h_house` can no longer host this test, and the reason is the point of the 2026-08-18 fix:
-/// a level load seats none of its empty-phase rows, so the `specops` group that used to open
-/// fire is not there (it is `spawnz`'s -- `load_population`'s own doc). What remains are five
-/// `controller`s and two drones, all at 21 units and further, on `patrol` labels that hold
-/// them at their posts by design ([`a_patrolling_body_is_held_near_the_fight_by_its_own_reserve`]).
-/// `china_town`, the map `h_house`'s exit 1 really leads to, is no good either for an unrelated
-/// reason: its syndicate and police rows are hostile to EACH OTHER and spend their turns
-/// shooting each other instead of the arrival.
+/// Ход вражеской стороны не формальность: её тела находят игрока по `alignment.txt` и стреляют. Арифметические тесты таким быть не могут: всё нужное (граф фракций, видимая цель, заряженное оружие, решённый выстрел) приходит из шипнутых данных через настоящую сцену — там и пряталось дефектное уменьшение урона от 1100 зелёных тестов.
+/// Стенд — отряд, ПРИЕЗЖАЮЩИЙ на враждебную карту (так игра доставляет тело игрока): `police_dept`, чья точка перехода 1 имеет [ДАН] врага фазы 0 в 4.4 юнитах от площадки, а 43 враждебных тела — одна фракция (`police`), а не две, предпочитающие драться друг с другом. `h_house` не годится: загрузка уровня не сажает строки с пустой фазой, группа `specops` (она открывала огонь) принадлежит `spawnz` (`load_population`); остаются пять `controller` и два дрона на 21+ юнитов, на `patrol`-метках, держащих их на постах ([`a_patrolling_body_is_held_near_the_fight_by_its_own_reserve`]). `china_town` (куда ведёт exit 1 `h_house`) тоже не годится: её синдикат и полиция враждебны ДРУГ ДРУГУ и тратят ходы на стрельбу друг в друга.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_enemy_turn_shoots_the_player() {
-    // На police_dept вступительный триггер `pol_bus_01_spawn` играет катсцену
-    // трамвая с репликой, ждущей игрока, -- гейт хода держал бы кольцо весь её срок
-    // ([`install_triggerless_campaign`]).
+    // На police_dept вступительный триггер `pol_bus_01_spawn` играет катсцену трамвая с репликой, ждущей игрока, и гейт хода держал бы кольцо весь её срок ([`install_triggerless_campaign`]).
     install_triggerless_campaign();
     let from = real_h_house();
     let base = game_dir();
@@ -562,17 +472,12 @@ fn an_enemy_turn_shoots_the_player() {
         .current;
     assert!(before > 0);
 
-    // Hand the turn over and let the enemy side play itself out -- for as many rounds as it
-    // takes the enemy to bring its weapon to bear. Eight rounds is a fight, not a stopwatch:
-    // what is pinned is that the enemy side finds the player at all, not how quickly.
+    // Ход отдаётся, враждебная сторона отыгрывает себя — столько раундов, сколько нужно, чтобы вывести оружие на цель. Восемь раундов — бой, не секундомер: закреплено, что вражеская сторона ВООБЩЕ находит игрока, а не как быстро.
     let mut after = before;
     for _ in 0..8 {
         scene.debug_end_turn();
         assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
-        // Raised this from 4000 for the same reason as
-        // `enter_asks_and_the_next_frame_passes_the_turn`: the enemy side's walks are played at
-        // normal speed now, so its turn costs real frames. See that test's own note for the
-        // measurement.
+        // Запас поднят с 4000 по той же причине, что в `enter_asks_and_the_next_frame_passes_the_turn` (ходьба врага идёт с нормальной скоростью, ход стоит реальных кадров; замер — там).
         let mut frames = 0;
         while scene.current_turn_side() != Some(turn::Side::Player) {
             scene.tick(frame, &mut ctx);
@@ -583,10 +488,7 @@ fn an_enemy_turn_shoots_the_player() {
                 scene.current_turn_side()
             );
         }
-        // Сработавшая реакция группы («моя команда засекла врага») выводит по
-        // игроку целый гарнизон, и за 8 ходов он теперь может погибнуть НАСМЕРТЬ -- номер
-        // выбывшего тела снимается с карты (`forget_body_number`), и `body(1)` паникует бы.
-        // «Тела нет» -- усиленная форма «в него попали»: бой засчитан.
+        // Реакция группы («моя команда засекла врага») выводит против игрока целый гарнизон, и за 8 ходов он может погибнуть НАСМЕРТЬ: номер выбывшего тела снимается с карты (`forget_body_number`), и `body(1)` паниковал бы. «Тела нет» — усиленная форма «в него попали»: бой засчитан.
         after = scene
             .try_body(player_body)
             .and_then(|placement| placement.health)
@@ -601,30 +503,9 @@ fn an_enemy_turn_shoots_the_player() {
     );
 }
 
-/// A body whose HP reached zero is out of the game -- it cannot be selected, cannot
-/// fire, is not fired at and blocks no route.
-///
-/// Every one of those was broken until this test existed, and a live run proved it: a DEAD
-/// player killed an enemy on the turn after his own death, having been handed a fresh 59 move
-/// points by the turn-start refill.
-///
-/// # `R5f`: тело доводится НАСТОЯЩИМ путём гибели, и запись его переживает
-///
-/// ⛔ **Стратегия гибели здесь подменена на отказывающуюся нарочно**
-/// (`[ДИЗ 0x582164: xor al,al]`, [`crate::logic::death::DeathStrategy::FeralCar`]). У
-/// согласившейся стратегии `[ДИЗ 0x518C28..0x518C63]` смерть обнуляет слот реестра, и каждая
-/// проверка ниже выродилась бы в тавтологию: тела нет — значит нечему ни выделяться, ни
-/// ходить, ни стрелять, ни занимать клетку. Отказавшая запись оставляет
-/// ([`crate::logic::death::DeathStrategy`], таблица ответов), и все проверки меряют РЕШЕНИЕ, а
-/// не отсутствие записи.
-///
-/// **А пополнение очков хода до такого трупа ДОХОДИТ, и это перенос, а не недосмотр.**
-/// `[ДИЗ 0x5573E1..0x5573EF]` у `sub_5573C0` между шагом итератора и `call 0x527570` нет ни
-/// одной инструкции — ни чтения здоровья, ни чего-либо ещё. Отсюда красная мутация: верни
-/// кто-нибудь в ветку игрока [`Self::begin_side_turn`] страховку `!is_gone()`, снятую задачей
-/// `R5.5`, — и последняя проверка упадёт. Прежняя редакция этой половины сравнивала
-/// `try_body(...).is_none()` до и после `begin_side_turn`, то есть не меряла ничего:
-/// [`Self::bodies`] сам есть обход реестра, а `begin_side_turn` записей не заводит никогда.
+/// Тело с нулевым HP выбыло из игры: не выделяется, не стреляет, по нему не стреляют, маршрут не блокирует (раньше нет, и мёртвый игрок убивал врага на следующем ходу, получив от пополнения начала хода свежие 59 очков).
+/// Тело доводится НАСТОЯЩИМ путём гибели, запись переживает: стратегия гибели подменена на отказывающуюся нарочно (`[ДИЗ 0x582164: xor al,al]`, [`crate::logic::death::DeathStrategy::FeralCar`]). У согласившейся (`[ДИЗ 0x518C28..0x518C63]`) смерть обнуляет слот реестра, и каждая проверка выродилась бы в тавтологию: тела нет — нечему выделяться, ходить, стрелять, занимать клетку. Отказавшая запись остаётся ([`crate::logic::death::DeathStrategy`]), и проверки меряют РЕШЕНИЕ, а не отсутствие записи.
+/// Пополнение очков хода до такого трупа ДОХОДИТ — это перенос: `[ДИЗ 0x5573E1..0x5573EF]` у `sub_5573C0` между шагом итератора и `call 0x527570` нет ни одной инструкции (ни чтения здоровья). Красная мутация: вернуть в ветку игрока [`Self::begin_side_turn`] страховку `!is_gone()` — последняя проверка упадёт. Прежняя редакция сравнивала `try_body(...).is_none()` до и после `begin_side_turn`, то есть не меряла ничего: [`Self::bodies`] сам обход реестра, а `begin_side_turn` записей не заводит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dead_body_is_out_of_the_game() {
@@ -641,7 +522,7 @@ fn a_dead_body_is_out_of_the_game() {
         .expect("h_house places enemies");
     let dead_hex = scene.body(player).hex;
 
-    // Alive first: everything below must be a CHANGE, not a property of the fixture.
+    // Сначала живое: всё ниже должно быть ИЗМЕНЕНИЕМ, а не свойством фикстуры.
     assert!(scene.try_select(player), "a living body selects");
     assert_eq!(scene.occupancy_by_hex()[dead_hex], Some(player as u32));
     assert!(scene
@@ -658,8 +539,7 @@ fn a_dead_body_is_out_of_the_game() {
         "боец с нулевым запасом на ход не отличит пополнение от его отсутствия"
     );
 
-    // Kill it -- НАСТОЯЩИМ путём гибели (`sub_518BC0`), но со стратегией, которая слот не
-    // отдаёт: иначе записи не станет и мерить будет нечего.
+    // Убиваем НАСТОЯЩИМ путём гибели (`sub_518BC0`), но со стратегией, которая слот не отдаёт: иначе записи не станет и мерить будет нечего.
     scene.debug_set_death_strategy(player, crate::logic::death::DeathStrategy::FeralCar);
     scene.body_mut(player).health = Some(health::Health {
         current: 0,
@@ -702,9 +582,7 @@ fn a_dead_body_is_out_of_the_game() {
         "путь гибели обязан обнулить запас очков хода"
     );
 
-    // ...и пополнение начала хода до этого трупа ДОХОДИТ: страховки по здоровью у
-    // `sub_5573C0` нет ни одной инструкции, а запись отказавшей стратегии лежит в реестре и
-    // несёт младший байт `0x04`. КРАСНЕЕТ, если вернуть в ветку игрока снятое `!is_gone()`.
+    // Пополнение начала хода до этого трупа ДОХОДИТ: у `sub_5573C0` страховки по здоровью нет ни одной инструкцией, а запись отказавшей стратегии лежит в реестре и несёт младший байт `0x04`. Краснеет, если вернуть в ветку игрока снятое `!is_gone()`.
     scene.begin_side_turn(turn::Side::Player);
     assert_eq!(
         scene.body(player).current_mp,
@@ -714,8 +592,7 @@ fn a_dead_body_is_out_of_the_game() {
     );
 }
 
-/// Review convention (`!repeat`, matching every other single-shot binding in
-/// `Self::on_event`): an OS key-repeat event must not pass several turns for one held key.
+/// Соглашение `!repeat`, как у каждой разовой привязки `Self::on_event`: повтор клавиши ОС не должен передавать несколько ходов за одну зажатую клавишу.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_repeat_enter_event_does_not_advance_the_turn() {
@@ -752,21 +629,13 @@ fn debug_end_turn_matches_the_enter_key() {
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Enemy));
 }
 
-/// M11-fix, the second half of audit `docs/audit/m5-tactical.md` F2: a stance change is a
-/// VISIBILITY event, because `StanceChangeDrv` inherits `SpectatorObserver`
-/// (`classes/StanceChangeDrv.c`'s own class header).
-///
-/// This scene keeps exactly one thing cached off visibility -- [`GameScene::combat_mode`] --
-/// so that is what a crouch has to re-derive. The flag is deliberately falsified before the
-/// change and must come back agreeing with [`GameScene::recompute_combat_mode`] afterwards; a
-/// `set_stance` that only invalidated the move-range overlay (its shape until this fix) leaves
-/// the falsified value in place and fails here.
+/// Смена стойки — событие ВИДИМОСТИ: `StanceChangeDrv` наследует `SpectatorObserver` (`classes/StanceChangeDrv.c`). Сцена кэширует от видимости одно — [`GameScene::combat_mode`], его и должен пересчитать присед. Флаг нарочно фальсифицируется до смены и после обязан сойтись с [`GameScene::recompute_combat_mode`]; `set_stance`, лишь сбрасывавший оверлей дальности, оставил бы фальшивое значение и упал здесь.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
     let mut scene = real_level("h_house");
     let expected = scene.recompute_combat_mode();
-    // Deliberately stale, the way it would be after a crouch that changed who sees whom.
+    // Нарочно устарел, как после приседа, изменившего, кто кого видит.
     scene.combat_mode = !expected;
     let mut changed_index = None;
     for index in scene.body_numbers().collect::<Vec<_>>() {
@@ -787,12 +656,7 @@ fn a_stance_change_re_derives_the_visibility_flag_this_scene_caches() {
     );
 }
 
-/// The AIM turn is priced by the same seam as a sweep leg -- `sub_5AE170` is one function and
-/// both `think*` callers go through it, so [`GameScene::queue_rotation`] is exercised on the
-/// [`activity::MASK_ROTATE_AIM`] mask too rather than only on the sweep's.
-///
-/// A half turn, so the price is the shipped threshold's maximum (`pi / (pi/4)` = 4 MP) and a
-/// wrong threshold could not hide behind a coincidence.
+/// Поворот на прицеливание оплачивается тем же швом, что нога обхода: `sub_5AE170` — одна функция, и оба `think*` идут через неё, поэтому [`GameScene::queue_rotation`] проверяется и на маске [`activity::MASK_ROTATE_AIM`], а не только обхода. Полуоборот, чтобы цена была максимумом шипнутого порога (`pi / (pi/4)` = 4 MP) и неверный порог не прятался за совпадением.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
@@ -820,14 +684,7 @@ fn the_aim_turn_is_priced_by_the_same_seam_as_a_sweep_leg() {
     );
 }
 
-/// (глазные прогоны 09.09): `disappear` носителя БЕЗ продолжения (`spawnz`) —
-/// экипаж ждёт новый корпус один прогон скриптовой очереди, и, не дождавшись, выбрасывается
-/// видимо на клетки вокруг места носителя ([`GameScene::drop_stranded_respawn_crews`] ≙ путь
-/// гибели `sub_5824F0` → `sub_598770`). У оригинала пассажиры остаются «в никуда» (разведка
-/// `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1) — порт с переиспользованием
-/// номеров себе этого позволить не может. Живой прогон до правки: трамвай уехал телепортом
-/// (`_bus_turn.act`: `disappear`+`spawnz`), хакер остался запаркованным навсегда и «бежал от
-/// точки посадки одними кружками выделения».
+/// `disappear` носителя БЕЗ продолжения (`spawnz`): экипаж ждёт новый корпус один прогон скриптовой очереди и, не дождавшись, выбрасывается видимо на клетки вокруг места носителя ([`GameScene::drop_stranded_respawn_crews`] ≙ путь гибели `sub_5824F0` → `sub_598770`). У оригинала пассажиры остаются «в никуда» — порт с переиспользованием номеров этого себе позволить не может. Раньше трамвай уезжал телепортом (`_bus_turn.act`: `disappear`+`spawnz`), хакер оставался запаркованным навсегда и «бежал от точки посадки одними кружками выделения».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
@@ -845,7 +702,7 @@ fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
 
     use crate::logic::pol::world::ScriptWorld as _;
     assert_eq!(scene.disappear("jeep"), 1, "jeep обязан уйти с уровня");
-    // Выброс — фолбэйком ПОСЛЕ дедлайна (2 с ≈ 120 тиков): ранние кадры экипаж просто ждёт.
+    // Выброс — фолбэком ПОСЛЕ дедлайна (2 с ≈ 120 тиков): ранние кадры экипаж просто ждёт.
     tick_china_town(&mut scene, 130);
 
     assert_eq!(
@@ -857,7 +714,7 @@ fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
         scene.drawn_body(moru).is_some(),
         "фигура пассажира обязана вернуться на карту (unpark при выбросе)"
     );
-    // Клетка выброса — из облочки габарита носителя: |dx|/|dy| в пределах колец+2.
+    // Клетка выброса — из оболочки габарита носителя: |dx|/|dy| в пределах колец+2.
     let grid = scene.debug_grid().expect("china_town ships a grid");
     let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
     let (mx, my) = grid
@@ -871,13 +728,11 @@ fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
     );
 }
 
-/// Второй проход `sub_5573C0` `[ДИЗ 0x55743E..0x5574B0]` на ходу игрока —
-/// ЧУЖАЯ техника с вместимостью получает SET очков прототипа.
+/// Второй проход `sub_5573C0` `[ДИЗ 0x55743E..0x5574B0]` на ходу игрока: ЧУЖАЯ техника с вместимостью получает SET очков прототипа.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_player_turn_refills_foreign_cars_with_capacity() {
-    // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет,
-    // ставится только скриптом. Тот же приём, что в `tests/logic_carrier_wiring.rs`.
+    // Строки `city_bus_02*` стоят в china_town.txt с ПУСТОЙ фазой — при загрузке их нет, ставит только скрипт (тот же приём, что в `tests/logic_carrier_wiring.rs`).
     let base = game_dir();
     if !base.is_dir() {
         eprintln!("skip: KDR game dir unavailable ({})", base.display());
@@ -917,8 +772,7 @@ fn the_player_turn_refills_foreign_cars_with_capacity() {
     );
     scene.debug_set_current_mp(bus, 1);
 
-    // Круг ходов: Player -> (computer sides) -> Player. Второй Player ход запускает второй
-    // проход.
+    // Круг ходов: Player → (компьютерные стороны) → Player; второй ход Player запускает второй проход.
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);

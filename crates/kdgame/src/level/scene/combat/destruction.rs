@@ -3,18 +3,12 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`.
-    /// ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ([ПСК `sub_427EE0`], [ДИЗ `0x428090`]):
-    /// время в дорожке = `фаза × длительность`, матрица детали = выборка
-    /// ([`super::keyanim::KeyTracks::sample_matrix`] ≙ `sub_4282E0`) поверх локальной
-    /// матрицы куска. Форсированная дверь не анимируется вовсе — `sub_437120` пропускает
-    /// её до цикла ([ДИЗ 0x43712D]), поэтому её пушей нет и остаётся загрузочная матрица.
+    /// Матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`. ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ([ПСК `sub_427EE0`], [ДИЗ `0x428090`]): время в дорожке = `фаза × длительность`, матрица детали = выборка ([`super::keyanim::KeyTracks::sample_matrix`] ≙ `sub_4282E0`) поверх локальной матрицы куска.
+    /// Форсированная дверь не анимируется вовсе: `sub_437120` пропускает её до цикла ([ДИЗ 0x43712D]), пушей нет, остаётся загрузочная матрица.
     pub(in crate::level::scene) fn door_part_pushes(&self) -> Vec<(usize, [f32; 16])> {
         let mut pushes = Vec::new();
         for part in &self.anim_parts {
-            // Лифт живёт в СВОЁМ реестре фаз — та же выборка дорожки на
-            // `фаза × длительность`, что у створок дверей (ElevatorProperty едет тем же
-            // `DynObject::UpdateAnim`).
+            // Лифт живёт в СВОЁМ реестре фаз — та же выборка дорожки на `фаза × длительность`, что у створок (ElevatorProperty едет тем же `DynObject::UpdateAnim`).
             let phase = if let Some(door) = self.doors.get(&part.name) {
                 if door.forced {
                     continue;
@@ -34,38 +28,20 @@ impl GameScene {
         pushes
     }
 
-    /// Модели лежащих предметов ЭТОГО кадра — список для
-    /// [`super::gpu::GpuLevel::set_scattered_items`] и источник [`Self::debug_scattered_items`].
-    ///
-    /// # Откуда зовётся
-    ///
-    /// [`Self::render`], каждый кадр, до `&mut self.gpu` (тот же порядок, что у дверей и
-    /// событийных эффектов); список пушится целиком КАЖДЫЙ кадр, так что пересборка уровня
-    /// его не теряет.
-    ///
-    /// # Как устроено
-    ///
-    /// `[ДИЗ 0x53DD60]`: запись реестра дропа и модель рождаются ОДНИМ жестом —
-    /// `sub_546160` создаёт `ScatteredItem` рядом с записью, `[ДИЗ 0x545B60]`/`sub_401720`:
-    /// подъём стирает модель вместе с записью. Здесь то же отношение «реестр — хозяин»:
-    /// список строится обходом [`Self::world_drops`], выгляд снятых записей больше нет.
-    ///
-    /// `[ДИЗ 0x40F350..0x40F632]`: ScatteredItem несёт позицию (z = земля + 0.1,
-    /// `sub_40E580` + `[0x682D40]`), случайный поворот `rand01()*100` (`[0x682AC4]`) и
-    /// случайный масштаб `1.0 + rand01()` (`[0x68210C]`). Броски делаются ОДИН раз на предмет
-    /// (при первом рисовании записи — `[ВЫВ]` решение порта: у оригинала те же формулы в
-    /// конструкторе; значения случайны и не совпадают бросок в бросок в любом случае).
+    /// Модели лежащих предметов ЭТОГО кадра — список для [`super::gpu::GpuLevel::set_scattered_items`] и источник [`Self::debug_scattered_items`]. Зовётся из [`Self::render`] каждый кадр до `&mut self.gpu` (порядок как у дверей и событийных эффектов); список пушится целиком КАЖДЫЙ кадр, пересборка уровня его не теряет.
+    /// `[ДИЗ 0x53DD60]`: запись реестра дропа и модель рождаются ОДНИМ жестом — `sub_546160` создаёт `ScatteredItem` рядом с записью, `[ДИЗ 0x545B60]`/`sub_401720`: подъём стирает модель вместе с записью; здесь то же «реестр — хозяин»: список строится обходом [`Self::world_drops`].
+    /// `[ДИЗ 0x40F350..0x40F632]`: ScatteredItem несёт позицию (z = земля + 0.1, `sub_40E580` + `[0x682D40]`), случайный поворот `rand01()*100` (`[0x682AC4]`) и случайный масштаб `1.0 + rand01()` (`[0x68210C]`).
+    /// Броски — ОДИН раз на предмет, при первом рисовании записи (`[ВЫВ]` решение порта; у оригинала те же формулы в конструкторе, значения случайны и не совпадают бросок в бросок).
     pub(in crate::level::scene) fn scattered_item_frame(
         &mut self,
     ) -> (
         Vec<std::sync::Arc<crate::level::gpu::ScatteredItemKind>>,
         Vec<crate::level::gpu::ScatteredItemDraw>,
     ) {
-        // 1. Записи, которых больше нет (подъём, `take_from_ground`), выгляд с собой уносят —
-        // как `sub_545B60` -> `sub_401720` у оригинала.
+        // 1. Записей, которых больше нет (подъём, `take_from_ground`), выгляд уносят с собой — как `sub_545B60` → `sub_401720`.
         self.scattered_looks
             .retain(|index, _| self.world_drops.get(*index).is_some());
-        // 2. Свежим записям — их случайные угол и масштаб, по одному броску на предмет.
+        // 2. Свежим записям — случайные угол и масштаб, по одному броску на предмет.
         let fresh: Vec<usize> = self
             .world_drops
             .iter()
@@ -83,10 +59,7 @@ impl GameScene {
                 },
             );
         }
-        // 3. Ключ скина каждой записи: `item_model` её табличной строки — то самое
-        // `ThingInfo+0x58`, которое оригинал кладёт в имя скина (`sub_537C50`,
-        // `[ДИЗ 0x40F350]` + `[ДИЗ 0x537C50]`); у записей без таблицы (деньги, записки)
-        // имени нет — сразу fallback `What_is`.
+        // 3. Ключ скина каждой записи: `item_model` её табличной строки — `ThingInfo+0x58`, которое оригинал кладёт в имя скина (`sub_537C50`, `[ДИЗ 0x40F350]` + `[ДИЗ 0x537C50]`); у записей без таблицы (деньги, записки) имени нет — сразу fallback `What_is`.
         let primaries: Vec<(usize, String)> = self
             .world_drops
             .iter()
@@ -98,8 +71,7 @@ impl GameScene {
                 )
             })
             .collect();
-        // 4. Виды, ещё не разрешённые на GPU-вход: грузятся лениво, один раз на ключ;
-        // промах (файла нет и What_is не открылся) кэшируется тоже — диагностика один раз.
+        // 4. Виды, ещё не разрешённые на GPU-вход, грузятся лениво, раз на ключ; промах (файла нет и What_is не открылся) кэшируется — диагностика один раз.
         let mut unique = primaries
             .iter()
             .map(|(_, key)| key.clone())
@@ -116,7 +88,7 @@ impl GameScene {
             }
             self.scattered_kinds.insert(key.clone(), kind);
         }
-        // 5. Сам список: позиция записи (z на «пол + 0.1»), угол и масштаб из вида записи.
+        // 5. Сам список: позиция записи (z «пол + 0.1»), угол и масштаб из вида записи.
         let mut kinds: Vec<std::sync::Arc<crate::level::gpu::ScatteredItemKind>> = Vec::new();
         let mut items = Vec::with_capacity(primaries.len());
         for (index, primary) in &primaries {
@@ -145,10 +117,7 @@ impl GameScene {
                 scale: look.scale,
             });
         }
-        // 6. обломки разрушенных объектов — тот же конвейер видов, но
-        // летящий обломок отдаёт ТЕКУЩУЮ точку и полный поворот Rz·Ry·Rx
-        // ([`Debris::angles`], тик [`Self::advance_destruction`] ≙ sub_4EF230); подъёма
-        // «пол + 0.1» у летящего обломка нет — z у него свой, из полёта.
+        // 6. Обломки разрушенных объектов — тот же конвейер видов, но летящий обломок отдаёт ТЕКУЩУЮ точку и полный поворот Rz·Ry·Rx ([`Debris::angles`], тик [`Self::advance_destruction`] ≙ sub_4EF230); подъёма «пол + 0.1» у него нет — z из полёта.
         for debris in &self.debris {
             if !self.scattered_kinds.contains_key(&debris.skin) {
                 let kind = resolve_scattered_kind(&self.assets, &debris.skin);
@@ -182,50 +151,12 @@ impl GameScene {
         (kinds, items)
     }
 
-    /// /M11-fix: everything that happens the moment a body dies -- the scene state that has to
-    /// let go of it, and `HumanDeathStrategy`'s own slot 3 (`sub_582180`).
-    ///
-    /// The gates in [`Self::is_dead`]'s own doc refuse a corpse's ACTIONS; this drops the state
-    /// that would otherwise keep pointing at it: the selection (a live run had a body die while
-    /// selected, and the next click sent the corpse walking), the leftover move points it died
-    /// with, and a walk it was in the middle of.
-    ///
-    /// # The death strategy itself, in the original's own order
-    ///
-    /// `sub_582180` runs two inventory passes and only then branches on the entity, and the order
-    /// is what makes the passes differ ([`crate::logic::death`]'s module doc): group 6 (the
-    /// implants) is destroyed outright, then group 8 (slot 1 to the end, which CONTAINS group 6) is
-    /// dropped into the world registry. [`crate::logic::death::die_over_hex`] is both passes plus
-    /// the four-draw scatter each dropped item costs, and [`Self::world_drops`] is the registry.
-    ///
-    /// `torn_apart` is the entity's `0x200000` bit, which the damage pipeline sets when one event
-    /// takes [`crate::logic::damage::tears_the_body_apart`]'s worth of points. It decides only
-    /// [`crate::logic::death::corpse_fate`]: the loot passes have already run either way. That
-    /// contradicts one sentence of `death`'s own module doc ("a body that loses 70 or more in one
-    /// hit leaves neither a corpse nor anything on the ground") -- the disassembled order at
-    /// `0x582180` puts `sub_53DD60` before the branch, so the drops happen first and the branch
-    /// only removes the BODY.
-    ///
-    /// # What this still does not do
-    ///
-    /// [`crate::logic::death::CorpseFate::RemovedFromScene`] is RECORDED, not rendered: this port
-    /// has no per-character hide in `level/skin_pass.rs` at all, so a torn-apart body keeps its
-    /// model and its shadow. Every LOGIC consumer already treats it as gone
-    /// ([`Self::is_dead`] gates selection, firing, the MP refill, the AI roster and
-    /// [`Self::occupancy_by_hex`]), which is why this is a render debt rather than a rules one.
-    /// The entity number itself is never removed -- see [`PopulationPlacement::corpse`].
-    /// Blows every door the blast reaches open — the ONE runtime door trigger recon found.
-    ///
-    /// `sub_430BD0` (the explosion's damage function) is the single caller of
-    /// `Entity::ForceOpen` (`sub_4368E0`) in the whole binary; there is no other path from
-    /// gameplay to `sub_437170`, and in particular no "the player clicked it" path (see
-    /// [`crate::logic::doors`]'s module doc and `docs/audit/recon-doors.md` §7). A door this port
-    /// opens therefore stays open: nothing shuts it again, exactly as the original's persistent
-    /// `+400` flag arranges.
-    ///
-    /// Reach is measured from a door's own hex centres with the blast's own radius test
-    /// ([`explosion::reaches`]) — the original walks a red-black tree of objects in range and this
-    /// port has no such tree, but the RADIUS is the grenade's own, off `grenades.txt`.
+    /// Распахивает каждую дверь, которой достаёт взрыв, — ЕДИНСТВЕННЫЙ рантайм-триггер дверей, найденный разведкой: `sub_430BD0` (функция урона взрыва) — единственный вызывающий `Entity::ForceOpen` (`sub_4368E0`) во всём бинаре; другого пути от геймплея к `sub_437170` нет, в частности нет пути «игрок кликнул»
+    /// ([`crate::logic::doors`], `recon-doors.md` §7). Дверь, которую порт открывает, остаётся открытой: ничто её не закрывает, как постоянный флаг `+400` оригинала. Досягаемость — от гексов самой двери радиусным тестом взрыва ([`explosion::Reach`], [`explosion::reaches`]): оригинал обходит красно-чёрное дерево объектов в радиусе, у порта дерева нет, но РАДИУС — гранаты, из `grenades.txt`.
+    /// Ниже — док метода смерти тела (`retire_dead_body`, он же `HumanDeathStrategy` слот 3 = `sub_582180`), оказавшийся здесь: гейты [`Self::is_dead`] отказывают ДЕЙСТВИЯМ трупа, а здесь снимается состояние, которое иначе на него указывало: выбор (тело умерло выделенным, и следующий клик посылал труп ходить), остаток очков хода, идущая ходьба.
+    /// Стратегия смерти в порядке оригинала: `sub_582180` гонит два прохода по инвентарю и лишь потом ветвится по сущности (порядок и делает проходы разными, [`crate::logic::death`]): группа 6 (импланты) уничтожается, группа 8 (слот 1 до конца, содержит группу 6) выпадает в мировой реестр. [`crate::logic::death::die_over_hex`] — оба прохода плюс разброс из четырёх бросков на каждый выпавший предмет, [`Self::world_drops`] — реестр.
+    /// `torn_apart` — бит `0x200000` сущности (ставит конвейер урона, когда одно событие забирает [`crate::logic::damage::tears_the_body_apart`]): решает только [`crate::logic::death::corpse_fate`], проходы лута уже прошли в любом случае. Это противоречит одной фразе дока `death` («потерявший 70+ за удар не оставляет ни трупа, ни лута»):
+    /// дизассемблированный порядок `0x582180` ставит `sub_53DD60` ДО ветвления — выпадает лут, ветка убирает лишь ТЕЛО. ОТСТУПЛЕНИЕ: [`crate::logic::death::CorpseFate::RemovedFromScene`] ЗАПИСЫВАЕТСЯ, но не рисуется (в `level/skin_pass.rs` нет скрытия персонажа): разорванное тело сохраняет модель и тень; все логические потребители считают его ушедшим ([`Self::is_dead`] гейтит выбор, стрельбу, пополнение ОД, ростер ИИ и [`Self::occupancy_by_hex`]) — долг рендера, не правил. Номер сущности не убирается ([`PopulationPlacement::corpse`]).
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
         let Self {
             sealed_grid: Some(sealed),
@@ -266,8 +197,7 @@ impl GameScene {
             }
             *grid_overlay_dirty = true;
             eprintln!("kdr level {level_name}: blast forced door {name:?} open (sub_4368E0)");
-            // Slot 2 of the object's `sounds=`: "started moving, and it was shut"
-            // (`sub_426BD0`), played one-shot in `lodinamic` (`sub_410060`).
+            // Слот 2 `sounds=` объекта: «начал двигаться, и был закрыт» (`sub_426BD0`), играется одноразово в `lodinamic` (`sub_410060`).
             let slot = sound::object_motion_slot(0.0);
             let Some(group) = sound::object_slot_group(slot) else {
                 continue;
@@ -283,74 +213,25 @@ impl GameScene {
         }
     }
 
-    /// ≙ фаза 2 `sub_430BD0` — разрушить именованный объект уровня.
-    /// `cause` — «чем сломан», только для диагностики и трассы (`"blast"`/`"bullet"`/
-    /// `"script"`). Возврат — центр AABB разрушенной записи (то, чем оригинал кормит
-    /// `sub_4A0790`), `None` — разрушения не случилось: имени нет, оно не разрушаемо
-    /// или уже разрушено ([`objects::LevelObjects::smash`] — тот же гейт `+400`, что у
-    /// `sub_4368E0`).
+    /// ≙ фаза 2 `sub_430BD0` — разрушить именованный объект уровня. `cause` («`blast`»/«`bullet`»/«`script`») — для диагностики и трассы. Возврат — центр AABB разрушенной записи (чем оригинал кормит `sub_4A0790`); `None` — разрушения не случилось: имени нет, оно не разрушаемо или уже разрушено ([`objects::LevelObjects::smash`] — тот же гейт `+400`, что у `sub_4368E0`).
     ///
-    /// # Что делает — четыре действия фазы 2, по порядку оригинала
+    /// # Четыре действия фазы 2 в порядке оригинала
     ///
-    /// 1. **Пометить разрушенным** ([`objects::LevelObjects::smash`]) — ЕДИНСТВЕННЫЙ писатель
-    ///    флага, как `sub_4368E0` у оригинала; фильтр внутри гарантирует одноразовость.
-    /// 2. **Скрыть меш.** У оригинала `sub_4368E0` снимает ви-узел объекта. Здесь —
-    ///    опустошение индексов дроу всех размещений этого имени в [`Self::prepared`]
-    ///    (индексы даёт [`Self::object_draws`]; индекс размещения == индекс записи
-    ///    [`Self::level_objects`] ПОРЯДКОВО — обе стороны строятся из одного
-    ///    `document.object_placements` в одном порядке) и [`Self::gpu`]`= None`: следующая сборка
-    ///    уровня берёт слепок уже без геометрии — тот же механизм, что у скриптового
-    ///    спавна. Трассы (камера/видимость) построены на загрузке и геометрию объекта
-    ///    не читают; пуля с KDR-146 ходит по [`Self::object_traces`] — лениво, и для
-    ///    разрушенного имени не строится вовсе, так что отдельной чистки не нужно.
-    /// 3. **Освободить гексы** — [`doors::Doors::force_open`] по имени, если объект в
-    ///    реестре [`doors::DoorCells`] (вся разрушаемая мебель там — «дверь» глазами
-    ///    движка), и [`Self::grid_overlay_dirty`]. Это тот же вызов, что и у взрыва дверей.
-    /// 4. **Звук + визуал** — по материалу (`crushtype` ↔ материал оригинала `obj+88`:
-    ///    Glass→1, Metal→2, Wood→3, Stone→4), гейты — [ДИЗ] switch материала в `sub_4A03B0`,
-    ///    чей `default` НЕ порождает ни осколков, ни обломков, ни спрайтов, ни звука:
-    ///    * **стекло** идёт веткой системы `"wood_destruct"` ([ДАН] строки `glass_destruct`
-    ///      в бинаре нет — «разбивание деревянных ящиков» с одним слоем `GlassDestruct`):
-    ///      звук — файл её слоя ([ДАН] `crush/glass_crash_04`); осколки — треугольники меша
-    ///      ([`Self::spawn_glass_shards`] ≙ `sub_4D0430`), летят и исчезают по `LifeTime`
-    ///      ([`Self::advance_destruction`] ≙ тик `sub_4D1570`);
-    ///    * **дерево/металл/камень** — система `"model_destruct"`: спрайтовые слои через
-    ///      [`effects::EffectManager::play_destruct`] (набор `sub_4A0790`), звук —
-    ///      файл первого слоя с непустым `Sound File` ([ДАН] `crush/wood_crash_01`);
-    ///      обломки-СКИНЫ `{материал}_{1..5}.skin` вылетают из объёма части и летят до
-    ///      `LifeTime` слоя `ModelDestructEffect` ([`Self::spawn_debris_flight`] ≙
-    ///      `sub_4EE760`/`sub_4EF230`), рисуются [`Self::scattered_item_frame`];
-    ///    * **взрыв (`blast`)** — материал НЕ определяется (switch оригинала default):
-    ///      НЕТ ни осколков, ни обломков, ни спрайтов, ни звука таблицы — ТОЛЬКО
-    ///      дополнительный эффект `hit_medium_g_explosion` в центре AABB (хвост
-    ///      `sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`, маршрут Ground как у детонации
-    ///      гранаты).
-    ///
-    /// Если звукового слоя в таблице нет — молча без звука (как у порта принято); если
-    /// у записи нет `box_size`, центр всё равно берётся из переноса размещения —
-    /// [ДАН] все destructible-записи корпуса `box_size` несут (h_house 89/89,
-    /// china_town 85/85), fallback по гексам [`doors::DoorCells`] не нужен.
-    ///
-    /// §A6(п.19) аудита 2026-09-28: применить разрушения ПРОШЛЫХ заходов к свежей
-    /// сборке — восстановление класса `sub_436BF0` (оригинал читает секции `levels.dat`
-    /// своей карты при входе). Читается память карт
-    /// ([`crate::logic::destroyed_memory`] — в процессе она живёт переходами, с диска её
-    /// ставит [`crate::logic::levels_dat::restore_if_fresh`]).
-    ///
-    /// На каждое имя — четыре шага живого разрушения, БЕЗ его effect-хвоста: у входа
-    /// никто не видел взрыва, эффекты/звук не переигрываются (как не переигрывает их
-    /// оригинал, читающий с диска готовый флаг `+400`):
-    ///
-    /// 1. флаг `+400` + индекс записи — [`objects::LevelObjects::smash_unconditionally`]
-    ///    (сборка свежая, флаг не стоит; запись ищется ЛЮБАЯ — script-ветка destruct
-    ///    ломает и записи без прочности, `depot01a` в их числе);
+    /// 1. Пометить разрушенным ([`objects::LevelObjects::smash`]) — ЕДИНСТВЕННЫЙ писатель флага, как `sub_4368E0`; фильтр внутри гарантирует одноразовость.
+    /// 2. Скрыть меш. У оригинала `sub_4368E0` снимает ви-узел объекта; здесь — опустошение индексов дроу всех размещений этого имени в [`Self::prepared`] (индексы — [`Self::object_draws`]; индекс размещения == индекс записи [`Self::level_objects`] ПОРЯДКОВО: обе стороны строятся из одного `document.object_placements` в одном порядке) и [`Self::gpu`]`= None`:
+    ///    следующая сборка берёт слепок без геометрии — механизм скриптового спавна. Трассы (камера/видимость) построены на загрузке и геометрию объекта не читают; пуля ходит по [`Self::object_traces`] — лениво, для разрушенного имени не строится, отдельной чистки не нужно.
+    /// 3. Освободить гексы — [`doors::Doors::force_open`] по имени, если объект в реестре [`doors::DoorCells`] (вся разрушаемая мебель там — «дверь» глазами движка), и [`Self::grid_overlay_dirty`]; тот же вызов, что у взрыва дверей.
+    /// 4. Звук + визуал по материалу (`crushtype` ↔ материал оригинала `obj+88`: Glass→1, Metal→2, Wood→3, Stone→4); гейты — [ДИЗ] switch материала в `sub_4A03B0`, чей `default` НЕ порождает ни осколков, ни обломков, ни спрайтов, ни звука:
+    ///    * стекло — ветка системы `"wood_destruct"` ([ДАН] строки `glass_destruct` в бинаре нет — «разбивание деревянных ящиков» с одним слоем `GlassDestruct`): звук — файл её слоя ([ДАН] `crush/glass_crash_04`); осколки — треугольники меша ([`Self::spawn_glass_shards`] ≙ `sub_4D0430`), летят и исчезают по `LifeTime` ([`Self::advance_destruction`] ≙ тик `sub_4D1570`);
+    ///    * дерево/металл/камень — система `"model_destruct"`: спрайтовые слои через [`effects::EffectManager::play_destruct`] (набор `sub_4A0790`), звук — файл первого слоя с непустым `Sound File` ([ДАН] `crush/wood_crash_01`); обломки-СКИНЫ `{материал}_{1..5}.skin` вылетают из объёма части и летят до `LifeTime` слоя `ModelDestructEffect` ([`Self::spawn_debris_flight`] ≙ `sub_4EE760`/`sub_4EF230`), рисуются [`Self::scattered_item_frame`];
+    ///    * взрыв (`blast`) — материал НЕ определяется (switch оригинала default): ни осколков, ни обломков, ни спрайтов, ни звука таблицы — ТОЛЬКО дополнительный эффект `hit_medium_g_explosion` в центре AABB (хвост `sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`, маршрут Ground как у детонации гранаты).
+    /// Нет звукового слоя в таблице — молча без звука; нет `box_size` — центр из переноса размещения ([ДАН] все destructible-записи корпуса `box_size` несут: h_house 89/89, china_town 85/85), fallback по гексам [`doors::DoorCells`] не нужен.
+    /// Ниже — док `restore_destroyed_objects`: применить разрушения ПРОШЛЫХ заходов к свежей сборке — восстановление класса `sub_436BF0` (оригинал читает секции `levels.dat` своей карты при входе). Читается память карт ([`crate::logic::destroyed_memory`]: в процессе живёт переходами, с диска её ставит [`crate::logic::levels_dat::restore_if_fresh`]).
+    /// На каждое имя — четыре шага живого разрушения БЕЗ effect-хвоста: у входа никто не видел взрыва, эффекты и звук не переигрываются (как оригинал, читающий с диска готовый флаг `+400`):
+    /// 1. флаг `+400` + индекс записи — [`objects::LevelObjects::smash_unconditionally`] (сборка свежая, флаг не стоит; ищется ЛЮБАЯ запись — script-ветка destruct ломает и записи без прочности, `depot01a` в их числе);
     /// 2. меш НЕ ставить — дроу записи опустошаются в слепке, как у живого разрушения;
-    /// 3. клетки ОТКРЫТЬ — реестровым именем ([`doors::Doors::force_open`], алиас бага
-    ///    #6b: `depot01a` → клетка `griddoor`), а когда реестр молчит — ПО СЛЕДУ
-    ///    размещения ([`placement_trace_cells`] → [`doors::write_edges`] с open), как
-    ///    скриптовая ветка [`Self::destruct`];
-    /// 4. мемо «уже употреблено» ([`crate::logic::door_memory`]) — гейт юза не спросит
-    ///    ключ у уже несуществующей двери.
+    /// 3. клетки ОТКРЫТЬ — реестровым именем ([`doors::Doors::force_open`], алиас: `depot01a` → клетка `griddoor`), а когда реестр молчит — ПО СЛЕДУ размещения ([`placement_trace_cells`] → [`doors::write_edges`] с open), как скриптовая ветка [`Self::destruct`];
+    /// 4. мемо «уже употреблено» ([`crate::logic::door_memory`]) — гейт юза не спросит ключ у уже несуществующей двери.
     pub(in crate::level::scene) fn restore_destroyed_objects(&mut self) {
         let names = crate::logic::destroyed_memory::names_for(&self.level_name);
         if names.is_empty() {
@@ -363,8 +244,7 @@ impl GameScene {
             let Some(placement) = self.level_objects.smash_unconditionally(&name) else {
                 continue;
             };
-            // (2) скрыть дроу записи — та же пара «индексы дроу → опустошить геометрию»,
-            // что у живого разрушения.
+            // (2) скрыть дроу записи — та же пара «индексы дроу → опустошить геометрию», что у живого разрушения.
             let draw_indices: Vec<usize> = self
                 .object_draws
                 .get(&placement)
@@ -378,8 +258,7 @@ impl GameScene {
                     draws[*draw_index].indices.clear();
                 }
             }
-            // (3) открыть клетки: сначала реестр (алиас имени размещения стоит в реестре
-            // с загрузки), затем — след размещения.
+            // (3) открыть клетки: сначала реестр (алиас имени размещения стоит в реестре с загрузки), затем след размещения.
             let object = self.level_objects.get(placement).cloned();
             let registered = !self.doors.cells().cells(&name).is_empty();
             if registered {
@@ -412,28 +291,22 @@ impl GameScene {
         }
     }
 
-    /// `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`):
-    /// взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем,
-    /// скрипт — `None` (тогда разлёт вертикальный, dir = `0,0,1`).
+    /// `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`): взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем, скрипт — `None` (разлёт вертикальный, dir = `0,0,1`).
     pub(in crate::level::scene) fn destroy_object(
         &mut self,
         name: &str,
         cause: &str,
         hitpoint: Option<[f32; 3]>,
     ) -> Option<[f32; 3]> {
-        // (1) Фильтр фазы 2 + взведение флага. Одноразовость — здесь. Индекс записи
-        // нужен ниже: `sub_4368E0` прячет ви-узел именно НАЙДЕННОЙ сущности, а не всех
-        // одноимённых — дубликат имени (edoor×2 на h_house) остаётся стоять.
+        // (1) Фильтр фазы 2 + взведение флага; одноразовость здесь. Индекс записи нужен ниже: `sub_4368E0` прячет ви-узел именно НАЙДЕННОЙ сущности, а не всех одноимённых — дубликат имени (edoor×2 на h_house) остаётся стоять.
         let placement = self.level_objects.smash(name)?;
-        // §A6(п.19): разрушение пишется в память карт — переживает уход/возврат
-        // (в процессе) и levels.dat (на диске), как секция `level_objects_data` оригинала.
+        // Разрушение пишется в память карт — переживает уход/возврат (в процессе) и levels.dat (на диске), как секция `level_objects_data` оригинала.
         crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
         let object = self.level_objects.get(placement)?;
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
         let aabb = object.box_aabb();
-        // (2а) стекло — собрать мировые треугольники ДО скрытия дроу и нарезать
-        // осколки (sub_4D0430); их дроу добавляются к слепку уровня.
+        // (2а) Стекло: собрать мировые треугольники ДО скрытия дроу и нарезать осколки (sub_4D0430); их дроу добавляются к слепку уровня.
         let shards_spawned = if crush == objects::CrushType::Glass {
             self.spawn_glass_shards(placement, name, hitpoint)
         } else {
@@ -455,9 +328,9 @@ impl GameScene {
                 hidden += 1;
             }
         }
-        // Пересборка уровня следующим кадром -- тот же механизм, что у скриптового спавна.
+        // Пересборка уровня следующим кадром — механизм скриптового спавна.
         self.gpu = None;
-        // (3) Освободить гексы, если объект их держит, -- `sub_4368E0` + `sub_4370A0`.
+        // (3) Освободить гексы, если объект их держит, — `sub_4368E0` + `sub_4370A0`.
         if !self.doors.cells().cells(name).is_empty() {
             if let Some(grid) = self.sealed_grid.as_mut() {
                 if self.doors.force_open(name, grid.door_edges_mut()) {
@@ -469,9 +342,7 @@ impl GameScene {
                 }
             }
         }
-        // (4а) Звук: файл из данных, не хардкод. Стекло — слой GlassDestruct системы
-        // wood_destruct, дерево/металл/камень — первый звучащий слой model_destruct,
-        // blast — switch оригинала default: звука таблицы НЕТ (sub_4A03B0).
+        // (4а) Звук: файл из данных, не хардкод. Стекло — слой GlassDestruct системы wood_destruct, дерево/металл/камень — первый звучащий слой model_destruct, blast — switch оригинала default: звука таблицы НЕТ (sub_4A03B0).
         let sound_file = match crush {
             objects::CrushType::Glass => self
                 .effect_table
@@ -492,9 +363,7 @@ impl GameScene {
             let variant = sound::plain_variant_path(&file);
             self.sound.emit_at(sound::GROUP_AMB_ONETIME, &variant, at);
         }
-        // (4б) Спрайтовые слои model_destruct -- набор sub_4A0790, точка = центр AABB.
-        // ТОЛЬКО дерево/металл/камень. СТЕКЛО у sub_4A03B0 играет ТОЛЬКО
-        // wood_destruct (осколки выше), BLAST у switch default -- ни спрайтов, ни обломков.
+        // (4б) Спрайтовые слои model_destruct — набор sub_4A0790, точка = центр AABB. ТОЛЬКО дерево/металл/камень: стекло у sub_4A03B0 играет только wood_destruct (осколки выше), blast (switch default) — ни спрайтов, ни обломков.
         if matches!(
             crush,
             objects::CrushType::Wood | objects::CrushType::Metal | objects::CrushType::Stone
@@ -506,11 +375,9 @@ impl GameScene {
                 self.clock_seconds,
             );
         }
-        // (4в) Обломки-скины: слои ModelDestructEffect, вылет из объёма части, полёт до
-        // LifeTime слоя (sub_4EE760/sub_4EF230).
+        // (4в) Обломки-скины: слои ModelDestructEffect, вылет из объёма части, полёт до LifeTime слоя (sub_4EE760/sub_4EF230).
         let debris_spawned = self.spawn_debris_flight(crush, at, aabb, hitpoint, name);
-        // (4г) blast — ТОЛЬКО доп. эффект `hit_medium_g_explosion` в центре AABB
-        // (sub_4A03B0: `obj+96 == 1` → sub_49CE60, «посадка на землю», маршрут Ground).
+        // (4г) blast — ТОЛЬКО доп. эффект `hit_medium_g_explosion` в центре AABB (sub_4A03B0: `obj+96 == 1` → sub_49CE60, «посадка на землю», маршрут Ground).
         if crush == objects::CrushType::Blast {
             self.play_explosion_effect(BLAST_EFFECT_SYSTEM, at);
         }
@@ -529,20 +396,9 @@ impl GameScene {
         Some(at)
     }
 
-    /// ≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан
-    /// разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит
-    /// все части сцены, не только реестр проходимости), каждая — по своему AABB
-    /// ([`objects::LevelObject::box_aabb`]): предикат
-    /// [`explosion::Blast::breaks_body`] — дистанция до коробки, порог `dist <= radius`,
-    /// обратный куб, «сила ниже доставленного урона» — и разрушение
-    /// ([`Self::destroy_object`]).
-    ///
-    /// ⚠️ **Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`, из флага `0x100` данных
-    /// уровня) портом не парсится** — предикат применяется ко всем destructible; у
-    /// оригинала он стоит на каждой разрушаемой части, так что расхождение — только для
-    /// данных, где автор снял бит, которых в корпусе не найдено. Записи без `box_size`
-    /// пропускаются молча: [ДАН] все destructible-записи h_house (89/89) и china_town
-    /// (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
+    /// ≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`objects::LevelObject::box_aabb`]): предикат [`explosion::Blast::breaks_body`] — дистанция до коробки, порог `dist <= radius`, обратный куб, «сила ниже доставленного урона» — и разрушение ([`Self::destroy_object`]).
+    /// ⚠️ Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`, из флага `0x100` данных уровня) порт не парсит — предикат применяется ко всем destructible; у оригинала бит стоит на каждой разрушаемой части, расхождение — только для данных, где автор его снял (в корпусе не найдено).
+    /// Записи без `box_size` пропускаются молча: [ДАН] все destructible-записи h_house (89/89) и china_town (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
     pub(in crate::level::scene) fn smash_destructibles(&mut self, blast: &explosion::Blast) {
         let names: Vec<String> = self
             .level_objects
@@ -559,14 +415,12 @@ impl GameScene {
             .collect();
         let mut smashed = 0usize;
         for name in &names {
-            // Точка удара для разлёта осколков/обломков — центр самого взрыва
-            // ([`explosion::Blast::point`]).
+            // Точка удара для разлёта осколков/обломков — центр самого взрыва ([`explosion::Blast::point`]).
             if self
                 .destroy_object(name, "blast", Some(blast.point))
                 .is_some()
             {
-                // Ревью считаем ФАКТ разрушения, а не имена -- дубликат имени
-                // (обе edoor в радиусе) ломается один раз, второй вызов тихо вернёт None.
+                // Считаем ФАКТ разрушения, а не имена: дубликат имени (обе edoor в радиусе) ломается один раз, второй вызов тихо вернёт None.
                 smashed += 1;
             }
         }
@@ -578,22 +432,9 @@ impl GameScene {
         }
     }
 
-    /// ≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части,
-    /// нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — [ДАН] слой
-    /// `GlassDestruct` системы `wood_destruct`, читаются ИМЕНОВАННО
-    /// ([`EffectDef::param_named`]): MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/
-    /// FrictionFactor/MaxSquare/LifeTime. Пропуск слоя или любого параметра — осколков нет
-    /// («нет класса — нет слоя», как у оригинала без строки таблицы).
-    ///
-    /// Скорость осколка ([ДИЗ] хвост ctor: `v44 = MinVel + rand()·(MaxVel−MinVel)·2⁻¹⁵`,
-    /// `v56..40 = dir_k + ξ·VelDisp_k` с `ξ = 1 − rand()·6.1035e-5 ∈ (−1,1]` — случайный
-    /// ЗНАК; `vel = speed·normalize(d)`); спин — `ξ·MaxAngleVel` по каждой оси независимо.
-    ///
-    /// Рендер: НА ОДИН осколок — один дроу в слепке уровня (клон дроу-источника: та же
-    /// текстура/состояние/этаж, вершины = ЛОКАЛЬНЫЕ `vi = Pi − центроид` с исходными UV и
-    /// нормалями, `indices = [0,1,2]`, матрица `T(центроид)`), имя `shard:{obj}:{i}`;
-    /// матрицу `T(pos)·Rz·Ry·Rx` каждый кадр даёт [`Self::shard_pushes`] оверрайдом
-    /// (механизм дверей KDR-97). Кап [`SHARD_CAP`] на объект. Возврат — сколько создано.
+    /// ≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части, нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — [ДАН] слой `GlassDestruct` системы `wood_destruct`, читаются ИМЕННО ([`EffectDef::param_named`]): MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/FrictionFactor/MaxSquare/LifeTime; нет слоя или параметра — осколков нет («нет класса — нет слоя», как у оригинала без строки таблицы).
+    /// Скорость осколка ([ДИЗ] хвост ctor: `v44 = MinVel + rand()·(MaxVel−MinVel)·2⁻¹⁵`, `v56..40 = dir_k + ξ·VelDisp_k` с `ξ = 1 − rand()·6.1035e-5 ∈ (−1,1]` — случайный ЗНАК; `vel = speed·normalize(d)`); спин — `ξ·MaxAngleVel` по каждой оси независимо.
+    /// Рендер: НА ОДИН осколок — один дроу в слепке уровня (клон дроу-источника: та же текстура/состояние/этаж, вершины ЛОКАЛЬНЫЕ `vi = Pi − центроид` с исходными UV и нормалями, `indices = [0,1,2]`, матрица `T(центроид)`), имя `shard:{obj}:{i}`; матрицу `T(pos)·Rz·Ry·Rx` каждый кадр даёт [`Self::shard_pushes`] оверрайдом (механизм дверей). Кап [`SHARD_CAP`] на объект. Возврат — сколько создано.
     pub(in crate::level::scene) fn spawn_glass_shards(
         &mut self,
         placement: usize,
@@ -644,9 +485,7 @@ impl GameScene {
             );
             return 0;
         };
-        // 1. Треугольники дроу размещения в МИРОВЫХ координатах (вершины дроу локальные,
-        // матрица размещения — в `PreparedDraw::model`), с UV/нормалями; за каждым — его
-        // дроу-источник: текстура осколка = материал объекта (п.7 контракта).
+        // 1. Треугольники дроу размещения в МИРОВЫХ координатах (вершины дроу локальные, матрица размещения — в `PreparedDraw::model`), с UV/нормалями; за каждым его дроу-источник: текстура осколка = материал объекта.
         let mut collected: Vec<(ShardTriangle, usize)> = Vec::new();
         for draw_index in self
             .object_draws
@@ -744,7 +583,7 @@ impl GameScene {
                     .collect(),
                 indices: vec![0, 1, 2],
                 texture: template.texture,
-                // Перенос в центроид; кадровые T(pos)·Rz·Ry·Rx дает оверрайд.
+                // Перенос в центроид; кадровые T(pos)·Rz·Ry·Rx даёт оверрайд.
                 model: glam::Mat4::from_translation(glam::Vec3::from(centroid)).to_cols_array(),
                 uv_scale: template.uv_scale,
                 state: template.state,
@@ -781,26 +620,10 @@ impl GameScene {
         spawned
     }
 
-    /// ≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы
-    /// `model_destruct`: на КАЖДЫЙ слой своя волна
-    /// `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по
-    /// индексу обломка (первый цикл ctor), позиции — случайно ВНУТРИ объёма части
-    /// ([ДИЗ] `sub_4EF4A0`: центр ± половина экстента по каждой оси), скорость —
-    /// `normalize(центр − hitpoint)·ExplVelFactor + разброс` ([ДИЗ] цикл скоростей
-    /// `0x4EEC90..0x4EED8E`: X и Y — величина `min + random(max−min)` и ОТДЕЛЬНЫЙ бросок
-    /// знака (`0x4FABA0` = `1 − rand/16384 ∈ (−1,1]`, минус — менять знак;
-    /// `0x4EECB8`/`0x4EED02`), Z — только положительная величина, знакового броска
-    /// после `0x4EED33` НЕТ), спин — `U[0..MaxAngleVel]` по оси без знака
-    /// (`0x4EEE00..0x4EEE34`, три `sub_4FAB00(param+24)`), старт-углы — `U[0..2π]`
-    /// ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` передают `0x40C90FDB` = 2π, НЕ π), масштаб и
-    /// срок жизни — по формуле ctor, см. [`Debris`].
-    ///
-    /// Масштаб — ФОРМУЛА ctor, а не `1.0 + rand01()`
-    /// [ДИЗ] `0x4EEF04..0x4EEF5B` читает `ScaleFactor` (+0x20), бросает
-    /// `random(ScaleFactor)` и считает в DOUBLE `(draw·0.8 + ScaleFactor·0.2)·r`
-    /// (`0x68B1F0` = 0.8, `0x682110` = 0.2, `r = (dx·dy·dz)^¼`), затем `cvtpd2ps`.
-    /// Промежуточные double сохранены — не только алгебраическая эквивалентность.
-    /// Кап [`DEBRIS_CAP`] на объект суммарно. Возврат — сколько.
+    /// ≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый цикл ctor), позиции — случайно ВНУТРИ объёма части ([ДИЗ] `sub_4EF4A0`: центр ± половина экстента по каждой оси),
+    /// скорость — `normalize(центр − hitpoint)·ExplVelFactor + разброс` ([ДИЗ] цикл скоростей `0x4EEC90..0x4EED8E`: X и Y — величина `min + random(max−min)` и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` = `1 − rand/16384 ∈ (−1,1]`, минус — менять знак; `0x4EECB8`/`0x4EED02`), Z — только положительная, знакового броска после `0x4EED33` НЕТ),
+    /// спин — `U[0..MaxAngleVel]` по оси без знака (`0x4EEE00..0x4EEE34`, три `sub_4FAB00(param+24)`), старт-углы — `U[0..2π]` ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` передают `0x40C90FDB` = 2π, НЕ π), масштаб и срок жизни — по формуле ctor ([`Debris`]).
+    /// Масштаб — ФОРМУЛА ctor, а не `1.0 + rand01()`: [ДИЗ] `0x4EEF04..0x4EEF5B` читает `ScaleFactor` (+0x20), бросает `random(ScaleFactor)` и считает в DOUBLE `(draw·0.8 + ScaleFactor·0.2)·r` (`0x68B1F0` = 0.8, `0x682110` = 0.2, `r = (dx·dy·dz)^¼`), затем `cvtpd2ps`; промежуточные double сохранены — не только алгебраическая эквивалентность. Кап [`DEBRIS_CAP`] на объект суммарно.
     pub(in crate::level::scene) fn spawn_debris_flight(
         &mut self,
         crush: objects::CrushType,
@@ -827,9 +650,7 @@ impl GameScene {
         if layers.is_empty() {
             return 0;
         }
-        // Объём части — по |разностям| габарита размещения ([ДИЗ] sub_4EE760:
-        // v75 = (dx·dy·dz)^¼; sub_4EF4A0: позиции = центр ± половина экстента). Без
-        // `box_size` объёма нет — [ДАН] корпус таких destructible-записей не знает.
+        // Объём части — по |разностям| габарита размещения ([ДИЗ] sub_4EE760: v75 = (dx·dy·dz)^¼; sub_4EF4A0: позиции = центр ± половина экстента). Без `box_size` объёма нет — [ДАН] корпус таких destructible-записей не знает.
         let Some((low, high)) = aabb else {
             return 0;
         };
@@ -880,10 +701,7 @@ impl GameScene {
                     low[1] + self.rng.next_f32() * (high[1] - low[1]),
                     low[2] + self.rng.next_f32() * (high[2] - low[2]),
                 ];
-                // [ДИЗ 0x4EEC90..0x4EED5B]: X/Y — величина U[min..max] и
-                // ОТДЕЛЬНЫЙ бросок знака (`1 − rand/16384` < 0 — минус, порядок бросков
-                // и расход те же 5 на обломок: Xmag, Xsign, Ymag, Ysign, Zmag); Z —
-                // только положительная величина.
+                // [ДИЗ 0x4EEC90..0x4EED5B]: X/Y — величина U[min..max] и ОТДЕЛЬНЫЙ бросок знака (`1 − rand/16384` < 0 — минус; порядок и расход те же 5 на обломок: Xmag, Xsign, Ymag, Ysign, Zmag); Z — только положительная величина.
                 let mut scatter = [0.0f32; 3];
                 for axis in 0..2 {
                     let magnitude = min_vel + self.rng.next_f32() * (max_vel - min_vel);
@@ -907,8 +725,7 @@ impl GameScene {
                 let angles = [0, 1, 2]
                     .map(|_| self.rng.next_f32() * std::f32::consts::TAU)
                     .map(f32::to_degrees);
-                // [ДИЗ 0x4EEF04..0x4EEF5B]: double-арифметика ctor —
-                // `((draw·0.8) + (SF·0.2))·r`, затем один `cvtpd2ps`.
+                // [ДИЗ 0x4EEF04..0x4EEF5B]: double-арифметика ctor — `((draw·0.8) + (SF·0.2))·r`, затем один `cvtpd2ps`.
                 let draw = self.rng.next_f32() * scale_factor;
                 let scale = ((f64::from(draw) * 0.8 + f64::from(scale_factor) * 0.2)
                     * f64::from(volume_root)) as f32;
@@ -939,16 +756,10 @@ impl GameScene {
         spawned
     }
 
-    /// Тик ПОЛЁТА осколков и обломков — подшаг кадра, ровно как оригинал:
-    /// * осколок ([ДИЗ] `sub_4D1570`): `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)`
-    ///   (сопротивление ВОЗДУХУ — земли/столкновений НЕТ вовсе); `pos += vel·dt`;
-    ///   ориентация считается в рендере как `Rz·Ry·Rx` от `спин·T`;
-    /// * обломок ([ДИЗ] `sub_4EF230`): `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²;
-    ///   углы += спин·dt (fmod 2π)`.
-    ///
-    /// Смерть обоих — `T = clock − birth > LifeTime` слоя: оригинал УДАЛЯЕТ летящий
-    /// осколок/обломок (не оседает). Просроченные осколки прячутся нулевой матрицей дроу
-    /// (без кадровой перезаписи — рендер пересобирает уровень этим же кадром).
+    /// Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:
+    /// * осколок ([ДИЗ] `sub_4D1570`): `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)` (сопротивление ВОЗДУХУ — земли/столкновений НЕТ вовсе); `pos += vel·dt`; ориентация считается в рендере как `Rz·Ry·Rx` от `спин·T`;
+    /// * обломок ([ДИЗ] `sub_4EF230`): `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`.
+    /// Смерть обоих — `T = clock − birth > LifeTime` слоя: оригинал УДАЛЯЕТ летящий осколок/обломок (не оседает). Просроченные осколки прячутся нулевой матрицей дроу (без кадровой перезаписи — рендер пересобирает уровень этим же кадром).
     pub(in crate::level::scene) fn advance_destruction(&mut self, dt: f32) {
         if self.shards.is_empty() && self.debris.is_empty() {
             return;
@@ -969,9 +780,7 @@ impl GameScene {
                     (piece.angles[axis] + piece.angvel[axis] * dt).rem_euclid(360.0);
             }
         }
-        // Смерть по LifeTime (у трёх слоёв обломков сроки разные — 10/7/12 сек).
-        // [ДИЗ 0x4EF265]: `comiss age, lifetime` + `jb` — обломок жив, пока
-        // `age < lifetime`; на равенстве он ЗАКАНЧИВАЕТСЯ (`mov byte [edi+0x9C], 1`).
+        // Смерть по LifeTime (у трёх слоёв обломков сроки разные — 10/7/12 с). [ДИЗ 0x4EF265]: `comiss age, lifetime` + `jb` — обломок жив, пока `age < lifetime`; на равенстве ЗАКАНЧИВАЕТСЯ (`mov byte [edi+0x9C], 1`).
         self.debris
             .retain(|piece| now - piece.birth < piece.lifetime);
         let expired: Vec<usize> = self
@@ -999,12 +808,8 @@ impl GameScene {
         }
     }
 
-    /// Матрицы осколков этого кадра — `(индекс дроу, модель)` для
-    /// [`super::gpu::GpuLevel::set_draw_model_override`], механизм дверей
-    /// `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, где углы = `спин·T`, `T = clock − birth`
-    /// ([ДИЗ] `sub_4D1570`: три осевых поворота домножаются в порядке x, y, z —
-    /// итог `Rz·Ry·Rx`; углы НЕ интегрируются, fmod 2π). Кадровый список —
-    /// [`Self::render`] пушит его целиком, пересборка уровня ничего не теряет.
+    /// Матрицы осколков этого кадра — `(индекс дроу, модель)` для [`super::gpu::GpuLevel::set_draw_model_override`], механизм дверей: `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T = clock − birth` ([ДИЗ] `sub_4D1570`: три осевых поворота домножаются в порядке x, y, z — итог `Rz·Ry·Rx`; углы НЕ интегрируются, fmod 2π).
+    /// Кадровый список — [`Self::render`] пушит его целиком, пересборка уровня ничего не теряет.
     pub(in crate::level::scene) fn shard_pushes(&self) -> Vec<(usize, [f32; 16])> {
         let now = self.clock_seconds;
         self.shards
@@ -1021,11 +826,7 @@ impl GameScene {
             .collect()
     }
 
-    /// «исход 4»: трейс меша destructible-размещения — ЛЕНИВО, по первому
-    /// запросу пули, из мировых треугольников его дроу (образец пер-объектного трейса —
-    /// дверный [`Self::vision_occluded`]/`door_vision`). Кэш не инвалидируется никогда:
-    /// геометрия объекта статична, а разрушенные имена в запрос не попадают (гейт
-    /// [`Self::destructible_mesh_hit`]).
+    /// «Исход 4»: трейс меша destructible-размещения — ЛЕНИВО, по первому запросу пули, из мировых треугольников его дроу (образец пер-объектного трейса — дверной [`Self::vision_occluded`]/`door_vision`). Кэш не инвалидируется никогда: геометрия объекта статична, а разрушенные имена в запрос не попадают (гейт [`Self::destructible_mesh_hit`]).
     pub(in crate::level::scene) fn object_mesh_trace(&mut self, placement: usize) -> &WorldTrace {
         self.object_traces.entry(placement).or_insert_with(|| {
             let mut triangles = Vec::new();
@@ -1060,10 +861,7 @@ impl GameScene {
         })
     }
 
-    /// «исход 4» ≙ исход трассы оригинала «4 = именованный объект»: ближайшее
-    /// пересечение отрезка `from → to` с мешом ЦЕЛОГО destructible-объекта. Отсев —
-    /// [`segment_touches_aabb`] по габариту размещения; среди зацепивших берется
-    /// БЛИЖАЙШИЙ (`t` вдоль отрезка, строго внутри). Возврат — `(имя, точка)` или `None`.
+    /// «Исход 4» ≙ исход трассы оригинала «4 = именованный объект»: ближайшее пересечение отрезка `from → to` с мешем ЦЕЛОГО destructible-объекта. Отсев — [`segment_touches_aabb`] по габариту размещения; среди зацепивших берётся БЛИЖАЙШИЙ (`t` вдоль отрезка, строго внутри). Возврат — `(имя, точка)` или `None`.
     pub(in crate::level::scene) fn destructible_mesh_hit(
         &mut self,
         from: [f32; 3],

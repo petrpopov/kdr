@@ -2,33 +2,19 @@
 
 use crate::level::scene::*;
 
-/// What a level's `general/floors/*/effect/*` placements resolved to. Every field is independently
-/// empty-able: a map can place halos and no particles, particles and no halos, or effects this port
-/// still does not draw and therefore neither.
+/// Во что разрешились размещения `general/floors/*/effect/*` уровня. Каждое поле может быть пусто независимо: карта может разместить ореолы без частиц, частицы без ореолов или эффекты, которых порт пока не рисует, — тогда ни то ни другое.
 #[derive(Default)]
 pub(in crate::level::scene) struct LoadedEffects {
     pub(in crate::level::scene) halos: Vec<HaloInstance>,
-    /// `None` — with [`Self::halos`] then ignored — whenever the sprite material did not resolve.
+    /// `None` (тогда [`Self::halos`] игнорируется), когда материал спрайта не разрешился.
     pub(in crate::level::scene) halo_material: Option<HaloMaterial>,
     pub(in crate::level::scene) particles: Vec<PlacedParticles>,
     pub(in crate::level::scene) particle_materials: Vec<ParticleMaterial>,
-    /// Блок D: материалы под СОБЫТИЙНЫЕ эффекты — разрешаются по всей таблице `3DEffects.txt`, а
-    /// не по размещениям карты, потому что имя системы называет игровое событие
-    /// ([`crate::level::gpu::PreparedLevel::event_particle_materials`]).
+    /// Материалы под СОБЫТИЙНЫЕ эффекты — разрешаются по всей таблице `3DEffects.txt`, а не по размещениям карты, потому что имя системы называет игровое событие ([`crate::level::gpu::PreparedLevel::event_particle_materials`]).
     pub(in crate::level::scene) event_particle_materials: Vec<ParticleMaterial>,
 }
 
-/// Resolves a level's `general/floors/*/effect/*` placements into halo sprites and particle
-/// systems, each with the material it draws with (`recon/HALO-EFFECTS.md`, `level/particles.rs`).
-///
-/// Every reason a level can legitimately end up with nothing — it places no effects at all, the
-/// shipped effect table is missing, a material is not in `Shaders.sys/effects.shader`, or its
-/// texture will not decode — is recorded and then tolerated. None of those is a load failure; the
-/// level simply renders as it did before these effects existed.
-///
-/// Halos and particles are resolved together because they come out of the SAME placement list and
-/// the same shader file, and because the "not drawn" report has to know about both: a system this
-/// pass builds must not still be reported as missing.
+/// Разрешает размещения `general/floors/*/effect/*` уровня в спрайты ореолов и системы частиц, каждую со своим материалом (`recon/HALO-EFFECTS.md`, `level/particles.rs`). Любая законная причина остаться ни с чем — карта не размещает эффектов, нет шипнутой таблицы эффектов, материала нет в `Shaders.sys/effects.shader` или его текстура не декодируется — записывается и терпится: это не отказ загрузки, уровень рисуется, как до эффектов. Ореолы и частицы разрешаются вместе, потому что идут из ОДНОГО списка размещений и одного файла шейдеров, и отчёт «не нарисовано» должен знать о обоих: построенная здесь система не должна числиться пропавшей.
 pub(in crate::level::scene) fn load_effects(
     assets: &Assets,
     document: &LevelDocument,
@@ -49,28 +35,20 @@ pub(in crate::level::scene) fn load_effects(
             return loaded;
         }
     };
-    // Блок D: сначала материалы событийных эффектов — они нужны КАЖДОЙ карте, в том числе тем 21
-    // из 32, что не размещают ни одного статического партикля: стреляют и взрываются на всех.
-    // Поэтому этот шаг стоит ДО проверки «карта не разместила эффектов» ниже.
+    // Сначала материалы событийных эффектов: они нужны КАЖДОЙ карте, в том числе тем 21 из 32, что не размещают ни одного статического партикля (стреляют и взрываются везде). Поэтому шаг ДО проверки «карта не разместила эффектов» ниже.
     loaded.event_particle_materials = resolve_event_particle_materials(assets, &table, diagnostics);
     if document.effect_placements.is_empty() {
         return loaded;
     }
     let mut collection = HaloCollection::collect(&document.effect_placements, &table);
-    // Built before any material is resolved so the "not drawn" report below can distinguish a
-    // system this port does not model (stays reported) from one it models but could not texture
-    // (dropped here, reported separately by `resolve_effect_material`).
+    // Строится до разрешения материалов, чтобы отчёт «не нарисовано» ниже отличал систему, которую порт не моделирует (остаётся в отчёте), от моделируемой, но не оттекстуренной (отбрасывается здесь и отдельно сообщается `resolve_effect_material`).
     let candidates = collect_particle_systems(document, &table, density, diagnostics);
     let shader = (!collection.instances.is_empty() || !candidates.is_empty())
         .then(|| load_effect_shader(assets, diagnostics))
         .flatten();
     if let Some(shader) = shader {
         if !collection.instances.is_empty() {
-            // Every halo system in the shipped corpus draws with the same material, asserted by the
-            // corpus test; taking the first one's is therefore exact today. A future system naming a
-            // different material would need a second pass, so say so rather than silently drawing it
-            // with this one. Particles below are NOT treated this way: their five shipped systems
-            // genuinely name five different materials.
+            // Каждая система ореолов шипнутого корпуса рисуется одним материалом (утверждает корпусной тест), поэтому материал первой точен сегодня. Будущая система с другим материалом потребует второго прохода — об этом сказано, а не нарисовано молча тем же. Частицы ниже так НЕ трактуются: их пять шипнутых систем называют пять разных материалов.
             let materials: BTreeSet<String> = document
                 .effect_placements
                 .iter()
@@ -108,14 +86,7 @@ pub(in crate::level::scene) fn load_effects(
     loaded
 }
 
-/// The systems still not reaching the screen, out of those [`HaloCollection`] could not resolve.
-///
-/// A system this loader built as particles is drawn, so it drops out of the gap report even though
-/// the halo collection — which only knows about halos — counted it. What has to stay in the report
-/// is everything genuinely missing: the weapon/explosion VFX, and the `light(...)` records, which
-/// are inert editor leftovers: the loader only takes a light record when the node carries a
-/// property NAMED `light`, and no shipped map has one (recon `0x41E660`), so the original creates
-/// nothing from them either. Skipping them IS the faithful behaviour, not a gap.
+/// Системы, всё ещё не достигающие экрана, из тех, что [`HaloCollection`] не смогла разрешить. Система, построенная этим загрузчиком как частицы, рисуется и выпадает из отчёта о пробелах, хотя коллекция ореолов, знающая только ореолы, её посчитала. В отчёте остаётся то, что реально отсутствует: VFX оружия/взрывов и записи `light(...)` — инертные остатки редактора: загрузчик берёт light-запись, только когда у узла есть свойство с ИМЕНЕМ `light`, а на шипнутых картах такого нет (`0x41E660`), так что оригинал из них тоже ничего не создаёт. Пропуск — верное поведение, а не пробел.
 pub(in crate::level::scene) fn undrawn_effect_systems(
     unresolved: BTreeMap<String, usize>,
     particles: &[PlacedParticles],
@@ -130,10 +101,7 @@ pub(in crate::level::scene) fn undrawn_effect_systems(
         .collect()
 }
 
-/// Builds one [`ParticleSystem`] per particle row of every placement, in placement order.
-///
-/// Returns them paired with their system and material names rather than already-resolved
-/// materials, so the shader file is read once for the whole level instead of once per placement.
+/// Строит по одной [`ParticleSystem`] на частичную строку каждого размещения, в порядке размещения. Возвращает их в паре с именами системы и материала, а не с готовыми материалами, чтобы файл шейдеров читался один раз на уровень, а не на размещение.
 pub(in crate::level::scene) fn collect_particle_systems(
     document: &LevelDocument,
     table: &EffectTable,
@@ -143,13 +111,11 @@ pub(in crate::level::scene) fn collect_particle_systems(
     let mut candidates = Vec::new();
     for (index, placement) in document.effect_placements.iter().enumerate() {
         for (row, def) in table.particle_effects(&placement.system).iter().enumerate() {
-            // `now = 0.0`: the level clock starts at zero (`GameScene::clock_seconds`), and a
-            // system's initial population is spread over its own lifetime by its constructor, so
-            // nothing has to be pre-rolled here to keep it from pulsing in lockstep.
+            // `now = 0.0`: часы уровня стартуют с нуля (`GameScene::clock_seconds`), а начальная популяция системы размазана по её времени жизни конструктором, поэтому предварительно бросать ничего не нужно, чтобы она не пульсировала в такт.
             match ParticleSystem::from_def(
                 def,
                 placement.position(),
-                // Статические размещения одноточечные -- направление нулевое.
+                // Статические размещения одноточечные — направление нулевое.
                 [0.0; 3],
                 density,
                 particle_seed(index, row),
@@ -170,16 +136,7 @@ pub(in crate::level::scene) fn collect_particle_systems(
     candidates
 }
 
-/// Блок D: разрешает материалы под событийные эффекты — все партикль-материалы таблицы разом.
-///
-/// Возвращает пустой список, если файл шейдеров не читается: событийные эффекты тогда просто не
-/// рисуются, как и статические, и уровень грузится по-прежнему.
-///
-/// ⚠️ **Свой набор диагностик, не уровневый.** Здесь спрашиваются материалы ВСЕЙ таблицы, а не то,
-/// что разместила карта: ненайденный из них не говорит об уровне ничего — он говорит, что порт не
-/// сможет нарисовать один класс эффектов, если такое событие вообще случится. Уровневая сводка
-/// («что карта разместила и что из этого не нарисовалось») от такого шума потеряла бы смысл, а
-/// каждая корпусная карта получила бы одинаковые семь строк. Итог печатается одной строкой.
+/// Разрешает материалы под событийные эффекты — все партикль-материалы таблицы разом. Пустой список, если файл шейдеров не читается: событийные эффекты тогда не рисуются, как и статические, а уровень грузится по-прежнему. ⚠️ Свой набор диагностик, не уровневый: спрашиваются материалы ВСЕЙ таблицы, а не размещённого картой; ненайденный из них об уровне ничего не говорит — только то, что порт не сможет нарисовать один класс эффектов, если такое событие случится. Уровневая сводка («что карта разместила и что из этого не нарисовалось») от такого шума потеряла бы смысл: каждая корпусная карта получила бы одинаковые семь строк. Итог печатается одной строкой.
 pub(in crate::level::scene) fn resolve_event_particle_materials(
     assets: &Assets,
     table: &EffectTable,
@@ -191,8 +148,7 @@ pub(in crate::level::scene) fn resolve_event_particle_materials(
     }
     let mut own = BTreeSet::new();
     let Some(shader) = load_effect_shader(assets, &mut own) else {
-        // Шейдер эффектов не читается -- это УРОВНЕВАЯ беда: без него не будет и статических
-        // партиклей, поэтому она идёт в общую сводку.
+        // Шейдер эффектов не читается — УРОВНЕВАЯ беда: без него не будет и статических партиклей, поэтому она идёт в общую сводку.
         level_diagnostics.extend(own);
         return Vec::new();
     };
@@ -220,7 +176,7 @@ pub(in crate::level::scene) fn resolve_event_particle_materials(
     resolved
 }
 
-/// Resolves each distinct particle material once and keeps the systems whose material resolved.
+/// Разрешает каждый различный партикль-материал один раз и оставляет системы, чей материал разрешился.
 pub(in crate::level::scene) fn resolve_particle_materials(
     assets: &Assets,
     shader: &ShaderFile,
@@ -257,18 +213,13 @@ pub(in crate::level::scene) fn resolve_particle_materials(
     }
 }
 
-/// A per-placement seed for a particle system's generator.
-///
-/// Deterministic — it is the placement's own index in the level's effect list — so two captures of
-/// the same map produce byte-identical particles. It is mixed rather than used raw because
-/// consecutive seeds in the original's LCG produce visibly correlated first draws: every system's
-/// first particle would otherwise come out at nearly the same random size.
+/// Посчётное зерно генератора системы частиц для размещения. Детерминировано — это индекс самого размещения в списке эффектов уровня, поэтому две капчуры одной карты дают побайтно одинаковые частицы. Оно ПЕРЕМЕШАНО, а не берётся сырым: последовательные зёрна LCG оригинала дают заметно коррелированные первые броски, и первая частица каждой системы выходила бы почти одного случайного размера.
 pub(in crate::level::scene) fn particle_seed(placement: usize, row: usize) -> u32 {
     let index = (placement as u32).wrapping_mul(31).wrapping_add(row as u32);
     index.wrapping_mul(2_654_435_761)
 }
 
-/// Reads and parses the engine-wide effect shader file, recording why if it cannot.
+/// Читает и разбирает общий файл шейдеров эффектов движка, записывая причину при отказе.
 pub(in crate::level::scene) fn load_effect_shader(
     assets: &Assets,
     diagnostics: &mut BTreeSet<String>,
@@ -289,9 +240,7 @@ pub(in crate::level::scene) fn load_effect_shader(
     }
 }
 
-/// Resolves one effect material to its sprite texture and render state. `None` — with a diagnostic
-/// — for a material the shader file does not define, one with no usable stage, or one whose
-/// texture will not decode.
+/// Разрешает один материал эффекта в текстуру спрайта и состояние рендера. `None` (с диагностикой) для материала, которого файл шейдеров не определяет, без пригодного прохода или с недекодируемой текстурой.
 pub(in crate::level::scene) fn resolve_effect_material(
     assets: &Assets,
     shader: &ShaderFile,
@@ -319,14 +268,7 @@ pub(in crate::level::scene) fn resolve_effect_material(
     }
 }
 
-/// The level's four tactical hex overlay materials -- `joint_grid`/`front_grid`/
-/// `path_grid`/`land_grid`, all defined in [`EFFECT_SHADER_PATH`] alongside `halo` and the five
-/// particle materials (`Shaders.sys/effects.shader:1607-1640`, confirmed on disk). Unlike
-/// [`load_effects`] this never depends on the level's own placements -- the overlay exists whether
-/// or not a level places any `general/floors/*/effect/*` record at all -- so it re-reads and
-/// re-parses the shader file rather than threading [`load_effects`]'s already-parsed
-/// [`ShaderFile`] through: a small, one-per-load cost against keeping the two concerns (placed
-/// visual effects vs. this UI overlay) independent.
+/// Четыре материала тактического оверлея гексов — `joint_grid`/`front_grid`/`path_grid`/`land_grid`, определённые в [`EFFECT_SHADER_PATH`] рядом с `halo` и пятью партикль-материалами (`Shaders.sys/effects.shader:1607-1640`, подтверждено на диске). В отличие от [`load_effects`], от размещений уровня не зависит — оверлей есть, размещает карта записи `general/floors/*/effect/*` или нет, — поэтому файл шейдеров перечитывается и разбирается заново, а не пробрасывается разобранный [`ShaderFile`] из [`load_effects`]: небольшая цена раз за загрузку против независимости двух забот (размещённые визуальные эффекты и оверлей интерфейса).
 pub(in crate::level::scene) fn load_grid_materials(
     assets: &Assets,
     diagnostics: &mut BTreeSet<String>,
@@ -339,22 +281,12 @@ pub(in crate::level::scene) fn load_grid_materials(
         front: resolve_grid_layer_material(assets, &shader, "front_grid", diagnostics),
         joint: resolve_grid_layer_material(assets, &shader, "joint_grid", diagnostics),
         land: resolve_grid_layer_material(assets, &shader, "land_grid", diagnostics),
-        // Пятый материал — `purewhite` конусов; живёт в ДРУГОМ
-        // engine-wide файле, поэтому читается отдельно.
+        // Пятый материал — `purewhite` конусов: живёт в ДРУГОМ общем файле движка, читается отдельно.
         contour: load_contour_material(assets, diagnostics),
     }
 }
 
-/// Материал БЕЛОГО КОНТУРА зон видимости — `purewhite` из
-/// `shaders.sys/shaders.shader` (тот же engine-wide файл, что и тени; НЕ
-/// [`EFFECT_SHADER_PATH`], где живут четыре слоя меток — проверено по корпусу:
-/// `purewhite` объявлен строкой 1 shaders.shader и в effects.shader отсутствует).
-///
-/// Шипнутый `map` — `textures.sys/white.tga`, и это 64×64 равномерного (252,252,252)
-/// (прочитано из шипнутого `datavz.pak`), но частичная распаковка `kdr_textures` файл не
-/// носит. Поэтому промах текстуры — НЕ отказ от контуров: встроенная равномерная
-/// заливка (252,252,252) пиксель-в-пиксель совпадает с шипнутой, а промах пишется в
-/// диагностику как обычно.
+/// Материал БЕЛОГО КОНТУРА зон видимости — `purewhite` из `shaders.sys/shaders.shader` (тот же общий файл, что у теней; НЕ [`EFFECT_SHADER_PATH`], где живут четыре слоя меток: `purewhite` объявлен строкой 1 shaders.shader и в effects.shader отсутствует). Шипнутый `map` — `textures.sys/white.tga`, 64×64 равномерного (252,252,252) (прочитано из шипнутого `datavz.pak`), но частичная распаковка `kdr_textures` файл не носит. Поэтому промах текстуры — НЕ отказ от контуров: встроенная равномерная заливка (252,252,252) пиксель-в-пиксель совпадает с шипнутой, а промах пишется в диагностику как обычно.
 pub(in crate::level::scene) fn load_contour_material(
     assets: &Assets,
     diagnostics: &mut BTreeSet<String>,
@@ -396,10 +328,7 @@ pub(in crate::level::scene) fn load_contour_material(
     }
 }
 
-/// One grid overlay layer's material, through the exact same resolution
-/// [`resolve_effect_material`] gives halos/particles -- these four materials are shaped
-/// identically (`blendfunc blend`, one `map` stage, no `rgbGen`), so there is nothing layer-specific
-/// to add on top.
+/// Материал одного слоя оверлея сетки — тем же разрешением, что [`resolve_effect_material`] даёт ореолам/частицам: эти четыре материала устроены одинаково (`blendfunc blend`, один проход `map`, без `rgbGen`), добавлять специфичного для слоя нечего.
 pub(in crate::level::scene) fn resolve_grid_layer_material(
     assets: &Assets,
     shader: &ShaderFile,
@@ -414,22 +343,13 @@ pub(in crate::level::scene) fn resolve_grid_layer_material(
     })
 }
 
-/// Where the halo and particle materials live. Not a per-level `.shader`: effect sprites are
-/// engine-wide content, referenced by `3DEffects.txt` rather than by level geometry.
+/// Где живут материалы ореолов и частиц. Не `.shader` уровня: спрайты эффектов — содержимое движка в целом, на них ссылается `3DEffects.txt`, а не геометрия уровня.
 pub(in crate::level::scene) const EFFECT_SHADER_PATH: &str = "shaders.sys/effects.shader";
 
-/// Engine-wide `shaders.sys/shaders.shader`: `person_simple_shadow`/`person_complex_shadow`
-/// (`level/shadow_pass.rs`'s module doc) и — с KDR-147/TD-H03 — `purewhite`, белые контуры
-/// зон видимости (`sub_443FA0`). Not a per-level `.shader`: the same file serves every map
-/// in the original too.
+/// Общий `shaders.sys/shaders.shader`: `person_simple_shadow`/`person_complex_shadow` (док модуля `level/shadow_pass.rs`) и `purewhite` — белые контуры зон видимости (`sub_443FA0`). Не `.shader` уровня: у оригинала тот же файл обслуживает каждую карту.
 pub(in crate::level::scene) const SYSTEM_SHADER_PATH: &str = "shaders.sys/shaders.shader";
 
-/// Resolves the `person_complex_shadow` material this port draws (`level/shadow_pass.rs`'s module
-/// doc: `system.video.shadowquality`'s shipped default of `6` selects `ComplexShadow`, and
-/// `person_simple_shadow` -- otherwise a byte-identical stage -- is only what the original picks at
-/// quality `1`). `None` -- with a diagnostic -- when the shader file or the material definition do
-/// not resolve; a level's population then simply renders with no shadows, the same tolerant
-/// contract [`resolve_effect_material`] already has for halos/particles.
+/// Разрешает материал `person_complex_shadow`, который рисует порт (док модуля `level/shadow_pass.rs`: шипнутый `system.video.shadowquality = 6` выбирает `ComplexShadow`, а `person_simple_shadow` — иначе побайтно тот же проход — оригинал берёт лишь на качестве `1`). `None` (с диагностикой), когда файл шейдеров или определение материала не разрешились: население уровня тогда рисуется без теней, тот же терпимый контракт, что у [`resolve_effect_material`] для ореолов/частиц.
 pub(in crate::level::scene) fn resolve_shadow_material(
     assets: &Assets,
     shadow_rate: f32,
@@ -456,10 +376,7 @@ pub(in crate::level::scene) fn resolve_shadow_material(
         ));
         return None;
     };
-    // Deliberately NOT `definition.base_material()`: the shipped stage's own texture is the
-    // placeholder `_absent_` (`level/shadow_pass.rs`'s module doc) -- only the blend/alpha-test
-    // state is read off the material here, and the texture each shadow samples is rasterized at
-    // runtime from its owner's own pose.
+    // Нарочно НЕ `definition.base_material()`: собственная текстура шипнутого прохода — заглушка `_absent_` (док модуля `level/shadow_pass.rs`); здесь читается только состояние blend/alpha-test материала, а текстуру каждой тени растеризуют в рантайме по позе её владельца.
     let state = definition.material_state();
     Some(ShadowMaterial {
         blend: state.blend,
@@ -467,14 +384,7 @@ pub(in crate::level::scene) fn resolve_shadow_material(
     })
 }
 
-/// Attempts to build and prepare `level_name`'s skybox (M2.5 Task 7, design doc §6). `None` covers
-/// every tolerated reason there is nothing to add: an unreadable `Scripts/levels.txt`, no row for
-/// this level, a blank/`none` `Longshot` cell, or a referenced `.shader`/prepare failure -- each of
-/// those is recorded in `diagnostics` (the caller's usual per-level diagnostic set) instead of
-/// failing the level load. `bounds` is the level's own framing bounds, unaffected by the skybox
-/// geometry itself: [`PreparedLevel::merge`] keeps `self`'s (the caller's un-merged level
-/// assembly's) `bounds`, not the sky assembly's, so [`Camera::from_bounds`] still frames the
-/// level, not the much larger sky cube.
+/// Строит и подготавливает небо `level_name` (дизайн-док §6). `None` покрывает каждую терпимую причину, по которой добавить нечего: нечитаемый `Scripts/levels.txt`, нет строки для этого уровня, пустая/`none` ячейка `Longshot`, ошибка ссылочного `.shader` или подготовки — каждая записывается в `diagnostics` (обычный уровневый набор вызывающего), а не роняет загрузку. `bounds` — собственные габариты кадрирования уровня, геометрией неба не затрагиваются: [`PreparedLevel::merge`] сохраняет `bounds` `self` (несклеенной сборки уровня), а не сборки неба, так что [`Camera::from_bounds`] кадрирует уровень, а не куда больший куб неба.
 pub(in crate::level::scene) fn load_skybox(
     assets: &Assets,
     level_name: &str,
@@ -488,12 +398,7 @@ pub(in crate::level::scene) fn load_skybox(
             return None;
         }
     };
-    // Review finding: `environment_shader_name`'s `None` covers TWO of this function's own four
-    // tolerated reasons (no `levels.txt` row for this level, e.g. `suburbia_night`; a blank/`none`
-    // `Longshot` cell), and this `?` used to drop both without recording anything -- silently
-    // contradicting this function's own doc comment, which promises every tolerated reason is
-    // recorded. `environment_shader_name` deliberately does not distinguish the two (see its own
-    // doc comment), so this is one diagnostic covering both, not two.
+    // `None` у `environment_shader_name` покрывает ДВЕ из четырёх терпимых причин функции (нет строки `levels.txt` для этого уровня, например `suburbia_night`; пустая/`none` ячейка `Longshot`), и `?` раньше бросал обе, ничего не записав — вопреки доку функции, обещающему запись каждой терпимой причины. Метод нарочно их не различает (см. его док), поэтому диагностика одна на обе.
     let Some(environment) = skybox::environment_shader_name(&levels_txt, level_name) else {
         diagnostics.insert(format!(
             "no skybox: level {level_name:?} has no configured Longshot skybox in levels.txt"
@@ -507,23 +412,8 @@ pub(in crate::level::scene) fn load_skybox(
             return None;
         }
     };
-    // Built once around the ORIGIN, not `bounds.center`: `Floor::Sky` (`gpu.rs`) re-centers this
-    // cube on the camera's current position every frame, so its local geometry only needs to be
-    // "big enough to read as distant, small enough to stay inside the far plane" -- it is never
-    // baked to a fixed world position.
-    //
-    // The far-plane bound is on a cube CORNER, not its face center: a camera exactly at the cube's
-    // center sees its farthest point (a corner) at distance `half_extent * sqrt(3)`, not
-    // `half_extent` -- using `half_extent` alone (this module's first version of this fix) let
-    // every corner/edge region of the cube exceed the far plane and clip, showing the clear color
-    // through a visible gap between faces exactly where the play-test's "horizontal band" was.
-    //
-    // W5b: `far_clip` теперь — ИЗ ФАЙЛА, как у оригинала (`sub_413E40` читает
-    // `far-clip-plane` аксессором `sub_4B1770`; шипнутый КДР — 600). Прежний источник порта
-    // («своя» far по габаритам уровня, `(bounds*4).max(600)`) удалён вместе с формулой в
-    // `Camera::far_plane` — оба конца цепочки теперь оригинальные: файл даёт far,
-    // `skybox::half_extent` (≙ `sub_413E40`, литералы `0.99f`/`√3`) даёт ребро; диагональ куба
-    // `s·√3 = far·0.99` вписана во фрустум с тем же запасом 1%, что у оригинала.
+    // Строится один раз вокруг НАЧАЛА координат, а не `bounds.center`: `Floor::Sky` (`gpu.rs`) каждый кадр центрирует куб на текущей позиции камеры, и его локальной геометрии достаточно быть «достаточно большой, чтобы читаться далёкой, и достаточно малой, чтобы остаться внутри дальней плоскости»; к фиксированной мировой позиции она не запекается. Предел дальней плоскости считается по УГЛУ куба, а не центру грани: камера ровно в центре видит самую дальнюю точку (угол) на `half_extent * sqrt(3)`, а не `half_extent` — с одним `half_extent` каждая угловая и рёберная область куба вылезала за дальнюю плоскость и обрезалась, показывая цвет очистки в видимой щели между гранями (так выглядела «горизонтальная полоса» плейтеста).
+    // `far_clip` — ИЗ ФАЙЛА, как у оригинала (`sub_413E40` читает `far-clip-plane` аксессором `sub_4B1770`; шипнутый КДР — 600). Прежний источник порта («своя» far по габаритам уровня, `(bounds*4).max(600)`) удалён вместе с формулой в `Camera::far_plane`: оба конца цепочки оригинальные — файл даёт far, `skybox::half_extent` (≙ `sub_413E40`, литералы `0.99f`/`√3`) даёт ребро; диагональ куба `s·√3 = far·0.99` вписана во фрустум с тем же запасом 1%, что у оригинала.
     let half_extent = skybox::half_extent(crate::level::camera::ClipPlanes::load(assets).far);
     let pieces = skybox::skybox_pieces([0.0, 0.0, 0.0], half_extent)
         .into_iter()
@@ -537,7 +427,5 @@ pub(in crate::level::scene) fn load_skybox(
     }
 }
 
-/// Where the `.SKIN` piece materials (`hacker_body_shad` and its siblings) live. Engine-wide
-/// content, not a per-level `.shader` -- a character's own material names never change with the
-/// level it stands on, same reasoning as [`EFFECT_SHADER_PATH`].
+/// Где живут материалы кусков `.SKIN` (`hacker_body_shad` и братья). Содержимое движка в целом, не `.shader` уровня: имена материалов персонажа от уровня, на котором он стоит, не меняются (то же рассуждение, что у [`EFFECT_SHADER_PATH`]).
 pub(in crate::level::scene) const UNITS_SHADER_PATH: &str = "shaders.sys/units.shader";

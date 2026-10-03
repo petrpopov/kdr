@@ -3,66 +3,19 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Which entity number (if any) currently stands on each hex --
-    /// [`PassField::compute`]/[`PassField::border`]'s `occupant` closure's data source, so a
-    /// placed body actually blocks the wave flood the way requirement 6 of the task brief asks
-    /// ("проведи её в `PassField::compute`, чтобы тела блокировали путь"). The port's own body
-    /// identifier is simply НОМЕР СУЩНОСТИ (`R4a1`), cast
-    /// to `u32` (`PassField::compute`'s own signature) -- и это больше не «ближайшая доступная
-    /// замена», а тот самый номер, который у оригинала лежит внутри сущности
-    /// (`[ДИЗ 0x516F35: mov [ecx+4], eax]`).
-    ///
-    /// ⚠️ **`R4a1b`: «вектор не меняется после загрузки» — снятая правда.** `disappear` освобождает
-    /// номер, `spawnz` его занимает заново. Уникальность на время ОДНОГО счёта `PassField` при
-    /// этом уцелела, и это всё, чего требует контракт `occupant`: карта занятости строится заново
-    /// на каждый промах кеша [`Self::anchored_overlay`], а мир между её постройкой и её
-    /// потреблением не меняется.
-    ///
-    /// Built once per [`Self::anchored_overlay`] cache miss (i.e. on an anchor change, not on
-    /// every call -- an earlier revision built this fresh on every `grid_overlay_layers` call,
-    /// which meant every mouse move re-allocated it; `AnchoredOverlay`'s own doc has the full
-    /// review finding this was one symptom of) -- a `Vec<Option<u32>>` sized to the grid is a few
-    /// KB even on the largest shipped map (`cybercenter.grid`, 8134 hexes), so the allocation
-    /// itself was never the expensive part; the wasted `PassField::compute` flood that consumed it
-    /// was.
-    ///
-    /// **[`Section::Traders`] больше НЕ исключается.**
-    ///
-    /// Исключение стояло здесь и ещё в двух местах ([`Self::update_cursor_pick`],
-    /// [`Self::use_approach_goal`]'s соседний гейт), и держалось на одном утверждении: «торговец не
-    /// рисуется вовсе». Утверждение перестало быть верным — торговец рисуется как всякое другое
-    /// тело (`load_population`'s own doc), — и замер владельца показал, чем это исключение было на
-    /// самом деле: Сам-Ли стоит на карте, но игрок проходит сквозь него и не может заговорить.
-    ///
-    /// Правило, ради которого исключение заводилось, при этом уцелело: маршрут, наведение и
-    /// отрисовка обязаны отвечать про одно и то же тело одинаково. Раньше их мирили тем, что
-    /// торговца нет нигде; теперь — тем, что он есть везде.
+    /// Какой номер сущности (если есть) стоит на каждом гексе — источник данных замыкания `occupant` в [`PassField::compute`]/[`PassField::border`]: размещённое тело блокирует волну пути (проведи её в `PassField::compute`, «чтобы тела блокировали путь»). Идентификатор тела у порта — НОМЕР СУЩНОСТИ, приведённый к `u32`: это не «ближайшая замена», а тот номер, что у оригинала лежит внутри сущности (`[ДИЗ 0x516F35: mov [ecx+4], eax]`).
+    /// «Вектор не меняется после загрузки» — снятая правда: `disappear` освобождает номер, `spawnz` занимает заново. Уникальность на время ОДНОГО счёта `PassField` уцелела — это всё, чего требует контракт `occupant`: карта строится заново на каждый промах кеша [`Self::anchored_overlay`], мир между постройкой и потреблением не меняется.
+    /// Строится раз на промах кеша [`Self::anchored_overlay`] (смена якоря, не каждый вызов — раньше строилась на каждом `grid_overlay_layers`, и каждое движение мыши перевыделяло её; `AnchoredOverlay` описывает ревью-находку): `Vec<Option<u32>>` по сетке — несколько КБ даже на крупнейшей карте (`cybercenter.grid`, 8134 гекса), дорогой была не аллокация, а бесполезный залив `PassField::compute`.
+    /// [`Section::Traders`] больше НЕ исключается. Исключение стояло здесь и ещё в двух местах ([`Self::update_cursor_pick`], соседний гейт [`Self::use_approach_goal`]) и держалось на «торговец не рисуется вовсе»; торговец теперь рисуется как всякое тело (`load_population`), и замер владельца показал, чем исключение было: Сам-Ли стоит на карте, но игрок проходит сквозь него и не может заговорить. Правило, ради которого оно заводилось, уцелело: маршрут, наведение и отрисовка отвечают про одно тело одинаково — раньше их мирило «торговца нет нигде», теперь «он есть везде».
     #[must_use]
     pub(in crate::level::scene) fn occupancy_by_hex(&self) -> Vec<Option<u32>> {
         let Some(grid) = self.grid.as_ref() else {
             return Vec::new();
         };
         let mut occupancy = vec![None; grid.hexes.len()];
-        // **`R7`: обход УЗКИЙ — только тела, стоящие на карте сами.** `[ДИЗ 0x517367:
-        // test byte ptr [esi+0xa], 1]` — покадровая синхронизация (`sub_50FC80` → `sub_517360`)
-        // пишет тело в клетку сетки (`sub_547930`) только при взведённом бите `0x10000`
-        // (`registry::PLACE_ON_MAP`; байт `+0xA` — это третий байт слова `+8`, а его бит 0 и есть
-        // бит 16 слова). Пассажир внутри носителя несёт `0x20000` и клетку НЕ занимает — до этой
-        // правки занимал, потому что обход был широким.
-        // (прогон 09.09): здесь опять стоял широкий [`Self::bodies`] (`ANY_PLACE`) —
-        // широким его сделал позже чей-то рефакторинг обхода, и севший в машину боец снова держал
-        // свою прежнюю клетку (`a_passenger_inside_a_carrier_stops_holding_its_own_cell`,
-        // красный с 64dbc4f). Узкий обход — [`Self::bodies_on_map`].
+        // Обход УЗКИЙ — только тела, стоящие на карте сами. `[ДИЗ 0x517367: test byte ptr [esi+0xa], 1]`: покадровая синхронизация (`sub_50FC80` → `sub_517360`) пишет тело в клетку сетки (`sub_547930`) только при бите `0x10000` (`registry::PLACE_ON_MAP`; байт `+0xA` — третий байт слова `+8`, бит 0 = бит 16 слова). Пассажир внутри носителя несёт `0x20000` и клетку НЕ занимает — раньше занимал, потому что обход был широким. Широкий [`Self::bodies`] (`ANY_PLACE`) вернул чей-то рефакторинг, и севший в машину боец снова держал прежнюю клетку (`a_passenger_inside_a_carrier_stops_holding_its_own_cell`). Узкий обход — [`Self::bodies_on_map`].
         for (index, placement) in self.bodies_on_map() {
-            // A corpse does not block a route. The original walks over its dead -- and this
-            // port must not let a body killed in a doorway seal a level shut.
-            //
-            // `R4e`: подпись переписана, прежняя протухла. После `R4c` обычная смерть СНИМАЕТ
-            // запись, вещи роняет (`crate::logic::death::die_over_hex`), а труп переезжает в свой
-            // дом (`Self::corpses`) — то есть до этого обхода мёртвое тело обычно уже не доходит.
-            // Проверка тем не менее нужна и не является перестраховкой: `[ДИЗ 0x582164: xor al,al]`
-            // `FeralCarDeathStrategy` отвечает `0`, и ТАКАЯ сущность после гибели в реестре
-            // остаётся — вот её этот обход и обязан пропустить.
+            // Труп маршрут не блокирует: оригинал ходит по своим мёртвым, а порт не должен позволить телу, убитому в дверном проёме, запечатать уровень. После обычной смерти запись СНИМАЕТСЯ, вещи роняет [`crate::logic::death::die_over_hex`], труп переезжает в свой дом ([`Self::corpses`]), так что до обхода мёртвое тело обычно не доходит; проверка не перестраховка: `FeralCarDeathStrategy` отвечает `0` (`[ДИЗ 0x582164: xor al,al]`), и ТАКАЯ сущность после гибели в реестре остаётся — её обход обязан пропустить.
             if placement.is_gone() {
                 continue;
             }
@@ -70,13 +23,7 @@ impl GameScene {
                 let Some(slot) = occupancy.get_mut(hex) else {
                     continue;
                 };
-                // First writer wins on a hex two bodies somehow share (see
-                // `docs/bugs/2026-08-01-overlapping-characters.md`: the corpus invariant is
-                // "never happens" on shipped data, but this must not panic if it ever did) --
-                // either occupant still blocks the hex, which is the only property `compute`'s
-                // wave flood actually reads. M10 made this case ordinary rather than exceptional:
-                // two large vehicles parked three cells apart genuinely share ring cells, and the
-                // engine's own `sub_55B580` resolves that the same way, by overwriting.
+                // Первый писатель побеждает на гексе, который как-то делят два тела (инвариант корпуса «не бывает», но паниковать нельзя): любой оккупант всё равно блокирует гекс, а это единственное свойство, которое читает залив `compute`. Два больших транспорта в трёх клетках друг от друга делят кольца клеток — случай обычный, и `sub_55B580` оригинала разрешает его так же, перезаписью.
                 if slot.is_none() {
                     *slot = Some(index as u32);
                 }
@@ -85,8 +32,7 @@ impl GameScene {
         occupancy
     }
 
-    /// Клетки ПОЛОСЫ корпуса для перехода `from →dir` (без проверки занятости) — геометрия
-    /// `sub_55C860`/`sub_55C8F0`; [`Self::cut_path_at_swept_blockade`] применяет её к пути.
+    /// Клетки ПОЛОСЫ корпуса для перехода `from →dir` (без проверки занятости) — геометрия `sub_55C860`/`sub_55C8F0`; [`Self::cut_path_at_swept_blockade`] применяет её к пути.
     pub(in crate::level::scene) fn hull_strip_hexes(
         &self,
         walker: usize,
@@ -168,21 +114,11 @@ impl GameScene {
         }
     }
 
-    /// «доехал и встал»: ПОЛОСА корпуса — постфильтр пути ≙ предикат `sub_55AD30`.
-    ///
-    /// Переход `from →dir` запрещён, когда хоть одна клетка полосы занята телом, НЕ враждебным
-    /// ходоку-игроку. Полоса — таблицы самого образа (`dword_703FB0/703FB4`, `dword_704010/
-    /// 704014/704018/70401C`, сняты с копии kdgame.exe):
-    /// - `small` (`footprint_rings == 1` → `sub_55C860`): три клетки — соседи исходной в
-    ///   направлениях `dir-1`, `dir`, `dir+1` (6-роза);
-    /// - `large`/`huge` (`rings == 2` → `sub_55C8F0`): пять клеток 12-розы — поперечный веер на
-    ///   1–2 клетки вперёд: индексы `2dir-2`, `2dir-1`, `2dir`, `2dir+2` и «дальняя»
-    ///   (`704018/70401C`) при `2dir`;
+    /// «Доехал и встал»: ПОЛОСА корпуса — постфильтр пути ≙ предикат `sub_55AD30`. Переход `from →dir` запрещён, когда хоть одна клетка полосы занята телом, НЕ враждебным ходоку-игроку. Полоса — таблицы самого образа (`dword_703FB0/703FB4`, `dword_704010/704014/704018/70401C`, снятые с копии kdgame.exe):
+    /// - `small` (`footprint_rings == 1` → `sub_55C860`): три клетки — соседи исходной в `dir-1`, `dir`, `dir+1` (6-роза);
+    /// - `large`/`huge` (`rings == 2` → `sub_55C8F0`): пять клеток 12-розы — поперечный веер на 1–2 клетки вперёд: индексы `2dir-2`, `2dir-1`, `2dir`, `2dir+2` и «дальняя» (`704018/70401C`) при `2dir`;
     /// - `tiny`/пешеход (`rings == 0`): только клетка входа — её уже проверила волна.
-    ///
-    /// Путь обрезается ДО первого запрещённого перехода: машина «доехала и встала» перед
-    /// препятствием. Волна о полосе не знает (её предикат не видит направления) — постфильтр
-    /// вместо объезда режет; расхождение записано в KNOWN_DIVERGENCES.
+    /// Путь обрезается ДО первого запрещённого перехода: машина «доехала и встала» перед препятствием. ОТСТУПЛЕНИЕ: волна о полосе не знает (её предикат не видит направления), постфильтр режет вместо объезда.
     pub(in crate::level::scene) fn cut_path_at_swept_blockade(
         &self,
         walker: usize,
@@ -202,8 +138,7 @@ impl GameScene {
             .entities
             .entry(walker)
             .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
-        // Клетка полосы свободна: пуста, занята самим ходоком или (ходок — игрок) враждебным
-        // телом («давить врагов», хвост `sub_55C3F0`).
+        // Клетка полосы свободна: пуста, занята самим ходоком или (ходок — игрок) враждебным телом («давить врагов», хвост `sub_55C3F0`).
         let swept_clear = |hexes: &[usize]| -> bool {
             hexes.iter().all(|&hex| {
                 let Some(&Some(occupant)) = occupancy.get(hex) else {
@@ -239,18 +174,7 @@ impl GameScene {
         path
     }
 
-    /// «давить врагов» ≙ `PassDrv` (`sub_5BF570`, vtable `0x698028`, разбор в
-    /// `docs/audit/2026-09-09-kdr144-vehicle-sweep-and-ranover.md` §2): звено Driver-цепочки
-    /// MoveActivity, на ходу проверяющее клетки СТОПЫ корпуса.
-    ///
-    /// Правила оригинала: оккупант-техника — СТОП (не давится); самодвижущаяся машина (робот,
-    /// `[VehicleInfo+0x34]==1`, `sub_517300`) — не давит вовсе; машина игрока давит только
-    /// врагов (`sub_576A80`; нейтралы — СТОП); гибель — `sub_518BC0(жертва, МАШИНА)`
-    /// `[ДИЗ 0x5BF715..0x5BF71F]`: гарантированное выбытие БЕЗ урона, ОЗ не читаются.
-    /// Отвечает `true`, когда движение должно ОСТАНОВИТЬСЯ («доехал и встал» перед не-давимым).
-    ///
-    /// Порт зовёт это на каждой ВОШЕДШЕЙ клетке, по всем клеткам габарита новой позиции
-    /// (стопа путевой точки); пеший и `tiny`-робот сюда не попадают (`footprint_rings == 0`).
+    /// «Давить врагов» ≙ `PassDrv` (`sub_5BF570`, vtable `0x698028`): звено Driver-цепочки MoveActivity, на ходу проверяющее клетки СТОПЫ корпуса. Правила оригинала: оккупант-техника — СТОП (не давится); самодвижущаяся машина (робот, `[VehicleInfo+0x34]==1`, `sub_517300`) не давит вовсе; машина игрока давит только врагов (`sub_576A80`; нейтралы — СТОП); гибель — `sub_518BC0(жертва, МАШИНА)` `[ДИЗ 0x5BF715..0x5BF71F]`: гарантированное выбытие БЕЗ урона, ОЗ не читаются. Отвечает `true`, когда движение должно ОСТАНОВИТЬСЯ. Порт зовёт это на каждой ВОШЕДШЕЙ клетке по всем клеткам габарита новой позиции; пеший и `tiny`-робот сюда не попадают (`footprint_rings == 0`).
     pub(in crate::level::scene) fn crush_enemies_under(
         &mut self,
         walker: usize,
@@ -275,7 +199,7 @@ impl GameScene {
             .collect();
         let mut halt = false;
         for victim in under {
-            // Техника не давится ВООБЩЕ — стоп (какая бы сторона ни была).
+            // Техника не давится ВООБЩЕ — стоп, какая бы сторона ни была.
             if self
                 .try_body(victim)
                 .is_some_and(|victim| victim.section == Section::Vehicles)
@@ -284,7 +208,7 @@ impl GameScene {
                 continue;
             }
             if !self.hostile_between(walker, victim) {
-                // Мирный/свой под стопой — не давится, машина останавливается.
+                // Мирный/свой под стопой не давится, машина останавливается.
                 halt = true;
                 continue;
             }
@@ -298,21 +222,8 @@ impl GameScene {
         halt
     }
 
-    /// ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`, разбор в
-    /// `docs/audit/2026-09-09-kdr50-fire-disc-and-damage.md` §3): вызывается на каждом
-    /// ВОШЕДШЕМ шаге маршрута. Тело смотрит клетку под собой (`cell+0x2C` ≙
-    /// [`EffectManager::fire_amount_at`]); если клетка горит и слово активности несло бит
-    /// «разрешение урона зоны» ([`activity::DRV_ZONE_DAMAGE`], бит 4 флаг-слова `PassDrv` —
-    /// [`ActiveMovement::zone_damage`]), счётчик `strategy[+88]`
-    /// ([`PopulationPlacement::fire_steps`]) инкрементируется, и КАЖДЫЙ ПЯТЫЙ шаг наносит
-    /// урон `amount` (RiskSiteImp+4 — сумма flame-пары взрыва-поджигателя) типом 6 = flame
-    /// ([ДИЗ] `sub_584A50`: величина из слота 1 источника `sub_516700` = `fld [ecx+4]`,
-    /// тип захардкожен) — по существующему damage-пути: резист flame из `people.txt`
-    /// ([`damage::route`]), flame НЕ входит в порог разрыва тела.
-    ///
-    /// Урон ТОЛЬКО за шаги: стоящее в огне тело не горит — отдельной ветки «начала хода в
-    /// огне» в `sub_5BF2B0` нет. Счётчик живёт на теле, а не на маршруте: 5 шагов по огню
-    /// двумя разными прогулками дают тот же один урон, что одна пятишаговая.
+    /// ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`): на каждом ВОШЕДШЕМ шаге маршрута. Тело смотрит клетку под собой (`cell+0x2C` ≙ [`EffectManager::fire_amount_at`]); если клетка горит и слово активности несло бит «разрешение урона зоны» ([`activity::DRV_ZONE_DAMAGE`], бит 4 флаг-слова `PassDrv`, [`ActiveMovement::zone_damage`]), счётчик `strategy[+88]` ([`PopulationPlacement::fire_steps`]) растёт, и КАЖДЫЙ ПЯТЫЙ шаг наносит урон `amount` (RiskSiteImp+4 — сумма flame-пары взрыва-поджигателя) типом 6 = flame ([ДИЗ] `sub_584A50`: величина из слота 1 источника `sub_516700` = `fld [ecx+4]`, тип захардкожен) по существующему damage-пути: резист flame из `people.txt` ([`damage::route`]), flame НЕ входит в порог разрыва тела.
+    /// Урон ТОЛЬКО за шаги: стоящее в огне тело не горит — ветки «начала хода в огне» в `sub_5BF2B0` нет. Счётчик живёт на теле, не на маршруте: 5 шагов по огню двумя прогулками дают тот же один урон, что одна пятишаговая.
     pub(in crate::level::scene) fn scorch_walker_on_fire(
         &mut self,
         walker: usize,
@@ -336,8 +247,7 @@ impl GameScene {
             return;
         }
         let resistances = placement.resistances;
-        // Flame доходит до пула здоровья после сопротивления — другой исход на этом пути
-        // недостижим (см. заметку «UnmodelledPool» у `blast::deliver`).
+        // Flame доходит до пула здоровья после сопротивления; другой исход на этом пути недостижим (заметка «UnmodelledPool» у `blast::deliver`).
         let crate::logic::damage::DamageOutcome::Health(points) =
             damage::route(amount, crate::logic::items::DamageType::Flame, resistances)
         else {
@@ -352,7 +262,7 @@ impl GameScene {
             .stat_penalties
             .after_health_change(after.current - before, after);
         placement.health = Some(after);
-        // п.24 аудита: раны — в живые каналы (`sub_526BE0` рядом с `sub_526B50`).
+        // Раны — в живые каналы (`sub_526BE0` рядом с `sub_526B50`).
         let fire_steps = placement.fire_steps;
         self.wound_channels_after_health_change(walker, after.current - before, after);
         eprintln!(
@@ -363,20 +273,12 @@ impl GameScene {
             if died { ", DEAD" } else { "" },
         );
         if died {
-            // У огня нет владельца: EntityDamagerImp обнуляет атакующего (`sub_584A50`:
-            // `[edi+0x30] = 0`), значит подвиг не кому кредитовать. Flame и не рвёт тело.
+            // У огня нет владельца: EntityDamagerImp обнуляет атакующего (`sub_584A50`: `[edi+0x30] = 0`), некому кредитовать подвиг. Flame и не рвёт тело.
             self.retire_dead_body(walker, false, None);
         }
     }
 
-    /// M10: every grid cell `placement` occupies right now — its own hex plus
-    /// [`PopulationPlacement::footprint_rings`] rings around it
-    /// ([`crate::logic::hex::footprint`]), resolved to `grid` indices with off-grid cells dropped.
-    ///
-    /// One cell for a person and for a `tiny` vehicle, seven for a `small` one, nineteen for
-    /// `huge`/`large` — `sub_55B580`'s own shape. Kept as an associated function rather than a
-    /// method on [`PopulationPlacement`] because it needs the grid to turn `(x, y)` back into an
-    /// index, and a placement deliberately carries no grid reference.
+    /// Каждая клетка сетки, которую `placement` занимает сейчас: свой гекс плюс [`PopulationPlacement::footprint_rings`] колец вокруг ([`crate::logic::hex::footprint`]), в индексах `grid` без клеток вне сетки. Одна клетка у человека и `tiny`-машины, семь у `small`, девятнадцать у `huge`/`large` — форма `sub_55B580`. Ассоциированная функция, а не метод [`PopulationPlacement`]: нужна сетка, чтобы вернуть `(x, y)` в индекс, а размещение сетки не ссылает.
     pub(in crate::level::scene) fn footprint_hexes(
         grid: &Grid,
         placement: &PopulationPlacement,
@@ -385,8 +287,7 @@ impl GameScene {
             return Vec::new();
         };
         if placement.footprint_rings == 0 {
-            // The overwhelmingly common case (every person on every map): skip the allocation the
-            // general path needs and hand back the hex this placement already knows.
+            // Подавляющий случай (каждый человек на каждой карте): пропускаем аллокацию общего пути и отдаём гекс, который размещение уже знает.
             return vec![placement.hex];
         }
         hex::footprint(x, y, placement.footprint_rings)
@@ -395,24 +296,10 @@ impl GameScene {
             .collect()
     }
 
-    /// (прогоны 09.09: «трамвай проехал мимо Джоба», затем вечер-5: «джип вообще не
-    /// мог никуда поехать — unreachable») — занятость, которой поле проходимости меряет путь
-    /// ТЕХНИКИ.
-    ///
-    /// Оригинал: предикат перехода
-    /// `sub_55AD30` проверяет не ПЛОЩАДЬ габарита, а ПОЛОСУ по направлению хода — `sub_55C860`
-    /// (три клетки: соседи исходной в `dir-1`/`dir`/`dir+1`, small) или `sub_55C8F0` (пять
-    /// клеток 12-розы — поперечный веер на 1–2 клетки вперёд, large/huge), и хвост `sub_55C3F0`
-    /// **выпускает враждебные ходоку-игроку тела из проверки вовсе** («давить врагов»). Прежняя
-    /// дилатация площадью footprint'а была жёстче оригинала вдвое-вчетверо и запирала машину на
-    /// людной улице («unreachable» в car1.log). Здесь остаётся:
+    /// Занятость, которой поле проходимости меряет путь ТЕХНИКИ («трамвай проехал мимо Джоба»; «джип вообще не мог никуда поехать — unreachable»). Оригинал: предикат перехода `sub_55AD30` проверяет не ПЛОЩАДЬ габарита, а ПОЛОСУ по направлению хода — `sub_55C860` (три клетки, small) или `sub_55C8F0` (пять клеток 12-розы, large/huge), и хвост `sub_55C3F0` ВЫПУСКАЕТ враждебные ходоку-игроку тела из проверки («давить врагов»). Прежняя дилатация площадью footprint была жёстче оригинала вдвое-вчетверо и запирала машину на людной улице. Остаётся:
     /// 1. одинарная занятость + вычищенный СОБСТВЕННЫЙ габарит (волна обязана выйти из центра);
-    /// 2. враждебные тела НЕ занимают клетки ТЕХНИКЕ стороны игрока — путь идёт сквозь, а смерть
-    ///    при проезде кладёт [`Self::crush_enemies_under`]. Правило КОРПУСНОЕ и гейтится
-    ///    габаритом: ходок без `footprint_rings` (пеший поток `sub_55A080`/`sub_55AC80`) занятые
-    ///    клетки блокирует ВСЕГДА, в том числе враждебные;
-    /// 3. полоса — ПОСТФИЛЬТР пути ([`Self::cut_path_at_swept_blockade`]): обрезка на первом
-    ///    переходе с занятой не-врагом полосой, «доехал и встал».
+    /// 2. враждебные тела НЕ занимают клетки ТЕХНИКЕ стороны игрока — путь идёт сквозь, смерть при проезде кладёт [`Self::crush_enemies_under`]. Правило КОРПУСНОЕ и гейтится габаритом: ходок без `footprint_rings` (пеший поток `sub_55A080`/`sub_55AC80`) занятые клетки блокирует ВСЕГДА, враждебные тоже;
+    /// 3. полоса — ПОСТФИЛЬТР пути ([`Self::cut_path_at_swept_blockade`]): обрезка на первом переходе с занятой не-врагом полосой, «доехал и встал».
     pub(in crate::level::scene) fn walker_occupancy(
         &self,
         walker: usize,
@@ -426,14 +313,7 @@ impl GameScene {
                 }
             }
         }
-        // «Давить врагов» — правило КОРПУСА ТЕХНИКИ, а не пешего потока: освобождение
-        // враждебных клеток живёт в хвосте `sub_55C3F0` внутри предиката волны ТЕХНИКИ
-        // (`sub_55AD30`: сторона ходока == 4 && оккупант враг по группам `sub_576A80` → клетка
-        // ПРОХОДИМА). Пеший поток (`sub_55A080`/`sub_55AC80`) занятые клетки блокирует ВСЕГДА,
-        // враждебные в том числе — поэтому гейт по габариту: `footprint_rings > 0` (техника).
-        // Без гейта игрок-пешеход проходил сквозь тела NPC (регрессия 81cacdbc/KDR-144: хвост
-        // распространили на всех ходоков). Свои и нейтралы остаются препятствием — как у
-        // оригинала.
+        // «Давить врагов» — правило КОРПУСА ТЕХНИКИ, а не пешего потока: освобождение враждебных клеток живёт в хвосте `sub_55C3F0` внутри предиката волны ТЕХНИКИ (`sub_55AD30`: сторона ходока == 4 && оккупант враг по группам `sub_576A80` → клетка ПРОХОДИМА). Пеший поток (`sub_55A080`/`sub_55AC80`) занятые клетки блокирует ВСЕГДА, враждебные тоже — поэтому гейт по габариту `footprint_rings > 0` (техника). Без гейта игрок-пешеход проходил сквозь тела NPC (хвост распространили на всех ходоков). Свои и нейтралы остаются препятствием, как у оригинала.
         let walker_is_player_side = placement.footprint_rings > 0
             && self
                 .entities
@@ -452,30 +332,12 @@ impl GameScene {
         occupancy
     }
 
-    /// `PathShowDrv`'s own vector: the hexes of the CURRENT walk that are still ahead of the
-    /// walking body, i.e. exactly what hex overlay layer 0 (`path_grid`) shows.
-    ///
-    /// Empty whenever nobody is walking, or the walk that is running carries no `PathShowDrv`
-    /// ([`ActiveMovement::path_shown`] -- the AI's own flag words do not set
-    /// [`activity::DRV_PATH_SHOW`]).
-    ///
-    /// **How the shortening lines up.** The original keeps the route in `PathCalcer`'s own order,
-    /// target → unit, and its slot 2 (`sub_5C0300`) drops the LAST element on every step taken
-    /// ([ДИЗ] `this[12] -= 8` @ `0x5C0313`, then refill `0x5C032D` + switch on `0x5C033D`) — i.e.
-    /// the element nearest the body. This port stores the route the other way round
-    /// ([`crate::logic::path::PassField::path_to`] hands back MOVEMENT order, `start` excluded), so
-    /// the same set is `path[hexes_traveled..]` and no element has to be moved at all: the layer
-    /// simply reads shorter as the counter climbs. The first hex disappears the moment the body
-    /// crosses its centre ([`crate::logic::movement::MovingBody::hexes_traveled`]).
-    ///
-    /// ⚠️ Deliberately NOT truncated to what the body can afford
-    /// ([`crate::logic::movement::MovingBody::affordable_hexes`]): the original hands `PathShowDrv`
-    /// the whole route the order was given, and the mover stopping early is `StepLimitDrv`'s
-    /// business, not the highlight's.
+    /// Собственный вектор `PathShowDrv`: гексы ТЕКУЩЕЙ ходьбы, ещё лежащие впереди тела, — ровно то, что показывает слой 0 оверлея (`path_grid`). Пусто, когда никто не идёт или идущая ходьба не несёт `PathShowDrv` ([`ActiveMovement::path_shown`]: флаг-слова ИИ не ставят [`activity::DRV_PATH_SHOW`]).
+    /// Сокращение: оригинал хранит маршрут в порядке `PathCalcer` — цель → юнит, и его слот 2 (`sub_5C0300`) сбрасывает ПОСЛЕДНИЙ элемент на каждом шаге ([ДИЗ] `this[12] -= 8` @ `0x5C0313`, затем перезаполнение `0x5C032D` + switch на `0x5C033D`), то есть ближайший к телу. Порт хранит маршрут наоборот ([`crate::logic::path::PassField::path_to`] — порядок движения, `start` исключён), поэтому то же множество — `path[hexes_traveled..]`, и ничего двигать не надо: слой просто читается короче по мере роста счётчика. Первый гекс исчезает, как только тело пересекает его центр ([`crate::logic::movement::MovingBody::hexes_traveled`]).
+    /// ⚠️ Нарочно НЕ обрезается по тому, что тело может себе позволить ([`crate::logic::movement::MovingBody::affordable_hexes`]): оригинал отдаёт `PathShowDrv` весь маршрут приказа, а ранняя остановка мувера — дело `StepLimitDrv`, не подсветки.
     #[must_use]
     pub(in crate::level::scene) fn moving_route_hexes(&self) -> Vec<usize> {
-        // п.2-бис: маршруты ВСЕХ идущих ходьб со включённым `PathShowDrv` — слой 0
-        // оригинала держит по муверу на сущность, у каждой показанной ходьбы свой декоратор.
+        // Маршруты ВСЕХ идущих ходьб со включённым `PathShowDrv`: слой 0 оригинала держит по муверу на сущность, у каждой показанной ходьбы свой декоратор.
         let mut all = Vec::new();
         for active in &self.active_movements {
             if !active.path_shown {
@@ -489,9 +351,7 @@ impl GameScene {
         all
     }
 
-    /// Every crossing-point hex on `grid` -- the grid-only half of [`AnchoredOverlay::joint`],
-    /// pulled out so both branches of [`Self::grid_overlay_layers`] (anchored and anchor-less) can
-    /// build it the same way.
+    /// Все гексы точек перехода на `grid` — графовая половина [`AnchoredOverlay::joint`], вынесенная, чтобы обе ветки [`Self::grid_overlay_layers`] (с якорем и без) строили её одинаково.
     #[must_use]
     pub(in crate::level::scene) fn joint_hexes(grid: &Grid) -> Vec<[f32; 3]> {
         let crossings = CrossingPoints::from_grid(grid);
@@ -502,13 +362,7 @@ impl GameScene {
             .collect()
     }
 
-    /// The live occupancy of the running map, as the seating loop of a scripted spawn wants it —
-    /// [`Self::occupancy_by_hex`] (every cell a body stands on right now, footprints included)
-    /// turned into the [`Occupancy`] set `crate::logic::spawn_runtime` threads through its callers.
-    ///
-    /// Not a fresh, all-free set: `PoL::SpawnAct` runs against the level's OWN entity registry
-    /// (`recon-script-09` §4, §9), so a body spawned by a script cannot sit down where somebody is
-    /// already standing.
+    /// Живая занятость идущей карты в виде, который нужен посадочному циклу скриптового спавна: [`Self::occupancy_by_hex`] (каждая клетка, на которой тело стоит сейчас, габариты включая) в [`Occupancy`], которую `crate::logic::spawn_runtime` протаскивает через вызывающих. Не свежий пустой набор: `PoL::SpawnAct` работает с СОБСТВЕННЫМ реестром сущностей уровня (`recon-script-09` §4, §9), поэтому тело, рождённое скриптом, не может сесть туда, где уже кто-то стоит.
     pub(in crate::level::scene) fn live_occupancy(&self, grid: &Grid) -> Occupancy {
         let mut occupied = Occupancy::new(grid.hexes.len());
         for (hex, holder) in self.occupancy_by_hex().into_iter().enumerate() {

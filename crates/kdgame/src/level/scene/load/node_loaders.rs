@@ -3,12 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Canvas diagnostics deliberately remain usable even if no GPU scene was ever created.
-    ///
-    /// `system_config` is carried on the resulting [`DiagnosticScene`] so its own "back to the main
-    /// menu" handler can hand the SAME settings on to [`MenuScene::open`] rather than losing them --
-    /// see [`GameScene::system_config`]'s own field doc for why this value must never be re-read off
-    /// disk mid-session.
+    /// Диагностика на Canvas остаётся доступной, даже если GPU-сцена не создавалась. `system_config` едет в [`DiagnosticScene`], чтобы её обработчик «назад в главное меню» передал ТЕ ЖЕ настройки в [`MenuScene::open`], а не потерял их (почему значение нельзя перечитывать с диска посреди сессии — в доке поля [`GameScene::system_config`]).
     pub fn diagnostic_node(
         assets: Rc<Assets>,
         message: impl Into<String>,
@@ -21,7 +16,7 @@ impl GameScene {
         }))
     }
 
-    /// Converts a direct load failure into the required Canvas error scene.
+    /// Превращает отказ прямой загрузки в обязательную Canvas-сцену ошибки.
     pub fn load_node(
         assets: Rc<Assets>,
         level_name: &str,
@@ -30,12 +25,7 @@ impl GameScene {
         Self::load_node_debug(assets, level_name, &DebugOptions::default(), system_config)
     }
 
-    /// [`Self::load_node`] plus the `-pose x,y,z,yawDeg,pitchDeg` command-line override
-    /// ([`crate::core::cli::LaunchOptions::pose`]).
-    ///
-    /// Exists so a live run can be framed identically to an offscreen capture or to a screenshot
-    /// of the original: comparing "about the same place" is what made a whole round of
-    /// window-brightness analysis measure two different surfaces.
+    /// [`Self::load_node`] плюс переопределение командной строки `-pose x,y,z,yawDeg,pitchDeg` ([`crate::core::cli::LaunchOptions::pose`]): живой запуск кадрируется так же, как офскрин-капчура или скриншот оригинала (сравнение «примерно в том же месте» заставило целый раунд анализа яркости окна мерить две разные поверхности).
     pub fn load_node_posed(
         assets: Rc<Assets>,
         level_name: &str,
@@ -53,9 +43,7 @@ impl GameScene {
         )
     }
 
-    /// [`Self::load_node_posed`] plus every OTHER debug override [`DebugOptions`] carries -- a
-    /// thin `SceneNode`-wrapping shell over [`Self::load_debug`]; see that method for the actual
-    /// override logic and for a way to inspect the result in tests.
+    /// [`Self::load_node_posed`] плюс любое другое переопределение [`DebugOptions`] — тонкая обёртка над [`Self::load_debug`] в `SceneNode`; логика переопределений и способ проверить результат в тестах — у того метода.
     pub fn load_node_debug(
         assets: Rc<Assets>,
         level_name: &str,
@@ -71,19 +59,7 @@ impl GameScene {
         )
     }
 
-    /// [`Self::load_node_debug`] с живой загрузочной полосой — точка, через которую экран загрузки
-    /// подключён к рантайму.
-    ///
-    /// **Единственный её вызывающий — `shell::loading_screen::LoadingScene::tick`**, и это
-    /// намеренно: экран обязан рисоваться и презентоваться на каждой эмиссии, а поверхность
-    /// приходит в сцену только внутри `tick`/`on_event` (`skin_ui::scene::Presenter`). Оба пути
-    /// входа порта — кнопка «Новая» (`shell::scenes`) и флаг `-level` (`shell::app::route_scene`) —
-    /// переключают на эту сцену, а не зовут загрузчик сами.
-    ///
-    /// Отдельная функция, а не лишний параметр у [`Self::load_node_debug`], ровно по той же
-    /// причине, по которой существует [`DebugOptions`]: у всех четырёх обёрток уже по четыре
-    /// позиционных аргумента, и пятым `&mut` любой существующий вызывающий смог бы промахнуться
-    /// молча. Дефолт остаётся no-op, поэтому корпус, оракл и примеры не знают об экране вовсе.
+    /// [`Self::load_node_debug`] с живой загрузочной полосой — точка, через которую экран загрузки подключён к рантайму. Единственный вызывающий — `shell::loading_screen::LoadingScene::tick`, намеренно: экран обязан рисоваться и презентоваться на каждой эмиссии, а поверхность приходит в сцену только внутри `tick`/`on_event` (`skin_ui::scene::Presenter`). Оба пути входа порта — кнопка «Новая» (`shell::scenes`) и флаг `-level` (`shell::app::route_scene`) — переключают на эту сцену, а не зовут загрузчик сами. Отдельная функция, а не параметр [`Self::load_node_debug`], по той же причине, что и [`DebugOptions`]: у четырёх обёрток уже по четыре позиционных аргумента, и пятый `&mut` позволил бы любому вызывающему промахнуться молча. Дефолт — no-op: корпус, оракл и примеры об экране не знают.
     pub fn load_node_debug_with_progress(
         assets: Rc<Assets>,
         level_name: &str,
@@ -103,33 +79,10 @@ impl GameScene {
         }
     }
 
-    /// [`Self::load`] plus every debug/capture override [`DebugOptions`] bundles
-    /// (`-pose`/`-entry`/`-phase`/`-possess-any`), returning the concrete scene rather than an
-    /// opaque `SceneNode` so a caller (in practice, a test) can inspect the resulting camera,
-    /// [`Self::campaign_phase`] and [`Self::possess_any`] directly. [`Self::load_node_debug`] is
-    /// exactly this wrapped for the shell.
-    ///
-    /// `options.pose` wins over `options.entry` when both are given: `-pose` is the flag that
-    /// guarantees an exact reproducible frame, `-entry` only an approximate one aimed at a
-    /// crossing point. `options.possess_any` is applied through [`Self::set_possess_any`] right
-    /// after construction -- that setter's own doc explains why this is a post-construction
-    /// override rather than a constructor field.
-    ///
-    /// review: this ONE `&DebugOptions` parameter replaced a `load_debug`/
-    /// `load_debug_with_possession` TWIN-FUNCTION pair (and the matching `load_node_debug` pair)
-    /// that M5.4's own `-possess-any` flag had introduced -- each already six positional
-    /// parameters deep, the last a bare `bool` a call site could trivially pass in the wrong
-    /// position. [`DebugOptions`]'s own doc has the rest of the reasoning; the point of THIS
-    /// signature specifically is that M5.5's own next debug flag adds a [`DebugOptions`] field,
-    /// not a THIRD twin function.
-    ///
-    /// `system_config` is a SEPARATE parameter rather than a [`DebugOptions`] field on purpose:
-    /// [`DebugOptions::default`] means "no override", but [`SystemConfig::default`] is a real,
-    /// meaningful value (every key at its registered default) that a caller must choose
-    /// deliberately -- folding it into `DebugOptions` would let a caller forget it silently instead
-    /// of having to pass something. This is the real game's ONLY entry point that resolves
-    /// `system.cfg`-gated behaviour against the actual file (`shell::app::route_scene`'s own call,
-    /// carrying what `shell::app::run` read once at process start).
+    /// [`Self::load`] плюс все переопределения [`DebugOptions`] (`-pose`/`-entry`/`-phase`/`-possess-any`); возвращает конкретную сцену, а не непрозрачный `SceneNode`, чтобы вызывающий (на практике тест) мог проверить камеру, [`Self::campaign_phase`] и [`Self::possess_any`] напрямую ([`Self::load_node_debug`] — то же в обёртке для shell).
+    /// `options.pose` побеждает `options.entry`: `-pose` гарантирует точный воспроизводимый кадр, `-entry` — лишь приближённый, нацеленный на точку перехода. `options.possess_any` применяется через [`Self::set_possess_any`] сразу после построения (почему post-construction, а не поле конструктора — в доке сеттера).
+    /// Один `&DebugOptions` заменил пару-близнецов `load_debug`/`load_debug_with_possession` (и пару `load_node_debug`): у каждой уже шесть позиционных параметров, последний — голый `bool`, который вызывающий мог передать не в той позиции; следующий флаг отладки добавит поле [`DebugOptions`], а не третью функцию-близнеца.
+    /// `system_config` — ОТДЕЛЬНЫЙ параметр, а не поле [`DebugOptions`], нарочно: [`DebugOptions::default`] значит «ничего не переопределено», а [`SystemConfig::default`] — настоящее осмысленное значение (каждый ключ по умолчанию реестра), которое вызывающий должен выбрать сознательно; вложенное в `DebugOptions`, оно позволило бы забыть его молча. Это единственный вход настоящей игры, разрешающий поведение за `system.cfg` по настоящему файлу (`shell::app::route_scene`, значение читает один раз `shell::app::run` при старте).
     pub fn load_debug(
         assets: Rc<Assets>,
         level_name: &str,
@@ -145,8 +98,7 @@ impl GameScene {
         )
     }
 
-    /// [`Self::load_debug`] с приёмником загрузочной полосы — см. [`LoadProgressSink`] и
-    /// [`Self::load_node_debug_with_progress`].
+    /// [`Self::load_debug`] с приёмником загрузочной полосы — см. [`LoadProgressSink`] и [`Self::load_node_debug_with_progress`].
     pub fn load_debug_with_progress(
         assets: Rc<Assets>,
         level_name: &str,
@@ -154,11 +106,7 @@ impl GameScene {
         system_config: &SystemConfig,
         progress: LoadProgressSink<'_>,
     ) -> Result<Self, GameLoadError> {
-        // Not `Self::load_with_phase` (which every OTHER public loader goes through): `-give`
-        // has to reach [`load_population`] itself -- see [`DebugOptions::give`]'s own doc
-        // for why it cannot be applied post-construction the way `pose`/`entry`/`possess_any`
-        // are below -- and [`load_with_phase`]'s own public signature is not this flag's to grow
-        // (`DebugOptions`'s own doc: exactly the twin-function trap this struct exists to avoid).
+        // Не `Self::load_with_phase` (через неё идут все остальные публичные загрузчики): `-give` должен дойти до самой [`load_population`] (почему его нельзя применить post-construction, как `pose`/`entry`/`possess_any` ниже, — в доке [`DebugOptions::give`]), а публичная сигнатура [`load_with_phase`] растить под этот флаг не должна (ловушка функции-близнеца, ради избегания которой существует `DebugOptions`).
         let level_bytes = assets
             .level_bytes(level_name)
             .map_err(GameLoadError::Asset)?;
@@ -178,23 +126,11 @@ impl GameScene {
         Ok(scene)
     }
 
-    /// Загрузка уровня ИЗ СЕЙВА — порт-эквивалент тракта
-    /// `LoadingMenu (47A1F0)` проекта `docs/superpowers/specs/2026-09-20-saves-design.md`
-    /// §1.4/§5: экран-менеджер сносит уровень целиком и строит его ОБЫЧНЫМ входом, затем
-    /// куски перезаписывают состояние. Три шага, и порядок в них несущий:
-    ///
-    /// 1. [`crate::logic::saves::apply`] — сце́нско-независимые синглтоны (кампания, живое
-    ///    PoL, убитые, память дверей) ДО построения: свежая расстановка обязана пройти вето
-    ///    от восстановленных списков убитых и получить восстановленную память дверей
-    ///    (§2.3 «порядок применения»);
-    /// 2. обычная постройка уровня с [`Incoming`] из сейва (кошелёк/справочник/реестр карт/
-    ///    генератор/камера/отряд) — тот же struct, что везёт их между картами (§5 «вторая
-    ///    точка построения»);
-    /// 3. [`Self::apply_loaded`] — перезапись живых состояний поверх свежей сборки
-    ///    (≙ `sub_50FC80` «прогрузка тел с полосой» идёт за сборкой уровня).
-    ///
-    /// Уровень — [`SaveData::header`]`::level` (у оригинала лоад продолжается на карте, где
-    /// сохранялись). Дебаг-оверрайды применяются те же, что у [`Self::load_debug_with_progress`].
+    /// Загрузка уровня ИЗ СЕЙВА — аналог тракта `LoadingMenu (47A1F0)`: экран-менеджер сносит уровень целиком и строит ОБЫЧНЫМ входом, затем куски перезаписывают состояние. Три шага, порядок несущий:
+    /// 1. [`crate::logic::saves::apply`] — независимые от сцены синглтоны (кампания, живое PoL, убитые, память дверей) ДО построения: свежая расстановка обязана пройти вето от восстановленных списков убитых и получить восстановленную память дверей (§2.3);
+    /// 2. обычная постройка уровня с [`Incoming`] из сейва (кошелёк/справочник/реестр карт/генератор/камера/отряд) — тот же struct, что везёт их между картами (§5);
+    /// 3. [`Self::apply_loaded`] — перезапись живых состояний поверх свежей сборки (≙ `sub_50FC80`: «прогрузка тел с полосой» идёт за сборкой уровня).
+    /// Уровень — [`SaveData::header`]`::level` (у оригинала лоад продолжается на карте, где сохранялись). Отладочные переопределения те же, что у [`Self::load_debug_with_progress`].
     pub fn load_saved_debug_with_progress(
         assets: Rc<Assets>,
         save: &crate::logic::saves::SaveData,
@@ -219,13 +155,7 @@ impl GameScene {
             system_config,
             progress,
         )?;
-        // Обиды фракций: построение уровня выше — событие 4 спавнера (`[ДИЗ 0x54E25B]`),
-        // оно стёрло рантайм-контейнеры (`sub_575CD0`). У оригинала хвост лоада
-        // (`sub_5744A0`) перезаписывает кусок `logic_enemy_detector` ПОВЕРХ этого, и обиды
-        // из файла переживают загрузку. Порт применяет куски ДО построения (§2.3 проекта
-        // сейвов — вето убитых), поэтому только ЭТУ половину возвращает на место здесь,
-        // сразу за построением: кампанию целиком не трогаем, она уже пересчитала
-        // эпизод/фазу/выходы из `levels.txt`.
+        // Обиды фракций: построение уровня выше — событие 4 спавнера (`[ДИЗ 0x54E25B]`) стёрло рантайм-контейнеры (`sub_575CD0`). Хвост лоада оригинала (`sub_5744A0`) перезаписывает кусок `logic_enemy_detector` ПОВЕРХ этого, и обиды из файла переживают загрузку. Порт применяет куски ДО построения (§2.3 — вето убитых), поэтому на место возвращает только эту половину сразу за построением; кампанию целиком не трогаем, она уже пересчитала эпизод/фазу/выходы из `levels.txt`.
         if let Some(saved) = &save.campaign {
             crate::logic::campaign::with(|live| {
                 live.apply_saved_enemy_detector(&saved.enemy_detector);
@@ -236,10 +166,7 @@ impl GameScene {
         Ok(scene)
     }
 
-    /// [`Self::load_saved_debug_with_progress`], обёрнутая в [`SceneNode`] — точка, через
-    /// которую лоад из сейва подключён к экрану загрузки (⟙ [`Self::load_node_debug_with_progress`]
-    /// для обычного входа). Отказ — диагностический Canvas-экран, не паника: «Wrong save
-    /// version»-класс обязан оставлять процесс живым.
+    /// [`Self::load_saved_debug_with_progress`] в обёртке [`SceneNode`] — точка, через которую лоад из сейва подключён к экрану загрузки (⟙ [`Self::load_node_debug_with_progress`] для обычного входа). Отказ — диагностический Canvas-экран, не паника: класс «Wrong save version» обязан оставлять процесс живым.
     pub fn load_saved_node_debug_with_progress(
         assets: Rc<Assets>,
         save: &crate::logic::saves::SaveData,
@@ -259,19 +186,14 @@ impl GameScene {
         }
     }
 
-    /// Хвост [`Self::load_debug_with_progress`] и
-    /// [`Self::load_saved_debug_with_progress`]: пост-строительные оверрайды
-    /// `-possess-any`/`-sandbox`/`-seedanger`/`-autoturn`/`-freelook`/`-path-preview` и
-    /// выбор между `-pose` и `-entry`. Вынесен, чтобы у загрузки из сейва он был ТЕМ ЖЕ
-    /// кодом, а не его копией.
+    /// Хвост [`Self::load_debug_with_progress`] и [`Self::load_saved_debug_with_progress`]: пост-строительные оверрайды `-possess-any`/`-sandbox`/`-seedanger`/`-autoturn`/`-freelook`/`-path-preview` и выбор между `-pose` и `-entry`. Вынесен, чтобы у загрузки из сейва это был ТОТ ЖЕ код, а не копия.
     pub(in crate::level::scene) fn apply_debug_options(
         &mut self,
         level_name: &str,
         options: &DebugOptions,
     ) {
         self.set_possess_any(options.possess_any);
-        // `-freelook`: the only place free-look can ever be switched on. Without it the scene
-        // stays on its tactical cursor for the whole session and the mouse never grabs the camera.
+        // `-freelook`: единственное место, где свободный взгляд включается; без него сцена остаётся на тактическом курсоре всю сессию, и мышь не захватывает камеру.
         self.free_look_enabled = options.free_look;
         if options.free_look {
             self.tactical_cursor = false;
@@ -280,9 +202,7 @@ impl GameScene {
                  the tactical cursor"
             );
         }
-        // `-path-preview`: the only place the port's own hover route preview can ever be switched
-        // on. Without it layer 0 answers exactly what `PathShowDrv` answers -- the route of the
-        // body that is walking, and nothing while nobody is (`Self::path_preview`'s own doc).
+        // `-path-preview`: единственное место, где включается собственный предпросмотр маршрута под курсором; без него слой 0 отвечает ровно то, что `PathShowDrv` — маршрут идущего тела и ничего, пока никто не идёт ([`Self::path_preview`]).
         if options.path_preview {
             self.set_path_preview(true);
             eprintln!(
@@ -291,9 +211,7 @@ impl GameScene {
             );
         }
         if options.sandbox {
-            // Pin, do not merely set: `refresh_combat_mode` re-asks vision at the start of every
-            // turn and at the end of every walk, so anything short of the override would flip back
-            // the first time an enemy came into view.
+            // Закрепить, а не просто выставить: `refresh_combat_mode` перепрашивает видимость в начале каждого хода и в конце каждой ходьбы, и всё, что слабее закрепления, перевернулось бы при первом появлении врага в поле зрения.
             self.debug_pin_combat_mode(Some(false));
             eprintln!(
                 "kdr level {level_name}: -sandbox: combat mode PINNED off -- move points are not \
@@ -301,8 +219,7 @@ impl GameScene {
             );
         }
         if let Some(danger) = options.seen_danger {
-            // The music player's danger input, pinned for the session (≙
-            // `-sandbox` for the combat flag).
+            // Вход опасности плеера музыки, закреплённый на сессию (≙ `-sandbox` для боевого флага).
             self.pin_seen_danger(Some(danger));
         }
         if options.autoturn {
@@ -327,21 +244,9 @@ impl GameScene {
         }
     }
 
-    /// Снять ПОЛНЫЙ сейв ([`crate::logic::saves::SaveData`] со всеми
-    /// кусками — тела, кошелёк, справочник, реестр карт, убитые, двери, фазы дверей,
-    /// камера, прилавок, кольцо, отряд, генератор, пол).
-    ///
-    /// §A2 аудита 2026-09-28: гейт «мир осел» (шесть условий покоя) БЫЛ ПОРТОВЫМ
-    /// ИЗОБРЕТЕНИЕМ и СНЯТ. У оригинала тракт квиксейва [ПСК `sub_465200`] не содержит
-    /// ни одной проверки: запись (`sub_50EC10`) исполняется из модального состояния
-    /// экрана, в котором мир не тикает (`FormMgr::pump` не зовёт кадровую `GameForm`).
-    /// Эффективная модальность у порта — заморозка в [`Self::tick`] при открытом
-    /// внутриигровом меню (`self.options.is_some()`): сохранение из меню всегда снимает
-    /// СТОЯЩИЙ мир. Отказ остался один: кампании в этом потоке нет.
-    ///
+    /// Снять ПОЛНЫЙ сейв ([`crate::logic::saves::SaveData`] со всеми кусками — тела, кошелёк, справочник, реестр карт, убитые, двери, фазы дверей, камера, прилавок, кольцо, отряд, генератор, пол). Гейт «мир осел» (шесть условий покоя) был ПРИДУМКОЙ ПОРТА и СНЯТ: у оригинала тракт квиксейва [ПСК `sub_465200`] не содержит ни одной проверки; запись (`sub_50EC10`) идёт из модального состояния экрана, где мир не тикает (`FormMgr::pump` не зовёт кадровую `GameForm`). Эффективная модальность порта — заморозка в [`Self::tick`] при открытом внутриигровом меню (`self.options.is_some()`): сохранение из меню всегда снимает СТОЯЩИЙ мир. Отказ один: кампании в этом потоке нет.
     /// # Errors
-    /// [`crate::logic::saves::CaptureError::NoCampaign`] — в этом потоке кампания не
-    /// поднята.
+    /// [`crate::logic::saves::CaptureError::NoCampaign`] — в этом потоке кампания не поднята.
     pub fn snapshot(
         &self,
     ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::CaptureError> {
@@ -356,12 +261,7 @@ impl GameScene {
             crate::logic::pol::runtime::peek(crate::logic::pol::runtime::PolRuntime::snapshot)
                 .ok_or(crate::logic::saves::CaptureError::NoCampaign)?;
 
-        // §A2(в) ≙ секция `logic_objects_mgr` (`sub_57A810` пишет, `sub_524280`
-        // ставит): открытые DynObject-наборы — байтом фазы. Байт = «открыто»: флаг
-        // состояния (`Door::open`) ИЛИ фаза за половиной (у `sub_522C10` оригинала
-        // читается фаза; флаг добавлен потому, что форс-открытие взрывом у порта фазу
-        // не анимирует — иначе дверь, снесённую взрывом, лоад запер бы обратно).
-        // Закрытые не пишутся: свежая сборка строит все двери запертыми.
+        // ≙ секция `logic_objects_mgr` (`sub_57A810` пишет, `sub_524280` ставит): открытые DynObject-наборы — байтом фазы. Байт = «открыто»: флаг состояния (`Door::open`) ИЛИ фаза за половиной (у `sub_522C10` оригинала читается фаза; флаг добавлен, потому что форс-открытие взрывом у порта фазу не анимирует — иначе снесённую взрывом дверь лоад запер бы обратно). Закрытые не пишутся: свежая сборка строит все двери запертыми.
         let clock = self.clock_seconds;
         let door_phases: Vec<(String, u8)> = self
             .doors
@@ -400,7 +300,7 @@ impl GameScene {
             header: SaveHeader {
                 magic: SAVE_MAGIC,
                 format_version: SAVE_FORMAT_VERSION,
-                // Уровень — СО СЦЕНЫ (§2.4): ключ секций дверей/убитых, где сохранялись.
+                // Уровень — СО СЦЕНЫ: ключ секций дверей/убитых, где сохранялись.
                 level: self.level_name.clone(),
                 episode: campaign.episode,
                 phase: campaign.phase,
@@ -435,25 +335,14 @@ impl GameScene {
                 real_state,
             }),
             ground: Some(self.world_drops.clone()),
-            // W5c ≙ `sub_56D630` (запись): обход списка `HackVehicleMgr` и eid каждого
-            // узла (+ терминатор-ноль, который у порта несёт длина вектора). Порядок =
-            // порядок взлома — он же порядок панелей и номеров значков.
+            // ≙ `sub_56D630` (запись): обход списка `HackVehicleMgr` и eid каждого узла (+ терминатор-ноль, который у порта несёт длина вектора). Порядок = порядок взлома — он же порядок панелей и номеров значков.
             hacked_vehicles: Some(self.hack_vehicle_roster.clone()),
-            // §A2(в): открытые DynObject-наборы байтом фазы (см. сборку куска выше).
+            // Открытые DynObject-наборы байтом фазы (см. сборку куска выше).
             door_phases: (!door_phases.is_empty()).then_some(door_phases),
         })
     }
 
-    /// Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта
-    /// лоада ([`Self::load_saved_debug_with_progress`], ≙ `sub_50FC80`). Сце́нско-независимые
-    /// куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах
-    /// ([`crate::logic::saves::apply`] ДО построения уровня).
-    ///
-    /// Тела: полная реставрация раскладки 256 слотов — занятый слот получает логику сейва
-    /// (рендер и шина свежей записи остаются: их в файле нет по §2.3), пустой в сейве слот
-    /// освобождается, живой в сейве, но не знакомый свежей расстановке — засеивается
-    /// (скриптовый спавн; без фигуры, `drawn: None`). Оружие у отсутствующих кусков
-    /// (`None`) НЕ трогается: файл старой волны обязан грузиться в новую сборку.
+    /// Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::load_saved_debug_with_progress`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах ([`crate::logic::saves::apply`] ДО построения). Тела: полная реставрация раскладки 256 слотов — занятый слот получает логику сейва (рендер и шина свежей записи остаются: их в файле нет), пустой в сейве слот освобождается, живой в сейве, но не знакомый свежей расстановке — засеивается (скриптовый спавн, без фигуры, `drawn: None`). Оружие у отсутствующих кусков (`None`) НЕ трогается: файл старой волны обязан грузиться в новую сборку.
     pub fn apply_loaded(&mut self, save: &crate::logic::saves::SaveData) {
         if let Some(purse) = &save.purse {
             self.purse.apply_saved(purse);
@@ -523,11 +412,7 @@ impl GameScene {
         if let Some(ground) = &save.ground {
             self.world_drops = ground.clone();
         }
-        // W5c ≙ `sub_56D630` (чтение): список чистится и восстанавливается поиском
-        // сущности по eid (у порта eid = номер слота реестра, уже восстановленный куском
-        // `entities` выше) через ту же дверь, что добавляла. Номер без тела пропускается:
-        // у оригинала `sub_516550`/`sub_515C40` отвечали бы пустым указателем. `None`
-        // (файл ≤ v4) остаётся пустым списком — списковое членство не выдумывается.
+        // ≙ `sub_56D630` (чтение): список чистится и восстанавливается поиском сущности по eid (у порта eid = номер слота реестра, уже восстановленный куском `entities`) через ту же дверь, что добавляла. Номер без тела пропускается: у оригинала `sub_516550`/`sub_515C40` ответили бы пустым указателем. `None` (файл ≤ v4) остаётся пустым списком — списковое членство не выдумывается.
         if let Some(hacked) = &save.hacked_vehicles {
             self.hack_vehicle_roster = hacked
                 .iter()
@@ -539,7 +424,7 @@ impl GameScene {
             self.camera.place_at(live_camera_pose(camera.pose));
             self.person_camera_return = camera.person_return.map(live_camera_pose);
         }
-        // Открытость окна — состояние кадра (§2.4): полка восстанавливается закрытой.
+        // Открытость окна — состояние кадра: полка восстанавливается закрытой.
         if let Some(depot) = &save.depot {
             self.storebox = Some(StoreBoxState {
                 name: depot.name.clone(),
@@ -551,16 +436,11 @@ impl GameScene {
             self.turn_ring.restore_current(turn_current);
         }
         if let Some(pol) = &save.pol {
-            // dword_710F24 ОДИН: `journal_stamp` волны 1 — он же штамп справочника сцены
-            // ([`Self::handbook_stamp`]; poll днями позже перечитает его же).
+            // `dword_710F24` ОДИН: `journal_stamp` — он же штамп справочника сцены ([`Self::handbook_stamp`]; опрос позже перечитает его же).
             self.journal_stamp = pol.journal_stamp;
             self.handbook_stamp = pol.journal_stamp;
         }
-        // §A2(в) ≙ `sub_57A810`/`sub_524280`: сохранённые фазы дверей ставятся на
-        // СВЕЖУЮ сборку — она построила все двери запертыми, лоад открывает записанные.
-        // `Doors::set_open` — тот же `SetOpen sub_4367F0`, каким ставит фазу оригинал:
-        // флаг + фаза + ПЕРЕЗАПИСЬ РЁБЕР (проём становится проходимым). Часы новой сцены
-        // не двигались — окно движения двери после лоада живёт хвостом и тут же гаснет.
+        // ≙ `sub_57A810`/`sub_524280`: сохранённые фазы дверей ставятся на СВЕЖУЮ сборку — она построила все двери запертыми, лоад открывает записанные. `Doors::set_open` — тот же `SetOpen sub_4367F0`, каким ставит фазу оригинал: флаг + фаза + ПЕРЕЗАПИСЬ РЁБЕР (проём становится проходимым). Часы новой сцены не двигались: окно движения двери после лоада живёт хвостом и тут же гаснет.
         if let Some(phases) = &save.door_phases {
             let Self {
                 doors, sealed_grid, ..

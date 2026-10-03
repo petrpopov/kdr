@@ -3,44 +3,21 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// ≙ `sub_56EA70`, reached from `UsualSpawner`'s slot 11 (`sub_54DD60`) by message `5` once the
-    /// level's bodies are placed: **a level is never entered with nothing selected.**
-    ///
-    /// `PLAN.md` F1. The original tries three things in order: the first body of force `4` carrying
-    /// its own "was selected" flag, then the same for a crewed vehicle, then `sub_56B8F0(0)` — the
-    /// first portrait, i.e. the first squad member outright. This port has no carried flag (nothing
-    /// survives a level transition yet), so steps 1 and 2 collapse honestly into step 3.
-    ///
-    /// ⛔ The doc on [`Self::selected`] used to claim "the original starts with nothing selected
-    /// too". That was false, and it is the reason a level opened with the camera parked at map
-    /// height and no soldier under it — see `docs/audit/recon-selection-persistence.md`.
-    ///
-    /// Everything ELSE about selection is already faithful and deliberately left alone: the turn
-    /// ring never touches the selection (the game form is not a subscriber of the turn bus), and
-    /// the death of the selected body clears it without choosing a successor.
+    /// ≙ `sub_56EA70`, вызывается из слота 11 `UsualSpawner` (`sub_54DD60`) сообщением `5`, когда тела уровня расставлены: **уровень никогда не входится с пустым выделением.** Оригинал пробует по порядку: первое тело стороны `4` с собственным флагом «было выделено», то же для экипированной техники, затем `sub_56B8F0(0)` — первый портрет, то есть первый боец отряда. У порта флага нет (между уровнями ничего не переживает), и шаги 1–2 честно сворачиваются в шаг 3.
+    /// ⛔ Старая формулировка доки [`Self::selected`] «оригинал тоже стартует без выделения» была ложной: из-за неё уровень открывался с камерой на высоте карты и без бойца под ней.
+    /// Всё остальное в выделении верно и не тронуто: кольцо ходов выделение не трогает (форма игры не подписчик шины ходов), смерть выделенного тела снимает выделение без выбора преемника.
     pub(in crate::level::scene) fn select_on_level_entry(&mut self) {
         let Some(index) = self.squad_member_index(1) else {
             return;
         };
         self.select(index);
         if let Some(position) = self.try_body(index).map(|placement| placement.position) {
-            // L7: наведение СРАЗУ, а не перелётом за `0.2 с`. Сторона и точка от этого не
-            // зависят — их выбирает поиск `sub_4939E0` один раз, в этой же строке; отличается
-            // только первая пятая секунды уровня. У оригинала камера в этот момент стоит там, где
-            // её оставила предыдущая карта (а на первом уровне запуска — в начале координат,
-            // `Camera::ENGINE_START_POSE`), и он честно пролетает это расстояние. Порт прилетает
-            // мгновенно: пролёт через всю карту из её угла на каждом заходе — это не «как в
-            // оригинале», это следствие того, что позу между картами порт не переносит
-            // Заодно у кадра №1 сразу правильная камера — от неё
-            // считается и попадание курсора.
+            // Наведение СРАЗУ, а не перелётом за `0.2 с`. Сторона и точка от этого не зависят — их один раз выбирает поиск `sub_4939E0`; отличается лишь первая пятая секунды. У оригинала камера в этот момент там, где её оставила предыдущая карта (на первом уровне запуска — в начале координат, `Camera::ENGINE_START_POSE`), и он честно пролетает это расстояние; порт позу между картами не переносит, и честный пролёт через карту на каждом заходе не был бы «как в оригинале». Заодно у кадра №1 сразу верная камера — от неё считается попадание курсора.
             self.center_camera_on_body_over(position, 0.0);
         }
     }
 
-    /// One line per placed body -- index, name, side, hex, world position, weapon, MP.
-    ///
-    /// The index is the SAME one every later line uses (`MOVE body #7`, `still holding: #7:...`),
-    /// so this table is what turns those lines back into a map.
+    /// Одна строка на расставленное тело: номер, имя, сторона, гекс, мировая позиция, оружие, МП. Номер тот же, что во всех последующих строках (`MOVE body #7`, `still holding: #7:...`), так что таблица возвращает их на карту.
     pub(in crate::level::scene) fn log_population_roster(&self) {
         eprintln!(
             "\n================ ROSTER: {} bodies on {} ================",
@@ -75,9 +52,7 @@ impl GameScene {
         eprintln!();
     }
 
-    /// **`R7`: `sub_50F780(3, 0)` и событие `0xF` менеджеру — третий и четвёртый шаги загрузки.**
-    ///
-    /// `[ДИЗ 0x50F78B..0x50F7D4]` — рассылка КАЖДОЙ записи по её собственной шине:
+    /// `sub_50F780(3, 0)` и событие `0xF` менеджеру — третий и четвёртый шаги загрузки. `[ДИЗ 0x50F78B..0x50F7D4]` — рассылка КАЖДОЙ записи по её собственной шине:
     ///
     /// ```text
     /// 0x50f78b  push 0x3b0000 / push 0xff / push 0x700
@@ -86,15 +61,7 @@ impl GameScene {
     /// 0x50f7d4  call 0x518ba0
     /// ```
     ///
-    /// ⚠️ **Псевдокод здесь теряет получателя** (`sub_518BA0(a1, a2)` без `this`), а он и есть вся
-    /// суть узла: шина берётся у той записи, до которой дошёл обход.
-    ///
-    /// `[ДИЗ 0x50C886..0x50C89F]` вызывающий подаёт код `3` («взведены биты состояния», словарь
-    /// `docs/audit/2026-08-24-registry-06-observer-bus.md`) с нулевой нагрузкой, а сразу за ним
-    /// шлёт `0xF` на шину МЕНЕДЖЕРА (`call 0x52B9D0` → `call 0x50F660`, отправитель `0`).
-    ///
-    /// ⚠️ Смысл кода `0xF` разведкой НЕ установлен, поэтому имени ему здесь не заведено —
-    /// непрозрачный номер, как и договаривались в `N1`.
+    /// ⚠️ Псевдокод теряет получателя (`sub_518BA0(a1, a2)` без `this`), а он и есть суть узла: шина берётся у записи, до которой дошёл обход. `[ДИЗ 0x50C886..0x50C89F]` вызывающий подаёт код `3` («взведены биты состояния») с нулевой нагрузкой, сразу за ним шлёт `0xF` на шину МЕНЕДЖЕРА (`call 0x52B9D0` → `call 0x50F660`, отправитель `0`). Смысл кода `0xF` не установлен, имени ему не заведено — непрозрачный номер.
     pub(in crate::level::scene) fn broadcast_level_loaded(&mut self) {
         let bodies: Vec<usize> = self
             .entities

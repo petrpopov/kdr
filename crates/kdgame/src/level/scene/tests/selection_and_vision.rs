@@ -2,16 +2,7 @@
 
 use super::*;
 
-/// ⛔ **Живой дефект 2026-08-16, баг 1: цифра увела с карты вместо выделения бойца.**
-///
-/// `1`…`0` — выделение бойца и НИЧЕГО больше, как в оригинале: `sub_569D80` читает
-/// `byte_70DB8A` … `byte_70DB93`, то есть `DIK_1` … `DIK_0`, и уводом с карты не занимается.
-/// Собственный приём порта `Shift`+цифра (уход через `exit_N`) удалён: игрок нажал `1` на
-/// `china_town` и попал в «Свободную зону» — `china_town`'s `exit_1` (измерено по шипнутому
-/// `Scripts/levels.txt`).
-///
-/// Обе стороны границы: с `Shift`ом и без него результат ОДИН И ТОТ ЖЕ, и это `Redraw` плюс
-/// выделение, а не `Switch`.
+/// `1`…`0` — выделение бойца и НИЧЕГО больше, как у оригинала: `sub_569D80` читает `byte_70DB8A` … `byte_70DB93` (`DIK_1` … `DIK_0`) и уводом с карты не занимается. Собственный приём порта `Shift`+цифра (уход через `exit_N`) удалён: нажатие `1` на `china_town` приводило в «Свободную зону» (`exit_1` из шипнутого `Scripts/levels.txt`). Обе стороны границы: с `Shift` и без результат ОДИН — `Redraw` плюс выделение, не `Switch`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_number_row_only_selects_squad_members_with_or_without_shift() {
@@ -34,8 +25,7 @@ fn the_number_row_only_selects_squad_members_with_or_without_shift() {
         "a bare `1` selects squad slot 1"
     );
 
-    // ...и с зажатым `Shift`ом ровно то же самое. До правки эта ветка возвращала
-    // `Switch(Gpu)` -- уход на `h_house`'s `exit_1` = `china_town`.
+    // С зажатым `Shift` то же самое: раньше эта ветка возвращала `Switch(Gpu)` — уход на `exit_1` = `china_town`.
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
     assert!(scene.pressed.shift, "the modifier really is latched");
     let shifted = scene.on_event(key_event(KeyCode::Digit1, true), &mut ctx);
@@ -49,10 +39,7 @@ fn the_number_row_only_selects_squad_members_with_or_without_shift() {
     );
 }
 
-/// 2026-09-23, живой баг «лифт уезжает сам»: клик по платформе БЕЗ модификатора —
-/// приказ идти (`Move`), юза нет. До правки пик платформы давал
-/// `Named { walkable: false }` → менеджер `Use` → подход юза → лифт переключался сам
-/// от приказа «зайти в лифт».
+/// Клик по платформе БЕЗ модификатора — приказ идти (`Move`), юза нет: пик платформы давал `Named { walkable: false }` → менеджер `Use` → подход юза → лифт переключался сам от приказа «зайти в лифт».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
@@ -89,7 +76,7 @@ fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
         !up && !moving,
         "лифт не юзается сам от приказа зайти на платформу"
     );
-    // Тот же гекс с Alt — Use: юз по-прежнему доступен модификатором.
+    // Тот же гекс с Alt — Use: юз доступен модификатором.
     scene.held_keys.alt = true;
     let (manager, kind) = scene.debug_cursor_over_pick(800, 600);
     assert_eq!(manager, CursorManager::Use, "Alt над платформой — Use");
@@ -97,26 +84,11 @@ fn a_plain_click_on_the_platform_orders_a_move_and_does_not_use_the_lift() {
     scene.held_keys.alt = false;
 }
 
-/// **Финальная приёмка фракций-движка (байты `sub_575330`, 2026-09).** Выстрел игрока
-/// в бойца охраны Лора (рядовой подкоманды `syndicate`: label `s_a` → `ai.txt` →
-/// `subteam syndicate`) объявляет врагом ВСЮ фракцию — без единого `alignment()` в
-/// скриптах. Разбор скриншота владельца (оригинал, 22.09) закрыт байтами: лексер
-/// оригинала (`sub_5FBDA0`) действительно держит `/* … */`, 35 обёрнутых файлов КДР
-/// мертвы и в оригинале, `syndicate_under_attack` (`lower.act:86`) не существует ни для
-/// одного движка — строку «Синдикат — Игрок — враги» на скриншоте писал НЕ скрипт, а
-/// движковый писатель `sub_575330`, и его контракт переносится здесь.
-///
-/// Четыре наблюдаемых (после переснятия контракта 2026-09-23,
-/// `docs/audit/recon-faction-relations-model.md`):
-///
-/// 1. **постоянная запись**: пара `syndicate`↔`player` стоит в ЖИВОЙ таблице и в журнале
-///    оверрайдов кампании (переживёт уровни/сейвы) — имя↔имя ветка `sub_575330` пишет тем
-///    же писателем, что акт `alignment()`; рантайм-контейнер `logic_enemy_detector` ПУСТ;
-/// 2. **читатель**: оба направления отвечают Enemy — статикой, без контейнеров;
-/// 3. **ЛЕНТА** содержит «Синдикат — Игрок — враги» (golden из шипнутых таблиц) — строка
-///    от движкового писателя, как у оригинала;
-/// 4. **вся подкоманда**: любой другой солдат той же подкоманды теперь враг player-стороне
-///    ([`Self::is_hostile_to_player`] ≙ `sub_576130`), bar_guard'ы при своём.
+/// Выстрел игрока в бойца охраны Лора (рядовой подкоманды `syndicate`: label `s_a` → `ai.txt` → `subteam syndicate`) объявляет врагом ВСЮ фракцию — без единого `alignment()` в скриптах. Строку «Синдикат — Игрок — враги» на скриншоте оригинала писал не скрипт, а движковый писатель `sub_575330`: лексер оригинала (`sub_5FBDA0`) держит `/* … */`, 35 обёрнутых файлов КДР мертвы и в оригинале, `syndicate_under_attack` (`lower.act:86`) не существует ни для одного движка. Контракт `sub_575330` переносится здесь; четыре наблюдаемых:
+/// 1. постоянная запись: пара `syndicate`↔`player` стоит в ЖИВОЙ таблице и в журнале оверрайдов кампании (переживёт уровни и сейвы) — имя↔имя ветка `sub_575330` пишет тем же писателем, что акт `alignment()`; рантайм-контейнер `logic_enemy_detector` ПУСТ;
+/// 2. читатель: оба направления отвечают Enemy статикой, без контейнеров;
+/// 3. ЛЕНТА содержит «Синдикат — Игрок — враги» (golden из шипнутых таблиц) — строку движкового писателя;
+/// 4. вся подкоманда: любой другой солдат той же подкоманды теперь враг player-стороне ([`Self::is_hostile_to_player`] ≙ `sub_576130`), bar_guard'ы при своём.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
@@ -146,8 +118,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
     scene.debug_kill_body(guard, Some(killer));
     kdr112_run_frames(&mut scene, 12);
 
-    // 1) ПОСТОЯННАЯ запись: оверрайд кампании + живая таблица; рантайм-контейнер ПУСТ —
-    //    вражда имя↔имя живёт в статике, как у акта alignment().
+    // 1) ПОСТОЯННАЯ запись: оверрайд кампании + живая таблица; рантайм-контейнер ПУСТ — вражда имя↔имя живёт в статике, как у акта alignment().
     assert!(
         kdr112_overrides().contains(&(
             "syndicate".to_owned(),
@@ -172,7 +143,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
         alignment::Relation::Enemy,
         "писателя звали дважды: обратное направление тоже"
     );
-    // 3) ЛЕНТА: строка от движкового писателя — приёмка владельца дословно.
+    // 3) ЛЕНТА: строка движкового писателя — приёмка владельца дословно.
     let expected = crate::logic::str_res::format2(
         &kdr112_golden_word("lgc_enemies"),
         &kdr112_golden_name("syndicate"),
@@ -193,7 +164,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
         alignment::Relation::Neutral,
         "bar_guard выстрелом в солдата не тронут"
     );
-    // Повторное убийство той же фракции — гейт фактической смены: строки не добавляет.
+    // Повторное убийство той же фракции: гейт фактической смены, строки не добавляет.
     scene.debug_kill_body(another_guard, Some(killer));
     kdr112_run_frames(&mut scene, 12);
     let lines: Vec<&String> = kdr112_relation_lines(&scene.debug_messages()[before..])
@@ -207,14 +178,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
     );
 }
 
-/// **Проверка 3, первая половина. Тело, из глаз которого смотрит камера, курсор не
-/// ловит.** ≙ предикат ④ `sub_546BC0` → `sub_445B70` при взведённом бите `0x20` маски `103`.
-///
-/// ⛔ **КРАСНЕЕТ на реализации без предиката** — то есть на той, что была до `R6`: порт знал
-/// `sub_445B70` (он уже прячет это тело от рисования), но к трассировке его не применял.
-///
-/// Вход настоящий: кнопка «глаза» ([`GameScene::debug_toggle_person_camera`] ≙
-/// `sub_56DEE0` case 4) на выделенном бойце, потом движение мыши событием.
+/// Тело, из глаз которого смотрит камера, курсор не ловит: ≙ предикат ④ `sub_546BC0` → `sub_445B70` при взведённом бите `0x20` маски `103`. Порт знал `sub_445B70` (он уже прячет это тело от рисования), но к трассировке не применял. Вход настоящий: кнопка «глаза» ([`GameScene::debug_toggle_person_camera`] ≙ `sub_56DEE0` case 4) на выделенном бойце, потом движение мыши событием.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_body_the_camera_looks_out_of_drops_out_of_the_cursor_ray() {
@@ -245,8 +209,7 @@ fn the_body_the_camera_looks_out_of_drops_out_of_the_cursor_ray() {
     );
 }
 
-/// Ядро тумана: враждебное тело, которое отряд ни разу не видел, НЕ попадает в кадр —
-/// [`GameScene::fog_hidden_characters`] отдаёт его РИСУЕМЫЙ индекс; своё тело не скрыто никогда.
+/// Ядро тумана: враждебное тело, которое отряд ни разу не видел, НЕ попадает в кадр — [`GameScene::fog_hidden_characters`] отдаёт его РИСУЕМЫЙ индекс; своё тело не скрыто никогда.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
@@ -257,9 +220,7 @@ fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
     assert!(scene.debug_select_by_hex(anchor));
     scene.debug_observe_squad_sight();
 
-    // Материал для тумана обязан быть: хоть один враждебный, которого отряд сейчас не видит.
-    // Все враги на виду — превращаем нейтрала во врага таблицей отношений (тот же
-    // `EnemyDetector`, что читает `is_hostile_to_player`).
+    // Материал для тумана обязан быть: хоть один враждебный, которого отряд сейчас не видит. Все враги на виду — нейтрала превращаем во врага таблицей отношений (тот же `EnemyDetector`, что читает `is_hostile_to_player`).
     let fog_target = hostiles_of(&scene)
         .into_iter()
         .find(|index| unseen_by_squad(&scene, *index))
@@ -309,13 +270,10 @@ fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
     if let Some(drawn) = scene.drawn_body(anchor_body) {
         assert!(!hidden.contains(&drawn));
     }
-    // Память пуста ДО первого прохода зрения — на свежей сцене (не после observe выше)
-    // проверять нечего: observe уже прошёл. Проверяем обратное направление ниже.
+    // Память пуста ДО первого прохода зрения только на свежей сцене; здесь observe уже прошёл, обратное направление проверяется ниже.
 }
 
-/// Память тумана: «увиденный однажды рисуется и дальше». Увидели (кадр зрения) — скрытие
-/// снято; уведали за стену — НЕ вернулось. Та же память `ever_seen_hostiles`, что держит
-/// значки KDR-94 («потеря видимости значок НЕ снимает»).
+/// Память тумана: «увиденный однажды рисуется и дальше». Увидели (кадр зрения) — скрытие снято; ушёл за стену — НЕ вернулось. Та же память `ever_seen_hostiles`, что держит значки («потеря видимости значок НЕ снимает»).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
@@ -350,7 +308,7 @@ fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
     let home_hex = scene.body(target).hex;
     assert!(scene.fog_hides_body(target), "старт: в тумане");
 
-    // Подошёл вплотную — кадр зрения его увидел, скрытие снято.
+    // Подошёл вплотную: кадр зрения его увидел, скрытие снято.
     let anchor_body = scene
         .bodies()
         .find(|(_, placement)| placement.hex == anchor)
@@ -367,7 +325,7 @@ fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
         "увиденный хотя бы раз больше не в тумане"
     );
 
-    // Ушёл домой за стены — память держит, туман НЕ вернулся.
+    // Ушёл домой за стены: память держит, туман не вернулся.
     assert!(scene.debug_teleport_body(target, home_hex));
     scene.debug_observe_squad_sight();
     if unseen_by_squad(&scene, target) {
@@ -383,15 +341,7 @@ fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
     }
 }
 
-/// Shift+клик по земле — поворот выделенного НА МЕСТЕ к точке курсора.
-///
-/// Оригинал: клик `sub_5691D0` наполняет `EntityRotateManager`, машина состояний
-/// `sub_56AE20` -> `sub_568800`: `sub_5ADFC0(сущность, atan2(dx,-dy), цена
-/// `sub_527760`, 0x8187)` — бит 0 слова = списание МП. Курсор выбирается Shift'ом
-/// и ничем иным (`sub_56DCB0`).
-///
-/// Тест идёт событийным путём: Shift через `on_event`, менеджер — кадровая цепочка
-/// ([`Self::debug_cursor_over_pick`]), клик — `on_event` левой кнопки.
+/// Shift+клик по земле — поворот выделенного НА МЕСТЕ к точке курсора. Оригинал: клик `sub_5691D0` наполняет `EntityRotateManager`, машина состояний `sub_56AE20` → `sub_568800`: `sub_5ADFC0(сущность, atan2(dx,-dy), цена `sub_527760`, 0x8187)` — бит 0 слова = списание МП. Курсор выбирается Shift'ом и ничем иным (`sub_56DCB0`). Тест событийный: Shift через `on_event`, менеджер — кадровая цепочка ([`Self::debug_cursor_over_pick`]), клик — левая кнопка.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shift_click_turns_the_selected_body_toward_the_point() {
@@ -456,28 +406,8 @@ fn a_shift_click_turns_the_selected_body_toward_the_point() {
     );
 }
 
-/// **`R4a2`: `disappear(X)` уносит тело ПО-НАСТОЯЩЕМУ** — на настоящей карте, глаголом,
-/// а не правкой поля.
-///
-/// `[ПСК 0x51F590]` у движка удаление из реестра ЕСТЬ уничтожение объекта: слот обнуляется
-/// (`[ДИЗ 0x51F5C2]`) и следом идёт удаляющий деструктор (`[ДИЗ 0x51F5CD: call [eax]]`);
-/// отдельного «отцепить, но оставить жить» там нет
-/// До `R4a2` порт тело помечал, и
-/// пометка с реестром расходилась.
-///
-/// Гейты проверяются те же, что и до задачи — дефект, который порт повторяет чаще всего, это
-/// «предикат верный, а один вызывающий его не спрашивает»: клетка освобождается, тело
-/// перестаёт выбираться, уходит из списка своей стороны и перестаёт держать кольцо хода.
-///
-/// ⚠️ Смертью это НЕ является: [`GameScene::is_dead`] по прежнему номеру обязан отвечать
-/// `false`, иначе `disappear` записал бы игроку убийства, которых не было
-/// `R4a2b`: «не смерть»
-/// проверяется здесь ТРЕМЯ следствиями, а не одним предикатом — ни трупа, ни выпавших вещей,
-/// ни записи об убийстве. Пока тело лежало в хранилище помеченным, «трупа нет» держалось
-/// строкой про поле `corpse`; тела больше нет вовсе, и держать это стало нечем, — а следствия
-/// у трупа и вещей наблюдаемые: труп ОСТАЛСЯ БЫ нарисован (`sub_582180` переводит узел показа
-/// в состояние 3, а не снимает его — `docs/audit/2026-08-23-registry-04-death.md` §2.2), а
-/// вещи легли бы на землю, в общий склад ([`GameScene::debug_world_drops`], `sub_53DD60`).
+/// `disappear(X)` уносит тело ПО-НАСТОЯЩЕМУ — на настоящей карте, глаголом, а не правкой поля. `[ПСК 0x51F590]`: удаление из реестра у движка и есть уничтожение объекта — слот обнуляется (`[ДИЗ 0x51F5C2]`), следом удаляющий деструктор (`[ДИЗ 0x51F5CD: call [eax]]`); «отцепить, но оставить жить» нет. Проверяются гейты («предикат верный, а один вызывающий его не спрашивает»): клетка освобождается, тело не выбирается, уходит из списка своей стороны и не держит кольцо хода.
+/// ⚠️ Смертью это НЕ является: [`GameScene::is_dead`] по прежнему номеру отвечает `false`, иначе `disappear` записал бы игроку убийства, которых не было. «Не смерть» проверяется ТРЕМЯ следствиями: ни трупа, ни выпавших вещей, ни записи об убийстве. Труп ОСТАЛСЯ БЫ нарисован (`sub_582180` переводит узел показа в состояние 3, а не снимает), а вещи легли бы в общий склад на земле ([`GameScene::debug_world_drops`], `sub_53DD60`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_disappeared_body_is_really_gone_and_was_never_dead() {
@@ -500,8 +430,7 @@ fn a_disappeared_body_is_really_gone_and_was_never_dead() {
     assert_eq!(scene.occupancy_by_hex()[hex], Some(victim as u32));
     assert!(scene.side_bodies(side.code() as i32).contains(&victim));
 
-    // Сколько ФИГУР унесёт глагол: у оригинала `sub_5C6960` снимает узел со сцены
-    // (`sub_5164E0` → `sub_546430`) вплотную перед удалением записи.
+    // Сколько ФИГУР унесёт глагол: `sub_5C6960` снимает узел со сцены (`sub_5164E0` → `sub_546430`) вплотную перед удалением записи.
     let drawn_before = scene.prepared().characters.len();
     let drawn_doomed = scene
         .bodies()
@@ -509,7 +438,7 @@ fn a_disappeared_body_is_really_gone_and_was_never_dead() {
         .filter_map(|(number, _)| scene.drawn_body(number))
         .count();
     assert!(drawn_doomed > 0, "жертва обязана рисоваться");
-    // ...и обязана что-то нести, иначе проверка «вещей не осталось» мерила бы пустоту.
+    // Унести должно что-то: иначе проверка «вещей не осталось» мерила бы пустоту.
     let carried_doomed: usize = scene
         .bodies()
         .filter(|(_, placement)| placement.sys_name == sys_name)
@@ -524,33 +453,25 @@ fn a_disappeared_body_is_really_gone_and_was_never_dead() {
         "унесённые тела не несут ни одной вещи: проверка про выпавшие вещи была бы вакуумной"
     );
 
-    // Настоящий глагол, а не правка поля: `PoL::DisappearAct` (`0x633460`) зовёт
-    // `sub_5C6960` на КАЖДОЕ тело с этим именем.
+    // Настоящий глагол, а не правка поля: `PoL::DisappearAct` (`0x633460`) зовёт `sub_5C6960` на КАЖДОЕ тело с этим именем.
     let taken = scene.disappear(&sys_name);
     assert!(taken >= 1, "глагол обязан унести хотя бы жертву");
 
-    // ⛔ Фигуры сняты, и это же есть «трупа не осталось». Красных реализаций здесь две: та,
-    // что снимает узел ПОСЛЕ удаления записи (рисуемый индекс лежит внутри записи, спросить
-    // его будет уже не у кого), и та, что повела бы `disappear` дорогой смерти — там узел со
-    // сцены НЕ снимают, а переводят в состояние 3, и фигура остаётся лежать трупом
-    // (`[ДИЗ 0x5823B0..0x5823B7]`, `docs/audit/2026-08-23-registry-04-death.md` §2.2).
+    // Фигуры сняты — это и есть «трупа не осталось». Красных реализаций две: снимающая узел ПОСЛЕ удаления записи (рисуемый индекс лежит внутри записи, спросить уже не у кого) и ведущая `disappear` дорогой смерти — там узел НЕ снимают, а переводят в состояние 3, фигура лежит трупом (`[ДИЗ 0x5823B0..0x5823B7]`).
     assert_eq!(
         scene.prepared().characters.len(),
         drawn_before - drawn_doomed,
         "фигуры унесённых тел остались в кадре: либо узел снимается после удаления записи, \
              либо глагол пошёл дорогой смерти и оставил труп"
     );
-    // ⛔ ...и вещей тоже не осталось. У смерти инвентарь перекладывается в общий склад вещей
-    // на земле (`sub_53DD60`), а исчезновение не роняет ничего: тело уходит вместе со всем,
-    // что несло. Красная реализация — та, что зовёт на этом пути `retire_dead_body`.
+    // Вещей тоже не осталось: при смерти инвентарь переходит в общий склад на земле (`sub_53DD60`), а исчезновение не роняет ничего — тело уходит со всем, что несло. Красная реализация зовёт тут `retire_dead_body`.
     assert_eq!(
         scene.debug_world_drops().len(),
         drops_before,
         "исчезновение уронило вещи на землю: это дорога смерти, а не исчезновения"
     );
 
-    // ⛔ Тела нет вовсе — ни по номеру, ни в реестре. Реализация, которая тело только
-    // помечает, здесь красная на первой же строке.
+    // Тела нет вовсе — ни по номеру, ни в реестре; реализация, лишь помечающая тело, краснеет на первой же строке.
     assert!(
         scene.try_body(victim).is_none(),
         "тело #{victim} достаётся по прежнему номеру: исчезновение его только пометило"
@@ -581,9 +502,7 @@ fn a_disappeared_body_is_really_gone_and_was_never_dead() {
     assert!(!scene.try_select(victim), "and it must not be selectable");
 }
 
-/// Review fix #4: [`GameScene::occupancy_by_hex`] must mark every non-trader placement's
-/// OWN hex with its OWN entity number -- the exact `occupant` data
-/// [`PassField::compute`]/[`PassField::border`] consume (task brief requirement 6).
+/// [`GameScene::occupancy_by_hex`] помечает гекс КАЖДОГО не-торговца его номером сущности — те самые данные `occupant`, что потребляют [`PassField::compute`]/[`PassField::border`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
@@ -610,20 +529,11 @@ fn occupancy_by_hex_marks_each_non_trader_placement_at_its_own_hex() {
             placement.sys_name
         );
     }
-    // Not a hard requirement (a level could ship none), but h_house is known to -- if this
-    // ever stops holding the trader-exclusion half of this test silently stops exercising
-    // anything.
+    // Не жёсткое требование (уровень мог бы не нести торговцев), но h_house несёт: перестанет — исключение торговцев молча перестанет проверяться.
     let _ = checked_a_trader;
 }
 
-/// M10: a vehicle blocks its whole footprint, not just the cell it stands on --
-/// [`crate::logic::people::TechSize::occupied_rings`] rings of it (`sub_55B580`). `prison`
-/// seats a `large` `armored_vechicle` (phase `0.1.2`) beside single-cell bodies, so this
-/// exercises both the ringed and the single-cell case against real data.
-///
-/// It used to read `h_house`, whose two `large` `armored_vechicle`s sit on an EMPTY-phase row:
-/// those belong to `spawnz(armored_vechicle)` in `first_scene_act` and a level load never seats
-/// them (`load_population`'s own doc), so at phase 0 that map holds nothing but `tiny` drones.
+/// Машина блокирует весь свой след, а не одну клетку: [`crate::logic::people::TechSize::occupied_rings`] колец (`sub_55B580`). `prison` сажает `large` `armored_vechicle` (фаза `0.1.2`) рядом с одноклеточными телами — проверяются оба случая на настоящих данных. `h_house` не годится: её две `large` `armored_vechicle` стоят на строке с пустой фазой, их ставит `spawnz(armored_vechicle)` в `first_scene_act` (`load_population`), на фазе 0 там одни `tiny` дроны.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
@@ -652,10 +562,7 @@ fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
     );
 }
 
-/// Review fix #4: `Tab` selects the first squad member from nothing, and a single-member
-/// squad's cycle wraps straight back to itself (h_house's own squad is exactly one body,
-/// `tests/logic_squad.rs`'s own corpus fact) -- [`multi_member_squads_key_n_cycle_wraps_after_the_last_one`]
-/// below repeats this on a level with more than one member.
+/// `Tab` выбирает первого бойца отряда из пустоты, цикл одночленного отряда замыкается на себя (отряд h_house — ровно одно тело, `tests/logic_squad.rs`); [`multi_member_squads_key_n_cycle_wraps_after_the_last_one`] повторяет это на уровне с несколькими.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
@@ -667,9 +574,7 @@ fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itsel
         text: &text,
         present: None,
     };
-    // `PLAN.md` F1: the level already enters with the first squad member up, so `N` is
-    // exercised from the state the game is really in. Cleared here on purpose, because what
-    // this test is about is `N`'s own "nothing selected -> first slot" branch.
+    // Уровень входится с первым бойцом выделенным, поэтому `N` проверяется из реального состояния; здесь выделение снято намеренно: тест про ветку `N` «ничего не выбрано → первый слот».
     scene.deselect();
     assert_eq!(scene.selected(), None);
     scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
@@ -686,12 +591,7 @@ fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itsel
     );
 }
 
-/// (G3), красная проба на настоящей сцене: busy — ПЕР-ТЕЛЬНЫЙ.
-/// У тела walker играет активность (доворот — `RotateActivity` в ЕГО слоте `+0x10`),
-/// тело other той же стороны слота не имеет: `sense(other).previous_action_busy`
-/// обязан быть `false`. Прежний глобальный ответ (`activity_in_flight()`) морозил
-/// узел other из-за активности walker — «одна идущая активность замораживает решения
-/// всей стороны», чего у движка нет (`sub_5B8750` читает узел, а не мир).
+/// busy ПЕР-ТЕЛЬНЫЙ: у тела walker играет активность (доворот — `RotateActivity` в ЕГО слоте `+0x10`), у other той же стороны слота нет, и `sense(other).previous_action_busy` обязан быть `false`. Глобальный ответ (`activity_in_flight()`) морозил other из-за активности walker — «одна идущая активность замораживает решения всей стороны», чего у движка нет (`sub_5B8750` читает узел, а не мир).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_walking_body_freezes_only_its_own_node() {
@@ -723,12 +623,7 @@ fn a_walking_body_freezes_only_its_own_node() {
     );
 }
 
-/// ≙ шаг 2 `sub_5B9540` (`0x5B963D..0x5B9714`): правило «сквозь кого МОЖНО
-/// стрелять». Сторона стрелка `4` (отряд игрока) — тела на линии не проверяются ВООБЩЕ
-/// (`[ДИЗ 0x5B9642 cmp eax,4; 0x5B9645 je]` — прыжок мимо луча); любой другой стрелок —
-/// широкий луч `sub_51FFD0` по телам: никого не задел или задетый ВРАЖДЕБЕН стрелку
-/// (`sub_5767A0`) — можно; задетый не враждебен — нельзя. Тела стоят высоко над землёй
-/// (`z + 50`), чтобы мерить только правило, а не геометрию уровня.
+/// ≙ шаг 2 `sub_5B9540` (`0x5B963D..0x5B9714`): «сквозь кого МОЖНО стрелять». Сторона стрелка `4` (отряд игрока) — тела на линии не проверяются ВООБЩЕ (`[ДИЗ 0x5B9642 cmp eax,4; 0x5B9645 je]` — прыжок мимо луча); любой другой стрелок — широкий луч `sub_51FFD0` по телам: никого не задел или задетый ВРАЖДЕБЕН стрелку (`sub_5767A0`) — можно, задетый не враждебен — нельзя. Тела стоят высоко над землёй (`z + 50`), чтобы мерить правило, а не геометрию уровня.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_shot_passes_through_bodies_on_the_line() {
@@ -741,9 +636,7 @@ fn a_player_shot_passes_through_bodies_on_the_line() {
         })
         .map(|(number, _)| number)
         .expect("h_house places a player body with people.txt stats");
-    // Второго бойца отряда на h_house нет — «своим» становится гражданский (замена команды,
-    // тот же приём, что `entities.set_team` в соседних тестах, но по строке `team`, которую
-    // читает `hostile_between`).
+    // Второго бойца отряда на h_house нет — «своим» становится гражданский (замена команды, как `entities.set_team` в соседних тестах, но по строке `team`, которую читает `hostile_between`).
     let blocker = scene
         .bodies()
         .find(|&(number, placement)| {
@@ -772,19 +665,12 @@ fn a_player_shot_passes_through_bodies_on_the_line() {
     );
 }
 
-/// Кольцо оранжевых огоньков под выделенным бойцом: владелец увидел его в оригинале, в порте
-/// не было вовсе.
-///
-/// Числа тут не выдуманы — это `small_selection` из `3DEffects.txt`: два слоя,
-/// `selection_1` (12 точек по 0.007) и `selection` (6 точек по 0.012), оба радиусом 0.5.
-/// Тест ходит по НАСТОЯЩЕЙ таблице настоящего уровня, поэтому он же ловит и переименование
-/// материала, и потерю строки из шипнутых данных.
+/// Кольцо оранжевых огоньков под выделенным бойцом (в оригинале есть, у порта не было): числа — `small_selection` из `3DEffects.txt`, два слоя `selection_1` (12 точек по 0.007) и `selection` (6 точек по 0.012), оба радиусом 0.5. Тест ходит по НАСТОЯЩЕЙ таблице настоящего уровня и ловит переименование материала и потерю строки из шипнутых данных.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
     let mut scene = real_h_house();
-    // ⚠️ Уровень входится с УЖЕ выделенным первым бойцом (`select_on_level_entry` ≙
-    // `sub_56EA70`), поэтому «пусто» проверяется явным снятием, а не на свежей сцене.
+    // Уровень входится с УЖЕ выделенным первым бойцом (`select_on_level_entry` ≙ `sub_56EA70`), поэтому «пусто» проверяется явным снятием.
     scene.selected = None;
     assert!(
         scene.selection_ring_sprites().is_empty(),
@@ -818,7 +704,7 @@ fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
         "PartNum=6 у крупного"
     );
 
-    // Кольцо стоит ВОКРУГ тела, радиусом 0.5 в плане, и приподнято на 0.5 над его точкой.
+    // Кольцо стоит ВОКРУГ тела радиусом 0.5 в плане и приподнято на 0.5 над его точкой.
     let origin = scene.body(body).position;
     for (material, sprites) in &groups {
         for sprite in sprites {
@@ -848,21 +734,7 @@ fn the_selected_body_wears_a_ring_of_lights_and_a_deselected_one_does_not() {
     assert!(scene.selection_ring_sprites().is_empty());
 }
 
-/// ⛔ **ГЕЙТ ИСТОЧНИКА ДЕЛЬТЫ.** Жалоба живого прогона: орбита правой кнопкой ощущается
-/// медленнее оригинала и «с инерцией».
-///
-/// Причин было две, и ни одна не в формуле — та проверена соседним тестом и верна:
-///
-/// 1. **множителя чувствительности не было вовсе.** `system.input.sensitivity` жил в реестре и
-///    не читался логикой ввода ни разу; в оригинале он сидит в устройстве
-///    ([ДИЗ] `0x4AD1AA`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`), дефолт `1.7`
-///    ([ДИЗ] `sub_4908A0`) ⇒ порт крутил ровно в `1.7` раза медленнее;
-/// 2. **дельта бралась как разность двух позиций ОС-курсора** — величина, уже прошедшая кривую
-///    ускорения указателя. Оригинал её не видит по построению: он читает относительные
-///    счётчики DirectInput.
-///
-/// Полный гейт `--lib` прошёл эту правку зелёным до последнего теста — источник дельты не был
-/// покрыт ничем, ровно как кнопка настроек часом раньше. Поэтому тест ходит СОБЫТИЯМИ.
+/// ГЕЙТ ИСТОЧНИКА ДЕЛЬТЫ: орбита правой кнопкой не должна ощущаться медленнее оригинала и «с инерцией». Причины были не в формуле (её проверяет соседний тест): (1) множителя чувствительности не было вовсе — `system.input.sensitivity` жил в реестре и логикой ввода не читался, а у оригинала он сидит в устройстве ([ДИЗ] `0x4AD1AA`: `movss xmm3,[edi+0xC]`; `mulss xmm1,xmm3`), дефолт `1.7` ([ДИЗ] `sub_4908A0`) — порт крутил в `1.7` раза медленнее; (2) дельта бралась как разность двух позиций ОС-курсора, уже прошедшая кривую ускорения указателя, а оригинал читает относительные счётчики DirectInput. Источник дельты ничем не был покрыт, поэтому тест ходит СОБЫТИЯМИ.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
@@ -885,8 +757,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         scene.cursor_delta
     );
 
-    // Два: позиция ОС-курсора камеру НЕ двигает -- иначе движение зачлось бы дважды, и
-    // вдобавок через кривую ускорения ОС.
+    // Два: позиция ОС-курсора камеру НЕ двигает — иначе движение зачлось бы дважды и ещё через кривую ускорения ОС.
     let before = scene.cursor_delta;
     scene.on_event(
         UiEvent::CursorPosition {
@@ -905,12 +776,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         "⛔ CursorPosition обязан двигать пикинг и краевой скролл, но не камеру"
     );
 
-    // ⛔ Три: ПОЗИЦИЯ курсора обязана следовать за мышью и ВО ВРЕМЯ вращения. Оригинал свой
-    // курсор на это время замораживает (`CMouse[0x64]`, [ДИЗ] `0x402E4A`), и порт это повторил —
-    // после чего живой прогон 2026-08-15 не смог ходить вовсе: игрок вращал камеру, отпускал
-    // кнопку и кликал по гексу, не двинув мышь, а пикинг всё ещё указывал в ДОорбитную точку
-    // экрана, которая после поворота камеры попадала в собственное тело игрока. Заморозка
-    // возможна только вместе с собственным курсором порта; до тех пор — расхождение.
+    // Три: ПОЗИЦИЯ курсора обязана следовать за мышью и ВО ВРЕМЯ вращения. Оригинал свой курсор на это время замораживает (`CMouse[0x64]`, [ДИЗ] `0x402E4A`); порт, повторивший заморозку, не мог ходить: игрок вращал камеру, отпускал кнопку и кликал по гексу, не двинув мышь, а пикинг указывал в ДОорбитную точку экрана, попадавшую после поворота в собственное тело игрока. Заморозка возможна только вместе с собственным курсором порта.
     scene.held_mouse_buttons = (false, true, false);
     scene.on_event(
         UiEvent::CursorPosition {
@@ -927,7 +793,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
         scene.cursor_pick_dirty,
         "и пикинг обязан перечитаться -- иначе клик уходит в старую точку"
     );
-    // ...и движение устройства при этом продолжает копиться отдельно от позиции.
+    // Движение устройства продолжает копиться отдельно от позиции.
     scene.on_event(
         UiEvent::RelativeMouseMotion { delta: (10.0, 0.0) },
         &mut ctx,
@@ -938,11 +804,7 @@ fn the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity() {
     );
 }
 
-/// [`GameScene::visible_bodies`]/[`GameScene::spectator_of`] wiring: a real squad body's own
-/// `people.txt` sight stats resolve into a real [`vision::Spectator`], and the query itself
-/// runs end to end (no panic, a real answer) against the level's own [`SealedGrid`] -- the
-/// scene-level plumbing `logic::vision`'s own unit tests cannot see at all (they never touch a
-/// real [`GameScene`]/[`PopulationPlacement`]).
+/// Проводка [`GameScene::visible_bodies`]/[`GameScene::spectator_of`]: статы зрения из `people.txt` настоящего бойца отряда превращаются в [`vision::Spectator`], запрос идёт до конца (без паники, настоящий ответ) на [`SealedGrid`] уровня — сцено-уровневая обвязка, которую юнит-тесты `logic::vision` не видят (они не трогают [`GameScene`]/[`PopulationPlacement`]).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn visible_bodies_resolves_for_a_real_squad_member() {
@@ -963,7 +825,7 @@ fn visible_bodies_resolves_for_a_real_squad_member() {
     );
 }
 
-/// KI-общий: обход выдаёт записи группы по имени, перепроверяя байт стороны.
+/// Обход выдаёт записи группы по имени, перепроверяя байт стороны.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
@@ -982,8 +844,7 @@ fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
             "в обход попала сторона, которой маска 0x0A не владеет"
         );
     }
-    // (мутация б): пустая подкоманда -- «объекта нет», она не совпадает НИ С КАКИМ именем,
-    // включая пустое. У оригинала это `ctx == 0`, и имя контекста пустым не бывает.
+    // Мутация б: пустая подкоманда — «объекта нет», с каким бы то ни было именем (пустым тоже) не совпадает. У оригинала это `ctx == 0`, имя контекста пустым не бывает.
     assert!(
         scene.bodies().any(|(_, placement)| {
             matches!(
@@ -999,9 +860,7 @@ fn the_subteam_walk_selects_exact_side_bytes_of_the_named_group_only() {
     );
 }
 
-/// (мутация г): точное равенство байта, а не только маска. Комбинированный байт `2|8`
-/// проходит маску `0x0A`, но не равенство; унаследованная при посадке сторона живёт в СЛОВЕ
-/// записи (строка `team` её не отражает, `board_carrier`'s own doc) -- и обход читает слово.
+/// Мутация г: точное равенство байта, а не только маска. Комбинированный байт `2|8` проходит маску `0x0A`, но не равенство; унаследованная при посадке сторона живёт в СЛОВЕ записи (строка `team` её не отражает, см. `board_carrier`), и обход читает слово.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
@@ -1012,21 +871,19 @@ fn the_subteam_walk_rechecks_the_side_byte_not_just_the_mask() {
         .entry(seed)
         .map(|entry| entry.word().team())
         .expect("запись с подкомандой живёт в реестре");
-    // Комбинированный байт: маска пропускает, перепроверка -- нет.
+    // Комбинированный байт: маска пропускает, перепроверка нет.
     scene.entities.set_team(seed, 0x0A);
     assert!(
         !scene.subteam_walk(&name).contains(&seed),
         "байт 0x0A прошёл обход: перепроверки «ровно 2 или ровно 8» нет"
     );
-    // Ровно CIVILIAN -- возвращается, ЧЕМ БЫ ни была строка team: проверка читает слово.
+    // Ровно CIVILIAN возвращается, какой бы ни была строка team: проверка читает слово.
     scene.entities.set_team(seed, registry::TEAM_CIVILIAN);
     assert!(scene.subteam_walk(&name).contains(&seed));
     scene.entities.set_team(seed, original);
 }
 
-/// KI-2: `sub_5B4AC0` -- «моя команда засекла врага». Один член группы видит врага -- группа
-/// отвечает; тело БЕЗ собственной цели получает цель группы (ветка `Fixed` компаратора,
-/// `LeafNode::comparator_kind(false)`), тело со своей -- свою (ветка `Assault`).
+/// `sub_5B4AC0` — «моя команда засекла врага»: один член группы видит врага — группа отвечает; тело БЕЗ своей цели получает цель группы (ветка `Fixed` компаратора, `LeafNode::comparator_kind(false)`), тело со своей — свою (ветка `Assault`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_group_answers_when_one_member_spots_the_enemy() {
@@ -1047,10 +904,7 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
         &mut ignore_load_progress,
     )
     .expect("police_dept must load as an arrival destination");
-    // Видимость строим сами: на свежей загрузке просветов к высадке может не быть ни у
-    // кого (стрельба `an_enemy_turn_shoots_the_player` начинается после подхода). Ставим
-    // тело игрока вплотную к врагу -- юнит в сторону, глубоко внутри внутреннего радиуса
-    // обзора, где конус и стены не спрашиваются.
+    // Видимость строим сами: на свежей загрузке просветов к высадке может не быть ни у кого (стрельба `an_enemy_turn_shoots_the_player` начинается после подхода). Тело игрока ставим вплотную к врагу — юнит в сторону, глубоко внутри внутреннего радиуса обзора, где конус и стены не спрашиваются.
     let (spotter, name) = scene
         .bodies()
         .find(|(_, placement)| {
@@ -1080,7 +934,7 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
         "группа {name} не доложила цель, которую видит её член {spotter}"
     );
 
-    // Тело той же группы без собственной цели получает ЦЕЛЬ ГРУППЫ -- и это ветка `Fixed`.
+    // Тело той же группы без своей цели получает ЦЕЛЬ ГРУППЫ — ветка `Fixed`.
     let fed = scene
         .bodies()
         .find(|(number, placement)| {
@@ -1100,21 +954,19 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
         group.first().copied(),
         "тело получило не первую цель группы (порядок множества)"
     );
-    // ...а видевший сам держит СВОЮ цель -- ветка `Assault`.
+    // Видевший сам держит СВОЮ цель — ветка `Assault`.
     let own = scene.sense(spotter);
     assert!(!own.group_spotted_enemy);
     assert_eq!(own.target, scene.ai_target_for(spotter));
     assert!(own.target.is_some());
 }
 
-/// (мутация д) при том же KI-2: группа, НЕ ВРАЖДЕБНАЯ виденному, ничего не докладывает --
-/// без фильтра `sub_5767A0` («враждебна наблюдателю») обход доложил бы первого же видимого.
+/// Мутация д при том же: группа, НЕ ВРАЖДЕБНАЯ виденному, ничего не докладывает — без фильтра `sub_5767A0` («враждебна наблюдателю») обход доложил бы первого же видимого.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_group_answer_filters_out_everybody_nobody_is_hostile_to() {
     let mut scene = real_h_house();
-    // Два тела, которые ВИДЯТ друг друга, получают ОДНУ (выдуманную для проверки) фракцию,
-    // ни с кем не враждебную: видимость есть, враждебности нет -- группа молчит.
+    // Два тела, которые ВИДЯТ друг друга, получают ОДНУ выдуманную фракцию, ни с кем не враждебную: видимость есть, враждебности нет — группа молчит.
     let pair: [usize; 2] = {
         let mut pair = None;
         for (a, _) in scene.bodies() {
@@ -1143,13 +995,7 @@ fn the_group_answer_filters_out_everybody_nobody_is_hostile_to() {
     );
 }
 
-/// Шаг 1 ≙ `sub_573360` carrier-ветка `[ДИЗ 0x5734E7 -> vtable+28 -> sub_517340]`:
-/// выделен человек, под курсором машина — селектор даёт `Shipment`-менеджер, и тот красит
-/// картинку `CursorKind::Shipment`. Цель — НИЧЬЯ машина (`team none` → side_code 1,
-/// `1 & 0xD != 0`), чтобы в тест не вмешивался `hostile`-вопрос, стоящий в цепи раньше.
-///
-/// ⛔ КРАСНЕЕТ на реализации, где `carrier` у [`cursor_manager::EntityTarget`] снова
-/// литеральный `None`: менеджер ответил бы `Move` (пустая земля) либо `Select`.
+/// ≙ `sub_573360` carrier-ветка `[ДИЗ 0x5734E7 -> vtable+28 -> sub_517340]`: выделен человек, под курсором машина — селектор даёт `Shipment`-менеджер, он красит картинку `CursorKind::Shipment`. Цель — НИЧЬЯ машина (`team none` → side_code 1, `1 & 0xD != 0`), чтобы не вмешивался `hostile`-вопрос, стоящий в цепи раньше. Краснеет, если `carrier` у [`cursor_manager::EntityTarget`] снова литеральный `None`: менеджер ответил бы `Move` (пустая земля) либо `Select`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn hovering_an_unowned_vehicle_with_a_selected_squad_member_offers_the_shipment_cursor() {
@@ -1181,9 +1027,7 @@ fn hovering_an_unowned_vehicle_with_a_selected_squad_member_offers_the_shipment_
     );
 }
 
-/// (пункт 3, вторая половина): сторона выделения — СЛОВО записи. Машина со
-/// строкой `enemy` в расстановке, принявшая сторону отряда словом при посадке, обязана
-/// выделяться кликом — иначе приказ «ехать» ей не построить вовсе.
+/// Сторона выделения — СЛОВО записи: машина со строкой `enemy` в расстановке, принявшая сторону отряда словом при посадке, выделяется кликом — иначе приказ «ехать» ей не построить.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_vehicle_is_selected_by_its_word_side_not_its_spawn_row() {
@@ -1202,12 +1046,7 @@ fn a_vehicle_is_selected_by_its_word_side_not_its_spawn_row() {
     assert_eq!(scene.selected, Some(vehicle));
 }
 
-/// (прогон 09.09 вечер-5: «в оригинале врагов можно было ДАВИТЬ»), волна
-/// «игрок проходит сквозь NPC» (регрессия 81cacdbc): занятость ТЕХНИКИ стороны игрока
-/// ([`GameScene::walker_occupancy`], хвост `sub_55C3F0`) — враждебное тело НЕ занимает
-/// клетку (путь идёт сквозь — «давить»), мирное занимает как прежде. Правило КОРПУСНОЕ:
-/// фикстура — джип с габаритом; пешеходу враждебные клетки блокированы
-/// (`a_pedestrian_player_cannot_path_through_a_hostile_body`).
+/// «В оригинале врагов можно было ДАВИТЬ»: занятость ТЕХНИКИ стороны игрока ([`GameScene::walker_occupancy`], хвост `sub_55C3F0`) — враждебное тело НЕ занимает клетку (путь идёт сквозь — «давить»), мирное занимает как прежде. Правило КОРПУСНОЕ; фикстура — джип с габаритом; пешеходу враждебные клетки блокированы (`a_pedestrian_player_cannot_path_through_a_hostile_body`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn hostile_bodies_do_not_block_a_player_side_vehicle() {
@@ -1231,9 +1070,7 @@ fn hostile_bodies_do_not_block_a_player_side_vehicle() {
         .expect("на карте есть клетка в четырёх шагах от джипа");
     assert!(scene.debug_occupant_of_hex(hex).is_none());
     let moru = a_player_mechanic(&mut scene, hex);
-    // Второе тело — на соседнюю свободную клетку, и метим его враждебным: субкоманда
-    // «police» враждебна игроку по alignment.txt (тест-ловушка пустой subteam не
-    // враждебен никому).
+    // Второе тело — на соседнюю свободную клетку и метим враждебным: субкоманда «police» враждебна игроку по alignment.txt (пустая subteam не враждебна никому).
     let bayker = scene
         .bodies()
         .find(|(number, placement)| {
@@ -1259,17 +1096,14 @@ fn hostile_bodies_do_not_block_a_player_side_vehicle() {
     let occupancy = scene.walker_occupancy(jeep, scene.body(jeep));
     // Мирный мору занимает свою клетку…
     assert_eq!(occupancy[hex], Some(moru as u32));
-    // …враждебный bayker — НЕ занимает: путь ходока-игрока идёт сквозь него.
+    // …враждебный bayker НЕ занимает: путь ходока-игрока идёт сквозь него.
     assert_eq!(
         occupancy[beside], None,
         "враждебное тело обязано освободить клетку ходоку-игроку (хвост sub_55C3F0)"
     );
 }
 
-/// «доехал и встал» (прогон вечер-5: «джип вообще не мог никуда поехать»):
-/// полоса корпуса ([`GameScene::cut_path_at_swept_blockade`] ≙ `sub_55AD30`) режет путь на
-/// первом переходе, чья полоса занята МИРНЫМ телом; враждебное тело полосу не блокирует
-/// (его давят).
+/// «Доехал и встал» (джип вообще не мог никуда поехать): полоса корпуса ([`GameScene::cut_path_at_swept_blockade`] ≙ `sub_55AD30`) режет путь на первом переходе, чья полоса занята МИРНЫМ телом; враждебное тело полосу не блокирует (его давят).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
@@ -1280,8 +1114,7 @@ fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
     scene.entities.set_team(jeep, registry::TEAM_PLAYER_SQUAD);
     let grid = scene.debug_grid().expect("china_town ships a grid").clone();
     let jeep_hex = scene.body(jeep).hex;
-    // Ищем направление с СВОБОДНЫМ первым шагом и СВОБОДНОЙ клеткой полосы — на живой карте
-    // вокруг джипа людно, хардкод клетки не переживает чужие расстановки.
+    // Ищем направление с СВОБОДНЫМ первым шагом и СВОБОДНОЙ клеткой полосы: вокруг джипа на живой карте людно, хардкод клетки не переживёт чужие расстановки.
     let (jx, jy) = grid.coords(jeep_hex).expect("hex джипа валиден");
     let found = (0..6).find_map(|dir| {
         let step1 =
@@ -1312,9 +1145,7 @@ fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
         "мирное тело в полосе обязано остановить машину до перехода"
     );
 
-    // ВРАЖДЕБНОЕ тело там же — полоса чиста, путь цел (его давят): чужое People-тело
-    // (НЕ переведённое в отряд — слово стороны остаётся 2/8 и ключ враждебности это
-    // его субкоманда) с враждебной игроку «police».
+    // ВРАЖДЕБНОЕ тело там же: полоса чиста, путь цел (его давят). Чужое People-тело (НЕ переведённое в отряд — слово стороны остаётся 2/8, ключ враждебности — его субкоманда) с враждебной игроку «police».
     let enemy = scene
         .bodies()
         .find(|(number, placement)| {

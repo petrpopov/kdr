@@ -2,11 +2,7 @@
 
 use super::*;
 
-/// Приёмка владельца: «нельзя заменить одно оружие на другое кликом».
-/// Клик новым оружием по занятым рукам обязан СВАПИТЬ их (`sub_5B1CF0`): у спавна руки
-/// заняты (гриффон), mag31 с курсора встаёт в руки, гриффон едет на курсор. Старый порт вёл
-/// дроп по точке "угол предмета", попадал в чужую группу-слот и отвечал
-/// «не влезает: aui_unsuitable_pack».
+/// Клик новым оружием по занятым рукам СВАПИТ их (`sub_5B1CF0`): mag31 с курсора встаёт в руки, прежнее оружие (гриффон у спавна) едет на курсор.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
@@ -44,7 +40,7 @@ fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
             .position(|group| group.def.name == "S_HANDS")
             .expect("S_HANDS в раскладке")
     };
-    // Клик по ЗАНЯТЫМ рукам (спавн дал бойцу гриффон) -- своп.
+    // Клик по ЗАНЯТЫМ рукам (спавн дал гриффон) — своп.
     let hg = hands_group(&scene);
     assert_eq!(
         scene.inventory_layout().unwrap().groups[hg].items.len(),
@@ -73,12 +69,7 @@ fn clicking_a_weapon_onto_the_occupied_hands_swaps_the_two() {
     );
 }
 
-/// Блок B, самое сильное доказательство, доступное без живого запуска: собрать настоящий
-/// [`UiFrame`] уровня и убедиться, что ПОСЛЕДНИЙ квад кадра — картинка курсора, лежащая левым
-/// верхним углом ровно в позиции мыши.
-///
-/// Снимком `examples/hud` это не проверяется: тот пример мышь не двигает, и курсора в кадре
-/// нет вовсе.
+/// Собранный [`UiFrame`] уровня кончается квадом курсора, левый верхний угол которого лежит ровно в позиции мыши (снимок `examples/hud` мышь не двигает и курсора не видит).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
@@ -96,10 +87,10 @@ fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
         key.starts_with(crate::logic::cursors::PICTURE_PREFIX),
         "the LAST quad must be the cursor, got {key}"
     );
-    // ⛔ Горячая точка не вычитается (`cursor_draw`'s own doc): угол картинки = позиция мыши.
+    // Горячая точка не вычитается (`cursor_draw`): угол картинки = позиция мыши.
     assert_eq!((quad.dst[0], quad.dst[1]), (123, 234));
     assert!(quad.dst[2] > quad.dst[0] && quad.dst[3] > quad.dst[1]);
-    // И картинка ДЕЙСТВИТЕЛЬНО загрузилась -- заглушка промаха была бы 1x1.
+    // Картинка загрузилась: заглушка промаха была бы 1x1.
     let image = &frame.textures[quad.texture].image;
     assert!(
         image.width > 1 && image.height > 1,
@@ -109,11 +100,7 @@ fn the_cursor_picture_is_the_last_quad_of_the_interface_frame() {
     );
 }
 
-/// **Замер владельца: подсветка по `Tab` и цвет по фракции.**
-///
-/// `Tab` УДЕРЖИВАЕТСЯ (`sub_547CC0(1, состояние)`), и пока он держится, `sub_401950` зовёт
-/// слот 21 каждой сущности — подпись над головой цветом своей фракции. Тест ведёт клавишу
-/// событием, как и положено вводу, и проверяет кадр целиком.
+/// `Tab` УДЕРЖИВАЕТСЯ (`sub_547CC0(1, состояние)`); пока он держится, `sub_401950` зовёт слот 21 каждой сущности — подпись над головой цветом своей фракции.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
@@ -142,11 +129,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
         "на первом кадре h_house в кадре обязан быть хотя бы свой боец"
     );
 
-    // ⛔ **Зрения в отборе НЕТ**, и это главное утверждение теста: подписывается всё, что
-    // нарисовано в кадре. п.32 (туман войны) добавил к «нарисовано» ровно одно новое
-    // условие: незамеченный враг САМ не рисуется ([`Self::fog_hides_body`]), и подписи над
-    // ним тоже нет. Ожидаемый список считается здесь заново, независимо от отбора самого
-    // метода: «на карте, не мёртв, с именем, проецируется — и не в тумане».
+    // Зрения в отборе НЕТ: подписывается всё нарисованное в кадре, а незамеченный враг сам не рисуется ([`Self::fog_hides_body`]) и подписи не имеет. Ожидаемый список считается заново, независимо от метода: «на карте, не мёртв, с именем, проецируется, не в тумане».
     let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
     let expected: Vec<String> = scene
         .bodies()
@@ -187,7 +170,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
             "цвет {colour:#08x} не из трёх веток `sub_547EE0`"
         );
     }
-    // Свои -- зелёные, и это ПЕРВАЯ ветка: она побеждает любую таблицу отношений.
+    // Свои — зелёные, первая ветка: побеждает любую таблицу отношений.
     let own_names: Vec<&str> = scene
         .bodies()
         .filter(|(_, placement)| {
@@ -206,7 +189,7 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
         }
     }
 
-    // И подписи ДЕЙСТВИТЕЛЬНО попадают в кадр -- букв стало больше, чем без `Tab`.
+    // Подписи попадают в кадр: букв больше, чем без `Tab`.
     let lit = scene.interface_overlay(800, 600);
     assert!(
         lit.counts().1 > quiet.counts().1,
@@ -215,15 +198,13 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
         quiet.counts()
     );
 
-    // Отпускание гасит всё -- флаг именно удерживаемый, а не переключатель.
+    // Отпускание гасит всё: флаг удерживаемый, не переключатель.
     scene.on_event(key_event(KeyCode::Tab, false), &mut ctx);
     assert!(!scene.pressed.tab);
     assert!(scene.banner_overlays(800, 600).is_empty());
 }
 
-/// Блок B: курсор рисуется и поверх занавеса скрытого движения — тот забирает кадр у мира и
-/// Блок B: курсор рисуется и поверх занавеса скрытого движения — тот забирает кадр у мира и
-/// у HUD, но не у мыши.
+/// Курсор рисуется и поверх занавеса скрытого движения: тот забирает кадр у мира и HUD, но не у мыши.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_survives_the_hidden_movement_curtain() {
@@ -245,19 +226,7 @@ fn the_cursor_survives_the_hidden_movement_curtain() {
         .starts_with(crate::logic::cursors::PICTURE_PREFIX));
 }
 
-/// Портрет невыделенного бойца обязан быть СЕРЫМ.
-///
-/// Замер владельца на живом оригинале: у невыделенного бойца аватарка в стопке отряда
-/// чёрно-белая, у выделенного — цветная. Механизм — [ДИЗ] `sub_4682A0` (развилка `0x4683FB`):
-/// не обесцвечивание на лету, а ДРУГОЙ ФАЙЛ, `X_gray.tga` вместо `X.tga`.
-///
-/// Тест ведёт снятие выделения СОБЫТИЕМ (`Esc`), а не вызовом `Self::deselect`: урок раунда 7 —
-/// дважды подряд полный `--lib` прошёл правку зелёным, потому что покрыта была формула и не
-/// покрыт путь до неё.
-///
-/// ⛔ И отдельно проверяется, что картинка серого состояния ЗАГРУЖЕНА. Без этого правка выбора
-/// состояния дала бы не серый портрет, а пустое место: до раунда 9 `load_portraits` знал два
-/// состояния из трёх.
+/// Портрет невыделенного бойца СЕРЫЙ: [ДИЗ] `sub_4682A0` (развилка `0x4683FB`) берёт не обесцвечивание, а ДРУГОЙ ФАЙЛ, `X_gray.tga` вместо `X.tga`. Снятие выделения идёт событием (`Esc`), а не вызовом `Self::deselect`, и проверяется, что серая картинка ЗАГРУЖЕНА (иначе вместо серого портрета было бы пустое место).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
@@ -300,8 +269,7 @@ fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
              writes state 0 and nothing writes 1 back"
     );
 
-    // The grey picture must actually be in the resources, or the portrait would vanish rather
-    // than desaturate.
+    // Серая картинка должна быть в ресурсах, иначе портрет исчез бы, а не посерел.
     let grey =
         crate::level::hud::portrait_path(&row.sys_name, crate::level::hud::PortraitState::Gray);
     assert!(grey.ends_with("_gray.tga"), "path template check: {grey}");
@@ -311,13 +279,12 @@ fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
     );
 }
 
-/// `sub_4657B0` код 5 → `sub_56E1A0` ветка `0x70DA60` → `sub_550410` (`DescDlg`): НАЖАТАЯ
-/// над `weapon_icon` правая кнопка показывает описание предмета в руке.
+/// `sub_4657B0` код 5 → `sub_56E1A0` ветка `0x70DA60` → `sub_550410` (`DescDlg`): НАЖАТАЯ над `weapon_icon` правая кнопка показывает описание предмета в руке.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
     let mut scene = real_h_house();
-    // Боец с непустыми руками — иначе `weapon_icon` невидим и хит-тест его не отдаёт.
+    // Боец с непустыми руками: иначе `weapon_icon` невидим и хит-тест его не отдаёт.
     let armed = scene
         .hud_state()
         .monitors
@@ -359,9 +326,7 @@ fn a_right_button_pressed_over_the_weapon_icon_opens_the_description_screen() {
     );
 }
 
-/// ⛔ Замок против «додумки»: ПКМ окно реплики НЕ закрывает. Правка аудита §D п.22: доказательств
-/// нет (`sub_477230` — CreditsMenu; у `DialogScreen` слот 37 = `sub_45F6F0`, мышь там только
-/// ЛКМ-дописывание). Закрытие остаётся за `back` и четырьмя клавишами [`crate::logic::say`].
+/// ПКМ окно реплики НЕ закрывает: доказательств нет (`sub_477230` — CreditsMenu; у `DialogScreen` слот 37 = `sub_45F6F0`, мышь там только ЛКМ-дописывание). Закрывают `back` и четыре клавиши [`crate::logic::say`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_right_click_does_not_close_the_say_window() {
@@ -390,13 +355,12 @@ fn a_right_click_does_not_close_the_say_window() {
         scene.say_window_open(),
         "ПКМ окно реплики не закрывает -- в оригинале для этого окна такого читателя нет"
     );
-    // А Esc закрывает — проверка, что замок не сломал само окно.
+    // Esc закрывает: замок не сломал само окно.
     scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(!scene.say_window_open());
 }
 
-/// Подпись и пик: над скрытым нет ни имени (подпись подписывает нарисованное), ни
-/// наведения курсора; увидели — есть оба.
+/// Над скрытым нет ни подписи имени, ни наведения курсора; увидели — есть оба.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
@@ -430,8 +394,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
     let name = scene.body(target).display_name.clone();
     assert!(!name.is_empty(), "у цели обязано быть имя для подписи");
 
-    // Подписи: Tab зажат, тело в тумане — имени нет. Шрифт подписи догружает рендер
-    // (`render`'s own lazy `ensure_font`); тесту он нужен раньше — тем же швом.
+    // Tab зажат, тело в тумане — имени нет. Шрифт подписи рендер догружает лениво (`ensure_font`); тесту нужен раньше.
     scene.ensure_font(crate::level::banners::FONT);
     scene.pressed.tab = true;
     let banners_before: Vec<String> = scene
@@ -444,10 +407,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
         "над скрытым врагом нет подписи"
     );
 
-    // Пик: цель ставится ВПЛОТНУЮ к отряду (туман ещё держит — наблюдения не было), а БОЕЦ
-    // уводится в сторону, чтобы его силуэт не стоял на луче: камера привязана к виду, не к
-    // телу, и не двигается. Оба замера — один и тот же луч в одну и ту же геометрию;
-    // разница между ними ТОЛЬКО туман.
+    // Цель ставится ВПЛОТНУЮ к отряду (туман ещё держит), БОЕЦ уводится в сторону, чтобы силуэт не стоял на луче (камера привязана к виду, не к телу). Два замера идут по одному лучу в ту же геометрию: разница ТОЛЬКО туман.
     let anchor_body = scene
         .bodies()
         .find(|(_, placement)| placement.hex == anchor)
@@ -482,8 +442,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
         "скрытое тело не попадает под курсор"
     );
 
-    // Вернуть бойца (отряд снова видит цель), кадр зрения, и увести бойца тем же телепортом —
-    // геометрия замера восстанавливается точно, меняется только память «уже видели».
+    // Бойца вернуть (отряд снова видит цель), кадр зрения, увести тем же телепортом: геометрия замера прежняя, меняется только память «уже видели».
     assert!(scene.debug_teleport_body(anchor_body, anchor_hex));
     scene.debug_observe_squad_sight();
     assert!(!scene.fog_hides_body(target));
@@ -504,9 +463,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
     );
 }
 
-/// `M` (DIK `0x32`) opens the menu, and a second `M` while it is up does nothing at all —
-/// in the original because `sub_56A420` is not being ticked, here because the overlay swallows
-/// every key but `Esc`.
+/// `M` (DIK `0x32`) открывает меню, второе `M` при открытом меню не делает ничего: в оригинале `sub_56A420` не тикает, у порта оверлей съедает все клавиши, кроме `Esc`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
@@ -519,12 +476,10 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     let opened = scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(matches!(opened, SceneCmd::Redraw));
     assert!(scene.options.is_some(), "`M` opens the in-game menu");
-    // ⛔ NOT an in-game screen: `Options` is not in `IN_GAME_SCREENS`, and the table renderer
-    // must not be asked to draw a sheet over this port's own overlay.
+    // Меню — не внутриигровой экран: `Options` нет в `IN_GAME_SCREENS`, табличный рендерер не должен рисовать лист поверх оверлея порта.
     assert_eq!(scene.screens.current_name(), None);
 
-    // A second `M` is swallowed by the overlay: `SceneCmd::Continue`, and the menu is the same
-    // object (its staged values survive).
+    // Второе `M` съедено оверлеем (`SceneCmd::Continue`), меню то же (выставленные значения целы).
     let again = scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(
         matches!(again, SceneCmd::Continue),
@@ -532,7 +487,7 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     );
     assert!(scene.options.is_some());
 
-    // ...and so is a gameplay key that would otherwise do something loud.
+    // Съедена и игровая клавиша, которая иначе что-то сделала бы.
     let roofs_before = scene.floor_visibility;
     let home = scene.on_event(key_event(KeyCode::Home, true), &mut ctx);
     assert!(matches!(home, SceneCmd::Continue));
@@ -542,14 +497,8 @@ fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     );
 }
 
-/// ≙ `sub_510260` (`0x510260`: `call 0x5c2060; test al,al; jne 0x5c2750` —
-/// непустая очередь актов тикает СКРИПТ вместо кадра логики хода `dword_70F5B0->vt[3]`):
-/// пока сцена кампании играет, кольцо ходов стоит, а после опустошения очереди — снова тикает.
-///
-/// Счётчик ходов с `autoturn` растёт КАЖДЫЙ кадр работающего кольца (вне боя ход игрока
-/// возвращается сам, и каждый возврат — новый `TurnEvent::Started`), поэтому он и есть
-/// измеритель. h_house сразу после загрузки держит очередь: вступительные акты
-/// (`context(h_house,0) & hero(player)`) идут ~26 с, так что 120 кадров «занято» — с запасом.
+/// ≙ `sub_510260` (`0x510260`: `call 0x5c2060; test al,al; jne 0x5c2750`): непустая очередь актов тикает СКРИПТ вместо кадра логики хода `dword_70F5B0->vt[3]` — пока играет сцена кампании, кольцо ходов стоит, после опустошения очереди снова тикает.
+/// Измеритель — счётчик ходов с `autoturn`: растёт каждый кадр работающего кольца (вне боя ход игрока возвращается сам, каждый возврат — новый `TurnEvent::Started`). h_house после загрузки держит очередь вступительных актов (`context(h_house,0) & hero(player)`, ~26 с), 120 кадров «занято» — с запасом.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends() {
@@ -558,8 +507,7 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     let frame = Duration::from_millis(16);
-    // Реплики сцены ждут игрока (`PoL::SayAct` держит очередь) — подбадриваем тем же
-    // приёмом, что и в проверке меню выше.
+    // Реплики сцены ждут игрока (`PoL::SayAct` держит очередь) — подбадриваем приёмом проверки меню выше.
     let idle_ticks = |scene: &mut GameScene, ctx: &mut SceneCtx<'_>| {
         for _ in 0..60 {
             scene.tick(frame, ctx);
@@ -583,9 +531,7 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
         "непустая очередь актов обязана держать кольцо ходов (sub_510260)"
     );
 
-    // ...и это НЕ вечная заморозка: очередь доиграла — кольцо снова тикает. Ждём опустошения
-    // тем же циклом, каким проверка меню ждёт тишины (граница 4000 кадров — замер той
-    // проверки: вступительная сцена h_house укладывается в ~1610).
+    // Не вечная заморозка: очередь доиграла — кольцо снова тикает. Ждём тем же циклом, что проверка меню (граница 4000 кадров; вступительная сцена h_house укладывается в ~1610).
     for _ in 0..4000 {
         scene.tick(frame, &mut ctx);
         if scene.say_line().is_some() {
@@ -609,8 +555,7 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
     );
 }
 
-/// F5, requirement 4: `I` (DIK `0x17`, `sub_56B270` -> `sub_550850`) is still -- and now
-/// solely -- the way into the inventory.
+/// `I` (DIK `0x17`, `sub_56B270` -> `sub_550850`) — единственный вход в инвентарь.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_i_is_the_only_key_that_opens_the_inventory() {
@@ -629,14 +574,7 @@ fn key_i_is_the_only_key_that_opens_the_inventory() {
     assert_eq!(scene.screens.current(), GameScreenState::Inventory);
 }
 
-/// **Замер владельца 2026-08-20: «экран инвентаря пустой — нет портрета ни у кого, подпись
-/// `Hero Name`, характеристики `0/0`».**
-///
-/// Идёт настоящим путём: клавиша `I` открывает лист, [`GameScene::interface_overlay`] собирает
-/// кадр (внутри него и `sync_in_game_screens`, и отрисовка портрета). Проверяются обе половины
-/// `sub_46E0B0`: подпись `hero_name` = ОТОБРАЖАЕМОЕ имя (`sub_52B5B0`, поле `+16`) и картинка
-/// `Pictures/Interface/Portraits/<sys_name>_big.tga` (`+4` плюс два указателя `0x6F25F8` /
-/// `0x6F25FC`), — плюс левая колонка `sub_46D580`.
+/// Экран инвентаря не пуст: идёт настоящим путём (клавиша `I`, [`GameScene::interface_overlay`]) и проверяет обе половины `sub_46E0B0`: подпись `hero_name` = ОТОБРАЖАЕМОЕ имя (`sub_52B5B0`, поле `+16`) и картинку `Pictures/Interface/Portraits/<sys_name>_big.tga` (`+4` плюс два указателя `0x6F25F8` / `0x6F25FC`), плюс левую колонку `sub_46D580`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
@@ -664,8 +602,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
     scene.frame_size = (800, 600);
     let frame = scene.interface_overlay(800, 600);
 
-    // Картинка портрета ДЕЙСТВИТЕЛЬНО в кадре и действительно загрузилась: заглушка промаха
-    // была бы 1x1, и именно она стояла бы здесь, не догрузи `load_portraits` большой портрет.
+    // Картинка портрета в кадре и загружена: заглушка промаха была бы 1x1 — она стояла бы здесь, не догрузи `load_portraits` большой портрет.
     let portrait = frame
         .quads
         .iter()
@@ -701,7 +638,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
             );
         }
     }
-    // Сопротивления идут форматом `%0.2d%%`, а вес -- `%0.2d/%0.2d`.
+    // Сопротивления — формат `%0.2d%%`, вес — `%0.2d/%0.2d`.
     assert_eq!(
         widget_text("shock_res"),
         format!("{}%", printf_0_2d(scene.body(body).resistances.shock))
@@ -713,9 +650,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
     );
 }
 
-/// F5, requirement 6 ≙ `sub_56EFF0` under `sub_56DE20`'s gate: `[`/`]` move the cursor over
-/// the OCCUPIED slots of group `8`, skip the empty one, wrap around -- and do nothing at all
-/// while the flag is down.
+/// ≙ `sub_56EFF0` под гейтом `sub_56DE20`: `[`/`]` двигают курсор по ЗАНЯТЫМ слотам группы `8`, пропускают пустой, замыкают круг — и не делают ничего при опущенном флаге.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
@@ -725,7 +660,7 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
 
-    // The gate, first: with the flag down neither key may touch the cursor.
+    // Гейт первым: при опущенном флаге клавиши курсор не трогают.
     scene.body_mut(body).fast_access_slot = Some(22);
     scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
     scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
@@ -735,21 +670,19 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
         "`sub_56DE20` runs cases 1 and 2 only under `*(storage + 72) == 1`"
     );
 
-    // Flag up: `]` walks forward through `GAPPY_RING` = [24, 26, 27] -- the grenade, the medikit
-    // and the shield -- skipping the empty slot 23, skipping the WEAPON IN THE HANDS, and
-    // wrapping past the last one back onto the first.
+    // Флаг поднят: `]` идёт вперёд по `GAPPY_RING` = [24, 26, 27] — граната, аптечка, щит — пропуская пустой слот 23 и ОРУЖИЕ В РУКАХ, после последнего замыкается на первый.
     scene.body_mut(body).fast_access = true;
     scene.body_mut(body).fast_access_slot = Some(GAPPY_RING[0]);
     for expected in [26, 27, 24, 26] {
         scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
         assert_eq!(scene.body(body).fast_access_slot, Some(expected));
     }
-    // `[` walks the other way, through the same ring, wrap included.
+    // `[` идёт обратно по тому же кольцу, с замыканием.
     for expected in [24, 27, 26, 24] {
         scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
         assert_eq!(scene.body(body).fast_access_slot, Some(expected));
     }
-    // [ВЫВОД ПОРТА] a cursor pointing nowhere enters the ring from the end the press came from.
+    // [ВЫВОД ПОРТА] курсор «в никуда» входит в кольцо с того конца, откуда пришло нажатие.
     scene.body_mut(body).fast_access_slot = None;
     scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
     assert_eq!(scene.body(body).fast_access_slot, Some(27));
@@ -757,12 +690,7 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
     scene.on_event(key_event(KeyCode::BracketRight, true), &mut ctx);
     assert_eq!(scene.body(body).fast_access_slot, Some(24));
 
-    // ...and the walk is visible to the player: the panel's `weapon_icon`/`ammo_desc`
-    // redraw is the game channel (`sub_466B30` out of `WeaponSelector::visit`), which
-    // [`Self::hud_state`] carries.
-    // ⚠️ Прежняя строка «активный предмет: …» была порт-прибавкой
-    // (`sub_56EFF0` не печатает ничего) и ушла из ленты в stderr ([`Self::tech_note`]) —
-    // тест обновлён на это поведение: лента строку больше НЕ содержит.
+    // Ход виден игроку: перерисовку `weapon_icon`/`ammo_desc` панели несёт игровой канал (`sub_466B30` из `WeaponSelector::visit`), его отдаёт [`Self::hud_state`]. Строки «активный предмет: …» в ленте больше нет: `sub_56EFF0` ничего не печатает, порт-добавка ушла в stderr ([`Self::tech_note`]).
     assert!(
         !scene
             .messages
@@ -774,8 +702,7 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
     );
 }
 
-/// F5, requirement 7 (the scene half): the flag the panel reads is the BODY's own live one,
-/// not the `false` this port hard-coded while nothing could set it.
+/// Флаг панели читается из ЖИВОГО поля тела, а не зашитого `false`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hud_state_carries_the_selected_bodys_own_quick_access_flag() {
@@ -793,15 +720,7 @@ fn the_hud_state_carries_the_selected_bodys_own_quick_access_flag() {
     assert!(panel_flag(&scene), "and the panel follows the body");
 }
 
-/// **The owner's second defect report, 2026-08-14: «по `B` не меняется иконка предмета в
-/// руках».**
-///
-/// ≙ `GameFormDetail::WeaponSelector::visit` (`sub_5736C0`), which asks
-/// `sub_516A10(inv, 0x7FF)` and branches on the item's CLASS: the weapon arm (`sub_56F860`)
-/// draws the icon, the cartridge line and the three fire-mode buttons; the grenade/medikit arms
-/// (`sub_56F640`/`sub_56F750`) draw the icon alone.
-///
-/// Both sides of the border, and every field the two arms differ in.
+/// `B` меняет иконку предмета в руках: ≙ `GameFormDetail::WeaponSelector::visit` (`sub_5736C0`) спрашивает `sub_516A10(inv, 0x7FF)` и ветвится по КЛАССУ предмета: ветка оружия (`sub_56F860`) рисует иконку, строку патронов и три кнопки режима, ветки гранаты/аптечки (`sub_56F640`/`sub_56F750`) — одну иконку. Проверяются обе стороны границы и каждое поле, где ветки различаются.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
@@ -814,7 +733,7 @@ fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
             .expect("a body is selected -- the fixture selected it")
     };
 
-    // Flag down: the weapon in the hands, with its cartridge and its prices.
+    // Флаг опущен: оружие в руках, с патроном и ценами.
     let hands = panel(&scene);
     let gun_icon = hands
         .weapon_icon
@@ -834,8 +753,7 @@ fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
         "5 of `du`'s magazine and a box of the same calibre in the pack"
     );
 
-    // Flag up, cursor on the GRENADE (slot 24): a different icon, no cartridge line, no prices,
-    // and nothing to reload.
+    // Флаг поднят, курсор на ГРАНАТЕ (слот 24): другой значок, без строки патрона и цен, перезаряжать нечего.
     scene.body_mut(body).fast_access = true;
     scene.body_mut(body).fast_access_slot = Some(24);
     let thrown = panel(&scene);
@@ -865,25 +783,14 @@ fn the_panel_shows_the_active_item_not_the_item_in_the_hands() {
         "`sub_566AD0` opens with `sub_516A10(inv, 1)` and a grenade is not it"
     );
 
-    // ...and back onto the gun, by moving the cursor rather than by dropping the flag: the
-    // panel follows the CURSOR, not the flag.
+    // Назад на пушку — перемещением курсора, а не сбросом флага: панель следует за КУРСОРОМ, не за флагом.
     scene.body_mut(body).fast_access_slot = Some(3);
     let back = panel(&scene);
     assert_eq!(back.weapon_icon.as_deref(), Some(gun_icon.as_str()));
     assert!(back.active_is_weapon);
 }
 
-/// **L3б, вторая попытка** (живой прогон 2026-08-19: «после перехода на `china_town`
-/// по-прежнему нельзя ходить»).
-///
-/// Чистки по потере фокуса не хватило: отпускание `Shift`а теряется и там, где события фокуса
-/// не приходят вовсе (системная комбинация, окно поверх, переключение раскладки). У оригинала
-/// такого класса дефектов нет ПО УСТРОЙСТВУ — `sub_56A420` каждый кадр читает живой массив
-/// DirectInput, а не собирает его из рёбер. Аналог этого массива у порта —
-/// [`UiEvent::Modifiers`], и он обязан ПЕРЕБИВАТЬ защёлку.
-///
-/// Тест меряет то, из-за чего владелец не мог ходить: после сообщения платформы «`Shift` не
-/// нажат» клик по карте обязан выбирать менеджер ХОДЬБЫ, а не поворота.
+/// Отпускание `Shift` теряется и там, где событий фокуса нет вовсе (системная комбинация, окно поверх, смена раскладки); оригинал от этого защищён устройством: `sub_56A420` каждый кадр читает живой массив DirectInput, а не собирает его из рёбер. Аналог у порта — [`UiEvent::Modifiers`], он обязан ПЕРЕБИВАТЬ защёлку. После сообщения платформы «`Shift` не нажат» клик по карте выбирает менеджер ХОДЬБЫ, а не поворота.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
@@ -893,7 +800,7 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.frame_size = (800, 600);
 
-    // Нажатие пришло, отпускание потерялось — ровно то состояние, в котором оказывался владелец.
+    // Нажатие пришло, отпускание потерялось.
     scene.on_event(key_event(KeyCode::ShiftLeft, true), &mut ctx);
     assert!(scene.held_keys.shift);
     assert!(
@@ -918,7 +825,7 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
     assert!(!scene.pressed.shift, "и второй массив порта тоже");
     assert!(!crate::logic::cursor_manager::adviser(scene.held_keys, scene.sticky_modes()).rotate);
 
-    // ...и обратная сторона: платформа говорит «зажат» — флаг встаёт, даже если ребра не было.
+    // Обратная сторона: платформа говорит «зажат» — флаг встаёт, даже без ребра.
     scene.on_event(
         UiEvent::Modifiers {
             shift: true,
@@ -932,11 +839,7 @@ fn the_platforms_own_modifier_state_beats_a_stuck_latch() {
     assert!(scene.pressed.shift);
 }
 
-/// ≙ `sub_465730` (код 2 → контроллер 1) → `sub_56E060` ветка 1 = `sub_56B0E0`:
-/// одинарный клик по значку техники ВЫДЕЛЯЕТ машину, камеру не трогает -- камера только у
-/// кода 3 (двойной клик).
-///
-/// 🔴 Красная ДО правки: порт выделял И вёл камеру одним кликом.
+/// ≙ `sub_465730` (код 2 → контроллер 1) → `sub_56E060` ветка 1 = `sub_56B0E0`: одинарный клик по значку техники ВЫДЕЛЯЕТ машину, камеру не трогает; камера — только код 3 (двойной клик).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
@@ -951,8 +854,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
     assert!(scene.debug_hack(robot), "нужен значок техники");
     scene.select(hacker);
 
-    // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
-    // по которой вычислен курсор.
+    // Клик идёт через `Self::frame_size`: она должна совпасть с раскладкой, по которой вычислен курсор.
     scene.frame_size = (1280, 720);
     let (width, height) = (1280, 720);
     let frame = scene.icon_frame(width, height);
@@ -991,15 +893,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
     );
 }
 
-/// `Alt`+цифра выделяет ВЗЛОМАННУЮ ТЕХНИКУ, `Ctrl`+цифра выделения не трогает вовсе.
-///
-/// ≙ `sub_56A420` (`[ДИЗ]` в [`GameScene::digit_icon_key`]): `Alt` идёт в список
-/// `GameScreen+152` (`GameScreen::HackVehicleMgr::Icon`) и выделяет, `Ctrl` — в список
-/// `GameScreen+148` и только ведёт камеру.
-///
-/// ⛔ Обе половины краснеют на наивной реализации, и это проверено МУТАЦИЕЙ: если убрать
-/// разбор модификаторов и оставить прежнее «любая цифра выделяет бойца отряда», первая
-/// половина выделит человека вместо машины, а вторая уведёт выделение с машины на человека.
+/// `Alt`+цифра выделяет ВЗЛОМАННУЮ ТЕХНИКУ, `Ctrl`+цифра выделения не трогает. ≙ `sub_56A420` (`[ДИЗ]` в [`GameScene::digit_icon_key`]): `Alt` идёт в список `GameScreen+152` (`GameScreen::HackVehicleMgr::Icon`) и выделяет, `Ctrl` — в список `GameScreen+148` и только ведёт камеру. Мутация проверена: без разбора модификаторов («любая цифра выделяет бойца») первая половина выделила бы человека вместо машины, вторая увела бы выделение с машины на человека.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone() {
@@ -1020,8 +914,7 @@ fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone(
         text: &text,
         present: None,
     };
-    // `sub_56B0E0(target, 0)` уже сделал робота выделенным; вернуть выделение человеку, иначе
-    // ни одна из двух половин ничего не измерит.
+    // `sub_56B0E0(target, 0)` уже выделил робота; возвращаем выделение человеку, иначе обе половины ничего не измерят.
     scene.select(hacker);
     assert_eq!(scene.selected(), Some(hacker));
 
@@ -1058,15 +951,7 @@ fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone(
     );
 }
 
-/// **(а): взлом стирает бывшую подкоманду** — ≙ `[ДИЗ 0x528979]`
-/// `sub_5287F0 → sub_51F9E0(e, 0)`: единственная дверь смены стороны уничтожает контекст
-/// подкоманды (`sub_4FB390(e) == 0` после неё). Дрон `h_house` стоит с `label = pt_p` →
-/// `ai.txt pt_p → subteam police` [ДАН], и после взлома имя `"police"` у него остаться не
-/// должно: у оригинала писателя контекста, кроме данных расстановки, нет вовсе
-/// (`[ПСК 0x5526E0:130..143]`), а дверь его стирает всегда.
-///
-/// Краснеет на наивной реализации «взлом правит только сторону»: первый assert после
-/// `debug_hack` видит `"police"` вместо пустоты.
+/// Взлом стирает бывшую подкоманду — ≙ `[ДИЗ 0x528979]` `sub_5287F0 → sub_51F9E0(e, 0)`: единственная дверь смены стороны уничтожает контекст подкоманды (`sub_4FB390(e) == 0`). Дрон `h_house` стоит с `label = pt_p` → `ai.txt pt_p → subteam police` [ДАН], и после взлома имя `"police"` остаться не должно: писателя контекста, кроме данных расстановки, нет (`[ПСК 0x5526E0:130..143]`), дверь его стирает всегда.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
@@ -1097,13 +982,7 @@ fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
     );
 }
 
-/// **(в): шов инвариантов молчит на шипнутой карте и на правильном взломе, но
-/// краснеет на расщеплённом состоянии.** Первая половина — «наивная реализация» сама по себе:
-/// дрон с нестертым `subteam` (`"police"` при стороне `4`) — это нарушение инварианта
-/// «subteam согласован с ai.txt», и до фикса (а) вторая половина краснела бы на нём. Третьей
-/// четвертью шов рвут законным расщеплением двух хозяев стороны (слово правится, строка
-/// остаётся — класс R4a1b) и требуют, чтобы он КРИЧАЛ: шов, который не умеет краснеть, не
-/// сторож.
+/// Шов инвариантов молчит на шипнутой карте и правильном взломе, но кричит на расщеплённом состоянии: дрон с нестёртым `subteam` (`"police"` при стороне `4`) нарушает «subteam согласован с ai.txt»; затем шов рвут законным расщеплением двух хозяев стороны (слово правится, строка остаётся) и требуют, чтобы он закричал — шов, не умеющий краснеть, не сторож.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
@@ -1128,7 +1007,7 @@ fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
         scene.debug_consistency_violations()
     );
 
-    // Расщепление: слово правится мимо строки (класс R4a1b). Шов обязан заметить.
+    // Расщепление: слово правится мимо строки. Шов обязан заметить.
     let victim = scene
         .bodies()
         .find(|(number, placement)| {
@@ -1144,11 +1023,7 @@ fn the_consistency_seam_is_quiet_on_a_shipped_map_and_loud_on_a_torn_state() {
     );
 }
 
-/// M8 block 8: `sub_567AD0` deducts its ten movement points on the COMMON tail of both
-/// outcomes -- a failed hack is paid for exactly like a successful one.
-///
-/// In combat, because that is the only state `sub_518DF0` deducts anything in at all
-/// (`crate::logic::movepoints::spend_mp`'s own doc).
+/// `sub_567AD0` списывает десять очков хода на ОБЩЕМ хвосте обоих исходов: неудачный взлом оплачивается как удачный. В бою, потому что только там `sub_518DF0` что-то списывает ([`crate::logic::movepoints::spend_mp`]).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
@@ -1158,10 +1033,9 @@ fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
     };
     scene.debug_pin_combat_mode(Some(true));
     scene.select(hacker);
-    // Enough to buy the whole map, so gate 4's budget test cannot be what refuses.
+    // Хватит купить всю карту: бюджет гейта 4 отказать не может.
     scene.body_mut(hacker).current_mp = Some(1_000);
-    // The lowest chance the gate can leave: equal wisdom -> exactly 30 %. Whichever way the
-    // level's own seed sends this roll, the price is the same.
+    // Низший шанс гейта: равная мудрость → ровно 30 %; как бы ни выпал бросок, цена одна.
     let intelligence = scene.body(robot).intelligence;
     scene.body_mut(hacker).wisdom = intelligence;
     scene.body_mut(hacker).wisdom_bonus = 0;
@@ -1174,16 +1048,13 @@ fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
         "ten points, {} (sub_518DF0(stats, -10))",
         if outcome { "won" } else { "lost" }
     );
-    // ...and the loss really is a loss: nothing changed sides and nothing was paid.
+    // Проигрыш — настоящий: сторона не сменилась, ничего не заплачено.
     if !outcome {
         assert_ne!(scene.body(robot).team, squad::PLAYER_TEAM);
     }
 }
 
-/// **`R4b`, тест 2: вещи погибшего лежат НА ЗЕМЛЕ и достаются с земли, а не из трупа.**
-///
-/// То есть дому трупа склад не нужен, и он его не несёт: `sub_582180` опустошает склад ДО
-/// развилки по биту `0x200000` (`[ДИЗ 0x5822C6..0x58238B]` против `0x582399`).
+/// Вещи погибшего лежат НА ЗЕМЛЕ и берутся с земли, а не из трупа: дому трупа склад не нужен, `sub_582180` опустошает склад ДО развилки по биту `0x200000` (`[ДИЗ 0x5822C6..0x58238B]` против `0x582399`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
@@ -1201,8 +1072,7 @@ fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
         })
         .map(|(number, _)| number)
         .expect("h_house ставит тело, несущее не только импланты");
-    // `R4c`: снимок размещения берётся ДО смерти — после неё записи нет, и «где лежит
-    // выпавшее» спрашивают уже не у тела.
+    // Снимок размещения берётся ДО смерти: после неё записи нет, и «где лежит выпавшее» у тела уже не спросить.
     let placement = scene.body(index).clone();
 
     scene.retire_dead_body(index, false, None);
@@ -1211,8 +1081,7 @@ fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
         scene.try_body(index).is_none(),
         "у трупа не осталось ничего: ни склада, ни самой записи"
     );
-    // Вещи лежат на земле под тем гексом, где тело упало, и достаются ОТТУДА — тем же
-    // `ground_entries_under`, которым их берёт клик по слоту земли.
+    // Вещи лежат под гексом, где тело упало, и берутся ОТТУДА — тем же `ground_entries_under`, что клик по слоту земли.
     let on_the_ground = scene.ground_entries_under(&placement);
     assert!(
         !on_the_ground.is_empty(),
@@ -1223,18 +1092,12 @@ fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
         scene.debug_world_drops().get(entry).is_some(),
         "и живёт оно в складе земли, а не в кармане трупа"
     );
-    // Дом трупа склада не несёт вовсе: спрашивать его не у кого и незачем.
+    // Дом трупа склада не несёт: спрашивать не у кого.
     let laid = scene.debug_corpse_display(index);
     assert_eq!(laid.len(), 1, "труп в доме есть");
 }
 
-/// Приёмка того же класса, что ключ ВИДЕН на полке рюкзака
-/// НАРИСОВАННЫМ (иконка `equipment/picklock` в кадре листа) и КЛИКАЕТСЯ (встаёт на
-/// курсор). Красный до правки: у [`crate::logic::Carried::Key`] не было ни футпринта
-/// ([`crate::logic::slots::footprint`]), ни иконки ([`crate::logic::slot_view::icon_path`])
-/// -- предмет уходил в overflow, картинки в кадре не было, кликать было нечего.
-/// Ключ выдаётся швом `debug_give_set("picklock")` -- набору `picklock = key(picklock)`
-/// из шипнутого `item_sets.txt` [ДАН].
+/// Ключ ВИДЕН на полке рюкзака (иконка `equipment/picklock` в кадре листа) и КЛИКАЕТСЯ (встаёт на курсор). У [`crate::logic::Carried::Key`] должны быть футпринт ([`crate::logic::slots::footprint`]) и иконка ([`crate::logic::slot_view::icon_path`]), иначе предмет уходил в overflow без картинки. Ключ выдаёт шов `debug_give_set("picklock")` — набор `picklock = key(picklock)` из шипнутого `item_sets.txt` [ДАН].
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
@@ -1250,7 +1113,7 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
     );
     scene.debug_select(hacker);
     scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
-    // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+    // Сначала кадр: таблица слотов грузится лениво кадром интерфейса (так делает и рендер).
     let keys = scene.debug_interface_picture_keys();
     assert!(
         keys.iter().any(|key| key.contains("equipment/picklock")),
@@ -1278,7 +1141,7 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
         "прямоугольник полки -- бокс в пикселях"
     );
 
-    // КЛИК по полке -- ключ на курсор, с полки исчезает (sub_5B0FB0-семья).
+    // КЛИК по полке: ключ на курсор, с полки исчезает (семья `sub_5B0FB0`).
     let [left, top, right, bottom] = key.rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
     assert!(scene.held_item.is_some(), "ключ встал на курсор");
@@ -1296,14 +1159,7 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
     );
 }
 
-/// СТРАЖ живого клика: клик по полке обязан работать СРАЗУ после открытия окна,
-/// БЕЗ единого нарисованного кадра. У оригинала таблица слотов (`dword_7111F0`) -- одноразовая
-/// загрузка (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]`, флаг `dword_71120C & 1`), а форма
-/// листа живёт с момента открытия (`[ДИЗ 0x550850` -> `sub_589A80` -> ctor `sub_5892F0]`);
-/// что и загрузка сидит на жизни формы, а не на рисовании, -- ВЫВ (аннотация `0x589DE0`).
-/// Порт строил таблицу только в кадровом сборщике интерфейса, и
-/// клик, пришедший раньше первого кадра, умирал молча: `inventory_layout` отвечал `None`.
-/// Красный ДО правки: клик по деньгам полки не зачисляет кошелёк.
+/// Клик по полке работает СРАЗУ после открытия окна, без единого нарисованного кадра. У оригинала таблица слотов (`dword_7111F0`) грузится один раз (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]`, флаг `dword_71120C & 1`), а форма листа живёт с момента открытия (`[ДИЗ 0x550850` -> `sub_589A80` -> ctor `sub_5892F0]`); что загрузка сидит на жизни формы, а не на рисовании, — ВЫВ (аннотация `0x589DE0`). Порт строил таблицу только в кадровом сборщике, и клик раньше первого кадра умирал молча (`inventory_layout` отвечал `None`).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_shelf_click_works_before_the_first_drawn_frame() {
@@ -1315,9 +1171,7 @@ fn the_shelf_click_works_before_the_first_drawn_frame() {
     assert!(scene.debug_click_object("bmachine"));
     assert_eq!(scene.current_screen(), Some("InventoryScreen"));
 
-    // СОЗНАТЕЛЬНО ни одного кадра интерфейса: ни `debug_interface_picture_keys`, ни
-    // `screenshot` -- клик идёт по «ещё не нарисованному» окну, как у живого игрока,
-    // чей клик успел прийти между открытием окна и отрисовкой.
+    // Намеренно ни одного кадра интерфейса: клик по «ещё не нарисованному» окну, как у игрока, чей клик пришёл между открытием и отрисовкой.
     let _ = scene.debug_screen_click(656, 496, 1280, 720);
     assert_eq!(
         scene.debug_money(),
@@ -1326,15 +1180,7 @@ fn the_shelf_click_works_before_the_first_drawn_frame() {
     );
 }
 
-/// Выпавшие предметы РИСУЮТСЯ в 3D-мире. У оригинала запись реестра дропа
-/// (`sub_53DD60`) тем же жестом рождает `ScatteredItem` -- модель `Animations/skins/
-/// items/<item_model>.skin` на скелете `item.skel`, посаженную на «пол + 0.1»
-/// (`[ДИЗ 0x40F350]`, разведка `docs/audit/2026-09-06-kdr100-scattered-items-render.md`);
-/// подъём (`sub_545B60` -> `sub_401720`) модель из кадра убирает. До задачи порт держал
-/// дроп только в реестре (полка листа), в 3D-мире моделей не было никогда.
-///
-/// Шов -- НАРИСОВАННЫЙ слой: [`Self::debug_scattered_items`] строит тот же список, который
-/// уходит в рендер этим кадром, поэтому проверка мерит кадр, а не реестр.
+/// Выпавшие предметы РИСУЮТСЯ в 3D-мире: запись реестра дропа (`sub_53DD60`) рождает `ScatteredItem` — модель `Animations/skins/items/<item_model>.skin` на скелете `item.skel`, посаженную на «пол + 0.1» (`[ДИЗ 0x40F350]`); подъём (`sub_545B60` -> `sub_401720`) убирает модель из кадра. Шов — нарисованный слой: [`Self::debug_scattered_items`] строит тот же список, что уходит в рендер, поэтому проверка мерит кадр, а не реестр.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
@@ -1344,7 +1190,7 @@ fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
     scene.open_screen(crate::logic::screens::GameScreenState::None);
 
-    // Жертва и гекс -- те же, что у полки `S_GROUND` (corpse_drops...): 2652.
+    // Жертва и гекс те же, что у полки `S_GROUND`: 2652.
     let victim = scene.debug_spawn_at("stormtrooper_2", 2652);
     assert_ne!(victim, 0, "жертва заспавнилась");
     scene.debug_kill_body(victim, Some(hacker));
@@ -1363,15 +1209,14 @@ fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
         dropped.len(),
         drawn.len()
     );
-    // Патроны с трупа стоят СВОЕЙ моделью: item_model `shells_new/standart_rifle_shell`.
+    // Патроны с трупа — СВОЯ модель: item_model `shells_new/standart_rifle_shell`.
     assert!(
         drawn
             .iter()
             .any(|item| item.kind.contains("standart_rifle_shell")),
         "модели патронов нет в кадре: {drawn:?}"
     );
-    // Позиция модели -- позиция записи дропа, посаженная на «пол + 0.1»
-    // (`[ДИЗ 0x40F5B5..0x40F5CA]`); x/y -- тот самый разброс ±0.45.
+    // Позиция модели = позиция записи дропа на «пол + 0.1» (`[ДИЗ 0x40F5B5..0x40F5CA]`); x/y — разброс ±0.45.
     let drops = scene.debug_world_drops();
     for item in &drawn {
         let laid = drops.iter().any(|(_, ground)| {
@@ -1385,11 +1230,11 @@ fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
         );
     }
 
-    // Подъём ОДНОГО предмета трактом игрока (клик по полке, `sub_5B0FB0`) -- модель ушла.
+    // Подъём ОДНОГО предмета трактом игрока (клик по полке, `sub_5B0FB0`) — модель ушла.
     assert!(scene.debug_teleport_body(hacker, 2652));
     scene.debug_select(hacker);
     scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
-    // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+    // Сначала кадр: таблица слотов грузится лениво кадром интерфейса.
     let _ = scene.debug_interface_picture_keys();
     let layout = scene
         .inventory_layout()
@@ -1411,12 +1256,7 @@ fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
     );
 }
 
-/// СТРАЖ половины дефекта: дроп с убитого ВИДЕН на полке `S_GROUND`, когда боец
-/// стоит на гексе смерти, и поднимается КЛИКОМ по полке («клик взял», `sub_5B0FB0`). Порт не
-/// рисует предметы в мире (долг рендера, n.log 654/676/698) -- лист персонажа здесь
-/// единственные «глаза», поэтому полка обязана показывать ровно то, что лежит под ногами.
-/// Сегодня зелёный: половину пола волна KDR-85/86 не ломала; тест держит её красной при
-/// любой будущей правке полки.
+/// Дроп с убитого ВИДЕН на полке `S_GROUND`, когда боец стоит на гексе смерти, и поднимается КЛИКОМ («клик взял», `sub_5B0FB0`). Лист персонажа — единственные «глаза» дропа (в 3D-мире предметы рисует тест выше), поэтому полка обязана показывать ровно то, что лежит под ногами.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
@@ -1426,7 +1266,7 @@ fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
     scene.open_screen(crate::logic::screens::GameScreenState::None);
 
-    // Жертва в соседнем гексе: тот же «киоск» банкомата, его 2652 -- уличная клетка.
+    // Жертва в соседнем гексе: гекс банкомата — «киоск», 2652 — уличная клетка.
     let victim = scene.debug_spawn_at("stormtrooper_2", 2652);
     assert_ne!(victim, 0, "жертва заспавнилась");
     scene.debug_kill_body(victim, Some(hacker));
@@ -1437,11 +1277,11 @@ fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
         "with трупа выпало 8 предметов: {dropped:?}"
     );
 
-    // Игрок встаёт НА гекс трупа и открывает лист по I -- «пол под ногами» (UsualGround).
+    // Игрок встаёт НА гекс трупа и открывает лист по I — «пол под ногами» (UsualGround).
     assert!(scene.debug_teleport_body(hacker, 2652));
     scene.debug_select(hacker);
     scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
-    // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+    // Сначала кадр: таблица слотов грузится лениво кадром интерфейса.
     let keys = scene.debug_interface_picture_keys();
     assert!(
         keys.iter().any(|key| key.contains("armors/storm")),
@@ -1468,7 +1308,7 @@ fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
         ground.overflow
     );
 
-    // КЛИК по первому предмету полки -- предмет на курсор, с пола исчезает.
+    // КЛИК по первому предмету полки: предмет на курсор, с пола исчезает.
     let [left, top, right, bottom] = ground.items[0].rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
     assert!(scene.held_item.is_some(), "предмет с пола встал на курсор");
@@ -1479,22 +1319,14 @@ fn corpse_drops_show_on_the_shelf_and_a_click_lifts_one() {
     );
 }
 
-/// **КРАСНЫЙ до правки: лут на СОСЕДНЕМ гексе стоит на полке и поднимается.**
-///
-/// Полка пола оригинала -- радиус 2.0 мировых единицы от центра гекса владельца
-/// (`sub_569660` пишет 0x40000000=2.0f и маску 0x7ff в `sub_545330`; предикт
-/// `sub_53BC50`/`sub_546BE0`), а не «только свой гекс». Хакер спавнится на 2651 --
-/// боковом соседе гекса смерти 2652 (центры ровно в 1.0 друг от друга, проверено по
-/// `china_town.grid`: (28,47) и (28,48)); дроп рассыпается не далее ±0.45 от центра
-/// 2652, то есть не далее ≈1.64 от бойца -- заведомо внутри 2.0. До правки фильтр
-/// «свой гекс» оставлял полку пустой.
+/// Лут на СОСЕДНЕМ гексе стоит на полке и поднимается. Полка пола оригинала — радиус 2.0 мировых единицы от центра гекса владельца (`sub_569660` пишет 0x40000000=2.0f и маску 0x7ff в `sub_545330`; предикт `sub_53BC50`/`sub_546BE0`), а не «только свой гекс». Хакер на 2651 — боковом соседе гекса смерти 2652 (центры в 1.0, `china_town.grid`: (28,47) и (28,48)); дроп рассыпается не далее ±0.45 от центра 2652, то есть ≈1.64 от бойца — внутри 2.0.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
     let mut scene = real_level("china_town");
     scene.debug_set_frame_size(1280, 720);
     scene.debug_pin_combat_mode(Some(false));
-    // Хакер -- на 2651, СОСЕДНЕМ к будущему гексу смерти 2652. НЕ телепортируем.
+    // Хакер на 2651, СОСЕДНЕМ к гексу смерти 2652. НЕ телепортируем.
     let hacker = a_player_hacker_at_the_atm(&mut scene, 61);
     scene.open_screen(crate::logic::screens::GameScreenState::None);
 
@@ -1507,7 +1339,7 @@ fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
         "с трупа ничего не выпало -- нечего мерить"
     );
 
-    // Соседство -- не на словах: дроп обязан лежать внутри радиуса 2.0 от бойца.
+    // Соседство проверяется: дроп лежит внутри радиуса 2.0 от бойца.
     let here = scene.body(hacker).position;
     let there = scene
         .debug_world_drops()
@@ -1525,7 +1357,7 @@ fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
 
     scene.debug_select(hacker);
     scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
-    // Сначала кадр: таблица слотов грузится лениво, кадром интерфейса (то же делает рендер).
+    // Сначала кадр: таблица слотов грузится лениво кадром интерфейса.
     let _ = scene.debug_interface_picture_keys();
     let layout = scene
         .inventory_layout()
@@ -1545,7 +1377,7 @@ fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
         ground.overflow
     );
 
-    // КЛИК по первому предмету полки -- предмет на курсор, запись ушла с земли.
+    // КЛИК по первому предмету полки: предмет на курсор, запись ушла с земли.
     let [left, top, right, bottom] = ground.items[0].rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
     assert!(
@@ -1559,13 +1391,7 @@ fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
     );
 }
 
-/// **Граница радиуса: строго 2.0, без `sqrt` -- как `[ДИЗ 0x546C31]`
-/// (`comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`).**
-///
-/// Дроп в кольце 2 ПО ДИАГОНАЛИ (центры в √3 ≈ 1.73 -- два гекса, но внутри радиуса)
-/// обязан стоять на полке; дроп ровно НА 2.0 (два гекса по прямой) -- обязан быть
-/// отсеян строгим знаком. До правки не было видно ни того, ни другого (оба -- чужие
-/// гексы для фильтра «свой гекс»).
+/// Граница радиуса — строго 2.0, без `sqrt`, как `[ДИЗ 0x546C31]` (`comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`). Дроп в кольце 2 по ДИАГОНАЛИ (центры в √3 ≈ 1.73 — два гекса, но внутри радиуса) стоит на полке; дроп ровно НА 2.0 отсеивается строгим знаком.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_ground_shelf_radius_is_two_world_units_strict() {
@@ -1579,7 +1405,7 @@ fn the_ground_shelf_radius_is_two_world_units_strict() {
         ammo: "standart_rifle_shell".to_owned(),
         count: Some(20),
     };
-    // center(29,47) - center(28,48) = (1.5, -0.866...): sqrt(1.5²+0.75) = sqrt(3) < 2.0.
+    // center(29,47) − center(28,48) = (1.5, −0.866…): sqrt(1.5²+0.75) = sqrt(3) < 2.0.
     let diagonal = scene.debug_add_world_drop(
         shell(),
         [
@@ -1588,7 +1414,7 @@ fn the_ground_shelf_radius_is_two_world_units_strict() {
             center[2],
         ],
     );
-    // center(30,48) - center(28,48) = (2.0, 0.0): ровно радиус -- НЕ проходит.
+    // center(30,48) − center(28,48) = (2.0, 0.0): ровно радиус — НЕ проходит.
     let on_edge = scene.debug_add_world_drop(shell(), [center[0] + 2.0, center[1], center[2]]);
 
     let entries: Vec<usize> = scene
@@ -1606,12 +1432,7 @@ fn the_ground_shelf_radius_is_two_world_units_strict() {
     );
 }
 
-/// **(переписано новой разведкой диза): ЛКМ по деньгам на земле НЕ
-/// поднимает их.** Механики «клик по дропу — подобрать» в оригинале нет
-/// (`sub_56C0F0` — `ObjectUseManager::set_target` для скриптовых объектов, не
-/// подбор; курсор над дропом `Move` — `sub_567540`). Клик уходит в `Move`.
-/// Красный до правки: прежний фикс KDR-117 брал деньги в радиусе 2.0 от
-/// выделенного бойца (`take_ground_drop_at_cursor`) и клал их в кошелёк.
+/// ЛКМ по деньгам на земле НЕ поднимает их: механики «клик по дропу — подобрать» в оригинале нет (`sub_56C0F0` — `ObjectUseManager::set_target` для скриптовых объектов, не подбор; курсор над дропом `Move` — `sub_567540`). Клик уходит в `Move`.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_dropped_money_leaves_it_on_the_ground() {
@@ -1626,8 +1447,7 @@ fn a_click_on_dropped_money_leaves_it_on_the_ground() {
     let center = scene.body(hacker).position;
     let entry =
         scene.debug_add_world_drop(crate::logic::carried::Carried::Money(Some(500)), center);
-    // Тактический клик читает ввод только в ход игрока (P1-17): прокрутить кампанию до
-    // своего хода -- тем же debug_pump_campaign, каким живут пол-тестов E2.
+    // Тактический клик читает ввод только в ход игрока: прокручиваем кампанию до своего хода (`debug_pump_campaign`).
     for _ in 0..400 {
         if scene.player_side_has_the_turn() {
             break;
@@ -1640,9 +1460,7 @@ fn a_click_on_dropped_money_leaves_it_on_the_ground() {
     );
     let before = scene.debug_money();
     scene.debug_set_cursor_hex(Some(hex));
-    // Кадровая цепь перед кликом -- то же, что делает рендер каждый кадр
-    // ([`Self::refresh_cursor_manager`] живёт на кадре, `handle_tactical_click`
-    // берёт менеджер, уже выбранный кадром).
+    // Кадровая цепь перед кликом, как у рендера каждый кадр: [`Self::refresh_cursor_manager`] живёт на кадре, `handle_tactical_click` берёт уже выбранный им менеджер.
     let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
     assert_eq!(
         manager,
@@ -1663,8 +1481,7 @@ fn a_click_on_dropped_money_leaves_it_on_the_ground() {
     assert!(scene.held_item.is_none(), "и на курсор не встают");
 }
 
-/// **(переписано новой разведкой диза): ЛКМ по ВЕЩИ на земле тоже ничего
-/// не поднимает** — курсор `Move`, вещь лежит, курсора-предмета нет.
+/// ЛКМ по ВЕЩИ на земле тоже ничего не поднимает: курсор `Move`, вещь лежит, курсора-предмета нет.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
@@ -1684,7 +1501,7 @@ fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
         },
         center,
     );
-    // Тактический клик читает ввод только в ход игрока (P1-17) -- см. денежный тест.
+    // Тактический клик читает ввод только в ход игрока — см. денежный тест.
     for _ in 0..400 {
         if scene.player_side_has_the_turn() {
             break;
@@ -1714,11 +1531,7 @@ fn a_click_on_a_dropped_item_leaves_it_on_the_ground() {
     );
 }
 
-/// **Главная приёмка: клик по трупу открывает полку земли ВОКРУГ ТРУПА,
-/// деньги из полки — в кошелёк.** Боец ставится на клетку трупа (подхода нет —
-/// ходьба нулевой длины, слот 6 срабатывает сразу). Радиус полки мерится
-/// контрольным дропом далеко от трупа: на полке у него места нет. Красный до
-/// правки: клик по трупу не делал ничего — ни полки, ни кошелька.
+/// Клик по трупу открывает полку земли ВОКРУГ ТРУПА, деньги из полки идут в кошелёк. Боец стоит на клетке трупа (ходьба нулевой длины, слот 6 срабатывает сразу). Радиус полки мерится контрольным дропом далеко от трупа: на полке ему места нет.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
@@ -1730,9 +1543,7 @@ fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
     scene.debug_select(hacker);
     let (victim, victim_hex) = a_dead_victim_with_money_beside(&mut scene, 2652);
 
-    // Контрольный дроп далеко от трупа: полка радиусом 2.0 вокруг ТРУПА его не
-    // видит, какой бы радиус ни был у Z-полки бойца. Волна -- от ОТКРЫТОЙ клетки
-    // 2652: от «киосковых» соседей волна не выходит вовсе.
+    // Контрольный дроп далеко от трупа: полка радиусом 2.0 вокруг ТРУПА его не видит, каков бы ни был радиус Z-полки бойца. Волна — от ОТКРЫТОЙ клетки 2652: из «киосковых» соседей она не выходит.
     let far_hex = a_far_reachable_hex(&scene, 2652);
     let far_center = scene
         .sealed_grid
@@ -1745,8 +1556,7 @@ fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
         far_center,
     );
 
-    // Боец встаёт на клетку трупа: подход нулевой длины, полка открывается самим
-    // кликом (слот 1 вернул пустой маршрут -- слот 6 срабатывает сразу).
+    // Боец на клетке трупа: подход нулевой длины, полка открывается самим кликом (слот 1 вернул пустой маршрут, слот 6 срабатывает сразу).
     assert!(scene.debug_teleport_body(hacker, victim_hex));
     for _ in 0..400 {
         if scene.player_side_has_the_turn() {
@@ -1779,7 +1589,7 @@ fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
         "далёкий контрольный дроп на полку трупа не попадает"
     );
 
-    // КЛИК по деньгам полки -- в кошелёк отряда (sub_52C360), не на курсор.
+    // КЛИК по деньгам полки — в кошелёк отряда (`sub_52C360`), не на курсор.
     let layout = scene
         .inventory_layout()
         .expect("полка открыта -- раскладка строится");
@@ -1811,10 +1621,7 @@ fn a_click_on_a_corpse_opens_its_ground_shelf_and_money_goes_to_the_purse() {
     assert!(scene.held_item.is_none(), "деньги на курсоре не ходят");
 }
 
-/// **Дополнение ревью 08.09: ВЕЩЬ с полки трупа встаёт на курсор.**
-/// Деньги платит в кошелёк соседний тест; здесь вещь лута смерти (броня
-/// штурмовика) через тот же клик по слоту `S_GROUND` открытой полки трупа —
-/// паритет с веткой ящика KDR-86.
+/// ВЕЩЬ с полки трупа встаёт на курсор: вещь лута смерти (броня штурмовика) через тот же клик по слоту `S_GROUND` открытой полки — паритет с веткой ящика ([`Self::open_storebox_window`]).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
@@ -1880,9 +1687,7 @@ fn a_click_on_a_corpse_shelf_item_puts_it_on_the_cursor() {
     );
 }
 
-/// Глазная доводка 10.09: гейт боя у трупа СНЯТ (владелец: «в бою всё разрешено»).
-/// В бою клик по трупу строит подход — отказа `gf_cant_trade` нет, полка откроется
-/// по прибытии, как вне боя.
+/// В бою клик по трупу строит подход: отказа `gf_cant_trade` нет, полка откроется по прибытии, как вне боя (владелец: «в бою всё разрешено»).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn using_a_corpse_in_combat_builds_the_approach() {

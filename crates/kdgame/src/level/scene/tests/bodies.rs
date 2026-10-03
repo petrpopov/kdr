@@ -2,21 +2,7 @@
 
 use super::*;
 
-/// **Переход не лечит бойца и не отбирает у него добытое** — тело переезжает ТО ЖЕ.
-///
-/// ≙ `sub_5107C0`: `UsualLevelEnter` сущностей не конструирует, он переставляет уже
-/// существующие, поэтому терять при переезде нечего по устройству. С `R8` это и у порта
-/// устройство: реестр живёт весь запуск ([`super::entities`]), тело переезжает в своём слоте,
-/// груз не нужен.
-///
-/// ⛔ **Замер владельца 2026-08-29** и разбор кода: когда-то везли только состав отряда, а
-/// тело собиралось заново по `people.txt` — каждый переход возвращал полное здоровье и
-/// выбрасывал всё подобранное. Потом тела возили клонами (`Incoming::carried_bodies`), с
-/// `R8` груз упразднён вместе с полем.
-///
-/// Проверено МУТАЦИЕЙ (`R8`): убрать сдачу реестра держателю
-/// (`stow_entities_for_arrival`) — прибытие получает пустой реестр, тела собираются заново,
-/// обе половины краснеют (здоровье возвращается к полному, добытая вещь исчезает).
+/// Переход не лечит бойца и не отбирает у него добытое — тело переезжает ТО ЖЕ. ≙ `sub_5107C0`: `UsualLevelEnter` сущностей не конструирует, а переставляет уже существующие, поэтому терять при переезде нечего по устройству; у порта это тоже устройство: реестр живёт весь запуск ([`super::entities`]), тело переезжает в своём слоте, груз не нужен. Замер владельца: когда-то везли только состав отряда, а тело собиралось заново по `people.txt` — каждый переход возвращал полное здоровье и выбрасывал подобранное; потом тела возили клонами (`Incoming::carried_bodies`), груз упразднён вместе с полем. Мутация: убрать сдачу реестра держателю (`stow_entities_for_arrival`) — прибытие получает пустой реестр, тела собираются заново, обе половины краснеют (здоровье возвращается к полному, добытая вещь исчезает).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
@@ -25,7 +11,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
         .squad_body_indices()
         .next()
         .expect("h_house ships exactly one player-team body");
-    // Ранение и добыча -- ровно то, что прежде терялось.
+    // Ранение и добыча — ровно то, что прежде терялось.
     let full = from
         .body(fighter)
         .health
@@ -59,8 +45,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
         purse: None,
         handbook: None,
     };
-    // `R8`: тело переезжает само — реестр сдаётся держателю и берётся новой картой в
-    // аренду; ранение и добыча при этом никуда не пишутся, они живут в записи.
+    // Тело переезжает само: реестр сдаётся держателю и берётся новой картой в аренду; ранение и добыча никуда не пишутся, они живут в записи.
     from.stow_entities_for_arrival();
     let next = GameScene::load_arriving(
         from.assets.clone(),
@@ -88,7 +73,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
         loot_before + 1,
         "подобранное на прошлой карте приезжает вместе с бойцом"
     );
-    // ...а место всё-таки НОВОЕ -- иначе тело приехало бы на клетку прошлой карты.
+    // Место всё-таки НОВОЕ — иначе тело приехало бы на клетку прошлой карты.
     let grid = next
         .grid
         .as_ref()
@@ -100,9 +85,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
     );
 }
 
-/// F5, requirement 1 + 2 + 3: `B` flips `storage+72` on the SELECTED body and opens NO
-/// screen -- the direct refutation of what this port did until F5, where `B` shared the
-/// inventory key's arm.
+/// `B` переключает `storage+72` у ВЫБРАННОГО тела и НЕ открывает никакого экрана — прямое опровержение прежнего поведения порта, где `B` делила ветку с клавишей инвентаря.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_b_flips_the_active_item_source_and_opens_no_screen() {
@@ -121,8 +104,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
 
     assert!(!scene.body(body).fast_access, "starts down");
     scene.on_event(key_event(KeyCode::KeyB, true), &mut ctx);
-    // ⛔ The whole point: the original's `B` calls none of `sub_550850`/`sub_550960`/
-    // `sub_550AC0`, so nothing may be on screen afterwards.
+    // Весь смысл: `B` оригинала не зовёт ни `sub_550850`, ни `sub_550960`, ни `sub_550AC0`, поэтому на экране после неё ничего не должно оказаться.
     assert_ne!(
         scene.screens.current(),
         GameScreenState::Inventory,
@@ -142,7 +124,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
     );
     assert_eq!(scene.screens.current(), GameScreenState::None);
 
-    // Requirement 3: with nothing selected the key is inert, not a panic.
+    // Без выбора клавиша инертна, а не паникует.
     scene.deselect();
     let before: Vec<bool> = scene
         .bodies()
@@ -157,17 +139,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
     assert_eq!(scene.screens.current(), GameScreenState::None);
 }
 
-/// **The owner's own bug report, 2026-08-14: «перебор быстрого доступа показывает патроны».**
-///
-/// ≙ the third condition of the cursor step `sub_5830C0` — `sub_527F80(2, body, thing, 3, 0, 0)`
-/// → `sub_52D0E0(thing, 3)`, the six-way whitelist `{1, 4, 32, 256, 512, 1024}`. The mask the
-/// strategy carries is `2047` and would let a cartridge through
-/// so a port that only reproduced the mask fails
-/// this test.
-///
-/// Three classes are pinned separately, because "everything but ammunition" would pass a test
-/// that only looked at cartridges: the CARTRIDGES (`2`), the KEY (`128`, which the original
-/// finds through `sub_566F50` instead) and the worn HELMET (`16`).
+/// «Перебор быстрого доступа показывает патроны» ≙ третье условие шага курсора `sub_5830C0` — `sub_527F80(2, body, thing, 3, 0, 0)` → `sub_52D0E0(thing, 3)`, шестиклассовый белый список `{1, 4, 32, 256, 512, 1024}`. Маска стратегии `2047` пропустила бы патрон, поэтому порт, воспроизводящий одну маску, этот тест провалит. Три класса закреплены отдельно, потому что «всё, кроме боеприпасов» прошло бы тест, глядящий только на патроны: ПАТРОНЫ (`2`), КЛЮЧ (`128`, оригинал находит его через `sub_566F50`) и надетый ШЛЕМ (`16`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
@@ -178,7 +150,7 @@ fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
     let mut ctx = silent_ctx(&sound, &text);
     scene.body_mut(body).fast_access = true;
 
-    // Two full laps in each direction: every stop the ring has must be seen, and nothing else.
+    // Два полных круга в каждую сторону: должна быть видна каждая остановка кольца и ничего больше.
     let mut seen: Vec<usize> = Vec::new();
     for key in [KeyCode::BracketRight, KeyCode::BracketLeft] {
         for _ in 0..2 * GAPPY_OCCUPIED.len() {
@@ -212,8 +184,7 @@ fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
         "walking every occupied slot of group 8 is exactly the defect being fixed"
     );
 
-    // ...and the owner's own configuration, spelled out: a backpack holding CARTRIDGES and one
-    // grenade. Both keys must land on the grenade and stay there.
+    // И собственная конфигурация владельца: рюкзак с ПАТРОНАМИ и одной гранатой. Обе клавиши должны сесть на гранату и остаться на ней.
     let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
     storage.grow_to(24);
     storage.place(
@@ -243,9 +214,7 @@ fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
     }
 }
 
-/// Review fix #4: [`GameScene::debug_select_by_hex`] must go through the SAME
-/// [`crate::logic::squad::can_select`] gate a real tactical click does -- not just the pure
-/// predicate `tests/logic_squad.rs` already covers, but the actual scene-level call path.
+/// [`GameScene::debug_select_by_hex`] идёт через ТОТ ЖЕ гейт [`crate::logic::squad::can_select`], что настоящий тактический клик, — не только чистый предикат из `tests/logic_squad.rs`, но и настоящий путь вызова на уровне сцены.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
@@ -256,9 +225,7 @@ fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
         .map(|(_, placement)| placement.hex)
         .expect("h_house places at least one non-player body");
 
-    // A level now enters with its first squad member selected (`Self::select_on_level_entry`),
-    // so this asserts the REFUSAL left that selection alone rather than that nothing is
-    // selected at all.
+    // Уровень входится с первым членом отряда выделенным (`Self::select_on_level_entry`), поэтому проверяется, что ОТКАЗ оставил это выделение в покое, а не что ничего не выбрано.
     let on_entry = scene.selected();
     assert!(on_entry.is_some(), "a level enters with a squad member up");
     assert!(
@@ -275,27 +242,15 @@ fn debug_select_by_hex_is_gated_by_possess_any_end_to_end() {
     assert!(scene.selected().is_some());
 }
 
-/// M11-fix, audit `docs/audit/m6-combat.md` F1: the equipment summand of a resistance actually
-/// reaches a live body.
+/// Слагаемое снаряжения в сопротивлении действительно доходит до живого тела. Каждое проверяемое число прочитано с ШИПНУТЫХ ТАБЛИЦ вручную, а не получено проверяемым кодом: `science` на фазе 0 спавнит `oilrill` (`Scripts/Spawn/science.txt`: `oilrill ... (+ antishocker thermoregulator thermoregulator thermoregulator metabolism_accelerator ir_filter)` в колонке `implants`), строка `people.txt` — `flame_res 10  electric_res 50  shock_res 25`, импланты `equipment.txt` оценивает как `antishocker shock 45` и `thermoregulator flame 45`:
 ///
-/// Every number asserted here is read off the SHIPPED TABLES by hand, not produced by the code
-/// under test. `science` at phase 0 spawns `oilrill`
-/// (`Scripts/Spawn/science.txt`: `oilrill ... (+ antishocker thermoregulator thermoregulator
-/// thermoregulator metabolism_accelerator ir_filter)` in the `implants` column), whose
-/// `people.txt` row reads `flame_res 10  electric_res 50  shock_res 25`, and whose implants are
-/// priced by `equipment.txt` at `antishocker shock 45` and `thermoregulator flame 45`:
-///
-/// | axis | base | worn | expected |
+/// | ось | база | надето | ожидается |
 /// |---|---|---|---|
-/// | shock | 25 | one `antishocker`, `+45` | `70` |
-/// | flame | 10 | three `thermoregulator`s, `+135` | `145` |
-/// | electric | 50 | nothing of that flavour | `50` |
+/// | shock | 25 | один `antishocker`, `+45` | `70` |
+/// | flame | 10 | три `thermoregulator`, `+135` | `145` |
+/// | electric | 50 | ничего этого вкуса | `50` |
 ///
-/// The three axes are asserted separately and only two of them move, so a port that added the
-/// bonus to the wrong field, or to all three, fails on the electric row. `145` is also past
-/// `100`, i.e. past the point where `damage::resisted` (which deliberately has no clamp) turns
-/// a flame hit into healing -- the behaviour `implants`'s module doc exists for, previously
-/// unreachable in a running game.
+/// Три оси проверяются отдельно, двигаются только две: порт, прибавивший бонус не в то поле или во все три, провалится на строке electric. `145` — ещё и за `100`, то есть за точкой, где `damage::resisted` (клампа у неё нет нарочно) превращает удар flame в лечение: поведение, ради которого существует док модуля `implants`, раньше недостижимое в живой игре.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn worn_implants_are_added_to_the_base_resistances_a_live_body_fights_with() {
@@ -319,17 +274,9 @@ fn worn_implants_are_added_to_the_base_resistances_a_live_body_fights_with() {
     );
 }
 
-/// The same level's own two controls for the test above, both read off the shipped tables:
-///
-/// * `chingiz` -- `implants` cell `-`, `people.txt` row `shock 80  electric 20  flame 80`. A
-///   body wearing nothing must read its row EXACTLY, so a bonus added unconditionally (or a
-///   base silently replaced by the bonus) is caught here, on three different non-zero numbers.
-/// * `police` -- `implants` cell `(+ strength_amplifier accuracy_implant ir_filter
-///   metabolism_accelerator)`, all four of them `status always` in `equipment.txt` but none of
-///   a RESISTED flavour (`strength`, `accuracy`, `sight`, `health`), against a `people.txt` row
-///   of all zeroes. This is the effect-type routing gate: an implementation that summed every
-///   worn `always` effect into the resistances would give this body `+7` sight and `+6` health
-///   worth of resistance and fail.
+/// Два контроля того же уровня к тесту выше, оба с шипнутых таблиц:
+/// * `chingiz` — ячейка `implants` `-`, строка `people.txt` `shock 80  electric 20  flame 80`: тело без надетого читает свою строку ТОЧНО, так что бонус, прибавленный безусловно (или база, молча заменённая бонусом), ловится на трёх разных ненулевых числах;
+/// * `police` — ячейка `implants` `(+ strength_amplifier accuracy_implant ir_filter metabolism_accelerator)`, все четыре `status always` в `equipment.txt`, но ни один не вкуса СОПРОТИВЛЕНИЯ (`strength`, `accuracy`, `sight`, `health`), против строки `people.txt` из одних нулей: это гейт маршрутизации по типу эффекта — реализация, суммирующая каждый надетый `always`-эффект в сопротивления, дала бы этому телу `+7` зрения и `+6` здоровья сопротивления и провалилась бы.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_body_wearing_nothing_of_a_resisted_flavour_keeps_exactly_its_table_resistances() {
@@ -357,14 +304,7 @@ fn a_body_wearing_nothing_of_a_resisted_flavour_keeps_exactly_its_table_resistan
     );
 }
 
-/// M11-fix, audit `docs/audit/m4-characters.md` F6: a vehicle's own `hit_effect` survives the
-/// `tech.txt` -> [`crate::logic::items::WeaponInfo`] synthesis that cannot carry it.
-///
-/// `science` spawns `cyber_spider_small` at phase 0, and its `tech.txt` row's `hit_effect` cell
-/// reads `hit_shock_explosion` (read off the shipped table, not off the port). The person
-/// control matters as much: a `people.txt` body must carry NOTHING here, because its hit effect
-/// is authored on the cartridge and looked up live -- a port that filled this field for
-/// everybody would give every human shot a vehicle's explosion.
+/// Собственный `hit_effect` техники переживает синтез `tech.txt` → [`crate::logic::items::WeaponInfo`], который нести его не может. `science` спавнит `cyber_spider_small` на фазе 0, ячейка `hit_effect` её строки `tech.txt` — `hit_shock_explosion` (читано с шипнутой таблицы, не с порта). Человеческий контроль столь же важен: тело из `people.txt` не должно нести здесь НИЧЕГО — его эффект попадания задан на патроне и ищется вживую, а порт, заполнивший поле всем, дал бы каждому выстрелу человека взрыв техники.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {
@@ -386,19 +326,8 @@ fn a_vehicles_own_hit_effect_survives_into_the_running_scene() {
     );
 }
 
-/// Шаг 7, СПАВН-половина: «трамвай едет сам» — это ДАННЫЕ, не код:
-/// `Scripts/acts/_bus_turn.act` на `on_start_turn` ведёт `bus_turn_counter`, и его
-/// `spawnz(city_bus_02)`/`spawnz(city_bus_02_2)` ставят трамвай на первый ход игрока
-/// Проверяется shipped-акт
-/// целиком — рантайм живой, `PolRuntime::load`.
-///
-/// ⚠️ **Половина disappearance здесь НЕ проверяется и почему.** `disappear(city_bus_02)` на
-/// `counter = 2` встаёт в хвост очереди актов ЗА вступительной сценой карты и в headless
-/// прогоне не исполняется: очередь стоит на реплике `say(job, job_join_call_start)`, которая
-/// без окна и ввода не завершается вовсе (24000 кадров — ноль продвижения). Это дефект
-/// ДРУГОЙ подсистемы (исполнение `say`-очереди без ввода), он записан в
-/// `KNOWN_DIVERGENCES.md` и чинится не этой задачей. Сам механизм `disappear` тел
-/// проверен рядом (`a_disappearing_carrier_puts_its_passengers_back_on_the_map`).
+/// Спавн-половина шага 7: «трамвай едет сам» — это ДАННЫЕ, не код: `Scripts/acts/_bus_turn.act` на `on_start_turn` ведёт `bus_turn_counter`, а его `spawnz(city_bus_02)`/`spawnz(city_bus_02_2)` ставят трамвай на первый ход игрока. Проверяется шипнутый акт целиком — рантайм живой, `PolRuntime::load`.
+/// ⚠️ Половина disappearance здесь НЕ проверяется: `disappear(city_bus_02)` на `counter = 2` встаёт в хвост очереди актов ЗА вступительной сценой карты и в headless-прогоне не исполняется — очередь стоит на реплике `say(job, job_join_call_start)`, которая без окна и ввода не завершается вовсе (24000 кадров — ноль продвижения). Это дефект ДРУГОЙ подсистемы (исполнение `say`-очереди без ввода), чинится не этим тестом; сам механизм `disappear` тел проверен рядом (`a_disappearing_carrier_puts_its_passengers_back_on_the_map`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
@@ -423,8 +352,7 @@ fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
             .map(|(_, placement)| placement.sys_name.clone())
             .collect()
     };
-    // Первый `on_start_turn` случился при загрузке; акты `spawnz` стоят в очереди —
-    // прокачать её кадрами, прежде чем мерить мир.
+    // Первый `on_start_turn` случился при загрузке; акты `spawnz` стоят в очереди — прокачать её кадрами, прежде чем мерить мир.
     tick_china_town(&mut scene, 24);
     let before = trams(&scene);
     assert!(
@@ -432,10 +360,7 @@ fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
         "первый on_start_turn обязан заспавнить пару трамваев: {before:?}"
     );
 
-    // Пункт «в трамвай сесть не удалось»: скриптовый спавн у оригинала идёт БЕЗ
-    // чтения колонки team — трамвай остаётся «ничьим» (байт 1), и маска курсора `0x0D`
-    // (`[ДИЗ 0x573542]`) пускает к нему посадочный Shipment-курсор, хотя строка таблицы
-    // несёт `team=enemy`.
+    // «В трамвай сесть не удалось»: скриптовый спавн у оригинала идёт БЕЗ чтения колонки team — трамвай остаётся «ничьим» (байт 1), и маска курсора `0x0D` (`[ДИЗ 0x573542]`) пускает к нему посадочный Shipment-курсор, хотя строка таблицы несёт `team=enemy`.
     let tram = scene
         .bodies()
         .find(|(_, placement)| placement.sys_name == "city_bus_02")
@@ -449,8 +374,7 @@ fn the_china_town_tram_act_spawns_the_buses_on_the_first_player_turn() {
         registry::TEAM_CREATED,
         "скриптовая техника рождается «ничьей» — иначе маска 0x0D не пустит посадку"
     );
-    // Селектор уже доказан своими тестами: `is_shipment` читает `placement.is_tech`
-    // (`sub_517340`), сторона — только что проверена; пара {tech, 1} даёт Shipment.
+    // Селектор доказан своими тестами: `is_shipment` читает `placement.is_tech` (`sub_517340`), сторона только что проверена; пара {tech, 1} даёт Shipment.
     assert!(
         scene.body(tram).is_tech,
         "city_bus_02 — tech-строка (type=tech), без неё селектор не увидит машину"

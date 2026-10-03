@@ -2,40 +2,19 @@
 
 use crate::level::scene::*;
 
-/// Хелперы и порт-онли швы bring-тракта методы [`GameScene`] (не [`ScriptWorld`]),
-/// потому что их зовут только сцена и приёмка.
+/// Порт-онли швы и хелперы bring-тракта: методы [`GameScene`] (не [`ScriptWorld`]), их зовут только сцена и приёмка.
 impl GameScene {
-    /// `spawnz(X)` — ≙ spawner slot 12 `sub_54B490`, the entry `PoL::SpawnAct::execute`
-    /// (`sub_630730`) calls and the only caller it has in the whole binary. Answers how many bodies
-    /// were put on the map.
+    /// `spawnz(X)` ≙ слот 12 спавнера `sub_54B490`, вход `PoL::SpawnAct::execute` (`sub_630730`), единственный вызывающий в бинаре. Возвращает, сколько тел поставлено.
+    /// Садятся все строки трёх секций с ПУСТОЙ ячейкой `phase` и `sys_id` = `sys_id`, с `quantity` таблицы ([`crate::logic::spawn_runtime::spawn_by_sys_id`]: оба фильтра, без масштаба сложности и вето «убит раньше»).
+    /// `[ДАН]` `h_house` несёт `specops` ДВАЖДЫ — `spawnz(specops)` ставит СЕМЬ тел за вызов.
     ///
-    /// Every row of all three sections whose `phase` cell is EMPTY and whose `sys_id` equals `sys_id`
-    /// is seated, with the `quantity` the table states — see
-    /// [`crate::logic::spawn_runtime::spawn_by_sys_id`] for both filters and for why no difficulty
-    /// scale and no "killed earlier" veto apply here. `[ДАН]` `h_house` carries `specops` TWICE, so
-    /// `spawnz(specops)` puts SEVEN bodies down in one call.
+    /// # Чем должно стать тело, чтобы существовать
     ///
-    /// # What a body has to become before it exists
-    ///
-    /// A `PlacedCharacter` is not yet a body of this port: it needs a
-    /// [`PopulationPlacement`] (every stat, pocket and pool read off `people.txt`/`tech.txt`), a
-    /// drawn [`PlacedCharacterInstance`] with its skin and clips, its stance clip pools, and its
-    /// portrait if it is the player's. All of that is [`load_population`]'s work, done against tables
-    /// that do not outlive it — so rather than a second, divergent copy of that loop, the whole
-    /// function is run again for this one pass ([`ScriptedSpawn`]) and its output APPENDED.
-    ///
-    /// `R4a1`: новые тела не «дописываются в хвост», а получают номера от РЕЕСТРА — первые
-    /// свободные, начиная с единицы (`[ДИЗ 0x516EB7..0x516ECC]`). Номер, освобождённый `disappear`
-    /// этой же сцены, выдаётся заново; прежнего смещения на длину списка здесь больше нет. Номера
-    /// уже стоящих тел при этом не двигаются: слот занят — значит занят.
-    ///
-    /// Новые рисуемые фигуры по-прежнему смещаются на длину списка, в который они попадают:
-    /// `PreparedLevel::characters` — это отдельная нумерация, и перевод в неё делает
-    /// [`Self::drawn_body`].
-    ///
-    /// Dropping [`Self::gpu`] is what puts them on screen: the next [`GpuScene::render`] rebuilds
-    /// the GPU level from the edited [`Self::prepared`]. One rebuild per frame at most, however many
-    /// verbs ran on it.
+    /// `PlacedCharacter` — ещё не тело порта: нужны [`PopulationPlacement`] (статы, карманы, пулы из `people.txt`/`tech.txt`), рисуемый [`PlacedCharacterInstance`] со скином и клипами, пулы клипов стоек и портрет игрока.
+    /// Всё это работа [`load_population`] по таблицам, которые её не переживают, поэтому для одного прохода вся функция запускается заново ([`ScriptedSpawn`]), а результат ДОПИСЫВАЕТСЯ.
+    /// Номера новым телам даёт РЕЕСТР — первые свободные от единицы (`[ДИЗ 0x516EB7..0x516ECC]`); освобождённый `disappear` номер выдаётся заново, номера стоящих тел не двигаются.
+    /// Рисуемые фигуры смещаются на длину списка, в который попадают (`PreparedLevel::characters` — своя нумерация, перевод — [`Self::drawn_body`]).
+    /// Сброс [`Self::gpu`] выводит их на экран: следующий [`GpuScene::render`] пересобирает GPU-уровень из правленого [`Self::prepared`], не чаще раза за кадр.
     pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
         let Some(grid) = self.grid.as_ref() else {
             eprintln!(
@@ -45,8 +24,7 @@ impl GameScene {
             return 0;
         };
         let occupied = self.live_occupancy(grid);
-        // Номера корпусов техники ДО спавна — чтобы после `seat_bodies` опознать
-        // ИМЕННО новый корпус для подбора ждущего экипажа исчезнувшего носителя.
+        // Номера корпусов техники ДО спавна — чтобы после `seat_bodies` опознать новый корпус для подбора ждущего экипажа исчезнувшего носителя.
         let vehicles_before: Vec<usize> = self
             .entities
             .walk(
@@ -56,11 +34,7 @@ impl GameScene {
             )
             .map(|(number, _)| number)
             .collect();
-        // Жребий берётся из ТОГО ЖЕ генератора, что и всё остальное — у движка он
-        // один на процесс (`dword_702B40`/`dword_702B44`, `crate::logic::rng`), и отдельного
-        // «зерна на проход» у скриптовой расстановки не существует. Прежняя запись выводила зерно
-        // из имени уровня и числа уже стоящих тел; это была выдумка порта, заведённая, пока
-        // считалось, что поток обязан быть воспроизводимым.
+        // Жребий — из ТОГО ЖЕ генератора, что всё остальное: у движка он один на процесс (`dword_702B40`/`dword_702B44`, `crate::logic::rng`), «зерна на проход» у скриптовой расстановки нет.
         let level_name = self.level_name.clone();
         let assets = Rc::clone(&self.assets);
         let system_config = self.system_config.clone();
@@ -70,8 +44,7 @@ impl GameScene {
             &assets,
             &level_name,
             grid,
-            // Unused on this path: `spawn_by_sys_id` hands the seating loop the literal `-1`
-            // itself, never the campaign phase.
+            // На этом пути не используется: `spawn_by_sys_id` сам отдаёт циклу посадки литерал `-1`, не фазу кампании.
             0,
             None,
             None,
@@ -79,14 +52,11 @@ impl GameScene {
             Some(ScriptedSpawn { sys_id, occupied }),
             &mut rng,
             &mut diagnostics,
-            // `R8`: `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради
-            // единой подписи.
+            // `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради единой подписи.
             &self.entities,
-            // На этом пути пятого правила в списке нет (`spawnz`), счётчики не
-            // читаются и не пишутся — синглтон передаётся ради единой подписи.
+            // На этом пути пятого правила в списке нет (`spawnz`), счётчики не читаются и не пишутся — синглтон ради единой подписи.
             &mut crate::logic::kills::Kills::new(),
-            // U7: на скриптовом проходе полосы нет (бар разрушен вместе с конструктором
-            // кадра), счёт не важен — оба аргумента ради единой подписи.
+            // На скриптовом проходе полосы нет, счёт не важен — оба аргумента ради единой подписи.
             0,
             &mut ignore_load_progress,
         );
@@ -96,13 +66,11 @@ impl GameScene {
         }
         let placed = population.placements.len();
         if placed == 0 {
-            // Not an error, and the original reports none: a `sys_id` this map's table does not
-            // carry — or carries only with a phase cell — places nothing (recon 09 §4.3).
+            // Не ошибка, оригинал её не сообщает: `sys_id`, которого нет в таблице карты (или только с ячейкой фазы), ничего не ставит (recon 09 §4.3).
             eprintln!("kdr level {level_name}: spawnz({sys_id}) -- 0 bodies");
             return 0;
         }
-        // The same two offsets the level load applies for the same two reasons -- see the
-        // `kind_offset`/`character_offset` block in `load_from_bytes_with_trace_and_phase_and_incoming`.
+        // Те же два смещения, что при загрузке уровня (блок `kind_offset`/`character_offset` в `load_from_bytes_with_trace_and_phase_and_incoming`).
         let kind_offset = self.prepared.character_kinds.len();
         let character_offset = self.prepared.characters.len();
         let mut placements: Vec<Option<PopulationPlacement>> =
@@ -112,10 +80,8 @@ impl GameScene {
                 placement.drawn_prop_kind = placement.drawn_prop_kind.map(|k| k + kind_offset);
             }
         }
-        // The scripted pass resolved its own kinds from an empty cache, so a model
-        // the level ALREADY knows comes back with a second, freshly appended index. `or_insert`
-        // keeps the one the scene already hands out: both draw the same `.SKIN`, and the older
-        // index is the one every `drawn_prop_kind` on the map was measured against.
+        // Скриптовый проход разрешил свои виды из пустого кеша, поэтому уже известная уровню модель возвращается со вторым, свежим индексом. `or_insert` оставляет тот, что сцена уже выдаёт:
+        // оба рисуют один `.SKIN`, а по старому измерен каждый `drawn_prop_kind` на карте.
         for (model, kind) in population.prop_kinds {
             self.prop_kinds.entry(model).or_insert(kind + kind_offset);
         }
@@ -126,9 +92,7 @@ impl GameScene {
         {
             Ok(prepared) => self.prepared = prepared,
             Err(error) => {
-                // A skin the GPU layer refuses is not a reason to lose the bodies themselves: they
-                // stand, walk and shoot off their own registry entries, and only the picture is
-                // missing. Diagnosed rather than swallowed.
+                // Скин, который GPU-слой отверг, — не повод терять тела: они стоят, ходят и стреляют от записей реестра, нет только картинки. Диагностируется.
                 eprintln!(
                     "kdr level {level_name}: spawnz({sys_id}): the placed bodies cannot be drawn: {error}"
                 );
@@ -144,17 +108,9 @@ impl GameScene {
             placements.iter().flatten(),
             &mut self.ui_resources,
         );
-        // R3: скриптовая расстановка кладёт тела в ТОТ ЖЕ общий список, что и загрузка карты —
-        // у оригинала обе идут через фабрики `EntityBuilder`, а те кончаются регистрацией
-        // (`sub_516E90`).
-        //
-        // `R4a1`: номера ей выдаёт тот же реестр, и выдаёт он ПЕРВЫЕ СВОБОДНЫЕ
-        // (`[ДИЗ 0x516EB7..0x516ECC]`). Прежнего «смещения на длину списка» здесь больше нет и быть
-        // не может: `disappear` этой же сцены освобождает номера, и они переиспользуются — ровно
-        // это и меряет `logic_registry_wiring` на вступительной сцене `h_house`.
-        //
-        // `R4a2`: перекладывать четыре хранилища из сцены и обратно больше не нужно — тело
-        // целиком садится в свою запись одним `add`.
+        // Скриптовая расстановка кладёт тела в ТОТ ЖЕ общий список, что загрузка карты: у оригинала обе идут через фабрики `EntityBuilder`, кончающиеся регистрацией (`sub_516E90`).
+        // Номера выдаёт тот же реестр, ПЕРВЫЕ СВОБОДНЫЕ (`[ДИЗ 0x516EB7..0x516ECC]`): `disappear` этой же сцены освобождает номера, они переиспользуются (меряет `logic_registry_wiring` на вступительной сцене `h_house`).
+        // Тело целиком садится в свою запись одним `add`.
         let mut pass_stock = population.trader_stock;
         seat_bodies(
             &mut self.entities,
@@ -163,12 +119,10 @@ impl GameScene {
             population.stance_pools,
             &pass_drawn,
             &mut pass_stock,
-            // `R8`: скриптовая расстановка не возит отряд — предвыделенных слотов нет, всем
-            // телам достаются освободившиеся номера.
+            // Скриптовая расстановка не возит отряд — предвыделенных слотов нет, телам достаются освободившиеся номера.
             &population.preassigned,
         );
-        // Скриптовый проход разбирает свои виды в СВОЁМ кеше — сцена продлевает им
-        // свой, чтобы смена класса на живой карте не перечитывала разобранное.
+        // Скриптовый проход разбирает виды в СВОЁМ кеше; сцена продлевает им свой, чтобы смена класса на живой карте не перечитывала разобранное.
         for (key, pool) in population.clip_caches.pools {
             self.clip_caches.pools.insert(key, pool);
         }
@@ -178,14 +132,10 @@ impl GameScene {
         for (key, species) in population.clip_caches.species {
             self.clip_caches.species.insert(key, species);
         }
-        // The bodies are on the map; the picture catches up on the next frame.
+        // Тела на карте; картинка догоняет в следующем кадре.
         self.gpu = None;
-        // (живой прогон 09.09 вечер-4): если этим же скриптовым прогоном «уехал»
-        // носитель (`disappear` положил его экипаж в [`Self::respawn_crew`]), первый
-        // заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров — трамвай телепортируется
-        // `disappear(city_bus_02) & spawnz(city_bus_02a)`, и боец «едет» с ним: фигуры остаются
-        // запаркованными, выделение и HUD не меняются. FIFO: порядок `spawnz`-ов в акте совпадает
-        // с порядком `disappear`-ов.
+        // Если этим же скриптовым прогоном «уехал» носитель (`disappear` положил экипаж в [`Self::respawn_crew`]), первый заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров:
+        // трамвай телепортируется `disappear(city_bus_02) & spawnz(city_bus_02a)`, боец «едет» с ним (фигуры остаются запаркованными, выделение и HUD не меняются). FIFO: порядок `spawnz` в акте = порядку `disappear`.
         if !self.respawn_crew.is_empty() {
             let new_hull = self
                 .entities
@@ -230,22 +180,10 @@ impl GameScene {
         placed
     }
 
-    /// Contract §4: the relations the script has set, replayed on top of the `alignment.txt` this
-    /// level has just parsed.
-    ///
-    /// **Тихий resync: строк в ленту не пишет.** Ставит отношения напрямую через
-    /// [`alignment::Alignment::set_relation`], минуя [`Self::set_alignment`], — и тем самым
-    /// минуя слушателя строк `sub_510CB0`. Так и у оригинала: менеджер `sub_576080()` глобален
-    /// и просто ДЕРЖИТ отношение, никакой перезаписи при входе на уровень у него нет, печатать
-    /// нечего.
-    ///
-    /// In the original there is nothing to replay — the faction manager `sub_576080()` is itself a
-    /// global and simply keeps what `sub_577D30` wrote (`recon-script-06` §Q5: «отношения переживают
-    /// уровень»). This port re-reads `Scripts/Logic/alignment.txt` on EVERY level load
-    /// ([`load_population`]), which would forget every `alignment(...)` the campaign ever ran the
-    /// moment the party walks through a door; so the campaign keeps the log
-    /// ([`crate::logic::campaign::Campaign::alignment_overrides`]) and this puts it back, in the
-    /// order it was written.
+    /// Отношения, поставленные скриптом, воспроизводятся поверх только что разобранного `alignment.txt` уровня (контракт §4).
+    /// Тихий resync: строк в ленту не пишет — ставит [`alignment::Alignment::set_relation`] напрямую, минуя [`Self::set_alignment`] и слушателя строк `sub_510CB0`. У оригинала менеджер `sub_576080()` глобален и ДЕРЖИТ отношение, при входе на уровень ничего не перезаписывается.
+    /// Воспроизводить у оригинала нечего (`sub_577D30` пишет в глобал `sub_576080()`, «отношения переживают уровень»); порт перечитывает `Scripts/Logic/alignment.txt` на КАЖДОЙ загрузке ([`load_population`]) и забыл бы каждый `alignment(...)` кампании на первой двери,
+    /// поэтому кампания хранит журнал ([`crate::logic::campaign::Campaign::alignment_overrides`]), а это возвращает его по порядку записи.
     pub(in crate::level::scene) fn replay_alignment_overrides(&mut self) {
         let overrides =
             crate::logic::campaign::peek(|campaign| campaign.alignment_overrides().to_vec())
@@ -263,12 +201,8 @@ impl GameScene {
         );
     }
 
-    /// Изъять ОДИН экземпляр вида+имени (`sub_628FA0`: первое совпадение — слот освобождается,
-    /// предмет уничтожается). Порядок тел — порядок реестра сущностей оригинала.
-    ///
-    /// **(баг 1):** скан тоже идёт по переносимым слотам
-    /// ([`Inventory::iter_items_outside`]): установленное в гнезде (группа 6) — часть тела,
-    /// Тейкер его не трогает никогда.
+    /// Изъять ОДИН экземпляр вида+имени (`sub_628FA0`: первое совпадение — слот освобождается, предмет уничтожается); порядок тел — порядок реестра сущностей оригинала.
+    /// Скан идёт и по переносимым слотам ([`Inventory::iter_items_outside`]): установленное в гнезде (группа 6) — часть тела, Тейкер его не трогает.
     pub(in crate::level::scene) fn take_thing_from_squad(
         &mut self,
         wanted: &crate::logic::carried::Carried,
@@ -297,78 +231,35 @@ impl GameScene {
     }
 }
 
-// C4: the ONE real implementation of the script's view of the world
+// Единственная настоящая реализация взгляда скрипта на мир.
 
-/// **Task C4.** Until this existed the game handed the campaign
-/// [`NoWorld`](crate::logic::pol::world::NoWorld) and all sixteen verbs went nowhere: session C's
-/// three other tasks were written, proved by tests and called by nothing — defect №1 of
-/// `docs/REGLAMENT.md` §6, for the sixth time in this project.
-///
-/// ≙ the globals through which the original's acts reach the level: the entity registry
-/// (`sub_5C6A50`), the spawner (`dword_70FD74`), the faction manager (`sub_576080`), the roster
-/// (`sub_5CA090`) and the screen manager (`dword_70D3F4`). The port has no globals for those, it has
-/// a `GameScene` — so the scene IS the world, and [`GameScene::pump_campaign`] hands `self` down.
-///
-/// Contract: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
+/// Мост скрипта к миру: сцена ЕСТЬ мир ([`GameScene::pump_campaign`] отдаёт `self` вниз).
+/// ≙ глобалы, через которые акты оригинала достают уровень: реестр сущностей (`sub_5C6A50`), спавнер (`dword_70FD74`), менеджер фракций (`sub_576080`), ростер (`sub_5CA090`), менеджер экранов (`dword_70D3F4`); у порта вместо глобалов — `GameScene`.
 impl crate::logic::pol::world::ScriptWorld for GameScene {
-    /// ≙ spawner slot 12 `sub_54B490` — see [`GameScene::script_spawn`].
+    /// ≙ слот 12 спавнера `sub_54B490`, см. [`GameScene::script_spawn`].
     fn spawn_by_sys_id(&mut self, sys_id: &str) -> usize {
         self.script_spawn(sys_id)
     }
 
-    /// ≙ `PoL::DisappearAct` `0x633460`: `while (e = sub_5C6A50(X)) sub_5C6960(e);` — a LOOP, so
-    /// EVERY body carrying this `sys_id` goes, not just the first. On `h_house`
-    /// `disappear(controller)` takes both the light and the medium one.
-    ///
-    /// **This is not a death** (`recon-script-09` §5): no death event, no corpse, no entry in any
-    /// killed list.
-    ///
-    /// **`R4a2`: исчезнувшее тело исчезает ПО-НАСТОЯЩЕМУ.** `[ПСК 0x51F590]` удаление из реестра
-    /// у движка обнуляет слот и тут же зовёт удаляющий деструктор
-    /// (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4],0]`, `[ДИЗ 0x51F5CD: call [eax]]`) — отдельного
-    /// «отцепить, но оставить жить» там нет вовсе (`docs/audit/2026-08-22-registry-01-structure.md`
-    /// §5). Значит после этого глагола слот свободен, тела нет, и обращение по его прежнему номеру
-    /// отвечает «нет такого».
-    ///
-    /// Пометки для этого пути больше не существует: до `R4a2` тело лежало во втором хранилище и
-    /// его приходилось помечать `vanished`, потому что удалить его оттуда было нечем. Хранилище
-    /// одно — помечать нечего.
-    ///
-    /// ⚠️ Смерть этим НЕ трогается: там тело только помечается, и разбирают её `R4b`/`R4c`.
-    ///
-    /// A name nobody carries removes nothing and is not an error — the original's loop simply never
-    /// starts.
+    /// ≙ `PoL::DisappearAct` `0x633460`: `while (e = sub_5C6A50(X)) sub_5C6960(e);` — ЦИКЛ: уходит КАЖДОЕ тело с этим `sys_id` (на `h_house` `disappear(controller)` берёт и лёгкого, и среднего).
+    /// Это не смерть (`recon-script-09` §5): ни события смерти, ни трупа, ни записи в списках убитых.
+    /// Исчезнувшее тело исчезает ПО-НАСТОЯЩЕМУ: `[ПСК 0x51F590]` удаление из реестра обнуляет слот и тут же зовёт удаляющий деструктор (`[ДИЗ 0x51F5C2: mov dword [eax+edx*4],0]`, `[ДИЗ 0x51F5CD: call [eax]]`); «отцепить, но оставить жить» нет.
+    /// После глагола слот свободен, тела нет, обращение по прежнему номеру отвечает «нет такого». Смерти это НЕ касается: там тело только помечается, разбирает путь смерти.
+    /// Имя, которого никто не носит, ничего не снимает и не ошибка — цикл оригинала просто не стартует.
     fn disappear(&mut self, sys_id: &str) -> usize {
         let bodies: Vec<usize> = self
             .bodies()
             .filter(|(_, placement)| placement.sys_name == sys_id && !placement.is_gone())
             .map(|(number, _)| number)
             .collect();
-        // Наглядная часть снимается ПЕРВОЙ, и это порядок оригинала: `[ДИЗ 0x5C69DF..0x5C69F3]`
-        // `sub_5C6960` зовёт `sub_5164E0` (→ `sub_546430`, снять узел со сцены) вплотную перед
-        // `sub_51F590`. ⚠️ У СМЕРТИ этой пары нет — там узел остаётся и становится трупом
-        // (`undraw_bodies`, его собственная оговорка). У порта порядок ещё и обязателен: рисуемый
-        // индекс лежит внутри записи, и после `erase` спрашивать его было бы не у кого.
+        // Наглядная часть снимается ПЕРВОЙ, как у оригинала: `[ДИЗ 0x5C69DF..0x5C69F3]` `sub_5C6960` зовёт `sub_5164E0` (→ `sub_546430`, снять узел со сцены) вплотную перед `sub_51F590`.
+        // ⚠️ У СМЕРТИ этой пары нет — узел остаётся и становится трупом (`undraw_bodies`). У порта порядок ещё и обязателен: рисуемый индекс лежит в записи, после `erase` спрашивать было бы не у кого.
         self.undraw_bodies(&bodies);
-        // R3: из ОБЩЕГО СПИСКА тело уходит по-настоящему. `PoL::DisappearAct` (`0x633460`)
-        // зовёт `sub_5C6960` на каждое найденное тело, а тот — `sub_51F590`, то есть удаление из
-        // реестра: слот обнуляется, соседи не сдвигаются, номера остальных тел не меняются.
-        //
-        // Обход и удаление идут ОДНИМ проходом, тем же механизмом, что и групповой снос движка
-        // (`sub_50B960`): шаг делается ПОСЛЕ того, как текущий слот обнулён. Реестр между шагами
-        // никем не занят — это и есть то свойство, ради которого курсор сделан значением, и
-        // второго прохода со списком приговорённых оно не требует.
-        // (глазные прогоны 09.09): у ИСЧЕЗАЮЩЕГО носителя экипаж не выбрасывается
-        // немедленно. Трамвай china_town «ездит» телепортом `_bus_turn.act`
-        // (`disappear`+`spawnz` одним триггером), и живой прогон дважды показал, что владелец
-        // ждёт от «уехал» ЕЗДУ, а не высадку на месте посадки. Оригинал бросает экипаж «в
-        // никуда» (поле носителя висит на удалённой сущности, фигуры скрыты навсегда — разведка
-        // `docs/audit/2026-09-09-kdr144-crew-of-vanishing-carrier.md` §1); порт держит пассажиров
-        // «в пути» ([`RespawnCrew`]): первый же `spawnz` техники в этом же прогоне скриптовой
-        // очереди забирает их в новый корпус (фигуры остаются запаркованными — боец едет), а
-        // если корпуса не будет, [`GameScene::pump_campaign`] выбросит остаток видимо на клетки
-        // вокруг СТАРОГО места — путь гибели носителя (`sub_5824F0` → `[ДИЗ 0x582666]`).
-        // Расхождение с оригиналом записано в KNOWN_DIVERGENCES.
+        // Из ОБЩЕГО СПИСКА тело уходит по-настоящему: `PoL::DisappearAct` (`0x633460`) зовёт `sub_5C6960`, а тот — `sub_51F590`: слот обнуляется, соседи не сдвигаются, номера других тел не меняются.
+        // Обход и удаление — ОДНИМ проходом, как групповой снос движка (`sub_50B960`): шаг делается ПОСЛЕ обнуления текущего слота (реестр между шагами никем не занят — ради этого курсор значение).
+        // У ИСЧЕЗАЮЩЕГО носителя экипаж не выбрасывается сразу: трамвай china_town «ездит» телепортом `_bus_turn.act` (`disappear`+`spawnz` одним триггером), владелец ждёт от «уехал» ЕЗДУ, а не высадку на месте.
+        // ОТСТУПЛЕНИЕ: оригинал бросает экипаж «в никуда» (поле носителя висит на удалённой сущности, фигуры скрыты навсегда); порт держит пассажиров «в пути» ([`RespawnCrew`]): первый `spawnz` техники в том же прогоне очереди забирает их в новый корпус,
+        // иначе [`GameScene::pump_campaign`] видимо выбросит остаток вокруг СТАРОГО места — путь гибели носителя (`sub_5824F0` → `[ДИЗ 0x582666]`).
         for &number in &bodies {
             if self.crew_count_of(number) == 0 {
                 continue;
@@ -388,8 +279,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 .map(|(passenger, _)| passenger)
                 .collect();
             for &passenger in &passengers {
-                // Только поле+бит места: фигуры уже запаркованы посадкой, клетку никто не
-                // занимает, стратегия экипажа уходит вместе с записью носителя.
+                // Только поле+бит места: фигуры запаркованы посадкой, клетку никто не занимает, стратегия экипажа уходит вместе с записью носителя.
                 self.seat_passenger(passenger, None);
             }
             eprintln!(
@@ -398,8 +288,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 self.level_name,
                 passengers.len()
             );
-            // Дедлайн фолбэка: 2 с игрового времени — с запасом поверх любых межкадровых
-            // разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
+            // Дедлайн фолбэка: 2 с игрового времени — запас поверх межкадровых разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
             self.respawn_crew.push(RespawnCrew {
                 hex,
                 rings,
@@ -407,7 +296,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 due_tick: self.trace_tick.saturating_add(120),
             });
         }
-        // `N2`: уходящие пассажиры слезают с носителей ДО удаления — [`Self::leave_any_carrier`].
+        // Уходящие пассажиры слезают с носителей ДО удаления ([`Self::leave_any_carrier`]).
         for &number in &bodies {
             self.leave_any_carrier(number);
         }
@@ -434,26 +323,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         bodies.len()
     }
 
-    /// ≙ `PoL::DestructAct` `0x630D10`: `ExpMan` слот 6 `(имя, 10000.0f)` — дескриптор с
-    /// `radius = 0` ([`crate::logic::pol::act_entity::DESTRUCT_DAMAGE`], константа
-    /// декоративна: нулевой радиус снимает с цели сравнение с прочностью, см.
-    /// [`objects::LevelObjects::smash_unconditionally`] про сверку с кэшем
-    /// `sub_430BD0`) ⇒ разрушить объект по имени.
-    ///
-    /// Обычный путь — [`Self::destroy_object`] с тем же фильтром фазы 2,
-    /// что у взрыва (первая destructible-запись имени, не разрушенная ранее). Возврат
-    /// (центр AABB) игнорируется: у акта нет потребителя точки.
-    ///
-    /// Сцена спасения Томаса: если обычный путь отказал ПО ПРОЧНОСТИ — запись цели
-    /// без `hitpoints`/`crushtype` (`depot01a` на freezone: решётчатая дверь
-    /// `usekey=picklock`, единственный способ выпустить Томаса, `__sys.act:131`) —
-    /// script-причина всё равно разрушает: скрыть дроу записи, освободить её гексы,
-    /// взвести `+400`. Шаги (2)–(3) повторяют хвост [`Self::destroy_object`] (туда лезть
-    /// нельзя — зона параллельной правки выстрела), эффекты/звук не нужны: у таких
-    /// записей материал не задан, и ветки эффектов у `destroy_object` всё равно
-    /// молчат. `[ДАН]` глагол встречается 15 раз в пяти шипнутых `.act` (depot01a,
-    /// robot01–12, fence_gates, barrier_things, delichi_lift_4); прежняя строка «0 раз»
-    /// была ошибкой чтения корпуса (grep считал файл бинарным).
+    /// ≙ `PoL::DestructAct` `0x630D10`: `ExpMan` слот 6 `(имя, 10000.0f)` — дескриптор с `radius = 0` ([`crate::logic::pol::act_entity::DESTRUCT_DAMAGE`], константа декоративна:
+    /// нулевой радиус снимает с цели сравнение с прочностью, см. [`objects::LevelObjects::smash_unconditionally`] про сверку с кэшем `sub_430BD0`) ⇒ разрушить объект по имени.
+    /// Обычный путь — [`Self::destroy_object`] с фильтром фазы 2, как у взрыва (первая destructible-запись имени, не разрушенная ранее); возврат (центр AABB) игнорируется.
+    /// Сцена спасения Томаса: если путь отказал ПО ПРОЧНОСТИ (запись без `hitpoints`/`crushtype`: `depot01a` на freezone — решётчатая дверь `usekey=picklock`, единственный способ выпустить Томаса, `__sys.act:131`),
+    /// script-причина всё равно разрушает: скрыть дроу записи, освободить её гексы, взвести `+400`. Шаги (2)–(3) повторяют хвост [`Self::destroy_object`] (туда лезть нельзя — зона параллельной правки выстрела);
+    /// эффекты/звук не нужны: материал не задан. `[ДАН]` глагол встречается 15 раз в пяти поставочных `.act` (depot01a, robot01–12, fence_gates, barrier_things, delichi_lift_4).
     fn destruct(&mut self, name: &str) {
         if let Some(centre) = self.destroy_object(name, "script", None) {
             eprintln!(
@@ -462,8 +337,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         }
-        // Обычный путь отказал. Различаем «уже разрушена» (одноразовость +400 —
-        // повтор ничего не делает, как у оригинала) от «не прошла по прочности».
+        // Обычный путь отказал: различаем «уже разрушена» (одноразовость +400, повтор ничего не делает, как у оригинала) от «не прошла по прочности».
         if self.level_objects.is_destroyed(name) {
             eprintln!(
                 "kdr level {}: destruct({name}) -- уже разрушена, повтор ничего не делает",
@@ -478,7 +352,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         };
-        // §A6(п.19): та же память карт, что у взрыва.
+        // Та же память карт, что у взрыва.
         crate::logic::destroyed_memory::record_destroyed(&self.level_name, name);
         let object = self
             .level_objects
@@ -486,8 +360,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .expect("индекс из smash_unconditionally всегда валиден");
         let crush = object.crush_type;
         let at = [object.world.0[12], object.world.0[13], object.world.0[14]];
-        // (2) Скрыть меш — тот же приём хвоста destroy_object: опустошить геометрию
-        // дроу разрушенной записи в слепке и пересобрать уровень следующим кадром.
+        // (2) Скрыть меш — приём хвоста destroy_object: опустошить геометрию дроу разрушенной записи в слепке и пересобрать уровень следующим кадром.
         let draw_indices: Vec<usize> = self
             .object_draws
             .get(&placement)
@@ -504,15 +377,10 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             }
         }
         self.gpu = None;
-        // (3) Освободить гексы, если объект их держит в реестре проходимости — и, когда
-        // реестр отвечает мимо (клетка решётки зовётся иначе, чем размещение), ПО СЛЕДУ
-        // РАЗМЕЩЕНИЯ: AABB (или центр+кольцо без `box_size`) → гексы → [`doors::write_edges`]
-        // с open=true. Кейс: `destruct(depot01a)` на freezone — клетка (4,26) несёт
-        // `ManObjName:griddoor` (флаг 1, реестр), а размещение зовётся `depot01a`; lookup
-        // по имени размещения пуст, `force_open` молчит — и путь Томаса (377 → 1477) стоял
-        // запертым (run.log:2786). Файл вокруг решётки ПРОХОДЕН (рёбра (4,26) нулевые,
-        // [ПСК] волной) — запечатка ставится реестром на загрузке, поэтому поднять её —
-        // та же запись открытых рёбер `sub_437170`, что у ForceOpen.
+        // (3) Освободить гексы, если объект их держит в реестре проходимости; когда реестр отвечает мимо (клетка зовётся иначе, чем размещение) — ПО СЛЕДУ РАЗМЕЩЕНИЯ:
+        // AABB (или центр+кольцо без `box_size`) → гексы → [`doors::write_edges`] с open=true. Кейс: `destruct(depot01a)` на freezone — клетка (4,26) несёт `ManObjName:griddoor` (флаг 1, реестр),
+        // размещение зовётся `depot01a`, lookup по имени пуст, `force_open` молчит, путь Томаса (377 → 1477) стоял запертым (run.log:2786). Вокруг решётки ПРОХОДНО (рёбра (4,26) нулевые, [ПСК] волной);
+        // запечатку ставит реестр на загрузке, поднять её — та же запись открытых рёбер `sub_437170`, что у ForceOpen.
         let mut traced_cells: Vec<(usize, usize)> = Vec::new();
         let mut placement_traced = 0usize;
         if let Some(grid) = self.sealed_grid.as_ref() {
@@ -558,35 +426,15 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `PoL::DoorAct::start` `0x62FFA0`: find the level object, check it carries the door
-    /// property, move it, and take the DURATION back from the door itself.
-    ///
-    /// Длительность теперь та же, что у оригинала — `возврат SetOpen − t`
-    /// ([ДИЗ 0x62FFA0: `+24 = v9 - v8`]), где возврат = `max(длительность_детали × Δфазы)
-    /// + t + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]; длительность детали —
-    /// из дорожек `.mllev`, [ДАН]). Скрипт зовёт СЛОТ 4 (`SetOpen`, `sub_426670`), а не
-    /// Toggle: состояние ставится ЯВНО (`bool = фаза > 0.5`), поэтому дверь, уже стоящая в
-    /// просимом состоянии, не инвертируется — она едет ноль фазы и хвостовые `0.2`
-    /// (у оригинала `sub_426BD0` при `|target − phase| < 0.001` движение не заводит).
-    /// Неизвестное имя — `0.0`: у оригинала `+24` остаётся нулём конструктора, и акт
-    /// кончается на первом же `update`.
-    ///
-    /// Рёбра пишутся в ЗАПЕЧАТАННУЮ таблицу ([`Self::sealed_grid`],
-    /// `SealedGrid::door_edges_mut`) — ту же, на которой `start_move_to_cursor` строит
-    /// [`crate::logic::path::PassField`] и отвечает «hex N is unreachable». Прежний
-    /// писок в сырую [`Self::grid`] (копия для `-entry N`) ничего не менял игроку:
-    /// клик-путь ([`Self::apply_object_use`]) и взрыв ([`Self::blow_doors_open`]) пишут
-    /// в запечатанную, скриптовый — нет, и «открытая» катсценой дверь оставалась стеной
-    /// (`td.log` 2026-09-07: `open(bardoormain) -- moving` и следом пачки
-    /// `hex N is unreachable`). `sub_4370A0` оригинала пишет в ЕДИНСТВЕННУЮ таблицу
-    /// клеток уровня — у порта их две, и живая из них запечатанная. Успех поднимает
-    /// [`Self::grid_overlay_dirty`] (перерисовать слой проходимости, как делает взрыв)
-    /// и перерисовку слоя проходимости ([`Self::grid_overlay_dirty`]). Память кампании
-    /// ([`crate::logic::door_memory`], мемо «уже употреблено») скриптовая дверь НЕ наполняет:
-    /// дерево 1 `levels.dat` пишет только `sub_57A960`, чей единственный вызывающий —
-    /// клик-употребление `sub_56FE80`; иначе катсценная дверь ожила бы уже ОТКРЫТОЙ при
-    /// повторном входе, до положенного триггера (аудит 2026-09-10-behavior-parity
-    /// §9 — дверь бара).
+    /// ≙ `PoL::DoorAct::start` `0x62FFA0`: найти объект уровня, проверить свойство двери, двинуть, взять ДЛИТЕЛЬНОСТЬ у самой двери.
+    /// Длительность = `возврат SetOpen − t` ([ДИЗ 0x62FFA0: `+24 = v9 - v8`]), возврат = `max(длительность_детали × Δфазы) + t + 0.2` ([ДИЗ 0x426740..0x4267E8], константа [ДАН 0x6833C0]; длительность детали — из дорожек `.mllev`, [ДАН]).
+    /// Скрипт зовёт СЛОТ 4 (`SetOpen`, `sub_426670`), а не Toggle: состояние ставится ЯВНО (`bool = фаза > 0.5`), дверь в просимом состоянии не инвертируется — едет ноль фазы и хвостовые `0.2`
+    /// (`sub_426BD0` при `|target − phase| < 0.001` движение не заводит). Неизвестное имя — `0.0`: `+24` остаётся нулём конструктора, акт кончается на первом `update`.
+    /// Рёбра пишутся в ЗАПЕЧАТАННУЮ таблицу ([`Self::sealed_grid`], `SealedGrid::door_edges_mut`), на которой `start_move_to_cursor` строит [`crate::logic::path::PassField`] и отвечает «hex N is unreachable»:
+    /// клик-путь ([`Self::apply_object_use`]) и взрыв ([`Self::blow_doors_open`]) пишут туда же; запись в сырую [`Self::grid`] (копию для `-entry N`) ничего не меняла, «открытая» катсценой дверь оставалась стеной.
+    /// `sub_4370A0` оригинала пишет в ЕДИНСТВЕННУЮ таблицу клеток, у порта их две, живая — запечатанная. Успех поднимает [`Self::grid_overlay_dirty`] (перерисовка слоя проходимости, как у взрыва).
+    /// Память кампании ([`crate::logic::door_memory`], «уже употреблено») скриптовая дверь НЕ наполняет: дерево 1 `levels.dat` пишет только `sub_57A960`, чей единственный вызывающий — клик-употребление `sub_56FE80`;
+    /// иначе катсценная дверь ожила бы уже ОТКРЫТОЙ при повторном входе (дверь бара).
     fn door(&mut self, name: &str, open: bool) -> f32 {
         let key = name.to_ascii_lowercase();
         let Some(grid) = self
@@ -617,8 +465,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 "already in place, tail only"
             }
         );
-        // Телеметрия headless-прогона — скриптовая дверь поехала (или уже
-        // стояла в просимом состоянии). Актёра у акта нет, `actor` пустой.
+        // Телеметрия headless-прогона: скриптовая дверь поехала (или уже стояла); актёра у акта нет, `actor` пустой.
         self.note_trace(
             "door",
             None,
@@ -628,19 +475,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         seconds
     }
 
-    /// The divisor of `exp(N)` — see [`GameScene::experience_recipients`].
+    /// Делитель `exp(N)` — см. [`GameScene::experience_recipients`].
     fn squad_size(&self) -> usize {
         self.experience_recipients().len()
     }
 
-    /// ≙ `sub_526A20`'s own handing-out loop plus `sub_514190`: one number per fighter, in squad
-    /// order, added to the live pool and run through the level-up half of `sub_514190`
-    /// ([`crate::logic::experience::Experience::give`]).
-    ///
-    /// The split itself is [`crate::logic::pol::act_world::split_experience`], which reproduces the
-    /// original's arithmetic including its sign bug; nothing is re-decided here. A body with no
-    /// experience pool at all (a vehicle, a trader) cannot be a recipient — the filter this walks
-    /// keeps to [`Section::People`].
+    /// ≙ цикл раздачи `sub_526A20` плюс `sub_514190`: по числу на бойца в порядке отряда, в живой пул и через половину повышения уровня `sub_514190` ([`crate::logic::experience::Experience::give`]).
+    /// Деление — [`crate::logic::pol::act_world::split_experience`] (с арифметикой оригинала, включая знаковую ошибку). Тело без пула опыта (машина, торговец) получателем быть не может: фильтр держится [`Section::People`].
     fn grant_experience(&mut self, per_member: &[i32]) {
         let recipients = self.experience_recipients();
         let thresholds = self.level_thresholds.clone();
@@ -654,7 +495,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let Some(pool) = placement.experience.as_mut() else {
                 continue;
             };
-            // W1 ≙ [0x5141EA]: раздача за убийство (главный вход) — cue 25 на подъёме.
+            // ≙ [0x5141EA]: раздача за убийство (главный вход) — cue 25 на подъёме.
             let raised = pool.give(&thresholds, share, rise);
             self.play_levelup_if_raised(raised);
         }
@@ -666,56 +507,20 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `PoL::GiveItemsAct` `0x6331D0` → `sub_5C6E70`: resolve the name and apply the found
-    /// record to the target's things (`sub_53C890`).
-    ///
-    /// **[ДИЗ 0x5C6E70] the name has exactly ONE reader — `Scripts/Logic/item_sets.txt`.**
-    /// The act calls `sub_537C60(name, out, &index)`, whose table filename is the pointer
-    /// `off_7040DC` = `"scripts/logic/item_sets.txt"` (data read at that address in kdgame.exe);
-    /// it walks the rows comparing the FIRST column exactly (`char_traits<char>::compare`) and
-    /// copies the SECOND column out. The only other filename in the function is an SEH catch
-    /// funclet (0x537E09, `push off_7040E0` = `"scripts/spawn/item_sets.txt"`, resume 0x537CF1)
-    /// — a fallback to a file the shipped data does not carry, so on live data the reader is
-    /// Logic/item_sets.txt alone. None of the five item tables (weapons/ammunition/armors/
-    /// equipment/grenades) is opened anywhere in this tract — `give(standart_medikit)` works
-    /// because THAT NAME IS ALSO A SET (`item_sets.txt:121` → `medikit (standart_medikit)`).
-    /// A miss logs `parseThingScript: нет набора предметов <name> в item_set.xls` (string
-    /// `unk_698334`) and the act ends — the original gives nothing and raises nothing. A set
-    /// whose CONTENT does not parse logs `ошибочный набор предметов` + the row number + the
-    /// position (`unk_698360`, `unk_698390`, `unk_6983A8`) and also ends quietly; the port keeps
-    /// both message classes (`ItemSets` keeps unparseable rows as diagnostics, [`ItemSets::get`]
-    /// misses them).
-    ///
-    /// The found content is the thing script (`sub_53C890`: tolower the whole line, then one
-    /// factory call per item — the `UsualThingFactory` slots the ThingsGiver vtable 0x69AAB4
-    /// forwards to). The port runs the same line through
-    /// [`crate::logic::inventory::instantiate`] and hands each item to the target:
-    /// things go to [`crate::logic::death::Group::Backpack`], `money(N)` goes to the squad purse —
-    /// money is a COUNTER in the original, never an inventory item (KDR-77 spec §5, and the same
-    /// route [`Self::debug_give_set_to`] already takes).
-    ///
-    /// **[ДИЗ 0x53C890 case 11 → 0x53D3F0] `info(...)` creates no INVENTORY item — but it is
-    /// not a no-op in the original.** The keyword `info` is lexer token 11 ([ДИЗ 0x5385D0]) and
-    /// dispatches to `sub_53D3F0` with `v9 = nullptr` — the thing-acceptor slot never fires, so
-    /// nothing is put into the target's things. Inside `sub_53D3F0` the SECOND token is the info
-    /// KIND (`organization`=15, `human`/`trader`/`vehicle`=12..14, thing kinds 0..10; kind 1/11
-    /// throw ParseError). Its jump table (`0x53D664`) covers 0..10 (Acceptor slot 4), 12..14
-    /// (slot 3) and 15 (slot 2) — for `info(organization, X)` case 15 (0x53D61D) copies `X` and
-    /// calls Acceptor slot 2 = `sub_632830`, which — when the give target is a fighter
-    /// (`sub_516670(target) == 4`) — writes `{X, flag=1}` into the GLOBAL knowledge registry
-    /// `dword_70F5C4` (`sub_5155F0` + `sub_56E5C0`; readers such as `sub_590DB0` clear the
-    /// flag). So the original's `give(database_00)` (the Troll quest reward, `__sys.act:234`,
-    /// five `info(organization,*)`) hands over no item, yet DOES flag five organization entries
-    /// in that registry. The port does not model the registry yet and skips `info` — a named
-    /// divergence, not original behavior; the inventory assertions of
-    /// the KDR-103 test still match the original (no item appears there either). The reward
-    /// report counters (`sub_624500`/`sub_624520`) sit in the FACTORY forwarders, so
-    /// `info` never reaches the feed either — `exp(100)` remains the visible reward.
-    ///
-    /// ⚠️ **Which POCKET the original fills is not established** (`sub_53C890`'s holder layout is
-    /// not disassembled far enough to name it). The port puts the items in
-    /// [`crate::logic::death::Group::Backpack`] — the port's own choice of the one unbounded
-    /// pocket, stated here rather than dressed up as a recovered fact, and named in
+    /// ≙ `PoL::GiveItemsAct` `0x6331D0` → `sub_5C6E70`: разрешить имя и применить найденную запись к вещам цели (`sub_53C890`).
+    /// [ДИЗ 0x5C6E70] У имени ровно ОДИН читатель — `Scripts/Logic/item_sets.txt`: акт зовёт `sub_537C60(name, out, &index)`, имя файла — указатель `off_7040DC` = `"scripts/logic/item_sets.txt"` (данные по этому адресу в kdgame.exe);
+    /// сравнивается ТОЧНО ПЕРВАЯ колонка (`char_traits<char>::compare`), копируется вторая. Единственное другое имя файла — SEH catch-функлет (0x537E09, `push off_7040E0` = `"scripts/spawn/item_sets.txt"`, resume 0x537CF1),
+    /// файла которого в поставке нет. Ни одна из пяти таблиц предметов (weapons/ammunition/armors/equipment/grenades) в тракте не открывается: `give(standart_medikit)` работает, потому что ЭТО ИМЯ ТОЖЕ НАБОР (`item_sets.txt:121` → `medikit (standart_medikit)`).
+    /// Промах пишет `parseThingScript: нет набора предметов <name> в item_set.xls` (`unk_698334`), акт кончается: оригинал ничего не даёт и не поднимает. Набор с неразобранным СОДЕРЖИМЫМ пишет `ошибочный набор предметов` + номер строки + позицию
+    /// (`unk_698360`, `unk_698390`, `unk_6983A8`) и тоже тихо кончается; порт хранит оба класса сообщений (`ItemSets` держит неразобранные строки диагностикой, [`ItemSets::get`] их не находит).
+    /// Найденное содержимое — скрипт вещей (`sub_53C890`: tolower всей строки, затем по вызову фабрики на предмет — слоты `UsualThingFactory`, куда пересылает vtable ThingsGiver 0x69AAB4). Порт гонит ту же строку через [`crate::logic::inventory::instantiate`]
+    /// и отдаёт предметы цели: вещи — в [`crate::logic::death::Group::Backpack`], `money(N)` — в кошелёк отряда (деньги — СЧЁТЧИК, не предмет инвентаря; тот же путь у [`Self::debug_give_set_to`]).
+    /// [ДИЗ 0x53C890 case 11 → 0x53D3F0] `info(...)` не создаёт предмета ИНВЕНТАРЯ, но не пуст: ключевое слово `info` — токен 11 лексера ([ДИЗ 0x5385D0]) → `sub_53D3F0` с `v9 = nullptr`, слот акцептора вещей не стреляет.
+    /// В `sub_53D3F0` ВТОРОЙ токен — ВИД инфо (`organization`=15, `human`/`trader`/`vehicle`=12..14, вещи 0..10; вид 1/11 бросает ParseError); таблица переходов (`0x53D664`) покрывает 0..10 (слот 4 акцептора), 12..14 (слот 3), 15 (слот 2).
+    /// Для `info(organization, X)` case 15 (0x53D61D) копирует `X` и зовёт слот 2 = `sub_632830`, который при цели-бойце (`sub_516670(target) == 4`) пишет `{X, flag=1}` в ГЛОБАЛЬНЫЙ реестр знаний `dword_70F5C4` (`sub_5155F0` + `sub_56E5C0`; читатели вроде `sub_590DB0` сбрасывают флаг).
+    /// Так `give(database_00)` (награда квеста Тролля, `__sys.act:234`, пять `info(organization,*)`) предмета не даёт, но взводит пять записей реестра. Счётчики отчёта о награде (`sub_624500`/`sub_624520`) сидят в форвардерах ФАБРИКИ, лента `info` не видит — видимая награда `exp(100)`.
+    /// ОТСТУПЛЕНИЕ: порт реестр не моделирует и пропускает `info` (инвентарные проверки с оригиналом совпадают).
+    /// ⚠️ Какой КАРМАН заполняет оригинал, не установлено (раскладка держателя `sub_53C890` не дизассемблирована до имени кармана); порт кладёт в [`crate::logic::death::Group::Backpack`] — единственный неограниченный карман, выбор порта, не восстановленный факт
     fn give(&mut self, item: &str, to: Option<&str>) {
         let target = match to {
             Some(name) => self.body_by_sys_name(name),
@@ -729,11 +534,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return;
         };
-        // [ДАН] the resolver reads item_sets.txt (verified against kdgame.exe, see the doc
-        // above): 62 of the 90 distinct give(...) names of the shipped acts are set names, and
-        // NONE of the remaining 28 (dead data — `ann_letter`, `order_1`, `database_security`, …)
-        // is carried by the five item tables either, so a table fallback would never fire where
-        // the original is silent.
+        // [ДАН] Резолвер читает item_sets.txt (сверено по kdgame.exe): 62 из 90 различных имён `give(...)` поставочных актов — имена наборов, а НИ ОДНО из остальных 28 (мёртвые данные: `ann_letter`, `order_1`, `database_security`, …)
+        // не несёт и ни одна из пяти таблиц предметов, так что откат на таблицу не сработал бы там, где оригинал молчит.
         let Some(set) = self.item_sets.get(item) else {
             let broken = self.item_sets.diagnostics().iter().any(|d| d.name == item);
             if broken {
@@ -757,13 +559,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let mut money = 0i32;
         for instance in &instantiated.items {
             match instance {
-                // Полный журнал (спека 2026-09-07): info(...) кладёт запись в РЕЕСТР ЗНАНИЙ,
-                // а не в инвентарь. ≙ акцепторы ThingsGiver `sub_632800/632830/632A20`: [ДИЗ
-                // 0x53D3F0, таблица 0x53D664] вид записи выбирает архив и маску; `sub_516670
-                // (this[2]) == 4` («цель — боец») здесь выполнено самим фактом найденного тела —
-                // `body_by_sys_name`/`player_body` отвечают только бойцами. Дубль гасит сам
-                // архив (`sub_56E5C0`), поэтому счётчик изменений двигается только на настоящем
-                // добавлении — «В журнал добавлена запись» молчит на повторе, как у оригинала.
+                // info(...) кладёт запись в РЕЕСТР ЗНАНИЙ, не в инвентарь ≙ акцепторы ThingsGiver `sub_632800/632830/632A20`: вид записи выбирает архив и маску ([ДИЗ 0x53D3F0, таблица 0x53D664]);
+                // `sub_516670(this[2]) == 4` («цель — боец») выполнено самим фактом найденного тела (`body_by_sys_name`/`player_body` отвечают только бойцами).
+                // Дубль гасит сам архив (`sub_56E5C0`): счётчик изменений двигается на настоящем добавлении, «В журнал добавлена запись» молчит на повторе, как у оригинала.
                 crate::logic::inventory::ItemInstance::Info { category, key } => {
                     let (side, mask) = crate::logic::handbook::info_slot(*category);
                     if self.handbook.add_info(side, key, mask) {
@@ -814,12 +612,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
     }
 
-    /// ≙ `PoL::GiveMoneyAct` `0x631A90` → `sub_52C360(n)`: `n` is ADDED to the squad's one purse
-    /// (`dword_70FBAC`, [`crate::logic::trade::Purse`]), which is why a negative argument is a fine
-    /// and the shipped files spell `money(-50)`.
-    ///
-    /// `[ДАН]` zero calls in the 19 live `.act` files; the keyword is spelled 19 times across the
-    /// whole directory, so a file promoted to live later finds the verb working.
+    /// ≙ `PoL::GiveMoneyAct` `0x631A90` → `sub_52C360(n)`: `n` ПРИБАВЛЯЕТСЯ к единому кошельку отряда (`dword_70FBAC`, [`crate::logic::trade::Purse`]) — поэтому отрицательный аргумент допустим (`money(-50)` в поставочных файлах).
+    /// `[ДАН]` ноль вызовов в 19 живых `.act`; слово встречается 19 раз по каталогу — файл, ставший живым, найдёт глагол рабочим.
     fn give_money(&mut self, amount: i32) {
         let before = self.purse.amount();
         self.purse.set(before.saturating_add(amount));
@@ -830,30 +624,15 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `PoL::AlignmentAct` `0x631CD0`: the faction manager's writer `sub_577D30` called TWICE, as
-    /// `(A,B,rel)` and `(B,A,rel)` — the symmetry lives inside
-    /// [`Alignment::set_relation`](alignment::Alignment::set_relation).
-    ///
-    /// **TWO writes, and both are mandatory** (contract §4). The live table of THIS level answers
-    /// the AI's «is he an enemy» question every frame, and the record in
-    /// [`Campaign::push_alignment`](crate::logic::campaign::Campaign::push_alignment) is what makes
-    /// the relation outlive the map: there the manager `sub_576080()` is itself global and simply
-    /// keeps its state (`recon-script-06` §Q5), while this port re-parses `alignment.txt` on every
-    /// level load and has to replay the log on top ([`GameScene::replay_alignment_overrides`]).
-    ///
-    /// **Строка в ленте (слушатель `sub_510CB0`, 2026-09-22).** Каждый односторонний вызов
-    /// писателя, ГДЕ ОТНОШЕНИЕ РЕАЛЬНО СМЕНИЛОСЬ, печатает в ленту «{display A} - {display B} -
-    /// {слово}»: гейт no-op ([ДИЗ 0x577DFD]) стоит выше рассылки, направление с первым именем
-    /// «player» гасится самим слушателем ([ПСК 0x510CB0]) — поэтому акт с игроком даёт одну
-    /// строку, пара без игрока — две, no-op — ноль. Направление снимается ДО записи тем же
-    /// читателем, каким гейтится писатель ([`alignment::Alignment::writer_relation`]). Хвост
-    /// писателя ([ПСК 0x577D30: `sub_50F660(0, 9, 0)`]) тоже перенесён —
-    /// [`observers::ManagerEvent::FORCE_RELATION_CHANGED`]. ⚠️ У оригинала на каждое направление
-    /// свой полный конвейер «печать → 0x23 → событие 9»; порт печатает оба направления подряд,
-    /// а 0x23 рассылает после — видимого следа это не имеет, подписчиков нет ни у 0x23, ни у 9.
+    /// ≙ `PoL::AlignmentAct` `0x631CD0`: писатель менеджера фракций `sub_577D30` ДВАЖДЫ, `(A,B,rel)` и `(B,A,rel)` — симметрия внутри [`Alignment::set_relation`](alignment::Alignment::set_relation).
+    /// Обе записи обязательны (контракт §4): живая таблица ЭТОГО уровня отвечает ИИ «враг ли он» каждый кадр, а запись в [`Campaign::push_alignment`](crate::logic::campaign::Campaign::push_alignment) переживает карту:
+    /// менеджер `sub_576080()` глобален и держит состояние (`recon-script-06` §Q5), порт перепарсивает `alignment.txt` на каждой загрузке и воспроизводит журнал ([`GameScene::replay_alignment_overrides`]).
+    /// Строка в ленте (слушатель `sub_510CB0`): каждый односторонний вызов писателя, ГДЕ ОТНОШЕНИЕ РЕАЛЬНО СМЕНИЛОСЬ, печатает «{display A} - {display B} - {слово}»: гейт no-op ([ДИЗ 0x577DFD]) выше рассылки,
+    /// направление с первым именем «player» гасит сам слушатель ([ПСК 0x510CB0]) — акт с игроком даёт одну строку, пара без игрока две, no-op ноль. Направление снимается ДО записи тем же читателем, каким гейтится писатель ([`alignment::Alignment::writer_relation`]).
+    /// Хвост писателя ([ПСК 0x577D30: `sub_50F660(0, 9, 0)`]) перенесён — [`observers::ManagerEvent::FORCE_RELATION_CHANGED`].
+    /// ОТСТУПЛЕНИЕ: у оригинала на каждое направление свой полный конвейер «печать → 0x23 → событие 9», порт печатает оба направления подряд, а 0x23 рассылает после; следа нет — подписчиков нет ни у 0x23, ни у 9.
     fn set_alignment(&mut self, a: &str, b: &str, relation: alignment::Relation) {
-        // Снято ДО записи — тем же читателем, каким гейтится писатель ([ДИЗ 0x577DFD]):
-        // no-op-направление не печатает ничего и события 9 не шлёт.
+        // Снято ДО записи тем же читателем, каким гейтится писатель ([ДИЗ 0x577DFD]): no-op-направление ничего не печатает и события 9 не шлёт.
         let changed_ab = self.alignment.writer_relation(a, b) != relation;
         let changed_ba = self.alignment.writer_relation(b, a) != relation;
         self.alignment.set_relation(a, b, relation);
@@ -865,8 +644,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             format!("a={a} b={b} relation={relation:?}"),
         );
         crate::logic::campaign::with(|campaign| campaign.push_alignment(a, b, relation));
-        // Слушатель строк (`PrintForceRelationChange`, `sub_510CB0`) и хвост-событие 9 —
-        // по одному на ИЗМЕНИВШЕЕСЯ направление, порядок направлений — как у актовых вызовов.
+        // Слушатель строк (`PrintForceRelationChange`, `sub_510CB0`) и хвост-событие 9 — по одному на ИЗМЕНИВШЕЕСЯ направление, в порядке актовых вызовов.
         if changed_ab {
             self.print_relation_change(a, b, relation);
             self.dispatch_manager_event(
@@ -881,10 +659,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 EventArg::None,
             );
         }
-        // (N3): хвост `sub_577D30` — `if (a2 == "player") sub_577A20(this + 4, a3)`.
-        // Писатель зовётся актом дважды (`(A,B)` и `(B,A)`), поэтому игроком может оказаться
-        // любое из двух имён; рассылка уходит группе ВТОРОГО — разбор в
-        // [`Self::notify_player_relation_changed`].
+        // Хвост `sub_577D30` — `if (a2 == "player") sub_577A20(this + 4, a3)`. Писатель зовётся актом дважды, игроком может оказаться любое имя; рассылка уходит группе ВТОРОГО ([`Self::notify_player_relation_changed`]).
         if a == alignment::PLAYER_FACTION {
             self.notify_player_relation_changed(b);
         }
@@ -897,8 +672,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `sub_5C9640` / `sub_5CA730` on the roster `sub_5CA090()` — the `force_` half of
-    /// `PoL::HeroAct`, and only that half.
+    /// ≙ `sub_5C9640` / `sub_5CA730` на ростере `sub_5CA090()` — половина `force_` от `PoL::HeroAct`, и только она.
     fn roster_set(&mut self, sys_id: &str, allowed: bool) {
         let changed = squad::roster::with(|roster| {
             if allowed {
@@ -914,25 +688,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `sub_5C62E0` — joining the squad THROUGH the roster check.
-    ///
-    /// `[ПСК]` the original's own order, `recon-script-06` §Вопрос 6: `sub_5CA0A0(name)` ("is this
-    /// name in the roster of the admitted") comes FIRST, then `sub_516670(e) == 4` ("this is a
-    /// person"), then the attachment `sub_5C6800(player, e)`. ⇒ **`add_hero(X)` for a name nobody
-    /// ever wrote into the roster does nothing, silently**, and that is reproduced here rather than
-    /// smoothed over.
-    ///
-    /// The port's equivalent of "attached to the player" is the body's TEAM: `team ==
-    /// `[`squad::PLAYER_TEAM`] is what makes it selectable, take a turn and count as a fighter --
-    /// the same translation [`GameScene::hack_body`] already makes for a hacked robot.
-    ///
-    /// ⚠️ **The new member arrives with no `items`.** [`crate::logic::squad::SquadMember::items`]
-    /// carries the spawn-table columns a body is REBUILT from on the next map, and a body already
-    /// standing on this one no longer has them — its equipment lives in
-    /// [`PopulationPlacement::inventory`] by then. So a script-joined fighter keeps everything he is
-    /// holding for this level and is re-equipped from `people.txt` on the next one. Recorded in
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`; not a recon gap, a shape the port has and the
-    /// original does not (there the entity itself travels).
+    /// ≙ `sub_5C62E0` — вступление в отряд ЧЕРЕЗ проверку ростера.
+    /// `[ПСК]` порядок оригинала (`recon-script-06` §6): сначала `sub_5CA0A0(name)` («есть ли имя в ростере допущенных»), затем `sub_516670(e) == 4` («это человек»), затем присоединение `sub_5C6800(player, e)`.
+    /// ⇒ `add_hero(X)` для имени, которого никто не писал в ростер, молча ничего не делает — воспроизведено, не сглажено.
+    /// Аналог «присоединён к игроку» у порта — ТЕАМА тела: `team == `[`squad::PLAYER_TEAM`] делает тело выбираемым, ходящим и считающимся бойцом (та же трансляция, что у [`GameScene::hack_body`] для взломанного робота).
+    /// ⚠️ Новый член приходит БЕЗ `items`: [`crate::logic::squad::SquadMember::items`] хранит колонки спавн-таблицы, из которых тело ПЕРЕСТРАИВАЕТСЯ на следующей карте, а у стоящего на этой карте их уже нет — снаряжение в [`PopulationPlacement::inventory`].
+    /// Скриптовый боец сохраняет всё в руках на этом уровне и переоснащается из `people.txt` на следующем. ОТСТУПЛЕНИЕ: форма порта; у оригинала путешествует сама сущность.
     fn squad_add(&mut self, sys_id: &str) -> bool {
         if !squad::roster::peek(|roster| roster.allows(sys_id)) {
             eprintln!(
@@ -954,9 +715,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         if placement.section != Section::People || placement.team == squad::PLAYER_TEAM {
             return false;
         }
-        // Gates three and four of `sub_5C62E0`, in the original's own order. Both refuse SILENTLY
-        // as far as the script is concerned -- the act just gets `false` back -- but both post a
-        // `str_res` line, so the player is told why.
+        // Ворота три и четыре `sub_5C62E0` в порядке оригинала: оба отказывают для скрипта МОЛЧА (акт получает `false`), но постят строку `str_res`, игрок узнаёт причину.
         let (candidate_rank, candidate_cannot_dismiss) = (placement.rank, placement.cannot_dismiss);
         if let Some(refusal) = self.join_refusal(candidate_rank, candidate_cannot_dismiss) {
             let line = str_res::format1(self.strings.get(refusal), sys_id);
@@ -970,38 +729,24 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         let Some(placement) = self.try_body_mut(index) else {
             return false;
         };
-        // (а): имя подкоманды сюда НЕ пишется. У оригинала вступление (`sub_5C6780 →
-        // sub_5287F0(e,4)`) контекст подкоманды УНИЧТОЖАЕТ (`[ДИЗ 0x528979] sub_51F9E0(e,0)`),
-        // а ключ стороны `4` во враждебности — литерал `"player"` со стека `sub_5767A0`, не
-        // подкоманда; прежняя запись `subteam = "player"` была изобретением порта без читателей.
+        // Имя подкоманды сюда НЕ пишется: вступление (`sub_5C6780 → sub_5287F0(e,4)`) контекст подкоманды УНИЧТОЖАЕТ (`[ДИЗ 0x528979] sub_51F9E0(e,0)`), а ключ стороны `4` во враждебности — литерал `"player"` со стека `sub_5767A0`, не подкоманда.
         let member = crate::logic::squad::SquadMember {
             person: placement.sys_name.clone(),
             label: String::new(),
             items: Vec::new(),
             gait: placement.gait,
             stance: placement.stance,
-            // `R4a2`: боец связывается со СВОИМ телом номером сразу. Тело уже стоит на карте —
-            // вербовка его не создаёт, а переписывает младший байт слова живой записи
-            // (`sub_5287F0`), — так что номер известен и меняться не будет.
+            // Боец связывается со СВОИМ телом номером сразу: тело уже на карте, вербовка его не создаёт, а переписывает младший байт слова живой записи (`sub_5287F0`) — номер известен и не изменится.
             body: Some(index),
         };
-        // `R4a1b`: сторона правится ОДНОЙ дверью — и строка тела, и младший байт слова записи
-        // реестра ([`GameScene::recruit_into_player_squad`], там же адреса `sub_5287F0`).
-        // `R5.4`: и заходит она через `sub_5C6780`, который ДО смены стороны спрашивает, был ли
-        // отряд пуст, и пустому отряду выделяет новичка ([`GameScene::admit_into_player_squad`]).
+        // Сторона правится ОДНОЙ дверью — строка тела и младший байт слова записи ([`GameScene::recruit_into_player_squad`], адреса `sub_5287F0` там). Заходит через `sub_5C6780`,
+        // который ДО смены стороны спрашивает, был ли отряд пуст, и пустому отряду выделяет новичка ([`GameScene::admit_into_player_squad`]).
         self.admit_into_player_squad(index);
         self.squad.members.push(member);
-        // ⛔ **Портреты грузятся ОДИН РАЗ, на загрузке уровня** (`load_portraits`), и только для тел,
-        // которые УЖЕ в команде игрока. Боец, вступивший позже скриптом, не попадал ни в один
-        // список ресурсов — и владелец 2026-08-20 увидел ровно это: «у Джоба в HUD нет аватарки, и
-        // в инвентаре тоже нет». `[ДАН]` тройка `Job.tga` / `Job_gray.tga` / `Job_dead.tga` в
-        // поставке есть, картинки просто некому было открыть.
-        //
-        // Это тот же класс дефекта, что и «разовые пуши теряются при пересборке уровня» из
-        // `HANDOFF.md`: состояние, сообщённое рендеру ОДНАЖДЫ, обязано переустанавливаться в каждой
-        // точке, где мир меняется. Здесь — три состояния портрета для нового бойца; тот же путь
-        // кормит и панель бойцов, и экран героя, и экран торговли (все три зовут
-        // `hud::portrait_path`).
+        // ⛔ Портреты грузятся ОДИН РАЗ, на загрузке уровня (`load_portraits`), и только для тел, уже в команде игрока: вступивший позже скриптом боец не попадал ни в один список ресурсов
+        // («у Джоба в HUD нет аватарки, и в инвентаре тоже нет»). `[ДАН]` тройка `Job.tga` / `Job_gray.tga` / `Job_dead.tga` в поставке есть.
+        // Тот же класс дефекта, что «разовые пуши теряются при пересборке»: состояние, сообщённое рендеру однажды, переустанавливается в каждой точке, где мир меняется.
+        // Здесь три состояния портрета нового бойца; тот же путь кормит панель бойцов, экран героя и торговли (все зовут `hud::portrait_path`).
         for state in [
             crate::level::hud::PortraitState::Normal,
             crate::level::hud::PortraitState::Gray,
@@ -1010,22 +755,16 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let logical = crate::level::hud::portrait_path(sys_id, state);
             self.ensure_picture(&logical);
         }
-        // И большой портрет листа персонажа, по той же причине — иначе у позднего
-        // бойца экран инвентаря снова остался бы без картинки.
+        // И большой портрет листа персонажа — иначе у позднего бойца экран инвентаря остался бы без картинки.
         let big = crate::level::hud::hero_portrait_path(sys_id);
         self.ensure_picture(&big);
-        // Реплики о пополнении: «я в деле» новичку, отклик — каждому остальному
-        // ([`Self::broadcast_teammate_voices`]). ПОСЛЕ смены команды и после того, как новичок уже
-        // в отряде: обход у оригинала идёт по команде 4, и новичок в ней уже состоит (его
-        // пропускают сравнением с самим собой, а не отсутствием в списке).
+        // Реплики о пополнении: «я в деле» новичку, отклик — каждому остальному ([`Self::broadcast_teammate_voices`]). ПОСЛЕ смены команды: обход оригинала идёт по команде 4 и новичок в ней уже состоит (пропускается сравнением с самим собой).
         self.broadcast_teammate_voices(
             index,
             EntityEvent::TEAMMATE_COME,
             EntityEvent::TEAMMATE_NEW,
         );
-        // [ДАН] Единственный ТЕКСТ у этого события — уведомление `aiu_join` «`%s` в команде.».
-        // Субтитров у самих реплик нет вовсе: в `sounds.txt` лежат только имена `.wav`, ни ключа
-        // локализации, ни строки. Имя — ОТОБРАЖАЕМОЕ, как и в вопросе о вербовке.
+        // [ДАН] Единственный ТЕКСТ события — уведомление `aiu_join` «`%s` в команде.». Субтитров у реплик нет: в `sounds.txt` только имена `.wav`. Имя ОТОБРАЖАЕМОЕ, как в вопросе о вербовке.
         let shown = self
             .try_body(index)
             .map(|placement| placement.display_name.clone())
@@ -1041,25 +780,16 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         true
     }
 
-    /// ≙ `sub_5C71E0(msg)` внутри `sub_5C62E0`: показать «Взять %s в команду?» и не возвращаться,
-    /// пока игрок не ответил. Порт возвращается сразу, а ждёт вместо него акт.
-    ///
-    /// `[ДАН]` подпись берётся ключом `gqs_add_hero` из `Scripts/Logic/str_res.txt`, и `%s`
-    /// подставляется тем же приёмом, что у «выйти на уровень?» — `replacen`, потому что шаблон
-    /// живёт в данных, а `format!` шаблон из данных не принимает.
-    ///
-    /// `false` — спросить не на чем (нет файла экрана), и тогда акт вступает без вопроса. Это же
-    /// поведение у оригинала, когда `+108 == 0`: ветка `||` коротит до вступления.
+    /// ≙ `sub_5C71E0(msg)` внутри `sub_5C62E0`: показать «Взять %s в команду?» и не возвращаться, пока игрок не ответил; порт возвращается сразу, ждёт акт.
+    /// `[ДАН]` подпись — ключ `gqs_add_hero` из `Scripts/Logic/str_res.txt`; `%s` подставляется `replacen` (шаблон из данных `format!` не принимает).
+    /// `false` — спросить не на чем (нет файла экрана): акт вступает без вопроса; у оригинала то же при `+108 == 0` (ветка `||` коротит до вступления).
     fn recruit_ask(&mut self, sys_id: &str) -> bool {
         if self.recruit_question.is_some() {
             return true;
         }
         let (width, height) = self.ui_canvas_i32();
-        // `%s` — имя ОТОБРАЖАЕМОЕ, а не `sys_id`: `[ПСК]` `sub_5C62E0` берёт его через
-        // `sub_52B5B0(HumanInfo)`, то есть тем же путём, каким подписывается говорящий в окне
-        // реплики. У порта это уже снято на размещении ([`PopulationPlacement::display_name`],
-        // локализованное `people.<sys_id>.name` из `locale2.txt`). Пусто — откатываемся на
-        // `sys_id`, чтобы вопрос не остался без имени вовсе.
+        // `%s` — имя ОТОБРАЖАЕМОЕ, не `sys_id`: `[ПСК]` `sub_5C62E0` берёт его через `sub_52B5B0(HumanInfo)`, как подпись говорящего в окне реплики; у порта снято на размещении ([`PopulationPlacement::display_name`]).
+        // Пусто — откат на `sys_id`.
         let shown = self
             .body_by_sys_name(sys_id)
             .and_then(|index| self.try_body(index))
@@ -1098,31 +828,19 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         true
     }
 
-    /// Ответ, если он уже дан. Забрав его, окно убирается: следующий `add_hero` спросит заново.
+    /// Ответ, если дан; забрав его, окно убирается (следующий `add_hero` спросит заново).
     fn recruit_answer(&mut self) -> Option<bool> {
         let answer = self.recruit_question.as_ref()?.answer?;
         self.recruit_question = None;
         Some(answer)
     }
 
-    /// ≙ скан Finder-акта bring-задачи (`sub_629260`/`sub_629330`): несёт ли
-    /// сторона игрока ПРЕДМЕТ НАБОРА `item`.
-    ///
-    /// Имя в `bring(item, who)` — имя набора `Scripts/Logic/item_sets.txt`; оригинал разрешает
-    /// его (`sub_5C6E70`) и парсит значение строки вещевым парсером, и КАЖДЫЙ вызов скрипта
-    /// дёргает слот приёмника: `money(N)` сверяет накопленную сумму с кошельком отряда
-    /// (`sub_628CB0`, знаковое `setle`), вещь — скан семи разрядов по (класс, имя-из-вызова)
-    /// (`sub_628D50` → `sub_628E90`, точное `char_traits::compare`). Вопрос «Вы желаете отдать
-    /// предметы?» гейтится флагом этого скана (`[ДИЗ 0x6293e8: cmp [var_1D8],0 … jz]`) — то,
-    /// что разведка N5 §5 брала как «порт-решение», подтверждено дизассемблером (спека KDR-77
-    /// §2; UNRESOLVED §7.3 разведки закрыт: `v11` — флаг Finder-акта).
-    ///
-    /// `false` — имени в `item_sets.txt` нет (`sub_537C60` промах: ни вопроса, ни импульса) или
-    /// отряд не несёт/недоплачивает.
-    ///
-    /// **(баг 1):** скан идёт по ПЕРЕНОСИМЫМ слотам ([`Inventory::iter_items_outside`])
-    /// — установленный имплант (группа 6, гнёзда тела) предметом набора не считается, и изъять
-    /// его Тейкер тоже не может. См. заметку о расхождении в модуле [`crate::logic::bring`].
+    /// ≙ скан Finder-акта bring-задачи (`sub_629260`/`sub_629330`): несёт ли сторона игрока ПРЕДМЕТ НАБОРА `item`.
+    /// Имя в `bring(item, who)` — имя набора `Scripts/Logic/item_sets.txt`; оригинал разрешает его (`sub_5C6E70`) и парсит значение вещевым парсером, КАЖДЫЙ вызов скрипта дёргает слот приёмника:
+    /// `money(N)` сверяет сумму с кошельком отряда (`sub_628CB0`, знаковое `setle`), вещь — скан семи разрядов по (класс, имя-из-вызова) (`sub_628D50` → `sub_628E90`, точное `char_traits::compare`).
+    /// Вопрос «Вы желаете отдать предметы?» гейтится флагом этого скана (`[ДИЗ 0x6293e8: cmp [var_1D8],0 … jz]`; `v11` — флаг Finder-акта).
+    /// `false` — имени в `item_sets.txt` нет (`sub_537C60` промах: ни вопроса, ни импульса) или отряд не несёт/недоплачивает.
+    /// Скан идёт по ПЕРЕНОСИМЫМ слотам ([`Inventory::iter_items_outside`]): установленный имплант (группа 6) предметом набора не считается и изъять его Тейкер не может ([`crate::logic::bring`]).
     fn squad_carries(&self, item: &str) -> bool {
         let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
             eprintln!(
@@ -1143,11 +861,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         })
     }
 
-    /// ≙ `ThingsTaker` (`sub_628DF0` → `sub_628FA0`): исполнить набор БЕЗУСЛОВНО,
-    /// по порядку строки (`sub_6294e7`: у Taker-акта нет ни суммы, ни флага): вещевой токен
-    /// изымает ПЕРВЫЙ матч из хранилищ стороны игрока (`sub_51F670` + уничтожение), `money(N)`
-    /// вычитает сумму из кошелька — изъятие ЧАСТИЧНОЕ (`sub_628CE0: sub_52BCE0() - N →
-    /// sub_52F9E0`; выключатель денег гейтит только запись, [`Purse::set`]).
+    /// ≙ `ThingsTaker` (`sub_628DF0` → `sub_628FA0`): исполнить набор БЕЗУСЛОВНО по порядку строки (`sub_6294e7`: у Taker-акта нет ни суммы, ни флага): вещевой токен изымает ПЕРВЫЙ матч из хранилищ стороны игрока (`sub_51F670` + уничтожение),
+    /// `money(N)` вычитает из кошелька — изъятие ЧАСТИЧНОЕ (`sub_628CE0: sub_52BCE0() - N → sub_52F9E0`; выключатель денег гейтит только запись, [`Purse::set`]).
     fn take_from_squad(&mut self, item: &str) -> bool {
         let Some(checks) = crate::logic::bring::resolve_set_checks(&self.item_sets, item) else {
             return false;
@@ -1156,8 +871,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         for check in checks {
             match check {
                 crate::logic::bring::CarryCheck::Money(amount) => {
-                    // Знаковое вычитание, как в оригинале (`sub eax, [arg]`): уйти в минус
-                    // кошелёк не мешает — Finder не даёт вопроса при нехватке.
+                    // Знаковое вычитание, как у оригинала (`sub eax, [arg]`): уход в минус кошельку не мешает — Finder при нехватке вопроса не даёт.
                     let before = self.purse.amount();
                     self.purse.set(before.wrapping_sub(amount));
                     took_any = true;
@@ -1170,9 +884,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         took_any
     }
 
-    /// **N5.** ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`:
-    /// «Вы желаете отдать предметы?», `[ДАН] str_res.txt:195`. Форма [`Self::recruit_ask`]
-    /// буквально, минус `%s` — оригинал спрашивает одним и тем же ключом, что бы игрок ни нёс.
+    /// ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`: «Вы желаете отдать предметы?», `[ДАН] str_res.txt:195`. Форма [`Self::recruit_ask`] без `%s`: ключ один, что бы игрок ни нёс.
     fn bring_ask(&mut self, item: &str, who: &str) -> bool {
         if self.bring_question.is_some() {
             return true;
@@ -1208,33 +920,25 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         true
     }
 
-    /// Ответ, если он уже дан. Забрав его, окно убирается: следующая выдача спросит заново.
+    /// Ответ, если дан; забрав его, окно убирается (следующая выдача спросит заново).
     fn bring_answer(&mut self) -> Option<bool> {
         let answer = self.bring_question.as_ref()?.answer?;
         self.bring_question = None;
         Some(answer)
     }
 
-    /// ≙ `sub_5230E0`: ключ в собственную таблицу строк уровня (`str_res.txt`),
-    /// промах — пустая строка (умолчание и поведение оригинала совпадают). Читает репортёр
-    /// наград при составлении «Команда получила: …».
+    /// ≙ `sub_5230E0`: ключ → собственная таблица строк уровня (`str_res.txt`), промах — пустая строка (как у оригинала). Читает репортёр наград для «Команда получила: …».
     fn str_res(&self, key: &str) -> String {
         self.strings.get(key).to_owned()
     }
 
-    /// ≙ `sub_56E350(строка, 0)`: одна строка в ленту справа. Зовётся репортёром
-    /// наград в кадр завершения хук-акта квеста — синхронно с тиком, как dispose записи отчёта
-    /// у оригинала (`0x624440` → `0x624080` → `0x56E350`); поэтому это прямой вызов мира, а не
-    /// опрос, каким KDR-81 пришлось читать дневник.
+    /// ≙ `sub_56E350(строка, 0)`: строка в ленту справа. Репортёр наград зовёт её в кадр завершения хук-акта квеста — синхронно с тиком, как dispose записи отчёта у оригинала (`0x624440` → `0x624080` → `0x56E350`): прямой вызов мира, не опрос.
     fn post_feed_line(&mut self, line: &str) {
         self.post_message(line);
     }
 
-    /// ≙ `sub_5C71A0` — увольнение из отряда, и оно правит СЛОВО ЖИВОЙ ЗАПИСИ.
-    ///
-    /// `[ДИЗ 0x5C71A0..0x5C71CA]` вся функция — двадцать с небольшим байт, и обе её половины
-    /// перенесены буквально:
-    ///
+    /// ≙ `sub_5C71A0` — увольнение из отряда; правит СЛОВО ЖИВОЙ ЗАПИСИ.
+    /// `[ДИЗ 0x5C71A0..0x5C71CA]` вся функция — два десятка байт, обе половины перенесены буквально:
     /// ```text
     /// 0x5c71ad  call 0x516670          ; младший байт слова записи
     /// 0x5c71b2  cmp  eax, 4            ; ...ровно 4 -- иначе выйти, ничего не делая
@@ -1243,55 +947,21 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// 0x5c71bf  mov  [ebp + 0xc], 8    ; ВТОРОЙ АРГУМЕНТ = 8
     /// 0x5c71ca  jmp  0x5287f0          ; хвостовой переход в смену стороны
     /// ```
+    /// `sub_5287F0` кончается перезаписью младшего байта живой записи — `[ДИЗ 0x528A3E call 0x516670]` (старый байт), `[ДИЗ 0x528A46 call 0x515A30]` (`and [ecx+8], ~байт`), `[ДИЗ 0x528A50 call 0x518F80]` (`or [ecx+8], байт`).
+    /// Второй писатель того же перехода — `sub_589E10` («уволить героя»): `[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`.
+    /// ⇒ увольнение = `4 → 8` ([`registry::TEAM_CIVILIAN`]), раздаёт его та же дверь, что приём ([`Self::recruit_into_player_squad`]): иначе обход `walk(вид, 0x04, где)` выдавал бы уволенного за бойца, а снос на заходе
+    /// `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` возил бы его за игроком. Пока обходы порта идут широкой маской `0xFF`, узкие маски вносятся по мере переноса обходов.
+    /// ОТСТУПЛЕНИЕ: оригинал отцепляет сущность от player-ОБЪЕКТА, у порта строка команды: уход — обратное [`Self::squad_add`], команда опустошается ([`turn::side_of_team`] отвечает `None` — тело не ходит, пустая `subteam` — ничей враг, [`PopulationPlacement::subteam`]).
+    /// На какой стороне оригинал оставляет тело — не установлено, выбирать было бы запретом 2; соответствие бита `0x08` строке `alignment.txt` тоже не закрыто (сам бит увольнения доказан — разные вопросы).
     ///
-    /// `sub_5287F0` кончается перезаписью младшего байта живой записи — `[ДИЗ 0x528A3E call
-    /// 0x516670]` (старый байт), `[ДИЗ 0x528A46 call 0x515A30]` (`and [ecx+8], ~байт`),
-    /// `[ДИЗ 0x528A50 call 0x518F80]` (`or [ecx+8], байт`). Второй писатель того же перехода —
-    /// `sub_589E10` («уволить героя»): `[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`.
+    /// # ⛔ Ворот `if_can_dismiss` на ЭТОМ пути нет, заводить их было бы выдумкой
     ///
-    /// ⇒ увольнение — это `4 → 8` ([`registry::TEAM_CIVILIAN`]), и раздаёт его та же дверь, что и
-    /// приём ([`Self::recruit_into_player_squad`]). До `R4a2b` порт правил только строку команды, а
-    /// младший байт оставлял `0x04`: обход `walk(вид, 0x04, где)` продолжал бы выдавать уволенного
-    /// как бойца отряда, а снос на заходе `sub_50B960(0x700, 0xFFFFFFFB, 0x3B0000)` возил бы его за
-    /// игроком с карты на карту. Пока все обходы порта идут широкой маской `0xFF`, узкие вносят
-    /// `R5`–`R9`.
-    ///
-    /// ⚠️ The original detaches an entity from a player OBJECT; this port has no owner pointer, it
-    /// has a team string, so leaving is the inverse of [`Self::squad_add`]'s own translation: the
-    /// body stops being the player's. Its team is emptied rather than set to anybody else's --
-    /// [`turn::side_of_team`] answers `None` for an empty team, so the body simply takes no turn,
-    /// and an empty `subteam` is nobody's enemy ([`PopulationPlacement::subteam`]'s own doc). Which
-    /// side the original leaves the body on is not established, and choosing one would be
-    /// prohibition 2. ⚠️ Соответствие бита `0x08` СТРОКЕ `alignment.txt` разведкой тоже не закрыто
-    /// — но сам бит увольнения ею доказан, и это разные вопросы.
-    ///
-    /// # ⛔ `R5.3`: ворот `if_can_dismiss` на ЭТОМ пути нет, и заводить его было бы выдумкой
-    ///
-    /// Задача просила «завести ворота `if_can_dismiss` по байту `+108` описания». Проверка по
-    /// оригиналу показала, что так это не устроено, поэтому ворота не заведены:
-    ///
-    /// * `[ПСК 0x589E10]` `if_can_dismiss` — **не признак, а КЛЮЧ СТРОКИ**: `sub_5230E0(врем,
-    ///   "if_can_dismiss")` (тот же вызов, каким `sub_5C64B0` достаёт `gqs_can_not_add_hero`),
-    ///   затем `sub_492000(врем, шаблон, имя героя)` и `sub_550A90(врем)` — показать окно «да/нет»
-    ///   и вернуть ответ. `[ДАН]` `Scripts/Logic/str_res.txt:111` — `if_can_dismiss` = «Вы
-    ///   действительно хотите уволить %s?». То есть это ВОПРОС ИГРОКУ в экране героя, а не отбор;
-    /// * байт `+108` в этом узле читает не сам `sub_589E10`, а `sub_589B10`, и читает ПОСЛЕ
-    ///   увольнения: `[ПСК 0x589B10]` `sub_46D2B0(экран, 0, гейт && *(описание+108) != 0)` —
-    ///   это включение/выключение КНОПКИ экрана. У порта такого экрана нет вовсе;
-    /// * а этот метод — порт `sub_5C71A0`, скриптовой дороги. Её единственный вызывающий
-    ///   `[ПСК 0x5D11E0]` (`PoL::HeroAct`) делает `sub_5C6A50(имя)` → `sub_5C71A0(сущность)`, и
-    ///   ни `+108`, ни вопроса на ней нет: `sub_5C71A0` целиком — это `cmp eax, 4` и хвостовой
-    ///   `jmp 0x5287F0`.
-    ///
-    /// ⇒ поставь порт `cannot_dismiss` сюда — и скриптовый `remove_hero(player)` начал бы
-    /// отказывать там, где оригинал его исполняет. Байт `+108` у порта уже читается там же, где у
-    /// оригинала, — в подсчёте мест ([`Self::join_refusal`]); второй его читатель появится вместе
-    /// с экраном героя.
-    ///
-    /// The roster half of `remove_hero` is NOT here: it lives in the act
-    /// ([`crate::logic::pol::act_entity`]), which decrements the same counter `add_hero` raised —
-    /// `[ДИЗ]` `0x5D1234 cmp byte ptr [esi + 9], al` → `0x5D1242 call 0x5CA730`. This method is the
-    /// entity half alone, `sub_5C71A0`.
+    /// * `[ПСК 0x589E10]` `if_can_dismiss` — не признак, а КЛЮЧ СТРОКИ: `sub_5230E0(врем, "if_can_dismiss")` (как `sub_5C64B0` достаёт `gqs_can_not_add_hero`), затем `sub_492000(врем, шаблон, имя героя)` и `sub_550A90(врем)` — окно «да/нет».
+    ///   `[ДАН]` `Scripts/Logic/str_res.txt:111`: «Вы действительно хотите уволить %s?». Это ВОПРОС ИГРОКУ в экране героя, а не отбор;
+    /// * байт `+108` читает не `sub_589E10`, а `sub_589B10`, и ПОСЛЕ увольнения: `[ПСК 0x589B10]` `sub_46D2B0(экран, 0, гейт && *(описание+108) != 0)` — включение КНОПКИ экрана;
+    /// * этот метод — порт `sub_5C71A0`, скриптовой дороги; её единственный вызывающий `[ПСК 0x5D11E0]` (`PoL::HeroAct`) делает `sub_5C6A50(имя)` → `sub_5C71A0(сущность)` без `+108` и вопроса: `sub_5C71A0` целиком — `cmp eax, 4` и хвостовой `jmp 0x5287F0`.
+    /// ⇒ с `cannot_dismiss` здесь скриптовый `remove_hero(player)` отказывал бы там, где оригинал исполняет. Байт `+108` читается там же, где у оригинала, — в подсчёте мест ([`Self::join_refusal`]); второй читатель — вместе с экраном героя.
+    /// Половина ростера `remove_hero` — в акте ([`crate::logic::pol::act_entity`]): он уменьшает тот же счётчик, что поднял `add_hero` (`[ДИЗ]` `0x5D1234 cmp byte ptr [esi + 9], al` → `0x5D1242 call 0x5CA730`). Этот метод — только половина сущности, `sub_5C71A0`.
     fn squad_remove(&mut self, sys_id: &str) -> bool {
         let Some(index) = self.body_by_sys_name(sys_id) else {
             return false;
@@ -1304,16 +974,13 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
         placement.team = String::new();
         placement.subteam = String::new();
-        // `R4a2b`: и слово записи, `[ДИЗ 0x5C71BF: mov [ebp+0xc], 8]` → `sub_5287F0(тело, 8)`.
+        // И слово записи, `[ДИЗ 0x5C71BF: mov [ebp+0xc], 8]` → `sub_5287F0(тело, 8)`.
         self.entities.set_team(index, registry::TEAM_CIVILIAN);
         self.squad.members.retain(|member| member.person != sys_id);
         if self.selected == Some(index) {
             self.selected = None;
         }
-        // Реплики об уходе — зеркало пополнения, и так же ПОСЛЕ смены команды: уходящий из
-        // команды 4 уже вышел, поэтому обход `broadcast_teammate_voices` его и не найдёт, а
-        // `dismiss` он получает первым аргументом. Разбор — `recon-recruit-phrases.md` §4, пункт 3
-        // («уже после снятия его из отряда»).
+        // Реплики об уходе — зеркало пополнения и тоже ПОСЛЕ смены команды: уходящий из команды 4 уже вышел, обход `broadcast_teammate_voices` его не найдёт, а `dismiss` он получает первым аргументом (`recon-recruit-phrases.md` §4, п. 3).
         self.broadcast_teammate_voices(
             index,
             EntityEvent::TEAMMATE_DISMISS,
@@ -1335,17 +1002,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         true
     }
 
-    /// The second half of `enable_level`/`disable_level`: ≙ `sub_534040(dword_70FC4C, …)` inside
-    /// `sub_549CF0`, which rewrites the bit mask of the CURRENT map's active exit zones.
-    ///
-    /// ⚠️ **This port keeps no such mask.** The original caches one word on the world object and
-    /// slot 9 (`sub_5498A0`) reads it back; here the same mask is DERIVED on demand, every time, out
-    /// of the `.grid` the party is standing on ([`Self::party_joint_masks`]) — so there is nothing to
-    /// invalidate and the very next question already sees the new answer. What this does, therefore,
-    /// is recompute it and SAY so: the line in the terminal is how the owner sees the airlock of
-    /// `_monorail.act` shut. The recompute goes through [`Self::open_exit_slots`], the same function
-    /// [`Self::party_exit`] asks — one implementation, so a divergence between "what was announced"
-    /// and "where the party may actually walk" is structurally impossible.
+    /// Вторая половина `enable_level`/`disable_level`: ≙ `sub_534040(dword_70FC4C, …)` в `sub_549CF0`, перезаписывает битовую маску активных зон выхода ТЕКУЩЕЙ карты.
+    /// ОТСТУПЛЕНИЕ: маски у порта нет — оригинал кэширует слово на объекте мира (читает слот 9, `sub_5498A0`), порт каждый раз ВЫВОДИТ её из `.grid`, на котором стоит отряд ([`Self::party_joint_masks`]): инвалидировать нечего, следующий вопрос видит новый ответ.
+    /// Метод пересчитывает и СООБЩАЕТ: строка в терминале — способ владельцу увидеть закрытый шлюз `_monorail.act`. Пересчёт через [`Self::open_exit_slots`], как у [`Self::party_exit`]: расхождение «объявлено» и «где можно пройти» невозможно.
     fn refresh_exit_mask(&mut self) {
         let open = self.open_exit_slots();
         eprintln!(
@@ -1354,13 +1013,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `sub_523B10` — hand the destination to the screen manager and return. It does NOT load the
-    /// level, and neither does this.
-    ///
-    /// Contract §6: the name is parked in [`GameScene::pending_level_change`] and the switch
-    /// happens at the END of [`GpuScene::tick`]. ⛔ Doing it here is impossible: this call is inside
-    /// [`GameScene::pump_campaign`], i.e. inside the act queue's own tick, and the scene cannot
-    /// replace itself while the queue is running on it.
+    /// ≙ `sub_523B10` — отдать назначение менеджеру экранов и вернуться; уровень НЕ грузит, и этот тоже.
+    /// Контракт §6: имя паркуется в [`GameScene::pending_level_change`], смена — в конце [`GpuScene::tick`]. ⛔ Здесь нельзя: вызов внутри [`GameScene::pump_campaign`], тика очереди актов, а сцена не заменит себя, пока очередь на ней идёт.
     fn request_level(&mut self, destination: &str) {
         eprintln!(
             "kdr level {}: level({destination}) -- level change requested",
@@ -1369,38 +1023,18 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.pending_level_change = Some(destination.to_owned());
     }
 
-    /// ≙ `sub_46AF10` → `sub_46BCE0` — the movie's name, with no path and no
-    /// extension, handed to the playlist player; the player RUNS HERE (the original's nested
-    /// loop) and only then does the caller continue.
-    ///
-    /// The port has no nested loop, so the player is RAISED as an overlay field
-    /// ([`Self::movie`]) on this same scene, and the act (via
-    /// [`crate::logic::pol::world::ScriptWorld::movie_playing`]) plus this whole tick hold
-    /// until it is over. While it is up:
-    ///
-    /// * the film is a REAL [`FilmScene`] — the same `Openh264Source` + `.ogg` soundtrack
-    ///   path the boot films use; `[ДАН]` all eight shipped `.bik` carry their
-    ///   `.h264`/`.fps`/`.ogg` transcodes, so the old «перекодированы только три» no longer
-    ///   explains anything;
-    /// * the LEVEL THEME is cut for the duration (`stop_theme` ≙ KDR-126 +
-    ///   [`MusicDirector::film_cut_theme`]) and comes back when the film ends
-    ///   ([`Self::resume_level_theme`]);
-    /// * the watched bit lands BEFORE the file is opened, ≙ the top loop of `sub_46BCE0`
-    ///   ([`crate::logic::movies::mark_watched`]) — a campaign movie reaches the video
-    ///   library the same way a library one does;
-    /// * a film this port cannot open is a VISIBLE error (`Self::gpu_error` → the
-    ///   diagnostic screen), never a silent «успешное прохождение».
-    ///
-    /// ⛔ Raising it cannot switch the scene (contract §6: this runs inside the act queue's
-    /// own tick) and must not rebuild the level (the film freezes it, nothing behind the
-    /// overlay may advance).
+    /// ≙ `sub_46AF10` → `sub_46BCE0` — имя ролика без пути и расширения отдаётся плеер-листу; плеер КРУТИТСЯ ЗДЕСЬ (вложенный цикл оригинала), и лишь потом вызывающий продолжает.
+    /// Вложенного цикла у порта нет: плеер ПОДНИМАЕТСЯ оверлеем-полем ([`Self::movie`]) на этой же сцене, акт ([`crate::logic::pol::world::ScriptWorld::movie_playing`]) и весь этот тик ждут конца. Пока он поднят:
+    /// * плёнка — настоящая [`FilmScene`] (тот же `Openh264Source` + `.ogg`, что у загрузочных плёнок); `[ДАН]` все восемь поставочных `.bik` несут перекодировки `.h264`/`.fps`/`.ogg`;
+    /// * тема уровня срезана на время (`stop_theme` + [`MusicDirector::film_cut_theme`]) и возвращается по концу ([`Self::resume_level_theme`]);
+    /// * пометка просмотренности ставится ДО открытия файла ≙ верхний цикл `sub_46BCE0` ([`crate::logic::movies::mark_watched`]): сюжетный ролик попадает в видеотеку так же, как библиотечный;
+    /// * ролик, который порт открыть не может, — ВИДИМАЯ ошибка (`Self::gpu_error` → диагностический экран), не «успешное прохождение».
+    /// ⛔ Поднятие не может сменить сцену (контракт §6: идёт внутри тика очереди актов) и не должно пересобирать уровень: плёнка его замораживает, за оверлеем ничего не продвигается.
     fn play_movie(&mut self, name: &str) {
-        // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из
-        // КОПИИ имени с расширением, как она лежит в таблице роликов (`episode2.bik`).
+        // ≙ верхний цикл `sub_46BCE0`: пометка просмотренности — до открытия файла, из КОПИИ имени с расширением, как в таблице роликов (`episode2.bik`).
         crate::logic::movies::mark_watched([format!("{name}.bik")]);
         let Some(source) = video::Openh264Source::open(&self.assets.film(name)) else {
-            // Ошибка декодирования/отсутствия файла — ВИДИМАЯ ошибка: диагностический
-            // экран следующего кадра, не «плёнка кончилась, играем дальше».
+            // Ошибка декодирования/отсутствия файла — ВИДИМАЯ: диагностический экран следующего кадра, а не «плёнка кончилась, играем дальше».
             let message = format!(
                 "kdr level {}: movie({name}): нет перекодированного ролика Video/{name}.h264",
                 self.level_name
@@ -1409,8 +1043,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.gpu_error = Some(format!("movie {name}: no transcoded .h264 beside the .bik"));
             return;
         };
-        // Тема уровня глохнет на время плёнки: KDR-126 `stop_theme` + знание плеера о
-        // перерыве, чтобы после фильма она вернулась.
+        // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
         muffle::Sound::with(|sound| sound.stop_theme());
         self.music.film_cut_theme();
         let audio = self.assets.film_audio(name);
@@ -1424,35 +1057,17 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// Вопрос акта «плёнка ещё идёт?» — порт-правописание вложенного цикла
-    /// `sub_46BCE0`. [`Self::movie`] снимается самим тиком кадра, когда плёнка доиграла
-    /// или была пропущена (Space/Esc — §A10: мышь цикл оригинала не читает; политика
-    /// TD-V01 внутри [`FilmScene`]).
+    /// Вопрос акта «плёнка ещё идёт?» — порт вложенного цикла `sub_46BCE0`. [`Self::movie`] снимает сам тик кадра, когда плёнка доиграла или пропущена (Space/Esc; мышь цикл оригинала не читает; политика — внутри [`FilmScene`]).
     fn movie_playing(&self) -> bool {
         self.movie.is_some()
     }
 
-    /// ≙ `WinGameAct` / `LooseGameAct`: raise the "the game is over" flag
-    /// (`*(sub_5C3960() + 18) = 1`) and go to the victory screen (`off_6F28AC`) or raise the defeat
-    /// modal over the main game screen (`off_6F20F4`/`off_6F27E4`).
-    ///
-    /// **Обе ветки доиграны.** Флаг — [`Self::game_ended`]; с этого кадра
-    /// [`GpuScene::tick`] живёт веткой флага `sub_46B900` (`[ДИЗ 0x46bb21]`): ни кадра уровня,
-    /// ни логики хода — только рендер и тик скриптовой очереди.
-    ///
-    /// * победа (`wingame`, такт 2 `0x630BA0`): `[ПСК]` `sub_47B240(sub_403D20(), off_6F28AC)` —
-    ///   снос уровня уходом на экран победы; `off_6F28AC` = форма `CreditsMenu`
-    ///   (`recon-menu-graph`). Смена отложена в [`Self::pending_shell_menu`] и исполняется в
-    ///   хвосте [`GpuScene::tick`] — contract §6: зовёт нас тик очереди актов
-    ///   ([`Self::pump_campaign`]), сцена не может заменить себя изнутри собственного тика.
-    /// * поражение (`loosegame`, `0x6332F0`): `[ПСК]` спрятать виджет главного экрана
-    ///   (`off_6F20F4`/`off_6F27E4` — HUD) и поднять модальное окно опций в РЕЖИМЕ 2
-    ///   (`Screens::show(7)` + `setMode(2)`) — окно «загрузись или уходи»:
-    ///   [`Self::open_end_of_game_dialog`].
-    ///
-    /// ⚠️ Панель `SaveLoad` у окна не рисуется, и «ok» у порта значит «уход в главное меню», а не
-    /// «загрузить сейв»: сейвовой системы в порту нет (расхождение записано в
-    /// `oracle/KNOWN_DIVERGENCES.md`, раздел `wingame`/`loosegame`).
+    /// ≙ `WinGameAct` / `LooseGameAct`: поднять флаг «игра кончена» (`*(sub_5C3960() + 18) = 1`) и уйти на экран победы (`off_6F28AC`) либо поднять модальное окно поражения над главным экраном (`off_6F20F4`/`off_6F27E4`).
+    /// Флаг — [`Self::game_ended`]; с этого кадра [`GpuScene::tick`] живёт веткой флага `sub_46B900` (`[ДИЗ 0x46bb21]`): ни кадра уровня, ни логики хода — только рендер и тик скриптовой очереди.
+    /// * победа (`wingame`, такт 2 `0x630BA0`): `[ПСК]` `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на экран победы; `off_6F28AC` = форма `CreditsMenu` (`recon-menu-graph`).
+    ///   Смена отложена в [`Self::pending_shell_menu`] и исполняется в хвосте [`GpuScene::tick`] (контракт §6: нас зовёт тик очереди актов, сцена не заменит себя изнутри);
+    /// * поражение (`loosegame`, `0x6332F0`): `[ПСК]` спрятать виджет главного экрана (`off_6F20F4`/`off_6F27E4` — HUD) и поднять модальное окно опций в РЕЖИМЕ 2 (`Screens::show(7)` + `setMode(2)`) — «загрузись или уходи»: [`Self::open_end_of_game_dialog`].
+    /// ОТСТУПЛЕНИЕ: панель `SaveLoad` у окна не рисуется, «ok» значит «уход в главное меню», а не «загрузить сейв» (сейвовой системы в порту нет).
     fn end_game(&mut self, win: bool) {
         self.game_ended = Some(win);
         // Телеметрия headless-прогона: конец игры — событие наравне со смертью и ходами.
@@ -1474,31 +1089,17 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
     }
 
-    // -- D1: the six walking verbs ---------------------------------------------------------------
+    // Шесть глаголов ходьбы.
 
-    /// **Task D1.** ≙ `PoL::MovePersonAct::start` (`0x633810`), step for step. The order of the
-    /// give-ups is the original's, not a convenience: a name that resolves to nobody is checked
-    /// before the coordinates are, and the coordinates before the path.
-    ///
-    /// 1. `sub_5C6A50(sys_id)` — a sweep over the level's entities comparing `entity->info->sysId`.
-    ///    ⚠️ **`sys_id`, not the display name**, and the port's own equivalent is
-    ///    [`PopulationPlacement::sys_name`], which is what `disappear`/`spawnz` already key on.
-    /// 2. a [`MoveTarget::Zone`] is resolved by `sub_633720`
-    ///    ([`crate::logic::grid::Grid::named_cell`]); a name no cell carries gives up.
-    /// 3. `0 <= x < width && 0 <= y < height`, against the grid's own size.
-    /// 4. a body already standing on the target cell gives up (`sub_6336F0`).
-    /// 5. `sub_55C2E0(entity, x, y, &path)` builds the route; **an empty route gives up, silently
-    ///    and with no error of any kind** — this port's equivalent is
-    ///    [`crate::logic::path::PassField::path_to`].
-    /// 6. the three movement parameters are overwritten from the `3 * gait` row and the old ones
-    ///    kept ([`MoveGait::parameters`], whose doc carries the bytes).
-    /// 7. `sub_5AD870(entity, path, 0x80020)` builds the activity —
-    ///    [`Self::start_move_along`] with [`activity::MASK_MOVE_SCRIPT`].
-    ///
-    /// п.2-бис: ходьбы ПЕР-ТЕЛЬНЫЕ (как муверы оригинала на сущностях) — `|`-группа,
-    /// ходящая два тела разом (`[ДАН]` `_helen.act:23`, до шести `runz` одновременно),
-    /// идёт здесь ПАРАЛЛЕЛЬНО, без пошаговой очереди. Новый скриптовый заказ телу с живой
-    /// ходьбой заменяет её (слот 7 `sub_448EA0`); заказы разным телам не взаимодействуют.
+    /// ≙ `PoL::MovePersonAct::start` (`0x633810`) шаг в шаг. Порядок отказов — оригинала: имя, не разрешившееся ни в кого, проверяется раньше координат, координаты раньше пути.
+    /// 1. `sub_5C6A50(sys_id)` — обход сущностей уровня по `entity->info->sysId`. ⚠️ `sys_id`, не отображаемое имя; аналог порта — [`PopulationPlacement::sys_name`] (по нему же `disappear`/`spawnz`).
+    /// 2. [`MoveTarget::Zone`] разрешает `sub_633720` ([`crate::logic::grid::Grid::named_cell`]); имя, которого нет ни в одной клетке, — отказ.
+    /// 3. `0 <= x < width && 0 <= y < height` по размеру сетки.
+    /// 4. тело уже на целевой клетке — отказ (`sub_6336F0`).
+    /// 5. `sub_55C2E0(entity, x, y, &path)` строит маршрут; пустой маршрут — отказ, ТИХО и без ошибки ([`crate::logic::path::PassField::path_to`]).
+    /// 6. три параметра движения перезаписываются строкой `3 * gait`, старые сохраняются ([`MoveGait::parameters`], байты — в доке).
+    /// 7. `sub_5AD870(entity, path, 0x80020)` строит активность — [`Self::start_move_along`] с [`activity::MASK_MOVE_SCRIPT`].
+    /// Ходьбы ПЕР-ТЕЛЬНЫЕ (как муверы оригинала на сущностях): `|`-группа, ходящая два тела разом ([ДАН] `_helen.act:23`, до шести `runz`), идёт ПАРАЛЛЕЛЬНО. Новый заказ телу с живой ходьбой заменяет её (слот 7 `sub_448EA0`); заказы разным телам не взаимодействуют.
     fn script_move(
         &mut self,
         sys_id: &str,
@@ -1507,8 +1108,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     ) -> Option<crate::logic::pol::world::ScriptMove> {
         use crate::logic::pol::world::MoveTarget;
 
-        // Step 1. `sub_5C6A50` walks the WHOLE entity list and takes the first match; a body this
-        // port has marked gone is no longer on that list at all (`Self::is_gone`).
+        // Шаг 1. `sub_5C6A50` обходит ВЕСЬ список сущностей и берёт первое совпадение; выбывшее тело в списке уже нет ([`Self::is_gone`]).
         let Some(body) = self
             .bodies()
             .find(|(_, placement)| placement.sys_name == sys_id)
@@ -1522,8 +1122,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return None;
         };
         let grid = self.grid.as_ref()?;
-        // Step 2. The zone form. `sub_633720` answers the FIRST cell carrying the name, in the
-        // original's own storage order -- see `Grid::named_cell` for why that is not file order.
+        // Шаг 2. Форма зоны: `sub_633720` отвечает ПЕРВОЙ клеткой с этим именем в собственном порядке хранения оригинала (`Grid::named_cell`: не порядок файла).
         let (x, y) = match target {
             MoveTarget::Cell { x, y } => (x, y),
             MoveTarget::Zone(name) => match grid.named_cell(name) {
@@ -1540,7 +1139,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 }
             },
         };
-        // Step 3. The bounds check, against `dword_70FC4C+4`/`+8`.
+        // Шаг 3. Границы — по `dword_70FC4C+4`/`+8`.
         let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
             eprintln!(
                 "kdr level {}: script move: ({x},{y}) is off the map",
@@ -1555,7 +1154,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return None;
         };
-        // Step 4. Already there.
+        // Шаг 4. Уже там.
         let start_hex = self.body(body).hex;
         if start_hex == target_hex {
             eprintln!(
@@ -1564,11 +1163,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return None;
         }
-        // Step 5. The route. `sub_55C2E0` is preceded by `sub_55C270(entity, 0, 0, 3)` -- a fresh
-        // flood -- which is what recomputing the field here is.
-        // Занятость — walkерная: скриптовая езда техники (и пеший скрипт) строится
-        // той же волной, что и приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`],
-        // враги не занимают клетки ТЕХНИКЕ стороны игрока), — см. [`Self::walker_occupancy`].
+        // Шаг 5. Маршрут. Перед `sub_55C2E0` идёт `sub_55C270(entity, 0, 0, 3)` — свежая волна, что и есть пересчёт поля здесь.
+        // Занятость walker-ная: скриптовая езда техники (и пеший скрипт) строится той же волной, что приказ игрока (полоса корпуса — [`Self::cut_path_at_swept_blockade`], враги не занимают клетки ТЕХНИКЕ игрока), [`Self::walker_occupancy`].
         let sealed = self.sealed_grid.as_ref()?;
         let occupancy = self.walker_occupancy(body, self.body(body));
         let field = PassField::compute(sealed, start_hex, occupant_lookup(&occupancy));
@@ -1582,13 +1178,11 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return None;
         }
-        // «доехал и встал»: полоса корпуса — тот же постфильтр, что у приказа игрока.
+        // «Доехал и встал»: полоса корпуса — тот же постфильтр, что у приказа игрока.
         let path = self.cut_path_at_swept_blockade(body, path);
-        // Step 6. The gait row, and what it displaced.
+        // Шаг 6. Строка походки и то, что она вытеснила.
         let saved = self.script_apply_gait(body, gait)?;
-        // Step 7. The activity. On the (diagnosed) refusals `start_move_along` still has --- no
-        // movement snapshot, no measurable clip speed --- the parameters go straight back, so a
-        // body that could not be walked is not left crouching for the rest of the level.
+        // Шаг 7. Активность. При (диагностируемых) отказах `start_move_along` — нет снимка движения, нет замеряемой скорости клипа — параметры возвращаются сразу, чтобы не ходившее тело не осталось сидеть до конца уровня.
         if !self.start_move_along(body, &path, activity::MASK_MOVE_SCRIPT) {
             self.script_restore_gait(saved);
             return None;
@@ -1596,24 +1190,16 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         Some(saved)
     }
 
-    /// **Task D1.** ≙ `activity->isRunning()` in `PoL::MovePersonAct::update` (`0x633AB0`).
-    ///
-    /// п.2-бис: пер-тельный слот [`Self::active_movements`] стоит за актом `+64`: «идёт»
-    /// значит «у ЭТОГО тела есть живая ходьба». Замена ходьбы того же тела более новым заказом
-    /// видна акту как «идёт» (акт подождёт НОВУЮ ходьбу — расхождение с опросом собственной
-    /// цепочки `+64`, куда более старый акт увидел бы «не идёт»; на шипнутых данных перекрывающих
-    /// заказов одному телу нет).
+    /// ≙ `activity->isRunning()` в `PoL::MovePersonAct::update` (`0x633AB0`). Пер-тельный слот [`Self::active_movements`] стоит за актом `+64`: «идёт» = «у ЭТОГО тела есть живая ходьба».
+    /// Замена ходьбы более новым заказом видна акту как «идёт» (акт ждёт НОВУЮ ходьбу; у оригинала старый акт по собственной цепочке `+64` увидел бы «не идёт»; на поставочных данных перекрывающих заказов одному телу нет).
     fn script_move_running(&self, body: usize) -> bool {
-        // п.2-бис: ходьба ПЕР-ТЕЛЬНАЯ — «идёт» значит «у этого тела есть живой слот».
-        // Очереди из п.2 больше нет: заказы разных тел идут параллельно, как у оригинала.
+        // Ходьба ПЕР-ТЕЛЬНАЯ: «идёт» = «у тела есть живой слот»; заказы разных тел идут параллельно, как у оригинала.
         self.active_movements
             .iter()
             .any(|active| active.index == body)
     }
 
-    /// **Task D1.** ≙ the restore half of `PoL::MovePersonAct::update` (`0x633AB0`):
-    /// `sub_545F70`/`sub_545FC0`/`sub_5460C0` with the act's own saved `+52/+56/+60`, then the
-    /// activity is released.
+    /// ≙ половина восстановления `PoL::MovePersonAct::update` (`0x633AB0`): `sub_545F70`/`sub_545FC0`/`sub_5460C0` со своими сохранёнными `+52/+56/+60`, затем активность освобождается.
     fn script_move_finish(&mut self, handle: crate::logic::pol::world::ScriptMove) {
         self.script_restore_gait(handle);
         eprintln!(
@@ -1625,9 +1211,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         );
     }
 
-    /// ≙ `sub_630F10`: настоящий выстрел `shooter → target` — тот же полный
-    /// путь, что у игрока и ИИ ([`Self::fire_between`], слот 7): камера выстрела,
-    /// трассер, время полёта, урон, расход патронов.
+    /// ≙ `sub_630F10`: настоящий выстрел `shooter → target` — тот же полный путь, что у игрока и ИИ ([`Self::fire_between`], слот 7): камера выстрела, трассер, время полёта, урон, расход патронов.
     fn script_shoot(&mut self, shooter: &str, target: &str) -> bool {
         let (Some(from), Some(to)) = (
             self.body_by_sys_name(shooter),
@@ -1639,49 +1223,26 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.fire_between(from, to)
     }
 
-    /// ≙ `sub_631170`: активность выстрела ещё жива. У сцены одна активная
-    /// стрельба ([`Self::active_shot`]) — её наличие и есть «ещё идёт».
+    /// ≙ `sub_631170`: активность выстрела ещё жива. Стрельба у сцены одна ([`Self::active_shot`]) — её наличие и есть «ещё идёт».
     fn script_shot_running(&self, _shooter: &str) -> bool {
         self.active_shot.is_some()
     }
 
-    /// kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170` —
-    /// безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит ровно на
-    /// этом пути (`retire_dead_body`'s док сам называет его скриптовой дверью
-    /// `sub_631170`): оповещение `3` с виновником, реплика смерти, стратегия гибели,
-    /// снятие записи.
+    /// kill-режим ≙ `sub_518BC0(цель, виновник)` из `sub_631170`: безусловная гибель с полным здоровьем. [`Self::debug_kill_body`] стоит на этом пути (`retire_dead_body` называет его скриптовой дверью `sub_631170`):
+    /// оповещение `3` с виновником, реплика смерти, стратегия гибели, снятие записи.
     fn script_kill_by(&mut self, target: &str, perpetrator: Option<&str>) {
-        // Акт держит `runtime::with`; гибель оповещает кампанию тем же `with` —
-        // поэтому заявка кладётся в очередь и исполняется кадром ниже.
+        // Акт держит `runtime::with`, а гибель оповещает кампанию тем же `with`: заявка кладётся в очередь и исполняется кадром ниже.
         self.script_kill_queue
             .push((target.to_owned(), perpetrator.map(str::to_owned)));
     }
 
-    /// ≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — where the body carrying this
-    /// `sys_id` is RIGHT NOW.
-    ///
-    /// "Right now" and not "where its placement says": a body in the middle of a walk lives on
-    /// [`ActiveMovement::body`] and its [`PopulationPlacement::position`] is only written back when
-    /// the walk ends ([`Self::advance_active_movement`]). The original has no such split — the
-    /// entity IS the walker — so asking the placement would park a `camfollow` on the hex the body
-    /// set off from, which is the very defect [`Self::advance_camera_take`] exists to avoid.
-    ///
-    /// ⚠️ **A CORPSE is not an answer, and that is `[ВЫВ]` from the original's own structure rather
-    /// than a measurement.** Whether `sub_5C6A50`'s iterator (`sub_5205F0(reg, it, 0x700, 0xFF, …)`)
-    /// still yields a dead entity is not established anywhere in the recon. It cannot be yielding
-    /// one, though: the death emitter `sub_5D0020` files the victim's position in the map that
-    /// `camfocus`'s SECOND step reads, and that step only ever runs when the FIRST one missed — so a
-    /// registry that kept its dead would make the original's own write unreachable. Named in the D2
-    /// report as an inference, not a fact.
-    ///
-    /// The test that `debug_kill_body` leaves behind is why this asks for
-    /// [`PopulationPlacement::corpse`] as well as [`Self::is_gone`]: the death seam lays a corpse
-    /// without emptying the HP pool, and `is_gone` is the HP question.
-    ///
-    /// `R4c`: у погибшего человека сюда доходить уже нечему — смерть снимает его запись, и
-    /// обход его не выдаёт вовсе. Проверка по `corpse` остаётся живой для сущности, чья стратегия
-    /// гибели слот отдавать ОТКАЗАЛАСЬ ([`crate::logic::death::DeathStrategy::FeralCar`]): она
-    /// после гибели лежит в реестре дальше, и `sub_5C6A50` выдал бы её.
+    /// ≙ `sub_5C6A50(name)` → `sub_5164E0` → `sub_546990(e)` — где тело с этим `sys_id` СЕЙЧАС.
+    /// «Сейчас», а не «где говорит размещение»: идущее тело живёт в [`ActiveMovement::body`], а [`PopulationPlacement::position`] пишется обратно лишь по концу ходьбы ([`Self::advance_active_movement`]);
+    /// у оригинала сущность и есть ходок, иначе `camfollow` встал бы на гекс отправления (дефект, который предупреждает [`Self::advance_camera_take`]).
+    /// ⚠️ ТРУП — не ответ, и это `[ВЫВ]` из структуры оригинала, не замер: выдаёт ли итератор `sub_5C6A50` (`sub_5205F0(reg, it, 0x700, 0xFF, …)`) мёртвую сущность, разведкой не установлено; выдавать не может —
+    /// эмиттер смерти `sub_5D0020` кладёт позицию жертвы в карту, которую читает ВТОРОЙ шаг `camfocus`, а он идёт только при промахе ПЕРВОГО: реестр, хранящий мёртвых, сделал бы запись оригинала недостижимой (вывод, не факт).
+    /// Тест `debug_kill_body` — причина проверки [`PopulationPlacement::corpse`] вместе с [`Self::is_gone`]: шов смерти кладёт труп, не опустошая пул HP, а `is_gone` — вопрос про HP.
+    /// У погибшего человека сюда доходить нечему — смерть снимает запись, обход его не выдаёт. Проверка по `corpse` жива для сущности, чья стратегия гибели отказалась отдавать слот ([`crate::logic::death::DeathStrategy::FeralCar`]): `sub_5C6A50` выдал бы её.
     fn entity_position(&self, sys_id: &str) -> Option<[f32; 3]> {
         let index = self
             .bodies()
@@ -1695,17 +1256,9 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.try_body(index).map(|placement| placement.position)
     }
 
-    /// ≙ `sub_4315D0(objects, name)` → the record's `+372/+376/+380`.
-    ///
-    /// `[ВЫВ]` those three consecutive floats are read here as the object's world POSITION, which
-    /// is what `docs/audit/recon-script-04-acts.md` §Q9 calls them; in this port that is the
-    /// translation of the placement matrix ([`crate::logic::objects::LevelObject::world`], row
-    /// vectors, elements 12/13/14 — the same three [`GameScene`]'s own effect placements read).
-    ///
-    /// ⚠️ **The FIRST placement of the name wins**, because names repeat: `h_house` places two
-    /// different doors both called `edoor` ([`objects::LevelObjects::by_name`]'s own doc). The
-    /// original's `sub_4315D0` is a single-answer find over the same list, so first-wins is its
-    /// behaviour as well as this port's.
+    /// ≙ `sub_4315D0(objects, name)` → `+372/+376/+380` записи.
+    /// `[ВЫВ]` три подряд float читаются как мировая ПОЗИЦИЯ объекта (`recon-script-04-acts` §Q9); у порта — трансляция матрицы размещения ([`crate::logic::objects::LevelObject::world`], векторы-строки, элементы 12/13/14, те же три читают эффекты `GameScene`).
+    /// ⚠️ ПЕРВОЕ размещение имени побеждает: имена повторяются (`h_house` ставит две разные двери `edoor`, [`objects::LevelObjects::by_name`]); `sub_4315D0` — поиск с единственным ответом по тому же списку.
     fn object_position(&self, name: &str) -> Option<[f32; 3]> {
         let object = self.level_objects.by_name(name).next()?;
         let position = [object.world.0[12], object.world.0[13], object.world.0[14]];
@@ -1715,41 +1268,20 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .then_some(position)
     }
 
-    /// ≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo`, reached here through the
-    /// scene's own [`Self::center_camera_on_over`], i.e. through the same
-    /// [`crate::logic::camera_focus::choose_focus_direction`] search (`sub_4939E0`) every other
-    /// focus in this port goes through.
-    ///
-    /// ⚠️ **This does nothing but aim, and that is deliberate.** `sub_494300` is a leaf: it clears
-    /// the cameraman's key track and lays a new one. It does not touch `CameramanImp`'s activity
-    /// take, it does not lock the player out, and it does not announce anything. So neither does
-    /// this — a scripted flight is an ordinary [`Camera::fly_to`], and the first thing the player
-    /// does with mouse or keyboard cancels it ([`Camera::cancel_flight`]), exactly as it cancels
-    /// every other flight in this port.
-    ///
-    /// ⛔ **Who wins when the script and the player want the camera at once is NOT settled here.**
-    /// An earlier revision of this method suspended [`Self::camera_take`] "because the script just
-    /// spoke"; that is an architectural decision nobody measured, and it silently broke the follow
-    /// this port already had. What the original does with the mouse during a scripted move is not
-    /// disassembled anywhere, and a cutscene locks input by a different mechanism entirely
-    /// (`ScriptSceneScreen`, task D3). Named in the D2 report as an open question for the
-    /// coordinator rather than answered here (`docs/REGLAMENT.md` §2, prohibition 2).
+    /// ≙ `sub_494300(cameraman, point, seconds)` — `Cameraman::MoveTo` через [`Self::center_camera_on_over`], то есть через тот же поиск [`crate::logic::camera_focus::choose_focus_direction`] (`sub_4939E0`), что и любой другой фокус порта.
+    /// ⚠️ Только целится, сознательно: `sub_494300` — лист, чистит ключевой трек оператора и кладёт новый; не трогает activity take `CameramanImp`, не запирает игрока, ничего не объявляет. Скриптовый полёт — обычный [`Camera::fly_to`], первое действие игрока мышью/клавиатурой отменяет его ([`Camera::cancel_flight`]).
+    /// ⛔ Кто побеждает, когда скрипт и игрок хотят камеру одновременно, НЕ решено: приостановка [`Self::camera_take`] «потому что скрипт заговорил» была никем не замеренным архитектурным решением и молча ломала слежение; что оригинал делает с мышью во время скриптового хода, нигде не дизассемблировано,
+    /// а катсцена запирает ввод другим механизмом (`ScriptSceneScreen`, D3). Открытый вопрос координатору (запрет 2), не ответ.
     fn camera_move_to(&mut self, point: [f32; 3], seconds: f32) {
         self.center_camera_on_over(point, seconds);
     }
 
-    /// D3 ≙ `sub_6341B0` (`0x6341B0`): the scene waits for the `"LoadingScreen"` widget to go.
-    /// [`crate::logic::script_scene::ScriptSceneMode::gate_open`] carries the whole reading of
-    /// that function, including why a level scene of this port answers "open".
+    /// ≙ `sub_6341B0` (`0x6341B0`): сцена ждёт ухода виджета `"LoadingScreen"`. Чтение функции целиком (и почему уровень порта отвечает «открыто») — [`crate::logic::script_scene::ScriptSceneMode::gate_open`].
     fn scene_gate_open(&self) -> bool {
         crate::logic::script_scene::ScriptSceneMode::gate_open(self.screens)
     }
 
-    /// D3 ≙ `SceneLock::SceneLock` (`sub_634B80`): one more `sscene` is running.
-    ///
-    /// The `game.anispeed` the mode asks for travels back out and is installed through
-    /// [`Self::set_anispeed`], because a live change has to re-scale the bodies' MEASURED
-    /// root-motion speeds and only the scene can do that.
+    /// ≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.anispeed`, которого просит режим, возвращается наружу и ставится через [`Self::set_anispeed`]: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорости корневого движения, это может сцена.
     fn enter_scene_mode(&mut self) {
         let (width, height) = self.scene_mode_size;
         let anispeed = self.anispeed;
@@ -1768,7 +1300,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
     }
 
-    /// D3 ≙ `SceneLock::~SceneLock` (`sub_634BB0`).
+    /// ≙ `SceneLock::~SceneLock` (`sub_634BB0`).
     fn leave_scene_mode(&mut self) {
         let (width, height) = self.scene_mode_size;
         let stage = crate::logic::script_scene::SceneStage {
@@ -1786,18 +1318,17 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         }
     }
 
-    /// **E1** — вся первая половина `sub_62FCD0`/`sub_550FB0` лежит в
-    /// [`GameScene::show_say_window`], здесь только шов.
+    /// Вся первая половина `sub_62FCD0`/`sub_550FB0` — в [`GameScene::show_say_window`], здесь шов.
     fn say_show(&mut self, who: &str, phrase_key: &str) -> bool {
         self.show_say_window(who, phrase_key, crate::logic::say::SayOwner::Act)
     }
 
-    /// **E1** ≙ жетон `DialogScreen+92`: пока `true`, вся очередь скриптовых актов стоит.
+    /// ≙ жетон `DialogScreen+92`: пока `true`, вся очередь скриптовых актов стоит.
     fn say_window_open(&self) -> bool {
         self.say_window.as_ref().is_some_and(|window| window.open)
     }
 
-    /// **E1** ≙ уборка после возврата из вложенного цикла.
+    /// ≙ уборка после возврата из вложенного цикла.
     fn say_finish(&mut self) {
         self.finish_say_window();
     }

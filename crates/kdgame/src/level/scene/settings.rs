@@ -3,66 +3,40 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// The current level animation clock, in seconds. See [`Self::set_clock_seconds`].
+    /// Текущие часы анимации уровня, секунды. См. [`Self::set_clock_seconds`].
     #[must_use]
     pub fn clock_seconds(&self) -> f32 {
         self.clock_seconds
     }
 
-    /// Pins the level animation clock to an exact value, overriding whatever real elapsed
-    /// time `tick` would otherwise have advanced it by. This is the explicit API the plan requires
-    /// determinism through: a capture/test that needs two different, reproducible animation states
-    /// calls this before rendering, rather than relying on real wall-clock time or a global default.
+    /// Закрепляет часы анимации уровня на точном значении, перекрывая реально прошедшее время, на которое их двинул бы `tick`. Явный API, через который план требует детерминизма: капчура/тест, которому нужны два разных воспроизводимых состояния анимации, зовёт его до рендера, а не полагается на настенные часы или глобальный дефолт.
     pub fn set_clock_seconds(&mut self, seconds: f32) {
         self.clock_seconds = seconds;
     }
 
-    /// The current `system.video.gamma`, already clamped. See [`Self::set_gamma`].
+    /// Текущий `system.video.gamma`, уже зажатый. См. [`Self::set_gamma`].
     #[must_use]
     pub fn gamma(&self) -> f32 {
         self.gamma
     }
 
-    /// Overrides the loaded `system.video.gamma` value (already clamped by the caller, or left
-    /// unclamped to exercise the shader's own `pow(x, 1/gamma)` at an out-of-range exponent --
-    /// this setter does not re-clamp, matching [`Self::set_clock_seconds`]'s "caller controls it
-    /// exactly" contract). Used by capture/tests that need a specific gamma sweep value rather
-    /// than whatever `system.cfg` happens to say.
+    /// Перекрывает загруженное `system.video.gamma` (зажато вызывающим или оставлено незажатым, чтобы проверить шейдерное `pow(x, 1/gamma)` с внедиапазонным показателем; сеттер зажим не повторяет, как «вызывающий управляет точно» у [`Self::set_clock_seconds`]). Нужен капчурам/тестам, которым нужно конкретное значение гаммы, а не то, что скажет `system.cfg`.
     pub fn set_gamma(&mut self, gamma: f32) {
         self.gamma = gamma;
     }
 
-    /// Приоритет 1: настройки, изменённые ИДУЩИМ уровнем, вступают в силу немедленно.
+    /// Настройки, изменённые ИДУЩИМ уровнем, вступают в силу немедленно. Раньше уровень жил на [`Self::system_config`] — снимке реестра, снятом при загрузке: игрок снимал галку «показывать движение врага» во внутриигровом меню, `ok` обновлял реестр и писал файл, а маска у живого уровня оставалась старой до конца сеанса. То же было у гаммы: рампа в `present_blit.wgsl` работает, но экспонента бралась из снимка, и картинка при таскании ползунка не менялась.
+    /// Оригинал применяет НЕМЕДЛЕННО — доказано дизассемблером: апдейтер `anispeed` (`sub_409D70`) пишет оба движковых глобала ДО регистрации ключа:
     ///
-    /// До этого метода уровень жил на [`Self::system_config`] — снимке реестра, снятом в момент
-    /// загрузки. Игрок снимал галку «показывать движение врага» во внутриигровом меню, `ok`
-    /// обновлял реестр и писал файл, а маска у живого уровня оставалась старой до конца сеанса
-    /// (`oracle/KNOWN_DIVERGENCES.md`, секция `B2b/B3`). Ровно то же было у гаммы: рампа в
-    /// `present_blit.wgsl` есть и работает, но экспонента бралась из снимка, поэтому картинка при
-    /// таскании ползунка не менялась.
-    ///
-    /// **Оригинал применяет НЕМЕДЛЕННО, и это доказано дизассемблером, а не выведено.** Апдейтер
-    /// `anispeed` (`sub_409D70`) пишет оба движковых глобала ДО того, как зарегистрирует ключ:
     /// ```text
     /// 0x409DAB  movss dword ptr [0x70c378], xmm0   ; движковый глобал 1
     /// 0x409DB3  movss dword ptr [0x6f1eac], xmm0   ; движковый глобал 2
     /// 0x409DBB  call 0x48ffc0                      ; и только теперь запись в реестр
     /// ```
-    /// Гамма (`sub_4ACDA0`) устроена так же: строит рампу и грузит её в железо тем же вызовом.
-    /// Ключи же без движковой половины (маркеры, чекбоксы) в оригинале и не нуждаются в ней —
-    /// их потребитель читает реестр по месту, так что изменение видно со следующего кадра.
     ///
-    /// ⚠️ **Применяется ТОЛЬКО то, что в реестре изменилось** ([`LiveSettings`]), а не значение
-    /// реестра каждый кадр. Две причины, и обе обязательные:
-    /// * иначе тик затирал бы значения, которые захват и тесты пиннят через [`Self::set_gamma`] и
-    ///   [`Self::debug_set_hidden_movement`] — то есть сломал бы ровно те сюиты, которые доказывают
-    ///   поведение уровня;
-    /// * оригинал тоже применяет по СОБЫТИЮ (слот `OptionsUpdater` зовётся на изменении виджета),
-    ///   а не опрашивает реестр в кадре.
-    ///
-    /// ⚠️ Расхождение, записанное честно: оригинал читает ключ по месту потребления (у каждого
-    /// `Person` свой `ctor`), порт сверяет реестр раз за кадр в [`GpuScene::tick`]. Наблюдаемо это
-    /// одно и то же везде, кроме одного места — см. пересчёт скоростей ниже.
+    /// Гамма (`sub_4ACDA0`) устроена так же: строит рампу и грузит её в железо тем же вызовом. Ключи без движковой половины (маркеры, чекбоксы) в ней и не нуждаются — потребитель читает реестр по месту, изменение видно со следующего кадра.
+    /// ⚠️ Применяется ТОЛЬКО то, что в реестре изменилось ([`LiveSettings`]), а не значение реестра каждый кадр: иначе тик затирал бы значения, которые захват и тесты пиннят через [`Self::set_gamma`] и [`Self::debug_set_hidden_movement`] (сломав сюиты, доказывающие поведение уровня), а оригинал тоже применяет по СОБЫТИЮ (слот `OptionsUpdater` зовётся на изменении виджета), не опрашивает реестр в кадре.
+    /// ОТСТУПЛЕНИЕ: оригинал читает ключ по месту потребления (у каждого `Person` свой `ctor`), порт сверяет реестр раз за кадр в [`GpuScene::tick`]; наблюдаемо то же везде, кроме одного места — пересчёта скоростей ниже.
     pub(in crate::level::scene) fn refresh_live_settings(&mut self) {
         let live = LiveSettings::observed();
         if live == self.live_settings {
@@ -90,15 +64,7 @@ impl GameScene {
         self.live_settings = live;
     }
 
-    /// D3 ≙ the pair of writes `PoL::ScriptSceneAct` makes to `dword_70C378` / `dword_6F1EAC`
-    /// (`0x634CFC`, `0x634D06` on the way in; `0x635380`, `0x63538D` on the way out).
-    ///
-    /// The same two lines [`Self::refresh_live_settings`] runs when the SLIDER moves, because a
-    /// change of the value has the same consequences whoever made it: the field feeds the renderer
-    /// and the per-body speeds were measured against the old one. Kept separate rather than folded
-    /// into that method because the scene does NOT go through the settings registry — the original
-    /// writes the two engine cells and leaves the registry key alone, which is exactly why the
-    /// player's own value is still there to restore.
+    /// ≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛЗУНКА: у смены значения те же следствия, кто бы её ни сделал — поле питает рендерер, а скорости тел измерены при старом. Отдельно, а не внутри того метода, потому что сцена НЕ идёт через реестр настроек: оригинал пишет две движковые ячейки и не трогает ключ реестра — потому и значение игрока остаётся на месте, чтобы его восстановить.
     pub(in crate::level::scene) fn set_anispeed(&mut self, value: f32) {
         if value == self.anispeed {
             return;
@@ -107,38 +73,17 @@ impl GameScene {
         self.anispeed = value;
     }
 
-    /// The `anispeed` half of [`Self::refresh_live_settings`]: the per-body root-motion speeds are
-    /// MEASURED at load (`movement::walking_speed(clip, anispeed)`), so the field alone going live
-    /// would leave a body's legs cycling at a speed its travel does not match — the very defect
-    /// [`Self::anispeed`]'s own doc warns about.
-    ///
-    /// Rescaling rather than re-measuring is exact, not an approximation:
-    /// `walking_speed = displacement / (duration / anispeed)`, i.e. strictly proportional to
-    /// `anispeed`, so `new = old * (new_anispeed / old_anispeed)` reproduces a fresh measurement up
-    /// to float rounding — and re-measuring would need the clips, which are no longer on hand here.
-    ///
-    /// Bodies ALREADY walking are deliberately left alone, and that is the original's own
-    /// behaviour rather than a shortcut: the mover fixes `endTime = startTime + clipLength/anispeed`
-    /// when a walk BEGINS (`0x456734 divss`, `logic/movement.rs`'s module doc), reading the global
-    /// once. A walk in flight keeps the timing it started with in both builds; only walks that start
-    /// after the change get the new number.
-    ///
-    /// **`R4a2`: обычный ОБХОД, как и всё остальное.** До этой задачи здесь стоял перебор всего
-    /// массива хранилища мимо [`Self::bodies`], и оговорка объясняла, зачем: обход выдавал только
-    /// тела, которые на карте есть, а снятое `disappear` тело лежало в своём слоте помеченным и
-    /// вернулось бы на карту рассинхронизированным. Таких тел больше не бывает — исчезновение
-    /// снимает запись вместе с телом (`sub_5C6960` → `sub_51F590`), — и второго способа дойти до
-    /// тела в сцене не осталось вовсе.
+    /// Половина `anispeed` в [`Self::refresh_live_settings`]: скорости корневого движения тел ИЗМЕРЕНЫ при загрузке (`movement::walking_speed(clip, anispeed)`), и одно живое поле оставило бы ноги тела крутиться со скоростью, которой его перемещение не соответствует ([`Self::anispeed`] предупреждает об этом дефекте). Перемасштабирование, а не перемер, точно, не приближение: `walking_speed = displacement / (duration / anispeed)`, строго пропорциональна `anispeed`, поэтому `new = old * (new_anispeed / old_anispeed)` воспроизводит свежий замер с точностью до float, а перемер потребовал бы клипов, которых здесь уже нет.
+    /// Тела, УЖЕ идущие, оставляются нарочно — это поведение самого оригинала, а не упрощение: мувер фиксирует `endTime = startTime + clipLength/anispeed` в момент НАЧАЛА ходьбы (`0x456734 divss`, док модуля `logic/movement.rs`), читая глобал один раз; идущая ходьба держит тайминг, с которым началась, в обеих сборках, новое число получают только начатые после смены.
+    /// Обычный ОБХОД, как всё остальное: раньше стоял перебор всего массива хранилища мимо [`Self::bodies`] (обход выдавал только тела на карте, а снятое `disappear` тело лежало в слоте помеченным и вернулось бы на карту рассинхронизированным). Таких тел больше нет — исчезновение снимает запись вместе с телом (`sub_5C6960` → `sub_51F590`) — и второго способа дойти до тела в сцене не осталось.
     pub(in crate::level::scene) fn rescale_walk_speeds(&mut self, old: f32, new: f32) {
-        // Written as a positive test so a NaN on either side falls through to the early return
-        // rather than scaling every body by a NaN.
+        // Положительным тестом, чтобы NaN с любой стороны падал на ранний возврат, а не масштабировал каждое тело на NaN.
         let usable = old > 0.0 && new > 0.0;
         if !usable {
             return;
         }
         let ratio = new / old;
-        // Номера снимаются заранее: обход держит реестр взаймы, а правка тела просит его на
-        // запись. Множество номеров при этом не меняется — здесь никто не создаётся и не гибнет.
+        // Номера снимаются заранее: обход держит реестр взаймы, а правка тела просит его на запись; множество номеров не меняется — здесь никто не создаётся и не гибнет.
         let numbers: Vec<usize> = self.body_numbers().collect();
         for number in numbers {
             let Some(placement) = self.try_body_mut(number) else {
@@ -158,52 +103,37 @@ impl GameScene {
         }
     }
 
-    /// The M5.4 debug flag — see [`crate::logic::squad::can_select`]'s own doc for exactly what
-    /// setting this bypasses. [`Self::load_debug`] calls this once, right after construction, for
-    /// `-possess-any`; `KeyP` (`Self::on_event`) calls it again, live, to flip it mid-session.
+    /// Отладочный флаг: что именно он обходит — [`crate::logic::squad::can_select`]. [`Self::load_debug`] зовёт сеттер один раз сразу после построения для `-possess-any`; `KeyP` (`Self::on_event`) — снова, вживую, переключить посреди сессии.
     #[must_use]
     pub fn possess_any(&self) -> bool {
         self.possess_any
     }
 
-    /// Overrides [`Self::possess_any`] — see that method's own doc.
+    /// Перекрывает [`Self::possess_any`] — см. его док.
     pub fn set_possess_any(&mut self, possess_any: bool) {
         self.possess_any = possess_any;
     }
 
-    /// The port's own hover route preview — see [`Self::path_preview`] for why it is an option and
-    /// not the behaviour. `false` (the constructor's value) is what matches the original; the only
-    /// production caller that ever passes `true` is [`Self::load_debug`], for `-path-preview`.
+    /// Собственный предпросмотр маршрута под курсором порта — почему это опция, а не поведение, см. [`Self::path_preview`]. `false` (значение конструктора) совпадает с оригиналом; единственный боевой вызывающий с `true` — [`Self::load_debug`] для `-path-preview`.
     #[must_use]
     pub fn path_preview(&self) -> bool {
         self.path_preview
     }
 
-    /// Overrides [`Self::path_preview`] — same "construct plain, override after" seam
-    /// [`Self::set_possess_any`] established. Drops [`Self::grid_overlay`]'s cache, because the
-    /// answer for layer 0 changes the instant this does.
+    /// Перекрывает [`Self::path_preview`] — тот же шов «строим обычным, переопределяем после», что у [`Self::set_possess_any`]. Сбрасывает кэш [`Self::grid_overlay`]: ответ для слоя 0 меняется в тот же миг.
     pub fn set_path_preview(&mut self, enabled: bool) {
         self.path_preview = enabled;
         self.grid_overlay = None;
         self.grid_overlay_dirty = true;
     }
 
-    /// Overrides [`Self::selection_diagnostics`] (`true` by default) -- `false` silences
-    /// [`Self::select`]'s stderr line, for a capture/test that selects many bodies in a loop and
-    /// does not want one line per selection (`Self::selection_diagnostics`'s own doc).
+    /// Перекрывает [`Self::selection_diagnostics`] (по умолчанию `true`): `false` глушит stderr-строку [`Self::select`] для капчуры/теста, выбирающих много тел в цикле.
     pub fn set_selection_diagnostics(&mut self, enabled: bool) {
         self.selection_diagnostics = enabled;
     }
 }
 
-/// The settings a running level watches for CHANGES, ≙ the five values whose consumers exist in
-/// this port (`GameScene::refresh_live_settings`).
-///
-/// This is not "the config" — it is the last value each of these five keys was OBSERVED to hold in
-/// the registry. The scene's own fields are what the level runs on, and they are written only when
-/// the observed value moves, which is what keeps a test's pinned override
-/// ([`GameScene::set_gamma`], [`GameScene::debug_set_hidden_movement`]) from being clobbered a
-/// frame later.
+/// Настройки, за ИЗМЕНЕНИЯМИ которых следит идущий уровень, ≙ пять значений, чьи потребители есть у порта ([`GameScene::refresh_live_settings`]). Это не «конфиг», а последнее значение каждого из пяти ключей, НАБЛЮДАВШЕЕСЯ в реестре. Собственные поля сцены — то, на чём работает уровень; они пишутся только когда наблюдаемое значение сдвинулось, и это не даёт затереть через кадр пиннутое тестом переопределение ([`GameScene::set_gamma`], [`GameScene::debug_set_hidden_movement`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::level::scene) struct LiveSettings {
     pub(in crate::level::scene) gamma: f32,
@@ -211,15 +141,12 @@ pub(in crate::level::scene) struct LiveSettings {
     pub(in crate::level::scene) anispeed: f32,
     pub(in crate::level::scene) marks_path: bool,
     pub(in crate::level::scene) marks_wave_front: bool,
-    /// ⚡ `system.input.sensitivity` — an immediate record like gamma (`sub_4AD680`), so a drag of
-    /// its slider must reach the running level, not the next launch.
+    /// `system.input.sensitivity` — немедленная запись, как гамма (`sub_4AD680`): таскание ползунка должно доходить до идущего уровня, а не до следующего запуска.
     pub(in crate::level::scene) sensitivity: f32,
 }
 
 impl LiveSettings {
-    /// What the five keys say RIGHT NOW: four off the settings registry (≙ `dword_70D90C`) and
-    /// gamma off the engine cell (≙ `dword_6F3640`), because gamma's slider setter pokes the engine
-    /// without writing the registry at all — see [`crate::core::config::set_engine_gamma`].
+    /// Что пять ключей говорят СЕЙЧАС: четыре из реестра настроек (≙ `dword_70D90C`) и гамма из движковой ячейки (≙ `dword_6F3640`): сеттер ползунка гаммы дёргает движок, реестр не пишет вовсе, см. [`crate::core::config::set_engine_gamma`].
     pub(in crate::level::scene) fn observed() -> Self {
         let config = crate::core::config::registry()
             .lock()

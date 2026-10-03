@@ -3,8 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// The name a message calls one carried item by: the item card's own `name`
-    /// ([`item_common`]), falling back to the `sys_name` for the variants no table backs.
+    /// Имя, которым сообщение называет носимый предмет: `name` карточки предмета ([`item_common`]), для вариантов без таблицы — `sys_name`.
     #[must_use]
     pub(in crate::level::scene) fn item_label(&self, item: &carried::Carried) -> String {
         item_common(item, &self.item_tables)
@@ -14,14 +13,11 @@ impl GameScene {
             .unwrap_or_else(|| format!("{item:?}"))
     }
 
-    /// Live data into already-parsed in-game screen widgets, once per frame — the same role
-    /// [`crate::level::hud::Hud::sync`] plays for the HUD. In the original this is done by
-    /// screen controllers (`sub_54F7A0` for the item description, `HeroInfoScreen::Controller`
-    /// for the biography).
+    /// Живые данные в уже разобранные виджеты внутриигровых экранов, раз в кадр — роль [`crate::level::hud::Hud::sync`] для HUD. У оригинала это экранные контроллеры (`sub_54F7A0` для описания предмета, `HeroInfoScreen::Controller` для биографии).
     pub(in crate::level::scene) fn sync_in_game_screens(&mut self) {
         use crate::logic::interface::Body;
 
-        // Snapshot data that borrows `&self` so we can later take `&mut self.in_game_screens`.
+        // Данные, заимствующие `&self`, снимаются заранее, чтобы потом взять `&mut self.in_game_screens`.
         let selected_description = self.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             Some(placement.description.clone())
@@ -31,7 +27,7 @@ impl GameScene {
             Some(placement.sys_name.clone())
         });
 
-        // Weapon card data.
+        // Данные карточки оружия.
         let weapon_card = self.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             let (weapon, ammo) =
@@ -40,17 +36,9 @@ impl GameScene {
             let description = weapon.common.description.clone();
             let weight = weapon.weight.to_string();
             let basic_cost = weapon.common.basic_cost.to_string();
-            // A FIREARM'S DAMAGE IS ON THE CARTRIDGE, not on the gun. Measured on the shipped
-            // `weapons.txt`: `amc4`'s own `basic_damage`/`additional_damage` are both `0`, and the
-            // numbers that hurt live in the `ammunition.txt` row it is loaded with. This is the
-            // same trap that once made the port's whole combat do no damage at all
-            // (`HANDOFF.md`'s "gate was green, the oracle agreed, and the weapon dealt nothing"),
-            // so the card asks the cartridge FIRST and only falls back to the weapon — which is
-            // what a melee weapon, carrying no cartridge, needs.
-            //
-            // ⚠️ The pair is NOT a min-max range either: `basic_damage` and `additional_damage`
-            // each carry their OWN type (`basic_damage_type`/`additional_damage_type`), so they
-            // are two components of one hit. `12-18` would state a spread this data does not have.
+            // УРОН ОГНЕСТРЕЛА НА ПАТРОНЕ, а не на стволе: по поставочному `weapons.txt` `basic_damage`/`additional_damage` у `amc4` оба `0`, ранящие числа — в строке `ammunition.txt`, с которой он заряжен. Та же ловушка однажды лишила урона весь бой порта («гейт зелёный, оракл согласен, оружие не наносило ничего»):
+            // карточка спрашивает патрон ПЕРВЫМ и откатывается на оружие — это нужно холодному оружию без патрона.
+            // ⚠️ Пара — НЕ диапазон min-max: `basic_damage` и `additional_damage` несут СВОЙ тип (`basic_damage_type`/`additional_damage_type`), это две составляющие одного удара; `12-18` заявил бы разброс, которого в данных нет.
             let (basic, additional) = ammo
                 .filter(|ammo| ammo.basic_damage != 0 || ammo.additional_damage != 0)
                 .map_or((weapon.basic_damage, weapon.additional_damage), |ammo| {
@@ -65,14 +53,13 @@ impl GameScene {
             Some((name, description, weight, basic_cost, damage, ammo_name))
         });
 
-        // --- HeroInfoScreen ---
+        // HeroInfoScreen.
         if let Some(screen) = self.in_game_screens.get_mut("HeroInfoScreen") {
-            // Biography textbox.
+            // Биография (textbox).
             let bio = selected_description.clone().unwrap_or_default();
             set_widget_text(screen, "content", bio);
 
-            // Portrait — only if the widget is a `Static` (the shipped table declares it as
-            // `widget`, so this branch is unlikely to fire; documented as such).
+            // Портрет — только если виджет `Static` (поставочная таблица объявляет его `widget`, ветка вряд ли сработает).
             if let Some(sys_name) = &selected_sys_name {
                 if let Some(widget) = screen.widget_mut("portrait") {
                     if let Body::Static(art) = &mut widget.body {
@@ -86,16 +73,8 @@ impl GameScene {
             }
         }
 
-        // --- DialogScreen (E1) ---
-        //
-        // ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`. Вторая
-        // (портрет) рисуется отдельно, в [`Self::interface_overlay`]: виджет `portrait` объявлен в
-        // `DialogScreen.txt` типом `widget`, картинки у него НЕТ — её ставит код.
-        // **L8 (переделка 2026-08-19):** в текстбокс уходит ВСЯ строка плюс сколько знаков уже
-        // набрано. Текстбокс объявлен `mode=console` (`[ДАН]` `DialogScreen.txt`), а это
-        // `TextBox::ConsoleStrategy`, и набор у неё — ДИАПАЗОН по готовой раскладке
-        // (`[ДИЗ]` `sub_4BE3E0`), а не обрезанная строка: иначе раскладка пересчитывается каждый
-        // кадр и при `align=wide` текст едет влево ([`crate::logic::say::SayWindow::reveal`]).
+        // DialogScreen. ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`; вторая (портрет) рисуется в [`Self::interface_overlay`]: виджет `portrait` в `DialogScreen.txt` объявлен типом `widget`, картинки у него НЕТ — ставит код.
+        // В текстбокс уходит ВСЯ строка плюс сколько знаков уже набрано: текстбокс `mode=console` (`[ДАН]` `DialogScreen.txt`) = `TextBox::ConsoleStrategy`, набор у неё — ДИАПАЗОН по готовой раскладке (`[ДИЗ]` `sub_4BE3E0`), а не обрезанная строка: иначе раскладка пересчитывается каждый кадр и при `align=wide` текст едет влево ([`crate::logic::say::SayWindow::reveal`]).
         if let Some((line, reveal)) = self
             .say_window
             .as_ref()
@@ -112,15 +91,14 @@ impl GameScene {
             }
         }
 
-        // --- DescriptionScreen ---
+        // DescriptionScreen.
         if let Some(screen) = self.in_game_screens.get_mut("DescriptionScreen") {
             match weapon_card {
                 Some((name, description, weight, basic_cost, damage, ammo_name)) => {
                     set_widget_text(screen, "name", name);
                     set_widget_text(screen, "text", description);
 
-                    // TODO(str_res): label strings are hard-coded Russian — the original's
-                    // labels come from `str_res`/`locale2` whose keys are not yet decoded.
+                    // TODO(str_res): подписи зашиты по-русски — ключи `str_res`/`locale2`, откуда их берёт оригинал, ещё не расшифрованы.
                     let pairs = vec![
                         ("Вес".to_owned(), weight),
                         ("Цена".to_owned(), basic_cost),
@@ -140,19 +118,10 @@ impl GameScene {
             }
         }
 
-        // --- InventoryScreen ---
-        // M8/B3-2: виджет `money` -- деньги ОТРЯДА, один глобальный счётчик на всех
-        // (`dword_70FBAC`, геттер `sub_52BCE0`), а не кошелёк бойца: оттого он и назван `money`,
-        // а не `<имя>_money`. Стартовое значение `dword_703F60` = 100. Стартовый текст `0` в
-        // таблице -- плейсхолдер до первого апдейта, а не локализация.
+        // InventoryScreen. Виджет `money` — деньги ОТРЯДА, один глобальный счётчик (`dword_70FBAC`, геттер `sub_52BCE0`), а не кошелёк бойца: оттого `money`, а не `<имя>_money`. Стартовое значение `dword_703F60` = 100; стартовый текст `0` в таблице — плейсхолдер до первого апдейта, не локализация.
         let money = self.purse.amount();
-        // Экран героя (`InventoryScreen.txt` — тот самый лист персонажа, где `move`, `moral`,
-        // `weight` и семь характеристик) ≙ `sub_46D580`: вне боя ТЕКУЩИЕ очки действия
-        // маскируются, максимум остаётся. Разбор и обе строки формата —
-        // [`crate::level::hud::hero_move_text`].
-        //
-        // Оба числа берутся ровно оттуда же, откуда их берёт строка монитора
-        // ([`Self::hud_state`]): живой баланс `current_mp` и `turn_start_mp` снаряжения.
+        // Экран героя (`InventoryScreen.txt` — лист персонажа с `move`, `moral`, `weight` и семью характеристиками) ≙ `sub_46D580`: вне боя ТЕКУЩИЕ очки действия маскируются, максимум остаётся ([`crate::level::hud::hero_move_text`]: разбор и обе строки формата).
+        // Оба числа — оттуда же, откуда строка монитора ([`Self::hud_state`]): живой баланс `current_mp` и `turn_start_mp` снаряжения.
         let hero_move = self.selected.and_then(|index| {
             let placement = self.try_body(index)?;
             let max_mp = placement
@@ -162,24 +131,18 @@ impl GameScene {
             Some((placement.current_mp.unwrap_or(0), max_mp))
         });
         let in_combat = self.combat_mode;
-        // п.24 аудита: вес листа персонажа — по ЖИВОМУ инвентарю и живым каналам
-        // (читатель оригинала ходит по каналу веса, не по снимку): пересчёт до чтения.
+        // Вес листа персонажа — по ЖИВОМУ инвентарю и живым каналам (читатель оригинала ходит по каналу веса, не по снимку): пересчёт до чтения.
         if let Some(index) = self.selected {
             if self.screens.current_name() == Some("InventoryScreen") {
                 self.refresh_movement_of(index);
             }
         }
-        // 2026-08-20, замер владельца: «характеристики 0/0, подпись Hero Name». Лист персонажа
-        // не наполнялся ничем, кроме денег и очков хода — восемь чисел ЛЕВОЙ колонки, три
-        // сопротивления, вес и имя оставались авторскими плейсхолдерами таблицы.
+        // «Характеристики 0/0, подпись Hero Name» (замер владельца): лист персонажа не наполнялся ничем, кроме денег и очков хода — восемь чисел ЛЕВОЙ колонки, три сопротивления, вес и имя оставались авторскими плейсхолдерами таблицы.
         let hero_sheet = self.selected.and_then(|index| self.try_body(index));
         let selected_display_name = hero_sheet.map(|placement| placement.display_name.clone());
         let hero_name = selected_display_name.clone();
         let hero_traits = hero_sheet.map(hero_trait_values);
-        // **D21/P5**: правая колонка (`maxstrength`…`maxhealth`), остаток очков и временные
-        // прибавки leveluper'а — снимаются тем же «read first, write back» ходом, что и всё
-        // вокруг: показ ≙ `sub_589D00`/`sub_589BE0` (геттер + временная) и `sub_589CC0`
-        // (free − сумма временных).
+        // Правая колонка (`maxstrength`…`maxhealth`), остаток очков и временные прибавки leveluper'а снимаются тем же «read first, write back»: показ ≙ `sub_589D00`/`sub_589BE0` (геттер + временная) и `sub_589CC0` (free − сумма временных).
         let leveluper_temps = self.leveluper_temps;
         let hero_max_traits = hero_sheet.map(hero_max_trait_values);
         let hero_free_points = hero_sheet
@@ -194,15 +157,11 @@ impl GameScene {
             if let Some((current_mp, max_mp)) = hero_move {
                 set_hero_move(screen, current_mp, max_mp, in_combat);
             }
-            // ≙ `sub_46E0B0` (`0x46E0B0`), первая половина: `findWidget("hero_name")->setText`
-            // получает `sub_52B5B0(данные персонажа)` — поле `+16`, то есть ОТОБРАЖАЕМОЕ имя, а не
-            // `sys_name` (`+4`, оно уходит в путь портрета второй половиной той же функции). [ДИЗ]
+            // ≙ `sub_46E0B0` (`0x46E0B0`), первая половина: `findWidget("hero_name")->setText` получает `sub_52B5B0(данные персонажа)` — поле `+16`, ОТОБРАЖАЕМОЕ имя, а не `sys_name` (`+4`, он уходит в путь портрета второй половиной той же функции). [ДИЗ]
             if let Some(name) = hero_name {
                 set_widget_text(screen, "hero_name", name);
             }
-            // ≙ `sub_46D580`, поля `a2[6]`..`a2[12]` и `a2[18]` — см. [`hero_trait_values`].
-            // Каждое число — геттер канала A (`sub_589D00`) ПЛЮС временная прибавка
-            // leveluper'а: до применения (`589840`) растёт только показ.
+            // ≙ `sub_46D580`, поля `a2[6]`..`a2[12]` и `a2[18]` ([`hero_trait_values`]): каждое число — геттер канала A (`sub_589D00`) ПЛЮС временная прибавка leveluper'а; до применения (`589840`) растёт только показ.
             if let Some(traits) = hero_traits {
                 for (index, (widget, value)) in HERO_TRAIT_WIDGETS.iter().zip(traits).enumerate() {
                     if let Some(value) = value {
@@ -214,8 +173,7 @@ impl GameScene {
                     }
                 }
             }
-            // **D21/P5**: правая колонка ≙ слот 4 (`sub_589BE0` = блок B + временная), те же
-            // восемь позиций с приставкой `max`; источник — [`hero_max_trait_values`].
+            // Правая колонка ≙ слот 4 (`sub_589BE0` = блок B + временная), те же восемь позиций с приставкой `max`; источник — [`hero_max_trait_values`].
             if let Some(max_traits) = hero_max_traits {
                 for (index, (widget, value)) in
                     HERO_MAX_TRAIT_WIDGETS.iter().zip(max_traits).enumerate()
@@ -229,8 +187,7 @@ impl GameScene {
                     }
                 }
             }
-            // **D21/P5** ≙ `sub_589CC0`: остаток = свободные очки минус сумма временных.
-            // Клетка с авторским плейсхолдером `0` и у героя без опыта: `None` не пишет ничего.
+            // ≙ `sub_589CC0`: остаток = свободные очки минус сумма временных. Клетка с авторским плейсхолдером `0` и у героя без опыта: `None` не пишет ничего.
             if let Some(free) = hero_free_points {
                 set_widget_text(
                     screen,
@@ -238,8 +195,7 @@ impl GameScene {
                     crate::logic::levelup::free_points(free, &leveluper_temps).to_string(),
                 );
             }
-            // ≙ `sub_46D580`: три сопротивления печатаются форматом `"%0.2d%%"` (`0x46D9xx`,
-            // поля `a2[13]`/`a2[14]`/`a2[15]` — удар/огонь/электричество именно в этом порядке).
+            // ≙ `sub_46D580`: три сопротивления форматом `"%0.2d%%"` (`0x46D9xx`, поля `a2[13]`/`a2[14]`/`a2[15]` — удар/огонь/электричество именно в этом порядке).
             if let Some(resistances) = hero_resistances {
                 for (widget, value) in [
                     ("shock_res", resistances.shock),
@@ -249,9 +205,7 @@ impl GameScene {
                     set_widget_text(screen, widget, format!("{}%", printf_0_2d(value)));
                 }
             }
-            // ≙ `sub_46D580`: вес — формат `"%0.2d/%0.2d"` из полей `a2[22]`/`a2[23]`. Числа те
-            // же, что уже показывает экран торговли ([`Self::sync_in_game_screens`], блок
-            // `TradeScreen`), поэтому два экрана не могут разойтись.
+            // ≙ `sub_46D580`: вес — формат `"%0.2d/%0.2d"` из `a2[22]`/`a2[23]`; числа те же, что у экрана торговли ([`Self::sync_in_game_screens`], блок `TradeScreen`), два экрана не разойдутся.
             if let Some((carried, max)) = hero_weight {
                 set_widget_text(
                     screen,
@@ -265,32 +219,21 @@ impl GameScene {
             }
         }
 
-        // --- TradeScreen ---
-        // M8/B3-3: the row [`TRADE_TABS`]`[`[`Self::screen_page`]`]` currently highlights, and
-        // what it prices — read here, once, the same "snapshot borrowing `&self`, write back
-        // through `&mut self.in_game_screens` after" shape every block above already uses.
-        //
-        // Выделяется НАСТОЯЩИЙ экземпляр полки торговца
-        // ([`Self::trade_selected_item`]) — цена считается на нём же, на котором потом
-        // исполнится покупка.
+        // TradeScreen. Строка [`TRADE_TABS`]`[`[`Self::screen_page`]`]`, которую подсвечивает вкладка, и что она стоит — читается один раз, как все блоки выше. Выделяется НАСТОЯЩИЙ экземпляр полки торговца ([`Self::trade_selected_item`]): цена считается на том, на котором исполнится покупка.
         let trade_item = self.trade_selected_item().cloned();
         let trader_info = self.trade_partner_info().cloned();
         let trade_partner_sys_name = self
             .trade_partner()
             .and_then(|index| self.try_body(index))
             .map(|placement| placement.sys_name.clone());
-        // `cost` — the PURCHASE price ([`crate::logic::trade::buy_price`]), per the task brief:
-        // "цена ПОКУПКИ выделенного товара", not what the counter would fetch for it.
+        // `cost` — цена ПОКУПКИ ([`crate::logic::trade::buy_price`]) выделенного товара, а не то, что за него дал бы прилавок.
         let cost = match (&trader_info, &trade_item) {
             (Some(trader), Some(item)) => {
                 crate::logic::trade::buy_price(trader, item, &self.item_tables)
             }
             _ => 0,
         };
-        // `sale_cost` — Σ `sell_price` over `S_TRADE`'s own contents (`sub_5875E0`), NOT a
-        // constant: [`crate::logic::trade::sell_price`] is called once per item, exactly like
-        // [`Self::trade_sell`]'s own [`crate::logic::trade::sell_all`] will when the button is
-        // pressed, so the two numbers can never disagree.
+        // `sale_cost` — Σ `sell_price` по содержимому `S_TRADE` (`sub_5875E0`), не константа: [`crate::logic::trade::sell_price`] зовётся на каждый предмет, как [`crate::logic::trade::sell_all`] при нажатии [`Self::trade_sell`], так что числа не разойдутся.
         let sale_cost = trader_info.as_ref().map_or(0, |trader| {
             self.trade_counter
                 .iter()
@@ -305,9 +248,7 @@ impl GameScene {
             .as_ref()
             .and_then(|item| item_common(item, &self.item_tables))
             .map_or(String::new(), |common| common.description.clone());
-        // «сколько в наличии» = сколько ЭКЗЕМПЛЯРОВ этого товара
-        // лежит на полке торговца, — с этой моделью полка не сворачивает одинаковые предметы
-        // в счётчик, как не сворачивал их и прилавок `sub_53F8A0` у оригинала.
+        // «Сколько в наличии» = число ЭКЗЕМПЛЯРОВ товара на полке торговца: полка не сворачивает одинаковые предметы в счётчик, как не сворачивал их прилавок `sub_53F8A0` оригинала.
         let quantity = trade_item.as_ref().map_or(0, |item| {
             self.trade_partner()
                 .and_then(|trader| self.body_stock(trader))
@@ -318,10 +259,7 @@ impl GameScene {
                         .count()
                 })
         });
-        // M8/B3-3: the squad's own carried/max weight. п.24 аудита: пересчитывается по
-        // ЖИВОМУ инвентарю перед показом (`refresh_movement_of` — читатель оригинала ходит
-        // по каналу веса; прежняя «load-time snapshot, not recomputed» оговорка снята —
-        // покупка больше не оставляет цифру протухшей).
+        // Вес отряда carried/max: пересчитывается по ЖИВОМУ инвентарю перед показом (`refresh_movement_of` — читатель оригинала ходит по каналу веса), покупка не оставляет цифру протухшей.
         if let Some(index) = self.selected {
             if self.screens.current_name() == Some("TradeScreen") {
                 self.refresh_movement_of(index);
@@ -341,13 +279,9 @@ impl GameScene {
             set_widget_text(screen, "cost", cost.to_string());
             set_widget_text(screen, "description", item_description);
             set_widget_text(screen, "sale_cost", sale_cost.to_string());
-            // `hero_money` — the SQUAD's purse, same single counter `InventoryScreen`'s own
-            // `money` widget already shows (this method's own comment on that field, just above).
+            // `hero_money` — кошелёк ОТРЯДА, тот же единственный счётчик, что уже показывает виджет `money` у `InventoryScreen` (комментарий к этому полю выше).
             set_widget_text(screen, "hero_money", money.to_string());
-            // `hero_name` ≙ `sub_48A330`, и это то же `sub_52B5B0` (поле `+16`), что и у листа
-            // персонажа: ОТОБРАЖАЕМОЕ имя. 2026-08-20: раньше здесь стоял `sys_name` с оговоркой
-            // «локализованного имени порт не переживает загрузку» — с вехи E переживает,
-            // [`PopulationPlacement::display_name`].
+            // `hero_name` ≙ `sub_48A330`, то же `sub_52B5B0` (поле `+16`), что и у листа персонажа: ОТОБРАЖАЕМОЕ имя ([`PopulationPlacement::display_name`]; локализованное имя переживает загрузку).
             set_widget_text(
                 screen,
                 "hero_name",
@@ -356,9 +290,7 @@ impl GameScene {
             if let Some(text) = weight_text {
                 set_widget_text(screen, "weight", text);
             }
-            // `trader` — declared `widget`, not `static`, in `TradeScreen.txt`: same branch,
-            // same caveat as `HeroInfoScreen`'s `portrait` above, and unlikely to fire for the
-            // same reason.
+            // `trader` в `TradeScreen.txt` объявлен `widget`, а не `static`: та же ветка и та же оговорка, что у `portrait` в `HeroInfoScreen` выше, и срабатывать она вряд ли будет по той же причине.
             if let Some(sys_name) = &trade_partner_sys_name {
                 if let Some(widget) = screen.widget_mut("trader") {
                     if let Body::Static(art) = &mut widget.body {
@@ -373,16 +305,8 @@ impl GameScene {
         }
 
         // JournalScreen ---
-        // KDR-82, восстановлено 2026-09-21 (живой прогон владельца). Волна J1
-        // (разведдок docs/audit/2026-09-19-journal-full-recon.md §5, J-2) поменяла тексты
-        // местами по байтовому прочтению `sub_593180`/`sub_591CE0` (выводчик
-        // `sub_4724D0(node, text, code)`: 0 → `theme_name`, 1 → `theme_number`,
-        // 2 → `entry_number`, 3 → `content`): текст ЗАПИСИ → `theme_name`, заголовок
-        // ТЕМЫ → `content`. Живой прогон это чтение ОПРОГВЕРГ: игрок видит ТЕЛО записи
-        // в широком окне `content`, а в узкой полосе `theme_name` (293px) — короткий
-        // заголовок темы (симптом вернулся бы зеркально: «текст квеста пропал, одни
-        // заголовки»). Байтовое прочтение 593180/591CE0 требует переразбора — см.
-        // KNOWN_DIVERGENCES.md, раздел KDR-147-хвост.
+        // Байтовое прочтение `sub_593180`/`sub_591CE0` (выводчик `sub_4724D0(node, text, code)`: 0 → `theme_name`, 1 → `theme_number`, 2 → `entry_number`, 3 → `content`) ставит текст ЗАПИСИ → `theme_name`, заголовок ТЕМЫ → `content`. Живой прогон это ОПРОВЕРГ: игрок видит ТЕЛО записи в широком окне `content`, а в узкой полосе `theme_name` (293px) — короткий заголовок темы (зеркальный симптом: «текст квеста пропал, одни заголовки»).
+        // ОТСТУПЛЕНИЕ: байтовое прочтение 593180/591CE0 требует переразбора.
         // Раскладка порта: заголовок темы → `theme_name`, счётчик «тема/всего
         // тем» → `theme_number`, счётчик «запись/записей в теме» → `entry_number`, тело
         // записи → `content`.
@@ -442,20 +366,13 @@ impl GameScene {
             )
         });
         if let Some(screen) = self.in_game_screens.get_mut("JournalSheet") {
-            // Раскладка заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи —
-            // в широкое окно `content`; счётчики при своих текстах (`theme_number` —
-            // тема/всего тем, `entry_number` — запись/записей в теме). Своп J-1
-            // снят живым прогоном владельца — см. комментарий выше.
+            // Заголовок ТЕМЫ — в полосу `theme_name`, ТЕЛО записи — в широкое окно `content`; счётчики при своих текстах (`theme_number` — тема/всего тем, `entry_number` — запись/записей в теме).
             set_widget_text(screen, "theme_name", journal_line.0);
             set_widget_text(screen, "theme_number", journal_line.1);
             set_widget_text(screen, "entry_number", journal_line.2);
             set_widget_text(screen, "content", journal_line.3);
-            // (`sub_470CF0`/`sub_470830`): видимость пар «показ ↔ ввод».
-            // Режим показа: `theme_edit`/`content_edit`/`ok`/`cancel` спрятаны конструктором
-            // (`sub_46F210`, K-1) — это то, что тест J1 меряет через
-            // `debug_screen_widget_visible`. Режим ввода: показывается ОДИН edit (Header →
-            // `theme_edit`, Content → `content_edit`), оба показ-виджета спрятаны, `ok`/
-            // `cancel` видны; буфер кладётся в тело edit'а, где его читает `sub_471210`.
+            // (`sub_470CF0`/`sub_470830`) видимость пар «показ ↔ ввод». Режим показа: `theme_edit`/`content_edit`/`ok`/`cancel` спрятаны конструктором (`sub_46F210`) — это меряет `debug_screen_widget_visible`.
+            // Режим ввода: показывается ОДИН edit (Header → `theme_edit`, Content → `content_edit`), оба показ-виджета спрятаны, `ok`/`cancel` видны; буфер кладётся в тело edit'а, где его читает `sub_471210`.
             let editor = self.journal_editor;
             let buffer = self.journal_editor_text.clone();
             for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
@@ -476,11 +393,7 @@ impl GameScene {
                 };
                 set_widget_text(screen, edit_widget, buffer);
             }
-            // Показ-виджеты: в режиме ввода спрятаны целиком (`sub_470CF0`), при
-            // закрытии редактора возвращаются (`sub_470830`). Живой баг владельца
-            // «текст журнала исчезает после закрытия»: раньше их прятали,
-            // но никто не возвращал — спрятанные раз оставались невидимыми навсегда,
-            // при любом способе закрытия (ok/Esc/вопрос удаления).
+            // Показ-виджеты в режиме ввода спрятаны целиком (`sub_470CF0`), при закрытии редактора возвращаются (`sub_470830`): раньше их прятали, но никто не возвращал — «текст журнала исчезает после закрытия» при любом способе закрытия (ok/Esc/вопрос удаления).
             for widget in ["theme_name", "content"] {
                 if let Some(w) = screen.widget_mut(widget) {
                     w.visible = editor.is_none();
@@ -488,10 +401,7 @@ impl GameScene {
             }
         }
 
-        // Лист новостей — заголовок канала и текст текущей записи
-        // (`5918D0`/`591C00` строят список каналов и ставят текущую новость). Показ
-        // ГАСИТ «непрочитано» — только действительно показанную запись, как у дневника
-        // выше (приёмка TD-J02).
+        // Лист новостей — заголовок канала и текст текущей записи (`5918D0`/`591C00` строят список каналов и ставят текущую новость). Показ ГАСИТ «непрочитано» — только действительно показанную запись, как у дневника выше.
         {
             let news: Option<(String, String, usize, String)> =
                 crate::logic::pol::runtime::peek(|runtime| {
@@ -512,9 +422,7 @@ impl GameScene {
                     set_widget_text(screen, "channel", channel);
                     set_widget_text(screen, "content", text);
                 }
-                // (N-1): картинка новости догружается лениво тем же приёмом,
-                // что карта navigation и баннер database выше: без прогрева
-                // `picture_centered` молча рисовал бы пустоту.
+                // Картинка новости догружается лениво тем же приёмом, что карта navigation и баннер database: без прогрева `picture_centered` молча рисовал бы пустоту.
                 if !image.is_empty() {
                     let picture = format!("pictures/interface/JournalScreen/News/{image}.tga");
                     self.ensure_picture(&picture);
@@ -529,12 +437,8 @@ impl GameScene {
             }
         }
 
-        // Показ темы/записи ГАСИТ бит 0 «непрочитано» — [ДИЗ] `0x593250`
-        // (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы):
-        // `and dword ptr [..], 0FFFFFFFEh`. Ими жив индикатор `journal_update`
-        // (`sub_58D960` — «есть запись с flag & 1»). Гасится ровно то, что на экране,
-        // и только пока вкладка journal открыта — как у оригинала, где гашение стоит в
-        // показывателях листа, а не в общем тике.
+        // Показ темы/записи ГАСИТ бит 0 «непрочитано» — [ДИЗ] `0x593250` (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы): `and dword ptr [..], 0FFFFFFFEh`. Им жив индикатор `journal_update` (`sub_58D960` — «есть запись с flag & 1»).
+        // Гасится ровно то, что на экране, и только пока вкладка journal открыта: у оригинала гашение в показывателях листа, а не в общем тике.
         if self.screens.current_name() == Some("JournalScreen") && self.screen_page == 1 {
             if let Some((theme_id, entry_id)) = journal_line.4 {
                 crate::logic::pol::runtime::with(&self.assets, |campaign| {
@@ -543,13 +447,8 @@ impl GameScene {
             }
         }
 
-        // JournalScreen: индикаторы «прочитанности» разделов ---
-        // ≙ `sub_58CF40` (тик формы, раз в 0.3с) + `sub_470010`: ЗЕЛЁНЫЙ (state 2, образ _p)
-        // — раздел прочитан целиком, тёмный (state 0, _n) — есть непрочитанное; перекраска
-        // только на смене уже внутри `set_static_state`. Предикаты — slot1 листов формы:
-        // database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal
-        // `sub_58D960` (запись дневника с flag & 1), navigation `sub_58D9E0` (байт
-        // «появилась новая карта»).
+        // JournalScreen: индикаторы «прочитанности» разделов ≙ `sub_58CF40` (тик формы, раз в 0.3с) + `sub_470010`: ЗЕЛЁНЫЙ (state 2, образ _p) — раздел прочитан целиком, тёмный (state 0, _n) — есть непрочитанное; перекраска только на смене внутри `set_static_state`.
+        // Предикаты — slot1 листов формы: database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal `sub_58D960` (запись дневника с flag & 1), navigation `sub_58D9E0` (байт «появилась новая карта»).
         let journal_unread =
             crate::logic::pol::runtime::peek(|runtime| runtime.journal().diary().has_unread())
                 .unwrap_or(false);
@@ -573,9 +472,7 @@ impl GameScene {
             }
         }
 
-        // NavigationSheet: локальная карта уровня + точки Flags.txt ---
-        // ≙ `sub_472980` (ветка localmap: картинка `Levels/<уровень>.tga` в `level_map`,
-        // подпись в `name`) + маркеры `Levels/Flags/<цвет>_n.tga` по [ДАН] Flags.txt.
+        // NavigationSheet: локальная карта уровня + точки Flags.txt ≙ `sub_472980` (ветка localmap: картинка `Levels/<уровень>.tga` в `level_map`, подпись в `name`) + маркеры `Levels/Flags/<цвет>_n.tga` по [ДАН] Flags.txt.
         self.ensure_navigation_flags();
         let navigation_map = format!(
             "pictures/interface/JournalScreen/Levels/{}.tga",
@@ -601,11 +498,7 @@ impl GameScene {
                     .collect()
             })
             .unwrap_or_default();
-        // (`sub_472980`, ветки 0/1): localmap — имя и карта ТЕКУЩЕГО уровня;
-        // citymap — заголовок ЭПИЗОДА (`sub_470F80`: ключ `str_res` `js_episode<N>` по
-        // эпизоду кампании) и альтернативная карта. После клика по активной кнопке режима
-        // (`usize::MAX`) имя гаснет — так и в байтах: ветка «снять зажатие» контроллер
-        // не вызывает.
+        // `sub_472980`, ветки 0/1: localmap — имя и карта ТЕКУЩЕГО уровня; citymap — заголовок ЭПИЗОДА (`sub_470F80`: ключ `str_res` `js_episode<N>` по эпизоду кампании) и альтернативная карта. После клика по активной кнопке режима (`usize::MAX`) имя гаснет — в байтах ветку «снять зажатие» контроллер не вызывает.
         let navigation_name: String = match self.navigation_mode {
             0 => self.level_name.clone(),
             1 => crate::logic::pol::runtime::peek(|runtime| {
@@ -619,8 +512,7 @@ impl GameScene {
         if let Some(screen) = self.in_game_screens.get_mut("NavigationSheet") {
             set_widget_text(screen, "name", navigation_name);
         }
-        // Карта эпизода лениво — runtime-диалог `MapEpisode<N>` (`sub_471FB0`
-        // строит его по `sprintf "MapEpisode%d"`), N = эпизод + 1.
+        // Карта эпизода лениво — runtime-диалог `MapEpisode<N>` (`sub_471FB0` строит по `sprintf "MapEpisode%d"`), N = эпизод + 1.
         if self.navigation_episode.is_none() {
             let episode = crate::logic::pol::runtime::peek(|runtime| runtime.registry().episode());
             if let Some(episode) = episode {
@@ -644,8 +536,7 @@ impl GameScene {
                 }
             }
         }
-        // Картинки догружаются лениво, как баннер database выше: без этого
-        // `picture_centered` молча рисовал бы пустоту.
+        // Картинки догружаются лениво, как баннер database: без этого `picture_centered` молча рисовал бы пустоту.
         self.ensure_picture(&navigation_map);
         let flag_pictures: Vec<String> = self
             .navigation_flags
@@ -656,14 +547,8 @@ impl GameScene {
             self.ensure_picture(picture);
         }
 
-        // --- DatabaseSheet (полный журнал: реестр знаний) ---
-        // Карточка текущей записи активного юнита ≙ слот 8 юнита + `sub_472150`; кнопки
-        // под-вкладок ≙ `sub_470E40` (погасить пустую — state 2) + `sub_471260` (зажечь
-        // активную — state 1). Виджеты пустого архива: name/text пустые, баннера нет
-        // (`sub_472150(sheet, nullptr, ...)` + `sub_472440(sheet, byte_6820FC)`).
-        // `section` остаётся пустым: его ключ `database.<вкладка>` в шипнутых данных НЕ
-        // резолвится ни в одной таблице (recon-database-sheet.md §3.5) — повторяем промах
-        // str_res (пустая строка), не выдумывая текст.
+        // DatabaseSheet (полный журнал: реестр знаний). Карточка текущей записи активного юнита ≙ слот 8 юнита + `sub_472150`; кнопки под-вкладок ≙ `sub_470E40` (погасить пустую — state 2) + `sub_471260` (зажечь активную — state 1).
+        // Виджеты пустого архива: name/text пустые, баннера нет (`sub_472150(sheet, nullptr, ...)` + `sub_472440(sheet, byte_6820FC)`). `section` остаётся пустым: ключ `database.<вкладка>` в поставочных данных НЕ резолвится ни в одной таблице (recon-database-sheet.md §3.5) — повторяем промах str_res (пустая строка), текст не выдумываем.
         self.ensure_handbook_catalog();
         let card = self.database_card();
         let tab_states = self.database_tab_states();
@@ -688,9 +573,7 @@ impl GameScene {
             let card = card.as_ref().unwrap_or(&empty);
             set_widget_text(screen, "name", card.name.clone());
             set_widget_text(screen, "text", card.description.clone());
-            // Двухколоночная карточка: подписи справа-выровнены (left), значения
-            // слева-выровнены (right), обе колонки — многострочные; подписи — ключи
-            // str_res, промах = пустая строка (sub_5230E0).
+            // Двухколоночная карточка: подписи выровнены вправо (left), значения влево (right), обе колонки многострочные; подписи — ключи str_res, промах = пустая строка (sub_5230E0).
             let labels: Vec<&str> = card
                 .stats
                 .iter()
@@ -702,25 +585,17 @@ impl GameScene {
             set_widget_text(screen, "section", String::new());
         }
 
-        // Подсказка `hot_line` — последний шаг кадрового наполнения журнала
-        // (читает курсор и активный лист, см. [`Self::sync_hot_line`]).
+        // Подсказка `hot_line` — последний шаг кадрового наполнения журнала (читает курсор и активный лист, [`Self::sync_hot_line`]).
         self.sync_hot_line();
     }
 
-    /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) as the game calls it: put an in-game screen
-    /// over the HUD, or take it down again with [`GameScreenState::None`].
-    ///
-    /// Refuses a state whose sheet did not load, so a missing `.txt` cannot leave the player facing
-    /// a blank window with no way back.
+    /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) как её зовёт игра: поставить внутриигровой экран поверх HUD или снять его через [`GameScreenState::None`]. Отказывает состоянию, лист которого не загрузился: недостающий `.txt` не оставит игрока перед пустым окном без пути назад.
     pub(in crate::level::scene) fn open_screen(
         &mut self,
         state: crate::logic::screens::GameScreenState,
     ) {
         use crate::logic::screens::GameScreenState;
-        // **D21/P5 (`58A060`/`58A030` → `58A140(None)` → `58AA00` → `589840`): уход с листа
-        // персонажа ПРИМЕНЯЕТ распределение.** И Esc, и кнопка `back`, и клавиша инвентаря у
-        // оригинала идут через `58A140(None)`, чей слот 1 коммитит и обнуляет временные, —
-        // выдуманного диалога OK/Cancel у окна НЕТ, и очки не списываются до этого момента.
+        // Уход с листа персонажа ПРИМЕНЯЕТ распределение (`58A060`/`58A030` → `58A140(None)` → `58AA00` → `589840`): и Esc, и `back`, и клавиша инвентаря у оригинала идут через `58A140(None)`, чей слот 1 коммитит и обнуляет временные — выдуманного диалога OK/Cancel нет, очки не списываются до этого момента.
         // Смена героя (`prev_hero`/`next_hero`) коммитит в своём обработчике, до [`Self::select`].
         if self.screens.current() == GameScreenState::Inventory
             && state != GameScreenState::Inventory
@@ -736,40 +611,21 @@ impl GameScene {
             self.tech_note(format!("экран {state:?} не загружен"));
             return;
         }
-        // `open`, not `show`: the gates are the session opener's half of the job
-        // ([`crate::logic::screens::Screens::open`]), and they are what modality actually IS in
-        // this engine.
+        // `open`, не `show`: гейты — половина работы открывателя сессии ([`crate::logic::screens::Screens::open`]), и это то, чем модальность в этом движке ЯВЛЯЕТСЯ.
         self.screens.open(state);
-        // Таблицы слотов грузятся при ОТКРЫТИИ экрана, не позже. У оригинала
-        // загрузчик `InventorySlots.txt`/`TradeSlots.txt` -- одноразовый, флаг `dword_71120C`
-        // (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]` в глобал `dword_7111F0`), а форму листа
-        // открыватель создаёт в момент открытия (`[ДИЗ 0x550850 -> 0x589A80 -> ctor
-        // 0x5892F0]`); что загрузка сидит на жизни формы, а не в кадровом цикле рисования, --
-        // ВЫВ (аннотация `0x589DE0` в `kdgame-kdr98.jsonl`: у слота 6 прямых вызывающих нет).
-        // Порт наполнял таблицу только в кадровом сборщике интерфейса, и клик раньше первого
-        // кадра находил `inventory_layout` пустым -- сетка слотов молча не отвечала; здесь
-        // грузим при открытии -- не позже оригинала ни в одном достижимом состоянии.
+        // Таблицы слотов грузятся при ОТКРЫТИИ экрана, не позже. У оригинала загрузчик `InventorySlots.txt`/`TradeSlots.txt` одноразовый, флаг `dword_71120C` (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]` в глобал `dword_7111F0`), форму листа открыватель создаёт в момент открытия (`[ДИЗ 0x550850 -> 0x589A80 -> ctor 0x5892F0]`);
+        // что загрузка сидит на жизни формы, а не в кадровом цикле рисования — ВЫВ (аннотация `0x589DE0` в `kdgame-kdr98.jsonl`: у слота 6 прямых вызывающих нет). Порт наполнял таблицу только в кадровом сборщике, клик раньше первого кадра находил `inventory_layout` пустым и сетка слотов молча не отвечала; загрузка при открытии — не позже оригинала в любом достижимом состоянии.
         match state {
             GameScreenState::Inventory => self.ensure_inventory_slot_table(),
             GameScreenState::Trade => {
                 self.ensure_trade_slot_table();
                 self.ensure_trader_table();
             }
-            // Полный журнал: при ПЕРВОМ на уровне открытии журнала лист database выбирает
-            // ПЕРВУЮ НЕПУСТУЮ под-вкладку и показывает её текущую запись (`sub_5913A0`,
-            // ветка `a2 == 1`). Форма оригинала живёт сессию, так что выбор не повторяется
-            // ([`Self::database_activated`]); дальнейшие открытия — `slot2(0)`, «показать
-            // как было»: прежний юнит и курсор на месте, текущая запись показывается и
-            // гасит «непрочитано».
+            // При ПЕРВОМ на уровне открытии журнала лист database выбирает ПЕРВУЮ НЕПУСТУЮ под-вкладку и показывает её текущую запись (`sub_5913A0`, ветка `a2 == 1`). Форма оригинала живёт сессию, поэтому выбор не повторяется ([`Self::database_activated`]);
+            // дальнейшие открытия — `slot2(0)`, «показать как было»: прежний юнит и курсор на месте, текущая запись показывается и гасит «непрочитано».
             GameScreenState::Journal => {
-                // (разведдок docs/audit/2026-09-19-journal-full-recon.md §1,
-                // J-1): `sub_591A70` на КАЖДОЕ нажатие J — «открыть JournalScreen (код 3),
-                // затем `slot1(this+4, 4)` БЕЗУСЛОВНО»: код 4 активному sheet-контроллеру
-                // = показать лист новостей (NewsSheet при пустом пуле показывает пустой
-                // лист). Прежний порт гейтил вход флагом непрочитанности — это выдумка
-                // против байтов: после прочитанного пула J должен снова открывать НОВОСТИ,
-                // а не последнюю вкладку. Статики-вкладки код 4 не трогает (зажатие
-                // прежней вкладки переживает J, как в оригинале).
+                // `sub_591A70` на КАЖДОЕ нажатие J — «открыть JournalScreen (код 3), затем `slot1(this+4, 4)` БЕЗУСЛОВНО»: код 4 активному sheet-контроллеру = показать лист новостей (NewsSheet при пустом пуле показывает пустой лист; `recon-journal-full` §1).
+                // Гейт входа флагом непрочитанности был выдумкой против байтов: после прочитанного пула J открывает НОВОСТИ, а не последнюю вкладку. Статики-вкладки код 4 не трогает (зажатие прежней вкладки переживает J).
                 self.screen_page = JOURNAL_NEWS_PAGE;
                 if self.database_activated {
                     self.database_refresh();
@@ -787,123 +643,61 @@ impl GameScene {
             None,
             format!("name={}", state.screen_name().unwrap_or("none")),
         );
-        // Журнал не сбрасывает страницу — листы формы живут сессию, и J открывает
-        // ПОСЛЕДНЮЮ ПРОСМОТРЕННУЮ вкладку (sub_591A70 листы не трогает; DatabaseSheet от
-        // конструктора экрана виден при первом открытии, страница порта = 0 с загрузки).
-        // Закрытие страницу тоже не трогает. Прочие экраны — как было: у TradeScreen
-        // persistence не разведана, держим прежнее поведение.
+        // Журнал не сбрасывает страницу: листы формы живут сессию, J открывает ПОСЛЕДНЮЮ ПРОСМОТРЕННУЮ вкладку (`sub_591A70` листы не трогает; DatabaseSheet от конструктора виден при первом открытии, страница порта = 0 с загрузки); закрытие страницу тоже не трогает.
+        // Прочие экраны — как было: у TradeScreen persistence не разведана.
         if !matches!(state, GameScreenState::Journal | GameScreenState::None) {
             self.screen_page = 0;
         }
-        // Блок A: `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`) -- ОТКРЫТИЕ экрана
-        // раскладывает предметы заново четырьмя проходами по типам, и всё, что игрок выравнивал
-        // руками в прошлый раз, теряется. Это воспроизводится, а не «чинится»: разведка
-        // (`docs/superpowers/plans/2026-08-13-handoff-queue-plan.md`, §«Что разведка ИЗМЕНИЛА», п.1)
-        // показала, что координата живёт в объекте вида, а тот умирает вместе с экраном.
-        // ⚠️ Тело `sub_5B2190` дизассемблером не прочитано -- воспроизводится КОНТРАКТ.
+        // `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): ОТКРЫТИЕ экрана раскладывает предметы заново четырьмя проходами по типам, и выровненное руками теряется — воспроизводится, а не «чинится»: координата живёт в объекте вида, который умирает вместе с экраном.
+        // ⚠️ Тело `sub_5B2190` дизассемблером не прочитано — воспроизводится КОНТРАКТ.
         match state {
             GameScreenState::Inventory => self.inventory_cells.clear(),
             GameScreenState::Trade => self.trade_cells.clear(),
             _ => {}
         }
-        // Полка ящика показывается, пока открыт ЕЁ экран. Уход с экрана
-        // (Esc, любой другой экран) гасит ФЛАГ -- у оригинала открыватель получает
-        // `StoreBoxGround2` аргументом, и обычный инвентарь по `I` полку ящика не
-        // показывает. Сам остаток ([`Self::storebox`]) живёт: содержимое ящика не
-        // исчезает от закрытия окна, повторное вскрытие его снова покажет.
+        // Полка ящика показывается, пока открыт ЕЁ экран. Уход (Esc, любой другой экран) гасит ФЛАГ: у оригинала открыватель получает `StoreBoxGround2` аргументом, и обычный инвентарь по `I` полку ящика не показывает. Остаток ([`Self::storebox`]) живёт: содержимое ящика не исчезает от закрытия окна, повторное вскрытие покажет его снова.
         if state != GameScreenState::Inventory {
             self.storebox_open = false;
-            // Полка трупа гасится вместе с её экраном -- тем же правилом,
-            // каким KDR-86 гасит полку ящика (`UsualGround` окна живёт, пока открыта
-            // его форма, `sub_550E90`).
+            // Полка трупа гасится вместе с её экраном — как полка ящика (`UsualGround` окна живёт, пока открыта его форма, `sub_550E90`).
             self.corpse_shelf = None;
         }
-        // Блок F: вместе с раскладкой умирает и «интерес» — он адресует предмет ПАРОЙ
-        // `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
+        // Вместе с раскладкой умирает и «интерес»: он адресует предмет ПАРОЙ `(группа, номер)` внутри неё, и та пара после перестройки означала бы другой предмет.
         self.icon_interest.clear();
-        // Блок C: партнёр живёт ровно столько, сколько открыт ЕГО экран. В оригинале это само
-        // собой: торговец — аргумент `sub_550E90`, и вместе с формой умирает; у порта поле надо
-        // погасить руками, иначе `Esc` и повторное открытие инвентаря показали бы прилавок
-        // торговца, от которого игрок уже ушёл.
-        // **Окно реплики (`Dialog`) — исключение.** Форма торговли у оригинала
-        // создаётся ОДИН РАЗ и живёт в слоте держателя (`[ДИЗ 0x550E9A]`: врата создания —
-        // `cmp dword [esi+0xC],0` / `jne`; ctor `sub_586EA0` (ShopFormImp, `new(0x40)`) через
-        // геттер `sub_5876A0`; `unk_70FDB4` с флагом `dword_70FDB8 & 1` — общий служебный узел
-        // геттеров форм, сам геттер аргумент в ECX не читает). Повторное открытие создание
-        // минует: только ДОПОЛНЯЕТ слотом 4 (`call [eax+0x10]`, аргументы `{a2,a3,a6,a4,a5}` —
-        // среди них торговец) и показывает слотом 1 (`call [eax+4]`). Окно реплики — из ДРУГОЙ
-        // семьи: `sub_550FB0` лениво создаёт свой объект `dword_70D7B8` (ctor `sub_481690`) и во
-        // всех 540 байтах тела к `70FDB4`/`70FDB8` не обращается — среди пользователей
-        // `70FDB4`/`70FDB8` в корпусе (550490/550850/550960/550B40/550E90/54F5xx/54FDD0)
-        // реплики нет. Реплика накрывает прилавок своим окном, но сессию торговли НЕ убивает:
-        // экран вернётся ([`Self::finish_say_window`] через `say_screen_before`) с тем же
-        // торговцем и полкой. Гасили же партнёр — и после сдачи квеста (реплика успеха поверх
-        // прилавка) полка оказывалась пуста (nnn.log 493-563).
-        // **(D22/`589060`): сессия торговли кончается — НЕПРОДАННОЕ
-        // возвращается.** Хвост `587BA0`/`587B70`: `589060(counter)` вернуть исходные
-        // экземпляры их владельцу через owner-slot interface, и только потом `587CC0(None)`
-        // отцепить бойца. Сюда, в общую точку смены формы, попадают оба пути (Esc и кнопка)
-        // плюс переход на другой экран; окно реплики (`Dialog`) сессию не убивает
-        // — прилавок переживает его, как и вело бы живое окно формы.
+        // Партнёр живёт ровно столько, сколько открыт ЕГО экран. У оригинала это само собой (торговец — аргумент `sub_550E90`, умирает с формой); у порта поле гасится руками, иначе `Esc` и повторное открытие инвентаря показали бы прилавок торговца, от которого игрок ушёл.
+        // Окно реплики (`Dialog`) — исключение: форма торговли у оригинала создаётся ОДИН РАЗ и живёт в слоте держателя (`[ДИЗ 0x550E9A]`: врата создания `cmp dword [esi+0xC],0` / `jne`; ctor `sub_586EA0` (ShopFormImp, `new(0x40)`) через геттер `sub_5876A0`;
+        // `unk_70FDB4` с флагом `dword_70FDB8 & 1` — общий служебный узел геттеров форм, сам геттер аргумент в ECX не читает). Повторное открытие создание минует: только ДОПОЛНЯЕТ слотом 4 (`call [eax+0x10]`, аргументы `{a2,a3,a6,a4,a5}` — среди них торговец) и показывает слотом 1 (`call [eax+4]`).
+        // Окно реплики — из ДРУГОЙ семьи: `sub_550FB0` лениво создаёт свой объект `dword_70D7B8` (ctor `sub_481690`) и во всех 540 байтах тела к `70FDB4`/`70FDB8` не обращается — среди пользователей `70FDB4`/`70FDB8` (550490/550850/550960/550B40/550E90/54F5xx/54FDD0) реплики нет.
+        // Реплика накрывает прилавок своим окном, но сессию торговли НЕ убивает: экран вернётся ([`Self::finish_say_window`] через `say_screen_before`) с тем же торговцем и полкой; иначе после сдачи квеста (реплика успеха поверх прилавка) полка оказывалась пуста.
+        // (D22/`589060`) Сессия торговли кончается — НЕПРОДАННОЕ возвращается: хвост `587BA0`/`587B70` — `589060(counter)` возвращает исходные экземпляры владельцу через owner-slot interface, затем `587CC0(None)` отцепляет бойца. В общую точку смены формы попадают оба пути (Esc и кнопка) и переход на другой экран; окно реплики сессию не убивает.
         if state != GameScreenState::Trade && state != GameScreenState::Dialog {
             self.return_unsold_goods();
             self.trade_with = None;
         }
-        // M8/B3-2: `self.held_item` deliberately survives closing `InventoryScreen` -- the
-        // original's `DragDropManager` cursor is a level-wide singleton, not a property of the
-        // screen that happens to be drawing it (module doc on the field itself). Only the DRAWING
-        // of a held item is gated on `InventoryScreen` being current; the item itself stays on the
-        // cursor exactly the way the player's own mouse pointer does across any other menu.
+        // `self.held_item` намеренно переживает закрытие `InventoryScreen`: курсор `DragDropManager` оригинала — синглтон уровня, а не свойство экрана, который его рисует. Гейтится на `InventoryScreen` только РИСОВАНИЕ удерживаемого предмета; сам предмет остаётся на курсоре, как указатель мыши игрока при любом другом меню.
         if let Some(name) = state.screen_name() {
             eprintln!("kdr level {}: screen {name} shown", self.level_name);
         }
     }
 }
 
-/// The HUD's own table, `Scripts/interface/GameScreen.txt`.
+/// Собственная таблица HUD, `Scripts/interface/GameScreen.txt`.
 pub(in crate::level::scene) const HUD_SCREEN: &str = "GameScreen";
 
-/// M8 block 4: the person monitor `sub_461C70` news six of (`this+88 .. this+135`).
+/// Монитор персоны: `sub_461C70` создаёт шесть (`this+88 .. this+135`).
 pub(in crate::level::scene) const MONITOR_SCREEN: &str = "PersonMonitor";
 
-/// W5c: `Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66,
-/// `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`,
-/// раскладка — литерал `off_6F20FC` [ДИЗ 0x461E06..0x461E4F]). До W5c порт этот лист не
-/// читал вовсе; ширина панели уже была известна раскладке иконок как константа
-/// [`crate::level::enemy_icons::VEHICLE_MONITOR_WIDTH`].
+/// `Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` [ДИЗ 0x461E06..0x461E4F]). Ширина панели известна раскладке иконок константой [`crate::level::enemy_icons::VEHICLE_MONITOR_WIDTH`].
 pub(in crate::level::scene) const VEHICLE_MONITOR_SCREEN: &str = "VehicleMonitor";
 
-/// M8 block 4 ≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): the real message pane, a
-/// nested `Dialog` of its own with a `textbox` and two scroll arrows.
-///
-/// This REPLACES M8.3's stand-in, which drew the lines as bare text in the TOP-LEFT corner
-/// because the bottom-left is `GameScreen/metal`'s. The original's window is bottom-RIGHT
-/// (`230,215,630,480`, `link=right_bottom`) and that is where it is now.
+/// ≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): настоящая панель сообщений — вложенный `Dialog` с `textbox` и двумя стрелками скролла. Окно оригинала — справа-снизу (`230,215,630,480`, `link=right_bottom`); слева-снизу `GameScreen/metal`, поэтому прежняя заглушка в левом верхнем углу заменена.
 pub(in crate::level::scene) const MESSAGE_SCREEN: &str = "MessageWindow";
 
-/// M8 block 9 ≙ the curtain's own table, `Scripts/interface/HiddenMovementScreen.txt` — the sheet
-/// `sub_473E10` reads. Deliberately NOT in [`IN_GAME_SCREENS`]: it is not a frame the player opens,
-/// and its two widgets are re-parented by the constructor rather than drawn as authored.
+/// ≙ собственная таблица занавеса, `Scripts/interface/HiddenMovementScreen.txt` — лист, который читает `sub_473E10`. НЕ в [`IN_GAME_SCREENS`]: игрок такой рамки не открывает, а его два виджета переподвешиваются конструктором, а не рисуются как авторские.
 pub(in crate::level::scene) const HIDDEN_MOVEMENT_SCREEN: &str = "HiddenMovementScreen";
 
-/// M8 block 4, part B: the five in-game screens this milestone builds as frames, by the stem
-/// [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name) hands out.
-///
-/// `JournalScreen`'s three tabs are separate sheets of their own (`JournalSheet.txt`,
-/// `DatabaseSheet.txt`, `NavigationSheet.txt`) and are loaded alongside it — the recon report is
-/// explicit that there are THREE tabs and four sheet files, `NewsSheet` having no tab button at
-/// all (`docs/audit/m8/recon-screens.md` §7.4, refutation 4).
-/// `PanicScreen` is here because the claim that it is missing turned out to be false.
-/// `HANDOFF.md` had `FormMgr::enter_panic` blocked on "there is no `PanicScreen.txt` in the KDR
-/// packs — first find out what KDR replaces it with". There is one:
-/// `Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt`, in the overlay
-/// [`crate::shell::assets`] already mounts under `kdr_scripts`. It is one line long — a single
-/// `content` textbox, `link=center`, font `biggest`, colour `16777215`, text `PANIC` — and
-/// `sub_550B40` overwrites that text with the panicking body's own before showing it.
-/// **E1 добавила сюда `DialogScreen`** — окно реплики. Оно ребёнок `GameScreen` ровно так же,
-/// как остальные (`sub_45D0F0` регистрирует имя `off_6F1F84` из конструктора `GameScreen`
-/// `sub_461C70`), и `sub_4816D0` знает его под кодом 4. До E1 порт его не грузил, и `say` было
-/// нечем показать.
+/// Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `NavigationSheet.txt`), грузятся рядом: вкладки ТРИ, файлов листов четыре — у `NewsSheet` кнопки вкладки нет (`recon-screens.md` §7.4, опровержение 4).
+/// `PanicScreen` здесь потому, что утверждение «его нет» оказалось ложным: в KDR-паках он есть — `Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt` в оверлее [`crate::shell::assets`] `kdr_scripts`; одна строка — единственный `content` textbox, `link=center`, шрифт `biggest`, цвет `16777215`, текст `PANIC`, а `sub_550B40` перезаписывает текст именем паникующего тела перед показом.
+/// `DialogScreen` — окно реплики: ребёнок `GameScreen` как остальные (`sub_45D0F0` регистрирует имя `off_6F1F84` из конструктора `GameScreen` `sub_461C70`), `sub_4816D0` знает его под кодом 4; без него `say` нечем было показать.
 pub(in crate::level::scene) const IN_GAME_SCREENS: &[&str] = &[
     "DialogScreen",
     "InventoryScreen",

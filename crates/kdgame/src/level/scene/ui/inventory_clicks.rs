@@ -3,21 +3,8 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// M8/B3-2: клик ЛКМ по слоту инвентаря — «клик взял, клик положил»
-    /// (`docs/audit/m8/recon-drag-begin.md`, доказано дизассемблером; отпускания кнопки в
-    /// оригинале нет вовсе). Пусто на курсоре -> [`crate::logic::slot_drag::take`]; непусто ->
-    /// [`crate::logic::slot_drag::drop_into`]. Земля (`S_GROUND`) — особый случай ОБЕИХ веток:
-    /// у неё нет собственного [`crate::logic::death::Inventory`] за собой, только
-    /// [`Self::world_drops`], пересобираемый в [`Self::ground_under`] заново каждый кадр —
-    /// [`crate::logic::slot_drag`] структурно не может этим владеть, и правильно, что не пытается
-    /// (см. `slot_drag`'s own module doc про [`crate::logic::slot_drag::DropOutcome::NoStorage`]).
-    ///
-    /// ⚠️ **`can_use_scuba` здесь недоступен** — тот же пробел, что уже задокументирован у
-    /// [`Self::pick_up_from_ground`]: `people.txt::can_use_scuba` не снят ни на одном поле
-    /// [`PopulationPlacement`]. Передаётся `false`, и здесь это РЕАЛЬНАЯ неточность (в отличие от
-    /// подъёма с земли, который никогда не бьёт по этой ветке): дропая скафандр в `S_BODY`,
-    /// [`crate::logic::slots::Refusal::Scuba`] может отказать бойцу, который на самом деле обучен
-    /// его носить. Записано, а не спрятано за похожим значением.
+    /// Клик ЛКМ по слоту инвентаря — «клик взял, клик положил» (доказано дизассемблером; отпускания кнопки у оригинала нет вовсе). Пусто на курсоре → [`crate::logic::slot_drag::take`]; непусто → [`crate::logic::slot_drag::drop_into`]. Земля (`S_GROUND`) — особый случай ОБЕИХ веток: за ней нет собственного [`crate::logic::death::Inventory`], только [`Self::world_drops`], пересобираемый в [`Self::ground_under`] каждый кадр; [`crate::logic::slot_drag`] структурно не может этим владеть и правильно не пытается (см. [`crate::logic::slot_drag::DropOutcome::NoStorage`]).
+    /// ОТСТУПЛЕНИЕ: `can_use_scuba` недоступен — тот же пробел, что у [`Self::pick_up_from_ground`] (`people.txt::can_use_scuba` не снят ни на одном поле [`PopulationPlacement`]). Передаётся `false`, и здесь это РЕАЛЬНАЯ неточность (подъём с земли эту ветку никогда не бьёт): при дропе скафандра в `S_BODY` [`crate::logic::slots::Refusal::Scuba`] может отказать бойцу, который на самом деле обучен его носить.
     pub(in crate::level::scene) fn click_inventory_slot(&mut self, x: i32, y: i32) {
         use crate::logic::slot_drag::{self, DropOutcome, TakeOutcome};
         use crate::logic::slot_view::SlotHit;
@@ -32,8 +19,7 @@ impl GameScene {
 
         match self.held_item.take() {
             None => {
-                // Take: `sub_5B0FB0`. Никакого предиката отказа -- оригинал спрашивает
-                // `CanAccept` только у `Drop`.
+                // Взять: `sub_5B0FB0`. Предиката отказа нет: оригинал спрашивает `CanAccept` только у `Drop`.
                 let Some(hit) = layout.hit(x, y) else {
                     return;
                 };
@@ -48,9 +34,7 @@ impl GameScene {
                     self.take_from_ground(&layout, index, group, item, (x, y));
                     return;
                 }
-                // Блок A: слот, из которого предмет вот-вот уйдёт -- его ячейку помнить будет
-                // нечему, иначе следующий предмет, попавший в этот слот, унаследовал бы чужое
-                // место. Считается ДО взятия, пока раскладка ещё описывает нынешнее состояние.
+                // Слот, из которого предмет вот-вот уйдёт: его ячейку помнить будет нечему, иначе следующий предмет в этом слоте унаследовал бы чужое место. Считается ДО взятия, пока раскладка описывает нынешнее состояние.
                 let source_slot = layout
                     .groups
                     .get(group)
@@ -60,10 +44,7 @@ impl GameScene {
                     return;
                 };
                 let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
-                // W1 ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (вызов из `SEController::slot2`
-                // `sub_5B26D0`, `0x48584C`): звук пары «взять» СТРАТЕГИИ ИСТОЧНИКА, только при
-                // успехе внутреннего `Take` (`slot5 == 0` → перепрыгнуть,
-                // `[ДИЗ 0x5B10C5..0x5B10CB]`).
+                // ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (из `SEController::slot2` `sub_5B26D0`, `0x48584C`): звук пары «взять» СТРАТЕГИИ ИСТОЧНИКА, только при успехе внутреннего `Take` (`slot5 == 0` → перепрыгнуть, `[ДИЗ 0x5B10C5..0x5B10CB]`).
                 if let Some(def) = layout.groups.get(group).map(|view| view.strategy) {
                     self.play_take_cue(def, &outcome);
                 }
@@ -76,12 +57,11 @@ impl GameScene {
                     TakeOutcome::Took(held) => {
                         let icon = held.icon.clone();
                         self.held_item = Some(held);
-                        // «на курсоре: {icon}» показывает ПУТЬ К РЕСУРСУ — порт-прибавка,
-                        // живого отправителя в ленту у оригинала нет. Диагностика, только stderr.
+                        // «на курсоре: {icon}» показывает ПУТЬ К РЕСУРСУ — добавка порта (живого отправителя в ленту у оригинала нет); диагностика, только stderr.
                         self.tech_note(format!("на курсоре: {icon}"));
                     }
                     TakeOutcome::Money(amount) => {
-                        // `sub_52C360`: деньги на курсор не уходят, они зачисляются в кошелёк.
+                        // `sub_52C360`: деньги на курсор не уходят, зачисляются в кошелёк.
                         self.purse.set(self.purse.amount() + amount);
                         self.tech_note(format!("подобрано {amount} монет"));
                     }
@@ -89,10 +69,7 @@ impl GameScene {
                 }
             }
             Some(held) => {
-                // Drop: `sub_5B1530` + `sub_5B0650`.
-                //
-                // Сцена разбирается на поля: телу правится инвентарь, а рядом читаются таблицы
-                // предметов и боевой режим — см. [`Self::body_of_mut`].
+                // Положить: `sub_5B1530` + `sub_5B0650`. Сцена разбирается на поля: телу правится инвентарь, а рядом читаются таблицы предметов и боевой режим ([`Self::body_of_mut`]).
                 let Self {
                     entities,
                     item_tables,
@@ -120,10 +97,7 @@ impl GameScene {
                     &taker,
                     combat_mode,
                 );
-                // W1 ≙ `UsualSoundDecorator` слот 7 `sub_5B1840` (вызов из
-                // `SEController::slot3` `sub_5B26F0`): звук пары «положить» ПРИЁМНИКА при
-                // успехе; отказ — `sub_5B27D0` (cue 18, коды 7/8 — 19); промах — молчание.
-                // (Полевой доступ, не метод: `entities` из деструктуры держит `self`.)
+                // ≙ `UsualSoundDecorator` слот 7 `sub_5B1840` (из `SEController::slot3` `sub_5B26F0`): звук пары «положить» ПРИЁМНИКА при успехе; отказ — `sub_5B27D0` (cue 18, коды 7/8 — 19); промах — молчание. Полевой доступ, не метод: `entities` из деструктуры держит `self`.
                 if let Some(variant) =
                     crate::logic::logic_sounds::drop_cue(&self.logic_sounds, &layout, &outcome)
                         .map(str::to_owned)
@@ -131,9 +105,7 @@ impl GameScene {
                     self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                 }
                 match outcome {
-                    // Блок A: ячейка приходит ОТ `drop_into` (`0x484E00`: клик её и посчитал),
-                    // а не считается здесь второй раз -- иначе два вычисления одной величины
-                    // разъехались бы при первой же правке любого из них.
+                    // Ячейка приходит ОТ `drop_into` (`0x484E00`: клик её и посчитал), а не считается здесь второй раз — иначе два вычисления одной величины разъехались бы при первой же правке любого.
                     DropOutcome::Placed {
                         slot,
                         group,
@@ -142,10 +114,7 @@ impl GameScene {
                     } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         self.inventory_cells.remember(group, slot, cell);
-                        // ≙ `sub_516F50`: размещение в группе 6 предмета
-                        // kind 8 применяет его эффект к живым каналам `A` ТЕМ ЖЕ вызовом, что
-                        // кладёт предмет (`0x51706B..0x51709E`: проверки группы/типа и
-                        // `sub_516CD0` — внутри одной операции размещения).
+                        // ≙ `sub_516F50`: размещение в группе 6 предмета kind 8 применяет его эффект к живым каналам `A` ТЕМ ЖЕ вызовом, что кладёт предмет (`0x51706B..0x51709E`: проверки группы/типа и `sub_516CD0` внутри одной операции размещения).
                         let implant_group = layout
                             .groups
                             .get(group)
@@ -163,14 +132,12 @@ impl GameScene {
                         mp_spent,
                     } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
-                        // Приёмник никуда не переехал -- запись лишь подтверждает его ячейку.
+                        // Приёмник никуда не переехал: запись лишь подтверждает его ячейку.
                         self.inventory_cells.remember(group, into_slot, cell);
                         if merge.consumed {
                             self.tech_note("стопка слилась целиком");
                         } else {
-                            // `Merge::changed` без `consumed`: оба предмета уже изменены оригиналом
-                            // (`sub_5B2F50`'s own trap, `slots`' module doc), остаток остаётся на
-                            // курсоре с новым счётчиком.
+                            // `Merge::changed` без `consumed`: оба предмета уже изменены оригиналом (ловушка `sub_5B2F50`, см. модуль `slots`), остаток остаётся на курсоре с новым счётчиком.
                             let mut remainder = held.clone();
                             if let carried::Carried::Ammo { count, .. } = &mut remainder.item {
                                 *count = Some(merge.source);
@@ -188,16 +155,12 @@ impl GameScene {
                     } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         let icon = evicted.icon.clone();
-                        // Вытесненный уехал на курсор -- его запись гасится ДО записи нового
-                        // хозяина ячейки (у свопа обычно тот же слот, и порядок тогда важен).
+                        // Вытесненный уехал на курсор: его запись гасится ДО записи нового хозяина ячейки (у свопа обычно тот же слот, порядок важен).
                         self.inventory_cells
                             .forget(evicted.from_group, evicted.from_slot);
                         self.inventory_cells.remember(group, slot, cell);
                         self.held_item = Some(evicted);
-                        // Своп ТОЖЕ размещает — `sub_5B1CF0` доходит до
-                        // общего размещения (`sub_516F50` срабатывает и здесь). Обратного
-                        // писателя у корпуса нет, поэтому бонус вытесненного импланта не
-                        // откатывается (дока [`PopulationPlacement::receive_implant_bonus`]).
+                        // Своп ТОЖЕ размещает: `sub_5B1CF0` доходит до общего размещения (`sub_516F50` срабатывает и здесь). Обратного писателя в корпусе нет, поэтому бонус вытесненного импланта не откатывается ([`PopulationPlacement::receive_implant_bonus`]).
                         let implant_group = layout
                             .groups
                             .get(group)
@@ -208,8 +171,7 @@ impl GameScene {
                         self.tech_note(format!("своп: на курсоре теперь {icon}"));
                     }
                     DropOutcome::Refused(refusal) => {
-                        // `sub_5B1530` вернул 0 -- предмет остаётся на курсоре как есть, оригинал
-                        // никуда его не убирает и не возвращает на старое место.
+                        // `sub_5B1530` вернул 0: предмет остаётся на курсоре как есть, оригинал никуда его не убирает и не возвращает на старое место.
                         let key = crate::logic::slots::refusal_message(refusal).unwrap_or("");
                         self.held_item = Some(held);
                         self.tech_note(format!("не влезает: {key}"));
@@ -217,11 +179,7 @@ impl GameScene {
                     DropOutcome::Missed => {
                         self.held_item = Some(held);
                     }
-                    // Патроны с курсора засыпаны в журнал ствола из слота рук
-                    // (`HandsSlotStrategy`, `sub_5B1300` -> `sub_5B1890`): списать
-                    // `mp2reload` БЕЗУСЛОВНО (гейт ОД внутри `drop_into` уже пройден — вне
-                    // боя он молчит, списание остаётся), курсор оставить с остатком или
-                    // вынутым старым журналом.
+                    // Патроны с курсора засыпаны в журнал ствола из слота рук (`HandsSlotStrategy`, `sub_5B1300` → `sub_5B1890`): списать `mp2reload` БЕЗУСЛОВНО (гейт ОД внутри `drop_into` пройден — вне боя он молчит, списание остаётся), курсор оставить с остатком или вынутым старым журналом.
                     DropOutcome::WeaponLoad { mp_spent, cursor } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         self.held_item = cursor.map(|item| crate::logic::slot_drag::Held {
@@ -230,8 +188,7 @@ impl GameScene {
                             icon: crate::logic::slot_view::icon_path(&item, item_tables)
                                 .unwrap_or_else(|| crate::logic::slot_view::WRONG_IMAGE.to_owned()),
                             item,
-                            // Источник сброса различает только землю (`slot_drag::source_of`);
-                            // руки — не земля при любом индексе.
+                            // Источник сброса различает только землю (`slot_drag::source_of`); руки — не земля при любом индексе.
                             from_group: 0,
                             from_slot: 0,
                             grab: (0, 0),
@@ -248,13 +205,7 @@ impl GameScene {
                             }
                         }
                     }
-                    // Отказ загрузки (`sub_5B1890` ответил 0 при сложившейся паре
-                    // «патрон + ствол»): журнал НЕ тронут, раунды никуда не переехали —
-                    // «оружее заряжено» здесь лгало бы. Квирк оригинала сохранён: дебет
-                    // `mp2reload` уже сделан (`sub_5B1300` списывает ДО `sub_5B1890` и
-                    // его нулевой ответ отбрасывает), пачка остаётся на курсоре. Причина —
-                    // в ленту: у оригинала сообщений об загрузке нет вовсе (ключа `str_res`
-                    // нет), эта строка — порт-подсказка игроку, а не игровой код.
+                    // Отказ загрузки (`sub_5B1890` ответил 0 при сложившейся паре «патрон + ствол»): журнал НЕ тронут, раунды никуда не переехали — «оружие заряжено» лгало бы. Квирк оригинала сохранён: дебет `mp2reload` уже сделан (`sub_5B1300` списывает ДО `sub_5B1890` и его нулевой ответ отбрасывает), пачка остаётся на курсоре. Причина — в ленту: у оригинала сообщений о загрузке нет (ключа `str_res` нет), эта строка — подсказка порта игроку.
                     DropOutcome::WeaponLoadRefused { mp_spent, reason } => {
                         placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
                         self.held_item = Some(held);
@@ -276,9 +227,7 @@ impl GameScene {
                         if kind == Some(StrategyKind::Ground) {
                             let icon = held.icon.clone();
                             self.world_drops.add(held.item.clone(), position);
-                            // W1: укладка на землю — пара (11, `drop_to_ground` →
-                            // `interface/ground`); [ВЫВ] — потребитель пары в образе не
-                            // прочитан (см. `logic::logic_sounds`).
+                            // Укладка на землю — пара (11, `drop_to_ground` → `interface/ground`); [ВЫВ] потребитель пары в образе не прочитан (см. `logic::logic_sounds`).
                             if let Some(variant) =
                                 self.logic_sounds.put_variant_for_id(6).map(str::to_owned)
                             {
@@ -286,9 +235,7 @@ impl GameScene {
                             }
                             self.tech_note(format!("предмет брошен на землю: {icon}"));
                         } else {
-                            // `S_TRADE` не привязан в `INVENTORY_SLOT_BINDINGS` и с этого экрана
-                            // недостижим; если это всё же когда-нибудь изменится, предмет остаётся
-                            // на курсоре, а не пропадает молча.
+                            // `S_TRADE` не привязан в `INVENTORY_SLOT_BINDINGS` и с этого экрана недостижим; если это когда-нибудь изменится, предмет остаётся на курсоре, а не пропадает молча.
                             self.held_item = Some(held);
                         }
                     }
@@ -297,17 +244,7 @@ impl GameScene {
         }
     }
 
-    /// **≙ `sub_516F50(H, group, item)`** — писатель имплантов: предмет
-    /// kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6
-    /// (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` через
-    /// [`PopulationPlacement::receive_implant_bonus`] ≙ `sub_516CD0`. Ничего не делает для
-    /// прочих предметов и для импланта без величины (`basic_effect = None` — «-» таблицы,
-    /// не ноль) и с незнакомым типом эффекта (у `sub_516CD0` нет ветки умолчания).
-    ///
-    /// ⚠️ Проверка `status` здесь ОТСУТСТВУЕТ нарочно — её нет и в оригинале (`0x516F50`
-    /// читает только тип/величину; «классификация предмета должна произойти выше»). На
-    /// шипнутых данных ненаблюдаемо: все 12 строк `equipment.txt` с эффектом на носимом
-    /// `amplifier` несут `status = always`.
+    /// ≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` через [`PopulationPlacement::receive_implant_bonus`] ≙ `sub_516CD0`. Для прочих предметов, импланта без величины (`basic_effect = None` — «-» таблицы, не ноль) и с незнакомым типом эффекта (у `sub_516CD0` нет ветки умолчания) ничего не делает. Проверка `status` отсутствует нарочно — её нет и у оригинала (`0x516F50` читает только тип/величину; «классификация предмета должна произойти выше»); на шипнутых данных ненаблюдаемо: все 12 строк `equipment.txt` с эффектом на носимом `amplifier` несут `status = always`.
     pub(in crate::level::scene) fn apply_implant_writer(
         &mut self,
         index: usize,
@@ -330,13 +267,7 @@ impl GameScene {
         }
     }
 
-    /// M8/B3-3: `TradeScreen`'s own click — the same «клик взял, клик положил» loop
-    /// [`Self::click_inventory_slot`] runs, over [`Self::trade_layout`] instead of
-    /// [`Self::inventory_layout`]. Kept as its own method rather than folded into that one:
-    /// `TradeScreen` has TWO `None`-group rows (`S_TRADE`, `S_GROUND`) where `InventoryScreen` has
-    /// one, so every `NoStorage` branch needs a THIRD arm this screen's sibling does not, and
-    /// bolting that onto the proven M8/B3-2 method would be exactly the kind of touch this task's
-    /// own brief forbids ("logic/slot_drag.rs … Читай оба перед работой" — not "переписывай").
+    /// Клик `TradeScreen` — тот же цикл «клик взял, клик положил», что [`Self::click_inventory_slot`], над [`Self::trade_layout`] вместо [`Self::inventory_layout`]. Отдельным методом, а не внутри того: у `TradeScreen` ДВЕ строки `None`-группы (`S_TRADE`, `S_GROUND`) против одной у `InventoryScreen`, поэтому каждая ветка `NoStorage` требует третьего плеча, которого у брата нет, а прикручивать его к доказанному методу значило бы ровно то прикосновение, которое запрещает бриф («`logic/slot_drag.rs` … читай оба перед работой», не «переписывай»).
     pub(in crate::level::scene) fn click_trade_slot(&mut self, x: i32, y: i32) {
         use crate::logic::slot_drag::{self, DropOutcome, TakeOutcome};
         use crate::logic::slot_view::SlotHit;
@@ -369,8 +300,7 @@ impl GameScene {
                     }
                     _ => {}
                 }
-                // Блок A: см. `Self::click_inventory_slot` -- та же гашение записи об ушедшем
-                // слоте, только над `Self::trade_cells`.
+                // См. `Self::click_inventory_slot`: то же гашение записи об ушедшем слоте, только над `Self::trade_cells`.
                 let source_slot = layout
                     .groups
                     .get(group)
@@ -380,7 +310,7 @@ impl GameScene {
                     return;
                 };
                 let outcome = slot_drag::take(&layout, hit, &mut placement.inventory, (x, y));
-                // W1: тот же декоратор Take, что у инвентарного брата выше.
+                // Тот же декоратор Take, что у инвентарного брата выше.
                 if let Some(def) = layout.groups.get(group).map(|view| view.strategy) {
                     self.play_take_cue(def, &outcome);
                 }
@@ -393,8 +323,7 @@ impl GameScene {
                     TakeOutcome::Took(held) => {
                         let icon = held.icon.clone();
                         self.held_item = Some(held);
-                        // «на курсоре: {icon}» показывает ПУТЬ К РЕСУРСУ — порт-прибавка,
-                        // живого отправителя в ленту у оригинала нет. Диагностика, только stderr.
+                        // «на курсоре: {icon}» показывает ПУТЬ К РЕСУРСУ — добавка порта (живого отправителя в ленту у оригинала нет); диагностика, только stderr.
                         self.tech_note(format!("на курсоре: {icon}"));
                     }
                     TakeOutcome::Money(amount) => {
@@ -433,9 +362,7 @@ impl GameScene {
                     &taker,
                     combat_mode,
                 );
-                // W1: декоратор Put `sub_5B1840` — как у брата выше (у этого экрана своя
-                // раскладка с прилавком, звук берётся у группы-приёмника); полевой доступ —
-                // из-за деструктуры `entities`.
+                // Декоратор Put `sub_5B1840` — как у брата выше (у этого экрана своя раскладка с прилавком, звук берётся у группы-приёмника); полевой доступ из-за деструктуры `entities`.
                 if let Some(variant) =
                     crate::logic::logic_sounds::drop_cue(&self.logic_sounds, &layout, &outcome)
                         .map(str::to_owned)
@@ -443,9 +370,7 @@ impl GameScene {
                     self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                 }
                 match outcome {
-                    // Блок A: ячейка -- из `drop_into`, в СКЛЕЕННОЙ нумерации групп
-                    // (`Self::trade_layout` перенумеровала карманы, и `drop_into` уже отвечает в
-                    // ней же). Обратный перевод делает `CellMemory::rebased` при следующей сборке.
+                    // Ячейка — из `drop_into`, в СКЛЕЕННОЙ нумерации групп (`Self::trade_layout` перенумеровала карманы, и `drop_into` отвечает в ней же); обратный перевод делает `CellMemory::rebased` при следующей сборке.
                     DropOutcome::Placed {
                         slot,
                         group,
@@ -499,10 +424,7 @@ impl GameScene {
                     DropOutcome::Missed => {
                         self.held_item = Some(held);
                     }
-                    // ⛔ Недостижимо на этом экране: загрузка патронов живёт в группе рук
-                    // (`StrategyKind::Hands`), а раскладка торговли рук не содержит
-                    // (`TRADE_SLOT_BINDINGS`). Предмет остаётся на курсоре — как при любом
-                    // отказе, а не исчезает молча.
+                    // Недостижимо на этом экране: загрузка патронов живёт в группе рук (`StrategyKind::Hands`), а раскладка торговли рук не содержит (`TRADE_SLOT_BINDINGS`). Предмет остаётся на курсоре, как при любом отказе, а не исчезает молча.
                     DropOutcome::WeaponLoad { .. } | DropOutcome::WeaponLoadRefused { .. } => {
                         self.held_item = Some(held);
                     }
@@ -512,7 +434,7 @@ impl GameScene {
                             Some(StrategyKind::Ground) => {
                                 let icon = held.icon.clone();
                                 self.world_drops.add(held.item.clone(), position);
-                                // W1: как у инвентарного брата — `drop_to_ground`.
+                                // Как у инвентарного брата — `drop_to_ground`.
                                 if let Some(variant) =
                                     self.logic_sounds.put_variant_for_id(6).map(str::to_owned)
                                 {
@@ -521,21 +443,13 @@ impl GameScene {
                                 self.tech_note(format!("предмет брошен на землю: {icon}"));
                             }
                             Some(StrategyKind::Market) => {
-                                // `S_TRADE`: `MarketSlotDecorator` slots 5/7 -- drop into the
-                                // selling area, `sub_589230`'s own recompute of `sale_cost` is
-                                // this port's `Self::sync_in_game_screens` (recomputed every
-                                // frame, not pushed from here).
-                                // (D22/`589060`): вместе с предметом
-                                // запоминается, КТО его выложил (`index` — выделенный на
-                                // момент клика) — возврат непроданного идёт ему, а не
-                                // «нынешнему выделенному» при закрытии.
+                                // `S_TRADE`: `MarketSlotDecorator` слоты 5/7 — сброс в зону продажи; пересчёт `sale_cost` у `sub_589230` — это `Self::sync_in_game_screens` порта (пересчитывается каждый кадр, не пушится отсюда). Вместе с предметом запоминается, КТО его выложил (`index` — выделенный в момент клика; `589060`): возврат непроданного идёт ему, а не «нынешнему выделенному» при закрытии.
                                 let icon = held.icon.clone();
                                 self.trade_counter.push(CounterLot {
                                     owner: index,
                                     item: held.item.clone(),
                                 });
-                                // W1: укладка на прилавок удалась — «положить» пары
-                                // прилавка (13, `drop_to_market` → `interface/market`).
+                                // Укладка на прилавок удалась — «положить» пары прилавка (13, `drop_to_market` → `interface/market`).
                                 if let Some(variant) =
                                     self.logic_sounds.put_variant_for_id(7).map(str::to_owned)
                                 {
@@ -553,11 +467,7 @@ impl GameScene {
         }
     }
 
-    /// M8/B3-3: `S_TRADE`'s own `Take` — the counter's mirror of [`Self::take_from_ground`].
-    /// `S_TRADE` has no [`crate::logic::death::Inventory`] behind it either (this method's own
-    /// doc), only [`Self::trade_counter`], so [`crate::logic::slot_drag::take`] is just as
-    /// inapplicable here as it is there — and for the same reason, no refusal predicate: only
-    /// `Drop` ever asks `CanAccept`.
+    /// Собственный `Take` у `S_TRADE` — зеркало [`Self::take_from_ground`] для прилавка. За `S_TRADE` тоже нет [`crate::logic::death::Inventory`], только [`Self::trade_counter`], поэтому [`crate::logic::slot_drag::take`] тут так же неприменим — и предиката отказа нет по той же причине: `CanAccept` спрашивает только `Drop`.
     pub(in crate::level::scene) fn take_from_counter(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
@@ -586,22 +496,14 @@ impl GameScene {
         };
         let icon = held.icon.clone();
         self.held_item = Some(held);
-        // W1: приём у прилавка удался — звук пары «взять» стратегии прилавка (12,
-        // `drag_from_market` → `interface/pickup`). Точка `Take` прилавка живёт в сцене, а не
-        // в `slot_drag`, — и звук играет здесь, как у оригнала играл бы декоратор прилавка.
+        // Приём у прилавка удался: звук пары «взять» стратегии прилавка (12, `drag_from_market` → `interface/pickup`). Точка `Take` прилавка живёт в сцене, а не в `slot_drag`, поэтому звук играет здесь, как играл бы декоратор прилавка у оригинала.
         if let Some(variant) = self.logic_sounds.take_variant_for_id(7).map(str::to_owned) {
             self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
         }
         self.tech_note(format!("снято с прилавка: {icon}"));
     }
 
-    /// M8/B3-2: земля — особый случай `Take`. У `S_GROUND` нет собственного
-    /// [`crate::logic::death::Inventory`] (эту группу [`Self::inventory_layout`] заново собирает
-    /// из [`Self::world_drops`] каждый кадр — [`Self::ground_under`]), так что
-    /// [`crate::logic::slot_drag::take`] тут неприменим буквально: он умеет вынимать только из
-    /// живого `Inventory`. Оригинал не проверяет ничего при взятии в любом случае (только `Drop`
-    /// зовёт `CanAccept`), так что здесь и не должно быть предиката отказа — только снятие с земли
-    /// на курсор.
+    /// Земля — особый случай `Take`. У `S_GROUND` нет собственного [`crate::logic::death::Inventory`] (группу [`Self::inventory_layout`] собирает заново из [`Self::world_drops`] каждый кадр, [`Self::ground_under`]), поэтому [`crate::logic::slot_drag::take`] буквально неприменим: он умеет вынимать только из живого `Inventory`. Оригинал при взятии ничего не проверяет (только `Drop` зовёт `CanAccept`), предиката отказа здесь и нет — только снятие с земли на курсор.
     pub(in crate::level::scene) fn take_from_ground(
         &mut self,
         layout: &crate::logic::slot_view::SlotLayout,
@@ -625,18 +527,11 @@ impl GameScene {
         let Some((entry, ground_item)) = entries.get(ground_index).cloned() else {
             return;
         };
-        // W1: взятие с земли (пол/ящик/полка трупа) прошло — все ветки ниже безусловны и
-        // успешны, звук пары земли `drag_from_ground` (10, `interface/pickup`) играется
-        // один раз здесь. ⚠️ Сам `GroundSoundDecorator` cue-таблицей не играет (его слоты
-        // 5/7 зовут чужой объект, `sub_5B0F80`/`sub_5B12C0`); пара зарегистрирована фабрикой
-        // §2.6, её потребитель в образе не прочитан (кандидаты `sub_56E200`/`sub_56E240`) —
-        // [ВЫВ], подробнее в доке `logic::logic_sounds`.
+        // Взятие с земли (пол/ящик/полка трупа) прошло — все ветки ниже безусловны и успешны, звук пары земли `drag_from_ground` (10, `interface/pickup`) играется один раз здесь. ⚠️ Сам `GroundSoundDecorator` cue-таблицей не играет (его слоты 5/7 зовут чужой объект, `sub_5B0F80`/`sub_5B12C0`); пара зарегистрирована фабрикой, её потребитель в образе не прочитан (кандидаты `sub_56E200`/`sub_56E240`) — [ВЫВ], подробнее в доке `logic::logic_sounds`.
         if let Some(variant) = self.logic_sounds.take_variant_for_id(6).map(str::to_owned) {
             self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
         }
-        // Активна полка ЯЩИКА -- предмет уходит из [`Self::storebox`], а не из
-        // реестра пола. Деньги и тут не ходят на курсоре: они зачисляются в кошелёк отряда
-        // (`sub_52C360`, тот же исход `TakeOutcome::Money`, что у денег со слотов).
+        // Активна полка ЯЩИКА: предмет уходит из [`Self::storebox`], а не из реестра пола. Деньги и тут не ходят на курсоре: зачисляются в кошелёк отряда (`sub_52C360`, тот же исход `TakeOutcome::Money`, что у денег со слотов).
         if self.storebox_open && self.storebox.is_some() {
             let Some(state) = &mut self.storebox else {
                 return;
@@ -662,18 +557,12 @@ impl GameScene {
             }
             return;
         }
-        // Активна полка ТРУПА (`UsualGround` окна `sub_572110`) -- запись
-        // реестра освобождается, деньги уходят в кошелёк отряда (`sub_52C360`), вещь
-        // встаёт на курсор. У оригинала `GroundBin` окна — DragDrop-стратегия, и деньги
-        // (kind 64) на курсоре не ходят нигде.
+        // Активна полка ТРУПА (`UsualGround` окна `sub_572110`): запись реестра освобождается, деньги идут в кошелёк отряда (`sub_52C360`), вещь встаёт на курсор. У оригинала `GroundBin` окна — DragDrop-стратегия, и деньги (kind 64) на курсоре не ходят нигде.
         if self.corpse_shelf.is_some() {
             self.take_corpse_shelf_item(entry, ground_item);
             return;
         }
-        // Деньги с ПОЛА тоже не ходят на курсор — «kind 64 не ходит на
-        // курсоре нигде»: полка ящика и полка трупа платят в кошелёк (`sub_52C360`),
-        // ветка пола замыкает тройку. Сценарий владельца (скрин 2026-09-08): деньги
-        // на нижней полке листа персонажа кликом не брались.
+        // Деньги с ПОЛА тоже не ходят на курсор («kind 64 не ходит на курсоре нигде»): полки ящика и трупа платят в кошелёк (`sub_52C360`), ветка пола замыкает тройку (деньги на нижней полке листа персонажа кликом не брались).
         if let carried::Carried::Money(Some(amount)) = ground_item {
             self.world_drops.take(entry);
             let before = self.purse.amount();
@@ -695,11 +584,7 @@ impl GameScene {
         self.tech_note(format!("поднято с земли: {icon}"));
     }
 
-    /// Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND`
-    /// ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]).
-    /// Деньги (kind 64) в кошелёк отряда — `sub_52C360`, тот же исход, что у денег со
-    /// слотов и полки ящика; вещь — на курсор (у мирового взятия нет раскладки-источника,
-    /// `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в [`Self::handle_drop`]).
+    /// Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что у денег со слотов и полки ящика); вещь — на курсор (у мирового взятия нет раскладки-источника, `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в [`Self::handle_drop`]).
     pub(in crate::level::scene) fn take_corpse_shelf_item(
         &mut self,
         entry: usize,
@@ -728,12 +613,7 @@ impl GameScene {
         self.tech_note(format!("поднято с земли: {icon}"));
     }
 
-    /// Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая
-    /// цепочка [`Self::pick_up_from_ground`] (`facts_for` -> `can_take` -> `mp_cost` ->
-    /// `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`, как у денег
-    /// со слотов). Клик по полке в окне ведёт предмет на курсор (тот же тракт, что у
-    /// пола — [`Self::take_from_ground`]); этот вход — однобаночный подъём, тот же
-    /// смысл, что `KeyZ` у пола.
+    /// Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая цепочка [`Self::pick_up_from_ground`] (`facts_for` → `can_take` → `mp_cost` → `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`). Клик по полке в окне ведёт предмет на курсор (тот же тракт, что у пола — [`Self::take_from_ground`]); этот вход — однобаночный подъём, смысл как у `KeyZ` для пола.
     pub(in crate::level::scene) fn take_from_box(&mut self, index: usize) -> bool {
         if self.player_input_locked() {
             return false;

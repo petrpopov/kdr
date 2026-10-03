@@ -3,15 +3,8 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// `sub_56B3F0`/`sub_56B530`/`sub_56B440`: the three fire-mode buttons SET a mode, where this
-    /// port's own key only cycled through them.
-    ///
-    /// Гейт ТОЛЬКО у кнопки очереди: `sub_573180` перед постановкой режима спрашивает
-    /// `sub_53BBB0` (`qty_in_auto_shot > 1`, ≙ [`crate::logic::shot::burst_available`]) —
-    /// у кнопок Aimshot/Snapshot проверки нет вовсе. Прежняя редакция ставила режим без
-    /// гейта: однозарядный ствол оказывался в очереди и отказывал выстрел целиком
-    /// (живой баг «взял винтовку — shot rejected: ModeUnavailable»). Режим не меняется,
-    /// причина — в техническую диагностику.
+    /// `sub_56B3F0`/`sub_56B530`/`sub_56B440`: три кнопки режима огня ЗАДАЮТ режим (у порта собственная клавиша только листала).
+    /// Гейт только у кнопки очереди: перед постановкой режима `sub_573180` спрашивает `sub_53BBB0` (`qty_in_auto_shot > 1`, ≙ [`crate::logic::shot::burst_available`]); у Aimshot/Snapshot проверки нет. Без гейта однозарядный ствол попадал в очередь и выстрел целиком отвергался (`ModeUnavailable`). Режим не меняется, причина идёт в диагностику.
     pub(in crate::level::scene) fn set_selected_fire_mode(&mut self, mode: accuracy::FireMode) {
         let Some(index) = self.selected else {
             return;
@@ -35,8 +28,7 @@ impl GameScene {
         placement.fire_mode = mode;
     }
 
-    /// **E2/E3:** ведёт ли игру скрипт прямо сейчас — ≙ `sub_5C2060()`, гейт 5 тракта
-    /// «использовать». Наблюдаемый снаружи, потому что от него зависит, откроется ли прилавок.
+    /// Ведёт ли игру скрипт прямо сейчас — ≙ `sub_5C2060()`, гейт 5 тракта «использовать»; виден снаружи, потому что от него зависит, откроется ли прилавок.
     #[must_use]
     pub fn script_leads_the_game(&self) -> bool {
         crate::logic::pol::runtime::peek(
@@ -45,40 +37,19 @@ impl GameScene {
         .unwrap_or(false)
     }
 
-    /// b: whether a body is currently walking ([`Self::active_movement`]).
+    /// Идёт ли тело сейчас ([`Self::active_movement`]).
     #[must_use]
     pub fn is_moving(&self) -> bool {
         !self.active_movements.is_empty()
     }
 
-    /// `sub_545F70` applied to ONE placed body -- request a gait, get back what that body's
-    /// gait actually became ([`movepoints::GaitChange`]), with `sub_514A70`'s veto already applied
-    /// ([`PopulationPlacement::can_run`]).
-    ///
-    /// A real change does three things beyond writing the field, all of them the port's stand-in for
-    /// the events the original broadcasts:
-    ///
-    /// 1. **Reprices the body's hex** (`sub_583730`, whose formula is literally
-    ///    [`movepoints::mp_per_hex`]'s):
-    ///    [`crate::logic::movepoints::CharacterMovement::mp_per_hex`] is recomputed in place from
-    ///    the body's own dexterity and this level's [`Self::unit_inv`]. Nothing else on that
-    ///    snapshot depends on gait, so nothing else is recomputed.
-    /// 2. **Drops the move-range overlay cache** ([`Self::anchored_overlay`]), because the highlight
-    ///    is `MP / mp_per_hex` hexes wide and that number just changed. The original's own overlay
-    ///    is subscribed to the `0x15` event `sub_583730` fires for exactly this reason, so it
-    ///    redraws the instant the button is clicked -- and so does this.
-    /// 3. **Leaves an in-flight walk alone.** `sub_5AD870` snapshots the price into `UpdateMPDrv+12`
-    ///    when the mover is built (`crate::logic::movement`'s own module doc), so a gait change
-    ///    mid-route cannot reprice a route already under way in the original either. The change
-    ///    takes effect on the NEXT route.
-    ///
-    /// **A gait change costs nothing** -- `sub_545F70` touches no MP at all, unlike the stance
-    /// setter it sits next to (`sub_545FC0`, `mps_for_pose_change` = 7). Nothing here calls
-    /// [`movepoints::spend_mp`].
-    ///
-    /// `None` when `index` is out of range. A body with no
-    /// [`PopulationPlacement::movement`] snapshot (a vehicle, a trader) still gets its field
-    /// written and its verdict reported -- there is simply no price to recompute for it.
+    /// `sub_545F70` для ОДНОГО тела: запросить походку, получить, чем она стала ([`movepoints::GaitChange`]), с вето `sub_514A70` ([`PopulationPlacement::can_run`]).
+    /// Настоящая смена, помимо записи поля, делает три вещи (замена событий, что рассылает оригинал):
+    /// 1. пересчитывает цену гекса (`sub_583730`, формула — [`movepoints::mp_per_hex`]): [`crate::logic::movepoints::CharacterMovement::mp_per_hex`] по ловкости тела и [`Self::unit_inv`] уровня; от походки больше ничего в снимке не зависит;
+    /// 2. сбрасывает кэш оверлея дальности ([`Self::anchored_overlay`]): подсветка шириной `MP / mp_per_hex` гексов, а число изменилось (оверлей оригинала подписан на событие `0x15`, которое шлёт `sub_583730`);
+    /// 3. не трогает идущий маршрут: `sub_5AD870` снимает цену в `UpdateMPDrv+12` при создании ходока, поэтому оригинал тоже не пересчитывает идущий маршрут; смена действует со СЛЕДУЮЩЕГО.
+    /// Смена походки ничего не стоит: `sub_545F70` не трогает MP, в отличие от соседнего сеттера стойки `sub_545FC0` (`mps_for_pose_change` = 7); [`movepoints::spend_mp`] здесь не зовётся.
+    /// `None` при `index` вне диапазона. Тело без снимка [`PopulationPlacement::movement`] (машина, торговец) поле получает и вердикт выдаёт, пересчитывать нечего.
     pub fn set_gait(
         &mut self,
         index: usize,
@@ -89,12 +60,10 @@ impl GameScene {
         let change = movepoints::set_gait(placement.gait, requested, placement.can_run);
         placement.gait = change.gait;
         if !change.changed {
-            // `sub_545F70`'s own `if (v4 && v3 != result)`: no event, so nothing downstream is
-            // invalidated either. This early return is the whole reason `changed` is reported.
+            // `if (v4 && v3 != result)` в `sub_545F70`: события нет — ничего ниже не сбрасывается. Ради этого раннего выхода и возвращается `changed`.
             return Some(change);
         }
-        // `sub_583730` -- `stance` is now a live READ, not the `Stance::SimpleStand` literal
-        // this line carried while the port had no stance field.
+        // `sub_583730`: стойка читается из поля, а не литерал `SimpleStand`.
         let stance = placement.stance;
         if let (Some(unit_inv), Some(movement)) = (unit_inv, placement.movement.as_mut()) {
             movement.mp_per_hex =
@@ -104,53 +73,16 @@ impl GameScene {
         Some(change)
     }
 
-    /// `sub_545FC0` (with its `sub_527F40` pre-check) applied to ONE placed body -- request a
-    /// stance, get back what that body's stance actually became
-    /// ([`movepoints::StanceChange`]), with `sub_514AF0`'s scuba veto
-    /// ([`PopulationPlacement::can_crouch`]) already applied.
-    ///
-    /// A real change does five things beyond writing the field:
-    ///
-    /// 1. **Bills [`movepoints::StanceChange::cost`]** (`7` on the shipped data for a real
-    ///    standing<->crouching flip, `0` for `Simple <-> Guard`) through the ONE deduction seam,
-    ///    [`movepoints::spend_mp`] -- so it is combat-gated exactly like a walked hex, and clamped
-    ///    at zero the same way. `sub_545FC0` calls `sub_518DF0` with `-mps_for_pose_change` and
-    ///    nothing else.
-    /// 2. **Reprices the body's hex** (`sub_583730`, the same call [`Self::set_gait`] makes):
-    ///    crouching multiplies `mp_per_hex` by `hex_cost_crouch_factor` (`2.0`), FIRST, before the
-    ///    run divide ([`movepoints::mp_per_hex`]'s own doc on why that order is coded literally).
-    /// 3. **Recomputes [`PopulationPlacement::can_run`]** for the new stance, because its
-    ///    clip-count term reads the CURRENT stance's own `Run` cell
-    ///    ([`PopulationPlacement::run_clips_by_stance`]). A body that stands up into a stance whose
-    ///    `Run` cell is blank is walked by the same veto `sub_520290` applies after an equipment
-    ///    change -- so the gait is re-run through [`movepoints::set_gait`] here, which is exactly
-    ///    what that function's refuse-by-substitution is for.
-    /// 4. **Drops the move-range overlay cache**, because the highlight is `MP / mp_per_hex` hexes
-    ///    wide and BOTH of those numbers just changed. The original's own overlay is subscribed to
-    ///    `sub_583730`'s `0x15` event for exactly this reason.
-    /// 5. **Hands the renderer the other stance block's clip pools** (`Body::stance_pools` ->
-    ///    [`Self::pending_stance_pools`]) -- `sub_449800`, which is the WHOLE animation side of a
-    ///    stance change: no transition clip exists, only a `0.5 s` cross-fade
-    ///    (`crate::level::skin_pass::STANCE_BLEND_SECONDS`).
-    ///
-    /// **A route already under way is NOT repriced**, same as [`Self::set_gait`]: `sub_5AD870`
-    /// snapshots the price into `UpdateMPDrv+12` when the mover is built, so neither the original
-    /// nor this port reprices one. This port additionally does not change the moving body's SPEED
-    /// mid-route, which the original WOULD (it derives speed from the clip that is playing,
-    /// `sub_44E1C0`) -- that half is a port simplification, not a reproduced behaviour, and is
-    /// written up as such in `oracle/KNOWN_DIVERGENCES.md`.
-    ///
-    /// **This is the STANCE AXIS ALONE, not a button.** The original never changes a stance without
-    /// also writing a gait: all three of its posture buttons go through [`Self::switch_posture`],
-    /// which runs `sub_527F40` in FRONT of both writes. [`Self::switch_posture`] is this method's
-    /// only caller in the crate; this seam stays public because it is the one that isolates
-    /// `sub_545FC0` for a test, and it carries its own copy of the same gate (through
-    /// [`movepoints::set_stance`]) so that calling it directly cannot bill an unaffordable change.
-    ///
-    /// `None` when `index` is out of range, or when this level has no `unit_inv.txt` at all --
-    /// without [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] there is no price to check
-    /// against and no `sub_527F40` gate to run, so refusing outright is the honest answer rather
-    /// than billing an invented `0`.
+    /// `sub_545FC0` (с предпроверкой `sub_527F40`) для ОДНОГО тела: запросить стойку, получить, чем она стала ([`movepoints::StanceChange`]), с вето водолаза `sub_514AF0` ([`PopulationPlacement::can_crouch`]).
+    /// Настоящая смена, помимо записи поля, делает пять вещей:
+    /// 1. списывает [`movepoints::StanceChange::cost`] (`7` на шипнутых данных за настоящий переход стоя<->сидя, `0` для `Simple <-> Guard`) через единый шов [`movepoints::spend_mp`] — с тем же боевым гейтом и зажимом в ноль, что у гекса. `sub_545FC0` зовёт `sub_518DF0` с `-mps_for_pose_change`, больше ничего;
+    /// 2. пересчитывает цену гекса (`sub_583730`, как [`Self::set_gait`]): сидя умножает `mp_per_hex` на `hex_cost_crouch_factor` (`2.0`) ПЕРВЫМ, до деления на бег (порядок — в доке [`movepoints::mp_per_hex`]);
+    /// 3. пересчитывает [`PopulationPlacement::can_run`]: слагаемое числа клипов читает ячейку `Run` ТЕКУЩЕЙ стойки ([`PopulationPlacement::run_clips_by_stance`]). Тело, вставшее в стойку с пустой ячейкой `Run`, идёт шагом по тому же вето, что `sub_520290` после смены снаряжения, — поэтому походка прогоняется через [`movepoints::set_gait`];
+    /// 4. сбрасывает кэш оверлея дальности: изменились ОБА числа `MP / mp_per_hex` (оверлей подписан на `0x15` от `sub_583730`);
+    /// 5. отдаёт рендереру пулы клипов другой стойки (`Body::stance_pools` → [`Self::pending_stance_pools`]) — `sub_449800`, вся анимационная сторона смены: перехода-клипа нет, только перекрёстное смешивание `0.5 с` (`crate::level::skin_pass::STANCE_BLEND_SECONDS`).
+    /// Идущий маршрут не пересчитывается, как у [`Self::set_gait`] (`sub_5AD870` снимает цену в `UpdateMPDrv+12`). ОТСТУПЛЕНИЕ: порт не меняет СКОРОСТЬ идущего тела посреди маршрута, а оригинал менял бы (скорость из проигрываемого клипа, `sub_44E1C0`).
+    /// Это ОДНА ОСЬ стойки, а не кнопка: оригинал не меняет стойку без записи походки — все три кнопки идут через [`Self::switch_posture`], где `sub_527F40` стоит ПЕРЕД обеими записями. [`Self::switch_posture`] — единственный вызывающий в крейте; шов публичен ради теста `sub_545FC0` и несёт свою копию гейта (через [`movepoints::set_stance`]), чтобы прямой вызов не списал недоступное.
+    /// `None` при `index` вне диапазона или без `unit_inv.txt` у уровня: без [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] нечего сверять и нет гейта `sub_527F40` — честнее отказ, чем списание выдуманного `0`.
     pub fn set_stance(
         &mut self,
         index: usize,
@@ -162,32 +94,26 @@ impl GameScene {
         let change = movepoints::set_stance(
             placement.stance,
             requested,
-            // `None`, not `0`: a body this port keeps no balance for (a vehicle, a trader) has
-            // nothing for `sub_527F40` to compare against, and the gate is skipped for it rather
-            // than refusing it outright -- `movepoints::set_stance`'s own doc on why reading a
-            // missing balance as zero made this asymmetric with `Self::set_gait`.
+            // `None`, не `0`: тело без баланса в порте (машина, торговец) нечем сверять с `sub_527F40`, гейт для него пропускается (см. `movepoints::set_stance`: чтение отсутствующего баланса как нуля делало бы это несимметричным с [`Self::set_gait`]).
             placement.current_mp,
             placement.can_crouch(),
             &unit_inv,
         );
         if !change.changed {
-            // `sub_545FC0`'s own `if (*(this+12) != v9)`: no `0x18` event, so nothing downstream is
-            // invalidated, nothing is billed, and the renderer is not told anything either.
+            // `if (*(this+12) != v9)` в `sub_545FC0`: события `0x18` нет — ничего не сбрасывается, не списывается, рендереру не сообщается.
             return Some(change);
         }
         placement.stance = change.stance;
         if let Some(current_mp) = placement.current_mp.as_mut() {
             *current_mp = movepoints::spend_mp(*current_mp, change.cost, combat_mode);
         }
-        // `sub_514A70` re-run for the new stance (point 3 above), then `sub_545F70` re-applied so a
-        // body whose new stance has no `Run` clip is walked rather than left running into a blank
-        // cell.
+        // `sub_514A70` заново для новой стойки (п. 3), затем `sub_545F70`: тело без `Run`-клипа в новой стойке идёт шагом, а не бежит по пустой ячейке.
         placement.can_run = placement.can_run_in(change.stance);
         let gait = movepoints::set_gait(placement.gait, placement.gait, placement.can_run).gait;
         placement.gait = gait;
         let stance = change.stance;
         if let Some(movement) = placement.movement.as_mut() {
-            // `sub_583730`, the same formula `Self::set_gait` re-runs -- crouch multiplies first.
+            // `sub_583730`, та же формула, что у [`Self::set_gait`]: сидя множит первым.
             movement.mp_per_hex =
                 movepoints::mp_per_hex(movement.dexterity, stance, gait, &unit_inv);
         }
@@ -196,54 +122,29 @@ impl GameScene {
             self.pending_stance_pools.push((index, pools));
         }
         self.invalidate_move_range();
-        // M11-fix: `classes/StanceChangeDrv.c`'s own class header -- `class StanceChangeDrv :
-        // public DecoratorDrv, public EntityObserver, public MarkerObserver, public
-        // SpectatorObserver`. Inheriting `SpectatorObserver` is what makes a stance change a
-        // visibility EVENT in the original, and it has to be one here too now that the stance
-        // really moves the eye (`Self::visible_targets`).
-        //
-        // There is no per-body visibility cache to invalidate -- `Self::visible_targets` answers
-        // fresh on every call and `logic::vision`'s own module doc says the original keeps no fog
-        // cache either. The one thing this scene DOES cache off visibility is `Self::combat_mode`
-        // (`sub_5C3800`'s flag, recomputed from "does any player body see a hostile one"), so that
-        // is what a crouch has to re-derive: dropping behind a wall can end combat mode, and
-        // standing up can start it.
+        // `StanceChangeDrv` наследует `SpectatorObserver` (`classes/StanceChangeDrv.c`): смена стойки — событие видимости, и порт обязан его повторить, раз стойка теперь двигает глаз ([`Self::visible_targets`]).
+        // Кэша видимости по телам нет — [`Self::visible_targets`] отвечает заново (у оригинала тоже). Видимостью кэшируется только [`Self::combat_mode`] (флаг `sub_5C3800`, «видит ли тело игрока враждебное»): присел за стену — бой может кончиться, встал — начаться.
         self.refresh_combat_mode();
         Some(change)
     }
 
-    /// The two lines every posture setter ends with: the cached move-range flood
-    /// ([`Self::anchored_overlay`]) was computed against a per-hex price that just changed, so it is
-    /// dropped and the overlay is marked for a rebuild. The original broadcasts `0x15`
-    /// (`sub_583730`) and its own overlay is subscribed to it; this is that subscription.
+    /// Две строки, которыми кончается любой сеттер позы: кэш заливки дальности ([`Self::anchored_overlay`]) считан при старой цене гекса, поэтому сбрасывается и оверлей помечается к пересборке. Оригинал шлёт `0x15` (`sub_583730`), его оверлей подписан.
     pub(in crate::level::scene) fn invalidate_move_range(&mut self) {
         self.anchored_overlay = None;
         self.grid_overlay_dirty = true;
     }
 
-    /// **Task D1, step 6 of `PoL::MovePersonAct::start` (`0x633810`)**: overwrite the mover's
-    /// three movement parameters with the `3 * gait` row of `dword_70AAD8/70AADC/70AAE0`, keeping
-    /// what was there so `update` (`0x633AB0`) can put it back.
-    ///
-    /// The row itself, and the bytes it was read out of, are in
-    /// [`MoveGait::parameters`](crate::logic::pol::world::MoveGait::parameters); the third column
-    /// never varies and is the constructor's own value, so there are two parameters here, not three.
-    ///
-    /// ⚠️ **This is NOT [`Self::set_stance`].** That method is the player's posture BUTTON:
-    /// `sub_5731D0`/`sub_573240` gate it on `sub_561630` (7 movement points) and bill for it. The
-    /// script reaches the setters `sub_545F70`/`sub_545FC0` DIRECTLY, with no gate and no bill —
-    /// which is the same thing the missing `UpdateMPDrv` says about the walk itself
-    /// ([`activity::MASK_MOVE_SCRIPT`]).
-    ///
-    /// `None` only for a body index that is not there.
+    /// Шаг 6 `PoL::MovePersonAct::start` (`0x633810`): подменить три параметра движения ходока строкой `3 * gait` из `dword_70AAD8/70AADC/70AAE0`, запомнив прежние, чтобы `update` (`0x633AB0`) их вернул.
+    /// Строка и её байты — в [`MoveGait::parameters`](crate::logic::pol::world::MoveGait::parameters); третья колонка постоянна (значение конструктора), поэтому параметров два, не три.
+    /// ⚠️ Это НЕ [`Self::set_stance`]: то — кнопка позы игрока, `sub_5731D0`/`sub_573240` гейтят её `sub_561630` (7 очков хода) и списывают. Скрипт зовёт сеттеры `sub_545F70`/`sub_545FC0` НАПРЯМУЮ, без гейта и списания — то же, что говорит об отсутствии `UpdateMPDrv` у самой ходьбы ([`activity::MASK_MOVE_SCRIPT`]).
+    /// `None` только для несуществующего индекса тела.
     pub(in crate::level::scene) fn script_apply_gait(
         &mut self,
         body: usize,
         gait: crate::logic::pol::world::MoveGait,
     ) -> Option<crate::logic::pol::world::ScriptMove> {
         let placement = self.try_body(body)?;
-        // `R4e`: номерок прогулки ≙ указатель `act+68` `[ДИЗ 0x633A11]`. См.
-        // [`Self::script_move_tickets`].
+        // Номерок прогулки ≙ указатель `act+68` `[ДИЗ 0x633A11]`, см. [`Self::script_move_tickets`].
         let ticket = self.next_script_move_ticket;
         let saved = crate::logic::pol::world::ScriptMove {
             body,
@@ -258,16 +159,8 @@ impl GameScene {
         Some(saved)
     }
 
-    /// **Task D1**: the mirror of [`Self::script_apply_gait`], run from the act's `update` in the
-    /// frame the walk stops.
-    ///
-    /// ⛔ **`R4e`: ходока, который выбыл из игры, здесь больше нет — и походку не получает никто.**
-    /// `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя акта обнуляет `act+68` при коде 6, а
-    /// `[ПСК 0x633AB0]` `update` восстанавливает три параметра только внутри
-    /// `if (*(this+68) != 0)`. Номерок ([`Self::script_move_tickets`]) — то же условие, выраженное
-    /// тем, что у порта есть вместо указателя: номер слота освобождается и достаётся новому телу
-    /// `[ДИЗ 0x516EB7..0x516ECC]`, и без этой проверки скриптовая походка погибшего легла бы на
-    /// нового жильца.
+    /// Зеркало [`Self::script_apply_gait`], зовётся из `update` акта в кадр остановки ходьбы.
+    /// ⛔ Выбывший из игры ходок походку больше не получает: `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя акта обнуляет `act+68` при коде 6, а `[ПСК 0x633AB0]` `update` восстанавливает параметры только при `*(this+68) != 0`. Номерок ([`Self::script_move_tickets`]) — то же условие через то, что есть у порта вместо указателя: номер слота освобождается и достаётся новому телу `[ДИЗ 0x516EB7..0x516ECC]`, и без проверки походка погибшего легла бы на нового жильца.
     pub(in crate::level::scene) fn script_restore_gait(
         &mut self,
         saved: crate::logic::pol::world::ScriptMove,
@@ -279,14 +172,8 @@ impl GameScene {
         self.write_movement_parameters(saved.body, saved.saved_gait, saved.saved_stance);
     }
 
-    /// The two raw setters, `sub_545F70` (gait, `GraphHuman+44`) and `sub_545FC0` (tactical stance,
-    /// `+48`), plus the bookkeeping the port hangs off the `0x18`/`0x15` events they broadcast.
-    ///
-    /// `sub_545F70`'s own run VETO is applied (`if (!canRun) result = 2`), which is why a `run(...)`
-    /// on a body that may not run walks: the veto substitutes a walk, it does not skip the write.
-    /// The re-priced [`crate::logic::movepoints::mp_per_hex`], the crouch clip pool and the dropped
-    /// move-range flood are the same three consequences [`Self::set_stance`] has — they follow from
-    /// the field changing, not from who changed it.
+    /// Два сырых сеттера — `sub_545F70` (походка, `GraphHuman+44`) и `sub_545FC0` (тактическая стойка, `+48`) — плюс учёт, который порт вешает на события `0x18`/`0x15`, что те рассылают.
+    /// Вето бега `sub_545F70` применяется (`if (!canRun) result = 2`): `run(...)` на теле, которому бег нельзя, идёт шагом — вето подменяет, а не пропускает запись. Пересчёт [`crate::logic::movepoints::mp_per_hex`], пул клипов сидя и сброс заливки дальности — те же три следствия, что у [`Self::set_stance`]: они идут от смены поля, а не от того, кто его сменил.
     pub(in crate::level::scene) fn write_movement_parameters(
         &mut self,
         body: usize,
@@ -314,17 +201,11 @@ impl GameScene {
             self.pending_stance_pools.push((body, pools));
         }
         self.invalidate_move_range();
-        // A posture change is a visibility event (`StanceChangeDrv : … public SpectatorObserver`),
-        // and the one thing this scene caches off visibility is combat mode — `Self::set_stance`'s
-        // own closing note.
+        // Смена позы — событие видимости (`StanceChangeDrv : … SpectatorObserver`), и видимостью кэшируется только боевой режим — см. [`Self::set_stance`].
         self.refresh_combat_mode();
     }
 
-    /// The body shared by all three posture BUTTONS (`Switch2Sit` `sub_573240`,
-    /// `Switch2Run` `sub_5731D0`, `Switch2Stand` `sub_5732F0`), all three 112 bytes long and
-    /// identical bar the two pushed immediates and the sense of the head branch. Disassembled from
-    /// the shipped binary (not read out of Hex-Rays, which had this shape wrong for the port's
-    /// first attempt -- recon note `0x573240`):
+    /// Тело, общее для трёх КНОПОК позы (`Switch2Sit` `sub_573240`, `Switch2Run` `sub_5731D0`, `Switch2Stand` `sub_5732F0`): по 112 байт, различаются двумя immediate и смыслом головной ветки. Снято дизассемблером (Hex-Rays исказил форму — разведка `0x573240`):
     ///
     /// ```text
     /// sub_573240 (Sit)                     sub_5731D0 (Run) / sub_5732F0 (Stand)
@@ -340,36 +221,11 @@ impl GameScene {
     ///   call sub_545FC0(stance)              call sub_545FC0(stance)
     /// ```
     ///
-    /// **The `je ret` after the MP gate jumps over BOTH field writes.** A body that cannot afford
-    /// `mps_for_pose_change` does not get half the click applied: it keeps its stance AND its gait,
-    /// so a running body refused the crouch keeps running. An earlier revision of this port called
-    /// `set_stance` and `set_gait` unconditionally on the reading that `sub_5731D0` "makes both
-    /// writes unconditionally and `sub_527F40` only ever greys the BUTTON out" -- both halves of
-    /// that sentence are false (the gate is inside the handler, and code `3` is a message, not a
-    /// greyed button: `movepoints::StanceRefusal::NotEnoughMovePoints`'s own doc). The visible
-    /// symptom was a live `h_house` body with 3 MP being walked by a refused crouch, and a
-    /// crouched body being put into the crouch+run combination this port's own docs call
-    /// unreachable.
-    ///
-    /// **The gate is skipped when the button would not flip the tactical field**, which is what the
-    /// `cmp [+0x30], 1` head test does: there is nothing to pay for, so `Switch2Run` on an already
-    /// standing body sets the gait even at `0` MP. `Switch2Sit` differs in one detail -- its head
-    /// test is an early `ret`, so pressing "sit" on an already crouching body writes NOTHING, not
-    /// even the gait; the other two proceed to their writes.
-    ///
-    /// Within the writes, the stance half runs FIRST (the original's order is gait then stance) so
-    /// that the gait half's own `can_run` veto is evaluated against the stance the body ends up in
-    /// -- a body may have a `Run` clip standing and none crouched
-    /// ([`PopulationPlacement::run_clips_by_stance`]). That reordering is a port choice and is
-    /// recorded in `oracle/KNOWN_DIVERGENCES.md`; it cannot change an outcome the MP gate above
-    /// already decided, because the gate now precedes both.
-    ///
-    /// The third gate, `sub_56CBF0`, is not modelled: it refuses the click for a body riding in a
-    /// vehicle crew (`aiu_in_crew`, reason `6`) and this port has no crews at all
-    ///
-    /// `(None, None)` only when `index` is out of range or this level has no `unit_inv.txt`
-    /// ([`Self::set_stance`]); a gated refusal reports both halves as unchanged, with the stance
-    /// half carrying [`movepoints::StanceRefusal::NotEnoughMovePoints`].
+    /// `je ret` после гейта MP перепрыгивает ОБЕ записи: тело, которому не хватает `mps_for_pose_change`, не получает полклика — сохраняет и стойку, и походку (бегущему отказано в приседании — продолжает бежать). Код `3` — сообщение, а не серая кнопка (`movepoints::StanceRefusal::NotEnoughMovePoints`); раньше порт звал `set_stance` и `set_gait` безусловно, считая, что `sub_5731D0` пишет оба поля всегда, а `sub_527F40` лишь серит кнопку, — оба утверждения ложны (гейт внутри обработчика), и тело с 3 MP шло по отказанному приседанию.
+    /// Гейт пропускается, если кнопка не перевернула бы тактическое поле (`cmp [+0x30], 1`): платить не за что, поэтому `Switch2Run` на стоящем теле задаёт походку даже при `0` MP. У `Switch2Sit` головной тест — ранний `ret`: «сесть» на уже сидящем не пишет НИЧЕГО, даже походку; остальные две идут к записям.
+    /// ОТСТУПЛЕНИЕ: половина стойки идёт ПЕРВОЙ (у оригинала сначала походка), чтобы вето `can_run` проверялось против стойки, в которой тело окажется (стоя `Run` есть, сидя может не быть, [`PopulationPlacement::run_clips_by_stance`]); исход, решённый гейтом MP выше, это не меняет.
+    /// Третий гейт `sub_56CBF0` не моделируется: он отказывает телу в экипаже машины (`aiu_in_crew`, причина `6`), а экипажей в порте нет.
+    /// `(None, None)` только при `index` вне диапазона или без `unit_inv.txt` ([`Self::set_stance`]); отказ по гейту даёт обе половины без изменений, у стойки — [`movepoints::StanceRefusal::NotEnoughMovePoints`].
     pub(in crate::level::scene) fn switch_posture(
         &mut self,
         index: usize,
@@ -403,17 +259,13 @@ impl GameScene {
             )
         };
         if stance.is_crouching() == requested_stance.is_crouching() {
-            // `cmp [+0x30], 1` did not take the branch that leads to the gate. For `Switch2Sit`
-            // (`requested_stance` crouching) that is the `je ret` -- the whole handler returns.
+            // `cmp [+0x30], 1` не пошёл в ветку к гейту. Для `Switch2Sit` (запрошена сидя) это `je ret`: весь обработчик возвращается.
             if requested_stance.is_crouching() {
                 return unchanged(None);
             }
-            // For `Switch2Run`/`Switch2Stand` it is `jne skip_gate`: no flip, nothing to pay,
-            // straight to the writes.
+            // Для `Switch2Run`/`Switch2Stand` это `jne skip_gate`: переворота нет, платить не за что, сразу к записям.
         } else {
-            // `call sub_561630 / test al, al / je ret` -- `sub_527F40` compares the RAW balance
-            // against `mps_for_pose_change`, not against what this particular flip costs, and a
-            // failure returns before either `sub_545F70` or `sub_545FC0` is reached.
+            // `call sub_561630 / test al, al / je ret`: `sub_527F40` сверяет СЫРОЙ баланс с `mps_for_pose_change`, а не с ценой этого переворота; провал возвращает до `sub_545F70` и `sub_545FC0`.
             let price = unit_inv.mps_for_pose_change;
             if placement.current_mp.is_some_and(|mp| mp < price) {
                 return unchanged(Some(movepoints::StanceRefusal::NotEnoughMovePoints));
@@ -424,9 +276,7 @@ impl GameScene {
         (stance, gait)
     }
 
-    /// `Switch2Run` (`sub_5731D0`) -- gait `1` AND stance `2`, the two field writes that
-    /// button makes, behind the MP gate they share ([`Self::switch_posture`]). Returns both halves'
-    /// verdicts.
+    /// `Switch2Run` (`sub_5731D0`): походка `1` И стойка `2` — две записи этой кнопки за общим гейтом MP ([`Self::switch_posture`]). Возвращает вердикты обеих половин.
     pub fn switch_to_run(
         &mut self,
         index: usize,
@@ -441,10 +291,7 @@ impl GameScene {
         )
     }
 
-    /// `Switch2Sit` (`sub_573240`) -- gait `2` AND stance `1`. **Sitting down forces a walk**,
-    /// which is why the crouch+run combination is unreachable from the original's UI at all (recon
-    /// note `0x527930`) and is unreachable here. The MP gate covers both writes
-    /// ([`Self::switch_posture`]).
+    /// `Switch2Sit` (`sub_573240`): походка `2` И стойка `1`. Сесть значит перейти на шаг, поэтому сочетание «сидя + бег» недостижимо из интерфейса оригинала (разведка `0x527930`) и здесь. Гейт MP накрывает обе записи ([`Self::switch_posture`]).
     pub fn switch_to_sit(
         &mut self,
         index: usize,
@@ -455,9 +302,7 @@ impl GameScene {
         self.switch_posture(index, movepoints::Stance::Crouch, movepoints::Gait::Walk)
     }
 
-    /// `Switch2Stand` (`sub_5732F0`) -- gait `2` AND stance `2`, i.e. the "neither button
-    /// pressed" state of the original's two mutually exclusive toggles, behind the same MP gate
-    /// ([`Self::switch_posture`]).
+    /// `Switch2Stand` (`sub_5732F0`): походка `2` И стойка `2` — состояние «ни одна из двух взаимоисключающих кнопок не нажата», за тем же гейтом MP ([`Self::switch_posture`]).
     pub fn switch_to_stand(
         &mut self,
         index: usize,
@@ -472,19 +317,14 @@ impl GameScene {
         )
     }
 
-    /// The `game.button.sit` toggle on the SELECTED body -- what the `KeyC` binding runs
-    /// ([`GpuScene::on_event`]). A standing body sits ([`Self::switch_to_sit`]), a crouching one
-    /// stands back up ([`Self::switch_to_stand`]), exactly like the original's two-state button.
-    ///
-    /// `None` when nothing is selected.
+    /// Переключатель `game.button.sit` у ВЫБРАННОГО тела — то, что делает клавиша `KeyC` ([`GpuScene::on_event`]): стоящий садится ([`Self::switch_to_sit`]), сидящий встаёт ([`Self::switch_to_stand`]), как двухсостоянная кнопка оригинала. `None`, если никто не выбран.
     pub fn toggle_selected_stance(
         &mut self,
     ) -> Option<(
         Option<movepoints::StanceChange>,
         Option<movepoints::GaitChange>,
     )> {
-        // P1-17: `Switch2Sit`/`Switch2Stand` are read inside `sub_56A420`, which an activity in
-        // flight skips whole -- [`Self::player_input_locked`].
+        // `Switch2Sit`/`Switch2Stand` читаются внутри `sub_56A420`, который активность в полёте пропускает целиком — [`Self::player_input_locked`].
         if self.player_input_locked() {
             return None;
         }
@@ -497,11 +337,7 @@ impl GameScene {
         })
     }
 
-    /// M8 block 4, part C: `W` (DIK `0x11`, `byte_70DB99`) — stand up UNCONDITIONALLY.
-    ///
-    /// `sub_56A420` reads it as a key of its own, beside the two toggles: `S` flips crouch and `R`
-    /// flips run, but `W` only ever calls `Switch2Stand`. This port had no such entry point at all
-    /// — both of its posture keys were toggles.
+    /// `W` (DIK `0x11`, `byte_70DB99`): встать БЕЗУСЛОВНО. `sub_56A420` читает её отдельной клавишей рядом с двумя переключателями: `S` переключает присед, `R` бег, а `W` только зовёт `Switch2Stand`.
     pub fn stand_selected_up(&mut self) -> Option<()> {
         if self.player_input_locked() {
             return None;
@@ -511,27 +347,11 @@ impl GameScene {
         Some(())
     }
 
-    /// The `game.button.run` toggle on the SELECTED body -- what the `KeyB` binding runs
-    /// (see [`GpuScene::on_event`]). A walking body is put into [`Self::switch_to_run`] (gait `1`,
-    /// stance `2`), a running one back into [`Self::switch_to_stand`] (gait `2`, stance `2`), which
-    /// is exactly the pressed/unpressed pair of the original's own two-state button.
-    ///
-    /// **Completed in M5.9.** Through M5.8 this wrote the gait alone, because no live stance field
-    /// existed to force -- so pressing "run" while crouched left the body crouching, which the
-    /// original's `sub_5731D0` never does. Both halves are written now, so the two toggles
-    /// (`KeyB` here, `KeyC` -> [`Self::toggle_selected_stance`]) are mutually exclusive the way the
-    /// original's two buttons are.
-    ///
-    /// The original has no HOTKEY for either (recon note `0x545F70`: nothing in
-    /// `Scripts/Interface/*.txt` binds one; they are buttons in the bottom panel), so the keys
-    /// themselves are this port's addition -- recorded in `oracle/KNOWN_DIVERGENCES.md`.
-    ///
-    /// Returns the GAIT half's verdict, the one `KeyB`'s own diagnostic prints; the stance half is
-    /// reachable through [`Self::switch_to_run`]/[`Self::switch_to_stand`] for a caller that wants
-    /// both. `None` when nothing is selected.
+    /// Переключатель `game.button.run` у ВЫБРАННОГО тела — то, что делает `KeyB` ([`GpuScene::on_event`]): идущий переходит в [`Self::switch_to_run`] (походка `1`, стойка `2`), бегущий — в [`Self::switch_to_stand`] (`2`, `2`), как нажато/отпущено у двухсостоянной кнопки оригинала. Пишутся обе половины: бег из приседа не оставляет тело сидеть (так `sub_5731D0` не делает никогда), и оба переключателя (`KeyB` и `KeyC` → [`Self::toggle_selected_stance`]) взаимоисключающи, как две кнопки.
+    /// ОТСТУПЛЕНИЕ: у оригинала горячих клавиш для них нет (разведка `0x545F70`: `Scripts/Interface/*.txt` ничего не привязывает, это кнопки нижней панели); клавиши — добавка порта.
+    /// Возвращает вердикт половины ПОХОДКИ (его печатает диагностика `KeyB`); стойка доступна через [`Self::switch_to_run`]/[`Self::switch_to_stand`]. `None`, если никто не выбран.
     pub fn toggle_selected_gait(&mut self) -> Option<movepoints::GaitChange> {
-        // P1-17: `Switch2Run`/`Switch2Stand` live in the same skipped `sub_56A420` block --
-        // [`Self::player_input_locked`].
+        // `Switch2Run`/`Switch2Stand` живут в том же пропускаемом блоке `sub_56A420` — [`Self::player_input_locked`].
         if self.player_input_locked() {
             return None;
         }
@@ -545,30 +365,12 @@ impl GameScene {
         gait
     }
 
-    /// M11-fix (audit F4): the SELECTED body's fire mode, advanced one step -- what the `KeyM`
-    /// binding runs ([`GpuScene::on_event`]).
-    ///
-    /// The original switches modes with three interface buttons,
-    /// `GameFormDetail::WeaponSelector`'s `Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`, and
-    /// keeps the chosen one on the shooting entity (`sub_516640` reads it back for `sub_537FF0`'s
-    /// `mode == 2` branch). **This port has no interface at all**, so the KEY is this port's own
-    /// addition, on exactly the same standing as `KeyB` (gait) and `KeyC` (stance) already are --
-    /// see [`Self::toggle_selected_gait`]'s own doc and `oracle/KNOWN_DIVERGENCES.md`. A three-state
-    /// cycle on one key, rather than three keys, because the original's three buttons are mutually
-    /// exclusive and nothing here needs to reach a given mode in one press.
-    ///
-    /// **A weapon with no burst is skipped, not offered and refused.**
-    /// [`crate::logic::shot::burst_available`] answers `false` for
-    /// [`accuracy::FireMode::Autoshot`] when `qty_in_auto_shot <= 1` (21 of the 49 shipped
-    /// weapons), which is the button's own gate (`sub_53BBB0`); cycling into a mode the body
-    /// cannot be PUT into would leave it unable to shoot at all.
-    ///
-    /// Returns the mode the body ended up on, or `None` when nothing is selected. A body holding no
-    /// weapon still cycles -- the mode is the BODY's state in the original too, not the weapon's --
-    /// but it can only reach the two modes every weapon has.
+    /// Режим огня ВЫБРАННОГО тела на шаг вперёд — то, что делает `KeyM` ([`GpuScene::on_event`]).
+    /// Оригинал переключает режимы тремя кнопками `GameFormDetail::WeaponSelector` (`Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`) и хранит выбранный на стреляющей сущности (`sub_516640` читает его для ветки `mode == 2` в `sub_537FF0`). ОТСТУПЛЕНИЕ: интерфейса у порта нет, клавиша — добавка наравне с `KeyB` (походка) и `KeyC` (стойка), см. [`Self::toggle_selected_gait`]; цикл на одной клавише, потому что кнопки оригинала взаимоисключающи и достигать режим за одно нажатие не нужно.
+    /// Оружие без очереди пропускается, а не предлагается и отвергается: [`crate::logic::shot::burst_available`] даёт `false` для [`accuracy::FireMode::Autoshot`] при `qty_in_auto_shot <= 1` (21 из 49 шипнутых стволов) — это гейт кнопки (`sub_53BBB0`); режим, в который тело нельзя поставить, оставил бы его без выстрела.
+    /// Возвращает режим, на котором оказалось тело; `None`, если никто не выбран. Тело без оружия тоже листает: режим — состояние ТЕЛА и в оригинале, но достижимы только два режима, общие для всех стволов.
     pub fn toggle_selected_fire_mode(&mut self) -> Option<(usize, accuracy::FireMode)> {
-        // P1-17: `GameFormDetail::WeaponSelector` is polled from the skipped `sub_56A420` block --
-        // [`Self::player_input_locked`].
+        // `GameFormDetail::WeaponSelector` опрашивается из пропускаемого блока `sub_56A420` — [`Self::player_input_locked`].
         if self.player_input_locked() {
             return None;
         }

@@ -2,27 +2,8 @@
 
 use super::*;
 
-/// **Этот файл не имеет права переводить угол сам.** У приехавшего бойца нет строки
-/// расстановки: с `U5` угол ему даёт жребий внутри `logic::squad::land`
-/// (`[ДИЗ 0x51098A…0x5109F6]`: один бросок вещественного потока × 2π), и в
-/// `PlacedCharacter::facing_degrees` он приходит уже ГОТОВЫМ, в градусах, в пределах круга
-/// `[0°, 360°]`. Если этот файл когда-нибудь снова переведёт угол (форма, жившая тут до
-/// `docs/bugs/2026-08-04-walking-sideways.md`), готовое число попадёт в
-/// `facing_degrees_from_clock_hour` и превратится в час циферблата — диапазон `[-540, -210]`.
-/// Два диапазона не пересекаются, поэтому проверка ловит подмену независимо от того, что
-/// именно выпало жребию.
-///
-/// ⚠️ Само выпавшее число здесь непредсказуемо и проверять его нечем: `Incoming::rng` тут
-/// `None`, значит генератор заводится от часов (`Lehmer::at_wall_clock`). Точное равенство
-/// «угол = бросок × 2π» сторожит `logic::squad`'s собственная
-/// `a_landed_bodys_facing_is_a_full_turn_draw_and_not_the_no_direction_default`, где поток
-/// известен.
-///
-/// `tests/logic_population.rs`'s corpus gate cannot see this: it only loads levels WITHOUT an
-/// incoming squad, so every body it checks came from a real `direction` cell and a
-/// conversion moved back downstream would still land its bodies in the legal `[-540, -210]`.
-/// The squad path is the one that tells the two designs apart, which is why the check lives
-/// here, on a real shipped level, going through the private arrival loader.
+/// Файл НЕ переводит угол сам. У приехавшего бойца нет строки расстановки: угол ему даёт жребий внутри `logic::squad::land` (`[ДИЗ 0x51098A…0x5109F6]`: один бросок вещественного потока × 2π), и в `PlacedCharacter::facing_degrees` он приходит ГОТОВЫМ, в градусах, `[0°, 360°]`. Повторный перевод превратил бы готовое число в час циферблата (`facing_degrees_from_clock_hour`) — диапазон `[-540, -210]`; два диапазона не пересекаются, проверка ловит подмену при любом выпавшем жребии.
+/// Само выпавшее число непредсказуемо (`Incoming::rng` = `None`, генератор от часов); равенство «угол = бросок × 2π» сторожит `a_landed_bodys_facing_is_a_full_turn_draw_and_not_the_no_direction_default` в `logic::squad`. Корпусный гейт `tests/logic_population.rs` подмены не видит: он грузит уровни БЕЗ приехавшего отряда, и сдвинутый вниз по потоку перевод всё равно дал бы допустимый `[-540, -210]`. Путь отряда различает два замысла, поэтому проверка здесь, на настоящем уровне, через приватный загрузчик прибытия.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert() {
@@ -32,8 +13,7 @@ fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert
         return;
     }
     let assets = Rc::new(Assets::new(base));
-    // Form a real squad off one shipped level, then arrive on another with it in hand --
-    // exactly what `go_through_exit` does.
+    // Настоящий отряд с одного уровня, прибытие на другой — как делает `go_through_exit`.
     let source = GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load");
     let squad = source.squad().clone();
     assert!(
@@ -68,9 +48,7 @@ fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert
              `squad::land`'s own marker)"
     );
     for placement in landed {
-        // Сначала УЗКАЯ проверка: она называет конкретную поломку. Широкая идёт следом —
-        // иначе диапазоны не пересекаются, широкая срабатывает первой, и точного сообщения
-        // читатель не увидит никогда.
+        // Сначала УЗКАЯ проверка: она называет поломку. Широкая идёт следом, иначе (диапазоны не пересекаются) она срабатывала бы первой и точное сообщение не увидел бы никто.
         assert!(
             !(-540.0..=-210.0).contains(&placement.facing_degrees),
             "приехавшее тело {:?} пришло с углом {} — это диапазон `facing_degrees_from_clock\
@@ -93,7 +71,7 @@ fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert
 fn a_slot_h_house_does_not_use_stays_on_h_house() {
     let mut scene = real_h_house();
     let pose_before = scene.camera().pose();
-    // h_house only occupies slots 1..=3 (`debug_flags.rs`'s own corpus fact); slot 4 is `none`.
+    // h_house занимает только слоты 1..=3 (факт корпуса, `debug_flags.rs`); слот 4 = `none`.
     assert!(matches!(scene.go_through_exit(4, None), SceneCmd::Redraw));
     assert_eq!(
         scene.level_name, "h_house",
@@ -110,21 +88,14 @@ fn a_slot_h_house_does_not_use_stays_on_h_house() {
 #[test]
 fn exit_1_switches_the_scene_away_from_h_house() {
     let mut scene = real_h_house();
-    // `resolve_exit`'s own corpus gate (`tests/logic_transitions.rs`) independently pins
-    // h_house's exit 1 to china_town; here the only thing under test is that the key-driven
-    // glue actually performs a scene switch rather than staying, which -- being a
-    // `SceneCmd::Switch(SceneNode::Gpu(Box<dyn GpuScene>))` -- is deliberately opaque to any
-    // further inspection from outside `GameScene` (see `go_through_exit`'s own doc comment).
+    // Выход 1 h_house = china_town закреплён корпусным гейтом `tests/logic_transitions.rs`; здесь проверяется лишь, что клавишная склейка совершает смену сцены (`SceneCmd::Switch(...)` снаружи `GameScene` непрозрачен, см. `go_through_exit`).
     assert!(matches!(
         scene.go_through_exit(1, None),
         SceneCmd::Switch(SceneNode::Gpu(_))
     ));
 }
 
-/// The exact numbers the diagnosis rests on, and the reason a mutant cannot survive: the walk
-/// ends on hex `783`, whose `Joint` is `0x1`, which is crossing point `1`, and `h_house`'s
-/// `exit_1` is `china_town` — «Китайский квартал». Every one of those is read off the shipped
-/// data here rather than asserted from memory.
+/// Числа диагноза: ход кончается на гексе `783`, его `Joint` = `0x1` = точка перехода `1`, а `exit_1` у `h_house` = `china_town` — «Китайский квартал». Всё читается из шипнутых данных, не из памяти.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
@@ -151,8 +122,7 @@ fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
     );
 }
 
-/// Обратная сторона границы: тот же `Enter`, тот же боец, но НЕ на стыке — ход обязан
-/// передаться как раньше, и никакого вопроса. Без этого теста «спрашивать всегда» прошло бы.
+/// Обратная сторона границы: тот же `Enter`, тот же боец, но НЕ на стыке — ход передаётся как раньше, вопроса нет (без теста прошло бы «спрашивать всегда»).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
@@ -182,13 +152,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
     );
 }
 
-/// **`N2.5`, проход ①: пустой отряд не уходит с уровня** — `[ДИЗ 0x566746: push 0x3b0000;
-/// push 4; push 0x700]`, и всё, что с этим обходом делают, — сравнивают начало с концом.
-///
-/// ⛔ КРАСНЕЕТ на реализации без первого прохода: накопитель `-1` при пустом отряде так и
-/// остаётся `-1`, [`transitions::shared_joint_mask`] отвечает `None` — и разницы не видно. А
-/// вот когда на стыке остаётся ТЕХНИКА отряда (проход ④ маску даёт), первый проход становится
-/// единственным, что отличает «уйти некому» от «уйти можно».
+/// Проход ①: пустой отряд не уходит с уровня — `[ДИЗ 0x566746: push 0x3b0000; push 4; push 0x700]`; с обходом делают одно — сравнивают начало с концом. Без первого прохода накопитель `-1` при пустом отряде остаётся `-1`, [`transitions::shared_joint_mask`] отвечает `None`, и разницы не видно; когда же на стыке остаётся ТЕХНИКА отряда (проход ④ даёт маску), первый проход — единственное, что отличает «уйти некому» от «уйти можно».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
@@ -203,9 +167,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
         "пока отряд есть -- выйти можно"
     );
 
-    // Машину ставим на тот же стык и записываем её в отряд — маска перехода у прохода ④ теперь
-    // есть. Столбец `type` подменяем нарочно: `patrol_drone` это `robot`, а проход ④ пускает
-    // только `tech` (`sub_517340`).
+    // Машину — на тот же стык и в отряд: маска перехода у прохода ④ есть. Столбец `type` подменяем нарочно: `patrol_drone` — `robot`, а проход ④ пускает только `tech` (`sub_517340`).
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene.body_mut(vehicle).hex = hex;
     scene.body_mut(vehicle).is_tech = true;
@@ -215,7 +177,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
     assert!(scene.party_is_not_empty());
     assert!(scene.party_exit().is_some());
 
-    // А теперь распускаем отряд ЛЮДЕЙ — тем же переходом `4 -> 8`, что делает `sub_589E10`.
+    // Распускаем отряд ЛЮДЕЙ — тем же переходом `4 -> 8`, что делает `sub_589E10`.
     let people: Vec<usize> = scene
         .entities
         .walk(
@@ -228,8 +190,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
     for number in people {
         scene.entities.set_team(number, registry::TEAM_CIVILIAN);
     }
-    // ⚠️ Маска вида прохода ① — `0x700`, а не `0x100`: техника отряда сама по себе «отряд не
-    // пуст». Поэтому машину тоже отпускаем.
+    // Маска вида прохода ① — `0x700`, не `0x100`: техника отряда сама по себе «отряд не пуст», поэтому машину тоже отпускаем.
     scene.entities.set_team(vehicle, registry::TEAM_CIVILIAN);
     assert!(!scene.party_is_not_empty());
     assert_eq!(
@@ -239,11 +200,7 @@ fn an_empty_party_cannot_leave_even_with_a_vehicle_on_the_crossing() {
     );
 }
 
-/// **`N2.5`, проход ②: боец, сидящий в ЧУЖОЙ машине, запирает отряд на карте** —
-/// `[ДИЗ 0x566786]` третья маска `0x20000`, `[ДИЗ 0x566803: jne 0x5669aa]` отказ.
-///
-/// ⛔ КРАСНЕЕТ, если второй проход выкинуть: пассажир под маской `0x10000` не выдаётся вовсе
-/// (третий проход его не видит), и отряд ушёл бы, оставив бойца во вражеской машине.
+/// Проход ②: боец в ЧУЖОЙ машине запирает отряд на карте — `[ДИЗ 0x566786]` третья маска `0x20000`, `[ДИЗ 0x566803: jne 0x5669aa]` отказ. Без второго прохода пассажир под маской `0x10000` не выдаётся вовсе (третий проход его не видит), и отряд ушёл бы, оставив бойца во вражеской машине.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
@@ -255,8 +212,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
     assert_ne!(mask, 0);
     assert!(scene.party_exit().is_some());
 
-    // Второй боец отряда — врагом, которого приняли (`sub_5287F0(e, 4)`), и посадили в машину,
-    // ОСТАВШУЮСЯ вражеской.
+    // Второй боец — враг, принятый в отряд (`sub_5287F0(e, 4)`) и посаженный в машину, ОСТАВШУЮСЯ вражеской.
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     let recruit = scene
         .entities
@@ -290,7 +246,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
         "отряд ушёл, бросив бойца в чужой машине: второго прохода нет"
     );
 
-    // А стоит машине стать нашей — и выход снова открыт. Это тот же проход, другая сторона.
+    // Машина стала нашей — выход снова открыт: тот же проход, другая сторона.
     scene
         .entities
         .set_team(vehicle, registry::TEAM_PLAYER_SQUAD);
@@ -302,14 +258,7 @@ fn a_squad_member_inside_a_foreign_carrier_locks_the_party_on_the_level() {
     );
 }
 
-/// **`N2.5`, проходы ② и ③ различаются ТОЛЬКО третьей маской, и слить их нельзя.**
-///
-/// `[ДИЗ 0x566786]` `(0x100, 4, 0x20000)` против `[ДИЗ 0x566814]` `(0x100, 4, 0x10000)`.
-/// Сидящий в машине боец в проход ③ НЕ попадает, поэтому клетка, на которой он числится,
-/// в накопитель маски не входит.
-///
-/// ⛔ КРАСНЕЕТ на слитой реализации: та взяла бы у пассажира маску клетки под ним (а он
-/// числится далеко от стыка, маска `0`), накопитель обнулился бы, и выход закрылся.
+/// Проходы ② и ③ различаются ТОЛЬКО третьей маской, слить их нельзя: `[ДИЗ 0x566786]` `(0x100, 4, 0x20000)` против `[ДИЗ 0x566814]` `(0x100, 4, 0x10000)`. Сидящий в машине в проход ③ не попадает, поэтому клетка, где он числится, в накопитель маски не входит. Слитая реализация взяла бы у пассажира маску клетки под ним (он далеко от стыка, маска `0`), накопитель обнулился бы и выход закрылся.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower() {
@@ -320,8 +269,7 @@ fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower(
     };
     assert_ne!(mask, 0);
 
-    // Носитель — НАШ (проход ② доволен) и НЕ «техника» (проход ④ его не берёт), стоит далеко
-    // от стыка; пассажир — второй боец отряда, числящийся на клетке без маски перехода.
+    // Носитель НАШ (проход ② доволен) и НЕ «техника» (проход ④ его не берёт), стоит далеко от стыка; пассажир — второй боец, числящийся на клетке без маски перехода.
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоят patrol_drone");
     scene
         .entities
@@ -361,7 +309,7 @@ fn a_seated_squad_member_contributes_no_hex_mask_because_pass_three_is_narrower(
 /// (`[ДИЗ 0x50C4C0:127]` `sub_50BC40(rule, 256, 4)`; разбор — в доке
 /// [`crate::logic::spawn_runtime::SpawnRules`]).
 ///
-/// ⛔ **Замер владельца 2026-08-29**: взять Джоба в команду на `china_town`, увести отряд на
+/// ⛔ **Замер владельца**: взять Джоба в команду на `china_town`, увести отряд на
 /// `h_house` и вернуться — на карте стояла ВТОРАЯ копия Джоба, с которой можно говорить, но
 /// нельзя взять в отряд.
 ///
@@ -391,9 +339,7 @@ fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
         purse: None,
         handbook: None,
     };
-    // `R8`: тела не возятся — боец приезжает СВОИМ телом из живого реестра, поэтому
-    // `from` сдаёт его держателю до постройки сцены назначения (тот же шаг, что делает
-    // настоящий переход в `arrive_through_exit`).
+    // Тела не возятся: боец приезжает СВОИМ телом из живого реестра, поэтому `from` сдаёт реестр держателю до постройки сцены назначения (как настоящий переход в `arrive_through_exit`).
     from.stow_entities_for_arrival();
     let next = GameScene::load_arriving(
         from.assets.clone(),
@@ -422,19 +368,10 @@ fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
     );
 }
 
-// `R8`: реестр живёт весь запуск — заход сносит чужих, отряд переезжает теми же телами
-// с теми же номерами. Пять тестов ниже держат по одной перенесённой особенности каждая;
-// мутации, на которых они обязаны краснеть, названы в доке каждого.
+// Реестр живёт весь запуск: заход сносит чужих, отряд переезжает теми же телами с теми же номерами. Пять тестов ниже держат по одной особенности; мутации, на которых они краснеют, названы в их доках.
 
-/// `R8`, снос №2: на карте назначения нет НИЧЕГО с карты, с которой ушли, кроме отряда.
-///
-/// Эталон — свежая загрузка той же карты назначения: население таблицы детерминировано
-/// (количество строк × `game.type`, не жребий), поэтому число занятых слотов у прибытия —
-/// это «население назначения + отряд», и никак иначе.
-///
-/// ⛔ **Мутация:** убрать из [`level_enter_sweep`] снос
-/// `erase_matching(0x700, 0xFFFFFFFB, 0x3B0000)` — люди и техника `h_house` переедут вместе с
-/// отрядом, и счётчик вырастет ровно на них.
+/// Снос №2: на карте назначения нет НИЧЕГО с прежней карты, кроме отряда. Эталон — свежая загрузка той же карты: население таблицы детерминировано (строки × `game.type`, не жребий), поэтому занятые слоты у прибытия = население назначения + отряд.
+/// Мутация: убрать из [`level_enter_sweep`] снос `erase_matching(0x700, 0xFFFFFFFB, 0x3B0000)` — люди и техника `h_house` переедут, счётчик вырастет ровно на них.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_arrival_leaves_no_bodies_of_the_map_the_party_left() {
@@ -453,15 +390,8 @@ fn the_arrival_leaves_no_bodies_of_the_map_the_party_left() {
     );
 }
 
-/// `R8`, снос №3: `(0xFFFFFEFF, 0xFF, 0x3B0000)` убирает ВСЮ не-людей ЛЮБОЙ стороны —
-/// включая технику стороны игрока (взломанную машину оригинал на новую карту не везёт).
-///
-/// `[ДАН]` `armored_vechicle` — `type = tech` (не робот), поэтому робот-проход его не берёт:
-/// краснота здесь обязана именно маске `0xFFFFFEFF`.
-///
-/// ⛔ **Мутация:** заменить маску на `(0x700, 0xFFFFFFFB, 0x3B0000)` — «взломанная» машина
-/// (сторона переписана в `4`) переедет, а спутник-проверка «отряд жив» не даст объяснить
-/// красноту полной стёркой.
+/// Снос №3: `(0xFFFFFEFF, 0xFF, 0x3B0000)` убирает всех не-людей ЛЮБОЙ стороны, включая технику игрока (взломанную машину оригинал на новую карту не везёт). [ДАН] `armored_vechicle` — `type = tech` (не робот), робот-проход его не берёт: краснота обязана маске `0xFFFFFEFF`.
+/// Мутация: маска `(0x700, 0xFFFFFFFB, 0x3B0000)` — «взломанная» машина (сторона переписана в `4`) переедет; спутник-проверка «отряд жив» не даёт списать краснуту на полную стёрку.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_arrival_kills_non_people_of_any_side_even_the_player_side() {
@@ -479,7 +409,7 @@ fn the_arrival_kills_non_people_of_any_side_even_the_player_side() {
     let Some(arrived) = scene.arrive_at_named_level("china_town", None) else {
         panic!("china_town must load as a named-level destination");
     };
-    // ⛔ Население САМОЙ china_town несёт свою технику — узкая проверка именно стороны `4`.
+    // Население САМОЙ china_town несёт свою технику — узкая проверка именно стороны `4`.
     let player_vehicles: Vec<usize> = arrived
         .entities()
         .walk(KIND_VEHICLE, u32::from(TEAM_PLAYER_SQUAD), ANY_PLACE)
@@ -499,12 +429,7 @@ fn the_arrival_kills_non_people_of_any_side_even_the_player_side() {
     );
 }
 
-/// Живой дефект владельца 2026-09: «Лор снова жив». Та же петля, что у торговцев
-/// выше, но на `freezone` со строкой `lor` (`quantity = 1`, `Scripts/Spawn/freezone.txt`):
-/// убит игроком в той же фазе 0, ушёл, вернулся — Лора в ростере НЕТ. У торговца это уже
-/// покрыто; отдельная проверка стоит потому, что живой прогон показывал возврат Лора, а
-/// отличие строки одно — `quantity = 1` (при `killed = 1` формула даёт ровно `0`, без
-/// «гарантированного хвоста» `floor`).
+/// «Лор снова жив»: та же петля, что у торговцев выше, но на `freezone` со строкой `lor` (`quantity = 1`, `Scripts/Spawn/freezone.txt`): убит игроком в фазе 0, ушёл, вернулся — Лора в ростере НЕТ. Отдельная проверка, потому что строка отличается одним: `quantity = 1` (при `killed = 1` формула даёт ровно `0`, без «гарантированного хвоста» `floor`).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_killed_lor_does_not_resurrect_on_freezone() {
@@ -537,19 +462,8 @@ fn a_killed_lor_does_not_resurrect_on_freezone() {
     );
 }
 
-/// **Баг владельца #6a (2026-09-23, вещдок levels.dat): убитый именной НЕ воскресает
-/// после смены фазы.** У оригинала поле поколения синглтона (`0x710E8C`) пишет только
-/// событие 4 спавнера (`sub_579DA0`) — и оно СПИТ: в файле-вещдоке `lor` со счётчиком 1
-/// и поколением 0 жив ПОСЛЕ `phase(1)` (смерть Мотти), значит сравнение `[0x57910F]`
-/// всегда совпадает и счётчики вечны (`docs/audit/2026-09-24-map-state-doors-and-
-/// phase-reseed.md` §1). Прежняя проверка (`a_phase_change_resurrects_the_dead_lor`)
-/// утверждала обратное — чтение спящего кода как живого, опровергнуто артефактом.
-///
-/// Стенд повторяет путь владельца: freezone фазы 0, строка `lor` (`quantity = 1`,
-/// `phase 0.1.2.3` — ставит и на фазе 1) → убить → фаза кампании становится 1 (тот же
-/// акт `phase(N)`, что `-phase`-оверрайд применяет ПОСЛЕ `enter_level`) → обычные
-/// ПЕРЕХОДЫ (arrive, не новая игра — стёрка новой игры счётчики чистит отдельно) → в
-/// ростере `lor` НЕТ: `killed = 1` вычтен формулой без всяких поколений.
+/// Убитый именной НЕ воскресает после смены фазы. Поле поколения синглтона (`0x710E8C`) у оригинала пишет только событие 4 спавнера (`sub_579DA0`), и оно СПИТ: в вещдоке levels.dat `lor` со счётчиком 1 и поколением 0 жив ПОСЛЕ `phase(1)` (смерть Мотти) — сравнение `[0x57910F]` всегда совпадает, счётчики вечны. Прежняя проверка (`a_phase_change_resurrects_the_dead_lor`) читала спящий код как живой, опровергнуто артефактом.
+/// Стенд: freezone фазы 0, строка `lor` (`quantity = 1`, `phase 0.1.2.3` — ставит и на фазе 1) → убить → фаза 1 (акт `phase(N)`, как `-phase`-оверрайд после `enter_level`) → обычные ПЕРЕХОДЫ (arrive, не новая игра — та чистит счётчики отдельно) → `lor` в ростере НЕТ: `killed = 1` вычтен формулой без поколений.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_killed_named_enemy_stays_dead_across_a_phase_change() {
@@ -561,8 +475,7 @@ fn a_killed_named_enemy_stays_dead_across_a_phase_change() {
         .expect("Лор обязан стоять на первом заходе");
     freezone.debug_kill_body(lor, None);
     assert_eq!(kdr44_count(&freezone, "lor"), 0, "убранное тело ушло");
-    // Фаза 0 -> 1 тем же входом, каким её двигает акт `phase(N)` живой кампании
-    // (`sub_54BFD0`): прямая запись в синглтон, БЕЗ новой игры.
+    // Фаза 0 → 1 тем же входом, что акт `phase(N)` (`sub_54BFD0`): прямая запись в синглтон, БЕЗ новой игры.
     crate::logic::campaign::with(|campaign| campaign.set_phase(1));
     let mut china = freezone
         .arrive_at_named_level("china_town", None)
@@ -578,15 +491,8 @@ fn a_killed_named_enemy_stays_dead_across_a_phase_change() {
     );
 }
 
-/// `R8`, шаг 4 перед сносами: боец, сидящий в машине, слезает ДО того, как машина умрёт.
-///
-/// Порядок несущий, и не эстетикой: слот 5 (`sub_5814D0`) отцепляет только при живой
-/// стратегии экипажа (`[ДИЗ 0x51592B]`), а стратегия умирает вместе с машиной. Перенеси
-/// высадку за сносы — и отцеплять было бы уже нечем.
-///
-/// ⛔ **Мутации:** (а) убрать высадку из [`level_enter_sweep`] вовсе; (б) перенести её ПОСЛЕ
-/// сносов. В обоих случаях боец застревает пассажиром СНЕСЁННОЙ машины: бит места остаётся
-/// `0x20000`, а «носитель» указывает на пустой слот — обе половины проверки краснеют.
+/// Шаг 4 перед сносами: боец в машине слезает ДО её смерти. Порядок несущий: слот 5 (`sub_5814D0`) отцепляет только при живой стратегии экипажа (`[ДИЗ 0x51592B]`), а она умирает вместе с машиной; после сносов отцеплять было бы нечем.
+/// Мутации: (а) убрать высадку из [`level_enter_sweep`]; (б) перенести ПОСЛЕ сносов. Боец застревает пассажиром СНЕСЁННОЙ машины: бит места остаётся `0x20000`, «носитель» указывает на пустой слот — краснеют обе половины.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
@@ -622,8 +528,7 @@ fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
         Some(None),
         "слот 5 обязан отцепить бойца: носитель на новую карту не едет"
     );
-    // Сама машина не переезжает: в технике стороны `4` на прибытии пусто (своя техника
-    // china_town остаётся, она стороне `4` не принадлежит).
+    // Сама машина не переезжает: техники стороны `4` на прибытии нет (своя техника china_town стороне `4` не принадлежит).
     assert!(
         arrived
             .entities()
@@ -634,11 +539,7 @@ fn a_squad_member_aboard_a_vehicle_alights_before_the_sweeps() {
     );
 }
 
-/// `R8`, те же номера: тело бойца остаётся в СВОЁМ слоте — `[ДИЗ 0x5107C0]` записи
-/// не пересоздаёт, номер лежит в самой сущности с момента регистрации.
-///
-/// ⛔ **Мутация:** в [`seat_bodies`] игнорировать `preassigned` и всегда `add` — приехавший
-/// отряд займёт первые дырки чужого диапазона, номера уедут.
+/// Те же номера: тело бойца остаётся в СВОЁМ слоте — `[ДИЗ 0x5107C0]` записи не пересоздаёт, номер лежит в сущности с регистрации. Мутация: в [`seat_bodies`] игнорировать `preassigned` и всегда `add` — отряд займёт первые дырки чужого диапазона, номера уедут.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_squad_keeps_its_entity_numbers_across_the_crossing() {
@@ -686,16 +587,7 @@ fn kdr112_count(scene: &GameScene, sys_name: &str) -> usize {
         .count()
 }
 
-/// Точное наблюдение владельца, ПЕРЕОСМЫСЛЕННОЕ после переснятия контракта:
-/// «повторный вход мирным» был артефактом старого резолва — syndicate↔player оставался
-/// neutral. Теперь убийство Лора делает Синдикат врагом НАВСЕГДА, и повторный вход на
-/// свободную зону фазы 2 — В БОЮ: строка `soldier` (`0.1.2.3`) спавится и на фазе 2, а её
-/// подкоманда `syndicate` теперь враждебна. Лор ОСТАЁТСЯ МЁРТВЫМ: счётчики убитых вечны —
-/// подписка поколения спит ([ВЕЩ] 24.09, `kills.rs`; прежнее чтение `[ДИЗ 0x57910F]` о
-/// сверке поколений опровергнуто живым прогоном: событие 4 не приходит вовсе).
-/// Враждебность bar_guard'ов и синдиката партию пережила: у оригинала
-/// менеджер `sub_576080()` просто держит состояние, здесь — журнал
-/// [`crate::logic::campaign::Campaign::alignment_overrides`] + replay на входе.
+/// Убийство Лора делает Синдикат врагом НАВСЕГДА, и повторный вход на свободную зону фазы 2 — В БОЮ: строка `soldier` (`0.1.2.3`) спавнится и на фазе 2, подкоманда `syndicate` враждебна. Лор остаётся МЁРТВЫМ: счётчики убитых вечны — подписка поколения спит ([ВЕЩ] `kills.rs`; чтение `[ДИЗ 0x57910F]` как сверки поколений опровергнуто живым прогоном, событие 4 не приходит). Враждебность bar_guard'ов и синдиката партию переживает: у оригинала менеджер `sub_576080()` держит состояние, здесь — журнал [`crate::logic::campaign::Campaign::alignment_overrides`] + replay на входе.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
@@ -706,8 +598,7 @@ fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
     let killer = kdr112_body(&scene, "player");
     scene.debug_kill_body(lor, Some(killer));
     kdr112_run_frames(&mut scene, 12);
-    // `dead_stream`: `phase(2)` + `alignment(bar_guard,player,enemy)` — второй уже
-    // сработавший в прогоне владельца шаг.
+    // `dead_stream`: `phase(2)` + `alignment(bar_guard,player,enemy)` — второй сработавший в прогоне шаг.
     crate::logic::campaign::with(|campaign| campaign.set_phase(2));
 
     let Some(mut house) = scene.arrive_at_named_level("h_house", None) else {
@@ -733,11 +624,7 @@ fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
         "повторный вход в свободную зону на фазе 2 — В БОЮ: солдаты syndicate (строка \
              `0.1.2.3`) спавятся и враждебны"
     );
-    // Правка 2026-09-28: счётчики убитых ВЕЧНЫ — подписка поколения спит
-    // ([ВЕЩ] 24.09, `kills.rs`: у всех записей живого прогона `generation = 0`,
-    // `lor` со счётчиком оставался мёртвым и ПОСЛЕ `phase(1)`; событие 4 не
-    // приходит вовсе). Прежнее ожидание «лор воскрес» кодировало опровергнутую
-    // гипотезу `[ДИЗ 0x57910F]` о сравнении поколений.
+    // Счётчики убитых ВЕЧНЫ: подписка поколения спит ([ВЕЩ] `kills.rs`: у всех записей живого прогона `generation = 0`, `lor` оставался мёртвым и ПОСЛЕ `phase(1)`). Ожидание «лор воскрес» кодировало опровергнутую гипотезу `[ДИЗ 0x57910F]`.
     assert_eq!(
         kdr112_count(&freezone, "lor"),
         0,
@@ -746,9 +633,7 @@ fn a_phase_two_reentry_brings_lor_back_with_syndicate_now_hostile() {
     );
 }
 
-/// Перезаход на уровень: оверрайды реплеятся ТИХО
-/// ([`GameScene::replay_alignment_overrides`] ≙ глобального менеджера оригинала,
-/// который просто держит состояние) — отношение на месте, лента отношений пуста.
+/// Перезаход: оверрайды реплеятся ТИХО ([`GameScene::replay_alignment_overrides`] ≙ глобальному менеджеру оригинала, держащему состояние) — отношение на месте, лента отношений пуста.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
@@ -782,15 +667,7 @@ fn replaying_alignment_overrides_on_reentry_keeps_the_relation_feed_empty() {
     );
 }
 
-/// M4 (party transfer): the squad `real_h_house` forms (exactly its one `player` body, per
-/// `logic::squad`'s own doc and `tests/logic_squad.rs`'s corpus measurement) actually arrives on
-/// `china_town`'s crossing point 3 -- a level whose OWN `Scripts/Spawn/china_town.txt` ships
-/// ZERO `team == "player"` rows (measured directly, `grep -c player china_town.txt` on the
-/// shipped corpus), so this position match can only be the carried squad, not a coincidence with
-/// china_town's own roster. Exercises the private [`GameScene::load_arriving`] directly rather
-/// than through `go_through_exit`'s opaque `SceneCmd`, which -- deliberately, see
-/// `exit_1_switches_the_scene_away_from_h_house`'s own comment -- cannot be inspected from
-/// outside `GameScene` at all.
+/// Отряд `real_h_house` (ровно одно тело `player`, `logic::squad` и `tests/logic_squad.rs`) приезжает на точку перехода 3 `china_town`: у её `Scripts/Spawn/china_town.txt` НОЛЬ строк `team == "player"`, так что совпадение позиции — только перевезённый отряд, не совпадение с ростером. Зовётся приватный [`GameScene::load_arriving`] напрямую: `SceneCmd` из `go_through_exit` снаружи непрозрачен (см. `exit_1_switches_the_scene_away_from_h_house`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
@@ -803,9 +680,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
 
     let incoming = Incoming {
         squad: {
-            // ⛔ `R8`: прежний смысл `carried_bodies: Vec::new()` — «тела НЕ везутся». Реестр
-            // при этом всё равно живой, поэтому тела сбрасываются ЯВНО: номера `body`
-            // обнулены, и места бойцам собирает таблица карты.
+            // Тела НЕ везутся: номера `body` обнулены, места бойцам собирает таблица карты (реестр при этом живой, поэтому сброс явный).
             let mut squad = from.squad().clone();
             for member in &mut squad.members {
                 member.body = None;
@@ -833,8 +708,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
         "the squad carries through unchanged, not re-formed from china_town's own table"
     );
 
-    // Independently recomputed crossing-3 hex centers, the same technique
-    // `tests/logic_transitions.rs`'s own h_house/china_town test uses.
+    // Центры гексов точки перехода 3, пересчитанные независимо (как в тесте h_house/china_town в `tests/logic_transitions.rs`).
     let grid = next
         .grid
         .as_ref()
@@ -860,18 +734,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
     );
 }
 
-/// The other half of "no duplicates": a destination that ships its OWN `team == "player"` row
-/// must SUPPRESS it when a squad arrives, so the carried member takes its place instead of
-/// adding to it -- which a "forgot to filter this level's own `team == player` rows"
-/// regression would not.
-///
-/// The destination is `h_house`, and it has to be: [ДАН] the whole shipped corpus carries a
-/// `team == "player"` row on four maps only, and on `cybercenter`/`prison` every one of them
-/// (`player`/`tony`/`job`, `jerom`/`tony`/`job`) has an EMPTY phase cell, i.e. belongs to
-/// `spawnz` and is never seated by a level load at all (`load_population`'s own doc). That
-/// leaves `h_house` and its sandbox copy `h_sandbox` as the only maps where a load-time player
-/// row exists to be suppressed. This test used to use `prison`, back when the loader's extra
-/// `phase == -1` pass seated `jerom` at load.
+/// Вторая половина «без дублей»: назначение со СВОЕЙ строкой `team == "player"` должно её ПОДАВИТЬ при приезде отряда, чтобы перевезённый боец занял её место, а не добавился. [ДАН] строка `team == "player"` на всём корпусе — только у четырёх карт; на `cybercenter`/`prison` все (`player`/`tony`/`job`, `jerom`/`tony`/`job`) с ПУСТОЙ ячейкой фазы, то есть принадлежат `spawnz` и загрузкой уровня не сажаются (`load_population`). Остаются `h_house` и её копия `h_sandbox`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
@@ -885,8 +748,7 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
              nothing to suppress"
     );
 
-    // Whichever crossing point h_house's own grid declares first -- asked of the grid rather
-    // than hardcoded, since the landing patch only has to be a real one.
+    // Любая точка перехода, объявленная в сетке h_house первой: спрашиваем у сетки, а не зашиваем (площадке посадки нужна лишь настоящая).
     let grid = fresh.grid.as_ref().expect("h_house.grid must have loaded");
     let crossings = CrossingPoints::from_grid(grid);
     let landing_point = (1..=8)
@@ -895,8 +757,7 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
 
     let incoming = Incoming {
         squad: {
-            // ⛔ `R8`: тела НЕ везутся — номера обнулены, как при прежнем
-            // `carried_bodies: Vec::new()`; места собирает таблица карты.
+            // Тела НЕ везутся: номера обнулены, места собирает таблица карты.
             let mut squad = from.squad().clone();
             for member in &mut squad.members {
                 member.body = None;
@@ -926,11 +787,7 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
              (player) -- the two carried/local single bodies must trade places, not add up"
     );
 
-    // R3: та же развилка глазами ОБЩЕГО СПИСКА СУЩНОСТЕЙ. Проверяется здесь, а не в
-    // отдельном файле, потому что приезд отряда — единственный путь, на котором младший байт
-    // слова становится `0x04`, а тело таблицы карты выбрасывается фильтром «свой»; и
-    // потому что `load_arriving` — это ровно то, что зовёт настоящий переход между картами
-    // (`Self::arrive_through_exit`), а не отдельная тестовая дверь.
+    // Та же развилка глазами ОБЩЕГО СПИСКА СУЩНОСТЕЙ — здесь, потому что приезд отряда единственный путь, на котором младший байт слова становится `0x04` (тело таблицы карты выбрасывается фильтром «свой»), и потому что `load_arriving` — ровно то, что зовёт настоящий переход ([`Self::arrive_through_exit`]).
     let entries: Vec<(usize, u32)> = arrived
         .entities()
         .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
@@ -941,8 +798,7 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
         arrived.bodies().count(),
         "в реестре не столько записей, сколько тел"
     );
-    // Приехавший боец идёт ПЕРВЫМ и держит слот 1: у движка отряд лежит в реестре ещё до
-    // прохода расстановки, потому что заход на карту его не пересоздаёт.
+    // Приехавший боец идёт ПЕРВЫМ и держит слот 1: отряд лежит в реестре ещё до прохода расстановки, заход его не пересоздаёт.
     let (first_slot, first_word) = entries[0];
     assert_eq!(first_slot, 1);
     assert_eq!(
@@ -951,20 +807,14 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
         "приехавший боец обязан получить младший байт 0x04"
     );
     assert_eq!(first_word & 0x700, registry::KIND_PEOPLE);
-    // `R5b`: у остальных сторона СВОЯ — по колонке `team` таблицы расстановки, — а `0x04`
-    // из таблицы не приходит ни к кому: собственную строку `player` этой карты выбросил
-    // фильтр «свой». До `R5b` здесь стояло `== TEAM_CREATED`: тогда порт байт не раздавал, и
-    // умолчание конструктора несли все.
+    // У остальных сторона СВОЯ — по колонке `team` таблицы расстановки; `0x04` из таблицы не приходит ни к кому (собственную строку `player` карты выбросил фильтр «свой»).
     assert!(
         entries[1..]
             .iter()
             .all(|&(_, word)| (word & 0xFF) as u8 != registry::TEAM_PLAYER_SQUAD),
         "тело из таблицы расстановки получило младший байт отряда"
     );
-    // `R4a1`: собственная строка `player` этой карты выброшена фильтром «свой» — значит и
-    // записи в реестре у неё нет, а номера ОСТАЛЬНЫХ тел идут подряд с единицы и без дыр.
-    // Раньше это же свойство проверялось нагрузкой записи; нагрузки больше нет, потому что
-    // номер слота И ЕСТЬ номер тела.
+    // Собственная строка `player` карты выброшена фильтром «свой» — записи в реестре у неё нет, номера ОСТАЛЬНЫХ тел идут подряд с единицы без дыр (номер слота И ЕСТЬ номер тела).
     let slots: Vec<usize> = entries.iter().map(|&(slot, _)| slot).collect();
     assert_eq!(
         slots,
@@ -973,21 +823,14 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
     );
 }
 
-// Конец игры: гейт хода (sub_510260) и модальное окно поражения (режим 2).
+// Конец игры: гейт хода (`sub_510260`) и модальное окно поражения (режим 2).
 
-/// Прямоугольники кнопок режима 2 — та же таблица `OptionsScreen.txt` и тот же оффсет
-/// `(164, 90)`, что у [`BACK_BUTTON`]/[`EXIT_BUTTON`]: `ok` и `back` делят один регион
-/// `118,378,209,416`, `cancel` и `exit` — `265,378,357,416`. Выписаны отдельно, чтобы правка
-/// таблицы или оффсета вспыхнула здесь, а не молча увела клик.
+/// Кнопки режима 2 — та же таблица `OptionsScreen.txt` и оффсет `(164, 90)`, что у [`BACK_BUTTON`]/[`EXIT_BUTTON`]: `ok` и `back` делят регион `118,378,209,416`, `cancel` и `exit` — `265,378,357,416`. Выписаны отдельно, чтобы правка таблицы или оффсета вспыхнула здесь, а не молча увела клик.
 const MODE2_OK_BUTTON: (i32, i32) = (164 + 163, 90 + 397);
 
 const MODE2_CANCEL_BUTTON: (i32, i32) = (164 + 311, 90 + 397);
 
-/// ≙ `PoL::LooseGameAct` (`0x6332F0`): флаг «игра кончена»
-/// (`*(sub_5C3960()+18) = 1`), HUD спрятан и открыто модальное окно опций В РЕЖИМЕ 2
-/// (`Screens::show(7)` + `setMode(2)`: видны только `ok`/`cancel`, вкладок нет, панель
-/// `SaveLoad`). Тик под флагом не двигает ни часы, ни кольцо — ветка флага `sub_46B900`
-/// (`0x46bb21: test al,al; jne 0x46bb2c`) кадр уровня не зовёт вовсе.
+/// ≙ `PoL::LooseGameAct` (`0x6332F0`): флаг «игра кончена» (`*(sub_5C3960()+18) = 1`), HUD спрятан, открыто модальное окно опций В РЕЖИМЕ 2 (`Screens::show(7)` + `setMode(2)`: видны только `ok`/`cancel`, панель `SaveLoad`). Тик под флагом не двигает ни часы, ни кольцо: ветка флага `sub_46B900` (`0x46bb21: test al,al; jne 0x46bb2c`) кадр уровня не зовёт.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
@@ -1015,8 +858,7 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
         "и это режим 2 -- «загрузись или уходи»"
     );
 
-    // Ввод в уровень мёртв: Enter (сдача хода) под окном не доходит до мира -- как у
-    // оригинала, где под модальным экраном менеджер ввода уровня не тикается.
+    // Ввод в уровень мёртв: Enter (сдача хода) до мира не доходит — под модальным экраном менеджер ввода уровня не тикается.
     scene.autoturn = true;
     let frozen_turns = scene.turn_counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
@@ -1030,10 +872,7 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
     );
 }
 
-/// `cancel` режима 2: окно закрывается, а уровень остаётся замершим -- флаг
-/// «игра кончена» никуда не уходит, часы и кольцо стоят, `M`/`Esc` меню снова не открывают.
-/// ⚠️ Это то место, где наивный порт «окно закрылось -- играем дальше» расходится с
-/// оригиналом: `sub_46B900` читает флаг КАЖДЫЙ кадр независимо от окна.
+/// `cancel` режима 2: окно закрывается, уровень остаётся замершим: флаг «игра кончена» не уходит (`sub_46B900` читает его КАЖДЫЙ кадр независимо от окна), часы и кольцо стоят, `M`/`Esc` меню не открывают. Наивное «окно закрылось — играем дальше» расходится с оригиналом.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
@@ -1068,7 +907,7 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
     assert_eq!(scene.clock_seconds, 0.0);
     assert_eq!(scene.turn_counter, frozen_turns);
 
-    // И ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.
+    // Ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.
     scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
     assert!(
         scene.options.is_none(),
@@ -1079,10 +918,7 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
     assert_eq!(scene.debug_game_ended(), Some(false));
 }
 
-/// `ok` режима 2 («загрузись или уходи») — это «грузить выбранный
-/// слот» ([`OptionsOutcome::LoadSlot`]): с выбранным слотом уровень СНОСИТСЯ и строится
-/// заново из сейва — смена сцены приходит ПРЯМО из отпускания кнопки (тот же приём, что
-/// у «да» в вопросе выхода). Без выбора — отказ на панели, уровень жив.
+/// `ok` режима 2 («загрузись или уходи») = «грузить выбранный слот» ([`OptionsOutcome::LoadSlot`]): с выбором уровень СНОСИТСЯ и строится заново из сейва — смена сцены идёт ПРЯМО из отпускания кнопки (как «да» в вопросе выхода). Без выбора — отказ на панели, уровень жив.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
@@ -1093,7 +929,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
     crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
     scene.set_clock_seconds(0.0);
 
-    // Без выбора: `ok` отказывает (≙ `sub_47E850` «пустое имя»), сцены не сменилось.
+    // Без выбора `ok` отказывает (≙ `sub_47E850` «пустое имя»), сцена не сменилась.
     let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
     assert!(
         !matches!(command, SceneCmd::Switch(_)),
@@ -1106,9 +942,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         .expect("отказ обязан остаться на панели");
     assert_eq!(error, "Слот не выбран.");
 
-    // С выбранным слотом: минимальный (волна-1-стиль, куски сцен — `None`) сейв
-    // `h_house` в save0 → сцена сносится лоадом. Кампания — без триггеров, чтобы
-    // свежая сборка не тащила длинную вступительную сцену.
+    // С выбранным слотом: минимальный сейв `h_house` в save0 (куски сцен — `None`), сцена сносится лоадом. Кампания без триггеров, чтобы сборка не тащила вступительную сцену.
     install_triggerless_campaign();
     let data = crate::logic::saves::SaveData {
         header: crate::logic::saves::SaveHeader {
@@ -1252,7 +1086,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
         "the party is on a crossing point, so `Enter` asks"
     );
 
-    // Отпускание ПОД открытым вопросом -- именно то событие, которое пропадало.
+    // Отпускание ПОД открытым вопросом — именно то событие, которое пропадало.
     let swallowed = scene.on_event(key_event(KeyCode::ShiftLeft, false), &mut ctx);
     assert!(
         matches!(swallowed, SceneCmd::Continue),
@@ -1264,24 +1098,14 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
     );
     assert!(!scene.held_keys.shift);
 
-    // Вопрос закрыт «нет» -- уровень тот же, а модификатор не залип.
+    // Вопрос закрыт «нет»: уровень тот же, модификатор не залип.
     click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
     assert!(scene.exit_question.is_none());
     assert_eq!(scene.level_name, "h_house");
     assert!(!scene.pressed.shift);
 }
 
-/// [`key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself`]'s own doc:
-/// the multi-member case.
-///
-/// The squad ARRIVES rather than being formed from the destination's own table, and it has to:
-/// [ДАН] the two maps shipping three `team == "player"` rows each (`prison`, `cybercenter`,
-/// `crate::logic::squad`'s own module doc) carry every one of those rows with an EMPTY phase
-/// cell, so a level load seats none of them -- they are `spawnz(player)`/`spawnz(tony)` targets
-/// belonging to `cybr_tony_act`/`prison_*_act` (`load_population`'s own doc). A multi-member
-/// squad therefore reaches a map exactly the way the game delivers one: carried in through
-/// [`Incoming`], the same path [`GameScene::go_through_exit`] takes. The names are
-/// `cybercenter`'s own three, so the bodies are the ones that map really holds.
+/// Многочленный отряд (парный тест к [`key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself`]). Отряд ПРИЕЗЖАЕТ, а не формируется таблицей назначения: [ДАН] у двух карт с тремя строками `team == "player"` (`prison`, `cybercenter`, `crate::logic::squad`) все эти строки с ПУСТОЙ ячейкой фазы, уровень не сажает ни одну — это цели `spawnz(player)`/`spawnz(tony)` актов `cybr_tony_act`/`prison_*_act` (`load_population`). Многочленный отряд приходит так, как игра его доставляет, — через [`Incoming`] ([`GameScene::go_through_exit`]); имена — три `cybercenter`, чьи тела на этой карте настоящие.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
@@ -1350,31 +1174,13 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
     );
 }
 
-/// **L7-б (владелец, 2026-08-20): камера ОДНА на весь запуск и переезжает вместе с отрядом.**
-///
-/// У оригинала камеры «на карту» не бывает: объект `GraphPipe+60` собирается один раз в
-/// конструкторе `Shell`, а стартовую позу (`sub_4B0FD0`) получает там же — у неё ровно два
-/// вызывающих, и оба конструкторы.
-/// Значит на второй карте «глазом», от которого поиск `sub_4939E0` отсчитывает сторону, служит
-/// поза, оставшаяся от первой.
-///
-/// Тест ведёт НАСТОЯЩИЙ переход (`arrive_through_exit`, то же, что делает «да» на вопросе о
-/// выходе) и требует двух вещей сразу:
-///
-/// * прибывшая камера стоит НЕ в стартовой позе движка — иначе карта завелась бы «с нуля»;
-/// * сторона, с которой она встала, отсчитана целыми шагами по `22.5°` от азимута «из бойца на
-///   ту точку, где камера осталась на прошлой карте» — то есть поиск действительно взял
-///   приехавший глаз, а не что-нибудь своё.
-///
-/// ⛔ Второе утверждение — не украшение. Без него тест был бы зелёным и от простого «камера
-/// куда-то делась»: рамка по точке входа, которую L7-б убрал, тоже не совпадала со стартовой
-/// позой.
+/// Камера ОДНА на весь запуск и переезжает вместе с отрядом: у оригинала камеры «на карту» нет — `GraphPipe+60` собирается один раз в конструкторе `Shell` и там же получает стартовую позу (`sub_4B0FD0`, два вызывающих, оба конструкторы), поэтому на второй карте «глазом», от которого поиск `sub_4939E0` отсчитывает сторону, служит поза с первой.
+/// Тест ведёт НАСТОЯЩИЙ переход (`arrive_through_exit`, как «да» на вопросе о выходе) и требует двух вещей: прибывшая камера стоит НЕ в стартовой позе движка (иначе карта завелась бы «с нуля»); сторона отсчитана целыми шагами по `22.5°` от азимута «из бойца на точку, где камера осталась на прошлой карте» — то есть поиск взял приехавший глаз. Второе не украшение: без него тест позеленел бы от «камера куда-то делась» — рамка по точке входа тоже не совпадала со стартовой позой.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
     let mut scene = real_h_house();
-    // Камеру уводим ЗАМЕТНО в сторону, чтобы приехавшую позу нельзя было спутать ни со
-    // стартовой позой движка, ни с позой захода на `h_house`.
+    // Камеру уводим ЗАМЕТНО в сторону: приехавшую позу нельзя спутать ни со стартовой позой движка, ни с позой захода на `h_house`.
     scene.camera.place_at(CameraPose {
         position: glam::Vec3::new(-40.0, 60.0, 25.0),
         yaw_radians: 1.0,

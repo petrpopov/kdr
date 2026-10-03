@@ -7,8 +7,7 @@ fn projects_serialized_object_placement_before_non_commuting_shared_root_world()
     let placement_world = Matrix3([
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 4.0, 5.0, 6.0, 1.0,
     ]);
-    // Shared assets often contain this coordinate-system conversion at their root.  Applying
-    // the serialized placement after it would leave the placement translation unconverted.
+    // Общие ассеты часто несут это преобразование системы координат в корне; применение сериализованного размещения после него оставило бы трансляцию размещения непреобразованной.
     let shared_root_world = Matrix3([
         1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 10.0, 20.0, 30.0, 1.0,
     ]);
@@ -75,11 +74,9 @@ fn projects_serialized_object_placement_before_non_commuting_shared_root_world()
     assert_eq!(renders[0].render.bounds.half, [1.0, 2.0, 0.0]);
 }
 
-// -- `R9`: узел пакета Б на маске — `sub_5882C0`, гейт ранга покупки ----------------------
+// Узел пакета Б на маске — `sub_5882C0`, гейт ранга покупки.
 
-/// Открыть прилавок `doshi` (у него есть товар; у `toru` прилавок пуст —
-/// `crates/harness/scenarios/trade_round.kdr`) и выбрать покупателя с пустым кошельком
-/// выше отказа по деньгам.
+/// Открыть прилавок `doshi` (у него есть товар; у `toru` прилавок пуст — `crates/harness/scenarios/trade_round.kdr`) и выбрать покупателя с пустым кошельком выше отказа по деньгам.
 fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
     let doshi = scene
         .bodies()
@@ -95,9 +92,7 @@ fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
     scene.purse.set(1_000_000);
 }
 
-/// Отказ гейта ранга — единственная строка покупки, которую оригинал несёт в ЛЕНТУ
-/// (`no_rank` из str_res). Позитивная строка «куплено за …» была портовской отсебятиной
-/// и ушла в stderr (`tech_note`), так что успех здесь проверяют кошельком.
+/// Отказ гейта ранга — единственная строка покупки, которую оригинал несёт в ЛЕНТУ (`no_rank` из str_res). Позитивная строка «куплено за …» была отсебятиной порта и ушла в stderr (`tech_note`), так что успех проверяют кошельком.
 fn a_rank_refusal(scene: &GameScene) -> bool {
     let no_rank = scene.strings.get("no_rank").to_owned();
     scene
@@ -106,12 +101,7 @@ fn a_rank_refusal(scene: &GameScene) -> bool {
         .any(|message| *message == no_rank)
 }
 
-/// **`R9` (`sub_5882C0`): гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у
-/// выделенного.** `[ДИЗ 0x5882CB]` — обход `(0x100, 4, 0x3B0000)`, `[ДИЗ 0x5882F4..0x588317]`
-/// — сравнение имени с `"player"`.
-///
-/// ⛔ КРАСНЕЕТ на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил
-/// бы отказ `no_rank`, хотя тело `player` в отряде рангом `999` покупку разрешает.
+/// `sub_5882C0`: гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у выделенного. `[ДИЗ 0x5882CB]` — обход `(0x100, 4, 0x3B0000)`, `[ДИЗ 0x5882F4..0x588317]` — сравнение имени с `"player"`. Краснеет на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил бы отказ `no_rank`, хотя тело `player` в отряде с рангом `999` покупку разрешает.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
@@ -145,11 +135,7 @@ fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
     );
 }
 
-/// **`R9` (`sub_5882C0`, хвост): в отряде НЕТ тела `player` — гейт ранга СНИМАЕТСЯ.**
-/// `[ДИЗ 0x588346: if (v1 == nullptr) return v9 <= 0xFFFF]`; у порта та же семантика живёт
-/// в [`crate::logic::trade::rank_allows`] (`unwrap_or(0xFFFF)`).
-///
-/// ⛔ КРАСНЕЕТ на прежней реализации: ранг выделенного (`-1000`) дал бы отказ.
+/// `sub_5882C0`, хвост: в отряде НЕТ тела `player` — гейт ранга СНИМАЕТСЯ. `[ДИЗ 0x588346: if (v1 == nullptr) return v9 <= 0xFFFF]`; у порта та же семантика — [`crate::logic::trade::rank_allows`] (`unwrap_or(0xFFFF)`). Краснеет на прежней реализации: ранг выделенного (`-1000`) дал бы отказ.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
@@ -176,8 +162,7 @@ fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
     );
 }
 
-/// W1 ≙ `sub_5888C0`: отказ покупки по деньгам играет cue 26 (`logic_denied` →
-/// `interface/j_update`) вместе с сообщением `no_money`.
+/// ≙ `sub_5888C0`: отказ покупки по деньгам играет cue 26 (`logic_denied` → `interface/j_update`) вместе с сообщением `no_money`.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_money_refusal_sounds_logic_denied() {
@@ -205,9 +190,7 @@ fn a_money_refusal_sounds_logic_denied() {
     );
 }
 
-/// W1 ≙ `sub_588B00`: продажа НЕПУСТОГО прилавка играет cue 22 (`sell_to_trader` →
-/// `interface/sell`); пустой прилавок — тишина (его `trade_sell` отработал ранним
-/// выходом, как «if the area was not empty» оригинала).
+/// ≙ `sub_588B00`: продажа НЕПУСТОГО прилавка играет cue 22 (`sell_to_trader` → `interface/sell`); пустой прилавок — тишина (его `trade_sell` отработал ранним выходом, как «if the area was not empty» оригинала).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
@@ -239,18 +222,7 @@ fn a_sale_sounds_sell_to_trader_and_an_empty_counter_stays_silent() {
     );
 }
 
-/// **Проверка 5 (KDR-113-редакция). Широкие места НЕ сузились — они переехали целиком.**
-///
-/// `sub_5B9540` шаг 2 ходит вторым лучом `sub_51FFD0`, третья маска
-/// `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`. ⇒ сидящий в технике для этого
-/// вопроса виден, в отличие от самой пули. KDR-113 снял дверь «дойдёт ли пуля» с
-/// [`GameScene::ai_can_fire`] (у фабрики `sub_5B71A0` её нет): «прицелен» у ИИ теперь
-/// отвечает цена+патроны, а вопрос линии в полном объёме — свойство [`Self::r6_line`]
-/// и кандидатов [`Self::line_bodies_for_shot`], которыми живёт отказ на тело внутри
-/// `attack::resolve_pull`.
-///
-/// ⛔ **КРАСНЕЕТ на реализации, где широкую кандидатку сузили до `0x10000`**: пассажир
-/// перестал бы мешать линии — а он обязан быть виден и пешим, и сидящим в носителе.
+/// Широкие места НЕ сузились — они переехали целиком. `sub_5B9540` шаг 2 ходит вторым лучом `sub_51FFD0`, третья маска `[ДИЗ 0x52008B: mov dword ptr [ebp - 0x40], 0x3b0000]`: сидящий в технике для этого вопроса виден, в отличие от самой пули. Дверь «дойдёт ли пуля» снята с [`GameScene::ai_can_fire`] (у фабрики `sub_5B71A0` её нет): «прицелен» у ИИ отвечает цена+патроны, а вопрос линии в полном объёме — свойство [`Self::r6_line`] и кандидатов [`Self::line_bodies_for_shot`], которыми живёт отказ на тело внутри `attack::resolve_pull`. Краснеет на реализации, где широкую кандидатку сузили до `0x10000`: пассажир перестал бы мешать линии, а он обязан быть виден и пешим, и сидящим в носителе.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
@@ -303,22 +275,12 @@ fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
     );
 }
 
-/// **«пуля в стену».** Выстрел сквозь геометрию уровня СТАРТУЕТ — у фабрики
-/// `sub_5B71A0` двери «дойдёт ли пуля» нет, вопрос линии решает полёт (`sub_5BA230` →
-/// `sub_5B9540`): пуля умирает в стене, патрон израсходован, у цели ОЗ нетронуты. Именно
-/// этого не хватало живому багу «Лорис не стреляет, топчется»: прежний гейт отказывал
-/// очередь на геометрии, и патруль складывал ходы в цикл «отход — подойдем поближе».
-///
-/// ⛔ **КРАСНЕЕТ на прежнем поведении**: `attack::resolve_pull` отвечал
-/// `BlockedByGeometry`, `fire_between` возвращал `false` — выстрела нет вовсе.
+/// «Пуля в стену»: выстрел сквозь геометрию уровня СТАРТУЕТ — у фабрики `sub_5B71A0` двери «дойдёт ли пуля» нет, вопрос линии решает полёт (`sub_5BA230` → `sub_5B9540`): пуля умирает в стене, патрон израсходован, у цели ОЗ нетронуты. Этого не хватало живому багу «Лорис не стреляет, топчется»: прежний гейт отказывал очередь на геометрии, и патруль складывал ходы в цикл «отход — подойдём поближе». Краснеет на прежнем поведении: `attack::resolve_pull` отвечал `BlockedByGeometry`, `fire_between` возвращал `false` — выстрела нет вовсе.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
     let mut scene = real_h_house();
-    // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового
-    // набора записей), поэтому её роль исполняет настоящий patroller с настоящим стволом,
-    // поставленный на её гекс 2567 — комната с ОДНОЙ дверью ([ДАН Spawn/h_house.txt: loris
-    // ss_p; tests/logic_grid.rs: hex 2567]), игрок — снаружи.
+    // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового набора записей), поэтому её роль играет настоящий patroller с настоящим стволом на её гексе 2567 — комната с ОДНОЙ дверью ([ДАН Spawn/h_house.txt: loris ss_p; tests/logic_grid.rs: hex 2567]), игрок снаружи.
     let loris = scene
         .body_numbers()
         .find(|&n| {
@@ -336,7 +298,7 @@ fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
         scene.debug_teleport_body(loris, 2567),
         "hex 2567 свободен для посадки -- комната Лорис на месте"
     );
-    // Стенд-самопроверка: между комнатой Лорис и игроком — геометрия уровня.
+    // Самопроверка стенда: между комнатой Лорис и игроком — геометрия уровня.
     assert!(
         matches!(
             r6_line(&scene, loris, victim),
@@ -349,8 +311,7 @@ fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
         "«прицелен» у ИИ измеряет цену и патроны -- стену он не видит"
     );
     scene.body_mut(loris).current_mp = Some(100);
-    // Магазин заряжаем швом стенда R6: у посаженного ряды `(~ mac15c …)` счётчик может
-    // быть не заведён, а «патрон израсходован» обязан быть наблюдаемым.
+    // Магазин заряжаем швом стенда: у посаженного ряды `(~ mac15c …)` счётчик может быть не заведён, а «патрон израсходован» обязан быть наблюдаемым.
     assert!(
         r6_load_magazine(&mut scene, loris, 14),
         "СТЕНД НЕ СОБРАЛСЯ: стрелку #{loris} не удалось зарядить магазин"
@@ -377,12 +338,7 @@ fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
     );
 }
 
-/// **Замер владельца: «Джоб один раз говорит фразу, когда даёшь ему дробовик».**
-///
-/// Ведётся настоящим кадром игры ([`GpuScene::tick`]), а не вызовом
-/// [`GameScene::check_weapon_voices`] напрямую: проверять надо в том числе то, что кадр её
-/// вообще зовёт. Наблюдаемое без звукового устройства — [`sound::SoundBridge::voice_log`],
-/// хвост запущенных реплик банка.
+/// «Джоб один раз говорит фразу, когда даёшь ему дробовик». Идёт настоящим кадром ([`GpuScene::tick`]), а не прямым вызовом [`GameScene::check_weapon_voices`]: проверяется и то, что кадр её вообще зовёт. Наблюдаемое без звукового устройства — [`sound::SoundBridge::voice_log`], хвост запущенных реплик банка.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
@@ -398,8 +354,7 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
         scene.tick(Duration::from_millis(16), &mut ctx);
     };
 
-    // Кадр до всякой выдачи: карта грузится с чьим-то оружием в руках, и если бы фраза шла от
-    // ЗАГРУЗКИ, а не от смены активного предмета, она бы уже прозвучала.
+    // Кадр до всякой выдачи: карта грузится с чьим-то оружием в руках, и если бы фраза шла от ЗАГРУЗКИ, а не от смены активного предмета, она уже прозвучала бы.
     frame(&mut scene);
     let before = scene.sound.voice_log().len();
 
@@ -460,7 +415,7 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
         "прозвучал файл строки `got shotgun` этой схемы: {said:?} из {scheme_names:?}"
     );
 
-    // «Один раз» — бит на теле. Следующие кадры молчат, хотя ствол в руке всё тот же.
+    // «Один раз» — бит на теле: следующие кадры молчат, хотя ствол в руке всё тот же.
     for _ in 0..3 {
         frame(&mut scene);
     }
@@ -476,35 +431,24 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
     );
 }
 
-/// M11-fix, audit `docs/audit/m6-combat.md` F6: the two conversions
-/// [`GameScene::shot_from_rear`] exists for.
-///
-/// The predicate itself is pinned in `logic::facing`'s own tests; what is checked here is that
-/// the SHOT SITE hands it the right things. Each assertion below fails on a different specific
-/// mistake:
-/// * swapping `muzzle`/`aim` (the direction would run target -> shooter, and every face-on shot
-///   would count as a back shot),
-/// * dropping `.to_radians()` (`120` degrees answers "not from behind", `120` RADIANS answers
-///   the opposite -- `cos(120 deg) = -0.5` against `cos(120 rad) = +0.81`),
-/// * dropping the normalization (the last pair: the same geometry answers differently when the
-///   `z * z` term is fed a world-space delta instead of a unit direction).
+/// Два преобразования, ради которых существует [`GameScene::shot_from_rear`]. Сам предикат закреплён в тестах `logic::facing`; здесь проверяется, что МЕСТО ВЫСТРЕЛА отдаёт ему верное. Каждое утверждение падает на своей ошибке: (1) перепутанные `muzzle`/`aim` (направление пошло бы цель → стрелок, и каждый выстрел в лицо считался бы выстрелом в спину); (2) потерянный `.to_radians()` (`120` градусов отвечает «не со спины», `120` РАДИАН — наоборот: `cos(120°) = -0.5` против `cos(120 rad) = +0.81`); (3) потерянная нормализация (последняя пара: та же геометрия отвечает иначе, когда в член `z * z` подана мировая дельта, а не единичное направление).
 #[test]
 fn the_rear_flag_runs_muzzle_to_aim_in_degrees_and_on_a_unit_direction() {
-    // Facing `0` is `logic::facing`'s sentinel: the body looks along -Y.
+    // Курс `0` — часовой `logic::facing`: тело смотрит вдоль -Y.
     let target = Vec3::new(0.0, 0.0, 0.0);
     let from_behind = Vec3::new(0.0, 5.0, 0.0);
     let from_the_front = Vec3::new(0.0, -5.0, 0.0);
     assert!(GameScene::shot_from_rear(0.0, from_behind, target));
     assert!(!GameScene::shot_from_rear(0.0, from_the_front, target));
 
-    // Degrees, not radians.
+    // Градусы, не радианы.
     assert!(
         !GameScene::shot_from_rear(120.0, from_behind, target),
         "at 120 DEGREES the body has turned away from that line; only reading the number as \
              radians makes this a back shot"
     );
 
-    // Unit direction, not a world-space delta: the shooter is 5 units behind and 4 units above.
+    // Единичное направление, не мировая дельта: стрелок в 5 юнитах позади и в 4 выше.
     let steeply_behind = Vec3::new(0.0, 5.0, 4.0);
     assert!(
         GameScene::shot_from_rear(0.0, steeply_behind, target),
@@ -513,8 +457,7 @@ fn the_rear_flag_runs_muzzle_to_aim_in_degrees_and_on_a_unit_direction() {
     );
 }
 
-/// KI-1: `sub_577A20` -- смена отношения ИГРОКА к группе уходит всем сущностям группы
-/// оповещением `0x23` по их собственным шинам; смена между чужими фракциями не шлёт ничего.
+/// `sub_577A20`: смена отношения ИГРОКА к группе уходит всем сущностям группы оповещением `0x23` по их собственным шинам; смена между чужими фракциями не шлёт ничего.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
@@ -541,8 +484,7 @@ fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
         "оповещение 0x23 дошло не ровно до группы {name}"
     );
 
-    // Смена между ДВУМЯ ЧУЖИМИ фракциями игрока не трогает: хвост `sub_577D30` срабатывает
-    // только на `"player"`.
+    // Смена между ДВУМЯ ЧУЖИМИ фракциями игрока не трогает: хвост `sub_577D30` срабатывает только на `"player"`.
     scene.debug_drain_bus_log();
     scene.set_alignment("samlee", "bar_guard", alignment::Relation::Enemy);
     assert!(
@@ -554,15 +496,12 @@ fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
     );
 }
 
-/// `sub_5A44A0` against a real level: a landing shot raises "в меня стреляли" on its target and
-/// on every body within `NEAR_MISS_RADIUS` of the impact, remembers the SHOOTER's cell, and
-/// never touches the shooter itself.
+/// `sub_5A44A0` на настоящем уровне: долетевший выстрел поднимает «в меня стреляли» у цели и у каждого тела в `NEAR_MISS_RADIUS` от попадания, запоминает клетку СТРЕЛКА и самого стрелка не трогает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
     let mut scene = real_level(ASSAULT_LEVEL);
-    // `R4a1`: номер тела — это номер слота реестра, а первый выдаваемый слот — `1`
-    // (`[ДИЗ 0x516EB7: mov eax, 1]`). Прежде здесь стоял `0`.
+    // Номер тела — номер слота реестра, первый выдаваемый слот — `1` (`[ДИЗ 0x516EB7: mov eax, 1]`).
     let shooter = 1_usize;
     let target = scene
         .bodies()
@@ -598,8 +537,7 @@ fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
             distance3(placement.position, impact)
         );
     }
-    // The radius is the engine's, and it is not "everybody": a shipped level is far wider than
-    // five units, so somebody must have been left out.
+    // Радиус — движка, и он не «все»: шипнутый уровень шире пяти юнитов, так что кто-то должен остаться вне.
     assert!(
         scene
             .bodies()
@@ -608,13 +546,12 @@ fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
     );
 }
 
-/// `sub_596A40` against a real level: spotting an enemy tells the ALLIES within `ALERT_RADIUS`
-/// and nobody else -- not the other side, and not the caller.
+/// `sub_596A40` на настоящем уровне: заметив врага, предупреждаются СОЮЗНИКИ в `ALERT_RADIUS` и никто больше — ни другая сторона, ни вызывающий.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
     let mut scene = real_level(ASSAULT_LEVEL);
-    // The body with the most same-side neighbours nearby, so the broadcast has an audience.
+    // Тело с наибольшим числом соседей своей стороны, чтобы у рассылки была аудитория.
     let side_of = |scene: &GameScene, body: usize| turn::side_of_team(&scene.body(body).team);
     let speaker = scene
         .body_numbers()
@@ -668,7 +605,7 @@ fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
         told > 0,
         "the broadcast must reach somebody, or it proves nothing"
     );
-    // And it is a RADIUS, not a side-wide announcement.
+    // И это РАДИУС, а не объявление на всю сторону.
     assert!(
         scene.bodies().any(|(index, placement)| index != speaker
             && turn::side_of_team(&placement.team) == speaker_side
@@ -677,8 +614,7 @@ fn spotting_an_enemy_reports_it_to_the_allies_within_the_alert_radius() {
     );
 }
 
-/// Прочерк — штатное значение колонок эффектов, и он обязан молчать так же, как пустая
-/// колонка. Без этой ветки `"-"` стал бы искомым ключом системы.
+/// Прочерк — штатное значение колонок эффектов, и он молчит так же, как пустая колонка; без этой ветки `"-"` стал бы искомым ключом системы.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_dashed_effect_column_plays_nothing_through_the_scene() {
@@ -705,7 +641,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     let wounded = scene.body(fighter).health.expect("боец жив").current;
     assert_eq!(wounded, before - 1, "без читов урон проходит");
 
-    // `Q`: неуязвимость ВКЛ -- урон считается честно, зажим стоит на итоге.
+    // `Q`: неуязвимость ВКЛ — урон считается честно, зажим стоит на итоге.
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -719,8 +655,7 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
     let health = scene.body(fighter).health.expect("бог не снимает тело");
     assert_eq!(health.current, 1, "защищённое тело не падает ниже 1 ОЗ");
 
-    // `Q` ещё раз: выкл -- снова раним до смерти. Смерть СНИМАЕТ тело из списка
-    // (`R4c`), поэтому наблюдаем её снятием записи, а не чтением пула.
+    // `Q` ещё раз: выкл — снова раним до смерти. Смерть СНИМАЕТ тело из списка, поэтому наблюдаем её снятием записи, а не чтением пула.
     scene.on_event(key_event(KeyCode::KeyQ, true), &mut ctx);
     assert!(
         !scene.god_teams.contains(squad::PLAYER_TEAM),
@@ -819,8 +754,7 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
         "O ставит 999"
     );
 
-    // С 999 очками боец РЕАЛЬНО тратит: штатный подбор вещи списывает свою цену из
-    // читового баланса (та же дверь spend_mp, которой идёт ходьба).
+    // С 999 очками боец РЕАЛЬНО тратит: штатный подбор вещи списывает свою цену из читового баланса (та же дверь spend_mp, что у ходьбы).
     let victim = scene
         .body_numbers()
         .find(|&number| {
@@ -907,8 +841,7 @@ fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
         carried.iter().any(|item| item.sys_name() == Some("amc4")),
         "одиночное имя ушло скриптовой дверью give и лежит в рюкзаке: {carried:?}"
     );
-    // KDR-77-стык: money-нога набора -- СЧЁТЧИК КОШЕЛЬКА отряда (sub_628CB0/
-    // sub_628CE0), bring-скан читает только кошелёк; предметом в рюкзаке денег нет.
+    // Нога money у набора — СЧЁТЧИК КОШЕЛЬКА отряда (`sub_628CB0`/`sub_628CE0`): bring-скан читает только кошелёк, предметом в рюкзаке денег нет.
     assert_eq!(
         scene.purse.amount(),
         purse_before + 500,
@@ -949,7 +882,7 @@ fn the_items_key_creates_a_template_when_the_file_is_absent() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.frame_size = (800, 600);
-    // ⛔ Паники быть не должно: файла нет -- шаблон создан, рюкзак пуст.
+    // Паники быть не должно: файла нет — шаблон создан, рюкзак пуст.
     scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
 
     let template = std::fs::read_to_string(&path).expect("шаблон создан нажатием D");
@@ -962,7 +895,7 @@ fn the_items_key_creates_a_template_when_the_file_is_absent() {
         before,
         "создание шаблона само по себе ничего не выдаёт"
     );
-    // Повторное нажатие перечитывает созданный файл: всё закомментировано -- тихо.
+    // Повторное нажатие перечитывает созданный файл: всё закомментировано — тихо.
     scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
     assert_eq!(backpack_count(&scene), before);
     let _ = std::fs::remove_file(&path);
@@ -1037,17 +970,7 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
     assert!(scene.god_teams.contains(squad::PLAYER_TEAM));
 }
 
-/// Полка окна банкомата обязана РИСОВАТЬ деньги и отдавать их КЛИКОМ по полке —
-/// тот вход, которым игрок и уносит содержимое. Регресс 2026-09-06 (n.log 550): состояние
-/// (`storebox` = `money(1000)`, ожидание `box` харнесса) было зелёным, а окно у владельца
-/// ПУСТОЕ — [`crate::logic::slots::footprint`] отвечал `None` для `Carried::Money`,
-/// [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow, и ни иконки, ни клика
-/// не существовало. У оригинала вид предмета (`SEItemView`, `sub_4834C0`) занимает свою
-/// ячейку всегда: нет картинки — рисуется `wrong_image.tga` [аннотация 0x4834C0], полка
-/// предметов не теряет.
-///
-/// Красный ДО правки: иконки `equipment/money` в нарисованном кадре нет, клик по полке
-/// нечем попасть, кошелёк не растёт.
+/// Полка окна банкомата РИСУЕТ деньги и отдаёт их КЛИКОМ по полке — вход, которым игрок уносит содержимое. Состояние (`storebox` = `money(1000)`, ожидание `box` харнесса) было зелёным, а окно у владельца ПУСТОЕ: [`crate::logic::slots::footprint`] отвечал `None` для `Carried::Money`, [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow, ни иконки, ни клика не существовало. У оригинала вид предмета (`SEItemView`, `sub_4834C0`) занимает свою ячейку всегда: нет картинки — рисуется `wrong_image.tga` [аннотация 0x4834C0], полка предметов не теряет. Краснел: иконки `equipment/money` в кадре нет, клик по полке нечем попасть, кошелёк не растёт.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
@@ -1059,8 +982,7 @@ fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
     assert!(scene.debug_click_object("bmachine"));
     assert_eq!(scene.current_screen(), Some("InventoryScreen"));
 
-    // ВИДИМЫЙ слой: иконка денег в кадре окна. `box money(1000)` здесь зелёный и до правки --
-    // он мерит состояние, а не картинку (урок этого дефекта).
+    // ВИДИМЫЙ слой: иконка денег в кадре окна. `box money(1000)` зелёный и без правки — он мерит состояние, а не картинку.
     let keys = scene.debug_interface_picture_keys();
     assert!(
         keys.iter().any(|key| key.contains("equipment/money")),
@@ -1086,8 +1008,7 @@ fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
         ground.items[0].icon
     );
 
-    // КЛИК по полке -- «клик взял»: деньги зачисляются в кошелёк отряда (sub_52C360),
-    // на курсор не ходят.
+    // КЛИК по полке — «клик взял»: деньги зачисляются в кошелёк отряда (`sub_52C360`), на курсор не ходят.
     let [left, top, right, bottom] = ground.items[0].rect;
     scene.click_inventory_slot((left + right) / 2, (top + bottom) / 2);
     assert!(
@@ -1106,12 +1027,7 @@ fn the_atm_shelf_draws_its_money_and_a_click_pays_it_into_the_purse() {
     );
 }
 
-/// **КРАСНЫЙ до правки: клик по ДЕНЬГАМ на полке пола листа персонажа
-/// зачисляет их в кошелёк отряда.** Сценарий владельца (скрин 2026-09-08): хакер
-/// стоит на трупе, нижняя полка листа показывает вещи и деньги жертвы, клик по
-/// деньгам «ничего не делает» — ветка пола [`Self::take_from_ground`] вешала
-/// деньги на курсор, а деньги (kind 64) не ходят на курсоре нигде: полка ящика
-/// и полка трупа платят в кошелёк (`sub_52C360`) — пол замыкает тройку.
+/// Клик по ДЕНЬГАМ на полке пола листа персонажа зачисляет их в кошелёк отряда. Сценарий владельца: хакер стоит на трупе, нижняя полка листа показывает вещи и деньги жертвы, клик по деньгам «ничего не делает» — ветка пола [`Self::take_from_ground`] вешала деньги на курсор, а деньги (kind 64) не ходят на курсоре нигде: полки ящика и трупа платят в кошелёк (`sub_52C360`), пол замыкает тройку.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_click_on_plain_ground_shelf_money_pays_into_the_purse() {
@@ -1125,7 +1041,7 @@ fn a_click_on_plain_ground_shelf_money_pays_into_the_purse() {
     assert!(scene.debug_teleport_body(hacker, victim_hex));
     scene.debug_select(hacker);
     scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
-    // Кадр интерфейса: таблица слотов грузится лениво (то же делает рендер).
+    // Кадр интерфейса: таблица слотов грузится лениво (так делает и рендер).
     let _ = scene.debug_interface_picture_keys();
     let layout = scene
         .inventory_layout()

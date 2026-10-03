@@ -2,10 +2,7 @@
 
 use super::*;
 
-/// (сток ВЗ): basis больше `u16::MAX` вершин проектируется. Стоковая pd_5floor
-/// несёт 74272 вершины (probe `2026-09-22-mllev-10-vs-11.py`), прежний u16-гвард
-/// (`BasisTooManyVertices`) отвергал карту ЦЕЛИКОМ; теперь индексы кусков — u32,
-/// и таблица из 70000 вершин с гранью, ссылающейся за 65535, читается как раньше.
+/// (сток ВЗ) basis больше `u16::MAX` вершин проектируется: стоковая pd_5floor несёт 74272 вершины, прежний u16-гвард (`BasisTooManyVertices`) отвергал карту ЦЕЛИКОМ; индексы кусков теперь u32, и таблица из 70000 вершин с гранью, ссылающейся за 65535, читается как раньше.
 #[test]
 fn basis_projection_accepts_more_vertices_than_u16_addresses() {
     let vertex_count = 70_000usize;
@@ -19,8 +16,7 @@ fn basis_projection_accepts_more_vertices_than_u16_addresses() {
     let basis = BasisGeometry {
         version: (0, 0),
         names: vec!["some_material".into()],
-        // Грань ссылается на ПОСЛЕДНЮЮ вершину — индекс 69999 не адресуется u16,
-        // так что тривиальный треугольник из первых трёх вершин гвард бы не поймал.
+        // Грань ссылается на ПОСЛЕДНЮЮ вершину — индекс 69999 не адресуется u16, тривиальный треугольник из первых трёх гвард бы не поймал.
         faces: vec![BasisFace {
             indices: [0, 1, (vertex_count - 1) as u32],
             flags: 1,
@@ -98,8 +94,7 @@ fn empty_shader_assembles_missing_material_as_checkerboard_with_diagnostic() {
     );
 }
 
-/// A 1x1 atlas standing in for the level's baked lightmap. Its single texel is deliberately
-/// dark, which is what makes the divergence measurable rather than cosmetic.
+/// Атлас 1x1 вместо запечённого лайтмапа уровня; единственный тексель тёмный — расхождение измеримо, а не косметично.
 fn dark_atlas() -> DecodedTexture {
     DecodedTexture {
         width: 1,
@@ -126,18 +121,9 @@ fn triangle_piece(material: &str, lightmap_uv: Vec<Point2>) -> RenderPiece {
     }
 }
 
-/// Recon (`recon/annotations/kdgame.jsonl` @ `0x4B3900`): the original has THREE stage-draw
-/// drivers and they are not equivalent. Level geometry (`general/basis`) reaches
-/// `sub_4B4020`, which draws every stage including type 3 (`$lightmap`). Meshes reach
-/// `sub_4B3900`/`sub_4B40D0`, and both SKIP a type-3 stage outright and set the material's
-/// `+1836` to `-1`, which also disables the folded base+lightmap pair in `sub_4B36B0`. So no
-/// placed object ever receives the atlas, however its material is written.
-///
-/// This port cannot express that as a draw-path split, but it does not need to: the same
-/// distinction is already in the data. `general/basis` is the only container that carries a
-/// second UV set, so an empty `lightmap_uv` IS "the original would have drawn this through the
-/// mesh driver". Before the fix, such a piece kept `lightmapped: true` and multiplied the whole
-/// surface by the single texel its zeroed `lm_uv` addresses.
+/// Recon (`recon/annotations/kdgame.jsonl` @ `0x4B3900`): у оригинала ТРИ драйвера отрисовки стадий, и они не эквивалентны. Геометрия уровня (`general/basis`) идёт в `sub_4B4020`, рисующий каждую стадию включая тип 3 (`$lightmap`).
+/// Меши идут в `sub_4B3900`/`sub_4B40D0`: оба ПРОПУСКАЮТ стадию типа 3 и ставят `+1836` материала в `-1`, что отключает и свёрнутую пару base+lightmap в `sub_4B36B0` — ни один размещённый объект атласа не получает, как бы ни был записан материал.
+/// Порт разделение путей не выражает, но не нуждается: различие уже в данных — `general/basis` единственный контейнер со вторым набором UV, пустой `lightmap_uv` = «оригинал рисовал бы это драйвером мешей». Раньше такой кусок оставался `lightmapped: true` и умножал поверхность на единственный тексель, куда указывает нулевой `lm_uv`.
 #[test]
 fn a_placed_mesh_never_receives_the_folded_lightmap() {
     let assets = Assets::new(std::env::temp_dir().join("kdr-placed-mesh-lightmap"));
@@ -162,9 +148,7 @@ fn a_placed_mesh_never_receives_the_folded_lightmap() {
     );
 }
 
-/// The same rule for the general multipass path: the `$lightmap` stage is dropped, not kept as
-/// a stage that samples the atlas at (0,0). `PosterPic_2Shad` (h_house's "NPD POLICE"
-/// billboard) is exactly this shape and is the placement that made the divergence visible.
+/// То же правило для общего мультипасса: стадия `$lightmap` отбрасывается, а не остаётся стадией, сэмплирующей атлас в (0,0). `PosterPic_2Shad` (плакат «NPD POLICE» h_house) — как раз эта форма и сделал расхождение видимым.
 #[test]
 fn a_placed_mesh_drops_the_lightmap_stage_of_a_multipass_material() {
     let assets = Assets::new(std::env::temp_dir().join("kdr-placed-mesh-multipass"));
@@ -200,9 +184,7 @@ fn a_placed_mesh_drops_the_lightmap_stage_of_a_multipass_material() {
     assert_eq!(sources.len(), 2, "the other two stages still draw");
 }
 
-/// The other half of the same rule, and the reason this is not simply "stop applying the
-/// atlas": `general/basis` geometry DOES carry a second UV set and DOES take the lightmap,
-/// through `sub_4B4020`. A regression here would flatten every wall and floor in the game.
+/// Обратная половина правила — почему это не просто «перестать применять атлас»: геометрия `general/basis` ИМЕЕТ второй набор UV и берёт лайтмап через `sub_4B4020`; регресс здесь сплющил бы каждую стену и пол в игре.
 #[test]
 fn basis_geometry_with_a_second_uv_set_still_takes_the_lightmap() {
     let assets = Assets::new(std::env::temp_dir().join("kdr-basis-lightmap"));
@@ -237,13 +219,8 @@ fn basis_geometry_with_a_second_uv_set_still_takes_the_lightmap() {
 
 #[test]
 fn a_single_stage_clampmap_material_gets_clamp_addressing_through_the_legacy_path() {
-    // Review finding: every shipped skybox face is exactly this shape -- one stage, `clampmap`,
-    // no `$lightmap` stage -- so `stage_list().folds_to_lightmap_pair()` is `false` (that
-    // predicate only ever runs on a two-stage sequence) AND `stages.len() <= 1`, which routes
-    // it through `PiecePlan::Legacy`/`prepare_draw`. Before the fix, `MaterialState` had no
-    // `clamp` field at all and `prepare_draw` hard-coded `clamp: false`, so this always came
-    // out `false` regardless of the `clampmap` directive -- REPEAT addressing for what should
-    // be clamp-to-edge.
+    // Каждая поставочная грань неба — одна стадия `clampmap` без `$lightmap`: `stage_list().folds_to_lightmap_pair()` = `false` (предикат только на двухстадийной последовательности) И `stages.len() <= 1`, значит идёт через `PiecePlan::Legacy`/`prepare_draw`.
+    // Раньше у `MaterialState` вообще не было поля `clamp`, `prepare_draw` зашивал `clamp: false`, и результат был `false` независимо от `clampmap` — REPEAT вместо clamp-to-edge.
     let assets = Assets::new(std::env::temp_dir().join("kdr-clampmap-legacy-path"));
     let shader = ShaderFile::parse("env/wall {\n {\n  clampmap textures/sky.tga\n }\n}\n")
         .expect("fixture shader parses");
@@ -271,19 +248,14 @@ fn a_single_stage_clampmap_material_gets_clamp_addressing_through_the_legacy_pat
     .expect("single-stage clampmap material still assembles");
 
     assert_eq!(assembly.prepared.draws.len(), 1);
-    // `folds_lightmap: true` confirms this draw took the legacy path (not the general
-    // multipass path), which is exactly the routing this finding is about.
+    // `folds_lightmap: true` подтверждает, что этот draw прошёл legacy-путь, а не общий мультипасс — именно эту маршрутизацию проверяет находка.
     assert!(assembly.prepared.draws[0].folds_lightmap);
     assert!(assembly.prepared.draws[0].stages[0].clamp);
 }
 
 #[test]
 fn load_skybox_records_a_diagnostic_when_the_level_has_no_levels_txt_row() {
-    // Review finding: `environment_shader_name`'s `None` (this function's own doc comment
-    // lists it as one of four TOLERATED reasons there is no skybox) used to be propagated with
-    // a bare `?`, recording nothing -- contradicting this function's own doc comment, which
-    // promises every tolerated reason is recorded in `diagnostics`. Concretely this is
-    // `suburbia_night`, the one shipped map with no `levels.txt` row at all.
+    // `None` от `environment_shader_name` (одна из четырёх ТЕРПИМЫХ причин отсутствия неба) пробрасывался голым `?` без записи, противореча доку функции («каждая терпимая причина записана в `diagnostics`»). Это `suburbia_night` — единственная поставочная карта без строки `levels.txt`.
     let base = std::env::temp_dir().join("kdr-skybox-no-levels-txt-row");
     let scripts_dir = base.join("Scripts");
     std::fs::create_dir_all(&scripts_dir).expect("create fixture scripts dir");
@@ -311,8 +283,7 @@ fn load_skybox_records_a_diagnostic_when_the_level_has_no_levels_txt_row() {
     );
 }
 
-/// The particle rows of the shipped `3DEffects.txt`, verbatim apart from the CP1251
-/// description column (replaced by an ASCII placeholder — this port never reads it).
+/// Строки частиц поставочной `3DEffects.txt` дословно, кроме колонки описания (cp1251, заменена ASCII-заглушкой — порт её не читает).
 const PARTICLE_TABLE: &str = "small_flame\tdescription\t1\n\
 \t\t\tFireEffect\tfire\t\t0\tVelXY=0.5\tVelZ=2.0\tSizeBegin=0.05\tSizeRnd=0.05\tSizeRange=0.04\tLifeTime=1.8\tTurnsNum=-1\tReduceTime=3.0\n\
 heavy_smoke_1\tdescription\t1\n\
@@ -322,15 +293,11 @@ firefly\tdescription\t1\n\
 broken_flame\tdescription\t1\n\
 \t\t\tFireEffect\tfire\t\t0\tVelXY=0.5\tVelZ=2.0\n";
 
-/// Two of the five shipped particle materials, spelled as `Shaders.sys/effects.shader` spells
-/// them: they differ in blend AND in alpha test, which is exactly what a single shared
-/// material (the halo model) would lose.
+/// Два из пяти поставочных материалов частиц, как их пишет `Shaders.sys/effects.shader`: различаются бленд И альфа-тестом — единый материал (модель ореола) потерял бы это.
 const PARTICLE_SHADER: &str = "fire\n{\n{\nblendfunc src_alpha one\nclampmap textures.sys/fire.tga\nrgbGen vertex\n}\n}\n\
 smoke\n{\n{\nblendfunc blend\nclampmap textures.sys/smoke.tga\nalphafunc gt0\nalphaGen vertex\n}\n}\n";
 
-/// `box_origin` is the record matrix's translation, i.e. the corner of the editor's unit box.
-/// The effect itself lands at `box_origin + (0.5, 0.5, 0.5)` — the box's centre, which is what
-/// `sub_4385F0` computes (see `EffectPlacement::position`).
+/// `box_origin` — трансляция матрицы записи, угол единичного бокса редактора; эффект ложится в `box_origin + (0.5, 0.5, 0.5)` — центр бокса, что считает `sub_4385F0` (`EffectPlacement::position`).
 fn effect_placement(system: &str, box_origin: [f32; 3]) -> EffectPlacement {
     let mut world = identity();
     world.0[12] = box_origin[0];
@@ -362,8 +329,7 @@ fn document_placing(placements: Vec<EffectPlacement>) -> LevelDocument {
     }
 }
 
-/// A 1x1 opaque white uncompressed 32-bit TGA — the smallest thing `Assets::texture_rgba` will
-/// decode, so a fixture can exercise material resolution without shipping a real sprite.
+/// Непрозрачный белый 1x1 несжатый 32-битный TGA — мельчайшее, что декодирует `Assets::texture_rgba`: стенд проверяет разрешение материала без настоящего спрайта.
 fn one_pixel_tga() -> Vec<u8> {
     let mut bytes = vec![0u8; 18];
     bytes[2] = 2;
@@ -375,8 +341,7 @@ fn one_pixel_tga() -> Vec<u8> {
     bytes
 }
 
-/// Lays out a game directory holding just the effect table, the effect shader and its two
-/// sprite textures, in the overlay directories `Assets` indexes.
+/// Каталог игры с одной таблицей эффектов, эффектным шейдером и двумя спрайтами в оверлеях, которые индексирует `Assets`.
 fn particle_fixture_assets(name: &str) -> Assets {
     let base = std::env::temp_dir().join(name);
     let scripts = base.join("Scripts/Effects");
@@ -393,9 +358,7 @@ fn particle_fixture_assets(name: &str) -> Assets {
     Assets::new(base)
 }
 
-/// The whole wiring in one pass: a placement resolves to a system, the system sits at the
-/// placement's world position, and its material carries that material's OWN blend and alpha
-/// test rather than one shared setting.
+/// Вся проводка за один проход: размещение разрешается в систему, система стоит в мировой позиции размещения, материал несёт СВОЙ бленд и альфа-тест, а не один общий.
 #[test]
 fn placed_particle_systems_reach_the_loader_with_their_own_material() {
     let assets = particle_fixture_assets("kdr-particles-fixture");
@@ -413,9 +376,7 @@ fn placed_particle_systems_reach_the_loader_with_their_own_material() {
         .map(|placed| placed.system_name.as_str())
         .collect();
     assert_eq!(names, ["small_flame", "heavy_smoke_1"]);
-    // Fire has no acceleration and its particles are all born at the effect's origin, so at the
-    // level clock's own zero every sprite of it sits exactly on the placement -- which is the
-    // CENTRE of the record's unit box, i.e. its translation plus (0.5, 0.5, 0.5).
+    // У огня нет ускорения, все частицы рождаются в начале эффекта, на нуле часов уровня каждый спрайт на размещении — ЦЕНТРЕ единичного бокса записи (трансляция + (0.5, 0.5, 0.5)).
     for sprite in effects.particles[0].system.sprites(0.0) {
         assert_eq!(sprite.position, [1.5, 2.5, 3.5]);
     }
@@ -445,9 +406,7 @@ fn placed_particle_systems_reach_the_loader_with_their_own_material() {
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 
-/// Two placements of the SAME system must not run in lockstep, and the same placement must
-/// produce the same particles twice — the seed is the placement's index, deliberately, so a
-/// capture is reproducible.
+/// Два размещения ОДНОЙ системы не идут в ногу, а одно размещение даёт те же частицы дважды: зерно — индекс размещения намеренно (съёмка воспроизводима).
 #[test]
 fn two_placements_of_one_system_are_seeded_apart_but_each_is_reproducible() {
     let assets = particle_fixture_assets("kdr-particles-seed");
@@ -459,7 +418,7 @@ fn two_placements_of_one_system_are_seeded_apart_but_each_is_reproducible() {
 
     let effects = load_effects(&assets, &document, 1.0, &mut diagnostics);
     assert_eq!(effects.particles.len(), 2);
-    // Same origin, same parameters, same clock: any difference is the seed alone.
+    // Тот же исток, параметры и часы: любая разница — одно зерно.
     assert_ne!(
         effects.particles[0].system.sprites(0.5),
         effects.particles[1].system.sprites(0.5)
@@ -470,8 +429,7 @@ fn two_placements_of_one_system_are_seeded_apart_but_each_is_reproducible() {
     assert_eq!(effects.particles[1].system, again.particles[1].system);
 }
 
-/// `system.video.effectsquality` is the one knob every system's count scales by, so it has to
-/// reach the constructor from the level loader rather than being defaulted here.
+/// `system.video.effectsquality` — единственная ручка масштаба счёта всех систем, должна доходить до конструктора из загрузчика уровня, а не задаваться здесь по умолчанию.
 #[test]
 fn the_effects_quality_setting_reaches_the_placed_systems() {
     let assets = particle_fixture_assets("kdr-particles-density");
@@ -484,8 +442,7 @@ fn the_effects_quality_setting_reaches_the_placed_systems() {
     assert_eq!(half.particles[0].system.particle_count(), 35);
 }
 
-/// A row of a modelled class whose parameters do not parse is broken DATA, and is reported as
-/// such instead of being dropped silently or counted as "not implemented".
+/// Строка моделируемого класса с неразбираемыми параметрами — сломанные ДАННЫЕ: сообщается, а не отбрасывается молча и не считается «не реализовано».
 #[test]
 fn a_particle_row_missing_parameters_is_reported_rather_than_dropped_silently() {
     let assets = particle_fixture_assets("kdr-particles-broken-row");
@@ -503,9 +460,7 @@ fn a_particle_row_missing_parameters_is_reported_rather_than_dropped_silently() 
     );
 }
 
-/// The gap report is what tells us how much of the corpus still does not reach the screen. A
-/// system this loader now builds must leave it; `light(...)` — which feeds character blob
-/// shadows, not sprites — must stay in it.
+/// Отчёт о пробелах говорит, сколько корпуса ещё не доходит до экрана: построенная загрузчиком система обязана из него уйти, а `light(...)` (кормит блоб-тени персонажей, не спрайты) — остаться.
 #[test]
 fn implemented_systems_leave_the_not_drawn_report_and_lights_stay_in_it() {
     let assets = particle_fixture_assets("kdr-particles-report");
@@ -536,8 +491,7 @@ fn implemented_systems_leave_the_not_drawn_report_and_lights_stay_in_it() {
     );
 }
 
-/// Filtering by system NAME is only correct because a name resolves the same way everywhere;
-/// this pins the rule the report depends on.
+/// Фильтрация по ИМЕНИ системы верна лишь потому, что имя разрешается одинаково везде; закрепляет правило, от которого зависит отчёт.
 #[test]
 fn undrawn_systems_drop_only_the_names_that_were_actually_built() {
     let table = EffectTable::parse(PARTICLE_TABLE);
@@ -566,7 +520,7 @@ fn undrawn_systems_drop_only_the_names_that_were_actually_built() {
     );
 }
 
-/// A level that places effects but ships no effect table must load anyway, saying so.
+/// Уровень, ставящий эффекты без таблицы эффектов, всё равно грузится и говорит об этом.
 #[test]
 fn a_missing_effect_table_is_reported_and_leaves_the_level_loadable() {
     let assets = Assets::new(std::env::temp_dir().join("kdr-particles-no-table"));
@@ -585,11 +539,7 @@ fn a_missing_effect_table_is_reported_and_leaves_the_level_loadable() {
     );
 }
 
-/// `R8`, новая игра: реестр, оставленный ПРЕДЫДУЩЕЙ партией, стирается целиком —
-/// `sub_50E530(0)` при пустом списке точек входа. Держатель после `drop` предыдущей сцены
-/// отдаёт новой загрузке именно его.
-///
-/// Слоты, в которых села партия этой загрузки.
+/// Новая игра: реестр, оставленный ПРЕДЫДУЩЕЙ партией, стирается целиком — `sub_50E530(0)` при пустом списке точек входа; держатель после `drop` предыдущей сцены отдаёт новой загрузке именно его. Слоты, в которых села партия этой загрузки.
 fn squad_slots(scene: &GameScene) -> Vec<Option<usize>> {
     scene
         .squad()
@@ -599,8 +549,7 @@ fn squad_slots(scene: &GameScene) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// ⛔ **Мутация:** убрать стёрку новой игры из [`level_enter_sweep`] — прежняя партия
-/// останется в реестре: счётчик вырастет, а отряд новой игры сядет ПОСЛЕ неё, в чужие слоты.
+/// ⛔ Мутация: убрать стёрку новой игры из [`level_enter_sweep`] — прежняя партия останется в реестре, счётчик вырастет, отряд новой игры сядет ПОСЛЕ неё, в чужие слоты.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_new_game_starts_from_a_wiped_registry() {
@@ -608,7 +557,7 @@ fn a_new_game_starts_from_a_wiped_registry() {
     let occupied_before = first.entities().occupied();
     let slots_before = squad_slots(&first);
     drop(first);
-    // Держатель теперь несёт реестр первой партии ([`super::entities::absorb`]).
+    // Держатель несёт реестр первой партии ([`super::entities::absorb`]).
     let second = real_level("h_house");
     assert_eq!(
         second.entities().occupied(),
@@ -623,14 +572,7 @@ fn a_new_game_starts_from_a_wiped_registry() {
     );
 }
 
-/// Сетка из клеток, выложенных в один ряд с шагом 10 по `X`, по одному свойству на клетку:
-/// `cells[i]` — пара «имя зоны расстановки, маска меток точки входа». Пустое имя — клетка вне
-/// всяких зон, `0` — клетка вне всяких точек входа.
-///
-/// Существует ради трёх проверок приезда ниже: у всех трёх сетка отличалась только этой парой
-/// на клетку, а выложены они были тремя копиями одного кода на ~130 строк. Никаких флагов у
-/// помощника нет намеренно — как только понадобится четвёртый режим, честнее написать сетку
-/// руками, чем наращивать здесь ветки.
+/// Сетка из клеток в один ряд с шагом 10 по `X`, по одному свойству на клетку: `cells[i]` — пара «имя зоны расстановки, маска меток точки входа»; пустое имя — вне зон, `0` — вне точек входа. Нужна трём проверкам приезда ниже (раньше — три копии кода на ~130 строк). Флагов нет намеренно: для четвёртого режима честнее писать сетку руками.
 fn straight_grid_of(level: &str, cells: &[(&str, u32)]) -> Grid {
     Grid {
         level: level.to_owned(),
@@ -655,8 +597,7 @@ fn straight_grid_of(level: &str, cells: &[(&str, u32)]) -> Grid {
     }
 }
 
-/// Приезд отряда из ОДНОГО бойца на точку входа `point` — без камеры и без генератора прежней
-/// карты, то есть ровно то, что нужно проверке, а не полноценный переход.
+/// Приезд отряда из ОДНОГО бойца на точку входа `point` — без камеры и генератора прежней карты, ровно то, что нужно проверке, а не полный переход.
 fn arriving_single_member(point: u8) -> Incoming {
     Incoming {
         squad: Squad {
@@ -666,8 +607,7 @@ fn arriving_single_member(point: u8) -> Incoming {
                 items: Vec::new(),
                 gait: movepoints::Gait::Walk,
                 stance: movepoints::Stance::SimpleStand,
-                // Номер тела приехавшему раздаёт посадка той карты, на которую он едет
-                // (`seat_bodies`), — здесь его знать неоткуда.
+                // Номер приехавшему раздаёт посадка той карты (`seat_bodies`) — здесь его знать неоткуда.
                 body: None,
             }],
         },
@@ -680,47 +620,12 @@ fn arriving_single_member(point: u8) -> Incoming {
     }
 }
 
-/// Forces the exact scenario the shipped corpus never happens to exercise (measured directly,
-/// `tests/logic_squad.rs`'s `a_landing_squad_never_shares_a_hex_with_the_destinations_own_...`
-/// doc comment: zero organic collisions across all 87 real transitions): an arriving squad's
-/// crossing hex is ALSO the one hex `h_house.txt`'s own ordinary `bartolomiu` entry (phase
-/// `0.1.2.3`, zone `bartolomiu`, quantity 1, real shipped data -- not invented) claims. Uses
-/// `h_house`'s REAL spawn table (`level_name = "h_house"`, so that row loads from disk exactly
-/// as shipped) against a HAND-BUILT two-hex [`Grid`] whose hex 0 carries
-/// `region_name = "bartolomiu"` (so the spawn pass claims it) AND `joint = 0x1` (so it is ALSO
-/// crossing point 1's first hex), with hex 1 as the crossing patch's only other member. This
-/// directly tests `load_population`'s own private wiring -- the squad landing and the spawn
-/// pass sharing ONE `Occupancy`, the squad drawing from it first -- which no end-to-end test
-/// using only real shipped grids can reach, since none of them happen to put an ordinary body
-/// on a real crossing hex.
-///
-/// The zone used to be `loris1`, whose row has an EMPTY phase cell: that row is `spawnz`'s
-/// alone and a level load never places it (`load_population`'s own doc), so at phase 0 hex 0
-/// stayed free and there was nothing for the squad to collide with.
-///
-/// **U4 перевернул НАПРАВЛЕНИЕ вытеснения, не саму проверку.** Раньше здесь стояло
-/// «`bartolomiu` берёт клетку 0, боец вытеснен на клетку 1». Оригинал делает наоборот
-/// (`[ДИЗ]` `sub_54DD60`: событие пересадки отряда уходит на шину по `0x54E267`, расстановка
-/// зовётся только по `0x54E294` — разбор в доке [`load_population`]), поэтому клетку 0 может
-/// взять приехавший боец. У `bartolomiu` эта клетка — ЕДИНСТВЕННАЯ в его зоне на этой
-/// выдуманной сетке, так что вытесняться ему некуда и он не встаёт вовсе.
-///
-/// **U5 сделал клетку бойца ЖРЕБИЕМ** (`[ДИЗ 0x51096F]`: обработчик пересадки зовёт тот же
-/// слот 8, что и обычная расстановка), поэтому «боец всегда на клетке 0» больше не верно:
-/// участок точки входа тут из двух клеток, и жребий даёт то одну, то другую. Проверка гоняет
-/// набор зёрен и разбирает ОБА исхода:
-///
-/// | клетка бойца | что обязано быть с `bartolomiu` |
-/// |---|---|
-/// | 0 | зона занята целиком — тело не встаёт ВООБЩЕ, в списке ровно один боец |
-/// | 1 | клетка 0 свободна — тело встаёт на неё, в списке двое |
-///
-/// И оба исхода обязаны РЕАЛЬНО встретиться: иначе проверка молча выродилась бы в одну ветку.
-///
-/// **Что эта проверка сторожит ЕДИНОЛИЧНО** — верхнюю строку таблицы: обычное тело, чья зона
-/// целиком занята отрядом, не садится ВООБЩЕ, а не садится куда-нибудь ещё. Общий запрет «два
-/// тела не на одной клетке» с 2026-08-22 сильнее сторожит соседка
-/// [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`].
+/// Принудительный сценарий, которого поставочный корпус не даёт (замер: ноль органических столкновений на всех 87 переходах, `tests/logic_squad.rs`): клетка перехода приехавшего отряда — ЕДИНСТВЕННАЯ клетка обычного `bartolomiu` из `h_house.txt` (фаза `0.1.2.3`, зона `bartolomiu`, quantity 1, поставочные данные).
+/// РЕАЛЬНАЯ спавн-таблица `h_house` против ВЫДУМАННОЙ сетки из двух гексов: гекс 0 несёт `region_name = "bartolomiu"` и `joint = 0x1` (первый гекс точки перехода 1), гекс 1 — единственный другой член участка. Проверяет приватную проводку `load_population`: посадка отряда и проход расстановки делят ОДНУ `Occupancy`, отряд берёт из неё первым.
+/// Зона была `loris1` с ПУСТОЙ фазой: такая строка принадлежит одному `spawnz` и загрузка её не ставит ([`load_population`]), гекс 0 оставался свободным.
+/// `U4`/`U5`: направление вытеснения как у оригинала (`[ДИЗ]` `sub_54DD60`: событие пересадки на шину по `0x54E267`, расстановка по `0x54E294`) — клетку 0 может взять приехавший боец, у `bartolomiu` она единственная в зоне, ему некуда и он не встаёт вовсе; клетка бойца — ЖРЕБИЙ (`[ДИЗ 0x51096F]`: обработчик пересадки зовёт тот же слот 8, что расстановка).
+/// Проверка гоняет набор зёрен и разбирает ОБА исхода: клетка бойца 0 — зона занята целиком, тело не встаёт, в списке один боец; клетка 1 — клетка 0 свободна, тело на ней, в списке двое. Оба исхода обязаны реально встретиться, иначе проверка выродилась бы в одну ветку.
+/// Единолично сторожит верхнюю строку: обычное тело, чья зона целиком занята отрядом, не садится ВООБЩЕ; общий запрет «два тела не на одной клетке» сильнее сторожит [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex() {
@@ -761,11 +666,10 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
             None,
             &mut rng,
             &mut diagnostics,
-            // `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
-            // им ничего не даёт, пустой достаточно.
+            // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт, пустого достаточно.
             &registry::Registry::new(),
             &mut crate::logic::kills::Kills::new(),
-            // U7: у тестовых сборок полосы нет — счёт 0, приёмник no-op.
+            // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
             0,
             &mut ignore_load_progress,
         );
@@ -825,60 +729,19 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
     );
 }
 
-/// **U4: приехавший отряд садится ПЕРВЫМ, расстановка населения — вокруг него.**
-///
-/// `[ДИЗ]` `sub_54DD60`, проход расстановки уровня:
-///
+/// `U4`: приехавший отряд садится ПЕРВЫМ, расстановка населения — вокруг него. `[ДИЗ]` `sub_54DD60`, проход расстановки уровня:
 /// ```asm
 /// 0x0054e267  push 1                       ; событие 1 — UsualLevelEnter, пересадка отряда
 /// 0x0054e274  call 0x50f660                ; разослать по шине
 /// 0x0054e294  call 0x549bc0                ; и ТОЛЬКО ТЕПЕРЬ расстановка населения
 /// ```
-///
-/// Событие 1 уходит на шину РАНЬШЕ, чем зовётся `sub_549BC0`. Адреса выше — от `sub_54DD60`;
-/// про сам обработчик события 1 говорит его собственный адрес:
-///
-/// `[ДИЗ 0x5107C0…0x510A1E]` обработчик события 1 (`UsualLevelEnter`, слот 1): ни одного
-/// создания сущности — бойцов высаживают из техники, удаляют роботов и чужих, каждому
-/// оставшемуся выбирают клетку и угол и ставят на сетку. Разбор —
-/// `docs/audit/recon-level-load-tree.md`, строка `0x5107C0`.
-///
-/// `[ВЫВ]` ⇒ клетки точки входа достаются отряду до того, как население вообще начинает
-/// выбирать себе места.
-///
-/// **Что здесь наблюдаемо.** Сетка собрана так, что зона расстановки и участок точки входа
-/// ПЕРЕСЕКАЮТСЯ ровно в одной клетке:
-///
-/// | клетка | зона `bartolomiu` | точка входа 1 |
-/// |---|---|---|
-/// | 0 | да | **да — и это ВСЯ точка входа** |
-/// | 1 | нет | нет (запасная сетки) |
-/// | 2 | да | нет (запасная зоны) |
-///
-/// Отряд из одного бойца. При новом порядке он берёт клетку 0 ВСЕГДА, а `bartolomiu`
-/// вытесняется на клетку 2. При старом порядке `bartolomiu` тянет жребий из {0, 2}
-/// ([`crate::logic::spawn_runtime`]'s `draw_free_hex`) и на части зёрен занимает клетку 0
-/// первым, после чего боец уходит на запасной путь [`crate::logic::squad::land`] и садится на
-/// клетку 1. Поэтому проверка гоняет НЕСКОЛЬКО зёрен: на одном зерне разница между порядками
-/// может не проявиться.
-///
-/// **Почему участок точки входа тут ровно из ОДНОЙ клетки.** С `U5` клетку бойцу выбирает
-/// жребий (`[ДИЗ 0x51096F]`), и на участке из двух клеток «боец на клетке 0» перестало быть
-/// наблюдаемым — он мог бы уйти на вторую клетку сам, без всякого вытеснения. На участке из
-/// одной клетки жребий не бросается вовсе (`Lehmer::next_below(1)` возвращает `0`, не трогая
-/// поток), и утверждение снова однозначно: **боец не на клетке 0 ⇒ её кто-то занял раньше
-/// него**.
-///
-/// Строка `bartolomiu` (фаза `0.1.2.3`, зона `bartolomiu`, количество 1) — настоящая, из
-/// шипнутого `Scripts/Spawn/h_house.txt`; выдумана здесь только сетка, ровно как у соседа
-/// [`an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex`],
-/// потому что ни один шипнутый уровень не кладёт обычное тело на клетку точки входа.
-///
-/// **Почему проверка лежит здесь, а не в `crates/kdgame/tests/`.** Приезд собирается только
-/// через [`Incoming`] и [`GameScene::load_arriving`], а обе вещи закрыты внутри модуля.
-/// Открывать их наружу ради теста — правка чужой границы, поэтому все проверки приезда живут в
-/// этом тестовом модуле; следующая, `a_traders_stock_still_belongs_to_the_trader_when_a_squad_
-/// arrives`, здесь по той же причине.
+/// Событие 1 уходит на шину РАНЬШЕ, чем зовётся `sub_549BC0`. Адреса выше — от `sub_54DD60`; обработчик события 1 — `[ДИЗ 0x5107C0…0x510A1E]` (`UsualLevelEnter`, слот 1, `0x5107C0`): ни одного создания сущности — бойцов высаживают из техники, роботов и чужих удаляют, каждому оставшемуся выбирают клетку и угол и ставят на сетку.
+/// `[ВЫВ]` ⇒ клетки точки входа достаются отряду до того, как население выбирает места.
+/// Наблюдаемо: зона расстановки и участок точки входа ПЕРЕСЕКАЮТСЯ ровно в одной клетке — клетка 0: зона `bartolomiu` да, точка входа 1 да (ВСЯ точка входа); клетка 1: нет/нет (запасная сетки); клетка 2: зона да, точка нет (запасная зоны).
+/// Отряд из одного бойца. При новом порядке он ВСЕГДА берёт клетку 0, `bartolomiu` вытесняется на 2; при старом `bartolomiu` тянет жребий из {0, 2} ([`crate::logic::spawn_runtime`] `draw_free_hex`) и на части зёрен занимает 0 первым, боец уходит на запасной путь [`crate::logic::squad::land`] и садится на 1 — поэтому НЕСКОЛЬКО зёрен.
+/// Участок точки входа ровно из ОДНОЙ клетки: с `U5` клетку выбирает жребий (`[ДИЗ 0x51096F]`), и на двух клетках «боец на 0» перестало быть наблюдаемым; на одной жребий не бросается (`Lehmer::next_below(1)` = `0`, поток не тронут), и вывод однозначен: боец не на клетке 0 ⇒ её занял кто-то раньше него.
+/// Строка `bartolomiu` (фаза `0.1.2.3`, зона `bartolomiu`, количество 1) — настоящая из `Scripts/Spawn/h_house.txt`; выдумана сетка, как у [`an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex`]: ни один поставочный уровень не кладёт обычное тело на клетку точки входа.
+/// Проверка здесь, а не в `crates/kdgame/tests/`: приезд собирается только через закрытые [`Incoming`] и [`GameScene::load_arriving`]; открывать их ради теста — правка чужой границы (так же `a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
@@ -892,11 +755,9 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
     let grid = straight_grid_of(
         "h_house",
         &[
-            // Клетка 0: и зона расстановки, и ВЕСЬ участок точки входа — единственная спорная
-            // клетка сетки.
+            // Клетка 0: и зона расстановки, и ВЕСЬ участок точки входа — единственная спорная клетка сетки.
             ("bartolomiu", 0x1),
-            // Клетка 1: ни зона, ни участок. Запасной путь `squad::land` привёл бы бойца
-            // именно сюда, если бы клетку 0 у него отобрали (см. док).
+            // Клетка 1: ни зона, ни участок; запасной путь `squad::land` привёл бы бойца сюда, если бы клетку 0 у него отобрали.
             ("", 0),
             // Клетка 2: только зона — запасная для населения.
             ("bartolomiu", 0),
@@ -904,8 +765,7 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
     );
     let incoming = arriving_single_member(1);
 
-    // Восемь зёрен, а не одно: старый порядок расходится с новым только на тех, где жребий
-    // зоны выпадает на клетку 0 первым.
+    // Восемь зёрен, а не одно: старый порядок расходится с новым только там, где жребий зоны выпадает на клетку 0 первым.
     let seeds: [u32; 8] = [
         level_population_seed("h_house"),
         1,
@@ -930,11 +790,10 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
             None,
             &mut rng,
             &mut diagnostics,
-            // `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
-            // им ничего не даёт, пустой достаточно.
+            // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
             &registry::Registry::new(),
             &mut crate::logic::kills::Kills::new(),
-            // U7: у тестовых сборок полосы нет — счёт 0, приёмник no-op.
+            // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
             0,
             &mut ignore_load_progress,
         );
@@ -969,8 +828,7 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
                 placement.hex
             );
         }
-        // Порядок в итоговом списке: приехавшие тела существовали ДО прохода расстановки, и в
-        // списке идут первыми.
+        // Порядок в итоговом списке: приехавшие тела существовали ДО прохода расстановки и идут первыми.
         assert_eq!(
             assembly.placements[0].team,
             crate::logic::squad::PLAYER_TEAM,
@@ -979,31 +837,10 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
     }
 }
 
-/// **U4: товар торговца остаётся у ТОГО ЖЕ торговца, когда карту грузят с приездом отряда.**
-///
-/// Самое хрупкое место правки порядка. Накопитель [`PopulationAssembly::trader_stock`] — это
-/// отображение «НОМЕР тела в итоговом списке → товар», а приехавший отряд встаёт в начало
-/// списка (`[ДИЗ]` `sub_54DD60`: `0x54E267` против `0x54E294`, разбор в доке
-/// [`load_population`]) и сдвигает номера всего населения. Без пересчёта ключей товар уехал бы
-/// соседу по номеру — и ни одна существующая проверка этого бы не увидела: `logic_trade_screen`
-/// грузит карту БЕЗ приезда, а
-/// [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`] собирает приезд,
-/// но торговцев на его сетке нет вовсе.
-///
-/// `[ДАН]` строки настоящие, из шипнутого `Scripts/Spawn/china_town.txt`: `homeless`
-/// (секция `people`, фаза `0.1.2.3`, зона `homeless`, количество 1) и `doshi` (секция
-/// `traders`, фаза `0.1.2.3`, зона `doshi`, количество 1). Выдумана только сетка — ровно как у
-/// двух соседних проверок приезда, потому что на настоящей `china_town.grid` клетки зон и
-/// клетки точки входа не пересекаются и список тел не сжать до трёх.
-///
-/// **Почему проверка лежит здесь, а не в `crates/kdgame/tests/`** — по той же причине, что и
-/// обе соседние: приезд собирается через закрытые внутри модуля [`Incoming`] и
-/// [`GameScene::load_arriving`], а открывать их наружу ради теста — правка чужой границы.
-///
-/// Ожидаемый список: `[боец отряда, homeless, doshi]`. Порядок населения — тот, что дал `U3`
-/// (техника → люди → торговцы), так что торговец в списке ПОСЛЕДНИЙ, и его номер сдвигается
-/// приездом ровно на длину отряда. Мутация, которую проверка ловит: снять пересчёт ключей и
-/// оставить номера прохода расстановки — тогда ключ укажет на `homeless`.
+/// `U4`: товар торговца остаётся у ТОГО ЖЕ торговца, когда карту грузят с приездом отряда. Накопитель [`PopulationAssembly::trader_stock`] — «НОМЕР тела в итоговом списке → товар», приехавший отряд встаёт в начало списка (`[ДИЗ]` `sub_54DD60`: `0x54E267` против `0x54E294`, [`load_population`]) и сдвигает номера населения.
+/// Без пересчёта ключей товар уехал бы соседу по номеру, и ни одна другая проверка этого не видит: `logic_trade_screen` грузит БЕЗ приезда, [`the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody`] — приезд без торговцев.
+/// `[ДАН]` строки настоящие из `Scripts/Spawn/china_town.txt`: `homeless` (секция `people`, фаза `0.1.2.3`, зона `homeless`, 1) и `doshi` (`traders`, фаза `0.1.2.3`, зона `doshi`, 1); сетка выдумана — на настоящей `china_town.grid` клетки зон и точки входа не пересекаются.
+/// Проверка здесь по той же причине, что соседние. Ожидаемый список `[боец отряда, homeless, doshi]`: порядок населения `U3` (техника → люди → торговцы), торговец ПОСЛЕДНИЙ, его номер сдвигается на длину отряда. Мутация: снять пересчёт ключей — ключ указал бы на `homeless`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
@@ -1041,7 +878,7 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
         &mut diagnostics,
         &registry::Registry::new(),
         &mut crate::logic::kills::Kills::new(),
-        // U7: у тестовой сборки полосы нет — счёт 0, приёмник no-op.
+        // У тестовой сборки полосы нет — счёт 0, приёмник no-op.
         0,
         &mut ignore_load_progress,
     );
@@ -1061,8 +898,7 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
         "приехавший боец первым, за ним население в порядке `U3`: {diagnostics:?}"
     );
 
-    // Проверка не должна быть пустой: у `doshi` обязан быть настоящий товар из `traders.txt`,
-    // иначе утверждение ниже прошло бы на пустом накопителе.
+    // Проверка не пуста: у `doshi` обязан быть настоящий товар из `traders.txt`, иначе утверждение ниже прошло бы на пустом накопителе.
     assert_eq!(
         assembly.trader_stock.len(),
         1,
@@ -1079,8 +915,7 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
         "у `doshi` в `traders.txt` есть колонка с товаром — пустой товар сделал бы проверку \
              пустой"
     );
-    // `.get`, а не индексация: при плохом номере индексация упала бы по выходу за границу и
-    // съела подробное сообщение ниже.
+    // `.get`, а не индексация: при плохом номере индексация упала бы по границе и съела подробное сообщение ниже.
     let owner = assembly.placements.get(index).unwrap_or_else(|| {
         panic!(
             "ключ товара {index} вообще вне списка из {} тел -- приезд отряда сдвинул номера, \
@@ -1098,13 +933,8 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
     );
 }
 
-/// A `tech.txt` body never draws a prop -- but that is this port's decision, not something the
-/// data shape prevents: `PlacedCharacter` carries all seven equipment slots whatever section it
-/// came from. No shipped table arms a vehicle (measured: 0 of 194 tech bodies), so the only way
-/// to check the branch is to build such a body by hand, exactly as a mod could.
-///
-/// Mutation this catches: dropping the `ignored_vehicle_item_slots` diagnostic (back to
-/// silently ignoring the items), or having it report nothing.
+/// Тело `tech.txt` проп не рисует — решение порта, а не следствие данных: `PlacedCharacter` несёт все семь слотов независимо от секции. Поставочная таблица не вооружает машину (замер: 0 из 194 тел tech), ветку проверить можно, лишь собрав такое тело руками, как мог бы мод.
+/// Ловит мутацию: убрать диагностику `ignored_vehicle_item_slots` (молча игнорировать) или заставить её молчать.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
@@ -1119,8 +949,7 @@ fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
         .environment_shader_bytes(UNITS_SHADER_PATH)
         .expect("units.shader");
     let units_shader = ShaderFile::parse_bytes(&shader_bytes).expect("units.shader parses");
-    // A real shipped tech identity (`h_house` places two of these), handed the loadout a
-    // modded spawn row could give it.
+    // Настоящая поставочная личность tech (`h_house` ставит две), с набором, который могла бы дать модифицированная строка спавна.
     let placed = PlacedCharacter {
         person: "armored_vechicle".to_owned(),
         section: Section::Vehicles,
@@ -1167,9 +996,7 @@ fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
         characters[0].held_kind, None,
         "a tech body has no prop path at all, armed or not"
     );
-    // A vehicle's `Walk` cell is resolved and measured now. Before this it was
-    // deliberately left empty, and every drone of a live run reported "no measurable
-    // root-motion speed" and never moved.
+    // Ячейка `Walk` машины разрешается и замеряется: раньше пустая, и каждый дрон живого прогона докладывал «no measurable root-motion speed» и не двигался.
     assert!(
         !characters[0].walk_clip_pool.is_empty(),
         "the vehicle's own Walk cell must resolve: {diagnostics:?}"
@@ -1191,11 +1018,7 @@ fn an_armed_tech_body_still_draws_no_prop_but_says_so() {
     );
 }
 
-/// `sub_446FC0`/`sub_447200` stop consuming a clip cell after NINE clips have loaded
-/// (`while (… && v4 < 9)`, `v4` counting only non-null resource handles) --
-/// [`MAX_CLIPS_PER_CELL`]. No shipped cell is that wide (the widest is 8), so the only way to
-/// exercise the bound is to hand the resolver a cell that is: twelve references to one REAL
-/// shipped clip, which the per-clip cache makes twelve distinct pool entries, not one.
+/// `sub_446FC0`/`sub_447200` перестают брать клипы ячейки после ДЕВЯТИ загруженных (`while (… && v4 < 9)`, `v4` считает только ненулевые хэндлы) — [`MAX_CLIPS_PER_CELL`]. Поставочной ячейки такой ширины нет (максимум 8): граница проверяется ячейкой из двенадцати ссылок на один настоящий клип (кэш клипа даёт двенадцать записей пула, а не одну).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_clip_cell_stops_at_nine_loaded_clips() {
@@ -1231,15 +1054,8 @@ fn a_clip_cell_stops_at_nine_loaded_clips() {
     );
 }
 
-/// Вето, которое переносом позы гасить НЕЛЬЗЯ: `sub_514A70` («может ли это тело бежать»)
-/// молча заменяет бег шагом персонально бойцу, которому бежать не дают — и на десериализации
-/// тоже. Единственный законный способ погасить бег; если правка «поза переезжает» его обходит,
-/// вето превращается в ничто.
-///
-/// Тела в скафандре отряд в шипнутых данных не носит, поэтому случай строится руками — ровно
-/// как это делает соседний тест про занятый гекс: настоящая `h_house.txt`, ручная сетка из
-/// двух гексов, и отрядный боец, которому в слот `body` положен шипнутый скафандровый набор
-/// `armor_5` (`armor (mars_dril_m2)`, `suit = scuba` — `movepoints::SCUBA_SUIT`'s own doc).
+/// Вето, которое перенос позы гасить НЕЛЬЗЯ: `sub_514A70` («может ли тело бежать») молча заменяет бег шагом бойцу, которому бежать не дают, и на десериализации тоже — единственный законный способ погасить бег; если «поза переезжает» его обходит, вето ничто.
+/// Тел в скафандре поставочный отряд не носит, случай строится руками, как у соседнего теста про занятый гекс: настоящая `h_house.txt`, ручная сетка из двух гексов, отрядному бойцу в слот `body` положен поставочный скафандровый набор `armor_5` (`armor (mars_dril_m2)`, `suit = scuba`, `movepoints::SCUBA_SUIT`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
@@ -1275,7 +1091,7 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
         person: "player".to_owned(),
         label: "lbl".to_owned(),
         items,
-        // Приезжает БЕГУЩИМ — то самое, что вето обязано погасить.
+        // Приезжает БЕГУЩИМ — то, что вето обязано погасить.
         gait: movepoints::Gait::Run,
         stance: movepoints::Stance::SimpleStand,
         body: None,
@@ -1305,11 +1121,10 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
             None,
             &mut rng,
             &mut diagnostics,
-            // `R8`: тела отряда в этих сборках выдуманные (`body: None`) — живой реестр
-            // им ничего не даёт, пустой достаточно.
+            // Тела отряда в этих сборках выдуманные (`body: None`) — живой реестр им ничего не даёт.
             &registry::Registry::new(),
             &mut crate::logic::kills::Kills::new(),
-            // U7: у тестовых сборок полосы нет — счёт 0, приёмник no-op.
+            // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
             0,
             &mut ignore_load_progress,
         );
@@ -1324,7 +1139,7 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
         (placement.wears_scuba, placement.can_run, placement.gait)
     };
 
-    // Обе стороны границы. Без скафандра бег доезжает...
+    // Обе стороны границы: без скафандра бег доезжает...
     assert_eq!(
         arrive(Vec::new()),
         (false, true, movepoints::Gait::Run),
@@ -1339,21 +1154,9 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
     );
 }
 
-/// `-give <sys_name>` swaps every ALREADY-armed body's held item for the one named, and
-/// touches nothing else -- `h_house` is a real corpus fact worth pinning down first
-/// (`examples/dump_hold.rs -- h_house`): **6** of the 15 `People` bodies a phase-0 load seats
-/// hold something (`player`'s `amc4_normal` plus the five controllers' `(~ …)` picks), and 9
-/// hold nothing at all. `-give mag31` must collapse the 6 down to exactly ONE held prop kind
-/// while leaving the same 9 empty-handed -- proving both halves of the flag's contract (armed
-/// bodies swap, unarmed bodies don't) against real data, not a hand-built fixture. `mag31`
-/// itself is real too: `weapons.txt`'s own `sys_name`, the item `mag31_normal`'s script
-/// instantiates (`hold`'s own module doc).
-///
-/// **Was 17 armed of 26 People before 2026-08-18**, when the loader still ran a second spawn
-/// pass at `phase == -1` and seated `h_house`'s empty-phase rows too. The 11 that went away are
-/// exactly the armed script-only bodies: `loris` (1), `specops_1/2/3` (1 each) and the two
-/// `specops` rows (`ceil(4*0.8) = 4` and `ceil(3*0.8) = 3`). None of them belongs on the map
-/// before `first_scene_act` runs -- see `load_population`'s own doc.
+/// `-give <sys_name>` меняет предмет в руках каждого УЖЕ вооружённого тела и ничего больше. Факт корпуса (`examples/dump_hold.rs -- h_house`): **6** из 15 тел `People` фазы 0 что-то держат (`amc4_normal` у `player` плюс пять `(~ …)` у controller), 9 — ничего.
+/// `-give mag31` схлопывает 6 до ровно ОДНОГО вида пропа и оставляет те же 9 безоружными — обе половины контракта на настоящих данных. `mag31` настоящий: `sys_name` из `weapons.txt`, предмет скрипта `mag31_normal` (`hold`).
+/// Раньше было 17 вооружённых из 26 People — пока загрузчик гонял второй проход на `phase == -1`; 11 ушедших — вооружённые только-скриптовые тела: `loris` (1), `specops_1/2/3` (по 1) и две строки `specops` (`ceil(4*0.8) = 4` и `ceil(3*0.8) = 3`); им не место на карте до `first_scene_act` ([`load_population`]).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouched() {
@@ -1381,12 +1184,8 @@ fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouche
             .collect()
     };
 
-    // NOTE: `before`/`after` cover EVERY drawn body (`prepared().characters`), People and
-    // `Section::Vehicles` tech alike (`h_house` places 2 patrol drones at phase 0) -- vehicles
-    // never resolve a `held_kind` at all (`resolve_vehicle_body`'s own `held_kind: None` push),
-    // so they land in "unarmed" below alongside the 9 empty-handed People bodies
-    // `dump_hold.rs` reports; the 6-armed figure is People-only either way, since only
-    // `Section::People` ever reaches [`hold::held_item`].
+    // `before`/`after` покрывают КАЖДОЕ рисуемое тело (`prepared().characters`), People и `Section::Vehicles` (`h_house` ставит 2 патрульных дрона на фазе 0): техника `held_kind` не разрешает вовсе (`resolve_vehicle_body`, `held_kind: None`) и попадает в «безоружных» рядом с 9 пустыми People;
+    // «6 вооружённых» — только People, предмет читает лишь [`hold::held_item`] для `Section::People`.
     let before = held_kinds(Rc::new(Assets::new(base.clone())), None);
     let armed_before = before.iter().filter(|kind| kind.is_some()).count();
     let unarmed_before = before.iter().filter(|kind| kind.is_none()).count();
@@ -1428,11 +1227,7 @@ fn give_collapses_every_armed_bodys_prop_kind_and_leaves_unarmed_bodies_untouche
     );
 }
 
-/// The seven spawn columns really do become live inventories on a shipped level.
-///
-/// Asserted on REAL data rather than a fixture, because the thing that was broken was the
-/// wiring, not the resolver: `equip` was already tested and already correct, and its output was
-/// being thrown away at load. A fixture would have passed the whole time.
+/// Семь колонок спавна действительно становятся живыми инвентарями на поставочном уровне. Проверка на РЕАЛЬНЫХ данных, не стенде: сломана была проводка, а не резолвер — `equip` уже тестировался и был верен, его результат выбрасывался при загрузке; стенд прошёл бы зелёным.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
@@ -1447,25 +1242,15 @@ fn a_loaded_level_gives_its_bodies_live_inventories_with_weapons() {
         armed > 0,
         "no body on h_house holds a weapon -- the spawn columns are being dropped again"
     );
-    // And the tables the lookup goes through outlived the load, which is the whole point of
-    // `logic::carried`.
+    // Таблицы, через которые идёт поиск, пережили загрузку — смысл `logic::carried`.
     assert!(
         !scene.item_tables.weapons.is_empty(),
         "the scene must own the item tables, not borrow them from a dropped loader"
     );
 }
 
-/// Баг владельца #4: возврат на карту с отрядом
-/// (`load_arriving`, не новая игра) помнит «уже вскрывали», но НЕ «открыта».
-/// **[ВЕЩ]** уровни-вещдока: восстановление фаз (`sub_524280` → `SetOpen`) исполняется
-/// только при попадании чтения скользящей секции `levels.dat` — на нормальных
-/// перезаходах его НЕТ, и клик-открытая дверь запирается каждый заход (дверь к Сам-Ли,
-/// run.log 2026-09-22). «Навсегда открытой» дверь делают только триггеры `_doors.act`.
-/// Что помнит дерево 1 (`sub_57A760`, клик-путь `sub_56FE80`) — мемо «already used»,
-/// и только его порт восстанавливает при входе (`mark_used`).
-///
-/// Скриптовые `open()` память не наполняют: катсценные двери переигрываются
-/// триггерами заново.
+/// Баг владельца #4: возврат на карту с отрядом (`load_arriving`, не новая игра) помнит «уже вскрывали», но НЕ «открыта». **[ВЕЩ]** вещдок: восстановление фаз (`sub_524280` → `SetOpen`) исполняется только при попадании чтения скользящей секции `levels.dat` — на нормальных перезаходах его НЕТ,
+/// и клик-открытая дверь запирается каждый заход (дверь к Сам-Ли). «Навсегда открытой» дверь делают только триггеры `_doors.act`. Дерево 1 (`sub_57A760`, клик-путь `sub_56FE80`) помнит мемо «already used» — только его порт восстанавливает при входе (`mark_used`). Скриптовые `open()` память не наполняют: катсценные двери переигрываются триггерами.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
@@ -1477,8 +1262,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     crate::logic::door_memory::reset_for_tests();
     let assets = Rc::new(Assets::new(base));
 
-    // Заход №1 -- новая игра (`load` без входящего отряда): память пуста. Открываем
-    // `door05` КЛИКОМ (употребление -- дерево 1 `levels.dat`) и `door4` СКРИПТОМ.
+    // Заход №1 — новая игра (`load` без входящего отряда): память пуста. `door05` открывается КЛИКОМ (употребление — дерево 1 `levels.dat`), `door4` — СКРИПТОМ.
     let mut first =
         GameScene::load(Rc::clone(&assets), "h_house").expect("h_house must load stand-alone");
     first.set_possess_any(true);
@@ -1510,7 +1294,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     assert!(!squad.is_empty(), "h_house даёт отряд для возврата");
     drop(first);
 
-    // Заход №2 -- возврат С ОТРЯДОМ: не новая игра, мемо читается.
+    // Заход №2 — возврат С ОТРЯДОМ: не новая игра, мемо читается.
     let again = GameScene::load_arriving(
         assets,
         "h_house",
@@ -1528,9 +1312,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     )
     .expect("h_house must load with an incoming squad");
 
-    // Баг #4: открытость НЕ восстанавливается -- обычная дверь запирается каждый
-    // заход (вещдок: восстановление `sub_524280` не исполняется на нормальных
-    // перезаходах). Дверь стоит ЗАКРЫТОЙ и запечатанной, окна движения нет.
+    // Открытость НЕ восстанавливается (`sub_524280` на нормальных перезаходах не исполняется): обычная дверь запирается каждый заход. Дверь ЗАКРЫТА и запечатана, окна движения нет.
     assert_eq!(
         again.doors.get(door05).map(|door| door.open),
         Some(false),
@@ -1564,7 +1346,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         "гексы двери запечатаны заново (seal_all): проходимость НЕ восстановлена"
     );
 
-    // А вот мемо «уже вскрывали» -- пережило: повторный клик пускает без ключа.
+    // Мемо «уже вскрывали» пережило: повторный клик пускает без ключа.
     assert!(
         again.doors.was_used(door05),
         "употребление помнится -- гейт «already used» пускает повторный клик без ключа"
@@ -1578,13 +1360,8 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
     );
 }
 
-/// Баг владельца #4 вживую: **клик-открытая ОБЫЧНАЯ дверь перезахода не переживает.**
-/// `china_town door_02` (дверь к Сам-Ли, `use uo_maindoor`, без ключа, порог 0) —
-/// наблюдение владельца 2026-09-22: «ушёл на другую карту, вернулся — дверь ОТКРЫТА»,
-/// а в оригинале она закрыта и открывается кликом снова
-///
-/// Отряд приезжает с `h_house` (`load_arriving`): память не новая игра, мемо читается —
-/// и всё равно дверь обязана стоять запертой с запечатанными гексами, `was_used` = true.
+/// Баг #4 вживую: клик-открытая ОБЫЧНАЯ дверь перезахода не переживает. `china_town door_02` (дверь к Сам-Ли, `use uo_maindoor`, без ключа, порог 0): «ушёл на другую карту, вернулся — дверь ОТКРЫТА», а в оригинале закрыта и открывается кликом снова.
+/// Отряд приезжает с `h_house` (`load_arriving`): память не новая игра, мемо читается — и дверь всё равно обязана стоять запертой с запечатанными гексами, `was_used` = true.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_opened_plain_door_relocks_on_reentry() {
@@ -1601,7 +1378,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
     assert!(!squad.is_empty(), "h_house даёт отряд для перехода");
     drop(source);
 
-    // Заход №1: клик-открыть door_02 (обычная дверь -- порог 0, без ключа).
+    // Заход №1: клик-открыть door_02 (обычная дверь — порог 0, без ключа).
     let mut china = GameScene::load_arriving(
         Rc::clone(&assets),
         "china_town",
@@ -1683,12 +1460,8 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
     );
 }
 
-/// Тест КОЛОНКИ: death-ячейка резолвится из КОЛОНКИ ОРУЖИЯ, а не из запасной
-/// `Freehands`. Якорь — данные, где колонки смерти РАЗЛИЧНЫ: `prostitute.txt` в
-/// `Simple Stand` несёт `Freehands`-ячейку `death_01..08` и `Rifle`-ячейку
-/// `women_death_01..06`; мутация «death-ветка всегда ходит в `Freehands`» на `army.txt`
-/// невидима (там обе колонки — один и тот же `new_death_01..08`, измерено), а здесь рвёт
-/// равенство пулов с независимо отрезолвленными ссылками `Rifle`-колонки.
+/// Death-ячейка резолвится из КОЛОНКИ ОРУЖИЯ, а не из запасной `Freehands`. Якорь — данные с РАЗНЫМИ колонками смерти: `prostitute.txt` в `Simple Stand` несёт `Freehands`-ячейку `death_01..08` и `Rifle`-ячейку `women_death_01..06`.
+/// Мутация «death-ветка всегда в `Freehands`» на `army.txt` невидима (обе колонки — один `new_death_01..08`, замер), а здесь рвёт равенство пулов с независимо отрезолвленными ссылками `Rifle`-колонки.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
@@ -1739,8 +1512,7 @@ fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
         &mut caches,
         &mut diagnostics,
     );
-    // Сверка по ЗНАЧЕНИЮ с независимо загруженными клипами: подмена колонки внутри
-    // death-ветки (или подмена на `civilian`-файл) даёт другой набор клипов.
+    // Сверка по ЗНАЧЕНИЮ с независимо загруженными клипами: подмена колонки внутри death-ветки (или на `civilian`-файл) даёт другой набор клипов.
     let expected: Vec<Arc<Clip>> = load(rifle_refs);
     assert_eq!(rifle_row.death.len(), expected.len(), "{rifle_refs:?}");
     assert!(
@@ -1754,12 +1526,9 @@ fn the_death_cell_resolves_from_the_weapon_column_not_freehands() {
     );
 }
 
-// ───────── тесты формулы выстрела (влиты после KDR-82) ─────────
+// Формула выстрела.
 
-/// Три числа формулы выстрела читаются из ЗАПИСЕЙ оружия и патрона, а не стоят
-/// константами. `k16` несёт `max_scatter 14` и `basic_accuracy 72%`, `standart_army_shell` —
-/// `falloff_level 7`, `fiery_army_shell` — доп-тип `flame` (код 6, он же коэффициент фаллоффа
-/// урона). Красное ДО было `(cone 1.0, falloff 1.0, 0.0)` — порт-константы.
+/// Три числа формулы выстрела читаются из ЗАПИСЕЙ оружия и патрона, а не стоят константами: `k16` несёт `max_scatter 14` и `basic_accuracy 72%`, `standart_army_shell` — `falloff_level 7`, `fiery_army_shell` — доп-тип `flame` (код 6, он же коэффициент фаллоффа урона). С константами `(cone 1.0, falloff 1.0, 0.0)` проверка красная.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shot_formula_reads_the_weapon_and_cartridge_rows() {

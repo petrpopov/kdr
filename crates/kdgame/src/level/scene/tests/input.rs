@@ -2,23 +2,19 @@
 
 use super::*;
 
-/// HiDPI: логический холст — «физика ÷ целый масштаб». Числа замера владельца: окно
-/// `2560×1600` на retina (фактор 2) обязано раскладывать HUD в `1280×800`, а фактор-1
-/// поверхность `1600×1200` обязана остаться собой — 2K-монитор владельца не должен увидеть
-/// ни одного нового пикселя. Нечётная физика округляется вниз, ноль не порождается.
+/// HiDPI: логический холст = «физика ÷ целый масштаб». Окно `2560×1600` на retina (фактор 2) раскладывает HUD в `1280×800`, фактор-1 поверхность `1600×1200` остаётся собой (2K-монитор не видит ни одного нового пикселя). Нечётная физика округляется вниз, ноль не порождается.
 #[test]
 fn ui_canvas_divides_the_physical_frame_by_the_whole_scale() {
     assert_eq!(GameScene::ui_canvas((2560, 1600), 2), (1280, 800));
     assert_eq!(GameScene::ui_canvas((1600, 1200), 1), (1600, 1200));
     assert_eq!(GameScene::ui_canvas((1280, 720), 1), (1280, 720));
-    // Нечётная физика: целочисленное деление, без паники и без нуля.
+    // Нечётная физика: целочисленное деление, без паники и нуля.
     assert_eq!(GameScene::ui_canvas((2559, 1599), 2), (1279, 799));
     // Масштаб 0/не-число не делит на ноль — зажим на 1.
     assert_eq!(GameScene::ui_canvas((1600, 1200), 0), (1600, 1200));
 }
 
-/// HiDPI: дробный фактор ОС превращается в ЦЕЛЫЙ множитель интерфейса округлением
-/// (`1.5 → 2`), `1.0` не меняется, мусор (`NaN`/`0`) даёт безопасную единицу.
+/// HiDPI: дробный фактор ОС даёт ЦЕЛЫЙ множитель интерфейса округлением (`1.5 → 2`), `1.0` не меняется, мусор (`NaN`/`0`) — безопасную единицу.
 #[test]
 fn whole_ui_scale_rounds_the_os_factor_to_a_whole_number() {
     use skin_ui::scene::GpuFrame;
@@ -29,21 +25,14 @@ fn whole_ui_scale_rounds_the_os_factor_to_a_whole_number() {
     assert_eq!(GpuFrame::whole_ui_scale(f32::NAN), 1);
 }
 
-/// **Замер владельца: имя под курсором.** «Рисуется для любого персонажа, с которым можно
-/// хоть как-то повзаимодействовать» — и это семь менеджеров из тринадцати
-/// ([`CursorManager::writes_target_name`]).
-///
-/// Ведётся настоящим путём кадра: указатель ставится в спроецированную точку тела, кадр
-/// собирается [`GameScene::interface_overlay`], а проверяется то, что в нём действительно
-/// появились буквы ЗЕЛЁНОГО цвета рядом с курсором.
+/// Имя под курсором рисуется для любого персонажа, с которым можно хоть как-то взаимодействовать, — семь менеджеров из тринадцати ([`CursorManager::writes_target_name`]). Настоящий путь кадра: указатель в спроецированной точке тела, кадр собирает [`GameScene::interface_overlay`], в нём появляются буквы ЗЕЛЁНОГО цвета рядом с курсором.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     let mut scene = real_h_house();
     scene.frame_size = (800, 600);
     let selected = scene.selected.expect("вход на карту выделяет бойца");
-    // Не сам выделенный: наведение на СЕБЯ оригинал отдаёт `NullCursorMgr`
-    // (`0x5733AE`: одинаковые `sub_59C750` -> менеджер не меняется), и имени там нет.
+    // Не сам выделенный: наведение на СЕБЯ оригинал отдаёт `NullCursorMgr` (`0x5733AE`: одинаковые `sub_59C750` → менеджер не меняется), имени там нет.
     let view_projection = scene.camera.view_projection_matrix(800.0 / 600.0);
     let target = scene
         .body_numbers()
@@ -85,8 +74,7 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
         "первая строка подсказки -- отображаемое имя цели, зелёным"
     );
 
-    // ...и она ДЕЙСТВИТЕЛЬНО в кадре: буквы того самого цвета, на смещении `text_xy_1` своей
-    // строки `Cursors.txt`, а не где придётся.
+    // Буквы того же цвета на смещении `text_xy_1` своей строки `Cursors.txt`, а не где придётся.
     use crate::level::ui;
     let green = ui::text_color(crate::logic::cursors::HINT_TEXT);
     let (dx, dy) = scene
@@ -117,21 +105,9 @@ fn the_name_of_the_body_under_the_cursor_is_drawn_beside_it() {
     );
 }
 
-/// (замер владельца 2026-09-07: «курсор на врагах не рисуется как для
-/// выстрела — приходилось жать Ctrl»): наведение на враждебное тело само даёт
-/// `AttackCursorMgr` — ветка hostile (`sub_5767A0∘sub_576080`, отношение ПАРЫ) в
-/// `sub_573360` стоит раньше сторон, а Ctrl (`sub_56D9D0`) лишь принудительно ведёт прицел
-/// по не-врагу. `Cursors.txt` рисует для этого менеджера `canattackcursor` (kind 10 →
-/// строка 3), и имя цели пишет `sub_56F360`.
-///
-/// Разговор с врагом — **зажать Alt** (adviser слот 1, `sub_56DCE0`): модификаторы
-/// проверяются ДО классификации цели (`0x5733DE..0x57348E`), поэтому Alt над врагом даёт
-/// разговорный `Use`. Отдельной клавиши-переключателя у оригинала нет
-/// (`recon/annotations/kdgame-kdr129.jsonl`, заметка `sub_56A420`).
-///
-/// ⛔ **Мутация:** подавать `hostile` как «`side == TargetSide::Enemy`» (прежняя проводка
-/// [`GameScene::cursor_target`]) — `squad::side_of` никогда не даёт `Enemy`, менеджер
-/// остаётся `Use`, и первая половина краснеет.
+/// Наведение на враждебное тело само даёт `AttackCursorMgr`: ветка hostile (`sub_5767A0∘sub_576080`, отношение ПАРЫ) в `sub_573360` стоит раньше сторон, а Ctrl (`sub_56D9D0`) лишь принудительно ведёт прицел по не-врагу. `Cursors.txt` рисует для менеджера `canattackcursor` (kind 10 → строка 3), имя цели пишет `sub_56F360`.
+/// Разговор с врагом — зажать Alt (adviser слот 1, `sub_56DCE0`): модификаторы проверяются ДО классификации цели (`0x5733DE..0x57348E`), поэтому Alt над врагом даёт разговорный `Use`; отдельной клавиши-переключателя нет (`recon/annotations/kdgame-kdr129.jsonl`, заметка `sub_56A420`).
+/// Мутация: подавать `hostile` как «`side == TargetSide::Enemy`» ([`GameScene::cursor_target`]) — `squad::side_of` Enemy не даёт никогда, менеджер остаётся `Use`, первая половина краснеет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
@@ -141,8 +117,7 @@ fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
         .next()
         .expect("h_house supplies exactly one player-team body");
     assert!(scene.debug_select(player), "the player body is selectable");
-    // [ДАН] h_house сажает контролёров (`phase 0.1.2`), чей subteam `police` стоит в строке
-    // `player` таблицы alignment.txt — враждебность есть БЕЗ скриптовых поправок.
+    // [ДАН] h_house сажает контролёров (`phase 0.1.2`), чей subteam `police` стоит в строке `player` таблицы alignment.txt: враждебность есть БЕЗ скриптовых поправок.
     let hostile = scene
         .body_numbers()
         .find(|&number| number != player && scene.debug_hostile_between(player, number))
@@ -168,32 +143,18 @@ fn a_hostile_body_under_the_cursor_draws_the_attack_cursor_without_ctrl() {
     assert_eq!(kind, Some(crate::logic::cursors::CursorKind::CanUse));
     scene.held_keys.alt = false;
 
-    // ...а над СОБОЙ курсор гаснет (результат остаётся 0), как и прежде.
+    // Над СОБОЙ курсор гаснет (результат 0).
     scene.debug_set_cursor_body(Some(player));
     let (manager, _) = scene.debug_cursor_over_pick(800, 600);
     assert_eq!(manager, CursorManager::Null, "наведение на себя — Null");
 }
 
-/// CRITICAL FIX regression: picking must work at the scene's OWN starting camera pose
-/// (`Camera::from_bounds`), not only after flying close enough by hand -- see
-/// [`crate::logic::pick::MISS_DISTANCE`]'s own doc for the exact arithmetic this pins (an
-/// earlier revision reused that `50.0` literal as the trace's own search cutoff too, and
-/// `h_house`'s default camera framing already sits well past it). Drives
-/// [`GameScene::update_cursor_pick`] directly (not through [`GameScene::on_event`]'s
-/// `CursorPosition` handler) since the point under test is the pick's own math against a real
-/// level and a real default camera, not the event plumbing -- that plumbing has its own
-/// coverage in [`the_number_row_only_selects_squad_members_with_or_without_shift`] and
-/// [`escape_clears_selection_before_releasing_the_mouse_or_leaving_the_level`] below.
+/// Выбор тела работает на СТАРТОВОЙ позе камеры сцены (`Camera::from_bounds`), а не только после подлёта вручную: арифметика — в доке [`crate::logic::pick::MISS_DISTANCE`] (литерал `50.0` служил и отсечкой поиска трассы, а стартовая рамка `h_house` лежит далеко за ним). Тест зовёт [`GameScene::update_cursor_pick`] напрямую: проверяется математика выбора на настоящем уровне и камере, а обвязка событий покрыта в [`the_number_row_only_selects_squad_members_with_or_without_shift`] и [`escape_clears_selection_before_releasing_the_mouse_or_leaving_the_level`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
     let mut scene = real_h_house();
-    // The exact arithmetic `pick::MISS_DISTANCE`'s own doc cites -- printed here (not asserted
-    // on directly; the corpus can shift) so a report reproducing this fix has the real numbers
-    // for THIS build, not just the doc's own worked example. `Camera::from_bounds`'s own
-    // formula puts the camera `2.2 * bounds_radius` from the bounds centre; `far_plane` (now
-    // the trace's own search cutoff, `update_cursor_pick`'s own doc) is
-    // `max(bounds_radius * 4, 600)`.
+    // Арифметика из дока `pick::MISS_DISTANCE`: печатается, не проверяется (корпус может сдвинуться) — чтобы отчёт имел числа ЭТОЙ сборки. `Camera::from_bounds` ставит камеру на `2.2 * bounds_radius` от центра рамки; `far_plane` (отсечка поиска трассы, см. `update_cursor_pick`) = `max(bounds_radius * 4, 600)`.
     eprintln!(
         "h_house: bounds_radius={:.3} camera_distance_from_bounds_centre={:.3} \
              far_plane={:.3} (pick::MISS_DISTANCE={})",
@@ -215,16 +176,7 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
     );
 }
 
-/// Review fix #1 (Escape ordering): a selection is cleared by the FIRST `Escape`, without
-/// switching the scene or touching `Self::captured`; only a SECOND `Escape` (nothing left to
-/// clear) opens the menu -- the task brief's own "sticky modes first, selection second" order,
-/// which this port's own lack of any other sticky mode collapses into "selection first"
-/// (`Self::deselect`'s own doc).
-///
-/// B3 rewrote the last rung. It used to switch the scene to `MainMenu` outright, which is
-/// this port's own invention: the original's `Esc` cascade ENDS in `sub_56B350`, the in-game
-/// menu, and leaving the level is `exit` plus its yes/no question. So the second `Escape` now
-/// opens the menu and stays on the level, and a THIRD closes it again.
+/// Первый `Escape` снимает выделение, не меняя сцену и не трогая `Self::captured`; только ВТОРОЙ (снимать нечего) открывает меню; ТРЕТИЙ закрывает его. Порядок «залипшие режимы, потом выделение» у порта сводится к «выделение первым» ([`Self::deselect`]). Каскад `Esc` у оригинала КОНЧАЕТСЯ в `sub_56B350` — внутриигровом меню; выход с уровня — `exit` плюс вопрос да/нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu() {
@@ -270,19 +222,15 @@ fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu
     assert!(scene.options.is_some(), "the second Escape opens the menu");
     assert_eq!(scene.level_name, "h_house");
 
-    // ...and the third closes it again (`sub_54F770`: the overlay's whole per-frame tick is
-    // "is Esc down -> controller->slot1()").
+    // Третий закрывает снова (`sub_54F770`: весь покадровый тик оверлея — «Esc нажат → controller->slot1()»).
     let third = scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
     assert!(matches!(third, SceneCmd::Redraw));
     assert!(scene.options.is_none());
 }
 
-// п.13-хвост аудита — отказная картинка ходового курсора (CT_CANNOTMOVE).
+// Отказная картинка ходового курсора (CT_CANNOTMOVE).
 
-/// `sub_563700` пишет код `9` (`CT_CANNOTMOVE`) в снимок курсора ПЕРВЫМ делом — ветки
-/// приёма перекрывают его кодом `8`. Порт повторяет ровно эту грань: над клеткой без
-/// единого проходимого ребра (рамка карты, запечатанный контейнер) ходовой курсор —
-/// «нельзя»; над открытой — «можно».
+/// `sub_563700` пишет код `9` (`CT_CANNOTMOVE`) в снимок курсора ПЕРВЫМ делом, ветки приёма перекрывают его кодом `8`. Над клеткой без единого проходимого ребра (рамка карты, запечатанный контейнер) ходовой курсор — «нельзя», над открытой — «можно».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_one() {
@@ -331,18 +279,13 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
     );
 }
 
-/// Review fix #3 (`KeyT` + captured mouse deadlock): entering tactical mode while the
-/// mouse is captured must release it immediately, not leave `cursor_mode()` reporting
-/// `Captured` until the player finds `Escape`.
-///
-/// ⚠️ Rewritten 2026-08-11: free-look is no longer the default, so this test has to ASK for
-/// it before it can test the way back out of it. What it guards is unchanged.
+/// Вход в тактический режим при захваченной мыши сразу отпускает её, а не оставляет `cursor_mode()` в `Captured`, пока игрок не найдёт `Escape` (`KeyT` + взаимная блокировка захвата мыши).
+/// ⚠️ Свободный взгляд больше не по умолчанию, поэтому тест сам его включает, чтобы проверить обратный выход; что он охраняет — не изменилось.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     let mut scene = real_h_house();
-    // `-freelook`: without it the mouse cannot be captured at all and there is nothing to
-    // release. See `GameScene::free_look_enabled`.
+    // `-freelook`: без него мышь захватить нельзя и отпускать нечего (см. `GameScene::free_look_enabled`).
     scene.free_look_enabled = true;
     scene.tactical_cursor = false;
     let sound = SilentPlayer;
@@ -362,12 +305,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     assert!(scene.captured, "a click under -freelook grabs the camera");
     assert_eq!(scene.cursor_mode(), CursorMode::Captured);
     scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
-    // ⚠️ Переписано 2026-08-15: утверждение теперь про ФЛАГ свободного взгляда, а не про
-    // `cursor_mode()`. С собственным курсором порта тактический режим ТОЖЕ отвечает
-    // `Captured` (`Self::cursor_mode`'s own doc: замок указателя — это то, чем порт
-    // заменяет `SetCursorPos` оригинала), поэтому режим больше не отличает «свободный взгляд
-    // держит камеру» от «уровень запер указатель под собственный курсор». Дефект, который
-    // тест сторожит, — именно первое: `KeyT` обязан вернуть мышь игроку.
+    // Утверждение про ФЛАГ свободного взгляда, а не про `cursor_mode()`: с собственным курсором порта тактический режим тоже отвечает `Captured` (замок указателя заменяет `SetCursorPos` оригинала, [`Self::cursor_mode`]), так что режим не отличает «свободный взгляд держит камеру» от «уровень запер указатель под свой курсор». Тест сторожит первое: `KeyT` обязан вернуть мышь игроку.
     assert!(
         !scene.captured,
         "KeyT must release a captured mouse when entering tactical mode"
@@ -375,9 +313,7 @@ fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     assert!(scene.tactical_cursor);
 }
 
-/// 2026-08-11, the live defect this default change fixes: with `-freelook` NOT given, a
-/// left click must never grab the camera. The old default did, and a player's first click
-/// span the view instead of selecting a soldier.
+/// Без `-freelook` левый клик не должен захватывать камеру (иначе первый клик игрока вертел вид вместо выбора бойца).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn without_freelook_a_click_never_grabs_the_camera() {
@@ -402,16 +338,13 @@ fn without_freelook_a_click_never_grabs_the_camera() {
             },
             &mut ctx,
         );
-        // ⚠️ См. соседний тест: проверяется ФЛАГ свободного взгляда. `cursor_mode()` с
-        // 2026-08-15 отвечает `Captured` и на тактическом уровне — там заперт указатель под
-        // собственный курсор порта, а не отдана камера.
+        // Проверяется ФЛАГ свободного взгляда: `cursor_mode()` на тактическом уровне отвечает `Captured` (заперт указатель под курсор порта, камера не отдана).
         assert!(
             !scene.captured,
             "{button:?} must not capture the mouse without -freelook"
         );
     }
-    // And `T` is inert, rather than silently handing the player a mode the original has not
-    // got and this build did not ask for.
+    // `T` инертна, а не молча отдаёт игроку режим, которого нет в оригинале.
     scene.on_event(key_event(KeyCode::KeyT, true), &mut ctx);
     assert!(
         scene.tactical_cursor,
@@ -419,8 +352,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
     );
 }
 
-/// Review fix #3 (`!repeat` guards): an OS key-repeat event for `KeyT`/`KeyP`/`Tab` must
-/// NOT re-toggle/re-cycle -- only the first (non-repeat) press does.
+/// Повтор клавиши ОС (`KeyT`/`KeyP`/`Tab`) НЕ переключает заново — только первое (не-repeat) нажатие.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
@@ -432,8 +364,7 @@ fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
         text: &text,
         present: None,
     };
-    // `T` only toggles when free-look was asked for; start from the free-look side so the
-    // repeat guard is testable at all (2026-08-11 default change).
+    // `T` переключает только при `free_look_enabled`; стартуем со стороны свободного взгляда, иначе защиту от повтора не проверить.
     scene.free_look_enabled = true;
     scene.tactical_cursor = false;
     let repeat_t = UiEvent::Key {
@@ -456,15 +387,7 @@ fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
     );
 }
 
-/// **L3б** (живой прогон 2026-08-19, находка 5): уход фокуса окна снимает `Shift`.
-///
-/// Владелец выходит из запертого указателя через `Cmd`+`Tab`; отпускание уходит в чужое окно и
-/// до сцены не доходит вовсе. Здесь чистился только [`PressedKeys`], а
-/// [`crate::logic::cursor_manager::HeldKeys`] оставался как был — каждый следующий клик по
-/// карте становился `Rotate` (`[ДИЗ]` `sub_56DCB0`), и в лог падало «поворот курсором ещё не
-/// подключён» на каждый клик.
-///
-/// Тест сторожит ОБА массива: мутант, чистящий один из них, его не переживёт.
+/// Уход фокуса окна снимает `Shift`. Владелец выходит из запертого указателя через `Cmd`+`Tab`, отпускание уходит в чужое окно и до сцены не доходит. Чистился только [`PressedKeys`], а [`crate::logic::cursor_manager::HeldKeys`] оставался, и каждый следующий клик по карте становился `Rotate` (`[ДИЗ]` `sub_56DCB0`). Тест сторожит ОБА массива: мутант, чистящий один, не переживёт.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn losing_the_window_focus_clears_the_held_modifiers_too() {
@@ -484,7 +407,7 @@ fn losing_the_window_focus_clears_the_held_modifiers_too() {
     assert!(scene.held_keys.hack && scene.held_keys.swap);
     assert!(scene.pressed.shift);
 
-    // Отпускания НЕТ — окно просто потеряло фокус, как при `Cmd`+`Tab`.
+    // Отпускания НЕТ — окно потеряло фокус, как при `Cmd`+`Tab`.
     scene.on_event(UiEvent::Focused(false), &mut ctx);
     assert!(
         !scene.held_keys.shift,
@@ -500,17 +423,8 @@ fn losing_the_window_focus_clears_the_held_modifiers_too() {
     );
 }
 
-/// ⛔ **The defect the 2026-08-15 recon closed: the port drew a route under the cursor and the
-/// engine never does.** Moving the mouse across the level must light NOTHING in layer 0
-/// (`docs/audit/recon-path-preview.md` §1: the layer is filled from `0x5C01F8`/`0x5C032D` and
-/// switched on from `0x5C0208`/`0x5C033D`, all four inside `PathShowDrv`, and that class is
-/// constructed only by `sub_5AD870` under `test bl,0x10` — a factory that always ends in
-/// `MoveActivity::ctor`).
-///
-/// The second half is what makes this test discriminating rather than vacuous: with the port's
-/// own `-path-preview` option on, the SAME mouse moves do fill the layer, and it ends on the
-/// hex under the cursor. So the empty answer above is the option being off, not the picking
-/// being broken.
+/// Порт рисовал маршрут под курсором, а движок — никогда: движение мыши по уровню не зажигает НИЧЕГО в слое 0. Слой заполняется из `0x5C01F8`/`0x5C032D` и включается из `0x5C0208`/`0x5C033D`, все четыре внутри `PathShowDrv`, а этот класс строит только `sub_5AD870` под `test bl,0x10` (фабрика, всегда кончающаяся `MoveActivity::ctor`).
+/// Вторая половина делает тест различающим: с собственной опцией порта `-path-preview` те же движения мыши слой заполняют и он кончается на гексе под курсором — значит пустой ответ выше есть выключенная опция, а не сломанный выбор.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back() {
@@ -557,12 +471,7 @@ fn moving_the_mouse_over_the_level_lights_no_route_and_the_option_brings_it_back
     }
 }
 
-/// `PathShowDrv::ctor` (`0x5C0190`) reached the way the game reaches it: a left click on a
-/// hex, with the mouse moving between the press and the release.
-///
-/// ⚠️ The jitter is not decoration. A click test with no movement between the two button edges
-/// is a gesture no hand can make, and this project has already shipped 1876 green tests over a
-/// build in which not one button worked, for exactly that reason.
+/// `PathShowDrv::ctor` (`0x5C0190`) достигается как в игре: левый клик по гексу с движением мыши между нажатием и отпусканием. Дрожь не украшение: клик без движения между рёбрами кнопки — жест, которого рука не сделает; на таком тесте проект уже выпустил 1876 зелёных тестов при сборке, где не работала ни одна кнопка.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
@@ -572,8 +481,7 @@ fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    // Out of combat the whole route is walked, so the layer's length is the route's own length
-    // and nothing is truncated by a move budget (`MovingBody::affordable_hexes`).
+    // Вне боя маршрут идёт целиком: длина слоя = длине маршрута, бюджет ходов не режет (`MovingBody::affordable_hexes`).
     scene.debug_pin_combat_mode(Some(false));
     let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
 
@@ -612,23 +520,13 @@ fn a_move_order_clicked_with_the_mouse_lights_the_grey_route() {
     );
 }
 
-/// Значок врага ставится по ТАБЛИЦЕ ОТНОШЕНИЙ, а не по колонке `team`.
-///
-/// ≙ `sub_56C300` → `sub_576130(entity) == 1`, то есть тот же `EnemyDetector`, что и у
-/// боевого режима ([`GameScene::is_hostile_to_player`] ≙ `sub_576A80`).
-///
-/// ⛔ **Замер владельца 2026-08-29**: `Ctrl`+цифра возила камеру к Джобу и к другим НЕ врагам.
-/// Причина в данных: в `Scripts/Spawn/china_town.txt` у `job` стоит `team="enemy"`, а строка
-/// `player` в `Scripts/Logic/alignment.txt` перечисляет врагами только
-/// `police mercenaries army s_service crusader` — ни `syndicate`, ни `trade_coalition`, ни
-/// пустой фракции Джоба там нет.
-///
-/// Мутация: вернуть в `icon_frame` фильтр `side_of_team == Enemy` — проверка краснеет.
+/// Значок врага ставится по ТАБЛИЦЕ ОТНОШЕНИЙ, а не по колонке `team`: ≙ `sub_56C300` → `sub_576130(entity) == 1`, тот же `EnemyDetector`, что у боевого режима ([`GameScene::is_hostile_to_player`] ≙ `sub_576A80`). `Ctrl`+цифра возила камеру к Джобу и другим НЕ врагам: в `Scripts/Spawn/china_town.txt` у `job` `team="enemy"`, а строка `player` в `Scripts/Logic/alignment.txt` перечисляет врагами только `police mercenaries army s_service crusader` — ни `syndicate`, ни `trade_coalition`, ни пустой фракции Джоба.
+/// Мутация: вернуть в `icon_frame` фильтр `side_of_team == Enemy` — краснеет.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
     let scene = real_level("china_town");
-    // Данные игры: у Джоба `team="enemy"`, фракции нет вовсе.
+    // У Джоба `team="enemy"`, фракции нет вовсе.
     let job = scene
         .bodies()
         .find(|(_, placement)| placement.sys_name == "job")
@@ -643,7 +541,7 @@ fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
         !scene.is_hostile_to_player(job),
         "но врагом игрока Джоб не является -- значка над ним быть не должно"
     );
-    // ...и то же самое для боевиков синдиката, которых прежний критерий тоже брал.
+    // То же для боевиков синдиката, которых прежний критерий брал.
     let syndicate = scene
         .bodies()
         .find(|(_, placement)| placement.subteam == "syndicate")
@@ -661,16 +559,7 @@ fn the_enemy_icon_list_asks_the_alignment_table_not_the_team_column() {
     );
 }
 
-/// Курсор над ЗНАЧКОМ — это курсор над интерфейсом, а не над картой.
-///
-/// ⛔ **Замер владельца 2026-08-29**: «движок как будто не видит клика по цифрам — активный
-/// боец просто бежит в тот гекс, который примерно под цифрой». Так и было:
-/// [`GameScene::cursor_over_ui`] спрашивала только [`GameScene::hud`], а раскладку значков
-/// знает [`GameScene::icon_frame`], — значит менеджер курсора выбирался ходовой и клик уходил
-/// приказом идти. У оригинала раскола нет: значки — обычные дети `GameScreen`, и
-/// `Widget::HitTest` (слот 8) находит их наравне с кнопками.
-///
-/// Мутация: убрать из `cursor_over_ui` опрос значков — проверка краснеет.
+/// Курсор над ЗНАЧКОМ — курсор над интерфейсом, а не картой. [`GameScene::cursor_over_ui`] спрашивала только [`GameScene::hud`], а раскладку значков знает [`GameScene::icon_frame`]: менеджер выбирался ходовой и клик уходил приказом идти в гекс «под цифрой». У оригинала раскола нет: значки — дети `GameScreen`, `Widget::HitTest` (слот 8) находит их наравне с кнопками. Мутация: убрать из `cursor_over_ui` опрос значков — краснеет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
@@ -691,14 +580,14 @@ fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
         .first()
         .expect("взломанная машина обязана дать значок")
         .clone();
-    // Точка внутри значка -- ровно та, по которой владелец кликал.
+    // Точка внутри значка.
     let (x, y) = (icon.x + 2, icon.y + 2);
     scene.cursor_screen = Some((x as f32, y as f32));
     assert!(
         scene.cursor_over_ui(width, height),
         "значок обязан считаться интерфейсом, иначе клик по нему уходит приказом идти"
     );
-    // ...а точка заведомо вне обеих панелей и вне значков -- по-прежнему карта.
+    // Точка вне обеих панелей и значков — по-прежнему карта.
     scene.cursor_screen = Some(((width / 2) as f32, (height / 2) as f32));
     assert!(
         !scene.cursor_over_ui(width, height),
@@ -706,12 +595,9 @@ fn a_click_on_an_icon_is_a_click_on_the_interface_not_on_the_map() {
     );
 }
 
-// Одинарный клик против двойного. Словарь снят с `sub_4BBF40` (Static слот 33,
-// писатель поля `+0x50`) и потребителей `sub_4654A0`/`sub_465730`/`sub_4657B0`; спека --
-// `docs/superpowers/specs/2026-09-04-kdr68-icon-click-single-vs-double.md`.
+// Одинарный клик против двойного. Словарь снят с `sub_4BBF40` (Static слот 33, писатель поля `+0x50`) и потребителей `sub_4654A0`/`sub_465730`/`sub_4657B0`.
 
-/// Значок врага над полицейским, стоящим вплотную к выбранному бойцу, -- общая заготовка
-/// кликовых проверок KDR-68.
+/// Значок врага над полицейским вплотную к выбранному бойцу — общая заготовка кликовых проверок.
 fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::enemy_icons::Icon {
     let Some((hacker, _robot)) = a_hacker_and_a_robot(scene) else {
         panic!("h_house ships a player-side body with movement");
@@ -725,14 +611,12 @@ fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::e
         })
         .map(|(index, _)| index)
         .expect("h_house ships policeman rows (Scripts/Spawn/h_house.txt)");
-    // «В упор» готовым швом: метр по X -- внутри внутреннего радиуса обзора, так что
-    // видимость не зависит ни от конуса взгляда, ни от стен соседнего гекса.
+    // «В упор» готовым швом: метр по X внутри внутреннего радиуса обзора, видимость не зависит ни от конуса взгляда, ни от стен соседнего гекса.
     assert!(
         scene.debug_teleport_body_beside(police, hacker),
         "полицейского обязаны поставить вплотную"
     );
-    // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
-    // по которой вычислен курсор.
+    // Клик идёт через `Self::frame_size`: она должна совпасть с раскладкой, по которой вычислен курсор.
     scene.frame_size = (1280, 720);
     let (width, height) = (1280, 720);
     let frame = scene.icon_frame(width, height);
@@ -746,12 +630,7 @@ fn an_enemy_icon_with_a_cursor_over_it(scene: &mut GameScene) -> crate::level::e
     icon
 }
 
-/// ≙ `sub_4654A0` (`[ДИЗ 0x4654a6: cmp dword ptr [eax+0x50], 8]`): значок врага
-/// отвечает ТОЛЬКО на код 8 -- двойной клик ЛКМ. Одинарный клик (код 2, фронт нажатия)
-/// значок врага игнорирует целиком: клик съедается интерфейсом, но ни камера, ни выделение
-/// не трогаются.
-///
-/// 🔴 Красная ДО правки: порт вёл камеру уже на одинарный клик.
+/// ≙ `sub_4654A0` (`[ДИЗ 0x4654a6: cmp dword ptr [eax+0x50], 8]`): значок врага отвечает ТОЛЬКО на код 8 — двойной клик ЛКМ. Одинарный (код 2, фронт нажатия) съедается интерфейсом, камера и выделение не трогаются.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
@@ -780,12 +659,7 @@ fn a_single_click_on_an_enemy_icon_leaves_the_camera_alone() {
     );
 }
 
-/// ≙ `sub_4654A0` → `sub_56E030`: двойной клик по значку врага -- плавный полёт
-/// камеры к врагу. Пара по правилам CMouse (`sub_4AD130` case 12): в пределах окна времени
-/// и допуска 2 px, детект на ВТОРОМ нажатии.
-///
-/// ⛔ Мутационный гейт: если реализация вообще перестанет различать двойной клик, обе
-/// половины дадут «камеры нет» -- и эта проверка покраснеет вместе с соседней.
+/// ≙ `sub_4654A0` → `sub_56E030`: двойной клик по значку врага — плавный полёт камеры к нему. Пара по правилам CMouse (`sub_4AD130` case 12): в окне времени и допуске 2 px, детект на ВТОРОМ нажатии. Если реализация перестанет различать двойной клик, обе половины дадут «камеры нет», и тест покраснеет вместе с соседним.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
@@ -816,10 +690,7 @@ fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
         .flight_destination()
         .expect("двойной клик по значку врага обязан запустить полёт камеры")
         .position;
-    // Пункт назначения -- ГЛАЗ камеры: он обязан стоять ровно на FOCUS_DISTANCE от точки
-    // наведения ([`Camera::focus_on`]: `position = target - direction * FOCUS_DISTANCE`).
-    // Тикать полёт нельзя: значок врага висит у правой кромки, краевой скролл первого же
-    // кадра унесёт камеру и сравнение развалится.
+    // Пункт назначения — ГЛАЗ камеры: ровно на FOCUS_DISTANCE от точки наведения ([`Camera::focus_on`]: `position = target - direction * FOCUS_DISTANCE`). Полёт не тикаем: значок врага у правой кромки, краевой скролл первого кадра унесёт камеру.
     let aimed = glam::Vec3::from_array(crate::logic::camera_take::EntityTake::focus_point(
         scene.body(police).position,
     ));
@@ -830,9 +701,7 @@ fn a_double_click_on_an_enemy_icon_brings_the_camera_to_it() {
     );
 }
 
-/// ≙ `sub_465730` + `sub_56E060`: двойной клик по значку техники -- камера;
-/// выделение к этому моменту уже стоит (первый клик пары дал код 2). Наблюдаемый итог
-/// двойного клика -- «выделено И камера», как и помнит владелец.
+/// ≙ `sub_465730` + `sub_56E060`: двойной клик по значку техники — камера; выделение уже стоит (первый клик пары дал код 2). Итог — «выделено И камера».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
@@ -847,8 +716,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
     assert!(scene.debug_hack(robot), "нужен значок техники");
     scene.select(hacker);
 
-    // Клик идёт через `Self::frame_size` -- она должна совпасть с раскладкой,
-    // по которой вычислен курсор.
+    // Клик идёт через `Self::frame_size`: она должна совпасть с раскладкой, по которой вычислен курсор.
     scene.frame_size = (1280, 720);
     let (width, height) = (1280, 720);
     let frame = scene.icon_frame(width, height);
@@ -862,7 +730,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    // Первый клик пары -- выделение, камеры нет.
+    // Первый клик пары — выделение, камеры нет.
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Left,
@@ -882,7 +750,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
         Some(robot),
         "первый клик пары выделяет машину"
     );
-    // Второй клик -- двойной: полёт камеры к машине.
+    // Второй клик — двойной: полёт камеры к машине.
     scene.on_event(
         UiEvent::MouseButton {
             button: UiMouseButton::Left,
@@ -902,7 +770,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
         .flight_destination()
         .expect("второй клик пары обязан запустить полёт камеры к машине")
         .position;
-    // Глаз на FOCUS_DISTANCE от точки наведения -- тот же расчёт, что и у врага выше.
+    // Глаз на FOCUS_DISTANCE от точки наведения — тот же расчёт, что у врага выше.
     let aimed = glam::Vec3::from_array(crate::logic::camera_take::EntityTake::focus_point(
         scene.body(robot).position,
     ));
@@ -913,9 +781,7 @@ fn a_double_click_on_a_vehicle_icon_selects_and_then_brings_the_camera() {
     );
 }
 
-/// Окно двойного клика конечно ≙ `GetDoubleClickTime()` (ctor `sub_4ACF00` →
-/// CMouse+0x68): второй клик ЗА ПРЕДЕЛАМИ окна -- это два одинарных, и значок врага на них
-/// не отвечает вовсе.
+/// Окно двойного клика конечно ≙ `GetDoubleClickTime()` (ctor `sub_4ACF00` → CMouse+0x68): второй клик ЗА окном — два одинарных, значок врага на них не отвечает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn two_clicks_far_apart_in_time_are_not_a_double_click() {
@@ -947,12 +813,7 @@ fn two_clicks_far_apart_in_time_are_not_a_double_click() {
     );
 }
 
-/// КУРСОР (красный ДО): над банкоматом без единого модификатора порт обязан предлагать
-/// «можно использовать» — `Use`-менеджер, ≙ `[ДИЗ 0x5663A0]`: объект под курсором
-/// (`vtable+8`) спрашивается ПЕРВЫМ. Дефект порта: `usable_object_on_hex` читала только
-/// реестр проходимости `.grid`, а `BMachine` там не упомянут (спека KDR-76 §2.3), — курсор
-/// давал `Move`, и ЛКМ по банкомату шёл ходьбой: до «использования» игрок в окне не
-/// добирался вовсе.
+/// Над банкоматом без модификаторов курсор — `Use` («можно использовать»), ≙ `[ДИЗ 0x5663A0]`: объект под курсором (`vtable+8`) спрашивается ПЕРВЫМ. `usable_object_on_hex` читала только реестр проходимости `.grid`, а `BMachine` там не упомянут: курсор давал `Move`, и ЛКМ по банкомату шёл ходьбой.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn hovering_the_atm_offers_use_without_any_modifier() {
@@ -977,12 +838,7 @@ fn hovering_the_atm_offers_use_without_any_modifier() {
     );
 }
 
-/// Блок F-c: мышь в виде от бойца ДОХОДИТ до стратегии — до этого блока
-/// [`GameScene::drive_camera_input`] выходил из функции сразу, и режим `2` был смотровым.
-///
-/// Настоящий уровень, настоящее тело с `view_bone`, настоящий путь ввода. Проверяются три
-/// вещи разом: гейт кнопок (только правая), точная величина шага (`camera_speed * пиксели /
-/// сторона экрана`, БЕЗ `dt`) и то, что орбита при этом не тронута.
+/// Мышь в виде от бойца ДОХОДИТ до стратегии ([`GameScene::drive_camera_input`] раньше выходил сразу, режим `2` был смотровым). Настоящий уровень, тело с `view_bone`, путь ввода. Проверяются: гейт кнопок (только правая), точная величина шага (`camera_speed * пиксели / сторона экрана`, БЕЗ `dt`) и нетронутая орбита.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
@@ -999,7 +855,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
     scene.frame_size = (800, 600);
     let orbit_before = scene.camera.orbit_distance();
 
-    // Ни одна кнопка не зажата -- дельта СЪЕДЕНА, но углы не тронуты.
+    // Ни одна кнопка не зажата: дельта СЪЕДЕНА, углы не тронуты.
     scene.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
     assert_eq!(scene.camera.person_yaw(), 0.0);
@@ -1010,13 +866,13 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
         "дельта съедена в любом случае"
     );
 
-    // Правая ВМЕСТЕ с левой -- тоже отказ ([ДИЗ] `0x40320E`/`0x403218`).
+    // Правая ВМЕСТЕ с левой — тоже отказ ([ДИЗ] `0x40320E`/`0x403218`).
     scene.held_mouse_buttons = (true, true, false);
     scene.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
     assert_eq!(scene.camera.person_yaw(), 0.0);
 
-    // Только правая -- работает, и величина шага ровно `speed * px / сторона`.
+    // Только правая: шаг ровно `speed * px / сторона`.
     scene.held_mouse_buttons = (false, true, false);
     scene.cursor_delta = (40.0, 30.0);
     scene.drive_camera_input(0.016);
@@ -1031,7 +887,7 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
         "{}",
         scene.camera.person_pitch()
     );
-    // И это НЕ зависит от `dt`: тот же шаг при вчетверо большем кадре.
+    // От `dt` не зависит: тот же шаг при вчетверо большем кадре.
     let yaw_after_one = scene.camera.person_yaw();
     scene.cursor_delta = (40.0, 0.0);
     scene.drive_camera_input(0.064);
@@ -1040,32 +896,13 @@ fn the_mouse_turns_the_person_camera_and_only_with_the_right_button() {
         "{}",
         scene.camera.person_yaw()
     );
-    // Орбиты у режима `2` нет вовсе -- её никто не трогал.
+    // Орбиты у режима `2` нет — её никто не трогал.
     assert_eq!(scene.camera.orbit_distance(), orbit_before);
 }
 
-/// **ГЕЙТ КРАЕВОГО СКРОЛЛА.** Жалоба живого прогона: доводишь курсор до края — камера
-/// почти никогда не начинает тянуть уровень; в оригинале курсор ПРИЛИПАЕТ и уровень едет
-/// всегда.
-///
-/// Пороги были ВЕРНЫЕ (`docs/audit/recon-edge-scroll.md`: `x < 2.0` — [ДИЗ] константа
-/// `0x682300`, `x > W - 3` — [ДИЗ] `sub eax, 3` на `0x403094`). Расхождение — в источнике
-/// позиции: у порта не было собственного курсора, он брал ОС-указатель, а тот за кромкой окна
-/// перестаёт слать события, и позиция замирала ВНУТРИ кадра. Хуже: пока позиции не было
-/// вовсе, `drive_camera_input` каждый кадр подставлял середину экрана.
-///
-/// ⛔ **Переписан 2026-08-15 по второму живому прогону, а не подогнан.** Прежняя редакция
-/// гоняла позицию относительными счётчиками — так порт и работал, пока указатель был заперт всё
-/// время уровня. Владелец на это ответил «свободного курсора теперь нет, он приклеен к центру»:
-/// на macOS отвязанный указатель шлёт только `*MouseDragged`, а свободное `MouseMoved` — нет.
-/// Теперь замок живёт лишь на время жеста камеры, а вне жеста позицию кладёт ОС
-/// (`UiEvent::CursorPosition`), и тест ходит ТЕМ ЖЕ путём, что игра.
-///
-/// ⚠️ Насыщения на `-1` в этом режиме не бывает: ОС не выпускает указатель за окно и
-/// останавливает его на `0` / `W - 1`. Полоса от этого не пропадает — `0 < 2.0` слева и
-/// `W - 1 > W - 3` справа, — но становится на пиксель уже, чем у оригинала. Записано в
-/// `KNOWN_DIVERGENCES.md`; сама арифметика зажима покрыта золотыми таблицами
-/// (`tests/oracle_cursor.rs`, 44 625 точек), а не этим тестом.
+/// ГЕЙТ КРАЕВОГО СКРОЛЛА: у оригинала курсор ПРИЛИПАЕТ к краю, и уровень едет всегда. Пороги верные: `x < 2.0` — [ДИЗ] константа `0x682300`, `x > W - 3` — [ДИЗ] `sub eax, 3` на `0x403094`. Расхождение было в источнике позиции: у порта не было своего курсора, он брал ОС-указатель, который за кромкой перестаёт слать события, и позиция замирала ВНУТРИ кадра (пока позиции не было вовсе, `drive_camera_input` подставлял середину экрана).
+/// Тест ходит ТЕМ ЖЕ путём, что игра: замок указателя живёт только на время жеста камеры (на macOS отвязанный указатель шлёт только `*MouseDragged`, свободное `MouseMoved` — нет), вне жеста позицию кладёт ОС (`UiEvent::CursorPosition`).
+/// ОТСТУПЛЕНИЕ: насыщения на `-1` в этом режиме нет: ОС останавливает указатель на `0` / `W - 1`; полоса (`0 < 2.0` слева, `W - 1 > W - 3` справа) на пиксель уже, чем у оригинала. Арифметику зажима покрывают золотые таблицы (`tests/oracle_cursor.rs`, 44 625 точек).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
@@ -1076,13 +913,12 @@ fn dragging_the_mouse_past_the_edge_saturates_the_cursor_and_keeps_scrolling() {
     scene.frame_size = (800, 600);
     scene.mouse_sensitivity = 1.7;
 
-    // Середина кадра — заведомо вне полосы: тест не может пройти «просто так».
+    // Середина кадра заведомо вне полосы: тест не пройдёт «просто так».
     let os_cursor = |x: f64, y: f64| UiEvent::CursorPosition { physical: (x, y) };
     scene.on_event(os_cursor(400.0, 300.0), &mut ctx);
     assert_eq!(scene.cursor_screen, Some((400.0, 300.0)));
 
-    // Игрок доводит указатель до левой кромки окна. Дальше ОС его не пустит — это и есть
-    // крайнее значение, которое порт когда-либо увидит.
+    // Игрок доводит указатель до левой кромки окна; дальше ОС не пустит — это крайнее значение, которое порт увидит.
     scene.on_event(os_cursor(0.0, 300.0), &mut ctx);
     assert_eq!(scene.cursor_screen, Some((0.0, 300.0)));
     let edge = scene.cursor_screen.expect("позиция от ОС").0;
@@ -1194,14 +1030,7 @@ fn sweep_orbit_click_point() {
     }
 }
 
-/// ⛔⛔ **ГЕЙТ ХОДЬБЫ.** Ровно тот сценарий, на котором 2026-08-15 сломалась ходьба целиком
-/// (`c9f6571` -> откат `d739170`): игрок крутит камеру правой кнопкой, отпускает её и кликает
-/// по гексу, НЕ двинув мышь. Приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а
-/// не в доорбитный — тогда пикинг смотрел в замороженную точку, попадал в собственное тело
-/// игрока и печатал «поворот курсором ещё не подключён».
-///
-/// Собственный курсор порта сам по себе этого не ломает (он не замораживается), но именно он
-/// делает будущую заморозку возможной — поэтому гейт стоит здесь, а не в той задаче.
+/// ГЕЙТ ХОДЬБЫ: игрок крутит камеру правой кнопкой, отпускает и кликает по гексу, НЕ двинув мышь. Приказ обязан уйти в гекс, который под курсором ВИДЕН сейчас, а не в доорбитный: иначе пикинг смотрел в замороженную точку, попадал в собственное тело игрока и печатал «поворот курсором ещё не подключён» (ходьба ломалась целиком). Собственный курсор порта этого сам не ломает (он не замораживается), но делает будущую заморозку возможной — поэтому гейт здесь.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
@@ -1210,36 +1039,15 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
     scene.frame_size = (800, 600);
-    // Чувствительность `1.0` — чтобы счётчик читался пикселем и было видно, куда именно
-    // уезжает курсор. Множитель проверяется соседним тестом, здесь он только шумел бы.
+    // Чувствительность `1.0`: счётчик читается пикселем, видно, куда уезжает курсор (множитель проверяет соседний тест).
     scene.mouse_sensitivity = 1.0;
     let anchor = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
     assert!(scene.debug_select_by_hex(anchor));
 
-    // Ставим курсор туда, где он стоит НАД гексом настоящим событием окна.
-    //
-    // С тех пор как заморозка заведена, курсор во время орбиты СТОИТ, и гекс под
-    // ним меняется потому, что едет камера, а не он. Утверждение `assert_ne!` ниже от этого
-    // только окрепло: раньше гекс мог смениться из-за самого переезда курсора.
-    //
-    // L7: точка названа явно. Раньше здесь стоял относительный сдвиг
-    // `(-100, 100)`, который курсор не двигал вовсе (позицию курсора в порту задаёт
-    // `CursorPosition`), и тест на деле опирался на центр экрана. С камерой захода центр экрана
-    // смотрит В САМОГО бойца, на которого камера и наведена, — гекса под ним нет, и тест падал
-    // не по существу. Точка снята тем же свипом, что и `H_HOUSE_HEX_POINTS`, и переснята
-    // 2026-08-20 (L7-в) вместе с ним: свип отбирал точки, которые дают ходибельный гекс И до
-    // орбиты, И после неё, и при этом гекс МЕНЯЕТСЯ — без последнего условия `assert_ne!` ниже
-    // сторожил бы пустоту.
-    // Переснята 2026-08-21 вместе с `H_HOUSE_HEX_POINTS`: сменился генератор расстановки,
-    // боец сел на другую клетку зоны `player`, и камера захода встала иначе. Свип, которым это
-    // снимается, лежит рядом — [`sweep_orbit_click_point`].
-    // И переснята 2026-08-22 (`U3`) по той же причине: расстановка пошла тремя проходами в
-    // порядке оригинала (техника, люди, торговцы), техника тянет из общего потока первой, боец
-    // `player` сел на `1476` вместо `1631`. Тем же свипом: `(380,220)` даёт гекс `1787` до
-    // орбиты и `1862` после — оба ходибельные и РАЗНЫЕ, иначе `assert_ne!` ниже сторожил бы
-    // пустоту.
+    // Курсор ставится туда, где он стоит НАД гексом, настоящим событием окна. Во время орбиты курсор стоит, а гекс под ним меняется оттого, что едет камера, — `assert_ne!` ниже сторожит именно это.
+    // Точка названа явно: позицию курсора в порте задаёт `CursorPosition`, а центр экрана с камерой захода смотрит В САМОГО бойца — гекса под ним нет. Точка снята тем же свипом, что `H_HOUSE_HEX_POINTS` ([`sweep_orbit_click_point`]), и пересчитывается вместе с ним при смене генератора расстановки: нужны точки, дающие ходибельный гекс И до, И после орбиты, и гекс при этом МЕНЯЕТСЯ (иначе `assert_ne!` сторожил бы пустоту). Сейчас `(380,220)` даёт `1787` до орбиты и `1862` после (расстановка тремя проходами в порядке оригинала: техника, люди, торговцы; боец `player` на `1476`).
     scene.on_event(
         UiEvent::CursorPosition {
             physical: (380.0, 220.0),
@@ -1272,9 +1080,7 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
         &mut ctx,
     );
 
-    // ⛔ Дальше мышь НЕ двигается ни на счётчик. Гекс под курсором берётся ЗАНОВО, тем же
-    // кадровым вызовом, что делает `Self::render` (`sub_570DA0`: выбор менеджера — кадровый,
-    // клик лишь его потребитель).
+    // Дальше мышь НЕ двигается. Гекс под курсором берётся ЗАНОВО тем же кадровым вызовом, что в [`Self::render`] (`sub_570DA0`: выбор менеджера кадровый, клик лишь потребитель).
     scene.refresh_cursor_manager(800, 600);
     let now = scene
         .cursor_target_hex()
@@ -1285,9 +1091,7 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
         "орбита обязана сменить гекс под неподвижным курсором -- иначе тест ничего не сторожит"
     );
 
-    // Клик. Приказ выдаётся на НАЖАТИИ, а отпускание идёт после дрожания на пиксель: мышь,
-    // не сдвинувшаяся между нажатием и отпусканием, -- жест, недоступный человеку, и такие
-    // тесты уже пропустили в игру «не нажимается ни одна кнопка».
+    // Приказ выдаётся на НАЖАТИИ, отпускание идёт после дрожания на пиксель: клик без движения между нажатием и отпусканием недоступен человеку, и такие тесты пропускали «не нажимается ни одна кнопка».
     scene.on_event(mouse_event(true), &mut ctx);
     scene.on_event(UiEvent::RelativeMouseMotion { delta: (1.0, 0.0) }, &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
@@ -1303,16 +1107,8 @@ fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
     );
 }
 
-/// Во время орбиты курсор СТОИТ, а камера едет ≙ `CMouse+0x64`.
-///
-/// [ДИЗ] `0x402E4A` пишет байт из «правая или средняя кнопка зажата», и опрос `0x4AD1D8 jne`
-/// тогда перескакивает блок зажима позиции — то есть позиция не обновляется. Накопитель камеры
-/// (`CMouse+0x18`, `0x4AD1BF`) пишется ДО этого `jne` и продолжает копиться: замри он вместе с
-/// позицией — орбита перестала бы вращаться вовсе.
-///
-/// Тест ведёт обе кнопки СОБЫТИЯМИ и проверяет ровно эту пару утверждений. Соседний
-/// `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now` сторожит вторую половину:
-/// что заморозка не увела пикинг от того, что нарисовано.
+/// Во время орбиты курсор СТОИТ, а камера едет ≙ `CMouse+0x64`. [ДИЗ] `0x402E4A` пишет байт «правая или средняя кнопка зажата», опрос `0x4AD1D8 jne` тогда перескакивает блок зажима позиции — позиция не обновляется. Накопитель камеры (`CMouse+0x18`, `0x4AD1BF`) пишется ДО этого `jne` и копится дальше: замри он вместе с позицией, орбита не вращалась бы вовсе.
+/// Тест ведёт обе кнопки СОБЫТИЯМИ; соседний `a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now` сторожит вторую половину: заморозка не увела пикинг от нарисованного.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_turns() {
@@ -1323,8 +1119,7 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
     scene.frame_size = (800, 600);
     scene.mouse_sensitivity = 1.0;
 
-    // Свободной мышью курсор ездит — иначе тест не отличал бы заморозку от неподвижности.
-    // Вне жеста камеры указатель СВОБОДЕН, и позицию кладёт ОС: ходим тем же путём, что игра.
+    // Свободной мышью курсор ездит, иначе тест не отличил бы заморозку от неподвижности. Вне жеста камеры указатель СВОБОДЕН, позицию кладёт ОС.
     scene.on_event(
         UiEvent::CursorPosition {
             physical: (430.0, 320.0),
@@ -1371,10 +1166,7 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
         );
     }
 
-    // Кнопка отпущена — указатель снова свободен, и позиция снова приходит от ОС. Замок
-    // `Locked` оставляет системный указатель ТАМ, где застал, поэтому первая же позиция после
-    // жеста приходит из окрестности замороженной точки, а не из середины экрана: варпа в центр
-    // при захвате больше нет (`skin_ui::SceneRuntime::apply_cursor`), и это часть той же правки.
+    // Кнопка отпущена: указатель свободен, позиция снова от ОС. Замок `Locked` оставляет системный указатель ТАМ, где застал, поэтому первая позиция после жеста — из окрестности замороженной точки, а не из середины экрана (варпа в центр при захвате нет, `skin_ui::SceneRuntime::apply_cursor`).
     scene.on_event(
         UiEvent::CursorPosition {
             physical: (440.0, 320.0),

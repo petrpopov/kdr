@@ -2,14 +2,7 @@
 
 use super::*;
 
-/// Читатель дневника в ленте справа. Вход в уровень зажигает `strigger
-/// start_game`, чей акт открывается тремя `addrec`; каждый `addrec` — это два `Diary::Add`
-/// с инкрементом счётчика (`sub_52C780` → `sub_57CBF0`), и кадровая ветка игровой формы
-/// (`GameFormImp::Do`, `sub_569F30`, опрос каждые 0.35 c) печатает в ленту строку
-/// `gf_journal_updated` («В журнал добавлена запись», `str_res.txt:104`). Разведка:
-///
-/// ⛔ Краснеет на реализации без опроса (записи видны только в логе) и на «пишем каждый
-/// кадр» (второй прогон кадров без новых `addrec` надует ленту дубликатами).
+/// Читатель дневника в ленте справа. Вход в уровень зажигает `strigger start_game`, чей акт открывается тремя `addrec`; каждый `addrec` — два `Diary::Add` с инкрементом счётчика (`sub_52C780` → `sub_57CBF0`), и кадровая ветка игровой формы (`GameFormImp::Do`, `sub_569F30`, опрос каждые 0.35 c) печатает в ленту строку `gf_journal_updated` («В журнал добавлена запись», `str_res.txt:104`). Краснеет на реализации без опроса (записи видны только в логе) и на «пишем каждый кадр» (второй прогон кадров без новых `addrec` надул бы ленту дубликатами).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
@@ -20,9 +13,7 @@ fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
         "gf_journal_updated обязан резолвиться из str_res shipped-данных"
     );
 
-    // Кадры кампании: старт-сцена с её тремя addrec доигрывает первые же тики. Часы уровня
-    // (`set_clock_seconds`, шов теста ≙ `dword_70D960`) идут — опрос срабатывает, когда
-    // `clock` переваливает очередной `+0.35 c`, как у `sub_569F30`.
+    // Кадры кампании: старт-сцена с тремя addrec доигрывает первые тики. Часы уровня (`set_clock_seconds`, шов теста ≙ `dword_70D960`) идут: опрос срабатывает, когда `clock` переваливает очередной `+0.35 c`, как у `sub_569F30`.
     for frame in 0..40 {
         scene.set_clock_seconds(frame as f32 * 0.1);
         scene.debug_pump_campaign(std::time::Duration::from_millis(100));
@@ -44,8 +35,7 @@ fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
         "строка «{want}» должна появиться один раз, а не на каждый опрос"
     );
 
-    // W1 ≙ cue 27 (`journal_was_updated` → `interface/j_update`) из той же головы
-    // `sub_569F30`: один раз НА СМЕНУ ШТАМПА, вместе со строкой ленты, и не чаще.
+    // ≙ cue 27 (`journal_was_updated` → `interface/j_update`) из той же головы `sub_569F30`: один раз НА СМЕНУ ШТАМПА, вместе со строкой ленты, и не чаще.
     let cues = scene
         .debug_ui_cue_log()
         .iter()
@@ -59,19 +49,10 @@ fn entering_a_level_posts_the_journal_line_once_and_not_twice() {
     );
 }
 
-/// 2026-08-14 ≙ `ThingThrowManager` (`sub_5AE600`): **a throw leaves with the ACTIVE item
-/// filtered by mask `772`**, not with whatever the hands hold.
-///
-/// Three states of one body on a shipped level, and the mutant each one kills:
-///
-/// * the quick-access cursor stands on a BACKPACK grenade → THAT slot is what flies. Kills
-///   «the throw still reads slot 3», the state the owner saw: the panel drew the grenade and
-///   nothing could throw it.
-/// * the active item is a WEAPON → no throw at all, and the grenade in the hands is still in
-///   the hands afterwards. Kills «the hands are a fall-back», the state where this port threw
-///   and the original would have fired.
-/// * the flag is down and the grenade is in the hands → still thrown. Kills a fix that reads
-///   only the backpack cursor.
+/// ≙ `ThingThrowManager` (`sub_5AE600`): бросок уходит с АКТИВНЫМ предметом, отфильтрованным маской `772`, а не с тем, что держат руки. Три состояния одного тела на шипнутом уровне, мутант каждого:
+/// * курсор быстрого доступа на гранате РЮКЗАКА → летит ТОТ слот (убивает «бросок всё ещё читает слот 3»: панель рисовала гранату, а бросить её было нечем);
+/// * активный предмет — ОРУЖИЕ → броска нет вовсе, и граната в руках остаётся в руках (убивает «руки — запасной вариант»: порт бросал, где оригинал стрелял бы);
+/// * флаг опущен, граната в руках → всё равно бросок (убивает правку, читающую только курсор рюкзака).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
@@ -89,16 +70,12 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
         scene.item_tables.grenades.contains_key("handy_grenade"),
         "grenades.txt must carry handy_grenade, or nothing here can be thrown"
     );
-    // One unit away: inside every shipped grenade's reach, so the arithmetic never becomes the
-    // reason a phase fails.
+    // Один юнит: внутри дальности любой шипнутой гранаты, арифметика не становится причиной провала фазы.
     let aim = {
         let at = scene.body(thrower).position;
         [at[0] + 1.0, at[1], at[2]]
     };
-    // The blast reaches the thrower (`sub_401760` skips nobody) and the shipped `player` has 20
-    // HP, so a `handy_grenade` at its own feet kills it -- and a corpse both refuses the next
-    // throw and DROPS the very slots this test reads. An HP pool nothing here can empty is
-    // fixture, not physics: what is under test is which slot leaves the storage.
+    // Взрыв достаёт метателя (`sub_401760` не пропускает никого), а у шипнутого `player` 20 HP: `handy_grenade` под ногами убила бы его — труп и отказывает следующему броску, и РОНЯЕТ слоты, которые читает тест. Пул HP, который здесь нечем опустошить, — фикстура, не физика: проверяется, какой слот уходит из хранилища.
     let healths: Vec<(usize, _)> = scene
         .bodies()
         .map(|(number, placement)| (number, placement.health))
@@ -125,7 +102,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
     let slot_of =
         |scene: &GameScene, slot: usize| scene.body(thrower).inventory.slot(slot).cloned();
 
-    // 1. Gun in the hands, grenade at slot 24, cursor ON the grenade.
+    // 1. Ствол в руках, граната в слоте 24, курсор НА гранате.
     stock(
         &mut scene,
         &[
@@ -140,8 +117,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
         scene.debug_throw_between(thrower, aim),
         "`sub_516A10(inv, 772)` answers slot 24 and `sub_5AE600` throws it"
     );
-    // Предмет снимается с хранения в КАДРЕ БРОСКА (`sub_5BE6C0`), не в кадре
-    // клика — доигрываем активность до конца.
+    // Предмет снимается с хранения в КАДРЕ БРОСКА (`sub_5BE6C0`), не в кадре клика — активность доигрывается до конца.
     scene.debug_finish_throw();
     assert_eq!(
         slot_of(&scene, 24),
@@ -154,7 +130,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
         "and the hands, which nothing threw, are untouched"
     );
 
-    // 2. Grenade in the hands, gun at slot 22, cursor ON the gun: no throw whatever.
+    // 2. Граната в руках, ствол в слоте 22, курсор НА стволе: броска нет вовсе.
     stock(
         &mut scene,
         &[
@@ -181,8 +157,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
         "and it is still the same grenade"
     );
 
-    // 3. Flag DOWN, grenade in the hands: the old behaviour, unbroken -- `0x516A81` makes the
-    // hands the lowered flag's own answer.
+    // 3. Флаг ОПУЩЕН, граната в руках: старое поведение цело — `0x516A81` делает руки ответом опущенного флага.
     stock(
         &mut scene,
         &[(3, carried::Carried::Grenade("handy_grenade".to_owned()))],
@@ -203,13 +178,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
     );
 }
 
-/// M11-fix wave 3 (audit F2): a THROWN GRENADE reaches live bodies through the real scene.
-///
-/// This is the test the arithmetic ones could not be, and the reason the audit called
-/// `blast`/`grenade`/`explosion` unreachable: all three were oracle-verified and no running
-/// game ever called any of them. It goes through `GameScene::throw_between` -- the same method
-/// the `V` key and the AI's own `fire_between` reach -- on a shipped level, with a shipped
-/// `grenades.txt` row.
+/// БРОШЕННАЯ ГРАНАТА достаёт живые тела через настоящую сцену. Арифметические тесты таким быть не могли, и поэтому `blast`/`grenade`/`explosion` называли недостижимыми: все три были проверены оракулом, и ни одна живая игра их не звала. Идёт через `GameScene::throw_between` — тот же метод, до которого доходят клавиша `V` и `fire_between` ИИ, — на шипнутом уровне, со строкой шипнутого `grenades.txt`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
@@ -232,14 +201,11 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
         .expect("h_house places an enemy with an HP pool");
     assert_ne!(thrower, victim);
 
-    // Stand the victim one unit from the thrower, well inside every shipped grenade's `range`
-    // and inside every body's throw reach -- the geometry of the shipped level is not the
-    // thing under test here.
+    // Жертва в одном юните от метателя: заведомо в `range` любой шипнутой гранаты и в дальности броска любого тела — геометрия шипнутого уровня здесь не проверяемое.
     let at = scene.body(thrower).position;
     scene.body_mut(victim).position = [at[0] + 1.0, at[1], at[2]];
 
-    // Put a shipped grenade in the thrower's hands. `handy_grenade` is `range 4`,
-    // `basic_dmg 30 strike` -- the row `explosion::Blast::from_grenade`'s own test spells out.
+    // Шипнутая граната в руки метателя: `handy_grenade` — `range 4`, `basic_dmg 30 strike`, строка, которую расписывает тест `explosion::Blast::from_grenade`.
     assert!(
         scene.item_tables.grenades.contains_key("handy_grenade"),
         "grenades.txt must carry handy_grenade"
@@ -252,9 +218,7 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
         .inventory
         .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
-    // `R4c`: обоим даётся запас, которого взрыв не выберет. Меряется здесь «урон дошёл», а
-    // не «убило»; а погибшее тело смерть теперь СНИМАЕТ из общего списка
-    // (`[ДИЗ 0x518C28..0x518C63]`), и спрашивать его здоровье после броска было бы не у кого.
+    // Обоим даётся запас, которого взрыв не выберет: меряется «урон дошёл», а не «убило». Погибшее тело смерть СНИМАЕТ из общего списка (`[ДИЗ 0x518C28..0x518C63]`), и спрашивать его здоровье после броска было бы не у кого.
     for body in [thrower, victim] {
         scene.body_mut(body).health = Some(health::Health::full(100_000));
     }
@@ -268,7 +232,7 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
         scene.debug_throw_between(thrower, aim),
         "the throw must happen"
     );
-    // Взрыв больше не в кадре броска — активность доигрывает до детонации.
+    // Взрыв больше не в кадре броска: активность доигрывает до детонации.
     scene.debug_finish_throw();
 
     let after = scene
@@ -280,13 +244,12 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
         after < before,
         "the blast must have reached the body next to it: {before} -> {after}"
     );
-    // The grenade left the hand -- `sub_5BE6C0` pulls it out of the storage as its first act.
+    // Граната ушла из руки: `sub_5BE6C0` вынимает её из хранилища первым действием.
     assert!(
         carried::grenade_slot(&scene.body(thrower).inventory).is_none(),
         "a thrown grenade must leave the thrower's hands"
     );
-    // ...and the thrower, standing one unit from the blast, is inside it too: nothing in
-    // `sub_401760` skips the entity that threw.
+    // Метатель в одном юните от взрыва тоже внутри него: `sub_401760` не пропускает бросившую сущность.
     let thrower_hp = scene.body(thrower).health.expect("a person has an HP pool");
     assert!(
         thrower_hp.current < thrower_hp.max,
@@ -294,12 +257,7 @@ fn a_thrown_grenade_takes_health_off_the_bodies_around_it() {
     );
 }
 
-/// The one runtime door trigger recon found: `sub_430BD0` (the explosion's damage function) is
-/// the ONLY caller of `Entity::ForceOpen` (`sub_4368E0`) in the whole binary.
-///
-/// Asserted on the grid the pathfinder reads, on a shipped level, on a shipped door: before
-/// the blast the door's hexes are walled, after it they are not, and the effect is idempotent
-/// (`byte(base+400)`).
+/// Единственный рантайм-триггер дверей, найденный разведкой: `sub_430BD0` (функция урона взрыва) — ЕДИНСТВЕННЫЙ вызывающий `Entity::ForceOpen` (`sub_4368E0`) во всём бинаре. Проверяется на сетке, которую читает пафайндер, на шипнутой двери шипнутого уровня: до взрыва гексы двери замурованы, после — нет, и эффект идемпотентен (`byte(base+400)`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_next_to_a_shipped_door_blows_it_open() {
@@ -313,10 +271,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
         .map(|(number, _)| number)
         .expect("h_house places a player body with people.txt stats");
 
-    // A real door of a real map, and its real hexes. `door4`, not `edoor`: `EDoor`'s two
-    // `h_house` blocks both carry `DynamicManeuverability:0`, so the engine never makes it a
-    // door at all (`doors::DoorCells`), and picking it here was picking by name instead of by
-    // flag. `door2` and `door05` would do as well.
+    // Настоящая дверь настоящей карты и её настоящие гексы. `door4`, а не `edoor`: оба блока `EDoor` на `h_house` несут `DynamicManeuverability:0`, движок дверью её вообще не делает (`doors::DoorCells`), выбор её был выбором по имени, а не по флагу. `door2` и `door05` подошли бы так же.
     let door = "door4";
     let cells = scene.doors.cells().cells(door).to_vec();
     assert!(!cells.is_empty(), "h_house names `{door}` on its grid");
@@ -333,8 +288,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
     assert!(blocked(&scene) > 0, "a shut door blocks something");
     assert_eq!(scene.doors.get(door).map(|door| door.open), Some(false));
 
-    // Stand the thrower on the door's own hex so the blast certainly reaches it, and hand him
-    // the shipped `handy_grenade` (`range 4`).
+    // Метатель на гексе самой двери, чтобы взрыв заведомо достал, и шипнутая `handy_grenade` (`range 4`) в руки.
     let centre = scene
         .sealed_grid
         .as_ref()
@@ -363,8 +317,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
     );
     let state = scene.doors.get(door).expect(door);
     assert!(state.open && state.forced);
-    // ...and it opened the doors it REACHED, not every door on the map: a radius test that
-    // did nothing would open all of them, which is the failure this pins.
+    // Открыты двери, которые ДОСТАЛО, а не все на карте: проверка радиуса, ничего не делающая, открыла бы все — этот провал и закреплён.
     let opened = scene
         .doors
         .cells()
@@ -377,9 +330,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
         scene.doors.len()
     );
 
-    // ...and a second blast changes nothing: `sub_4368E0` returns early once `+400` is set.
-    // Точка второго взрыва = точка РЕАЛЬНОЙ детонации (двери меряются по 3D,
-    // и посадка параболы не обязана совпадать с центром гекса по высоте).
+    // Второй взрыв ничего не меняет: `sub_4368E0` выходит рано, когда `+400` уже стоит. Точка второго взрыва — точка РЕАЛЬНОЙ детонации (двери меряются по 3D, посадка параболы по высоте не обязана совпадать с центром гекса).
     let grid = scene
         .sealed_grid
         .as_mut()
@@ -401,9 +352,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
     );
 }
 
-/// ЗАКРЕПЛЕНИЕ отказа (порт уже равен оригиналу): клик в режиме взлома по контейнеру —
-/// «Нельзя взломать», как `[ДИЗ 0x562040]` для любой НЕ-сущности. Бит H кликом снимается
-/// (`sub_568FB0`), хранилище не открывается.
+/// Закрепление отказа (порт уже равен оригиналу): клик в режиме взлома по контейнеру — «Нельзя взломать», как `[ДИЗ 0x562040]` для любой НЕ-сущности. Бит H кликом снимается (`sub_568FB0`), хранилище не открывается.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
@@ -440,11 +389,7 @@ fn a_hack_mode_click_on_the_atm_is_refused_like_the_original() {
     );
 }
 
-/// KI-3: `sub_5B5E50` -- «безопасен ли бросок». Дефект оригинала перенесён БУКВАЛЬНО:
-/// сосед стороны 2/8 ближе радиуса×1.2 от ТОЧКИ запрещает бросок, чьей бы подкомандой он ни
-/// был (имя актора сравнивается с самим собой, `[ДИЗ 0x5B6070]`); равенство радиуса и
-/// расстояния бросок разрешает (строгий знак, `[ДИЗ 0x5B5F1C]`); ×1.2 в двойной точности
-/// (`[ДАН 0x697C08]`); пустая подкоманда актора -- сразу «можно»; нечеловек -- радиус 0.0.
+/// `sub_5B5E50` — «безопасен ли бросок». Дефект оригинала перенесён БУКВАЛЬНО: сосед стороны 2/8 ближе радиуса×1.2 от ТОЧКИ запрещает бросок, чьей бы подкомандой он ни был (имя актора сравнивается с самим собой, `[ДИЗ 0x5B6070]`); равенство радиуса и расстояния бросок разрешает (строгий знак, `[ДИЗ 0x5B5F1C]`); ×1.2 в двойной точности (`[ДАН 0x697C08]`); пустая подкоманда актора — сразу «можно»; нечеловек — радиус 0.0.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_ai_throw_safety_reproduces_the_original_defect() {
@@ -466,36 +411,33 @@ fn the_ai_throw_safety_reproduces_the_original_defect() {
 
     scene.body_mut(thrower).position = [100.0, 0.0, 0.0];
     let point = [40.0, 0.0, 0.0];
-    // Радиус 5.0 ×1.2 = 6.0 точно.
-    // (мутация а) сосед ЧУЖОЙ фракции в 5.0 от точки -- бросок запрещён.
+    // Радиус 5.0 ×1.2 = 6.0 точно. Мутация (а): сосед ЧУЖОЙ фракции в 5.0 от точки — бросок запрещён.
     scene.body_mut(civilian).position = [45.0, 0.0, 0.0];
     assert!(
         !scene.throw_is_safe(thrower, 5.0, point),
         "сосед стороны 8 в радиусе не запретил бросок: имя сравнивали с именем соседа"
     );
-    // (мутация в, строгий знак) ровно НА радиусе -- разрешено.
+    // Мутация (в, строгий знак): ровно НА радиусе — разрешено.
     scene.body_mut(civilian).position = [46.0, 0.0, 0.0];
     assert!(
         scene.throw_is_safe(thrower, 5.0, point),
         "равенство радиуса и расстояния отказало бросок: знак нестрогий"
     );
-    // (мутация в, двойная точность) сырое 1.5: путь f64 даёт РОВНО 1.8, и сосед ровно на
-    // 1.8 разрешён; умножение во float дало бы 1.8000001 и отказало бы.
+    // Мутация (в, двойная точность): сырое 1.5 даёт путь f64 РОВНО 1.8, и сосед ровно на 1.8 разрешён; умножение во float дало бы 1.8000001 и отказало.
     assert_eq!((f64::from(1.5f32) * 1.2) as f32, 1.8f32);
     scene.body_mut(civilian).position = [1.8, 0.0, 0.0];
     assert!(
         scene.throw_is_safe(thrower, 1.5, [0.0, 0.0, 0.0]),
         "×1.2 разошлось с двойной точностью оригинала"
     );
-    // (мутация б, сторона броска) пустая подкоманда актора -- сразу «можно», сосед в радиусе
-    // не мешает.
+    // Мутация (б, сторона броска): пустая подкоманда актора — сразу «можно», сосед в радиусе не мешает.
     scene.body_mut(thrower).subteam = String::new();
     scene.body_mut(civilian).position = [45.0, 0.0, 0.0];
     assert!(
         scene.throw_is_safe(thrower, 5.0, point),
         "бросающий без подкоманды прошёл через обход группы"
     );
-    // Нечеловек -- радиус 0.0: ни одна проверка расстояния не срабатывает.
+    // Нечеловек — радиус 0.0: ни одна проверка расстояния не срабатывает.
     scene.body_mut(thrower).subteam = "police".to_owned();
     let vehicle = a_vehicle_of(&scene).expect("на h_house стоит patrol_drone");
     scene.body_mut(vehicle).subteam = "police".to_owned();
@@ -507,18 +449,9 @@ fn the_ai_throw_safety_reproduces_the_original_defect() {
     );
 }
 
-// ================= Блок D: боевые визуальные эффекты =================
+// Боевые визуальные эффекты.
 
-/// Реальный корпус: **брошенная граната наконец ВИДНА**.
-///
-/// Это тот самый тест, ради которого написан урок 2026-08-07: гейт на логике менеджера зелен и
-/// тогда, когда сцена его не зовёт. Здесь проверяется вход целиком — от `throw_between` до
-/// живой системы с ожидаемым ИМЕНЕМ и до спрайтов, которые рендер получит.
-///
-/// `army_grenade` выбрана из данных, а не наугад: её `hit_effect` = `hit_huge_g_explosion_fire`
-/// (единственная связка, у которой реализованы ДВА слоя — `SmokeEffect` и `FireEffect`), а
-/// `additional_dmg_type = flame` — это и есть условие, по которому `ParadiseExpMan` поджигает
-/// землю.
+/// Реальный корпус: БРОШЕННАЯ ГРАНАТА наконец ВИДНА. Гейт на логике менеджера зелен и тогда, когда сцена его не зовёт, поэтому проверяется вход целиком: от `throw_between` до живой системы с ожидаемым ИМЕНЕМ и до спрайтов, которые получит рендер. `army_grenade` выбрана из данных: её `hit_effect` = `hit_huge_g_explosion_fire` (единственная связка с реализованными ДВУМЯ слоями — `SmokeEffect` и `FireEffect`), а `additional_dmg_type = flame` — условие, по которому `ParadiseExpMan` поджигает землю.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
@@ -540,10 +473,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
     else {
         panic!("h_sandbox расставляет бойца игрока");
     };
-    // Граната кладётся в руки прямо здесь: `-give` подменяет только то, что боец ДЕРЖИТ для
-    // анимации и пропа, а `throw_between` читает настоящий инвентарь. Шипнутая раскладка
-    // `h_sandbox` гранат не раздаёт, а искать по всему корпусу карту, которая раздаёт, значило
-    // бы привязать тест к чужим данным.
+    // Граната кладётся в руки здесь: `-give` подменяет только то, что боец ДЕРЖИТ для анимации и пропа, а `throw_between` читает настоящий инвентарь. Шипнутая раскладка `h_sandbox` гранат не раздаёт, а искать по корпусу карту, которая раздаёт, значило бы привязать тест к чужим данным.
     let hands = crate::logic::death::Group::Hands
         .range(scene.body(thrower).inventory.slot_count())
         .start;
@@ -557,7 +487,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
         scene.debug_throw_between(thrower, aim),
         "боец с гранатой в руках должен её бросить"
     );
-    // Взрыв играет в конце полёта — доигрываем активность.
+    // Взрыв играет в конце полёта: доигрываем активность.
     scene.debug_finish_throw();
 
     let live = scene.debug_effect_systems();
@@ -572,12 +502,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
         live.contains(&effects::GROUND_FLAME),
         "взрыв с типом урона flame поджигает землю: {live:?}"
     );
-    // ...и это доходит до рендера: спрайты есть, и они на ЗЕМЛЕ.
-    //
-    // Сверяется с землёй под самой частицей, а не под точкой прицела: граната ложится с
-    // разбросом (`blast::resolve_throw`), так что «куда целились» и «куда упало» -- разные
-    // клетки с разной высотой. Снимок берётся на тех же часах, на которых эффект родился,
-    // поэтому возраст частиц ровно нулевой и все они сидят на источнике.
+    // Доходит до рендера: спрайты есть, и они на ЗЕМЛЕ. Сверка идёт с землёй под самой частицей, а не под точкой прицела: граната ложится с разбросом (`blast::resolve_throw`), «куда целились» и «куда упало» — разные клетки с разной высотой. Снимок берётся на тех же часах, на которых эффект родился: возраст частиц нулевой, все сидят на источнике.
     let groups = scene.debug_effect_sprites(scene.clock_seconds);
     let drawn: usize = groups.iter().map(|(_, sprites)| sprites.len()).sum();
     assert!(
@@ -587,8 +512,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
     for (_, sprites) in &groups {
         for sprite in sprites {
             let ground = scene.ground_z_at(sprite.position);
-            // Допустимы z-сдвиги слоёв (+0.2 у GrenadeEffect, +0.8 у
-            // ExplosionSmokeEffect, [ДИЗ] кейсы 2/12 `sub_49CE60`) -- поэтому коридор 0.85.
+            // Допустимы z-сдвиги слоёв (+0.2 у GrenadeEffect, +0.8 у ExplosionSmokeEffect, [ДИЗ] кейсы 2/12 `sub_49CE60`), поэтому коридор 0.85.
             assert!(
                 (sprite.position[2] - ground).abs() < 0.85,
                 "взрыв сажается на землю ({ground}), а не остаётся на {:?}",
@@ -609,9 +533,7 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
     );
 }
 
-/// Глазная доводка 10.09 («знак вопроса над трупом»): деньги — ТАБЛИЧНАЯ запись
-/// (`equipment.txt: money`, item_model=equipment/money), их дроп обязан резолвиться
-/// настоящим скином, а не фолбэком `What_is.skin` («?» над каждым трупом мирного).
+/// Деньги — ТАБЛИЧНАЯ запись (`equipment.txt: money`, item_model=equipment/money): их дроп обязан резолвиться настоящим скином, а не фолбэком `What_is.skin` («?» над каждым трупом мирного).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
@@ -649,10 +571,7 @@ fn money_drops_resolve_to_their_real_skin_not_the_question_mark() {
     }
 }
 
-/// Глазной прогон 10.09 («огней на земле после огненной гранаты не было»): НАСТОЯЩИЙ
-/// бросок fiery_grenade на настоящей карте обязан зажечь диск. Причина прошлого провала:
-/// диск считался по СИЛЁНОМУ гриду, а клетка посадки бывает заперта в нём целиком (мебель/
-/// закрытые двери -- все рёбра 100) -- огонь взрывался «на столе» и не расползался.
+/// НАСТОЯЩИЙ бросок fiery_grenade на настоящей карте обязан зажечь диск («огней на земле после огненной гранаты не было»). Диск считался по СИЛЁНОМУ гриду, а клетка посадки бывает заперта в нём целиком (мебель/закрытые двери — все рёбра 100): огонь взрывался «на столе» и не расползался.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_fiery_grenade_sets_real_ground_fire_on_h_house() {
@@ -688,15 +607,7 @@ fn a_fiery_grenade_sets_real_ground_fire_on_h_house() {
     );
 }
 
-/// Взрыв гранаты ЛОМАЕТ разрушаемое. Реальный бросок `army_grenade`
-/// (90 strike — единственная шипнутая граната с большим доставляемым уроном) по
-/// `cartonbox_05` h_house: набор разрушенного равен предикату фазы 1
-/// ([`explosion::Blast::breaks_body`]) от ФАКТИЧЕСКОЙ точки взрыва (гранату после
-/// касания может унести докат — физика оригинала, точка непредсказуема), повторный
-/// прогон того же взрыва не делает ничего. Затем детерминированный взрыв в центр
-/// самого ящика: меш скрыт из слепка уровня, гексы из реестра дверей освобождены,
-/// пять обломков-скинов лежат на земле, звук `model_destruct` резолвится данными,
-/// трасса несёт `object_smash`.
+/// Взрыв гранаты ЛОМАЕТ разрушаемое. Реальный бросок `army_grenade` (90 strike — единственная шипнутая граната с большим доставляемым уроном) по `cartonbox_05` h_house: набор разрушенного равен предикату фазы 1 ([`explosion::Blast::breaks_body`]) от ФАКТИЧЕСКОЙ точки взрыва (гранату после касания может унести докат — физика оригинала, точка непредсказуема); повторный прогон того же взрыва не делает ничего. Затем детерминированный взрыв в центр самого ящика: меш скрыт из слепка уровня, гексы из реестра дверей освобождены, пять обломков-скинов лежат на земле, звук `model_destruct` резолвится данными, трасса несёт `object_smash`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
@@ -710,7 +621,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         .clone();
     assert_eq!(object.crush_type, objects::CrushType::Wood);
     let centre = object.box_centre().expect("box_size есть");
-    // Снапшот ДО броска: всё разрушенное после -- дело рук этого взрыва.
+    // Снапшот ДО броска: всё разрушенное после — дело рук этого взрыва.
     let destroyed_before: std::collections::BTreeSet<String> = scene
         .level_objects
         .iter()
@@ -753,8 +664,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     let blast_at = scene
         .debug_last_blast_point()
         .expect("граната детонировала");
-    // Разрушено ровно то, что предикат фазы 1 требует от фактической точки, -- и
-    // НЕ только то, в что целились: докат гранаты -- физика оригинала.
+    // Разрушено ровно то, что предикат фазы 1 требует от фактической точки, а не только то, во что целились: докат гранаты — физика оригинала.
     let expected: std::collections::BTreeSet<String> = scene
         .level_objects
         .iter()
@@ -790,7 +700,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         "разрушено ровно по предикату взрыва"
     );
 
-    // Повторный прогон ТОГО ЖЕ взрыва -- ничего: одноразовость (+400) на уровне фазы 1.
+    // Повторный прогон ТОГО ЖЕ взрыва — ничего: одноразовость (+400) на уровне фазы 1.
     let debris_before = scene.debris.len();
     scene.debug_drain_trace();
     scene.smash_destructibles(&explosion::Blast {
@@ -820,8 +730,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         "повторный взрыв не трассируется"
     );
 
-    // Детерминированный добивающий взрыв В ЦЕНТР ящика (та же фаза 1, точность
-    // абсолютная): ящик ломается, и всё его разрушение наблюдаемо.
+    // Детерминированный добивающий взрыв В ЦЕНТР ящика (та же фаза 1, точность абсолютная): ящик ломается, и всё его разрушение наблюдаемо.
     scene.smash_destructibles(&explosion::Blast {
         point: centre,
         radius: 2.0,
@@ -854,7 +763,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     }
     assert!(scene.gpu.is_none(), "заказана пересборка уровня");
 
-    // Гексы освобождены: ящик -- «дверь» глазами движка (DoorCells), force_open прошёл.
+    // Гексы освобождены: ящик — «дверь» глазами движка (DoorCells), force_open прошёл.
     let cells = scene.doors.cells().cells(name).to_vec();
     assert!(
         !cells.is_empty(),
@@ -877,10 +786,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         "все рёбра гексов ящика открыты"
     );
 
-    // Обломки: скины wood_1..5 (round-robin), стартуют ВНУТРИ объёма СВОЕЙ части и
-    // ЛЕТЯТ (тик sub_4EF230 двигает их, LifeTime слоёв 10/7/12 сек убирает).
-    // Реальный бросок сломал несколько частей -- каждый обломок меряется габаритом
-    // СВОЕГО источника, то есть попадает хотя бы в один из разрушенных габаритов.
+    // Обломки: скины wood_1..5 (round-robin), стартуют ВНУТРИ объёма СВОЕЙ части и ЛЕТЯТ (тик `sub_4EF230` двигает их, LifeTime слоёв 10/7/12 с убирает). Реальный бросок сломал несколько частей: каждый обломок меряется габаритом СВОЕГО источника, то есть попадает хотя бы в один из разрушенных габаритов.
     let smashed_aabbs: Vec<([f32; 3], [f32; 3])> = scene
         .level_objects
         .iter()
@@ -910,8 +816,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         !scene.debris.is_empty(),
         "взрыв в ящике сыплет обломки (слой Density=150 на мелкой части)"
     );
-    // Полёт: один подшаг времени меняет позиции; полный срок (12 сек > LifeTime всех
-    // трёх слоёв) убирает ВСЕ обломки -- они исчезают в полёте, не оседая.
+    // Полёт: один подшаг времени меняет позиции; полный срок (12 с > LifeTime всех трёх слоёв) убирает ВСЕ обломки — они исчезают в полёте, не оседая.
     let before: Vec<[f32; 3]> = scene
         .debug_scattered_items()
         .iter()
@@ -937,7 +842,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
         "дерево осколков стекла не даёт"
     );
 
-    // Звук -- из данных: model_destruct несёт crush/wood_crash_01 в amb_onetime.
+    // Звук — из данных: model_destruct несёт crush/wood_crash_01 в amb_onetime.
     let (group, variant) = scene
         .effect_table
         .system_sound("model_destruct")
@@ -945,10 +850,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     assert_eq!(group, sound::GROUP_AMB_ONETIME);
     assert_eq!(variant, "sounds/crush/wood_crash_01.wav");
 
-    // Телеметрия для харнесса. Ревью без фильтра по имени — реальный
-    // бросок сам мог сломать cartonbox_05 (посадка недетерминирована: докат),
-    // тогда его событие утекло в ПРЕДЫДУЩИЙ drain, а этот принёс только
-    // детерминированное добивание.
+    // Телеметрия для харнесса, без фильтра по имени: реальный бросок сам мог сломать cartonbox_05 (посадка недетерминирована: докат), тогда его событие утекло в ПРЕДЫДУЩИЙ drain, а этот принёс только детерминированное добивание.
     let trace = scene.debug_drain_trace();
     assert!(
         trace.iter().any(|event| event.kind == "object_smash"),
@@ -956,10 +858,7 @@ fn a_grenade_blast_smashes_destructibles_once_and_litters_debris_on_h_house() {
     );
 }
 
-/// Нарезка стекла (п.2 контракта `sub_4D0430`) — крупный треугольник
-/// делится, пока площадь не упадёт ниже MaxSquare, мелкий живёт один; сумма площадей
-/// детей равна площади родителя (деление не теряет и не удваивает стекло); кап
-/// [`SHARD_CAP`] не даёт мегамешу съесть память.
+/// Нарезка стекла (п.2 контракта `sub_4D0430`): крупный треугольник делится, пока площадь не упадёт ниже MaxSquare, мелкий живёт один; сумма площадей детей равна площади родителя (деление не теряет и не удваивает стекло); кап [`SHARD_CAP`] не даёт мегамешу съесть память.
 #[test]
 fn glass_triangles_are_cut_until_max_square_and_area_is_conserved() {
     let mut rng = crate::logic::rng::Lehmer::new(4242);
@@ -1003,9 +902,7 @@ fn glass_triangles_are_cut_until_max_square_and_area_is_conserved() {
     assert_eq!(capped.len(), SHARD_CAP, "кап защищает от мегамеша");
 }
 
-/// `blast`-объект (crushtype blast; на h_house их 22) при разрушении НЕ
-/// даёт ни осколков, ни обломков, ни звука таблицы — ТОЛЬКО эффект
-/// `hit_medium_g_explosion` в центре AABB (sub_4A03B0: `obj+96 == 1` → sub_49CE60).
+/// `blast`-объект (crushtype blast; на h_house их 22) при разрушении НЕ даёт ни осколков, ни обломков, ни звука таблицы — ТОЛЬКО эффект `hit_medium_g_explosion` в центре AABB (`sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_blast_object_plays_only_the_extra_explosion_effect() {
@@ -1022,8 +919,7 @@ fn a_blast_object_plays_only_the_extra_explosion_effect() {
         Some(blast.box_centre().unwrap_or([0.0; 3])),
     );
     assert!(scene.level_objects.is_destroyed(&blast.name));
-    // Виден ровно доп. взрыв (9 слоёв системы -- по живому эффекту на слой) — и
-    // ничего больше: ни model_destruct, ни wood_destruct.
+    // Виден ровно доп. взрыв (9 слоёв системы — по живому эффекту на слой) и ничего больше: ни model_destruct, ни wood_destruct.
     let systems = scene.debug_effect_systems();
     assert!(
         systems.contains(&"hit_medium_g_explosion"),
@@ -1040,9 +936,7 @@ fn a_blast_object_plays_only_the_extra_explosion_effect() {
         scene.debug_shard_pushes().is_empty(),
         "blast не даёт осколков"
     );
-    // И звука таблицы нет: system_sound у model_destruct есть, но разрушение blast
-    // его не звало -- проверяется тем, что модель_деструкт вообще не игралась бы для
-    // взрыва: у blast ветка звука отсутствует (switch default sub_4A03B0).
+    // Звука таблицы нет: у blast ветка звука отсутствует (switch default `sub_4A03B0`), model_destruct для взрыва не играл бы вовсе.
 }
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -1096,12 +990,11 @@ fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
     );
     let burning = scene.debug_burning_cells();
     assert!(burning.len() >= 3, "клин несёт три клетки: {burning:?}");
-    // RiskSiteImp+4 = сумма flame-пары fiery_grenade (basic 10 strike / additional 10
-    // flame) — БЕЗ затухания: `sub_430BD0` передаёт сырую пару.
+    // RiskSiteImp+4 = сумма flame-пары fiery_grenade (basic 10 strike / additional 10 flame) БЕЗ затухания: `sub_430BD0` передаёт сырую пару.
     assert!(burning
         .iter()
         .all(|&cell| scene.debug_fire_amount_at(cell) == Some(10.0)));
-    // ground_flame на каждый клин: «диск» видно и в живом списке эффектов.
+    // ground_flame на каждый клин: «диск» виден и в живом списке эффектов.
     assert_eq!(
         scene
             .debug_effect_systems()
@@ -1112,8 +1005,7 @@ fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
         "по одному ground_flame на клин"
     );
 
-    // Жизнь в ХОДАХ: три походовых тика гасят ВСЕ клинья и чистят поле клеток
-    // (слот 4 `sub_529760` + слот 0 `sub_526480`).
+    // Жизнь в ХОДАХ: три походовых тика гасят ВСЕ клинья и чистят поле клеток (слот 4 `sub_529760` + слот 0 `sub_526480`).
     for _ in 0..effects::GROUND_FLAME_TURNS {
         scene.effects.turn_tick();
     }
@@ -1121,9 +1013,7 @@ fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
     assert!(scene.debug_burning_cells().is_empty());
 }
 
-/// Декаль смерти `hit_blood_spot` (контракт `sub_546CC0`): обе человеческие стратегии
-/// гибели кладут «большое пятно крови» в позиции тела, пока шипнутый флаг `blood`
-/// (`unit_inv.txt`, строка `blood 1`) включён; с нулевым — пятна нет.
+/// Декаль смерти `hit_blood_spot` (контракт `sub_546CC0`): обе человеческие стратегии гибели кладут «большое пятно крови» в позиции тела, пока шипнутый флаг `blood` (`unit_inv.txt`, строка `blood 1`) включён; с нулевым пятна нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
@@ -1162,10 +1052,7 @@ fn a_death_lays_the_blood_spot_decal_only_while_the_blood_flag_is_on() {
     );
 }
 
-/// (живой прогон 09.09 вечер-4: «кружочки вокруг машины не появляются»): кольцо
-/// носителя обязано выступать за корпус — `SetEffect` (слот 24 `sub_449A90`) меряет радиус по
-/// САМОЙ сущности, `max(0.5, 0.4·габарит)`. Табличный `Radius=0.5` у `large`-корпуса прятал
-/// кольцо внутри машины.
+/// «Кружочки вокруг машины не появляются»: кольцо носителя обязано выступать за корпус — `SetEffect` (слот 24 `sub_449A90`) меряет радиус по САМОЙ сущности, `max(0.5, 0.4·габарит)`; табличный `Radius=0.5` у `large`-корпуса прятал кольцо внутри машины.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_carriers_selection_ring_clears_its_hull() {
@@ -1199,11 +1086,7 @@ fn the_carriers_selection_ring_clears_its_hull() {
     );
 }
 
-/// (глазной прогон 09.09, пункт 1: «кружочки остаются рядом с трамваем»):
-/// кольцо выделения сидящего рисуется вокруг НОСИТЕЛЯ, а не на устаревшей клетке бойца.
-/// У оригинала кольцо — реакция графа на выделение (`sub_548020`/`sub_548410` →
-/// `sub_547D10(this,3,…)`, разведка `…crew-of-vanishing-carrier.md` §3), у скрытой фигуры
-/// эффекты сняты (`sub_4444A0`), а `Selector` (`sub_572F80`-хвост) активирует и носитель.
+/// «Кружочки остаются рядом с трамваем»: кольцо выделения сидящего рисуется вокруг НОСИТЕЛЯ, а не на устаревшей клетке бойца. У оригинала кольцо — реакция графа на выделение (`sub_548020`/`sub_548410` → `sub_547D10(this,3,…)`, разведка `…crew-of-vanishing-carrier.md` §3), у скрытой фигуры эффекты сняты (`sub_4444A0`), а `Selector` (хвост `sub_572F80`) активирует и носитель.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_selection_ring_of_a_seated_body_is_drawn_around_the_carrier() {
