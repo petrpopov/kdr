@@ -1,35 +1,27 @@
-//! A read-only triangle BVH for "what does a straight line through the level's solid geometry
-//! actually hit" -- the ONE primitive three otherwise-unrelated callers in this crate all need,
-//! because the ORIGINAL answers all three with the SAME trace: `kdgame.exe`'s `ShotTracer` class
-//! (`sub_4993C0`/`sub_521180`/`sub_5208F0`) traces `general/basis`'s triangle geometry with a
-//! caller-supplied bit mask selecting which categories of geometry that specific caller's ray
-//! should stop at. This port never recovered the mask bits themselves (CLAUDE.md's own aim-bug
-//! section), but the THREE call sites are settled:
-//!
-//! - the halo pass's camera->halo occlusion fade (`level::halo_pass`, M2's own pilot use of this
-//!   type, mask `23`, `recon/HALO-EFFECTS.md`);
-//! - the tactical cursor's screen-to-world pick (`logic::pick::pick_ray_world`, `sub_570DA0`, mask
-//!   `103 = 0x67`);
-//! - the vision line-of-sight check (`logic::vision::body_visible`, `sub_581D80`/`sub_581CA0`).
-//!
-//! **Lives in `logic`, not `level` (where the halo pass originally built it in M2), because M5.4/
-//! M5.6 both needed the SAME primitive from the LOGIC layer** -- `logic` must never depend on
-//! `level` (the reverse dependency already exists everywhere in this crate: `level::scene` imports
-//! from `logic::pick`/`logic::vision`, never the other way around), so a type two `logic` modules
-//! both need to call cannot live in `level` without either duplicating it or introducing a cycle.
-//! `level::gpu`/`level::halo_pass` now import this FROM `logic` instead; see
-//! `level::gpu::gameplay_trace_geometry` and `level::gpu::occlusion_geometry` for the two DIFFERENT
-//! triangle sets the two production call sites each build from the SAME [`WorldTrace`] type (they
-//! deliberately do not share one instance -- see `gameplay_trace_geometry`'s own doc for why the
-//! halo pass's own floor-index exclusion must not leak into the gameplay trace).
-//!
-//! Deliberately minimal: any-hit ([`WorldTrace::occluded`]) for a caller that only wants a yes/no
-//! answer, nearest-hit ([`WorldTrace::cast`]) for a caller that wants the actual surface point --
-//! no surface/material data at all, because neither query needs it.
+//! Читаемый (без записи) BVH по треугольникам: «во что попадает прямая через твёрдую геометрию
+//! уровня» — ОДИН примитив, нужный трём несвязанным вызывающим, потому что ОРИГИНАЛ отвечает на все
+//! три ОДНОЙ трассой: `ShotTracer` в `kdgame.exe` (`sub_4993C0`/`sub_521180`/`sub_5208F0`)
+//! трассирует треугольники `general/basis` с маской битов, выбирающей, на каких категориях
+//! геометрии останавливается луч данного вызывающего. Сами биты маски не восстановлены (раздел про
+//! баг прицела в CLAUDE.md), но три места вызова известны:
+//! - выцветание гало по перекрытию камера→гало (`level::halo_pass`, маска `23`, `recon/HALO-EFFECTS.md`);
+//! - выбор курсором точки мира (`logic::pick::pick_ray_world`, `sub_570DA0`, маска `103 = 0x67`);
+//! - проверка линии видимости (`logic::vision::body_visible`, `sub_581D80`/`sub_581CA0`).
+//! **Живёт в `logic`, а не в `level`** (где его впервые построил проход гало): тот же примитив
+//! нужен из слоя ЛОГИКИ, а `logic` не должен зависеть от `level` (обратная зависимость везде есть:
+//! `level::scene` импортирует `logic::pick`/`logic::vision`), поэтому тип, нужный двум модулям
+//! `logic`, в `level` жить не может, не дублируясь и не давая цикл. `level::gpu`/`level::halo_pass`
+//! импортируют его ОТСЮДА; два РАЗНЫХ набора треугольников двух боевых вызывающих строятся из
+//! одного типа в `level::gpu::gameplay_trace_geometry` и `level::gpu::occlusion_geometry` (общий
+//! экземпляр им не нужен: исключение этажа проходом гало не должно утечь в геймплейную трассу — см.
+//! док `gameplay_trace_geometry`).
+//! Намеренно минимален: любое попадание ([`WorldTrace::occluded`]) для вопроса да/нет, ближайшее
+//! ([`WorldTrace::cast`]) для точки поверхности; данных поверхности/материала нет — обоим запросам
+//! они не нужны.
 
-/// Leaf size: splitting below this costs more traversal than the intersections it saves.
+/// Размер листа: деление ниже него стоит дороже обхода, чем экономит пересечений.
 const MAX_LEAF_TRIANGLES: usize = 8;
-/// Guards against a pathological split that never separates anything.
+/// Защита от патологического разбиения, которое ничего не разделяет.
 const MAX_DEPTH: usize = 32;
 
 #[derive(Clone, Copy, Debug)]
@@ -66,25 +58,20 @@ impl Aabb {
         }
     }
 
-    /// Slab test against a segment expressed as `origin + t * direction`, `t` in `0..=1`.
-    ///
-    /// **Guards a real degenerate case, found by this crate's own M5-tactical followup tests, not
-    /// merely theorized**: a triangle set that is perfectly FLAT on one axis (every wall/floor
-    /// this crate feeds in is a 2D surface, so its own AABB is always zero-width on at least one
-    /// axis) combines with a ray whose `direction` has an exactly-zero component on that SAME axis
-    /// (a straight vertical pick, or a level-plane-aligned horizontal line of sight -- both
-    /// ordinary, expected inputs for [`crate::logic::pick::pick_ray_world`]/
-    /// [`crate::logic::vision::body_visible`], not edge cases those callers avoid) to produce an
-    /// infinite `inverse` on that axis. If the ray's `origin` ALSO happens to sit exactly on that
-    /// axis's own `min` (a wall's base at the same Z a floor-level ray starts from is a real
-    /// scenario, not a contrived one), the naive `(min - start) * inverse` formula computes
-    /// `0.0 * f32::INFINITY`, which IEEE 754 defines as `NaN` -- and `NaN`'s comparisons are all
-    /// `false`, which silently discards a real intersection instead of finding it (pinned by
+    /// Slab-тест против отрезка `origin + t * direction`, `t` в `0..=1`.
+    /// **Защищает реальный вырожденный случай, найденный собственными тестами крейта**: набор
+    /// треугольников ПЛОСКИЙ по оси (каждая стена/пол двумерны, их AABB нулевой ширины хотя бы по
+    /// одной оси) с лучом, чей `direction` строго нулевой по ТОЙ ЖЕ оси (вертикальный пик или
+    /// горизонтальная линия видимости — обычные входы
+    /// [`crate::logic::pick::pick_ray_world`]/[`crate::logic::vision::body_visible`]), даёт
+    /// бесконечный `inverse`. Если `origin` луча ещё и лежит ровно на `min` этой оси (основание
+    /// стены на той же Z, откуда идёт луч у пола — реальный сценарий), наивное `(min - start) *
+    /// inverse` считает `0.0 * f32::INFINITY` — по IEEE 754 `NaN`, а все сравнения с `NaN` `false`,
+    /// и реальное пересечение молча отбрасывается (закреплено
     /// `tests::a_flat_aabb_touched_by_an_axis_aligned_ray_at_its_own_origin_is_not_missed`).
-    /// Handled by treating an infinite `inverse` as "this axis is degenerate": if `origin` already
-    /// sits within `[min, max]` on it, the axis constrains nothing (a ray parallel to the slab,
-    /// inside it, can cross at any `t`); if `origin` sits outside `[min, max]`, the ray can never
-    /// reach the slab on this axis at all, regardless of `t`.
+    /// Бесконечный `inverse` трактуется как «ось вырождена»: если `origin` уже в `[min, max]`, ось
+    /// ничего не ограничивает (параллельный слою луч внутри него пересекает при любом `t`); если
+    /// вне — луч не достигнет слоя по этой оси никогда.
     fn intersects_segment(&self, origin: [f32; 3], inv_direction: [f32; 3]) -> bool {
         let mut enter = 0.0f32;
         let mut exit = 1.0f32;
@@ -131,24 +118,23 @@ enum Node {
     },
 }
 
-/// One [`WorldTrace::cast`] result: the nearest surface a ray reached.
+/// Один результат [`WorldTrace::cast`]: ближайшая поверхность, до которой дошёл луч.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hit {
-    /// The ray parameter the hit sits at, in the CALLER's own `direction` units (matching every
-    /// other ray helper in this crate, e.g. `logic::pick::ray_vs_vertical_cylinder`'s own doc):
-    /// `direction` need not be normalized, and this is `distance` such that `origin + direction *
-    /// distance == point`.
+    /// Параметр луча в единицах `direction` ВЫЗЫВАЮЩЕГО (как у
+    /// `logic::pick::ray_vs_vertical_cylinder`): `direction` не обязан быть нормирован, `origin +
+    /// direction * distance == point`.
     pub distance: f32,
-    /// The world-space point the ray reached.
+    /// Точка мира, до которой дошёл луч.
     pub point: [f32; 3],
-    /// Единичная нормаль треугольника, в который пришли (`cross(e1, e2)`
-    /// нормализованный, двусторонний — как и сам трейс). Нужна отскоку параболы гранаты
-    /// (`sub_40DA40` читает нормаль попадания из своего шаг-рейкаста `sub_40DF10`); остальные
-    /// потребители [`WorldTrace::cast`] поле просто не читают.
+    /// Единичная нормаль треугольника попадания (`cross(e1, e2)` нормализованный, двусторонний —
+    /// как сама трасса).
+    /// Нужна отскоку параболы гранаты (`sub_40DA40` читает нормаль попадания из шаг-рейкаста
+    /// `sub_40DF10`); остальные потребители [`WorldTrace::cast`] поле не читают.
     pub normal: [f32; 3],
 }
 
-/// Triangles of one level, in a bounding-volume hierarchy.
+/// Треугольники одного уровня в иерархии ограничивающих объёмов.
 #[derive(Debug, Default)]
 pub struct WorldTrace {
     triangles: Vec<[[f32; 3]; 3]>,
@@ -156,8 +142,8 @@ pub struct WorldTrace {
 }
 
 impl WorldTrace {
-    /// Builds the hierarchy. Triangles with a non-finite vertex are dropped rather than poisoning
-    /// every bounding box they land in.
+    /// Строит иерархию. Треугольники с нечисловой вершиной отбрасываются, чтобы не отравлять каждый
+    /// ящик, в который попадут.
     #[must_use]
     pub fn build(triangles: Vec<[[f32; 3]; 3]>) -> Self {
         let mut triangles: Vec<[[f32; 3]; 3]> = triangles
@@ -183,24 +169,21 @@ impl WorldTrace {
         self.triangles.len()
     }
 
-    /// `true` when this trace has no triangles to walk at all -- the "geometry unavailable"
-    /// signal every caller in this crate ([`crate::logic::pick::pick_ray_world`],
-    /// [`crate::logic::vision::body_visible`]) checks before trusting a real trace over its own
-    /// coarser fallback (height-field ground march / hex-edge walk respectively), so a level whose
-    /// `general/basis` failed to load or resolved to nothing does not silently report "nothing is
-    /// ever occluded" instead of falling back.
+    /// `true`, когда у трассы вообще нет треугольников — сигнал «геометрия недоступна», который
+    /// каждый вызывающий ([`crate::logic::pick::pick_ray_world`],
+    /// [`crate::logic::vision::body_visible`]) проверяет перед тем, как доверять настоящей трассе
+    /// вместо своего грубого запасного пути (марш по карте высот / обход рёбер гексов): уровень с
+    /// незагруженным или пустым `general/basis` не должен молча отвечать «ничто никогда не
+    /// перекрыто».
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.triangles.is_empty()
     }
 
-    /// Whether any triangle stands strictly between `from` and `to`.
-    ///
-    /// Endpoints are excluded by a relative epsilon so a halo sitting exactly on a surface — which
-    /// is where level authors put them — is not occluded by that surface. The SAME exclusion also
-    /// makes this safe for [`crate::logic::vision::body_visible`]'s own use: an observer or target
-    /// standing with its feet essentially ON the floor never has that floor triangle reported as
-    /// "between" it and anything else.
+    /// Стоит ли какой-нибудь треугольник СТРОГО между `from` и `to`.
+    /// Концы исключены относительным эпсилоном, чтобы гало, лежащее на поверхности (так их ставят
+    /// авторы), эта поверхность не перекрывала. То же исключение делает безопасным [`crate::logic::vision::body_visible`]: наблюдатель или цель, стоящие ногами почти НА полу,
+    /// никогда не получают этот пол как «между».
     #[must_use]
     pub fn occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
         if self.nodes.is_empty() {
@@ -212,11 +195,11 @@ impl WorldTrace {
         if !length_squared.is_finite() || length_squared <= f32::EPSILON {
             return false;
         }
-        // A zero component yields an infinite reciprocal, which the slab test handles: the
-        // comparisons stay well-defined for a ray parallel to a slab.
+        // Нулевая компонента даёт бесконечный обратный, который slab-тест обрабатывает: сравнения
+        // остаются определёнными для луча, параллельного слою.
         let inv_direction = [1.0 / direction[0], 1.0 / direction[1], 1.0 / direction[2]];
-        // Excludes both endpoints. 1e-3 of the segment is under a millimetre at the ~1 m distances
-        // that matter here and still clears the surface a halo is mounted on.
+        // Исключает оба конца. 1e-3 отрезка — меньше миллиметра на важных метровых дистанциях и всё
+        // же освобождает поверхность, на которой стоит гало.
         let epsilon = 1e-3;
         let mut stack = vec![0usize];
         while let Some(index) = stack.pop() {
@@ -244,20 +227,17 @@ impl WorldTrace {
         false
     }
 
-    /// The NEAREST triangle `origin + direction * t` (`t` in `(0, max_distance]`) reaches, or
-    /// `None` when nothing is hit within `max_distance` -- unlike [`Self::occluded`], which stops
-    /// at the FIRST triangle found (a yes/no question needs no more), a caller resolving "what
-    /// surface is under the cursor" ([`crate::logic::pick::pick_ray_world`]) needs the CLOSEST one
-    /// specifically, since the BVH's own traversal order is a spatial partition, not a distance
-    /// order.
-    ///
-    /// `direction` need not be normalized; `distance` comes back in `direction`'s own units
-    /// (matching [`crate::logic::pick::ray_vs_vertical_cylinder`]'s own contract). A small,
-    /// absolute near-epsilon (not a fraction of `max_distance`, unlike [`Self::occluded`]'s
-    /// relative one) keeps a ray whose origin sits exactly on a surface from immediately
-    /// re-hitting that same surface at `t ~= 0`; there is no far-endpoint exclusion, because unlike
-    /// a halo deliberately mounted flush against its own surface, a cursor ray genuinely wants
-    /// whatever the true nearest surface is, all the way out to `max_distance`.
+    /// БЛИЖАЙШИЙ треугольник, до которого доходит `origin + direction * t` (`t` в `(0,
+    /// max_distance]`), или `None`. В отличие от [`Self::occluded`], останавливающегося на ПЕРВОМ
+    /// найденном (вопросу да/нет больше не нужно), «какая поверхность под курсором»
+    /// ([`crate::logic::pick::pick_ray_world`]) требует именно БЛИЖАЙШУЮ: порядок обхода BVH —
+    /// пространственное разбиение, а не порядок по расстоянию.
+    /// `direction` не обязан быть нормирован; `distance` — в его единицах
+    /// ([`crate::logic::pick::ray_vs_vertical_cylinder`]). Малое АБСОЛЮТНОЕ близкое эпсилон (не
+    /// доля `max_distance`, как относительное у [`Self::occluded`]) не даёт лучу, чьё начало лежит
+    /// на поверхности, тут же снова попасть в неё при `t ~= 0`; дальнего исключения нет: гало
+    /// намеренно врезано в свою поверхность, а курсору нужна истинно ближайшая до самого
+    /// `max_distance`.
     #[must_use]
     pub fn cast(&self, origin: [f32; 3], direction: [f32; 3], max_distance: f32) -> Option<Hit> {
         if self.nodes.is_empty() || !max_distance.is_finite() || max_distance <= 0.0 {
@@ -273,11 +253,11 @@ impl WorldTrace {
             return None;
         }
         let inv_direction = [1.0 / scaled[0], 1.0 / scaled[1], 1.0 / scaled[2]];
-        // Absolute, not relative to the segment length like `occluded`'s -- `max_distance` here is
-        // a SEARCH CUTOFF (often a level's whole far plane), not the true length of a purpose-built
-        // segment, so a fraction of it would be a wildly oversized dead zone right at the origin.
+        // Абсолютное, а не доля длины отрезка, как у `occluded`: здесь `max_distance` — ПРЕДЕЛ
+        // ПОИСКА (часто вся дальняя плоскость уровня), а не длина специально построенного отрезка,
+        // и доля дала бы огромную мёртвую зону у начала.
         const NEAR_EPSILON: f32 = 1e-5;
-        // Best carries the triangle with it, so the hit comes back with a normal.
+        // `best` несёт треугольник с собой, чтобы попадание вернулось с нормалью.
         let mut best: Option<(f32, [[f32; 3]; 3])> = None;
         let mut stack = vec![0usize];
         while let Some(index) = stack.pop() {
@@ -322,7 +302,7 @@ impl WorldTrace {
     }
 }
 
-/// `sub(a, b)`, shared with [`intersect`] and the [`Hit::normal`] computation.
+/// `sub(a, b)` — общий с [`intersect`] и вычислением [`Hit::normal`].
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -335,8 +315,8 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// A unit-length copy of `v`; the zero vector stays the zero vector rather than turning into a
-/// non-finite value a caller would have to second-guess.
+/// Единичная копия `v`; нулевой вектор остаётся нулевым, а не превращается в нечисловое значение,
+/// которое вызывающему пришлось бы перепроверять.
 fn normalized(v: [f32; 3]) -> [f32; 3] {
     let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if length > f32::EPSILON {
@@ -375,7 +355,7 @@ fn build_node(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     let half = len / 2;
-    // Reserve this node's slot before recursing so the left child is always at `index + 1`.
+    // Слот узла резервируется до рекурсии, чтобы левый потомок всегда лежал в `index + 1`.
     nodes.push(Node::Split { bounds, right: 0 });
     build_node(triangles, nodes, start, half, depth + 1);
     let right = build_node(triangles, nodes, start + half, len - half, depth + 1);
@@ -383,8 +363,9 @@ fn build_node(
     index
 }
 
-/// Möller-Trumbore, returning the parametric distance along `direction` (so `t` is in `0..=1` for
-/// a hit inside the segment). Two-sided: a wall occludes from either face.
+/// Möller–Trumbore: параметрическое расстояние вдоль `direction` (`t` в `0..=1` для попадания
+/// внутри отрезка).
+/// Двусторонний: стена перекрывает с любой грани.
 fn intersect(origin: [f32; 3], direction: [f32; 3], triangle: &[[f32; 3]; 3]) -> Option<f32> {
     let edge1 = sub(triangle[1], triangle[0]);
     let edge2 = sub(triangle[2], triangle[0]);
@@ -415,7 +396,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 mod tests {
     use super::*;
 
-    /// A unit quad in the plane z = 0, spanning x,y in 0..1.
+    /// Единичный квадрат в плоскости z = 0, x,y в 0..1.
     fn wall() -> Vec<[[f32; 3]; 3]> {
         vec![
             [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]],
@@ -449,7 +430,7 @@ mod tests {
 
     #[test]
     fn an_endpoint_lying_on_the_surface_is_not_occluded_by_it() {
-        // Where level authors actually put halos: flush against the lamp they belong to.
+        // Где авторы реально ставят гало: вплотную к лампе, которой они принадлежат.
         let geometry = WorldTrace::build(wall());
         assert!(!geometry.occluded([0.5, 0.5, -1.0], [0.5, 0.5, 0.0]));
         assert!(!geometry.occluded([0.5, 0.5, 0.0], [0.5, 0.5, -1.0]));
@@ -478,13 +459,13 @@ mod tests {
         ]);
         let geometry = WorldTrace::build(triangles);
         assert_eq!(geometry.triangle_count(), 2);
-        // The surviving wall still works, which it would not if a NaN had widened a bounding box.
+        // Уцелевшая стена по-прежнему работает — чего не было бы, расширь `NaN` ограничивающий ящик.
         assert!(geometry.occluded([0.5, 0.5, -1.0], [0.5, 0.5, 1.0]));
     }
 
     #[test]
     fn many_triangles_still_resolve_correctly_through_the_hierarchy() {
-        // Enough to force several levels of splitting, laid out so exactly one blocks the segment.
+        // Достаточно для нескольких уровней разбиения, расположено так, что отрезок перекрывает ровно один.
         let mut triangles = Vec::new();
         for index in 0..200 {
             let x = index as f32 * 2.0;
@@ -492,18 +473,18 @@ mod tests {
         }
         let geometry = WorldTrace::build(triangles);
         assert_eq!(geometry.triangle_count(), 200);
-        // Through triangle 100's face.
+        // Через грань треугольника 100.
         assert!(geometry.occluded([200.7, 0.2, -1.0], [200.7, 0.2, 1.0]));
-        // Through the gap between two triangles.
+        // Через щель между двумя треугольниками.
         assert!(!geometry.occluded([201.5, 0.2, -1.0], [201.5, 0.2, 1.0]));
     }
 
-    // cast -- WorldTrace's own nearest-hit query, added for M5.4/M5.6's real ray trace
+    // cast — запрос ближайшего попадания, для настоящей трассы луча
 
     #[test]
     fn cast_reports_the_nearest_of_two_triangles_along_the_ray() {
         let mut triangles = wall(); // z = 0
-                                    // A second wall further along +Z -- the ray must report the NEARER one (z = 0), not this.
+                                    // Вторая стена дальше по +Z: луч обязан сообщить БЛИЖНЮЮ (z = 0), не эту.
         triangles.push([[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [1.0, 1.0, 5.0]]);
         triangles.push([[0.0, 0.0, 5.0], [1.0, 1.0, 5.0], [0.0, 1.0, 5.0]]);
         let geometry = WorldTrace::build(triangles);
@@ -547,8 +528,8 @@ mod tests {
         }
     }
 
-    /// A ray originating essentially ON the wall's own surface must not immediately re-hit it at
-    /// `t ~= 0` -- the near-epsilon [`WorldTrace::cast`]'s own doc describes.
+    /// Луч, начинающийся практически НА поверхности стены, не обязан тут же снова попасть в неё при
+    /// `t ~= 0` — близкое эпсилон из дока [`WorldTrace::cast`].
     #[test]
     fn cast_from_a_point_on_the_surface_does_not_self_hit() {
         let geometry = WorldTrace::build(wall());
@@ -559,12 +540,10 @@ mod tests {
         );
     }
 
-    // intersects_segment -- the degenerate `0 * inf == NaN` case found by the M5-tactical
-    // followup's own real-wall vision test, not merely theorized (see that method's own doc)
+    // intersects_segment — вырожденный случай `0 * inf == NaN`, найденный реальным тестом зрения (док метода)
 
-    /// A vertical wall quad standing at world `x = 2`, `y` in `-1..=1`, `z` in `0..=5` -- its own
-    /// AABB is zero-width on `x` (every vertex has `x == 2` exactly), matching what every wall/
-    /// floor triangle set this crate builds looks like (a flat surface).
+    /// Вертикальная стена на `x = 2`, `y` в `-1..=1`, `z` в `0..=5`: её AABB нулевой ширины по `x`
+    /// (у всех вершин `x == 2`), как у любого набора стен/полов крейта (плоская поверхность).
     fn flat_wall_at_x_2() -> Vec<[[f32; 3]; 3]> {
         vec![
             [[2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 5.0]],
@@ -572,13 +551,11 @@ mod tests {
         ]
     }
 
-    /// The exact degenerate case [`Aabb::intersects_segment`]'s own doc describes: a horizontal
-    /// ray (`direction.z == 0.0` exactly -- an ordinary line-of-sight ray between two bodies at
-    /// the SAME height) whose `origin.z` sits exactly on the wall's own base (`z == 0.0`, the
-    /// wall's AABB `min.z`). The naive slab formula computes `(0.0 - 0.0) * f32::INFINITY ==
-    /// f32::NAN` here and would silently miss a real, dead-centre hit; a Möller-Trumbore check
-    /// against the raw triangle (bypassing the AABB entirely) confirms the ray really does cross
-    /// the wall at `t = 0.5`, so `false` here would be a false negative, not a legitimate miss.
+    /// Ровно вырожденный случай из дока [`Aabb::intersects_segment`]: горизонтальный луч
+    /// (`direction.z == 0.0`, обычная линия видимости между телами на одной высоте) с `origin.z`
+    /// ровно на основании стены (`z == 0.0`, `min.z` её AABB). Наивная формула считает `(0.0 - 0.0) * f32::INFINITY == f32::NAN` и молча пропустила бы настоящее попадание в центр;
+    /// Möller–Trumbore по сырому треугольнику (в обход AABB) подтверждает, что луч пересекает стену
+    /// при `t = 0.5`, так что `false` здесь — ложный промах, а не законный.
     #[test]
     fn a_flat_aabb_touched_by_an_axis_aligned_ray_at_its_own_origin_is_not_missed() {
         let geometry = WorldTrace::build(flat_wall_at_x_2());
@@ -588,9 +565,8 @@ mod tests {
         );
     }
 
-    /// The same degenerate alignment, exercised through [`WorldTrace::cast`] instead of
-    /// [`WorldTrace::occluded`] -- both queries share [`Aabb::intersects_segment`], so both must
-    /// be fixed by the same guard.
+    /// Тот же вырожденный случай через [`WorldTrace::cast`], а не [`WorldTrace::occluded`]: оба
+    /// запроса делят [`Aabb::intersects_segment`], и чинить обоих должна одна защита.
     #[test]
     fn cast_also_survives_the_flat_aabb_axis_aligned_degenerate_case() {
         let geometry = WorldTrace::build(flat_wall_at_x_2());

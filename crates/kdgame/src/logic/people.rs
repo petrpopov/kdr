@@ -1,138 +1,123 @@
-//! `Logic/people.txt` and `Logic/tech.txt` — the catalogue of everyone (and everything mobile)
-//! that can exist on a map: stats, skin, animation set, and the bones combat and camera code hang
-//! off of.
+//! `Logic/people.txt` и `Logic/tech.txt` — каталог всех (и всего подвижного), что может быть на
+//! карте: статы, скин, набор анимаций и кости, на которые вешаются бой и камера.
 //!
-//! # Measured shapes
+//! # Измеренные формы
 //!
-//! `people.txt` has **166** data records (36 columns), `tech.txt` **59** (46 columns) — measured
-//! directly against the shipped files, matching `tests/logic_tables.rs`'s own
-//! `SHIPPED_SHAPES` entries `("people", 36, 166)` and `("tech", 46, 59)`. A task brief that quotes
-//! 171/62 is describing an earlier build of the data; this reader and its gate track the shipped
-//! corpus, not that number.
+//! `people.txt` — **166** записей (36 столбцов), `tech.txt` — **59** (46 столбцов); измерено по
+//! файлам, совпадает с `SHIPPED_SHAPES` в `tests/logic_tables.rs` (`("people", 36, 166)`, `("tech",
+//! 46, 59)`). Бриф с 171/62 описывает более раннюю сборку данных; читатель и гейт следуют данным.
+//! `people.txt` — кто: солдаты, гражданские, игрок и несколько безстатных заглушек-реквизитов
+//! (`speaker` — громкоговоритель со здоровьем 1; см. ниже про кости). `tech.txt` — что движется без
+//! скелета статов: турели, дроны, машины, автобусы, ворота.
 //!
-//! `people.txt` is who: soldiers, civilians, the player, and a handful of stat-free stand-ins used
-//! purely as scriptable props (`speaker`, a health-1 loudspeaker; see the bone-check note below).
-//! `tech.txt` is what moves without a skeleton of stats: turrets, drones, cars, buses, gates.
+//! # У `tech.txt` нет столбца `animations`, потому что его `skin` И ЕСТЬ соединение
 //!
-//! # `tech.txt` has no `animations` column because its `skin` column IS the join
-//!
-//! A `people.txt` row carries two independent references — `animations` (a `species/*.txt` file)
-//! and `skin` (a `.SKIN` basename). A `tech.txt` row carries only `skin`, and **that cell is not a
-//! filename at all**: it is a key into the `vehicle name` column of `Scripts/species/vehicle.txt`,
-//! whose row then supplies BOTH the real `.SKIN` name (its `Skin` column) and the seven action
-//! cells.
-//!
-//! **What proves which cell is the key: the DATA, not the disassembly.** `sub_444980`, the
-//! original's `tech.txt`-record loader, opens exactly one file (`unk_70C3D0`, initialized to
-//! `"scripts/species/vehicle.txt"` by `sub_67A380`), looks up a string with `sub_4B7560`, walks
-//! columns 2..8 through `sub_447200` (seven actions — `Lazy`, `Stay`, `Hurt`, `Walk`, `Turn`,
-//! `Shoot`, `Shoot Recoil`), and builds the skin path from column 1 under the
-//! `animations/skins/vehicles/` prefix (`unk_70C3C4`), never `characters/`. But the string it
-//! looks up is the function's own by-value parameter, and at the call site (`sub_446100`) Hex-Rays
-//! prints `sub_444980(this, v17, v18, v19)` with the string built into a different local — so the
-//! pseudocode **cannot** tell `sys_name` from the `skin` cell, and an earlier version of this doc
-//! claiming it "looks the record's own name up" was overstating what was read. The corpus settles
-//! it instead: keyed by `skin`, **59 of 59** `tech.txt` rows hit a `vehicle name` row; keyed by
-//! `sys_name`, only **15 of 59** do (the 44 others would find nothing at all, and the 15 that do
-//! hit would land on unrelated rows). Only one of the two readings makes the shipped data work.
+//! Строка `people.txt` несёт две независимые ссылки — `animations` (файл `species/*.txt`) и `skin`
+//! (имя `.SKIN`). Строка `tech.txt` — только `skin`, и **эта ячейка — вовсе не имя файла**, а ключ
+//! в столбец `vehicle name`
+//! `Scripts/species/vehicle.txt`, строка которого даёт И настоящее имя `.SKIN` (столбец `Skin`), И
+//! семь ячеек действий.
+//! **Какая ячейка ключ, доказывают ДАННЫЕ, а не дизассемблер.** `sub_444980`, загрузчик записи
+//! `tech.txt`, открывает ровно один файл (`unk_70C3D0`, инициализирован
+//! `"scripts/species/vehicle.txt"` в `sub_67A380`), ищет строку `sub_4B7560`, идёт по столбцам 2..8
+//! через `sub_447200`
+//! (семь действий — `Lazy`, `Stay`, `Hurt`, `Walk`, `Turn`, `Shoot`, `Shoot Recoil`) и строит путь
+//! скина из столбца 1 под префиксом `animations/skins/vehicles/` (`unk_70C3C4`), никогда не
+//! `characters/`. Но искомая строка — собственный параметр функции по значению, а на месте вызова
+//! (`sub_446100`)
+//! Hex-Rays печатает `sub_444980(this, v17, v18, v19)` со строкой, построенной в другой локали:
+//! псевдокод **не может** отличить `sys_name` от ячейки `skin` (прежний текст «ищет собственное имя
+//! записи» преувеличивал прочитанное). Решает корпус: по `skin` **59 из 59** строк `tech.txt`
+//! попадают в строку `vehicle name`; по `sys_name` — только **15 из 59** (остальные 44 не нашли бы
+//! ничего, а 15 попали бы на посторонние строки). Данные работают только при одном из двух чтений.
 //!
 //! ```text
 //! tech.txt[skin] -> species/vehicle.txt["vehicle name"] -> ["Skin"]      -> .SKIN
 //!                                                       -> Lazy/Stay/... -> .SKEL
 //! ```
 //!
-//! Measured on the shipped corpus: **all 59 `tech.txt` rows** hit a `vehicle name` key
-//! byte-for-byte (no case folding needed) — using **41 distinct** of `vehicle.txt`'s 55 rows, so
-//! the remaining 14 rows (`police_car`, `dron`, `sport_fire`, ...) are animation sets nothing
-//! shipped ever spawns — and **all 59** of the `Skin` values those rows point at resolve to a
-//! shipped file under `Animations/Skins/vehicles/`. The join is exposed as
-//! [`PeopleTables::vehicles`]. An earlier reading of this schema treated `tech.skin` as a filename
-//! directly; it produced 8 "missing" skins and 3 silently WRONG models (`mini_bus` resolving to
-//! `mini_bus.SKIN`, 73 vertices, instead of the `minibus.SKIN` its species row names, 226) — see
-//! `docs/bugs/2026-07-31-shipped-data-rot.md` §9, and
-//! `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names` for the
-//! gate that watches the PRODUCTION path rather than re-deriving the join itself.
+//! **Все 59 строк** `tech.txt` попадают в ключ `vehicle name` байт в байт (свёртка регистра не
+//! нужна), используя **41 различную** из 55 строк `vehicle.txt` (остальные 14 — `police_car`,
+//! `dron`, `sport_fire`, … — наборы анимаций, которых ничто не спавнит), и **все 59** значений
+//! `Skin` разрешаются в файл под `Animations/Skins/vehicles/`.
+//! Соединение — [`PeopleTables::vehicles`]. Прежнее чтение (`tech.skin` как имя файла) давало 8
+//! «пропавших» скинов и 3 молча НЕВЕРНЫХ модели (`mini_bus` → `mini_bus.SKIN`, 73 вершины, вместо
+//! `minibus.SKIN` его строки, 226);
+//! гейт, следящий за ПРОИЗВОДСТВЕННЫМ путём, а не пересчитывающий соединение, —
+//! `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names`.
 //!
-//! # Why this module exists: the cross-reference checks
+//! # Зачем модуль: перекрёстные проверки
 //!
-//! Every field below that names another asset is checked end-to-end by the corpus gate
-//! (`tests/logic_people.rs`), not just parsed:
+//! Каждое поле, называющее другой ассет, проверяется корпусным гейтом (`tests/logic_people.rs`)
+//! сквозь, а не только разбирается:
+//! * `animations` (только people) — файл `Scripts/species/*.txt`, читает
+//!   [`crate::model::species::Species::parse`];
+//! * `skin`/`Suit1..4`/`Scuba` (people) и `skin` (tech) — файл `.SKIN`, читает
+//!   [`crate::model::skn2::Skin::parse`];
+//! * `shot_bone` (список через запятую — [`PersonInfo::shot_bones`]/[`TechInfo::shot_bones`]) и
+//!   `view_bone` — кости, обязанные быть среди имён костей СОБСТВЕННОГО скина персонажа
+//!   (`Skin::bone_names`) — вся причина, по которой три читателя живут вместе;
+//! * `description` (оба) считалось ключом `str_res.txt`; **локализационный рекон это опроверг**:
+//!   текст экрана описания берётся из `people.<sys_name>.description` в `Scripts/pol/locale2.txt`,
+//!   а потребители в образе колонку таблицы вообще не открывают.
+//!   Колонка `-` во всех 225 строках, так что измеренное не меняется; сверка с `str_res.txt` в
+//!   `tests/logic_people.rs` остаётся проверкой «ячейка не заполнена», а не свидетельством её
+//!   смысла.
 //!
-//! * `animations` (people only) names a `Scripts/species/*.txt` file, read by
-//!   [`crate::model::species::Species::parse`].
-//! * `skin`/`Suit1..4`/`Scuba` (people) and `skin` (tech) name a `.SKIN` file, read by
-//!   [`crate::model::skn2::Skin::parse`].
-//! * `shot_bone` (a comma list — [`PersonInfo::shot_bones`]/[`TechInfo::shot_bones`]) and
-//!   `view_bone` name bones that must appear among that character's OWN skin's bone names
-//!   (`Skin::bone_names`) — the entire reason the three readers in this crate exist together.
-//! * `description` (both) was believed to name a key in `str_res.txt`. **That reading did not
-//!   survive the 2026-08-10 localization recon**: the text
-//!   a description screen shows comes from `people.<sys_name>.description` in
-//!   `Scripts/pol/locale2.txt`, and the consumers read out of the image never open the table's own
-//!   column at all. The column is `-` on all 225 shipped rows either way, so nothing measured here
-//!   changes; the cross-check against `str_res.txt` in `tests/logic_people.rs` stays as a check
-//!   that the cell is unauthored, not as evidence of what the cell means.
+//! Все четыре проверки сравнивают имена **без учёта регистра**: оригинал стоит на
+//! регистронезависимой ФС, и ассет-слой порта следует (`shell::assets::normalize_logical` нижним
+//! регистром каждый ключ индекса и поиска), как `tests/model_species.rs` для имён клипов `.SKEL`.
+//! Побайтовое сравнение сочло бы файлы вроде `MechanicBot_lazy_01.SKEL` битыми ссылками, хотя игра
+//! играет их без проблем.
 //!
-//! All four checks compare names **case-insensitively**: the original ships on a case-insensitive
-//! filesystem and this port's own asset layer matches that convention
-//! (`shell::assets::normalize_logical` lower-cases every index key and every lookup) — the same
-//! rule `tests/model_species.rs` already applies to `.SKEL` clip names. A literal-byte comparison
-//! here would report shipped files like `MechanicBot_lazy_01.SKEL` as broken references the game
-//! plays without trouble.
+//! # Гниль данных, которую надо знать до написания гейта
 //!
-//! # Data-rot facts worth knowing before writing the gate
+//! * **`description` — `-` во всех 166 строках `people.txt`** (измерено, не только у `player`, как
+//!   мог подсказать бриф) и пусто/`-` во всех 59 `tech.txt`: столбец привязан к `str_res.txt`,
+//!   данные им не пользуются.
+//!   Хранится как `Option<String>` (не нормализуется в `""`), чтобы сверяющий с `str_res.txt`
+//!   видел «значение не заполнено», а не «заполнено пустым».
+//! * **Базовые имена скинов совпадают** между поддеревьями `Characters/` и `items/weapons/` у трёх
+//!   имён — `beyker`, `jack`, `stream` одновременно скин персонажа И скин постороннего оружейного
+//!   реквизита с тем же `sys_name`. Все три — настоящие строки `people.txt`, ссылающиеся на себя
+//!   (`beyker.skin == "beyker"`):
+//!   резолвер по базовому имени берёт первый найденный файл, поэтому гейт разрешает неоднозначные
+//!   имена предпочтением пути под `Characters/` (правило, которому собственный скин персонажа
+//!   удовлетворяет всегда), а не произвольным порядком обхода.
+//! * **Проверка «в собственном скине есть эта кость» падает ровно у 7 из 499 ссылок `people.txt`**
+//!   (3 sys_name — `spacemarine`, `speaker`, `roby_soul` — 1 + 3 + 3) и у 22 из 106 ссылок
+//!   `tech.txt` (частично потому что `skin` строки вообще не существует — ниже).
+//!   **Каждый из 29 провалов — настоящее имя кости, найденное ГДЕ-ТО в корпусе `.SKIN`** (не
+//!   опечатка): ссылка не призрак, лишь расхождение имён по модели: `space_marine.SKIN` называет
+//!   кость торса `Bip01 Spine3`, а не `Bip01 Spine2`, как просит строка `spacemarine`,
+//!   а `speaker.SKIN` — двухкостный реквизит-заглушка (громкоговоритель, `health = 1`, не
+//!   стреляет), которому не дали костей `Bip01 Spine2`/`Bip01 Head` из `shot_bone`/`view_bone`.
+//!   Воспроизведено, не «исправлено».
+//! * **8 различных скинов `tech.txt` не существуют как `.SKIN` ни в каком регистре** —
+//!   `city_car_1`..`city_car_4`, `city_bus_2`, `gate`, `spaceship`, `walking_death` (на них
+//!   ссылаются 16 из 59 строк). Асимметрия точна: строки `city_bus_01` разрешаются в `bus2.SKIN`, а
+//!   каждая `city_bus_02*` просит `city_bus_2`, которого не поставляли.
 //!
-//! * **`description` is `-` on every one of the 166 `people.txt` rows** (measured, not just on
-//!   `player` as a task brief might suggest) and blank/`-` on all 59 `tech.txt` rows too — the
-//!   column is wired to `str_res.txt` but the shipped data never actually uses it. Kept as
-//!   `Option<String>` (not normalized to `""`) so a caller cross-checking against `str_res.txt`
-//!   still sees "no value was authored" rather than "an empty value was authored".
-//! * **Skin-name basenames collide** across the `Characters/` and `items/weapons/` subtrees for
-//!   three shipped names — `beyker`, `jack` and `stream` are both a person's own skin AND an
-//!   unrelated weapon prop's skin with the identical `sys_name`. All three are real person rows in
-//!   `people.txt` referencing themselves (`beyker.skin == "beyker"`, etc.) — a basename-only
-//!   resolver picks whichever file it finds first, which is why the gate resolves ambiguous names
-//!   by preferring a path under a `Characters/` directory (the same rule a person's *own* skin
-//!   always satisfies) rather than an arbitrary tree-walk order.
-//! * **The per-character "own skin has this bone" check fails for exactly 7 of 499 `people.txt`
-//!   bone references** (3 sys_names — `spacemarine`, `speaker`, `roby_soul` — 1 + 3 + 3 refs), and
-//!   for 22 of 106 `tech.txt` references (some because the row's `skin` itself does not exist at
-//!   all — see below). **Every one of those 29 failures is still a real bone name found SOMEWHERE
-//!   in the shipped `.SKIN` corpus** — none is a typo — so the reference is not a phantom, only a
-//!   per-model naming mismatch: `space_marine.SKIN` names its torso bone `Bip01 Spine3`, not the
-//!   `Bip01 Spine2` `spacemarine`'s row asks for, and `speaker.SKIN` is a 2-bone stub prop mesh (a
-//!   loudspeaker, `health = 1`, never fires) that was never given the humanoid `Bip01 Spine2`/
-//!   `Bip01 Head` bones its row's `shot_bone`/`view_bone` name. Reproduced, not "fixed" — see
-//!   `docs/bugs/2026-07-31-shipped-data-rot.md`.
-//! * **8 distinct `tech.txt` skin names do not exist as any shipped `.SKIN` file, under any
-//!   casing** — `city_car_1`..`city_car_4`, `city_bus_2`, `gate`, `spaceship`, `walking_death`
-//!   (16 of the 59 rows reference one of these). The asymmetry is exact: `city_bus_01`'s rows
-//!   resolve to the shipped `bus2.SKIN`, but every `city_bus_02*` row asks for `city_bus_2`, which
-//!   was never shipped.
+//! # Составные ячейки урона `tech.txt`
 //!
-//! # `tech.txt`'s combined damage cells
+//! В отличие от `weapons.txt`/`ammunition.txt`/`grenades.txt` (`logic/items.rs`), делящих величину
+//! и [`DamageType`] на два столбца, `tech.txt` кладёт оба в ОДНУ ячейку — `"80,strike"` — для
+//! `basic_damage`, `additional_damage`, `death_damage`.
+//! `basic_damage` и `additional_damage` при отсутствии вторичного урона пишут голый литерал `none`
+//! (без запятой); `death_damage` — никогда (0 из 59). [`TechDamage::parse`] берёт обе формы.
 //!
-//! Unlike `weapons.txt`/`ammunition.txt`/`grenades.txt` (`logic/items.rs`), which split an amount
-//! and its [`DamageType`] into two separate columns, `tech.txt` packs both into ONE cell —
-//! `"80,strike"` — for `basic_damage`, `additional_damage` and `death_damage`. `basic_damage` and
-//! `additional_damage` also use the bare literal `none` (no comma at all) when a row has no
-//! secondary damage; `death_damage` never does (measured: 0 of 59 rows). [`TechDamage::parse`]
-//! handles both shapes.
+//! # `sight_radius`/`sight_angle` остаются `i32` — конверсия единиц на ВЫЗЫВАЮЩЕМ
 //!
-//! # `sight_radius`/`sight_angle` stay `i32` here — the unit conversion is the CALLER's job
-//!
-//! Both columns (`people.txt` 12/13 of 36, `tech.txt` 29/30 of 46) parse as plain [`i32`] — every
-//! one of the 166 `people.txt` and 59 `tech.txt` rows carries an exact integer cell (measured
-//! directly against the shipped files: no fractional `sight_radius`/`sight_angle` value exists
-//! anywhere in the corpus), so there is nothing this reader gains from widening either field to
-//! `f32`. **Neither value is usable AS the stored integer at runtime, though**: `sight_angle` is
-//! the FULL cone width in DEGREES (`sub_5193A0`, `crate::logic::vision`'s own module doc) — a
-//! caller must convert it to `cos(sight_angle.to_radians() * 0.5)` before comparing against
-//! anything, not consume it as a half-angle or as a raw cosine — and `sight_radius` is a world-unit
-//! distance that happens to equal a hex count only because every shipped `.grid`'s hex pitch is
-//! `1.0` (`logic::hex`'s own module doc). [`crate::logic::vision::Spectator::new`] is the one place
-//! in this crate that performs that conversion; nothing here does it, so a future caller reading
-//! either field directly (bypassing `Spectator`) must not skip it.
+//! Оба столбца (`people.txt` 12/13 из 36, `tech.txt` 29/30 из 46) разбираются простым [`i32`]: во
+//! всех 166 и 59 строках точные целые, расширение до `f32` ничего не даёт. **Но на рантайме ни то
+//! ни другое нельзя использовать КАК хранимое целое**:
+//! `sight_angle` — ПОЛНАЯ ширина конуса в ГРАДУСАХ (`sub_5193A0`, док `crate::logic::vision`) —
+//! вызывающий обязан превратить её в `cos(sight_angle.to_radians() * 0.5)`, а не брать как полуугол
+//! или готовый косинус; `sight_radius` — расстояние в мировых единицах,
+//! равное числу гексов лишь потому, что шаг гекса в каждом `.grid` равен `1.0` (док `logic::hex`).
+//! Конверсию делает единственное место крейта [`crate::logic::vision::Spectator::new`]; здесь не
+//! делает никто, поэтому будущий вызывающий, читающий поле напрямую в обход `Spectator`, не должен
+//! её пропускать.
 
 use serde::{Deserialize, Serialize};
 
@@ -147,33 +132,31 @@ use crate::shell::Assets;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The `Scripts/species/` file that carries the vehicle/robot shape (one row per vehicle, columns
-/// are actions directly — `crate::model::species`'s module doc). **Exactly one file, because the
-/// original opens exactly one**: `sub_444980` (`0x444980`, the `tech.txt`-record loader) resolves a
-/// single path global, `unk_70C3D0`, which `sub_67A380` (`0x67A380`) initializes with the literal
-/// `"scripts/species/vehicle.txt"` — there is no second `open` anywhere in it.
-///
-/// **M4-review correction.** This used to be a two-element list that also loaded
-/// `datavz/Scripts/species/small_rat.txt` (1 row, `vehicle name = small_rat`), described as "56
-/// rows, exactly the set of keys `tech.txt`'s `skin` column indexes into". Both halves were wrong,
-/// measured on the shipped corpus: the 59 `tech.txt` rows name only **41 distinct** keys out of
-/// `vehicle.txt`'s own 55 (14 vehicle rows are referenced by nothing), and **no row references
-/// `small_rat` at all** — so the extra file added a row the loader could never reach while making
-/// the port read a file the original does not. Dropping it changes nothing downstream and one
-/// number: [`PeopleTables::vehicles`] holds 55 entries, not 56. Note the file itself is not
-/// unused data — `crate::model::species`'s corpus gate still parses all 37 shipped
-/// `species/*.txt`, this one included; it is only the `tech.txt` JOIN that never looks at it.
+/// Файл `Scripts/species/` с формой техники/роботов (строка на машину, столбцы — действия напрямую,
+/// `crate::model::species`).
+/// **Ровно один файл, потому что оригинал открывает ровно один**: `sub_444980` (`0x444980`,
+/// загрузчик записи `tech.txt`) разрешает один глобал пути `unk_70C3D0`,
+/// которому `sub_67A380` (`0x67A380`) даёт литерал `"scripts/species/vehicle.txt"`; второго `open`
+/// в нём нет. Прежняя версия — список из двух, с `datavz/Scripts/species/small_rat.txt` (1 строка,
+/// `vehicle name = small_rat`), описанный как «56 строк, ровно те ключи, на которые индексирует
+/// столбец `skin`» — ошибочна обеими половинами:
+/// 59 строк `tech.txt` называют только **41 различный** ключ из 55 в `vehicle.txt` (14 строк не
+/// упомянуты никем), а **`small_rat` не упоминает никто** — лишний файл добавил строку, до которой
+/// загрузчик не дойдёт, и заставил порт читать файл, которого оригинал не читает.
+/// Следствие: [`PeopleTables::vehicles`] держит 55 записей, а не 56. Сам файл — не мёртвые данные:
+/// корпусный гейт `crate::model::species` по-прежнему разбирает все 37 `species/*.txt`, включая
+/// его; только СОЕДИНЕНИЕ `tech.txt` его не смотрит.
 pub const VEHICLE_SPECIES_FILES: [&str; 1] = ["Scripts/species/vehicle.txt"];
 
-/// `people.txt`'s `type` column. Measured across all 166 rows: exactly these four spellings.
+/// Столбец `type` `people.txt`: ровно эти четыре написания во всех 166 строках.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PersonRole {
     Hero,
     Antihero,
     Civilian,
     Enemy,
-    /// A spelling not in the shipped corpus, kept rather than erroring so a modded row still
-    /// reads — mirrors [`DamageType::Unknown`]'s reasoning.
+    /// Написание вне данных — хранится, а не ошибка, чтобы модовая строка читалась (как
+    /// [`DamageType::Unknown`]).
     Unknown,
 }
 
@@ -190,12 +173,11 @@ impl PersonRole {
     }
 }
 
-/// One row of `people.txt`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PersonInfo {
     pub sys_name: String,
-    /// Display name. ⚠️ After [`PeopleTables::load`] this is `people.<sys_name>.name` from
-    /// `Scripts/pol/locale2.txt`, not the table's own column — see [`PeopleTables::localize`].
+    /// Отображаемое имя. ⚠️ После [`PeopleTables::load`] это `people.<sys_name>.name` из
+    /// `Scripts/pol/locale2.txt`, а не собственный столбец таблицы — [`PeopleTables::localize`].
     pub name: String,
     pub role: PersonRole,
     pub health: i32,
@@ -215,32 +197,31 @@ pub struct PersonInfo {
     pub base_levelup: i32,
     pub levelup_rise: i32,
     pub fibre: f32,
-    /// Faction name (`army`, `player`, `syndicate`, ...) — 10 distinct values shipped, kept as
-    /// plain text since nothing in this module interprets faction relationships.
+    /// Имя фракции (`army`, `player`, `syndicate`, …) — 10 различных значений; простой текст,
+    /// отношения фракций модуль не интерпретирует.
     pub force: String,
-    /// `str_res.txt` key. `-` on every one of the 166 shipped rows (measured) — see the module
-    /// doc. Kept as `Option<String>` rather than normalized to `""`, so a caller cross-checking
-    /// against `str_res.txt` can tell "nothing was authored" from "an empty value was authored".
+    /// Ключ `str_res.txt`. `-` во всех 166 строках (измерено) — док модуля.
+    /// `Option<String>`, а не `""`: сверяющий с `str_res.txt` отличает «не заполнено» от «заполнено
+    /// пустым».
     pub description: Option<String>,
-    /// `Scripts/species/*.txt` reference (e.g. `scripts/species/armyuser.txt`), read by
-    /// [`crate::model::species::Species::parse`]. Never blank on the shipped corpus.
+    /// Ссылка `Scripts/species/*.txt` (например `scripts/species/armyuser.txt`), читает
+    /// [`crate::model::species::Species::parse`].
+    /// В данных не пуста.
     pub animations: String,
     pub skin: String,
-    /// `Suit1`..`Suit4`, in that order.
+    /// `Suit1`..`Suit4` по порядку.
     pub suits: [String; 4],
-    /// `-`/blank on 2 of 166 rows (`tony`, `oilrill` — both heroes with no scuba outfit).
+    /// `-`/пусто у 2 из 166 строк (`tony`, `oilrill` — герои без скафандра).
     pub scuba: Option<String>,
     pub danger_points: i32,
-    /// `shot_bone` is a comma list on every shipped row — usually 2 entries
-    /// (`Bip01 Spine2,Bip01 Head`, 164 of 166 rows) but `rg` (a droid) lists 3
-    /// (`Bone06,Bone07,Bone09`); split here rather than kept as one string. Note this is a
-    /// COMMA-only list and deliberately NOT the clip-cell tokenizer
-    /// (`crate::model::species`'s `CLIP_CELL_DELIMITERS`, which also cuts on space/dot/semicolon/
-    /// tab): a bone name contains a space in almost every shipped row, so cutting on space here
-    /// would split `Bip01 Spine2` into two bones that no skin has. Different column, different
-    /// loader, different rule.
+    /// `shot_bone` — список через запятую во всех строках: обычно 2 записи (`Bip01 Spine2,Bip01
+    /// Head`, 164 из 166), но `rg` (дроид) — 3 (`Bone06,Bone07,Bone09`); разбит здесь. Это список
+    /// ТОЛЬКО по запятой и намеренно НЕ токенайзер ячеек клипов
+    /// (`crate::model::species` `CLIP_CELL_DELIMITERS`, режущий и по пробелу/точке/`;`/табу): имя
+    /// кости почти везде содержит пробел, и резка по нему порвала бы `Bip01 Spine2` на две кости,
+    /// которых нет ни в одном скине. Другой столбец, другой загрузчик, другое правило.
     pub shot_bones: Vec<String>,
-    /// Never blank on the shipped corpus (unlike `tech.txt`'s, see [`TechInfo::view_bone`]).
+    /// В данных не пусто (в отличие от `tech.txt`, см. [`TechInfo::view_bone`]).
     pub view_bone: String,
     pub rank: i32,
     pub cannot_dismiss: bool,
@@ -248,29 +229,27 @@ pub struct PersonInfo {
     pub can_use_scuba: bool,
 }
 
-/// `tech.txt`'s `size` column. Measured: exactly these four spellings across all 59 rows.
+/// Столбец `size` `tech.txt`: ровно эти четыре написания во всех 59 строках.
 ///
-/// # It decides how many CELLS the vehicle stands on — and the numbering is not ordinal
+/// # Он решает, на скольких КЛЕТКАХ стоит машина, и нумерация не порядковая
 ///
-/// `sub_513780` is the engine's own parser for this column, and it maps the four words to codes in
-/// this order: **`tiny` → 0, `huge` → 1, `small` → 2, `large` → 3** (anything else throws
-/// `CasusImprovisus` — the shipped corpus never exercises that). `sub_55B580`, which stamps the
-/// occupant into the cell table, then reads that code as
-/// `if (code != 0) { first ring; if (code != 2) { second ring } }` — so `huge` and `large`, whose
-/// codes bracket `small`'s, both get BOTH rings while `small` gets one. Lining `tiny/small/large/
-/// huge` up against `0/1/2/3` in the obvious order would give three of the four rows the wrong
-/// footprint; [`TechSize::occupied_rings`] goes through the codes for exactly that reason.
-///
-/// A `people.txt` body has no size column and needs none: the human branch of the same visitor
-/// (`sub_55D1E0`) never writes the size field at all, so its sentinel survives and `sub_55B580` is
-/// never called — **a person always occupies exactly one cell**. Recon note `0x55D210`.
+/// `sub_513780` — собственный парсер столбца оригинала, кодирует слова так: **`tiny` → 0, `huge` →
+/// 1, `small` → 2, `large` → 3** (иначе `CasusImprovisus`; данные этого не гоняют). `sub_55B580`,
+/// штампующий жильца в таблицу клеток, читает код как
+/// `if (code != 0) { first ring; if (code != 2) { second ring } }` — так `huge` и `large`, чьи коды
+/// обрамляют код `small`, получают ОБА кольца, а `small` — одно. Выстроить `tiny/small/large/huge`
+/// против `0/1/2/3` в очевидном порядке дало бы трём из четырёх строк неверный след;
+/// [`TechSize::occupied_rings`] идёт через коды именно поэтому. У тела `people.txt` столбца размера
+/// нет и не нужно: ветка человека того же визитора (`sub_55D1E0`) поле размера не пишет вовсе,
+/// сентинел сохраняется, и `sub_55B580` не зовётся — **человек всегда занимает ровно одну клетку**
+/// (рекон `0x55D210`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TechSize {
     Tiny,
     Small,
     Large,
     Huge,
-    /// A spelling not in the shipped corpus.
+    /// Написание вне данных.
     #[default]
     Unknown,
 }
@@ -287,9 +266,10 @@ impl TechSize {
         }
     }
 
-    /// `sub_513780`'s own code for this word — the number the entity hands the cell-occupancy
-    /// visitor, not an ordering of sizes. `None` for [`TechSize::Unknown`], which the engine
-    /// cannot produce at all (it throws instead of returning a code).
+    /// Собственный код `sub_513780` для этого слова — число, которое сущность отдаёт визитору
+    /// занятости клеток, а не порядок размеров.
+    /// `None` для [`TechSize::Unknown`], которого движок породить не может (бросает исключение
+    /// вместо кода).
     #[must_use]
     pub fn code(self) -> Option<i32> {
         match self {
@@ -301,13 +281,12 @@ impl TechSize {
         }
     }
 
-    /// How many rings of cells around its own centre a vehicle of this size occupies —
-    /// `sub_55B580`'s two nested tests applied to [`TechSize::code`], so **1 / 7 / 19** cells for
-    /// `tiny` / `small` / `huge`-and-`large` (feed it to [`crate::logic::hex::footprint`]).
-    ///
-    /// [`TechSize::Unknown`] answers `0`. The engine has no such case — an unparsable `size` word
-    /// aborts the whole row — so this is the port choosing the least invasive answer for data the
-    /// original would have refused, not a recovered rule.
+    /// Сколько колец клеток вокруг своего центра занимает машина этого размера — два вложенных
+    /// теста `sub_55B580` по [`TechSize::code`]: **1 / 7 / 19** клеток для `tiny` / `small` /
+    /// `huge`-и-`large` (вход для [`crate::logic::hex::footprint`]).
+    /// [`TechSize::Unknown`] отвечает `0`: такого случая у движка нет (неразбираемое слово `size`
+    /// обрывает строку целиком) — порт выбирает наименее навязчивый ответ для данных, которые
+    /// оригинал отверг бы, это не восстановленное правило.
     #[must_use]
     pub fn occupied_rings(self) -> usize {
         match self.code() {
@@ -318,12 +297,12 @@ impl TechSize {
     }
 }
 
-/// `tech.txt`'s `type` column. Measured: exactly these two spellings across all 59 rows.
+/// Столбец `type` `tech.txt`: ровно эти два написания во всех 59 строках.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TechKind {
     Robot,
     Tech,
-    /// A spelling not in the shipped corpus.
+    /// Написание вне данных.
     #[default]
     Unknown,
 }
@@ -339,8 +318,8 @@ impl TechKind {
     }
 }
 
-/// One of `tech.txt`'s combined `"amount,type"` damage cells — see the module doc for why this
-/// differs from `logic/items.rs`'s two-column convention.
+/// Одна составная ячейка `"amount,type"` урона `tech.txt` (почему отличается от двухстолбцовой
+/// конвенции `logic/items.rs` — док модуля).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct TechDamage {
     pub amount: i32,
@@ -348,9 +327,9 @@ pub struct TechDamage {
 }
 
 impl TechDamage {
-    /// Parses either shape the corpus uses: the bare literal `none` (no comma, `amount = 0`,
-    /// `damage_type = None`; used by `basic_damage`/`additional_damage`, never by `death_damage`),
-    /// or `"<amount>,<type>"`.
+    /// Берёт обе формы корпуса: голый литерал `none` (без запятой, `amount = 0`, `damage_type =
+    /// None`; у `basic_damage`/`additional_damage`, у `death_damage` никогда) или
+    /// `"<amount>,<type>"`.
     fn parse(row: &Row<'_>, column: &'static str) -> Result<Self, TableError> {
         let raw = row.required(column)?.trim();
         if raw.eq_ignore_ascii_case("none") {
@@ -373,12 +352,11 @@ impl TechDamage {
     }
 }
 
-/// One row of `tech.txt`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TechInfo {
     pub sys_name: String,
-    /// Display name. ⚠️ After [`PeopleTables::load`] this is `tech.<sys_name>.name` from
-    /// `Scripts/pol/locale2.txt`, not the table's own column — see [`PeopleTables::localize`].
+    /// Отображаемое имя. ⚠️ После [`PeopleTables::load`] это `tech.<sys_name>.name` из
+    /// `Scripts/pol/locale2.txt`, а не столбец таблицы — [`PeopleTables::localize`].
     pub name: String,
     pub size: TechSize,
     pub kind: TechKind,
@@ -397,16 +375,16 @@ pub struct TechInfo {
     pub shells_effect: String,
     pub fall_off: i32,
     pub weapon_icon: String,
-    /// Ammunition caption shown beside the vehicle's weapon. ⚠️ After [`PeopleTables::load`] this
-    /// is `tech.<sys_name>.ammo_info` from `Scripts/pol/locale2.txt` (55 shipped keys), not the
-    /// table's own column — see [`PeopleTables::localize`].
+    /// Подпись патронов рядом с оружием машины.
+    /// ⚠️ После [`PeopleTables::load`] это `tech.<sys_name>.ammo_info` из `Scripts/pol/locale2.txt`
+    /// (55 ключей), а не столбец таблицы — [`PeopleTables::localize`].
     pub ammo_info: String,
     pub skin: String,
     pub flash_effect: String,
     pub trace_effect: String,
     pub hit_effect: String,
-    /// `"x;y;z"` offset text, kept unparsed — same convention as
-    /// [`crate::model::species::VehicleAnim::barrel_one`], out of this module's scope.
+    /// Текст смещения `"x;y;z"` без разбора — как
+    /// [`crate::model::species::VehicleAnim::barrel_one`], вне области модуля.
     pub shell: String,
     pub capacity: i32,
     pub dexterity: i32,
@@ -415,8 +393,8 @@ pub struct TechInfo {
     pub sight_angle: i32,
     pub drive: i32,
     pub intelligence: i32,
-    /// Which damage flavour it resists best (`strike`/`energy`/`none` on the shipped corpus) —
-    /// the same [`DamageType`] `weapons.txt` uses, not a `tech.txt`-specific spelling.
+    /// К какому виду урона лучше всего стойка (`strike`/`energy`/`none`) — тот же [`DamageType`],
+    /// что у `weapons.txt`, не особое написание `tech.txt`.
     pub armor: DamageType,
     pub health: i32,
     pub experience_for_kill: i32,
@@ -427,45 +405,41 @@ pub struct TechInfo {
     pub damage_sound: String,
     pub explode_sound: String,
     pub engine_sound: String,
-    /// `str_res.txt` key. Blank or `-` on every one of the 59 shipped rows (measured) — see the
-    /// module doc.
+    /// Ключ `str_res.txt`. Пусто или `-` во всех 59 строках (измерено) — док модуля.
     pub description: Option<String>,
     pub danger_points: i32,
-    /// Comma list, same convention as [`PersonInfo::shot_bones`]. Blank on 3 of 59 rows (the three
-    /// `gate_*` entries — a gate has nothing to aim from).
+    /// Список через запятую, как [`PersonInfo::shot_bones`].
+    /// Пусто у 3 из 59 строк (три `gate_*` — ворота не из чего целиться).
     pub shot_bones: Vec<String>,
-    /// Blank on 24 of 59 rows (mostly vehicles that are driven, not aimed through a bone).
+    /// Пусто у 24 из 59 строк (в основном ведомые, а не наводимые через кость, машины).
     pub view_bone: Option<String>,
 }
 
 impl TechInfo {
-    /// M9: whether this vehicle has a weapon at all.
-    ///
-    /// A vehicle carries no inventory -- its gun IS its `tech.txt` row (`basic_damage`,
-    /// `additional_damage`, `range`, `accuracy`, `shots`, `mp_shot`). Asking
-    /// [`super::carried::weapon_in_hands_with_ammo`] for a weapon in its hands, which is what this
-    /// port did before M9, answers "unarmed" for every vehicle ever built and strands it in a
-    /// weapon hunt its own node class cannot even express.
-    ///
-    /// The shipped corpus makes the distinction real rather than academic: `patrol_drone` has
-    /// `basic_damage = none` but `additional_damage = 41,shock` at range `5.5`; `cyber_spider` has
-    /// `12,strike` at range `26`; and `armored_vechicle` has zeroes across every one of those
-    /// columns, so it is genuinely unarmed -- which fits its `fixedtech` row, a vehicle meant to
-    /// sit where it is put. Testing the damage columns alone would call the drone armed and the
-    /// hulk armed too on a row with range but no gun; testing `range` alone would disarm the
-    /// drone, whose damage is entirely in the ADDITIONAL column. Both tests are needed.
+    /// Есть ли у машины оружие вообще.
+    /// У машины нет инвентаря: её пушка И ЕСТЬ строка `tech.txt` (`basic_damage`,
+    /// `additional_damage`, `range`, `accuracy`, `shots`, `mp_shot`). Вопрос
+    /// [`super::carried::weapon_in_hands_with_ammo`] об оружии в руках — как порт делал до того —
+    /// отвечал «безоружна» для каждой построенной машины и отправлял её в охоту за оружием, которой
+    /// её класс узла не может даже выразить.
+    /// Данные делают различие настоящим: у `patrol_drone` `basic_damage = none`, но
+    /// `additional_damage = 41,shock` при дальности `5.5`; у `cyber_spider` `12,strike` при `26`; у
+    /// `armored_vechicle` нули во всех колонках — безоружен, что согласуется с его строкой
+    /// `fixedtech` (машина стоит, где поставили).
+    /// Одни колонки урона назвали бы вооружённой и корпус без пушки, но с дальностью; одна `range`
+    /// обезоружила бы дрон, чей урон целиком в ДОПОЛНИТЕЛЬНОЙ колонке. Нужны оба теста.
     #[must_use]
     pub fn is_armed(&self) -> bool {
         self.range > 0.0 && (self.basic_damage.amount > 0 || self.additional_damage.amount > 0)
     }
 
-    /// This vehicle's built-in gun, as the `weapons.txt` row the shot pipeline expects.
+    /// Встроенная пушка машины как строка `weapons.txt`, которую ждёт конвейер выстрела.
     ///
-    /// **The engine really does treat the two as interchangeable at the point of use.** A body's
-    /// combat numbers are read through TWO vtable slots, not one: slot 5 (`vtable + 20`) is the
-    /// human side and yields the item in the hands, slot 7 (`vtable + 28`) is the vehicle side --
-    /// and where both exist the vehicle's answer OVERWRITES the human one. Read off
-    /// `FixedHexComparator` (`sub_5B3880`), whose weapon-range block is exactly:
+    /// **Движок и вправду считает их взаимозаменяемыми в точке применения.** Боевые числа тела
+    /// читаются через ДВА слота vtable: слот 5 (`vtable + 20`) — сторона человека, отдаёт предмет в
+    /// руках, слот 7 (`vtable + 28`) — сторона машины, и где есть оба, ответ машины ПЕРЕЗАПИСЫВАЕТ
+    /// человеческий.
+    /// По `FixedHexComparator` (`sub_5B3880`), чей блок дальности оружия ровно такой:
     ///
     /// ```text
     /// v7 = (*(vtable + 20))(entity);            // the person's side
@@ -476,22 +450,17 @@ impl TechInfo {
     /// if (v20) v4 = sub_516690(sub_5B23E0(v20));   // unconditional overwrite
     /// ```
     ///
-    /// So a vehicle is not "a body holding a weapon" in the original either -- its numbers come
-    /// from its own record. This port has one shot pipeline
-    /// ([`super::attack::resolve_shot`]), so the faithful way to feed it is to present the
-    /// `tech.txt` row in the shape it already reads.
-    ///
-    /// The mapping is column-for-column, because `tech.txt` duplicates the `weapons.txt` schema
-    /// for exactly this purpose: `mp_shot` -> `mp_to_shot`, `range` -> `range`, `accuracy` ->
-    /// `basic_accuracy_percent`, `quality` -> `basic_quality`, and both damage pairs straight
-    /// across.
-    ///
-    /// ⚠️ What is NOT mapped, and is left at its zero rather than invented: `qty_in_auto_shot`
-    /// (`tech.txt`'s `shots` is a magazine size, not a burst length -- every shipped row says `50`
-    /// or `0`, which no burst is), `max_scatter`, `caliber` and the model columns. A vehicle
-    /// therefore fires single shots only. `fall_off` IS a `tech.txt` column but this port's
-    /// accuracy falloff is supplied by the caller (`accuracy::ShotInputs::falloff`, whose source is
-    /// unresolved), so it stays out of here too.
+    /// Машина и у оригинала — не «тело с оружием»: числа идут из её записи. У порта один конвейер
+    /// выстрела ([`super::attack::resolve_shot`]), и верный способ его кормить — показать строку
+    /// `tech.txt` в форме, которую он уже читает.
+    /// Сопоставление поколонно, потому что `tech.txt` дублирует схему `weapons.txt` ровно для
+    /// этого: `mp_shot` -> `mp_to_shot`, `range` -> `range`, `accuracy` ->
+    /// `basic_accuracy_percent`, `quality` -> `basic_quality`, обе пары урона напрямую.
+    /// ⚠️ НЕ сопоставлено и оставлено нулём, а не выдумано: `qty_in_auto_shot` (`shots` в
+    /// `tech.txt` — размер магазина, а не длина очереди: везде `50` или `0`, очереди такой нет),
+    /// `max_scatter`, `caliber` и столбцы моделей — машина стреляет одиночными.
+    /// `fall_off` — столбец `tech.txt`, но спад точности у порта задаёт вызывающий
+    /// (`accuracy::ShotInputs::falloff`, источник не установлен), поэтому и он тут не используется.
     #[must_use]
     pub fn as_weapon(&self) -> WeaponInfo {
         WeaponInfo {
@@ -505,56 +474,54 @@ impl TechInfo {
             basic_damage_type: self.basic_damage.damage_type,
             additional_damage: self.additional_damage.amount,
             additional_damage_type: self.additional_damage.damage_type,
-            // `weapons.txt` keeps range as an integer; `tech.txt` authors it with a decimal
-            // (`5.5` for a drone), so this truncates -- the same direction the original's own
-            // `(int)sub_527CC0(...)` cast goes in the branch quoted above.
+            // `weapons.txt` хранит дальность целым, `tech.txt` — десятичной (`5.5` у дрона),
+            // поэтому усекаем — в ту же сторону, что собственное приведение `(int)sub_527CC0(...)`
+            // в ветви выше.
             range: self.range as i32,
             basic_accuracy_percent: self.accuracy,
             basic_quality: self.quality,
-            // One shot per trigger pull: see the warning above on why `shots` is not a burst.
+            // Один выстрел на спуск: почему `shots` — не очередь, см. предупреждение выше.
             qty_in_aim_shot: 1,
-            // `tech.txt` carries its own `shot_sound` column, in the same spelling
-            // `weapons.txt` uses (`technics/drone_shot`), so the shot site can name a vehicle's
-            // sound off shipped data instead of falling silent. There is deliberately NO
-            // `autoshot_sound` here: `tech.txt` has no such column, and a vehicle fires single
-            // shots anyway (see above). The three remaining sound columns (`move_sound`,
-            // `lazy_sound`, `engine_sound`, `damage_sound`, `explode_sound`) belong to events this
-            // port has no site for and stay on `TechInfo` rather than being smuggled in here.
+            // У `tech.txt` свой столбец `shot_sound` в том же написании, что у `weapons.txt`
+            // (`technics/drone_shot`), так что место выстрела называет звук машины из данных, а не
+            // молчит. `autoshot_sound` намеренно НЕТ: такого столбца нет, а машина стреляет
+            // одиночными.
+            // Остальные звуковые столбцы (`move_sound`, `lazy_sound`, `engine_sound`,
+            // `damage_sound`, `explode_sound`) относятся к событиям, для которых у порта нет места,
+            // и остаются на `TechInfo`, а не протаскиваются сюда.
             shot_sound: self.shot_sound.clone(),
             ..WeaponInfo::default()
         }
     }
 }
 
-/// Both tables, read and typed together, plus the vehicle animation sets `tech.txt` indexes into.
+/// Обе таблицы, прочитанные и типизированные вместе, плюс наборы анимаций техники, на которые
+/// индексирует `tech.txt`.
 #[derive(Debug, Clone, Default)]
 pub struct PeopleTables {
     pub people: BTreeMap<String, PersonInfo>,
     pub tech: BTreeMap<String, TechInfo>,
-    /// `Scripts/species/vehicle.txt`'s 55 rows, keyed by their `vehicle name` column —
-    /// the key [`TechInfo::skin`] holds. Kept here rather than resolved lazily by the renderer
-    /// because the original does the same join in its `tech.txt`-record loader (`sub_444980`,
-    /// which opens `scripts/species/vehicle.txt` itself), and because nothing downstream can use
-    /// a `TechInfo` for drawing without it.
-    ///
-    /// Keys are stored EXACTLY as shipped (`Gorn5`, not `gorn5`): all 59 `tech.txt` rows hit a
-    /// key byte-for-byte, so no case folding is needed to reproduce the original's
-    /// `sub_4B7560` string lookup. `crate::model::species::VehicleAnim::name` holds the same
-    /// text.
+    /// 55 строк `Scripts/species/vehicle.txt` по столбцу `vehicle name` — ключу, который держит
+    /// [`TechInfo::skin`].
+    /// Хранятся здесь, а не разрешаются лениво рендерером: оригинал делает то же соединение в
+    /// загрузчике записи `tech.txt` (`sub_444980`, открывает `scripts/species/vehicle.txt` сам),
+    /// и без него `TechInfo` ничем не нарисовать. Ключи ТОЧНО как в данных (`Gorn5`, не `gorn5`):
+    /// все 59 строк `tech.txt` попадают в ключ байт в байт, свёртка регистра для воспроизведения
+    /// поиска `sub_4B7560` не нужна. `crate::model::species::VehicleAnim::name` держит тот же
+    /// текст.
     pub vehicles: BTreeMap<String, VehicleAnim>,
-    /// `Scripts/Logic/traders.txt`'s 15 columns — the THIRD catalogue a `Scripts/Spawn/<level>.txt`
-    /// row can name a body out of ([`crate::logic::spawn::Section::Traders`]), sitting here for the
-    /// same reason [`Self::vehicles`] does: the body cannot be seated without it.
-    ///
-    /// The original reads it from the trader spawner (`TraderXlsSpawner`, `sub_54D270`, which calls
-    /// `TraderThingFactory` on the column), so this is not a port-side rearrangement of the data —
-    /// it is where a placed trader's own definition lives.
+    /// 15 столбцов `Scripts/Logic/traders.txt` — ТРЕТИЙ каталог, из которого строка
+    /// `Scripts/Spawn/<level>.txt` может назвать тело ([`crate::logic::spawn::Section::Traders`]);
+    /// лежит здесь по той же причине, что [`Self::vehicles`]: без него тело не посадить.
+    /// Оригинал читает его из трейдер-спавнера (`TraderXlsSpawner`, `sub_54D270`, зовущего
+    /// `TraderThingFactory` по столбцу), так что это не перестановка данных порта — здесь живёт
+    /// собственное определение посаженного торговца.
     pub traders: TraderTable,
 }
 
 impl PeopleTables {
-    /// Reads and types every shipped row of `people.txt`, `tech.txt`, `traders.txt` and the two
-    /// vehicle `Scripts/species/` files ([`VEHICLE_SPECIES_FILES`]).
+    /// Читает и типизирует каждую строку `people.txt`, `tech.txt`, `traders.txt` и двух
+    /// `Scripts/species/` файлов техники ([`VEHICLE_SPECIES_FILES`]).
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         let mut tables = PeopleTables {
             people: read(&load_logic_table(assets, "people")?, read_person)?,
@@ -566,22 +533,18 @@ impl PeopleTables {
         Ok(tables)
     }
 
-    /// Replace every displayed name with its `Scripts/pol/locale2.txt` cell.
-    ///
-    /// Same finding as [`super::items::ItemTables::localize`]: the original's display sites read
-    /// `people.<sys_name>.name` / `tech.<sys_name>.name` out of the overlay and never touch the
-    /// `name` column of the table, and the two disagree on 210 of the 316 shipped `people` cells.
-    ///
-    /// **A missing key blanks the name**, because the original has no fallback. Four shipped rows
-    /// land there — `people.speaker`, `people.tom_1` and two `tech.txt` rows — and the original
-    /// really does show them blank; `speaker`'s own column reads `Оралка----------`, which is
-    /// placeholder text nobody was ever meant to see.
-    ///
-    /// `description` is deliberately NOT touched: on this port it is an `Option<String>` holding
-    /// the table's raw cell (`-` on all 166 + 59 shipped rows) and is typed as a key, not as
-    /// display text. The overlay's `people.<x>.description` is the text a description SCREEN would
-    /// show, and the port has no such screen — [`Locale2::field`] serves it directly when one
-    /// arrives, rather than this reader changing what the field means.
+    /// Заменить каждое показываемое имя ячейкой `Scripts/pol/locale2.txt`.
+    /// Тот же вывод, что у [`super::items::ItemTables::localize`]: места показа оригинала читают
+    /// `people.<sys_name>.name` / `tech.<sys_name>.name` из оверлея и столбец `name` таблицы не
+    /// трогают;
+    /// они расходятся в 210 из 316 ячеек `people`. **Отсутствующий ключ даёт пустое имя**, потому
+    /// что запасного у оригинала нет: четыре строки данных попадают сюда — `people.speaker`,
+    /// `people.tom_1` и две строки `tech.txt` — и оригинал их действительно показывает пустыми
+    /// (собственный столбец `speaker` — `Оралка----------`, текст-заглушка, который никто не должен видеть).
+    /// `description` намеренно НЕ трогается: у порта это `Option<String>` с сырой ячейкой таблицы
+    /// (`-` во всех 166 + 59) и типизирована как ключ, а не показываемый текст;
+    /// `people.<x>.description` оверлея — текст, который показал бы ЭКРАН описания, а экрана нет —
+    /// [`Locale2::field`] отдаст его напрямую, когда появится, и читатель не меняет смысл поля.
     pub fn localize(&mut self, locale2: &Locale2) {
         for (sys_name, person) in &mut self.people {
             person.name = locale2.field_owned("people", sys_name, "name");
@@ -592,22 +555,20 @@ impl PeopleTables {
         }
     }
 
-    /// The `species/vehicle.txt` row that supplies `tech`'s real `.SKIN` name and its seven action
-    /// cells — the join `sub_444980` performs, keyed by [`TechInfo::skin`] (a `vehicle name`, not a
-    /// filename; see the module doc). Compose with
-    /// [`crate::model::skin_mesh::vehicle_skin_logical_path`] to get the model a `tech.txt` row
-    /// actually draws as; going through [`TechInfo::skin`] instead silently picks a DIFFERENT
-    /// shipped file for `mini_bus`, `armored_vechicle` and `armored_vechicle_2`.
-    ///
-    /// `None` would mean a `tech.txt` row naming a `vehicle name` that neither species file has;
-    /// no shipped row does (59/59 resolve, measured by `tests/logic_people.rs`).
+    /// Строка `species/vehicle.txt`, дающая настоящее имя `.SKIN` и семь ячеек действий для `tech`
+    /// — соединение `sub_444980` по [`TechInfo::skin`] (`vehicle name`, а не имя файла; док
+    /// модуля). Вместе с [`crate::model::skin_mesh::vehicle_skin_logical_path`] даёт модель,
+    /// которой строка `tech.txt` реально рисуется; путь через [`TechInfo::skin`] молча выберет
+    /// ДРУГОЙ файл для `mini_bus`, `armored_vechicle` и `armored_vechicle_2`. `None` значило бы
+    /// строку `tech.txt`, называющую `vehicle name`, которого нет ни в одном species-файле; в
+    /// данных таких нет (59/59 разрешаются, `tests/logic_people.rs`).
     #[must_use]
     pub fn vehicle_of(&self, tech: &TechInfo) -> Option<&VehicleAnim> {
         self.vehicles.get(&tech.skin)
     }
 
-    /// `people.txt` + `tech.txt` records. Deliberately NOT counting [`Self::vehicles`]: this is the
-    /// pair of catalogues the two tables define, and `tests/logic_people.rs` pins it at 166 + 59.
+    /// Записи `people.txt` + `tech.txt`; [`Self::vehicles`] НЕ считается: это пара каталогов двух
+    /// таблиц, `tests/logic_people.rs` фиксирует 166 + 59.
     #[must_use]
     pub fn len(&self) -> usize {
         self.people.len() + self.tech.len()
@@ -619,10 +580,10 @@ impl PeopleTables {
     }
 }
 
-/// Reads [`VEHICLE_SPECIES_FILES`] into one `vehicle name` → row map (55 rows, 55 distinct names
-/// — measured; a duplicate name would keep the later row, as `BTreeMap::insert` does). Written as
-/// a loop over a list rather than a single read so that adding a file back is a one-line change if
-/// a mod ever ships one — see that constant's doc for why the shipped game has exactly one.
+/// Читает [`VEHICLE_SPECIES_FILES`] в одну карту `vehicle name` → строка (55 строк, 55 различных
+/// имён — измерено; дубль оставил бы позднюю строку, как `BTreeMap::insert`). Цикл по списку, чтобы
+/// возвращение файла было правкой в одну строку, если мод поставит второй (почему у игры ровно один
+/// — док константы).
 fn read_vehicles(assets: &Assets) -> Result<BTreeMap<String, VehicleAnim>, LogicError> {
     let mut rows: BTreeMap<String, VehicleAnim> = BTreeMap::new();
     for logical in VEHICLE_SPECIES_FILES {
@@ -742,16 +703,16 @@ fn read_tech(row: &Row<'_>) -> Result<TechInfo, TableError> {
     })
 }
 
-/// `-`/blank reads as `None`; anything else is kept trimmed. Distinct from [`text`]'s convention
-/// (which normalizes `-` to `""`): used for columns where a caller needs to tell "nothing was
-/// authored" from "an empty value was authored" (`description`, `Scuba`, `tech.txt`'s `view_bone`).
+/// `-`/пусто читается как `None`, остальное хранится обрезанным.
+/// В отличие от [`text`] (`-` нормализует в `""`): для столбцов, где вызывающему нужно отличать «не
+/// заполнено» от «заполнено пустым» (`description`, `Scuba`, `view_bone` у `tech.txt`).
 fn optional_text(row: &Row<'_>, column: &str) -> Result<Option<String>, TableError> {
     let value = row.required(column)?.trim();
     Ok((!value.is_empty() && value != "-").then(|| value.to_owned()))
 }
 
-/// A text column with the `items.rs` `-` "none" convention applied (dash reads as empty), for
-/// columns this module does not otherwise distinguish "absent" from "empty" on.
+/// Текстовый столбец с конвенцией `items.rs` для `-` как «нет» (тире читается пустым) — для
+/// столбцов, где модуль не различает «отсутствует» и «пусто».
 fn text(row: &Row<'_>, column: &str) -> Result<String, TableError> {
     let value = row.required(column)?.trim();
     Ok(if value == "-" {
@@ -761,15 +722,15 @@ fn text(row: &Row<'_>, column: &str) -> Result<String, TableError> {
     })
 }
 
-/// `yes` / blank — the only two spellings the shipped corpus uses for `cannot_dismiss`, `can_swap`
-/// and `can_use_scuba` (measured across all 166 `people.txt` rows).
+/// `yes` / пусто — единственные два написания в данных для `cannot_dismiss`, `can_swap` и
+/// `can_use_scuba` (по всем 166 строкам `people.txt`).
 fn parse_flag(value: &str) -> bool {
     value.trim().eq_ignore_ascii_case("yes")
 }
 
-/// `shot_bone` is a literal comma list (`"Bip01 Spine2,Bip01 Head"`, occasionally 3 entries — see
-/// `rg`'s droid skeleton in the module doc); no shipped cell ever uses a `-` sentinel here (unlike
-/// `species.rs`'s clip cells), but one is still filtered defensively.
+/// `shot_bone` — литеральный список через запятую (`"Bip01 Spine2,Bip01 Head"`, изредка 3 записи —
+/// скелет дроида `rg` в доке модуля); сентинела `-` в данных нет (в отличие от клеточек клипов
+/// `species.rs`), но на всякий случай он отфильтрован.
 fn split_bones(value: &str) -> Vec<String> {
     value
         .split(',')
@@ -779,9 +740,9 @@ fn split_bones(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Builds a `NotANumber`-shaped error for a malformed [`TechDamage`] cell. `table` is left empty,
-/// matching `logic/items.rs`'s `percent` helper — [`Row`] does not expose its owning [`Table`]'s
-/// name, and every caller here already has the column name and raw value to report.
+/// Строит ошибку формы `NotANumber` для неверной ячейки [`TechDamage`].
+/// `table` пуст, как у `percent` в `logic/items.rs`: [`Row`] имя своей [`Table`] не отдаёт, а у
+/// каждого вызывающего уже есть имя столбца и сырое значение.
 fn malformed(row: &Row<'_>, column: &str, value: &str) -> TableError {
     TableError {
         table: String::new(),
@@ -793,26 +754,26 @@ fn malformed(row: &Row<'_>, column: &str, value: &str) -> TableError {
     }
 }
 
-/// Код колонки `suit` из `armors.txt` — `[ДИЗ sub_535750]`: цепочка точных
-/// сравнений `norm`→1, `suit1`→2, `suit2`→3, `suit3`→4, `suit4`→5, `scuba`→6; прочее у
-/// оригинала бросает `CasusImprovisus`, порт даёт [`SuitCode::Norm`] с диагностикой
-/// вызывающего (падать на гнилой строке данных хуже, чем рисовать базовый скин).
-/// Поле записи брони — `ArmorInfo+0x64` (`[ДИЗ sub_53E580 @0x53EC52]`).
+/// Код столбца `suit` из `armors.txt` — `[ДИЗ sub_535750]`: цепочка точных сравнений `norm`→1,
+/// `suit1`→2, `suit2`→3, `suit3`→4, `suit4`→5, `scuba`→6; прочее у оригинала бросает
+/// `CasusImprovisus`, порт даёт [`SuitCode::Norm`] с диагностикой вызывающего
+/// (падать на гнилой строке данных хуже, чем рисовать базовый скин). Поле записи брони —
+/// `ArmorInfo+0x64` (`[ДИЗ sub_53E580 @0x53EC52]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SuitCode {
     /// `norm` — базовый скин.
     Norm,
-    /// `suit1`..`suit4` — одноимённые колонки `people.txt`.
+    /// `suit1`..`suit4` — одноимённые столбцы `people.txt`.
     Suit1,
     Suit2,
     Suit3,
     Suit4,
-    /// `scuba` — колонка `Scuba`.
+    /// `scuba` — столбец `Scuba`.
     Scuba,
 }
 
-/// Порядок перечисления = код оригинала минус один: индекс модели тела
-/// `sub_5479D0(code) -> sub_449430(code-1)`.
+/// Порядок перечисления = код оригинала минус один: индекс модели тела `sub_5479D0(code) ->
+/// sub_449430(code-1)`.
 impl SuitCode {
     #[must_use]
     pub fn parse(cell: &str) -> SuitCode {
@@ -822,14 +783,14 @@ impl SuitCode {
             "suit3" => SuitCode::Suit3,
             "suit4" => SuitCode::Suit4,
             "scuba" => SuitCode::Scuba,
-            // `norm` и всё неизвестное: у оригинала неизвестное -- `CasusImprovisus`.
+            // `norm` и всё неизвестное: у оригинала неизвестное — `CasusImprovisus`.
             _ => SuitCode::Norm,
         }
     }
 
-    /// Скин тела `person` для этой брони: `sub_5193A0` держит шесть строк подряд
-    /// (+136 skin, +148 Suit1, +160 Suit2, +172 Suit3, +184 Suit4, +196 Scuba), выбор —
-    /// `sub_548020` (бит 2): нет брони/`norm` -> `skin`, иначе одноимённая строка.
+    /// Скин тела `person` для этой брони: `sub_5193A0` держит шесть строк подряд (+136 skin, +148
+    /// Suit1, +160 Suit2, +172 Suit3, +184 Suit4, +196 Scuba), выбор — `sub_548020` (бит 2): нет
+    /// брони/`norm` -> `skin`, иначе одноимённая строка.
     #[must_use]
     pub fn body_skin<'a>(
         &self,
@@ -843,8 +804,8 @@ impl SuitCode {
             SuitCode::Suit2 => &suits[1],
             SuitCode::Suit3 => &suits[2],
             SuitCode::Suit4 => &suits[3],
-            // Пустая/отсутствующая `Scuba` (tony, oilrill) -- в оригинале пустая строка имени
-            // модели; порт возвращяет базовый скин, чтобы не строить путь из пустоты.
+            // Пустая/отсутствующая `Scuba` (tony, oilrill): у оригинала пустая строка имени модели;
+            // порт возвращает базовый скин, чтобы не строить путь из пустоты.
             SuitCode::Scuba => match scuba {
                 Some(s) if !s.is_empty() => s,
                 _ => skin,
@@ -855,7 +816,7 @@ impl SuitCode {
 
 #[cfg(test)]
 mod tests {
-    /// Таблица suit-кодов -- [ДИЗ sub_535750] байт в байт.
+    /// Таблица suit-кодов — [ДИЗ sub_535750] байт в байт.
     #[test]
     fn the_suit_column_parses_into_the_originals_six_codes() {
         assert_eq!(SuitCode::parse("norm"), SuitCode::Norm);
@@ -872,8 +833,8 @@ mod tests {
     }
 
     /// Выбор скина: [ДАН people.txt hacker_*] x [ДАН armors.txt suit]: nohomoto -> suit1 ->
-    /// hacker_commando; mars_dril_m2 -> scuba -> hacker_space; без брони и в шлеме (все energy
-    /// = norm) -- hacker_base.
+    /// hacker_commando; mars_dril_m2 -> scuba -> hacker_space; без брони и в шлеме (все energy =
+    /// norm) — hacker_base.
     #[test]
     fn the_body_skin_follows_the_worn_armors_suit_code() {
         let suits = [
@@ -901,7 +862,7 @@ mod tests {
             SuitCode::parse("scuba").body_skin(skin, &suits, scuba.as_deref()),
             "hacker_space"
         );
-        // tony/oilrill: колонки Scuba нет -- скафандр остаётся в базовом скине.
+        // tony/oilrill: столбца Scuba нет — скафандр остаётся в базовом скине.
         assert_eq!(
             SuitCode::parse("scuba").body_skin(skin, &suits, None),
             skin,
@@ -911,9 +872,9 @@ mod tests {
 
     use super::*;
 
-    /// A vehicle's `tech.txt` row becomes the weapon the shot pipeline reads, column for
-    /// column. Pinned on `patrol_drone`'s real numbers, because they are the awkward case: its
-    /// whole gun lives in the ADDITIONAL damage pair and its range is fractional.
+    /// Строка `tech.txt` машины становится оружием, которое читает конвейер выстрела, поколонно.
+    /// Прикреплено к реальным числам `patrol_drone` — неудобный случай: вся пушка в ДОПОЛНИТЕЛЬНОЙ
+    /// паре урона, дальность дробная.
     #[test]
     fn a_tech_row_becomes_the_weapon_the_shot_pipeline_reads() {
         use crate::logic::items::DamageType;
@@ -933,7 +894,7 @@ mod tests {
             accuracy: 80,
             quality: 30,
             mp_shot: 15,
-            // `patrol_drone`'s own shipped cell.
+            // Собственная ячейка `patrol_drone` из данных.
             shot_sound: "tech/patrol_drone_s".to_owned(),
             move_sound: "tech/patrol_drone_m".to_owned(),
             ..TechInfo::default()
@@ -947,10 +908,10 @@ mod tests {
         assert_eq!(weapon.additional_damage_type, DamageType::Shock);
         assert_eq!(weapon.basic_accuracy_percent, 80);
         assert_eq!(weapon.basic_quality, 30);
-        // `weapons.txt` keeps range as an integer, so `5.5` truncates -- the same direction the
-        // engine's own `(int)` cast goes.
+        // `weapons.txt` хранит дальность целым, поэтому `5.5` усекается — в ту же сторону, что
+        // собственное `(int)` движка.
         assert_eq!(weapon.range, 5);
-        // One shot per pull: `tech.txt`'s `shots` is a magazine size, not a burst length.
+        // Один выстрел на спуск: `shots` в `tech.txt` — размер магазина, а не длина очереди.
         assert_eq!(weapon.qty_in_aim_shot, 1);
         assert_eq!(weapon.qty_in_auto_shot, 0);
         // The identity travels, so a log line about the shot names the vehicle.
@@ -1017,7 +978,7 @@ Bone09\t0\t\tyes\tyes",
         assert_eq!(person.suits, ["rg", "rg", "rg", "rg"]);
     }
 
-    /// M10: `sub_513780`'s own codes. The order is `tiny`, `huge`, `small`, `large` — the point of
+    /// `sub_513780`'s own codes. The order is `tiny`, `huge`, `small`, `large` — the point of
     /// pinning it is that it is NOT the order the words suggest, and reading it as one would give
     /// `huge` and `small` each other's footprints.
     #[test]

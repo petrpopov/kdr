@@ -1,38 +1,32 @@
-//! `OptionsWrapper` — the 25-record staging buffer behind the options screen, and the two
-//! conversions that sit between a widget and the settings registry.
+//! `OptionsWrapper` — 25-записный буфер экрана настроек и две конверсии между виджетом и реестром настроек.
+//! Рекон (экран настроек и применение): (раскладка обёртки, 25 слотов `OptionsUpdater`, `ok`,
+//! `cancel`, пять немедленных настроек) и
+//! и рекон вкладок (какой виджет какой вкладки какая запись, оба направления формул каждого
+//! ползунка, с адресами).
 //!
-//! Recon: `docs/audit/recon-options-screen-apply.md` (the wrapper's layout, the 25 `OptionsUpdater`
-//! slots, `ok`, `cancel`, the five immediate settings) and
-//! `docs/audit/recon-options-tabs-widgets.md` (which widget of which tab is which record, and both
-//! directions of every slider formula, with addresses).
+//! # Форма
 //!
-//! # The shape of the thing
+//! `OptionsWrapper` — массив из **25 записей по 12 байт** с `+4`: `newValue` (float, `+4+12*i`),
+//! `oldValue` (float-копия, `+8+12*i`), `dirtyNew` (байт, `+12+12*i`), `dirtyOld` (байт,
+//! `+13+12*i`), плюс указатель на синглтон `OptionsUpdater` по `+0x130`.
+//! ⚠️ **Значение записи — всегда float и всегда в единицах ПОЛЗУНКА (`0..1`)**: чекбокс хранит
+//! `0.0`/`1.0`, а не `0`/`1`, как в конфиге. Доказано дизассемблером: каждый из 15 сеттеров
+//! чекбоксов — те же пять инструкций (`sub_4807C0`, rec 0:
+//! `movzx eax, byte [ebp+8]; cvtdq2ps xmm0, xmm0; mov byte [ecx+0xC],1; movss [ecx+4],xmm0`). Эта
+//! однородность и делает откат верным: один float на запись хранит любую настройку.
+//! Две vtable не путать. Собственная vtable `OptionsWrapper` держит **сеттеры**, которые зовут
+//! обработчики виджетов (`0x480xxx`); vtable синглтона `OptionsUpdater` `0x68264C` — 25
+//! **применителей** (`0x409xxx`/`0x40Axxx`), слот `+4+4*rec`, переводящих единицы ползунка в
+//! единицы конфига и пишущих реестр.
+//! [`to_config`] — половина применителя; [`from_config`] — половина ресинхронизации конструкторов
+//! вкладок (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0` System, `sub_47FDB0` Camera).
 //!
-//! `OptionsWrapper` is an array of **25 records of 12 bytes** starting at `+4`: `newValue` (float,
-//! `+4+12*i`), `oldValue` (float backup, `+8+12*i`), `dirtyNew` (byte, `+12+12*i`), `dirtyOld`
-//! (byte, `+13+12*i`), plus a pointer to the `OptionsUpdater` singleton at `+0x130`.
+//! # ⛔ Реестр пишут ТОЛЬКО применители, т.е. только `ok` и `cancel`
 //!
-//! ⚠️ **A record's value is always a float, and always in SLIDER units (`0..1`)** — a checkbox
-//! stores `0.0`/`1.0`, never the `0`/`1` that ends up in the config. Proven by disassembler: every
-//! one of the 15 checkbox setters is the same five instructions (`sub_4807C0`, rec 0:
-//! `movzx eax, byte [ebp+8]; cvtdq2ps xmm0, xmm0; mov byte [ecx+0xC],1; movss [ecx+4],xmm0`).
-//! That uniformity is what makes revert correct: one float per record backs up any setting.
-//!
-//! Two vtables must not be confused. `OptionsWrapper`'s own vtable holds the **setters** the widget
-//! handlers call (`0x480xxx`); the `OptionsUpdater` singleton's vtable `0x68264C` holds the 25
-//! **appliers** (`0x409xxx`/`0x40Axxx`), slot `+4+4*rec`, which convert slider units to config units
-//! and write the registry. [`to_config`] is that applier half; [`from_config`] is the tab
-//! constructors' resynchronization half (`sub_47FFE0` Video, `sub_47FCD0` Audio, `sub_47FED0`
-//! System, `sub_47FDB0` Camera).
-//!
-//! # ⛔ Who writes the registry: ONLY the appliers, i.e. only `ok` and `cancel`
-//!
-//! A widget setter never touches the settings registry. Not even one of the five ⚡ "immediate"
-//! ones — those are immediate about the **engine**, not about the registry, and the distinction is
-//! the difference between two observably different games.
-//!
-//! Proven, not assumed: the full callee list of each of the five is a registry **reader** plus an
-//! engine call, and contains neither `sub_48FC80` (int writer) nor `sub_48FFC0` (float writer).
+//! Сеттер виджета реестра настроек не трогает никогда — даже один из пяти ⚡ «немедленных»: они
+//! немедленны для **движка**, а не для реестра, и в этом различие двух наблюдаемо разных игр.
+//! Доказано: полный список вызываемых каждого из пяти —
+//! **читатель** реестра плюс вызов движка, ни `sub_48FC80` (запись int), ни `sub_48FFC0` (запись float).
 //!
 //! | setter | rec | callees |
 //! |---|---|---|
@@ -42,76 +36,68 @@
 //! | `sub_480C50` music | 11 | `sub_48F550`, `sub_40CF50` |
 //! | `sub_480BD0` sensitivity | 14 | `sub_48F3F0`, `sub_4AD680` |
 //!
-//! `sub_480740` in full: `sub_4ACDA0(a2 * 3.0); *(float *)(this + 88) = a2;
-//! v3 = sub_48F3F0("system.video.gamma"); *(_WORD *)(this + 96) = 257;
-//! *(float *)(this + 92) = v3 * 0.33333334;` — apply to the engine, stage the new value, read the
-//! registry, raise both flags, keep the reading as the backup. No write.
+//! `sub_480740` целиком: `sub_4ACDA0(a2 * 3.0); *(float *)(this + 88) = a2; v3 =
+//! sub_48F3F0("system.video.gamma"); *(_WORD *)(this + 96) = 257; *(float *)(this + 92) = v3 *
+//! 0.33333334;` — применить к движку, поставить новое значение, прочитать реестр, поднять оба
+//! флага, оставить прочитанное копией. Записи нет.
+//! Следствия, видимые пользователю в оригинале:
+//! * **«покрутил гамму и вышел по `back`/`exit`»** (не `ok`, не `cancel`) оставляет в реестре
+//!   СТАРУЮ гамму, и файл, который `Shell::~Shell` пишет на выходе, несёт старое значение, хотя
+//!   экран выглядел иначе; порт с сеттером, пишущим реестр, сохранил бы новое;
+//! * копия `oldValue` **не может устареть** — поэтому `mov word ptr [esi+off], 0x101` безусловен у
+//!   всех пяти: второе перетаскивание перечитывает реестр, который никто не менял, так что
+//!   «копировать раз» и «копировать каждый раз» — одна функция. [`OptionsWrapper::set`] не имеет
+//!   охраны «первого перетаскивания» и не нуждается в ней.
 //!
-//! Consequences worth stating, because both are user-visible in the original:
+//! # ⚠️ Каждая константа здесь `f32`, и это несущее
 //!
-//! - **"nudge gamma, then leave by `back`/`exit`"** (neither `ok` nor `cancel`) keeps the OLD gamma
-//!   in the registry, so the file `Shell::~Shell` writes on the way out carries the old value even
-//!   though the screen looked different. A port whose setter wrote the registry would save the new
-//!   one.
-//! - The `oldValue` backup **cannot go stale**, which is why `mov word ptr [esi+off], 0x101` is
-//!   unconditional in all five: a second drag re-reads a registry nothing has changed, so "back up
-//!   once" and "back up every time" are the same function. [`OptionsWrapper::set`] therefore has no
-//!   first-drag guard, and needs none.
+//! Считать в `f32`, не `f64`. Расширение не «чинит» баг громкости ниже и даже не убирает его — оно
+//! его **переносит**: все 22 жертвы `f32` переживают круг в `f64`, зато `29` и `58` (целые в `f32`)
+//! начинают терять единицу. Порт на `f64` разошёлся бы с оригиналом на 24 из 101 громкости в обе
+//! стороны.
+//! Проверено в [`tests::the_volume_round_trip_loses_one_on_exactly_twenty_two_values`].
 //!
-//! # ⚠️ Every constant here is `f32`, and that is load-bearing
+//! # ⛔ Баг громкости данных воспроизведён НАМЕРЕННО. Не «чинить»
 //!
-//! Compute in `f32`, never `f64`. Widening does not "fix" the volume bug below and does not even
-//! remove it — it **moves** it: all 22 of the `f32` casualties survive the round trip in `f64`, but
-//! `29` and `58` (both intact in `f32`) start losing one instead. So a `f64` port would disagree
-//! with the original on 24 of the 101 volumes, in both directions. Verified in
-//! [`tests::the_volume_round_trip_loses_one_on_exactly_twenty_two_values`].
+//! Ползунок громкости — `n * 0.01f` на пути к виджету и `trunc(p * 100.0f)` обратно. В `f32` круг
+//! не тождествен: для `n` из `5, 10, 15, 20, 23, 27, 30, 40, 43, 46, 49, 53, 54, 59, 60, 67, 73,
+//! 80, 86, 92, 98, 99` результат `n - 1` (рекон tabs-widgets §5.2, screen-apply §5.2).
+//! Следствия, реальные в оригинале: игра **физически не может сохранить** громкость 5, 10, 15 …; и
+//! «покрутил громкость, нажал Cancel» оставляет её на единицу ниже, потому что `Revert` отдаёт
+//! копию (`cfg * 0.01f`) через тот же усекающий применитель.
+//! Округление вместо усечения или `f64` расходится с оригиналом по обоим пунктам
+//! ([`tests::the_volume_round_trip_loses_one_on_exactly_twenty_two_values`],
+//! [`tests::cancelling_a_volume_nudge_leaves_it_one_lower`]).
+//! Единица теряется в Cancel **в `Revert`, а не в сеттере**: сеттер лишь читает `n * 0.01f` в
+//! копию; усечение — когда `Revert` отдаёт копию применителю, делающему `trunc(backup * 100.0f)`.
 //!
-//! # ⛔ The shipped volume bug is reproduced ON PURPOSE. Do not "fix" it.
+//! # ⛔ Шаги ползунков берутся из КОДА, а не из `Scripts/interface/*.txt`
 //!
-//! A volume slider is `n * 0.01f` going out to the widget and `trunc(p * 100.0f)` coming back in.
-//! In `f32` that round trip is not the identity: for `n` in
-//! `5, 10, 15, 20, 23, 27, 30, 40, 43, 46, 49, 53, 54, 59, 60, 67, 73, 80, 86, 92, 98, 99` it
-//! yields `n - 1` (recon tabs-widgets §5.2, screen-apply §5.2). Consequences, both real in the
-//! original: the game **physically cannot store** a volume of 5, 10, 15 …; and "nudge a volume,
-//! then press Cancel" leaves it one lower than it started, because `Revert` feeds the backup
-//! (`cfg * 0.01f`) back through the same truncating applier. Rounding instead of truncating, or
-//! widening to `f64`, would make the port diverge from the original on both counts.
-//! See [`tests::the_volume_round_trip_loses_one_on_exactly_twenty_two_values`] and
-//! [`tests::cancelling_a_volume_nudge_leaves_it_one_lower`].
+//! Конструктор каждой вкладки кончается вызовом собственной функции ресинхронизации, первое
+//! действие которой на каждый ползунок — `sub_4BD950` (`Slider::setStep`) с **зашитой** константой,
+//! перекрывающей столбец `slide_step` таблицы `.txt`
+//! (гамма: 0.025 в коде против 0.3 в таблице; тени: 1/6 против 0.1; у `System`/`Audio`/`Camera`
+//! такого столбца вовсе нет). Шаги в [`SETTINGS`] — из кода.
 //!
-//! Note where the Cancel case loses its unit: **in `Revert`, not in the setter**. The setter only
-//! reads `n * 0.01f` into the backup (an exact operation as far as it goes); the truncation happens
-//! when `Revert` hands that backup to the applier, which does `trunc(backup * 100.0f)`.
+//! # ⛔ Чего модуль намеренно НЕ делает
 //!
-//! # ⛔ Slider steps come from CODE, not from `Scripts/interface/*.txt`
-//!
-//! Each tab's constructor ends by calling its own resynchronization function, and that function's
-//! first act per slider is `sub_4BD950` (`Slider::setStep`) with a **hard-coded** constant, which
-//! overwrites whatever the `.txt` table's `slide_step` column asked for (gamma: 0.025 in code vs
-//! 0.3 in the table; shadows: 1/6 vs 0.1; and `System`/`Audio`/`Camera` have no such column at
-//! all). The steps in [`SETTINGS`] are the code's.
-//!
-//! # ⛔ What this module deliberately does NOT do
-//!
-//! **No engine effect, anywhere.** Each `OptionsUpdater` slot does two things — writes the registry
-//! and pokes the engine — and only the first half lives here. Likewise the five ⚡ setters do
-//! exactly one thing, poke the engine, and here they do **nothing at all** beyond taking the
-//! backup. The engine calls in question are `sub_4ACDA0` (gamma ramp), `sub_40CD30` / `sub_40CD60`
-//! / `sub_40CF50` (ambient / effects / music volume) and `sub_4AD680` (mouse sensitivity), plus
-//! `sub_403F60`, `sub_413DD0`, `sub_451680`, `sub_49B820` on non-immediate records. This port has
-//! no counterpart for any of them yet, and inventing one would be a fabricated wiring. Writing
-//! [`SystemConfig`] — from `apply`/`revert` only — is the whole contract.
-//!
-//! Nor does anything here write the file. `Apply` ends with `sub_48F120(1)`, dumping the WHOLE
-//! registry to `system.cfg`; in this port that is the caller's `cfg.save()` — see
-//! [`OptionsWrapper::apply`].
+//! **Эффекта на движок нет нигде.** Каждый слот `OptionsUpdater` делает две вещи — пишет реестр и
+//! дёргает движок, и здесь живёт только первая половина; пять ⚡ сеттеров делают одно — дёргают
+//! движок, и здесь они **не делают ничего**, кроме копии. Вызовы движка:
+//! `sub_4ACDA0` (гамма-рампа), `sub_40CD30` / `sub_40CD60` / `sub_40CF50` (громкость ambient /
+//! effects / music), `sub_4AD680` (чувствительность мыши) и на неспешных записях `sub_403F60`,
+//! `sub_413DD0`, `sub_451680`, `sub_49B820`.
+//! У порта аналогов пока нет, а выдумывать — выдумка проводки. Писать [`SystemConfig`] (только из
+//! `apply`/`revert`) — весь контракт. Файл тоже не пишется: `Apply` кончается `sub_48F120(1)` —
+//! дампом ВСЕГО реестра в `system.cfg`; у порта это `cfg.save()` вызывающего
+//! ([`OptionsWrapper::apply`]).
 
 use crate::core::config::{Setting, SystemConfig};
 
 #[cfg(test)]
 mod tests;
 
-/// The four child dialogs of `OptionsScreen`: `Video` (`sub_47D810`), `Audio` (`sub_47C850`),
+/// Четыре дочерних диалога `OptionsScreen`: `Video` (`sub_47D810`), `Audio` (`sub_47C850`),
 /// `System` (`sub_47D520`), `Camera` (`sub_47C9C0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -121,38 +107,36 @@ pub enum Tab {
     Camera,
 }
 
-/// What kind of widget drives a record.
-///
-/// `Check` is a `static` with `static_states = 2` (`sub_4BC060` stores a plain `int` state index in
-/// `+0x4C`; there is no float in a checkbox at all). `Slider` is `sub_4BD980`'s widget: a
-/// `f32 ∈ [0,1]` at `+0x40` quantized to multiples of the `f32` step at `+0x44` — see [`quantize`].
+/// Какой виджет ведёт запись.
+/// `Check` — `static` с `static_states = 2` (`sub_4BC060` хранит простой `int` индекса состояния в
+/// `+0x4C`; float в чекбоксе нет вовсе). `Slider` — виджет `sub_4BD980`: `f32 ∈ [0,1]` по `+0x40`,
+/// квантованный кратно шагу `f32` по `+0x44` — [`quantize`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Control {
     Check,
     Slider { step: f32 },
 }
 
-/// One row of the 25-record table: which tab's which widget writes which config key, and how.
+/// Строка таблицы из 25 записей: какой виджет какой вкладки пишет какой ключ конфига и как.
 #[derive(Clone, Copy, Debug)]
 pub struct SettingSpec {
-    /// Index into `OptionsWrapper`'s record array; also picks the `OptionsUpdater` slot `+4+4*rec`.
+    /// Индекс в массиве записей `OptionsWrapper`; он же выбирает слот `OptionsUpdater` `+4+4*rec`.
     pub rec: usize,
     pub tab: Tab,
-    /// The widget's name in the tab's `.txt` layout, as its constructor passes it to `sub_48A730`.
+    /// Имя виджета в раскладке `.txt` вкладки, как его передаёт её конструктор в `sub_48A730`.
     pub widget: &'static str,
-    /// Every config key this record writes. Exactly one for 24 records; **three** for rec 4.
-    /// The FIRST key is the one [`from_config`] reads back.
+    /// Все ключи конфига, которые пишет запись.
+    /// Один у 24 записей, **три** у rec 4. ПЕРВЫЙ ключ — тот, который читает [`from_config`].
     pub keys: &'static [&'static str],
     pub control: Control,
-    /// ⚡ Applied the moment the user drags the slider, before `ok` — see [`OptionsWrapper::set`].
+    /// ⚡ Применяется в момент перетаскивания ползунка, до `ok` — [`OptionsWrapper::set`].
     pub immediate: bool,
 }
 
 impl SettingSpec {
-    /// The quantization step `Slider::setStep` (`sub_4BD950`) hard-codes for this record, or `0.0`
-    /// for a checkbox. `0.0` is not a placeholder: [`quantize`] with a non-positive step is a no-op
-    /// by `sub_4BD980`'s own first branch, which is exactly the right behaviour for a widget that
-    /// has no step.
+    /// Шаг квантования, который `Slider::setStep` (`sub_4BD950`) зашивает для записи, или `0.0` для чекбокса.
+    /// `0.0` — не заглушка: [`quantize`] с неположительным шагом — no-op по первой ветке
+    /// `sub_4BD980`, что верно для виджета без шага.
     #[must_use]
     pub fn step(&self) -> f32 {
         match self.control {
@@ -164,11 +148,10 @@ impl SettingSpec {
 
 const CHECK: Control = Control::Check;
 
-/// The 25 records, in record order.
-///
-/// Rows come from `docs/audit/recon-options-tabs-widgets.md` §1, and they are **not all equally
-/// certain** — the recon's own `[ДИЗ]`/`[ВЫВ]` marking says so, and flattening that into "proven"
-/// would be claiming more than the corpus gives. The chain is three links:
+/// 25 записей по порядку.
+/// Строки — из рекона вкладок §1, и они **не одинаково достоверны** (разметка рекона
+/// `[ДИЗ]`/`[ВЫВ]`; слить в «доказано» значило бы заявить больше, чем даёт корпус). Цепочка из трёх
+/// звеньев:
 ///
 /// | link | how it was established |
 /// |---|---|
@@ -176,23 +159,19 @@ const CHECK: Control = Control::Check;
 /// | dialog field → wrapper slot | `[ВЫВ]` — the `onCommand` / slot-42 handlers, short bodies but still pseudocode |
 /// | wrapper slot → record offset `+4+12*rec` → updater slot `+4+4*rec` → key string | `[ДИЗ]` — setter bodies and the string each applier pushes before `sub_48FC80`/`sub_48FFC0` |
 ///
-/// So the last link is disassembler-hard; the first two are inference, cross-checked against the
-/// reverse (tab resynchronization) functions, which touch the same fields with the same keys.
-///
-/// ⚠️ **Audio is the weak row.** `sub_47FCD0`, the Audio tab's reverse function, is the one that was
-/// **never disassembled** (recon tabs-widgets UNRESOLVED-3, 221 bytes at `0x47FCD0`): it is taken
-/// from pseudocode alone, so the cross-check that hardens Video/System/Camera does not exist for
-/// the four volumes. Their **order** — `voices`, `ambient`, `effects`, `music` on records 8..=11 —
-/// is therefore the single most swappable thing in this table, and the four are otherwise identical
-/// (same step, same formula, same type), so nothing else here would notice a permutation. If an
-/// oracle run ever shows the wrong slider moving the wrong volume, start at `0x47FCD0`.
-///
-/// The forward evidence for that order is `sub_47F410` (`Audio::onCommand`, `[ВЫВ]`) mapping fields
-/// `+88/+92/+96/+100` to wrapper slots `+36/+40/+44/+48`, and the fact that only three of the four
-/// volumes are ⚡ — `voices` is the odd one out `[ДИЗ]`, which pins record 8 independently of the
-/// other three.
+/// Последнее звено твёрдо дизассемблерное; первые два — вывод, сверенный с обратными функциями
+/// (ресинхронизация вкладок), трогающими те же поля с теми же ключами.
+/// ⚠️ **Audio — слабая строка.** `sub_47FCD0`, обратная функция вкладки Audio, **никогда не
+/// дизассемблировалась** (рекон tabs-widgets UNRESOLVED-3, 221 байт по `0x47FCD0`): берётся по
+/// одному псевдокоду, поэтому сверки, укрепляющей Video/System/Camera, для четырёх громкостей нет.
+/// Их **порядок** — `voices`, `ambient`, `effects`, `music` на записях 8..=11 — самое подменяемое в
+/// таблице, а четыре остальным идентичны (тот же шаг, формула, тип), так что перестановку здесь
+/// никто не заметит. Если оракул покажет, что не тот ползунок двигает не ту громкость, начинать с
+/// `0x47FCD0`.
+/// Прямое свидетельство порядка — `sub_47F410` (`Audio::onCommand`, `[ВЫВ]`), отображающая поля
+/// `+88/+92/+96/+100` на слоты обёртки `+36/+40/+44/+48`, и то, что ⚡ только три из четырёх:
+/// `voices` — лишний `[ДИЗ]`, что независимо пригвождает запись 8.
 pub const SETTINGS: [SettingSpec; 25] = [
-    // -- Video ---------------------------------------------------------------------------------
     SettingSpec {
         rec: 0,
         tab: Tab::Video,
@@ -217,7 +196,6 @@ pub const SETTINGS: [SettingSpec; 25] = [
         control: CHECK,
         immediate: false,
     },
-    // -- System (the two checkboxes sit in the middle of the record array) ----------------------
     SettingSpec {
         rec: 3,
         tab: Tab::System,
@@ -226,10 +204,9 @@ pub const SETTINGS: [SettingSpec; 25] = [
         control: CHECK,
         immediate: false,
     },
-    // ⚠️ ONE checkbox, THREE keys: `0x40A000` pushes all three with the same byte
-    // The read-back path (`sub_47FED0` via the
-    // getter `sub_47E730`) looks at `game.mark_wave_front` only, so a hand-edited file where the
-    // three disagree is invisible on screen.
+    // ⚠️ ОДИН чекбокс, ТРИ ключа: `0x40A000` пушит все три одним байтом. Путь обратного чтения
+    // (`sub_47FED0` через геттер `sub_47E730`) смотрит только `game.mark_wave_front`, поэтому
+    // вручную правленый файл, где три расходятся, на экране не виден.
     SettingSpec {
         rec: 4,
         tab: Tab::System,
@@ -242,7 +219,6 @@ pub const SETTINGS: [SettingSpec; 25] = [
         control: CHECK,
         immediate: false,
     },
-    // -- Video sliders --------------------------------------------------------------------------
     SettingSpec {
         rec: 5,
         tab: Tab::Video,
@@ -267,9 +243,8 @@ pub const SETTINGS: [SettingSpec; 25] = [
         control: Control::Slider { step: 0.025 },
         immediate: true,
     },
-    // -- Audio ----------------------------------------------------------------------------------
-    // ⚠️ `voices` is NOT immediate although the other three volumes are: its setter `sub_481180` is
-    // three instructions with no engine call, and its applier `0x40A2A0` has none either.
+    // ⚠️ `voices` НЕ немедленна, хотя три других громкости да: сеттер `sub_481180` — три инструкции
+    // без вызова движка, и применитель `0x40A2A0` его тоже не имеет.
     SettingSpec {
         rec: 8,
         tab: Tab::Audio,
@@ -302,7 +277,6 @@ pub const SETTINGS: [SettingSpec; 25] = [
         control: Control::Slider { step: 0.01 },
         immediate: true,
     },
-    // -- System sliders --------------------------------------------------------------------------
     SettingSpec {
         rec: 12,
         tab: Tab::System,
@@ -327,7 +301,6 @@ pub const SETTINGS: [SettingSpec; 25] = [
         control: Control::Slider { step: 0.001 },
         immediate: true,
     },
-    // -- Camera: five `.move` checkboxes then five `.shoot` ones ---------------------------------
     SettingSpec {
         rec: 15,
         tab: Tab::Camera,
@@ -410,68 +383,62 @@ pub const SETTINGS: [SettingSpec; 25] = [
     },
 ];
 
-// -- The literal `f32` constants the appliers and the resync functions load ----------------------
-//
-// Read out of the PE at the VAs the instructions reference, not off Hex-Rays (which has lied about
-// float constants in this project twice): `[0x682ab4] = 0.5`, `[0x682ab8] = 3.0`,
-// `[0x682abc] = 4.5`, `[0x682ac0] = 6.0`, `[0x682ac4] = 100.0`, `[0x6822ec] = 0.01`,
-// `[0x682108] = 0.33333334`, `[0x688a3c] = 0.16666667`, `[0x688a40] = 0.22222222`.
+// Литеральные `f32`-константы, которые грузят применители и функции ресинхронизации, прочитаны из
+// PE по VA инструкций, а не из Hex-Rays (он дважды врал о константах с плавающей точкой):
+// `[0x682ab4] = 0.5`, `[0x682ab8] = 3.0`, `[0x682abc] = 4.5`, `[0x682ac0] = 6.0`,
+// `[0x682ac4] = 100.0`, `[0x6822ec] = 0.01`, `[0x682108] = 0.33333334`, `[0x688a3c] = 0.16666667`,
+// `[0x688a40] = 0.22222222`.
 
-/// `0x688a3c` = `0x3E2AAAAB`. Doubles as the shadow slider's step (`0x480047`) and as the inverse
-/// factor of both `shadowquality` (`* 1/6`) and `sensitivity` (`* 1/6`).
+/// `0x688a3c` = `0x3E2AAAAB`.
+/// Он же шаг ползунка теней (`0x480047`) и обратный множитель `shadowquality` (`* 1/6`) и
+/// `sensitivity` (`* 1/6`).
 const SHADOW_STEP: f32 = 0.16666667;
 
-/// `0x688a40` = `0x3E638E39`, the inverse of the `4.5` span of `anispeed`/`camera_speed`.
+/// `0x688a40` = `0x3E638E39`, обратная величина размаха `4.5` у `anispeed`/`camera_speed`.
 const INV_SPEED_SPAN: f32 = 0.22222222;
 
-/// `0x682108` = `0x3EAAAAAB`, the inverse of gamma's `3.0`.
+/// `0x682108` = `0x3EAAAAAB`, обратная к размаху гаммы `3.0`.
 const INV_GAMMA_SPAN: f32 = 0.33333334;
 
-/// `0x6822ec` = `0x3C23D70A`. ⛔ This is `0.009999999776482582`, not `1/100` — the whole volume bug
-/// lives in that gap.
+/// `0x6822ec` = `0x3C23D70A`. ⛔ Это `0.009999999776482582`, а не `1/100` — весь баг громкости в этой щели.
 const INV_VOLUME_SPAN: f32 = 0.01;
 
-/// The order `OptionsWrapper::Apply` (`sub_4811A0`) and `Revert` (`sub_4800C0`) walk the records
-/// in: records `0..=15` ascending, then the Camera `move`/`shoot` pairs interleaved
-/// (`20, 16, 21, 17, 22, 18, 23, 19, 24`). That is how the calls are laid out in the binary.
-///
-/// ⚠️ **In this port the order is not observable at all**, and no test can make it so: no two
-/// records share a key, and rec 4's three keys are written inside a single record's own loop, not
-/// across records. Substituting a plain `0..25` walk would pass every test in this module. It is
-/// reproduced because it is what the binary does and it costs nothing — not because anything here
-/// depends on it. It would start to matter only if a future record wrote a key another record also
-/// writes, or if an applier's engine half (which this port does not have) had an order-dependent
-/// side effect.
+/// Порядок, в котором `OptionsWrapper::Apply` (`sub_4811A0`) и `Revert` (`sub_4800C0`) обходят
+/// записи: `0..=15` по возрастанию, затем пары Camera `move`/`shoot` вперемешку (`20, 16, 21, 17,
+/// 22, 18, 23, 19, 24`) — так вызовы разложены в бинарнике.
+/// ⚠️ **У порта порядок вообще не наблюдаем**, и никакой тест не сделает его таким: нет двух
+/// записей с общим ключом, а три ключа rec 4 пишутся внутри цикла одной записи. Простой обход
+/// `0..25` прошёл бы все тесты модуля. Воспроизведён, потому что так делает бинарник и это ничего
+/// не стоит;
+/// значение он получил бы, лишь если бы будущая запись писала ключ, который пишет и другая, или у
+/// применителя была бы движковая половина с зависящим от порядка побочным эффектом.
 pub const APPLY_ORDER: [usize; 25] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 16, 21, 17, 22, 18, 23, 19, 24,
 ];
 
-/// `Slider::setValue` (`sub_4BD980`, `0x4BD980`): snap `value` to the nearest multiple of `step`,
-/// then clamp into `[0,1]`.
-///
-/// Faithful in three details that a "sane" rounding would get wrong:
-///
-/// - **a step of `0.0` or less makes this a no-op** — `0x4BD995 jbe` returns before touching the
-///   field, which is also why the resync functions must call `setStep` *before* `setValue`;
-/// - **exactly `.5` rounds DOWN**: the test is `frac > 0.5` (`0x4BD9AF comiss; 0x4BD9B6 jbe`), not
-///   `>=`, and the truncation to the multiple index is `cvttss2si`, i.e. toward zero;
-/// - the low clamp is written `if !(x > 0.0) { x = 0.0 }` (`0x4BD9E7`), so a NaN would also land on
-///   `0.0` rather than propagate.
-///
-/// ⚠️ Known edge, not reachable from a widget: `value / step >= i32::MAX` saturates the `as i32`
-/// cast and the following `n += 1` then overflows, which panics in a debug build (the original's
-/// `cvttss2si` would yield `0x80000000` and wrap). A slider's own value is in `[0,1]` and its
-/// smallest step is `0.001`, so the ratio never exceeds 1000; only a synthetic call can get there.
+/// `Slider::setValue` (`sub_4BD980`, `0x4BD980`): привязать `value` к ближайшему кратному `step`,
+/// затем зажать в `[0,1]`.
+/// Верна в трёх деталях, где «здравое» округление ошиблось бы:
+/// * **шаг `0.0` или меньше — no-op**: `0x4BD995 jbe` возвращается до касания поля (поэтому функции
+///   ресинхронизации обязаны звать `setStep` ПЕРЕД `setValue`);
+/// * **ровно `.5` округляется ВНИЗ**: тест `frac > 0.5` (`0x4BD9AF comiss; 0x4BD9B6 jbe`), не `>=`,
+///   усечение до индекса кратного — `cvttss2si`, к нулю;
+/// * нижний зажим записан `if !(x > 0.0) { x = 0.0 }` (`0x4BD9E7`), так что NaN тоже ложится в
+///   `0.0`, а не пропагируется.
+/// ⚠️ Известная кромка, из виджета недостижимая: `value / step >= i32::MAX` насыщает приведение `as
+/// i32`, и следующий `n += 1` переполняется — паника в debug (у оригинала `cvttss2si` дал бы
+/// `0x80000000` с заворотом). Значение ползунка в `[0,1]`, наименьший шаг `0.001`, отношение не
+/// больше 1000; до кромки добирается лишь синтетический вызов.
 #[must_use]
-// `!(x > 0.0)` is the instruction, not a stylistic accident: it is what routes NaN to 0.0 instead
-// of letting it through, so the "clearer" `x < 0.0` would be a different function.
+// `!(x > 0.0)` — это сама инструкция, а не стиль: она направляет NaN в 0.0, а «яснее» `x < 0.0`
+// было бы другой функцией.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn quantize(value: f32, step: f32) -> f32 {
     if step <= 0.0 {
         return value;
     }
     let q = value / step;
-    // cvttss2si: truncation toward zero into an i32.
+    // cvttss2si: усечение к нулю в i32.
     let mut n = q as i32;
     if q - (n as f32) > 0.5 {
         n += 1;
@@ -486,11 +453,11 @@ pub fn quantize(value: f32, step: f32) -> f32 {
     x
 }
 
-/// `p.clamp(0.0, 1.0)` written the way `0x409D78..0x409D8D` writes it — the only two appliers that
-/// clamp at all (`anispeed`, `camera_speed`; the slider has already clamped, so this is redundant
-/// in practice and reproduced only for exactness).
-// Spelled out branch for branch (`comiss; ja` twice) rather than as `f32::clamp`, so the NaN path
-// and the operand order stay visibly the original's.
+/// `p.clamp(0.0, 1.0)` так, как пишет `0x409D78..0x409D8D` — единственные два применителя с зажимом
+/// (`anispeed`, `camera_speed`; ползунок уже зажал, так что на практике избыточно, воспроизведено
+/// ради точности).
+// Расписано ветка в ветку (`comiss; ja` дважды), а не `f32::clamp`, чтобы путь NaN и порядок
+// операндов оставались видимо оригинальными.
 #[allow(clippy::manual_clamp)]
 fn clamp01(p: f32) -> f32 {
     if 0.0 > p {
@@ -502,8 +469,8 @@ fn clamp01(p: f32) -> f32 {
     }
 }
 
-/// Slider units → config units: the arithmetic of record `rec`'s `OptionsUpdater` slot
-/// (vtable `0x68264C`, slot `+4+4*rec`), minus the engine poke.
+/// Единицы ползунка → единицы конфига: арифметика слота `OptionsUpdater` записи `rec` (vtable
+/// `0x68264C`, слот `+4+4*rec`) без вызова движка.
 ///
 /// | rec | applier | formula |
 /// |---|---|---|
@@ -515,35 +482,35 @@ fn clamp01(p: f32) -> f32 {
 /// | 14 | `0x40A090` | `Float(p * 6.0 + 0.5)` |
 /// | checks | 15 slots | `Int(0/1)` |
 ///
-/// `trunc` is `cvttss2si`, toward zero — **not** rounding. See the module doc on the volume bug.
+/// `trunc` — `cvttss2si`, к нулю, **не** округление (см. баг громкости в доке модуля).
 ///
 /// # Panics
-/// If `rec >= 25`.
+/// При `rec >= 25`.
 #[must_use]
 pub fn to_config(rec: usize, p: f32) -> Setting {
     match rec {
         // 0x40A230: mulss 6.0 ; cvttss2si ; call sub_48FC80
         5 => Setting::Int((p * 6.0) as i64),
-        // 0x409EC0: the value goes to sub_48FFC0 exactly as it came off the slider.
+        // 0x409EC0: значение уходит в sub_48FFC0 ровно как пришло с ползунка.
         6 => Setting::Float(p),
         // 0x409FC0: mulss 3.0 ; call sub_48FFC0 ; call sub_4ACDA0
         7 => Setting::Float(p * 3.0),
         // mulss 100.0 ; cvttss2si ; call sub_48FC80
         8..=11 => Setting::Int((p * 100.0) as i64),
-        // 0x409D70 / 0x409DD0, byte-identical bodies bar the key and the globals.
+        // 0x409D70 / 0x409DD0: тела побайтно одинаковы, кроме ключа и глобалов.
         12 | 13 => Setting::Float(clamp01(p) * 4.5 + 0.5),
         // 0x40A090: mulss 6.0 ; addss 0.5 ; call sub_48FFC0 ; call sub_4AD680
         14 => Setting::Float(p * 6.0 + 0.5),
-        // The 15 checkbox appliers: `movzx eax, byte [ebp+8]; push eax; push <key>; call sub_48FC80`.
-        // The record only ever holds 0.0 or 1.0 here — its source is `*(widget+76) != 0`, a bool.
+        // 15 применителей чекбоксов: `movzx eax, byte [ebp+8]; push eax; push <key>; call
+        // sub_48FC80`. Запись здесь держит только 0.0 или 1.0 — источник `*(widget+76) != 0`, bool.
         0..=4 | 15..=24 => Setting::Int(i64::from(p != 0.0)),
         _ => panic!("OptionsWrapper has 25 records, not {}", rec + 1),
     }
 }
 
-/// Config units → slider units (`0..1`): the arithmetic each tab's resynchronization function runs
-/// when the tab is built and again after `cancel` — `sub_47FFE0` (Video), `sub_47FCD0` (Audio),
-/// `sub_47FED0` (System), `sub_47FDB0` (Camera), all four driven together by `sub_47FEA0`.
+/// Единицы конфига → единицы ползунка (`0..1`): арифметика функции ресинхронизации каждой вкладки
+/// при построении и снова после `cancel` — `sub_47FFE0` (Video), `sub_47FCD0` (Audio), `sub_47FED0`
+/// (System), `sub_47FDB0` (Camera), все четыре гонит `sub_47FEA0`.
 ///
 /// | rec | formula | reader |
 /// |---|---|---|
@@ -555,14 +522,13 @@ pub fn to_config(rec: usize, p: f32) -> Setting {
 /// | 14 | `(float - 0.5) * 0.16666667` | `sub_48F3F0` |
 /// | checks | `1.0` if the int is non-zero, else `0.0` | `sub_48F550` |
 ///
-/// The result is NOT quantized here; the original hands it to `sub_4BD980`, which quantizes. Only
-/// [`OptionsWrapper::set`] — i.e. the path a user drag takes — goes through [`quantize`].
-///
-/// Reads through [`SystemConfig::int`]/[`SystemConfig::float`], so a key the file omits resolves to
-/// `sub_4908A0`'s registered default, exactly like the original's registry lookup.
+/// Результат здесь НЕ квантуется: оригинал отдаёт его `sub_4BD980`, который квантует; через
+/// [`quantize`] идёт только [`OptionsWrapper::set`] — путь пользовательского перетаскивания. Читает
+/// через [`SystemConfig::int`]/[`SystemConfig::float`], так что пропущенный файлом ключ разрешается
+/// в зарегистрированное умолчание `sub_4908A0`, как поиск реестра оригинала.
 ///
 /// # Panics
-/// If `rec >= 25`.
+/// При `rec >= 25`.
 #[must_use]
 pub fn from_config(rec: usize, cfg: &SystemConfig) -> f32 {
     let key = SETTINGS[rec].keys[0];
@@ -578,25 +544,23 @@ pub fn from_config(rec: usize, cfg: &SystemConfig) -> f32 {
     }
 }
 
-/// One 12-byte record of the wrapper.
+/// Одна 12-байтная запись обёртки.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Record {
-    /// `+4+12*i` — what the user set, in slider units.
+    /// `+4+12*i` — что поставил пользователь, в единицах ползунка.
     new_value: f32,
-    /// `+8+12*i` — the pre-change registry value, also in slider units. Only the five immediate
-    /// records ever fill it.
+    /// `+8+12*i` — значение реестра до изменения, тоже в единицах ползунка.
+    /// Заполняют только пять немедленных записей.
     old_value: f32,
-    /// `+12+12*i` — "the user touched this", drives `Apply`.
+    /// `+12+12*i` — «пользователь тронул», ведёт `Apply`.
     dirty_new: bool,
-    /// `+13+12*i` — "a backup exists", drives `Revert`.
+    /// `+13+12*i` — «копия есть», ведёт `Revert`.
     dirty_old: bool,
 }
 
-/// The options screen's staging buffer: 25 records, `ok` (`sub_4811A0`) and `cancel`
-/// (`sub_4800C0`).
-///
-/// The screen owns one of these (`OptionsScreen + 112`) and hands the same instance to all four
-/// child dialogs (`dialog + 0x54`).
+/// Буфер экрана настроек: 25 записей, `ok` (`sub_4811A0`) и `cancel` (`sub_4800C0`).
+/// Экран владеет одним (`OptionsScreen + 112`) и отдаёт тот же экземпляр всем четырём диалогам
+/// (`dialog + 0x54`).
 #[derive(Clone, Debug)]
 pub struct OptionsWrapper {
     records: [Record; 25],
@@ -609,7 +573,7 @@ impl Default for OptionsWrapper {
 }
 
 impl OptionsWrapper {
-    /// A wrapper with nothing touched: 25 zeroed records, both flags down on each.
+    /// Обёртка без касаний: 25 нулевых записей, оба флага опущены.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -617,36 +581,29 @@ impl OptionsWrapper {
         }
     }
 
-    /// The user moved a widget: `OptionsWrapper`'s own setter for record `rec`
-    /// (vtable slot `4*(rec+1)`, one of `sub_4804C0 … sub_481180`).
-    ///
-    /// Every setter quantizes through the widget first — the value that reaches the record is the
-    /// slider's `+0x40` field, which `sub_4BD980` has already snapped — so [`quantize`] runs here
-    /// with the record's own hard-coded step (a checkbox's step is `0.0`, which makes it a no-op).
-    /// Then `newValue = v; dirtyNew = 1`.
-    ///
-    /// **The five immediate records (7, 9, 10, 11, 14) do one more thing** — and it is not what
-    /// "immediate" first suggests. Their setters emit `mov word ptr [esi+off], 0x101` (*both* flags
-    /// in one store), **read** the current registry value, convert it to slider units and keep it as
-    /// `oldValue`, and hand the new value **to the engine** right away: `sub_4ACDA0` for gamma,
-    /// `sub_40CD30`/`sub_40CD60`/`sub_40CF50` for the three volumes, `sub_4AD680` for sensitivity.
-    ///
-    /// ⛔ **They do NOT write the registry.** Neither does any other setter — the registry is
-    /// written by the `OptionsUpdater` appliers alone, i.e. by [`Self::apply`] and [`Self::revert`].
-    /// The callee list of all five is a reader plus an engine call and contains no `sub_48FC80` /
-    /// `sub_48FFC0`; see the module doc for the table and for `sub_480740`'s body in full. This is
-    /// why `cfg` is taken by shared reference here: the type system now states the fact.
-    ///
-    /// That also settles a question the recon left open. Because the registry does not move, the
-    /// backup cannot go stale, so re-reading it on every drag and reading it only on the first are
-    /// the same function — which is exactly why `mov word ..., 0x101` is unconditional in all five.
-    /// No first-drag guard, and none needed.
-    ///
-    /// **The engine half is [`poke_engine`], and for gamma it is real.** A `set` on record 7 hands
-    /// the value to `core::config::set_engine_gamma` (≙ `sub_4ACDA0`) at once, which is what makes
-    /// the picture follow the knob while it is being dragged. The other four immediate records have
-    /// no target in this port yet, and `poke_engine`'s own doc says which work each is waiting on
-    /// rather than pretending they are done.
+    /// Пользователь двинул виджет: собственный сеттер `OptionsWrapper` для записи `rec` (vtable
+    /// слот `4*(rec+1)`, один из `sub_4804C0 … sub_481180`).
+    /// Каждый сеттер сперва квантует через виджет — в запись попадает поле `+0x40` ползунка, уже
+    /// привязанное `sub_4BD980`, — поэтому [`quantize`]
+    /// идёт здесь с зашитым шагом записи (у чекбокса шаг `0.0` — no-op). Затем `newValue = v; dirtyNew = 1`.
+    /// **Пять немедленных записей (7, 9, 10, 11, 14) делают ещё одно**, и не то, что первым
+    /// подсказывает «немедленно»: их сеттеры пишут `mov word ptr [esi+off], 0x101` (*оба* флага
+    /// одним store), **читают** текущее значение реестра, переводят в единицы ползунка и хранят как
+    /// `oldValue`, и сразу отдают новое значение **движку**:
+    /// `sub_4ACDA0` для гаммы, `sub_40CD30`/`sub_40CD60`/`sub_40CF50` для трёх громкостей,
+    /// `sub_4AD680` для чувствительности.
+    /// ⛔ **Реестр они НЕ пишут.** Не пишет и никакой другой сеттер — реестр пишут только
+    /// применители `OptionsUpdater`, т.е. [`Self::apply`] и [`Self::revert`] (список вызываемых
+    /// всех пяти — читатель плюс вызов движка, без `sub_48FC80`/`sub_48FFC0`; таблица и тело
+    /// `sub_480740` — в доке модуля).
+    /// Поэтому `cfg` берётся общей ссылкой: тип теперь высказывает факт. Это же закрыло вопрос,
+    /// оставленный реконом: раз реестр не движется, копия не устаревает, а перечитывать её на
+    /// каждом перетаскивании и читать только на первом — одна функция (потому `mov word ..., 0x101`
+    /// безусловен у всех пяти).
+    /// **Движковая половина — [`poke_engine`], и для гаммы она настоящая**: `set` по записи 7 тут
+    /// же отдаёт значение `core::config::set_engine_gamma` (≙ `sub_4ACDA0`), так картинка следует
+    /// за рукояткой при перетаскивании. У остальных четырёх немедленных записей цели у порта пока
+    /// нет; чего каждая ждёт — в доке `poke_engine`, а не притворство, что готово.
     pub fn set(&mut self, rec: usize, p: f32, cfg: &SystemConfig) {
         let spec = &SETTINGS[rec];
         let value = quantize(p, spec.step());
@@ -659,19 +616,16 @@ impl OptionsWrapper {
         }
     }
 
-    /// `OptionsWrapper::Apply` (`sub_4811A0`) — the `ok` button.
-    ///
-    /// For every record whose `dirtyNew` is up, in [`APPLY_ORDER`], call its `OptionsUpdater` slot
-    /// with `newValue`: the slot writes the registry ([`write`]) **and** pokes the engine
-    /// ([`poke_engine`]). Then clear **both** flags on all 25 records, which the
-    /// original does as one `*(WORD*)(rec + 12) = 0` per record.
-    ///
-    /// ⚠️ **The original's `Apply` ends with `sub_48F120(1)` — a dump of the ENTIRE registry to
-    /// `system.cfg`, every registered key, not just the touched ones.** That step is deliberately
-    /// NOT here: the file write is the caller's `cfg.save()`, so this stays a pure function of the
-    /// wrapper and the registry. A caller that forgets it loses less than it sounds — this port
-    /// also flushes on shutdown, mirroring `Shell::~Shell` (`sub_4AE740`), so what is lost is only
-    /// the settings of a session that ends abnormally.
+    /// `OptionsWrapper::Apply` (`sub_4811A0`) — кнопка `ok`.
+    /// Для каждой записи с поднятым `dirtyNew`, в порядке [`APPLY_ORDER`], зовёт её слот
+    /// `OptionsUpdater` с `newValue`: слот пишет реестр ([`write`]) **и** дёргает движок
+    /// ([`poke_engine`]).
+    /// Затем сбрасывает **оба** флага у всех 25 записей — оригинал делает это одним `*(WORD*)(rec + 12) = 0` на запись.
+    /// ⚠️ **`Apply` оригинала кончается `sub_48F120(1)` — дампом ВСЕГО реестра в `system.cfg`,
+    /// каждого зарегистрированного ключа, а не только тронутых.** Этот шаг намеренно НЕ здесь:
+    /// запись файла — `cfg.save()` вызывающего, функция остаётся чистой по обёртке и реестру.
+    /// Забывший его теряет меньше, чем кажется: порт ещё и сбрасывает на выходе (как
+    /// `Shell::~Shell`, `sub_4AE740`), теряются только настройки аварийно кончившегося сеанса.
     pub fn apply(&mut self, cfg: &mut SystemConfig) {
         for &rec in &APPLY_ORDER {
             if self.records[rec].dirty_new {
@@ -681,24 +635,20 @@ impl OptionsWrapper {
         self.clear_flags();
     }
 
-    /// `OptionsWrapper::Revert` (`sub_4800C0`) — the `cancel` button. The mirror of
-    /// [`Self::apply`]: same slots, same order, but guarded by `dirtyOld` and fed `oldValue`.
-    ///
-    /// At most **five** records can be reverted — the immediate ones — and that is not a shortfall:
-    /// the other 20 changed nothing outside the wrapper, so there is nothing to undo. `Revert` does
-    /// NOT write the file either (`sub_4800C0` has no `sub_48F120` call), but it leaves the reverted
-    /// values in the registry, so the next write — the next `ok`, or `Shell::~Shell` on the way out
-    /// — persists them.
-    ///
-    /// ⚠️ Note the asymmetry that follows from [`Self::set`] not writing the registry: `Revert`
-    /// **writes a key its own `set` never wrote**. Reverting gamma stores an explicit
-    /// `oldValue * 3.0` where before there may have been no key at all, only the registered default
-    /// — and that value is not bit-identical to the default it came from (`0.8` comes back as
-    /// `0.8000001`). The original does exactly this; it is the same round trip that costs the
-    /// volumes their unit, just far smaller.
-    ///
-    /// ⛔ On a volume it costs a whole unit, on purpose: the backup is `cfg * 0.01f` and the applier
-    /// writes `trunc(backup * 100.0f)`. See the module doc.
+    /// `OptionsWrapper::Revert` (`sub_4800C0`) — кнопка `cancel`; зеркало [`Self::apply`]: те же
+    /// слоты, тот же порядок, но под `dirtyOld` и с `oldValue`.
+    /// Откатить можно **не более пяти** записей — немедленных; это не недостаток: остальные 20 вне
+    /// обёртки ничего не изменили.
+    /// `Revert` файл тоже НЕ пишет (в `sub_4800C0` нет вызова `sub_48F120`), но оставляет
+    /// откаченные значения в реестре, так что следующая запись — следующий `ok` или `Shell::~Shell`
+    /// на выходе — их сохранит.
+    /// ⚠️ Асимметрия из того, что [`Self::set`] реестр не пишет: `Revert` **пишет ключ, которого
+    /// его собственный `set` не писал**. Откат гаммы кладёт явное `oldValue * 3.0` там, где раньше
+    /// мог не быть ключа вовсе, только зарегистрированное умолчание, — и это значение не побитно
+    /// равно исходному умолчанию (`0.8` возвращается как `0.8000001`).
+    /// Так делает оригинал; тот же круг стоит громкостям единицы, но гораздо меньше. ⛔ На громкости
+    /// он стоит целую единицу, намеренно: копия — `cfg * 0.01f`, применитель пишет `trunc(backup *
+    /// 100.0f)` (док модуля).
     pub fn revert(&mut self, cfg: &mut SystemConfig) {
         for &rec in &APPLY_ORDER {
             if self.records[rec].dirty_old {
@@ -708,8 +658,8 @@ impl OptionsWrapper {
         self.clear_flags();
     }
 
-    /// The tail both `sub_4811A0` and `sub_4800C0` share: `for (i = 25; i; --i) { *(WORD*)(v2 - 1)
-    /// = 0; v2 += 12; }` — both flag bytes of every record, in one 16-bit store each.
+    /// Хвост, общий для `sub_4811A0` и `sub_4800C0`: `for (i = 25; i; --i) { *(WORD*)(v2 - 1) = 0;
+    /// v2 += 12; }` — оба байта флагов каждой записи одним 16-битным store.
     fn clear_flags(&mut self) {
         for record in &mut self.records {
             record.dirty_new = false;
@@ -717,69 +667,62 @@ impl OptionsWrapper {
         }
     }
 
-    /// Has the user touched record `rec` since the last [`Self::apply`]/[`Self::revert`]?
-    /// (`dirtyNew`, `+12+12*rec`.)
+    /// Тронул ли пользователь запись `rec` с последнего [`Self::apply`]/[`Self::revert`]
+    /// (`dirtyNew`, `+12+12*rec`).
     #[must_use]
     pub fn is_dirty(&self, rec: usize) -> bool {
         self.records[rec].dirty_new
     }
 
-    /// Record `rec`'s staged value in slider units (`newValue`, `+4+12*rec`).
+    /// Staged-значение записи `rec` в единицах ползунка (`newValue`, `+4+12*rec`).
     #[must_use]
     pub fn value(&self, rec: usize) -> f32 {
         self.records[rec].new_value
     }
 }
 
-/// The registry-writing half of an `OptionsUpdater` slot: convert with [`to_config`], then push the
-/// result through `sub_48FC80` (int) or `sub_48FFC0` (float) for every key of the record — three of
-/// them for rec 4.
-///
-/// ⛔ This is the ONLY place in the module that writes [`SystemConfig`], and it is reachable only
-/// from [`OptionsWrapper::apply`] and [`OptionsWrapper::revert`] — never from
-/// [`OptionsWrapper::set`], which is what the original does. See the module doc.
+/// Пишущая реестр половина слота `OptionsUpdater`: перевести [`to_config`] и протолкнуть через
+/// `sub_48FC80` (int) или `sub_48FFC0` (float) по каждому ключу записи (три у rec 4).
+/// ⛔ ЕДИНСТВЕННОЕ место модуля, пишущее [`SystemConfig`], достижимое только из
+/// [`OptionsWrapper::apply`] и [`OptionsWrapper::revert`] — никогда из [`OptionsWrapper::set`], как
+/// у оригинала (док модуля).
 fn write(rec: usize, p: f32, cfg: &mut SystemConfig) {
     let value = to_config(rec, p);
     for key in SETTINGS[rec].keys {
         match value {
             Setting::Int(n) => cfg.set_int(key, n),
             Setting::Float(f) => cfg.set_float(key, f),
-            // Unreachable by construction: `to_config` returns Int or Float only, and no options
-            // slot calls the string registrar `sub_48F920` at all. Loud rather than silent, so that
-            // a future type mistake in `to_config` cannot degrade into a quietly written zero.
+            // Недостижимо по построению: `to_config` возвращает только Int или Float, и ни один
+            // слот настроек не зовёт строковый регистратор `sub_48F920`. Громко, а не молча, чтобы
+            // будущая ошибка типа в `to_config` не выродилась в тихо записанный ноль.
             Setting::Str(s) => unreachable!("no options record writes a string, got {s:?}"),
         }
     }
-    // An `OptionsUpdater` slot has TWO halves, and this function is the first. The second is the
-    // engine poke, and it is not optional even here: gamma's slot is
-    // `sub_409FC0 = { v = a1 * 3.0; sub_48FFC0("system.video.gamma", v); sub_4ACDA0(v); }` — read in
-    // the disassembler at `0x409FC8..0x409FF2`, both calls in one body. Without this line `cancel`
-    // would restore the registry and leave the screen on the reverted-away picture.
+    // У слота `OptionsUpdater` ДВЕ половины, и это первая. Вторая — вызов движка, и она необходима
+    // и здесь: слот гаммы — `sub_409FC0 = { v = a1 * 3.0; sub_48FFC0("system.video.gamma", v);
+    // sub_4ACDA0(v); }`
+    // (по дизассемблеру `0x409FC8..0x409FF2`, оба вызова в одном теле). Без этой строки `cancel`
+    // вернул бы реестр и оставил экран на откаченной картинке.
     poke_engine(rec, p);
 }
 
-/// The **engine** half of an options record: what the original hands to a subsystem rather than to
-/// the settings registry. Slider units in, engine units out.
-///
-/// Reached from two places, exactly as in the original: [`OptionsWrapper::set`] for the five ⚡
-/// immediate records (setter → engine only), and [`write`] for every applied record (`ok`/`cancel`
-/// → registry *and* engine).
-///
-/// **The four volumes now have their target.** Each lands in `muffle`'s per-group
-/// volume (`ISound` slot +40) with the SLIDER value — the original passes the very same `0..1`
-/// number both from the immediate setter (`sub_480520`/`sub_480660`/`sub_480C50`) and from the
-/// applier (`sub_40A2A0`/`sub_409D30`/`sub_409EF0`/`sub_40A0E0`); `*0.01` against the 0..100
-/// config int is the same scale. Group ids verified on the consumer side
+/// **Движковая** половина записи настроек: что оригинал отдаёт подсистеме, а не реестру настроек.
+/// Единицы ползунка на входе, единицы движка на выходе. Достигается из двух мест, как у оригинала:
+/// [`OptionsWrapper::set`] для пяти ⚡ немедленных записей (сеттер → только движок)
+/// и [`write`] для каждой применённой (`ok`/`cancel` → реестр *и* движок).
+/// **Четыре громкости теперь имеют цель**: каждая ложится в громкость группы `muffle` (`ISound`
+/// слот +40) со значением ПОЛЗУНКА — оригинал передаёт то же число `0..1` и из немедленного сеттера
+/// (`sub_480520`/`sub_480660`/`sub_480C50`), и из применителя
+/// (`sub_40A2A0`/`sub_409D30`/`sub_409EF0`/`sub_40A0E0`);
+/// `*0.01` против 0..100 в конфиге — тот же масштаб. Id групп проверены на стороне потребителя
 /// (`recon/annotations/kdgame-kdr126.jsonl`): music 1, voices 2, effects 3, ambient 5.
-///
-/// ⛔ Still blocked, and still listed rather than dropped: `system.input.sensitivity`
-/// (`sub_4AD680`) needs a mouse-sensitivity multiplier the port's input layer does not have at
-/// all (`logic/camera_input.rs` takes raw pixels). Wiring it here today would mean inventing the
-/// target, which is the exact defect the 2026-08-08 audit was called over.
+/// ⛔ Всё ещё заблокировано (и перечислено, а не отброшено): `system.input.sensitivity`
+/// (`sub_4AD680`) требует множителя чувствительности мыши, которого во входном слое порта нет вовсе
+/// (`logic/camera_input.rs` берёт сырые пиксели); подключить его сегодня значило бы выдумать цель.
 fn poke_engine(rec: usize, p: f32) {
-    // `sub_480740`: `sub_4ACDA0(a2 * 3.0)`, and `sub_409FC0` scales by the same `[0x682ab8] = 3.0f`
-    // before its own `sub_4ACDA0`. The slider's native `0..1` is config/engine space `0..3`;
-    // `set_engine_gamma` applies `sub_4ACDA0`'s own `[0.5, 6.0]` clamp.
+    // `sub_480740`: `sub_4ACDA0(a2 * 3.0)`, и `sub_409FC0` масштабирует той же `[0x682ab8] = 3.0f`
+    // перед своим `sub_4ACDA0`. Родные `0..1` ползунка — пространство конфига/движка `0..3`;
+    // `set_engine_gamma` применяет собственный зажим `[0.5, 6.0]` из `sub_4ACDA0`.
     if rec == GAMMA_REC {
         crate::core::config::set_engine_gamma(p * GAMMA_SLIDER_SCALE);
     }
@@ -788,9 +731,9 @@ fn poke_engine(rec: usize, p: f32) {
     }
 }
 
-/// The `ISound +40` group id each volume record feeds (`[ПСК, idalib 2026-09-07]`):
-/// voices→2, ambient→5, effects→3, music→1. `sub_4AD680` (sensitivity) has no muffle
-/// counterpart and stays `None`.
+/// Id группы `ISound +40`, которую кормит каждая запись громкости (`[ПСК, idalib]`): voices→2,
+/// ambient→5, effects→3, music→1. У `sub_4AD680` (чувствительность) аналога в muffle нет, остаётся
+/// `None`.
 pub(crate) fn volume_group(rec: usize) -> Option<usize> {
     match rec {
         8 => Some(2),  // sub_40A2A0 → sub_40CF20
@@ -801,10 +744,9 @@ pub(crate) fn volume_group(rec: usize) -> Option<usize> {
     }
 }
 
-/// `system.video.gamma`'s record index — the ⚡ record whose setter is `sub_480740` and whose
-/// applier slot is `sub_409FC0`.
+/// Индекс записи `system.video.gamma` — ⚡ запись, чей сеттер `sub_480740`, а слот применителя `sub_409FC0`.
 const GAMMA_REC: usize = 7;
 
-/// `[0x682ab8]` = `3.0f`, the constant both of gamma's engine call sites multiply by before calling
-/// `sub_4ACDA0` (`0x409FC8` and `0x480748` — same operand address in both).
+/// `[0x682ab8]` = `3.0f`, константа, на которую оба вызова движка гаммы умножают перед `sub_4ACDA0`
+/// (`0x409FC8` и `0x480748` — один и тот же адрес операнда).
 const GAMMA_SLIDER_SCALE: f32 = 3.0;

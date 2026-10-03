@@ -1,53 +1,44 @@
-//! Task C1: the four verbs that hand out rewards and set faction relations —
-//! `exp`, `give`, `money`, `alignment`.
+//! Четыре глагола наград и отношений фракций — `exp`, `give`, `money`, `alignment`.
+//! Все МГНОВЕННЫЕ: делают всё за один `update`, в котором [`super::act::LeafAct`] пишет их в
+//! журнал.
 //!
-//! Contract: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`, decisions 1, 2
-//! and 4. Recon: `docs/audit/recon-script-06-campaign.md` §Вопрос 6. All four verbs are INSTANT
-//! they do their whole job inside the single `update`
-//! in which [`super::act::LeafAct`] logs them, and nothing here can make an act last longer.
+//! # Откуда зовётся
 //!
-//! # Where this is called from
+//! [`super::act::LeafAct::update`], на первом `update` листа сразу после записи
+//! [`ActEvent`](super::act::ActEvent) — в кадр, где мгновенные акты оригинала делают
+//! работу (их `update` кончается `done = 1`). [`perform`] разбирает четыре глагола и игнорирует остальные.
 //!
-//! [`super::act::LeafAct::update`], on the first `update` of a leaf, right after the act writes its
-//! own [`ActEvent`](super::act::ActEvent). That is the frame the original's instant acts do their
-//! work in: their `update` bodies end in an unconditional `done = 1`. [`perform`] matches on the
-//! four verbs below and ignores every other one, so the verbs tasks C2 and C3 own stay stubs until
-//! their own dispatcher lands beside this one.
+//! # Чего здесь НЕТ намеренно
 //!
-//! # ⛔ What is deliberately NOT here
-//!
-//! `inc`/`dec`/`add`/`reset`/`pulse`, `addrec`/`eraserec`/`add_news` and `qsend`. Their addressee
-//! is the registry, the quest log and the news pool — not the level — and
-//! [`PolRuntime::apply_new_effects`](super::runtime::PolRuntime) keeps applying them off the act
-//! log (contract §1). Moving them here for the sake of symmetry is expressly forbidden.
+//! `inc`/`dec`/`add`/`reset`/`pulse`, `addrec`/`eraserec`/`add_news` и `qsend`: адресат — реестр,
+//! журнал квестов и пул новостей, а не уровень;
+//! их продолжает применять [`PolRuntime::apply_new_effects`](super::runtime::PolRuntime) по журналу
+//! актов. Переносить сюда «для симметрии» запрещено.
 
 use super::act::ActCtx;
 use super::ast::{ActVerbKind, Arg};
 use crate::logic::alignment::Relation;
 
-/// Run the world-side effect of one leaf verb, if this module owns it.
-///
-/// Silently ignores every verb it does not own, and every call whose arguments the parser could
-/// not have produced (a `give` with no name, an `alignment` with a third word the original does not
-/// know). The original is equally quiet: `PoL::GiveItemsAct` writes a line to the log and returns,
-/// and the acts here have no error channel of their own.
+/// Выполнить эффект листового глагола в мире, если он наш.
+/// Чужие глаголы и вызовы, которых парсер породить не мог (`give` без имени, `alignment` с
+/// неизвестным третьим словом),
+/// молча игнорируются — как у оригинала: `PoL::GiveItemsAct` пишет строку в лог и возвращается.
 pub fn perform(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) {
     match verb {
         ActVerbKind::Exp => perform_exp(args, ctx),
         ActVerbKind::Give => perform_give(args, ctx),
         ActVerbKind::Money => perform_money(args, ctx),
         ActVerbKind::Alignment => perform_alignment(args, ctx),
-        // ≙ `PoL::PrintAct 630110`: непустая строка → лента (`56E350`);
-        // ведущий `$` снимается и остаток разрешается через `sub_6300E0`.
+        // ≙ `PoL::PrintAct 630110`: непустая строка → лента (`56E350`); ведущий `$` снимается,
+        // остаток разрешается через `sub_6300E0`.
         ActVerbKind::Print => perform_print(args, ctx),
         _ => {}
     }
 }
 
-/// `print(...)` — ≙ `PoL::PrintAct`, whose whole body is one `sub_56E350(text)` when the
-/// string is non-empty. The `$`-prefix is the act's OWN resolution step (`sub_6300E0`):
-/// the key looks up the localized sentence, and a key with no row prints nothing at all
-/// (an empty `56E350` writes no line).
+/// `print(...)` — ≙ `PoL::PrintAct`: всё тело — `sub_56E350(text)` для непустой строки.
+/// Префикс `$` — собственный шаг акта (`sub_6300E0`): ключ ищет локализованную фразу,
+/// ключ без строки не печатает ничего.
 fn perform_print(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let Some(text) = args.first().and_then(|arg| match arg {
         Arg::Str(text) => Some(text.as_str()),
@@ -64,29 +55,23 @@ fn perform_print(args: &[Arg], ctx: &mut ActCtx<'_>) {
     }
 }
 
-// exp(N)
-
-/// `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40`, whose body is `sub_526A20(total, 4)` followed by a
-/// statistics counter.
-///
-/// The squad is counted first (`sub_526A20`'s own first loop walks the entity registry with
-/// kind `256` / filter `4` and counts what it gets), then [`split_experience`] divides `N` over it,
-/// then every member is handed its share.
+/// `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40`: `sub_526A20(total, 4)` плюс счётчик статистики.
+/// Сначала считается отряд (первый цикл `sub_526A20` обходит реестр сущностей
+/// с видом `256` / фильтром `4`), [`split_experience`] делит `N`, каждый боец получает долю.
 fn perform_exp(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let total = int_arg(args.first());
     let squad = ctx.world().squad_size();
     let per_member = split_experience(total, squad);
     ctx.world().grant_experience(&per_member);
-    // Вторая половина `GiveExpAct::Do` (`[ДИЗ 0x630B40]`): raw `N` из скрипта
-    // в открытый отчёт награды (`sub_6244B0`), поверх разделённой на отряд раздачи. Пустого
-    // отчёта молчание — то же, что у оригинала на пустом списке `dword_7115C4`.
+    // Вторая половина `GiveExpAct::Do` (`[ДИЗ 0x630B40]`): сырое `N` в открытый отчёт
+    // (`sub_6244B0`) поверх раздачи по отряду; пустой список молчит, как у оригинала
+    // (`dword_7115C4`).
     ctx.report_experience(total);
 }
 
-/// How `sub_526A20` divides `total` over a squad of `squad` fighters, in squad order.
+/// Как `sub_526A20` делит `total` на `squad` бойцов по порядку.
 ///
-/// `[ДИЗ]` `0x526A9F`..`0x526B18`, and it is worth quoting because the shape of the arithmetic is
-/// the whole behaviour:
+/// `[ДИЗ]` `0x526A9F`..`0x526B18`; форма арифметики и есть всё поведение:
 ///
 /// ```text
 /// 0x526a9f  test esi, esi          ; esi = how many fighters
@@ -104,30 +89,23 @@ fn perform_exp(args: &[Arg], ctx: &mut ActCtx<'_>) {
 /// 0x526b18  push eax               ; the ONE value handed to sub_514190
 /// ```
 ///
-/// ⚠️ Hex-Rays prints that last call as `sub_514190(sheet, detector, per, per + (i < rem))` — four
-/// arguments, two of them experience values. `[ДИЗ]` shows a single `push` in the whole loop body,
-/// so there is one value and it is the one with the remainder bonus. Fifth lie of the decompiler
-/// to this project; the port hands out exactly one number per fighter.
+/// ⚠️ Hex-Rays печатает последний вызов как `sub_514190(sheet, detector, per, per + (i < rem))` —
+/// четыре аргумента, два значения опыта. По `[ДИЗ]` в теле цикла один `push`:
+/// значение одно, с бонусом остатка. Порт отдаёт по одному числу на бойца.
 ///
-/// ⚠️ **The shipped sign bug is reproduced, not repaired.** `per == 0 -> per = 1` was written for
-/// a reward too small to go round, and it fires on the sign as readily as on the size: any `N`
-/// with `|N| < n` lands on `per == 0`, so `exp(-5)` on a squad of six hands every fighter **+1**
-/// instead of taking anything away, and `exp(5)` hands out eleven points instead of five. The
-/// shipped campaign's own penalties (`exp(-50)`, `exp(-100)`, `exp(-500)`) are all far enough from
-/// zero to miss the hole with a squad of six. `docs/superpowers/specs/2026-08-16-script-engine.md`
-/// §8 keeps the decision: faithful first, and the owner decides whether to repair it.
+/// ⚠️ **Родной баг знака воспроизведён, не исправлен.** `per == 0 -> per = 1` писали для награды,
+/// которой не хватает на всех, но он срабатывает и по знаку: любое `N` с `|N| < n` даёт `per == 0`,
+/// так что `exp(-5)` на шестерых даёт каждому **+1**, а `exp(5)` раздаёт одиннадцать очков вместо
+/// пяти. Штрафы кампании (`exp(-50)`, `exp(-100)`, `exp(-500)`) далеки от дыры.
 ///
-/// ⚠️ A second consequence of the same signed comparison: for `N < 0` the remainder `idiv` returns
-/// is NEGATIVE, so `i < rem` is false for every `i` and the leftover is never handed out at all.
-/// `exp(-50)` over a squad of three takes 48 points, not 50. A reward, whose remainder is positive,
-/// is handed out to the last point.
-///
-/// An empty squad yields an empty vector: the original computes `per = 1` and then iterates over
-/// nothing.
+/// ⚠️ Следствие того же знакового сравнения: при `N < 0` остаток `idiv` ОТРИЦАТЕЛЕН, `i < rem`
+/// ложно для всех `i`, остаток не раздаётся: `exp(-50)` на троих забирает 48, не 50.
+/// У награды остаток положителен и раздаётся до последнего очка. Пустой отряд даёт пустой вектор
+/// (`per = 1` и обход пустого).
 #[must_use]
 pub fn split_experience(total: i32, squad: usize) -> Vec<i32> {
-    // A squad that does not fit in a signed 32-bit count cannot exist — the original's counter is
-    // an `int`. Answering "nobody" is the port's own guard, not a branch of the original.
+    // Отряд, не влезающий в знаковый 32-битный счёт, невозможен (у оригинала `int`); ответ «никого»
+    // — собственная охрана порта.
     let Ok(count) = i32::try_from(squad) else {
         return Vec::new();
     };
@@ -144,60 +122,46 @@ pub fn split_experience(total: i32, squad: usize) -> Vec<i32> {
         .collect()
 }
 
-// give(item[, whom])
-
-/// `give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`. Two string fields: `+12` is what to
-/// give, `+24` is whom to give it to and may be empty.
+/// `give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,
+/// `+24` — кому (может быть пусто).
 ///
-/// The original resolves the target three ways, in order: the explicit name (`sub_5C6A50(+24)`),
-/// then the conversation's current interlocutor (`sub_6349C0()`), then the player (`sub_5C6B40()`).
-/// **The port has no interlocutor** — the conversation tract is session E — so the middle step is
-/// missing and an empty second argument means the player. Every shipped call but one has an empty
-/// second argument (measured across the `.act` files: 191 `give(...)` calls, of which
-/// `give(mutant_key,player)` is the only two-argument one), so the missing step costs nothing
-/// today and will be added with the conversations.
+/// Оригинал разрешает цель в три шага: явное имя (`sub_5C6A50(+24)`), текущий собеседник
+/// (`sub_6349C0()`), игрок (`sub_5C6B40()`).
+/// **У порта собеседника нет**, средний шаг отсутствует, и пустой второй аргумент = игрок. Во всех
+/// вызовах `.act` второй аргумент пуст, кроме `give(mutant_key,player)` (191 вызов), так что потери
+/// нет.
 ///
-/// The name is passed through untouched. `sub_5C6E70` resolves it with `sub_537C60` against the
-/// item database and hands the description to `sub_53C890`; ⚠️ whether that same function also
-/// resolves the SET names from `Scripts/item_sets.txt` is recorded UNRESOLVED
-/// (`docs/audit/recon-script-06-campaign.md` §3 п.4), so nothing here tries to guess. Resolving the
-/// name and putting the thing in an inventory is task C4's half of the seam.
+/// Имя передаётся как есть: `sub_5C6E70` разрешает его `sub_537C60` по базе предметов и отдаёт
+/// описание `sub_53C890`; ⚠️ разрешает ли та же функция имена НАБОРОВ из `Scripts/item_sets.txt` —
+/// НЕ УСТАНОВЛЕНО, не гадаем. Разрешение имени и помещение вещи в инвентарь — половина шва на стороне мира.
 fn perform_give(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let Some(item) = args.first().and_then(Arg::as_ident) else {
         return;
     };
     let to = args.get(1).and_then(Arg::as_ident);
     ctx.world().give(item, to);
-    // Хвост слотов `ThingsGiver` (`[ДИЗ 0x632A50` и девяти соседей`])`: +1 в
-    // снаряжение-счётчик отчёта (`sub_624500`) на каждый исполненный give. Печатается словом
-    // «снаряжение», без числа.
+    // Хвост слотов `ThingsGiver` (`[ДИЗ 0x632A50` и девяти соседей`]`): +1 в счётчик снаряжения
+    // отчёта (`sub_624500`) на каждый give; печатается словом «снаряжение», без числа.
     ctx.report_equipment();
 }
 
-// money(N)
-
-/// `money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` adds `n` to the global purse
-/// through the `"money"` catalogue entry, and `sub_624520(n)` moves a statistics counter.
-///
-/// ⚠️ The recon reports zero calls in the 19 LIVE `.act` files; the keyword is nevertheless spelled
-/// 19 times across the whole directory (`money(-50)`, `money(10)`, `money(2000)`, …), so a file
-/// promoted to live later would find the verb working rather than silently doing nothing.
+/// `money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` прибавляет `n` к общему кошельку
+/// через запись каталога `"money"`, `sub_624520(n)` двигает счётчик статистики.
+/// ⚠️ В 19 ЖИВЫХ `.act` вызовов 0, но слово встречается 19 раз во всём каталоге (`money(-50)`,
+/// `money(10)`, `money(2000)`, …) — файл, ставший живым, получит работающий глагол.
 fn perform_money(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let amount = int_arg(args.first());
     ctx.world().give_money(amount);
-    // Вторая половина `GiveMoneyAct::Do` (`[ДИЗ 0x631A90]`): сумма в открытый
-    // отчёт (`sub_624520`), частью строки «%i денег» на закрытии.
+    // Вторая половина `GiveMoneyAct::Do` (`[ДИЗ 0x631A90]`): сумма в открытый отчёт (`sub_624520`),
+    // частью строки «%i денег» на закрытии.
     ctx.report_money(amount);
 }
 
-// alignment(a, b, relation)
-
-/// `alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`, whose body fetches the faction
-/// manager (`sub_576080`) and calls the writer `sub_577D30` TWICE, as `(A,B,rel)` and as
-/// `(B,A,rel)`. The relation is therefore symmetric, which is why the shipped campaign writes both
-/// `alignment(police,player,neutral)` and `alignment(player,syndicate,neutral)` with no difference
-/// in effect. The symmetry lives in [`Alignment::set_relation`](crate::logic::alignment::Alignment)
-/// so that a future writer of relations gets it for free.
+/// `alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`: берёт менеджер фракций
+/// (`sub_576080`) и зовёт писателя `sub_577D30` ДВАЖДЫ — `(A,B,rel)` и `(B,A,rel)`.
+/// Отношение симметрично, поэтому `alignment(police,player,neutral)` и
+/// `alignment(player,syndicate,neutral)` равны по эффекту; симметрия — в
+/// [`Alignment::set_relation`](crate::logic::alignment::Alignment), чтобы будущий писатель получил её даром.
 fn perform_alignment(args: &[Arg], ctx: &mut ActCtx<'_>) {
     let (Some(a), Some(b), Some(word)) = (
         args.first().and_then(Arg::as_ident),
@@ -212,10 +176,10 @@ fn perform_alignment(args: &[Arg], ctx: &mut ActCtx<'_>) {
     ctx.world().set_alignment(a, b, relation);
 }
 
-/// The third argument of `alignment(...)`, as the original's own constructor spells it.
+/// Третий аргумент `alignment(...)` так, как его разбирает конструктор оригинала.
 ///
-/// `[ДИЗ]` `0x631AB0` — `PoL::AlignmentAct::AlignmentAct` stores its vftable and then compares the
-/// third string against nine literals, three per relation:
+/// `[ДИЗ]` `0x631AB0` — `PoL::AlignmentAct::AlignmentAct` сохраняет vftable и сравнивает третью
+/// строку с девятью литералами, по три на отношение:
 ///
 /// | words | field `+12` | here |
 /// |---|---|---|
@@ -223,15 +187,12 @@ fn perform_alignment(args: &[Arg], ctx: &mut ActCtx<'_>) {
 /// | `enemy`, `enemies`, `hostile` | `1` | [`Relation::Enemy`] |
 /// | `neutral`, `neutrals`, `neutrally` | `0` | [`Relation::Neutral`] |
 ///
-/// The comparisons are `char_traits::compare` over an exact length — case-sensitive, no prefixes.
-/// The shipped campaign uses four of the nine: `enemy` (112 calls), `neutral` (53), `friends` (19)
-/// and `friend` (10).
+/// Сравнение `char_traits::compare` по точной длине: с учётом регистра, без префиксов. Кампания
+/// использует четыре из девяти: `enemy` (112), `neutral` (53), `friends` (19), `friend` (10).
 ///
-/// ⚠️ **A tenth word is undefined in the original.** The constructor never initialises `+12`
-/// before the chain, so an unrecognised keyword leaves the act carrying whatever was on the heap
-/// and the writer sets a relation nobody asked for. Undefined behaviour cannot be ported, so this
-/// answers `None` and [`perform_alignment`] does nothing — the port's own decision, and the only
-/// one available. No shipped file exercises it.
+/// ⚠️ **Десятое слово в оригинале не определено**: конструктор не инициализирует `+12` до цепочки,
+/// и неизвестное слово оставляет мусор из кучи. UB не портируется:
+/// здесь `None`, [`perform_alignment`] ничего не делает (решение порта; в данных не встречается).
 #[must_use]
 pub fn relation_from_keyword(word: &str) -> Option<Relation> {
     match word {
@@ -242,11 +203,8 @@ pub fn relation_from_keyword(word: &str) -> Option<Relation> {
     }
 }
 
-// shared
-
-/// One `INTTYPE` argument as the original's `int` field. `exp` and `money` both declare exactly one
-/// (`parse::ACT_VERBS`), and the parser cannot hand over anything else; the saturation and the `0`
-/// are for a hand-built [`Arg`] list, not for anything a `.act` file can spell.
+/// Один `INTTYPE`-аргумент как `int` оригинала (`parse::ACT_VERBS`); насыщение и `0` — для вручную
+/// собранных [`Arg`], не для `.act`.
 fn int_arg(arg: Option<&Arg>) -> i32 {
     let value = arg.and_then(Arg::as_int).unwrap_or(0);
     i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
@@ -256,19 +214,14 @@ fn int_arg(arg: Option<&Arg>) -> i32 {
 mod tests {
     use super::*;
 
-    /// The golden table of `sub_526A20`'s arithmetic.
+    /// Эталонная таблица арифметики `sub_526A20`.
     ///
-    /// ⚠️ Two of the four rows `docs/audit/recon-script-06-campaign.md` §5 п.5 lists are wrong, and
-    /// both are wrong in a way that is visible without a binary:
-    ///
-    /// * `(1500, 7) → [215,215,215,215,214,214,214]` adds up to **1502**, not 1500. `1500 = 7·214
-    ///   + 2`, so exactly TWO fighters get the extra point.
-    /// * `(-50, 6) → [1,1,1,1,1,1]` claims the sign hole, but `-50 / 6 = -8`, which is not `0`, so
-    ///   the `per = 1` branch never runs. The report's own prose says the hole needs `|N| < n`.
-    ///
-    /// The formula is `[ДИЗ]`-confirmed at `0x526A9F`; the two rows are the report's arithmetic,
-    /// not the engine's. The corrected values are here, and the real sign hole has a test of its
-    /// own below.
+    /// ⚠️ Две из четырёх строк отчёта рекона неверны, и это видно без бинарника: `(1500, 7) →
+    /// [215,215,215,215,214,214,214]` в сумме **1502** (`1500 = 7·214 + 2`, добавку получают ДВОЕ);
+    /// `(-50, 6) → [1,1,1,1,1,1]` заявляет дыру знака, но `-50 / 6 = -8 ≠ 0`, ветка `per = 1` не
+    /// срабатывает (дыре нужно `|N| < n`).
+    /// Формула `[ДИЗ]`-подтверждена на `0x526A9F`; здесь исправленные значения, а настоящая дыра
+    /// знака — в отдельном тесте.
     #[test]
     fn experience_is_split_the_way_the_original_splits_it() {
         assert_eq!(split_experience(1500, 4), vec![375, 375, 375, 375]);
@@ -280,14 +233,12 @@ mod tests {
         assert_eq!(split_experience(-50, 6), vec![-8, -8, -8, -8, -8, -8]);
     }
 
-    /// A REWARD is handed out to the last point; a PENALTY loses its remainder.
+    /// НАГРАДА раздаётся до последнего очка, ШТРАФ теряет остаток.
     ///
-    /// `[ДИЗ]` `0x526B13 setl al` is a SIGNED comparison against a remainder that `idiv` gives the
-    /// sign of the dividend. For `N > 0` the remainder is positive and the first `rem` fighters
-    /// each take one extra point, so the shares add up to `N` exactly. For `N < 0` the remainder is
-    /// negative, `i < rem` is false for every `i`, and the leftover simply evaporates: `exp(-50)`
-    /// over three fighters takes 48 points, not 50. Both halves are the original's; neither is
-    /// rounded off here.
+    /// `[ДИЗ]` `0x526B13 setl al` — ЗНАКОВОЕ сравнение с остатком, знак которого `idiv` берёт от
+    /// делимого. При `N > 0` первые `rem` бойцов берут по лишнему очку и сумма = `N`;
+    /// при `N < 0` остаток отрицателен, `i < rem` ложно для всех, остаток испаряется (`exp(-50)` на
+    /// троих = 48). Обе половины — оригинала.
     #[test]
     fn a_reward_is_exact_and_a_penalty_loses_its_remainder() {
         for squad in 1..=8usize {
@@ -317,8 +268,8 @@ mod tests {
         }
     }
 
-    /// The shipped sign bug, reproduced deliberately: a penalty smaller than the squad becomes a
-    /// reward, and a reward smaller than the squad more than doubles.
+    /// Родной баг знака воспроизведён: штраф меньше отряда становится наградой, а награда меньше
+    /// отряда более чем удваивается.
     #[test]
     fn a_penalty_smaller_than_the_squad_turns_into_a_reward() {
         assert_eq!(split_experience(-5, 6), vec![1, 1, 1, 1, 1, 1]);
@@ -326,14 +277,14 @@ mod tests {
         assert_eq!(split_experience(5, 6), vec![2, 2, 2, 2, 2, 1]);
     }
 
-    /// An empty squad gets nothing at all — the original's loop over the registry runs zero times.
+    /// Пустой отряд не получает ничего (цикл по реестру оригинала не выполняется).
     #[test]
     fn nobody_in_the_squad_gets_nothing() {
         assert!(split_experience(1500, 0).is_empty());
         assert!(split_experience(-1500, 0).is_empty());
     }
 
-    /// A squad of one gets the lot, penalties included.
+    /// Отряд из одного получает всё, и штрафы тоже.
     #[test]
     fn a_squad_of_one_gets_the_whole_sum() {
         assert_eq!(split_experience(1500, 1), vec![1500]);

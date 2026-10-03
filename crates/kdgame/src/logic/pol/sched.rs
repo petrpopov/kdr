@@ -1,8 +1,6 @@
-//! The act scheduler: one queue of top-level acts, and only its HEAD runs.
+//! Планировщик актов: одна очередь актов верхнего уровня, работает только её ГОЛОВА.
 //!
-//! Spec §2.3, plan task A4.
-//!
-//! # The whole racer, `sub_5C27D0`
+//! # Весь гонщик, `sub_5C27D0`
 //!
 //! ```text
 //! if (this[8] != 0) return;              // re-entrancy guard
@@ -15,36 +13,32 @@
 //! this[8] = 0;
 //! ```
 //!
-//! Three things follow, and each of them is a way a plausible scheduler goes wrong:
+//! Следствия (каждое — способ ошибиться):
 //!
-//! 1. **Two top-level acts never run at the same time.** The queue is not a set of coroutines; it
-//!    is a strict FIFO with a single running head. Parallelism inside a scene comes from `|` and
-//!    from nowhere else.
-//! 2. ⚠️ **`start()` and the first `update()` land in different frames** — the `if/else` sees to
-//!    that. A scheduler that starts and updates in one go finishes every scene one frame early and
-//!    consumes the first frame's `dt` inside `wait`, which no `.act` file expects.
-//! 3. **The clock is real seconds with a global pause** (`dword_70D960` is fed by
-//!    `rdtsc/flt_70D964` and only while `byte_70D970 == 0`). The port takes `dt` from its own logic
-//!    frame instead of reading a counter, and accumulates it into [`ActQueue::time`]; pausing is
-//!    then simply not ticking.
+//! 1. **Два акта верхнего уровня никогда не идут одновременно**: строгий FIFO с одной бегущей
+//!    головой; параллелизм внутри сцены — только `|`.
+//! 2. ⚠️ **`start()` и первый `update()` — в РАЗНЫХ кадрах** (`if/else`). Планировщик, делающий оба
+//!    разом, кончает каждую сцену кадром раньше и съедает `dt` первого кадра внутри `wait`.
+//! 3. **Часы — реальные секунды с глобальной паузой** (`dword_70D960` питается `rdtsc/flt_70D964`
+//!    только при `byte_70D970 == 0`). Порт берёт `dt` у своего логического кадра и копит в
+//!    [`ActQueue::time`]; пауза = не тикать.
 //!
-//! `sub_5C1E80` — what the original does when the queue drains (recompute the selected unit's
-//! reachable cells, hand control back to the player) — is not this task's business. The scheduler
-//! counts the drains ([`ActQueue::drained_count`]) so that task A5 has something to hang it on.
+//! `sub_5C1E80` — что оригинал делает при опустошении очереди (пересчёт досягаемых клеток
+//! выбранного, возврат управления игроку) — здесь не реализуется; планировщик считает опустошения
+//! ([`ActQueue::drained_count`]).
 //!
-//! # How to test this, and how not to
+//! # Как тестировать
 //!
-//! Only by running frames. `tests/logic_pol_sched.rs` pushes an act, calls [`ActQueue::tick`] with
-//! a chosen `dt` and reads [`ActQueue::log`] back. Calling an act's `start`/`update` directly would
-//! measure the formula and not the path to it — the exact mistake round 7 of this project made
-//! twice in a row with a fully green `--lib`.
+//! Только прогоном кадров: `tests/logic_pol_sched.rs` ставит акт, зовёт [`ActQueue::tick`] с
+//! выбранным `dt` и читает [`ActQueue::log`]. Прямой вызов `start`/`update` меряет формулу, а не
+//! путь к ней.
 
 use super::act::{Act, ActCtx, ActLog, ActResolver};
 use super::ast::ActExpr;
 use super::world::ScriptWorld;
 use std::collections::VecDeque;
 
-/// The global queue of top-level acts — the original's singleton `dword_7112C0`.
+/// Глобальная очередь актов верхнего уровня — синглтон оригинала `dword_7112C0`.
 #[derive(Debug, Default)]
 pub struct ActQueue {
     queue: VecDeque<Box<dyn Act>>,
@@ -53,60 +47,54 @@ pub struct ActQueue {
     frame: u64,
     drained: u64,
     ticking: bool,
-    /// The open reward reports, back = LAST — the port's stand-in for the
-    /// original's own global list `dword_7115C4` (a separate global, which is why it lives beside
-    /// the queue rather than inside an act). Lent to the acts through [`ActCtx`] each tick; a
-    /// report whose act never finishes (a level change mid-hand-in) stays here shadowed by the
-    /// later ones, exactly as the original's unremoved node does.
+    /// Открытые отчёты о наградах, последний = ТЕКУЩИЙ — замена глобального списка оригинала
+    /// `dword_7115C4` (отдельный глобал, потому лежит рядом с очередью, а не внутри акта).
+    /// Одалживается актам через [`ActCtx`] каждый тик; отчёт акта, который не кончился (смена
+    /// уровня посреди сдачи), остаётся затенённым более поздними, как неснятый узел оригинала.
     reports: Vec<super::report::QuestReport>,
-    /// **E1.** Держал ли ПРОШЛЫЙ кадр очередь — то есть сидит ли голова внутри вызова, из
-    /// которого оригинал не возвращается (модальное окно реплики). Пишется из
-    /// [`ActCtx::is_held`](super::act::ActCtx::is_held).
+    /// Держал ли ПРОШЛЫЙ кадр очередь — сидит ли голова внутри вызова, из которого оригинал не
+    /// возвращается (модальное окно реплики).
+    /// Пишется из [`ActCtx::is_held`](super::act::ActCtx::is_held).
     held: bool,
-    /// **E1.** Сколько секунд прошло, пока очередь стояла. Это `now − this[+4]` оригинала: там
-    /// время «прошлого тика» ставится ДО `update`, поэтому весь показ окна попадает в `dt`
-    /// СЛЕДУЮЩЕГО акта — и `wait(3)` сразу за репликой обнуляется, если игрок читал ≥ 3 с
+    /// Сколько секунд прошло, пока очередь стояла: `now − this[+4]` оригинала.
+    /// Там время «прошлого тика» ставится ДО `update`, поэтому весь показ окна попадает в `dt`
+    /// СЛЕДУЮЩЕГО акта —
+    /// и `wait(3)` сразу за репликой обнуляется, если игрок читал ≥ 3 с.
     carry: f32,
 }
 
 impl ActQueue {
-    /// An empty queue with the clock at zero.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Put an act at the BACK of the queue. It will not run until everything before it is done.
+    /// Поставить акт В КОНЕЦ очереди; он не идёт, пока всё перед ним не кончится.
     pub fn push(&mut self, act: Box<dyn Act>) {
         self.queue.push_back(act);
     }
 
-    /// Build an action expression and queue it — what a firing trigger will do.
     pub fn push_expr(&mut self, expr: &ActExpr, resolver: &dyn ActResolver) {
         self.push(super::act::build(expr, resolver));
     }
 
-    /// One logic frame. `dt` is seconds since the previous one.
-    ///
-    /// Starts the head if it has not started, updates it otherwise — **never both**, which is the
-    /// single most load-bearing line in this module.
-    ///
-    /// `world` is passed straight through into [`ActCtx`] and is not read here: the queue owns the
-    /// clock, the acts own the effects (task C0, contract §1).
+    /// Один логический кадр; `dt` — секунды с прошлого.
+    /// Стартует голову, если не стартовала, иначе обновляет — **никогда оба**: самая несущая строка
+    /// модуля.
+    /// `world` проходит насквозь в [`ActCtx`] и здесь не читается: очередь владеет часами, акты — эффектами.
     pub fn tick(&mut self, dt: f32, world: &mut dyn ScriptWorld) {
-        // `this[8]` — the original's re-entrancy guard. Nothing re-enters yet; `on pre_success`
-        // (task B) pumps this same scheduler from inside an act, and then it will.
+        // `this[8]` — реентрантная охрана оригинала; `on pre_success` качает этот же планировщик
+        // изнутри акта.
         if self.ticking {
             return;
         }
         self.ticking = true;
-        // E1. Пока голова держит очередь (открыто окно реплики), кадр планировщика в оригинале
-        // ФИЗИЧЕСКИ не наступает: он весь сидит внутри одного `update`. Поэтому здесь не растут ни
-        // номер кадра, ни часы, а `dt` уходит в [`Self::carry`] и достаётся следующему акту
-        // целиком — это и есть съеденный `wait(3)` из §2.3 отчёта.
-        //
-        // ⚠️ Тик при этом ВСЁ РАВНО доходит до головы, с `dt = 0`: кто-то должен спросить у мира,
-        // не закрыл ли игрок окно, а у оригинала этот вопрос задаёт сам вложенный цикл.
+        // Пока голова держит очередь (открыто окно реплики), кадр планировщика в оригинале
+        // ФИЗИЧЕСКИ не наступает — он весь внутри одного `update`. Поэтому не растут ни номер
+        // кадра, ни часы,
+        // а `dt` уходит в [`Self::carry`] и достаётся следующему акту целиком (так съедается `wait(3)`).
+        // ⚠️ Тик ВСЁ РАВНО доходит до головы с `dt = 0`: кто-то должен спросить у мира, не закрыл
+        // ли игрок окно (у оригинала это делает вложенный цикл).
         let effective = if self.held {
             self.carry += dt;
             0.0
@@ -141,11 +129,9 @@ impl ActQueue {
         self.ticking = false;
     }
 
-    /// Cancel the running act and drop everything queued behind it.
-    ///
-    /// Not a slot of the original's queue — the original's own answer to "what happens to the queue
-    /// when the level changes" is listed UNRESOLVED in the recon (§5.1). This is the port's hook
-    /// for that decision, and nothing calls it until the decision is made.
+    /// Отменить бегущий акт и сбросить всё за ним.
+    /// Не слот оригинала: что бывает с очередью при смене уровня, рекон оставил НЕУСТАНОВЛЕННЫМ;
+    /// это крючок порта под будущее решение, пока никем не зовётся.
     pub fn clear(&mut self, world: &mut dyn ScriptWorld) {
         if let Some(head) = self.queue.front_mut() {
             let mut ctx = ActCtx::new(
@@ -158,92 +144,82 @@ impl ActQueue {
             head.stop(&mut ctx);
         }
         self.queue.clear();
-        // E1. Голова ушла вместе с очередью — держать больше некому, и накопленное ею время
-        // некому отдать.
+        // Голова ушла вместе с очередью — держать некому, накопленное время отдать некому.
         self.held = false;
         self.carry = 0.0;
     }
 
-    /// **E1.** Стоит ли очередь на модальном окне прямо сейчас — то самое «скрипт сидит внутри
-    /// одного `update`». Наблюдаемо снаружи, потому что от этого зависит вся картина кадра.
+    /// Стоит ли очередь на модальном окне прямо сейчас («скрипт сидит внутри одного `update`»).
     #[must_use]
     pub fn is_held(&self) -> bool {
         self.held
     }
 
-    /// **E1.** Сколько секунд накопилось, пока очередь стояла: столько получит `dt` первого же
-    /// кадра после закрытия окна.
+    /// Сколько секунд накопилось, пока очередь стояла: столько получит `dt` первого кадра после
+    /// закрытия окна.
     #[must_use]
     pub fn carried_seconds(&self) -> f32 {
         self.carry
     }
 
-    /// How many acts are queued, the running one included.
     #[must_use]
     pub fn len(&self) -> usize {
         self.queue.len()
     }
 
-    /// Is there nothing to run?
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.queue.is_empty()
     }
 
-    /// Has the head been started yet? `false` between [`push`](Self::push) and the next tick.
+    /// `false` между [`push`](Self::push) и следующим тиком.
     #[must_use]
     pub fn head_started(&self) -> bool {
         self.queue.front().is_some_and(|head| head.is_started())
     }
 
-    /// Does the running act end the game — the original's `isGameEnding` slot, read from the head.
+    /// Заканчивает ли бегущий акт игру — слот `isGameEnding` головы.
     #[must_use]
     pub fn head_ends_game(&self) -> bool {
         self.queue.front().is_some_and(|head| head.is_game_ending())
     }
 
-    /// Снять префикс `[0..mark)` с головы, ни разу не запустив его. Это
-    /// «чужие» акты — вставшие в очередь ДО сигнала ухода (хвост стартовой сцены, отложенный
-    /// `inc(nturns)` закончившегося хода): флеш сигнала не имеет права их двигать, они
-    /// доигрывают по кадру, как и без всякого флеша. Пара с [`Self::prepend`].
+    /// Снять префикс `[0..mark)` с головы, не запуская. Это «чужие» акты (хвост стартовой сцены,
+    /// отложенный `inc(nturns)` кончившегося хода): флеш сигнала ухода не вправе их двигать.
+    /// Пара с [`Self::prepend`].
     pub(crate) fn split_off_prefix(&mut self, mark: usize) -> VecDeque<Box<dyn Act>> {
         self.queue.drain(..mark.min(self.queue.len())).collect()
     }
 
-    /// Вернуть снятый [`Self::split_off_prefix`] префикс в голову в исходном
-    /// порядке — чужие акты встают ровно туда, где стояли.
+    /// Вернуть снятый префикс в голову в прежнем порядке.
     pub(crate) fn prepend(&mut self, prefix: VecDeque<Box<dyn Act>>) {
         for act in prefix.into_iter().rev() {
             self.queue.push_front(act);
         }
     }
 
-    /// The scheduler clock in seconds — the port's stand-in for `dword_70D960`.
+    /// Часы планировщика, секунды — замена `dword_70D960`.
     #[must_use]
     pub fn time(&self) -> f32 {
         self.time
     }
 
-    /// How many frames have been ticked, counting from 1.
     #[must_use]
     pub fn frame(&self) -> u64 {
         self.frame
     }
 
-    /// How many times the queue has gone from non-empty to empty — every one of these is a call to
-    /// `sub_5C1E80` in the original.
+    /// Сколько раз очередь переходила из непустой в пустую — каждый раз это вызов `sub_5C1E80` у оригинала.
     #[must_use]
     pub fn drained_count(&self) -> u64 {
         self.drained
     }
 
-    /// What the stub verbs have written so far.
     #[must_use]
     pub fn log(&self) -> &ActLog {
         &self.log
     }
 
-    /// The log, mutably — for callers that drain it into their own logging.
     pub fn log_mut(&mut self) -> &mut ActLog {
         &mut self.log
     }

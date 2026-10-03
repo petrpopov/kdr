@@ -1,58 +1,50 @@
-//! Panic -- `Scripts/Logic/panic.txt`, and the one roll that picks a body's mental state.
+//! `Scripts/Logic/panic.txt` и единственный бросок, выбирающий психическое состояние тела.
 //!
-//! # The table
+//! # Таблица
 //!
-//! Seven rows, five columns: a `morale` THRESHOLD followed by four percentages in the fixed order
-//! `normal`, `shock`, `panic`, `berserk`. `sub_57EC90` turns each row into a 20-byte record --
-//! `int threshold` plus four floats of a CUMULATIVE distribution over `[0, 1]` (`* 0.01f`,
-//! constant `0x3C23D70A` read byte for byte). A row whose percentages sum past `1.0 + 1 ulp`
-//! (`0x3F800001`) drops the game with `CasusImprovisus`; all seven shipped rows come to exactly
-//! 100.
+//! Семь строк, пять колонок: ПОРОГ `morale` и четыре процента в фиксированном порядке `normal`,
+//! `shock`, `panic`, `berserk`. `sub_57EC90` превращает строку в 20-байтную запись: `int threshold`
+//! и четыре float КУМУЛЯТИВНОГО распределения на `[0, 1]` (`* 0.01f`, константа `0x3C23D70A` по
+//! байтам). Строка, чьи проценты суммируются выше `1.0 + 1 ulp` (`0x3F800001`), роняет игру
+//! `CasusImprovisus`; все семь шипнутых строк дают ровно 100.
 //!
-//! # Choosing a state (`sub_5834E0`, slot 3 of `StrategyDetail::UsualPanicSelector`)
+//! # Выбор состояния (`sub_5834E0`, слот 3 `StrategyDetail::UsualPanicSelector`)
 //!
-//! In this order, and the first three branches never touch the generator:
+//! В этом порядке; первые три ветки генератора не трогают:
+//! 1. взведённый флаг тела (`+36`) сразу даёт `shock`;
+//! 2. `sub_516670(body) == 8` или бит `0x20000` сразу даёт `normal`;
+//! 3. ненулевой счётчик выдержки УМЕНЬШАЕТСЯ, и прежнее состояние берётся снова;
+//! 4. иначе читается `morale` тела и бросает `sub_57FEE0`.
+//! `sub_57FEE0` берёт первую строку с порогом `<= morale` (пороги убывают `60..0`), затем бросает
+//! ОДИН раз и возвращает индекс первой кумулятивной границы `>= roll`.
 //!
-//! 1. a set flag on the body (`+36`) forces `shock` outright;
-//! 2. `sub_516670(body) == 8`, or bit `0x20000`, forces `normal` outright;
-//! 3. a non-zero endurance counter is DECREMENTED and the previously chosen state is reused;
-//! 4. otherwise the body's own `morale` is read and `sub_57FEE0` rolls.
+//! # Паника липкая, остальные три — нет
 //!
-//! `sub_57FEE0` picks the first row whose threshold is `<= morale` (the thresholds descend `60..0`)
-//! and then draws ONCE, returning the index of the first cumulative bound that is `>= roll`.
+//! `sub_583590` применяет результат: сохраняет состояние и **ставит счётчик выдержки в `4` только
+//! для `panic`** — для `normal`, `shock` и `berserk` счётчик сбрасывается, и они перебрасываются
+//! при каждой оценке. Асимметрия на уровне дизассемблера.
 //!
-//! # Panic is sticky, the other three are not
+//! # Что состояние делает с телом
 //!
-//! `sub_583590` applies the result: it stores the state, and **sets the endurance counter to `4`
-//! only for `panic`** -- for `normal`, `shock` and `berserk` the counter is cleared, so those are
-//! re-rolled at every evaluation. That asymmetry is disassembler-grade and was not known before.
+//! Из четырёх vtable `*Behaviour`; `BerserkBehaviour` наследует всё от `UsualPanicBehaviour`, кроме
+//! последнего слота действия.
+//! * `shock` — замереть примерно на секунду игровых часов (`sub_5B8B80` сравнивает прошедшее с
+//!   `1.0` и отвечает «занят», пока не пройдёт).
+//! * `panic` — бежать: при наличии патронов строит список кандидатов и ставит активность хода; при
+//!   меньше одного патрона бросает намерение и не делает ничего (`sub_5B8C20`).
+//! * `berserk` — атаковать: выбрать лучшее штурмовое оружие, при нужде переключиться, проверить
+//!   патроны, действовать (`sub_5B8A40`).
+//! * `normal` — объекта поведения для него нет вовсе.
 //!
-//! # What each state does to the body
+//! # Место назначения тела найдено: `sub_5AD060`
 //!
-//! Recovered from the four `*Behaviour` vtables; `BerserkBehaviour` inherits everything from
-//! `UsualPanicBehaviour` except its final action slot.
-//!
-//! * `shock` -- freeze, roughly one second of game clock (`sub_5B8B80` compares elapsed against
-//!   `1.0` and keeps reporting "still busy" until it passes).
-//! * `panic` -- flee: with ammunition, build a candidate list and queue a move activity; with less
-//!   than one round, drop the intent and do nothing at all (`sub_5B8C20`).
-//! * `berserk` -- attack: pick the best assault weapon, switch to it if needed, check ammunition,
-//!   act (`sub_5B8A40`).
-//! * `normal` -- no behaviour object exists for it at all.
-//!
-//! # M12 (P1-14): the assignment site IS found -- `sub_5AD060`
-//!
-//! An earlier revision of this doc ended with "no code assigning a body to
-//! `PanicPlayerDetails::PanicPlayerImp` was found; until it is, this module decides a STATE and
-//! nothing more." That is out of date. The code is `sub_5AD060`, and it is not a corner of the
-//! engine but **the gate every peaceful AI node opens its turn with** -- eleven callers, among them
-//! the ticks of all three bot classes, `IndifferentNode` and `AlarmistNode`. See [`PanicPlayer`].
-//!
-//! The find also confirms this module from the outside: `sub_5AD080` selects the behaviour object
-//! with `this[state + 2]`, and `this[2]` -- the slot state `normal` indexes -- is initialised to
-//! **zero** by the singleton's own constructor (`sub_5AD200`). "No behaviour object exists for
-//! `normal`" was read here off the four vtables; the byte that proves it is in a different
-//! function entirely.
+//! Код `sub_5AD060` — не уголок движка, а **ворота, которыми открывает ход каждый мирный узел ИИ**:
+//! одиннадцать вызывающих, среди них тики всех трёх классов ботов, `IndifferentNode` и
+//! `AlarmistNode` ([`PanicPlayer`]).
+//! Находка подтверждает модуль снаружи: `sub_5AD080` выбирает объект поведения по `this[state +
+//! 2]`, а `this[2]` — слот, который индексирует `normal`, — конструктор синглтона (`sub_5AD200`)
+//! инициализирует **нулём**. «Объекта поведения для `normal` нет» прочитано выше по четырём vtable;
+//! байт, доказывающий это, — в совсем другой функции.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -60,15 +52,13 @@ use std::fmt;
 use super::rng::Lehmer;
 use super::table::{Table, TableError};
 
-/// M12 (P1-14): `PanicPlayerDetails::PanicPlayerImp` -- the ONE object that drives a panicking body.
+/// `PanicPlayerDetails::PanicPlayerImp` — ЕДИНСТВЕННЫЙ объект, ведущий паникующее тело.
+/// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ + ПСЕВДОКОДОМ (`sub_5AD200`, `sub_5AD060`, `sub_5AD080`, `sub_5AD010`).
+/// Ленивый глобальный синглтон — шесть dword по `0x7111B8`: `[0]` vtable, `[1]` назначенное тело,
+/// `[2] = 0`, `[3]`/`[4]`/`[5]` три объекта поведения, построенные
+/// `sub_5B89A0`/`sub_5B8970`/`sub_5B8930`. На всю игру он один — поэтому тип, а не поле узла.
 ///
-/// PROVED BY DISASSEMBLER + PSEUDOCODE (`sub_5AD200`, `sub_5AD060`, `sub_5AD080`, `sub_5AD010`).
-/// It is a lazy global singleton -- six dwords at `0x7111B8`, of which `[0]` is the vtable, `[1]`
-/// the body currently assigned, `[2] = 0`, and `[3]`/`[4]`/`[5]` the three behaviour objects built
-/// by `sub_5B89A0`/`sub_5B8970`/`sub_5B8930`. There is exactly one of it for the whole game, which
-/// is why it is a type here and not a field of a node.
-///
-/// # The gate, as its eleven callers use it
+/// # Ворота так, как их используют одиннадцать вызывающих
 ///
 /// ```text
 /// if the turn has just started:
@@ -80,27 +70,24 @@ use super::table::{Table, TableError};
 /// ...the node's own state machine...
 /// ```
 ///
-/// For a body in `normal` the gate costs nothing: `sub_5AD080` reads `this[0 + 2]`, finds the zero
-/// the constructor wrote, starts no behaviour, and `sub_5AD010` answers `0` on the next line. For a
-/// panicking body it swallows the whole turn.
+/// Для тела в `normal` ворота ничего не стоят: `sub_5AD080` читает `this[0 + 2]`, находит
+/// записанный конструктором ноль, поведения не запускает, а `sub_5AD010` на следующей строке
+/// отвечает `0`. Паникующему телу они съедают весь ход.
 ///
-/// # ⚠️ `reaction_playing` is answered `false` by this port, and that is a missing subsystem
+/// # ⚠️ `reaction_playing` у порта всегда `false` — это недостающая подсистема
 ///
-/// `sub_5AD010` asks the selected behaviour object its own slot 2 -- "is my reaction still
-/// running?" -- and the three answers are the `ShockBehaviour` one-second timer (`sub_5B8B80`), the
-/// flee activity (`sub_5B8C20`) and the berserk attack (`sub_5B8A40`). None of the three exists as
-/// a playable ACTIVITY in this port; what the port has is
-/// [`crate::logic::ai_turn::Mood`], which resolves the same three states into one act apiece in the
-/// same frame. So the gate is faithfully reproduced and the seam is honestly `false`: it never
-/// holds a turn open here, and the outcome for the body is decided by `Mood` exactly as before.
-/// Recorded in `crates/kdgame/oracle/KNOWN_DIVERGENCES.md`.
+/// `sub_5AD010` спрашивает у выбранного объекта поведения его слот 2 — «моя реакция ещё идёт?»: это
+/// секундный таймер `ShockBehaviour` (`sub_5B8B80`), активность бегства (`sub_5B8C20`) и атака
+/// берсерка (`sub_5B8A40`). Ни одна не существует у порта как играемая АКТИВНОСТЬ; есть
+/// [`crate::logic::ai_turn::Mood`], разрешающий те же три состояния в один акт за кадр. Ворота
+/// воспроизведены верно, шов честно `false`: ход он не удерживает, исход тела решает `Mood`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PanicPlayer {
-    /// `[1]` -- the body handed over, or none.
+    /// `[1]` — переданное тело или никто.
     assigned: Option<usize>,
-    /// Which of `[3]`/`[4]`/`[5]` `sub_5AD080` picked. `None` covers both "nothing assigned" and
-    /// "assigned a `normal` body", which is the engine's own conflation: it stores no behaviour
-    /// pointer at all in either case.
+    /// Какой из `[3]`/`[4]`/`[5]` выбрал `sub_5AD080`.
+    /// `None` покрывает и «не назначено», и «назначено тело в `normal`» — сам движок их тоже
+    /// смешивает: указателя поведения в обоих случаях нет.
     behaviour: Option<PanicState>,
 }
 
@@ -110,49 +97,44 @@ impl PanicPlayer {
         Self::default()
     }
 
-    /// `[1]` -- the body this singleton currently drives.
+    /// `[1]` — тело, которое сейчас ведёт синглтон.
     #[must_use]
     pub fn assigned(&self) -> Option<usize> {
         self.assigned
     }
 
-    /// Which behaviour object `sub_5AD080` selected, if any.
+    /// Какой объект поведения выбрал `sub_5AD080`, если выбрал.
     #[must_use]
     pub fn behaviour(&self) -> Option<PanicState> {
         self.behaviour
     }
 
-    /// Does a body in this state have a behaviour object at all?
-    ///
-    /// PROVED BY DISASSEMBLER: `sub_5AD080` indexes `this[sub_51F980(data) + 2]`, and `sub_5AD200`
-    /// writes `dword_7111C0 = 0` -- the slot index `0` lands in. The other three are the results of
-    /// `sub_5B89A0`, `sub_5B8970` and `sub_5B8930`, all non-null.
+    /// Есть ли у тела в этом состоянии объект поведения?
+    /// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `sub_5AD080` индексирует `this[sub_51F980(data) + 2]`, а
+    /// `sub_5AD200` пишет `dword_7111C0 = 0` — слот, в который попадает индекс `0`. Остальные три —
+    /// результаты `sub_5B89A0`, `sub_5B8970`, `sub_5B8930`, все ненулевые.
     #[must_use]
     pub const fn has_behaviour(state: PanicState) -> bool {
         !matches!(state, PanicState::Normal)
     }
 
-    /// `sub_5AD060(entity)` = `sub_5AD080(sub_5AD200(), entity)` -- hand a body over and start the
-    /// behaviour its own panic state selects.
-    ///
-    /// The engine's steps, in order: take the body's data object through entity slot 5; store it;
-    /// subscribe to it (`sub_514900(body, this, 6)`); pick `this[state + 2]`; call that object's
-    /// slot 1 (start); then `sub_5AD0F0`. Returns whether a behaviour was actually started, which
-    /// is the caller's "does this gate cost me the turn".
+    /// `sub_5AD060(entity)` = `sub_5AD080(sub_5AD200(), entity)` — передать тело и запустить
+    /// поведение его состояния паники.
+    /// Шаги движка по порядку: взять объект данных тела через слот 5 сущности; сохранить;
+    /// подписаться (`sub_514900(body, this, 6)`); выбрать `this[state + 2]`; вызвать слот 1
+    /// (старт); затем `sub_5AD0F0`. Возвращает, запущено ли поведение — то есть «стоят ли ворота
+    /// мне хода».
     pub fn assign(&mut self, body: usize, state: PanicState) -> bool {
         self.assigned = Some(body);
         self.behaviour = Self::has_behaviour(state).then_some(state);
         self.behaviour.is_some()
     }
 
-    /// `sub_5AD010()` -- "is the assigned body's reaction still playing?", and it DETACHES on `false`.
-    ///
-    /// The detach is not a tidy-up: `sub_515A20(this)` unsubscribes and `this[1] = 0` releases the
-    /// body, so the next turn's `sub_5AD060` starts from a clean singleton. A caller that only read
-    /// the boolean and skipped this would leave the last panicking body of the level attached
-    /// forever.
-    ///
-    /// See the type doc for why `reaction_playing` is `false` everywhere in this port today.
+    /// `sub_5AD010()` — «реакция назначенного тела ещё играет?», и при `false` она ОТЦЕПЛЯЕТ тело.
+    /// Отцепление не уборка: `sub_515A20(this)` отписывается, `this[1] = 0` отпускает тело, и
+    /// `sub_5AD060` следующего хода стартует с чистого синглтона. Вызывающий, прочитавший только
+    /// булево, оставил бы последнее паникующее тело уровня прикреплённым навсегда. Почему
+    /// `reaction_playing` сегодня везде `false` — док типа.
     pub fn busy(&mut self, reaction_playing: bool) -> bool {
         if self.assigned.is_none() {
             return false;
@@ -166,12 +148,10 @@ impl PanicPlayer {
     }
 }
 
-/// What can go wrong reading `panic.txt`.
-///
-/// The overflow arm exists because the original has a failure of its own here -- a row whose
-/// percentages do not add up drops the game with `CasusImprovisus` -- and none of
-/// [`TableError`]'s own kinds says that. Reporting it as "not a number" would misname a real,
-/// recovered failure mode.
+/// Что может пойти не так при чтении `panic.txt`.
+/// Ветка переполнения есть, потому что у оригинала здесь свой отказ — строка с неправильной суммой
+/// процентов роняет игру `CasusImprovisus`, — а [`TableError`] такого не называет: «не число»
+/// назвало бы неверно реальный восстановленный режим отказа.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PanicError {
     /// The table itself would not read.
@@ -212,37 +192,36 @@ pub enum PanicState {
 /// How many evaluations a chosen `Panic` survives before it is rolled again.
 pub const PANIC_ENDURANCE: u32 = 4;
 
-/// Ключи строки, которую `sub_550B40` кладёт в ленту сообщений при состоянии с
-/// поведением. Формат — `%s <текст>`, `%s` = отображаемое имя бойца (`sub_52B5B0`), текст берётся
-/// из `str_res.txt`: «%s в шоке» / «%s в панике» / «%s в ярости». Для `normal` строки НЕТ —
-/// сообщений не бывает вовсе. Никакого экрана паники этот путь не открывает (в поставке КДР
-/// `PanicScreen.txt` отсутствует; у владельца — «просто в игровом логе справа внизу пишется»).
+/// Ключи строки, которую `sub_550B40` кладёт в ленту сообщений при состоянии с поведением.
+/// Формат `%s <текст>`, `%s` — отображаемое имя бойца (`sub_52B5B0`), текст из `str_res.txt`: «%s в
+/// шоке» / «%s в панике» / «%s в ярости». Для `normal` строки НЕТ. Экран паники этот путь не
+/// открывает (в поставке КДР `PanicScreen.txt` нет; владелец: «просто в игровом логе справа внизу
+/// пишется»).
 pub const LOG_KEY_SHOCK: &str = "aiu_shock_panic";
 pub const LOG_KEY_PANIC: &str = "aiu_usual_panic";
 pub const LOG_KEY_BERSERK: &str = "aiu_berserk_panic";
 
-/// The largest cumulative total a row may reach: `1.0` plus one ulp, the original's own tolerance.
+/// Наибольшая кумулятивная сумма строки: `1.0` плюс один ulp — допуск самого оригинала.
 pub const CUMULATIVE_CEILING: f32 = f32::from_bits(0x3F80_0001);
 
-/// Is this cumulative total past what the original tolerates?
-///
-/// Split out of [`PanicTable::parse`] so the single-ulp tolerance can be tested at exactly the
-/// values that surround it -- percentages read from text cannot be made to land there.
+/// Превышает ли кумулятивная сумма допуск оригинала?
+/// Вынесено из [`PanicTable::parse`], чтобы допуск в один ulp проверялся на значениях вокруг него —
+/// проценты из текста так не попадут.
 #[must_use]
 pub fn overshoots(total: f32) -> bool {
     total > CUMULATIVE_CEILING
 }
 
-/// One row: a morale threshold and the cumulative bounds it selects between.
+/// Одна строка: порог морали и кумулятивные границы, между которыми она выбирает.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PanicRow {
     pub morale_threshold: i32,
-    /// Cumulative, ascending, ending at `1.0` on every shipped row.
+    /// Кумулятивные, по возрастанию, на каждой шипнутой строке кончаются `1.0`.
     pub bounds: [f32; 4],
 }
 
 impl PanicRow {
-    /// Which state a given roll selects. Split out so every bound can be tested at an exact value.
+    /// Какое состояние выбирает бросок. Вынесено, чтобы каждую границу проверять точным значением.
     #[must_use]
     pub fn state_of_roll(&self, roll: f32) -> PanicState {
         for (i, &bound) in self.bounds.iter().enumerate() {
@@ -269,19 +248,17 @@ impl PanicTable {
     /// The four state columns, in the order the file writes them.
     const COLUMNS: [&'static str; 4] = ["normal", "shock", "panic", "berserk"];
 
-    /// Parse `panic.txt` out of raw file bytes. Errors on a row whose percentages overshoot
-    /// [`CUMULATIVE_CEILING`] -- see the module doc.
-    ///
-    /// Goes through this crate's own [`Table`] reader rather than splitting lines here, so the
-    /// shipped encoding, the separator rules and the blank-record handling are the same ones every
-    /// other table in the port gets.
+    /// Разобрать `panic.txt` из сырых байт.
+    /// Ошибка на строке, чьи проценты превышают [`CUMULATIVE_CEILING`] (модульный док). Идёт через
+    /// [`Table`] крейта, а не делит строки здесь, поэтому кодировка, разделители и пустые записи —
+    /// те же, что у любой другой таблицы порта.
     pub fn parse(bytes: &[u8]) -> Result<Self, PanicError> {
         let table = Table::parse("panic.txt", bytes)?;
         let mut rows = Vec::with_capacity(table.len());
         for row in table.rows() {
             let morale_threshold = row.i32("morale")?;
-            // Cumulative, left to right, in `f32` -- the original sums the scaled percentages the
-            // same way rather than re-deriving each bound from the raw column.
+            // Кумулятивно, слева направо, в `f32`: оригинал так же суммирует масштабированные
+            // проценты, а не выводит каждую границу из сырой колонки.
             let mut cumulative = 0.0_f32;
             let mut bounds = [0.0_f32; 4];
             for (bound, column) in bounds.iter_mut().zip(Self::COLUMNS) {
@@ -328,13 +305,12 @@ impl PanicTable {
 pub struct PanicSelector {
     state: PanicState,
     endurance: u32,
-    /// ≙ байт `+36` тела, единственный писатель которого — `sub_59C6C0` (узел
-    /// тревожного гражданского шокирует сам себя), а читатель — ПЕРВАЯ ветка `sub_5834E0`
-    /// («флаг отвечает шоком без броска»). Порт хранит флаг здесь и читает его однократно:
-    /// взяв, [`Self::take_forced_shock`] сбрасывает. У оригинала сброс флага не разведан, а
-    /// вечный флаг держал бы шок бесконечно и противоречил бы перебросам шока каждый ход
-    /// («`normal`/`shock`/`berserk` перекатываются броском» — асимметрия `endurance` только у
-    /// `panic`); однократное чтение — названное решение порта.
+    /// ≙ байт `+36` тела, единственный писатель — `sub_59C6C0` (узел тревожного гражданского
+    /// шокирует сам себя), читатель — ПЕРВАЯ ветка `sub_5834E0` («флаг отвечает шоком без броска»).
+    /// Порт хранит флаг здесь и читает однократно: [`Self::take_forced_shock`] после взятия
+    /// сбрасывает. ОТСТУПЛЕНИЕ: у оригинала сброс не разведан, а вечный флаг держал бы шок
+    /// бесконечно и противоречил бы перебросам шока каждый ход (`normal`/`shock`/`berserk`
+    /// перекатываются, выдержка только у `panic`); однократное чтение — названное решение порта.
     forced_shock: bool,
 }
 
@@ -354,12 +330,12 @@ impl PanicSelector {
         Self::default()
     }
 
-    /// Поставить флаг `+36` — «следующая оценка отвечает шоком без броска».
+    /// Поставить флаг `+36`: следующая оценка отвечает шоком без броска.
     pub fn force_shock(&mut self) {
         self.forced_shock = true;
     }
 
-    /// Прочитать и сбросить флаг `+36` — однократное чтение, см. поле.
+    /// Прочитать и сбросить флаг `+36` — однократное чтение (см. поле).
     pub fn take_forced_shock(&mut self) -> bool {
         std::mem::take(&mut self.forced_shock)
     }
@@ -376,9 +352,9 @@ impl PanicSelector {
         self.endurance
     }
 
-    /// One evaluation, in the original's own branch order -- see the module doc. `forced_shock`
-    /// and `forced_normal` are the two flags that short-circuit before the generator is touched;
-    /// `morale` is only read on the branch that actually rolls.
+    /// Одна оценка в порядке ветвей оригинала (модульный док).
+    /// `forced_shock` и `forced_normal` — два флага, замыкающие ветку до генератора; `morale`
+    /// читается только на ветке, которая бросает.
     pub fn evaluate(
         &mut self,
         table: &PanicTable,
@@ -387,10 +363,10 @@ impl PanicSelector {
         forced_normal: bool,
         rng: &mut Lehmer,
     ) -> PanicState {
-        // ⚠️ Both forced branches CLEAR the endurance counter, and that is this port's own
-        // reading, not a recovered one: recon establishes that they answer without rolling, but
-        // not whether they reach the step that writes the counter. The visible difference is
-        // whether a forced shock cancels a sticky panic's remaining evaluations -- here it does.
+        // ⚠️ Обе принудительные ветки СБРАСЫВАЮТ счётчик выдержки — это чтение порта, а не
+        // восстановленное: разведка установила, что они отвечают без броска, но не доходят ли до
+        // шага, пишущего счётчик. Видимое различие: отменяет ли принудительный шок остаток оценок
+        // липкой паники — здесь отменяет.
         if forced_shock {
             self.state = PanicState::Shock;
             self.endurance = 0;
@@ -664,8 +640,8 @@ mod tests {
     fn row_exceeding_cumulative_ceiling_is_error() {
         let bad = "morale\tnormal\tshock\tpanic\tberserk\r\n0\t60\t60\t0\t0\r\n";
         let result = PanicTable::parse(&encode_cp1251(bad));
-        // Named exactly: this failure is the original's own `CasusImprovisus`, not a parse slip,
-        // and reporting it as one would hide a recovered failure mode.
+        // Названо точно: этот отказ — `CasusImprovisus` оригинала, а не ошибка разбора; так назвав,
+        // мы не скрываем восстановленный режим отказа.
         match result {
             Err(PanicError::CumulativeOverflow { record, total }) => {
                 assert_eq!(record, 1);
@@ -675,8 +651,8 @@ mod tests {
         }
     }
 
-    /// The tolerance is `1.0` plus ONE ulp, and both sides of that single step are checked --
-    /// a mutation to plain `1.0`, or from `>` to `>=`, has to fail here.
+    /// Допуск — `1.0` плюс ОДИН ulp, проверены обе стороны этого шага: правка на простое `1.0` или
+    /// `>` на `>=` здесь упадёт.
     #[test]
     fn the_ceiling_is_exactly_one_ulp_above_one() {
         assert_eq!(CUMULATIVE_CEILING.to_bits(), 0x3F80_0001);
@@ -685,7 +661,7 @@ mod tests {
             1.0,
             "the tolerance is exactly one representable step above 1.0"
         );
-        // A total sitting exactly ON the tolerance is accepted; the next step up is not.
+        // Сумма ровно НА допуске принимается, следующий шаг вверх — нет.
         assert!(!overshoots(1.0), "exactly 1.0 must pass");
         assert!(
             !overshoots(CUMULATIVE_CEILING),
@@ -704,7 +680,7 @@ mod tests {
         assert!(result.is_ok(), "exactly 100% must be accepted");
     }
 
-    // A11 -- M12 (P1-14): the panic player singleton
+    // A11 -- the panic player singleton
 
     #[test]
     fn a_normal_body_gets_no_behaviour_object_at_all() {
@@ -738,8 +714,8 @@ mod tests {
 
     #[test]
     fn a_normal_body_is_released_on_the_very_next_question() {
-        // The gate this port actually runs, every peaceful turn: assign costs nothing and `busy`
-        // answers `0` on the next line.
+        // Ворота, которые порт реально гоняет в каждый мирный ход: назначение ничего не стоит, и
+        // `busy` отвечает `0` на следующей строке.
         let mut player = PanicPlayer::new();
         assert!(!player.assign(2, PanicState::Normal));
         assert!(

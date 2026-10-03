@@ -1,51 +1,41 @@
-//! Reader for the tab-separated tables under `Scripts/Logic/` (and the same format elsewhere in
-//! `Scripts/`).
-//!
-//! Every shipped table is CP1251, tab-separated, with a header record naming the columns. The
-//! rules below are not guesses: each one was measured across all 18 shipped `Scripts/Logic/*.txt`
-//! files before being written down.
-//!
-//! * **Records end at CRLF and ONLY at CRLF. A bare LF is a DATA character**, inside quotes and
-//!   outside them alike. This is the engine's own grammar, not a tolerance: `sub_405820` (the
-//!   unquoted-cell reader) accumulates bytes until it sees `9` (`\t`) or `13` (`\r`) and nothing
-//!   else, and `sub_4059F0` then demands a `10` right after that `13` (`"wrong format of txt: no
-//!   \n after \r"`) or throws `mll::utils::wrong_format`. Byte `10` is never tested for.
-//!
-//!   Until 2026-08-10 this reader ALSO ended a record at a bare LF, which was measured only over
-//!   `Scripts/Logic/` — where no bare LF exists outside quotes at all, so nothing showed. Over
-//!   `Scripts/pol/` it shredded real records: `locale.txt` came out as **1031** records instead of
-//!   **966** and `locale2.txt` as **1225** instead of **1220**. The damage is concentrated: only
-//!   **5** records of `locale.txt` and **1** of `locale2.txt` carry a bare LF OUTSIDE quotes (65
-//!   and 5 of them respectively), and they became 70 phantom records between them —
-//!   `bartolomiu_talk` alone split into five, the first of which said `"Э-э-э, "` and had lost its
-//!   `.wav`. Quoted multi-line cells (296 bare LFs in `locale2.txt`, 400 in `locale.txt`) were
-//!   already handled correctly, which is why the totals are 1031/1225 and not 1366/1516.
-//!
-//!   One deliberate divergence remains: a lone `\r` with no `\n` after it is accepted here as a
-//!   record end, where the original throws. No shipped file under `Scripts/` contains a lone `\r`
-//!   (measured across both overlays), so this only affects hand-edited data.
-//! * **A field is quoted only when the quote is its FIRST character**, and `""` inside a quoted
-//!   field is one literal quote — plain CSV escaping. 415 fields across the corpus carry quotes
-//!   (`weapons.txt` barrel/shell offsets `"0.127;0.017;0.066"`, weapon names like
-//!   `"А.Г. ""Клевер"""`); zero of them place a quote anywhere but at the field start, so a quote
-//!   mid-field is data, not syntax.
-//! * **A record whose fields are ALL blank is a section separator, not a row.** `people.txt` has
-//!   4 and `tech.txt` 2 — rows of nothing but tabs, used to group the table visually.
-//! * **A record may be SHORTER than the header** (trailing columns simply absent — `item_sets.txt`,
-//!   `str_res.txt`, `helper.txt`); missing fields read as empty. No record under `Scripts/Logic/`
-//!   is LONGER than its header, so that case is a hard error rather than a silent truncation.
-//!
-//!   ⚠️ That measurement covers `Scripts/Logic/` only, and **one shipped file outside it breaks the
-//!   rule**: `Scripts/interface/MapEpisode2.txt` names 14 columns and writes up to 27 fields, so
-//!   [`Table::parse`] rejects it (found 2026-08-10, pinned in `tests/logic_localization.rs`). The
-//!   original does not care — `sub_5CC950` resolves a column by NAME and the reader indexes the
-//!   record, so trailing fields are simply never looked at. Nothing in the port reads that file
-//!   yet; the block that starts reading `Scripts/interface/` has to decide whether to relax this.
-//!
-//! `traders.txt` is transposed — property names run down the first column and each trader is a
-//! column — so it gets [`Table::parse_transposed`]. Its property names are NOT unique
-//! (`fiery_grenade` appears twice), which is why columns are a `Vec` looked up by first match
-//! rather than a map.
+//! Читатель таблиц с табуляцией из `Scripts/Logic/` (и того же формата в остальном `Scripts/`).
+//! Каждая шипнутая таблица — CP1251, с табуляцией, с заголовочной записью имён колонок. Правила
+//! ниже — не догадки: каждое измерено по всем 18 шипнутым `Scripts/Logic/*.txt`.
+//! * **Записи кончаются на CRLF и ТОЛЬКО на CRLF. Одиночный LF — СИМВОЛ ДАННЫХ**, и в кавычках, и
+//!   вне них. Это грамматика самого движка, а не терпимость: `sub_405820` (читатель ячейки без
+//!   кавычек) копит байты, пока не встретит `9` (`\t`) или `13` (`\r`), и `sub_4059F0` после этого
+//!   требует `10` сразу за `13` (`"wrong format of txt: no \n after \r"`), иначе бросает
+//!   `mll::utils::wrong_format`. Байт `10` не проверяется нигде.
+//!   Раньше читатель ТОЖЕ кончал запись на одиночном LF, измерено лишь по `Scripts/Logic/`, где
+//!   одиночных LF вне кавычек нет, поэтому не проявлялось. На `Scripts/pol/` он крошил настоящие
+//!   записи: `locale.txt` давал **1031** записей вместо **966**, `locale2.txt` — **1225** вместо
+//!   **1220**. Урон сосредоточен: одиночный LF ВНЕ кавычек несут лишь **5** записей `locale.txt`
+//!   и **1** `locale2.txt` (65 и 5 LF), давшие 70 фантомных записей — `bartolomiu_talk`
+//!   раскололась на пять, первая гласила `"Э-э-э, "` и потеряла `.wav`. Многострочные ячейки в
+//!   кавычках (296 LF в `locale2.txt`, 400 в `locale.txt`) обрабатывались верно, поэтому итог
+//!   1031/1225, а не 1366/1516.
+//!   ОТСТУПЛЕНИЕ: одиночный `\r` без `\n` после него принимается здесь концом записи, а оригинал
+//!   бросает исключение; ни один шипнутый файл `Scripts/` одиночного `\r` не содержит (замер по
+//!   обоим оверлеям), так что касается лишь ручных правок.
+//! * **Поле в кавычках, только если кавычка — его ПЕРВЫЙ символ**, а `""` внутри — одна кавычка
+//!   (обычное экранирование CSV). 415 полей корпуса несут кавычки (смещения ствола/гильзы
+//!   `weapons.txt` `"0.127;0.017;0.066"`, имена вроде `"А.Г. ""Клевер"""`); ни одно не ставит
+//!   кавычку не в начале поля, поэтому кавычка посреди поля — данные, а не синтаксис.
+//! * **Запись из одних пустых полей — разделитель секций, а не строка.** В `people.txt` их 4, в
+//!   `tech.txt` 2 — строки из одних табуляций, группирующие таблицу визуально.
+//! * **Запись может быть КОРОЧЕ заголовка** (хвостовые колонки отсутствуют — `item_sets.txt`,
+//!   `str_res.txt`, `helper.txt`); недостающие поля читаются пустыми. ДЛИННЕЕ заголовка в
+//!   `Scripts/Logic/` нет ни одной записи, поэтому такой случай — жёсткая ошибка, а не молчаливое
+//!   усечение.
+//!   ⚠️ Замер покрывает только `Scripts/Logic/`, и **один шипнутый файл вне него правило
+//!   ломает**: `Scripts/interface/MapEpisode2.txt` называет 14 колонок и пишет до 27 полей, так
+//!   что [`Table::parse`] его отвергает (закреплено в `tests/logic_localization.rs`). Оригиналу
+//!   всё равно: `sub_5CC950` разрешает колонку по ИМЕНИ, читатель индексирует запись, и хвостовые
+//!   поля просто не просматриваются. Порт этот файл пока не читает; блок, который начнёт читать
+//!   `Scripts/interface/`, обязан решить, ослаблять ли правило.
+//! `traders.txt` транспонирован — имена свойств идут вниз по первой колонке, каждый торговец —
+//! колонка, — поэтому у него [`Table::parse_transposed`]. Имена свойств там НЕ уникальны
+//! (`fiery_grenade` дважды), потому колонки — `Vec` с поиском по первому совпадению, а не карта.
 
 use mll_core::text::decode_cp1251;
 use std::error::Error;
@@ -137,13 +127,11 @@ impl Table {
         Ok(table)
     }
 
-    /// Parse a transposed table: the first column names the properties, every other column is one
-    /// record. Used by `traders.txt`, the only shipped table written this way.
-    ///
-    /// The transposed header is the first field of every source record, and record `n` is built
-    /// from field `n` of each. Source records are read verbatim here — a blank one is a real
-    /// (empty-named) property in this layout, not a separator, and dropping it would shift every
-    /// later property.
+    /// Разобрать транспонированную таблицу: первая колонка называет свойства, каждая другая — одна запись.
+    /// Используется `traders.txt`, единственной так записанной шипнутой таблицей.
+    /// Заголовок транспонированной — первое поле каждой исходной записи, а запись `n` строится из
+    /// поля `n` каждой. Исходные записи читаются дословно: пустая здесь — настоящее свойство с
+    /// пустым именем, а не разделитель, и её удаление сдвинуло бы все последующие свойства.
     pub fn parse_transposed(name: &str, bytes: &[u8]) -> Result<Self, TableError> {
         let source = split_records(name, bytes)?;
         if source.is_empty() {
@@ -292,16 +280,14 @@ impl<'a> Row<'a> {
     }
 }
 
-/// Split CP1251 bytes into records of raw fields — the engine's whole TSV grammar.
-///
-/// ≙ `sub_406E40` (0x406E40, the record loop) over `sub_4059F0` (0x4059F0, one cell), which
-/// dispatches to `sub_4055D0` (0x4055D0, quoted) or `sub_405820` (0x405820, unquoted). Public
-/// because two shipped files have NO header record and so cannot go through [`Table::parse`]:
-/// `Scripts/interface/Tips.txt` (one tip per record) and `Scripts/credits.txt` (the whole credit
-/// roll as a single quoted cell).
+/// Разбить байты CP1251 на записи сырых полей — вся грамматика TSV движка. ≙ `sub_406E40`
+/// (0x406E40, цикл записей) над `sub_4059F0` (0x4059F0, одна ячейка), направляющей в `sub_4055D0`
+/// (0x4055D0, в кавычках) или `sub_405820` (0x405820, без кавычек). Публично, потому что два
+/// шипнутых файла БЕЗ заголовка не могут идти через [`Table::parse`]: `Scripts/interface/Tips.txt`
+/// (по подсказке на запись) и `Scripts/credits.txt` (все титры одной ячейкой в кавычках).
 ///
 /// # Errors
-/// [`TableErrorKind::UnterminatedQuote`] when a quoted cell never closes.
+/// [`TableErrorKind::UnterminatedQuote`] — ячейка в кавычках не закрылась.
 pub fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, TableError> {
     let text = decode_cp1251(bytes);
     let mut records: Vec<Vec<String>> = Vec::new();
@@ -352,8 +338,8 @@ pub fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, Table
             kind: TableErrorKind::UnterminatedQuote,
         });
     }
-    // A final record without a trailing newline still counts; a trailing newline does not invent
-    // an empty one.
+    // Последняя запись без завершающего перевода строки считается; завершающий перевод строки
+    // пустую не порождает.
     if !field.is_empty() || !fields.is_empty() {
         fields.push(field);
         records.push(fields);
@@ -361,11 +347,9 @@ pub fn split_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, Table
     Ok(records)
 }
 
-/// Inverse of the decoder, for tests that want to feed Cyrillic through the real byte path.
-///
-/// Shared by every `Scripts/` reader's own tests: a table fixture typed as Rust source is UTF-8,
-/// and the readers take CP1251 bytes, so a test that skipped this would be testing a path the game
-/// never walks.
+/// Обратное декодеру — для тестов, подающих кириллицу по настоящему байтовому пути.
+/// Общий для тестов всех читателей `Scripts/`: фикстура-таблица в Rust — UTF-8, а читатели берут
+/// байты CP1251, и тест без этого проверял бы путь, которым игра не ходит.
 #[cfg(test)]
 pub(crate) fn encode_cp1251(text: &str) -> Vec<u8> {
     text.chars()
@@ -404,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_bare_lf_inside_a_quoted_field_stays_in_the_value() {
-        // helper.txt writes multi-line tips this way: CRLF ends the record, the inner LF does not.
+        // `helper.txt` пишет многострочные подсказки так: CRLF кончает запись, внутренний LF — нет.
         let table = table("sys_name\tmessage\r\nnew_hero\t\"first\nsecond\"\r\n");
         assert_eq!(table.len(), 1);
         assert_eq!(
@@ -415,9 +399,9 @@ mod tests {
 
     #[test]
     fn a_bare_lf_outside_quotes_is_data_and_does_not_end_the_record() {
-        // `sub_405820` accumulates until 9 or 13; byte 10 is never tested for. This is the shape
-        // of `locale.txt`'s `bartolomiu_talk`, which used to shred into five phantom records and
-        // lose its `.wav`.
+        // `sub_405820` копит до 9 или 13; байт 10 не проверяется нигде. Такова форма
+        // `bartolomiu_talk` из `locale.txt`, которая раньше крошилась на пять фантомных записей и
+        // теряла `.wav`.
         let table = table("sys_id\ttext\tsound\r\ntalk\tЭ-э-э, \nвот\tq/rm_04.wav\r\n");
         assert_eq!(table.len(), 1);
         let row = table.row(0).expect("row");
@@ -442,7 +426,7 @@ mod tests {
 
     #[test]
     fn an_all_blank_record_is_a_separator_and_not_a_row() {
-        // people.txt/tech.txt group their rows with records of nothing but tabs.
+        // `people.txt`/`tech.txt` группируют строки записями из одних табуляций.
         let table = table("a\tb\r\n1\t2\r\n\t\r\n3\t4\r\n");
         assert_eq!(table.len(), 2);
         assert_eq!(table.row(1).expect("row").get("a"), Some("3"));
@@ -450,7 +434,7 @@ mod tests {
 
     #[test]
     fn a_short_record_pads_with_empty_fields() {
-        // item_sets.txt/str_res.txt drop trailing columns entirely.
+        // `item_sets.txt`/`str_res.txt` вовсе опускают хвостовые колонки.
         let table = table("sys_name\tcontent\tcaliber\tdescription\r\nset_body\tarmor(x)\r\n");
         let row = table.row(0).expect("row");
         assert_eq!(row.get("caliber"), Some(""));
@@ -519,7 +503,7 @@ mod tests {
 
     #[test]
     fn transposed_tables_read_the_first_column_as_property_names() {
-        // traders.txt shape: property names down the first column, one column per trader.
+        // Форма `traders.txt`: имена свойств вниз по первой колонке, по колонке на торговца.
         let table = Table::parse_transposed(
             "traders.txt",
             &encode_cp1251("sys_name\tdoshi\tsamlee\r\nname\tДоши\tСам Ли\r\namc4\t1\t0\r\n"),
@@ -539,7 +523,7 @@ mod tests {
 
     #[test]
     fn transposed_tables_keep_duplicate_property_names_addressable_by_index() {
-        // `fiery_grenade` really is listed twice in the shipped traders.txt.
+        // `fiery_grenade` в шипнутом `traders.txt` действительно записана дважды.
         let table = Table::parse_transposed(
             "traders.txt",
             &encode_cp1251("sys_name\tdoshi\r\nfiery_grenade\t1\r\nfiery_grenade\t2\r\n"),
@@ -556,8 +540,8 @@ mod tests {
 
     #[test]
     fn transposed_tables_keep_a_blank_property_row_as_a_column() {
-        // traders.txt's `properties` row has no values; dropping it would shift every later
-        // property name onto the wrong data.
+        // Строка `properties` в `traders.txt` значений не несёт; её удаление сдвинуло бы все
+        // последующие имена свойств на чужие данные.
         let table = Table::parse_transposed(
             "traders.txt",
             &encode_cp1251("sys_name\tdoshi\r\nproperties\t\r\nname\tДоши\r\n"),

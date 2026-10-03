@@ -1,59 +1,52 @@
-//! `PoL::QuestReporterDetails::QuestReport` — the reward report a quest hook opens, and the
-//! one line it prints into the message pane when it closes.
+//! `PoL::QuestReporterDetails::QuestReport` — отчёт о награде, который открывает хук квеста, и одна
+//! строка в панель
+//! сообщений при его закрытии.
 //!
-//! Spec:
-//! `docs/superpowers/specs/2026-09-05-kdr91-quest-reward-feed.md`.
+//! # Механизм оригинала [ДИЗ]
 //!
-//! # The original mechanism, in four [ДИЗ] facts
+//! * Отчёт — запись в куче `{+0 id, +4 опыт, +8 деньги, +12 снаряжение}`; создаёт `sub_624540`
+//!   (`*v0 = ++dword_7115C0; v0[1] = 0; v0[2] = 0; v0[3] = 0`), кладёт в ГЛОБАЛЬНЫЙ список
+//!   `dword_7115C4` (переживает смену уровня).
+//! * `PoL::QuestReportAct`: start (слот 5, `0x61C8E0`) открывает отчёт, tick (слот 6, `0x61C900`)
+//!   снимает его (`sub_624460`)
+//!   в кадр, когда обёрнутый акт закончился; снятие роняет ссылку, dispose `sp_counted_base_impl`
+//!   (слот 1 @ `0x69A020` = `0x624440`) печатает.
+//! * Пока отчёт открыт, награды суммируются в ПОСЛЕДНЮЮ запись; при ПУСТОМ списке молча игнорируются:
+//!   `GiveExpAct::Do` `0x630B40` → `sub_6244B0` (`last->+4 += N`, сырое число из скрипта),
+//!   `GiveMoneyAct::Do` `0x631A90` →
+//!   `sub_624520` (`last->+8 += n`), каждый `ThingsGiver` слот `0x632A50`… → `sub_624500` (`++last->+12`).
+//! * Печать `0x624080` говорит ТОЛЬКО если хоть одно поле не ноль.
 //!
-//! * The report is a heap record `{+0 id, +4 experience, +8 money, +12 equipment}` allocated by
-//!   `sub_624540` (`*v0 = ++dword_7115C0; v0[1] = 0; v0[2] = 0; v0[3] = 0`) and appended to the
-//!   GLOBAL list `dword_7115C4`, which survives level changes.
-//! * `PoL::QuestReportAct`'s start (slot 5, `0x61C8E0`) opens one; its tick (slot 6, `0x61C900`)
-//!   removes it (`sub_624460`) the frame the wrapped act finishes; removing drops the list node's
-//!   reference and the `sp_counted_base_impl` vtable's dispose (slot 1 @ `0x69A020` = `0x624440`)
-//!   prints the record.
-//! * While the report is open, the reward acts sum into the LAST list entry, and an EMPTY list
-//!   silently ignores them: `GiveExpAct::Do` `0x630B40` → `sub_6244B0` (`last->+4 += N`, the raw
-//!   script integer), `GiveMoneyAct::Do` `0x631A90` → `sub_624520` (`last->+8 += n`), each
-//!   `ThingsGiver` slot `0x632A50`… → `sub_624500` (`++last->+12`).
-//! * The printer `0x624080` speaks ONLY when at least one field is nonzero — a hook that paid
-//!   nothing stays silent.
-//!
-//! The port keeps the list in [`super::sched::ActQueue`] (its own stand-in for the global) and
-//! hands it to the acts through [`super::act::ActCtx`]; `ReportAct` is the open/close side and
-//! [`super::act_world`] the accumulate side.
+//! Порт хранит список в [`super::sched::ActQueue`] и отдаёт актам через [`super::act::ActCtx`];
+//! `ReportAct` открывает/закрывает,
+//! [`super::act_world`] накапливает.
 
 use crate::logic::str_res::format1;
 
-/// One open reward report. ≙ `PoL::QuestReporterDetails::QuestReport` fields `+4/+8/+12`
-/// (the `+0` id exists only because the original removes by id out of a shared list; the port
-/// pops a stack, so it has nothing to name).
+/// Один открытый отчёт ≙ поля `+4/+8/+12` (`+0` id нужен оригиналу для удаления из общего списка,
+/// порту — нет).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct QuestReport {
-    /// `+4` — the sum of every `exp(N)`'s RAW `N` under this report, sign included.
-    /// ≙ `sub_6244B0`.
+    /// `+4` — сумма СЫРЫХ `N` всех `exp(N)` под отчётом, со знаком (≙ `sub_6244B0`).
     pub experience: i32,
-    /// `+8` — the sum of every `money(N)`'s `N`. ≙ `sub_624520`.
+    /// `+8` — сумма `N` всех `money(N)` (≙ `sub_624520`).
     pub money: i32,
-    /// `+12` — how many reward acts handed things out; +1 per executed `give`-side slot.
-    /// ≙ `sub_624500`. The printed word carries no number.
+    /// `+12` — сколько раз сработал слот выдачи (`sub_624500`); в тексте числа нет.
     pub equipment: i32,
 }
 
 impl QuestReport {
-    /// Would `sub_624080` print anything? Its own gate: the whole ostringstream sits inside
-    /// `if (exp != 0 || money != 0 || equip != 0)`.
+    /// Печатал бы `sub_624080` что-нибудь: его условие `if (exp != 0 || money != 0 || equip != 0)`.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.experience == 0 && self.money == 0 && self.equipment == 0
     }
 }
 
-/// The one line `sub_624080` composes, key by key.
+/// Строка, которую собирает `sub_624080`, по ключам.
 ///
-/// `[ДИЗ 0x624080]`, order read straight off the body — money, then experience, then
-/// equipment, with a comma before every part but the first and a space before every part:
+/// `[ДИЗ 0x624080]` порядок: деньги, опыт, снаряжение; запятая перед каждой частью, кроме первой,
+/// пробел перед каждой:
 ///
 /// ```text
 /// out = str_res["gqs_got_bonus"];
@@ -62,10 +55,10 @@ impl QuestReport {
 /// if (equip != 0)  { if (money != 0 || exp != 0) out += ','; out += ' ' + str_res["gqs_got_equipment"]; }
 /// ```
 ///
-/// `resolve` is the `str_res` lookup (`sub_5230E0`): a key the table does not have comes back
-/// as the EMPTY string, and the line keeps its commas and spaces around the hole — that is
-/// what the original prints too. `fmt` fills the one `%i` of the shipped templates
-/// ([`format1`]); negative sums print with their sign (`exp(-500)` → «-500 опыта»).
+/// `resolve` — поиск в `str_res` (`sub_5230E0`): отсутствующий ключ даёт ПУСТУЮ строку, запятые и
+/// пробелы вокруг дыры остаются
+/// (как у оригинала). `fmt` подставляет единственный `%i` ([`format1`]); отрицательные суммы со
+/// знаком (`exp(-500)` → «-500 опыта»).
 #[must_use]
 pub fn compose_quest_reward_line(
     report: &QuestReport,
@@ -103,7 +96,7 @@ pub fn compose_quest_reward_line(
 mod tests {
     use super::*;
 
-    /// The shipped `str_res.txt` texts (`[ДАН]`, cp1251) — what the original prints.
+    /// Тексты `str_res.txt` из данных (`[ДАН]`, cp1251).
     fn resolve(key: &str) -> String {
         match key {
             "gqs_got_bonus" => "Команда получила:".to_owned(),
@@ -114,7 +107,7 @@ mod tests {
         }
     }
 
-    /// `samlee___0`'s hand-in pays `exp(100)` and three `give`s — the owner's scenario line.
+    /// `samlee___0`: сдача платит `exp(100)` и три `give`.
     #[test]
     fn the_shipped_hand_in_composes_the_shipped_line() {
         let report = QuestReport {
@@ -128,7 +121,7 @@ mod tests {
         );
     }
 
-    /// All three parts, in the body's own order: money, experience, equipment.
+    /// Порядок частей: деньги, опыт, снаряжение.
     #[test]
     fn three_parts_come_out_in_the_disasm_order_with_commas() {
         let report = QuestReport {
@@ -142,7 +135,7 @@ mod tests {
         );
     }
 
-    /// A negative sum prints with its sign — `exp(-500)` of `_bartolomiu.act`'s `on failure`.
+    /// Отрицательная сумма со знаком: `exp(-500)` из `on failure` в `_bartolomiu.act`.
     #[test]
     fn a_penalty_prints_its_sign() {
         let report = QuestReport {
@@ -156,8 +149,7 @@ mod tests {
         );
     }
 
-    /// A key the table lacks comes back empty, and the punctuation AROUND it stays —
-    /// `sub_5230E0`'s own miss is the empty string.
+    /// Отсутствующий ключ даёт пустую строку, пунктуация вокруг остаётся (`sub_5230E0`).
     #[test]
     fn a_missing_key_leaves_a_hole_with_its_punctuation() {
         let report = QuestReport {
@@ -178,7 +170,7 @@ mod tests {
         );
     }
 
-    /// Zero experience is a hole in an otherwise-paid line: only `!= 0` parts print.
+    /// Нулевой опыт — дыра в оплаченной строке: печатаются только части `!= 0`.
     #[test]
     fn a_zero_part_is_skipped_between_paid_parts() {
         let report = QuestReport {

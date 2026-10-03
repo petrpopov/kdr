@@ -2,59 +2,51 @@
 
 use super::*;
 
-/// One verb of the language: a stub that logs its call, plus the real timing of the three verbs
-/// whose duration the campaign's pacing depends on.
+/// Один глагол языка: заглушка с журналом вызова плюс настоящий тайминг трёх глаголов, от которых
+/// зависит темп кампании.
 #[derive(Debug)]
 pub struct LeafAct {
     pub(super) verb: ActVerbKind,
     pub(super) text: String,
-    /// Kept verbatim so the event this act logs can carry them; see [`ActEvent::args`].
     pub(super) args: Vec<Arg>,
     pub(super) timing: Timing,
     pub(super) game_ending: bool,
     pub(super) started: bool,
     pub(super) done: bool,
     pub(super) logged: bool,
-    /// Task C3: the per-act fields the two multi-takt campaign verbs keep — `WinGameAct+12` and
-    /// `MovieAct+34`. See [`super::act_campaign`].
+    /// Поля двух многотактных глаголов кампании: `WinGameAct+12` и `MovieAct+34` (см.
+    /// [`super::act_campaign`]).
     pub(super) campaign: CampaignState,
 }
 
 impl LeafAct {
-    /// Build the act for one parsed verb call.
     #[must_use]
     pub fn new(call: &ActVerb) -> Self {
         let timing = match call.kind {
-            // ⚠️ `wait` is the one verb whose number may be written as a float (`wait(0.5)` is
-            // legal grammar, unused in shipped data), and the original stores it as `f32`. Keeping
-            // it as `f64` here would drift against the original by whatever the `f32` rounding
-            // costs, and only in scenes long enough to notice.
+            // `wait` — единственный глагол с дробным числом (`wait(0.5)` законно, в данных не
+            // встречается); оригинал хранит `f32`, `f64` дал бы расхождение.
             ActVerbKind::Wait => Timing::Wait {
                 #[allow(clippy::cast_possible_truncation)]
                 remaining: call.args.first().and_then(Arg::as_number).unwrap_or(0.0) as f32,
             },
             ActVerbKind::CamFocus => Timing::CamFocus { started_at: 0.0 },
-            // `PoL::CamFollowAct`'s constructor leaves `+24` (the entity) null; so does this.
+            // Конструктор `PoL::CamFollowAct` оставляет `+24` (сущность) пустым — и здесь так же.
             ActVerbKind::CamFollow => Timing::CamFollow { attached: false },
-            // C2: `PoL::DoorAct`'s constructor `sub_62FF20` leaves `+24` (the remainder) at 0 and
-            // `start` fills it in — so does this.
+            // Конструктор `PoL::DoorAct` `sub_62FF20` оставляет `+24` (остаток) нулём, его заполняет `start`.
             ActVerbKind::Open | ActVerbKind::Close => Timing::Door { remaining: 0.0 },
-            // D1: `PoL::MovePersonAct`'s constructor leaves `+64` (the activity) null and `start`
-            // fills it in -- so does this.
+            // Конструктор `PoL::MovePersonAct` оставляет `+64` (активность) пустым, `start` заполняет.
             verb if crate::logic::pol::act_move::is_move_verb(verb) => {
                 Timing::Move { started: None }
             }
-            // E1: `PoL::SayAct`'s constructor stores only the two strings; the window it opens
-            // does not exist until `update` runs -- so does this.
+            // Конструктор `PoL::SayAct` хранит только две строки; окно появляется в `update`.
             ActVerbKind::Say => Timing::Say {
                 state: crate::logic::pol::act_say::SayState::NotShown,
             },
-            // Конструктор `630D40` ничего не создаёт — вся работа в
-            // `start`/`update`, как у MovePersonAct.
+            // Конструктор `630D40` ничего не создаёт — вся работа в `start`/`update`.
             ActVerbKind::Shoot | ActVerbKind::Kill | ActVerbKind::Die => Timing::ShootDie {
                 state: crate::logic::pol::act_shoot::ShootDieState::AwaitingShot,
             },
-            // V1b. ТОЛЬКО без `force_`: `force_add_hero` берёт молча, это и есть смысл приставки.
+            // ТОЛЬКО без `force_`: `force_add_hero` берёт молча — в этом смысл приставки.
             ActVerbKind::AddHero => Timing::Recruit {
                 state: crate::logic::pol::act_entity::RecruitState::NotAsked,
             },
@@ -73,7 +65,6 @@ impl LeafAct {
         }
     }
 
-    /// The call as the log will spell it.
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
@@ -84,10 +75,10 @@ impl Act for LeafAct {
     fn start(&mut self, ctx: &mut ActCtx<'_>) {
         self.started = true;
         match &mut self.timing {
-            // D2: `CameraFocusAct::start` 0x633E20 resolves the target, stamps the clock and asks
-            // the camera to fly -- OR, when all three lookups miss, stamps the clock half a second
-            // in the PAST so the act is over on its first `update` (`0x633F02`). See
-            // [`super::act_cam::focus_start`].
+            // `CameraFocusAct::start` 0x633E20: находит цель, ставит часы, просит камеру лететь;
+            // если все три поиска промахнулись —
+            // ставит часы на полсекунды в ПРОШЛОЕ, и акт кончается на первом `update` (`0x633F02`),
+            // см. [`super::act_cam::focus_start`].
             Timing::CamFocus { started_at } => {
                 let found = crate::logic::pol::act_cam::focus_start(&self.args, ctx);
                 *started_at = if found {
@@ -96,24 +87,23 @@ impl Act for LeafAct {
                     ctx.time - CAMFOCUS_SECONDS
                 };
             }
-            // D2: `CamFollowAct::start` 0x631E70 finds the body ONCE and remembers whether it
-            // was there; the aiming itself happens in every `update` below.
+            // `CamFollowAct::start` 0x631E70 ищет тело ОДИН раз и помнит, нашёл ли; наведение — в
+            // каждом `update`.
             Timing::CamFollow { attached } => {
                 *attached = crate::logic::pol::act_cam::follow_start(&self.args, ctx);
             }
-            // C2: `PoL::DoorAct::start` 0x62FFA0 moves the door and takes its duration back.
+            // `PoL::DoorAct::start` 0x62FFA0: двигает дверь и забирает её длительность.
             Timing::Door { .. } => {
                 let seconds = crate::logic::pol::act_entity::door_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Door { remaining: seconds };
             }
-            // D1: `PoL::MovePersonAct::start` 0x633810 finds the body, resolves the target,
-            // builds the path and creates the move activity -- or gives up, silently.
+            // `PoL::MovePersonAct::start` 0x633810: находит тело, разрешает цель, строит путь,
+            // создаёт активность — или молча сдаётся.
             Timing::Move { .. } => {
                 let started = crate::logic::pol::act_move::move_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Move { started };
             }
-            // E1: `PoL::SayAct` overrides no `start` at all -- slot 5 is the base's, and every
-            // thing it does lives in slot 6. So does this.
+            // `PoL::SayAct` не переопределяет `start` (слот 5 базовый), вся работа в слоте 6.
             Timing::Instant | Timing::Wait { .. } | Timing::Say { .. } | Timing::Recruit { .. } => {
             }
             // `630F10`: создать выстрел (или сразу перейти к смерти у die).
@@ -128,21 +118,20 @@ impl Act for LeafAct {
         if !self.logged {
             self.logged = true;
             ctx.record_call(self.verb, self.text.clone(), self.args.clone());
-            // C1 and C2: the instant verbs that touch the level do it HERE, in the frame the
-            // original's instant acts run their body and set `done = 1`. `open`/`close` are absent
-            // by design — their work happened in `start` above.
+            // Мгновенные глаголы, трогающие уровень, делают это ЗДЕСЬ, в кадр, где оригинал
+            // выполняет тело и ставит `done = 1`;
+            // `open`/`close` отсутствуют — их работа в `start`.
             crate::logic::pol::act_world::perform(self.verb, &self.args, ctx);
             crate::logic::pol::act_entity::perform(self.verb, &self.args, ctx);
         }
-        // Task C3. `ready` is false only while a multi-takt campaign verb is still running
-        // (`wingame`'s first takt, `movie(X, level)`'s first takt); every other verb answers true
-        // and this line changes nothing about the timings above.
+        // `ready` ложно только пока многотактный глагол кампании (первый такт `wingame`/`movie(X,
+        // level)`) ещё идёт.
         let ready = act_campaign::perform(self.verb, &self.args, &mut self.campaign, ctx);
         match &mut self.timing {
             Timing::Instant => self.done = ready,
             Timing::Wait { remaining } => {
-                // `[ДИЗ]` 0x62FEF0: `subss` then `comiss xmm0(0.0), remaining; jb skip`, i.e. keep
-                // waiting while `0.0 < remaining`. Spelled `<= 0.0` the NaN case matches too.
+                // `[ДИЗ]` 0x62FEF0: `subss`, затем `comiss xmm0(0.0), remaining; jb skip` — ждём,
+                // пока `0.0 < remaining`; `<= 0.0` ловит и NaN.
                 *remaining -= dt;
                 if *remaining <= 0.0 {
                     self.done = true;
@@ -153,35 +142,34 @@ impl Act for LeafAct {
                     self.done = true;
                 }
             }
-            // D2: `CamFollowAct::update` 0x631EA0 re-aims EVERY frame and never sets `done` --
-            // the slot has no completion test in it at all.
+            // `CamFollowAct::update` 0x631EA0 наводит КАЖДЫЙ кадр и `done` не ставит — проверки
+            // завершения в слоте нет.
             Timing::CamFollow { attached } => {
                 crate::logic::pol::act_cam::follow_update(&self.args, *attached, ctx);
             }
-            // C2: `PoL::DoorAct::update` 0x630040 is `wait`'s countdown over the remainder `start`
-            // took off the door.
+            // `PoL::DoorAct::update` 0x630040 — обратный отсчёт `wait` по остатку, взятому `start`.
             Timing::Door { remaining } => {
                 *remaining -= dt;
                 if *remaining <= 0.0 {
                     self.done = true;
                 }
             }
-            // D1: `PoL::MovePersonAct::update` 0x633AB0 -- ask the activity whether it is still
-            // running, and on the frame it is not, put the saved movement parameters back and
-            // finish. `dt` takes no part: a walk is measured by the walk, not by the clock.
+            // `PoL::MovePersonAct::update` 0x633AB0: спросить активность, кончилась ли; в кадр
+            // окончания вернуть сохранённые параметры
+            // движения и завершиться. `dt` не участвует: ходьбу меряет ходьба.
             Timing::Move { started } => {
                 let started = *started;
                 self.done = crate::logic::pol::act_move::move_update(started, ctx);
             }
-            // E1: показать окно и держать очередь, пока игрок его не закроет. Единственный
-            // `match`-рукав, который может НЕ завершиться в первом же `update` и при этом не
-            // тратить `dt`: время показа копится в планировщике для следующего акта.
+            // Показать окно и держать очередь, пока игрок не закроет. Единственная ветвь, что может
+            // не завершиться в первом `update`
+            // и не тратить `dt`: время показа копится в планировщике для следующего акта.
             Timing::Say { state } => {
                 let mut state_now = *state;
                 self.done = crate::logic::pol::act_say::update(&self.args, &mut state_now, ctx);
                 self.timing = Timing::Say { state: state_now };
             }
-            // V1b: тот же приём, что у реплики — спросить, держать очередь, вступить по ответу.
+            // Тот же приём, что у реплики: спросить, держать очередь, вступить по ответу.
             Timing::Recruit { state } => {
                 let mut state_now = *state;
                 self.done =
@@ -227,9 +215,9 @@ impl Act for LeafAct {
     }
 }
 
-/// A reference to an act nobody declared. The original resolves names in a pass of its own and
-/// leaves nothing behind when the pass finds nothing; the port keeps an act, so the miss shows up
-/// in the log instead of vanishing.
+/// Ссылка на необъявленный акт.
+/// Оригинал разрешает имена отдельным проходом и при промахе ничего не оставляет;
+/// порт хранит акт, чтобы промах попал в журнал.
 #[derive(Debug)]
 pub struct UnresolvedRefAct {
     pub(super) name: String,
@@ -238,7 +226,6 @@ pub struct UnresolvedRefAct {
 }
 
 impl UnresolvedRefAct {
-    /// The name that did not resolve.
     #[must_use]
     pub fn missing(&self) -> &str {
         &self.name

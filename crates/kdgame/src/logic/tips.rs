@@ -1,21 +1,11 @@
-//! `Scripts/interface/Tips.txt` — the hints the "tip of the day" box shows.
+//! `Scripts/interface/Tips.txt` — подсказки окна «совет дня».
 //!
-//! The odd one out among the `Scripts/` text files: it has **no header record**. One record is one
-//! whole tip, in one field, and there is not a single tab in the file. The image addresses it by
-//! the literal `Scripts/Interface/Tips.txt` — with that exact mixed case, which is why a
-//! lower-case grep for it never found anything.
+//! Единственный файл `Scripts/` без строки заголовка: одна запись = один совет в одном поле, табуляций нет.
+//! Образ обращается к нему как `Scripts/Interface/Tips.txt` (именно в такой записи регистра).
 //!
-//! Shipped shape, measured: 22 records, 22 tips, 0 blank, 2603 Cyrillic characters, no quotes and
-//! no placeholders. The stock game (`PowerOfLawMissions`) ships 12 tips with a **zero** overlap —
-//! KDR rewrote them.
-//!
-//! ⚠️ Not to be confused with two neighbours:
-//! * `Scripts/interface/TipOfTheDay.txt` is the SCREEN (2 widgets, window `55,78,417,366`, a `text`
-//!   widget named `tip` whose `text_text` is the placeholder `tip of the day`). Which tip goes into
-//!   it is decided by `OptionsScreen::TipOfTheDay` slot 17 (`sub_480E70`, 775 bytes), which has not
-//!   been read — so this module deliberately offers no "tip of the day" selector.
-//! * `crates/startup/src/tips.rs` reads `locale/tips.txt` out of the `StartUp.exe` launcher's own
-//!   resources. Different file, different format, different binary.
+//! Не путать: `Scripts/interface/TipOfTheDay.txt` — это ЭКРАН; какой совет в нём показать, решает слот 17
+//! `OptionsScreen::TipOfTheDay` (`sub_480E70`, не прочитан), поэтому селектора «совета дня» здесь нет.
+//! `crates/startup/src/tips.rs` читает другой файл (`locale/tips.txt` из ресурсов `StartUp.exe`).
 
 use super::table::{split_records, TableError};
 use super::tables::LogicError;
@@ -31,14 +21,13 @@ pub struct Tips {
 }
 
 impl Tips {
-    /// Read the headerless file: every non-blank record is one tip.
+    /// Читает файл без заголовка: каждая непустая запись — один совет.
     ///
-    /// The cell rules still apply (`""` inside a quoted cell is one literal quote) because the
-    /// engine has exactly one TSV grammar — see [`split_records`] — even though no shipped tip
-    /// uses a quote.
+    /// Правила ячеек те же (`""` в кавычках — одна кавычка): грамматика TSV у движка одна, см.
+    /// [`split_records`].
     ///
     /// # Errors
-    /// Whatever [`split_records`] rejects.
+    /// То, что отвергает [`split_records`].
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Tips, TableError> {
         let tips = split_records(name, bytes)?
             .into_iter()
@@ -105,7 +94,7 @@ mod tests {
 
     #[test]
     fn there_is_no_header_record_to_skip() {
-        // The first line is a TIP, not a column name. Skipping it would silently drop one.
+        // Первая строка — СОВЕТ, а не имя столбца; пропуск молча потерял бы один.
         let tips = Tips::parse("Tips.txt", &encode_cp1251("Первый совет\r\n")).expect("parse");
         assert_eq!(tips.all(), ["Первый совет"]);
     }

@@ -1,68 +1,38 @@
-//! screen-to-world picking: what the tactical cursor's single ray actually hits.
+//! Выбор под курсором: во что попадает единственный луч тактического курсора.
+//! `sub_570DA0` каждый кадр перестраивает `CursorDeviceImp` и, если курсор не над интерфейсом,
+//! разворачивает мышь в луч мира (`sub_494840`,
+//! [`super::super::level::camera::Camera::cursor_ray`]) и трассирует его тем же `ShotTracer`, что и
+//! линию огня (`sub_4993C0`/`sub_5208F0`), но с маской `103 = 0x67`.
+//! Исходов пять; порт воспроизводит: ТЕЛО (kind 3, гекс не считается), СТАТИЧЕСКУЮ ГЕОМЕТРИЮ (kind
+//! 2, гекс по `(x, y)` точки попадания, `z` игнорируется), ИМЕНОВАННЫЙ ОБЪЕКТ ([`Pick::Named`],
+//! kind 4, луч против AABB [`ObjectCandidate`] — тот же, что у пули) и «мимо» (kind 1, `point =
+//! origin + dir * `[`MISS_DISTANCE`]). Точечные спрайты (kind 5) вне области.
 //!
-//! `kdgame.exe:sub_570DA0` rebuilds a `CursorDeviceImp` every frame and, when the cursor is not
-//! over the GUI, unprojects the mouse into a world-space ray (`sub_494840`,
-//! [`super::super::level::camera::Camera::cursor_ray`]) and traces it with the SAME `ShotTracer`
-//! class the line-of-fire uses (`sub_4993C0`/`sub_5208F0`), only with a different trace mask
-//! (`103 = 0x67`). Recon settled FIVE possible outcomes of that one trace (M5.4 task brief's own
-//! table); this module reproduces the two that matter for a tactical cursor -- hitting a BODY
-//! (kind 3, no hex computed at all) and hitting STATIC LEVEL GEOMETRY (kind 2, hex read off the
-//! hit point's `(x, y)`, `z` ignored, [`crate::logic::hex::world_to_hex_coords`]'s own domain
-//! note) -- plus the "hit nothing" fallback (kind 1, `point = origin + dir * `[`MISS_DISTANCE`]).
-//! Kind 4 (NAMED OBJECT) больше не «out of scope» — [`Pick::Named`] ловит луч
-//! против [`ObjectCandidate`] (AABB размещения, тот же, что у пули с KDR-145), а point
-//! sprites (kind 5, masked off for the cursor per the task brief) остаются вне области.
+//! # Упрощение, которое остаётся
 //!
-//! # One simplification remains open, one is now closed (`oracle/KNOWN_DIVERGENCES.md`'s M5.4
-//! # entry)
+//! **Тела выбираются вертикальными цилиндрами, а не позированной сеткой.** Честная трассировка по
+//! `Vis::MeshState` (как `traceRay` в `vis_mesh`) требует позированного скелета каждого тела по его
+//! текущему клипу — его здесь нет, а пересборка всех поз на каждое движение мыши не бесплатна.
+//! [`BODY_PICK_RADIUS`]/[`BODY_PICK_HEIGHT`] — запас; радиус округлён от замера (худший силуэт
+//! idle-клипов `0.435`).
 //!
-//! * **Bodies are still picked as vertical cylinders, not their posed mesh/OBB.** A faithful port
-//!   would trace against each body's `Vis::MeshState` the way `vis_mesh`'s own `traceRay` already
-//!   does for line-of-fire -- but that needs a POSED skeleton per candidate body, rebuilt from
-//!   whichever clip it is currently playing, which this module does not have (and re-posing every
-//!   placed body on every mouse-move tick would not be free either). [`BODY_PICK_RADIUS`]/
-//!   [`BODY_PICK_HEIGHT`] are a fixed stand-in cylinder, sized off the overlapping-characters bug
-//!   investigation's OWN corpus measurement (`docs/bugs/2026-08-01-overlapping-characters.md`:
-//!   the worst measured silhouette radius across every idle clip is `0.435`; [`BODY_PICK_RADIUS`]
-//!   rounds that up to `0.5` rather than trying to read a real bounding radius nothing in this
-//!   crate currently exposes per-body). Unchanged by this module's own real-geometry trace below --
-//!   still open.
-//! * **Level geometry picking now has TWO paths.** [`pick_ray_world`] traces
-//!   [`crate::logic::world_trace::WorldTrace`] -- the same CPU triangle BVH over `general/basis`
-//!   the halo pass already built in M2, now shared from `logic` (that type's own module doc has
-//!   the full "why one primitive, three callers" reasoning) -- and resolves the hit point's `(x,
-//!   y)` to a real hex, `z` ignored, matching `sub_570DA0`'s own kind-2 outcome. [`pick_ray`]
-//!   itself is UNCHANGED (still [`ground_hit`]'s height-field march) and stays exported for the
-//!   handful of pre-existing callers that only ever had a [`crate::logic::grid::Grid`] to trace
-//!   against -- [`geometry_hit`]/[`pick_ray_world`] fall back to the SAME height-field march
-//!   whenever no [`crate::logic::world_trace::WorldTrace`] is supplied, or the one supplied is
-//!   empty (`WorldTrace::is_empty`'s own doc: "geometry unavailable" is a real, not hypothetical,
-//!   case -- a level whose `general/basis` failed to load has no triangles to trace at all). The
-//!   production caller (`crate::level::scene::GameScene::update_cursor_pick`) always calls
-//!   [`pick_ray_world`] now.
+//! # Геометрия уровня: два пути
 //!
-//!   **Measured, M5.4-followup review** (`tests/logic_pick.rs`, a `4800`-ray sweep per level over
-//!   the shipped corpus, same methodology the original M5.4 review used to find the height-field's
-//!   own cost): of the rays that hit a real hex under the old height-field march, the fraction
-//!   whose reported hex changed once resolved against the real triangle trace instead was
-//!   measured directly -- see `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry for the exact numbers on
-//!   each sampled map. The height-field approximation is exactly the coarse height-only march its
-//!   own name says: it does not know about a wall at all, only about which hex's floor a straight
-//!   vertical column crosses first, so it is the real trace that now decides which hex a click on
-//!   an occluded interior actually lands on.
+//! [`pick_ray_world`] трассирует [`crate::logic::world_trace::WorldTrace`] (BVH по `general/basis`)
+//! и берёт гекс по `(x, y)` точки попадания. [`pick_ray`] остался прежним ([`ground_hit`], марш по
+//! карте высот) для вызывающих, у которых есть только [`crate::logic::grid::Grid`];
+//! [`geometry_hit`] тоже падает на марш, если трассы нет или она пуста («геометрия недоступна» —
+//! реальный случай: `general/basis` не загрузился). Карта высот не знает про стены, только про пол
+//! гекса под вертикальным столбцом, поэтому клик по закрытому интерьеру решает именно настоящая
+//! трасса (замер — `tests/logic_pick.rs`).
 //!
-//! # Priority is nearest-hit, not "body always wins"
+//! # Приоритет: ближайшее попадание, а не «тело всегда выигрывает»
 //!
-//! The task brief phrases the M5.4 spec as "body outranks hex" ("тело приоритетнее гекса"), but
-//! the ORIGINAL only has ONE ray with mutually exclusive outcomes -- whichever surface the trace
-//! actually reaches first. [`pick_ray`] reproduces that directly: it compares the two candidate
-//! distances and returns whichever is nearer, which happens to give "body wins" in EVERY case a
-//! body sits between the camera and the floor beneath it (a cylinder never has a positive-distance
-//! floor hit closer than its own surface, from any external viewpoint), without hard-coding an
-//! unconditional preference that would misbehave the moment a body is BEHIND the hex under the
-//! cursor (looking past a body at a nearer, unrelated floor tile). See this module's own
-//! `a_body_far_off_axis_does_not_shadow_a_genuinely_nearer_hex` test for the specific case that
-//! would break if this became "prefer body whenever one exists".
+//! У оригинала (`sub_570DA0`) ОДИН луч и взаимоисключающие исходы — побеждает поверхность, до
+//! которой луч дошёл первой. [`pick_ray`] сравнивает дистанции: тело перед полом выигрывает само
+//! (цилиндр не даёт пол ближе своей поверхности), а безусловное предпочтение тела сломалось бы,
+//! когда тело ЗА ближайшим гексом. Тест:
+//! `a_body_far_off_axis_does_not_shadow_a_genuinely_nearer_hex`.
 //!
 //! [`world_to_hex_coords`]: super::hex::world_to_hex_coords
 
@@ -70,120 +40,79 @@ use super::grid::Grid;
 use super::world_trace::WorldTrace;
 use glam::Vec3;
 
-/// `sub_570DA0`'s kind-1 literal: when the trace hits nothing at all, the reported world point is
-/// `origin + dir * 50`, not a null/sentinel value -- a faithful disassembled fact, reproduced
-/// verbatim in [`pick_ray`]'s `Pick::Miss` arm.
-///
-/// **This is NOT the trace's search cutoff** -- an earlier revision of this module conflated the
-/// two (reusing this same `50.0` as the maximum distance [`ground_hit`]/a body candidate would
-/// even be considered at), which left picking dead on this port's own DEFAULT level camera:
-/// [`crate::level::camera::Camera::from_bounds`] frames a level from `2.2 * bounds_radius` away,
-/// and `h_house`'s own grid alone (77 rows, `76 * HEX_STEP_Y ~= 66` world units) already puts that
-/// well past `50`. The search cutoff is now [`pick_ray`]'s own `max_distance` PARAMETER, supplied
-/// by the caller (`crate::level::scene::GameScene::update_cursor_pick` passes
-/// `Camera::far_plane()`) -- see `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry for the divergence
-/// this now is (the original's own tactical camera sits close enough to the ground that its own
-/// trace mask's implicit range and this literal never disagreed the way a `from_bounds`-framed
-/// free camera does).
+/// Литерал `sub_570DA0` для kind 1: при промахе точка = `origin + dir * 50`, а не пустое значение
+/// (дизассемблирован).
+/// ⚠️ Это НЕ предел поиска трассы. Раньше эта же `50.0` ограничивала и поиск, и порт на камере по
+/// умолчанию ([`crate::level::camera::Camera::from_bounds`] — `2.2 * bounds_radius` от уровня, у
+/// `h_house` уже за `50`) не выбирал ничего. Теперь предел — параметр `max_distance` у [`pick_ray`]
+/// (вызывающий даёт `Camera::far_plane()`). Отступление: у оригинала камера низко над землёй и не
+/// расходится с литералом.
 pub const MISS_DISTANCE: f32 = 50.0;
 
-/// [`ground_hit`]'s ray-march step, in world units -- see the module doc's height-field
-/// simplification. A tenth of a hex's own `1.0`-unit pitch keeps the march from stepping clean
-/// over a real floor transition on every shipped grid's spacing while staying cheap enough to run
-/// once per render call even at a `max_distance` several times [`MISS_DISTANCE`] (a level's own
-/// `far_plane`, in practice -- see [`MISS_DISTANCE`]'s own doc).
+/// Шаг марша [`ground_hit`] в мировых единицах: десятая доля шага гекса не перешагивает пол на
+/// реальных сетках и достаточно дёшева даже при `max_distance` в несколько [`MISS_DISTANCE`].
 pub const GROUND_TRACE_STEP: f32 = 0.1;
 
-/// A placed body's pick cylinder radius, in world units -- see the module doc's body-picking
-/// simplification for the corpus measurement this rounds up from (`0.435`, the overlapping-
-/// characters bug investigation's own worst-case idle-clip silhouette radius).
+/// Радиус цилиндра тела: округление вверх от замера `0.435` (худший силуэт idle-клипа).
 pub const BODY_PICK_RADIUS: f32 = 0.5;
 
-/// A placed body's pick cylinder height, in world units, measured up from
-/// [`BodyCandidate::base`] (a body's own `Grid::hexes[hex].center`, i.e. FEET level, matching
-/// [`crate::level::gpu::PlacedCharacterInstance::position`]'s own doc). Not a measured fact --
-/// there is no recovered "character height" anywhere in this crate's corpus -- just a generous
-/// human-scale upper bound so a click anywhere on a standing body's visible silhouette hits the
-/// cylinder rather than sailing over its head.
-///
-/// **A CROUCHED body keeps this same cylinder, and that is not the mistake it looks like.**
-/// Recon's exhaustive sweep of all seven readers of the original's own stance flag
-/// (`*(sub_5164E0(x) + 48) == 1`, recon note `0x527930`) found that the hit/pick volume is not one
-/// of them: the original never consults a body's posture when sizing what a ray can hit, so this
-/// port's fixed cylinder does not become WRONGER for a crouched body than it already is for a
-/// standing one in the one way that would have mattered. What is still open is unchanged and has
-/// nothing to do with stance: the original traces the POSED MESH (`vis_mesh::traceRay` against a
-/// live `Vis::MeshState`), so a crouched body's real silhouette is shorter than `1.9` there and
-/// this cylinder over-covers it -- exactly as it already over-covers a standing body mid-clip.
+/// Высота цилиндра тела от [`BodyCandidate::base`] (ноги, как у
+/// [`crate::level::gpu::PlacedCharacterInstance::position`]).
+/// Не измерено — щедрая оценка роста, чтобы клик по силуэту не уходил над головой.
+/// Присевшее тело оставляет тот же цилиндр, и это не хуже, чем стоя: перебор семи читателей флага
+/// позы оригинала (`*(sub_5164E0(x) + 48) == 1`, заметка `0x527930`) показал, что объём попадания
+/// позу не читает. Открыто другое: оригинал трассирует ПОЗИРОВАННУЮ сетку, где присевший ниже
+/// `1.9`, и цилиндр перекрывает его с запасом.
 pub const BODY_PICK_HEIGHT: f32 = 1.9;
 
-/// One candidate NAMED OBJECT (`kind 4` of `sub_570DA0`'s outcome table) the cursor ray can hit --
-/// волна 4, the first kind-4 producer this port has had. The original traces the ray against
-/// each placed object's MESH and reports the nearest; this port traces the same axis-aligned
-/// [`crate::logic::objects::LevelObject::box_aabb`] the bullet path already uses (KDR-145's own
-/// approximation of the posed mesh), so a terminal front face, an ATM wall recess or a hanging
-/// console catch the cursor by ANY of their pixels instead of only the one placement hex.
-///
-/// Deliberately an id and two corners, not a borrow of the richer type -- same discipline as
-/// [`BodyCandidate`], so this module stays free of a `level::scene` dependency.
+/// Один кандидат-ИМЕНОВАННЫЙ ОБЪЕКТ (kind 4 из `sub_570DA0`).
+/// Оригинал трассирует меш размещённого объекта; порт — тот же осевой
+/// [`crate::logic::objects::LevelObject::box_aabb`], что у пули, поэтому фронт терминала или ниша
+/// банкомата ловят курсор любым пикселем.
+/// Намеренно id и два угла, а не ссылка на богатый тип — модуль не зависит от `level::scene` (как
+/// [`BodyCandidate`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ObjectCandidate {
-    /// Caller-chosen identity -- in practice the placement's index into
-    /// `LevelObjects`/`LevelDocument::object_placements`, which the caller maps back to a name.
+    /// Идентификатор вызывающего — индекс размещения в `LevelObjects`/`LevelDocument::object_placements`.
     pub id: u32,
-    /// The AABB's low corner (`LevelObject::box_aabb()`'s first half).
+    /// Нижний угол AABB.
     pub low: [f32; 3],
-    /// The AABB's high corner.
+    /// Верхний угол AABB.
     pub high: [f32; 3],
 }
 
-/// One candidate body [`pick_ray`] can hit -- deliberately just an id and a base position, not a
-/// borrow of whatever richer type the caller's own placement list uses
-/// ([`crate::level::scene::PopulationPlacement`], in practice), so this module stays free of a
-/// dependency on `level::scene` (the reverse dependency already exists: `level::scene` will import
-/// FROM `logic::pick`, not the other way around).
+/// Один кандидат-тело: только id и позиция, без ссылки на тип `level::scene` (обратная зависимость
+/// уже есть — `level::scene` импортирует `logic::pick`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyCandidate {
-    /// Caller-chosen identity -- in practice an index into the caller's own placement list, per
-    /// [`crate::level::scene::GameScene`]'s own doc on how it resolves this back to a body.
+    /// Идентификатор вызывающего — индекс в его списке размещений.
     pub id: u32,
-    /// World-space FEET position -- see [`BODY_PICK_HEIGHT`]'s own doc for why the cylinder
-    /// extends only upward from this.
+    /// Позиция НОГ в мире: цилиндр растёт только вверх ([`BODY_PICK_HEIGHT`]).
     pub base: [f32; 3],
 }
 
-/// What one cursor ray hit -- the reduced, port-relevant shape of `sub_570DA0`'s five-outcome
-/// table (module doc). `distance` is always the ray parameter `t` the hit point sits at
-/// (`origin + direction * distance`), so a caller wanting the point back can always recompute it
-/// without this module needing to also carry `point` on every variant that already implies one.
+/// Что попало под луч — сокращённый вид пяти исходов `sub_570DA0`.
+/// `distance` — параметр луча `t`, точку можно пересчитать.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pick {
-    /// Kind 3: a body's pick cylinder was hit nearest. No hex is reported here, matching the
-    /// original ("гекс НЕ вычисляется") -- a caller that still wants "the hex under the cursor"
-    /// while hovering a body must ask [`ground_hit`] separately if it needs that, same as the
-    /// original simply does not offer it on this path either.
+    /// Kind 3: ближайшим оказался цилиндр тела; гекс не считается, как у оригинала («гекс НЕ вычисляется»).
     Body {
         id: u32,
         point: [f32; 3],
         distance: f32,
     },
-    /// Kind 2: static level geometry was hit nearest, and its `(x, y)` resolved to a real hex on
-    /// `grid` -- a real triangle trace under [`pick_ray_world`] ([`geometry_hit`]), or the
-    /// height-field march under plain [`pick_ray`] (see the module doc's "Level geometry picking
-    /// now has TWO paths" section).
+    /// Kind 2: ближайшей оказалась статическая геометрия, `(x, y)` попал на гекс `grid` — трассой
+    /// ([`pick_ray_world`]) или маршем по карте высот ([`pick_ray`]).
     Hex {
         hex: usize,
         point: [f32; 3],
         distance: f32,
     },
-    /// Kind 1: nothing within [`MISS_DISTANCE`] -- `point` is `origin + direction * MISS_DISTANCE`
-    /// verbatim, the original's own fallback.
+    /// Kind 1: в пределах [`MISS_DISTANCE`] ничего — `point = origin + direction * MISS_DISTANCE`,
+    /// как у оригинала.
     Miss { point: [f32; 3] },
-    /// Kind 4: a NAMED OBJECT's pick AABB was hit nearest -- the outcome the module
-    /// doc used to call "out of scope". `id` is the caller's own
-    /// [`ObjectCandidate::id`] (a placement index, in practice); like kind 3, no hex is
-    /// reported -- the caller that wants "the hex under the object" asks for it separately
-    /// (the original resolves the ENTITY by name, the port resolves the placement by index).
+    /// Kind 4: ближайшим оказался AABB именованного объекта; `id` — [`ObjectCandidate::id`].
+    /// Гекс не считается (оригинал находит сущность по имени, порт — размещение по индексу).
     Named {
         id: u32,
         point: [f32; 3],
@@ -192,8 +121,7 @@ pub enum Pick {
 }
 
 impl Pick {
-    /// The world point this pick reports, whichever variant it is -- `sub_570DA0`'s `+116..124`
-    /// slot, populated on every outcome including the miss fallback.
+    /// Мировая точка выбора для любого исхода (слот `+116..124` у `sub_570DA0`, заполняется и при промахе).
     #[must_use]
     pub fn point(&self) -> [f32; 3] {
         match self {
@@ -204,8 +132,7 @@ impl Pick {
         }
     }
 
-    /// The hex this pick resolved, if any -- `Some` only for [`Pick::Hex`], matching the
-    /// original's own "hex and entity are mutually exclusive outcomes" rule (module doc).
+    /// Гекс — только у [`Pick::Hex`]: гекс и сущность у оригинала взаимоисключающи.
     #[must_use]
     pub fn hex(&self) -> Option<usize> {
         match self {
@@ -214,7 +141,7 @@ impl Pick {
         }
     }
 
-    /// The body id this pick resolved, if any -- `Some` only for [`Pick::Body`].
+    /// Id тела — только у [`Pick::Body`].
     #[must_use]
     pub fn body(&self) -> Option<u32> {
         match self {
@@ -223,8 +150,7 @@ impl Pick {
         }
     }
 
-    /// The named-object id this pick resolved, if any -- `Some` only for
-    /// [`Pick::Named`].
+    /// Id именованного объекта — только у [`Pick::Named`].
     #[must_use]
     pub fn named(&self) -> Option<u32> {
         match self {
@@ -234,25 +160,15 @@ impl Pick {
     }
 }
 
-/// Traces `origin + direction * t` (`direction` need not be normalized, but every caller in this
-/// crate hands [`crate::level::camera::Camera::cursor_ray`]'s already-normalized output) against
-/// `bodies` and `grid`'s own height field, returning whichever surface is hit NEAREST -- see the
-/// module doc for why this is nearest-hit rather than an unconditional body preference.
-///
-/// **This is the pre-`WorldTrace` entry point, unchanged since M5.4** -- kept exported, not
-/// deprecated, because it needs nothing but a [`Grid`] to trace against, which makes it the
-/// right tool for a synthetic test or a caller with no [`crate::logic::world_trace::WorldTrace`]
-/// on hand at all. [`pick_ray_world`] is the same trace with a real triangle mesh available too;
-/// every PRODUCTION caller (`crate::level::scene::GameScene::update_cursor_pick`) uses that one.
-/// The two share [`pick_ray_impl`], so neither can drift from the other's body-cylinder or
-/// miss-fallback handling.
-///
-/// `max_distance` is the trace's own search cutoff -- deliberately a PARAMETER, not
-/// [`MISS_DISTANCE`] (see that constant's own doc for why conflating the two left picking dead at
-/// this port's default camera distance). The `Pick::Miss` fallback point is always
-/// `origin + direction * `[`MISS_DISTANCE`] regardless of what `max_distance` the caller passed --
-/// that literal is a disassembled fact about what the ORIGINAL reports on a miss, independent of
-/// how far this port's own trace searched to conclude there was nothing to hit.
+/// Трассирует `origin + direction * t` по `bodies` и карте высот `grid` и возвращает БЛИЖАЙШУЮ
+/// поверхность (почему не «тело всегда» — модульный док).
+/// `direction` не обязан быть нормирован.
+/// Прежняя точка входа без [`crate::logic::world_trace::WorldTrace`]: годится, когда есть только
+/// [`Grid`]; общий код с [`pick_ray_world`] — [`pick_ray_impl`], поэтому их цилиндры и точка
+/// промаха не разойдутся.
+/// `max_distance` — предел поиска, а не [`MISS_DISTANCE`] (иначе пик мёртв на камере по умолчанию).
+/// Точка `Pick::Miss` всегда `origin + direction * `[`MISS_DISTANCE`], сколько бы трасса ни искала:
+/// это дизассемблированный факт оригинала.
 #[must_use]
 pub fn pick_ray(
     origin: Vec3,
@@ -264,27 +180,15 @@ pub fn pick_ray(
     pick_ray_impl(origin, direction, grid, None, bodies, &[], max_distance)
 }
 
-/// [`pick_ray`], but level geometry is resolved against a real triangle trace
-/// ([`crate::logic::world_trace::WorldTrace::cast`]) when `world_trace` is `Some` and non-empty --
-/// `sub_570DA0`'s own kind-2 outcome, faithfully: the hit point's `(x, y)` decides the hex, `z`
-/// ignored, same as [`super::hex::world_to_hex_coords`]'s own domain note already required of the
-/// height-field march this replaces. Falls back to [`ground_hit`] (the SAME height-field march
-/// [`pick_ray`] always used) whenever `world_trace` is `None` OR
-/// [`crate::logic::world_trace::WorldTrace::is_empty`] -- a level whose `general/basis` failed to
-/// load, or a caller (a test, in practice) that never built one, is a real "geometry unavailable"
-/// case this module must not panic or silently return `Pick::Miss` for when the coarser
-/// approximation could still answer.
-///
-/// `objects` -- the kind-4 candidates ([`ObjectCandidate`]); each is traced by its
-/// axis-aligned box and the NEAREST of {body, object, ground} wins (module doc, "Priority is
-/// nearest-hit"). Pass `&[]` to reproduce the pre-wave behaviour exactly.
-///
-/// **Measured cost of the fallback this replaces**: `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry
-/// records `30.4%`/`50.2%`/`66.0%` of the OLD height-field's own hex reports sitting behind a wall
-/// column the real trace would have stopped at first, across three shipped interior levels -- see
-/// this module's own doc, "Level geometry picking now has TWO paths" section, for the followup
-/// measurement of how many actual hex answers changed once [`pick_ray_world`] became the
-/// production path.
+/// [`pick_ray`], но геометрия уровня берётся настоящей трассой
+/// ([`crate::logic::world_trace::WorldTrace::cast`]), если `world_trace` есть и не пуст: гекс по
+/// `(x, y)`, `z` игнорируется (`sub_570DA0`, kind 2; [`super::hex::world_to_hex_coords`]).
+/// При `None` или пустой трассе падает на [`ground_hit`] — «геометрия недоступна» не должна ни
+/// паниковать, ни молча отвечать `Pick::Miss`.
+/// `objects` — кандидаты kind 4 (по осевому ящику); побеждает БЛИЖАЙШИЙ из {тело, объект, пол};
+/// `&[]` даёт прежнее поведение.
+/// Замер того, что заменено: у старого марша `30.4%`/`50.2%`/`66.0%` гексов лежали за стеной, где
+/// реальная трасса остановилась бы раньше (три интерьерных уровня).
 #[must_use]
 pub fn pick_ray_world(
     origin: Vec3,
@@ -306,8 +210,7 @@ pub fn pick_ray_world(
     )
 }
 
-/// The body shared by [`pick_ray`]/[`pick_ray_world`] -- see [`pick_ray`]'s own doc for why this
-/// module keeps both public entry points rather than folding one into the other.
+/// Тело [`pick_ray`]/[`pick_ray_world`]; обе точки входа остались публичными.
 fn pick_ray_impl(
     origin: Vec3,
     direction: Vec3,
@@ -332,9 +235,8 @@ fn pick_ray_impl(
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
-    // Kind 4 -- nearest named-object AABB hit inside the search cutoff. Same
-    // nearest-hit discipline as the body above: an object whose box is genuinely farther than the
-    // ground it stands against must not shadow that ground.
+    // Kind 4: ближайший AABB объекта в пределе поиска. Объект, чей ящик дальше пола, за которым он
+    // стоит, пол не перекрывает.
     let object_hit = objects
         .iter()
         .filter_map(|object| {
@@ -344,9 +246,9 @@ fn pick_ray_impl(
         })
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
         .filter(|&(id, _)| {
-            // AABB шире меша: прилавок/стойка «накрывают» стоящего за/в них торговца, и
-            // надутая коробка перебивала бы клик по телу. Человек, чьё основание лежит
-            // внутри коробки объекта, специфичнее мебели — объект уступает ему.
+            // AABB шире меша: прилавок/стойка «накрывают» стоящего за ними торговца, и надутая
+            // коробка перебивала бы клик по телу. Человек, чьё основание внутри коробки,
+            // специфичнее мебели — объект уступает.
             let Some((body_id, _)) = body_hit else {
                 return true;
             };
@@ -366,8 +268,7 @@ fn pick_ray_impl(
         None => ground_hit(origin, direction, grid, GROUND_TRACE_STEP, max_distance),
     };
 
-    // Nearest of the three candidates; ties resolve body < object < ground, which keeps "kind 4
-    // above ground" and the body's old `<=`-over-ground behaviour in one place.
+    // Ближайший из трёх; при равенстве: тело < объект < пол.
     let candidates = body_hit
         .map(|(id, distance)| (0u8, id, distance))
         .into_iter()
@@ -404,17 +305,16 @@ fn pick_ray_impl(
     }
 }
 
-/// Nearest positive intersection distance of `origin + direction * t` with the axis-aligned box
-/// `low..high` -- the classic slab test, all three axis pairs; a ray whose origin already sits
-/// inside the box answers `t = 0` (the origin is the inside).
-/// `direction` need not be normalized; the returned `t` is in `direction`'s own units.
+/// Ближайшее положительное пересечение луча с ящиком `low..high` (slab-тест по трём осям); начало
+/// луча внутри ящика даёт `t = 0`.
+/// `t` — в единицах `direction`.
 #[must_use]
 pub fn ray_vs_aabb(origin: Vec3, direction: Vec3, low: [f32; 3], high: [f32; 3]) -> Option<f32> {
     let (mut t_enter, mut t_exit) = (0.0_f32, f32::INFINITY);
     for axis in 0..3 {
         let (o, d) = (origin[axis], direction[axis]);
         if d.abs() <= f32::EPSILON {
-            // Parallel to the slab pair: inside only while the origin already is.
+            // Параллельно паре плоскостей: внутри, только если начало луча уже внутри.
             if o < low[axis] || o > high[axis] {
                 return None;
             }
@@ -434,37 +334,20 @@ pub fn ray_vs_aabb(origin: Vec3, direction: Vec3, low: [f32; 3], high: [f32; 3])
     (t_exit >= 0.0).then_some(t_enter.max(0.0))
 }
 
-/// [`pick_ray_world`]'s real-geometry level trace: the nearest triangle `trace` reports
-/// ([`crate::logic::world_trace::WorldTrace::cast`]), resolved to a hex by the hit point's `(x,
-/// y)` alone (`z` ignored, matching [`ground_hit`]'s own contract and
-/// [`super::hex::world_to_hex_coords`]'s domain note). `None` when the trace hits nothing within
-/// `max_distance`, OR when it hits something whose `(x, y)` falls off `grid` entirely (a triangle
-/// belonging to geometry the grid does not cover, e.g. scenery outside the tactical area) -- a
-/// "hit but no hex" outcome [`ground_hit`] cannot even produce, since it only ever samples points
-/// already known to be over a real hex.
-/// (баг 18, lift): порог «летящего попадания» — насколько точка попадания луча
-/// может возвышаться над полом гекса, в который она резолвится, чтобы считаться землёй.
-/// Выше — это НАВЕС (мост/этаж над улицей lift): его треугольник горизонтален
-/// (нормаль по Z) и висит над ходовым гексом, и клик по земле под ним обязан проходить
-/// НАСКВОЗЬ. Стены не страдают: у их треугольников нормаль горизонтальна.
+/// Порог, на сколько точка попадания может возвышаться над полом своего гекса, чтобы считаться землёй.
+/// Выше — НАВЕС (мост/этаж над улицей `lift`): его горизонтальная плита висит над ходовым гексом, и
+/// клик по земле под ней обязан проходить НАСКВОЗЬ. Стены не страдают: их нормаль горизонтальна.
 pub const OVERHANG_CLEARANCE: f32 = 1.0;
 
-/// [`pick_ray_world`]'s real-geometry level trace: the nearest triangle `trace` reports
-/// ([`crate::logic::world_trace::WorldTrace::cast`]), resolved to a hex by the hit point's `(x,
-/// y)` alone (`z` ignored, matching [`ground_hit`]'s own contract and
-/// [`super::hex::world_to_hex_coords`]'s domain note). `None` when the trace hits nothing within
-/// `max_distance`, OR when it hits something whose `(x, y)` falls off `grid` entirely (a triangle
-/// belonging to geometry the grid does not cover, e.g. scenery outside the tactical area) -- a
-/// "hit but no hex" outcome [`ground_hit`] cannot even produce, since it only ever samples points
-/// already known to be over a real hex.
-///
-/// (баг 18, карта lift): попадание с ГОРИЗОНТАЛЬНОЙ нормалью (|n.z| ≥ 0.7),
-/// висящее выше [`OVERHANG_CLEARANCE`] над полом своего гекса, — навес, и трасса
-/// проскальзывает под него и ищет следующее пересечение. Замер зонда владельца: вертикальный
-/// луч над ходовым гексом 605 lift (пол z=0, рёбра проходимы) встречал мост на z≈5.87 и
-/// резолвился в чужой гекс — клики по земле верхнего города умирали. Стены (нормаль
-/// горизонтальна) и обычные полы (точка в уровне пола) проходят без изменений — на
-/// china_town зонды дают те же гексы, что и прежде.
+/// Настоящая трасса для [`pick_ray_world`]: ближайший треугольник `trace`
+/// ([`crate::logic::world_trace::WorldTrace::cast`]) в гекс по `(x, y)` (`z` игнорируется, как у
+/// [`ground_hit`] и [`super::hex::world_to_hex_coords`]). `None` — ничего в `max_distance` ИЛИ
+/// точка вне `grid` (геометрия вне тактической зоны): исход «попал, но гекса нет», которого марш
+/// дать не может.
+/// Навес (нормаль почти вертикальна, `|n.z| >= 0.7`, выше [`OVERHANG_CLEARANCE`] над полом гекса)
+/// пропускается — трасса ищет следующее пересечение. Иначе на `lift` вертикальный луч над гексом
+/// 605 встречал мост на `z≈5.87` и резолвился в чужой гекс — клики по земле верхнего города
+/// умирали. Стены и обычные полы проходят без изменений (на `china_town` гексы прежние).
 #[must_use]
 pub fn geometry_hit(
     origin: Vec3,
@@ -500,19 +383,11 @@ pub fn geometry_hit(
     }
 }
 
-/// Ray-marches `origin + direction * t` in steps of `step` up to `max_distance`, looking for the
-/// first sample that has reached or passed the floor height of whichever hex its `(x, y)` falls
-/// in -- see the module doc's height-field simplification. Returns `(distance, hex)` of the first
-/// such sample, or `None` if the march never finds one (the ray never crosses `grid`'s bounds, or
-/// only ever samples above every hex's own floor).
-///
-/// **The FALLBACK path, now** -- [`pick_ray_world`] only reaches this when it has no
-/// [`crate::logic::world_trace::WorldTrace`] to trace instead (module doc). Still exported and
-/// still exactly what plain [`pick_ray`] always used, unchanged.
-///
-/// `t = 0` (the ray's own origin) is checked too -- a camera whose eye already sits at or below
-/// its current hex's floor (looking distinctly upward from ground level) must not silently miss
-/// the very first sample.
+/// Ray-march `origin + direction * t` с шагом `step` до `max_distance`: первая точка, дошедшая до
+/// пола гекса под своим `(x, y)`; `(distance, hex)` или `None` (луч не пересёк `grid` или всегда
+/// выше полов). Запасной путь [`pick_ray_world`] без `WorldTrace`.
+/// `t = 0` проверяется тоже: камера на уровне пола или ниже, смотрящая вверх, не должна
+/// промахиваться на первом же сэмпле.
 #[must_use]
 pub fn ground_hit(
     origin: Vec3,
@@ -538,12 +413,10 @@ pub fn ground_hit(
     None
 }
 
-/// Nearest positive intersection distance of `origin + direction * t` with the vertical cylinder
-/// of `radius` standing on `base`, from `base.z` to `base.z + height` -- the SIDE wall and both
-/// end caps are all tested, so a steeply-downward ray (a tactical camera looking down at a body
-/// from above, the common case) still finds the TOP cap rather than sailing past a cylinder whose
-/// side wall it never crosses. `direction` need not be normalized; the returned `t` is in
-/// `direction`'s own units either way (every caller in this crate hands a normalized direction).
+/// Ближайшее положительное пересечение луча с вертикальным цилиндром (`base.z..base.z + height`):
+/// боковая стенка и обе крышки.
+/// Крышки нужны, чтобы крутой луч сверху не проскакивал мимо боковой стенки. `t` — в единицах
+/// `direction`.
 #[must_use]
 pub fn ray_vs_vertical_cylinder(
     origin: Vec3,
@@ -559,7 +432,7 @@ pub fn ray_vs_vertical_cylinder(
         }
     };
 
-    // Side wall: an infinite cylinder along Z through `base.xy`, clipped to the Z band.
+    // Боковая стенка: бесконечный цилиндр по Z через `base.xy`, обрезанный по полосе Z.
     let ox = origin.x - base.x;
     let oy = origin.y - base.y;
     let (dx, dy) = (direction.x, direction.y);
@@ -581,8 +454,7 @@ pub fn ray_vs_vertical_cylinder(
         }
     }
 
-    // Top/bottom caps: intersect the ray with each Z plane, keep it if the hit point is within
-    // `radius` of the axis.
+    // Крышки: пересечь луч с каждой плоскостью Z, принять, если точка в `radius` от оси.
     if direction.z.abs() > f32::EPSILON {
         for cap_z in [base.z, base.z + height] {
             let t = (cap_z - origin.z) / direction.z;
@@ -629,10 +501,8 @@ mod tests {
         hex_grid(width, height, |_, _| z)
     }
 
-    /// The pre-critical-fix search cutoff every synthetic test below was written against -- kept
-    /// as a named test constant (not [`MISS_DISTANCE`] itself) so it stays visually distinct from
-    /// the miss-report literal at every call site, per [`MISS_DISTANCE`]'s own doc on why the two
-    /// must never be silently reunified.
+    /// Предел поиска, под который написаны синтетические тесты; отдельная константа, чтобы не
+    /// путать с литералом промаха ([`MISS_DISTANCE`]).
     const TEST_MAX_DISTANCE: f32 = 50.0;
 
     // ground_hit
@@ -709,12 +579,9 @@ mod tests {
         );
     }
 
-    /// A ray exactly TANGENT to the side wall (`discriminant == 0`, both quadratic roots equal) --
-    /// the boundary case between "hits" and "misses wide", pinned so a mutation that turns the
-    /// `discriminant >= 0.0` check into `> 0.0` (rejecting the tangent case as a false miss) fails
-    /// here. Constructed so the closest approach of the ray's LINE to the axis is exactly `radius`:
-    /// origin `(-5, 1, 0.5)`, direction `(1, 0, 0)`, `base` at the world origin, `radius = 1.0` --
-    /// the perpendicular distance from `(0,0)` to the line `y = 1` is exactly `1.0`.
+    /// Луч строго по касательной к боковой стенке (`discriminant == 0`): граница «попал/мимо»;
+    /// ловит правку `>= 0.0` на `> 0.0`.
+    /// Расстояние от оси до прямой ровно `radius`.
     #[test]
     fn a_ray_exactly_tangent_to_the_side_wall_still_registers_a_hit() {
         let base = Vec3::new(0.0, 0.0, 0.0);
@@ -725,12 +592,8 @@ mod tests {
         assert!((distance - 5.0).abs() < 1e-4, "{distance}");
     }
 
-    /// A ray whose ORIGIN already sits inside the cylinder -- not a documented requirement of the
-    /// task brief, but a real input this function must not panic or return nonsense on (a body
-    /// standing exactly where the cursor ray originates is not impossible). Pins the behaviour this
-    /// implementation actually has: it reports the EXIT point (`t > 0`, where the ray crosses back
-    /// OUT through the side wall or a cap), not `None` and not `t = 0`. A horizontal ray from the
-    /// cylinder's own axis exits through the side wall at exactly `t = radius`.
+    /// Начало луча внутри цилиндра: не паника и не мусор; возвращается точка ВЫХОДА (`t > 0`),
+    /// горизонтальный луч от оси выходит при `t = radius`.
     #[test]
     fn a_ray_starting_inside_the_cylinder_reports_its_exit_point() {
         let base = Vec3::new(0.0, 0.0, 0.0);
@@ -741,7 +604,7 @@ mod tests {
         assert!((distance - 1.0).abs() < 1e-4, "{distance}");
     }
 
-    // ground_hit -- non-finite inputs
+    // ground_hit — нечисловые входы
 
     #[test]
     fn ground_hit_rejects_non_finite_or_non_positive_step_and_max_distance() {
@@ -764,7 +627,7 @@ mod tests {
         }
     }
 
-    // pick_ray -- priority and the miss fallback
+    // pick_ray — приоритет и промах
 
     #[test]
     fn a_body_standing_between_the_camera_and_the_floor_wins_over_the_hex_beneath_it() {
@@ -791,18 +654,15 @@ mod tests {
         );
     }
 
-    /// Nearest-hit is the correctness property, not "a body is always preferred" -- a body placed
-    /// FAR from the ray, with an unrelated hex genuinely nearer, must lose to that hex. A mutation
-    /// that changes the comparison to unconditionally prefer `Some(body_hit)` whenever one exists
-    /// (dropping the `body_distance <= ground_distance` test) would return the far body here
-    /// instead, breaking this test.
+    /// Побеждает ближайшее, а не «тело всегда»: далёкое от луча тело проигрывает нечаянно более
+    /// близкому гексу (ловит правку, убирающую `body_distance <= ground_distance`).
     #[test]
     fn a_body_far_off_axis_does_not_shadow_a_genuinely_nearer_hex() {
         let grid = flat_grid(20, 20, 0.0);
         let near_hex = grid.index(2, 2).unwrap();
         let near_center = Vec3::from_array(grid.hexes[near_hex].center);
         let origin = Vec3::new(near_center.x, near_center.y, 5.0);
-        // A body far away in X, well outside this ray's path.
+        // Тело далеко по X, вне пути луча.
         let far_body_hex = grid.index(15, 15).unwrap();
         let bodies = [BodyCandidate {
             id: 99,
@@ -837,15 +697,9 @@ mod tests {
         }
     }
 
-    /// CRITICAL FIX regression: `MISS_DISTANCE` (the miss fallback POINT) and `max_distance` (the
-    /// trace's own search CUTOFF) are now independent parameters -- an earlier revision reused
-    /// `MISS_DISTANCE` for both, which is exactly what left picking dead at this port's default
-    /// camera distance (`MISS_DISTANCE`'s own doc). Pins that a miss's reported point stays at
-    /// `origin + direction * MISS_DISTANCE` even when `max_distance` is searched far BEYOND that --
-    /// a mutation that reunified the two (e.g. `Pick::Miss { point: origin + direction *
-    /// max_distance }`) would move this point and fail here, while
-    /// `a_ray_that_hits_nothing_reports_the_miss_distance_fallback_point` above alone (which uses
-    /// `max_distance == MISS_DISTANCE`) could not tell the two apart.
+    /// Регрессия: `MISS_DISTANCE` (точка промаха) и `max_distance` (предел поиска) независимы.
+    /// Точка промаха остаётся `origin + direction * MISS_DISTANCE`, даже когда поиск ушёл намного
+    /// дальше; склейка этих двух значений здесь упала бы.
     #[test]
     fn the_miss_point_stays_at_miss_distance_even_with_a_much_larger_search_cutoff() {
         let grid = flat_grid(4, 4, -1000.0); // push the floor far out of reach
@@ -896,11 +750,10 @@ mod tests {
         assert_eq!(pick.body(), None);
     }
 
-    // pick_ray_world / geometry_hit -- the real-triangle-trace replacement for the height field
+    // pick_ray_world / geometry_hit — настоящая трасса вместо карты высот
 
-    /// A vertical wall quad standing at world `x = 2`, spanning `y` in `-1..=1` and `z` in `0..=5`
-    /// -- tall and wide enough that a shallow, forward-and-down cursor ray aimed at row `y = 0`
-    /// cannot pass beside or under it.
+    /// Вертикальная стена на `x = 2` (`y` в `-1..=1`, `z` в `0..=5`): достаточно высока и широка,
+    /// чтобы пологий луч на строку `y = 0` не прошёл мимо.
     fn wall_at_x_2() -> Vec<[[f32; 3]; 3]> {
         vec![
             [[2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 5.0]],
@@ -908,13 +761,10 @@ mod tests {
         ]
     }
 
-    /// The headline fix this module exists for: a ray that grazes down toward a hex BEHIND a wall
-    /// must land ON the wall's own hex, not sail through to the far one -- the exact failure mode
-    /// `oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry measured at `30-66%` of hits on real interior
-    /// levels. `origin = (-1, 0, 5)`, `direction = normalize(1, 0, -1)`: with NO wall, this ray's
-    /// z reaches the `z = 0` floor exactly over hex `(4, 0)` (elementary geometry, pinned by the
-    /// sibling `the_old_height_field_march_has_no_notion_of_the_wall_at_all` test below); the wall
-    /// at `x = 2` sits squarely in its path at `z = 2`, well inside the wall's `0..=5` band.
+    /// Главная правка: луч, идущий к гексу ЗА стеной, попадает в гекс самой стены.
+    /// Без стены `origin = (-1, 0, 5)`, `direction = normalize(1, 0, -1)` достиг бы пола над гексом
+    /// `(4, 0)`, но стена `x = 2` на `z = 2` стоит в пути (на реальных интерьерах `30-66%`
+    /// попаданий).
     #[test]
     fn a_ray_toward_a_hex_behind_a_wall_lands_on_the_walls_own_hex_not_the_far_one() {
         let grid = flat_grid(6, 1, 0.0);
@@ -934,13 +784,10 @@ mod tests {
         }
     }
 
-    /// The OLD height-field march (still what plain [`pick_ray`] does) has no representation of
-    /// the wall at all -- every hex on this flat grid reports the SAME floor height `z = 0`, so
-    /// [`ground_hit`] marches straight past `x = 2` and lands on the far hex, `(4, 0)`. This is not
-    /// a bug in [`ground_hit`] (it never claimed to see walls); it is the exact divergence
-    /// [`pick_ray_world`] exists to close, pinned here so a regression that makes the two agree for
-    /// the wrong reason (e.g. someone "fixing" [`ground_hit`] to notice walls that are not floor
-    /// height changes) would be caught by this test disagreeing with the one above.
+    /// Старый марш про стену не знает вовсе: все гексы на плоской сетке на `z = 0`, [`ground_hit`]
+    /// проходит мимо `x = 2` и садится на `(4, 0)`.
+    /// Это не ошибка марша, а то расхождение, ради которого есть [`pick_ray_world`]; тест нужен,
+    /// чтобы «исправление» марша не сошлось с трассой по неверной причине.
     #[test]
     fn the_old_height_field_march_has_no_notion_of_the_wall_at_all() {
         let grid = flat_grid(6, 1, 0.0);
@@ -953,10 +800,8 @@ mod tests {
         }
     }
 
-    /// `world_trace: None` must behave EXACTLY like plain [`pick_ray`] (the same [`ground_hit`]
-    /// fallback) -- the explicit "geometry unavailable" branch the task brief asked this module to
-    /// keep rather than silently drop, per [`crate::logic::world_trace::WorldTrace::is_empty`]'s
-    /// own doc.
+    /// `world_trace: None` ведёт себя в точности как [`pick_ray`] ([`ground_hit`]): явная ветка
+    /// «геометрия недоступна».
     #[test]
     fn pick_ray_world_without_a_trace_matches_plain_pick_ray_exactly() {
         let grid = flat_grid(6, 1, 0.0);
@@ -967,9 +812,8 @@ mod tests {
         assert_eq!(with_none, legacy);
     }
 
-    /// The SAME fallback must trigger for an explicitly EMPTY trace (a level whose `general/basis`
-    /// resolved to zero triangles), not just a bare `None` -- [`WorldTrace::is_empty`]'s own doc:
-    /// "geometry unavailable" is a real, not hypothetical, case.
+    /// Тот же запасной путь и для явно ПУСТОЙ трассы (`general/basis` дал ноль треугольников), не
+    /// только для `None`.
     #[test]
     fn pick_ray_world_with_an_empty_trace_also_falls_back() {
         let grid = flat_grid(6, 1, 0.0);
@@ -982,16 +826,15 @@ mod tests {
         assert_eq!(with_empty, legacy);
     }
 
-    /// A body between the camera and a real wall must still win the nearest-hit comparison, same
-    /// as it always did against the height field -- [`pick_ray_world`] must not have quietly
-    /// dropped that priority rule while gaining a real geometry trace.
+    /// Тело между камерой и стеной по-прежнему выигрывает по ближайшему попаданию — трасса не
+    /// потеряла это правило.
     #[test]
     fn a_body_still_wins_over_a_nearer_real_wall_hit_when_it_is_closer() {
         let grid = flat_grid(6, 1, 0.0);
         let trace = crate::logic::world_trace::WorldTrace::build(wall_at_x_2());
         let origin = Vec3::new(-1.0, 0.0, 5.0);
         let direction = Vec3::new(1.0, 0.0, -1.0).normalize();
-        // The wall hit lands at t ~= 3*sqrt(2) ~= 4.24; put a body well short of that, at t ~= 1.
+        // Попадание в стену при `t ~= 3*sqrt(2) ~= 4.24`; тело ставим заметно ближе, при `t ~= 1`.
         let body_point = origin + direction * 1.0;
         let bodies = [BodyCandidate {
             id: 3,
@@ -1001,10 +844,10 @@ mod tests {
         assert_eq!(pick.body(), Some(3), "{pick:?}");
     }
 
-    // Kind 4 (named objects) и проскок навесов
+    // Kind 4 (именованные объекты) и проскок навесов
 
-    /// AABB терминала у стены: фронт нависает над гексом (12,3), кадр камеры смотрит на
-    /// фронт, а не на пол под ним — kind 4 ловится любым пикселем фронта.
+    /// AABB терминала у стены: фронт нависает над гексом `(12,3)`, камера смотрит на фронт, а не на
+    /// пол под ним — kind 4 ловится любым пикселем фронта.
     fn console_object(id: u32) -> ObjectCandidate {
         ObjectCandidate {
             id,
@@ -1038,10 +881,10 @@ mod tests {
     #[test]
     fn an_object_behind_the_camera_or_far_off_axis_does_not_shadow_the_ground() {
         let grid = flat_grid(6, 6, 0.0);
-        // Наклонный вниз луч, пересекающий пол сетки на y = 0 (внутри 6x6).
+        // Наклонный вниз луч, пересекающий пол на `y = 0` (внутри 6x6).
         let origin = Vec3::new(3.0, -4.0, 1.0);
         let direction = Vec3::new(0.0, 1.0, -0.25);
-        // Объект ЗА началом луча (луч уходит в +y, коробка в -y) — не попадает вовсе.
+        // Объект ЗА началом луча (луч в `+y`, коробка в `-y`) — не попадает.
         let behind = ObjectCandidate {
             id: 1,
             low: [2.6, -6.4, 0.0],
@@ -1058,7 +901,7 @@ mod tests {
         );
         assert!(matches!(pick, Pick::Hex { .. }), "{pick:?}");
 
-        // Коробка далеко в стороне от луча (x 0..1 против луча на x = 3): пол побеждает.
+        // Коробка далеко в стороне (x 0..1 против луча на x = 3): пол побеждает.
         let far = ObjectCandidate {
             id: 2,
             low: [0.1, 5.6, 0.0],
@@ -1097,8 +940,7 @@ mod tests {
         );
         assert_eq!(pick.body(), Some(3), "{pick:?}");
 
-        // Убираем тело — побеждает объект (kind 4 выше ground при равном приоритете
-        // ближайшего попадания: фронт объекта ближе пола за ним).
+        // Без тела побеждает объект: фронт ближе пола за ним.
         let pick = pick_ray_world(
             origin,
             direction,
@@ -1135,7 +977,7 @@ mod tests {
             ),
             None
         );
-        // Изнутри — луч уже в коробке, попадание в момент t = 0.
+        // Изнутри — попадание при `t = 0`.
         assert_eq!(
             ray_vs_aabb(
                 Vec3::new(1.0, 1.0, 1.0),
@@ -1155,7 +997,7 @@ mod tests {
             ),
             None
         );
-        // Слегка наклонный луч, считающий то же пересечение в своих единицах.
+        // Слегка наклонный луч, то же пересечение в своих единицах.
         let hit = ray_vs_aabb(
             Vec3::new(1.0, -5.0, 1.0),
             Vec3::new(0.0, 1.0, 0.1),
@@ -1168,7 +1010,7 @@ mod tests {
 
     #[test]
     fn a_horizontal_hit_high_above_the_floor_is_skipped_as_an_overhang() {
-        // Навес-мост: горизонтальная плита z 5..6 над полом z=0 (гекс (2,2) сетки 6x6).
+        // Навес-мост: горизонтальная плита `z 5..6` над полом `z=0` (гекс `(2,2)` сетки 6x6).
         let deck = vec![
             [[0.0, 0.0, 6.0], [4.0, 4.0, 6.0], [4.0, 0.0, 6.0]],
             [[0.0, 0.0, 6.0], [0.0, 4.0, 6.0], [4.0, 4.0, 6.0]],
@@ -1180,11 +1022,10 @@ mod tests {
             30.0,
         );
         let down = Vec3::new(0.0, 0.0, -1.0);
-        // geometry_hit проскальзывает под плитой... на этом синтетическом луче под плитой
-        // пола нет — ответ None, а НЕ «плита».
+        // `geometry_hit` проскальзывает под плиту; на этом луче под ней пола нет — `None`, а не «плита».
         let deck_only = crate::logic::world_trace::WorldTrace::build(deck.clone());
         assert_eq!(geometry_hit(origin, down, &deck_only, &grid, 100.0), None);
-        // ...а пол под плитой ловится и возвращается.
+        // ...а пол под плитой ловится.
         let floor = vec![
             [[-10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [10.0, -10.0, 0.0]],
             [[-10.0, -10.0, 0.0], [-10.0, 10.0, 0.0], [10.0, 10.0, 0.0]],
@@ -1200,14 +1041,12 @@ mod tests {
         assert!((distance - 30.0).abs() < 0.1, "пол на z=0: {distance}");
     }
 
-    /// `geometry_hit` on its own: a hit point whose `(x, y)` falls OFF the grid entirely (geometry
-    /// belonging to scenery outside the tactical area) must report `None`, the "hit but no hex"
-    /// outcome plain [`ground_hit`] cannot produce (it only ever samples points already known to
-    /// sit over a real hex).
+    /// `geometry_hit`: точка вне сетки (геометрия вне тактической зоны) — `None`, исход «попал, но
+    /// гекса нет», которого марш дать не может.
     #[test]
     fn geometry_hit_is_none_when_the_hit_points_xy_falls_off_the_grid() {
         let grid = flat_grid(3, 3, 0.0);
-        // A wall far outside the 3x3 grid's own bounds.
+        // Стена далеко за границами сетки 3x3.
         let far_wall = vec![
             [[50.0, -1.0, 0.0], [50.0, 1.0, 0.0], [50.0, 1.0, 5.0]],
             [[50.0, -1.0, 0.0], [50.0, 1.0, 5.0], [50.0, -1.0, 5.0]],

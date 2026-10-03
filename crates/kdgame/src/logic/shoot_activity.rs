@@ -1,20 +1,18 @@
-//! M13 (P1-16): `ShootActivity` -- the shot spread over FRAMES, which is what makes a body visibly
-//! shoot.
+//! `ShootActivity` — выстрел, растянутый на КАДРЫ: ради этого тело видимо стреляет.
+//! Симптом владельца: «хакера на каком-то ходу застрелили, но непонятно кто, потому что анимации
+//! стрельбы нету».
+//! Анимация не терялась — её никто не просил: порт решал весь спуск внутри одного вызова
+//! `level::scene::GameScene::fire_between`, за один кадр, и не оставалось живого объекта, чтобы
+//! водить клипы тела или держать пулю в воздухе.
 //!
-//! The symptom this module exists for is the user's own, from the 2026-08-09 run: *"хакера на
-//! каком-то ходу застрелили, но непонятно кто, потому что анимации стрельбы нету"*. The animation
-//! was never lost -- nothing ever asked for it. The port resolved a whole trigger pull inside one
-//! call of `level::scene::GameScene::fire_between`, in one frame, so there was no object left alive
-//! across frames to drive a body's clips or to hold a bullet in the air.
+//! Оригинал делает наоборот. `sub_5AE2E0` — ФАБРИКА: строит `ShootManager` и `ShootActivity` (ctor
+//! `sub_5BBA80`, vtable `0x697ED4`) и отдаёт активность телу. Дальше её тикают каждый кадр
+//! (`sub_5BBE30`, слот 1), и она сама отвечает, играет ли ещё —
+//! контракт [`super::activity::Activity`].
 //!
-//! The original does the opposite. `sub_5AE2E0` is a FACTORY: it builds a `ShootManager` and a
-//! `ShootActivity` (constructor `sub_5BBA80`, vtable `0x697ED4`) and hands the activity to the body.
-//! From then on the activity is ticked every frame (`sub_5BBE30`, slot 1) and answers, itself,
-//! whether it is still playing -- the contract [`super::activity::Activity`] already carries.
+//! # Машина — `sub_5BC260`, визитор пешехода (vtable `0x697EF0` слот 1)
 //!
-//! # The machine -- `sub_5BC260`, the pedestrian visitor (vtable `0x697EF0` slot 1)
-//!
-//! Five live states, dispatched off a byte table. PROVED BY DISASSEMBLER at `0x5BC287..0x5BC2AF`:
+//! Пять живых состояний по таблице байтов. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ `0x5BC287..0x5BC2AF`:
 //!
 //! ```text
 //! 0x5bc289  movss xmm0, [esi+0x58]     ; the deadline
@@ -28,9 +26,9 @@
 //! 0x5bc2af  jmp [eax*4+0x5bc470]
 //! ```
 //!
-//! ⚠️ The `comiss deadline, clock; ja` order means **"act when the deadline has passed"**, not the
-//! mirrored reading. It was checked on the bytes rather than assumed, because the same instruction
-//! pair appears both ways round elsewhere in this image.
+//! ⚠️ Порядок `comiss deadline, clock; ja` значит **«действовать, когда срок прошёл»**, а не
+//! зеркальное чтение; проверено по байтам, потому что эта пара инструкций встречается в образе в
+//! обе стороны.
 //!
 //! ```text
 //! 5  -> not turned onto the target yet? keep turning. Turned -> state 12 (NO deadline written)
@@ -41,35 +39,35 @@
 //! 2  -> terminal
 //! ```
 //!
-//! # The deadline is an ABSOLUTE TIME the ANIMATION hands back
+//! # Срок — АБСОЛЮТНОЕ ВРЕМЯ, которое возвращает АНИМАЦИЯ
 //!
-//! ⚠️ **Hex-Rays lied here, and this is the third time it has lied to this project.** Its prototype
-//! reads `void sub_5BC260(int a1, double a2, int **a3)` and it writes `*(float *)(a1 + 88) = a2`.
-//! There is no `a2`. At `0x5BC45A` the instruction is `d95e58  fstp dword ptr [esi+0x58]` -- the
-//! deadline is popped off the **FPU stack**, i.e. it is the RETURN VALUE of the call just made, and
-//! every exit is `ret 4` (one stack argument, the `EntityRef`).
+//! ⚠️ **Hex-Rays здесь солгал — в третий раз для проекта.** Его прототип `void sub_5BC260(int a1,
+//! double a2, int **a3)` и запись `*(float *)(a1 + 88) = a2`; никакого `a2` нет. На `0x5BC45A`
+//! инструкция `d95e58  fstp dword ptr [esi+0x58]` —
+//! срок снимается со **стека FPU**, т.е. это ВОЗВРАТ только что сделанного вызова, и каждый выход —
+//! `ret 4` (один аргумент на стеке, `EntityRef`). Вызов всегда `call [edx+0x18]`, слот 6
+//! графического дескриптора —
+//! `GraphHuman::sub_545F00` -> `GraphEntity::sub_545CF0` -> слот 4 `RealEntity` (`sub_449280` ->
+//! `sub_448B40`); `sub_448B40` возвращает собственный `a3` (полученные часы), когда действие
+//! реально не меняется, и конец клипа иначе.
+//! Значение, сравниваемое с абсолютными часами и равное им, когда ничего не играет, — **абсолютное
+//! время конца**, а не длительность.
 //!
-//! That call is always `call [edx+0x18]`, slot 6 of the graphics handle -- `GraphHuman::sub_545F00`
-//! -> `GraphEntity::sub_545CF0` -> `RealEntity` slot 4 (`sub_449280` -> `sub_448B40`). `sub_448B40`
-//! returns its own `a3` -- the clock it was handed -- whenever the action does not actually change,
-//! and the clip's end otherwise. A value that is compared against absolute clock and that equals the
-//! clock when nothing plays is an **absolute end time**, not a duration.
+//! # Урон НЕ применяется в момент выстрела
 //!
-//! # Damage is NOT applied at the shot
+//! `sub_5BA800` (выстрелить) трассирует, катает, заполняет 92-байтовую запись, спрашивает у слота 3
+//! `EffectPlayer` ВРЕМЯ ПРИЛЁТА пули и кладёт запись в список менеджера. `sub_5BA6B0`, качаемая из
+//! тика активности каждый кадр, обходит список
+//! и зовёт `sub_5BA080` (урон) только для записи, чьё время прилёта часы уже перешли. **Исход
+//! фиксируется при спуске; задерживается только его применение.** [`ShootManager::pump`] — этот
+//! обход.
 //!
-//! `sub_5BA800` (fire one) traces, rolls, fills a 92-byte record, asks `EffectPlayer` slot 3 for the
-//! bullet's TIME OF ARRIVAL and pushes the record onto the manager's list. `sub_5BA6B0`, pumped from
-//! the activity's tick every frame, walks that list and only calls `sub_5BA080` (the damage) for a
-//! record whose arrival time the clock has passed. **The outcome is fixed when the trigger is
-//! pulled; only its application is delayed.** [`ShootManager::pump`] is that walk.
+//! # Выстрел в ТОЧКУ — `sub_5B71F0`, и чем он оказался
 //!
-//! # The shot at a POINT -- `sub_5B71F0`, and what it turns out to be
-//!
-//! P1-18. The engine has one shot factory (`sub_5AE2E0`) and four callers; what tells them apart is
-//! the TARGET DESCRIPTOR and the mask, not any code of their own. `sub_5B7360` and `sub_5B71F0` are
-//! the same 400 bytes twice over -- the same refusals (`"bad entity"`, `"bad vehicle"`,
-//! `"no weapon or ammo"`, `"not safe shoot"`), the same `sub_52E700` accuracy, the same tail.
-//! **Their whole difference is one `push`:**
+//! У движка одна фабрика выстрела (`sub_5AE2E0`) и четыре вызывающих; различает их ДЕСКРИПТОР ЦЕЛИ
+//! и маска. `sub_5B7360` и `sub_5B71F0` — одни и те же 400 байт дважды: те же отказы (`"bad
+//! entity"`, `"bad vehicle"`, `"no weapon or ammo"`, `"not safe shoot"`),
+//! та же точность `sub_52E700`, тот же хвост. **Вся разница — один `push`:**
 //!
 //! ```text
 //! 0x5b748d  53          push ebx     ; sub_5B7360: EBX = [ebp+0xC], the TARGET's entity id
@@ -81,51 +79,46 @@
 //! 0x5b72fc  push 0x10085
 //! ```
 //!
-//! ⚠️ **So "shoot at a point" does not aim at the point.** `esi` is loaded once, at
-//! `0x5B7217 mov esi, [ebp + 8]`, and is the very value the function resolves the shooter from
-//! (`sub_515C40`) and checks the line of fire for (`sub_5B5D60`). The float triple the caller hands
-//! in (`[ebp+0xC]`) reaches exactly two calls -- `sub_5283B0` (can the shooter reach it?) and
-//! `sub_5B5D60(shooter, nullptr, point)` (is the line of fire safe?) -- and is stored nowhere. The
-//! descriptor `sub_5AD550` builds names the shooter, kind `3`, and that is the descriptor the whole
-//! `ShootManager` is built on.
+//! ⚠️ **«Выстрел в точку» не целится в точку.** `esi` грузится один раз, `0x5B7217 mov esi, [ebp +
+//! 8]`, и это то самое значение, по которому функция разрешает стрелка (`sub_515C40`) и проверяет
+//! линию огня (`sub_5B5D60`). Тройка float от вызывающего (`[ebp+0xC]`)
+//! доходит ровно до двух вызовов — `sub_5283B0` (достанет ли стрелок?) и `sub_5B5D60(shooter,
+//! nullptr, point)` (безопасна ли линия огня?) — и нигде не хранится. Дескриптор `sub_5AD550`
+//! называет стрелка, вид `3`, на нём строится весь `ShootManager`.
+//! Два независимых подтверждения, что это чтение, а не ошибка трассировки регистра:
+//! * маска: в `0x10085` нет битов `0x2000` и `0x4000`, из-за которых `sub_5AE2E0` строит стороны
+//!   цели из дескриптора (`sub_5B9460`, `sub_5BAE00`); выстрел по сущности (`0x17087`) и
+//!   собственный игрока (`0x1F083`) их ставят. Стороны цели тут строить нечего;
+//! * единственный вызывающий: `sub_59B200` — `RepairBotNode::thinkAttack` (по собственным строкам
+//!   лога `"|RBOT|thinkAttack:  будем стрелять"` `0x695AC4` и `"|RBOT|thinkAttack:  выстрел
+//!   пошел!!!"` `0x695AE8`), и точка, которую он передаёт, — его СОБСТВЕННАЯ позиция плюс `(1, 1,
+//!   1)`.
 //!
-//! Two independent confirmations that this is a reading and not a mis-trace of a register:
+//! ⇒ **ремонтный бот ничего не ремонтирует и ни в кого не стреляет.** Он гонит целый спуск с
+//! дескриптором-самим-собой: поворачивается на вырожденный курс (то есть никак), поднимает оружие,
+//! играет `Shoot Recoil` на каждый патрон очереди, тратит патроны
+//! и пускает записи в воздух, не называющие целевой сущности. Игрок видит робота над машиной,
+//! палящего из `hcyber` себе под ноги — так в этой игре выглядит «ремонт», и поэтому цепочка урона
+//! порта такого никогда бы не произвела.
+//! [`ShootTarget`] — это различие, и единственное, что модуль для точечного выстрела делает иначе:
+//! машина, анимации, сроки и счётчик общие.
 //!
-//! * the mask. `0x10085` lacks bits `0x2000` and `0x4000`, the two that make `sub_5AE2E0` build the
-//!   target-side objects out of the descriptor (`sub_5B9460`, `sub_5BAE00`). A shot at an entity
-//!   (`0x17087`) and the player's own (`0x1F083`) both set them. There is no target side here to
-//!   build.
-//! * the only caller. `sub_59B200` is `RepairBotNode::thinkAttack` -- named by its own log lines,
-//!   `"|RBOT|thinkAttack:  будем стрелять"` at `0x695AC4` and `"|RBOT|thinkAttack:  выстрел
-//!   пошел!!!"` at `0x695AE8` -- and the point it passes is its OWN position plus `(1, 1, 1)`.
+//! # Чем модуль НЕ является
 //!
-//! ⇒ **the repair bot does not repair anything, and does not shoot at anything either.** It runs a
-//! whole trigger pull whose target descriptor is itself: it turns onto a degenerate heading (so, not
-//! at all), raises the weapon, plays `Shoot Recoil` once per round of the burst, spends the rounds,
-//! and puts records in the air that name no target entity. What a player sees is a robot standing
-//! over a machine firing its `hcyber` into its own feet -- which is exactly what "repairing" looks
-//! like in this game, and it is why nothing in the port's damage chain was ever going to produce it.
-//!
-//! [`ShootTarget`] is that difference, and it is the only thing about a point shot this module
-//! treats differently: the machine, the animations, the deadlines and the counter are shared.
-//!
-//! # What this module is NOT
-//!
-//! It computes no damage and no accuracy -- [`super::attack::resolve_pull`] still owns all of that,
-//! and the scene calls it once per bullet at the moment [`ShootOrder::FireOne`] comes out. This is
-//! the ORDER things happen in and the frames they happen on.
+//! Урона и точности не считает — всё это [`super::attack::resolve_pull`], который сцена зовёт по
+//! разу на пулю в момент выдачи [`ShootOrder::FireOne`]. Здесь — ПОРЯДОК событий и кадры, на
+//! которых они идут.
 
 use super::activity::{Activity, Kind};
 use super::attack::BulletResolved;
 use crate::model::species::Action;
 
-/// The anim code -> `species/*.txt` ROW map, `sub_545CF0` (`GraphEntity` slot 6).
+/// Карта код анимации -> СТРОКА `species/*.txt`, `sub_545CF0` (`GraphEntity` слот 6).
 ///
-/// **PROVED BY DISASSEMBLER, not by the decompiler.** `0x545D0E..0x545D17` is
-/// `cmp eax, 0xf; ja default; jmp [eax*4 + 0x545eb8]`, and each arm pushes a one-bit MASK to
-/// `RealEntity` slot 4 (`call dword ptr [eax + 0x10]`). The bit number of that mask is the row index
-/// into [`Action::ALL`] -- the same `_BitScanForward` indexing `crate::model::species::WeaponClass`
-/// already documents for the columns:
+/// **ДОКАЗАНО ДИЗАССЕМБЛЕРОМ, а не декомпилятором.** `0x545D0E..0x545D17` — `cmp eax, 0xf; ja
+/// default; jmp [eax*4 + 0x545eb8]`, и каждая ветка пушит в слот 4 `RealEntity` однобитную МАСКУ
+/// (`call dword ptr [eax + 0x10]`). Номер бита маски — индекс строки в [`Action::ALL`]
+/// (та же индексация `_BitScanForward`, что `crate::model::species::WeaponClass` описывает для колонок):
 ///
 /// | code | arm | mask | bit | row |
 /// |---|---|---|---|---|
@@ -145,11 +138,9 @@ use crate::model::species::Action;
 /// | 14 | `0x545E74` | `0x2000` | 13 | `AimShoot` |
 /// | 15 | `0x545E8F` | `0x4000` | 14 | `AimShootRecoil` |
 ///
-/// Codes `6` and `9` name bits past the fifteen rows this port's [`Action`] has, and `10`/`11` fall
-/// into the `fldz` default. All four answer `None` rather than being guessed at.
-///
-/// This map is what makes the whole module visible on screen: it is the single place where a state
-/// number out of `sub_5BC260` becomes a clip pool of the shipped `species/*.txt`.
+/// Коды `6` и `9` называют биты за пределами пятнадцати строк [`Action`] порта, `10`/`11` падают в
+/// умолчание `fldz`: все четыре отвечают `None`, а не угадываются. Карта — единственное место, где
+/// номер состояния `sub_5BC260` становится пулом клипов `species/*.txt`.
 #[must_use]
 pub const fn anim_action(code: u32) -> Option<Action> {
     match code {
@@ -165,76 +156,68 @@ pub const fn anim_action(code: u32) -> Option<Action> {
         13 => Some(Action::ShootRecoil),
         14 => Some(Action::AimShoot),
         15 => Some(Action::AimShootRecoil),
-        // 6 and 9 are masks 0x8000/0x10000 -- rows this port's `Action` does not have; 10 and 11
-        // are the `fldz` default. Reported as "nothing to play" rather than invented.
+        // 6 и 9 — маски 0x8000/0x10000, строк которых у `Action` порта нет; 10 и 11 — умолчание
+        // `fldz`. Сообщается «играть нечего», а не выдумывается.
         _ => None,
     }
 }
 
-/// `R4d`: движение №3 — строка `Death`. `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели человека
-/// (`sub_582180`) последним делом перед ответом `1` играет именно его: `push 3` в тот же
-/// переводчик кодов, чью таблицу разбирает [`anim_action`]. Зовёт
-/// `crate::level::scene::GameScene::lay_corpse`.
+/// Движение №3 — строка `Death`.
+/// `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели человека (`sub_582180`) последним делом перед
+/// ответом `1` играет именно его: `push 3` в тот же переводчик кодов, чью таблицу разбирает
+/// [`anim_action`]. Зовёт `crate::level::scene::GameScene::lay_corpse`.
 pub const ANIM_DEATH: u32 = 3;
-/// `push 0xc` at `0x5BC330` -- "raise the weapon", the row `Shoot` of the species matrix.
+/// `push 0xc` на `0x5BC330` — «поднять оружие», строка `Shoot` матрицы вида.
 pub const ANIM_READY: u32 = 12;
-/// `push 0xd` at `0x5BC40D` -- **the shot itself**, one pass per bullet, the row `Shoot Recoil`.
+/// `push 0xd` на `0x5BC40D` — **сам выстрел**, один проход на пулю, строка `Shoot Recoil`.
 pub const ANIM_FIRE: u32 = 13;
-/// `push 1` at `0x5BC394` -- the walk back onto the firing cell (row `Walk`). ⚠️ Its returned end
-/// time is thrown away (`ddd8 fstp st(0)` right after the call), so this one does NOT move the
-/// deadline.
+/// `push 1` на `0x5BC394` — возврат пешком на клетку выстрела (строка `Walk`).
+/// ⚠️ Возвращённое время конца выбрасывается (`ddd8 fstp st(0)` сразу после вызова), так что этот
+/// вызов срок НЕ двигает.
 pub const ANIM_RETURN: u32 = 1;
-/// `push 2` at `0x5BC44F` -- the pose the shot ends on (row `Stay`).
+/// `push 2` на `0x5BC44F` — поза, на которой кончается выстрел (строка `Stay`).
 pub const ANIM_SETTLE: u32 = 2;
 
-/// How close to the remembered firing cell counts as "back where I shot from".
-///
-/// **Bytes, not the decompiler:** `0x5BC41A` is
-/// `c70424cdcc4c3e  mov dword ptr [esp], 0x3e4ccccd` = `0.2f`, the third argument of
-/// `sub_546BE0(sub_546990(entity), this+4, 0.2f)`. `sub_546BE0` itself compares SQUARED planar
-/// distance against the square of this, so it is a radius in world units and the height is ignored.
+/// Насколько близко к запомненной клетке выстрела считается «вернулся, откуда стрелял».
+/// **Байты, не декомпилятор:** `0x5BC41A` — `c70424cdcc4c3e  mov dword ptr [esp], 0x3e4ccccd` =
+/// `0.2f`, третий аргумент
+/// `sub_546BE0(sub_546990(entity), this+4, 0.2f)`; `sub_546BE0` сравнивает КВАДРАТ плоского
+/// расстояния с квадратом этого числа — радиус в мировых единицах, высота игнорируется.
 pub const RETURN_TOLERANCE: f32 = 0.2;
 
-/// `sub_5B7360`'s mask: shoot at an ENTITY, the path every combat AI class takes.
-///
-/// PROVED BY DISASSEMBLER: `0x5b7499  6887700100  push 0x17087`, the third argument of
-/// `sub_5AE2E0`, pushed right after the descriptor `sub_5AD550` built from `ebx` -- the TARGET's
-/// entity id.
+/// Маска `sub_5B7360`: выстрел по СУЩНОСТИ — путь всех боевых классов ИИ. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ:
+/// `0x5b7499  6887700100  push 0x17087` — третий аргумент `sub_5AE2E0`, пушится сразу за
+/// дескриптором `sub_5AD550`, построенным из `ebx` — entity id ЦЕЛИ.
 pub const MASK_SHOOT_ENTITY: u32 = 0x1_7087;
 
-/// `sub_5B71F0`'s mask: shoot at a POINT -- see the module doc for what that turns out to mean.
-///
-/// PROVED BY DISASSEMBLER: `0x5b72fc  6885000100  push 0x10085`.
-///
-/// It differs from [`MASK_SHOOT_ENTITY`] in exactly four bits, and two of them are the load-bearing
-/// ones: `0x2000` builds `sub_5B9460(descriptor, 0)` into `mgr+80` and `0x4000` builds
-/// `sub_5BAE00(descriptor)` into `mgr+88` -- both read the descriptor as a TARGET, and a point shot
-/// sets neither. The other two are minor: `0x1000` picks the manager's flag word `59` over `25`,
-/// and `0x2` adds a `sub_5C0B00` decorator (`UpdateVisMapDrv`, named by its own constructor) that a
-/// point shot does without.
+/// Маска `sub_5B71F0`: выстрел в ТОЧКУ (что это на деле значит — док модуля).
+/// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `0x5b72fc  6885000100  push 0x10085`. От [`MASK_SHOOT_ENTITY`]
+/// отличается ровно четырьмя битами, и два из них несущие:
+/// `0x2000` строит `sub_5B9460(descriptor, 0)` в `mgr+80`, `0x4000` — `sub_5BAE00(descriptor)` в
+/// `mgr+88`: оба читают дескриптор как ЦЕЛЬ, а точечный выстрел не ставит ни одного. Два других
+/// второстепенны: `0x1000` выбирает слово флагов менеджера `59` вместо `25`,
+/// `0x2` добавляет декоратор `sub_5C0B00` (`UpdateVisMapDrv`, по имени его конструктора), без
+/// которого точечный выстрел обходится.
 pub const MASK_SHOOT_POINT: u32 = 0x1_0085;
 
-/// What a pull is aimed at -- `sub_5AE2E0`'s fourth argument, the target descriptor.
-///
-/// The two variants are the two `push`es quoted in the module doc, and nothing else in the engine
-/// distinguishes a shot at a body from a shot at a point.
+/// На что нацелен спуск — четвёртый аргумент `sub_5AE2E0`, дескриптор цели.
+/// Два варианта — два `push` из дока модуля; больше ничто в движке не отличает выстрел по телу от
+/// выстрела в точку.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShootTarget {
-    /// `sub_5B7360` + [`MASK_SHOOT_ENTITY`]: `sub_5AD550(descriptor, targetEntityId)`. A placement
-    /// index in this port.
+    /// `sub_5B7360` + [`MASK_SHOOT_ENTITY`]: `sub_5AD550(descriptor, targetEntityId)`.
+    /// У порта — индекс размещения.
     Body(usize),
     /// `sub_5B71F0` + [`MASK_SHOOT_POINT`]: `sub_5AD550(descriptor, MY OWN entityId)`.
-    ///
-    /// The point carried here is the one the two gates were run against (`sub_5283B0`,
-    /// `sub_5B5D60`) and is kept for the log and for the muzzle line only. **It is not an aim
-    /// point**: the descriptor names the shooter, so state `5` turns onto itself (a degenerate
-    /// `atan2`, i.e. no turn at all) and the bullets name no target entity.
+    /// Точка здесь — та, против которой гнали два гейта (`sub_5283B0`, `sub_5B5D60`), хранится для
+    /// лога и линии дула. **Это не точка прицела**:
+    /// дескриптор называет стрелка, поэтому состояние `5` поворачивается на самого себя
+    /// (вырожденный `atan2` — поворота нет вовсе), а пули не называют целевой сущности.
     Point([f32; 3]),
 }
 
 impl ShootTarget {
-    /// The body this pull can damage, or `None` for a point shot -- `*(descriptor + 28)` being the
-    /// shooter's own `EntityRef` rather than somebody else's.
+    /// Тело, которое этот спуск может повредить, или `None` для точечного выстрела — `*(descriptor + 28)` есть `EntityRef` самого стрелка, а не чужой.
     #[must_use]
     pub const fn body(self) -> Option<usize> {
         match self {
@@ -243,7 +226,7 @@ impl ShootTarget {
         }
     }
 
-    /// Which mask `sub_5AE2E0` was handed for this kind of pull.
+    /// Какую маску получил `sub_5AE2E0` для этого вида спуска.
     #[must_use]
     pub const fn mask(self) -> u32 {
         match self {
@@ -253,85 +236,79 @@ impl ShootTarget {
     }
 }
 
-/// The state field, `activity+0x84` -- the values `0x5BC488`'s byte table selects on.
-///
-/// The numbers are the original's own and are kept as the discriminants, because the whole dispatch
-/// is `state - 1` indexed into that table and any renumbering would silently be a different machine.
+/// Поле состояния, `activity+0x84` — значения, по которым выбирает таблица байтов `0x5BC488`.
+/// Числа оригинальные и сохранены как дискриминанты: вся диспетчеризация — `state - 1` индексом в
+/// эту таблицу, перенумерация молча дала бы другую машину.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum ShootState {
-    /// `1` -- walking back onto the cell the shot was fired from (`0x5BC413`).
+    /// `1` — возврат на клетку, с которой стреляли (`0x5BC413`).
     Returning = 1,
-    /// `2` -- terminal (`0x5BC474`). The tick reports "not playing" once nothing is in the air.
+    /// `2` — терминальное (`0x5BC474`); тик сообщает «не играет», когда в воздухе ничего нет.
     Done = 2,
-    /// `5` -- turning onto the target (`0x5BC2B6`). The constructor starts here.
+    /// `5` — поворот на цель (`0x5BC2B6`); конструктор стартует здесь.
     Aiming = 5,
-    /// `12` -- the weapon comes up (`0x5BC321`).
+    /// `12` — оружие поднимается (`0x5BC321`).
     Ready = 12,
-    /// `13` -- firing, one bullet per pass (`0x5BC340`).
+    /// `13` — стрельба, одна пуля за проход (`0x5BC340`).
     Firing = 13,
 }
 
-/// One bullet in the air -- the 92-byte record `sub_5BA230` pushes onto the manager's list.
-///
-/// Only the fields this port has a use for are kept: the outcome (already rolled, `rec+80` and the
-/// damage block), who it is aimed at, and `rec+76`, the arrival time `sub_5BA6B0` compares against
-/// the clock.
+/// Одна пуля в воздухе — 92-байтовая запись, которую `sub_5BA230` кладёт в список менеджера.
+/// Хранятся только поля, нужные порту: исход (уже разыгран, `rec+80` и блок урона), в кого, и
+/// `rec+76` — время прилёта, с которым `sub_5BA6B0` сравнивает часы.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PendingHit {
-    /// `rec+76`: the ABSOLUTE clock reading at which this bullet lands. `sub_5BA6B0`'s test is
-    /// `if (clock <= arrive_at) it is still flying`, so a bullet whose arrival equals the clock of
-    /// the frame it was fired on lands on the NEXT frame, never the same one.
+    /// `rec+76`: АБСОЛЮТНЫЕ часы, на которых пуля прилетает.
+    /// Тест `sub_5BA6B0` — `if (clock <= arrive_at) it is still flying`, поэтому пуля с прилётом,
+    /// равным часам кадра выстрела, прилетает в СЛЕДУЮЩЕМ кадре, а не в том же.
     pub arrive_at: f32,
-    /// The body this bullet was resolved against, by the scene's own entity number.
-    ///
-    /// **`None` for a point shot** (`sub_5B71F0`), and that is the record's own shape rather than a
-    /// port convenience: the descriptor `sub_5AD550` built names the SHOOTER, so `sub_5BA080`'s
-    /// `switch (*(rec + 80))` has no other entity to hand its outcome to. Which of the six codes
-    /// such a record carries is UNRESOLVED -- see `oracle/KNOWN_DIVERGENCES.md` -- so this port
-    /// lands the bullet and applies nothing, rather than inventing an outcome.
+    /// Тело, против которого разрешена пуля, по номеру сущности сцены.
+    /// **`None` для точечного выстрела** (`sub_5B71F0`) — форма самой записи, а не удобство порта:
+    /// дескриптор `sub_5AD550` называет СТРЕЛКА, и у `switch (*(rec + 80))` в `sub_5BA080` нет
+    /// другой сущности, которой отдать исход.
+    /// Какой из шести кодов несёт такая запись — НЕ УСТАНОВЛЕНО: порт приземляет пулю и ничего не
+    /// применяет, а не выдумывает исход.
     pub target: Option<usize>,
-    /// Точка, куда пуля летит, — мировые координаты прилёта. У выстрела в точку
-    /// это сама точка прицела (`sub_5BA230` трассирует до неё), у выстрела по телу — точка
-    /// прицела тела на момент спуска. Читает только прилёт без цели
-    /// ([`crate::level::scene::GameScene::apply_bullet_arrival`]): у оригинала исход
-    /// трассировки «4» (именуемый объект) решается мешем объекта, у порта объект ищется
-    /// габаритом вокруг точки прилёта — записанное расхождение (объектные меши в
-    /// `WorldTrace` порта не входят).
+    /// Точка, куда пуля летит, — мировые координаты прилёта.
+    /// У выстрела в точку это сама точка прицела (`sub_5BA230` трассирует до неё), у выстрела по
+    /// телу — точка прицела тела на момент спуска. Читает только прилёт без цели
+    /// ([`crate::level::scene::GameScene::apply_bullet_arrival`]): у оригинала исход трассировки
+    /// «4» (именуемый объект) решается мешем объекта, у порта объект ищется габаритом вокруг точки
+    /// прилёта — записанное расхождение (объектные меши в `WorldTrace` порта не входят).
     pub point: [f32; 3],
-    /// What the roll already decided -- fixed at the pull, applied here.
+    /// Что уже решил жребий — фиксируется при спуске, применяется здесь.
     pub outcome: BulletResolved,
 }
 
-/// `ShootManager` (`sub_5B9990`), reduced to the two fields the machine actually reads.
-///
-/// The bullet COUNTER lives here rather than on the activity, and that is the original's own layout
-/// (`mgr+68`, filled by `ShootManagerDetails::Initializer` out of `sub_537FF0(weapon, mode)` --
-/// [`super::shot::rounds_per_pull`] in this port). It is what makes **one activity serve a whole
-/// burst**: N bullets are N passes of state 13, not N activities.
+/// `ShootManager` (`sub_5B9990`), сведённый к двум полям, которые машина реально читает.
+/// Счётчик пуль живёт здесь, а не на активности — раскладка оригинала (`mgr+68`, заполняется
+/// `ShootManagerDetails::Initializer` из `sub_537FF0(weapon, mode)` —
+/// [`super::shot::rounds_per_pull`] у порта): так **одна активность обслуживает всю очередь**: N
+/// пуль — N проходов состояния 13, а не N активностей.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShootManager {
-    /// `mgr+68`. `sub_5BA800` refuses at zero and decrements otherwise; `sub_5BA040` reports
-    /// "the queue is spent" by testing it against zero.
+    /// `mgr+68`. `sub_5BA800` отказывает при нуле и иначе уменьшает; `sub_5BA040` сообщает «очередь
+    /// исчерпана» проверкой на ноль.
     pub bullets_left: i32,
-    /// `mgr+76`: somebody outside asked for the burst to stop. `sub_5BA040` zeroes the counter when
-    /// it sees this, which is how a shot is cut short without destroying the activity.
+    /// `mgr+76`: кто-то снаружи попросил остановить очередь.
+    /// `sub_5BA040` обнуляет счётчик, увидев это, — так выстрел обрывают, не разрушая активность.
     pub interrupted: bool,
-    /// `mgr+96`: the doubly linked list of records in flight.
+    /// `mgr+96`: двусвязный список записей в полёте.
     pub in_flight: Vec<PendingHit>,
-    /// P7 ≙ счётчик записей, который `sub_5BA230` увеличивает на каждой пуле и чей
-    /// тест `== 1` (`[ДИЗ 0x5BA342 cmp [edi+0x38], 1]`) разводит ветви ПЕРВОЙ и последующих пуль
-    /// очереди. «Устойчивый» — в отличие от `in_flight.is_empty()`, которым порт ошибочно мерил
-    /// «первую»: насос (`pump`) удаляет прилетевшие записи, и после прилёта первой пули очередь
-    /// снова выглядела пустой — следующая пуля заново проходила first-ветку подбора отклонения
-    /// повторяя случайный подбор направления и расход RNG. Клиренс — при завершении
-    /// очереди ([`ShootActivity::step`]'s `Firing` → `Returning`), плюс свежий менеджер каждой
-    /// новой очереди начинается с нуля по построению.
+    /// Счётчик записей, который `sub_5BA230` увеличивает на каждой пуле и чей тест `== 1` (`[ДИЗ
+    /// 0x5BA342 cmp [edi+0x38], 1]`) разводит ветви ПЕРВОЙ и последующих пуль очереди. «Устойчивый»
+    /// — в отличие от `in_flight.is_empty()`,
+    /// которым порт ошибочно мерил «первую»: насос (`pump`) удаляет прилетевшие записи, и после
+    /// прилёта первой пули очередь снова выглядела пустой — следующая пуля заново проходила
+    /// first-ветку подбора отклонения (повтор случайного подбора направления и расхода RNG).
+    /// Сбрасывается при завершении очереди (`Firing` → `Returning` в [`ShootActivity::step`]);
+    /// менеджер каждой новой очереди и так свеж по построению.
     pub bullets_fired: u32,
 }
 
 impl ShootManager {
-    /// `sub_5BA040`: is the burst over? Also applies the interrupt, exactly where the original does.
+    /// `sub_5BA040`: очередь кончилась? Заодно применяет прерывание ровно там, где это делает оригинал.
     fn queue_spent(&mut self) -> bool {
         if self.interrupted {
             self.bullets_left = 0;
@@ -339,8 +316,8 @@ impl ShootManager {
         self.bullets_left <= 0
     }
 
-    /// `sub_5BA800`'s opening `cmp dword ptr [edi+0x44], 0` and its `dec`: take one bullet off the
-    /// counter, or answer `false` when there is none.
+    /// Открытие `cmp dword ptr [edi+0x44], 0` и `dec` в `sub_5BA800`: снять одну пулю со счётчика
+    /// или ответить `false`, когда их нет.
     fn take_bullet(&mut self) -> bool {
         if self.bullets_left <= 0 {
             return false;
@@ -349,22 +326,19 @@ impl ShootManager {
         true
     }
 
-    /// P7: `sub_5BA230`'s own counter increment — the ordinal of the bullet being
-    /// recorded, `1` for the first of the queue. This is the test `[ДИЗ 0x5BA342]` makes against
-    /// `1` to split the first-bullet branch off, and it counts RECORDS, not records still in the
-    /// air: a burst whose first bullet has already landed keeps counting up instead of starting
-    /// over.
+    /// Увеличение счётчика в `sub_5BA230` — порядковый номер записываемой пули, `1` для первой в очереди.
+    /// Это тест, которым `[ДИЗ 0x5BA342]` отделяет ветвь первой пули против `1`; он считает ЗАПИСИ,
+    /// а не записи, ещё находящиеся в воздухе:
+    /// очередь, чья первая пуля уже приземлилась, продолжает счёт, а не начинает заново.
     pub fn take_bullet_ordinal(&mut self) -> u32 {
         self.bullets_fired += 1;
         self.bullets_fired
     }
 
-    /// `sub_5BA6B0`: walk the in-flight list, hand back everything the clock has caught up with, and
-    /// report whether anything is still flying.
-    ///
-    /// The comparison is the original's, `clock <= arrive_at` means STILL FLYING, so the boundary
-    /// belongs to the bullet and not to the damage -- a record whose arrival is exactly now waits one
-    /// more frame. Arrivals come out in list order.
+    /// `sub_5BA6B0`: обойти список в полёте, вернуть всё, что часы догнали, и сообщить, летит ли
+    /// ещё что-то. Сравнение оригинальное: `clock <= arrive_at` значит ЕЩЁ ЛЕТИТ, граница
+    /// принадлежит пуле, а не урону — запись с прилётом ровно сейчас ждёт ещё кадр. Прилёты выходят
+    /// в порядке списка.
     fn pump(&mut self, clock: f32, arrivals: &mut Vec<PendingHit>) -> bool {
         let mut index = 0;
         while index < self.in_flight.len() {
@@ -378,118 +352,111 @@ impl ShootManager {
     }
 }
 
-/// What the tick read out of the world this frame.
-///
-/// The original's visitor asks the entity these three questions directly; this port has no entity
-/// object, so the scene answers them just before ticking. Keeping them in a struct rather than as
-/// tick arguments is what lets [`Activity::tick`] stay the engine's own one-method contract.
+/// Что тик прочитал из мира за этот кадр.
+/// Визитор оригинала спрашивает сущность об этих трёх вещах напрямую; у порта объекта-сущности нет,
+/// сцена отвечает перед тиком. В структуре, а не аргументами тика — чтобы [`Activity::tick`]
+/// оставался одно-методным контрактом движка.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ShootFrame {
-    /// `dword_70D960` -- monotone game seconds. This port's `GameScene::clock_seconds`.
+    /// `dword_70D960` — монотонные игровые секунды (`GameScene::clock_seconds` порта).
     pub clock: f32,
-    /// Seconds since the previous tick, for the turn in state `5`.
+    /// Секунды с прошлого тика — для поворота в состоянии `5`.
     pub dt: f32,
-    /// The heading the body must be on to shoot, or `None` when none can be derived (the two bodies
-    /// standing on one spot). `None` is treated as "already turned", so a degenerate pair cannot
-    /// deadlock the machine.
+    /// Курс, на который телу надо встать, чтобы стрелять, или `None`, когда его не вывести (два
+    /// тела на одной точке).
+    /// `None` считается «уже повернулось», чтобы вырожденная пара не заблокировала машину.
     pub heading_to_target: Option<f32>,
-    /// `sub_547630` -> `RealEntity` slot 23 (`sub_446EC0`): is the body ALREADY turned far enough
-    /// onto the target?
-    ///
-    /// ✅ **The threshold is no longer UNRESOLVED, and it was never a field.** `0x6849E0` = π/60 =
-    /// **3 degrees**, a `double` literal in `.rdata` that Hex-Rays dropped from the `cos` call — the
-    /// missing operand is what the project had been reading as "a field with no writer". Answered by
-    /// [`super::activity::is_shot_aligned`]. This used to be answered with the AI's own SIX-degree
-    /// gate, and with a difference of angles instead of a dot product, which imported a wraparound
-    /// quirk the engine does not have here.
+    /// `sub_547630` -> слот 23 `RealEntity` (`sub_446EC0`): уже ли тело повёрнуто на цель достаточно?
+    /// ✅ **Порог НЕ «не установлен», и никогда не был полем.** `0x6849E0` = π/60 = **3 градуса**,
+    /// литерал `double` в `.rdata`, который Hex-Rays выбросил из вызова `cos` — недостающий операнд
+    /// проект и читал как «поле без писателя».
+    /// Отвечает [`super::activity::is_shot_aligned`]. Раньше отвечали шестиградусным гейтом ИИ и
+    /// разностью углов вместо скалярного произведения — это вносило причуду заворота, которой у
+    /// движка тут нет.
     pub turned_onto_target: bool,
-    /// `sub_546BE0(current, remembered_cell, 0.2f)`: is the body back on the cell it fired from?
+    /// `sub_546BE0(current, remembered_cell, 0.2f)`: вернулось ли тело на клетку, с которой стреляло?
     pub at_home: bool,
 }
 
-/// One thing the tick decided the world must do this frame -- the calls `sub_5BC260` makes through
-/// the entity, turned into values so this module needs no scene.
+/// Одно решение тика, которое мир обязан выполнить в этот кадр — вызовы `sub_5BC260` через
+/// сущность, превращённые в значения, чтобы модулю не нужна была сцена.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShootOrder {
-    /// State `5`'s `sub_547870(entity, atan2(...))`: keep swinging the body onto `facing`.
+    /// `sub_547870(entity, atan2(...))` состояния `5`: продолжать вести тело к `facing`.
     Turn { facing: f32 },
-    /// Slot 6 with this anim code. `sets_deadline` is `false` for exactly one call --
-    /// [`ANIM_RETURN`], whose result the original throws away with `fstp st(0)`.
+    /// Слот 6 с этим кодом анимации.
+    /// `sets_deadline` — `false` ровно для одного вызова, [`ANIM_RETURN`], чей результат оригинал
+    /// выбрасывает `fstp st(0)`.
     Play { code: u32, sets_deadline: bool },
-    /// State `13`: `sub_5BA800` -- resolve ONE bullet and put it in the air. The counter has already
-    /// been decremented when this comes out, exactly as `sub_5BA800`'s own `dec` does it before the
-    /// trace.
+    /// Состояние `13`: `sub_5BA800` — разрешить ОДНУ пулю и пустить в воздух.
+    /// Счётчик к выдаче уже уменьшен, как делает `dec` самого `sub_5BA800` до трассы.
     FireOne,
-    /// State `13`'s spent branch: `sub_5475E0(entity, remembered_cell)` -- head back to the cell the
-    /// shot was fired from.
+    /// Ветвь исчерпанного состояния `13`: `sub_5475E0(entity, remembered_cell)` — идти назад на
+    /// клетку, с которой стреляли.
     GoHome,
 }
 
-/// The activity itself: `sub_5BBA80`'s object, with the fields the machine reads.
-///
-/// Field names carry the original's offsets in their docs; the layout is this port's.
+/// Сама активность: объект `sub_5BBA80` с полями, которые читает машина.
+/// Имена полей несут смещения оригинала в доках; раскладка порта.
 #[derive(Debug, Clone)]
 pub struct ShootActivity {
-    /// `+120/124`: the `EntityRef` to the shooter. A entity number here.
+    /// `+120/124`: `EntityRef` на стрелка (здесь — номер сущности).
     pub shooter: usize,
-    /// `sub_5AE2E0`'s fourth argument -- the target descriptor, in the only shape that matters
-    /// here: a body ([`ShootTarget::Body`], `sub_5B7360`) or a point ([`ShootTarget::Point`],
-    /// `sub_5B71F0`).
+    /// Четвёртый аргумент `sub_5AE2E0` — дескриптор цели в единственной форме, которая здесь важна:
+    /// тело ([`ShootTarget::Body`], `sub_5B7360`) или точка ([`ShootTarget::Point`], `sub_5B71F0`).
     pub target: ShootTarget,
-    /// `+132`: the state. The constructor sets `5`.
+    /// `+132`: состояние. Конструктор ставит `5`.
     state: ShootState,
-    /// `+112`: the deadline, in the clock's own absolute seconds. **The constructor sets `0`**, so
-    /// the very first tick acts immediately.
+    /// `+112`: срок в абсолютных секундах часов.
+    /// **Конструктор ставит `0`**, так что первый тик действует сразу.
     deadline: f32,
-    /// `+108`: bit `1` set on entering state 13, bit `2` on giving up the burst, bit `4` the first
-    /// time a bullet actually leaves the barrel. Only bit `4` is read by anything else -- the base
-    /// activity points the camera at the shot only when it is set.
+    /// `+108`: бит `1` ставится при входе в состояние 13, бит `2` при отказе от очереди, бит `4`
+    /// когда пуля первый раз реально покинула ствол.
+    /// Читает что-либо ещё только бит `4`: базовая активность наводит камеру на выстрел только
+    /// когда он стоит.
     flags: u32,
-    /// `+128`: the manager, counter and in-flight list both.
+    /// `+128`: менеджер — счётчик и список в полёте.
     pub manager: ShootManager,
     frame: ShootFrame,
     orders: Vec<ShootOrder>,
     arrivals: Vec<PendingHit>,
 }
 
-/// `+108` bit `1`: state 13 has been entered at least once.
+/// `+108` бит `1`: состояние 13 вошли хотя бы раз.
 pub const FLAG_ENTERED_FIRING: u32 = 1;
-/// `+108` bit `2`: the burst is over and the body is heading home.
+/// `+108` бит `2`: очередь кончилась, тело идёт домой.
 pub const FLAG_GAVE_UP: u32 = 2;
-/// `+108` bit `4`: at least one bullet actually left the barrel. The base activity (`sub_5BBDF0`)
-/// only touches the camera focus when this is set.
+/// `+108` бит `4`: хотя бы одна пуля реально покинула ствол.
+/// Базовая активность (`sub_5BBDF0`) трогает фокус камеры только когда он стоит.
 pub const FLAG_FIRED: u32 = 4;
 
 impl ShootActivity {
-    /// `sub_5BBA80`: a fresh activity, in state `5` with a zero deadline and `rounds` bullets loaded
-    /// into the manager.
-    ///
-    /// `rounds` is `sub_537FF0(weapon, mode)`'s answer -- [`super::shot::rounds_per_pull`] here --
-    /// and it is the ONLY thing that decides how many bullets the burst sends.
+    /// `sub_5BBA80`: свежая активность в состоянии `5` с нулевым сроком и `rounds` пулями в менеджере.
+    /// `rounds` — ответ `sub_537FF0(weapon, mode)` ([`super::shot::rounds_per_pull`] здесь), и это
+    /// ЕДИНСТВЕННОЕ, что решает, сколько пуль шлёт очередь.
     #[must_use]
     pub fn new(shooter: usize, target: usize, rounds: i32) -> Self {
         Self::at(shooter, ShootTarget::Body(target), rounds)
     }
 
-    /// `sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: the same activity,
-    /// aimed at a point.
-    ///
-    /// Identical to [`Self::new`] in every field, because the constructor `sub_5BBA80` is the same
-    /// call in both paths and reads the descriptor only for `+96..104` (the "target minus shooter"
-    /// vector, which for this path is the zero vector) and for the camera focus.
+    /// `sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: та же активность,
+    /// нацеленная в точку.
+    /// Во всех полях идентична [`Self::new`], потому что конструктор `sub_5BBA80` в обоих путях
+    /// один и тот же вызов и читает дескриптор
+    /// лишь для `+96..104` (вектор «цель минус стрелок», для этого пути нулевой) и фокуса камеры.
     #[must_use]
     pub fn new_at_point(shooter: usize, point: [f32; 3], rounds: i32) -> Self {
         Self::at(shooter, ShootTarget::Point(point), rounds)
     }
 
-    /// `sub_5BBA80` proper -- the one constructor both paths share.
+    /// Сам `sub_5BBA80` — общий конструктор обоих путей.
     #[must_use]
     pub fn at(shooter: usize, target: ShootTarget, rounds: i32) -> Self {
         Self {
             shooter,
             target,
             state: ShootState::Aiming,
-            // `+112 = 0`: the first tick is never gated.
+            // `+112 = 0`: первый тик никогда не гейтится.
             deadline: 0.0,
             flags: 0,
             manager: ShootManager {
@@ -504,36 +471,35 @@ impl ShootActivity {
         }
     }
 
-    /// What the world looks like this frame. The scene calls this immediately before [`Activity::tick`].
+    /// Каким мир выглядит в этом кадре; сцена зовёт это непосредственно перед [`Activity::tick`].
     pub fn set_frame(&mut self, frame: ShootFrame) {
         self.frame = frame;
     }
 
-    /// `fstp dword ptr [esi+0x58]` at `0x5BC45A`: the animation just requested ends at `clock`.
-    ///
-    /// Called by the scene after it has handed a [`ShootOrder::Play`] with `sets_deadline` to the
-    /// renderer, because the end time is the ANIMATION's answer and only the renderer knows the clip.
+    /// `fstp dword ptr [esi+0x58]` на `0x5BC45A`: только что запрошенная анимация кончается в `clock`.
+    /// Зовёт сцена после передачи [`ShootOrder::Play`] с `sets_deadline` рендереру, потому что
+    /// время конца — ответ АНИМАЦИИ, а клип знает только рендерер.
     pub fn set_deadline(&mut self, clock: f32) {
         self.deadline = clock;
     }
 
-    /// `sub_5BA230`'s tail: the resolved record joins the in-flight list.
+    /// Хвост `sub_5BA230`: разрешённая запись входит в список в полёте.
     pub fn push_bullet(&mut self, hit: PendingHit) {
         self.flags |= FLAG_FIRED;
         self.manager.in_flight.push(hit);
     }
 
-    /// Everything the last tick decided, in the order the original makes the calls.
+    /// Всё, что решил последний тик, в порядке, в каком оригинал делает вызовы.
     pub fn take_orders(&mut self) -> Vec<ShootOrder> {
         core::mem::take(&mut self.orders)
     }
 
-    /// Every bullet the last tick's [`ShootManager::pump`] landed.
+    /// Каждая пуля, которую приземлил [`ShootManager::pump`] последнего тика.
     pub fn take_arrivals(&mut self) -> Vec<PendingHit> {
         core::mem::take(&mut self.arrivals)
     }
 
-    /// `sub_5AEB10(activity, 1, 0)`'s effect: stop the burst at the next pass of state 13.
+    /// Эффект `sub_5AEB10(activity, 1, 0)`: остановить очередь на следующем проходе состояния 13.
     pub fn interrupt(&mut self) {
         self.manager.interrupted = true;
     }
@@ -553,23 +519,23 @@ impl ShootActivity {
         self.flags
     }
 
-    /// `+108 & 4`: has anything actually been fired? The camera focus hangs off this.
+    /// `+108 & 4`: стреляли ли реально? От этого зависит фокус камеры.
     #[must_use]
     pub const fn has_fired(&self) -> bool {
         self.flags & FLAG_FIRED != 0
     }
 
-    /// `sub_5BC260`'s switch, with the deadline gate in front of it.
+    /// `switch` `sub_5BC260` с гейтом срока перед ним.
     fn step(&mut self) {
         if self.deadline > self.frame.clock {
-            // `comiss deadline, clock; ja out` -- the animation is still running.
+            // `comiss deadline, clock; ja out` — анимация ещё идёт.
             return;
         }
         match self.state {
             ShootState::Aiming => {
-                // The original keeps calling `sub_547870` (and re-writing the deadline from its
-                // result) until slot 23 answers "turned". The transition itself writes NO deadline,
-                // so the frame the body finishes turning is the frame the weapon starts coming up.
+                // Оригинал продолжает звать `sub_547870` (и переписывать срок из его результата),
+                // пока слот 23 не ответит «повернулся». Сам переход срока НЕ пишет, поэтому кадр,
+                // где тело докрутилось, — кадр, где оружие начинает подниматься.
                 if self.frame.turned_onto_target || self.frame.heading_to_target.is_none() {
                     self.state = ShootState::Ready;
                 } else if let Some(facing) = self.frame.heading_to_target {
@@ -587,13 +553,13 @@ impl ShootActivity {
                 self.flags |= FLAG_ENTERED_FIRING;
                 if self.manager.queue_spent() {
                     self.state = ShootState::Returning;
-                    // P7: клиренс счётчика записей при завершении очереди — новая
-                    // очередь начинается с чистым `[edi+0x38]` (и так происходит по построению:
-                    // `sub_5AE2E0` строит свежий менеджер на каждое нажатие).
+                    // Сброс счётчика записей при завершении очереди — новая очередь начинается с
+                    // чистым `[edi+0x38]` (и так по построению: `sub_5AE2E0` строит свежий менеджер
+                    // на каждое нажатие).
                     self.manager.bullets_fired = 0;
-                    // ⚠️ `sets_deadline: false` -- `0x5BC394`'s `fstp st(0)` discards this one's
-                    // answer, which is why state 1 gets to test the distance on the very next frame
-                    // instead of waiting out a walk clip.
+                    // ⚠️ `sets_deadline: false`: `fstp st(0)` на `0x5BC394` выбрасывает ответ этого
+                    // вызова, поэтому состояние 1 проверяет дистанцию уже в следующем кадре, а не
+                    // ждёт конца клипа ходьбы.
                     self.orders.push(ShootOrder::Play {
                         code: ANIM_RETURN,
                         sets_deadline: false,
@@ -606,7 +572,7 @@ impl ShootActivity {
                         code: ANIM_FIRE,
                         sets_deadline: true,
                     });
-                    // The state deliberately STAYS `Firing`: the next bullet is the next pass.
+                    // Состояние намеренно ОСТАЁТСЯ `Firing`: следующая пуля — следующий проход.
                 }
             }
             ShootState::Returning => {
@@ -624,19 +590,17 @@ impl ShootActivity {
 }
 
 impl Activity for ShootActivity {
-    /// `sub_5BBE30`, slot 1 of vtable `0x697ED4`: the visitor's machine, then the bullet pump, then
-    /// the answer.
-    ///
-    /// The tail is the original's, verbatim in shape:
+    /// `sub_5BBE30`, слот 1 vtable `0x697ED4`: машина визитора, затем насос пуль, затем ответ.
+    /// Хвост оригинала дословно по форме:
     ///
     /// ```text
     /// busy = sub_5BA6B0(manager, ...)             // anything still in the air?
     ///        || (shooter && state != 2)
     /// ```
     ///
-    /// ⚠️ **The pump runs even after the machine has reached `Done`.** A burst whose last bullet is
-    /// still flying keeps the activity alive, and that is the only reason the damage of the last
-    /// round of a burst is ever applied.
+    /// ⚠️ **Насос работает и после того, как машина дошла до `Done`**: очередь, чья последняя пуля
+    /// ещё летит, держит активность живой — только поэтому урон последней пули очереди вообще
+    /// применяется.
     fn tick(&mut self) -> bool {
         self.step();
         let mut arrivals = core::mem::take(&mut self.arrivals);
@@ -677,7 +641,7 @@ mod tests {
         }
     }
 
-    /// One tick with the given frame, returning what it ordered.
+    /// Один тик с данным кадром, возвращает, что он приказал.
     fn tick_with(activity: &mut ShootActivity, frame: ShootFrame) -> (bool, Vec<ShootOrder>) {
         activity.set_frame(frame);
         let busy = activity.tick();
@@ -686,23 +650,23 @@ mod tests {
 
     #[test]
     fn shoot_anim_codes_are_the_disassembled_table() {
-        // The two the machine actually plays.
+        // Те две, что машина реально играет.
         assert_eq!(anim_action(12), Some(Action::Shoot));
         assert_eq!(anim_action(13), Some(Action::ShootRecoil));
-        // ...and the two that close the activity out.
+        // ...и те две, что закрывают активность.
         assert_eq!(anim_action(1), Some(Action::Walk));
         assert_eq!(anim_action(2), Some(Action::Stay));
-        // The vehicle visitor's pair (`sub_5BBFA0` picks 14/15 instead of 12/13).
+        // Пара визитора техники (`sub_5BBFA0` берёт 14/15 вместо 12/13).
         assert_eq!(anim_action(14), Some(Action::AimShoot));
         assert_eq!(anim_action(15), Some(Action::AimShootRecoil));
-        // The rest of the shipped table, so a mistyped arm dies here.
+        // Остальное таблицы данных, чтобы опечатка в ветке умирала здесь.
         assert_eq!(anim_action(0), Some(Action::Use));
         assert_eq!(anim_action(3), Some(Action::Death));
         assert_eq!(anim_action(4), Some(Action::Hurt));
         assert_eq!(anim_action(5), Some(Action::Turn));
         assert_eq!(anim_action(7), Some(Action::Fall));
         assert_eq!(anim_action(8), Some(Action::Reload));
-        // Masks past the fifteen rows, and the `fldz` default -- named, not guessed.
+        // Маски за пятнадцатью строками и умолчание `fldz` — названы, не угаданы.
         assert_eq!(anim_action(6), None);
         assert_eq!(anim_action(9), None);
         assert_eq!(anim_action(10), None);
@@ -717,7 +681,7 @@ mod tests {
         assert_eq!(activity.deadline(), 0.0);
         assert_eq!(activity.manager.bullets_left, 5);
         assert!(!activity.has_fired());
-        // The numbers are the engine's own, so a renumbering is a different machine.
+        // Числа — движка, перенумерация — другая машина.
         assert_eq!(ShootState::Returning as i32, 1);
         assert_eq!(ShootState::Done as i32, 2);
         assert_eq!(ShootState::Aiming as i32, 5);
@@ -740,8 +704,8 @@ mod tests {
     #[test]
     fn shoot_turning_onto_the_target_costs_no_frame_of_its_own() {
         let mut activity = ShootActivity::new(0, 1, 1);
-        // Turned already: the state moves on and NOTHING is ordered, because the transition writes
-        // no deadline -- so the next tick is free to raise the weapon.
+        // Уже повёрнуто: состояние идёт дальше и НИЧЕГО не приказывается — переход срока не пишет,
+        // так что следующий тик свободен поднимать оружие.
         let (busy, orders) = tick_with(&mut activity, frame(0.0));
         assert!(busy);
         assert!(orders.is_empty());
@@ -752,7 +716,7 @@ mod tests {
     fn shoot_the_deadline_gates_every_state() {
         let mut activity = ShootActivity::new(0, 1, 1);
         tick_with(&mut activity, frame(0.0));
-        // Raise the weapon and let the scene report a one-second clip.
+        // Поднять оружие и дать сцене сообщить односекундный клип.
         let (_, orders) = tick_with(&mut activity, frame(0.0));
         assert_eq!(
             orders,
@@ -764,12 +728,12 @@ mod tests {
         activity.set_deadline(1.0);
         assert_eq!(activity.state(), ShootState::Firing);
 
-        // Every frame before the deadline does nothing at all...
+        // Каждый кадр до срока не делает ничего...
         let (busy, orders) = tick_with(&mut activity, frame(0.5));
         assert!(busy);
         assert!(orders.is_empty());
         assert_eq!(activity.manager.bullets_left, 1);
-        // ...including the frame the clock EQUALS it, because the test is `deadline > clock`.
+        // ...включая кадр, когда часы РАВНЫ ему: тест — `deadline > clock`.
         let (_, orders) = tick_with(&mut activity, frame(1.0));
         assert_eq!(
             orders,
@@ -788,7 +752,7 @@ mod tests {
         let mut activity = ShootActivity::new(0, 1, 3);
         // 5 -> 12
         tick_with(&mut activity, frame(0.0));
-        // 12: raise
+        // 12: поднять
         tick_with(&mut activity, frame(0.0));
         activity.set_deadline(0.0);
 
@@ -806,7 +770,7 @@ mod tests {
         assert_eq!(fired, 3);
         assert_eq!(activity.manager.bullets_left, 0);
 
-        // The fourth pass finds the queue spent: walk home, no deadline written.
+        // Четвёртый проход видит исчерпанную очередь: идти домой, срок не пишется.
         let (_, orders) = tick_with(&mut activity, frame(clock));
         assert_eq!(
             orders,
@@ -838,11 +802,11 @@ mod tests {
             }]
         );
         assert_eq!(activity.state(), ShootState::Done);
-        // ...and the SAME frame already reports finished. `sub_5BBE30` computes its answer AFTER
-        // the visitor has run (`pump(...) || (shooter && state != 2)`), so the frame that reaches
-        // state 2 is the frame the owner deletes the activity on -- the settle clip goes on playing
-        // in the renderer without anything left to drive it, which is exactly why its own end time
-        // is the last thing the machine ever asks for.
+        // ...и ТОТ ЖЕ кадр уже сообщает «закончено». `sub_5BBE30` считает ответ ПОСЛЕ визитора
+        // (`pump(...) || (shooter && state != 2)`), поэтому кадр, дошедший до состояния 2, — кадр,
+        // на котором владелец удаляет активность;
+        // клип «осесть» продолжает играть в рендерере без чего-либо, что им управляет, — потому его
+        // конец и есть последнее, о чём машина вообще спрашивает.
         assert!(
             !busy,
             "reaching state 2 ends the activity in that same frame"
@@ -877,14 +841,14 @@ mod tests {
         });
         assert!(activity.has_fired());
 
-        // Before, and exactly AT, the arrival: still flying (`clock <= arrive_at`).
+        // До прилёта и ровно В него: ещё летит (`clock <= arrive_at`).
         activity.set_frame(frame(0.5));
         activity.tick();
         assert!(activity.take_arrivals().is_empty());
         activity.set_frame(frame(1.0));
         activity.tick();
         assert!(activity.take_arrivals().is_empty());
-        // The first frame past it: it lands.
+        // Первый кадр после: приземляется.
         activity.set_frame(frame(1.001));
         activity.tick();
         assert_eq!(activity.take_arrivals().len(), 1);
@@ -894,14 +858,14 @@ mod tests {
     #[test]
     fn shoot_keeps_playing_while_a_bullet_is_in_the_air_after_the_machine_is_done() {
         let mut activity = ShootActivity::new(0, 1, 0);
-        // Drive it to `Done`.
+        // Довести до `Done`.
         for _ in 0..4 {
             activity.set_frame(frame(0.0));
             activity.tick();
             activity.set_deadline(0.0);
         }
         assert_eq!(activity.state(), ShootState::Done);
-        // A bullet still in the air keeps it alive -- `sub_5BBE30`'s `pump(...) || state != 2`.
+        // Пуля в воздухе держит активность живой — `pump(...) || state != 2` из `sub_5BBE30`.
         activity.push_bullet(PendingHit {
             arrive_at: 10.0,
             target: Some(1),
@@ -913,7 +877,7 @@ mod tests {
             activity.tick(),
             "a bullet in flight holds the activity open"
         );
-        // Once it lands, nothing is left and the activity reports finished.
+        // Когда приземлилась, ничего не осталось, и активность сообщает «закончено».
         activity.set_frame(frame(11.0));
         assert!(!activity.tick());
         assert_eq!(activity.take_arrivals().len(), 1);
@@ -925,12 +889,12 @@ mod tests {
         tick_with(&mut activity, frame(0.0));
         tick_with(&mut activity, frame(0.0));
         activity.set_deadline(0.0);
-        // One bullet leaves...
+        // Одна пуля вылетает...
         let (_, orders) = tick_with(&mut activity, frame(0.0));
         assert!(orders.contains(&ShootOrder::FireOne));
         assert_eq!(activity.manager.bullets_left, 4);
         activity.set_deadline(0.0);
-        // ...then the burst is cut. `sub_5BA040` zeroes the counter rather than letting it run down.
+        // ...затем очередь обрывают: `sub_5BA040` обнуляет счётчик, а не даёт ему дотечь.
         activity.interrupt();
         let (_, orders) = tick_with(&mut activity, frame(0.0));
         assert!(!orders.contains(&ShootOrder::FireOne));
@@ -947,18 +911,17 @@ mod tests {
 
     #[test]
     fn shoot_the_two_masks_are_the_two_pushed_immediates() {
-        // `0x5b7499 push 0x17087` and `0x5b72fc push 0x10085`.
+        // `0x5b7499 push 0x17087` и `0x5b72fc push 0x10085`.
         assert_eq!(MASK_SHOOT_ENTITY, 0x1_7087);
         assert_eq!(MASK_SHOOT_POINT, 0x1_0085);
-        // The bits that make `sub_5AE2E0` build the TARGET-side objects out of the descriptor are
-        // the ones a point shot does not set -- which is the second, independent reason to read
-        // `sub_5B71F0` as having no target at all.
+        // Биты, из-за которых `sub_5AE2E0` строит стороны ЦЕЛИ из дескриптора, точечный выстрел не
+        // ставит — второй независимый довод читать `sub_5B71F0` как не имеющий цели вовсе.
         assert_eq!(MASK_SHOOT_ENTITY & 0x2000, 0x2000, "sub_5B9460 -> mgr+80");
         assert_eq!(MASK_SHOOT_ENTITY & 0x4000, 0x4000, "sub_5BAE00 -> mgr+88");
         assert_eq!(MASK_SHOOT_POINT & 0x6000, 0, "a point shot builds neither");
-        // ...and the two masks differ in FOUR bits and no others: those two, plus `0x1000` (the
-        // manager's flag word `59` instead of `25`) and `0x2` (`sub_5C0B00` -- `UpdateVisMapDrv`,
-        // named by its own constructor). Everything else about the two calls is identical.
+        // ...маски отличаются ЧЕТЫРЬМЯ битами и никакими другими: эти два плюс `0x1000` (слово
+        // флагов менеджера `59` вместо `25`) и `0x2` (`sub_5C0B00` — `UpdateVisMapDrv`, по имени
+        // его конструктора). Остальное в двух вызовах идентично.
         assert_eq!(
             MASK_SHOOT_ENTITY ^ MASK_SHOOT_POINT,
             0x2 | 0x1000 | 0x2000 | 0x4000
@@ -971,7 +934,7 @@ mod tests {
         assert_eq!(activity.target, ShootTarget::Point([1.0, 2.0, 3.0]));
         assert_eq!(activity.target.body(), None, "nothing to damage");
         assert_eq!(activity.target.mask(), MASK_SHOOT_POINT);
-        // The constructor is `sub_5BBA80` either way: state 5, deadline 0, the burst loaded.
+        // Конструктор в обоих случаях `sub_5BBA80`: состояние 5, срок 0, очередь заряжена.
         assert_eq!(activity.state(), ShootState::Aiming);
         assert_eq!(activity.deadline(), 0.0);
         assert_eq!(activity.manager.bullets_left, 2);
@@ -984,12 +947,12 @@ mod tests {
 
     #[test]
     fn shoot_at_a_point_runs_the_same_machine_and_spends_the_same_burst() {
-        // The whole point of `ShootTarget`: nothing else about the pull changes. Three rounds, three
-        // passes of state 13, then home and settle -- the same script
-        // `shoot_a_burst_is_one_activity_and_one_pass_of_state_13_per_bullet` runs at a body.
+        // Суть `ShootTarget`: больше ничто в спуске не меняется. Три патрона, три прохода состояния
+        // 13, затем домой и осесть — тот же сценарий, что
+        // `shoot_a_burst_is_one_activity_and_one_pass_of_state_13_per_bullet` гонит на тело.
         let mut activity = ShootActivity::new_at_point(0, [5.0, 5.0, 5.0], 3);
-        // ⚠️ `heading_to_target: None` is the FAITHFUL frame for this path, not a stand-in: the
-        // descriptor names the shooter, so `atan2` of the shooter minus himself has no answer.
+        // ⚠️ `heading_to_target: None` — ВЕРНЫЙ кадр для этого пути, а не заглушка: дескриптор
+        // называет стрелка, и `atan2` от «стрелок минус он сам» ответа не имеет.
         let mut f = frame(0.0);
         f.heading_to_target = None;
         f.turned_onto_target = false;
@@ -1006,7 +969,7 @@ mod tests {
         }
         assert_eq!(activity.manager.bullets_left, 0);
 
-        // A record with no target still holds the activity open and still lands.
+        // Запись без цели всё равно держит активность открытой и всё равно приземляется.
         activity.push_bullet(PendingHit {
             arrive_at: 0.5,
             target: None,
@@ -1029,16 +992,16 @@ mod tests {
         assert_eq!(RETURN_TOLERANCE.to_bits(), 0x3E4C_CCCD);
     }
 
-    /// P7, приёмка «(а)» на уровне состояния: счётчик записей (`sub_5BA230`'s
-    /// `[edi+0x38]`) переживает удаление прилетевших пуль и чистится при завершении очереди.
-    /// Прежний `in_flight.is_empty()` после прилёта первой пули снова называл вторую «первой».
+    /// Счётчик записей (`[edi+0x38]` в `sub_5BA230`) переживает удаление прилетевших пуль и
+    /// чистится при завершении очереди; прежний `in_flight.is_empty()` после прилёта первой пули
+    /// снова называл вторую «первой».
     #[test]
     fn shoot_the_bullet_ordinal_survives_arrivals_and_clears_when_the_queue_ends() {
         let mut activity = ShootActivity::new(0, 1, 3);
         assert_eq!(activity.manager.bullets_fired, 0);
 
-        // Три пули очереди: ординалы идут 1, 2, 3 — независимо от того, сколько записей
-        // успело прилететь между выстрелами.
+        // Три пули очереди: ординалы идут 1, 2, 3 — независимо от того, сколько записей успело
+        // прилететь между выстрелами.
         assert_eq!(activity.manager.take_bullet_ordinal(), 1, "первая");
         activity.push_bullet(PendingHit {
             arrive_at: 0.5,
@@ -1046,8 +1009,8 @@ mod tests {
             point: [1.0, 2.0, 3.0],
             outcome: bullet(),
         });
-        // Пуля прилетает и ПОКИДАЕТ список — прежний «детектор первой пули» именно тут
-        // объявлял бы следующую пулю первой.
+        // Пуля прилетает и ПОКИДАЕТ список — прежний «детектор первой пули» именно тут объявил бы
+        // следующую пулю первой.
         activity.set_frame(frame(1.0));
         activity.tick();
         assert_eq!(activity.take_arrivals().len(), 1);
@@ -1060,7 +1023,7 @@ mod tests {
         );
         assert_eq!(activity.manager.take_bullet_ordinal(), 3, "и третья — нет");
 
-        // Клиренс при завершении очереди: последняя пуля долетает, машина уходит из 13.
+        // Сброс при завершении очереди: последняя пуля долетает, машина уходит из 13.
         activity.set_frame(frame(2.0));
         activity.tick();
         let mut f = frame(3.0);

@@ -1,52 +1,43 @@
-//! Recursive-descent parser for `.act`, ≙ `ActScriptParser` — start rule `script` = `sub_6105E0`.
+//! Рекурсивный спуск для `.act` ≙ `ActScriptParser`, стартовое правило `script` = `sub_6105E0`.
 //!
-//! The grammar is not reconstructed here: it was recovered from the original's ANTLR rules and
-//! written out as EBNF in `docs/audit/recon-script-01-grammar.md` §2.2, with one function address
-//! per rule. This module is that EBNF, one Rust function per production, plus three data tables
-//! ([`ACT_VERBS`], [`COND_VERBS`], [`TASK_VERBS`]) that carry the argument signature of every verb
-//! — the same shape as the original's three jump tables (`sub_6030B0` base 131, `sub_603840` base
-//! 157, `sub_603F90` base 157).
+//! Грамматика восстановлена из правил ANTLR оригинала в виде EBNF с адресом функции на правило;
+//! модуль — этот EBNF, по функции Rust на продукцию, плюс три таблицы
+//! ([`ACT_VERBS`], [`COND_VERBS`], [`TASK_VERBS`]) с сигнатурой аргументов каждого глагола — как
+//! три таблицы переходов оригинала (`sub_6030B0` база 131, `sub_603840` база 157, `sub_603F90` база
+//! 157).
 //!
-//! # The four places a plausible-looking parser is silently wrong
+//! # Четыре места, где правдоподобный парсер молча неверен
 //!
-//! Every one of these parses the whole shipped corpus either way, so only the shape of the tree
-//! shows the difference:
+//! Все четыре разбирают весь корпус и так и так — различает только форма дерева:
 //!
-//! 1. **`&` binds TIGHTER than `|`, and both are RIGHT-associative.** `a & b | c & d` is
-//!    `Parallel(Sequential(a,b), Sequential(c,d))`. The outer rule of the original matches `|`
-//!    (`sub_60F270` for actions, `sub_60EEF0` for conditions) and recurses into itself; the inner
-//!    one matches `&` (`sub_617CD0` / `sub_6008C0`). Outer = lower precedence.
-//! 2. **`&` and `|` mean different things on the two sides of `:`** — temporal composition on the
-//!    right, boolean logic on the left. [`super::ast::ActExpr`] and [`super::ast::CondExpr`] are
-//!    separate types for that reason.
-//! 3. **A task expression is a LIST, not an operator expression**: `dead(a) dead(b) dead(c)` with
-//!    no separator and no parentheses (`sub_61AFF0`).
-//! 4. **`kill` has two arities**: one argument as a task (`sub_60BC00`), two as an action
-//!    (`sub_60B8A0`). The same token 185, two grammatical contexts.
+//! 1. **`&` связывает ТУЖЕ `|`, оба ПРАВОассоциативны**: `a & b | c & d` =
+//!    `Parallel(Sequential(a,b), Sequential(c,d))`. Внешнее правило оригинала матчит `|`
+//!    (`sub_60F270` для актов, `sub_60EEF0` для условий) и рекурсирует в себя; внутреннее — `&`
+//!    (`sub_617CD0` / `sub_6008C0`). Внешнее = ниже приоритет.
+//! 2. **`&` и `|` по разные стороны `:` значат разное** (композиция во времени справа, логика
+//!    слева), поэтому [`super::ast::ActExpr`] и [`super::ast::CondExpr`] — разные типы.
+//! 3. **Выражение задачи — СПИСОК**, не оператор: `dead(a) dead(b) dead(c)` без разделителей и
+//!    скобок (`sub_61AFF0`).
+//! 4. **У `kill` две арности**: один аргумент как задача (`sub_60BC00`), два как акт
+//!    (`sub_60B8A0`); один токен 185, два грамматических контекста.
 //!
-//! And a fifth, cheaper to get right: `.` and `;` are the same terminator everywhere.
+//! Пятое проще: `.` и `;` — один и тот же терминатор везде.
 //!
-//! # What happens to a syntax error — a decision, not a measurement
+//! # Синтаксическая ошибка — решение, не замер
 //!
-//! The original **swallows syntax errors in complete silence**. `Parser::reportError` (vtable slot
-//! 20) is `nullsub_2`; slots 19/21 build a string and throw it away; the image holds no ANTLR
-//! diagnostic text at all (`expecting`, `mismatched`, `no viable` — zero hits). Every rule ends in
-//! the stock ANTLR handler `reportError(ex); consume(); consumeUntil(follow);`, so a malformed
-//! declaration simply vanishes from the game and the file keeps loading.
+//! Оригинал **глотает синтаксические ошибки в полной тишине**: `Parser::reportError` (слот 20) —
+//! `nullsub_2`, слоты 19/21 строят строку и выбрасывают, диагностических строк ANTLR в образе нет
+//! (`expecting`, `mismatched`, `no viable` — 0 попаданий). Каждое правило кончается стандартным
+//! `reportError(ex); consume(); consumeUntil(follow);`, битое объявление просто исчезает, файл
+//! грузится дальше.
 //!
-//! **The port reproduces the RECOVERY and refuses to reproduce the SILENCE.** A malformed
-//! declaration is dropped and parsing continues — anything else would make the port reject files
-//! the original loads, and the shipped corpus is full of legacy the authors left behind. But every
-//! drop is recorded in [`super::ast::Script::skipped`] with line, column and reason, so the port
-//! can log what the original threw away. Silently losing data with no trace is a defect this
-//! project has already paid for; a `Result` that refuses the whole file would be a different,
-//! worse divergence.
-//!
-//! The recovery itself is an approximation, and is marked as one: ANTLR uses the per-rule FOLLOW
-//! set, which the recon did not enumerate. [`Parser::recover`] instead consumes the offending
-//! token and then skips to just past the next terminator at parenthesis depth 0, or stops in front
-//! of the next declaration keyword. On the shipped corpus the difference is unobservable — nothing
-//! is dropped at all.
+//! **Порт воспроизводит РЕКАВЕРИ и не воспроизводит ТИШИНУ**: битое объявление отбрасывается,
+//! разбор идёт дальше (иначе порт отвергал бы файлы, которые оригинал грузит, а корпус полон
+//! унаследованного мусора), но каждое отбрасывание пишется в [`super::ast::Script::skipped`] со
+//! строкой, столбцом и причиной. `Result`, отвергающий весь файл, был бы худшим расхождением.
+//! Рекавери — приближение: ANTLR берёт FOLLOW-множество правила, рекон его не перечислял.
+//! [`Parser::recover`] съедает виновный токен и пропускает до терминатора за скобками глубины 0
+//! или до следующего ключевого слова объявления. На корпусе разница не наблюдается — отбрасываний нет вообще.
 
 use super::ast::{
     ActDef, ActExpr, ActRef, ActVerb, ActVerbKind, Arg, CondExpr, CondVerb, CondVerbKind,
@@ -56,45 +47,42 @@ use super::ast::{
 };
 use super::lex::{lex, lex_str, Token, TokenKind};
 
-/// What one verb argument may be. The language has no expression grammar for arguments: each slot
-/// is one lexeme, or one of the two places a whole expression nests.
+/// Что может быть аргументом глагола: выражений для аргументов нет, каждый слот — одна лексема или
+/// одно из двух мест вложенного выражения.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Param {
-    /// `IDENTIFIER`.
     Ident,
-    /// `INTEGER` only — `exp`, `money`, `phase`, `add`, `pulse`, `episode`, `walk`/`run`/`crawl`.
+    /// `INTEGER` только — `exp`, `money`, `phase`, `add`, `pulse`, `episode`, `walk`/`run`/`crawl`.
     Int,
-    /// `INTEGER` or `FLOATTYPE` — `wait`, `cam`/`camspline`.
+    /// `INTEGER` или `FLOATTYPE` — `wait`, `cam`/`camspline`.
     Number,
-    /// `IDENTIFIER`, `INTEGER` or `FLOATTYPE` — the optional tail of `inc`/`dec`.
+    /// `IDENTIFIER`, `INTEGER` или `FLOATTYPE` — необязательный хвост `inc`/`dec`.
     IdentOrNumber,
-    /// `IDENTIFIER` or `STRING` — `print`, the only verb that takes a string literal.
+    /// `IDENTIFIER` или `STRING` — `print`, единственный глагол со строковым литералом.
     IdentOrString,
-    /// A nested action expression — `sscene(...)`, `report(...)`.
     Act,
-    /// One of the six `qsend` messages.
     Msg,
-    /// A full task expression, references allowed — `notcompleted(...)`.
+    /// Полное выражение задачи, ссылки допустимы — `notcompleted(...)`.
     Task,
-    /// A quest NAME if a bare identifier stands here, otherwise a task expression built only from
-    /// task verbs — `completed(...)` / `failed(...)`. This is the one place the grammar needs more
-    /// than one token of lookahead, and the one place the original's LL(4) shows.
+    /// ИМЯ квеста, если стоит голый идентификатор, иначе выражение задачи только из глаголов задач
+    /// — `completed(...)`/`failed(...)`.
+    /// Единственное место грамматики, где нужен больше, чем один токен просмотра (LL(4) оригинала).
     QuestOrTask,
 }
 
-/// The signature of one action verb — one row per rule of the 46-way dispatcher `sub_6030B0`.
+/// Сигнатура глагола акта — строка на правило 46-стороннего диспетчера `sub_6030B0`.
 #[derive(Debug, Clone, Copy)]
 pub struct ActVerbSig {
     pub token: TokenKind,
     pub kind: ActVerbKind,
-    /// The imaginary-token number the original's tree uses for this node (`off_7097F8` 4..=125).
+    /// Номер мнимого токена оригинала (`off_7097F8` 4..=125).
     pub node: u16,
-    /// Required arguments, in order. Empty means the verb takes no parentheses at all.
+    /// Обязательные аргументы по порядку; пусто — скобок нет вовсе.
     pub params: &'static [Param],
-    /// The single optional trailing argument, if the verb has one. No verb has two.
+    /// Единственный необязательный хвостовой аргумент; двух не бывает.
     pub tail: Option<Param>,
-    /// `say`, `inc` and `dec` accept `.` in place of `,` between arguments — both branches join on
-    /// one `match` call, exactly like the statement terminator (`sub_6090F0`, `0x617A78`).
+    /// `say`, `inc`, `dec` принимают `.` вместо `,` между аргументами — обе ветки сходятся на одном
+    /// `match`, как терминатор оператора (`sub_6090F0`, `0x617A78`).
     pub dot_sep: bool,
 }
 
@@ -106,7 +94,6 @@ const IDENT_INT2: &[Param] = &[Param::Ident, Param::Int, Param::Int];
 const INT: &[Param] = &[Param::Int];
 const NONE: &[Param] = &[];
 
-/// Every action verb with its argument signature.
 pub const ACT_VERBS: &[ActVerbSig] = &[
     sig(TokenKind::Walk, ActVerbKind::Walk, 8, IDENT_INT2),
     sig(TokenKind::WalkZ, ActVerbKind::WalkZ, 9, IDENT2),
@@ -215,7 +202,6 @@ pub const ACT_VERBS: &[ActVerbSig] = &[
     ),
 ];
 
-/// A row with no optional tail and comma separators — the common case.
 const fn sig(
     token: TokenKind,
     kind: ActVerbKind,
@@ -232,7 +218,7 @@ const fn sig(
     }
 }
 
-/// The signature of one condition/signal verb — the 20-way dispatcher `sub_603840`.
+/// Сигнатура глагола условия/сигнала — 20-сторонний диспетчер `sub_603840`.
 #[derive(Debug, Clone, Copy)]
 pub struct CondVerbSig {
     pub token: TokenKind,
@@ -240,12 +226,11 @@ pub struct CondVerbSig {
     pub node: u16,
     pub params: &'static [Param],
     pub tail: Option<Param>,
-    /// The kind to use when a [`Param::QuestOrTask`] slot turned out to hold a task expression:
-    /// `completed(<quest>)` is node 73 while `completed(<task>)` is node 89.
+    /// Какой вид брать, если слот [`Param::QuestOrTask`] оказался выражением задачи:
+    /// `completed(<quest>)` — узел 73, `completed(<task>)` — 89.
     pub alt: Option<(CondVerbKind, u16)>,
 }
 
-/// Every condition and signal verb with its argument signature.
 pub const COND_VERBS: &[CondVerbSig] = &[
     CondVerbSig {
         alt: Some((CondVerbKind::CompletedTask, 89)),
@@ -324,18 +309,16 @@ const fn cond(
     }
 }
 
-/// The signature of one task verb — the 10-way dispatcher `sub_603F90` (base 157, span 33, which
-/// is why `(` at 155 cannot open a task expression).
+/// Сигнатура глагола задачи — 10-сторонний диспетчер `sub_603F90` (база 157, охват 33, поэтому `(`
+/// на 155 не может открыть выражение задачи).
 #[derive(Debug, Clone, Copy)]
 pub struct TaskVerbSig {
     pub token: TokenKind,
     pub kind: TaskVerbKind,
     pub node: u16,
-    /// How many identifiers the verb takes. No task verb takes a number.
     pub arity: usize,
 }
 
-/// Every task verb.
 pub const TASK_VERBS: &[TaskVerbSig] = &[
     task(TokenKind::Bring, TaskVerbKind::Bring, 59, 2),
     task(TokenKind::Bring2, TaskVerbKind::Bring2, 60, 2),
@@ -357,33 +340,28 @@ const fn task(token: TokenKind, kind: TaskVerbKind, node: u16, arity: usize) -> 
     }
 }
 
-/// The action verb a token opens, if any.
 #[must_use]
 pub fn act_verb_sig(token: TokenKind) -> Option<&'static ActVerbSig> {
     ACT_VERBS.iter().find(|row| row.token == token)
 }
 
-/// The condition verb a token opens, if any.
 #[must_use]
 pub fn cond_verb_sig(token: TokenKind) -> Option<&'static CondVerbSig> {
     COND_VERBS.iter().find(|row| row.token == token)
 }
 
-/// The task verb a token opens, if any.
 #[must_use]
 pub fn task_verb_sig(token: TokenKind) -> Option<&'static TaskVerbSig> {
     TASK_VERBS.iter().find(|row| row.token == token)
 }
 
-/// Parse one CP1251 `.act` file.
-///
-/// Never fails: a malformed declaration lands in [`Script::skipped`], as the module doc argues.
+/// Разобрать один `.act` в CP1251.
+/// Не падает: битое объявление попадает в [`Script::skipped`] (см. док модуля).
 #[must_use]
 pub fn parse(bytes: &[u8]) -> Script {
     finish(lex(bytes))
 }
 
-/// Parse already-decoded `.act` source.
 #[must_use]
 pub fn parse_str(source: &str) -> Script {
     finish(lex_str(source))
@@ -405,7 +383,7 @@ fn finish(lexed: super::lex::Lexed) -> Script {
     script
 }
 
-/// Where a rule gave up: the position of the offending token and what was wanted instead.
+/// Где правило сдалось: позиция виновного токена и чего ждали.
 struct Fail {
     line: u32,
     column: u32,
@@ -428,8 +406,6 @@ impl<'a> Parser<'a> {
             skipped: Vec::new(),
         }
     }
-
-    // ---- token stream -----------------------------------------------------
 
     fn here(&self) -> &Token {
         // the stream always ends with EOF, so the last token is a valid answer for any overrun
@@ -504,8 +480,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // ---- script -----------------------------------------------------------
-
     /// `script = { declaration } EOF` ≙ `sub_6105E0`.
     fn script(mut self) -> Script {
         let mut decls = Vec::new();
@@ -534,8 +508,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// ANTLR's `consume(); consumeUntil(FOLLOW)` — see the module doc on why this is an
-    /// approximation and what it approximates.
+    /// `consume(); consumeUntil(FOLLOW)` ANTLR — приближение, см. док модуля.
     fn recover(&mut self) -> usize {
         let start = self.at;
         let mut depth = 0usize;
@@ -556,8 +529,8 @@ impl<'a> Parser<'a> {
         self.at - start
     }
 
-    /// `declaration = counterDef | conditionDef | questDef | taskDef | triggerDef | actDef`,
-    /// dispatched on `LA(1)` exactly as `sub_6105E0` does.
+    /// `declaration = counterDef | conditionDef | questDef | taskDef | triggerDef | actDef` по
+    /// `LA(1)`, как `sub_6105E0`.
     fn declaration(&mut self) -> Parsed<Decl> {
         match self.la() {
             TokenKind::Counter => Ok(Decl::Counter(self.counter_def()?)),
@@ -571,9 +544,8 @@ impl<'a> Parser<'a> {
     }
 
     /// `counter [disabled] IDENT [= INTEGER] { (inc|dec) : condExpr term } term` ≙ `sub_604F30`.
-    ///
-    /// Not one shipped counter uses `disabled`, an initial value or an `inc`/`dec` clause; all 111
-    /// of them are the bare `counter NAME;`.
+    /// Ни один счётчик кампании не использует `disabled`, начальное значение или `inc`/`dec`: все
+    /// 111 — голые `counter NAME;`.
     fn counter_def(&mut self) -> Parsed<CounterDef> {
         self.expect(TokenKind::Counter, "`counter`")?;
         let disabled = self.eat(TokenKind::Disabled);
@@ -656,8 +628,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `quest IDENT [disabled] = { questField } term` ≙ `sub_611300`.
-    ///
-    /// The final `term` is why a shipped quest ends on a line holding nothing but `.`.
+    /// Конечный `term` — почему квест кончается строкой из одной `.`.
     fn quest_def(&mut self) -> Parsed<QuestDef> {
         self.expect(TokenKind::Quest, "`quest`")?;
         let name = self.ident()?;
@@ -675,8 +646,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// One quest field ≙ the 13-way dispatcher `sub_614470`. Every field carries its own
-    /// terminator.
+    /// Одно поле квеста ≙ 13-сторонний диспетчер `sub_614470`; у каждого поля свой терминатор.
     fn quest_field(&mut self) -> Parsed<QuestField> {
         let field = match self.la() {
             TokenKind::Task | TokenKind::StartTask | TokenKind::EndTask => {
@@ -716,8 +686,8 @@ impl<'a> Parser<'a> {
         Ok(field)
     }
 
-    /// The word after `on`. Both spellings of the two "on start" hooks are accepted; shipped data
-    /// only ever uses the short ones (`complons` 51×, `failons` 15×).
+    /// Слово после `on`. Принимаются оба написания двух хуков «on start»; в данных только короткие
+    /// (`complons` 51×, `failons` 15×).
     fn quest_hook(&mut self) -> Parsed<QuestHook> {
         let hook = match self.la() {
             TokenKind::Start => QuestHook::Start,
@@ -733,10 +703,8 @@ impl<'a> Parser<'a> {
         Ok(hook)
     }
 
-    // ---- action expressions ------------------------------------------------
-
-    /// `actExpr = actAnd [ "|" actExpr ]` ≙ `sub_60F270`: the OUTER rule, so `|` is the LOWER
-    /// precedence, and it recurses into itself on the right, so `|` is RIGHT-associative.
+    /// `actExpr = actAnd [ "|" actExpr ]` ≙ `sub_60F270`: ВНЕШНЕЕ правило, поэтому `|` ниже по
+    /// приоритету; рекурсия вправо — `|` правоассоциативно.
     fn act_expr(&mut self) -> Parsed<ActExpr> {
         let left = self.act_and()?;
         if self.eat(TokenKind::Parallel) {
@@ -799,10 +767,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // ---- condition expressions ---------------------------------------------
-
-    /// `condExpr = condAnd [ "|" condExpr ]` ≙ `sub_60EEF0` — same shape as [`Self::act_expr`],
-    /// different meaning: this is boolean `or`, not "run both at once".
+    /// `condExpr = condAnd [ "|" condExpr ]` ≙ `sub_60EEF0` — та же форма, что [`Self::act_expr`],
+    /// но булево `or`.
     fn cond_expr(&mut self) -> Parsed<CondExpr> {
         let left = self.cond_and()?;
         if self.eat(TokenKind::Parallel) {
@@ -860,12 +826,9 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // ---- task expressions ---------------------------------------------------
-
     /// `taskExpr = taskPrim { taskPrim }` ≙ `sub_61AFF0`.
-    ///
-    /// ⚠️ No separator, no operators, no parentheses. `allow_ref` is off inside
-    /// `completed(...)`/`failed(...)`, where a bare identifier means the QUEST form instead.
+    /// ⚠️ Ни разделителей, ни операторов, ни скобок. `allow_ref` выключен внутри
+    /// `completed(...)`/`failed(...)`, где голый идентификатор значит форму QUEST.
     fn task_expr(&mut self, allow_ref: bool) -> Parsed<TaskExpr> {
         let mut parts = Vec::new();
         loop {
@@ -902,12 +865,9 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // ---- shared argument machinery -------------------------------------------
-
-    /// `"(" p { sep p } [ sep tail ] ")"`, or nothing at all when the verb has no parameters.
-    ///
-    /// `took_alt` reports back that a [`Param::QuestOrTask`] slot took its task-expression branch,
-    /// which is what tells `completed`/`failed` apart from `completed`/`failed` on a task.
+    /// `"(" p { sep p } [ sep tail ] ")"` или ничего, если у глагола нет параметров.
+    /// `took_alt` сообщает, что слот [`Param::QuestOrTask`] выбрал ветку выражения задачи — так
+    /// `completed`/`failed` по квесту отличаются от них же по задаче.
     fn arguments(
         &mut self,
         params: &[Param],
@@ -1020,7 +980,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// The six comparison operators. ⚠️ Equality is the single `=`, token 127.
+/// Шесть операторов сравнения. ⚠️ Равенство — одиночное `=`, токен 127.
 fn rel_op(kind: TokenKind) -> Option<RelOp> {
     Some(match kind {
         TokenKind::Greater => RelOp::Greater,
@@ -1033,9 +993,9 @@ fn rel_op(kind: TokenKind) -> Option<RelOp> {
     })
 }
 
-/// Tokens that can only be the first token of a top-level declaration — the stopping set of
-/// [`Parser::recover`]. `IDENTIFIER` is deliberately NOT here: it starts a named act, but it also
-/// occurs everywhere inside every expression, and stopping on it would abandon recovery instantly.
+/// Токены, с которых может начинаться только объявление верхнего уровня — стоп-набор [`Parser::recover`].
+/// `IDENTIFIER` намеренно НЕ тут: он начинает именованный акт, но встречается внутри любых
+/// выражений, и остановка на нём тут же бросила бы рекавери.
 fn starts_declaration(kind: TokenKind) -> bool {
     matches!(
         kind,
@@ -1118,12 +1078,9 @@ mod tests {
         }
     }
 
-    // ---- the precedence tests: the whole point of this file -----------------
-
     #[test]
     fn ampersand_binds_tighter_than_pipe_in_an_action() {
-        // `a & b | c & d` == `(a & b) | (c & d)`. Flip the precedence and this becomes
-        // `a & ((b | c) & d)` -- a DIFFERENT TREE that still parses every shipped file.
+        // `a & b | c & d` == `(a & b) | (c & d)`; при перевороте приоритета получилось бы `a & ((b | c) & d)` — ДРУГОЕ дерево, разбирающее те же файлы.
         assert_eq!(
             act_of("x = a & b | c & d;"),
             ActExpr::Parallel(
@@ -1190,15 +1147,13 @@ mod tests {
 
     #[test]
     fn the_two_operators_produce_different_types_on_the_two_sides_of_the_colon() {
-        // the same two characters, parsed by the same parser, must not land in the same enum
+        // Те же два символа не должны попасть в один enum.
         let Decl::Trigger(def) = one("trigger t = a & b : c & d;") else {
             panic!("expected a trigger")
         };
         assert!(matches!(def.condition, CondExpr::And(..)));
         assert!(matches!(def.action, ActExpr::Sequential(..)));
     }
-
-    // ---- terminators ---------------------------------------------------------
 
     #[test]
     fn a_dot_and_a_semicolon_are_the_same_terminator_everywhere() {
@@ -1212,8 +1167,6 @@ mod tests {
         assert_eq!(with_dots, with_semis);
         assert_eq!(with_dots.decls.len(), 3);
     }
-
-    // ---- the two properties recon found by checking the grammar on data -------
 
     #[test]
     fn kill_takes_one_argument_as_a_task_and_two_as_an_action() {
@@ -1236,7 +1189,7 @@ mod tests {
         assert_eq!(verb.kind, ActVerbKind::Kill);
         assert_eq!(verb.args.len(), 2);
 
-        // ...and the wrong arity in the wrong place is a dropped declaration, not a panic
+        // Неверная арность в неверном месте — отброшенное объявление, а не паника.
         assert_eq!(parse_str("x = kill(one);").skipped.len(), 1);
     }
 
@@ -1250,13 +1203,11 @@ mod tests {
             panic!("expected a task field")
         };
         assert_eq!(task.parts.len(), 3);
-        // `(` is token 155 and the task dispatcher accepts 157..=190, so this cannot parse
+        // `(` — токен 155, диспетчер задач принимает 157..=190, поэтому не разберётся.
         let parenthesised = parse_str("quest q = task : (dead(a) dead(b)); .");
         assert!(parenthesised.decls.is_empty());
         assert!(!parenthesised.skipped.is_empty());
     }
-
-    // ---- lexical odds and ends ------------------------------------------------
 
     #[test]
     fn a_negative_integer_literal_is_one_token() {
@@ -1276,7 +1227,6 @@ mod tests {
             panic!("expected a verb")
         };
         assert_eq!(dotted, comma);
-        // ...and no other verb does
         let dotted_give = parse_str("x = give(a.b);");
         assert!(dotted_give.decls.is_empty());
         assert!(!dotted_give.skipped.is_empty());
@@ -1384,8 +1334,6 @@ mod tests {
         let long = one("quest q = on completed_on_start : a; on failed_on_start : b; .");
         assert_eq!(short, long);
     }
-
-    // ---- error recovery --------------------------------------------------------
 
     #[test]
     fn a_broken_declaration_is_dropped_and_the_next_one_still_parses() {

@@ -1,29 +1,24 @@
-//! The `key(value)` parameter strings carried by `.mllev` object properties — `storage=`,
-//! `database=` and friends.
+//! Строки параметров `key(value)` в свойствах объектов `.mllev` — `storage=`, `database=` и подобные.
+//! Похожи на скрипты предметов из [`super::things`], но читаются совсем другим, куда более грубым
+//! механизмом, и эта грубость воспроизведена намеренно:
+//! * `sub_491DD0` сначала вырезает ВСЕ пробельные символы строки;
+//! * `sub_40ECD0(text, key)` (числа) делает `text.find(key)`; при промахе возвращает **0**, а не
+//!   ошибку; при совпадении берёт подстроку с `pos + key.len() + 1` — прямо мимо предполагаемой `(`
+//!   — и читает целое `operator>>`;
+//! * `sub_40EDC0(text, key)` (строки) делает тот же `find`, возвращает **""** при промахе, иначе
+//!   берёт всё до следующей `)`.
+//! Нарушить синтаксис нельзя: порядок неважен, запятые — декор, отсутствующий ключ молча читается
+//! как `0`/`""`, а ключ ищется где угодно в строке, а не на границе вызова. Поэтому шипнутые
+//! опечатки (`storagg`, `wisdog(100), itemg(money500)`) не «наполовину работают»: свойство не
+//! просматривается вовсе, а ключи внутри не совпадают.
+//! Читатели двух шипнутых применений:
 //!
-//! These look like the item scripts in [`super::things`], but they are read by a completely
-//! different, much cruder mechanism, and reproducing that crudeness matters:
+//! | свойство | читаемые ключи (`sub_42ADC0` / `sub_42A790`) |
+//! |---|---|
+//! | `storage` | `experience`, `wisdom`, `respawn`, `items`, `weight` |
+//! | `database` | `experience`, `wisdom`, `items` |
 //!
-//! * `sub_491DD0` first strips EVERY whitespace character from the string.
-//! * `sub_40ECD0(text, key)` (numbers) does `text.find(key)`; on no match it returns **0**, not an
-//!   error. On a match it takes the substring from `pos + key.len() + 1` — i.e. straight past the
-//!   `(` it assumes is there — and reads an integer off it with `operator>>`.
-//! * `sub_40EDC0(text, key)` (strings) does the same `find`, returning **""** on no match, and
-//!   otherwise takes everything up to the next `)`.
-//!
-//! So there is no syntax to violate: order does not matter, the commas are decoration, a missing
-//! key silently reads as `0`/`""`, and a key is matched anywhere in the string rather than only at
-//! a call boundary. That is why the shipped typos (`storagg`, `wisdog(100), itemg(money500)`) do
-//! not "half-work": their whole property is never looked at, or the keys inside it never match.
-//!
-//! Readers of the two shipped uses:
-//!
-//! | property   | keys read (`sub_42ADC0` / `sub_42A790`)            |
-//! |------------|----------------------------------------------------|
-//! | `storage`  | `experience`, `wisdom`, `respawn`, `items`, `weight`|
-//! | `database` | `experience`, `wisdom`, `items`                     |
-//!
-//! `respawn` is read by the engine but appears in no shipped map.
+//! `respawn` движок читает, но ни в одной шипнутой карте он не встречается.
 
 /// A whitespace-stripped parameter string, queried the way the original queries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,11 +35,9 @@ impl Params {
         }
     }
 
-    /// Integer parameter; `0` when the key is absent or the value is not a number — exactly what
-    /// `sub_40ECD0` returns.
-    ///
-    /// The number itself is read by [`extract_int`], which is `operator>>` and not a scan for
-    /// "digit-ish characters" — see that function's doc for why the difference is visible.
+    /// Целочисленный параметр; `0`, если ключа нет или значение не число — ровно как у `sub_40ECD0`.
+    /// Число читает [`extract_int`] — это `operator>>`, а не поиск «цифроподобных символов» (почему
+    /// разница видна — док функции).
     #[must_use]
     pub fn number(&self, key: &str) -> i32 {
         let Some(position) = self.text.find(key) else {
@@ -80,53 +73,48 @@ impl Params {
     }
 }
 
-/// The integer `sub_40ECD0` reads off the tail of a parameter string: `_STL::basic_istringstream`
-/// plus one `operator>>` into an `int`.
+/// Целое, которое `sub_40ECD0` читает с хвоста строки параметров: `_STL::basic_istringstream` и
+/// один `operator>>` в `int`.
+/// **Доказано дизассемблером** (`0x0040ECD0..0x0040EDBC`, по инструкциям): `find(key)`
+/// (`0x0040ED09`), `-1` → вернуть `0` (`0x0040ED11 cmp ebx,-1` / `0x0040ED16 xor eax,eax`),
+/// `substr(pos + key.size() + 1)` (`0x0040ED27 inc eax` / `0x0040ED28 add eax,ebx` / `0x0040ED34
+/// call substr`), затем поток над подстрокой (`0x0040ED4C`) и ровно один `operator>>(int&)`
+/// (`0x0040ED80 call [0x68195C]` — тот же целочисленный thunk, которым `sub_5401D0` читает каждую
+/// числовую колонку `weapons.txt`). Значение подхватывается на `0x0040ED86 mov esi,[ebp-0xE8]` и
+/// возвращается.
+/// ⇒ грамматика — `operator>>` и ничего больше: **не более одного знака в начале, затем цифры, и
+/// чтение ОСТАНАВЛИВАЕТСЯ на первом не-цифровом символе.** Ранняя остановка — не ошибка, а поток
+/// тут же выбрасывается, и хвост просто не виден.
+/// Это важно на живых данных: первая версия читателя собирала каждый символ, бывший цифрой *или*
+/// `-`, где угодно, и отдавала `parse()`: `"50-60"` давало `0` (собранная `"50-60"` не целое), а
+/// оригинал даёт `50`. Диапазон в параметре читался как «нет» вместо нижней границы.
 ///
-/// **Доказано дизассемблером** (`0x0040ECD0..0x0040EDBC`, read instruction by instruction):
-/// `find(key)` (`0x0040ED09`), `-1` → return `0` (`0x0040ED11 cmp ebx,-1` / `0x0040ED16 xor eax,eax`),
-/// `substr(pos + key.size() + 1)` (`0x0040ED27 inc eax` / `0x0040ED28 add eax,ebx` /
-/// `0x0040ED34 call substr`), then a stream built over that substring (`0x0040ED4C`) and exactly one
-/// `operator>>(int&)` (`0x0040ED80 call [0x68195C]`, the same integer-extraction thunk `sub_5401D0`
-/// uses to read every numeric column of `weapons.txt`). The extracted value is picked back up at
-/// `0x0040ED86 mov esi,[ebp-0xE8]` and returned.
+/// # Единственное, что НЕ воспроизведено
 ///
-/// ⇒ the grammar is `operator>>`'s and nothing else: **at most one leading sign, then digits, and
-/// the read STOPS at the first character that is not a digit.** It is not an error to stop early,
-/// and the stream is thrown away immediately afterwards, so the trailing text is simply never seen.
-///
-/// This matters on real input rather than in theory. The first version of this reader collected
-/// every character that was a digit *or* a `-`, anywhere, and handed the lot to `parse()`:
-/// `"50-60"` then produced `0` (the whole collected string `"50-60"` is not an integer) where the
-/// original produces `50`. A range written into a parameter therefore read as "absent" instead of
-/// as its lower bound.
-///
-/// # The one thing that is NOT reproduced
-///
-/// On a FAILED extraction the original leaves `[ebp-0xE8]` exactly as it was — the frame slot is
-/// never initialised before the call (there is no store to it anywhere in the function), so a
-/// `key(x)` reads back whatever that stack word happened to hold. This returns `0` instead, which
-/// is what the port has always returned and is the only value that is stable across runs. **Вывод:**
-/// no shipped property reaches that path (every `(` in the two readers' keys is followed by a
-/// number or by an item-set name that `string()` reads, not `number()`), so the divergence is
-/// unobservable on the shipped corpus, but it is a divergence and not a recovered behaviour.
+/// При НЕУДАЧНОМ извлечении оригинал оставляет `[ebp-0xE8]` как был — слот кадра до вызова не
+/// инициализируется (записи в него в функции нет), поэтому `key(x)` вернёт то, что случайно лежало
+/// в слове стека. Порт возвращает `0` — то, что он всегда возвращал и единственное значение,
+/// стабильное между запусками. **Вывод:** ни одно шипнутое свойство в этот путь не попадает (за
+/// каждой `(` в ключах двух читателей следует число или имя набора, которое читает `string()`, а не
+/// `number()`), так что отступление ненаблюдаемо на корпусе, но оно отступление, а не
+/// восстановленное поведение.
 #[must_use]
 pub fn extract_int(text: &str) -> i32 {
     let bytes = text.as_bytes();
-    // `skipws` is on by default, but `Params::new` has already stripped every whitespace character
-    // (`sub_491DD0`), so there is nothing for it to skip.
+    // `skipws` включён по умолчанию, но `Params::new` уже вырезал все пробельные символы
+    // (`sub_491DD0`), пропускать нечего.
     let sign_len = usize::from(matches!(bytes.first(), Some(b'-' | b'+')));
     let end = bytes[sign_len..]
         .iter()
         .position(|byte| !byte.is_ascii_digit())
         .map_or(bytes.len(), |offset| sign_len + offset);
     if end == sign_len {
-        // No digits at all: the extraction fails and writes nothing. See the doc's last section.
+        // Цифр нет вовсе: извлечение не удаётся и ничего не пишет (последний раздел дока).
         return 0;
     }
-    // `parse` accepts the same `[+-]?digits` this just delimited, so the only way it can fail is
-    // an out-of-range magnitude -- a case no shipped property comes near, and one whose original
-    // behaviour (C++98 `num_get` on overflow) this port has not measured.
+    // `parse` принимает тот же `[+-]?digits`, что только что отмерено, так что падение возможно
+    // лишь на величине вне диапазона — ни одно шипнутое свойство к ней не близко, а поведение
+    // оригинала (C++98 `num_get` при переполнении) не измерено.
     text[..end].parse().unwrap_or(0)
 }
 
@@ -189,8 +177,8 @@ mod tests {
         let storage = StorageSpec::parse("items(army_box_2),weight(90)");
         assert_eq!(storage.items, "army_box_2");
         assert_eq!(storage.weight, 90);
-        // Absent keys read as 0, not as an error — this is the original's behaviour, not a default
-        // this port invented.
+        // Отсутствующие ключи читаются как 0, а не ошибка: так у оригинала, а не умолчание,
+        // придуманное портом.
         assert_eq!(storage.wisdom, 0);
         assert_eq!(storage.experience, 0);
     }
@@ -215,8 +203,8 @@ mod tests {
 
     #[test]
     fn a_shipped_typo_yields_nothing_rather_than_half_a_container() {
-        // `storagg` on two maps writes `wisdog(100), itemg(money500),weighg(30), experiencg(360)`.
-        // Even if a caller fed it here, not one key matches.
+        // `storagg` на двух картах пишет `wisdog(100), itemg(money500),weighg(30),
+        // experiencg(360)`; даже поданное сюда, ни один ключ не совпадёт.
         let storage =
             StorageSpec::parse("wisdog(100), itemg(money500),weighg(30), experiencg(360)");
         assert_eq!(storage.items, "");
@@ -246,12 +234,10 @@ mod tests {
         assert_eq!(Params::new("items(x").string("items"), "x");
     }
 
-    /// The bug this reader was rewritten for: `operator>>` stops at the FIRST non-digit, so a range
-    /// reads as its lower bound. The old reader collected `-` from anywhere and handed `"50-60"` to
-    /// `parse`, which fails, which read as `0`.
-    ///
-    /// Both sides are pinned: the value the original produces, and the value the rejected
-    /// implementation produced.
+    /// Баг, ради которого читатель переписан: `operator>>` останавливается на ПЕРВОМ не-цифре,
+    /// поэтому диапазон читается нижней границей.
+    /// Старый читатель собирал `-` откуда угодно и отдавал `"50-60"` в `parse`, тот падал, и
+    /// читалось `0`. Закреплены обе стороны: значение оригинала и значение отвергнутой реализации.
     #[test]
     fn a_range_reads_as_its_lower_bound_because_extraction_stops_at_the_dash() {
         assert_eq!(Params::new("weight(50-60)").number("weight"), 50);
@@ -268,36 +254,37 @@ mod tests {
         assert_eq!(extract_int("50-60"), 50);
     }
 
-    /// `operator>>`'s grammar, both sides of every boundary it has: a sign is optional and at most
-    /// one; digits run until they stop; a stream with no digits at all extracts nothing.
+    /// Грамматика `operator>>` с обеих сторон каждой границы: знак необязателен и не больше одного;
+    /// цифры идут, пока не кончатся; поток вовсе без цифр ничего не извлекает.
     #[test]
     fn extraction_takes_one_optional_sign_then_digits_and_stops() {
         assert_eq!(extract_int("42"), 42);
         assert_eq!(extract_int("-42"), -42);
         assert_eq!(extract_int("+42"), 42);
-        // Stops at the first non-digit, whatever it is.
+        // Останавливается на первой не-цифре, какой бы она ни была.
         assert_eq!(extract_int("42)"), 42);
         assert_eq!(extract_int("42abc"), 42);
         assert_eq!(extract_int("7,items(x)"), 7);
-        // A sign in the MIDDLE is a stop, not part of the number.
+        // Знак в СЕРЕДИНЕ — остановка, а не часть числа.
         assert_eq!(extract_int("1-2"), 1);
         assert_eq!(extract_int("1+2"), 1);
-        // A second sign is not a digit, so it stops the read before any digit is seen.
+        // Второй знак — не цифра, поэтому останавливает чтение до первой цифры.
         assert_eq!(extract_int("--5"), 0);
         assert_eq!(extract_int("+-5"), 0);
-        // Nothing extractable at all.
+        // Совсем нечего извлекать.
         assert_eq!(extract_int(""), 0);
         assert_eq!(extract_int("-"), 0);
         assert_eq!(extract_int("+"), 0);
         assert_eq!(extract_int(")"), 0);
         assert_eq!(extract_int("abc"), 0);
-        // Leading zeros are digits like any other; base is decimal, so `010` is ten.
+        // Ведущие нули — такие же цифры; основание десятичное, `010` — десять.
         assert_eq!(extract_int("010"), 10);
         assert_ne!(extract_int("010"), 8, "decimal, not octal");
     }
 
-    /// A negative value survives the whole `Params` path, not just [`extract_int`] — the `-` at the
-    /// front is the one place the old reader happened to be right, and a rewrite must not lose it.
+    /// Отрицательное значение проходит весь путь `Params`, а не только [`extract_int`]: `-` в
+    /// начале — единственное место, где старый читатель был прав, и переписывание не должно его
+    /// потерять.
     #[test]
     fn a_negative_parameter_still_reads_negative() {
         assert_eq!(Params::new("weight(-30)").number("weight"), -30);

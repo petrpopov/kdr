@@ -2,8 +2,6 @@
 
 use super::*;
 
-// composites
-
 /// `&` — `PoL::SequentialAct`, vtable 0x69A39C.
 ///
 /// ```text
@@ -14,10 +12,9 @@ use super::*;
 /// stop   0x633C30: (*p)->stop() for p in [cur, end); started = 0
 /// ```
 ///
-/// The `++cur; (*cur)->start()` pair means the next child starts in the SAME frame the previous one
-/// finished, and gets its first `update` in the next one — so a chain of instant acts advances at
-/// exactly one act per frame, which is what the recon's tick-by-tick trace of the first scene
-/// shows.
+/// Следующий ребёнок стартует в ТОТ ЖЕ кадр, где закончился предыдущий, а первый `update` получает
+/// в следующем:
+/// цепочка мгновенных актов идёт ровно по одному акту за кадр.
 #[derive(Debug)]
 pub struct SequentialAct {
     pub(super) children: Vec<Box<dyn Act>>,
@@ -26,7 +23,6 @@ pub struct SequentialAct {
 }
 
 impl SequentialAct {
-    /// Wrap children that will run one after another.
     #[must_use]
     pub fn new(children: Vec<Box<dyn Act>>) -> Self {
         Self {
@@ -36,13 +32,11 @@ impl SequentialAct {
         }
     }
 
-    /// `sub_633BC0`, read instruction by instruction in the recon (`cmp ebx,1; ja fail; jne ok`,
-    /// then the last child's slot 8): with `k` non-terminating children the sequence runs only when
-    /// `k <= 1`, and when `k == 1` the LAST child must be terminating. Otherwise the whole sequence
-    /// is silently treated as finished and does nothing at all.
-    ///
-    /// ⚠️ The recon calls the rule semantically odd — it still admits sequences that hang forever —
-    /// and no shipped file exercises it. It is reproduced literally rather than repaired.
+    /// `sub_633BC0` (по инструкциям: `cmp ebx,1; ja fail; jne ok`, затем слот 8 последнего): при
+    /// `k` незавершающихся детях
+    /// последовательность работает только при `k <= 1`, а при `k == 1` ПОСЛЕДНИЙ ребёнок обязан завершаться.
+    /// Иначе она молча считается законченной. Правило странное, но воспроизведено буквально; в
+    /// данных не встречается.
     pub(super) fn guard(&self) -> bool {
         let non_terminating = self
             .children
@@ -94,7 +88,7 @@ impl Act for SequentialAct {
         self.cursor >= self.children.len()
     }
 
-    /// `sub_633B90`, cached in the constructor: "does at least one child ever finish".
+    /// `sub_633B90` (кэш из конструктора): «хоть один ребёнок когда-нибудь заканчивается».
     fn is_terminating(&self) -> bool {
         self.children.iter().any(|child| child.is_terminating())
     }
@@ -124,14 +118,10 @@ impl Act for SequentialAct {
 /// stop   0x631990: (*p)->stop() for p in [begin, partition)
 /// ```
 ///
-/// **`total` is fixed in the constructor and counts only terminating children.** That single
-/// fact is what makes `camfollow` free: it is updated for as long as the group lives, it is never
-/// counted, and the group ends when the last child that CAN end does. A `|` all of whose children
-/// are non-terminating has `total == 0` and therefore never finishes at all.
-///
-/// The port replaces `stable_partition` with "skip the children that are already done", which
-/// visits the same children in the same order — the partition is stable precisely so that the
-/// update order does not change.
+/// `total` фиксируется в конструкторе и считает только завершающихся детей — поэтому `camfollow` «бесплатен»:
+/// обновляется, пока жива группа, и не считается. `|` из одних незавершающихся детей (`total == 0`)
+/// не кончается никогда.
+/// Порт вместо `stable_partition` пропускает уже завершённых — порядок обновления тот же.
 #[derive(Debug)]
 pub struct ParallelAct {
     pub(super) children: Vec<Box<dyn Act>>,
@@ -141,7 +131,6 @@ pub struct ParallelAct {
 }
 
 impl ParallelAct {
-    /// Wrap children that will run at once.
     #[must_use]
     pub fn new(children: Vec<Box<dyn Act>>) -> Self {
         let total = children

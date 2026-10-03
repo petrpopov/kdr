@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// `sscene(...)` — `PoL::ScriptSceneAct`: a decorator over ONE inner act that holds the cutscene
-/// MODE open for as long as that act runs.
+/// `sscene(...)` — `PoL::ScriptSceneAct`: обёртка над ОДНИМ актом, держащая режим сцены открытым,
+/// пока тот идёт.
 ///
 /// ```text
 /// start  0x634300: started = 1; if (gateOpen()) enter();
@@ -14,20 +14,18 @@ use super::*;
 /// stop   0x6342E0: inner->stop(); started = 0;
 /// ```
 ///
-/// **D3: the mode is real.** The lock is [`ScriptWorld::enter_scene_mode`] /
-/// [`ScriptWorld::leave_scene_mode`] — the counter `dword_711688` and everything its `0 -> 1`
-/// transition takes away, which lives in [`crate::logic::script_scene`]. The two log events stay,
-/// because the ORDER of entering and leaving is what the scheduler tests measure.
+/// Замок — [`ScriptWorld::enter_scene_mode`]/[`ScriptWorld::leave_scene_mode`]: счётчик
+/// `dword_711688` и всё, что убирает
+/// переход `0 -> 1` (в [`crate::logic::script_scene`]). Два события журнала остаются: тесты
+/// планировщика меряют ПОРЯДОК входа и выхода.
+/// Ворота настоящие: `sub_6341B0` (`0x6341B0`) — «ушёл ли `LoadingScreen`».
 ///
-/// **The gate is real too.** `gate_open` was a stub returning `true` «until S8 has widgets»;
-/// it now asks the world, i.e. `sub_6341B0` (`0x6341B0`) — «is the `LoadingScreen` gone».
+/// `done = 1` стоит в ТОМ ЖЕ `update`, что закончил внутренний акт: режим кончается в кадр
+/// последнего акта, не кадром позже
+/// (таблица тактов рекона ставит выход отдельным тактом, что противоречит её же псевдокоду).
 ///
-/// ⚠️ Note the `done = 1` sits in the SAME `update` that finished the inner act: the scene leaves
-/// its mode in the frame the last inner act ends, not a frame later. The recon's tick table lists
-/// the exit as a takt of its own (T23), which its own pseudocode contradicts.
-///
-/// ⚠️ One divergence, away from getting stuck: `stop()` leaves the mode, whereas the original
-/// relies on the RAII lock being destroyed together with the act.
+/// ОТСТУПЛЕНИЕ: `stop()` выходит из режима, а оригинал полагается на RAII-деструктор замка вместе с
+/// актом — так порт не застревает.
 #[derive(Debug)]
 pub struct SceneAct {
     pub(super) inner: Box<dyn Act>,
@@ -37,7 +35,6 @@ pub struct SceneAct {
 }
 
 impl SceneAct {
-    /// Wrap the act the cutscene plays.
     #[must_use]
     pub fn new(inner: Box<dyn Act>) -> Self {
         Self {
@@ -48,15 +45,15 @@ impl SceneAct {
         }
     }
 
-    /// `sub_6341B0` — may a scene start yet? The world answers, because the widget the original
-    /// asks about (`"LoadingScreen"`) belongs to the level, not to the act.
+    /// `sub_6341B0` — можно ли начинать сцену: отвечает мир, потому что виджет оригинала
+    /// (`"LoadingScreen"`) принадлежит уровню.
     #[allow(clippy::unused_self)]
     pub(super) fn gate_open(&self, ctx: &ActCtx<'_>) -> bool {
         ctx.scene_gate_open()
     }
 
-    /// ≙ `sub_634250`: `inner->start(); lock = new SceneLock;` — and the lock's constructor is the
-    /// counter (`sub_634B80`), which is why the mode is entered through the world.
+    /// ≙ `sub_634250`: `inner->start(); lock = new SceneLock;`; конструктор замка — счётчик
+    /// (`sub_634B80`), потому режим входит через мир.
     pub(super) fn enter(&mut self, ctx: &mut ActCtx<'_>) {
         self.entered = true;
         ctx.record(ActVerbKind::SScene, "sscene(enter)".to_owned());
@@ -64,7 +61,7 @@ impl SceneAct {
         self.inner.start(ctx);
     }
 
-    /// ≙ the lock's destructor (`sub_634BB0`).
+    /// ≙ деструктор замка (`sub_634BB0`).
     pub(super) fn leave(&mut self, ctx: &mut ActCtx<'_>) {
         self.entered = false;
         ctx.record(ActVerbKind::SScene, "sscene(leave)".to_owned());
@@ -119,36 +116,33 @@ impl Act for SceneAct {
     }
 }
 
-/// `report(...)` — the reward reporter. the same class the quest machinery wraps
-/// EVERY handler act in (`PoL::QuestReportAct`, vtable `0x699ED4`; the verb's factory is
-/// `sub_62AA10`, verb code 215 of the table at `sub_5F9910`). No shipped `.act` file spells the
-/// verb (measured: zero occurrences across all 53 files), but the quest hooks reach it on every
-/// quest hand-in — that is how «Команда получила: …» gets into the message pane.
+/// `report(...)` — репортёр наград, класс, в который квесты оборачивают КАЖДЫЙ обработчик
+/// (`PoL::QuestReportAct`, vtable `0x699ED4`;
+/// фабрика глагола `sub_62AA10`, код 215 таблицы `sub_5F9910`). В `.act` глагол не пишется (0
+/// вхождений в 53 файлах), но
+/// хуки квестов зовут его при каждой сдаче: так «Команда получила: …» попадает в панель.
 ///
-/// The two halves, straight off the vtable:
+/// * слот 5, `start` (`0x61C8E0`): `running = 1`, `sub_624540()` — новая нулевая запись
+///   `{experience, money, equipment}` в конце `dword_7115C4`;
+/// * слот 6, `update` (`0x61C900`): тикать обёрнутый акт, потом `sub_624460(id)` — снять запись;
+///   dispose `sp_counted_base_impl`
+///   (слот 1 @ `0x69A020` = `0x624440`) печатает через `sub_624080` → `sub_56E350` одну строку,
+///   ТОЛЬКО если поле ненулевое
+///   ([`super::report::compose_quest_reward_line`]).
 ///
-/// * slot 5, `start` (`0x61C8E0`): `running = 1`, then `sub_624540()` — a fresh zeroed
-///   `{experience, money, equipment}` record at the back of the global list `dword_7115C4`;
-/// * slot 6, `update` (`0x61C900`): tick the wrapped act until it is done, then `sub_624460(id)`
-///   — take the record off the list. Removing it drops the last reference, and the
-///   `sp_counted_base_impl`'s dispose (slot 1 @ `0x69A020` = `0x624440`) prints through
-///   `sub_624080` → `sub_56E350`: one line, ONLY if some field is nonzero
-///   ([`super::report::compose_quest_reward_line`] is that composition).
-///
-/// While the report is open the reward verbs sum into it ([`ActCtx::report_experience`] and
-/// siblings), so the line carries the WHOLE hook's take, once.
+/// Пока отчёт открыт, награды суммируются в него ([`ActCtx::report_experience`] и соседи): строка
+/// несёт ВСЮ добычу хука, один раз.
 #[derive(Debug)]
 pub struct ReportAct {
     pub(super) inner: Box<dyn Act>,
     pub(super) started: bool,
     pub(super) logged: bool,
-    /// The record leaves the list exactly once — the original disposes on the refcount hitting
-    /// zero, which cannot happen twice. A scheduler change must not turn that into a double line.
+    /// Запись снимается ровно один раз (оригинал освобождает по счётчику ссылок): смена
+    /// планировщика не должна дать вторую строку.
     pub(super) reported: bool,
 }
 
 impl ReportAct {
-    /// Wrap the reported act.
     #[must_use]
     pub fn new(inner: Box<dyn Act>) -> Self {
         Self {
@@ -172,8 +166,8 @@ impl Act for ReportAct {
             self.logged = true;
             ctx.record(ActVerbKind::Report, "report(<act>)".to_owned());
         }
-        // ≙ slot 6's own shape: tick the child only while it runs, then ask again — the frame
-        // the child finishes is the frame the report closes and prints.
+        // Тикаем ребёнка, пока он идёт, затем спрашиваем снова: кадр окончания = кадр закрытия и
+        // печати отчёта.
         if !self.inner.is_done() {
             self.inner.update(ctx, dt);
         }
@@ -213,29 +207,24 @@ impl Act for ReportAct {
     }
 }
 
-/// Обёртка pre_success-акта с ЖЕТОНОМ завершения — общим
-/// `Rc<Cell<bool>>`, который взводится в тот кадр, когда планировщик впервые видит
-/// `isDone() == true` у этого конкретного акта.
+/// Обёртка pre_success-акта с ЖЕТОНОМ завершения (общий `Rc<Cell<bool>>`), который взводится, когда
+/// планировщик впервые видит `isDone()`.
 ///
-/// ≙ пара «обёрнутый акт → его же `isFinished()»` из `sub_625B20`: оригинал ждёт не пустую
-/// очередь, а СВОЙ акт (`for (state = act->isFinished(); !state; …) sub_5C2750();`). В порту
-/// ожидающая сторона ([`super::runtime::PolRuntime::drain_pre_success`]) не имеет доступа к
-/// акту в очереди — реестр не владеет планировщиком, — поэтому конкретность ожидания
-/// переносится в жетон: реестр хранит его рядом с квестом ([`super::quest`]), планировщик
-/// взводит, drain снимает ожидание по взведённым жетонам. Независимый долгий акт, вставший
-/// в очередь ПОСЛЕ pre_success-акта, ожидание больше не отодвигает.
-///
-/// Ставится СНАРУЖИ [`ReportAct`] — как у оригинала, где `Quest::runAct` (`sub_625870`)
-/// возвращает уже обёрнутый в репортёр акт, и именно у него спрашивают `isFinished()`.
+/// ≙ «обёрнутый акт → его `isFinished()`» из `sub_625B20`: оригинал ждёт СВОЙ акт, а не пустую очередь
+/// (`for (state = act->isFinished(); !state; …) sub_5C2750();`). Ожидающая сторона
+/// ([`super::runtime::PolRuntime::drain_pre_success`]) акта в очереди не видит (реестр
+/// планировщиком не владеет), поэтому
+/// конкретность ожидания несёт жетон: реестр хранит его у квеста ([`super::quest`]), планировщик
+/// взводит, drain снимает ожидание.
+/// Ставится СНАРУЖИ [`ReportAct`], как у `Quest::runAct` (`sub_625870`).
 #[derive(Debug)]
 pub struct PreSuccessMark {
     pub(super) inner: Box<dyn Act>,
-    /// Общий жетон: `true` = акт завершился. Одна половина у реестра, вторая здесь.
+    /// Общий жетон: `true` = акт завершился.
     pub(super) done: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl PreSuccessMark {
-    /// Wrap the act whose completion the delivery seam waits for.
     #[must_use]
     pub fn new(inner: Box<dyn Act>, done: std::rc::Rc<std::cell::Cell<bool>>) -> Self {
         Self { inner, done }
@@ -257,9 +246,8 @@ impl Act for PreSuccessMark {
 
     fn is_done(&self) -> bool {
         let done = self.inner.is_done();
-        // Планировщик спрашивает `is_done` у ГОЛОВЫ каждый тик и после завершения выталкивает
-        // акт; взвод жетона здесь — единственное место, где «вопрос о состоянии» становится
-        // фактом для ожидающей стороны, как `isFinished()` у оригинала.
+        // Планировщик спрашивает `is_done` у ГОЛОВЫ каждый тик; взвод жетона здесь делает
+        // «состояние» фактом для ожидающей стороны (как `isFinished()`).
         if done {
             self.done.set(true);
         }

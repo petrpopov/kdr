@@ -1,41 +1,35 @@
-//! Level objects: the typed view of a `.mllev` object placement's property strings.
-//!
-//! Every one of the corpus's 3420 placements carries `Name`, `name`, `floor`, `object`,
-//! `box_size`, `solidobject`, `shadow` and `sounds`; the interesting ones add behaviour on top.
-//! `DynObjectOldData::ReadVars` (`0x42B440`, and its twin `sub_429E20`) is the original's reader,
-//! and its keyword list is exactly what [`LevelObject`] models:
-//!
-//! * `use` — makes the object usable AND names its caption: the value is a key into
-//!   `Scripts/Logic/str_res.txt` (`uo_maindoor` → "Основной вход"). 544 placements on 31 maps.
-//! * `usekey` — the `key(<name>)` item that opens it; `usewisdom` — the skill needed to hack it
-//!   instead.
-//! * `storage` / `database` — container and terminal contents, read as parameter strings
-//!   (see [`super::params`]), NOT as item scripts.
-//! * `crushtype` (or `crashtype`, which the engine accepts as an equal spelling) and `hitpoints` —
-//!   destructibility.
-//! * `sounds` — five `;`-separated slots.
-//! * `animated`, `ghost`, `transparent`, `curstate`, `station` — flags; the last two are read by
-//!   the engine but appear in no shipped map.
-//!
-//! Keys the engine never looks for are ignored here too, including the shipped typos `storagg`,
-//! `hitponts`, `hitpoint`, `hiypoints`, `tranparent`, `usg` and `uss`: reading them would give
-//! this port containers and hitpoints the original does not have.
+//! Объекты уровня: типизированный вид строк свойств размещения `.mllev`.
+//! Все 3420 размещений корпуса несут `Name`, `name`, `floor`, `object`, `box_size`, `solidobject`,
+//! `shadow` и `sounds`; интересные добавляют поведение. Читатель оригинала —
+//! `DynObjectOldData::ReadVars` (`0x42B440`, двойник `sub_429E20`), его список ключей и моделирует
+//! [`LevelObject`]:
+//! * `use` — делает объект используемым И называет подпись: ключ в `Scripts/Logic/str_res.txt`
+//!   (`uo_maindoor` → «Основной вход»); 544 размещения на 31 карте;
+//! * `usekey` — предмет `key(<name>)`, который открывает; `usewisdom` — навык, нужный чтобы
+//!   взломать вместо него;
+//! * `storage` / `database` — содержимое контейнера и терминала, читаются как строки параметров
+//!   ([`super::params`]), НЕ как скрипты предметов;
+//! * `crushtype` (или `crashtype` — движок принимает как равное написание) и `hitpoints` — разрушаемость;
+//! * `sounds` — пять слотов через `;`;
+//! * `animated`, `ghost`, `transparent`, `curstate`, `station` — флаги; последние два движок
+//!   читает, но в картах их нет.
+//! Ключи, которых движок не ищет, игнорируются и здесь, включая шипнутые опечатки `storagg`,
+//! `hitponts`, `hitpoint`, `hiypoints`, `tranparent`, `usg`, `uss`: прочитав их, порт получил бы
+//! контейнеры и очки прочности, которых у оригинала нет.
 
 use super::params::{DatabaseSpec, StorageSpec};
 use crate::level::document::{LevelDocument, ObjectPlacement};
 use std::collections::BTreeSet;
 use vis::algebra::Matrix3;
 
-/// Sound slots a `sounds=` property carries.
+/// Число слотов звука в свойстве `sounds=`.
 pub const SOUND_SLOTS: usize = 5;
 
-/// Баг владельца #7: дверные `use`-типы корпуса — значения `str_res.txt`,
-/// которые редактор ставит на ПРОХОД (двери и ворота), а не на мебель. Замер по
-/// расстановкам всех карт: 15 видов, 351 размещение. Вторая, «бессловесная» рука
-/// предиката (меш/имя содержит `door`) покрывает декоративные двери вовсе без `use`
-/// (`command` `door01`/`doorlast` — меш `comdoor1`; `suburbia` `Door_08` — меш
-/// `sh1door_2`), так что ни одно из пяти исключённых расширением имён не держится
-/// на этом списке одно.
+/// Дверные типы `use` корпуса — значения `str_res.txt`, которые редактор ставит на ПРОХОД (двери и
+/// ворота), а не на мебель: 15 видов, 351 размещение.
+/// Вторая, «бессловесная» рука предиката (меш/имя содержит `door`) покрывает декоративные двери
+/// вовсе без `use` (`command` `door01`/`doorlast` — меш `comdoor1`; `suburbia` `Door_08` — меш
+/// `sh1door_2`), так что список один их не держит.
 pub const DOOR_USE_LABELS: &[&str] = &[
     "uo_autodoor",
     "uo_autogate",
@@ -54,12 +48,12 @@ pub const DOOR_USE_LABELS: &[&str] = &[
     "uo_wooddoor",
 ];
 
-/// `0x42BDD0`: `mov dword ptr [ebx + 0xb0], 0x96` — the `usewisdom` both `ReadVars` twins force
-/// onto an object that names a `usekey` but no threshold of its own. Deliberately out of reach of
-/// every `people.txt` `wisdom`, which is what makes such an object key-only.
+/// `0x42BDD0`: `mov dword ptr [ebx + 0xb0], 0x96` — `usewisdom`, который оба двойника `ReadVars`
+/// навязывают объекту с `usekey` без своего порога.
+/// Выше любой `wisdom` из `people.txt`, поэтому такой объект открывается только ключом.
 pub const KEY_ONLY_WISDOM: i32 = 150;
 
-/// What an object is made of, for destruction effects and sounds.
+/// Из чего сделан объект — для эффектов разрушения и звуков.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrushType {
     Wood,
@@ -67,9 +61,9 @@ pub enum CrushType {
     Glass,
     Stone,
     Blast,
-    /// `no` — indestructible.
+    /// `no` — неразрушаем.
     None,
-    /// A spelling not in the shipped corpus; kept rather than silently mapped to `None`.
+    /// Написание, которого нет в корпусе: сохраняется, а не молча сводится к `None`.
     Unknown,
 }
 
@@ -88,24 +82,24 @@ impl CrushType {
     }
 }
 
-/// One placed object, with its behaviour resolved.
+/// Одно размещённое объект с разрешённым поведением.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LevelObject {
-    /// `Name` — the editor identity, lower-cased so it compares directly against a `.grid`
-    /// block's `ManObjName`/`HeightObjName` (which the original lower-cases on read).
+    /// `Name` — имя из редактора, в нижнем регистре, чтобы сравниваться с
+    /// `ManObjName`/`HeightObjName` блока `.grid` (оригинал при чтении тоже опускает регистр).
     pub name: String,
     /// `name` — the mesh instance name (`Mesh_DynamicObj43_hhb1door_1shad_1`).
     pub mesh_name: String,
-    /// `floor` — which storey the object belongs to.
+    /// `floor` — этаж, к которому принадлежит объект.
     pub floor: Option<u32>,
-    /// `use` — the `str_res.txt` caption key; `Some` means the object can be used at all.
+    /// `use` — ключ подписи в `str_res.txt`; `Some` — объект вообще используем.
     pub use_label: Option<String>,
     /// `usekey` — the key item that opens it.
     pub use_key: Option<String>,
-    /// `usewisdom` — the skill threshold for hacking it open; `0` when neither key nor
-    /// `storage` authors one **and the object names no key**, `150` when it names one without a
-    /// threshold (see [`LevelObject::from_placement`]). A `storage=` value's own `wisdom(N)`
-    /// lands in the same record field, so a container's threshold usually comes from there.
+    /// `usewisdom` — порог навыка для взлома: `0`, если ни ключ, ни `storage` не задают его **и
+    /// объект не называет ключ**; `150`, если ключ назван без порога
+    /// ([`LevelObject::from_placement`]). Собственный `wisdom(N)` у `storage=` пишется в то же
+    /// поле, поэтому порог контейнера обычно оттуда.
     pub use_wisdom: i32,
     /// `storage` — container contents and capacity.
     pub storage: Option<StorageSpec>,
@@ -125,17 +119,17 @@ pub struct LevelObject {
     pub transparent: bool,
     /// `box_size=vector3(x,y,z)` as authored by the editor.
     pub box_size: Option<[f32; 3]>,
-    /// The placement's world transform, so a consumer need not go back to the document.
+    /// Мировая матрица размещения — потребителю не нужно возвращаться к документу.
     pub world: Matrix3,
 }
 
 impl LevelObject {
-    /// Build from one placement's properties.
+    /// Собрать по свойствам одного размещения.
     ///
-    /// # `usewisdom` is not simply what the map authored
+    /// # `usewisdom` — не просто то, что задал автор карты
     ///
-    /// The tail of both `ReadVars` twins (`sub_42B440` at `0x42BDC7`, `sub_429E20` at the same
-    /// place in its own body) raises the threshold for anything that names a key:
+    /// Хвост обоих двойников `ReadVars` (`sub_42B440` на `0x42BDC7`, `sub_429E20` на том же месте)
+    /// поднимает порог для всего, что называет ключ:
     ///
     /// ```text
     /// cmp dword ptr [ebx + 0xb0], 0     ; +176 = usewisdom
@@ -143,15 +137,14 @@ impl LevelObject {
     /// mov dword ptr [ebx + 0xb0], 0x96  ; = 150
     /// ```
     ///
-    /// — i.e. `if (!usekey.empty() && usewisdom == 0) usewisdom = 150;`, verified in bytes, not in
-    /// Hex-Rays. The field's own default is `0`, written by the record's constructor
-    /// (`sub_429750`: `*(this + 176) = 0`).
-    ///
-    /// It matters because `150` is above any character's `people.txt` `wisdom` (the shipped
-    /// maximum is well under `100`), so a key-locked object cannot be picked open — while a `0`
-    /// would let anyone through, since `sub_566F50`'s wisdom arm runs even when the key is missing
-    /// and `0` passes for every body. Reading the key without this rule is what would make the
-    /// gate in [`crate::logic::doors::use_permission`] a no-op on 40 of the corpus's 46 locks.
+    /// — то есть `if (!usekey.empty() && usewisdom == 0) usewisdom = 150;`, проверено по байтам, не
+    /// по Hex-Rays. Умолчание поля `0` пишет конструктор записи (`sub_429750`: `*(this + 176) =
+    /// 0`).
+    /// Важно, потому что `150` выше любой `wisdom` персонажа (максимум в `people.txt` заметно ниже
+    /// `100`): запертый ключом объект не взломать, а `0` пустил бы любого — ветка мудрости
+    /// `sub_566F50` работает и при отсутствии ключа, и `0` проходит для любого тела. Без этого
+    /// правила проверка [`crate::logic::doors::use_permission`] холостая на 40 из 46 замков
+    /// корпуса.
     #[must_use]
     pub fn from_placement(placement: &ObjectPlacement) -> Self {
         let property = |key: &str| placement.property(key).map(str::trim);
@@ -165,20 +158,20 @@ impl LevelObject {
         }
 
         let use_key = property("usekey").map(str::to_owned);
-        // `.parse().ok().unwrap_or(0)` reproduces the original's `istringstream >> int`: the one
-        // shipped `usewisdom no` (a `redhot` placement) leaves the field at its constructed `0`
-        // there, and at `0` here.
+        // `.parse().ok().unwrap_or(0)` повторяет `istringstream >> int`: единственный шипнутый
+        // `usewisdom no` (размещение `redhot`) оставляет поле на сконструированном `0` и там, и
+        // здесь.
         let authored_wisdom = property("usewisdom")
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
-        // (а): the `storage=` value's own `wisdom(N)` lands in the SAME record field
-        // `usewisdom` writes — `sub_42ADC0` stores it at `[edi+0xb0]` (`0x42AE80`), the exact
-        // offset `ReadVars`' `usewisdom` arm writes and whose tail (`0x42BDC7`) then raises to
-        // [`KEY_ONLY_WISDOM`] for keyed objects. Every shipped safe/ATM authors its threshold
-        // this way; no shipped object carries both keys (measured), so "key wins" is exact.
-        // То же для `database=` — второй читатель порога (`sub_42A790`) пишет
-        // в тот же `+0xb0`; терминалы корпуса порогуют им (`EmergencyBox_01`:
-        // `database wisdom(50), items(database_01), experience(50)`).
+        // `wisdom(N)` у `storage=` пишется в то же поле, что и `usewisdom`: `sub_42ADC0` кладёт его
+        // в `[edi+0xb0]` (`0x42AE80`) — то же смещение, что пишет ветка `usewisdom` у `ReadVars`, и
+        // чей хвост (`0x42BDC7`) затем поднимает до [`KEY_ONLY_WISDOM`] для объектов с ключом. Так
+        // задан порог у каждого сейфа/банкомата; объекта с обоими ключами в корпусе нет (замер),
+        // поэтому «ключ побеждает» точно.
+        // То же для `database=`: второй читатель порога (`sub_42A790`) пишет в тот же `+0xb0`;
+        // терминалы корпуса порогуют им (`EmergencyBox_01`: `database wisdom(50),
+        // items(database_01), experience(50)`).
         let storage = property("storage").map(StorageSpec::parse);
         let database = property("database").map(DatabaseSpec::parse);
         let threshold = if authored_wisdom != 0 {
@@ -204,8 +197,8 @@ impl LevelObject {
             storage,
             database,
             hitpoints: property("hitpoints").and_then(|value| value.parse().ok()),
-            // `crashtype` is not a typo the port tolerates — `DynObjectOldData::ReadVars` checks
-            // both spellings in the same `if`, so the engine treats them as one key.
+            // `crashtype` — не опечатка, которую порт терпит: `DynObjectOldData::ReadVars`
+            // проверяет оба написания в одном `if`, для движка это один ключ.
             crush_type: property("crushtype")
                 .or_else(|| property("crashtype"))
                 .map_or(CrushType::None, CrushType::parse),
@@ -218,28 +211,23 @@ impl LevelObject {
         }
     }
 
-    /// Whether the player can interact with it at all.
+    /// Может ли игрок вообще взаимодействовать.
     #[must_use]
     pub fn is_usable(&self) -> bool {
         self.use_label.is_some()
     }
 
-    /// Баг владельца #7: размещение — ДВЕРЬ (или ворота), а не мебель.
-    ///
-    /// Критерий двух рук, обе измерены по расстановкам корпуса:
+    /// Размещение — ДВЕРЬ (или ворота), а не мебель. Критерий двух рук (измерены по корпусу):
     /// * `use` — дверной тип из [`DOOR_USE_LABELS`] (`h_house` `edoor`: `uo_maindoor`);
-    /// * меш (`name Mesh_…`) или само имя размещения содержит «door» — декоративные
-    ///   двери без `use` (`command` `door01`/`doorlast`; `suburbia` `Door_08`).
-    ///
+    /// * меш (`name Mesh_…`) или имя размещения содержит «door» — декоративные двери без `use`
+    ///   (`command` `door01`/`doorlast`; `suburbia` `Door_08`).
     /// Потребитель — расширенный допуск реестра проходимости
-    /// ([`crate::logic::doors::DoorCells::from_grid_admitting_excluding`]):
-    /// нефлагированный след ДВЕРИ — открытый проём, который оригинал никогда не
-    /// запечатывает (его реестр `sub_532750` берёт только флаг), а запечатка портом
-    /// наглухо ломала живые проходы: вход жилого дома `edoor` h_house (run.log
-    /// Гексы 2026/1949/1952 недостижимы из 1954 — «нельзя зайти в дом»),
-    /// левый коридор штаб-квартиры синдиката `door01` command (гексы 347/348 из 139).
-    /// Мебель (баки, мешки, коробки) дверью не отвечает и запечатывается расширением
-    /// как раньше.
+    /// ([`crate::logic::doors::DoorCells::from_grid_admitting_excluding`]): нефлагированный след
+    /// ДВЕРИ — открытый проём, который оригинал не запечатывает (его реестр `sub_532750` берёт
+    /// только флаг), а запечатка портом ломала живые проходы: вход в дом `edoor` на `h_house`
+    /// (гексы 2026/1949/1952 недостижимы из 1954), левый коридор штаба синдиката `door01` на
+    /// `command` (347/348 из 139). Мебель (баки, мешки, коробки) дверью не отвечает и
+    /// запечатывается как раньше.
     #[must_use]
     pub fn is_door(&self) -> bool {
         self.use_label
@@ -249,7 +237,7 @@ impl LevelObject {
             || self.mesh_name.to_ascii_lowercase().contains("door")
     }
 
-    /// Whether it holds items.
+    /// Есть ли в нём предметы.
     #[must_use]
     pub fn is_container(&self) -> bool {
         self.storage
@@ -257,35 +245,29 @@ impl LevelObject {
             .is_some_and(|storage| !storage.items.is_empty())
     }
 
-    /// Whether it can be destroyed.
+    /// Можно ли разрушить.
     ///
-    /// Почему здесь НЕ читается бит «разрушаемо взрывом» (бит 2 флагов части,
-    /// `+80`; в данные уровня он приходит из флага `0x100` — `desc+72 & 0x100`, а у дверей
-    /// тот же бит выглядит как «a blast may not break this» `+401`). Разведка KDR-145/146
-    /// уточнила СМЫСЛ этого флага: `desc+72 & 0x100` означает «**hitpoints заданы и
-    /// ≠ 10000**» — маркер «у части есть настоящая прочность», а не отдельное разрешение на
-    /// взрыв. Значение 10000 — «неразрушаемо» по определению (заводское), и предикат порта
-    /// `hitpoints > 0` с порогом фазы 1 ([`super::explosion::Blast::breaks_body`], доставленный
-    /// урон против `hitpoints`) уже исключает взрывное разрушение записи с 10000 очков: урон
-    /// корпуса ни одной гранаты до них не достаёт, а фаза 2 (скрипт/пуля) у оригинала по
-    /// этому биту и не ветвится. Поведение совпадает без отдельного парсинга флага —
-    /// потому он здесь и не читается (см. `KNOWN_DIVERGENCES.md`, раздел KDR-145).
+    /// Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`) здесь НЕ читается. В данные уровня он
+    /// приходит из флага `0x100` (`desc+72 & 0x100`), а у дверей тот же бит выглядит как «a blast
+    /// may not break this» `+401`. Смысл флага: `desc+72 & 0x100` = «**hitpoints заданы и ≠
+    /// 10000**» — маркер «у части есть настоящая прочность», а не отдельное разрешение на взрыв.
+    /// 10000 — «неразрушаемо» (заводское), и предикат порта `hitpoints > 0` с порогом фазы 1
+    /// ([`super::explosion::Blast::breaks_body`]) уже исключает взрывное разрушение записи с 10000:
+    /// урон корпуса ни одной гранаты до них не достаёт, а фаза 2 (скрипт/пуля) по этому биту не
+    /// ветвится. Поведение совпадает без парсинга флага.
     #[must_use]
     pub fn is_destructible(&self) -> bool {
         !matches!(self.crush_type, CrushType::None | CrushType::Unknown)
             && self.hitpoints.is_some_and(|points| points > 0)
     }
 
-    /// ось-выровненный габарит размещения — пара углов `low..high`, собранная из
-    /// редакторского `box_size` (ПОЛНЫЙ размер) и переноса мировой матрицы (`world.0[12..15]`,
-    /// та же конвенция позиции, что у [`Self::usable_on_hex`]). `None` — у записи нет
-    /// `box_size`: измерение корпуса (h_house 89/89, china_town 85/85 destructible-записей)
-    /// показывает, что разрушаемое размещение его всегда несёт, поэтому у записи без него
-    /// разрушение не даёт геометрии ни для взрыва, ни для эффектов.
-    ///
-    /// Компоненты взяты по модулю: в корпусе есть нулевые и отрицательные (`Window_36`
-    /// china_town: `vector3(0, 2.00778, 1.3817)`; `burdock`: x = −2.27) — размер без знака,
-    /// и половинки обязаны давать `low <= high` на любой оси.
+    /// Ось-выровненный габарит размещения — углы `low..high` из редакторского `box_size` (ПОЛНЫЙ
+    /// размер) и переноса мировой матрицы (`world.0[12..15]`, как у [`Self::usable_on_hex`]).
+    /// `None` — у записи нет `box_size`: разрушаемое размещение его всегда несёт (замер: `h_house`
+    /// 89/89, `china_town` 85/85), поэтому без него разрушение геометрии не даёт.
+    /// Компоненты берутся по модулю: в корпусе есть нулевые и отрицательные (`Window_36`
+    /// `china_town`: `vector3(0, 2.00778, 1.3817)`; `burdock`: x = −2.27) — размер без знака, и
+    /// половинки обязаны давать `low <= high` на любой оси.
     #[must_use]
     pub fn box_aabb(&self) -> Option<([f32; 3], [f32; 3])> {
         let size = self.box_size?;
@@ -300,9 +282,8 @@ impl LevelObject {
         Some(([lx, ly, lz], [hx, hy, hz]))
     }
 
-    /// Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ([ДИЗ] `sub_4A0790`,
-    /// фабрика визуала разрушения) кормит эффекты и что возвращает
-    /// `GameScene::destroy_object` своим вызывающим.
+    /// Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ([ДИЗ] `sub_4A0790`, фабрика
+    /// визуала разрушения) кормит эффекты и что `GameScene::destroy_object` возвращает вызывающим.
     #[must_use]
     pub fn box_centre(&self) -> Option<[f32; 3]> {
         self.box_size
@@ -310,16 +291,15 @@ impl LevelObject {
     }
 }
 
-/// Every object of one level, indexed the way the tactical grid addresses them.
+/// Все объекты одного уровня, индексированные так, как их адресует тактическая сетка.
 #[derive(Debug, Clone, Default)]
 pub struct LevelObjects {
     objects: Vec<LevelObject>,
-    /// Имена, уже разрушенные в этой сцене — порт-локальный эквивалент байта
-    /// `+400` оригинала (`StaticObj`/`DynObject`), который `Entity::ForceOpen`/разрушение
-    /// ([ДИЗ] `sub_4368E0`) взводит и проверяет: `byte(base+400) == 0` — единственный гейт
-    /// повторного срабатывания. Ключ — имя (в нижнем регистре, как хранит
-    /// [`LevelObject::name`]), потому что и реестр дверей, и поиск «первой записи» у
-    /// оригинала идут по имени: одно разрушение — на имя, навсегда.
+    /// Имена, уже разрушенные в этой сцене — порт-локальный эквивалент байта `+400` оригинала
+    /// (`StaticObj`/`DynObject`), который `Entity::ForceOpen`/разрушение ([ДИЗ] `sub_4368E0`)
+    /// взводит и проверяет: `byte(base+400) == 0` — единственный гейт повторного срабатывания. Ключ
+    /// — имя (в нижнем регистре, как [`LevelObject::name`]): реестр дверей и поиск «первой записи»
+    /// у оригинала идут по имени, одно разрушение — на имя навсегда.
     destroyed: BTreeSet<String>,
 }
 
@@ -336,23 +316,20 @@ impl LevelObjects {
         }
     }
 
-    /// Objects sharing an editor name, in placement order.
-    ///
-    /// A plural lookup rather than a single one because names REPEAT: `h_house` places two
-    /// different doors both called `edoor`, and a `.grid` block naming `edoor` therefore refers to
-    /// whichever one covers those hexes.
+    /// Объекты с общим именем редактора, в порядке размещения.
+    /// Множественный поиск, потому что имена ПОВТОРЯЮТСЯ: `h_house` ставит две разные двери
+    /// `edoor`, и блок `.grid` с `edoor` относится к той, что покрывает его гексы.
     pub fn by_name<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a LevelObject> + 'a {
         self.objects
             .iter()
             .filter(move |object| object.name.eq_ignore_ascii_case(name))
     }
 
-    /// Имя используемого объекта, РАЗМЕЩЕНИЕ которого стоит на гексе `(x, y)`, —
-    /// замена пикинга луча по мешу, которым оригинал находит объекты, не упомянутые в реестре
-    /// проходимости `.grid` (банкомат `BMachine` на china_town). Реестр (`DoorCells`) остаётся
-    /// первым источником: у зарегистрированных объектов гексы заперты, и волна к ним подводит
-    /// игрока. Первое размещение с `use` на этом гексе побеждает — то же «первая запись»,
-    /// что и у [`Self::by_name`].
+    /// Имя используемого объекта, РАЗМЕЩЕНИЕ которого стоит на гексе `(x, y)`, — замена пикингу
+    /// луча по мешу, которым оригинал находит объекты, не упомянутые в реестре проходимости `.grid`
+    /// (банкомат `BMachine` на `china_town`). Реестр (`DoorCells`) остаётся первым источником: у
+    /// зарегистрированных объектов гексы заперты, и волна подводит игрока к ним. Первое размещение
+    /// с `use` на гексе побеждает — как «первая запись» у [`Self::by_name`].
     #[must_use]
     pub fn usable_on_hex(&self, x: i32, y: i32) -> Option<String> {
         self.objects
@@ -370,13 +347,10 @@ impl LevelObjects {
         self.objects.iter()
     }
 
-    /// (б): потребить хранилище объекта — вернуть `(имя набора, опыт)` и опустошить
-    /// его `storage`, чтобы повторное использование ничего не высыпало (у оригинала окно
-    /// `sub_5729A0` переоткрывается, но незабранного после полного высыпания нет). `None` —
-    /// объект с этим именем не контейнер или уже потреблён.
-    ///
-    /// Первая запись имени побеждает — то же правило «первой записи», что и у чтения
-    /// `use`/`usewisdom` в сцене.
+    /// Потребить хранилище объекта: вернуть `(имя набора, опыт)` и опустошить `storage`, чтобы
+    /// повторное использование ничего не высыпало (у оригинала окно `sub_5729A0` переоткрывается,
+    /// но незабранного после полного высыпания нет). `None` — объект с этим именем не контейнер или
+    /// уже потреблён. Первая запись имени побеждает — как у чтения `use`/`usewisdom` в сцене.
     pub fn take_container(&mut self, name: &str) -> Option<(String, i32)> {
         let storage = self
             .objects
@@ -387,10 +361,9 @@ impl LevelObjects {
         Some((storage.items, storage.experience))
     }
 
-    /// Потребить базу данных терминала — вернуть `(имя набора, опыт)` и
-    /// опустошить его `database`, чтобы повторное использование не раскладывало записи
-    /// и не давало опыт второй раз. Первая запись имени побеждает — то же правило, что
-    /// у [`Self::take_container`].
+    /// Потребить базу данных терминала: вернуть `(имя набора, опыт)` и опустошить `database`, чтобы
+    /// повтор не раскладывал записи и не давал опыт дважды.
+    /// Первая запись имени побеждает, как у [`Self::take_container`].
     pub fn take_database(&mut self, name: &str) -> Option<(String, i32)> {
         let database = self
             .objects
@@ -408,33 +381,29 @@ impl LevelObjects {
     }
 
     /// ≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.
-    /// Имя — то, по которому оригинал держит сущности (`sub_42D340` ищет «первую запись»),
-    /// поэтому состояние здесь ИМЕННОЕ, а не поразмещенческое.
+    /// Оригинал держит сущности по имени (`sub_42D340` ищет «первую запись»), поэтому состояние
+    /// ИМЕННОЕ, а не поразмещенческое.
     #[must_use]
     pub fn is_destroyed(&self, name: &str) -> bool {
         self.destroyed.contains(&name.to_ascii_lowercase())
     }
 
-    /// ≙ взведение `+400` (`sub_4368E0` пишет его на выходе): отметить имя
-    /// разрушенным. `true` — впервые (флаг только что встал), `false` — уже стоял:
-    /// повторное разрушение ничего не делает, ровно как гейт `byte(base+400) == 0`
-    /// оригинала.
+    /// ≙ взведение `+400` (`sub_4368E0` пишет на выходе): отметить имя разрушенным.
+    /// `true` — впервые, `false` — уже стоял: повтор ничего не делает, как гейт `byte(base+400) ==
+    /// 0` оригинала.
     pub fn mark_destroyed(&mut self, name: &str) -> bool {
         self.destroyed.insert(name.to_ascii_lowercase())
     }
 
-    /// ≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, которая ещё НЕ
-    /// разрушена (`+400 == 0`) и разрушаема (`+401 != 0` — бит `0x80` данных уровня; у
-    /// порта его отвечает предикат [`LevelObject::is_destructible`], см. там же про бит 2
-    /// флагов взрыва) — и разрушить её, взведя флаг. Возврат — ИНДЕКС разрушенной
-    /// записи (≡ индексу размещения в `LevelDocument::object_placements`, сборка
-    /// поэлементная), `None` — имени нет, оно не разрушаемо или уже разрушено.
-    ///
-    /// «Первая destructible-запись» побеждает — то же правило первой записи, что у
-    /// [`Self::by_name`]/[`Self::take_container`]. Возврат — индекс, а не ссылка:
-    /// сцена прячет меш и играет эффекты ПО ЗАПИСИ, как `sub_4368E0` прячет ви-узел
-    /// именно найденной сущности — дубликат того же имени (в корпусе есть: `edoor`×2
-    /// на h_house, `light03`×2 на china_town) остаётся стоять.
+    /// ≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, ещё НЕ разрушенную (`+400 == 0`) и
+    /// разрушаемую (`+401 != 0` — бит `0x80` данных уровня; у порта его даёт
+    /// [`LevelObject::is_destructible`], про бит 2 флагов взрыва — там же), и разрушить её, взведя
+    /// флаг. Возврат — ИНДЕКС записи (≡ индексу в `LevelDocument::object_placements`, сборка
+    /// поэлементная); `None` — имени нет, не разрушаемо или уже разрушено.
+    /// Побеждает первая destructible-запись, как у [`Self::by_name`]/[`Self::take_container`].
+    /// Возврат — индекс, а не ссылка: сцена прячет меш и играет эффекты ПО ЗАПИСИ, как `sub_4368E0`
+    /// прячет ви-узел именно найденной сущности — дубликат того же имени (в корпусе `edoor`×2 на
+    /// `h_house`, `light03`×2 на `china_town`) остаётся стоять.
     pub fn smash(&mut self, name: &str) -> Option<usize> {
         if self.is_destroyed(name) {
             return None;
@@ -446,26 +415,22 @@ impl LevelObjects {
         Some(index)
     }
 
-    /// Сцена спасения Томаса — script-ветка `destruct(X)`: радиус-0 дескриптор
-    /// `PoL::DestructAct` (`0x630D10` → `ExpMan` слот 6). Сверка по кэшу декомпиляции
-    /// (`~/.cache/kdr-recon/kdgame/code/00430BD0_sub_430BD0.c`): ветка
-    /// `*(float *)(a3 + 24) <= 0.0` снимает с цели ВСЁ сравнение с прочностью — площадной
-    /// скан, дистанцию до корпуса и «сила ниже доставленного урона» не выполняются вовсе;
-    /// в общем хвосте фазы 2 у цели остаются только гейты `+236` (меш на месте),
-    /// `+400 == 0` (ещё цел) и `+401 != 0`.
-    ///
-    /// ⛔ **Почему у порта script-ветка не спрашивает прочность вовсе.** Байт `+401` у
-    /// порта отвечает [`LevelObject::is_destructible`] — и запись без `hitpoints`/`crushtype`
-    /// его не проходит. Но живая цель глагола именно такая: `depot01a` на freezone
-    /// (`freezone.mllev` — решётчатая дверь `usekey=picklock`, НИ `crushtype`, НИ
-    /// `hitpoints`), и `destruct(depot01a)` стоит в `moru_win_act` (`__sys.act:131`) как
-    /// единственный способ выпустить Томаса из-за решётки. Кампания обязана работать на
-    /// своих данных — значит, script-разрушение читает только одноразовость `+400`.
-    /// (Строгая семантика `+401` для дверей конспектом KDR-145/146 не закрывается: если
-    /// бы она отказывала depot01a у оригинала, сцена была бы сломана и там.)
-    ///
-    /// Взрыв и пуля ходят прежним [`Self::smash`] — их hp-контракт не тронут.
-    /// Возврат — ИНДЕКС разрушенной записи, `None` — имени нет или уже разрушено.
+    /// Скриптовая ветка `destruct(X)` (сцена спасения Томаса): радиус-0 дескриптор
+    /// `PoL::DestructAct` (`0x630D10` → `ExpMan` слот 6).
+    /// Кэш декомпиляции (`~/.cache/kdr-recon/kdgame/code/00430BD0_sub_430BD0.c`): ветка `*(float
+    /// *)(a3 + 24) <= 0.0` снимает с цели ВСЁ сравнение с прочностью — площадной скан, дистанция до
+    /// корпуса и «сила ниже урона» не выполняются; в общем хвосте фазы 2 остаются гейты `+236` (меш
+    /// на месте), `+400 == 0` (цел), `+401 != 0`.
+    /// ⛔ Порт не спрашивает у script-ветки прочность вовсе, потому что байт `+401` у порта даёт
+    /// [`LevelObject::is_destructible`], а запись без `hitpoints`/`crushtype` его не проходит.
+    /// Живая цель глагола именно такая: `depot01a` на `freezone` (решётчатая дверь
+    /// `usekey=picklock`, ни `crushtype`, ни `hitpoints`), а `destruct(depot01a)` в `moru_win_act`
+    /// (`__sys.act:131`) — единственный способ выпустить Томаса из-за решётки. Кампания обязана
+    /// работать на своих данных, поэтому script-разрушение читает только одноразовость `+400`.
+    /// (Строгая `+401` для дверей разведкой не закрывается: откажи она `depot01a` у оригинала,
+    /// сцена сломалась бы и там.)
+    /// Взрыв и пуля идут прежним [`Self::smash`]. Возврат — ИНДЕКС записи, `None` — имени нет или
+    /// уже разрушено.
     pub fn smash_unconditionally(&mut self, name: &str) -> Option<usize> {
         if self.is_destroyed(name) {
             return None;
@@ -506,40 +471,36 @@ fn parse_vector3(value: &str) -> Option<[f32; 3]> {
     parts.next().is_none().then_some(vector)
 }
 
-/// Logical path, spelled the way the image spells it (`sub_55E0E0`: `"scripts/pol/sscene_obj.txt"`).
+/// Логический путь, как его пишет образ (`sub_55E0E0`: `"scripts/pol/sscene_obj.txt"`).
 pub const SSCENE_OBJ_PATH: &str = "scripts/pol/sscene_obj.txt";
 
-/// **W5d ≙ `scripts/pol/sscene_obj.txt` — whitelist «скриптовый use-объект уровня»**,
-/// читатель конструктора `GameFormDetail::ObjectUseManager` (`sub_55E0E0`, ленивый
-/// синглтон `0x710C80` через `sub_569380`).
-///
-/// Роль (разведка, `/tmp/w456recon`): ctor открывает файл, парсит общим читателем
-/// таблицов (`sub_406E40`) и по именам колонок `level`/`object` раскладывает ячейки в
-/// пары `+76..+91`. Читатель `sub_56CD00` (его зовёт слот исполнения use
-/// `sub_567E20`) перебирает записи и отвечает «да» ТОГДА И ТОЛЬКО ТОГДА, когда
-/// колонка `object` равна имени используемого объекта, а колонка `level` — имени
-/// ТЕКУЩЕГО уровня (точное сравнение строк STL). Членство переключает КОД действия
-/// use: `sub_5AE860(актёр, объект, 0xC083)` против дверного/ключевого пути
+/// `scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель
+/// конструктора `GameFormDetail::ObjectUseManager` (`sub_55E0E0`, ленивый синглтон `0x710C80` через
+/// `sub_569380`).
+/// Ctor открывает файл, парсит общим читателем таблиц (`sub_406E40`) и по колонкам `level`/`object`
+/// раскладывает ячейки в пары `+76..+91`. Читатель `sub_56CD00` (его зовёт слот исполнения use
+/// `sub_567E20`) отвечает «да» ТОГДА И ТОЛЬКО ТОГДА, когда `object` равен имени используемого
+/// объекта, а `level` — имени ТЕКУЩЕГО уровня (точное сравнение строк STL). Членство переключает
+/// КОД действия use: `sub_5AE860(актёр, объект, 0xC083)` против дверного/ключевого
 /// `0x28083`/`0x8083` — «терминальный» use вместо дверного.
-///
-/// Все 13 шипных пар — объекты, чьи `on_use`-триггеры кампании запускают катсцены
-/// (`sscene`): консоли `pc01`–`pc03` и супер-двери на `aqua`, `console_02` на
-/// `m_ship`, `du` на `battlemasters_factory` и т.д. Use-тракт порта сам по
-/// себе этот файл НЕ читает: сигнал `on_use` в оригинале шёл своей шиной, а код
-/// действия `0xC083` — слой анимации актёра, которого у порта нет; читатель здесь —
-/// чтобы данные были прочитаны и закреплены корпусом, а не выдумана проводка.
+/// Все 13 шипнутых пар — объекты, чьи `on_use`-триггеры запускают катсцены (`sscene`): консоли
+/// `pc01`–`pc03` и супер-двери на `aqua`, `console_02` на `m_ship`, `du` на `battlemasters_factory`
+/// и т.д. Use-тракт порта этот файл сам НЕ читает: `on_use` у оригинала шёл своей шиной, а код
+/// `0xC083` — слой анимации актёра, которого у порта нет; читатель нужен, чтобы данные были
+/// прочитаны и закреплены корпусом, а не выдумана проводка.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScriptUseObjects {
     pairs: Vec<(String, String)>,
 }
 
 impl ScriptUseObjects {
-    /// Parse the two-column file. The first record is the header (`level`/`object`);
-    /// every record after it is one (level, object) pair. Empty cells drop the pair —
-    /// the original's cell views stay default-constructed and never match.
+    /// Разобрать двухколоночный файл: первая запись — заголовок (`level`/`object`), каждая
+    /// следующая — пара (level, object).
+    /// Пустая ячейка отбрасывает пару: у оригинала её вид остаётся сконструированным по умолчанию и
+    /// не совпадает.
     ///
     /// # Errors
-    /// Whatever [`super::table::split_records`] rejects.
+    /// Всё, что отвергает [`super::table::split_records`].
     pub fn parse(name: &str, bytes: &[u8]) -> Result<ScriptUseObjects, super::table::TableError> {
         let pairs = super::table::split_records(name, bytes)?
             .into_iter()
@@ -556,8 +517,8 @@ impl ScriptUseObjects {
         Ok(ScriptUseObjects { pairs })
     }
 
-    /// `sub_56CD00`: does THIS level's use of THIS object go by the scripted path?
-    /// Both comparisons are exact — the original compares `std::string` equality.
+    /// `sub_56CD00`: идёт ли use ЭТОГО объекта на ЭТОМ уровне скриптовым путём?
+    /// Оба сравнения точные (равенство `std::string`).
     #[must_use]
     pub fn is_scripted_use(&self, level: &str, object: &str) -> bool {
         self.pairs
@@ -565,7 +526,7 @@ impl ScriptUseObjects {
             .any(|(row_level, row_object)| row_level == level && row_object == object)
     }
 
-    /// The shipped pairs, in file order — diagnostic and corpus seam.
+    /// Шипнутые пары в порядке файла — шов для диагностики и корпусных проверок.
     #[must_use]
     pub fn pairs(&self) -> &[(String, String)] {
         &self.pairs
@@ -619,7 +580,7 @@ mod tests {
             ),
             ("name", "Mesh_DynamicObj1_hhb1door_1shad_1"),
         ]));
-        // Lower-cased so it matches the `.grid` side without a second normalisation step.
+        // В нижнем регистре, чтобы совпадать со стороной `.grid` без второй нормализации.
         assert_eq!(object.name, "door4");
         assert_eq!(object.floor, Some(1));
         assert_eq!(object.crush_type, CrushType::Metal);
@@ -631,10 +592,9 @@ mod tests {
         assert_eq!(object.box_size, Some([0.064_186_3, 1.299_47, 2.049_88]));
     }
 
-    /// Баг владельца #7: размещение — ДВЕРЬ, а не мебель. Все четыре
-    /// записи — дословно из корпуса: `edoor` h_house (обе руки), `door01` command
-    /// (меш, без use), `Door_08` suburbia (меш, без use); бак и шкаф дверью не
-    /// отвечают — их расширение запечатывает как раньше.
+    /// Размещение — ДВЕРЬ, а не мебель.
+    /// Все четыре записи — дословно из корпуса: `edoor` `h_house` (обе руки), `door01` `command`
+    /// (меш, без use), `Door_08` `suburbia` (меш, без use); бак и шкаф дверью не отвечают.
     #[test]
     fn is_door_answers_for_the_corpuss_own_doors_and_furniture() {
         let edoor = LevelObject::from_placement(&placement(&[
@@ -681,7 +641,7 @@ mod tests {
 
     #[test]
     fn crashtype_is_an_accepted_spelling_not_a_typo() {
-        // sub_42B440 tests `crushtype` and `crashtype` in one condition.
+        // `sub_42B440` проверяет `crushtype` и `crashtype` одним условием.
         let object = LevelObject::from_placement(&placement(&[("crashtype", "glass")]));
         assert_eq!(object.crush_type, CrushType::Glass);
     }
@@ -709,14 +669,14 @@ mod tests {
         assert_eq!(storage.items, "army_box_2");
         assert_eq!(storage.weight, 90);
         assert!(object.is_container());
-        // A container is not automatically usable: that takes a `use` caption.
+        // Контейнер не обязательно используем: для этого нужна подпись `use`.
         assert!(!object.is_usable());
     }
 
     #[test]
     fn a_containers_threshold_comes_from_its_storage_wisdom() {
-        // (а) — china_town `Safe_06` дословно: use=uo_safe,
-        // storage=wisdom(20), items(penta2_normal), weight(100), experience(100).
+        // `china_town` `Safe_06` дословно: use=uo_safe, storage=wisdom(20), items(penta2_normal),
+        // weight(100), experience(100).
         let object = LevelObject::from_placement(&placement(&[
             ("Name", "Safe_06"),
             ("use", "uo_safe"),
@@ -731,9 +691,9 @@ mod tests {
 
     #[test]
     fn an_authored_usewisdom_still_wins_over_storage() {
-        // Ключа `usewisdom` вместе со `storage` в корпусе нет, но оба писателя пишут
-        // одно поле +0xb0, и последний прочитанный побеждает; порядок итерации свойств
-        // ключ/значение держит «usewisdom позже storage» за автором карты.
+        // `usewisdom` вместе со `storage` в корпусе нет, но оба писателя пишут одно поле `+0xb0`, и
+        // побеждает последний прочитанный; порядок итерации свойств держит «usewisdom позже
+        // storage» за автором карты.
         let object = LevelObject::from_placement(&placement(&[
             ("storage", "wisdom(20), items(money7)"),
             ("use", "uo_automat"),
@@ -744,8 +704,8 @@ mod tests {
 
     #[test]
     fn a_keyed_container_without_threshold_is_still_key_only() {
-        // Подъём до 150 стоит в хвосте ReadVars, ПОСЛЕ разбора storage, -- значит,
-        // действует и на порог, взятый из storage.
+        // Подъём до 150 стоит в хвосте `ReadVars` ПОСЛЕ разбора `storage`, значит действует и на
+        // порог из `storage`.
         let object = LevelObject::from_placement(&placement(&[
             ("Name", "box"),
             ("use", "uo_storagebox"),
@@ -800,7 +760,7 @@ mod tests {
 
     #[test]
     fn objects_with_the_same_name_are_all_reachable() {
-        // h_house places two doors called `edoor`.
+        // `h_house` ставит две двери `edoor`.
         let objects = LevelObjects {
             objects: vec![
                 LevelObject::from_placement(&placement(&[("Name", "EDoor"), ("floor", "1")])),
@@ -842,13 +802,13 @@ mod tests {
             objects.is_destroyed("CARTONBOX_05"),
             "имя регистронезависимо"
         );
-        // Повторное -- ничего: +400 уже взведён (sub_4368E0 refuses).
+        // Повтор ничего не делает: `+400` уже взведён (`sub_4368E0` отказывает).
         assert!(objects.smash("cartonbox_05").is_none());
         assert!(!objects.mark_destroyed("cartonbox_05"), "флаг уже стоял");
     }
 
-    /// `is_destroyed` отвечает по первой записи имени -- как `by_name`, -- даже когда
-    /// записей несколько (h_house ставит две двери `edoor`).
+    /// `is_destroyed` отвечает по первой записи имени (как `by_name`), даже когда записей несколько
+    /// (`h_house` — две `edoor`).
     #[test]
     fn is_destroyed_follows_the_first_record_of_the_name() {
         let mut objects = LevelObjects {
@@ -870,8 +830,7 @@ mod tests {
         assert!(!objects.is_destroyed("other"));
     }
 
-    /// Неразрушаемая запись (`crushtype no` / без hitpoints) фильтром фазы 2 не проходит,
-    /// и имя остаётся чистым.
+    /// Неразрушаемая запись (`crushtype no` / без hitpoints) фильтр фазы 2 не проходит, имя остаётся чистым.
     #[test]
     fn an_indestructible_record_is_never_smashed() {
         let mut objects = LevelObjects {
@@ -897,11 +856,11 @@ mod tests {
         assert!(!objects.is_destroyed("bare"));
     }
 
-    /// Порог терминала читается из database wisdom(N) (тот же байт +0xb0,
-    /// что у storage), и take_database потребляет спеку одноразово.
+    /// Порог терминала читается из `database wisdom(N)` (тот же байт `+0xb0`, что у `storage`),
+    /// `take_database` потребляет спеку одноразово.
     #[test]
     fn a_terminals_threshold_comes_from_its_database_and_is_consumed_once() {
-        // freezone EmergencyBox_01 дословно.
+        // `freezone` `EmergencyBox_01` дословно.
         let mut objects = LevelObjects {
             objects: vec![LevelObject::from_placement(&placement(&[
                 ("Name", "EmergencyBox_01"),
@@ -926,8 +885,8 @@ mod tests {
         );
     }
 
-    /// Габарит из `box_size` + переноса матрицы: полный размер пополам вокруг переноса,
-    /// знак компонент не влияет (`burdock` china_town несёт отрицательный x).
+    /// Габарит из `box_size` + переноса матрицы: полный размер пополам вокруг переноса, знак
+    /// компонент не влияет (`burdock` на `china_town` несёт отрицательный x).
     #[test]
     fn the_box_aabb_halves_the_authored_size_around_the_placement_translation() {
         let mut object = LevelObject::from_placement(&placement(&[
@@ -938,16 +897,16 @@ mod tests {
         assert_eq!(low, [-1.0, -2.0, -0.5]);
         assert_eq!(high, [1.0, 2.0, 0.5]);
         assert_eq!(object.box_centre(), Some([0.0, 0.0, 0.0]));
-        // Без box_size геометрии нет -- и центра нет.
+        // Без `box_size` геометрии нет — и центра нет.
         object.box_size = None;
         assert_eq!(object.box_aabb(), None);
         assert_eq!(object.box_centre(), None);
     }
 
-    // W5d: sscene_obj.txt — whitelist «скриптовый use-объект уровня»
+    // sscene_obj.txt — белый список «скриптовый use-объект уровня»
 
-    /// W5d: строки читаются парами (level, object), заголовок пропускается,
-    /// совпадение — ТОЧНОЕ по обеим колонкам, как сравнение строк `sub_56CD00`.
+    /// Строки читаются парами (level, object), заголовок пропускается; совпадение ТОЧНОЕ по обеим
+    /// колонкам, как у сравнения строк `sub_56CD00`.
     #[test]
     fn sscene_obj_pairs_match_exactly_on_both_columns() {
         let bytes = crate::logic::table::encode_cp1251(
@@ -957,17 +916,17 @@ mod tests {
         assert_eq!(objects.len(), 2);
         assert!(objects.is_scripted_use("aqua", "pc01"));
         assert!(objects.is_scripted_use("m_ship", "console_02"));
-        // Чужой уровень при том же объекте -- НЕТ.
+        // Чужой уровень при том же объекте — НЕТ.
         assert!(!objects.is_scripted_use("m_ship", "pc01"));
-        // Чужой объект при том же уровне -- НЕТ.
+        // Чужой объект при том же уровне — НЕТ.
         assert!(!objects.is_scripted_use("aqua", "console_02"));
-        // Заголовок -- не пара.
+        // Заголовок — не пара.
         assert!(!objects.is_scripted_use("level", "object"));
     }
 
-    /// W5d: корпус-гейт на шипнутый файл -- 13 пар, и среди них ровно те связки,
-    /// чьи `on_use`-триггеры кампании запускают катсцены (`aqua` pc01--pc03 и
-    /// супер-двери, `m_ship` console_02, `battlemasters_factory` du).
+    /// Корпус-проверка шипнутого файла: 13 пар, среди них ровно те связки, чьи `on_use`-триггеры
+    /// запускают катсцены (`aqua` pc01–pc03 и супер-двери, `m_ship` console_02,
+    /// `battlemasters_factory` du).
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_sscene_obj_carries_the_cutscene_use_pairs() {

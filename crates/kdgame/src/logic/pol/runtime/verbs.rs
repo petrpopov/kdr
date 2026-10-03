@@ -2,12 +2,11 @@
 
 use super::*;
 
-/// The five verbs that write a counter — the whole of what task A5 takes out of stub state.
+/// Пять глаголов, пишущих счётчик.
 ///
-/// ⚠️ `enable_counter`/`disable_counter` are deliberately NOT here: they move a counter's GATE, the
-/// gate is a condition, and which condition `enable_counter(x)` names was never established (the
-/// gates the port builds come from `counter x = <cond> : inc` clauses, not from a name). Session C
-/// owns that; guessing it here would put a live node under a reader that does not exist.
+/// `enable_counter`/`disable_counter` здесь НЕТ намеренно: они двигают ГЕЙТ счётчика, а какое
+/// условие называет
+/// `enable_counter(x)`, не установлено (гейты порта берутся из `counter x = <cond> : inc`, не из имени).
 pub(super) fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) {
     let Some(target) = counter_argument(registry, args) else {
         return;
@@ -24,31 +23,21 @@ pub(super) fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, arg
     }
 }
 
-/// **Сцена спасения Томаса (`__sys.act:121-137`).** Три глагола отряда из `PoL::HeroAct`
-/// (`0x5D11E0`), читающих/пишущих hero-состояние реестра — то, что `hero(X)`/`nohero(X)`
-/// задают условием ([`Registry::set_hero`]). До этого applier'а состояние синхронизировалось
-/// ТОЛЬКО при входе на уровень ([`PolRuntime::enter_level`]): скриптовые глаголы писали
-/// ростер и отряд (`ScriptWorld::roster_set`/`squad_add`/`squad_remove`), а реестр не
-/// уведомляли, поэтому `hero(X)` оставался на загрузочном значении до перезахода на карту.
-///
-/// Симптом: после `remove_hero(moru)` внутри freezone условие `nohero(moru)` триггеров
-/// `moru_disappear`/`tomas_disappear` оставалось ложным навсегда — Мору и Томас не
-/// исчезали никогда. Тот же класс дыры держал мёртвыми `_rejoining.act` (ветки на
-/// `hero(...)`), `samlee___9/9a` (`nohero`/`hero(katrin)`) и `kill_lil`.
+/// Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра
+/// ([`Registry::set_hero`]);
+/// нужны сцене спасения Томаса (`__sys.act:121-137`) и всем веткам на `hero(...)`/`nohero(...)`.
+/// Без них `hero(X)` оставался на значении, снятом при входе на уровень, и условия вроде
+/// `nohero(moru)` были ложны вечно.
 ///
 /// # Почему `AddHero` ставит бит ПО СОБЫТИЮ СТАРТА акта, а не по ответу игрока
 ///
-/// `[ДИЗ]` `PoL::HeroAct` инкрементирует roster-счётчик (`sub_5CA090`) ДО вопроса
-/// `sub_5C71E0`, и отказ вопроса счётчик НЕ откатывает: `hero(X)` у оригинала читает
-/// «допущен ростером», а не «вступил» (рекон UNRESOLVED-5 в `super::cond` — «X is in the
-/// player's squad» так и не закрыта по телу класса). Событие в журнале актов появляется
-/// на первом `update` акта — ровно в тот момент, когда `super::act_entity::recruit_update`
-/// делает свой шаг 1 (`roster_set`), то есть порядок «реестр → вопрос» воспроизводится
-/// сам собой. `RemoveHero` и `ForceAddHero` — мгновенные глаголы, их событие и есть акт
-/// применения.
-///
-/// Повторное применение безопасно: [`Registry::set_hero`] пересчитывает только hero-листья,
-/// а взвод триггеров идёт по фронту условия, а не по факту записи.
+/// `[ДИЗ]` `PoL::HeroAct` увеличивает roster-счётчик (`sub_5CA090`) ДО вопроса `sub_5C71E0` и отказ
+/// его не откатывает:
+/// `hero(X)` читает «допущен ростером», а не «вступил» (UNRESOLVED-5 в `super::cond`). Событие
+/// появляется на первом
+/// `update` акта — когда `super::act_entity::recruit_update` делает шаг 1 (`roster_set`), так что порядок
+/// «реестр → вопрос» получается сам. `RemoveHero` и `ForceAddHero` мгновенные.
+/// Повторное применение безопасно: [`Registry::set_hero`] пересчитывает только hero-листья.
 pub(super) fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) {
     let Some(name) = args.first().and_then(Arg::as_ident) else {
         return;
@@ -60,15 +49,13 @@ pub(super) fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: 
     }
 }
 
-/// The three verbs that write the quest log or the news feed. ≙ `PoL::JournalAct::Do`
-/// (`sub_630AD0`, vtable `0x69A860`) and `PoL::AddNewsAct::Do` (`sub_6308C0`).
+/// Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и
+/// `PoL::AddNewsAct::Do` (`sub_6308C0`).
 ///
-/// **The locale is asked HERE, twice, and the journal is handed TEXT** — see this module's own
-/// doc and `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`. Getting that boundary wrong is invisible in
-/// a unit test of either half and glaring on screen.
-///
-/// Returns whether the QUEST LOG actually grew — only `addrec` on a new key does, and that is
-/// what moves [`PolRuntime::journal_stamp`] (≙ `Diary::Add`'s `sub_57CBF0`).
+/// Локаль спрашивается ЗДЕСЬ (дважды), журналу отдаётся ТЕКСТ — `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`.
+/// Возвращает, вырос ли журнал заданий (только `addrec` с новым ключом): от этого зависит
+/// [`PolRuntime::journal_stamp`]
+/// (≙ `Diary::Add`, `sub_57CBF0`).
 pub(super) fn apply_journal_verb(
     journal: &mut QuestLog,
     news: &mut NewsPool,
@@ -77,8 +64,8 @@ pub(super) fn apply_journal_verb(
     args: &[Arg],
 ) -> bool {
     match verb {
-        // `[ДИЗ]` `sub_630A00`: `addrec(<key>, <header key>, <entry key>)`. A key already in the
-        // index makes the whole call a no-op (`0x5cb7f2`/`0x5cb7f9`), which shipped data leans on.
+        // `[ДИЗ]` `sub_630A00`: `addrec(<key>, <header key>, <entry key>)`; уже известный ключ —
+        // вся команда no-op (`0x5cb7f2`/`0x5cb7f9`), данные на это рассчитывают.
         ActVerbKind::AddRec => {
             let (Some(key), Some(header), Some(entry)) = (
                 args.first().and_then(Arg::as_ident),
@@ -99,9 +86,8 @@ pub(super) fn apply_journal_verb(
                 false
             }
         }
-        // `[ДИЗ]` `sub_5CBCA0`: a miss does nothing whatsoever, no diagnostic and no throw.
-        // A hit removes records but runs no `Diary::Add`, so the change stamp stays put
-        // (`sub_529770` has no `sub_57CBF0`) and the pane says nothing.
+        // `[ДИЗ]` `sub_5CBCA0`: промах ничего не делает; попадание убирает записи без `Diary::Add`,
+        // штамп не меняется (в `sub_529770` нет `sub_57CBF0`).
         ActVerbKind::EraseRec => {
             let Some(key) = args.first().and_then(Arg::as_ident) else {
                 return false;
@@ -111,9 +97,8 @@ pub(super) fn apply_journal_verb(
             }
             false
         }
-        // `[ДИЗ]` `sub_6308C0` `0x6308c9`/`0x6308d1`: the EMPTY name is filtered by the act, before
-        // the pool is touched at all. The pool itself has no duplicate check (`sub_52EA50`), so
-        // `add_news(x)` twice really does file `x` twice.
+        // `[ДИЗ]` `sub_6308C0` `0x6308c9`/`0x6308d1`: ПУСТОЕ имя отфильтровано актом до пула; пул
+        // дублей не проверяет (`sub_52EA50`) — `add_news(x)` дважды кладёт `x` дважды.
         ActVerbKind::AddNews => {
             let Some(name) = args.first().and_then(Arg::as_ident) else {
                 return false;
@@ -135,8 +120,8 @@ pub(super) fn apply_journal_verb(
     }
 }
 
-/// The counter an `inc`/`dec`/`add`/`reset`/`pulse` names, or `None` when it names nothing the
-/// campaign declared — which [`Registry::unresolved`] has already recorded at load.
+/// Счётчик, названный в `inc`/`dec`/`add`/`reset`/`pulse`; `None`, если такого нет в кампании (это
+/// уже записано в [`Registry::unresolved`]).
 pub(super) fn counter_argument(registry: &Registry, args: &[Arg]) -> Option<CounterId> {
     registry.counter_by_name(args.first()?.as_ident()?)
 }

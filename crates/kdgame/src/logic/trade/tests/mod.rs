@@ -6,8 +6,8 @@ fn table(text: &str) -> TraderTable {
     TraderTable::parse("traders.txt", &encode_cp1251(text), &Locale2::default()).expect("parse")
 }
 
-/// A miniature `traders.txt` with the shipped shape: header, the two dead text rows, the two
-/// model rows, then two sections.
+/// Миниатюрный `traders.txt` формы данных: заголовок, две мёртвые текстовые строки, две строки
+/// моделей, две секции.
 fn shipped_shape() -> TraderTable {
     table(concat!(
         "sys_name\tdoshi\ttoru\r\n",
@@ -84,8 +84,7 @@ fn a_column_is_read_into_sections_and_factors() {
 
 #[test]
 fn a_bare_zero_cell_creates_no_entry_at_all() {
-    // `sub_57D830` fails on the `;` and `sub_57D330` stores nothing -- "not stocked", which is
-    // a DIFFERENT thing from a pair of zeroes.
+    // `sub_57D830` падает на `;`, `sub_57D330` ничего не хранит — «нет в наличии», это НЕ пара нулей.
     let traders = shipped_shape();
     let toru = traders.get("toru").expect("toru");
     assert!(toru.factors(TradeCategory::Weapons, "du").is_none());
@@ -109,7 +108,7 @@ fn the_display_text_comes_from_locale2_and_never_from_the_name_row() {
     .expect("parse");
     let doshi = traders.get("doshi").expect("doshi");
     assert_eq!(doshi.name, "Доши-из-оверлея");
-    // ...and a missing key blanks the field rather than falling back to the table.
+    // ...отсутствующий ключ даёт пустое поле, а не запасное из таблицы.
     assert_eq!(doshi.description, "");
 }
 
@@ -124,14 +123,13 @@ fn a_section_runs_to_the_next_section_row() {
         .collect();
     assert_eq!(weapons, ["amc4", "du"]);
     assert_eq!(doshi.section(TradeCategory::Ammunition).len(), 1);
-    // No `keys` row anywhere: the walk finds no header and yields nothing.
+    // `keys` нигде нет: обход не находит заголовка и ничего не даёт.
     assert!(doshi.section(TradeCategory::Keys).is_empty());
 }
 
 #[test]
 fn the_name_and_description_rows_are_not_filed_as_items() {
-    // They sit BEFORE the first section header, so `sub_57D900` files them under category 0
-    // and the switch drops them.
+    // Стоят ДО первого заголовка секции: `sub_57D900` относит их к категории 0, `switch` отбрасывает.
     let traders = shipped_shape();
     let doshi = traders.get("doshi").expect("doshi");
     for category in TradeCategory::ASSORTMENT_ORDER {
@@ -146,7 +144,7 @@ fn a_zero_cell_never_touches_the_rng() {
     let mut reference = Lehmer::new(7);
     assert_eq!(stock_count("0", &mut rng), 0);
     assert_eq!(rng, reference, "the exact-string branch draws nothing");
-    // ...whereas any other cell always spends the probability draw, even at probability 0.
+    // ...любая другая ячейка всегда тратит жребий вероятности, даже при вероятности 0.
     assert_eq!(stock_count("2;0.6;0", &mut rng), 0);
     let _ = reference.next_f32();
     assert_eq!(rng, reference);
@@ -154,15 +152,14 @@ fn a_zero_cell_never_touches_the_rng() {
 
 #[test]
 fn a_cell_without_a_range_stocks_exactly_one() {
-    // min starts at 1, max at 0, and `good()` is already false because reading the third
-    // number hit the end of the cell.
+    // min = 1, max = 0, `good()` уже ложно: чтение третьего числа упёрлось в конец ячейки.
     let mut rng = Lehmer::new(1);
     assert_eq!(stock_count("2;0.6;1", &mut rng), 1);
 }
 
 #[test]
 fn a_range_never_reaches_its_upper_bound() {
-    // "1-2" means exactly one: the draw is [0, max-min-1].
+    // "1-2" значит ровно один: жребий [0, max-min-1].
     let mut rng = Lehmer::new(1);
     for _ in 0..64 {
         assert_eq!(stock_count("1;0.6;1;1-2", &mut rng), 1);
@@ -200,8 +197,8 @@ fn an_inverted_range_yields_the_minimum() {
 
 #[test]
 fn a_two_field_cell_keeps_the_previous_number_as_its_probability() {
-    // The original reads all three floats into one stack slot and a failed extraction leaves
-    // it alone, so "1;1" rolls against 1.0 -- always in stock -- rather than against zero.
+    // Оригинал читает три float в один слот стека, провал извлечения его не трогает, так что "1;1"
+    // катается против 1.0 (всегда в наличии), а не против нуля.
     let mut rng = Lehmer::new(11);
     for _ in 0..200 {
         assert_eq!(stock_count("1;1", &mut rng), 1);
@@ -210,8 +207,7 @@ fn a_two_field_cell_keeps_the_previous_number_as_its_probability() {
 
 #[test]
 fn the_assortment_walks_the_original_section_order() {
-    // Two sections, one row each, both certain to stock: the ammunition row must be rolled
-    // FIRST, so it must consume the first draw of the stream.
+    // Две секции по одной гарантированной строке: патроны катаются ПЕРВЫМИ и берут первый жребий потока.
     let traders = table(concat!(
         "sys_name\tx\r\n",
         "weapons\t\r\n",
@@ -227,7 +223,7 @@ fn the_assortment_walks_the_original_section_order() {
     assert_eq!(stock[0].sys_name, "standart_shell");
     assert_eq!(stock[1].category, TradeCategory::Weapons);
 
-    // ...and the counts are the ones the SAME stream produces in that order.
+    // ...и счёт — тот, что даёт ТОТ ЖЕ поток в этом порядке.
     let mut reference = Lehmer::new(31337);
     let ammunition = stock_count("1;1;1;1-4", &mut reference);
     let weapon = stock_count("1;1;1;1-4", &mut reference);
@@ -252,7 +248,7 @@ fn a_row_that_rolled_nothing_is_not_in_the_assortment() {
 
 #[test]
 fn an_ammunition_stack_is_priced_by_the_fraction_of_a_full_pack() {
-    // 25 for 30 rounds: one round is trunc(25/30) == 0 before the floor lifts it.
+    // 25 за 30 патронов: один патрон — trunc(25/30) == 0, пока пол его не поднимет.
     assert_eq!(ammo_cost(25, 30, 30), 25);
     assert_eq!(ammo_cost(25, 1, 30), 0);
     assert_eq!(ammo_cost(25, 15, 30), 12);
@@ -261,9 +257,9 @@ fn an_ammunition_stack_is_priced_by_the_fraction_of_a_full_pack() {
 
 #[test]
 fn a_zero_capacity_divides_by_zero_and_truncates_to_the_integer_indefinite() {
-    // Rust's saturating `as i32` would say i32::MAX here; `cvttss2si` says i32::MIN.
+    // Насыщающий `as i32` дал бы тут i32::MAX, `cvttss2si` — i32::MIN.
     assert_eq!(ammo_cost(25, 1, 0), i32::MIN);
-    // ...and 0/0 is a NaN, which the same instruction also answers i32::MIN for.
+    // ...и 0/0 — NaN, на который та же инструкция тоже отвечает i32::MIN.
     assert_eq!(ammo_cost(25, 0, 0), i32::MIN);
 }
 
@@ -310,10 +306,10 @@ fn a_missing_item_is_bought_at_one_and_sold_at_zero_point_seven() {
         ammo: None,
         rounds: None,
     };
-    // `toru`'s own amc4 cell is "1;0.5;0", so this one is NOT a miss.
+    // Ячейка amc4 у `toru` — "1;0.5;0", это НЕ промах.
     assert_eq!(buy_price(toru, &gun, &tables), 450);
     assert_eq!(sell_price(toru, &gun, &tables), 225);
-    // `du` is a bare "0" for toru: a real miss.
+    // `du` у toru — голая "0": настоящий промах.
     let mut tables_with_du = tables.clone();
     tables_with_du.weapons.insert(
         "du".to_owned(),
@@ -344,7 +340,7 @@ fn every_price_is_floored_at_one_but_a_sum_is_not_floored_again() {
         ammo: "standart_shell".to_owned(),
         count: Some(1),
     };
-    // trunc(25 * 1 / 30) == 0, then the clamp.
+    // trunc(25 * 1 / 30) == 0, затем зажим.
     assert_eq!(cost(&single_round, &tables), 0);
     assert_eq!(buy_price(doshi, &single_round, &tables), MINIMUM_PRICE);
     assert_eq!(sell_price(doshi, &single_round, &tables), MINIMUM_PRICE);
@@ -370,7 +366,7 @@ fn a_trader_who_does_not_trade_prices_everything_at_zero() {
         ammo: None,
         rounds: None,
     };
-    // Note: NOT floored at one -- the gate returns before the clamp.
+    // НЕ зажато до единицы: гейт возвращается до зажима.
     assert_eq!(buy_price(&doshi, &gun, &tables), 0);
     assert_eq!(sell_price(&doshi, &gun, &tables), 0);
 }
@@ -415,14 +411,14 @@ fn buying_checks_rank_then_money_and_debits_the_price() {
         rounds: None,
     };
     let mut purse = Purse::new();
-    // Rank is checked FIRST: a rich squad with the wrong rank still gets `Rank`.
+    // Ранг проверяется ПЕРВЫМ: богатый отряд с неверным рангом всё равно получает `Rank`.
     purse.set(100_000);
     assert_eq!(
         buy(&mut purse, doshi, &gun, &tables, 5, Some(1)),
         Err(BuyRefusal::Rank)
     );
     assert_eq!(purse.amount(), 100_000);
-    // doshi buys weapons at ×2.
+    // doshi покупает оружие по ×2.
     assert_eq!(buy(&mut purse, doshi, &gun, &tables, 0, Some(1)), Ok(900));
     assert_eq!(purse.amount(), 100_000 - 900);
     purse.set(899);
@@ -431,7 +427,7 @@ fn buying_checks_rank_then_money_and_debits_the_price() {
         Err(BuyRefusal::Money)
     );
     assert_eq!(purse.amount(), 899, "a refused purchase changes nothing");
-    // ...and exactly the price is enough: the test is `Money() < price`.
+    // ...и ровно цены достаточно: проверка — `Money() < price`.
     purse.set(900);
     assert_eq!(buy(&mut purse, doshi, &gun, &tables, 0, Some(1)), Ok(900));
     assert_eq!(purse.amount(), 0);
@@ -449,9 +445,7 @@ fn the_dead_list_blocks_only_traders_and_only_by_name() {
     assert_eq!(DeadTraders::TRADERS_SPAWN_KIND, 1024);
 }
 
-// Блок C: RadiusHeroScroller -- радиус 5.0 и листание бойцов экрана торговли.
-
-/// Мутационный тест на само число: `dword_710C18` — это `0x40A00000`, и никакое другое.
+/// Мутационный тест на само число: `dword_710C18` — `0x40A00000`, и никакое другое.
 #[test]
 fn the_hero_scroller_radius_is_exactly_the_images_own_five() {
     assert_eq!(HERO_SCROLLER_RADIUS.to_bits(), 0x40A0_0000);
@@ -491,7 +485,7 @@ fn scrolling_walks_the_list_both_ways_and_wraps() {
 #[test]
 fn a_selection_outside_the_radius_scrolls_onto_the_first_body_in_it() {
     let heroes = [4usize, 7];
-    // 12 не в списке -- скроллер обязан встать на СВОЙ первый элемент, а не отказаться.
+    // 12 не в списке — скроллер обязан встать на СВОЙ первый элемент, а не отказаться.
     assert_eq!(scroll_hero(&heroes, Some(12), true), Some(4));
     assert_eq!(scroll_hero(&heroes, Some(12), false), Some(4));
     assert_eq!(scroll_hero(&heroes, None, true), Some(4));
@@ -503,8 +497,8 @@ fn an_empty_radius_scrolls_nowhere() {
     assert_eq!(scroll_hero(&[], None, false), None);
 }
 
-/// Список из одного бойца: любое листание оставляет его же — и это ловит мутанта, который
-/// вернул бы `None` (то есть «выделение снято») на одноэлементном списке.
+/// Список из одного бойца: листание оставляет его же; ловит мутанта, вернувшего `None` («выделение
+/// снято») на одноэлементном списке.
 #[test]
 fn a_single_body_in_the_radius_stays_selected_however_hard_you_scroll() {
     assert_eq!(scroll_hero(&[6], Some(6), true), Some(6));

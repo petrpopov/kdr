@@ -1,95 +1,87 @@
-//! `Scripts/Spawn/*.txt` and `ai.txt` — who stands where.
+//! `Scripts/Spawn/*.txt` и `ai.txt` — кто где стоит.
+//! **Таблиц по уровням 31, а не 32.** У `suburbia_night` есть `.mllev`, но нет `Spawn/*.txt` (и
+//! `.grid`, корпусная проверка `logic::grid`) — та же недоделанная карта. Вместе с `ai.txt`
+//! получается 32 файла в `Scripts/Spawn/`, откуда «32» в задаче.
 //!
-//! **31 per-level tables ship, not 32.** `suburbia_night` has a `.mllev` but no `Spawn/*.txt` (and
-//! no `.grid`, `logic::grid`'s own corpus gate) — the same unfinished map already recorded in
-//! `docs/bugs/2026-07-31-shipped-data-rot.md`. Together with `ai.txt` that is 32 files under
-//! `Scripts/Spawn/`, which is where the "32" in the task brief comes from.
+//! # Колонки
 //!
-//! # Column layout
-//!
-//! Every per-level table shares one 15-column header, and the whole corpus fits [`super::table`]'s
-//! TSV dialect unmodified (no quoted field, no bare LF, ordinary short-row padding):
+//! Каждая таблица уровня делит один 15-колоночный заголовок, и весь корпус вписывается в диалект
+//! TSV [`super::table`] без правок (нет кавычек, одиночного LF, обычное добивание коротких строк):
 //!
 //! ```text
 //! people  phase  zone  quantity  label  direction  team  hands  implants  backpack  body  head
 //! knee_left  knee_right  dont.spawn.if.no_space
 //! ```
 //!
-//! * `people` — a `sys_name`, resolved against a different table depending on [`Section`] (below).
-//! * `phase` — a dot-separated list of campaign phases the entry is active in (`"0.1.2.3"`,
-//!   `"3"`), or empty. 94 of the corpus's 725 data rows leave it empty; nothing in the shipped data
-//!   says what that means, so [`SpawnEntry::phase`] just stores the (possibly empty) list and
-//!   leaves the interpretation to a future consumer — the same discipline `grid::HexProperty::joint`
-//!   already uses for a field this reader can measure but not yet act on.
-//! * `zone` — a `.grid` `RegionName` on the SAME level (`logic::grid::Grid::regions`).
-//! * `quantity` — how many of this entry to place; always a plain positive integer in the corpus
-//!   (measured: every one of the 725 data rows parses as `u32`, range 1..=9).
-//! * `label` — a row of `ai.txt` (below), naming the AI behaviour and faction.
-//! * `direction` — a clock-face (`1`..`12`) facing spec, singles/ranges/comma-lists
-//!   (`"12-1, 4-6"`). Kept as the raw string: nothing downstream needs it parsed yet, and inventing
-//!   a structure for it here would be fitting code to data no consumer reads.
-//! * `team` — `enemy`/`civilian`/`player`/`none`, or empty. Measured: empty ONLY on the 15
-//!   [`Section::Traders`] rows in the whole corpus — traders carry no alignment of their own.
-//! * `hands`/`implants`/`backpack`/`body`/`head`/`knee_left`/`knee_right` — [`ItemCell`]s. Measured
-//!   non-empty ONLY on [`Section::People`] rows (3983 of them); vehicles and traders never carry
-//!   one, which matches a vehicle's loadout living in `tech.txt` and a trader's stock in
-//!   `traders.txt` instead.
-//! * `dont.spawn.if.no_space` — `"yes"` or empty (measured: no third value anywhere in the corpus).
+//! * `people` — `sys_name`, разрешаемый по разной таблице в зависимости от [`Section`] (ниже).
+//! * `phase` — список фаз кампании через точку, в которых запись активна (`"0.1.2.3"`, `"3"`), или
+//!   пусто. 94 из 725 строк корпуса оставляют пусто; что это значит, данные не говорят, поэтому
+//!   [`SpawnEntry::phase`] хранит (возможно пустой) список, а толкование оставляет будущему
+//!   потребителю — как `grid::HexProperty::joint`.
+//! * `zone` — `RegionName` из `.grid` ТОГО ЖЕ уровня (`logic::grid::Grid::regions`).
+//! * `quantity` — сколько штук ставить; всегда целое положительное (замер: все 725 строк
+//!   разбираются как `u32`, 1..=9).
+//! * `label` — строка `ai.txt` (ниже): поведение ИИ и фракция.
+//! * `direction` — циферблат (`1`..`12`): одиночные значения, диапазоны, списки (`"12-1, 4-6"`).
+//!   Хранится строкой: дальше он никому не нужен в разобранном виде, а придумывать структуру
+//!   значило бы подгонять код под данные, которых никто не читает.
+//! * `team` — `enemy`/`civilian`/`player`/`none` или пусто. Замер: пусто ТОЛЬКО на 15 строках
+//!   [`Section::Traders`] — у торговцев своей принадлежности нет.
+//! * `hands`/`implants`/`backpack`/`body`/`head`/`knee_left`/`knee_right` — [`ItemCell`]. Замер:
+//!   непусты ТОЛЬКО у [`Section::People`] (3983 строки); у техники и торговцев не бывает —
+//!   снаряжение техники в `tech.txt`, а запас торговца в `traders.txt`.
+//! * `dont.spawn.if.no_space` — `"yes"` или пусто (третьего значения в корпусе нет).
 //!
-//! # Three sections, not one table
+//! # Три секции, а не одна таблица
 //!
-//! Every one of the 31 per-level files is laid out as three consecutive groups — `people` (no
-//! marker, the file starts here), then `vehicles`, then `traders` — separated by a row that simply
-//! ECHOES the header back as data: its `phase`/`zone`/`quantity`/`label`/`direction` cells read the
-//! literal strings `"phase"`/`"zone"`/`"quantity"`/`"label"`/`"direction"`, and its `people` cell
-//! carries the section name instead of a spawned name:
+//! Каждый из 31 файлов — три подряд идущие группы: `people` (без маркера, файл начинается с неё),
+//! затем `vehicles`, затем `traders`, — разделённые строкой, которая просто ЭХОМ повторяет
+//! заголовок как данные: её ячейки `phase`/`zone`/`quantity`/`label`/`direction` читаются
+//! буквальными строками `"phase"`/`"zone"`/`"quantity"`/`"label"`/`"direction"`, а ячейка `people`
+//! несёт имя секции вместо имени:
 //!
 //! ```text
 //! vehicles  phase  zone  quantity  label  direction  team
 //! traders   phase  zone  quantity  label  direction
 //! ```
 //!
-//! Measured across the whole corpus: EXACTLY two such rows per file (62 total across 31 files),
-//! always in that order, and the `people` value of a `Section::People` row is NEVER found in
-//! `tech.txt`, nor a `Section::Vehicles` row's in `people.txt`, nor a `Section::Traders` row's
-//! among `traders.txt`'s trader columns — the three name spaces partition cleanly along the section
-//! boundary, with zero cross-section hits either way. So `resolve_exit`-style leniency ("`people.txt`
-//! OR `tech.txt`") is not needed: the section alone says which single table to check, and that is
-//! what the corpus gate in `tests/logic_spawn.rs` checks. `Table::parse`'s "all-blank record is a
-//! separator" rule already drops the truly empty rows some files use to group entries visually
-//! (`service.txt`), so this reader only has to recognise the echo rows on top of that.
+//! Замер по корпусу: РОВНО две такие строки на файл (62 на 31 файле), всегда в этом порядке, а
+//! значение `people` у строки `Section::People` НИКОГДА не найдено в `tech.txt`, у
+//! `Section::Vehicles` — в `people.txt`, у `Section::Traders` — среди колонок торговцев
+//! `traders.txt`: три пространства имён делятся чисто по границе секций, без перекрёстных
+//! попаданий. Поэтому снисходительность вроде `resolve_exit` («`people.txt` ИЛИ `tech.txt`») не
+//! нужна: секция одна говорит, какую таблицу проверять, и это проверяет `tests/logic_spawn.rs`.
+//! Правило `Table::parse` «пустая запись — разделитель» уже отбрасывает по-настоящему пустые
+//! строки, которыми некоторые файлы визуально группируют записи (`service.txt`), так что читателю
+//! остаётся узнавать строки-эхо.
 //!
-//! # The item micro-language
+//! # Микроязык предметов
 //!
-//! An item cell is one of four shapes, always non-nested (measured: zero cells anywhere in the
-//! corpus nest one `(...)` inside another):
+//! Ячейка предмета — одна из четырёх форм, всегда без вложенности (замер: ни одна ячейка корпуса не
+//! вкладывает `(...)` в `(...)`):
+//! * пусто или `-` — в слоте ничего ([`ItemCell::Empty`]);
+//! * голое имя — ровно этот набор ([`ItemCell::Fixed`]);
+//! * `(~ a b c)` — выбрать ровно ОДИН случайно ([`ItemCell::Choice`]); вариантом МОЖЕТ быть
+//!   ключевое слово `none` — «ничего» как один из исходов (`bar.txt`: `(~ none money15 money18
+//!   money23)`); замер: `none` НИКОГДА не стоит внутри `(+ …)`;
+//! * `(+ a b c)` — взять ВСЕ ([`ItemCell::All`]).
+//! После символа оператора до первого токена пробел может быть, а может не быть — шипнуты и `(~
+//! mac15c_normal eagle6_normal)`, и `(~mac15c_normal eagle6_normal)`, поэтому парсер читает ровно
+//! один символ оператора, остальное делит по пробелам.
+//! **Разбор детерминирован, выбор — нет, и случайность принадлежит вызывающему, а не модулю.**
+//! [`ItemCell::parse`] кубик не бросает — только строит [`ItemCell`]. [`ItemCell::resolve`] —
+//! единственное место, где `Choice` становится ответом, и случайный индекс он берёт аргументом
+//! (`pick: impl FnMut(usize) -> usize`), а не глобальным ГСЧ, чтобы корпусный тест или
+//! воспроизведение сейва могли дать повторяемый источник и получать один ответ.
 //!
-//! * empty or `-` — nothing in this slot ([`ItemCell::Empty`]).
-//! * a bare name — exactly this item set ([`ItemCell::Fixed`]).
-//! * `(~ a b c)` — pick exactly ONE at random ([`ItemCell::Choice`]). An option MAY be the literal
-//!   keyword `none`, meaning "nothing" is itself one of the possible outcomes (bar.txt:
-//!   `(~ none money15 money18 money23)`); measured, `none` NEVER appears inside a `(+ …)` cell.
-//! * `(+ a b c)` — take ALL of them ([`ItemCell::All`]).
+//! # `ai.txt` — реестр `label`
 //!
-//! The operator character may or may not be followed by a space before its first token — both
-//! `(~ mac15c_normal eagle6_normal)` and `(~mac15c_normal eagle6_normal)` ship, so the parser reads
-//! exactly one operator character and then splits the rest on whitespace regardless.
-//!
-//! **Parsing is deterministic; picking is not, and its randomness is the caller's, not this
-//! module's.** [`ItemCell::parse`] never rolls a die — it only builds the [`ItemCell`] value.
-//! [`ItemCell::resolve`] is the one place a `Choice` becomes a concrete answer, and it takes the
-//! random index as an argument (`pick: impl FnMut(usize) -> usize`) rather than reaching for a
-//! global RNG, so a corpus test — or a save-compatible replay — can supply a seeded, reproducible
-//! source and get the same answer every run.
-//!
-//! # `ai.txt` — the `label` registry
-//!
-//! `label` in a per-level table is a `sys_name` into `ai.txt`, which has its own three-column shape
-//! (`label`, `type`, `subteam`) and is NOT one of the 18 tables in [`super::tables::LOGIC_TABLES`]
-//! (it ships under `Scripts/Spawn/`, not `Scripts/Logic/`). 64 labels, no duplicates. `type` is kept
-//! raw ([`AiLabel::kind`]): most are AI-node kinds (`fixed`/`patrol`/`assault`, and their `tech`
-//! variants), but some are calls — `randomNPC(4)`, `bus(train01)` — that only make sense to
-//! whichever M7 AI-node builder eventually reads them, not to this table reader.
+//! `label` в таблице уровня — `sys_name` в `ai.txt`, у которой своя трёхколоночная форма (`label`,
+//! `type`, `subteam`), и она НЕ одна из 18 таблиц [`super::tables::LOGIC_TABLES`] (лежит в
+//! `Scripts/Spawn/`, а не `Scripts/Logic/`). 64 метки, без повторов. `type` хранится сырым
+//! ([`AiLabel::kind`]): в основном виды узлов ИИ (`fixed`/`patrol`/`assault` и их `tech`-варианты),
+//! но есть и вызовы — `randomNPC(4)`, `bus(train01)` — которые осмысленны лишь для построителя
+//! узлов ИИ, а не для читателя таблицы.
 
 use super::table::{Row, Table, TableError};
 use super::tables::{load_table_file, LogicError};
@@ -101,7 +93,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-/// The 15 columns every shipped `Scripts/Spawn/<level>.txt` shares, in file order.
+/// 15 колонок, общих для каждого `Scripts/Spawn/<level>.txt`, в порядке файла.
 pub const SPAWN_COLUMNS: [&str; 15] = [
     "people",
     "phase",
@@ -120,7 +112,7 @@ pub const SPAWN_COLUMNS: [&str; 15] = [
     "dont.spawn.if.no_space",
 ];
 
-/// Columns whose cells may carry the `(~ …)` / `(+ …)` micro-language.
+/// Колонки, чьи ячейки могут нести микроязык `(~ …)` / `(+ …)`.
 pub const ITEM_COLUMNS: [&str; 7] = [
     "hands",
     "implants",
@@ -131,47 +123,46 @@ pub const ITEM_COLUMNS: [&str; 7] = [
     "knee_right",
 ];
 
-/// Which of the three groups a [`SpawnEntry`] belongs to, and therefore which table its `people`
-/// name is a `sys_name` into. See the module docs' "Three sections, not one table".
-///
-/// Serde — кусок `logic_entities` сейва несёт тела целиком
-/// ([`crate::level::scene::PopulationPlacement`], проект `2026-09-20-saves-design.md` §2.3).
+/// Какой из трёх групп принадлежит [`SpawnEntry`], а значит в какую таблицу его `people` —
+/// `sys_name` (модульный док «Три секции»).
+/// Serde — кусок `logic_entities` сейва несёт тела целиком ([`crate::level::scene::PopulationPlacement`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Section {
-    /// `people.txt`. The file's default section — entries before the first marker row.
+    /// `people.txt`. Секция по умолчанию — записи до первого маркера.
     People,
     /// `tech.txt`.
     Vehicles,
-    /// The trader columns of `traders.txt` (a transposed table: a trader is a COLUMN name, not a
-    /// row's `sys_name` — see `super::table::Table::parse_transposed`).
+    /// Колонки торговцев `traders.txt` (транспонированная таблица: торговец — ИМЯ КОЛОНКИ, а не
+    /// `sys_name` строки; `super::table::Table::parse_transposed`).
     Traders,
 }
 
-/// One item-column cell of the micro-language described in the module docs.
+/// Одна ячейка предметной колонки микроязыка из модульного дока.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemCell {
     /// Empty or `-`.
     Empty,
     /// A bare `sys_name` — exactly this item set.
     Fixed(String),
-    /// `(~ a b c)`. Each option is `Some(sys_name)`, or `None` for the literal keyword `none`
-    /// (only valid here, never inside `(+ …)`). Never empty — [`ItemCell::parse`] rejects `(~)`.
+    /// `(~ a b c)`. Вариант — `Some(sys_name)` или `None` для ключевого слова `none` (допустимо
+    /// только здесь, не внутри `(+ …)`).
+    /// Никогда не пусто: [`ItemCell::parse`] отвергает `(~)`.
     Choice(Vec<Option<String>>),
-    /// `(+ a b c)`. Never empty — [`ItemCell::parse`] rejects `(+)`. `none` never appears in a
-    /// shipped `(+ …)` list (measured corpus-wide), so unlike [`ItemCell::Choice`] this has no
-    /// slot for it; a future `(+ … none …)` would surface as a real, resolvable "none" item set
-    /// reference instead of silently vanishing.
+    /// `(+ a b c)`. Никогда не пусто ([`ItemCell::parse`] отвергает `(+)`).
+    /// `none` в шипнутых `(+ …)` нет (замер по корпусу), поэтому, в отличие от
+    /// [`ItemCell::Choice`], слота для него нет: будущий `(+ … none …)` всплывёт настоящей ссылкой
+    /// на набор «none», а не исчезнет молча.
     All(Vec<String>),
 }
 
-/// Why an item cell's text did not fit the micro-language.
+/// Почему текст ячейки не лёг в микроязык.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemCellErrorKind {
-    /// `(` with no matching `)`.
+    /// `(` без парной `)`.
     Unterminated,
-    /// `(<op>)` or `(<op> )` — an operator with no options at all.
+    /// `(<op>)` или `(<op> )` — оператор вовсе без вариантов.
     NoOptions,
-    /// The character right after `(` is neither `~` nor `+`.
+    /// Символ сразу после `(` — не `~` и не `+`.
     UnknownOperator(char),
 }
 
@@ -188,7 +179,7 @@ impl fmt::Display for ItemCellErrorKind {
 }
 
 impl ItemCell {
-    /// Parse one cell. Pure and deterministic — see the module docs on why picking is separate.
+    /// Разобрать ячейку. Чисто и детерминированно: почему выбор отдельно — модульный док.
     pub fn parse(cell: &str) -> Result<Self, ItemCellErrorKind> {
         let cell = cell.trim();
         if cell.is_empty() || cell == "-" {
@@ -202,9 +193,8 @@ impl ItemCell {
             .ok_or(ItemCellErrorKind::Unterminated)?
             .trim();
         let mut characters = inner.chars();
-        // Exactly one operator character; a space after it is optional in the shipped corpus
-        // (`(~ a b)` and `(~a b)` both ship), which is why this reads one `char` rather than
-        // splitting on whitespace first.
+        // Ровно один символ оператора; пробел после него в корпусе необязателен (шипнуты и `(~ a
+        // b)`, и `(~a b)`), поэтому читается один `char`, а не делится сначала по пробелам.
         let operator = characters.next().ok_or(ItemCellErrorKind::NoOptions)?;
         let options: Vec<&str> = characters.as_str().split_whitespace().collect();
         if options.is_empty() {
@@ -224,9 +214,10 @@ impl ItemCell {
         }
     }
 
-    /// Turn this cell into concrete item-set names (0, 1, or more), resolving a [`ItemCell::Choice`]
-    /// through the caller-supplied `pick`. `pick(len)` must return an index in `0..len`; this is
-    /// the module's ONLY source of randomness, and it never calls `pick` for any other variant.
+    /// Превратить ячейку в имена наборов (0, 1 или несколько), разрешив [`ItemCell::Choice`] через
+    /// `pick` вызывающего.
+    /// `pick(len)` обязан вернуть индекс в `0..len`; это ЕДИНСТВЕННЫЙ источник случайности модуля,
+    /// и для других вариантов `pick` не зовётся.
     #[must_use]
     pub fn resolve(&self, pick: &mut impl FnMut(usize) -> usize) -> Vec<String> {
         match self {
@@ -244,23 +235,22 @@ impl ItemCell {
     }
 }
 
-/// One row of a `Scripts/Spawn/<level>.txt`.
+/// Одна строка `Scripts/Spawn/<level>.txt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpawnEntry {
     pub section: Section,
-    /// `sys_name` into `people.txt`/`tech.txt`/`traders.txt`, per [`Self::section`].
+    /// `sys_name` в `people.txt`/`tech.txt`/`traders.txt` по [`Self::section`].
     pub people: String,
-    /// Dot-separated campaign phases; empty when the column is blank. Not interpreted here — see
-    /// the module docs.
+    /// Фазы кампании через точку; пусто при пустой колонке. Здесь не толкуются (модульный док).
     pub phase: Vec<u32>,
-    /// A `.grid` `RegionName` on the same level.
+    /// `RegionName` из `.grid` того же уровня.
     pub zone: String,
     pub quantity: u32,
-    /// `sys_name` into `ai.txt`.
+    /// `sys_name` в `ai.txt`.
     pub label: String,
-    /// Raw clock-face facing spec, kept as shipped.
+    /// Сырой циферблат, как поставлен.
     pub direction: String,
-    /// `enemy`/`civilian`/`player`/`none`, or empty (always empty for [`Section::Traders`]).
+    /// `enemy`/`civilian`/`player`/`none` или пусто (для [`Section::Traders`] всегда пусто).
     pub team: String,
     pub hands: ItemCell,
     pub implants: ItemCell,
@@ -270,22 +260,22 @@ pub struct SpawnEntry {
     pub knee_left: ItemCell,
     pub knee_right: ItemCell,
     pub dont_spawn_if_no_space: bool,
-    /// 1-based record number in the source table, for error messages that point back at the file.
+    /// Номер записи в исходной таблице с 1 — для сообщений об ошибках, указывающих на файл.
     pub record: usize,
 }
 
-/// A parsed `Scripts/Spawn/<level>.txt`.
+/// Разобранный `Scripts/Spawn/<level>.txt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpawnTable {
     pub level: String,
     pub entries: Vec<SpawnEntry>,
 }
 
-/// Why a `Scripts/Spawn/<level>.txt` row could not be turned into a [`SpawnEntry`].
+/// Почему строку `Scripts/Spawn/<level>.txt` не удалось превратить в [`SpawnEntry`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpawnError {
     pub level: String,
-    /// 1-based record number, matching [`super::table::Row::number`].
+    /// Номер записи с 1, как [`super::table::Row::number`].
     pub record: usize,
     pub kind: SpawnErrorKind,
 }
@@ -293,10 +283,10 @@ pub struct SpawnError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpawnErrorKind {
     Table(TableError),
-    /// A row echoes the header (see the module docs) but its `people` cell names neither
-    /// `"vehicles"` nor `"traders"` — an unrecognised THIRD section. Never seen in the shipped
-    /// corpus; kept as a hard error rather than silently folding it into `Section::People`, which
-    /// would misfile every row after it.
+    /// Строка-эхо заголовка, но её `people` называет не `"vehicles"` и не `"traders"` — НЕИЗВЕСТНАЯ
+    /// третья секция.
+    /// В корпусе не встречалась; жёсткая ошибка, а не молчаливая свалка в `Section::People`,
+    /// которая перепутала бы все строки после неё.
     UnknownSectionMarker(String),
     BadPhase(String),
     BadQuantity(String),
@@ -329,7 +319,7 @@ impl fmt::Display for SpawnError {
 impl Error for SpawnError {}
 
 impl SpawnTable {
-    /// Parse one `Scripts/Spawn/<level>.txt`.
+    /// Разобрать один `Scripts/Spawn/<level>.txt`.
     pub fn parse(level: &str, bytes: &[u8]) -> Result<Self, SpawnError> {
         let table = Table::parse(&format!("{level}.txt"), bytes).map_err(|error| SpawnError {
             level: level.to_owned(),
@@ -362,13 +352,13 @@ impl SpawnTable {
     }
 }
 
-/// Logical archive path of `Scripts/Spawn/<level>.txt`.
+/// Логический путь архива `Scripts/Spawn/<level>.txt`.
 #[must_use]
 pub fn spawn_table_logical_path(level: &str) -> String {
     format!("Scripts/Spawn/{level}.txt")
 }
 
-/// Read and parse one level's spawn table through the asset overlays.
+/// Прочитать и разобрать таблицу спавна уровня через оверлеи ресурсов.
 pub fn load_spawn_table(assets: &Assets, level: &str) -> Result<SpawnTable, SpawnFileError> {
     let path = assets.asset(&spawn_table_logical_path(level));
     let bytes = std::fs::read(&path).map_err(|error| SpawnFileError::Read {
@@ -378,8 +368,9 @@ pub fn load_spawn_table(assets: &Assets, level: &str) -> Result<SpawnTable, Spaw
     Ok(SpawnTable::parse(level, &bytes)?)
 }
 
-/// Why loading a spawn table failed, including the disk-I/O boundary [`SpawnError`] itself does
-/// not cover — the same split `super::tables::LogicError` uses for `Scripts/Logic/` tables.
+/// Почему загрузка таблицы спавна не удалась, включая границу дискового ввода-вывода, которой
+/// [`SpawnError`] не покрывает — то же разделение, что у `super::tables::LogicError` для таблиц
+/// `Scripts/Logic/`.
 #[derive(Debug)]
 pub enum SpawnFileError {
     Read { path: PathBuf, error: io::Error },
@@ -405,10 +396,10 @@ impl From<SpawnError> for SpawnFileError {
     }
 }
 
-/// A row whose `phase`/`zone`/`quantity`/`label`/`direction` cells echo the column header is a
-/// section marker, not a spawn entry — see the module docs. `Some(Ok(section))` when it is one and
-/// names a known section, `Some(Err(value))` when it is one but names an unknown section, `None`
-/// when the row is ordinary data.
+/// Строка, чьи ячейки `phase`/`zone`/`quantity`/`label`/`direction` повторяют заголовок, — маркер
+/// секции, а не запись спавна (модульный док).
+/// `Some(Ok(section))` — маркер известной секции, `Some(Err(value))` — неизвестной, `None` —
+/// обычные данные.
 fn section_marker(row: &Row) -> Option<Result<Section, String>> {
     const ECHOED: [&str; 5] = ["phase", "zone", "quantity", "label", "direction"];
     let echoes = ECHOED.iter().all(|column| row.get(column) == Some(*column));
@@ -517,25 +508,25 @@ fn parse_quantity(value: &str, level: &str, record: usize) -> Result<u32, SpawnE
     })
 }
 
-/// One row of `Scripts/Spawn/ai.txt` — what a [`SpawnEntry::label`] means for behaviour.
+/// Одна строка `Scripts/Spawn/ai.txt` — что значит [`SpawnEntry::label`] для поведения.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiLabel {
     pub label: String,
-    /// AI-node kind (`fixed`/`patrol`/`assault`, …) or a call (`randomNPC(4)`, `bus(train01)`).
-    /// Kept raw: interpreting it is the AI layer's job (roadmap M7), not this reader's.
+    /// Вид узла ИИ (`fixed`/`patrol`/`assault`, …) или вызов (`randomNPC(4)`, `bus(train01)`).
+    /// Хранится сырым: толкование — дело слоя ИИ, а не читателя.
     pub kind: String,
-    /// Faction group (`police`, `army`, …), or `none`.
+    /// Группа фракции (`police`, `army`, …) или `none`.
     pub subteam: String,
 }
 
-/// All of `Scripts/Spawn/ai.txt`.
+/// Весь `Scripts/Spawn/ai.txt`.
 #[derive(Debug, Clone, Default)]
 pub struct AiTable {
     labels: BTreeMap<String, AiLabel>,
 }
 
 impl AiTable {
-    /// Build from an already-parsed `ai.txt`.
+    /// Построить из уже разобранной `ai.txt`.
     #[must_use]
     pub fn from_table(table: &Table) -> Self {
         let mut labels = BTreeMap::new();
@@ -555,7 +546,7 @@ impl AiTable {
         AiTable { labels }
     }
 
-    /// Read and parse the shipped table.
+    /// Прочитать и разобрать поставляемую таблицу.
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         let table = load_table_file(&assets.asset("Scripts/Spawn/ai.txt"), "ai")?;
         Ok(Self::from_table(&table))
@@ -608,7 +599,7 @@ backpack\tbody\thead\tknee_left\tknee_right\tdont.spawn.if.no_space";
 
     #[test]
     fn item_cell_reads_the_operator_with_no_space_after_it() {
-        // Shipped shape: `(~mac15c_normal eagle6_normal)`, no space after the `~`.
+        // Шипнутая форма: `(~mac15c_normal eagle6_normal)`, без пробела после `~`.
         assert_eq!(
             ItemCell::parse("(~mac15c_normal eagle6_normal)").unwrap(),
             ItemCell::Choice(vec![
@@ -620,7 +611,7 @@ backpack\tbody\thead\tknee_left\tknee_right\tdont.spawn.if.no_space";
 
     #[test]
     fn item_cell_handles_degenerate_single_option_lists() {
-        // Shipped shape: `(+ add_10_ultra)`, exactly one item behind a `+`.
+        // Шипнутая форма: `(+ add_10_ultra)`, ровно один предмет после `+`.
         assert_eq!(
             ItemCell::parse("(+ add_10_ultra)").unwrap(),
             ItemCell::All(vec!["add_10_ultra".to_owned()])
@@ -676,7 +667,7 @@ backpack\tbody\thead\tknee_left\tknee_right\tdont.spawn.if.no_space";
             ["a"]
         );
         assert_eq!(choice.resolve(&mut |_| 1), ["b"]);
-        // Index 2 is the `none` branch: resolving it yields nothing, not an error.
+        // Индекс 2 — ветка `none`: разрешение даёт пустоту, а не ошибку.
         assert_eq!(choice.resolve(&mut |_| 2), Vec::<String>::new());
 
         assert_eq!(
@@ -738,8 +729,7 @@ vehicles\tphase\tzone\tquantity\tlabel\tdirection\tteam\t\t\t\t\t\t\t\t\r\n\
 patrol_drone\t0.1.2\tpatroldrone\t2\tpt_p\t1-12\tenemy\t\t\t\t\t\t\t\t\r\n",
         );
         let spawned = SpawnTable::parse("h_house", text.as_bytes()).expect("parse");
-        // The marker row itself must not become an entry: two rows in, one entry out (plus one
-        // more after the marker).
+        // Сама строка-маркер записью не становится: две строки до неё — две записи, плюс одна после маркера.
         assert_eq!(spawned.entries.len(), 2);
         assert_eq!(spawned.entries[0].section, Section::People);
         assert_eq!(spawned.entries[1].section, Section::Vehicles);
@@ -773,8 +763,8 @@ samlee\t0.1.2.3\tsamlee\t1\tsamlee\t9\t\t\t\t\t\t\t\t\t\r\n",
 
     #[test]
     fn a_row_that_only_partially_echoes_the_header_is_ordinary_data() {
-        // `zone` happens to be a real zone name that is NOT the literal "zone" -- this must not be
-        // mistaken for a marker just because `phase` also reads "phase" would be a coincidence.
+        // `zone` оказалась настоящим именем зоны, НЕ буквальным «zone»: маркером её не считать лишь
+        // потому, что `phase` тоже читается как «phase» — совпадение.
         let text = table("phase\t3\tzone\t1\tlabel\tdirection\tenemy\t-\t-\t-\t-\t-\t-\t-\r\n");
         let spawned = SpawnTable::parse("h_house", text.as_bytes()).expect("parse");
         assert_eq!(spawned.entries.len(), 1);

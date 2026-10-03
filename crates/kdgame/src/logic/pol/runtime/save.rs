@@ -3,17 +3,13 @@
 use super::*;
 
 impl PolRuntime {
-    /// Снять живое состояние кампании в сериализуемый снимок
-    /// [`super::saves::SavePol`]. ≙ Persistent-половина кусков §1.1 проекта сейвов:
-    /// `logic_news` + `logic_diary` напрямую и носитель «PoL::Persistent» (Trigger.fired,
-    /// Counter.value, Cond-узлы, Quest, Task, eliminate-наблюдаемые, зеркала мира).
+    /// Снять живое состояние кампании в [`super::saves::SavePol`] (Persistent-половина сейва: `logic_news`,
+    /// `logic_diary`, `PoL::Persistent` — Trigger.fired, Counter.value, Cond-узлы, Quest, Task,
+    /// eliminate-наблюдаемые,
+    /// зеркала мира).
     ///
-    /// Вызов гейтится «миром осел» (§4 проекта): очередь актов, `fired`-журнал и
-    /// bring-выдачи к этому моменту пусты и в файл не идут — снимать можно в любой момент
-    /// такого покоя, снимок консистентен.
-    ///
-    /// Счётчики и триггеры идут ПОИМЁННО, условия/квесты/задачи — ПОИНДЕКСНО (§3.5 проекта);
-    /// состав и то, что НЕ сохраняется, — в доке [`super::saves`].
+    /// Звать, когда «мир осел»: очередь актов, журнал `fired` и bring-выдачи пусты и в файл не идут.
+    /// Счётчики и триггеры — поимённо, условия/квесты/задачи — поиндексно; состав — в доке [`super::saves`].
     #[must_use]
     pub fn snapshot(&self) -> SavePol {
         SavePol {
@@ -93,20 +89,18 @@ impl PolRuntime {
         }
     }
 
-    /// Перезаписать живое состояние кампании из снимка.
-    /// Решение (а) проекта §5: лоад = пересборка реестра обычным путём + перезапись
-    /// живых полей; этот метод — вторая половина, вызывает его [`runtime::restore`]
-    /// (модульный вход) поверх РАНЕЕ пересобранного реестра. `reset` здесь не живёт:
-    /// сброс живой игры между «пересобрать» и «перезаписать» потерял бы состояние.
+    /// Перезаписать живое состояние кампании из снимка (его зовёт [`runtime::restore`] поверх
+    /// заново собранного реестра).
     ///
-    /// Перезапись ТИХАЯ: поля пишутся напрямую, без `counter_set`/`set_context`/
-    /// `cond_set_enabled` и прочих нотификаций — лоад не имеет права поднять граф и
-    /// переиграть одноразовые `strigger` (тест-приёмка 2 §6). Производные состояния
-    /// (публикации условий, зеркала задач) не пересчитываются — они сами в файле.
+    /// Перезапись ТИХАЯ: поля пишутся напрямую, без `counter_set`/`set_context`/`cond_set_enabled`
+    /// — загрузка не должна
+    /// поднять граф и переиграть одноразовые `strigger`. Производные состояния не пересчитываются,
+    /// они сами в файле.
+    /// `reset` здесь нельзя: он потерял бы состояние между «пересобрать» и «перезаписать».
     ///
     /// # Errors
-    /// [`PolSaveError`] с первым не сошедшимся поиндексным куском — сейв от другой
-    /// кампании (другой набор `.act`) смешивать нельзя, ≙ `Wrong save version`.
+    /// [`PolSaveError`] на первом не сошедшемся поиндексном куске (сейв от другой кампании, ≙
+    /// `Wrong save version`).
     pub fn apply_save(&mut self, save: &SavePol) -> Result<(), PolSaveError> {
         if save.conditions.len() != self.registry.condition_count() {
             return Err(PolSaveError::Conditions {
@@ -126,14 +120,14 @@ impl PolRuntime {
                 registry: self.registry.task_node_count(),
             });
         }
-        // Счётчики — поимённо: прямо в `+16`, гейты и `initial` остаются от разбора.
+        // Счётчики — поимённо, прямо в `+16`; гейты и `initial` остаются от разбора.
         for saved in &save.counters {
             if let Some(id) = self.registry.counter_by_name(&saved.name) {
                 self.registry.counters[id.index()].value = saved.value;
             }
         }
-        // Триггеры — поимённо: `fired` восстановлен ДО первого сигнала, поэтому
-        // одноразовый `strigger` из сейва не срабатывает второй раз.
+        // Триггеры — поимённо: `fired` восстановлен до первого сигнала, иначе одноразовый
+        // `strigger` сработал бы второй раз.
         for saved in &save.triggers {
             if let Some(id) = self.registry.trigger_by_name(&saved.name) {
                 self.registry.triggers[id.index()].fired = saved.fired;
@@ -161,13 +155,11 @@ impl PolRuntime {
             node.condition_owned = task.condition_owned;
             node.watched = task.watched.clone();
         }
-        // Зеркала мира — напрямую, тихо (см. док полей в [`super::registry`]).
         self.registry.level = save.context_level.clone();
         self.registry.phase = save.context_phase;
         self.registry.episode = save.context_episode;
         self.registry.heroes = save.heroes.clone();
         self.registry.corpses = save.corpses.clone();
-        // Дневник и новости — целиком, вместе со штампами (тихие `restore` journal.rs).
         self.journal.restore(
             save.journal.last_id,
             save.journal.records.clone(),
@@ -176,7 +168,7 @@ impl PolRuntime {
         self.news.restore(save.news.clone());
         self.journal_stamp = save.journal_stamp;
         self.talks = save.talks;
-        // Двойник зеркала `context(...)`: [`Self::enter_level`] пишет оба, лоад обязан тоже.
+        // Двойник зеркала `context(...)`: [`Self::enter_level`] пишет оба, загрузка обязана тоже.
         self.level = if save.context_level.is_empty() {
             None
         } else {
