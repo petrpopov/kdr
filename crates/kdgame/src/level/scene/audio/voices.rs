@@ -12,10 +12,10 @@ impl GameScene {
         else {
             return;
         };
-        let Some(cue) = self.sound_schemes.cue(&scheme, event) else {
+        let Some(cue) = self.voices.schemes.cue(&scheme, event) else {
             return;
         };
-        let priority = self.sound_schemes.priority(event);
+        let priority = self.voices.schemes.priority(event);
         self.sound
             .play_body_cue(&scheme, &cue, priority, position, false, false);
     }
@@ -29,7 +29,8 @@ impl GameScene {
             return;
         };
         let Some(cue) = self
-            .sound_schemes
+            .voices
+            .schemes
             .cue_with_key(&scheme, sound::EVENT_TEAMMATE, key)
         else {
             return;
@@ -94,11 +95,11 @@ impl GameScene {
             else {
                 continue;
             };
-            let Some(cue) = self.sound_schemes.cue(&scheme, event) else {
+            let Some(cue) = self.voices.schemes.cue(&scheme, event) else {
                 continue;
             };
             // «Взял оружие» ходит через ОБЩУЮ ветку приоритета `sub_444510` (ключи 29–32 — не из набора «сразу» 3/4/35/37), поэтому здесь тоже арбитраж: строка плоская (`+0x45 = 1`), приоритет — колонка `Priority` (у всех четырёх — 30).
-            let priority = self.sound_schemes.priority(event);
+            let priority = self.voices.schemes.priority(event);
             self.sound
                 .play_body_cue(&scheme, &cue, priority, [0.0; 3], true, false);
         }
@@ -145,9 +146,9 @@ impl GameScene {
             .map(|(number, _)| number)
             .filter(|&number| number != subject)
             .collect();
-        // Снимок получателей для наблюдения — [`Self::teammate_broadcast`]: без него точечный откат этого обхода был бы невидим.
-        self.teammate_broadcast.clear();
-        self.teammate_broadcast.extend(others.iter().copied());
+        // Снимок получателей для наблюдения — [`EventBus::teammate_broadcast`]: без него точечный откат этого обхода был бы невидим.
+        self.bus.teammate_broadcast.clear();
+        self.bus.teammate_broadcast.extend(others.iter().copied());
         for other in others {
             self.dispatch_entity_event(other, code_others, EventArg::None);
         }

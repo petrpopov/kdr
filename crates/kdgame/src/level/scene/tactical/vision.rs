@@ -128,22 +128,24 @@ impl GameScene {
         }
         // Память наблюдателей умирает вместе с телом (наблюдатель висит на сущности, `sub_57F3B0` строится на неё): записи исчезнувших тел вычищаются.
         let gone: Vec<usize> = self
-            .vis_voice_memory
+            .voices
+            .vis_memory
             .keys()
             .copied()
             .filter(|index| self.is_gone(*index))
             .collect();
         for index in gone {
-            self.vis_voice_memory.remove(&index);
+            self.voices.vis_memory.remove(&index);
         }
         let gone: Vec<usize> = self
-            .shoot_voice_state
+            .voices
+            .shoot_state
             .keys()
             .copied()
             .filter(|index| self.is_gone(*index))
             .collect();
         for index in gone {
-            self.shoot_voice_state.remove(&index);
+            self.voices.shoot_state.remove(&index);
         }
         // Пополнение из ПАМЯТИ, а не из кадра: возврат враждебности (или глобальное включение {4,0}) возвращает значок и невидимому врагу — у трёх ветвей добавления оригинала слагаемого видимости нет (см. док выше).
         let mut fresh: Vec<usize> = self

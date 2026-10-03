@@ -497,7 +497,7 @@ impl GameScene {
                         if raised.is_some() {
                             crate::logic::logic_sounds::play(
                                 sound,
-                                &self.logic_sounds,
+                                &self.voices.logic_sounds,
                                 crate::logic::logic_sounds::CUE_LEVELUP,
                             );
                         }
@@ -562,7 +562,7 @@ impl GameScene {
                         if raised.is_some() {
                             crate::logic::logic_sounds::play(
                                 sound,
-                                &self.logic_sounds,
+                                &self.voices.logic_sounds,
                                 crate::logic::logic_sounds::CUE_LEVELUP,
                             );
                         }

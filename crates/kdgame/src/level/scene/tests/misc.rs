@@ -365,7 +365,8 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
             let placement = scene.body(*index);
             turn::side_of_team(&placement.team) == Some(turn::Side::Player)
                 && scene
-                    .sound_schemes
+                    .voices
+                    .schemes
                     .cue(&placement.sys_name, sound::EVENT_GOT_SHOTGUN)
                     .is_some()
         })
@@ -404,7 +405,8 @@ fn a_shotgun_in_the_hand_makes_its_owner_say_so_exactly_once() {
         "реплика тела берётся из `Scripts/species/sounds.txt`: {said:?}"
     );
     let scheme_names = scene
-        .sound_schemes
+        .voices
+        .schemes
         .cue(&scene.body(body).sys_name, sound::EVENT_GOT_SHOTGUN)
         .expect("строка схемы")
         .names;

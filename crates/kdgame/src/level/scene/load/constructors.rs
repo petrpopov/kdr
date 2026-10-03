@@ -863,38 +863,40 @@ impl GameScene {
             squad_introduced: false,
             selection_diagnostics: true,
             refused_selection_diagnostics: BTreeSet::new(),
-            teammate_broadcast: Vec::new(),
-            // `N1`: подписки на шину менеджера — кампания и `RespawnerDeadList`, оба слушают «кто-то погиб». Заводятся здесь, не в пути гибели: у оригинала наблюдатель подписывается один раз, при рождении.
-            manager_bus: {
-                let mut bus = observers::ObserverBus::new();
-                bus.subscribe(
-                    observers::ObserverId::CAMPAIGN_DEATHS,
-                    observers::ManagerEvent::SOMEBODY_DIED,
-                );
-                bus.subscribe(
-                    observers::ObserverId::RESPAWNER_DEAD_LIST,
-                    observers::ManagerEvent::SOMEBODY_DIED,
-                );
-                // Третий приёмник смерти — опыт за убийство и штраф морали (`sub_50F7F0`, обработчик типа `3` из `sub_5106A0`).
-                bus.subscribe(
-                    observers::ObserverId::SHARED_EXPERIENCE,
-                    observers::ManagerEvent::SOMEBODY_DIED,
-                );
-                // Четвёртый — `EnemyDetector` (`dword_710E5C`, ctor `sub_573B50` подписан ключом `3`), слот 1 = `sub_575330`: «убил члена фракции → вся фракция враг».
-                bus.subscribe(
-                    observers::ObserverId::ENEMY_DETECTOR,
-                    observers::ManagerEvent::SOMEBODY_DIED,
-                );
-                bus
+            bus: EventBus {
+                teammate_broadcast: Vec::new(),
+                // `N1`: подписки на шину менеджера — кампания и `RespawnerDeadList`, оба слушают «кто-то погиб». Заводятся здесь, не в пути гибели: у оригинала наблюдатель подписывается один раз, при рождении.
+                manager: {
+                    let mut bus = observers::ObserverBus::new();
+                    bus.subscribe(
+                        observers::ObserverId::CAMPAIGN_DEATHS,
+                        observers::ManagerEvent::SOMEBODY_DIED,
+                    );
+                    bus.subscribe(
+                        observers::ObserverId::RESPAWNER_DEAD_LIST,
+                        observers::ManagerEvent::SOMEBODY_DIED,
+                    );
+                    // Третий приёмник смерти — опыт за убийство и штраф морали (`sub_50F7F0`, обработчик типа `3` из `sub_5106A0`).
+                    bus.subscribe(
+                        observers::ObserverId::SHARED_EXPERIENCE,
+                        observers::ManagerEvent::SOMEBODY_DIED,
+                    );
+                    // Четвёртый — `EnemyDetector` (`dword_710E5C`, ctor `sub_573B50` подписан ключом `3`), слот 1 = `sub_575330`: «убил члена фракции → вся фракция враг».
+                    bus.subscribe(
+                        observers::ObserverId::ENEMY_DETECTOR,
+                        observers::ManagerEvent::SOMEBODY_DIED,
+                    );
+                    bus
+                },
+                log: std::collections::VecDeque::new(),
+                trace: std::collections::VecDeque::new(),
+                trace_tick: 0,
+                death_strategies_run: 0,
+                death_notice_after_strategies: None,
             },
-            bus_log: std::collections::VecDeque::new(),
-            trace: std::collections::VecDeque::new(),
-            trace_tick: 0,
             god_teams: HashSet::new(),
             god_bodies: HashSet::new(),
             cheats_path: None,
-            death_strategies_run: 0,
-            death_notice_after_strategies: None,
             active_movements: Vec::new(),
             active_rotation: None,
             active_shot: None,
@@ -915,9 +917,13 @@ impl GameScene {
             walk_reaction: None,
             // Пусто на каждую загрузку: оригинал сбрасывает память «видели» там же (`sub_555550` из `sub_50E610`).
             ever_seen_hostiles: std::collections::HashSet::new(),
-            // Наблюдатели звука строятся на каждое тело заново (композит `sub_57EBA0` живёт на сущности): память пуста на каждую загрузку.
-            vis_voice_memory: std::collections::BTreeMap::new(),
-            shoot_voice_state: std::collections::BTreeMap::new(),
+            voices: Voices {
+                // Наблюдатели звука строятся на каждое тело заново (композит `sub_57EBA0` живёт на сущности): память пуста на каждую загрузку.
+                vis_memory: std::collections::BTreeMap::new(),
+                shoot_state: std::collections::BTreeMap::new(),
+                schemes: sound_schemes,
+                logic_sounds,
+            },
             shot_arrivals_live: None,
             // Список значков пуст на каждую загрузку: у оригинала его чистит событие спавнера 4 (`sub_5705C0` → `sub_4646D0`), восстанавливает ctor формы из ключей матрицы (`sub_55DD70`), там же сброшенных.
             enemy_icon_roster: Vec::new(),
@@ -935,8 +941,6 @@ impl GameScene {
             squad_seen_danger: 0,
             squad_seen_hostiles: Vec::new(),
             squad_seen_danger_override: None,
-            sound_schemes,
-            logic_sounds,
             // Менеджер видит тот же глобальный множитель качества эффектов, что статические партикли уровня (`sub_49B820`, поле `+24`): взрыв на «низком качестве» редеет как костёр на карте.
             effects: effects::EffectManager::new(video_config.effects_quality),
             // Разобранные источники звука карты. Активация уровня — НИЖЕ, в самом конце загрузки, как шаг 4 `sub_402990`.

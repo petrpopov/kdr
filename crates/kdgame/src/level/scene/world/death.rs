@@ -149,7 +149,10 @@ impl GameScene {
             rng,
             grid,
             level_name,
-            death_strategies_run,
+            bus: EventBus {
+                death_strategies_run,
+                ..
+            },
             ..
         } = self;
         // `[ДИЗ 0x518C04: mov ecx, [esi + 0x2c]]` — стратегия лежит на самой сущности, берётся из записи, а не из размещения ([`Body::death_strategy`]).

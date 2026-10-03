@@ -98,9 +98,12 @@ impl GameScene {
                     combat_mode,
                 );
                 // ≙ `UsualSoundDecorator` слот 7 `sub_5B1840` (из `SEController::slot3` `sub_5B26F0`): звук пары «положить» ПРИЁМНИКА при успехе; отказ — `sub_5B27D0` (cue 18, коды 7/8 — 19); промах — молчание. Полевой доступ, не метод: `entities` из деструктуры держит `self`.
-                if let Some(variant) =
-                    crate::logic::logic_sounds::drop_cue(&self.logic_sounds, &layout, &outcome)
-                        .map(str::to_owned)
+                if let Some(variant) = crate::logic::logic_sounds::drop_cue(
+                    &self.voices.logic_sounds,
+                    &layout,
+                    &outcome,
+                )
+                .map(str::to_owned)
                 {
                     self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                 }
@@ -228,8 +231,11 @@ impl GameScene {
                             let icon = held.icon.clone();
                             self.world_drops.add(held.item.clone(), position);
                             // Укладка на землю — пара (11, `drop_to_ground` → `interface/ground`); [ВЫВ] потребитель пары в образе не прочитан (см. `logic::logic_sounds`).
-                            if let Some(variant) =
-                                self.logic_sounds.put_variant_for_id(6).map(str::to_owned)
+                            if let Some(variant) = self
+                                .voices
+                                .logic_sounds
+                                .put_variant_for_id(6)
+                                .map(str::to_owned)
                             {
                                 self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                             }
@@ -363,9 +369,12 @@ impl GameScene {
                     combat_mode,
                 );
                 // Декоратор Put `sub_5B1840` — как у брата выше (у этого экрана своя раскладка с прилавком, звук берётся у группы-приёмника); полевой доступ из-за деструктуры `entities`.
-                if let Some(variant) =
-                    crate::logic::logic_sounds::drop_cue(&self.logic_sounds, &layout, &outcome)
-                        .map(str::to_owned)
+                if let Some(variant) = crate::logic::logic_sounds::drop_cue(
+                    &self.voices.logic_sounds,
+                    &layout,
+                    &outcome,
+                )
+                .map(str::to_owned)
                 {
                     self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                 }
@@ -435,8 +444,11 @@ impl GameScene {
                                 let icon = held.icon.clone();
                                 self.world_drops.add(held.item.clone(), position);
                                 // Как у инвентарного брата — `drop_to_ground`.
-                                if let Some(variant) =
-                                    self.logic_sounds.put_variant_for_id(6).map(str::to_owned)
+                                if let Some(variant) = self
+                                    .voices
+                                    .logic_sounds
+                                    .put_variant_for_id(6)
+                                    .map(str::to_owned)
                                 {
                                     self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                                 }
@@ -450,8 +462,11 @@ impl GameScene {
                                     item: held.item.clone(),
                                 });
                                 // Укладка на прилавок удалась — «положить» пары прилавка (13, `drop_to_market` → `interface/market`).
-                                if let Some(variant) =
-                                    self.logic_sounds.put_variant_for_id(7).map(str::to_owned)
+                                if let Some(variant) = self
+                                    .voices
+                                    .logic_sounds
+                                    .put_variant_for_id(7)
+                                    .map(str::to_owned)
                                 {
                                     self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
                                 }
@@ -497,7 +512,12 @@ impl GameScene {
         let icon = held.icon.clone();
         self.held_item = Some(held);
         // Приём у прилавка удался: звук пары «взять» стратегии прилавка (12, `drag_from_market` → `interface/pickup`). Точка `Take` прилавка живёт в сцене, а не в `slot_drag`, поэтому звук играет здесь, как играл бы декоратор прилавка у оригинала.
-        if let Some(variant) = self.logic_sounds.take_variant_for_id(7).map(str::to_owned) {
+        if let Some(variant) = self
+            .voices
+            .logic_sounds
+            .take_variant_for_id(7)
+            .map(str::to_owned)
+        {
             self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
         }
         self.tech_note(format!("снято с прилавка: {icon}"));
@@ -528,7 +548,12 @@ impl GameScene {
             return;
         };
         // Взятие с земли (пол/ящик/полка трупа) прошло — все ветки ниже безусловны и успешны, звук пары земли `drag_from_ground` (10, `interface/pickup`) играется один раз здесь. ⚠️ Сам `GroundSoundDecorator` cue-таблицей не играет (его слоты 5/7 зовут чужой объект, `sub_5B0F80`/`sub_5B12C0`); пара зарегистрирована фабрикой, её потребитель в образе не прочитан (кандидаты `sub_56E200`/`sub_56E240`) — [ВЫВ], подробнее в доке `logic::logic_sounds`.
-        if let Some(variant) = self.logic_sounds.take_variant_for_id(6).map(str::to_owned) {
+        if let Some(variant) = self
+            .voices
+            .logic_sounds
+            .take_variant_for_id(6)
+            .map(str::to_owned)
+        {
             self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
         }
         // Активна полка ЯЩИКА: предмет уходит из [`Self::storebox`], а не из реестра пола. Деньги и тут не ходят на курсоре: зачисляются в кошелёк отряда (`sub_52C360`, тот же исход `TakeOutcome::Money`, что у денег со слотов).

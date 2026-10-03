@@ -52,13 +52,13 @@ impl GameScene {
         code: ManagerEvent,
         arg: EventArg,
     ) {
-        let mut run = self.manager_bus.begin_dispatch(code);
+        let mut run = self.bus.manager.begin_dispatch(code);
         let mut delivered = Vec::new();
-        while let Some(observer) = self.manager_bus.next(&mut run) {
+        while let Some(observer) = self.bus.manager.next(&mut run) {
             delivered.push(observer);
             self.deliver_manager_event(observer, code, arg);
         }
-        self.manager_bus.finish_dispatch(run);
+        self.bus.manager.finish_dispatch(run);
         self.note_bus_dispatch(BusDispatch {
             bus: BusKind::Manager,
             sender: None,
@@ -104,17 +104,17 @@ impl GameScene {
         }
     }
 
-    /// Записать рассылку в шов наблюдения ([`Self::bus_log`]) с ограничением длины.
+    /// Записать рассылку в шов наблюдения ([`EventBus::log`]) с ограничением длины.
     pub(in crate::level::scene) fn note_bus_dispatch(&mut self, dispatch: BusDispatch) {
-        if self.bus_log.len() == BUS_LOG_DEPTH {
-            self.bus_log.pop_front();
+        if self.bus.log.len() == BUS_LOG_DEPTH {
+            self.bus.log.pop_front();
         }
-        self.bus_log.push_back(dispatch);
+        self.bus.log.push_back(dispatch);
     }
 
     // Телеметрия headless-прогона (`kdr-harness`): писатели — те же функции, что совершают событие; оконный запуск журнал не читает.
 
-    /// Записать событие в шов телеметрии ([`Self::trace`]) с ограничением длины, как у шва рассылок выше.
+    /// Записать событие в шов телеметрии ([`EventBus::trace`]) с ограничением длины, как у шва рассылок выше.
     pub(in crate::level::scene) fn note_trace(
         &mut self,
         kind: &str,
@@ -122,11 +122,11 @@ impl GameScene {
         target: Option<usize>,
         data: String,
     ) {
-        if self.trace.len() == TRACE_DEPTH {
-            self.trace.pop_front();
+        if self.bus.trace.len() == TRACE_DEPTH {
+            self.bus.trace.pop_front();
         }
-        self.trace.push_back(TraceEvent {
-            tick: self.trace_tick,
+        self.bus.trace.push_back(TraceEvent {
+            tick: self.bus.trace_tick,
             seconds: self.clock_seconds,
             kind: kind.to_owned(),
             actor,
@@ -136,7 +136,7 @@ impl GameScene {
     }
 }
 
-/// Сколько последних доставок держит шов наблюдения [`GameScene::bus_log`]. Ограничение — гигиена порта, не устройство оригинала: без него список рос бы всю игру. Проверки забирают журнал КАЖДЫЙ кадр ([`GameScene::debug_drain_bus_log`]), поэтому глубина обязана быть больше числа рассылок в ОДНОМ кадре.
+/// Сколько последних доставок держит шов наблюдения [`EventBus::log`]. Ограничение — гигиена порта, не устройство оригинала: без него список рос бы всю игру. Проверки забирают журнал КАЖДЫЙ кадр ([`GameScene::debug_drain_bus_log`]), поэтому глубина обязана быть больше числа рассылок в ОДНОМ кадре.
 /// Поднята с `64` до `512`: хвост загрузки ([`GameScene::broadcast_level_loaded`], `sub_50F780`) шлёт рассылку по КАЖДОЙ записи реестра (65 подряд на `redhot`), и прежняя глубина теряла первые, так что проверка не могла увидеть доставку телу номер `1`. Потолок реестра — [`registry::SLOTS`] (256), `512` покрывает с запасом.
 pub(in crate::level::scene) const BUS_LOG_DEPTH: usize = 512;
 

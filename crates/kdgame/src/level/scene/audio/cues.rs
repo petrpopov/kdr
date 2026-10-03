@@ -5,7 +5,7 @@ use crate::level::scene::*;
 impl GameScene {
     /// ≙ `sub_558BF0(sys_name)` от лица сцены: адресация по ИМЕНИ (как читатель `sub_557790` ищет строку в статической таблице), игра — 2D-oneshot в `logic_2d`.
     pub(in crate::level::scene) fn play_logic_cue(&mut self, cue: &str) {
-        crate::logic::logic_sounds::play(&mut self.sound, &self.logic_sounds, cue);
+        crate::logic::logic_sounds::play(&mut self.sound, &self.voices.logic_sounds, cue);
     }
 
     /// ≙ `sub_514190`, `[ДИЗ 0x5141EA]`: cue 25 (`levelup`) звучит ВНУТРИ узла начисления опыта в момент фиксации нового уровня. Узел порта чист ([`crate::logic::experience::Experience::give`]), поэтому КАЖДЫЙ `give`, ответивший `Some`, обязан сыграть звук — все шесть сценовых мест зовут этот хелпер.
@@ -21,8 +21,9 @@ impl GameScene {
         def: crate::logic::slots::StrategyDef,
         outcome: &crate::logic::slot_drag::TakeOutcome,
     ) {
-        let variant = crate::logic::logic_sounds::take_cue(&self.logic_sounds, &def, outcome)
-            .map(str::to_owned);
+        let variant =
+            crate::logic::logic_sounds::take_cue(&self.voices.logic_sounds, &def, outcome)
+                .map(str::to_owned);
         if let Some(variant) = variant {
             self.sound.play_ui_oneshot(sound::GROUP_LOGIC_2D, &variant);
         }

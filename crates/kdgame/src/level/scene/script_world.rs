@@ -299,7 +299,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
                 hex,
                 rings,
                 passengers,
-                due_tick: self.trace_tick.saturating_add(120),
+                due_tick: self.bus.trace_tick.saturating_add(120),
             });
         }
         // Уходящие пассажиры слезают с носителей ДО удаления ([`Self::leave_any_carrier`]).

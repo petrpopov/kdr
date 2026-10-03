@@ -10,3 +10,7 @@ mod database;
 pub(in crate::level::scene) use self::database::Database;
 mod navigation;
 pub(in crate::level::scene) use self::navigation::Navigation;
+mod event_bus;
+pub(in crate::level::scene) use self::event_bus::EventBus;
+mod voices;
+pub(in crate::level::scene) use self::voices::Voices;

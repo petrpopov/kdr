@@ -245,12 +245,13 @@ impl GameScene {
             return;
         };
         let Some(cue) = self
-            .sound_schemes
+            .voices
+            .schemes
             .cue_with_key(&scheme, line.row, line.subkey)
         else {
             return;
         };
-        let priority = self.sound_schemes.priority(line.row);
+        let priority = self.voices.schemes.priority(line.row);
         self.sound
             .play_body_cue(&scheme, &cue, priority, position, line.flat, false);
     }
@@ -271,7 +272,7 @@ impl GameScene {
     ) {
         let mut events: Vec<(usize, sound::VoiceLine)> = Vec::new();
         for entity in newly {
-            let memory = self.vis_voice_memory.entry(observer).or_default();
+            let memory = self.voices.vis_memory.entry(observer).or_default();
             if memory.seen.contains(entity) {
                 continue;
             }
@@ -279,7 +280,8 @@ impl GameScene {
             if self.hostile_between(observer, *entity) {
                 let danger = self.visible_danger_points(observer, visible);
                 let memory = self
-                    .vis_voice_memory
+                    .voices
+                    .vis_memory
                     .get_mut(&observer)
                     .expect("entry inserted above");
                 if danger <= memory.max_danger {
@@ -341,7 +343,7 @@ impl GameScene {
     ) {
         self.play_bank_voice(target, two_d_voice(sound::EVENT_UNDER_FIRE));
         // Первая записанная цель — та же ветка «иная цель»: биты чисты, цель записана.
-        let state = self.shoot_voice_state.entry(shooter).or_default();
+        let state = self.voices.shoot_state.entry(shooter).or_default();
         if state.target == Some(target) {
             state.same_target = true;
         } else {
@@ -361,11 +363,12 @@ impl GameScene {
     ) {
         let termoplasma = effect == sound::TERMOPLASMA_EXPLOSION_EFFECT;
         let mark_hit = hit_target.is_some_and(|target| {
-            self.shoot_voice_state
+            self.voices
+                .shoot_state
                 .get(&shooter)
                 .is_some_and(|state| state.target == Some(target))
         });
-        if let Some(state) = self.shoot_voice_state.get_mut(&shooter) {
+        if let Some(state) = self.voices.shoot_state.get_mut(&shooter) {
             if mark_hit {
                 state.hit_target = true;
             }
@@ -432,7 +435,7 @@ impl GameScene {
     /// `ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_other_activity`].
     /// `[ПСК sub_583B20]`: при бите «снова та же цель» и без бита «попал» счётчик промахов растёт, иначе сбрасывается; третий подряд — «critical miss» (ключ `9`) и сброс.
     pub(in crate::level::scene) fn shoot_snd_player_activity_finished(&mut self, shooter: usize) {
-        let Some(state) = self.shoot_voice_state.get_mut(&shooter) else {
+        let Some(state) = self.voices.shoot_state.get_mut(&shooter) else {
             return;
         };
         if state.same_target && !state.hit_target {
@@ -448,7 +451,7 @@ impl GameScene {
 
     /// Хвост того же `sub_583B20` для не-стрелковых активностей: старт ходьбы кладёт в флаги слово `1` (`*(this+1) = 1` затирает биты «снова»/«попал»), завершение без этих битов сбрасывает счётчик промахов. Между стартом и завершением ходьбы стрелковых событий нет, поэтому порт делает обе правки разом — на старте ходьбы (и броска гранаты).
     pub(in crate::level::scene) fn shoot_voice_other_activity(&mut self, body: usize) {
-        if let Some(state) = self.shoot_voice_state.get_mut(&body) {
+        if let Some(state) = self.voices.shoot_state.get_mut(&body) {
             state.same_target = false;
             state.hit_target = false;
             state.miss_streak = 0;
@@ -478,7 +481,7 @@ impl GameScene {
         };
         // Шов наблюдения порядка: оповещение `3` стоит МЕЖДУ кодом `6` и стратегией гибели (`[ДИЗ 0x518BF9]` против `[ДИЗ 0x518C14]`), слот 3 ещё не отработал.
         // Журнал рассылок знает лишь их относительный порядок, не место вызова стратегии, поэтому отметка берёт независимый признак — счётчик отработавших стратегий. `corpse.is_none()` был бы вечным `true` (тем же выражением взведён сторож рассылки) — проверка тавтологии.
-        self.death_notice_after_strategies = Some(self.death_strategies_run);
+        self.bus.death_notice_after_strategies = Some(self.bus.death_strategies_run);
         crate::logic::pol::runtime::with(&self.assets, |campaign| {
             campaign.body_died(&sys_name, killed_by_player_side, died_at);
         });

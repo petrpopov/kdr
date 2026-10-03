@@ -5,7 +5,7 @@ use crate::level::scene::*;
 impl GpuScene for GameScene {
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
         // Номер тика растёт на КАЖДЫЙ кадр логики, до ранних выходов: ось времени для событий и снимков.
-        self.trace_tick += 1;
+        self.bus.trace_tick += 1;
         if let Some(error) = self.gpu_error.take() {
             self.captured = false;
             return SceneCmd::Switch(Self::diagnostic_node(

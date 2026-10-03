@@ -56,11 +56,11 @@ impl GameScene {
         self.messages.extent_anim.round() as i32
     }
 
-    /// Тестовый шов: кому ушла последняя рассылка реплик отряда ([`Self::teammate_broadcast`]).
+    /// Тестовый шов: кому ушла последняя рассылка реплик отряда ([`EventBus::teammate_broadcast`]).
     #[doc(hidden)]
     #[must_use]
     pub fn debug_teammate_broadcast(&self) -> &[usize] {
-        &self.teammate_broadcast
+        &self.bus.teammate_broadcast
     }
 
     /// Тестовый шов: живое состояние опыта тела `(уровень, опыт, очки, мораль)`.
@@ -183,27 +183,27 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_death_notice_after_strategies(&self) -> Option<usize> {
-        self.death_notice_after_strategies
+        self.bus.death_notice_after_strategies
     }
 
     /// `N1f` тестовый шов: сколько раз за жизнь сцены отработала стратегия гибели.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_death_strategies_run(&self) -> usize {
-        self.death_strategies_run
+        self.bus.death_strategies_run
     }
 
     /// `N1` тестовый шов: забрать накопленные рассылки обеих шин по порядку (старейшая первой), опустошив журнал. Рассылка попадает сюда и без подписчиков: коды `5` и `6` у порта пока никто не слушает, без записи порядок был бы ненаблюдаем, а «нет оповещения» не отличалось бы от «ушло в пустоту».
     /// ⛔ `N1f`: журнал ЗАБИРАЕТСЯ, а не читается на месте: он — КОЛЬЦО на [`BUS_LOG_DEPTH`] записей, и проверка, которая крутит два десятка кадров и читает журнал целиком, зависела бы от числа рассылок за них (любая будущая рассылка в тике вытеснила бы искомую).
     #[doc(hidden)]
     pub fn debug_drain_bus_log(&mut self) -> Vec<BusDispatch> {
-        self.bus_log.drain(..).collect()
+        self.bus.log.drain(..).collect()
     }
 
     /// Забрать накопленные события трассы по порядку (старейшее первым), опустошив журнал, как [`Self::debug_drain_bus_log`]; прогонщик дренит его КАЖДЫЙ шаг сценария, от [`TRACE_DEPTH`] не зависит.
     #[doc(hidden)]
     pub fn debug_drain_trace(&mut self) -> Vec<TraceEvent> {
-        self.trace.drain(..).collect()
+        self.bus.trace.drain(..).collect()
     }
 
     /// Снимок мира для headless-прогона: тела, камера, ход, экран. Иного публичного `&self`-шва нет: [`Self::bodies`] и [`Self::camera`] дают сырьё, словарь «тело → цель ИИ» и гекс под камерой собираются только здесь.
@@ -269,7 +269,7 @@ impl GameScene {
             }),
             screen: self.current_screen(),
             selected: self.selected,
-            tick: self.trace_tick,
+            tick: self.bus.trace_tick,
             seconds: self.clock_seconds,
         }
     }

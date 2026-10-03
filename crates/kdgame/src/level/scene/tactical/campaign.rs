@@ -91,7 +91,7 @@ impl GameScene {
         if self.respawn_crew.is_empty() {
             return;
         }
-        let now = self.trace_tick;
+        let now = self.bus.trace_tick;
         let stranded: Vec<RespawnCrew> = self
             .respawn_crew
             .iter()
