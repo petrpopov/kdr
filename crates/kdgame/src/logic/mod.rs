@@ -6,15 +6,17 @@
 //! the tactical wave search over it. [`unit_inv`] reads `Scripts/pol/unit_inv.txt`; [`movepoints`]
 //! turns it plus a [`people::PeopleTables`] row into movement-point arithmetic.
 
-pub mod accuracy;
+mod combat;
+pub use combat::{
+    accuracy, attack, blast, damage, death, explosion, grenade, hack, health, hit_zone,
+    shoot_activity, shot, throw_activity, treatment,
+};
 pub mod activity;
 mod ai;
 pub use ai::{
     ai_bot, ai_bus, ai_car, ai_civil, ai_inv, ai_node, ai_table, ai_turn, checkpoints, panic,
 };
 pub mod alignment;
-pub mod attack;
-pub mod blast;
 pub mod bring;
 pub mod camera_focus;
 pub mod camera_input;
@@ -26,24 +28,17 @@ pub mod credits;
 pub mod cursor;
 pub mod cursor_manager;
 pub mod cursors;
-pub mod damage;
-pub mod death;
 pub mod destroyed_memory;
 pub mod door_memory;
 pub mod doors;
 pub mod experience;
-pub mod explosion;
 pub mod facing;
 pub mod flags;
-pub mod grenade;
 pub mod grid;
-pub mod hack;
 pub mod handbook;
-pub mod health;
 pub mod hex;
 pub mod hidden_movement;
 pub mod hidden_movement_screen;
-pub mod hit_zone;
 pub mod hold;
 pub mod hotline;
 pub mod idle;
@@ -78,8 +73,6 @@ pub mod saves;
 pub mod say;
 pub mod screens;
 pub mod script_scene;
-pub mod shoot_activity;
-pub mod shot;
 pub mod slot_drag;
 pub mod slot_view;
 pub mod slots;
@@ -88,11 +81,9 @@ pub mod spawn;
 pub mod spawn_runtime;
 pub mod squad;
 pub mod things;
-pub mod throw_activity;
 pub mod tips;
 pub mod trade;
 pub mod transitions;
-pub mod treatment;
 pub mod turn;
 pub mod turn_ring;
 pub mod unit_inv;
