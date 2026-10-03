@@ -4,6 +4,21 @@ use crate::level::scene::*;
 use crate::level::ui_overlays::FormMgrDraw;
 use crate::level::ui_overlays::ScriptSceneDraw;
 
+/// Всё, что `interface_overlay` подготовило до того, как построитель занял ресурсы кадра.
+struct OverlayFrame {
+    cursor_quad: Option<(String, crate::level::ui::Rect)>,
+    cursor_hints: Vec<(String, u32, i32, i32)>,
+    cursor_font: String,
+    banners: Vec<(String, u32, i32, i32)>,
+    icons: crate::level::enemy_icons::IconFrame,
+    inventory_layout: Option<crate::logic::slot_view::SlotLayout>,
+    trade_layout: Option<crate::logic::slot_view::SlotLayout>,
+    trade_commodity_icon: Option<(String, crate::level::ui::Rect)>,
+    inventory_variants: Vec<Vec<crate::logic::slot_view::IconVariant>>,
+    trade_variants: Vec<Vec<crate::logic::slot_view::IconVariant>>,
+    cursor_point: Option<(i32, i32)>,
+}
+
 impl GameScene {
     /// Весь интерфейсный оверлей кадра: HUD, поверх него панель сообщений. Всё в АБСОЛЮТНЫХ пикселях устройства — другой системы координат у оригинала нет (`crate::logic::screens`: ни одного `/ 800.0`, `/ 600.0`, `/ 640.0`, `/ 480.0` во всех 10041 декомпилированных функциях). HUD нарисован под 640x480 и доезжает до окна только через якорь `link` ([`crate::logic::screens::apply_anchors`] ниже, из `&mut self`: применитель ИНКРЕМЕНТАЛЕН и хранит последний размер).
     /// Якорение здесь, а не в обработчике ресайза: первая инструкция применителя — «дельта нулевая → вернуться», вызов каждый кадр бесплатен и не пропустится забытым ресайзом.
@@ -19,6 +34,47 @@ impl GameScene {
         }
         let (width_px, height_px) = (width as i32, height as i32);
         let clip = [0, 0, width_px, height_px];
+        let frame = self.prepare_overlay_frame(width_px, height_px);
+        let mut builder = ui::UiBuilder::new(&self.ui.resources);
+        // Занавес забирает весь кадр — ни HUD, ни внутриигрового экрана. `Screens::show(8)` делает `HiddenMovementScreen` активным ребёнком `GameScreen`: оригинал рисует ровно один из них.
+        if self.ui.forms.curtain_up(self.ui.screens) {
+            self.ui.forms.draw(self.ui.screens, &mut builder, clip);
+            // Курсор рисуется ПОСЛЕДНИМ и здесь тоже: занавес забирает кадр у мира и HUD, но не у мыши — `sub_47AB80` живёт в `MenuMgr`, а не в экране.
+            draw_cursor(
+                &mut builder,
+                frame.cursor_quad.as_ref(),
+                &frame.cursor_hints,
+                &frame.cursor_font,
+                clip,
+            );
+            return builder.finish();
+        }
+        // Подписи над головами ≙ слот 21 из `sub_401950`, а он крутится внутри `game.render` (`sub_4034F0`), то есть ДО интерфейса: HUD и любой открытый экран ложатся поверх; здесь — первым делом после занавеса. Под занавесом скрытого движения их нет и у оригинала: занавес гасит `byte_70BC94`, а с ним весь мировой проход вместе с `IWorld::слот5`.
+        for (text, colour, x, y) in &frame.banners {
+            builder.line(
+                crate::level::banners::FONT,
+                text,
+                *x,
+                *y,
+                ui::text_color(*colour),
+                clip,
+            );
+        }
+        self.draw_screens(&mut builder, &frame, clip);
+        self.draw_modals(&mut builder, clip);
+        // САМЫМ ПОСЛЕДНИМ квадом кадра: курсор у оригинала рисует не экран и не HUD, а `MenuMgr::ic_MouseCursor` поверх всего нарисованного (`sub_47AB80`).
+        draw_cursor(
+            &mut builder,
+            frame.cursor_quad.as_ref(),
+            &frame.cursor_hints,
+            &frame.cursor_font,
+            clip,
+        );
+        builder.finish()
+    }
+
+    /// Подготовка кадра оверлея: курсор, подписи, живые данные HUD, раскладки слотов и догрузка картинок (всё, что требует `&mut self`, до того как построитель займёт ресурсы).
+    fn prepare_overlay_frame(&mut self, width_px: i32, height_px: i32) -> OverlayFrame {
         // ≙ `sub_570DA0`: менеджер курсора этого КАДРА считается здесь, а не на клике ([`CursorState::manager`]): от него зависит рисуемая картинка, а клик — потребитель уже посчитанного.
         self.refresh_cursor_manager(width_px, height_px);
         let cursor_quad = self.cursor_quad(width_px, height_px);
@@ -127,312 +183,368 @@ impl GameScene {
             .map(|layout| self.icon_variants(layout))
             .unwrap_or_default();
         let cursor_point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
-        let mut builder = ui::UiBuilder::new(&self.ui.resources);
-        // Занавес забирает весь кадр — ни HUD, ни внутриигрового экрана. `Screens::show(8)` делает `HiddenMovementScreen` активным ребёнком `GameScreen`: оригинал рисует ровно один из них.
-        if self.ui.forms.curtain_up(self.ui.screens) {
-            self.ui.forms.draw(self.ui.screens, &mut builder, clip);
-            // Курсор рисуется ПОСЛЕДНИМ и здесь тоже: занавес забирает кадр у мира и HUD, но не у мыши — `sub_47AB80` живёт в `MenuMgr`, а не в экране.
-            draw_cursor(
-                &mut builder,
-                cursor_quad.as_ref(),
-                &cursor_hints,
-                &cursor_font,
-                clip,
-            );
-            return builder.finish();
+        OverlayFrame {
+            cursor_quad,
+            cursor_hints,
+            cursor_font,
+            banners,
+            icons,
+            inventory_layout,
+            trade_layout,
+            trade_commodity_icon,
+            inventory_variants,
+            trade_variants,
+            cursor_point,
         }
-        // Подписи над головами ≙ слот 21 из `sub_401950`, а он крутится внутри `game.render` (`sub_4034F0`), то есть ДО интерфейса: HUD и любой открытый экран ложатся поверх; здесь — первым делом после занавеса. Под занавесом скрытого движения их нет и у оригинала: занавес гасит `byte_70BC94`, а с ним весь мировой проход вместе с `IWorld::слот5`.
-        for (text, colour, x, y) in &banners {
-            builder.line(
-                crate::level::banners::FONT,
-                text,
-                *x,
-                *y,
-                ui::text_color(*colour),
-                clip,
-            );
-        }
-        // ≙ `sub_4816D0`: HUD показывается, пока нет внутриигрового экрана; открытый экран забирает кадр целиком (`sub_466FC0` гасит байт ввода каждого соседа нового экрана, HUD включая). МИР под ним рисуется: 3D-кадр останавливает только `byte_70BC94`, и его гасит лишь занавес скрытого движения ([`crate::logic::screens::Gates`]).
+    }
+
+    /// HUD либо открытый внутриигровой экран (мир под ним рисуется отдельно).
+    fn draw_screens(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        frame: &OverlayFrame,
+        clip: crate::level::ui::Rect,
+    ) {
         match self.ui.screens.current_name().and_then(|name| {
             self.ui
                 .in_game_screens
                 .get(name)
                 .map(|screen| (name, screen))
         }) {
-            Some((name, screen)) => {
-                // Окно стоит по центру устройства, а всё в ЕГО координатах (портрет, сетки ячеек, вложенные листы журнала) сдвигается на тот же угол. Регионам виджетов сдвиг не нужен: `Screen::from_table` хранит их ОТНОСИТЕЛЬНО начала листа, `UiBuilder::screen_at`/`Screen::hit_test` прибавляют его сами.
-                let (origin_x, origin_y) = screen.origin();
-                builder.screen(screen, clip);
-                // ≙ вторая половина `sub_45EBF0`: `portrait->vt[76](sub_460010(путь))`. Виджет `portrait` объявлен типом `widget` без картинки в таблице, `builder.screen` его не рисует — портрет кладётся сюда ПОВЕРХ фона окна и по центру авторской рамки, как `WidgetImage` оригинала.
-                if name == "DialogScreen" {
-                    if let (Some(window), Some(widget)) = (
-                        self.say.window.as_ref(),
-                        screen.widget(crate::logic::say::PORTRAIT_WIDGET),
-                    ) {
-                        let (left, top, right, bottom) = widget.region.bounds();
-                        builder.picture_centered(
-                            &window.record.portrait_path(),
-                            [
-                                left + origin_x,
-                                top + origin_y,
-                                right + origin_x,
-                                bottom + origin_y,
-                            ],
-                            clip,
-                        );
-                    }
-                }
-                // ≙ вторая половина `sub_46E0B0`: `hero_portrait` — тип `widget` без картинки, как `portrait` окна реплики выше, рисуется тем же приёмом (без этого портрета не было ни у кого).
-                if name == "InventoryScreen" {
-                    if let (Some(sys_name), Some(widget)) = (
-                        self.world
-                            .selected
-                            .and_then(|index| self.try_body(index))
-                            .map(|placement| placement.sys_name.clone()),
-                        screen.widget(HERO_PORTRAIT_WIDGET),
-                    ) {
-                        let (left, top, right, bottom) = widget.region.bounds();
-                        builder.picture_centered(
-                            &crate::level::hud::hero_portrait_path(&sys_name),
-                            [
-                                left + origin_x,
-                                top + origin_y,
-                                right + origin_x,
-                                bottom + origin_y,
-                            ],
-                            clip,
-                        );
-                    }
-                }
-                // Окна `portrait` (HeroInfoScreen) и `trader` (TradeScreen) объявлены `widget` 110×129 — ВЕРТИКАЛЬНЫЕ, и код оригинала кормит их разговорным портретом `<sys>_talk.tga` (ровно 110×129), как `hero_portrait` инвентаря и окно реплики. Порт не рисовал их вовсе (Static-ветка в `sync_in_game_screens` не срабатывает) — аватарки выходили квадратными. Мониторы отряда НЕ трогать: их файлы 2019 года совпадают с оригиналом байт-в-байт.
-                if name == "HeroInfoScreen" {
-                    if let (Some(sys_name), Some(widget)) = (
-                        self.world
-                            .selected
-                            .and_then(|index| self.try_body(index))
-                            .map(|placement| placement.sys_name.clone()),
-                        screen.widget("portrait"),
-                    ) {
-                        let (left, top, right, bottom) = widget.region.bounds();
-                        builder.picture_centered(
-                            &crate::logic::say::portrait_path(&sys_name),
-                            [
-                                left + origin_x,
-                                top + origin_y,
-                                right + origin_x,
-                                bottom + origin_y,
-                            ],
-                            clip,
-                        );
-                    }
-                }
-                if name == "TradeScreen" {
-                    if let (Some(sys_name), Some(widget)) = (
-                        self.trade
-                            .with
-                            .and_then(|index| self.try_body(index))
-                            .map(|placement| placement.sys_name.clone()),
-                        screen.widget("trader"),
-                    ) {
-                        let (left, top, right, bottom) = widget.region.bounds();
-                        builder.picture_centered(
-                            &crate::logic::say::portrait_path(&sys_name),
-                            [
-                                left + origin_x,
-                                top + origin_y,
-                                right + origin_x,
-                                bottom + origin_y,
-                            ],
-                            clip,
-                        );
-                    }
-                }
-                // `JournalScreen` показывает один из трёх листов внутри себя. Лист журнала — ребёнок журнала, а не `GameScreen` (`sub_46ECB0` кладёт все четыре через `sub_45CDC0`), поэтому едет вместе с ним, а не центрируется сам.
-                if name == "JournalScreen" {
-                    // Страница новостей — четвёртый лист без вкладки.
-                    let active_sheet = journal_active_sheet(self.ui.screen_page);
-                    if let Some(sheet) =
-                        active_sheet.and_then(|sheet| self.ui.in_game_screens.get(sheet))
-                    {
-                        builder.screen_at(sheet, origin_x, origin_y, clip);
-                        // Баннер карточки database (`sub_472150` грузит `<каталог><sys_name>.tga` и центрирует в `image_place`). Виджет — тип `widget` без картинок, рисуется поверх листа, как портрет окна реплики; абсолютный прямоугольник = регион виджета + начало листа + начало окна (как в `screen_at`).
-                        if let (Some(banner), Some(widget)) =
-                            (&self.database.banner, sheet.widget("image_place"))
-                        {
-                            let (sheet_x, sheet_y) = sheet.origin();
-                            let (left, top, right, bottom) = widget.region.bounds();
-                            builder.picture_centered(
-                                banner,
-                                [
-                                    left + sheet_x + origin_x,
-                                    top + sheet_y + origin_y,
-                                    right + sheet_x + origin_x,
-                                    bottom + sheet_y + origin_y,
-                                ],
-                                clip,
-                            );
-                        }
-                        // ≙ `sub_472560` (показ новости): картинка текущей новости `pictures/interface/JournalScreen/News/<image>.tga` (строка `0x6F2684`) кладётся КОДОМ в `image_place` (в `NewsSheet.txt` картинок нет): загрузка `sub_460010`, SetPicture слот 76, затем ЦЕНТРИРОВАНИЕ по фактическому размеру (GetSize слот 80 + `sub_4BA8C0`) — это делает `picture_centered`. Пустой `image` — рисовать нечего.
-                        if sheet.name == "NewsSheet" {
-                            let news_picture: Option<String> =
-                                crate::logic::pol::runtime::peek(|runtime| {
-                                    let items = runtime.news().items();
-                                    items
-                                        .get(
-                                            self.journal
-                                                .news_cursor
-                                                .min(items.len().saturating_sub(1)),
-                                        )
-                                        .filter(|item| !item.image.is_empty())
-                                        .map(|item| {
-                                            format!(
-                                                "pictures/interface/JournalScreen/News/{}.tga",
-                                                item.image
-                                            )
-                                        })
-                                })
-                                .flatten();
-                            if let (Some(picture), Some(widget)) =
-                                (news_picture, sheet.widget("image_place"))
-                            {
-                                let (sheet_x, sheet_y) = sheet.origin();
-                                let (left, top, right, bottom) = widget.region.bounds();
-                                builder.picture_centered(
-                                    &picture,
-                                    [
-                                        left + sheet_x + origin_x,
-                                        top + sheet_y + origin_y,
-                                        right + sheet_x + origin_x,
-                                        bottom + sheet_y + origin_y,
-                                    ],
-                                    clip,
-                                );
-                            }
-                        }
-                        // Локальная карта вкладки navigation (`sub_472980`, ветка localmap): картинка `Levels/<уровень>.tga` центрируется в `level_map` (`widget` без картинок), точки Flags.txt — маркеры `Flags/<цвет>_n.tga` в координатах картинки [ДАН]. Ветка citymap — карта эпизода `MapEpisode<N>`: фон `map.tga` в `level_map`, ниже метки ИЗВЕСТНЫХ уровней (`sub_4728C0`), текущий подсвечен картинкой `_s` (второе состояние статики). После клика по активной кнопке режима (`usize::MAX`) карта не рисуется.
-                        if self.ui.screen_page == 2 && self.navigation.mode == 0 {
-                            let map = self.navigation.map.clone();
-                            let flags = self.navigation.flags.clone();
-                            if let (Some(map), Some(widget)) = (map, sheet.widget("level_map")) {
-                                let (sheet_x, sheet_y) = sheet.origin();
-                                let (left, top, right, bottom) = widget.region.bounds();
-                                let rect = [
-                                    left + sheet_x + origin_x,
-                                    top + sheet_y + origin_y,
-                                    right + sheet_x + origin_x,
-                                    bottom + sheet_y + origin_y,
-                                ];
-                                builder.picture_centered(&map, rect, clip);
-                                for flag in &flags {
-                                    let center_x = rect[0] + flag.x;
-                                    let center_y = rect[1] + flag.y;
-                                    builder.picture_centered(
-                                        &flag.picture,
-                                        [center_x, center_y, center_x, center_y],
-                                        clip,
-                                    );
-                                }
-                            }
-                        }
-                        if self.ui.screen_page == 2 && self.navigation.mode == 1 {
-                            let (map_left, map_top) = sheet.origin();
-                            if let Some(episode_map) = &self.navigation.episode {
-                                // Фон встаёт по СОБСТВЕННОМУ региону таблицы (`background` = 2,117,447,427 — он и есть область карты), а не по `level_map`: у runtime-диалога эпизода своей геометрии нет.
-                                let (bl, bt, br, bb) = episode_map.background_region.bounds();
-                                let bg_rect =
-                                    [bl + map_left, bt + map_top, br + map_left, bb + map_top];
-                                builder.picture_centered(&episode_map.background, bg_rect, clip);
-                                for (level, region, normal, highlighted) in &episode_map.markers {
-                                    // Известные уровни — `visited_levels` (наполняет на входе `sub_52C870`); незнакомые не рисуются.
-                                    if !self
-                                        .navigation
-                                        .visited_levels
-                                        .iter()
-                                        .any(|visited| visited == level)
-                                    {
-                                        continue;
-                                    }
-                                    // Текущий уровень — `_s`-картинка (`sub_4728C0`: подсветка текущей метки).
-                                    let picture =
-                                        if *level == self.level.name && !highlighted.is_empty() {
-                                            highlighted
-                                        } else {
-                                            normal
-                                        };
-                                    if picture.is_empty() {
-                                        continue;
-                                    }
-                                    let (ml, mt, mr, mb) = region.bounds();
-                                    builder.picture_centered(
-                                        picture,
-                                        [ml + map_left, mt + map_top, mr + map_left, mb + map_top],
-                                        clip,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-                // У сетки слотов в `InventoryScreen.txt` своих виджетов нет (фон нарисован УЖЕ с сеткой) — этот слой кладёт живые предметы поверх подложки.
-                if name == "InventoryScreen" {
-                    if let Some(layout) = &inventory_layout {
-                        draw_inventory_slots(
-                            &mut builder,
-                            layout,
-                            &inventory_variants,
-                            self.inventory.held.as_ref(),
-                            cursor_point,
-                            (origin_x, origin_y),
-                            clip,
-                        );
-                    }
-                }
-                // Та же причина: подложка `trade.tga` нарисована со счётчиком и сетками карманов; [`draw_inventory_slots`] не специфична для инвентаря (берёт [`crate::logic::slot_view::SlotLayout`]), ею рисуется и объединённая раскладка этого экрана.
-                if name == "TradeScreen" {
-                    // КАРТИНКА текущего товара. Виджета под неё в `TradeScreen.txt` нет и быть не может: `TradeScreen::ctor` (`sub_488BD0`) создаёт её КОДОМ — `new(0x68)` → `sub_488AD0` с именем `"commodity_item"`, указатель в `TradeScreen+0x5C`. Прямоугольник — РЕГИОН текстового виджета `commodity` (`0x489A2C` ищет его по имени, строка `0x6891D8`); картинка кладётся натуральным размером и ЦЕНТРИРУЕТСЯ: `x0 = l + (r - w - l) / 2`, `y0 = t + (b - h - t) / 2` (`sub_48A130`). Зелёное имя печатается в том же боксе с `right|bottom` — ПОВЕРХ картинки в правом нижнем углу, оттого у короткого имени такой большой регион.
-                    // ⚠️ Hex-Rays здесь соврал: потерял `this` в `ecx` у `sub_48A130` и показал пять аргументов у шестипараметрической функции (`0x489A79: mov ecx,[edi+0x5c]`).
-                    if let Some((icon, region)) = &trade_commodity_icon {
-                        builder.picture_centered(icon, *region, clip);
-                    }
-                    if let Some(layout) = &trade_layout {
-                        draw_inventory_slots(
-                            &mut builder,
-                            layout,
-                            &trade_variants,
-                            self.inventory.held.as_ref(),
-                            cursor_point,
-                            (origin_x, origin_y),
-                            clip,
-                        );
-                    }
-                }
-            }
+            Some((name, screen)) => self.draw_open_screen(builder, frame, name, screen, clip),
             None => {
                 // ≙ цикл входа `sub_634BD0`: пока идёт катсцена, каждый ребёнок `GameScreen`, кроме `DialogScreen`, выключен. Проход по именам ([`crate::logic::script_scene::ScriptSceneMode`]) гасит видимость строк HUD; панели, которые порт держит ВНЕ этого списка (шесть мониторов, окно сообщений, оба менеджера иконок), у оригинала дети `GameScreen` и закрыты тем же сторожем. Под концом игры HUD спрятан тем же ходом: `LooseGameAct` гасит виджет главного экрана (`off_6F27E4`) до окна режима 2; 3D-мир вокруг рамки остаётся виден.
                 if let (false, Some(hud)) = (
                     self.ui.scene_mode.is_active() || self.shell.game_ended.is_some(),
                     self.ui.hud.as_ref(),
                 ) {
-                    hud.draw(&mut builder, clip);
+                    hud.draw(builder, clip);
                 }
                 // ПОВЕРХ HUD и ДО курсора: оба менеджера иконок создаёт `GameScreen::ctor` (`sub_461C70`) после строк таблицы — они позже в списке детей и рисуются сверху; курсор всё равно последний (`sub_47AB80` живёт в `MenuMgr`).
                 if self.shell.game_ended.is_none() {
-                    draw_icons(&mut builder, &icons, clip);
+                    draw_icons(builder, &frame.icons, clip);
                 }
             }
         }
+    }
+
+    /// Открытый внутриигровой экран и всё, что кладётся поверх его фона.
+    fn draw_open_screen(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        frame: &OverlayFrame,
+        name: &str,
+        screen: &crate::logic::interface::Screen,
+        clip: crate::level::ui::Rect,
+    ) {
+        // Окно стоит по центру устройства, а всё в ЕГО координатах (портрет, сетки ячеек, вложенные листы журнала) сдвигается на тот же угол. Регионам виджетов сдвиг не нужен: `Screen::from_table` хранит их ОТНОСИТЕЛЬНО начала листа, `UiBuilder::screen_at`/`Screen::hit_test` прибавляют его сами.
+        let (origin_x, origin_y) = screen.origin();
+        builder.screen(screen, clip);
+        self.draw_screen_portraits(builder, name, screen, (origin_x, origin_y), clip);
+        self.draw_journal_sheet(builder, name, (origin_x, origin_y), clip);
+        self.draw_slot_layers(builder, frame, name, (origin_x, origin_y), clip);
+    }
+
+    /// Портреты поверх фона окон реплики, инвентаря, биографии и торговли.
+    fn draw_screen_portraits(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        name: &str,
+        screen: &crate::logic::interface::Screen,
+        origin: (i32, i32),
+        clip: crate::level::ui::Rect,
+    ) {
+        let (origin_x, origin_y) = origin;
+        // ≙ вторая половина `sub_45EBF0`: `portrait->vt[76](sub_460010(путь))`. Виджет `portrait` объявлен типом `widget` без картинки в таблице, `builder.screen` его не рисует — портрет кладётся сюда ПОВЕРХ фона окна и по центру авторской рамки, как `WidgetImage` оригинала.
+        if name == "DialogScreen" {
+            if let (Some(window), Some(widget)) = (
+                self.say.window.as_ref(),
+                screen.widget(crate::logic::say::PORTRAIT_WIDGET),
+            ) {
+                let (left, top, right, bottom) = widget.region.bounds();
+                builder.picture_centered(
+                    &window.record.portrait_path(),
+                    [
+                        left + origin_x,
+                        top + origin_y,
+                        right + origin_x,
+                        bottom + origin_y,
+                    ],
+                    clip,
+                );
+            }
+        }
+        // ≙ вторая половина `sub_46E0B0`: `hero_portrait` — тип `widget` без картинки, как `portrait` окна реплики выше, рисуется тем же приёмом (без этого портрета не было ни у кого).
+        if name == "InventoryScreen" {
+            if let (Some(sys_name), Some(widget)) = (
+                self.world
+                    .selected
+                    .and_then(|index| self.try_body(index))
+                    .map(|placement| placement.sys_name.clone()),
+                screen.widget(HERO_PORTRAIT_WIDGET),
+            ) {
+                let (left, top, right, bottom) = widget.region.bounds();
+                builder.picture_centered(
+                    &crate::level::hud::hero_portrait_path(&sys_name),
+                    [
+                        left + origin_x,
+                        top + origin_y,
+                        right + origin_x,
+                        bottom + origin_y,
+                    ],
+                    clip,
+                );
+            }
+        }
+        // Окна `portrait` (HeroInfoScreen) и `trader` (TradeScreen) объявлены `widget` 110×129 — ВЕРТИКАЛЬНЫЕ, и код оригинала кормит их разговорным портретом `<sys>_talk.tga` (ровно 110×129), как `hero_portrait` инвентаря и окно реплики. Порт не рисовал их вовсе (Static-ветка в `sync_in_game_screens` не срабатывает) — аватарки выходили квадратными. Мониторы отряда НЕ трогать: их файлы 2019 года совпадают с оригиналом байт-в-байт.
+        if name == "HeroInfoScreen" {
+            if let (Some(sys_name), Some(widget)) = (
+                self.world
+                    .selected
+                    .and_then(|index| self.try_body(index))
+                    .map(|placement| placement.sys_name.clone()),
+                screen.widget("portrait"),
+            ) {
+                let (left, top, right, bottom) = widget.region.bounds();
+                builder.picture_centered(
+                    &crate::logic::say::portrait_path(&sys_name),
+                    [
+                        left + origin_x,
+                        top + origin_y,
+                        right + origin_x,
+                        bottom + origin_y,
+                    ],
+                    clip,
+                );
+            }
+        }
+        if name == "TradeScreen" {
+            if let (Some(sys_name), Some(widget)) = (
+                self.trade
+                    .with
+                    .and_then(|index| self.try_body(index))
+                    .map(|placement| placement.sys_name.clone()),
+                screen.widget("trader"),
+            ) {
+                let (left, top, right, bottom) = widget.region.bounds();
+                builder.picture_centered(
+                    &crate::logic::say::portrait_path(&sys_name),
+                    [
+                        left + origin_x,
+                        top + origin_y,
+                        right + origin_x,
+                        bottom + origin_y,
+                    ],
+                    clip,
+                );
+            }
+        }
+    }
+
+    /// Лист журнала внутри `JournalScreen`: баннер базы, картинка новости, карты навигации.
+    fn draw_journal_sheet(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        name: &str,
+        origin: (i32, i32),
+        clip: crate::level::ui::Rect,
+    ) {
+        let (origin_x, origin_y) = origin;
+        // `JournalScreen` показывает один из трёх листов внутри себя. Лист журнала — ребёнок журнала, а не `GameScreen` (`sub_46ECB0` кладёт все четыре через `sub_45CDC0`), поэтому едет вместе с ним, а не центрируется сам.
+        if name == "JournalScreen" {
+            // Страница новостей — четвёртый лист без вкладки.
+            let active_sheet = journal_active_sheet(self.ui.screen_page);
+            if let Some(sheet) = active_sheet.and_then(|sheet| self.ui.in_game_screens.get(sheet)) {
+                builder.screen_at(sheet, origin_x, origin_y, clip);
+                // Баннер карточки database (`sub_472150` грузит `<каталог><sys_name>.tga` и центрирует в `image_place`). Виджет — тип `widget` без картинок, рисуется поверх листа, как портрет окна реплики; абсолютный прямоугольник = регион виджета + начало листа + начало окна (как в `screen_at`).
+                if let (Some(banner), Some(widget)) =
+                    (&self.database.banner, sheet.widget("image_place"))
+                {
+                    let (sheet_x, sheet_y) = sheet.origin();
+                    let (left, top, right, bottom) = widget.region.bounds();
+                    builder.picture_centered(
+                        banner,
+                        [
+                            left + sheet_x + origin_x,
+                            top + sheet_y + origin_y,
+                            right + sheet_x + origin_x,
+                            bottom + sheet_y + origin_y,
+                        ],
+                        clip,
+                    );
+                }
+                // ≙ `sub_472560` (показ новости): картинка текущей новости `pictures/interface/JournalScreen/News/<image>.tga` (строка `0x6F2684`) кладётся КОДОМ в `image_place` (в `NewsSheet.txt` картинок нет): загрузка `sub_460010`, SetPicture слот 76, затем ЦЕНТРИРОВАНИЕ по фактическому размеру (GetSize слот 80 + `sub_4BA8C0`) — это делает `picture_centered`. Пустой `image` — рисовать нечего.
+                if sheet.name == "NewsSheet" {
+                    let news_picture: Option<String> =
+                        crate::logic::pol::runtime::peek(|runtime| {
+                            let items = runtime.news().items();
+                            items
+                                .get(self.journal.news_cursor.min(items.len().saturating_sub(1)))
+                                .filter(|item| !item.image.is_empty())
+                                .map(|item| {
+                                    format!(
+                                        "pictures/interface/JournalScreen/News/{}.tga",
+                                        item.image
+                                    )
+                                })
+                        })
+                        .flatten();
+                    if let (Some(picture), Some(widget)) =
+                        (news_picture, sheet.widget("image_place"))
+                    {
+                        let (sheet_x, sheet_y) = sheet.origin();
+                        let (left, top, right, bottom) = widget.region.bounds();
+                        builder.picture_centered(
+                            &picture,
+                            [
+                                left + sheet_x + origin_x,
+                                top + sheet_y + origin_y,
+                                right + sheet_x + origin_x,
+                                bottom + sheet_y + origin_y,
+                            ],
+                            clip,
+                        );
+                    }
+                }
+                self.draw_navigation_maps(builder, sheet, (origin_x, origin_y), clip);
+            }
+        }
+    }
+
+    /// Локальная карта или карта эпизода на листе навигации.
+    fn draw_navigation_maps(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        sheet: &crate::logic::interface::Screen,
+        origin: (i32, i32),
+        clip: crate::level::ui::Rect,
+    ) {
+        let (origin_x, origin_y) = origin;
+        // Локальная карта вкладки navigation (`sub_472980`, ветка localmap): картинка `Levels/<уровень>.tga` центрируется в `level_map` (`widget` без картинок), точки Flags.txt — маркеры `Flags/<цвет>_n.tga` в координатах картинки [ДАН]. Ветка citymap — карта эпизода `MapEpisode<N>`: фон `map.tga` в `level_map`, ниже метки ИЗВЕСТНЫХ уровней (`sub_4728C0`), текущий подсвечен картинкой `_s` (второе состояние статики). После клика по активной кнопке режима (`usize::MAX`) карта не рисуется.
+        if self.ui.screen_page == 2 && self.navigation.mode == 0 {
+            let map = self.navigation.map.clone();
+            let flags = self.navigation.flags.clone();
+            if let (Some(map), Some(widget)) = (map, sheet.widget("level_map")) {
+                let (sheet_x, sheet_y) = sheet.origin();
+                let (left, top, right, bottom) = widget.region.bounds();
+                let rect = [
+                    left + sheet_x + origin_x,
+                    top + sheet_y + origin_y,
+                    right + sheet_x + origin_x,
+                    bottom + sheet_y + origin_y,
+                ];
+                builder.picture_centered(&map, rect, clip);
+                for flag in &flags {
+                    let center_x = rect[0] + flag.x;
+                    let center_y = rect[1] + flag.y;
+                    builder.picture_centered(
+                        &flag.picture,
+                        [center_x, center_y, center_x, center_y],
+                        clip,
+                    );
+                }
+            }
+        }
+        if self.ui.screen_page == 2 && self.navigation.mode == 1 {
+            let (map_left, map_top) = sheet.origin();
+            if let Some(episode_map) = &self.navigation.episode {
+                // Фон встаёт по СОБСТВЕННОМУ региону таблицы (`background` = 2,117,447,427 — он и есть область карты), а не по `level_map`: у runtime-диалога эпизода своей геометрии нет.
+                let (bl, bt, br, bb) = episode_map.background_region.bounds();
+                let bg_rect = [bl + map_left, bt + map_top, br + map_left, bb + map_top];
+                builder.picture_centered(&episode_map.background, bg_rect, clip);
+                for (level, region, normal, highlighted) in &episode_map.markers {
+                    // Известные уровни — `visited_levels` (наполняет на входе `sub_52C870`); незнакомые не рисуются.
+                    if !self
+                        .navigation
+                        .visited_levels
+                        .iter()
+                        .any(|visited| visited == level)
+                    {
+                        continue;
+                    }
+                    // Текущий уровень — `_s`-картинка (`sub_4728C0`: подсветка текущей метки).
+                    let picture = if *level == self.level.name && !highlighted.is_empty() {
+                        highlighted
+                    } else {
+                        normal
+                    };
+                    if picture.is_empty() {
+                        continue;
+                    }
+                    let (ml, mt, mr, mb) = region.bounds();
+                    builder.picture_centered(
+                        picture,
+                        [ml + map_left, mt + map_top, mr + map_left, mb + map_top],
+                        clip,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Живые предметы поверх подложек инвентаря и торговли.
+    fn draw_slot_layers(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        frame: &OverlayFrame,
+        name: &str,
+        origin: (i32, i32),
+        clip: crate::level::ui::Rect,
+    ) {
+        let (origin_x, origin_y) = origin;
+        // У сетки слотов в `InventoryScreen.txt` своих виджетов нет (фон нарисован УЖЕ с сеткой) — этот слой кладёт живые предметы поверх подложки.
+        if name == "InventoryScreen" {
+            if let Some(layout) = &frame.inventory_layout {
+                draw_inventory_slots(
+                    builder,
+                    layout,
+                    &frame.inventory_variants,
+                    self.inventory.held.as_ref(),
+                    frame.cursor_point,
+                    (origin_x, origin_y),
+                    clip,
+                );
+            }
+        }
+        // Та же причина: подложка `trade.tga` нарисована со счётчиком и сетками карманов; [`draw_inventory_slots`] не специфична для инвентаря (берёт [`crate::logic::slot_view::SlotLayout`]), ею рисуется и объединённая раскладка этого экрана.
+        if name == "TradeScreen" {
+            // КАРТИНКА текущего товара. Виджета под неё в `TradeScreen.txt` нет и быть не может: `TradeScreen::ctor` (`sub_488BD0`) создаёт её КОДОМ — `new(0x68)` → `sub_488AD0` с именем `"commodity_item"`, указатель в `TradeScreen+0x5C`. Прямоугольник — РЕГИОН текстового виджета `commodity` (`0x489A2C` ищет его по имени, строка `0x6891D8`); картинка кладётся натуральным размером и ЦЕНТРИРУЕТСЯ: `x0 = l + (r - w - l) / 2`, `y0 = t + (b - h - t) / 2` (`sub_48A130`). Зелёное имя печатается в том же боксе с `right|bottom` — ПОВЕРХ картинки в правом нижнем углу, оттого у короткого имени такой большой регион.
+            // ⚠️ Hex-Rays здесь соврал: потерял `this` в `ecx` у `sub_48A130` и показал пять аргументов у шестипараметрической функции (`0x489A79: mov ecx,[edi+0x5c]`).
+            if let Some((icon, region)) = &frame.trade_commodity_icon {
+                builder.picture_centered(icon, *region, clip);
+            }
+            if let Some(layout) = &frame.trade_layout {
+                draw_inventory_slots(
+                    builder,
+                    layout,
+                    &frame.trade_variants,
+                    self.inventory.held.as_ref(),
+                    frame.cursor_point,
+                    (origin_x, origin_y),
+                    clip,
+                );
+            }
+        }
+    }
+
+    /// Слои поверх экрана: катсцена, меню, вопросы, окно описания флага.
+    fn draw_modals(
+        &self,
+        builder: &mut crate::level::ui::UiBuilder<'_>,
+        clip: crate::level::ui::Rect,
+    ) {
         // ≙ `sub_465E40`: `ScriptSceneScreen` добавлен в `GameScreen` на слой 5, поверх всего в списке детей. Его две полосы `Curtain` — единственное, что катсцена кладёт на кадр; мир под ними рисуется (вход вызывает `sub_522560(1)`, а не гасит его, в отличие от занавеса скрытого движения выше).
-        self.ui.scene_mode.draw(&mut builder, clip);
+        self.ui.scene_mode.draw(builder, clip);
         // Внутриигровое меню поверх HUD и любого открытого экрана: это PENDING-форма, рисуется поверх того, что оставила игровая форма, мир остаётся виден вокруг рамки 471×420 (`OptionsScreen` не переопределяет слотов рендера, в отличие от `HiddenMovementScreen`, который чистит в чёрное). Его подтверждение — ещё выше.
         if let Some(options) = self.shell.options.as_ref() {
-            options.render_ui(&mut builder, clip);
+            options.render_ui(builder, clip);
         }
         if let Some(menu) = self.questions.menu.as_ref() {
-            menu.question.render_ui(&mut builder, clip);
+            menu.question.render_ui(builder, clip);
         }
         // Вопрос удаления дневника — над журналом (меню закрыто).
         if let Some((question, _)) = self.journal.question.as_ref() {
-            question.render_ui(&mut builder, clip);
+            question.render_ui(builder, clip);
         }
         // Модальное описание флага: `sub_45DCF0` ставит его НАД журналом (`journal + (238, 124)`); картинка места центрируется в `image_place` (`sub_45EE50` ≙ [`UiBuilder::picture_centered`]).
         if let Some(window) = self.navigation.flag_desc.as_ref() {
@@ -456,29 +568,20 @@ impl GameScene {
         }
         // «Выйти на уровень?» — тот же слой, что вопрос меню; вместе они висеть не могут (меню съедает конец хода), порядок между ними значения не имеет.
         if let Some(pending) = self.questions.exit.as_ref() {
-            pending.question.render_ui(&mut builder, clip);
+            pending.question.render_ui(builder, clip);
         }
         // «Взять %s в команду?» — тот же слой. С «выйти на уровень?» вместе не висит: вопрос вербовки задаётся из акта, а акт не крутится, пока идёт конец хода.
         if let Some(pending) = self.questions.recruit.as_ref() {
-            pending.question.render_ui(&mut builder, clip);
+            pending.question.render_ui(builder, clip);
         }
         // «Вы желаете отдать предметы?» — тот же слой, рисуется ПОСЛЕДНИМ из вопросов: он может сосуществовать с открытым окном реплики или прилавком (вопрос поднимает кадровая выдача [`Self::pump_bring_deliveries`], пока `SayAct` держит очередь), и игроку нужно мочь ответить. У оригинала форма видима так же: `sub_550A90(qqs_want_give_item)` внутри `sub_629330`.
         if let Some(pending) = self.questions.bring.as_ref() {
-            pending.question.render_ui(&mut builder, clip);
+            pending.question.render_ui(builder, clip);
         }
         // «Уволить %s?» — тот же слой вопросов.
         if let Some(pending) = self.questions.dismiss.as_ref() {
-            pending.question.render_ui(&mut builder, clip);
+            pending.question.render_ui(builder, clip);
         }
-        // САМЫМ ПОСЛЕДНИМ квадом кадра: курсор у оригинала рисует не экран и не HUD, а `MenuMgr::ic_MouseCursor` поверх всего нарисованного (`sub_47AB80`).
-        draw_cursor(
-            &mut builder,
-            cursor_quad.as_ref(),
-            &cursor_hints,
-            &cursor_font,
-            clip,
-        );
-        builder.finish()
     }
 
     /// Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —
