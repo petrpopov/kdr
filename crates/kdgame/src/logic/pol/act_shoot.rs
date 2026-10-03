@@ -12,7 +12,8 @@
 use super::act::ActCtx;
 use super::ast::{ActVerbKind, Arg};
 
-/// Где акт: `start` (`630F10`) создаёт выстрел, `update` (`631170`) ждёт его конца и затем применяет kill-режим.
+/// Где акт: `start` (`630F10`) создаёт выстрел, `update` (`631170`) ждёт его конца и затем
+/// применяет kill-режим.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShootDieState {
     /// Стрельба идёт (или ещё не создана).
@@ -52,7 +53,8 @@ pub fn start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> ShootDieS
     let fired = ctx.world().script_shoot(&shooter, &target);
     if !fired {
         // Активность не создана: акт завершается молча (как `MovePersonAct` при «activity == 0 → done = 1»).
-        // Ветка оригинала для kill-режима при нулевой активности не дочитана — смерть через неё не выдумываем.
+        // Ветка оригинала для kill-режима при нулевой активности не дочитана — смерть через неё не
+        // выдумываем.
         return ShootDieState::PendingKill;
     }
     ShootDieState::AwaitingShot

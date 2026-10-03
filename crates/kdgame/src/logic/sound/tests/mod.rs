@@ -8,7 +8,8 @@ fn variant_path_is_the_originals_verbatim() {
     assert_eq!(variant_path("weapons/Amc4_s"), "sounds/weapons/amc4_s.wav");
     // ...и суффикс добавляется, только когда `rfind(".wav")` промахнулся.
     assert_eq!(variant_path("a.wav"), "sounds/a.wav");
-    // `rfind` ищет по ВСЕЙ строке, поэтому `.wav` в середине тоже убирает суффикс (чтение «должно кончаться на .wav» дало бы `sounds/a.wav/b.wav`).
+    // `rfind` ищет по ВСЕЙ строке, поэтому `.wav` в середине тоже убирает суффикс (чтение «должно
+    // кончаться на .wav» дало бы `sounds/a.wav/b.wav`).
     assert_eq!(variant_path("a.wav/b"), "sounds/a.wav/b");
     assert_ne!(variant_path("a.wav/b"), "sounds/a.wav/b.wav");
     // Понижение регистра идёт ДО теста: заглавное расширение узнаётся.
@@ -20,7 +21,8 @@ fn variant_path_is_the_originals_verbatim() {
 
 #[test]
 fn the_object_and_unit_builders_are_not_the_variant_builder() {
-    // `sub_410060` не понижает регистр и не проверяет расширение; слоты `sounds=` из данных пишут ОБРАТНЫЙ слеш, который движок пропускает без изменений.
+    // `sub_410060` не понижает регистр и не проверяет расширение; слоты `sounds=` из данных пишут
+    // ОБРАТНЫЙ слеш, который движок пропускает без изменений.
     assert_eq!(
         plain_variant_path("doors\\wood_door_03"),
         "sounds/doors\\wood_door_03.wav"
@@ -57,7 +59,8 @@ fn object_state_transitions_choose_the_slots_the_original_chooses() {
     assert_eq!(object_motion_slot(0.25), 1);
     assert_eq!(object_settled_slot(0.0), 4);
     assert_eq!(object_settled_slot(1.0), 3);
-    // `sounds=` двери в данных — `none;<door>;<door>;none;none`: два именованных слота — ровно слоты ДВИЖЕНИЯ, два конечных молчат.
+    // `sounds=` двери в данных — `none;<door>;<door>;none;none`: два именованных слота — ровно
+    // слоты ДВИЖЕНИЯ, два конечных молчат.
     let slots = [
         "none",
         "doors\\wood_door_03",
@@ -71,7 +74,8 @@ fn object_state_transitions_choose_the_slots_the_original_chooses() {
     assert_eq!(slots[object_settled_slot(0.0)], "none");
 }
 
-/// UI-cue эмитируется и ЖУРНАЛИРУЕТСЯ независимо от аудио-устройства; проверяется журнал, а не `bool` (звуковую систему может поднять другой тест).
+/// UI-cue эмитируется и ЖУРНАЛИРУЕТСЯ независимо от аудио-устройства; проверяется журнал, а не
+/// `bool` (звуковую систему может поднять другой тест).
 #[test]
 fn ui_oneshot_records_the_cue_even_without_audio() {
     let mut bridge = SoundBridge::default();
@@ -104,7 +108,8 @@ fn parse_cue_reads_a_shipped_death_cell() {
 
 #[test]
 fn parse_cue_keeps_the_duplicate_the_shipped_file_has() {
-    // У `player` строка `lucky strike` дважды перечисляет `hacker/ls_01`; дедупликация вдвое срезала бы шанс клипа против оригинала.
+    // У `player` строка `lucky strike` дважды перечисляет `hacker/ls_01`; дедупликация вдвое
+    // срезала бы шанс клипа против оригинала.
     let cue = parse_cue(
         "hacker/ls_01, hacker/ls_01, hacker/ls_02, hacker/ls_03=100%",
         "",
@@ -120,7 +125,8 @@ fn parse_cue_honours_the_sub_key_and_refuses_a_cell_without_one() {
     let two_d = parse_cue(cell, "2d:").unwrap();
     assert_eq!(two_d.names, ["hacker/rs_01", "hacker/rs_02"]);
     assert_eq!(two_d.percent, 600);
-    // С пустым ключом разбор идёт с 0 и маркер входит в первый токен — так делает `sub_448240`, а не баг порта.
+    // С пустым ключом разбор идёт с 0 и маркер входит в первый токен — так делает `sub_448240`, а
+    // не баг порта.
     let from_start = parse_cue(cell, "").unwrap();
     assert_eq!(from_start.names[0], "2d:hacker/rs_01");
     // Ключ, которого нет, не даёт ничего.
@@ -139,7 +145,9 @@ fn parse_cue_stops_the_percentage_at_either_terminator() {
     assert_eq!(parse_cue("a=%", "").unwrap().percent, 0);
 }
 
-/// Таблица `event_voice` — ровно `switch` `sub_583800` и ровно те строки/подключи/флаг «плоская», что прочитаны из образа (таблица `0x683E68`, шаг `0x48`); ошибка перепутала бы реплики, поэтому приколота построчно.
+/// Таблица `event_voice` — ровно `switch` `sub_583800` и ровно те строки/подключи/флаг «плоская»,
+/// что прочитаны из образа (таблица `0x683E68`, шаг `0x48`); ошибка перепутала бы реплики, поэтому
+/// приколота построчно.
 #[test]
 fn event_voice_matches_the_switch_and_the_pe_table() {
     // (код, строка, подключ, плоская) — аргументы sub_547660 → sub_546540 → банк.
@@ -172,7 +180,8 @@ fn event_voice_matches_the_switch_and_the_pe_table() {
     assert_eq!(event_voice(0), None);
 }
 
-/// Приоритеты колонки `Priority` из данных — те, с которыми `sub_444510` сравнивает заявки; берутся из данных, а не зашиваются.
+/// Приоритеты колонки `Priority` из данных — те, с которыми `sub_444510` сравнивает заявки; берутся
+/// из данных, а не зашиваются.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_priority_column_feeds_the_arbitration() {
@@ -196,9 +205,11 @@ fn the_shipped_priority_column_feeds_the_arbitration() {
     assert_eq!(schemes.priority(EVENT_NO_LINE_OF_FIRE), 5);
     // Строки, которой в колонке нет, — ноль, как atoi пустой клетки.
     assert_eq!(schemes.priority("no such row"), 0);
-    // Каждая строка ЗАГЛУШКИ существует и в таблице данных — заглушка не выдумана (проверка идёт по колонке Priority: у части схем клетка строки пуста).
+    // Каждая строка ЗАГЛУШКИ существует и в таблице данных — заглушка не выдумана (проверка идёт по
+    // колонке Priority: у части схем клетка строки пуста).
     for (row, subkey, _flat, _bank, _sender) in UNWIRED_VOICE_LINES {
-        // «walk/run termoscanner» — сводная метка заглушки: в таблице это две строки `walk` и `run` (termoscanner-запись живёт в коде `sub_447440`, а не в файле).
+        // «walk/run termoscanner» — сводная метка заглушки: в таблице это две строки `walk` и `run`
+        // (termoscanner-запись живёт в коде `sub_447440`, а не в файле).
         let table_rows: &[&str] = if row.starts_with("walk/run") {
             &["walk", "run"]
         } else {
@@ -214,7 +225,9 @@ fn the_shipped_priority_column_feeds_the_arbitration() {
     }
 }
 
-/// Четыре ветки `sub_5805B0` и их биты. Калибры берутся ИЗ ТАБЛИЦЫ ДАННЫХ той же строкой, что разбор колонки: разойдись `1.8` в файле и константа `0x694AF4` в образе хоть на бит — `ucomiss` не совпал бы и оригинал молчал бы тоже.
+/// Четыре ветки `sub_5805B0` и их биты.
+/// Калибры берутся ИЗ ТАБЛИЦЫ ДАННЫХ той же строкой, что разбор колонки: разойдись `1.8` в файле и
+/// константа `0x694AF4` в образе хоть на бит — `ucomiss` не совпал бы и оригинал молчал бы тоже.
 #[test]
 fn the_caliber_fork_names_four_rows_and_four_bits() {
     let shotgun = weapon_voice("1.8".parse().unwrap()).expect("1.8");
@@ -239,7 +252,8 @@ fn the_caliber_fork_names_four_rows_and_four_bits() {
     }
 }
 
-/// Строки есть в таблице данных, и у Джоба не пустые — замер владельца («Джоб один раз говорит фразу, когда даёшь ему дробовик»).
+/// Строки есть в таблице данных, и у Джоба не пустые — замер владельца («Джоб один раз говорит
+/// фразу, когда даёшь ему дробовик»).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_table_has_the_four_got_weapon_rows() {
@@ -282,11 +296,13 @@ fn schemes_are_keyed_by_column_then_row() {
     assert_eq!(schemes.cell("death", "guard"), None);
     assert_eq!(schemes.cue("nobody", "death"), None);
     assert_eq!(schemes.cue("guard", "no such event"), None);
-    // `Priority` — столбец 1 и читается как обычная схема, как `sub_448F40`: оба цикла начинаются с 1 и не пропускают его.
+    // `Priority` — столбец 1 и читается как обычная схема, как `sub_448F40`: оба цикла начинаются с
+    // 1 и не пропускают его.
     assert_eq!(schemes.cell("priority", "death"), Some("100"));
 }
 
-/// Сама таблица данных: 112 столбцов схем, и cue `death` у `guard` называет три файла, существующих на диске; не зависит от фикстур выше.
+/// Сама таблица данных: 112 столбцов схем, и cue `death` у `guard` называет три файла, существующих
+/// на диске; не зависит от фикстур выше.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_sounds_table_parses() {
@@ -298,7 +314,8 @@ fn the_shipped_sounds_table_parses() {
         None => return,
     };
     let text: String = bytes.iter().map(|&b| b as char).collect(); // CP1251 -> latin1 is
-                                                                   // Достаточно: имена столбцов и строк — ASCII.
+                                                                   // Достаточно: имена столбцов и строк —
+                                                                   // ASCII.
     let schemes = SoundSchemes::parse(&text);
     assert_eq!(schemes.len(), 112, "scheme columns in the shipped table");
     let death = schemes.cue("guard", EVENT_DEATH).expect("guard/death");
@@ -320,7 +337,10 @@ fn the_shipped_sounds_table_parses() {
     assert_ne!(player.names, death.names);
 }
 
-/// Озвучка реплики несёт множитель `rec+36` = `2.0f` (`sub_45EBF0` → `sub_48CAC0` → `Sample+0x14` → `IEmitter::vt+28` в `sub_48CE90`). Блок рига несёт `volume 0.3`, чтобы множитель НЕ упирался в потолок 0 dB кривой (`ds_volume_curve`):
+/// Озвучка реплики несёт множитель `rec+36` = `2.0f` (`sub_45EBF0` → `sub_48CAC0` → `Sample+0x14` →
+/// `IEmitter::vt+28` в `sub_48CE90`).
+/// Блок рига несёт `volume 0.3`, чтобы множитель НЕ упирался в потолок 0 dB кривой
+/// (`ds_volume_curve`):
 /// контроль играет 0.3, реплика 0.6, отношение на лог-шкале = √2.
 #[test]
 fn speech_plays_at_its_doubled_volume() {
@@ -349,7 +369,8 @@ fn speech_plays_at_its_doubled_volume() {
         std::sync::Arc::new(muffle::DirSource::new(&dir)),
     )
     .expect("audio engine starts");
-    // `volume 0.3` в блоке — чтобы множитель НЕ упирался в потолок 0 dB (`ds_volume_curve` честно режет всё ≥ 1.0 в 1.0, как DSBVOLUME).
+    // `volume 0.3` в блоке — чтобы множитель НЕ упирался в потолок 0 dB (`ds_volume_curve` честно
+    // режет всё ≥ 1.0 в 1.0, как DSBVOLUME).
     muffle::Sound::with(|s| {
         s.load_script("effect COMMON { volume 0.3; file \"sounds/tone.wav\"; }")
             .unwrap()
@@ -383,7 +404,8 @@ fn speech_plays_at_its_doubled_volume() {
     muffle::Sound::shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 
-    // Кривая — лог-шкала С ШАГОМ trunc (`ds_volume_curve`: 10^(trunc(1000·ln v)/2000)), поэтому точное отношение кусочно: ctrl 0.3 → 0.250, 0.6 → 0.556, отношение 2.22.
+    // Кривая — лог-шкала С ШАГОМ trunc (`ds_volume_curve`: 10^(trunc(1000·ln v)/2000)), поэтому
+    // точное отношение кусочно: ctrl 0.3 → 0.250, 0.6 → 0.556, отношение 2.22.
     assert!(
         speech > plain * 1.8 && speech < plain * 2.6,
         "множитель 2.0 доезжает до голоса: ctrl 0.3→0.6 на кривой даёт ~2.22, \
@@ -391,7 +413,8 @@ fn speech_plays_at_its_doubled_volume() {
     );
 }
 
-/// `apply_registry_volumes` (≙ хвост `sub_402650`) гонит громкости реестра в группы muffle до всякого ползунка: `musicvol 0` — тема молчит, `100` — полная (группа 1, `vol*0.01`).
+/// `apply_registry_volumes` (≙ хвост `sub_402650`) гонит громкости реестра в группы muffle до
+/// всякого ползунка: `musicvol 0` — тема молчит, `100` — полная (группа 1, `vol*0.01`).
 #[test]
 fn the_registry_volumes_land_in_the_mixer_at_level_start() {
     let _lock = crate::test_support::audio_singleton();
@@ -473,13 +496,18 @@ fn the_registry_volumes_land_in_the_mixer_at_level_start() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Вся цепочка одним тестом: `muffle::Sound` — синглтон процесса, и первая половина утверждает, что он НЕ поднят.
-/// Фаза 1: без аудио-движка (CI, безголовый захват, машина без вывода) каждая точка входа отвечает `false`, ничего не паркует и не паникует.
-/// Фаза 2: с движком на capture-бэкенде, загруженными группами `.seng` и `.wav` на диске звук выстрела у слушателя даёт слышимые сэмплы. Единственный тест порта, доказывающий, что игровое событие доходит до микшера; остальные доказывают строку.
+/// Вся цепочка одним тестом: `muffle::Sound` — синглтон процесса, и первая половина утверждает, что
+/// он НЕ поднят.
+/// Фаза 1: без аудио-движка (CI, безголовый захват, машина без вывода) каждая точка входа отвечает
+/// `false`, ничего не паркует и не паникует.
+/// Фаза 2: с движком на capture-бэкенде, загруженными группами `.seng` и `.wav` на диске звук
+/// выстрела у слушателя даёт слышимые сэмплы. Единственный тест порта, доказывающий, что игровое
+/// событие доходит до микшера; остальные доказывают строку.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
-    // Несколько тестов крейта поднимают аудио-синглтон — весь тест под общим замком (`crate::test_support::audio_singleton`).
+    // Несколько тестов крейта поднимают аудио-синглтон — весь тест под общим замком
+    // (`crate::test_support::audio_singleton`).
     let _lock = crate::test_support::audio_singleton();
     let mut bridge = SoundBridge::default();
     assert!(
@@ -488,7 +516,8 @@ fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
     );
     assert!(!bridge.emit_at(GROUP_ONETIME, "sounds/weapons/amc4_s.wav", [1.0, 2.0, 3.0]));
     assert!(!bridge.speak(GROUP_LOGIC_2D, "sounds/interface/pickup.wav"));
-    // Дескриптор заводится ДАЖЕ без звуковой системы: `sub_48CAC0` строит `Reference` безусловно, голос в `+8` появляется только в `sub_48CE90` под проверкой `ISound::instance()`.
+    // Дескриптор заводится ДАЖЕ без звуковой системы: `sub_48CAC0` строит `Reference` безусловно,
+    // голос в `+8` появляется только в `sub_48CE90` под проверкой `ISound::instance()`.
     assert_eq!(
         bridge.speech_held(),
         Some("sounds/interface/pickup.wav"),
@@ -502,7 +531,8 @@ fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
 
     let base = crate::test_support::paths::game_dir();
     let assets = crate::shell::Assets::new(base);
-    // В паках каталоги пишутся `Sounds/...`, вариант — `sounds/...`; `Assets::file_source` как раз сворачивает регистр. Пропуск, а не падение, если корпус вообще не смонтирован.
+    // В паках каталоги пишутся `Sounds/...`, вариант — `sounds/...`; `Assets::file_source` как раз
+    // сворачивает регистр. Пропуск, а не падение, если корпус вообще не смонтирован.
     if assets.read_bytes("sounds/weapons/Amc4_s.wav").is_none() {
         eprintln!("SKIPPED phase 2: no shipped corpus in the VFS");
         return;
@@ -529,7 +559,8 @@ fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
         "effects.seng defines amb_onetime, onetime and looping"
     );
 
-    // Слушатель на самом источнике: `effect onetime` — `distance 20.0 100.0`, звук в 200 единицах затух бы в тишину и тест ничего не доказал.
+    // Слушатель на самом источнике: `effect onetime` — `distance 20.0 100.0`, звук в 200 единицах
+    // затух бы в тишину и тест ничего не доказал.
     muffle::Sound::with(|s| s.set_listener(muffle::Listener::default()));
     let variant = variant_path("weapons/Amc4_s");
     assert!(
@@ -547,7 +578,8 @@ fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
         "the shot is audible in the mixer's output"
     );
 
-    // Группа, которой нет ни в одном скрипте, не разрешается, а существующая группа с непоставленным файлом ничего не декодирует — обе no-op, а не паника или молчаливый успех.
+    // Группа, которой нет ни в одном скрипте, не разрешается, а существующая группа с
+    // непоставленным файлом ничего не декодирует — обе no-op, а не паника или молчаливый успех.
     assert!(!bridge.emit_at("no_such_group", &variant, [0.0, 0.0, 0.0]));
     assert!(!bridge.emit_at(GROUP_ONETIME, "sounds/none.wav", [0.0, 0.0, 0.0]));
     assert_eq!(bridge.parked(), 1);
@@ -555,7 +587,8 @@ fn a_shot_sound_travels_from_the_shipped_data_to_the_mixer() {
     muffle::Sound::shutdown();
 }
 
-/// `sub_448930`/`sub_448890` выбирают банк парой флагов (2D, CYCLED) — все четыре угла таблицы, по именам `character.seng` из данных (`repeat` только у cycled-пар).
+/// `sub_448930`/`sub_448890` выбирают банк парой флагов (2D, CYCLED) — все четыре угла таблицы, по
+/// именам `character.seng` из данных (`repeat` только у cycled-пар).
 #[test]
 fn character_bank_flags_pick_the_four_shipped_banks() {
     assert_eq!(character_bank(false, false), GROUP_CHARACTER);
@@ -576,7 +609,8 @@ fn character_bank_flags_pick_the_four_shipped_banks() {
     }
 }
 
-/// Жребий `sub_44A570`: из пула в ДВА имени за несколько тиков звучат ОБА, одно имя не звучит дважды подряд (переброс `while (i != last)` при размере 2 вырождается в строгое чередование).
+/// Жребий `sub_44A570`: из пула в ДВА имени за несколько тиков звучат ОБА, одно имя не звучит
+/// дважды подряд (переброс `while (i != last)` при размере 2 вырождается в строгое чередование).
 #[test]
 fn cycled_chatter_covers_the_whole_pool_and_never_repeats() {
     let mut bridge = SoundBridge::default();
@@ -600,7 +634,8 @@ fn cycled_chatter_covers_the_whole_pool_and_never_repeats() {
     }
 }
 
-/// Детерминизм: один сеяный генератор — одинаковая последовательность (у оригинала общий `rand()`, порт держит СВОЙ LCG на пул, как частицы на систему).
+/// Детерминизм: один сеяный генератор — одинаковая последовательность (у оригинала общий `rand()`,
+/// порт держит СВОЙ LCG на пул, как частицы на систему).
 #[test]
 fn cycled_chatter_is_seed_deterministic() {
     let run = |seed: u32| -> Vec<String> {
@@ -615,7 +650,8 @@ fn cycled_chatter_is_seed_deterministic() {
     assert_ne!(run(1234), run(4321));
 }
 
-/// Пул без имён и не заведённый молчат; интервал отодвигает следующий жребий (пул ждёт срока, как `sub_44A570` с дедлайном `*(this+17)`).
+/// Пул без имён и не заведённый молчат; интервал отодвигает следующий жребий (пул ждёт срока, как
+/// `sub_44A570` с дедлайном `*(this+17)`).
 #[test]
 fn cycled_chatter_waits_for_its_deadline() {
     let mut bridge = SoundBridge::default();

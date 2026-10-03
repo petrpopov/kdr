@@ -6,7 +6,8 @@ fn table(text: &str) -> TraderTable {
     TraderTable::parse("traders.txt", &encode_cp1251(text), &Locale2::default()).expect("parse")
 }
 
-/// Миниатюрный `traders.txt` формы данных: заголовок, две мёртвые текстовые строки, две строки моделей, две секции.
+/// Миниатюрный `traders.txt` формы данных: заголовок, две мёртвые текстовые строки, две строки
+/// моделей, две секции.
 fn shipped_shape() -> TraderTable {
     table(concat!(
         "sys_name\tdoshi\ttoru\r\n",
@@ -196,7 +197,8 @@ fn an_inverted_range_yields_the_minimum() {
 
 #[test]
 fn a_two_field_cell_keeps_the_previous_number_as_its_probability() {
-    // Оригинал читает три float в один слот стека, провал извлечения его не трогает, так что "1;1" катается против 1.0 (всегда в наличии), а не против нуля.
+    // Оригинал читает три float в один слот стека, провал извлечения его не трогает, так что "1;1"
+    // катается против 1.0 (всегда в наличии), а не против нуля.
     let mut rng = Lehmer::new(11);
     for _ in 0..200 {
         assert_eq!(stock_count("1;1", &mut rng), 1);
@@ -495,7 +497,8 @@ fn an_empty_radius_scrolls_nowhere() {
     assert_eq!(scroll_hero(&[], None, false), None);
 }
 
-/// Список из одного бойца: листание оставляет его же; ловит мутанта, вернувшего `None` («выделение снято») на одноэлементном списке.
+/// Список из одного бойца: листание оставляет его же; ловит мутанта, вернувшего `None` («выделение
+/// снято») на одноэлементном списке.
 #[test]
 fn a_single_body_in_the_radius_stays_selected_however_hard_you_scroll() {
     assert_eq!(scroll_hero(&[6], Some(6), true), Some(6));

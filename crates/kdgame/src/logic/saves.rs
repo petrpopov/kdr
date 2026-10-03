@@ -1,9 +1,15 @@
-//! Формат сейва порта: шапка, тело, файлы слотов, проверка версии и отладочные швы «сохранить в файл / загрузить кампанию из файла».
+//! Формат сейва порта: шапка, тело, файлы слотов, проверка версии и отладочные швы «сохранить в
+//! файл / загрузить кампанию из файла».
 //! Формат **портовый**: состав и жизненный цикл состояния оригинала (`sub_50EC10`), не байт-совместимость.
 //! * **Кодирование** — bincode+serde: компактный детерминированный бинарник без схемы.
-//! * **Файлы** — `<игра>/saves/save0.kdr`…`save7.kdr`, `quicksave.kdr`: имена слотов наследуют строки оригинала (`save0`…`save7` из `sub_47DEA0`, `os_quicksave` из F5/F9 `sub_465200`), каталог `saves` (`0x477610`) рядом с корнем игры; расширение `.kdr` отделяет порт от оригинала. ОТСТУПЛЕНИЕ: один файл на слот вместо пары `<слот>`+`levels.dat`.
-//! * **Проверка** — magic `KDRSAVE` + `format_version`; чужая версия — [`SaveError::WrongVersion`], ≙ строка `Wrong save version` (`sub_427870`).
-//! * **Порядок полей** [`SaveData`] = порядок кусков `sub_50EC10`; куски, которых ещё нет, идут `Option::None`.
+//! * **Файлы** — `<игра>/saves/save0.kdr`…`save7.kdr`, `quicksave.kdr`: имена слотов наследуют
+//!   строки оригинала (`save0`…`save7` из `sub_47DEA0`, `os_quicksave` из F5/F9 `sub_465200`),
+//!   каталог `saves` (`0x477610`) рядом с корнем игры; расширение `.kdr` отделяет порт от
+//!   оригинала. ОТСТУПЛЕНИЕ: один файл на слот вместо пары `<слот>`+`levels.dat`.
+//! * **Проверка** — magic `KDRSAVE` + `format_version`; чужая версия — [`SaveError::WrongVersion`],
+//!   ≙ строка `Wrong save version` (`sub_427870`).
+//! * **Порядок полей** [`SaveData`] = порядок кусков `sub_50EC10`; куски, которых ещё нет, идут
+//!   `Option::None`.
 //! Интерфейс (панель SaveLoad, F5/F9, `-load`) — вне модуля; здесь только швы уровня логики.
 
 use crate::level::scene::PopulationPlacement;
@@ -21,8 +27,13 @@ use std::path::{Path, PathBuf};
 /// Сигнатура формата `b"KDRSAVE"`; несовпадение — [`SaveError::BadMagic`] (чужой файл).
 pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
 
-/// Версия формата порта. Любое изменение состава [`SaveData`] обязано её поднять: bincode не пропускает неизвестные поля, и старый файл должен читаться ошибкой версии, а не мусором.
-/// Вехи: 3 — контейнеры `EnemyDetector` в куске кампании (`sub_575330`); 4 — [`Kills`] без имени уровня в ключе и с константой поколения, [`DoorMemory`] сжата до множества «уже употреблено»; 5 — кусок `hacked_vehicles` (`GameScreen::HackVehicleMgr`, ≙ `sub_56D630`); 6 — кусок `door_phases` (≙ секция `logic_objects_mgr`, восстановление `sub_524280` → `SetOpen`).
+/// Версия формата порта.
+/// Любое изменение состава [`SaveData`] обязано её поднять: bincode не пропускает неизвестные поля,
+/// и старый файл должен читаться ошибкой версии, а не мусором.
+/// Вехи: 3 — контейнеры `EnemyDetector` в куске кампании (`sub_575330`); 4 — [`Kills`] без имени
+/// уровня в ключе и с константой поколения, [`DoorMemory`] сжата до множества «уже употреблено»; 5
+/// — кусок `hacked_vehicles` (`GameScreen::HackVehicleMgr`, ≙ `sub_56D630`); 6 — кусок
+/// `door_phases` (≙ секция `logic_objects_mgr`, восстановление `sub_524280` → `SetOpen`).
 pub const SAVE_FORMAT_VERSION: u32 = 6;
 
 /// Шапка сейва.
@@ -42,7 +53,9 @@ pub struct SaveHeader {
     pub unix_time: u64,
 }
 
-/// Одна запись о том, что скрипт выставил отношения пары фракций; код — [`crate::logic::alignment::Relation::code`] (нейтральные `0`, враг `1`, друг `2`), как пишет оригинал.
+/// Одна запись о том, что скрипт выставил отношения пары фракций; код —
+/// [`crate::logic::alignment::Relation::code`] (нейтральные `0`, враг `1`, друг `2`), как пишет
+/// оригинал.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveAlignment {
     /// Первая сторона.
@@ -53,7 +66,10 @@ pub struct SaveAlignment {
     pub relation: i32,
 }
 
-/// Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания. Порядок полей = записи куска `sub_54AE70` (слот 1 спавнера): episode, phase, current level, восемь выходов, затем запрещённые уровни; `pending_entry` ≙ `unk_70FD8C`, overrides ≙ состояние менеджера фракций, `enemy_detector` ≙ его контейнеры (`sub_5744A0`).
+/// Кусок `logic_spawner` (23) + `logic_enemy_detector` (11) — кампания.
+/// Порядок полей = записи куска `sub_54AE70` (слот 1 спавнера): episode, phase, current level,
+/// восемь выходов, затем запрещённые уровни; `pending_entry` ≙ `unk_70FD8C`, overrides ≙ состояние
+/// менеджера фракций, `enemy_detector` ≙ его контейнеры (`sub_5744A0`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveCampaign {
     /// `dword_70FD6C`.
@@ -68,13 +84,17 @@ pub struct SaveCampaign {
     pub blocked: Vec<String>,
     /// `unk_70FD8C` — уровень, с которого пришли.
     pub pending_entry: Option<String>,
-    /// Отношения, выставленные скриптом, в порядке выставления: при входе на уровень реплеятся поверх свежеразобранного `alignment.txt`.
+    /// Отношения, выставленные скриптом, в порядке выставления: при входе на уровень реплеятся
+    /// поверх свежеразобранного `alignment.txt`.
     pub alignment_overrides: Vec<SaveAlignment>,
-    /// Контейнеры `EnemyDetector` (`this+68`/`this+80`, писатель `sub_575330`): «убил члена фракции → вся фракция враг», поверх уровней — [`crate::logic::alignment::RuntimeEnemies`].
+    /// Контейнеры `EnemyDetector` (`this+68`/`this+80`, писатель `sub_575330`): «убил члена фракции
+    /// → вся фракция враг», поверх уровней — [`crate::logic::alignment::RuntimeEnemies`].
     pub enemy_detector: SaveEnemyDetector,
 }
 
-/// Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера [`crate::logic::alignment::RuntimeEnemies`] — пары (имя, подкоманда) `this+68` и (подкоманда, имя) `this+80`, каждая в порядке ключей.
+/// Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера
+/// [`crate::logic::alignment::RuntimeEnemies`] — пары (имя, подкоманда) `this+68` и (подкоманда,
+/// имя) `this+80`, каждая в порядке ключей.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveEnemyDetector {
     /// `this+68`: (имя, подкоманда).
@@ -86,13 +106,16 @@ pub struct SaveEnemyDetector {
 /// Кусок `logic_money` (5) — кошелёк, ≙ `sub_52BAD0` (`dword_703F60`, `byte_703F5C`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavePurse {
-    /// Сумма без пересчёта «выключено ≙ [`crate::logic::trade::Purse::DISABLED_AMOUNT`]»: в файл идёт сырое значение, переключатель рядом.
+    /// Сумма без пересчёта «выключено ≙ [`crate::logic::trade::Purse::DISABLED_AMOUNT`]»: в файл
+    /// идёт сырое значение, переключатель рядом.
     pub amount: i32,
     /// Считаются ли деньги вообще.
     pub enabled: bool,
 }
 
-/// Куски `logic_force/thing/entity_handbook` (15–17) — справочник, три архива целиком. ПОРЯДОК УЗЛОВ ВАЖЕН: `nodes[0]` — свежайшая запись (архив кладёт в голову), итераторы оригинала идут от головы.
+/// Куски `logic_force/thing/entity_handbook` (15–17) — справочник, три архива целиком.
+/// ПОРЯДОК УЗЛОВ ВАЖЕН: `nodes[0]` — свежайшая запись (архив кладёт в голову), итераторы оригинала
+/// идут от головы.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveHandbook {
     /// Силы ≙ `0x70F5C4`.
@@ -103,7 +126,8 @@ pub struct SaveHandbook {
     pub entities: Vec<crate::logic::handbook::Node>,
 }
 
-/// Кусок `logic_levels` (7) — реестр посещённых карт. Владелец — сцена (`GameScene::visited_levels` + `navigation_dirty`); здесь тип и место в файле.
+/// Кусок `logic_levels` (7) — реестр посещённых карт.
+/// Владелец — сцена (`GameScene::visited_levels` + `navigation_dirty`); здесь тип и место в файле.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveLevels {
     /// Карта реестра: уровни в порядке первого посещения.
@@ -112,13 +136,17 @@ pub struct SaveLevels {
     pub navigation_dirty: bool,
 }
 
-/// Одно тело куска `logic_entities` — вся живая запись реестра со своим номером слота и словом вида. Нагрузка — [`PopulationPlacement`] целиком (позиции/HP/статы/инвентарь/стойки/`gone`/судьба трупа), плюс носители и прилавок ([`crate::level::scene::Body`]).
-/// ⛔ Рендер и шина НЕ едут: `drawn`/`drawn_parked`/`stance_pools`/`playing`/`bus` пересобираются построением уровня.
+/// Одно тело куска `logic_entities` — вся живая запись реестра со своим номером слота и словом вида.
+/// Нагрузка — [`PopulationPlacement`] целиком (позиции/HP/статы/инвентарь/стойки/`gone`/судьба
+/// трупа), плюс носители и прилавок ([`crate::level::scene::Body`]).
+/// ⛔ Рендер и шина НЕ едут: `drawn`/`drawn_parked`/`stance_pools`/`playing`/`bus` пересобираются
+/// построением уровня.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SaveBody {
     /// Номер слота — он же адрес тела; расстановка номера — задача реестра, а не файла.
     pub number: usize,
-    /// Слово вида (`+8` записи оригинала): раздел/сторона/«на карте»; писатель один (`set_team`), биты — часть мира.
+    /// Слово вида (`+8` записи оригинала): раздел/сторона/«на карте»; писатель один (`set_team`),
+    /// биты — часть мира.
     pub word: u32,
     /// Логическое состояние тела целиком.
     pub placement: PopulationPlacement,
@@ -126,7 +154,8 @@ pub struct SaveBody {
     pub carrier: Option<usize>,
     /// `N2` — сколько бойцов ОТРЯДА ИГРОКА в этом носителе.
     pub player_aboard: u32,
-    /// `N2` — счётчик экипажа `[стратегия+8]`. Стратегия ленивая, как в игре: восстанавливается со счётчиком и пустым водительским местом.
+    /// `N2` — счётчик экипажа `[стратегия+8]`.
+    /// Стратегия ленивая, как в игре: восстанавливается со счётчиком и пустым водительским местом.
     pub crew_count: u32,
     /// Прилавок торговца — экземпляры, а не имена со счётчиком.
     pub stock: Option<Vec<Carried>>,
@@ -134,7 +163,9 @@ pub struct SaveBody {
     pub death_strategy: DeathStrategy,
 }
 
-/// Кусок `rng`. ОТСТУПЛЕНИЕ: оригинал генератор в сейв НЕ пишет, порт пишет оба состояния ([`crate::logic::rng::Lehmer`]) — иначе «сравнить следующий ход через новый процесс» невыполнимо.
+/// Кусок `rng`. ОТСТУПЛЕНИЕ: оригинал генератор в сейв НЕ пишет, порт пишет оба состояния
+/// ([`crate::logic::rng::Lehmer`]) — иначе «сравнить следующий ход через новый процесс»
+/// невыполнимо.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveRng {
     /// `0x702B44` — целочисленный поток.
@@ -143,8 +174,11 @@ pub struct SaveRng {
     pub real_state: u32,
 }
 
-/// Один боец отряда в сейве, ≙ часть куска `logic_players` (14): состав/позы/номера отряда — [`crate::logic::squad::SquadMember`]; без них лоад терял бы завербованных («номер сущности завербованного переживает сейв/лоад»).
-/// `items` — ключи колонок расстановки (`hands`/`backpack`/…): в живом типе `&'static str`, в файле `String`, при восстановлении сводится по [`crate::logic::spawn::SPAWN_COLUMNS`].
+/// Один боец отряда в сейве, ≙ часть куска `logic_players` (14): состав/позы/номера отряда —
+/// [`crate::logic::squad::SquadMember`]; без них лоад терял бы завербованных («номер сущности
+/// завербованного переживает сейв/лоад»).
+/// `items` — ключи колонок расстановки (`hands`/`backpack`/…): в живом типе `&'static str`, в файле
+/// `String`, при восстановлении сводится по [`crate::logic::spawn::SPAWN_COLUMNS`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveSquadMember {
     /// `sys_name` в `people.txt`.
@@ -168,7 +202,8 @@ pub struct SaveSquad {
     pub members: Vec<SaveSquadMember>,
 }
 
-/// Одна поза камеры, ≙ [`crate::level::camera::CameraPose`] с расплющенным `Vec3` (glam без serde-фичи, поза — три числа).
+/// Одна поза камеры, ≙ [`crate::level::camera::CameraPose`] с расплющенным `Vec3` (glam без
+/// serde-фичи, поза — три числа).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SaveCameraPose {
     /// Глаз камеры в мире.
@@ -179,7 +214,9 @@ pub struct SaveCameraPose {
     pub pitch_radians: f32,
 }
 
-/// Кусок `logic_camera_pool` (8): поза камеры и возвратная поза вида «из глаз» (`GameScene::person_camera_return`). Полёт/фокус — переходное состояние кадра, не едет.
+/// Кусок `logic_camera_pool` (8): поза камеры и возвратная поза вида «из глаз»
+/// (`GameScene::person_camera_return`).
+/// Полёт/фокус — переходное состояние кадра, не едет.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SaveCamera {
     /// Текущая поза.
@@ -188,7 +225,8 @@ pub struct SaveCamera {
     pub person_return: Option<SaveCameraPose>,
 }
 
-/// Кусок `logic_depot` (13): активное окно-хранилище (`StoreBoxGround2`). Открытость окна — состояние кадра, при восстановлении `open → false`.
+/// Кусок `logic_depot` (13): активное окно-хранилище (`StoreBoxGround2`).
+/// Открытость окна — состояние кадра, при восстановлении `open → false`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveDepot {
     /// Имя контейнера — ключ полки.
@@ -204,7 +242,8 @@ pub struct SaveData {
     pub header: SaveHeader,
     /// `logic_spawner` (23) + `logic_enemy_detector` (11): кампания.
     pub campaign: Option<SaveCampaign>,
-    /// `logic_news` (4) + `logic_diary` (6) + носитель «PoL::Persistent»: живое состояние скриптовой кампании.
+    /// `logic_news` (4) + `logic_diary` (6) + носитель «PoL::Persistent»: живое состояние
+    /// скриптовой кампании.
     pub pol: Option<SavePol>,
     /// `logic_money` (5): кошелёк.
     pub purse: Option<SavePurse>,
@@ -214,31 +253,44 @@ pub struct SaveData {
     pub levels_visited: Option<SaveLevels>,
     /// `logic_entities` (1): все живые записи реестра тел, по возрастанию номера.
     pub entities: Option<Vec<SaveBody>>,
-    /// `logic_bureau` (3) + `level_*_dead_list` (18–21): счётчики убитых и поимённые вето. В файле живой [`Kills`] — он уже плоский.
+    /// `logic_bureau` (3) + `level_*_dead_list` (18–21): счётчики убитых и поимённые вето.
+    /// В файле живой [`Kills`] — он уже плоский.
     pub kills: Option<Kills>,
-    /// `logic_objects_mgr` (10): память дверей/употреблённого всех карт (≙ `levels.dat`; ОТСТУПЛЕНИЕ — один файл). В файле живой [`DoorMemory`].
+    /// `logic_objects_mgr` (10): память дверей/употреблённого всех карт (≙ `levels.dat`;
+    /// ОТСТУПЛЕНИЕ — один файл).
+    /// В файле живой [`DoorMemory`].
     pub doors: Option<DoorMemory>,
     /// `logic_camera_pool` (8): камера.
     pub camera: Option<SaveCamera>,
     /// `logic_depot` (13): активное окно-хранилище.
     pub depot: Option<SaveDepot>,
-    /// `logic_players` (14), кольцо: чья очередь ([`crate::logic::turn_ring::NO_TURN`] включительно); отряд того же куска — [`SaveData::squad`].
+    /// `logic_players` (14), кольцо: чья очередь ([`crate::logic::turn_ring::NO_TURN`]
+    /// включительно); отряд того же куска — [`SaveData::squad`].
     pub turn_current: Option<usize>,
     /// `logic_players` (14), отряд: состав/позы/номера тел (нужны для вербовки).
     pub squad: Option<SaveSquad>,
     /// `rng`: оба состояния [`crate::logic::rng::Lehmer`] (ОТСТУПЛЕНИЕ, оригинал не пишет).
     pub rng: Option<SaveRng>,
-    /// Разбросанное по полу (дроп с трупа/рук): у оригинала это сущности куска `logic_entities`, у порта [`WorldDrops`]; едет с дырками, чтобы индексы дропов не поехали.
+    /// Разбросанное по полу (дроп с трупа/рук): у оригинала это сущности куска `logic_entities`, у
+    /// порта [`WorldDrops`]; едет с дырками, чтобы индексы дропов не поехали.
     pub ground: Option<WorldDrops<Carried>>,
-    /// ≙ сериализация `sub_56D630`: список взломанных роботов `GameScreen::HackVehicleMgr` — номера сущностей в порядке взлома. Это СОСТОЯНИЕ, не производная: оригинал при записи пишет eid каждого узла (+ терминатор), при чтении чистит список и восстанавливает поиском сущности по eid. У порта eid = номер слота реестра (`SaveBody::number`). `None` — файл версии ≤ 4.
+    /// ≙ сериализация `sub_56D630`: список взломанных роботов `GameScreen::HackVehicleMgr` — номера
+    /// сущностей в порядке взлома.
+    /// Это СОСТОЯНИЕ, не производная: оригинал при записи пишет eid каждого узла (+ терминатор),
+    /// при чтении чистит список и восстанавливает поиском сущности по eid. У порта eid = номер
+    /// слота реестра (`SaveBody::number`). `None` — файл версии ≤ 4.
     #[serde(default)]
     pub hacked_vehicles: Option<Vec<usize>>,
-    /// ≙ секция `logic_objects_mgr` оригинала (серийная пара `sub_57A810`): имена DynObject-наборов + БАЙТ на имя — «фаза > 0.5» ([ПСК `sub_522C10`]); при чтении `sub_524280` находит сущность по имени и ставит фазу (`SetOpen sub_4367F0`). Порт кладёт ОТКРЫТЫЕ наборы сцены (байт 1): закрытые восстанавливает свежая сборка (все двери строятся запертыми). `None` — файл версии ≤ 5.
+    /// ≙ секция `logic_objects_mgr` оригинала (серийная пара `sub_57A810`): имена DynObject-наборов + БАЙТ на имя — «фаза > 0.5» ([ПСК `sub_522C10`]); при чтении `sub_524280` находит сущность
+    /// по имени и ставит фазу (`SetOpen sub_4367F0`). Порт кладёт ОТКРЫТЫЕ наборы сцены (байт 1):
+    /// закрытые восстанавливает свежая сборка (все двери строятся запертыми). `None` — файл версии
+    /// ≤ 5.
     #[serde(default)]
     pub door_phases: Option<Vec<(String, u8)>>,
 }
 
-/// Чем не удалось прочитать сейв. [`SaveError::WrongVersion`] ≙ проверка оригинала `sub_427870` (строка `Wrong save version`).
+/// Чем не удалось прочитать сейв.
+/// [`SaveError::WrongVersion`] ≙ проверка оригинала `sub_427870` (строка `Wrong save version`).
 #[derive(Debug)]
 pub enum SaveError {
     /// Файла нет или не записался.
@@ -270,7 +322,13 @@ impl std::fmt::Display for SaveError {
 
 impl std::error::Error for SaveError {}
 
-/// Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов, `sub_47DEA0` заполняет их файлами `save0`…`save7` (glob `save*.sav` в `Saves`; пустые `save0`/`save1` показываются прочерками `------------------`, пустые `save2`+ — пустым текстом). Быстрый слот `os_quicksave` в списке НЕ живёт: glob его не подбирает. У оригинала быстрого СЛОТА-ФАЙЛА нет вовсе — F5/F9 ротируют регулярную пару `save0`↔`save1` ([`quick_save_target`]/[`quick_load_source`], подпись записи `os_quicksave`); `quicksave.kdr` остаётся читаемым legacy-слотом порта для `-load quicksave`.
+/// Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,
+/// `sub_47DEA0` заполняет их файлами `save0`…`save7` (glob `save*.sav` в `Saves`; пустые
+/// `save0`/`save1` показываются прочерками `------------------`, пустые `save2`+ — пустым текстом).
+/// Быстрый слот `os_quicksave` в списке НЕ живёт: glob его не подбирает. У оригинала быстрого
+/// СЛОТА-ФАЙЛА нет вовсе — F5/F9 ротируют регулярную пару `save0`↔`save1`
+/// ([`quick_save_target`]/[`quick_load_source`], подпись записи `os_quicksave`); `quicksave.kdr`
+/// остаётся читаемым legacy-слотом порта для `-load quicksave`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveSlot {
     /// `save0`.
@@ -294,7 +352,8 @@ pub enum SaveSlot {
 }
 
 impl SaveSlot {
-    /// Имя слота, как пишет оригинал (`sub_47DEA0`: `"save" + номер`): что покажет панель и что принимает `-load`.
+    /// Имя слота, как пишет оригинал (`sub_47DEA0`: `"save" + номер`): что покажет панель и что
+    /// принимает `-load`.
     #[must_use]
     pub fn original_name(self) -> &'static str {
         match self {
@@ -310,7 +369,8 @@ impl SaveSlot {
         }
     }
 
-    /// Имя файла порта: строка оригинала + `.kdr`, кроме быстрого — он `quicksave.kdr` (роль `os_quicksave` — в [`Self::original_name`]).
+    /// Имя файла порта: строка оригинала + `.kdr`, кроме быстрого — он `quicksave.kdr` (роль
+    /// `os_quicksave` — в [`Self::original_name`]).
     #[must_use]
     pub fn file_name(self) -> &'static str {
         match self {
@@ -327,13 +387,16 @@ impl SaveSlot {
     }
 }
 
-/// Путь слота: `<корень игры>/saves/<файл>`; каталог `saves` (`0x477610`) рядом с `Data/`, корень находит `shell::app::base_dir`.
+/// Путь слота: `<корень игры>/saves/<файл>`; каталог `saves` (`0x477610`) рядом с `Data/`, корень
+/// находит `shell::app::base_dir`.
 #[must_use]
 pub fn slot_path(base_dir: &Path, slot: SaveSlot) -> PathBuf {
     base_dir.join("saves").join(slot.file_name())
 }
 
-/// ≙ `sub_465200`/`sub_4649F0` [ПСК]: отметка времени слота для ротации квиксейва. Живой файл — mtime; ОТСУТСТВУЮЩИЙ или нечитаемый — ноль (самый старый): так ведёт себя `sub_4649F0` на провале stat.
+/// ≙ `sub_465200`/`sub_4649F0` [ПСК]: отметка времени слота для ротации квиксейва.
+/// Живой файл — mtime; ОТСУТСТВУЮЩИЙ или нечитаемый — ноль (самый старый): так ведёт себя
+/// `sub_4649F0` на провале stat.
 fn quick_slot_stamp(base_dir: &Path, slot: SaveSlot) -> u64 {
     std::fs::metadata(slot_path(base_dir, slot))
         .and_then(|meta| meta.modified())
@@ -342,7 +405,9 @@ fn quick_slot_stamp(base_dir: &Path, slot: SaveSlot) -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-/// Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <= mtime(save1) ? save0 : save1`; обе пусты — `save0`). Отдельного быстрого файла у оригинала НЕТ: F5 пишет в регулярную пару, подпись — `os_quicksave`.
+/// Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=
+/// mtime(save1) ? save0 : save1`; обе пусты — `save0`).
+/// Отдельного быстрого файла у оригинала НЕТ: F5 пишет в регулярную пару, подпись — `os_quicksave`.
 #[must_use]
 pub fn quick_save_target(base_dir: &Path) -> SaveSlot {
     if quick_slot_stamp(base_dir, SaveSlot::Zero) <= quick_slot_stamp(base_dir, SaveSlot::One) {
@@ -352,7 +417,9 @@ pub fn quick_save_target(base_dir: &Path) -> SaveSlot {
     }
 }
 
-/// Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load» выбирает `save0` только при СТРОГО новом mtime; равные — `save1`). После F5 свежим становится только что записанный слот.
+/// Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»
+/// выбирает `save0` только при СТРОГО новом mtime; равные — `save1`). После F5 свежим становится
+/// только что записанный слот.
 #[must_use]
 pub fn quick_load_source(base_dir: &Path) -> SaveSlot {
     if quick_slot_stamp(base_dir, SaveSlot::Zero) > quick_slot_stamp(base_dir, SaveSlot::One) {
@@ -362,7 +429,8 @@ pub fn quick_load_source(base_dir: &Path) -> SaveSlot {
     }
 }
 
-/// Записать сейв: bincode в файл (детерминированный, без схемы); состав меняется — поднимай [`SAVE_FORMAT_VERSION`].
+/// Записать сейв: bincode в файл (детерминированный, без схемы); состав меняется — поднимай
+/// [`SAVE_FORMAT_VERSION`].
 ///
 /// # Errors
 /// [`SaveError::Format`] — не сериализовалось (на живых типах не бывает), [`SaveError::Io`] — не записалось.
@@ -374,7 +442,9 @@ pub fn save_to_file(path: impl AsRef<Path>, data: &SaveData) -> Result<(), SaveE
 /// Прочитать сейв с проверкой: сначала структура, затем magic, затем версия.
 ///
 /// # Errors
-/// [`SaveError::Io`]/[`SaveError::Format`] — файла нет или это не структура порта; [`SaveError::BadMagic`] — чужой файл; [`SaveError::WrongVersion`] — другая версия (≙ `Wrong save version`): сцена обязана выжить, загрузки не будет.
+/// [`SaveError::Io`]/[`SaveError::Format`] — файла нет или это не структура порта;
+/// [`SaveError::BadMagic`] — чужой файл; [`SaveError::WrongVersion`] — другая версия (≙ `Wrong save
+/// version`): сцена обязана выжить, загрузки не будет.
 pub fn load_from_file(path: impl AsRef<Path>) -> Result<SaveData, SaveError> {
     let bytes = std::fs::read(path).map_err(SaveError::Io)?;
     let data: SaveData = bincode::deserialize(&bytes).map_err(SaveError::Format)?;
@@ -392,7 +462,8 @@ pub fn load_from_file(path: impl AsRef<Path>) -> Result<SaveData, SaveError> {
 /// Почему [`capture`] не снял ничего: кампании в этом потоке нет.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureError {
-    /// [`crate::logic::campaign::peek`] и [`crate::logic::pol::runtime::peek`] оба ответили `None` — сохранять нечего.
+    /// [`crate::logic::campaign::peek`] и [`crate::logic::pol::runtime::peek`] оба ответили `None`
+    /// — сохранять нечего.
     NoCampaign,
 }
 
@@ -405,7 +476,9 @@ impl std::fmt::Display for CaptureError {
 
 impl std::error::Error for CaptureError {}
 
-/// Отладочный шов: снять ЖИВУЮ кампанию (синглтоны `logic::campaign` + `logic::pol::runtime`) в [`SaveData`]. Куски со сцены (тела, кошелёк, справочник, реестр карт, двери, камера, прилавок, кольцо, генератор, пол) снимает [`crate::level::scene::GameScene::snapshot`] — их владельцы там.
+/// Отладочный шов: снять ЖИВУЮ кампанию (синглтоны `logic::campaign` + `logic::pol::runtime`) в [`SaveData`].
+/// Куски со сцены (тела, кошелёк, справочник, реестр карт, двери, камера, прилавок, кольцо,
+/// генератор, пол) снимает [`crate::level::scene::GameScene::snapshot`] — их владельцы там.
 ///
 /// # Errors
 /// [`CaptureError::NoCampaign`] — в этом потоке кампания не поднята.
@@ -453,7 +526,12 @@ pub fn capture() -> Result<SaveData, CaptureError> {
     })
 }
 
-/// Восстановить всё, что не зависит от сцены, из [`SaveData`] в живые синглтоны: кампанию, живое PoL ([`crate::logic::pol::runtime::restore`]: пересборка реестра обычным путём + тихая перезапись), счётчики убитых и память дверей. Вызывается ДО построения сцены: свежая расстановка обязана пройти вето уже восстановленных списков убитых и получить восстановленную память дверей. Куски самой сцены перезаписывает [`crate::level::scene::GameScene::apply_loaded`] ПОСЛЕ построения.
+/// Восстановить всё, что не зависит от сцены, из [`SaveData`] в живые синглтоны: кампанию, живое
+/// PoL ([`crate::logic::pol::runtime::restore`]: пересборка реестра обычным путём + тихая
+/// перезапись), счётчики убитых и память дверей. Вызывается ДО построения сцены: свежая расстановка
+/// обязана пройти вето уже восстановленных списков убитых и получить восстановленную память дверей.
+/// Куски самой сцены перезаписывает [`crate::level::scene::GameScene::apply_loaded`] ПОСЛЕ
+/// построения.
 ///
 /// # Errors
 /// [`PolSaveError`] — поиндексные куски не сошлись со свежесобранным реестром.
@@ -473,7 +551,9 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     Ok(())
 }
 
-/// Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит, `sub_47DEA0` заполняет). Быстрого слота в списке НЕТ ([`SaveSlot`]): F5/F9 пишут/читают его напрямую.
+/// Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,
+/// `sub_47DEA0` заполняет).
+/// Быстрого слота в списке НЕТ ([`SaveSlot`]): F5/F9 пишут/читают его напрямую.
 pub const SAVE_SLOTS: [SaveSlot; 8] = [
     SaveSlot::Zero,
     SaveSlot::One,
@@ -485,7 +565,8 @@ pub const SAVE_SLOTS: [SaveSlot; 8] = [
     SaveSlot::Seven,
 ];
 
-/// Слот по имени для `-load <имя>`: имена оригинала (`save0`…`save7`, `os_quicksave`) и читаемое имя быстрого слота (`quicksave`); остальное — не слот.
+/// Слот по имени для `-load <имя>`: имена оригинала (`save0`…`save7`, `os_quicksave`) и читаемое
+/// имя быстрого слота (`quicksave`); остальное — не слот.
 #[must_use]
 pub fn slot_by_name(name: &str) -> Option<SaveSlot> {
     let quick = matches!(name, "os_quicksave" | "quicksave");
@@ -510,7 +591,9 @@ pub fn slot_by_name(name: &str) -> Option<SaveSlot> {
     regular
 }
 
-/// Внятный отказ для `-load <имя>` с незнакомым именем (диагностический экран вместо паники): называет введённое и перечисляет принятое. [`crate::core::boot::GameRoute::diagnostic`] не годится — её текст про устаревший этап.
+/// Внятный отказ для `-load <имя>` с незнакомым именем (диагностический экран вместо паники):
+/// называет введённое и перечисляет принятое.
+/// [`crate::core::boot::GameRoute::diagnostic`] не годится — её текст про устаревший этап.
 #[must_use]
 pub fn unknown_slot_message(name: &str) -> String {
     let regular: Vec<&str> = SAVE_SLOTS.iter().map(|slot| slot.original_name()).collect();
@@ -520,21 +603,27 @@ pub fn unknown_slot_message(name: &str) -> String {
     )
 }
 
-/// Одна строка списка слотов панели сейвов: занятость, читаемость и ГОТОВАЯ подпись. Собирается здесь, а не в виде: подписи нужны каталог сейвов и `levels.txt` — хозяева хоста, не диалога.
+/// Одна строка списка слотов панели сейвов: занятость, читаемость и ГОТОВАЯ подпись.
+/// Собирается здесь, а не в виде: подписи нужны каталог сейвов и `levels.txt` — хозяева хоста, не
+/// диалога.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotRow {
     /// Какой это слот.
     pub slot: SaveSlot,
     /// Файл слота существует.
     pub occupied: bool,
-    /// Файл прочитался (magic + версия + структура). Нечитаемый занятый слот — класс «Wrong save version»: панель показывает отказ вместо подписи.
+    /// Файл прочитался (magic + версия + структура).
+    /// Нечитаемый занятый слот — класс «Wrong save version»: панель показывает отказ вместо
+    /// подписи.
     pub readable: bool,
     /// Подпись строки: `save0 — Жилая зона — 2026-09-20 14:33` / `… — (пусто)` /
     /// `… — wrong save version 999, …`.
     pub caption: String,
 }
 
-/// Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи. Восемь регулярных строк (`sub_47D1A0`); имя карты — `LevelName` из `levels.txt`+`locale2` через существующий читатель, с тем же запасным `# имя #`, что у экрана загрузки.
+/// Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.
+/// Восемь регулярных строк (`sub_47D1A0`); имя карты — `LevelName` из `levels.txt`+`locale2` через
+/// существующий читатель, с тем же запасным `# имя #`, что у экрана загрузки.
 #[must_use]
 pub fn slot_rows(base_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
     let levels = crate::logic::levels::LevelTable::load(assets).ok();
@@ -580,7 +669,9 @@ pub fn slot_rows(base_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
         .to_vec()
 }
 
-/// Дата записи в подписи: `YYYY-MM-DD HH:MM` по UTC (календарь «civil_from_days»). В шапке сейва часовых поясов нет: оригинал показывает время своей локалью, порт пишет UTC и не притворяется, что снял формат оригинала.
+/// Дата записи в подписи: `YYYY-MM-DD HH:MM` по UTC (календарь «civil_from_days»).
+/// В шапке сейва часовых поясов нет: оригинал показывает время своей локалью, порт пишет UTC и не
+/// притворяется, что снял формат оригинала.
 #[must_use]
 fn format_unix(secs: u64) -> String {
     let days = (secs / 86_400) as i64;

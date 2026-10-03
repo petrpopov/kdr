@@ -1,7 +1,9 @@
 //! Шесть глаголов, КОГО-ТО ВОДЯЩИХ: `walk`, `run`, `crawl` и формы `z`.
 //!
-//! Все шесть — ОДИН класс оригинала `PoL::MovePersonAct` (vtable `0x69AB74`, вторая база `EntityObserver` `0x69ABA0`); глагол решает лишь строку походки
-//! [`MoveGait`] и то, пара ли координат второй аргумент или имя помеченной клетки сетки. Источники: переключатель декораторов `sub_5AD870`, таблица параметров движения VA `0x70AAD8`.
+//! Все шесть — ОДИН класс оригинала `PoL::MovePersonAct` (vtable `0x69AB74`, вторая база
+//! `EntityObserver` `0x69ABA0`); глагол решает лишь строку походки
+//! [`MoveGait`] и то, пара ли координат второй аргумент или имя помеченной клетки сетки. Источники:
+//! переключатель декораторов `sub_5AD870`, таблица параметров движения VA `0x70AAD8`.
 //!
 //! | verb | `[ДАН]` uses | gait row | target |
 //! |---|---|---|---|
@@ -14,7 +16,8 @@
 //!
 //! # Длительный глагол: конец решает МИР
 //!
-//! `wait`/`camfocus` считают секунды, `open`/`close` — длительность от двери, ходьба кончается, когда мир скажет. `[ПСК]` `PoL::MovePersonAct::update` (`0x633AB0`):
+//! `wait`/`camfocus` считают секунды, `open`/`close` — длительность от двери, ходьба кончается,
+//! когда мир скажет. `[ПСК]` `PoL::MovePersonAct::update` (`0x633AB0`):
 //!
 //! ```text
 //! v3 = this->activity;                       // +64
@@ -25,20 +28,27 @@
 //! this->done = 1;                            // +49, UNCONDITIONAL
 //! ```
 //!
-//! Акт, чей `start` не создал активность, готов на первом `update`; создавший — на первом `update` после остановки тела. **Таймаута нет**, пути ошибки тоже: все отказы `start` молчаливы.
+//! Акт, чей `start` не создал активность, готов на первом `update`; создавший — на первом `update`
+//! после остановки тела. **Таймаута нет**, пути ошибки тоже: все отказы `start` молчаливы.
 //!
 //! # Скриптовая ходьба ничего не тратит (измерено)
 //!
-//! `start` строит активность `sub_5AD870(entity, path, 0x80020)`, и в этом слове нет ни одного из трёх классов очков движения: `UpdateMPDrv` (бит `0x1`, единственный в цепочке ТРАТИТ очко),
-//! `MPLimitDrv` (`0x4`), `StepLimitDrv` (`0x8`) — гейты и конструкторы дизассемблированы в константах [`crate::logic::activity`]
-//! ([`DRV_UPDATE_MP`](crate::logic::activity::DRV_UPDATE_MP), [`DRV_MP_LIMIT`](crate::logic::activity::DRV_MP_LIMIT), [`DRV_STEP_LIMIT`](crate::logic::activity::DRV_STEP_LIMIT)),
-//! имена классов — из RTTI образа. Следствие: в ролике тело ходит без очков по маршруту, который не потянуло бы, и баланс тела после сцены прежний.
+//! `start` строит активность `sub_5AD870(entity, path, 0x80020)`, и в этом слове нет ни одного из
+//! трёх классов очков движения: `UpdateMPDrv` (бит `0x1`, единственный в цепочке ТРАТИТ очко),
+//! `MPLimitDrv` (`0x4`), `StepLimitDrv` (`0x8`) — гейты и конструкторы дизассемблированы в
+//! константах [`crate::logic::activity`]
+//! ([`DRV_UPDATE_MP`](crate::logic::activity::DRV_UPDATE_MP),
+//! [`DRV_MP_LIMIT`](crate::logic::activity::DRV_MP_LIMIT),
+//! [`DRV_STEP_LIMIT`](crate::logic::activity::DRV_STEP_LIMIT)),
+//! имена классов — из RTTI образа. Следствие: в ролике тело ходит без очков по маршруту, который не
+//! потянуло бы, и баланс тела после сцены прежний.
 
 use super::act::ActCtx;
 use super::ast::{ActVerbKind, Arg};
 use super::world::{MoveGait, MoveTarget, ScriptMove};
 
-/// Какую строку походки просит глагол и имя ли его цель; `None` для чужого глагола (недостижимо: [`super::act::LeafAct`] строит тайминг движения только для шести).
+/// Какую строку походки просит глагол и имя ли его цель; `None` для чужого глагола (недостижимо:
+/// [`super::act::LeafAct`] строит тайминг движения только для шести).
 #[must_use]
 fn shape(verb: ActVerbKind) -> Option<(MoveGait, bool)> {
     match verb {
@@ -57,10 +67,14 @@ pub fn is_move_verb(verb: ActVerbKind) -> bool {
     shape(verb).is_some()
 }
 
-/// `PoL::MovePersonAct::start` (`0x633810`) — из [`super::act::LeafAct::start`], в своём кадре, за кадр до первого `update`.
+/// `PoL::MovePersonAct::start` (`0x633810`) — из [`super::act::LeafAct::start`], в своём кадре, за
+/// кадр до первого `update`.
 ///
-/// Семь шагов и все отказы — дело [`ScriptWorld::script_move`](super::world::ScriptWorld::script_move); здесь решается только то, что говорит сам глагол:
-/// строка походки и форма цели. Вызов, не разбирающийся ни в одну форму, — тоже молчаливый отказ (конструктор оригинала сохранил бы пустой `sys_id`, который `sub_5C6A50` не найдёт).
+/// Семь шагов и все отказы — дело
+/// [`ScriptWorld::script_move`](super::world::ScriptWorld::script_move); здесь решается только то,
+/// что говорит сам глагол:
+/// строка походки и форма цели. Вызов, не разбирающийся ни в одну форму, — тоже молчаливый отказ
+/// (конструктор оригинала сохранил бы пустой `sys_id`, который `sub_5C6A50` не найдёт).
 pub fn move_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> Option<ScriptMove> {
     let (gait, zonal) = shape(verb)?;
     let who = args
@@ -74,7 +88,8 @@ pub fn move_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> Opti
                 .filter(|s| !s.is_empty())?,
         )
     } else {
-        // Обе координаты в каждом вызове — `INTEGER`; `walk` с дробью в `Arg::Int` не разберётся и отвергается, а не округляется.
+        // Обе координаты в каждом вызове — `INTEGER`; `walk` с дробью в `Arg::Int` не разберётся и
+        // отвергается, а не округляется.
         let x = i32::try_from(args.get(1).and_then(Arg::as_int)?).ok()?;
         let y = i32::try_from(args.get(2).and_then(Arg::as_int)?).ok()?;
         MoveTarget::Cell { x, y }
@@ -95,7 +110,8 @@ pub fn move_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> Opti
     started
 }
 
-/// `PoL::MovePersonAct::update` (`0x633AB0`) — из [`super::act::LeafAct::update`] каждый кадр жизни акта. `true` — акт закончен. Половина восстановления выполняется ровно один раз,
+/// `PoL::MovePersonAct::update` (`0x633AB0`) — из [`super::act::LeafAct::update`] каждый кадр жизни акта.
+/// `true` — акт закончен. Половина восстановления выполняется ровно один раз,
 /// в кадр, когда активность впервые найдена остановленной (тот же кадр, где у оригинала поднимается `+49`).
 pub fn move_update(handle: Option<ScriptMove>, ctx: &mut ActCtx<'_>) -> bool {
     let Some(handle) = handle else {

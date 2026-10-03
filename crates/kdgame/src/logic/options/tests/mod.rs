@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::config::registered_default;
 
-/// Пять ⚡ записей из `docs/audit/recon-options-screen-apply.md` §5 — по адресу сеттера, кладущего `0x101` в оба байта флагов разом.
+/// Пять ⚡ записей из рекона применения §5 — по адресу сеттера, кладущего `0x101` в оба байта флагов разом.
 const IMMEDIATE: [usize; 5] = [
     7,  // 0x480785, sub_480740, system.video.gamma
     9,  // 0x480560, sub_480520, game.sound.ambientvol
@@ -38,7 +38,9 @@ fn exactly_five_records_are_immediate_and_voices_is_not_one_of_them() {
         .collect();
     assert_eq!(immediate, IMMEDIATE.to_vec());
     assert_eq!(immediate.len(), 5);
-    // ⚠️ Асимметрия вслух: три из четырёх громкостей применяются мгновенно, `voices` — нет: её сеттер `sub_481180` — три инструкции без вызова движка, и применитель `0x40A2A0` тоже без него.
+    // ⚠️ Асимметрия вслух: три из четырёх громкостей применяются мгновенно, `voices` — нет: её
+    // сеттер `sub_481180` — три инструкции без вызова движка, и применитель `0x40A2A0` тоже без
+    // него.
     assert!(
         !SETTINGS[8].immediate,
         "game.sound.voicesvol must NOT be immediate"
@@ -46,9 +48,15 @@ fn exactly_five_records_are_immediate_and_voices_is_not_one_of_them() {
     assert!(SETTINGS[9].immediate && SETTINGS[10].immediate && SETTINGS[11].immediate);
 }
 
-/// **Вся таблица, все 25 строк, литеральными данными.** Ничто другое в модуле не пригвождает привязку `rec → (tab, widget, keys)`: счёт, проверки перестановок и точечные проверки записей переживают обмен двух строк, а именно по этой привязке экран разрешает имена виджетов —
-/// молчаливая перестановка привяжет не тот ползунок к не той настройке при зелёных остальных тестах. Три мутации, которые это убивает (каждая подтверждённо проходила остальной набор): обмен ключей rec 16 и rec 17 (`neutral_related.move` ↔ `friend_related.move`), переименование виджета rec 6 с `effects`,
-/// обмен вкладок rec 5 и rec 8 (счёт 6/4/5/10 по вкладкам остаётся). Ожидаемое переписано из `docs/audit/recon-options-tabs-widgets.md` §1, а не прочитано из [`SETTINGS`].
+/// **Вся таблица, все 25 строк, литеральными данными.** Ничто другое в модуле не пригвождает
+/// привязку `rec → (tab, widget, keys)`: счёт, проверки перестановок и точечные проверки записей
+/// переживают обмен двух строк, а именно по этой привязке экран разрешает имена виджетов —
+/// молчаливая перестановка привяжет не тот ползунок к не той настройке при зелёных остальных
+/// тестах. Три мутации, которые это убивает (каждая подтверждённо проходила остальной набор): обмен
+/// ключей rec 16 и rec 17 (`neutral_related.move` ↔ `friend_related.move`), переименование виджета
+/// rec 6 с `effects`,
+/// обмен вкладок rec 5 и rec 8 (счёт 6/4/5/10 по вкладкам остаётся). Ожидаемое переписано из рекона
+/// вкладок §1, а не прочитано из [`SETTINGS`].
 #[test]
 fn every_one_of_the_twenty_five_rows_is_the_row_the_recon_says_it_is() {
     use Tab::{Audio, Camera, System, Video};
@@ -93,7 +101,8 @@ fn every_one_of_the_twenty_five_rows_is_the_row_the_recon_says_it_is() {
             "record {rec} ({widget}) writes the wrong keys"
         );
     }
-    // Имя виджета уникально только ВНУТРИ вкладки: `effects` — и Video rec 6, и Audio rec 10: такая коллизия подстерегает экран, ищущий виджеты по имени.
+    // Имя виджета уникально только ВНУТРИ вкладки: `effects` — и Video rec 6, и Audio rec 10: такая
+    // коллизия подстерегает экран, ищущий виджеты по имени.
     let mut named: Vec<(Tab, &str)> = SETTINGS.iter().map(|s| (s.tab, s.widget)).collect();
     let before = named.len();
     named.sort_unstable_by_key(|(tab, widget)| (format!("{tab:?}"), *widget));
@@ -103,7 +112,9 @@ fn every_one_of_the_twenty_five_rows_is_the_row_the_recon_says_it_is() {
     assert_ne!(SETTINGS[6].tab, SETTINGS[10].tab);
 }
 
-/// Шаги — из кода (вызовы `sub_4BD950` на `0x47FFEB`, `0x480022`, `0x480047`, `0x47FEDB`, `0x47FF1A`, `0x47FF59`), НЕ из таблиц `.txt`, чей `slide_step` сказал бы 0.3 для гаммы и 0.1 для теней.
+/// Шаги — из кода (вызовы `sub_4BD950` на `0x47FFEB`, `0x480022`, `0x480047`, `0x47FEDB`,
+/// `0x47FF1A`, `0x47FF59`), НЕ из таблиц `.txt`, чей `slide_step` сказал бы 0.3 для гаммы и 0.1 для
+/// теней.
 #[test]
 fn slider_steps_are_the_hard_coded_ones_and_checkboxes_have_none() {
     assert_eq!(SETTINGS[5].step(), 0.16666667);
@@ -132,7 +143,8 @@ fn every_record_belongs_to_the_tab_its_constructor_builds_it_on() {
     assert_eq!(count(Tab::Audio), 4);
     assert_eq!(count(Tab::System), 5);
     assert_eq!(count(Tab::Camera), 10);
-    // Две неоднозначные строки, которые рекон разрешил дважды (`sub_47F930` вперёд, `sub_47FED0` назад): System/path — mark_path, System/hexgrid — mark_wave_front, НЕ переставлены.
+    // Две неоднозначные строки, которые рекон разрешил дважды (`sub_47F930` вперёд, `sub_47FED0`
+    // назад): System/path — mark_path, System/hexgrid — mark_wave_front, НЕ переставлены.
     assert_eq!(SETTINGS[3].widget, "path");
     assert_eq!(SETTINGS[3].keys[0], "game.mark_path");
     assert_eq!(SETTINGS[4].widget, "hexgrid");
@@ -176,7 +188,8 @@ fn the_forward_formulas_are_the_appliers_arithmetic() {
     assert_eq!(to_config(24, 1.0), Setting::Int(1));
 }
 
-/// `anispeed`/`camera_speed` — ЕДИНСТВЕННЫЕ два применителя со своим зажимом (`0x409D78`); у `sensitivity` его нет, поэтому положение ползунка вне диапазона уходит прямо за границу полосы.
+/// `anispeed`/`camera_speed` — ЕДИНСТВЕННЫЕ два применителя со своим зажимом (`0x409D78`); у
+/// `sensitivity` его нет, поэтому положение ползунка вне диапазона уходит прямо за границу полосы.
 #[test]
 fn only_the_two_speed_appliers_clamp_their_input() {
     assert_eq!(to_config(12, 2.0), Setting::Float(5.0));
@@ -190,7 +203,8 @@ fn only_the_two_speed_appliers_clamp_their_input() {
     assert_ne!(to_config(14, 2.0), Setting::Float(6.5));
 }
 
-/// Точное равенство `f32`, без эпсилон: это литеральные произведения констант, прочитанных из PE, посчитанные так же, как считают функции ресинхронизации.
+/// Точное равенство `f32`, без эпсилон: это литеральные произведения констант, прочитанных из PE,
+/// посчитанные так же, как считают функции ресинхронизации.
 #[test]
 fn the_reverse_formulas_on_the_registered_defaults() {
     let cfg = SystemConfig::default();
@@ -199,7 +213,9 @@ fn the_reverse_formulas_on_the_registered_defaults() {
     // anispeed: (1.5 - 0.5) * 0.22222222 — т.е. сама константа.
     assert_eq!(from_config(12, &cfg), 0.22222222);
     assert_eq!(from_config(13, &cfg), 0.22222222);
-    // sensitivity: (1.7 - 0.5) * 0.16666667. ⚠️ Это 0.20000002, НЕ 0.2 и НЕ 0.19999999: 1.7f32 = 1.7000000476837158, разность 1.2000000476837158, и произведение перелетает. Зафиксировано точно, потому что перелёт — вся причина считать в f32.
+    // sensitivity: (1.7 - 0.5) * 0.16666667. ⚠️ Это 0.20000002, НЕ 0.2 и НЕ 0.19999999: 1.7f32 =
+    // 1.7000000476837158, разность 1.2000000476837158, и произведение перелетает. Зафиксировано
+    // точно, потому что перелёт — вся причина считать в f32.
     assert_eq!(from_config(14, &cfg), 0.20000002);
     assert_ne!(from_config(14, &cfg), 0.2);
     // shadowquality: 6 * 0.16666667 ложится ровно на 1.0 (верх ползунка).
@@ -216,7 +232,8 @@ fn the_reverse_formulas_on_the_registered_defaults() {
     }
 }
 
-/// Обратное направление читает реестр через аксессоры С УМОЛЧАНИЕМ, поэтому явное значение файла побеждает, и нулевое и ненулевое состояния чекбокса возвращаются верно.
+/// Обратное направление читает реестр через аксессоры С УМОЛЧАНИЕМ, поэтому явное значение файла
+/// побеждает, и нулевое и ненулевое состояния чекбокса возвращаются верно.
 #[test]
 fn the_reverse_formulas_follow_the_file_when_it_carries_the_key() {
     let mut cfg = SystemConfig::default();
@@ -236,8 +253,11 @@ fn the_reverse_formulas_follow_the_file_when_it_carries_the_key() {
     assert_eq!(from_config(14, &cfg), 1.0);
 }
 
-/// ⛔ **Тест, ради честности которого модуль существует.** В `f32` `trunc(n * 0.01f * 100.0f)` равно `n - 1` ровно для 22 из 101 возможной громкости и `n` для 79. Оригинал не может хранить 5, 10, 15 …, а «покрутил громкость и Cancel» роняет её на единицу. Воспроизведено, не починено.
-/// Ожидаемый список не выведен из этого кода: его независимо посчитал рекон (`recon-options-tabs-widgets.md` §5.2, `recon-options-screen-apply.md` §5.2).
+/// ⛔ **Тест, ради честности которого модуль существует.** В `f32` `trunc(n * 0.01f * 100.0f)` равно
+/// `n - 1` ровно для 22 из 101 возможной громкости и `n` для 79. Оригинал не может хранить 5, 10,
+/// 15 …, а «покрутил громкость и Cancel» роняет её на единицу. Воспроизведено, не починено.
+/// Ожидаемый список не выведен из этого кода: его независимо посчитал рекон
+/// (`recon-options-tabs-widgets.md` §5.2, `recon-options-screen-apply.md` §5.2).
 #[test]
 fn the_volume_round_trip_loses_one_on_exactly_twenty_two_values() {
     const LOSES_ONE: [i64; 22] = [
@@ -263,7 +283,8 @@ fn the_volume_round_trip_loses_one_on_exactly_twenty_two_values() {
     // Обе стороны одной границы: 4 переживает, 5 нет.
     assert!(!observed.contains(&4));
     assert!(observed.contains(&5));
-    // ⛔ Что `f64` делает на деле (измерено, не предположено): баг не исчезает, а ПЕРЕНОСИТСЯ. Все 22 жертвы f32 переживают круг в двойной точности...
+    // ⛔ Что `f64` делает на деле (измерено, не предположено): баг не исчезает, а ПЕРЕНОСИТСЯ. Все
+    // 22 жертвы f32 переживают круг в двойной точности...
     for n in LOSES_ONE {
         assert_eq!(
             (f64::from(n as i32) * 0.01f64 * 100.0f64) as i64,
@@ -271,7 +292,8 @@ fn the_volume_round_trip_loses_one_on_exactly_twenty_two_values() {
             "volume {n} is an f32-only casualty"
         );
     }
-    // ... а две совсем другие значения начинают терять единицу: 29 и 58, целые в f32. Порт на расширенной точности разошёлся бы с оригиналом на 24 громкостях в обе стороны, а не на нуле.
+    // ... а две совсем другие значения начинают терять единицу: 29 и 58, целые в f32. Порт на
+    // расширенной точности разошёлся бы с оригиналом на 24 громкостях в обе стороны, а не на нуле.
     let f64_casualties: Vec<i64> = (0..=100i64)
         .filter(|&n| (f64::from(n as i32) * 0.01f64 * 100.0f64) as i64 != n)
         .collect();
@@ -279,7 +301,8 @@ fn the_volume_round_trip_loses_one_on_exactly_twenty_two_values() {
     assert!(!observed.contains(&29) && !observed.contains(&58));
 }
 
-/// Два других усекающих ползунка бага НЕ имеют — тест громкости фиксирует настоящую асимметрию, а не артефакт усечения порта.
+/// Два других усекающих ползунка бага НЕ имеют — тест громкости фиксирует настоящую асимметрию, а
+/// не артефакт усечения порта.
 #[test]
 fn shadowquality_and_gamma_round_trip_exactly() {
     for n in 0..=6i64 {
@@ -316,7 +339,8 @@ fn quantize_rounds_half_down_ignores_a_non_positive_step_and_clamps_to_the_unit_
     assert_eq!(quantize(0.15, 0.1), 0.1);
     assert_eq!(quantize(0.150001, 0.1), 0.2);
 
-    // step <= 0: `0x4BD995 jbe` оставляет поле нетронутым — значение НЕ зажато, НЕ обнулено, НЕ привязано. И нулевой, и отрицательный шаг.
+    // step <= 0: `0x4BD995 jbe` оставляет поле нетронутым — значение НЕ зажато, НЕ обнулено, НЕ
+    // привязано. И нулевой, и отрицательный шаг.
     assert_eq!(quantize(0.37, 0.0), 0.37);
     assert_eq!(quantize(9.5, 0.0), 9.5, "not even the [0,1] clamp runs");
     assert_eq!(quantize(-4.0, -0.1), -4.0);
@@ -361,7 +385,10 @@ fn apply_writes_only_the_dirty_records_and_then_clears_every_flag() {
     wrapper.apply(&mut cfg);
     assert_eq!(cfg.get_str("game.marks_on_walls"), Some("0"));
     assert_eq!(cfg.float("game.anispeed"), 5.0); // clamp01(1.0) * 4.5 + 0.5
-                                                 // ⛔ Нетронутый сосед должен ОТСУТСТВОВАТЬ, а не просто равняться умолчанию: это доказывает, что `Apply` идёт по флагу грязи, а не пишет все 25 записей.
+                                                 // ⛔ Нетронутый сосед должен ОТСУТСТВОВАТЬ, а не
+                                                 // просто равняться умолчанию: это доказывает, что
+                                                 // `Apply` идёт по флагу грязи, а не пишет все 25
+                                                 // записей.
     assert_eq!(
         cfg.get_str("game.dynamic_lights"),
         None,
@@ -369,7 +396,8 @@ fn apply_writes_only_the_dirty_records_and_then_clears_every_flag() {
     );
     assert!(!wrapper.is_dirty(0) && !wrapper.is_dirty(12));
 
-    // Второй Apply — no-op: флаги опущены, значение, положенное кем-то в реестр в промежутке, остаётся нетронутым.
+    // Второй Apply — no-op: флаги опущены, значение, положенное кем-то в реестр в промежутке,
+    // остаётся нетронутым.
     cfg.set_int("game.marks_on_walls", 1);
     cfg.set_float("game.anispeed", 2.75);
     wrapper.apply(&mut cfg);
@@ -377,8 +405,11 @@ fn apply_writes_only_the_dirty_records_and_then_clears_every_flag() {
     assert_eq!(cfg.float("game.anispeed"), 2.75);
 }
 
-/// ⛔ **Ни один сеттер не пишет реестр — даже ⚡.** Вызываемые `sub_480740` — `sub_48F3F0` (чтение) и `sub_4ACDA0` (гамма-рампа); ни `sub_48FC80`, ни `sub_48FFC0` ни в одном из пяти. ⚡ даёт эффект на движок и копию, больше ничего. Эффект на движок для гаммы теперь настоящий ([`poke_engine`]),
-/// тест по-прежнему меряет сторону реестра, которая обязана остаться нетронутой. Вся разница между гаммой (⚡) и громкостями (не ⚡) видна только через `revert`; тест фиксирует её с обеих сторон.
+/// ⛔ **Ни один сеттер не пишет реестр — даже ⚡.** Вызываемые `sub_480740` — `sub_48F3F0` (чтение) и
+/// `sub_4ACDA0` (гамма-рампа); ни `sub_48FC80`, ни `sub_48FFC0` ни в одном из пяти. ⚡ даёт эффект
+/// на движок и копию, больше ничего. Эффект на движок для гаммы теперь настоящий ([`poke_engine`]),
+/// тест по-прежнему меряет сторону реестра, которая обязана остаться нетронутой. Вся разница между
+/// гаммой (⚡) и громкостями (не ⚡) видна только через `revert`; тест фиксирует её с обеих сторон.
 #[test]
 fn no_setter_writes_the_registry_and_only_the_immediate_ones_take_a_backup() {
     let mut cfg = SystemConfig::default();
@@ -394,7 +425,8 @@ fn no_setter_writes_the_registry_and_only_the_immediate_ones_take_a_backup() {
     assert_eq!(cfg.get_str("game.sound.voicesvol"), None);
     assert!(wrapper.is_dirty(7) && wrapper.is_dirty(8));
 
-    // Откат доказывает, у кого из двух была копия: гамма пишется обратно, `voices` не тронута вовсе — её dirtyOld не поднимался.
+    // Откат доказывает, у кого из двух была копия: гамма пишется обратно, `voices` не тронута вовсе
+    // — её dirtyOld не поднимался.
     let mut reverted = wrapper.clone();
     reverted.revert(&mut cfg);
     assert_eq!(cfg.float("system.video.gamma"), 0.8000001);
@@ -411,7 +443,10 @@ fn no_setter_writes_the_registry_and_only_the_immediate_ones_take_a_backup() {
     assert_eq!(cfg.int("game.sound.voicesvol"), 100);
 }
 
-/// ⛔ Видимое следствие того, что сеттер не пишет реестр: выход с экрана любым путём, не `ok` и не `cancel` (`back`, `exit`, падение), сохраняет значение, с которым экран ОТКРЫЛИ. Порт с сеттером, пишущим реестр, сохранил бы перетащенное, а сброс `Shell::~Shell` сделал бы разницу постоянной.
+/// ⛔ Видимое следствие того, что сеттер не пишет реестр: выход с экрана любым путём, не `ok` и не
+/// `cancel` (`back`, `exit`, падение), сохраняет значение, с которым экран ОТКРЫЛИ. Порт с
+/// сеттером, пишущим реестр, сохранил бы перетащенное, а сброс `Shell::~Shell` сделал бы разницу
+/// постоянной.
 #[test]
 fn leaving_without_ok_or_cancel_persists_the_value_the_screen_was_entered_with() {
     // ⛔ Не `mut` — в этом и суть: на этом пути ничто не может писать реестр, и компилятор это говорит.
@@ -429,8 +464,11 @@ fn leaving_without_ok_or_cancel_persists_the_value_the_screen_was_entered_with()
     assert!(!text.contains("system.video.gamma \"3.000000\""));
 }
 
-/// `Revert` возвращает значение, с которым экран ОТКРЫЛИ, а не промежуточное, и делает это **без охраны первого перетаскивания**: сеттер реестр, откуда читается копия, не двигает. Два перетаскивания перечитывают то же нетронутое `0.8`, вторая копия равна первой;
-/// поэтому `mov word ptr [esi+off], 0x101` безусловен у всех пяти ⚡ сеттеров. Тест держит это рассуждение честным: перетаскивает дважды нарочно.
+/// `Revert` возвращает значение, с которым экран ОТКРЫЛИ, а не промежуточное, и делает это **без
+/// охраны первого перетаскивания**: сеттер реестр, откуда читается копия, не двигает. Два
+/// перетаскивания перечитывают то же нетронутое `0.8`, вторая копия равна первой;
+/// поэтому `mov word ptr [esi+off], 0x101` безусловен у всех пяти ⚡ сеттеров. Тест держит это
+/// рассуждение честным: перетаскивает дважды нарочно.
 #[test]
 fn revert_restores_the_original_value_after_two_moves_and_ignores_untouched_records() {
     let mut cfg = SystemConfig::default();
@@ -451,7 +489,10 @@ fn revert_restores_the_original_value_after_two_moves_and_ignores_untouched_reco
     wrapper.set(0, 0.0, &cfg);
 
     wrapper.revert(&mut cfg);
-    // ⛔ 0.8 * 0.33333334f = 0.26666668 идёт в копию, а 0.26666668 * 3.0f возвращается как 0.8000001, НЕ 0.8. У гаммы своя (куда мягче) версия бага громкости: копия хранится сырой, не квантованной, и круг f32 дрейфует на шаг порядка ulp. Зафиксировано точно, а не с допуском — «почти 0.8» скрыл бы это.
+    // ⛔ 0.8 * 0.33333334f = 0.26666668 идёт в копию, а 0.26666668 * 3.0f возвращается как
+    // 0.8000001, НЕ 0.8. У гаммы своя (куда мягче) версия бага громкости: копия хранится сырой, не
+    // квантованной, и круг f32 дрейфует на шаг порядка ulp. Зафиксировано точно, а не с допуском —
+    // «почти 0.8» скрыл бы это.
     assert_eq!(cfg.float("system.video.gamma"), 0.8000001);
     assert_ne!(cfg.float("system.video.gamma"), 0.8);
     assert_ne!(cfg.float("system.video.gamma"), 1.5, "not the intermediate");
@@ -463,8 +504,12 @@ fn revert_restores_the_original_value_after_two_moves_and_ignores_untouched_reco
     assert!(!wrapper.is_dirty(0) && !wrapper.is_dirty(7));
 }
 
-/// ⛔ Баг `cancel` из данных, насквозь: покрутил громкость, отменил — громкость вернулась на единицу ниже. 60 — одно из 22 невезучих значений, 61 — нет и получает ту же обработку целой: обе стороны одной границы.
-/// ⚠️ ГДЕ теряется единица, раз сеттер реестр не пишет: не на входе (реестр всё ещё 60, пока ползунок тянут), а внутри `Revert`, отдающего копию `60 * 0.01f` применителю `trunc(p * 100.0f)`.
+/// ⛔ Баг `cancel` из данных, насквозь: покрутил громкость, отменил — громкость вернулась на единицу
+/// ниже. 60 — одно из 22 невезучих значений, 61 — нет и получает ту же обработку целой: обе стороны
+/// одной границы.
+/// ⚠️ ГДЕ теряется единица, раз сеттер реестр не пишет: не на входе (реестр всё ещё 60, пока
+/// ползунок тянут), а внутри `Revert`, отдающего копию `60 * 0.01f` применителю `trunc(p *
+/// 100.0f)`.
 #[test]
 fn cancelling_a_volume_nudge_leaves_it_one_lower() {
     let mut cfg = SystemConfig::default();
@@ -493,8 +538,12 @@ fn cancelling_a_volume_nudge_leaves_it_one_lower() {
     assert_eq!(cfg.int("game.sound.musicvol"), 61);
 }
 
-/// ⛔ `clear_flags` обязан сбросить **и `dirtyOld`**, не только `dirtyNew`. Оригинал делает это одним 16-битным store на запись (`*(WORD*)(rec + 12) = 0`), так что два не разойдутся; в Rust могут, и мутация «сбросить только `dirtyNew`» иначе невидима.
-/// Последовательность: перетащить ⚡ ползунок, `ok`, затем `cancel`. Верно, что `cancel` не делает ничего — `ok` потребил копию вместе со всем остальным; обёртка с оставшимся `dirtyOld` вернула бы устаревшую гамму до-`ok` и молча отменила только что нажатый `ok`.
+/// ⛔ `clear_flags` обязан сбросить **и `dirtyOld`**, не только `dirtyNew`.
+/// Оригинал делает это одним 16-битным store на запись (`*(WORD*)(rec + 12) = 0`), так что два не
+/// разойдутся; в Rust могут, и мутация «сбросить только `dirtyNew`» иначе невидима.
+/// Последовательность: перетащить ⚡ ползунок, `ok`, затем `cancel`. Верно, что `cancel` не делает
+/// ничего — `ok` потребил копию вместе со всем остальным; обёртка с оставшимся `dirtyOld` вернула
+/// бы устаревшую гамму до-`ok` и молча отменила только что нажатый `ok`.
 #[test]
 fn apply_clears_the_backup_flag_too_so_a_later_cancel_cannot_undo_it() {
     let mut cfg = SystemConfig::default();
@@ -531,7 +580,8 @@ fn apply_clears_the_backup_flag_too_so_a_later_cancel_cannot_undo_it() {
     assert_ne!(cfg.float("system.video.gamma"), 3.0);
 }
 
-/// Rec 4 — единственная запись, пишущая больше одного ключа: `0x40A000` пушит один байт в `game.mark_wave_front`, `game.mark_exit_zone` и `game.mark_lands`.
+/// Rec 4 — единственная запись, пишущая больше одного ключа: `0x40A000` пушит один байт в
+/// `game.mark_wave_front`, `game.mark_exit_zone` и `game.mark_lands`.
 #[test]
 fn the_hexgrid_checkbox_writes_three_keys_and_leaves_mark_path_alone() {
     let mut cfg = SystemConfig::default();
@@ -549,7 +599,8 @@ fn the_hexgrid_checkbox_writes_three_keys_and_leaves_mark_path_alone() {
     );
     assert_eq!(cfg.get_str("game.mark_path"), None);
 
-    // Обратное чтение смотрит только ПЕРВЫЙ ключ, поэтому файл с тремя расходящимися показывает ключ wave-front.
+    // Обратное чтение смотрит только ПЕРВЫЙ ключ, поэтому файл с тремя расходящимися показывает
+    // ключ wave-front.
     cfg.set_int("game.mark_exit_zone", 1);
     assert_eq!(from_config(4, &cfg), 0.0);
 }
@@ -572,7 +623,8 @@ fn apply_walks_the_records_in_the_binarys_own_order() {
     assert_eq!(APPLY_ORDER[16], 20);
 }
 
-/// Staged-значение записи — в единицах ПОЛЗУНКА, даже у чекбокса: `value(rec)` не возвращает `0`/`1`, что идёт в конфиг, а только `0.0`/`1.0`, что держит запись.
+/// Staged-значение записи — в единицах ПОЛЗУНКА, даже у чекбокса: `value(rec)` не возвращает
+/// `0`/`1`, что идёт в конфиг, а только `0.0`/`1.0`, что держит запись.
 #[test]
 fn a_record_stages_slider_units_not_config_units() {
     let mut cfg = SystemConfig::default();
@@ -597,7 +649,8 @@ fn a_record_stages_slider_units_not_config_units() {
     assert_eq!(wrapper.value(0), 1.0);
 }
 
-/// `set` квантует собственным шагом записи перед постановкой, поэтому значение вне сетки привязывается так, как привязал бы виджет.
+/// `set` квантует собственным шагом записи перед постановкой, поэтому значение вне сетки
+/// привязывается так, как привязал бы виджет.
 #[test]
 fn set_quantizes_with_the_records_own_step() {
     let mut cfg = SystemConfig::default();
@@ -613,11 +666,18 @@ fn set_quantizes_with_the_records_own_step() {
     assert_eq!(cfg.float("system.video.gamma"), 1.5);
 }
 
-// Ползунок громкости доезжает до микшера, пока звук играет. Оригинал применяет громкости к ДВИЖКУ сразу: немедленные сеттеры зовут `sub_40CD30`/`sub_40CD60`/`sub_40CF50` прямо при перетаскивании (ambient→гр. 5, effects→гр. 3, music→гр. 1),
-// voices добирается на ok/cancel (`sub_40A2A0`→гр. 2), а старт уровня `sub_402650` применяет все четыре из реестра. Групповые номера подтверждены дизассемблером — `recon/annotations/kdgame-kdr126.jsonl`.
-// Эти три теста мерят ЗВУК, а не факт вызова: голос звучит в блоке захвата, ползунок обязан его приглушить, пока он играет.
+// Ползунок громкости доезжает до микшера, пока звук играет. Оригинал применяет громкости к ДВИЖКУ
+// сразу: немедленные сеттеры зовут `sub_40CD30`/`sub_40CD60`/`sub_40CF50` прямо при перетаскивании
+// (ambient→гр. 5, effects→гр. 3, music→гр. 1),
+// voices добирается на ok/cancel (`sub_40A2A0`→гр. 2), а старт уровня `sub_402650` применяет все
+// четыре из реестра. Групповые номера подтверждены дизассемблером —
+// `recon/annotations/kdgame-kdr126.jsonl`.
+// Эти три теста мерят ЗВУК, а не факт вызова: голос звучит в блоке захвата, ползунок обязан его
+// приглушить, пока он играет.
 
-/// Аудио-риг: временный каталог с зацикленным тоном постоянной амплитуды, живой `Sound` на `CaptureBackend`. Тон — DC-константа: блок захвата имеет постоянный пик, и «половина ползунка = ровно половина амплитуды» измеряется без оговорок.
+/// Аудио-риг: временный каталог с зацикленным тоном постоянной амплитуды, живой `Sound` на `CaptureBackend`.
+/// Тон — DC-константа: блок захвата имеет постоянный пик, и «половина ползунка = ровно половина
+/// амплитуды» измеряется без оговорок.
 fn audio_rig(script: &str) -> (std::path::PathBuf, muffle::CaptureHandle) {
     let dir = std::env::temp_dir().join(format!(
         "kdgame-options-audio-{}-{}",
@@ -672,7 +732,8 @@ fn wait_audible(capture: &muffle::CaptureHandle) -> f32 {
     panic!("the sound never became audible");
 }
 
-/// Слово владельца: «настройка громкости эффектов должна влиять на эффекты». Прямо при перетаскивании, до всякого `ok` — так у оригинала (`sub_480660` → `sub_40CD60`).
+/// Слово владельца: «настройка громкости эффектов должна влиять на эффекты».
+/// Прямо при перетаскивании, до всякого `ok` — так у оригинала (`sub_480660` → `sub_40CD60`).
 #[test]
 fn dragging_the_effects_slider_responds_while_the_sound_plays() {
     let _lock = crate::test_support::audio_singleton();
@@ -707,7 +768,8 @@ fn dragging_the_effects_slider_responds_while_the_sound_plays() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Ползунок музыки управляет и меню-темой, и level-темой: обе — группа 1 (`sub_40CF50`), перетаскивание применяется немедленно (`sub_480C50`).
+/// Ползунок музыки управляет и меню-темой, и level-темой: обе — группа 1 (`sub_40CF50`),
+/// перетаскивание применяется немедленно (`sub_480C50`).
 #[test]
 fn dragging_the_music_slider_responds_while_the_theme_plays() {
     let _lock = crate::test_support::audio_singleton();
@@ -736,7 +798,9 @@ fn dragging_the_music_slider_responds_while_the_theme_plays() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Таблица «запись → группа `ISound +40`», номера подтверждены дизассемблером (`recon/annotations/kdgame-kdr126.jsonl`): voices→2, ambient→5, effects→3, music→1; остальные записи — `None`. Перечислением, не диапазоном.
+/// Таблица «запись → группа `ISound +40`», номера подтверждены дизассемблером
+/// (`recon/annotations/kdgame-kdr126.jsonl`): voices→2, ambient→5, effects→3, music→1; остальные
+/// записи — `None`. Перечислением, не диапазоном.
 #[test]
 fn the_four_volume_records_map_to_the_groups_the_engine_uses() {
     assert_eq!(volume_group(8), Some(2), "voices: sub_40A2A0 → sub_40CF20");
@@ -752,7 +816,9 @@ fn the_four_volume_records_map_to_the_groups_the_engine_uses() {
     }
 }
 
-/// `voices` — НЕ мгновенный: перетаскивание движок не трогает, `ok` применяет (`sub_40A2A0` → `sub_40CF20`, группа 2). Обе половины асимметрии — в одном тесте.
+/// `voices` — НЕ мгновенный: перетаскивание движок не трогает, `ok` применяет (`sub_40A2A0` →
+/// `sub_40CF20`, группа 2).
+/// Обе половины асимметрии — в одном тесте.
 #[test]
 fn ok_applies_the_voices_slider_to_the_speech_group() {
     let _lock = crate::test_support::audio_singleton();

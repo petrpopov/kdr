@@ -4,7 +4,8 @@ use super::*;
 
 impl PolRuntime {
     /// Снять живое состояние кампании в [`super::saves::SavePol`] (Persistent-половина сейва: `logic_news`,
-    /// `logic_diary`, `PoL::Persistent` — Trigger.fired, Counter.value, Cond-узлы, Quest, Task, eliminate-наблюдаемые,
+    /// `logic_diary`, `PoL::Persistent` — Trigger.fired, Counter.value, Cond-узлы, Quest, Task,
+    /// eliminate-наблюдаемые,
     /// зеркала мира).
     ///
     /// Звать, когда «мир осел»: очередь актов, журнал `fired` и bring-выдачи пусты и в файл не идут.
@@ -88,14 +89,18 @@ impl PolRuntime {
         }
     }
 
-    /// Перезаписать живое состояние кампании из снимка (его зовёт [`runtime::restore`] поверх заново собранного реестра).
+    /// Перезаписать живое состояние кампании из снимка (его зовёт [`runtime::restore`] поверх
+    /// заново собранного реестра).
     ///
-    /// Перезапись ТИХАЯ: поля пишутся напрямую, без `counter_set`/`set_context`/`cond_set_enabled` — загрузка не должна
-    /// поднять граф и переиграть одноразовые `strigger`. Производные состояния не пересчитываются, они сами в файле.
+    /// Перезапись ТИХАЯ: поля пишутся напрямую, без `counter_set`/`set_context`/`cond_set_enabled`
+    /// — загрузка не должна
+    /// поднять граф и переиграть одноразовые `strigger`. Производные состояния не пересчитываются,
+    /// они сами в файле.
     /// `reset` здесь нельзя: он потерял бы состояние между «пересобрать» и «перезаписать».
     ///
     /// # Errors
-    /// [`PolSaveError`] на первом не сошедшемся поиндексном куске (сейв от другой кампании, ≙ `Wrong save version`).
+    /// [`PolSaveError`] на первом не сошедшемся поиндексном куске (сейв от другой кампании, ≙
+    /// `Wrong save version`).
     pub fn apply_save(&mut self, save: &SavePol) -> Result<(), PolSaveError> {
         if save.conditions.len() != self.registry.condition_count() {
             return Err(PolSaveError::Conditions {
@@ -121,7 +126,8 @@ impl PolRuntime {
                 self.registry.counters[id.index()].value = saved.value;
             }
         }
-        // Триггеры — поимённо: `fired` восстановлен до первого сигнала, иначе одноразовый `strigger` сработал бы второй раз.
+        // Триггеры — поимённо: `fired` восстановлен до первого сигнала, иначе одноразовый
+        // `strigger` сработал бы второй раз.
         for saved in &save.triggers {
             if let Some(id) = self.registry.trigger_by_name(&saved.name) {
                 self.registry.triggers[id.index()].fired = saved.fired;

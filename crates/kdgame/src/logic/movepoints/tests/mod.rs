@@ -1,6 +1,7 @@
 use super::*;
 
-/// Значения `Scripts/pol/unit_inv.txt` из данных: все арифметические тесты берут их, чтобы смена умолчаний модуля не разводила тесты с `tests/logic_movepoints.rs`.
+/// Значения `Scripts/pol/unit_inv.txt` из данных: все арифметические тесты берут их, чтобы смена
+/// умолчаний модуля не разводила тесты с `tests/logic_movepoints.rs`.
 fn shipped() -> UnitInv {
     UnitInv {
         hex_cost_factor1: 10.0,
@@ -16,7 +17,8 @@ fn shipped() -> UnitInv {
         movepoints_for_use: 3,
         movepoints_for_shipment: 0,
         movepoints_for_landing: 0,
-        // Поля боевой математики `unit_inv.rs`, которых `mp_per_hex`/`turn_start_mp` не читают, — значения из данных, чтобы фикстура собиралась.
+        // Поля боевой математики `unit_inv.rs`, которых `mp_per_hex`/`turn_start_mp` не читают, —
+        // значения из данных, чтобы фикстура собиралась.
         accuracy_common_factor: 1.0,
         accuracy_unit_factor: 1.2,
         accuracy_ammo_factor: 1.0,
@@ -79,7 +81,8 @@ fn crouching_and_running_at_dexterity_seventy_five_costs_six_mp() {
 
 #[test]
 fn truncation_not_rounding_dexterity_seventy_one_costs_four_not_five() {
-    // (1.2 - 71/100) * 10 = 4.9: округление дало бы 5, оригинал усекает до 4 (`cvttss2si`); тест, который обязана провалить мутация `trunc -> round`.
+    // (1.2 - 71/100) * 10 = 4.9: округление дало бы 5, оригинал усекает до 4 (`cvttss2si`); тест,
+    // который обязана провалить мутация `trunc -> round`.
     assert_eq!(
         mp_per_hex(71, Stance::SimpleStand, Gait::Walk, &shipped()),
         4
@@ -95,7 +98,9 @@ fn the_minimum_cost_floor_is_exactly_one_mp_never_zero() {
     );
 }
 
-/// При `hex_cost_crouch_factor = 2.0` порядок присед/бег по результату `mp_per_hex` ненаблюдаем (умножение на степень двойки без потерь коммутирует с делением); порядок в исходнике проверяет следующий тест.
+/// При `hex_cost_crouch_factor = 2.0` порядок присед/бег по результату `mp_per_hex` ненаблюдаем
+/// (умножение на степень двойки без потерь коммутирует с делением); порядок в исходнике проверяет
+/// следующий тест.
 #[test]
 fn on_the_shipped_crouch_factor_the_order_never_changes_the_truncated_result() {
     let inv = shipped();
@@ -131,8 +136,10 @@ fn on_the_shipped_crouch_factor_the_order_never_changes_the_truncated_result() {
     }
 }
 
-/// СИНТЕТИЧЕСКИЙ (не из данных) `UnitInv`, подобранный так, что «присед, потом бег» и «бег, потом присед» падают по разные стороны целой границы в `f32` (на `2.0` данных невозможно);
-/// единственный тест, который падает при перестановке двух операторов в исходнике. Поиск таких троек — `derive_a_crouch_run_order_divergence`.
+/// СИНТЕТИЧЕСКИЙ (не из данных) `UnitInv`, подобранный так, что «присед, потом бег» и «бег, потом
+/// присед» падают по разные стороны целой границы в `f32` (на `2.0` данных невозможно);
+/// единственный тест, который падает при перестановке двух операторов в исходнике. Поиск таких
+/// троек — `derive_a_crouch_run_order_divergence`.
 #[test]
 fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observable() {
     let inv = UnitInv {
@@ -176,7 +183,8 @@ fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observabl
     };
     // Присед затем бег (порядок спецификации и функции): trunc(10.0) = 10.
     assert_eq!(mp_per_hex(0, Stance::Crouch, Gait::Run, &inv), 10);
-    // Обратный порядок, посчитанный вручную, усекается до 9 — настоящее расхождение, которое внесла бы перестановка в исходнике.
+    // Обратный порядок, посчитанный вручную, усекается до 9 — настоящее расхождение, которое внесла
+    // бы перестановка в исходнике.
     let run_then_crouch = {
         let mut cost = inv.hex_cost_factor2;
         cost /= inv.hex_cost_run_factor;
@@ -186,8 +194,11 @@ fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observabl
     assert_eq!(run_then_crouch, 9);
 }
 
-/// Воспроизводит поиск, нашедший зашитые выше битовые шаблоны: для случайных пар `(crouch, run)` подбирает `base` у целого кратного, сдвигает на несколько ULP `f32` и ищет разные округления двух порядков.
-/// `#[ignore]`: медленный локальный поиск; запуск `cargo test -p kdgame --lib derive_a_crouch_run_order_divergence -- --ignored --nocapture`.
+/// Воспроизводит поиск, нашедший зашитые выше битовые шаблоны: для случайных пар `(crouch, run)`
+/// подбирает `base` у целого кратного, сдвигает на несколько ULP `f32` и ищет разные округления
+/// двух порядков.
+/// `#[ignore]`: медленный локальный поиск; запуск `cargo test -p kdgame --lib
+/// derive_a_crouch_run_order_divergence -- --ignored --nocapture`.
 #[test]
 #[ignore = "slow illustrative derivation, not a regression gate -- see its own doc"]
 fn derive_a_crouch_run_order_divergence() {
@@ -258,7 +269,8 @@ fn turn_start_mp_never_goes_negative() {
 
 // Техника: `sub_57F2C0` / `sub_581B00`.
 
-/// `4 - dexterity / 25`, ЦЕЛОЕ деление, зажим на ЕДИНИЦЕ; ловкости техники из данных (`40`, `60`, `70`) зафиксированы вручную, обе стороны зажима проверены.
+/// `4 - dexterity / 25`, ЦЕЛОЕ деление, зажим на ЕДИНИЦЕ; ловкости техники из данных (`40`, `60`,
+/// `70`) зафиксированы вручную, обе стороны зажима проверены.
 #[test]
 fn a_vehicle_pays_four_minus_dexterity_over_twenty_five_per_hex() {
     assert_eq!(vehicle_mp_per_hex(0), 4);
@@ -268,7 +280,8 @@ fn a_vehicle_pays_four_minus_dexterity_over_twenty_five_per_hex() {
     assert_eq!(vehicle_mp_per_hex(40), 3);
     assert_eq!(vehicle_mp_per_hex(60), 2);
     assert_eq!(vehicle_mp_per_hex(70), 2);
-    // Зажим на ЕДИНИЦЕ, а не нуле: иначе при ловкости 100 `hex_budget` делил бы на ноль (или выдал бесконечную дальность).
+    // Зажим на ЕДИНИЦЕ, а не нуле: иначе при ловкости 100 `hex_budget` делил бы на ноль (или выдал
+    // бесконечную дальность).
     assert_eq!(vehicle_mp_per_hex(100), 1);
     assert_eq!(vehicle_mp_per_hex(1000), 1);
     assert_ne!(vehicle_mp_per_hex(100), 0);
@@ -305,7 +318,7 @@ fn a_vehicle_takes_its_move_points_from_the_table_and_is_never_overloaded() {
     assert!(vehicle_movement("player", &people).is_none());
 }
 
-/// M9: оружие техники — строка `tech.txt`; три формы из данных, каждая ломает свой одностолбцовый тест.
+/// Оружие техники — строка `tech.txt`; три формы из данных, каждая ломает свой одностолбцовый тест.
 #[test]
 fn a_vehicle_is_armed_by_its_table_row_not_by_an_inventory() {
     use crate::logic::items::DamageType;
@@ -324,11 +337,13 @@ fn a_vehicle_is_armed_by_its_table_row_not_by_an_inventory() {
         ..TechInfo::default()
     };
 
-    // `patrol_drone`: НЕТ базового урона, 41 шока в ДОПОЛНИТЕЛЬНОЙ колонке, дальность 5.5; тест, читающий только `basic_damage`, счёл бы дрон безоружным.
+    // `patrol_drone`: НЕТ базового урона, 41 шока в ДОПОЛНИТЕЛЬНОЙ колонке, дальность 5.5; тест,
+    // читающий только `basic_damage`, счёл бы дрон безоружным.
     assert!(row(0, 41, 5.5).is_armed());
     // `cyber_spider`: 12 удара, дальность 26.
     assert!(row(12, 0, 26.0).is_armed());
-    // `armored_vechicle`: нули везде — безоружен, а его строка `ai.txt` говорит `fixedtech`, так что стоять на месте — замысел движка, не сбой порта.
+    // `armored_vechicle`: нули везде — безоружен, а его строка `ai.txt` говорит `fixedtech`, так
+    // что стоять на месте — замысел движка, не сбой порта.
     assert!(!row(0, 0, 0.0).is_armed());
     // Дальность без пушки и пушка без дальности — оба безоружны: ни одна колонка не решает сама.
     assert!(!row(0, 0, 26.0).is_armed());
@@ -340,7 +355,9 @@ fn max_weight_divides_strength_by_the_factor() {
     assert_eq!(max_weight(40, 0, &shipped()), 16.0);
 }
 
-/// `sub_516B20` суммирует `[+0x54] + [+0x2C]` до деления, как `sub_5165F0` для MP хода. Порт суммировал одно, пока не поймал эмуляторный оракул: имплант силы ничего не прибавлял, и тело считалось перегруженным на посильном весе.
+/// `sub_516B20` суммирует `[+0x54] + [+0x2C]` до деления, как `sub_5165F0` для MP хода.
+/// Порт суммировал одно, пока не поймал эмуляторный оракул: имплант силы ничего не прибавлял, и
+/// тело считалось перегруженным на посильном весе.
 /// `assert_ne!` фиксирует отвергнутое чтение — выброс бонуса.
 #[test]
 fn the_strength_bonus_raises_the_carry_limit_exactly_like_it_raises_turn_mp() {
@@ -385,7 +402,9 @@ fn hex_budget_is_zero_when_mp_per_hex_is_non_positive() {
     assert_eq!(hex_budget(50, 0, false), 0);
 }
 
-/// `sub_581A90` сверяет носимый вес с `max_weight` ДО деления и при проигрыше возвращает `0`: бюджет перегруженного нулевой при любых MP — он вообще не ходит (гейт первого шага `sub_5BB8B0`, `super::super::movement::MovingBody::start`).
+/// `sub_581A90` сверяет носимый вес с `max_weight` ДО деления и при проигрыше возвращает `0`:
+/// бюджет перегруженного нулевой при любых MP — он вообще не ходит (гейт первого шага `sub_5BB8B0`,
+/// `super::super::movement::MovingBody::start`).
 #[test]
 fn hex_budget_is_zero_for_an_overloaded_body_however_much_mp_it_has() {
     assert_eq!(
@@ -411,7 +430,8 @@ fn spend_mp_clamps_at_zero_rather_than_going_negative() {
 
 #[test]
 fn spend_mp_is_a_no_op_out_of_combat() {
-    // `sub_518DF0`: `if (sub_5C3800() != 0) return;` — вне боя НИЧЕГО не списывается, баланс возвращается нетронутым.
+    // `sub_518DF0`: `if (sub_5C3800() != 0) return;` — вне боя НИЧЕГО не списывается, баланс
+    // возвращается нетронутым.
     assert_eq!(spend_mp(14, 4, false), 14);
     assert_eq!(spend_mp(2, 4, false), 2);
 }
@@ -458,7 +478,8 @@ fn route_cost_at_exactly_the_available_mp_is_not_a_shortfall() {
     assert_eq!(route_cost(3, 4, 12, true, false), 12);
 }
 
-// `turn_cost` выведен из формулы, а не скопирован из непроверенных примеров (расхождение чисел в примерах исходного рекона).
+// `turn_cost` выведен из формулы, а не скопирован из непроверенных примеров (расхождение чисел в
+// примерах исходного рекона).
 
 fn deg(degrees: f32) -> f32 {
     degrees.to_radians()
@@ -471,7 +492,8 @@ fn forty_five_degrees_costs_exactly_one_mp() {
 
 #[test]
 fn ninety_degrees_costs_two_mp_not_one() {
-    // ceil(90 / 45) = 2: пример «90 -> 1» рекона не сходится с его же формулой при пороге pi/4; здесь выведенное верное значение.
+    // ceil(90 / 45) = 2: пример «90 -> 1» рекона не сходится с его же формулой при пороге pi/4;
+    // здесь выведенное верное значение.
     assert_eq!(turn_cost(0.0, deg(90.0), &shipped()), 2);
 }
 
@@ -495,7 +517,8 @@ fn a_full_circle_costs_eight_mp_across_two_half_turns() {
 
 #[test]
 fn a_single_call_spanning_a_full_circle_reduces_to_zero_not_eight() {
-    // Разворот «на полный круг» смотрит туда же, что и без поворота: один вызов даёт `delta` 0, не 8; «полный круг 8 MP» — про ДВА цепных вызова, не один.
+    // Разворот «на полный круг» смотрит туда же, что и без поворота: один вызов даёт `delta` 0, не
+    // 8; «полный круг 8 MP» — про ДВА цепных вызова, не один.
     assert_eq!(turn_cost(0.0, deg(360.0), &shipped()), 0);
 }
 
@@ -512,7 +535,8 @@ fn turn_cost_wraps_the_short_way_around_zero() {
 
 #[test]
 fn turn_cost_threshold_is_pi_over_four_not_pi_over_two() {
-    // Ловимая мутация: путаница константы `pi/360` из unit_inv с `pi/180` вдвое сократила бы шаги MP на градус (цена 90-градусного поворота 2 → 1).
+    // Ловимая мутация: путаница константы `pi/360` из unit_inv с `pi/180` вдвое сократила бы шаги
+    // MP на градус (цена 90-градусного поворота 2 → 1).
     let mut mutated = shipped();
     // Прямая имитация ошибки `pi/180`: порог pi/2 (90°) вместо pi/4.
     mutated.turn_angle_for_1mp = 180.0; // 180 * (pi/360) = pi/2 -- the buggy pi/180 threshold
@@ -689,7 +713,8 @@ fn a_scuba_suit_forbids_crouching_but_never_standing_up() {
             refused: Some(StanceRefusal::SuitForbidsCrouching),
         }
     );
-    // `canCrouch` гейтит только направление ПРИСЕДА: костюмное тело, оказавшееся присевшим (скрипт, сейв), обязано встать.
+    // `canCrouch` гейтит только направление ПРИСЕДА: костюмное тело, оказавшееся присевшим (скрипт,
+    // сейв), обязано встать.
     let allowed = set_stance(
         Stance::Crouch,
         Stance::SimpleStand,
@@ -703,7 +728,8 @@ fn a_scuba_suit_forbids_crouching_but_never_standing_up() {
 
 #[test]
 fn the_mp_gate_is_checked_before_the_scuba_veto() {
-    // Отказали бы оба; ПОРЯДОК определяет, какую причину сообщит вызывающий: `sub_527F40` идёт в обработчике кнопки до `sub_545FC0`, а `sub_514AF0` сидит в ветке приседа `sub_545FC0` —
+    // Отказали бы оба; ПОРЯДОК определяет, какую причину сообщит вызывающий: `sub_527F40` идёт в
+    // обработчике кнопки до `sub_545FC0`, а `sub_514AF0` сидит в ветке приседа `sub_545FC0` —
     // костюмное и бедное тело получает код 3 (`aiu_no_mps`).
     let change = set_stance(
         Stance::SimpleStand,
@@ -726,7 +752,8 @@ fn the_mp_gate_is_checked_before_the_scuba_veto() {
 
 #[test]
 fn a_body_this_port_keeps_no_balance_for_is_not_gated() {
-    // `None` — «баланса для сравнения нет» (техника, торговец), а не «баланс ноль»: чтение как ноль отказывало всем таким телам, пока `set_gait` писал поле.
+    // `None` — «баланса для сравнения нет» (техника, торговец), а не «баланс ноль»: чтение как ноль
+    // отказывало всем таким телам, пока `set_gait` писал поле.
     let change = set_stance(Stance::SimpleStand, Stance::Crouch, None, true, &shipped());
     assert!(change.changed);
     assert_eq!(change.stance, Stance::Crouch);
@@ -802,7 +829,8 @@ fn common(sys_name: &str) -> super::super::items::ItemCommon {
     }
 }
 
-/// Стандартные таблицы предметов: оружие (`du`, вес `0.4`), броня (`light_armor`, вес `2.5`) и патроны (`du_shell`, без колонки `weight`, как в настоящем `ammunition.txt`).
+/// Стандартные таблицы предметов: оружие (`du`, вес `0.4`), броня (`light_armor`, вес `2.5`) и
+/// патроны (`du_shell`, без колонки `weight`, как в настоящем `ammunition.txt`).
 fn fixture_items() -> ItemTables {
     use super::super::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
     let mut items = ItemTables::default();
@@ -877,7 +905,9 @@ fn fixture_items() -> ItemTables {
     items
 }
 
-/// [`ItemSets`] из строк `item_sets.txt` — форма, которую называет ячейка снаряжения `Scripts/Spawn/`: `du_set` — оружие с патронами, `armor_set` — броня, `mixed_set` — только патроны/ключи/деньги (невзвешиваемо),
+/// [`ItemSets`] из строк `item_sets.txt` — форма, которую называет ячейка снаряжения
+/// `Scripts/Spawn/`: `du_set` — оружие с патронами, `armor_set` — броня, `mixed_set` — только
+/// патроны/ключи/деньги (невзвешиваемо),
 /// `broken_set` — строка, которую не разбирает и оригинал (`set_body`/`set_knee_left`, `logic::item_sets`).
 fn fixture_sets() -> ItemSets {
     let table = crate::logic::table::Table::parse(
@@ -902,7 +932,8 @@ fn character_movement_expands_equipment_cells_through_item_sets_not_bare_sys_nam
     let items = fixture_items();
     let sets = fixture_sets();
 
-    // Каждая ячейка — КЛЮЧ `item_sets.txt` (`du_set`, `armor_set`, `mixed_set`), как в `Scripts/Spawn/*.txt`, а не сырые `sys_name` (`du`, `light_armor`), как до исправления.
+    // Каждая ячейка — КЛЮЧ `item_sets.txt` (`du_set`, `armor_set`, `mixed_set`), как в
+    // `Scripts/Spawn/*.txt`, а не сырые `sys_name` (`du`, `light_armor`), как до исправления.
     let body = placed(
         "hacker",
         vec![
@@ -924,7 +955,8 @@ fn character_movement_expands_equipment_cells_through_item_sets_not_bare_sys_nam
     )
     .expect("hacker resolves against people.txt");
 
-    // `du_set` раскрывается в ОРУЖИЕ `du` (вес 0.4) и его патроны (без веса); `armor_set` — в `light_armor` (2.5); `mixed_set` полностью невзвешиваем.
+    // `du_set` раскрывается в ОРУЖИЕ `du` (вес 0.4) и его патроны (без веса); `armor_set` — в
+    // `light_armor` (2.5); `mixed_set` полностью невзвешиваем.
     assert_eq!(movement.carried_weight, 0.4 + 2.5);
     assert_eq!(
         movement.unweighed_items,
@@ -937,7 +969,8 @@ fn character_movement_expands_equipment_cells_through_item_sets_not_bare_sys_nam
 
 #[test]
 fn character_movement_falls_back_to_a_bare_sys_name_when_the_cell_is_not_a_set_key() {
-    // Рукописная/модовая ячейка с сырым `sys_name` из `weapons.txt` (в данных 0 таких): запасной путь обязан взвесить, а не молча потерять.
+    // Рукописная/модовая ячейка с сырым `sys_name` из `weapons.txt` (в данных 0 таких): запасной
+    // путь обязан взвесить, а не молча потерять.
     let mut people = PeopleTables::default();
     people
         .people
@@ -1018,7 +1051,8 @@ fn scuba_vetoes_running_even_with_a_run_clip_available() {
 
 #[test]
 fn autocannon_and_rocket_veto_running_even_where_the_clip_exists() {
-    // `Simple Stand`/`Autocannon`/`Run` у `big_rat.txt` ЗАПОЛНЕНА: только член класса держит порт согласным с `sub_514A70`; мутация без него проходит все остальные тесты модуля.
+    // `Simple Stand`/`Autocannon`/`Run` у `big_rat.txt` ЗАПОЛНЕНА: только член класса держит порт
+    // согласным с `sub_514A70`; мутация без него проходит все остальные тесты модуля.
     assert!(!can_run(false, WeaponClass::Autocannon, 3));
     assert!(!can_run(false, WeaponClass::Rocket, 3));
     // `Cannon` в этом списке НЕТ: `sub_514A70` проверяет только 4 и 5.
@@ -1036,7 +1070,8 @@ fn requesting_run_when_it_is_vetoed_yields_a_walk_not_a_refusal() {
 
 #[test]
 fn a_veto_walks_a_body_that_was_already_running() {
-    // Путь перепроверки (`sub_520290` гонит её после смены снаряжения): что бы ни держало поле, `!canRun` форсирует `2`, и ЭТО настоящая смена.
+    // Путь перепроверки (`sub_520290` гонит её после смены снаряжения): что бы ни держало поле,
+    // `!canRun` форсирует `2`, и ЭТО настоящая смена.
     let change = set_gait(Gait::Run, Gait::Run, false);
     assert_eq!(change.gait, Gait::Walk);
     assert!(change.changed);
@@ -1076,7 +1111,8 @@ fn walk_is_the_default_gait() {
     assert_eq!(Gait::default(), Gait::Walk);
 }
 
-/// Слот `body` называет строку `item_sets.txt`, чья броня имеет `suit` = `scuba` — форма `armor_5` = `armor (mars_dril_m2)`.
+/// Слот `body` называет строку `item_sets.txt`, чья броня имеет `suit` = `scuba` — форма `armor_5`
+/// = `armor (mars_dril_m2)`.
 #[test]
 fn wears_scuba_reads_the_suit_column_through_the_item_set_expansion() {
     let mut items = fixture_items();
@@ -1128,7 +1164,8 @@ fn wears_scuba_also_reads_a_bare_armors_txt_sys_name() {
 
 #[test]
 fn running_reprices_a_hex_exactly_as_mp_per_hex_says_it_should() {
-    // Единственное число, через которое видна смена походки: ловкость 75 ходит по 4 MP/гекс и бежит по 3 (`hex_cost_run_factor = 1.31`).
+    // Единственное число, через которое видна смена походки: ловкость 75 ходит по 4 MP/гекс и бежит
+    // по 3 (`hex_cost_run_factor = 1.31`).
     let inv = shipped();
     let walking = mp_per_hex(75, Stance::SimpleStand, Gait::Walk, &inv);
     let running = mp_per_hex(75, Stance::SimpleStand, Gait::Run, &inv);

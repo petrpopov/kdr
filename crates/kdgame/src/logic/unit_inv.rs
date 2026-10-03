@@ -1,22 +1,61 @@
-//! `Scripts/pol/unit_inv.txt` — таблица констант движения/хода/точности/гранат, которую `sub_531020` читает своей зашитой цепочкой `if (name == "...") ... else if (...)`, строка за строкой. **Не** одна из 18 таблиц `Scripts/Logic/*.txt` ([`super::tables::LOGIC_TABLES`]): другой каталог (`Scripts/pol/`), другая форма (три колонки, ВООБЩЕ БЕЗ заголовка: `name<TAB>value<TAB>comment`) и свой загрузчик в оригинале — поэтому свой читатель, а не [`super::table::Table`] с именованными колонками и заголовком.
+//! `Scripts/pol/unit_inv.txt` — таблица констант движения/хода/точности/гранат, которую
+//! `sub_531020` читает своей зашитой цепочкой `if (name == "...") ... else if (...)`, строка за
+//! строкой. **Не** одна из 18 таблиц `Scripts/Logic/*.txt` ([`super::tables::LOGIC_TABLES`]):
+//! другой каталог (`Scripts/pol/`), другая форма (три колонки, ВООБЩЕ БЕЗ заголовка:
+//! `name<TAB>value<TAB>comment`) и свой загрузчик в оригинале — поэтому свой читатель, а не
+//! [`super::table::Table`] с именованными колонками и заголовком.
 //!
 //! # Охват: 33 из 39 строк
 //!
-//! В файле 39 непустых строк (замер, корпусная проверка `tests/logic_movepoints.rs`) четырёх несвязанных подсистем: движение (первые 11 ключей), точность стрельбы (`accuracy_*`, 15), метание гранат (`grenade_*` и `explosion_damage_base`, 8) и несколько пределов характеристик создания персонажа, которых порт не моделирует (`dexterity_max`, `strength+dexterity_max`, `strength+wisdom_max`, `strength+accuracy_max`, `accuracy+drive_max`), плюс один флаг крови (`all_visible_when_moves_unlimited`), не боевая математика: эти 6 остаются нераспознанными. Второй флаг крови, `blood`, типизирован ради гейта декали смерти (`hit_blood_spot` у `sub_546CC0`). [`UnitInv`] типизирует 33 из 39; остальные строки всё равно ЧИТАЮТСЯ (чтобы кривая СТРОКА где угодно роняла загрузку громко), но не хранятся.
+//! В файле 39 непустых строк (замер, корпусная проверка `tests/logic_movepoints.rs`) четырёх
+//! несвязанных подсистем: движение (первые 11 ключей), точность стрельбы (`accuracy_*`, 15),
+//! метание гранат (`grenade_*` и `explosion_damage_base`, 8) и несколько пределов характеристик
+//! создания персонажа, которых порт не моделирует (`dexterity_max`, `strength+dexterity_max`,
+//! `strength+wisdom_max`, `strength+accuracy_max`, `accuracy+drive_max`), плюс один флаг крови
+//! (`all_visible_when_moves_unlimited`), не боевая математика: эти 6 остаются нераспознанными.
+//! Второй флаг крови, `blood`, типизирован ради гейта декали смерти (`hit_blood_spot` у
+//! `sub_546CC0`). [`UnitInv`] типизирует 33 из 39; остальные строки всё равно ЧИТАЮТСЯ (чтобы
+//! кривая СТРОКА где угодно роняла загрузку громко), но не хранятся.
 //!
 //! # `accuracy_*`/`grenade_*`/`explosion_damage_base`: сырые, доказано полным дизассемблированием
 //!
-//! В отличие от `turn_angle_for_1mp` ниже, ни у одного из 21 ключа боевой математики поверх 11 ключей движения в загрузчике оригинала (`sub_531020`, `0x531020`–`0x53239F`) нет преобразования. Это не выборочная проверка: `python3 tools/pe_disasm.py ~/.cache/kdr-recon/kdgame/bin/kdgame.exe 0x531020 0x532400` дизассемблирует ВСЮ функцию, и поиск `mulss|divss|addss|subss|cvtsi2ss|cvttss2si` даёт ровно ОДНО попадание — умножение `turn_angle_for_1mp` на `0x5313bd`. Остальные float-записи (все 19 ключей `f32`) — голый `call sub_41B580` (`stringstream >> float`, по декомпилированной сигнатуре) и сразу `fstp`/`movss` в `dword_...` поля, без арифметики. `grenade_max_bounce` (единственный `i32` из 21) идёт через `sub_4060B0` (`stringstream >> int`) и голый `mov`, как `mps_for_pose_change`/`movepoints_for_use`.
-//! Это же решает тип четырёх ключей, ВЫГЛЯДЯЩИХ целыми (`accuracy_fall_factor` = `1`, `grenade_throw_factor1` = `7`, `grenade_throw_factor3`/`grenade_throw_factor4` = `10`, `grenade_accuracy_factor` = `90`, `explosion_damage_base` = `70`): оригинал гонит их через FLOAT-парсер и хранит `f32`, и порт тоже, а не по записи без десятичной точки.
+//! В отличие от `turn_angle_for_1mp` ниже, ни у одного из 21 ключа боевой математики поверх 11
+//! ключей движения в загрузчике оригинала (`sub_531020`, `0x531020`–`0x53239F`) нет преобразования.
+//! Это не выборочная проверка: `python3 tools/pe_disasm.py ~/.cache/kdr-recon/kdgame/bin/kdgame.exe
+//! 0x531020 0x532400` дизассемблирует ВСЮ функцию, и поиск
+//! `mulss|divss|addss|subss|cvtsi2ss|cvttss2si` даёт ровно ОДНО попадание — умножение
+//! `turn_angle_for_1mp` на `0x5313bd`. Остальные float-записи (все 19 ключей `f32`) — голый `call
+//! sub_41B580` (`stringstream >> float`, по декомпилированной сигнатуре) и сразу `fstp`/`movss` в
+//! `dword_...` поля, без арифметики. `grenade_max_bounce` (единственный `i32` из 21) идёт через
+//! `sub_4060B0` (`stringstream >> int`) и голый `mov`, как
+//! `mps_for_pose_change`/`movepoints_for_use`.
+//! Это же решает тип четырёх ключей, ВЫГЛЯДЯЩИХ целыми (`accuracy_fall_factor` = `1`,
+//! `grenade_throw_factor1` = `7`, `grenade_throw_factor3`/`grenade_throw_factor4` = `10`,
+//! `grenade_accuracy_factor` = `90`, `explosion_damage_base` = `70`): оригинал гонит их через
+//! FLOAT-парсер и хранит `f32`, и порт тоже, а не по записи без десятичной точки.
 //!
 //! # Неизвестный ключ: диагностика, не молчание и не ошибка
 //!
-//! Загрузчик оригинала — цепочка `if (name == "dexterity_max") ... else if (...)`: строка, подошедшая ни к одной ветке, нигде не пишется, без лога и следа. Этот читатель сохраняет «не роняет загрузку» для строки, которая [`UnitInv`] (пока) не нужна — 5 пределов `*_max` и флаг `all_visible_when_moves_unlimited` вне охвата (создание персонажа и косметика, не боевая математика), — но не выбрасывает её молча: каждое нераспознанное имя попадает в [`UnitInvLoad::unrecognized`] по общей конвенции крейта «диагностировать, а не терять» ([`super::inventory::Instantiated::unresolved`], [`super::spawn_runtime::SpawnProblem`]), чтобы тот, кто добавит 12-е поле, увидел в выводе тестов, какие ключи уже читались и игнорировались.
-//! Нужная строка, ОТСУТСТВУЮЩАЯ в файле, — жёсткий отказ. Загрузчик оригинала до чтения задаёт каждому полю зашитое умолчание (порт его не восстановил, и любое значение для, скажем, `hex_cost_factor2` исказило бы поставляемый баланс), поэтому отсутствие ОБЯЗАТЕЛЬНОЙ строки — [`UnitInvError::MissingKey`], а не выдуманный `0.0`/`None`.
+//! Загрузчик оригинала — цепочка `if (name == "dexterity_max") ... else if (...)`: строка,
+//! подошедшая ни к одной ветке, нигде не пишется, без лога и следа. Этот читатель сохраняет «не
+//! роняет загрузку» для строки, которая [`UnitInv`] (пока) не нужна — 5 пределов `*_max` и флаг
+//! `all_visible_when_moves_unlimited` вне охвата (создание персонажа и косметика, не боевая
+//! математика), — но не выбрасывает её молча: каждое нераспознанное имя попадает в
+//! [`UnitInvLoad::unrecognized`] по общей конвенции крейта «диагностировать, а не терять»
+//! ([`super::inventory::Instantiated::unresolved`], [`super::spawn_runtime::SpawnProblem`]), чтобы
+//! тот, кто добавит 12-е поле, увидел в выводе тестов, какие ключи уже читались и игнорировались.
+//! Нужная строка, ОТСУТСТВУЮЩАЯ в файле, — жёсткий отказ. Загрузчик оригинала до чтения задаёт
+//! каждому полю зашитое умолчание (порт его не восстановил, и любое значение для, скажем,
+//! `hex_cost_factor2` исказило бы поставляемый баланс), поэтому отсутствие ОБЯЗАТЕЛЬНОЙ строки —
+//! [`UnitInvError::MissingKey`], а не выдуманный `0.0`/`None`.
 //!
 //! # `turn_angle_for_1mp` хранится в единице файла; деление пополам — дело `movepoints`
 //!
-//! Сырое значение (`90.0`) хранится как есть в [`UnitInv::turn_angle_for_1mp`]; превращение в порог в РАДИАНАХ на очко хода ([`UnitInv::turn_threshold_radians`]) — дело этой структуры (дизассемблированная константа `π/360` — свойство колонки ЭТОГО файла, а не формулы стоимости поворота), а доказательство по дизассемблеру и тесты, закрепляющие деление, — в доке [`super::movepoints::turn_cost`].
+//! Сырое значение (`90.0`) хранится как есть в [`UnitInv::turn_angle_for_1mp`]; превращение в порог
+//! в РАДИАНАХ на очко хода ([`UnitInv::turn_threshold_radians`]) — дело этой структуры
+//! (дизассемблированная константа `π/360` — свойство колонки ЭТОГО файла, а не формулы стоимости
+//! поворота), а доказательство по дизассемблеру и тесты, закрепляющие деление, — в доке
+//! [`super::movepoints::turn_cost`].
 
 use mll_core::text::decode_cp1251;
 use std::error::Error;
@@ -28,17 +67,27 @@ use crate::shell::Assets;
 /// Логический путь читаемого файла: `Scripts/pol/`, НЕ `Scripts/Logic/` (модульный док).
 pub const UNIT_INV_LOGICAL_PATH: &str = "Scripts/pol/unit_inv.txt";
 
-/// Встроенное значение [`UnitInv::damage_fall_off_factor`]: поставляемый файл строки не несёт и не переопределяет.
-/// ДОКАЗАНО ДАННЫМИ из образа: VA `0x703F0C` = `00 00 20 41` = `10.0f`. (Сосед `0x703F3C`, `grenade_distance_factor`, в образе `00 00 00 40` = `2.0f` и ПЕРЕОПРЕДЕЛЯЕТСЯ файлом (`3.3`) — умолчание не повод перестать читать файл.)
+/// Встроенное значение [`UnitInv::damage_fall_off_factor`]: поставляемый файл строки не несёт и не
+/// переопределяет.
+/// ДОКАЗАНО ДАННЫМИ из образа: VA `0x703F0C` = `00 00 20 41` = `10.0f`. (Сосед `0x703F3C`,
+/// `grenade_distance_factor`, в образе `00 00 00 40` = `2.0f` и ПЕРЕОПРЕДЕЛЯЕТСЯ файлом (`3.3`) —
+/// умолчание не повод перестать читать файл.)
 pub const DAMAGE_FALL_OFF_FACTOR_DEFAULT: f32 = 10.0;
 
-/// Встроенное значение [`UnitInv::movepoints_for_shipment`]: строки `movepoints_for_shipment` в файле нет, а глобал `dword_703F4C` оригинала лежит в BSS — ноль, пока `sub_531020` не запишет, чего на поставляемых данных не бывает. Ноль — значение, с которым оригинал РАБОТАЕТ, а не заглушка порта.
+/// Встроенное значение [`UnitInv::movepoints_for_shipment`]: строки `movepoints_for_shipment` в
+/// файле нет, а глобал `dword_703F4C` оригинала лежит в BSS — ноль, пока `sub_531020` не запишет,
+/// чего на поставляемых данных не бывает. Ноль — значение, с которым оригинал РАБОТАЕТ, а не
+/// заглушка порта.
 pub const MOVEPOINTS_FOR_SHIPMENT_DEFAULT: i32 = 0;
 
-/// Встроенное значение [`UnitInv::movepoints_for_landing`]: та же история BSS ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]), глобал `dword_703F50`.
+/// Встроенное значение [`UnitInv::movepoints_for_landing`]: та же история BSS
+/// ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]), глобал `dword_703F50`.
 pub const MOVEPOINTS_FOR_LANDING_DEFAULT: i32 = 0;
 
-/// 33 из 39 строк `Scripts/pol/unit_inv.txt` (почему 33 и правила для неизвестных/отсутствующих ключей — модульный док). Имена полей совпадают с колонкой `name` дословно (`hex_cost_factor1`, а не переименование), чтобы сверять структуру с файлом без перевода.
+/// 33 из 39 строк `Scripts/pol/unit_inv.txt` (почему 33 и правила для неизвестных/отсутствующих
+/// ключей — модульный док).
+/// Имена полей совпадают с колонкой `name` дословно (`hex_cost_factor1`, а не переименование),
+/// чтобы сверять структуру с файлом без перевода.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnitInv {
     pub hex_cost_factor1: f32,
@@ -46,7 +95,8 @@ pub struct UnitInv {
     pub hex_cost_factor3: f32,
     pub hex_cost_run_factor: f32,
     pub hex_cost_crouch_factor: f32,
-    /// Сырое значение в единице файла — ЕЩЁ НЕ порог в радианах на очко, который потребляет [`super::movepoints::turn_cost`] ([`Self::turn_threshold_radians`]).
+    /// Сырое значение в единице файла — ЕЩЁ НЕ порог в радианах на очко, который потребляет
+    /// [`super::movepoints::turn_cost`] ([`Self::turn_threshold_radians`]).
     pub turn_angle_for_1mp: f32,
     pub mps_for_pose_change: i32,
     pub max_weight_factor: f32,
@@ -54,13 +104,24 @@ pub struct UnitInv {
     pub mps_for_turn_weight_factor: f32,
     pub movepoints_for_use: i32,
 
-    /// Цена посадки в технику — глобал `dword_703F4C`, писатель — лоадер `sub_531020` по ключу `"movepoints_for_shipment"` (`[ДИЗ 0x532128: mov dword_703F4C, eax]`; соседи `movepoints_for_use`/`_landing`/`_swap`).
-    /// **Единственный ключ пары, которого в шипнутом файле НЕТ** (замер: в 39 строках КДР нет ни его, ни `_landing`/`_swap`) — поэтому фолбэк, а не [`UnitInvError::MissingKey`]: глобал лежит в BSS и до записи равен нулю, то есть **посадка на шипнутых данных бесплатна**, и UI-гейт `gf_no_mps` на неё не срабатывает ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]).
+    /// Цена посадки в технику — глобал `dword_703F4C`, писатель — лоадер `sub_531020` по ключу
+    /// `"movepoints_for_shipment"` (`[ДИЗ 0x532128: mov dword_703F4C, eax]`; соседи
+    /// `movepoints_for_use`/`_landing`/`_swap`).
+    /// **Единственный ключ пары, которого в шипнутом файле НЕТ** (замер: в 39 строках КДР нет ни
+    /// его, ни `_landing`/`_swap`) — поэтому фолбэк, а не [`UnitInvError::MissingKey`]: глобал
+    /// лежит в BSS и до записи равен нулю, то есть **посадка на шипнутых данных бесплатна**, и
+    /// UI-гейт `gf_no_mps` на неё не срабатывает ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]).
     pub movepoints_for_shipment: i32,
-    /// Цена высадки из техники — глобал `dword_703F50`, тот же лоадер (`sub_5AD740` кладёт его в `UpdateMPDrv` активности выхода `0x34`). В файле ключа нет — ноль по той же BSS-причине ([`MOVEPOINTS_FOR_LANDING_DEFAULT`]).
+    /// Цена высадки из техники — глобал `dword_703F50`, тот же лоадер (`sub_5AD740` кладёт его в
+    /// `UpdateMPDrv` активности выхода `0x34`).
+    /// В файле ключа нет — ноль по той же BSS-причине ([`MOVEPOINTS_FOR_LANDING_DEFAULT`]).
     pub movepoints_for_landing: i32,
 
-    // Константы точности стрельбы. Формулу всей группы пишет колонка комментария файла (`Scripts/pol/unit_inv.txt`, строка 16): `accuracy = ACF * (AUF * unit_accuracy - AAF * fall_off * (dist*ADF)^ADP) * (AWV - weapon_accuracy/AWF)`. Все поля сырые (парсер `sub_41B580`, голый `movss`, без арифметики) — см. полный поиск `mulss|divss|addss|subss` в модульном доке.
+    // Константы точности стрельбы. Формулу всей группы пишет колонка комментария файла
+    // (`Scripts/pol/unit_inv.txt`, строка 16): `accuracy = ACF * (AUF * unit_accuracy - AAF *
+    // fall_off * (dist*ADF)^ADP) * (AWV - weapon_accuracy/AWF)`. Все поля сырые (парсер
+    // `sub_41B580`, голый `movss`, без арифметики) — см. полный поиск `mulss|divss|addss|subss` в
+    // модульном доке.
     pub accuracy_common_factor: f32,
     pub accuracy_unit_factor: f32,
     pub accuracy_ammo_factor: f32,
@@ -70,20 +131,35 @@ pub struct UnitInv {
     pub accuracy_weapon_factor: f32,
     /// `accuracy = accuracy + accuracy * accuracy_sit_factor` (комментарий файла): бонус точности сидя.
     pub accuracy_sit_factor: f32,
-    /// `accuracy = accuracy / snapshot_accuracy_factor` (комментарий файла): делитель, не множитель; поле хранится сырым, делит вызывающий формулу.
+    /// `accuracy = accuracy / snapshot_accuracy_factor` (комментарий файла): делитель, не
+    /// множитель; поле хранится сырым, делит вызывающий формулу.
     pub snapshot_accuracy_factor: f32,
-    /// `accuracy = accuracy / autoshot_accuracy_factor` (комментарий файла), как [`Self::snapshot_accuracy_factor`].
+    /// `accuracy = accuracy / autoshot_accuracy_factor` (комментарий файла), как
+    /// [`Self::snapshot_accuracy_factor`].
     pub autoshot_accuracy_factor: f32,
-    /// `accuracy = accuracy - accuracy_fall_factor * dist` (комментарий файла). В файле значение `1` без точки, но загрузчик оригинала гонит его через FLOAT-парсер и хранит `f32` (модульный док).
+    /// `accuracy = accuracy - accuracy_fall_factor * dist` (комментарий файла).
+    /// В файле значение `1` без точки, но загрузчик оригинала гонит его через FLOAT-парсер и хранит
+    /// `f32` (модульный док).
     pub accuracy_fall_factor: f32,
     pub accuracy_min_scatter: f32,
     pub accuracy_max_scatter: f32,
-    /// `damage = basic_damage - dist * damage_falloff / damage_fall_off_factor` — делитель `sub_527130` (`0x00527142 divss xmm1, dword ptr [0x703F0C]`), читается `logic::ai_node::HexComparator::assault_prefers`.
-    /// **Единственный ключ структуры, которого шипнутый файл не несёт**, и потому единственный с восстановленным умолчанием вместо [`UnitInvError::MissingKey`]. Имя — литерал `sub_531020` для `dword_703F0C`; в 39 строках `damage_fall_off_factor` нет, встроенное значение образа остаётся и ВОССТАНОВЛЕНО (условие модульного дока для умолчания вместо ошибки): байты по VA `0x703F0C` `00 00 20 41` = `10.0f` ([`DAMAGE_FALL_OFF_FACTOR_DEFAULT`]), из образа, а не из Hex-Rays.
+    /// `damage = basic_damage - dist * damage_falloff / damage_fall_off_factor` — делитель
+    /// `sub_527130` (`0x00527142 divss xmm1, dword ptr [0x703F0C]`), читается
+    /// `logic::ai_node::HexComparator::assault_prefers`.
+    /// **Единственный ключ структуры, которого шипнутый файл не несёт**, и потому единственный с
+    /// восстановленным умолчанием вместо [`UnitInvError::MissingKey`]. Имя — литерал `sub_531020`
+    /// для `dword_703F0C`; в 39 строках `damage_fall_off_factor` нет, встроенное значение образа
+    /// остаётся и ВОССТАНОВЛЕНО (условие модульного дока для умолчания вместо ошибки): байты по VA
+    /// `0x703F0C` `00 00 20 41` = `10.0f` ([`DAMAGE_FALL_OFF_FACTOR_DEFAULT`]), из образа, а не из
+    /// Hex-Rays.
     pub damage_fall_off_factor: f32,
 
-    // Константы метания гранат: `grenade_throw_factor1..4` питают формулу комментария файла (строка 28): `r = (GTF1 - GTF2*(dexterity-GTF3))*dist/GTF4`. Как у точности, все поля сырые (включая четыре, выглядящих целыми) — тот же полный поиск, модульный док.
-    /// Целое И в файле (`1`), И в хранилище оригинала — ЕДИНСТВЕННЫЙ ключ группы, читаемый `sub_4060B0` (`stringstream >> int`, голый `mov`), а не float-парсером, как остальные (кроме целых полей движения выше).
+    // Константы метания гранат: `grenade_throw_factor1..4` питают формулу комментария файла (строка
+    // 28): `r = (GTF1 - GTF2*(dexterity-GTF3))*dist/GTF4`. Как у точности, все поля сырые (включая
+    // четыре, выглядящих целыми) — тот же полный поиск, модульный док.
+    /// Целое И в файле (`1`), И в хранилище оригинала — ЕДИНСТВЕННЫЙ ключ группы, читаемый
+    /// `sub_4060B0` (`stringstream >> int`, голый `mov`), а не float-парсером, как остальные (кроме
+    /// целых полей движения выше).
     pub grenade_max_bounce: i32,
     /// В файле `7` без точки, но загрузчик оригинала парсит как `f32` (модульный док).
     pub grenade_throw_factor1: f32,
@@ -92,30 +168,47 @@ pub struct UnitInv {
     pub grenade_throw_factor3: f32,
     /// В файле `10` без точки, но загрузчик оригинала парсит как `f32` (модульный док).
     pub grenade_throw_factor4: f32,
-    /// `accuracy = grenade_accuracy_factor / dist` (комментарий файла). В файле `90` без точки, но загрузчик парсит как `f32` (модульный док).
+    /// `accuracy = grenade_accuracy_factor / dist` (комментарий файла).
+    /// В файле `90` без точки, но загрузчик парсит как `f32` (модульный док).
     pub grenade_accuracy_factor: f32,
     /// `max_throw_distance = strength / grenade_distance_factor` (комментарий файла).
     pub grenade_distance_factor: f32,
 
-    /// Базовый урон взрыва. В файле `70` без точки, но загрузчик парсит как `f32` (модульный док). (`sub_531020` читает ещё соседний ключ `explosion_damage_factor` на `0x70FC44`, строки для которого файл не несёт: он вне структуры, а [`UnitInvLoad::unrecognized`] перечисляет только имена, реально ВИДЕННЫЕ в файле.)
+    /// Базовый урон взрыва.
+    /// В файле `70` без точки, но загрузчик парсит как `f32` (модульный док). (`sub_531020` читает
+    /// ещё соседний ключ `explosion_damage_factor` на `0x70FC44`, строки для которого файл не
+    /// несёт: он вне структуры, а [`UnitInvLoad::unrecognized`] перечисляет только имена, реально
+    /// ВИДЕННЫЕ в файле.)
     pub explosion_damage_base: f32,
-    /// Кровь (`sub_546CC0`): гейт декали смерти `hit_blood_spot` — с ненулевым флагом обе человеческие стратегии гибели кладут под телом большое пятно крови (`crate::level::scene::GameScene::lay_corpse`). Файл несёт `1` (строка 38 из 39); тип как у остальных ключей группы (`sub_41B580`, прецедент `accuracy_fall_factor`).
+    /// Кровь (`sub_546CC0`): гейт декали смерти `hit_blood_spot` — с ненулевым флагом обе
+    /// человеческие стратегии гибели кладут под телом большое пятно крови
+    /// (`crate::level::scene::GameScene::lay_corpse`). Файл несёт `1` (строка 38 из 39); тип как у
+    /// остальных ключей группы (`sub_41B580`, прецедент `accuracy_fall_factor`).
     pub blood: f32,
 }
 
 impl UnitInv {
-    /// `turn_angle_for_1mp * (π/360)` — константа, которую дизассемблер реально находит (`0x3C0EFA35`, встречается в бинаре ровно раз; `π/180` — ноль раз). Она ДЕЛИТ угол файла пополам: на `90.0` ответ `π/4` (45°), а не `π/2` (90°). Формулу и тесты, закрепляющие деление против путаницы с `π/180`, — в доке [`super::movepoints::turn_cost`].
+    /// `turn_angle_for_1mp * (π/360)` — константа, которую дизассемблер реально находит
+    /// (`0x3C0EFA35`, встречается в бинаре ровно раз; `π/180` — ноль раз).
+    /// Она ДЕЛИТ угол файла пополам: на `90.0` ответ `π/4` (45°), а не `π/2` (90°). Формулу и
+    /// тесты, закрепляющие деление против путаницы с `π/180`, — в доке
+    /// [`super::movepoints::turn_cost`].
     #[must_use]
     pub fn turn_threshold_radians(&self) -> f32 {
         self.turn_angle_for_1mp * (std::f32::consts::PI / 360.0)
     }
 }
 
-/// Что возвращает [`load`]: 33 типизированных поля плюс каждое имя строки, которое читатель видел, но не типизирует — диагностика, не молчаливая потеря и не ошибка (модульный док).
+/// Что возвращает [`load`]: 33 типизированных поля плюс каждое имя строки, которое читатель видел,
+/// но не типизирует — диагностика, не молчаливая потеря и не ошибка (модульный док).
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitInvLoad {
     pub inv: UnitInv,
-    /// Имена строк вне полей [`UnitInv`], в порядке файла. На поставляемом файле непусто (6 строк: 5 пределов `*_max` и `all_visible_when_moves_unlimited`, точный список — корпусная проверка `tests/logic_movepoints.rs`); ПУСТОЙ список значил бы, что файл сжался до охвата модуля, а не что что-то сломалось.
+    /// Имена строк вне полей [`UnitInv`], в порядке файла.
+    /// На поставляемом файле непусто (6 строк: 5 пределов `*_max` и
+    /// `all_visible_when_moves_unlimited`, точный список — корпусная проверка
+    /// `tests/logic_movepoints.rs`); ПУСТОЙ список значил бы, что файл сжался до охвата модуля, а
+    /// не что что-то сломалось.
     pub unrecognized: Vec<String>,
 }
 
@@ -131,7 +224,8 @@ pub enum UnitInvError {
         line: usize,
         text: String,
     },
-    /// Один из 32 обязательных ключей [`UnitInv`] вовсе не встретился в файле — жёсткая ошибка, а не выдуманное умолчание (модульный док).
+    /// Один из 32 обязательных ключей [`UnitInv`] вовсе не встретился в файле — жёсткая ошибка, а
+    /// не выдуманное умолчание (модульный док).
     MissingKey {
         key: &'static str,
     },
@@ -168,7 +262,9 @@ impl fmt::Display for UnitInvError {
 
 impl Error for UnitInvError {}
 
-/// Прочитать и разобрать [`UNIT_INV_LOGICAL_PATH`] через оверлеи ресурсов — как [`super::tables::load_logic_table`] для `Scripts/Logic/`: то же разрешение оверлеев, своя форма файла.
+/// Прочитать и разобрать [`UNIT_INV_LOGICAL_PATH`] через оверлеи ресурсов — как
+/// [`super::tables::load_logic_table`] для `Scripts/Logic/`: то же разрешение оверлеев, своя форма
+/// файла.
 pub fn load(assets: &Assets) -> Result<UnitInvLoad, UnitInvError> {
     let path = assets.asset(UNIT_INV_LOGICAL_PATH);
     let bytes = std::fs::read(&path).map_err(|error| UnitInvError::Read {
@@ -178,11 +274,14 @@ pub fn load(assets: &Assets) -> Result<UnitInvLoad, UnitInvError> {
     build(&parse_rows(&bytes)?)
 }
 
-/// Делит декодированный файл на пары `(name, value)` в порядке файла, пропуская пустые строки (в том числе хвостовую). Колонка комментария читается (строка без значения всё равно ловится), но не хранится.
+/// Делит декодированный файл на пары `(name, value)` в порядке файла, пропуская пустые строки (в
+/// том числе хвостовую).
+/// Колонка комментария читается (строка без значения всё равно ловится), но не хранится.
 fn parse_rows(bytes: &[u8]) -> Result<Vec<(String, String)>, UnitInvError> {
     let text = decode_cp1251(bytes);
     let mut rows = Vec::new();
-    // Файл целиком в CRLF (замер), но одиночный LF терпится — как `logic::table` для файла, сохранённого в unix-стиле вручную.
+    // Файл целиком в CRLF (замер), но одиночный LF терпится — как `logic::table` для файла,
+    // сохранённого в unix-стиле вручную.
     for (offset, raw_line) in text.split('\n').enumerate() {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         if line.trim().is_empty() {
@@ -202,7 +301,8 @@ fn parse_rows(bytes: &[u8]) -> Result<Vec<(String, String)>, UnitInvError> {
     Ok(rows)
 }
 
-/// Типизирует вывод [`parse_rows`] в [`UnitInvLoad`]; вынесено из [`load`], чтобы тест проверял сопоставление полей и ошибки без диска.
+/// Типизирует вывод [`parse_rows`] в [`UnitInvLoad`]; вынесено из [`load`], чтобы тест проверял
+/// сопоставление полей и ошибки без диска.
 fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
     let mut hex_cost_factor1 = None;
     let mut hex_cost_factor2 = None;
@@ -243,7 +343,10 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
     let mut unrecognized = Vec::new();
 
     for (name, value) in rows {
-        // `number`/`integer` берут `&'static str` ключа для сообщения об ошибке, поэтому каждая ветка называет свой литерал, а не заимствованное `name` (оно живёт лишь пока живы `rows`) — заодно это исчерпывающий список «один литерал на известный ключ», который `match` и так требует.
+        // `number`/`integer` берут `&'static str` ключа для сообщения об ошибке, поэтому каждая
+        // ветка называет свой литерал, а не заимствованное `name` (оно живёт лишь пока живы `rows`)
+        // — заодно это исчерпывающий список «один литерал на известный ключ», который `match` и так
+        // требует.
         match name.as_str() {
             "hex_cost_factor1" => hex_cost_factor1 = Some(number("hex_cost_factor1", value)?),
             "hex_cost_factor2" => hex_cost_factor2 = Some(number("hex_cost_factor2", value)?),
@@ -337,7 +440,8 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "explosion_damage_base" => {
                 explosion_damage_base = Some(number("explosion_damage_base", value)?);
             }
-            // Распознан, чтобы оверлей данных МОГ его переопределить; в шипнутом файле его нет, поэтому это единственный ключ с восстановленным умолчанием образа, а не `MissingKey`.
+            // Распознан, чтобы оверлей данных МОГ его переопределить; в шипнутом файле его нет,
+            // поэтому это единственный ключ с восстановленным умолчанием образа, а не `MissingKey`.
             "damage_fall_off_factor" => {
                 damage_fall_off_factor = Some(number("damage_fall_off_factor", value)?);
             }
@@ -365,7 +469,8 @@ fn build(rows: &[(String, String)]) -> Result<UnitInvLoad, UnitInvError> {
             "mps_for_turn_weight_factor",
         )?,
         movepoints_for_use: require(movepoints_for_use, "movepoints_for_use")?,
-        // Распознаны, чтобы оверлей данных МОГ их переопределить; в шипнутом файле их нет, поэтому откат на нули BSS оригинала (доки полей), а не `MissingKey`.
+        // Распознаны, чтобы оверлей данных МОГ их переопределить; в шипнутом файле их нет, поэтому
+        // откат на нули BSS оригинала (доки полей), а не `MissingKey`.
         movepoints_for_shipment: movepoints_for_shipment.unwrap_or(MOVEPOINTS_FOR_SHIPMENT_DEFAULT),
         movepoints_for_landing: movepoints_for_landing.unwrap_or(MOVEPOINTS_FOR_LANDING_DEFAULT),
         accuracy_common_factor: require(accuracy_common_factor, "accuracy_common_factor")?,
@@ -417,7 +522,9 @@ fn integer(key: &'static str, value: &str) -> Result<i32, UnitInvError> {
 mod tests {
     use super::*;
 
-    /// 39 непустых строк поставляемого файла в порядке и со значениями файла (замер по `Scripts/pol/unit_inv.txt`) плюс хвостовая пустая строка — синтетическая фикстура (тесту не нужен диск) с теми же байтами `name\tvalue`; заодно запись полной формы 39 строк.
+    /// 39 непустых строк поставляемого файла в порядке и со значениями файла (замер по
+    /// `Scripts/pol/unit_inv.txt`) плюс хвостовая пустая строка — синтетическая фикстура (тесту не
+    /// нужен диск) с теми же байтами `name\tvalue`; заодно запись полной формы 39 строк.
     const FIXTURE: &str = "\
 dexterity_max\t100\tcomment\r\n\
 strength+dexterity_max\t190\tcomment\r\n\
@@ -480,7 +587,10 @@ all_visible_when_moves_unlimited\t1\r\n\
         assert_eq!(load.inv.movepoints_for_use, 3);
     }
 
-    /// 21 ключ точности/гранат/взрыва, доказанные сырыми (без преобразования) полным дизассемблированием (модульный док). `grenade_max_bounce` — единственный `i32`; остальные `f32`, включая четыре без десятичной точки в файле.
+    /// 21 ключ точности/гранат/взрыва, доказанные сырыми (без преобразования) полным
+    /// дизассемблированием (модульный док).
+    /// `grenade_max_bounce` — единственный `i32`; остальные `f32`, включая четыре без десятичной
+    /// точки в файле.
     #[test]
     fn all_twenty_one_combat_math_keys_read_the_documented_values() {
         let load = fixture_load();
@@ -507,7 +617,8 @@ all_visible_when_moves_unlimited\t1\r\n\
         assert_eq!(load.inv.explosion_damage_base, 70.0);
     }
 
-    /// Единственный ключ с восстановленным умолчанием образа: его нет в 39 строках, и загрузка реального файла обязана дать `10.0`, а не упасть.
+    /// Единственный ключ с восстановленным умолчанием образа: его нет в 39 строках, и загрузка
+    /// реального файла обязана дать `10.0`, а не упасть.
     #[test]
     fn damage_fall_off_factor_defaults_to_the_images_own_ten() {
         let load = fixture_load();
@@ -539,7 +650,8 @@ all_visible_when_moves_unlimited\t1\r\n\
 
     // цены посадки/высадки (`dword_703F4C`/`dword_703F50`)
 
-    /// ⛔ КРАСНЕЕТ на реализации, где отсутствие ключа — `MissingKey`: оба глобала оригинала в BSS, лоадер на шипнутых данных их не пишет — игра работает с нулями, посадка/высадка бесплатны.
+    /// ⛔ КРАСНЕЕТ на реализации, где отсутствие ключа — `MissingKey`: оба глобала оригинала в BSS,
+    /// лоадер на шипнутых данных их не пишет — игра работает с нулями, посадка/высадка бесплатны.
     #[test]
     fn the_shipment_and_landing_prices_default_to_zero_when_the_rows_are_absent() {
         // Фикстура — точная копия шипнутого файла: обоих ключей в нём нет.
@@ -556,7 +668,9 @@ all_visible_when_moves_unlimited\t1\r\n\
         assert_eq!(load.inv.movepoints_for_landing, 0);
     }
 
-    /// ⛔ КРАСНЕЕТ на реализации, где ключ не читается вовсе (диагностика «ключа нет в данных КДР» должна разрешаться ОВЕРЛЕЕМ данных, а не игнором в коде): строка файла обязана доехать до поля.
+    /// ⛔ КРАСНЕЕТ на реализации, где ключ не читается вовсе (диагностика «ключа нет в данных КДР»
+    /// должна разрешаться ОВЕРЛЕЕМ данных, а не игнором в коде): строка файла обязана доехать до
+    /// поля.
     #[test]
     fn the_shipment_and_landing_rows_are_read_when_an_overlay_ships_them() {
         let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
@@ -583,7 +697,8 @@ all_visible_when_moves_unlimited\t1\r\n\
         );
     }
 
-    /// Кровь: ключ `blood` ТИПИЗОВАН (гейт декали смерти `sub_546CC0`), шипнутое `1` доезжает до поля; оверлей может его перекрыть.
+    /// Кровь: ключ `blood` ТИПИЗОВАН (гейт декали смерти `sub_546CC0`), шипнутое `1` доезжает до
+    /// поля; оверлей может его перекрыть.
     #[test]
     fn the_blood_flag_reads_the_shipped_one_and_takes_an_overlay() {
         let load = fixture_load();
@@ -633,7 +748,8 @@ all_visible_when_moves_unlimited\t1\r\n\
     #[test]
     fn blank_lines_including_a_trailing_one_are_not_rows() {
         let rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
-        // 39 строк данных в фикстуре (полное число строк поставляемого файла); хвостовая пустая строка ничего не вносит.
+        // 39 строк данных в фикстуре (полное число строк поставляемого файла); хвостовая пустая
+        // строка ничего не вносит.
         assert_eq!(rows.len(), 39);
     }
 }

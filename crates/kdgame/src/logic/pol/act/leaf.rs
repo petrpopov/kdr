@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// Один глагол языка: заглушка с журналом вызова плюс настоящий тайминг трёх глаголов, от которых зависит темп кампании.
+/// Один глагол языка: заглушка с журналом вызова плюс настоящий тайминг трёх глаголов, от которых
+/// зависит темп кампании.
 #[derive(Debug)]
 pub struct LeafAct {
     pub(super) verb: ActVerbKind,
@@ -13,7 +14,8 @@ pub struct LeafAct {
     pub(super) started: bool,
     pub(super) done: bool,
     pub(super) logged: bool,
-    /// Поля двух многотактных глаголов кампании: `WinGameAct+12` и `MovieAct+34` (см. [`super::act_campaign`]).
+    /// Поля двух многотактных глаголов кампании: `WinGameAct+12` и `MovieAct+34` (см.
+    /// [`super::act_campaign`]).
     pub(super) campaign: CampaignState,
 }
 
@@ -21,7 +23,8 @@ impl LeafAct {
     #[must_use]
     pub fn new(call: &ActVerb) -> Self {
         let timing = match call.kind {
-            // `wait` — единственный глагол с дробным числом (`wait(0.5)` законно, в данных не встречается); оригинал хранит `f32`, `f64` дал бы расхождение.
+            // `wait` — единственный глагол с дробным числом (`wait(0.5)` законно, в данных не
+            // встречается); оригинал хранит `f32`, `f64` дал бы расхождение.
             ActVerbKind::Wait => Timing::Wait {
                 #[allow(clippy::cast_possible_truncation)]
                 remaining: call.args.first().and_then(Arg::as_number).unwrap_or(0.0) as f32,
@@ -72,8 +75,10 @@ impl Act for LeafAct {
     fn start(&mut self, ctx: &mut ActCtx<'_>) {
         self.started = true;
         match &mut self.timing {
-            // `CameraFocusAct::start` 0x633E20: находит цель, ставит часы, просит камеру лететь; если все три поиска промахнулись —
-            // ставит часы на полсекунды в ПРОШЛОЕ, и акт кончается на первом `update` (`0x633F02`), см. [`super::act_cam::focus_start`].
+            // `CameraFocusAct::start` 0x633E20: находит цель, ставит часы, просит камеру лететь;
+            // если все три поиска промахнулись —
+            // ставит часы на полсекунды в ПРОШЛОЕ, и акт кончается на первом `update` (`0x633F02`),
+            // см. [`super::act_cam::focus_start`].
             Timing::CamFocus { started_at } => {
                 let found = crate::logic::pol::act_cam::focus_start(&self.args, ctx);
                 *started_at = if found {
@@ -82,7 +87,8 @@ impl Act for LeafAct {
                     ctx.time - CAMFOCUS_SECONDS
                 };
             }
-            // `CamFollowAct::start` 0x631E70 ищет тело ОДИН раз и помнит, нашёл ли; наведение — в каждом `update`.
+            // `CamFollowAct::start` 0x631E70 ищет тело ОДИН раз и помнит, нашёл ли; наведение — в
+            // каждом `update`.
             Timing::CamFollow { attached } => {
                 *attached = crate::logic::pol::act_cam::follow_start(&self.args, ctx);
             }
@@ -91,7 +97,8 @@ impl Act for LeafAct {
                 let seconds = crate::logic::pol::act_entity::door_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Door { remaining: seconds };
             }
-            // `PoL::MovePersonAct::start` 0x633810: находит тело, разрешает цель, строит путь, создаёт активность — или молча сдаётся.
+            // `PoL::MovePersonAct::start` 0x633810: находит тело, разрешает цель, строит путь,
+            // создаёт активность — или молча сдаётся.
             Timing::Move { .. } => {
                 let started = crate::logic::pol::act_move::move_start(self.verb, &self.args, ctx);
                 self.timing = Timing::Move { started };
@@ -111,17 +118,20 @@ impl Act for LeafAct {
         if !self.logged {
             self.logged = true;
             ctx.record_call(self.verb, self.text.clone(), self.args.clone());
-            // Мгновенные глаголы, трогающие уровень, делают это ЗДЕСЬ, в кадр, где оригинал выполняет тело и ставит `done = 1`;
+            // Мгновенные глаголы, трогающие уровень, делают это ЗДЕСЬ, в кадр, где оригинал
+            // выполняет тело и ставит `done = 1`;
             // `open`/`close` отсутствуют — их работа в `start`.
             crate::logic::pol::act_world::perform(self.verb, &self.args, ctx);
             crate::logic::pol::act_entity::perform(self.verb, &self.args, ctx);
         }
-        // `ready` ложно только пока многотактный глагол кампании (первый такт `wingame`/`movie(X, level)`) ещё идёт.
+        // `ready` ложно только пока многотактный глагол кампании (первый такт `wingame`/`movie(X,
+        // level)`) ещё идёт.
         let ready = act_campaign::perform(self.verb, &self.args, &mut self.campaign, ctx);
         match &mut self.timing {
             Timing::Instant => self.done = ready,
             Timing::Wait { remaining } => {
-                // `[ДИЗ]` 0x62FEF0: `subss`, затем `comiss xmm0(0.0), remaining; jb skip` — ждём, пока `0.0 < remaining`; `<= 0.0` ловит и NaN.
+                // `[ДИЗ]` 0x62FEF0: `subss`, затем `comiss xmm0(0.0), remaining; jb skip` — ждём,
+                // пока `0.0 < remaining`; `<= 0.0` ловит и NaN.
                 *remaining -= dt;
                 if *remaining <= 0.0 {
                     self.done = true;
@@ -132,7 +142,8 @@ impl Act for LeafAct {
                     self.done = true;
                 }
             }
-            // `CamFollowAct::update` 0x631EA0 наводит КАЖДЫЙ кадр и `done` не ставит — проверки завершения в слоте нет.
+            // `CamFollowAct::update` 0x631EA0 наводит КАЖДЫЙ кадр и `done` не ставит — проверки
+            // завершения в слоте нет.
             Timing::CamFollow { attached } => {
                 crate::logic::pol::act_cam::follow_update(&self.args, *attached, ctx);
             }
@@ -143,13 +154,15 @@ impl Act for LeafAct {
                     self.done = true;
                 }
             }
-            // `PoL::MovePersonAct::update` 0x633AB0: спросить активность, кончилась ли; в кадр окончания вернуть сохранённые параметры
+            // `PoL::MovePersonAct::update` 0x633AB0: спросить активность, кончилась ли; в кадр
+            // окончания вернуть сохранённые параметры
             // движения и завершиться. `dt` не участвует: ходьбу меряет ходьба.
             Timing::Move { started } => {
                 let started = *started;
                 self.done = crate::logic::pol::act_move::move_update(started, ctx);
             }
-            // Показать окно и держать очередь, пока игрок не закроет. Единственная ветвь, что может не завершиться в первом `update`
+            // Показать окно и держать очередь, пока игрок не закроет. Единственная ветвь, что может
+            // не завершиться в первом `update`
             // и не тратить `dt`: время показа копится в планировщике для следующего акта.
             Timing::Say { state } => {
                 let mut state_now = *state;
@@ -202,7 +215,8 @@ impl Act for LeafAct {
     }
 }
 
-/// Ссылка на необъявленный акт. Оригинал разрешает имена отдельным проходом и при промахе ничего не оставляет;
+/// Ссылка на необъявленный акт.
+/// Оригинал разрешает имена отдельным проходом и при промахе ничего не оставляет;
 /// порт хранит акт, чтобы промах попал в журнал.
 #[derive(Debug)]
 pub struct UnresolvedRefAct {

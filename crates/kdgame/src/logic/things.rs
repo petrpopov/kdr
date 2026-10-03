@@ -1,5 +1,7 @@
 //! `ThingScriptParser` — крошечный язык, описывающий кучу предметов.
-//! Встречается в трёх местах с одним синтаксисом: колонка `content` в `item_sets.txt`, свойство `storage=` контейнера `.mllev` и свойство `database=` читаемого терминала. Скрипт — последовательность вызовов через пробелы:
+//! Встречается в трёх местах с одним синтаксисом: колонка `content` в `item_sets.txt`, свойство
+//! `storage=` контейнера `.mllev` и свойство `database=` читаемого терминала. Скрипт —
+//! последовательность вызовов через пробелы:
 //!
 //! ```text
 //! medikit(advanced_medikit, 500) grenade(handy_grenade)
@@ -8,7 +10,8 @@
 //! info(human, loris) info(vehicle, patrol_drone)
 //! ```
 //!
-//! Лексер восстановлен из `sub_5385D0` (его throw называет класс: `LexerError_ThingScriptParser`), который отображает каждое слово в номер токена:
+//! Лексер восстановлен из `sub_5385D0` (его throw называет класс: `LexerError_ThingScriptParser`),
+//! который отображает каждое слово в номер токена:
 //!
 //! | 0 `key` | 1 `money` | 2 `implant` | 3 `camera` | 4 `shield` | 5 `weapon` | 6 `ammo` |
 //! |---|---|---|---|---|---|---|
@@ -16,8 +19,14 @@
 //! | 14 `vehicle` | 15 `organization` | 16 `(` | 17 `)` | 18 `,` | 19 число | 20 любой другой идентификатор |
 //! | 21 конец входа | | | | | | |
 //!
-//! (Строка токена 0 лежит по VA `0x692494`, Hex-Rays показывает её как `unk_692494`; PE по этому адресу даёт `key`.)
-//! **`equip` — НЕ ключевое слово.** `item_sets.txt` использует его один раз — `set_knee_left` читает `equip(medic_toolkit)`, — а лексер оригинала классифицирует `equip` как обычный идентификатор (токен 20), поэтому разбор там падает, и сбой попадает в `itemsets.log` (`sub_5C4A50` пишет `item_sets.xls: line = … pos = …`). Порт повторяет: [`ThingScript::parse`] возвращает ошибку для этой записи, а не выдумывает предмет `equip`, и вызывающий записывает диагностику как оригинал.
+//! (Строка токена 0 лежит по VA `0x692494`, Hex-Rays показывает её как `unk_692494`; PE по этому
+//! адресу даёт `key`.)
+//! **`equip` — НЕ ключевое слово.** `item_sets.txt` использует его один раз — `set_knee_left`
+//! читает `equip(medic_toolkit)`, — а лексер оригинала классифицирует `equip` как обычный
+//! идентификатор (токен 20), поэтому разбор там падает, и сбой попадает в `itemsets.log`
+//! (`sub_5C4A50` пишет `item_sets.xls: line = … pos = …`). Порт повторяет: [`ThingScript::parse`]
+//! возвращает ошибку для этой записи, а не выдумывает предмет `equip`, и вызывающий записывает
+//! диагностику как оригинал.
 
 use serde::{Deserialize, Serialize};
 
@@ -45,7 +54,10 @@ pub enum ThingSpec {
     },
     /// `ammo(name)` or `ammo(name, count)`.
     Ammo { name: String, count: Option<i32> },
-    /// `armor(name)` — ОДИН аргумент. `sub_53CC00` (правило, которое диспетчер зовёт для токена 7) читает `'(' IDENT ')'` и ничего больше, поэтому шипнутый `set_body` с `armor(nohomoto_mark4, brain_accelarator, vision_amplifier, strength_amplifier)` — ошибка разбора и у оригинала.
+    /// `armor(name)` — ОДИН аргумент.
+    /// `sub_53CC00` (правило, которое диспетчер зовёт для токена 7) читает `'(' IDENT ')'` и ничего
+    /// больше, поэтому шипнутый `set_body` с `armor(nohomoto_mark4, brain_accelarator,
+    /// vision_amplifier, strength_amplifier)` — ошибка разбора и у оригинала.
     Armor(String),
     /// `scanner(name)`.
     Scanner(String),
@@ -57,7 +69,11 @@ pub enum ThingSpec {
     Info { category: InfoCategory, key: String },
 }
 
-/// Категория `info(…)`. `sub_53D3F0` принимает ЧЕТЫРНАДЦАТЬ из шестнадцати ключевых слов — все, кроме `money` и самого `info`, — так что запись энциклопедии подшивается под вид предмета так же легко, как под `human`. Шипнутые `database_06`/`database_13` используют `info(weapon, …)`, поэтому это не четырёхзначный enum, который подсказывает большинство `human`/`vehicle`/`organization`/`trader`.
+/// Категория `info(…)`.
+/// `sub_53D3F0` принимает ЧЕТЫРНАДЦАТЬ из шестнадцати ключевых слов — все, кроме `money` и самого
+/// `info`, — так что запись энциклопедии подшивается под вид предмета так же легко, как под
+/// `human`. Шипнутые `database_06`/`database_13` используют `info(weapon, …)`, поэтому это не
+/// четырёхзначный enum, который подсказывает большинство `human`/`vehicle`/`organization`/`trader`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InfoCategory {
     Key,
@@ -185,9 +201,12 @@ const KEYWORDS: [&str; 16] = [
 ];
 
 impl ThingScript {
-    /// Разобрать весь скрипт. Ошибка останавливает скрипт: оригинал пишет в лог и идёт к следующей записи, а не обрывает загрузку; вызывающие здесь так же.
+    /// Разобрать весь скрипт.
+    /// Ошибка останавливает скрипт: оригинал пишет в лог и идёт к следующей записи, а не обрывает
+    /// загрузку; вызывающие здесь так же.
     pub fn parse(text: &str) -> Result<Self, ThingScriptError> {
-        // `sub_53C890` приводит весь скрипт к нижнему регистру в stringstream до лексера, поэтому `Weapon(Wolf2)` и `weapon(wolf2)` — один скрипт.
+        // `sub_53C890` приводит весь скрипт к нижнему регистру в stringstream до лексера, поэтому
+        // `Weapon(Wolf2)` и `weapon(wolf2)` — один скрипт.
         let lowered = text.to_ascii_lowercase();
         let mut lexer = Lexer::new(&lowered);
         let mut items = Vec::new();
@@ -213,7 +232,8 @@ impl ThingScript {
         Ok(ThingScript { items })
     }
 
-    /// Все `sys_name`, на которые ссылается скрипт, — для сверки с таблицами предметов. Ключи энциклопедии из `info(…)` предметами не являются и исключены.
+    /// Все `sys_name`, на которые ссылается скрипт, — для сверки с таблицами предметов.
+    /// Ключи энциклопедии из `info(…)` предметами не являются и исключены.
     #[must_use]
     pub fn referenced_names(&self) -> Vec<&str> {
         let mut names = Vec::new();
@@ -431,7 +451,9 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Аргумент `sys_name`. Каждое правило требует здесь токен 20 — обычный идентификатор, поэтому предмет с именем `shield` сослаться нельзя, а ключевое слово на этом месте — ошибка, а не имя.
+    /// Аргумент `sys_name`.
+    /// Каждое правило требует здесь токен 20 — обычный идентификатор, поэтому предмет с именем
+    /// `shield` сослаться нельзя, а ключевое слово на этом месте — ошибка, а не имя.
     fn name(&mut self) -> Result<String, ThingScriptError> {
         let position = self.position;
         match self.next_token() {
@@ -563,7 +585,9 @@ mod tests {
 
     #[test]
     fn the_shipped_set_body_is_a_parse_error_because_armor_takes_no_implants() {
-        // `set_body` пишет `armor(name, implant, implant, implant)`, а правило, которое диспетчер зовёт для `armor` (`sub_53CC00`), читает `'(' IDENT ')'`: лишние аргументы — ошибка разбора и у оригинала, и попадают в `itemsets.log`.
+        // `set_body` пишет `armor(name, implant, implant, implant)`, а правило, которое диспетчер
+        // зовёт для `armor` (`sub_53CC00`), читает `'(' IDENT ')'`: лишние аргументы — ошибка
+        // разбора и у оригинала, и попадают в `itemsets.log`.
         let error =
             ThingScript::parse("armor(nohomoto_mark4, brain_accelarator, vision_amplifier)")
                 .unwrap_err();
@@ -607,7 +631,8 @@ mod tests {
 
     #[test]
     fn info_accepts_an_item_kind_as_a_category() {
-        // `database_06`/`database_13` пишут оружие так, а `sub_53D3F0` принимает любое ключевое слово, кроме `money` и `info`.
+        // `database_06`/`database_13` пишут оружие так, а `sub_53D3F0` принимает любое ключевое
+        // слово, кроме `money` и `info`.
         assert_eq!(
             parse("info(weapon,mirk26)"),
             [ThingSpec::Info {
@@ -664,7 +689,9 @@ mod tests {
 
     #[test]
     fn equip_is_not_a_keyword_and_fails_exactly_as_the_original_does() {
-        // `set_knee_left` в шипнутом `item_sets.txt` читает `equip(medic_toolkit)`; лексер оригинала для `equip` возвращает «обычный идентификатор», поэтому запись не даёт предмета и попадает в `itemsets.log`.
+        // `set_knee_left` в шипнутом `item_sets.txt` читает `equip(medic_toolkit)`; лексер
+        // оригинала для `equip` возвращает «обычный идентификатор», поэтому запись не даёт предмета
+        // и попадает в `itemsets.log`.
         let error = ThingScript::parse("equip(medic_toolkit)").unwrap_err();
         assert_eq!(
             error.kind,

@@ -9,7 +9,8 @@ fn slots() -> SlotTable {
     SlotTable::parse("InventorySlots.txt", INVENTORY_SLOTS).expect("таблица слотов")
 }
 
-/// Деньги занимают авторский бокс 4×2 ячейки (moneycase.tga ровно 40×20, ячейка = 10 px): иначе окно-хранилище банкомата рисуется пустым.
+/// Деньги занимают авторский бокс 4×2 ячейки (moneycase.tga ровно 40×20, ячейка = 10 px): иначе
+/// окно-хранилище банкомата рисуется пустым.
 #[test]
 fn money_has_the_authored_shelf_footprint() {
     let tables = ItemTables::default();
@@ -20,7 +21,9 @@ fn money_has_the_authored_shelf_footprint() {
     );
 }
 
-/// Ключ получает бокс СВОЕЙ строки `equipment.txt`: [ДАН] он разный (picklock 2×6, passkey 2×2 — как в шипнутой таблице), одной константой на класс не задать. Имени без строки бокс не выдумывается — как у любого предмета, которого таблица не знает.
+/// Ключ получает бокс СВОЕЙ строки `equipment.txt`: [ДАН] он разный (picklock 2×6, passkey 2×2 —
+/// как в шипнутой таблице), одной константой на класс не задать. Имени без строки бокс не
+/// выдумывается — как у любого предмета, которого таблица не знает.
 #[test]
 fn key_footprint_is_its_own_equipment_row() {
     use crate::logic::items::EquipmentInfo;
@@ -430,7 +433,8 @@ fn a_one_item_slot_holds_exactly_one_thing() {
     let mut hands = slots().get("S_HANDS").expect("S_HANDS").grid();
     assert_eq!(hands.capacity_mode(), Capacity::OneItem);
     assert_eq!(hands.place(6, 2), Some(Placed { x: 0, y: 0 }));
-    // Позиция всегда (0,0), но сетка НЕ помечена: второй предмет всё равно влезет, пока слот пуст. Пометить — дело укладчика; важно, что позиция не считается.
+    // Позиция всегда (0,0), но сетка НЕ помечена: второй предмет всё равно влезет, пока слот пуст.
+    // Пометить — дело укладчика; важно, что позиция не считается.
     assert_eq!(hands.place(1, 1), Some(Placed { x: 0, y: 0 }));
     hands.fill_rect(
         CellRect {
@@ -448,7 +452,9 @@ fn a_one_item_slot_holds_exactly_one_thing() {
 fn a_normal_slot_refuses_what_does_not_fit() {
     let mut backpack = slots().get("S_BACKPACK").expect("S_BACKPACK").grid();
     assert_eq!(backpack.capacity_mode(), Capacity::Normal);
-    // Рюкзак — ЕДИНСТВЕННЫЙ шипнутый слот с `left_align` (после инверсии `true`), то есть `sub_485E00`: столбцы СПРАВА НАЛЕВО. Сетка 29×10, `21×6` в левом верхнем углу занято навсегда, поэтому первый столбец скана (`x = 29 - 2 = 27`) свободен с самого верха.
+    // Рюкзак — ЕДИНСТВЕННЫЙ шипнутый слот с `left_align` (после инверсии `true`), то есть
+    // `sub_485E00`: столбцы СПРАВА НАЛЕВО. Сетка 29×10, `21×6` в левом верхнем углу занято
+    // навсегда, поэтому первый столбец скана (`x = 29 - 2 = 27`) свободен с самого верха.
     assert!(backpack.fills_from_right());
     assert_eq!(backpack.place(2, 2), Some(Placed { x: 27, y: 0 }));
     assert!(!backpack.fits(27, 0, 1, 1), "ячейка занята предметом");
@@ -460,7 +466,9 @@ fn a_normal_slot_refuses_what_does_not_fit() {
     assert_eq!(backpack.place(9, 6), None);
 }
 
-/// ⛔ Реконструкция, прожившая до дизассемблера, ОПРОВЕРГНУТА: направление скана берётся из `left_align` (`engine[12]`), а не из `expansion_mode` (`engine[10]`), и обе ветки идут по столбцам. Тест держит обе стороны развилки, чтобы возврат к прежнему чтению уронил проверку.
+/// ⛔ Реконструкция, прожившая до дизассемблера, ОПРОВЕРГНУТА: направление скана берётся из
+/// `left_align` (`engine[12]`), а не из `expansion_mode` (`engine[10]`), и обе ветки идут по
+/// столбцам. Тест держит обе стороны развилки, чтобы возврат к прежнему чтению уронил проверку.
 #[test]
 fn the_scan_direction_comes_from_left_align_and_not_from_expansion_mode() {
     let table = slots();

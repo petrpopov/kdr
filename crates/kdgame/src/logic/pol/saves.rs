@@ -2,12 +2,19 @@
 //!
 //! Состав установлен разведкой Persistent-потока и переносится **поимённо или поиндексно**:
 //! * счётчики и триггеры — **поимённо** (`Vec<(name, …)>`): устойчиво к смене порядка разбора `.act`;
-//! * условия, квесты, задачи — **поиндексно**: порядок узлов детерминирован [`super::registry::RegistryBuilder::build`] (сортировка файлов + порядок объявлений), на загрузке — проверка `len()`;
-//! * `initial`/гейты счётчиков и вся конструкция (узлы, акты, ссылки) НЕ сохраняются: загрузка = пересборка реестра обычным путём + перезапись живых полей.
+//! * условия, квесты, задачи — **поиндексно**: порядок узлов детерминирован
+//!   [`super::registry::RegistryBuilder::build`] (сортировка файлов + порядок объявлений), на
+//!   загрузке — проверка `len()`;
+//! * `initial`/гейты счётчиков и вся конструкция (узлы, акты, ссылки) НЕ сохраняются: загрузка =
+//!   пересборка реестра обычным путём + перезапись живых полей.
 //!
-//! НЕ сохраняется (к моменту сейва пусто): очередь актов, `applied`, журнал `fired`, bring-заявки/приостановленный обход, контекст разговора, `pending`, `quest_dirty`/`pre_success_pending`.
+//! НЕ сохраняется (к моменту сейва пусто): очередь актов, `applied`, журнал `fired`,
+//! bring-заявки/приостановленный обход, контекст разговора, `pending`,
+//! `quest_dirty`/`pre_success_pending`.
 //!
-//! ⛔ Чтение при загрузке ТИХОЕ: поля пишутся напрямую, без `counter_set`/`set_context`/`cond_set_internal` и прочих нотификаций, иначе восстановление само поднимет граф,
+//! ⛔ Чтение при загрузке ТИХОЕ: поля пишутся напрямую, без
+//! `counter_set`/`set_context`/`cond_set_internal` и прочих нотификаций, иначе восстановление само
+//! поднимет граф,
 //! и одноразовые `strigger` с заново проставленным `fired` переиграются до перезаписи триггеров.
 
 use super::journal::{NewsInfo, QuestEntry, Record};
@@ -16,7 +23,8 @@ use super::task::TaskState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// Один счётчик ≙ `Counter+16` (`value`) — единственное, что сериализует оригинал; `initial` и гейты восстанавливаются разбором.
+/// Один счётчик ≙ `Counter+16` (`value`) — единственное, что сериализует оригинал; `initial` и
+/// гейты восстанавливаются разбором.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveCounter {
     /// Имя узла в нижнем регистре, как в реестре; анонимные константы сравнений не сохраняются.
@@ -32,7 +40,8 @@ pub struct SaveTrigger {
     pub fired: bool,
 }
 
-/// Один узел условия, поиндексно. ≙ порядок записи `sub_62F7C0`: `initial (+16)`, `internal_state (+17)`, `enabled (+19)`, `state (+18)`.
+/// Один узел условия, поиндексно. ≙ порядок записи `sub_62F7C0`: `initial (+16)`, `internal_state
+/// (+17)`, `enabled (+19)`, `state (+18)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveCond {
     pub initial: bool,
@@ -41,7 +50,8 @@ pub struct SaveCond {
     pub enabled: bool,
 }
 
-/// Один квест, поиндексно. ≙ шесть полей `sub_626150`/`sub_625FE0`: `enabled +16`, `state +20`, три зеркала задач `+44/48/52`, `short_circuit +96`, `pre_success_talk +100`.
+/// Один квест, поиндексно. ≙ шесть полей `sub_626150`/`sub_625FE0`: `enabled +16`, `state +20`, три
+/// зеркала задач `+44/48/52`, `short_circuit +96`, `pre_success_talk +100`.
 /// Слоты задач, `remind`/`depends_on` и хук-акты — от разбора, не сохраняются.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveQuest {
@@ -53,11 +63,13 @@ pub struct SaveQuest {
     pub task_states: [TaskState; 3],
     /// `+96` — «короткий путь уже сыграл»: единственная защита от двойной награды.
     pub short_circuit: bool,
-    /// `+100` — номер рассылки разговора, где импульс «нашёл» прошёл последним (`None` ≙ конструкторский `-1`).
+    /// `+100` — номер рассылки разговора, где импульс «нашёл» прошёл последним (`None` ≙
+    /// конструкторский `-1`).
     pub pre_success_talk: Option<u64>,
 }
 
-/// Одна задача, поиндексно. ≙ `Task.internal +16 / published +20 / enabled +24` плюс наблюдаемые EliminateTask: `+60` список тел и признак владельца-условия.
+/// Одна задача, поиндексно. ≙ `Task.internal +16 / published +20 / enabled +24` плюс наблюдаемые
+/// EliminateTask: `+60` список тел и признак владельца-условия.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveTask {
     /// `+16` — «сырое» состояние; выключенная задача копит в нём провалы.
@@ -67,11 +79,14 @@ pub struct SaveTask {
     pub enabled: bool,
     /// Узел построен условием `completed(...)/notcompleted(...)`, а не полем `task :` квеста.
     pub condition_owned: bool,
-    /// ≙ `EliminateTask+60`: наблюдаемые тела. «Никого не добавляли» ≠ «всех убрали»; восстановление списка и есть восстановление счётчика.
+    /// ≙ `EliminateTask+60`: наблюдаемые тела.
+    /// «Никого не добавляли» ≠ «всех убрали»; восстановление списка и есть восстановление счётчика.
     pub watched: Vec<String>,
 }
 
-/// Дневник + индекс ключей. ≙ кусок `logic_diary` (`sub_52B890` → `sub_52D560`: `last_id`, счётчик, `{id, parent, string, flag}`) и индекс `dword_711340` (`quest key → {theme_id, entry_id}`), без которого `eraserec` слепнет.
+/// Дневник + индекс ключей. ≙ кусок `logic_diary` (`sub_52B890` → `sub_52D560`: `last_id`, счётчик,
+/// `{id, parent, string, flag}`) и индекс `dword_711340` (`quest key → {theme_id, entry_id}`), без
+/// которого `eraserec` слепнет.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveJournal {
     /// ≙ `this + 4` — счётчик выданных id; переживает очистку списка.
@@ -80,7 +95,8 @@ pub struct SaveJournal {
     pub keys: Vec<(String, QuestEntry)>,
 }
 
-/// Живое состояние кампании, которое [`super::runtime::PolRuntime`] перезаписывает при загрузке поверх пересобранного реестра.
+/// Живое состояние кампании, которое [`super::runtime::PolRuntime`] перезаписывает при загрузке
+/// поверх пересобранного реестра.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavePol {
     pub counters: Vec<SaveCounter>,
@@ -101,7 +117,8 @@ pub struct SavePol {
     pub talks: u64,
 }
 
-/// Почему [`SavePol`] нельзя записать в этот реестр: длины поиндексных кусков не сошлись (≙ `Wrong save version`); сейв от другой кампании или сборки смешивать нельзя.
+/// Почему [`SavePol`] нельзя записать в этот реестр: длины поиндексных кусков не сошлись (≙ `Wrong
+/// save version`); сейв от другой кампании или сборки смешивать нельзя.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolSaveError {
     Conditions {

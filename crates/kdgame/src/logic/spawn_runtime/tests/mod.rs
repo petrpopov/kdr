@@ -106,9 +106,11 @@ fn people_tables() -> PeopleTables {
     PeopleTables {
         people: BTreeMap::from([("loris".to_owned(), person("loris"))]),
         tech: BTreeMap::from([("patrol_drone".to_owned(), tech("patrol_drone"))]),
-        // Размещение анимационного соединения не читает (`person_is_known` смотрит только `people`/`tech`), строки `vehicle.txt` юнит-тестам не нужны.
+        // Размещение анимационного соединения не читает (`person_is_known` смотрит только
+        // `people`/`tech`), строки `vehicle.txt` юнит-тестам не нужны.
         vehicles: BTreeMap::new(),
-        // Колонка торговца важна только для жребия ассортимента; тесты, которым она нужна, строят свою (`a_seated_trader_gets_its_column_rolled_into_stock`).
+        // Колонка торговца важна только для жребия ассортимента; тесты, которым она нужна, строят
+        // свою (`a_seated_trader_gets_its_column_rolled_into_stock`).
         traders: crate::logic::trade::TraderTable::default(),
     }
 }
@@ -135,7 +137,8 @@ fn grid_with_zone_of(count: usize) -> Grid {
     }
 }
 
-/// M10: прямоугольная сетка `width * height`, все гексы в зоне `"loris1"` (ряд из 3 гексов [`grid_with_zone_of`] — одна клетка в высоту, и кольца следа целиком уходят за неё).
+/// Прямоугольная сетка `width * height`, все гексы в зоне `"loris1"` (ряд из 3 гексов
+/// [`grid_with_zone_of`] — одна клетка в высоту, и кольца следа целиком уходят за неё).
 fn grid_of(width: usize, height: usize) -> Grid {
     let hexes: Vec<Hex> = (0..width * height)
         .map(|index| Hex {
@@ -211,8 +214,12 @@ fn a_nonempty_phase_list_only_matches_its_own_members() {
     );
 }
 
-/// Сентинел «направления в данных нет» в ГОТОВЫХ единицах: `sub_54B1D0` возвращает литерал `0.0` для ячейки без дуг, а `sub_54A140` к тому времени всё прочитанное уже перевёл, так что `0.0` — хранимый курс (взгляд вдоль `-Y`), не час.
-/// Воспроизводится, только пока [`parse_direction_arcs`] тоже переводит: вынеси перевод ниже по потоку — `0.0` станет часом ноль, который `hour == 0 -> 12` [`facing_degrees_from_clock_hour`] превратит в двенадцать (тело на `+Y`, на 180° от оригинала).
+/// Сентинел «направления в данных нет» в ГОТОВЫХ единицах: `sub_54B1D0` возвращает литерал `0.0`
+/// для ячейки без дуг, а `sub_54A140` к тому времени всё прочитанное уже перевёл, так что `0.0` —
+/// хранимый курс (взгляд вдоль `-Y`), не час.
+/// Воспроизводится, только пока [`parse_direction_arcs`] тоже переводит: вынеси перевод ниже по
+/// потоку — `0.0` станет часом ноль, который `hour == 0 -> 12` [`facing_degrees_from_clock_hour`]
+/// превратит в двенадцать (тело на `+Y`, на 180° от оригинала).
 #[test]
 fn an_empty_direction_cell_is_the_stored_zero_facing_and_consumes_no_draw() {
     let mut rng = Lehmer::new(99);
@@ -235,7 +242,8 @@ fn an_empty_direction_cell_is_the_stored_zero_facing_and_consumes_no_draw() {
 
 #[test]
 fn a_single_number_cell_is_a_zero_span_arc() {
-    // (f(a), 0): вещественный жребий всегда умножает нулевой разброс, результат всегда ровно `f(a)`, какой бы f32 ни вернулся.
+    // (f(a), 0): вещественный жребий всегда умножает нулевой разброс, результат всегда ровно
+    // `f(a)`, какой бы f32 ни вернулся.
     let mut rng = Lehmer::new(1);
     assert_eq!(
         resolve_direction("12", &mut rng),
@@ -258,8 +266,11 @@ fn a_two_number_cell_stays_within_its_own_arc() {
     }
 }
 
-/// Перевод каждого конца при разборе (как оригинал) и перевод результата после жребия (как порт недолго делал) обязаны совпасть для одного потока ГСЧ: отображение `f(h) = -30h - 180` аффинно, интерполяция-затем-перевод равна переводу-затем-интерполяции,
-/// жребий тратит те же два числа. Единственная причина, по которой старый порядок казался безвредным, и почему исправление не потребовало перевывода углов данных.
+/// Перевод каждого конца при разборе (как оригинал) и перевод результата после жребия (как порт
+/// недолго делал) обязаны совпасть для одного потока ГСЧ: отображение `f(h) = -30h - 180` аффинно,
+/// интерполяция-затем-перевод равна переводу-затем-интерполяции,
+/// жребий тратит те же два числа. Единственная причина, по которой старый порядок казался
+/// безвредным, и почему исправление не потребовало перевывода углов данных.
 #[test]
 fn converting_before_the_roll_matches_converting_after_it() {
     /// Старый порядок: дуги в сырых часах, жребий, затем перевод.
@@ -308,7 +319,8 @@ fn converting_before_the_roll_matches_converting_after_it() {
 
 #[test]
 fn parse_direction_arcs_reads_the_shipped_clock_face_shape() {
-    // `f(12) = -540`, `f(1) = -210`, `f(4) = -300`, `f(6) = -360`, `f(9) = -450`: дуги уже в хранимых градусах, разбросы — разности переведённых концов.
+    // `f(12) = -540`, `f(1) = -210`, `f(4) = -300`, `f(6) = -360`, `f(9) = -450`: дуги уже в
+    // хранимых градусах, разбросы — разности переведённых концов.
     assert_eq!(
         parse_direction_arcs("12-1, 4-6"),
         [(-540.0, 330.0), (-300.0, -60.0)]
@@ -347,7 +359,8 @@ fn game_type_maps_onto_the_four_branches_of_the_compare_chain() {
     );
 }
 
-/// Шесть констант прямо из образа (`0x6849D8`, `0x683710`, `0x689F04`, `0x68210C`, `0x685650`, `0x682AB4`) — защита от описки, которую тест формулы поймал бы лишь косвенно.
+/// Шесть констант прямо из образа (`0x6849D8`, `0x683710`, `0x689F04`, `0x68210C`, `0x685650`,
+/// `0x682AB4`) — защита от описки, которую тест формулы поймал бы лишь косвенно.
 #[test]
 fn the_scale_and_floor_pairs_are_the_constants_the_image_loads() {
     assert_eq!(Difficulty::Easy.spawn_scale_and_floor(), (0.4, 0.0));
@@ -356,7 +369,8 @@ fn the_scale_and_floor_pairs_are_the_constants_the_image_loads() {
     assert_eq!(Difficulty::Full.spawn_scale_and_floor(), (1.0, 1.0));
 }
 
-/// Весь наблюдаемый эффект среза 1: пока никто не убит, правило — `ceil(quantity * scale)`; таблица — потолок `f32`-произведения для каждой сложности, как считает `0x50D9EC..0x50D9F8`.
+/// Весь наблюдаемый эффект среза 1: пока никто не убит, правило — `ceil(quantity * scale)`; таблица
+/// — потолок `f32`-произведения для каждой сложности, как считает `0x50D9EC..0x50D9F8`.
 #[test]
 fn with_nobody_dead_the_rule_is_the_ceiling_of_the_scaled_column() {
     // `(quantity, [easy, normal, hard, full])`
@@ -388,7 +402,8 @@ fn with_nobody_dead_the_rule_is_the_ceiling_of_the_scaled_column() {
     }
 }
 
-/// Тело не масштабируется в небытие: потолок оставляет записи на одно тело одно тело при любой сложности (поэтому уникальные персонажи остаются и на «Лёгкой»).
+/// Тело не масштабируется в небытие: потолок оставляет записи на одно тело одно тело при любой
+/// сложности (поэтому уникальные персонажи остаются и на «Лёгкой»).
 #[test]
 fn a_single_body_survives_every_difficulty() {
     for level in [
@@ -401,9 +416,12 @@ fn a_single_body_survives_every_difficulty() {
     }
 }
 
-/// **Разделение `f32`-затем-`f64`, зафиксировано.** `mulss` округляет произведение до `f32` ДО `cvtps2pd`/`ceil`, и два порядка расходятся в обе стороны:
-/// * `5 * 0.8f` — ровно `4.0` в `f32`, но `4.0000000596…` в `f64`: порт целиком в `f64` поставил бы пятое тело;
-/// * `100 * 0.6f` — `60.0000038…` в `f32` (хранимая `0.6f` выше `0.6`), но ровно `60.0` при десятичной константе `f64`: порт целиком в `f64` поставил бы 60.
+/// **Разделение `f32`-затем-`f64`, зафиксировано.** `mulss` округляет произведение до `f32` ДО
+/// `cvtps2pd`/`ceil`, и два порядка расходятся в обе стороны:
+/// * `5 * 0.8f` — ровно `4.0` в `f32`, но `4.0000000596…` в `f64`: порт целиком в `f64` поставил бы
+///   пятое тело;
+/// * `100 * 0.6f` — `60.0000038…` в `f32` (хранимая `0.6f` выше `0.6`), но ровно `60.0` при
+///   десятичной константе `f64`: порт целиком в `f64` поставил бы 60.
 /// Ни «просто double», ни «просто десятичные константы» оригинал не воспроизводят.
 #[test]
 fn the_multiply_rounds_to_f32_before_the_ceiling() {
@@ -422,7 +440,9 @@ fn the_multiply_rounds_to_f32_before_the_ceiling() {
     );
 }
 
-/// Половина формулы, до которой из игры не достать (списка убитых в порту тогда не было), но она реализована и должна оставаться верной: счёт не падает ниже `floor(total * frac)`, сколько бы ни погибло.
+/// Половина формулы, до которой из игры не достать (списка убитых в порту тогда не было), но она
+/// реализована и должна оставаться верной: счёт не падает ниже `floor(total * frac)`, сколько бы ни
+/// погибло.
 #[test]
 fn the_floor_bounds_how_far_deaths_can_thin_a_record() {
     // Hard: total = ceil(10*0.8f) = 8, floor = floor(8*0.5) = 4.
@@ -444,11 +464,15 @@ fn the_floor_bounds_how_far_deaths_can_thin_a_record() {
     assert_eq!(difficulty_respawner_adjust(Difficulty::Easy, 0, 10), 4);
     assert_eq!(difficulty_respawner_adjust(Difficulty::Easy, 4, 10), 0);
 
-    // Full (game.type >= 3): frac 1.0, нижняя граница = итогу — вечно полная карта (ветка, недостижимая из экрана настроек).
+    // Full (game.type >= 3): frac 1.0, нижняя граница = итогу — вечно полная карта (ветка,
+    // недостижимая из экрана настроек).
     assert_eq!(difficulty_respawner_adjust(Difficulty::Full, 7, 10), 10);
 }
 
-/// Регрессия, ради которой задача: порт раскрывал `quantity` дословно. Запись на 10 тел обязана ставить 4/6/8/10 по сложности, не всегда 10; идёт через [`populate_into_with_difficulty`] и падает, если правило лишь ОПРЕДЕЛЕНО рядом с циклом, а не вызывается им.
+/// Регрессия, ради которой задача: порт раскрывал `quantity` дословно.
+/// Запись на 10 тел обязана ставить 4/6/8/10 по сложности, не всегда 10; идёт через
+/// [`populate_into_with_difficulty`] и падает, если правило лишь ОПРЕДЕЛЕНО рядом с циклом, а не
+/// вызывается им.
 #[test]
 fn populate_places_the_difficulty_adjusted_count_and_not_the_raw_column() {
     let grid = grid_with_zone_of(40);
@@ -481,7 +505,9 @@ fn populate_places_the_difficulty_adjusted_count_and_not_the_raw_column() {
     }
 }
 
-/// Путь по умолчанию (то, что `level::scene::load_population` делает сегодня без `game.type`) обязан давать поведение оригинала при умолчании (2), а НЕ сырую колонку; снова 10 — значит, проводка отменена.
+/// Путь по умолчанию (то, что `level::scene::load_population` делает сегодня без `game.type`)
+/// обязан давать поведение оригинала при умолчании (2), а НЕ сырую колонку; снова 10 — значит,
+/// проводка отменена.
 #[test]
 fn the_default_populate_path_already_applies_the_hard_difficulty_scale() {
     let grid = grid_with_zone_of(40);
@@ -495,7 +521,8 @@ fn the_default_populate_path_already_applies_the_hard_difficulty_scale() {
     );
 }
 
-/// Диагностика недобора мерится по СКОРРЕКТИРОВАННОМУ числу: запись `quantity 10` на «Лёгкой» хочет 4 тела, и зона с 4 свободными гексами НЕ в недоборе.
+/// Диагностика недобора мерится по СКОРРЕКТИРОВАННОМУ числу: запись `quantity 10` на «Лёгкой» хочет
+/// 4 тела, и зона с 4 свободными гексами НЕ в недоборе.
 #[test]
 fn the_no_space_diagnostic_counts_against_the_adjusted_quantity() {
     let grid = grid_with_zone_of(4);
@@ -558,9 +585,12 @@ fn two_bodies_from_one_entry_take_two_distinct_hexes() {
     assert_eq!(hexes.len(), 2, "two bodies must occupy two different hexes");
 }
 
-// M10: жребий места — `sub_515B80`, а не порядок сетки.
+// Жребий места — `sub_515B80`, а не порядок сетки.
 
-/// Регрессия, которую это заменило: гексы зоны по порядку сетки давали ПЕРВОМУ телу незанятой зоны её первый гекс всегда, что бы ни говорил ГСЧ; так два `armored_vechicle` на `h_house` встали на `1048`/`1049` — рядом, потому что алгоритм выдал соседние индексы, а не потому что так выпал жребий.
+/// Регрессия, которую это заменило: гексы зоны по порядку сетки давали ПЕРВОМУ телу незанятой зоны
+/// её первый гекс всегда, что бы ни говорил ГСЧ; так два `armored_vechicle` на `h_house` встали на
+/// `1048`/`1049` — рядом, потому что алгоритм выдал соседние индексы, а не потому что так выпал
+/// жребий.
 #[test]
 fn a_body_is_seated_by_a_draw_and_not_by_grid_order() {
     let grid = grid_of(16, 1);
@@ -580,7 +610,10 @@ fn a_body_is_seated_by_a_draw_and_not_by_grid_order() {
     );
 }
 
-/// Один [`Lehmer::next_below`] на попытку, попытки кончаются на первом свободном гексе — форма цикла `sub_515B80`. Дальнейший разбор направления или ячейки читает поток ПОСЛЕ этих жребиев, так что неверный счёт рассинхронизирует все тела за ним.
+/// Один [`Lehmer::next_below`] на попытку, попытки кончаются на первом свободном гексе — форма
+/// цикла `sub_515B80`.
+/// Дальнейший разбор направления или ячейки читает поток ПОСЛЕ этих жребиев, так что неверный счёт
+/// рассинхронизирует все тела за ним.
 #[test]
 fn the_seat_draw_costs_exactly_one_draw_when_the_first_attempt_lands() {
     let grid = grid_of(8, 1);
@@ -596,7 +629,9 @@ fn the_seat_draw_costs_exactly_one_draw_when_the_first_attempt_lands() {
     );
 }
 
-/// `sub_515B80` сдаётся после ровно `n` случайных попыток и сканирует с индекса `0`: зона, чей единственный свободный гекс ПОСЛЕДНИЙ, всё равно заполняется детерминированно, как бы ни не повезло жребию.
+/// `sub_515B80` сдаётся после ровно `n` случайных попыток и сканирует с индекса `0`: зона, чей
+/// единственный свободный гекс ПОСЛЕДНИЙ, всё равно заполняется детерминированно, как бы ни не
+/// повезло жребию.
 #[test]
 fn an_exhausted_draw_falls_back_to_a_linear_scan() {
     let grid = grid_of(4, 1);
@@ -615,10 +650,17 @@ fn an_exhausted_draw_falls_back_to_a_linear_scan() {
     }
 }
 
-/// **Связывает золотую таблицу с РАБОЧЕЙ функцией.** Дифф-оракл (`crates/kdgame/tests/oracle_spawn_cell.rs`) сверяет с таблицей шов [`probe_order_for_tests`], а не [`draw_free_hex`] — ВТОРУЮ реализацию того же алгоритма.
-/// Без этого теста порча самой [`draw_free_hex`] (скажем, `0..count` на `0..count - 1`) прошла бы молча: соседние проверки пиннят итоговую клетку или попадание с первой попытки, точных клеток по фиксированному зерну не сверяет ни одна.
-/// Здесь обе реализации сводятся к одной строке таблицы (зона `0..count`, занято всё, кроме годной клетки), сверяются И итог, И конечное состояние генератора. Живёт в модуле, потому что [`draw_free_hex`] — `pub(crate)`
-/// (второй вызывающий — [`crate::logic::squad::land`]); делать её публичной ради проверки — расширять поверхность без нужды.
+/// **Связывает золотую таблицу с РАБОЧЕЙ функцией.** Дифф-оракл
+/// (`crates/kdgame/tests/oracle_spawn_cell.rs`) сверяет с таблицей шов [`probe_order_for_tests`], а
+/// не [`draw_free_hex`] — ВТОРУЮ реализацию того же алгоритма.
+/// Без этого теста порча самой [`draw_free_hex`] (скажем, `0..count` на `0..count - 1`) прошла бы
+/// молча: соседние проверки пиннят итоговую клетку или попадание с первой попытки, точных клеток по
+/// фиксированному зерну не сверяет ни одна.
+/// Здесь обе реализации сводятся к одной строке таблицы (зона `0..count`, занято всё, кроме годной
+/// клетки), сверяются И итог, И конечное состояние генератора. Живёт в модуле, потому что
+/// [`draw_free_hex`] — `pub(crate)`
+/// (второй вызывающий — [`crate::logic::squad::land`]); делать её публичной ради проверки —
+/// расширять поверхность без нужды.
 #[test]
 fn the_gold_table_binds_draw_free_hex_itself_and_not_only_the_probe() {
     let path =
@@ -663,7 +705,9 @@ fn the_gold_table_binds_draw_free_hex_itself_and_not_only_the_probe() {
     }
 }
 
-/// M10: `large`-техника занимает девятнадцать клеток, не одну (`TechSize::occupied_rings`), так что внутри её двух колец больше ничего не посадить — форма, которую `sub_55B580` штампует в таблицу клеток при связывании, здесь отражена при посадке.
+/// `large`-техника занимает девятнадцать клеток, не одну (`TechSize::occupied_rings`), так что
+/// внутри её двух колец больше ничего не посадить — форма, которую `sub_55B580` штампует в таблицу
+/// клеток при связывании, здесь отражена при посадке.
 #[test]
 fn a_large_vehicle_claims_two_rings_so_nobody_sits_inside_them() {
     let grid = grid_of(7, 7);
@@ -692,7 +736,8 @@ fn a_large_vehicle_claims_two_rings_so_nobody_sits_inside_them() {
         .into_iter()
         .filter_map(|(x, y)| grid.index(x, y))
         .collect();
-    // Не `== 19`: где жребий посадит технику, дело зерна, угловое место законно теряет клетки за сеткой. Должно держаться: след — РЕГИОН, и внутри него больше никто не посажен.
+    // Не `== 19`: где жребий посадит технику, дело зерна, угловое место законно теряет клетки за
+    // сеткой. Должно держаться: след — РЕГИОН, и внутри него больше никто не посажен.
     assert!(
         footprint.len() > 1,
         "a large vehicle covers more than its own cell"
@@ -703,7 +748,9 @@ fn a_large_vehicle_claims_two_rings_so_nobody_sits_inside_them() {
     );
 }
 
-/// Проверка «клетка свободна» у ТЕХНИКИ смотрит весь след, а не центр: `sub_54E3B0` передаёт слоту 8 код размера из `tech.txt`, а `sub_55CB70` при любом коде, кроме сентинела `4`, зовёт `sub_55B250` по кольцам.
+/// Проверка «клетка свободна» у ТЕХНИКИ смотрит весь след, а не центр: `sub_54E3B0` передаёт слоту
+/// 8 код размера из `tech.txt`, а `sub_55CB70` при любом коде, кроме сентинела `4`, зовёт
+/// `sub_55B250` по кольцам.
 /// Один центр при одной занятости: при `rings = 0` годится, при `rings = 2` — нет, занята его СОСЕДКА.
 #[test]
 fn a_vehicle_seat_test_rejects_a_hex_whose_ring_is_taken() {
@@ -731,7 +778,9 @@ fn a_vehicle_seat_test_rejects_a_hex_whose_ring_is_taken() {
     );
 }
 
-/// Дефект вступительной сцены `h_house` (замер владельца): два бронеавтобуса не стоят рядом. Со следом в проверке второй `large` либо садится так, что его 19 клеток не пересекаются с чужими, либо не садится вовсе.
+/// Дефект вступительной сцены `h_house` (замер владельца): два бронеавтобуса не стоят рядом.
+/// Со следом в проверке второй `large` либо садится так, что его 19 клеток не пересекаются с
+/// чужими, либо не садится вовсе.
 #[test]
 fn two_large_vehicles_never_share_a_footprint() {
     let grid = grid_of(11, 11);
@@ -882,7 +931,9 @@ fn a_second_populate_into_call_reports_no_space_once_the_shared_occupancy_is_exh
 
 #[test]
 fn populate_starts_from_its_own_fresh_occupancy_each_call() {
-    // Однозвонковая обёртка НЕ должна переносить занятость между двумя независимыми `populate`: состояние делит только `populate_into`, и только когда ВЫЗЫВАЮЩИЙ явно делит одну `Occupancy`.
+    // Однозвонковая обёртка НЕ должна переносить занятость между двумя независимыми `populate`:
+    // состояние делит только `populate_into`, и только когда ВЫЗЫВАЮЩИЙ явно делит одну
+    // `Occupancy`.
     let grid = grid_with_zone_of(1);
     let table = table_of(vec![entry(|_| {})]);
     let mut rng_a = Lehmer::new(1);
@@ -978,7 +1029,8 @@ fn a_vehicles_entry_resolves_against_tech_not_people() {
 
 #[test]
 fn a_traders_entry_is_never_reported_as_an_unknown_person() {
-    // Таблицы, подтверждающей личность торговца, здесь нет (см. док модуля): это не должно давать ложный `UnknownPerson` из-за отсутствия и в `people`, и в `tech`.
+    // Таблицы, подтверждающей личность торговца, здесь нет (см. док модуля): это не должно давать
+    // ложный `UnknownPerson` из-за отсутствия и в `people`, и в `tech`.
     let grid = grid_with_zone_of(1);
     let table = table_of(vec![entry(|entry| {
         entry.section = Section::Traders;
@@ -1098,7 +1150,8 @@ fn trader_entry() -> SpawnEntry {
     })
 }
 
-/// `TraderXlsSpawner` (`sub_54D270`) катает `TraderThingFactory` при посадке тела: посаженный торговец приходит СО складом, остальные без.
+/// `TraderXlsSpawner` (`sub_54D270`) катает `TraderThingFactory` при посадке тела: посаженный
+/// торговец приходит СО складом, остальные без.
 #[test]
 fn a_seated_trader_gets_its_column_rolled_into_stock() {
     let grid = grid_with_zone_of(2);
@@ -1116,7 +1169,8 @@ fn a_seated_trader_gets_its_column_rolled_into_stock() {
     assert_eq!(stock[0].count, 2);
 }
 
-/// Торговец, чьей колонки в `traders.txt` нет, у оригинала бросает `CasusImprovisus` (`sub_54A260`); порт сажает тело без склада, а не роняет уровень.
+/// Торговец, чьей колонки в `traders.txt` нет, у оригинала бросает `CasusImprovisus`
+/// (`sub_54A260`); порт сажает тело без склада, а не роняет уровень.
 #[test]
 fn an_unknown_trader_column_seats_the_body_without_stock() {
     let grid = grid_with_zone_of(1);
@@ -1130,7 +1184,9 @@ fn an_unknown_trader_column_seats_the_body_without_stock() {
     assert!(population.trader_stock.is_empty());
 }
 
-/// `DoNotSpawnKilledEntityRule` (`sub_50E6C0`): вето настоящее и ограничено секцией `traders` проверкой kind. Место вызова пока передаёт ПУСТОЙ список (как `difficulty_respawner_adjust` — `killed = 0`), поэтому тест гоняет предикат напрямую — ровно то, что пустой аргумент оставляет непроверенным.
+/// `DoNotSpawnKilledEntityRule` (`sub_50E6C0`): вето настоящее и ограничено секцией `traders` проверкой kind.
+/// Место вызова пока передаёт ПУСТОЙ список (как `difficulty_respawner_adjust` — `killed = 0`),
+/// поэтому тест гоняет предикат напрямую — ровно то, что пустой аргумент оставляет непроверенным.
 #[test]
 fn the_dead_list_vetoes_a_trader_record_and_nothing_else() {
     let mut dead = DeadTraders::new();
@@ -1148,8 +1204,12 @@ fn the_dead_list_vetoes_a_trader_record_and_nothing_else() {
     })));
 }
 
-/// Смерть между двумя загрузками сокращает число поставленных: OnDeath поднял запись, созданную первой загрузкой (Count — find-or-create, `[ДИЗ 0x579199]`), и Count второй загрузки читает 1. Ключи — `people`/`label`/`zone`
-/// (без имени карты и поколений: список глобален на процесс, поколение — константа спящего события 4 [ВЕЩ]) — ровно колонки записи (смысл [`PlacedCharacter::zone`] и снимков `label`/`spawn_zone` у `PopulationPlacement`).
+/// Смерть между двумя загрузками сокращает число поставленных: OnDeath поднял запись, созданную
+/// первой загрузкой (Count — find-or-create, `[ДИЗ 0x579199]`), и Count второй загрузки читает 1.
+/// Ключи — `people`/`label`/`zone`
+/// (без имени карты и поколений: список глобален на процесс, поколение — константа спящего события
+/// 4 [ВЕЩ]) — ровно колонки записи (смысл [`PlacedCharacter::zone`] и снимков `label`/`spawn_zone`
+/// у `PopulationPlacement`).
 #[test]
 fn a_death_between_loads_is_subtracted_by_the_formula() {
     let grid = grid_with_zone_of(40);
@@ -1197,7 +1257,8 @@ fn a_death_between_loads_is_subtracted_by_the_formula() {
     );
 }
 
-/// Вето героев (правило 2, маска 256): имя в `dead_heroes` берёт запись `people`, а вето торговцев (правило 3, маска 1024) её НЕ трогает — разные правила, разные списки.
+/// Вето героев (правило 2, маска 256): имя в `dead_heroes` берёт запись `people`, а вето торговцев
+/// (правило 3, маска 1024) её НЕ трогает — разные правила, разные списки.
 #[test]
 fn the_dead_heroes_veto_claims_a_people_record() {
     let grid = grid_with_zone_of(8);
@@ -1230,8 +1291,12 @@ fn the_dead_heroes_veto_claims_a_people_record() {
     );
 }
 
-/// Вето торговцев (правило 3, маска 1024) берёт ВСЮ запись — единственное место, где тест ОТЛИЧАЕТ его от счётчика убитых: при `quantity = 2` и двух мёртвых одним счётчиком вернулся бы гарантированный хвост (`floor(2 * 0.5) = 1`),
-/// а имя в `dead_traders` не ставит ничего. На `china_town` именованные торговцы несут `quantity = 1`, где вето и счётчик дают один и тот же 0, поэтому `a_dead_named_trader_stays_dead_and_his_neighbours_stand` — поведение, а не этот тест.
+/// Вето торговцев (правило 3, маска 1024) берёт ВСЮ запись — единственное место, где тест ОТЛИЧАЕТ
+/// его от счётчика убитых: при `quantity = 2` и двух мёртвых одним счётчиком вернулся бы
+/// гарантированный хвост (`floor(2 * 0.5) = 1`),
+/// а имя в `dead_traders` не ставит ничего. На `china_town` именованные торговцы несут `quantity =
+/// 1`, где вето и счётчик дают один и тот же 0, поэтому
+/// `a_dead_named_trader_stays_dead_and_his_neighbours_stand` — поведение, а не этот тест.
 #[test]
 fn the_dead_traders_veto_claims_the_whole_record_even_where_the_tail_would_give_one_back() {
     let grid = grid_with_zone_of(8);
@@ -1296,7 +1361,9 @@ fn the_dead_traders_veto_claims_the_whole_record_even_where_the_tail_would_give_
     );
 }
 
-/// Два фильтра `spawnz(X)`, каждый способен провалиться сам: строка обязана нести ПУСТУЮ фазу И нужный `sys_id`. Три строки — один ответ.
+/// Два фильтра `spawnz(X)`, каждый способен провалиться сам: строка обязана нести ПУСТУЮ фазу И
+/// нужный `sys_id`.
+/// Три строки — один ответ.
 #[test]
 fn spawn_by_sys_id_takes_the_named_empty_phase_rows_and_nothing_else() {
     let grid = grid_with_zone_of(20);
@@ -1338,7 +1405,9 @@ fn spawn_by_sys_id_takes_the_named_empty_phase_rows_and_nothing_else() {
     );
 }
 
-/// **Скриптовый спавн НЕ масштабируется сложностью**: пяти постоянных правил в однозначном списке `PoL::SpawnAct` нет. Строка `quantity 10` даёт здесь 10 тел, а загрузка уровня при умолчании (`Hard`) дала бы 8.
+/// **Скриптовый спавн НЕ масштабируется сложностью**: пяти постоянных правил в однозначном списке
+/// `PoL::SpawnAct` нет.
+/// Строка `quantity 10` даёт здесь 10 тел, а загрузка уровня при умолчании (`Hard`) дала бы 8.
 #[test]
 fn spawn_by_sys_id_uses_the_column_verbatim_and_never_the_difficulty() {
     let grid = grid_with_zone_of(40);
@@ -1356,14 +1425,16 @@ fn spawn_by_sys_id_uses_the_column_verbatim_and_never_the_difficulty() {
     );
     assert_eq!(scripted.placed.len(), 10);
 
-    // Уровневый вход через ту же таблицу обязан масштабировать, иначе тест ничего не доказывает про то, какой список правил отработал.
+    // Уровневый вход через ту же таблицу обязан масштабировать, иначе тест ничего не доказывает про
+    // то, какой список правил отработал.
     let mut rng = Lehmer::new(11);
     let mut occupied = Occupancy::new(grid.hexes.len());
     let loaded = populate_into(&table, &grid, &people_tables(), -1, &mut rng, &mut occupied);
     assert_eq!(loaded.placed.len(), 8);
 }
 
-/// `sys_id`, которого не называет ничья строка, ничего не ставит, не поднимает проблем и не жжёт жребий: `spawnz` неизвестного имени у оригинала молчит.
+/// `sys_id`, которого не называет ничья строка, ничего не ставит, не поднимает проблем и не жжёт
+/// жребий: `spawnz` неизвестного имени у оригинала молчит.
 #[test]
 fn spawn_by_sys_id_of_an_unknown_name_is_silent_and_costs_nothing() {
     let grid = grid_with_zone_of(4);
@@ -1384,7 +1455,8 @@ fn spawn_by_sys_id_of_an_unknown_name_is_silent_and_costs_nothing() {
     assert_eq!(rng, before, "a vetoed record must not roll a die");
 }
 
-/// Занятость — ЖИВОЙ карты: скриптовое тело не сядет, где уже стоят, а занятые им гексы помечены для следующего спавна.
+/// Занятость — ЖИВОЙ карты: скриптовое тело не сядет, где уже стоят, а занятые им гексы помечены
+/// для следующего спавна.
 #[test]
 fn spawn_by_sys_id_seats_into_the_live_occupancy() {
     let grid = grid_with_zone_of(3);
