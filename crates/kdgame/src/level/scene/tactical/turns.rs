@@ -63,13 +63,7 @@ impl GameScene {
                         // Телеметрия headless-прогона: ход ПЕРЕШЁЛ к стороне.
                         self.note_trace("turn_start", None, None, format!("side={started:?}"));
                         // `HiddenMovementConfigurator` (`sub_5104A0`) висит ровно на этом событии: маска ставится, когда начинается ход стороны; ход игрока ставит пустую.
-                        self.turn.camera_mask = if started == turn::Side::Player {
-                            hidden_movement::CameraMask::for_player_turn()
-                        } else {
-                            hidden_movement::CameraMask::for_computer_turn(
-                                self.turn.hidden_movement_checkboxes,
-                            )
-                        };
+                        self.turn.set_camera_mask_for(started);
                         // Тем же событием оригинал вешает занавес:
                         // `ComputerPlayer`/`EnemyPlayer`/`CivilianPlayer` получают `{side, 0}` на
                         // слоте 1 второй vtable (`sub_5574D0`) и для своей стороны зовут
@@ -142,29 +136,7 @@ impl GameScene {
         self.ui
             .forms
             .pump(self.world.clock_seconds, &mut self.ui.screens);
-        self.log_turn_progress();
-    }
-
-    /// Доля завершения хода ИИ — частное `sub_557040`, которое оригинал рисует прогресс-баром (`HMForm`). Оверлея поверх 3D-кадра у порта нет (`GameScene` реализует `GpuScene`, `render` возвращает GPU-кадр и игнорирует `TextRenderer`;
-    /// наложение текста на `GpuFrame` — задача РЕНДЕРЕРА), поэтому идёт в лог. Печатается при реальном изменении на десятую, не покадрово: ход компьютера — сотни кадров.
-    pub(in crate::level::scene) fn log_turn_progress(&mut self) {
-        let Some(progress) = self.turn.ring.current_progress() else {
-            return;
-        };
-        if self.turn.ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE) {
-            return;
-        }
-        let step = (progress * 10.0).floor() / 10.0;
-        if (step - self.turn.last_progress_logged).abs() < f32::EPSILON {
-            return;
-        }
-        self.turn.last_progress_logged = step;
-        eprintln!(
-            "kdr level {}: AI turn {:.0}% played out (side code {:?})",
-            self.level.name,
-            progress * 100.0,
-            self.turn.ring.current_side_code(),
-        );
+        self.turn.log_progress(&self.level.name);
     }
 
     /// ИИ-тело идёт по маршруту. Ходит с НОРМАЛЬНОЙ СКОРОСТЬЮ, показывает ли маска ход или нет: маска решает лишь, следует ли камера.
@@ -270,27 +242,12 @@ impl GameScene {
     /// `1` и `2` меряются от того, где тело НАЧАЛО, не от живого (иначе круг). `false`, если тела
     /// нет.
     pub(in crate::level::scene) fn start_sweep_leg(&mut self, body: usize, leg: u32) -> bool {
-        let Some(placement) = self.try_body(body) else {
-            self.turn.sweep_origin.remove(&body);
+        let current = self
+            .try_body(body)
+            .map(|placement| placement.facing_degrees.to_radians());
+        let Some(target_facing) = self.turn.sweep_leg_target(body, leg, current) else {
             return false;
         };
-        let current = placement.facing_degrees.to_radians();
-        let origin = if leg == 0 {
-            self.turn.sweep_origin.insert(body, current);
-            current
-        } else {
-            // Нет исходного курса — разворот начался до того, как тело отслеживалось (перезагрузка, узел восстановлен посреди): откат на текущий, а не отказ.
-            *self.turn.sweep_origin.entry(body).or_insert(current)
-        };
-        let target_facing = match leg {
-            0 => activity::normalize_angle(origin + activity::SWEEP_FIRST_LEG),
-            1 => activity::normalize_angle(origin + activity::SWEEP_SECOND_LEG),
-            _ => activity::normalize_angle(origin),
-        };
-        if leg >= 2 {
-            // Последний отрезок: после него исходный курс никто не читает.
-            self.turn.sweep_origin.remove(&body);
-        }
         self.queue_rotation(body, target_facing, activity::MASK_ROTATE_SWEEP)
     }
 
@@ -628,11 +585,7 @@ impl GameScene {
     /// (`объект+4` у `HumanPlayer` — команда игрока); вид `0x700`, не `0x100`: обход хода берёт и
     /// технику отряда.
     pub(in crate::level::scene) fn open_player_turn_walk(&mut self) {
-        self.turn.player_walk = self.world.entities.begin(
-            registry::ANY_KIND,
-            u32::from(registry::TEAM_PLAYER_SQUAD),
-            registry::ANY_PLACE,
-        );
+        self.turn.begin_player_walk(&self.world.entities);
         // `sub_556CA0` — тело ОДНОГО шага, то же, что в цикле кадра, без продвижения курсора: `sub_5205F0` уже поставил его на первую подходящую запись.
         self.visit_player_turn_walk();
     }
@@ -699,10 +652,7 @@ impl GameScene {
     /// Сторона, чей сейчас ход ([`TurnState::ring`]): для проверок порядка хода без [`Self::on_event`]. `None` до sentinel-кадра драйвера и для кода стороны, которого нет в [`turn::Side`].
     #[must_use]
     pub fn current_turn_side(&self) -> Option<turn::Side> {
-        self.turn
-            .ring
-            .current_side_code()
-            .and_then(turn::Side::from_code)
+        self.turn.current_side()
     }
 }
 
