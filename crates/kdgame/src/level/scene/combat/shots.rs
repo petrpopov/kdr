@@ -245,8 +245,8 @@ impl GameScene {
         ) else {
             return false;
         };
-        // Один поиск оружия для обоих видов тел — `Self::body_weapon`.
-        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
+        // Оружие, магазин, режим и всё, что спуск снимает со стрелка, — один набор на обе фабрики выстрела ([`ShotLoadout`]); отказы и их порядок остаются здесь.
+        let Some(loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
             eprintln!(
                 "kdr level {}: body {shooter_index} holds no weapon",
                 self.level.name
@@ -260,13 +260,7 @@ impl GameScene {
             );
             return false;
         };
-        // Магазин: `armed_slot` — `None` у машины (её орудие — строка `tech.txt`, не предмет инвентаря; `AmmoDec` оригинала достаёт магазин ЧЕРЕЗ держимый предмет), тело без предмета патрон не платит.
-        let (weapon_slot, loaded) =
-            match Self::active_weapon_slot_of(shooter_body, &self.level.item_tables) {
-                Some((slot, rounds)) => (Some(slot), rounds),
-                None => (None, None),
-            };
-        if !shot::has_rounds(loaded) {
+        if !loadout.has_rounds() {
             // Простой отказ, НЕ перезарядка: `sub_528330` отвечает кодом `1` (`aiu_no_ammo`, «Магазин пуст»), и ничто на пути выстрела не доходит до `sub_568A90` (`shot::has_rounds`). Перезарядка — отдельное действие, `Self::reload_body` на `KeyE`
             // (`gs_tip_reload` «Перезарядить (E)»; [ДИЗ] `sub_56A420` byte_70DB9A = byte_70DB88[0x12]). Шов раньше звал перезаряжать на `L`, и подсказка водила владельца не туда после того, как L заняла слой зон видимости (n.log:745).
             eprintln!(
@@ -276,33 +270,9 @@ impl GameScene {
             );
             return false;
         }
-        // Режим, на котором стоит это тело ([`PopulationPlacement::fire_mode`]), а не литерал `Aimed`.
-        let fire_mode = shooter_body.fire_mode;
-        // `sub_537FF0(weapon, mode)` — `mgr+68`, ЕДИНСТВЕННОЕ, что решает, сколько пуль несёт спуск, а значит сколько проходов состояния 13 делает активность.
-        let rounds_spent = shot::rounds_per_pull(weapon, fire_mode, loaded);
-        // Разрешается ЗДЕСЬ по поставочным таблицам и владеется: какой из двух источников отвечает — `items::hit_effect_at_impact`.
-        let hit_effect =
-            crate::logic::items::hit_effect_at_impact(&shooter_body.tech_hit_effect, ammo)
-                .to_owned();
-        // Вторая строка той же пары: `ShootManager::init` берёт их ОДНИМ вызовом. У ствола колонки трассера нет — источник один, патрон.
-        let trace_effect = ammo.map_or_else(String::new, |ammo| ammo.trace_effect.clone());
-        // `autoshot_sound` — отдельная поставочная колонка, не тот же файл под другим именем.
-        let shot_sound = match fire_mode {
-            accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
-            accuracy::FireMode::Aimed | accuracy::FireMode::Snapshot => weapon.shot_sound.clone(),
-        };
-        // `sub_546900(shooter, this+4)`: клетка, ИЗ которой стреляют, запоминается сейчас и возвращается в состоянии `1`.
-        let home = [shooter_body.position[0], shooter_body.position[1]];
-        let mp_at_pull = shooter_body.current_mp.unwrap_or(0);
-        // Ствол и прицел на высоте глаз — той же точке, между которой уже трассирует видимость; кости ствола у порта нет, `shot_bone` — открытый долг разведки.
-        let muzzle = Vec3::new(
-            shooter_body.position[0],
-            shooter_body.position[1],
-            vision::eye_height(
-                shooter_body.position[2],
-                shooter_body.stance == movepoints::Stance::Crouch,
-            ),
-        );
+        let (weapon, ammo) = (loadout.weapon, loadout.ammo);
+        let (fire_mode, rounds_spent) = (loadout.fire_mode, loadout.rounds_spent);
+        let (mp_at_pull, muzzle) = (loadout.mp_at_pull, loadout.muzzle);
         let aim = Vec3::new(
             target_body.position[0],
             target_body.position[1],
@@ -377,6 +347,12 @@ impl GameScene {
         self.inflight.last_shot_from_rear = Some(from_rear);
         // Три данных члена, прописанные в строке SHOOT ниже: число точности, которое владелец не может проследить до оружия и патрона, приходится принимать на веру. Считается здесь, пока записи заимствованы.
         let formula = shot_formula(weapon, ammo);
+        // Запись активности собирается здесь, пока набор ещё заимствует таблицы; в слот ложится ниже, после списания и лога.
+        let active_shot = ActiveShot::new(
+            shoot_activity::ShootActivity::new(shooter_index, target_index, rounds_spent),
+            &loadout,
+            watched,
+        );
         // Цена один раз на спуск: `shot::mp_cost` оценивает РЕЖИМ, не пулю. Списание — ТОЛЬКО в бою (гейт `sub_5C3800` в `sub_518DF0` ≙ `mp_accounting_enabled` у [`movepoints::spend_mp`]).
         let combat_billing = self.world.combat.current;
         if let Some(body) = self.try_body_mut(shooter_index) {
@@ -409,17 +385,7 @@ impl GameScene {
             },
         );
         // `sub_5BBA80`: состояние 5, дедлайн 0, менеджер загружен. Замена того, что было в слоте — как делают тела состояний (`crate::logic::activity::ActivitySlot::queue`).
-        self.inflight.shot = Some(ActiveShot {
-            activity: shoot_activity::ShootActivity::new(shooter_index, target_index, rounds_spent),
-            weapon_slot,
-            fire_mode,
-            mp_at_pull,
-            home,
-            hit_effect,
-            trace_effect,
-            shot_sound,
-            watched,
-        });
+        self.inflight.shot = Some(active_shot);
         // Телеметрия headless-прогона: выстрел НАЧАЛСЯ.
         self.note_trace(
             "shot_start",
@@ -466,47 +432,23 @@ impl GameScene {
             return false;
         };
         // `sub_5B23E0` + `sub_4714D0`: `"no weapon or ammo"` (`0x697BB8`). Робот-ремонтник — машина `tech.txt`, разрешается через `tech_weapon`: строка `repair_bot` несёт `weapons/hcyber` и `24,energy`, поэтому ветка достижима на поставочных данных.
-        let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
+        let Some(loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
             eprintln!(
                 "kdr level {}: body {shooter_index} holds no weapon (no weapon or ammo)",
                 self.level.name
             );
             return false;
         };
-        let (weapon_slot, loaded) =
-            match Self::active_weapon_slot_of(shooter_body, &self.level.item_tables) {
-                Some((slot, rounds)) => (Some(slot), rounds),
-                None => (None, None),
-            };
-        if !shot::has_rounds(loaded) {
+        if !loadout.has_rounds() {
             eprintln!(
                 "kdr level {}: body {shooter_index}'s weapon is empty (no weapon or ammo)",
                 self.level.name
             );
             return false;
         }
-        let fire_mode = shooter_body.fire_mode;
-        // `sub_537FF0(weapon, mode)` — `mgr+68`, один проход состояния 13 на пулю.
-        let rounds_spent = shot::rounds_per_pull(weapon, fire_mode, loaded);
-        let hit_effect =
-            crate::logic::items::hit_effect_at_impact(&shooter_body.tech_hit_effect, ammo)
-                .to_owned();
-        // Вторая строка той же пары: `ShootManager::init` берёт их ОДНИМ вызовом. У ствола колонки трассера нет, источник один — патрон.
-        let trace_effect = ammo.map_or_else(String::new, |ammo| ammo.trace_effect.clone());
-        let shot_sound = match fire_mode {
-            accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
-            accuracy::FireMode::Aimed | accuracy::FireMode::Snapshot => weapon.shot_sound.clone(),
-        };
-        let home = [shooter_body.position[0], shooter_body.position[1]];
-        let mp_at_pull = shooter_body.current_mp.unwrap_or(0);
-        let muzzle = Vec3::new(
-            shooter_body.position[0],
-            shooter_body.position[1],
-            vision::eye_height(
-                shooter_body.position[2],
-                shooter_body.stance == movepoints::Stance::Crouch,
-            ),
-        );
+        let (weapon, fire_mode, rounds_spent) =
+            (loadout.weapon, loadout.fire_mode, loadout.rounds_spent);
+        let (mp_at_pull, muzzle) = (loadout.mp_at_pull, loadout.muzzle);
         // Шаги 1 и 2 `attack::resolve_pull` вручную: `shot::mp_cost` оценивает РЕЖИМ (для любого ствола и в очереди; отказа «режим недоступен» нет).
         let needed = shot::mp_cost(weapon, fire_mode);
         if needed > mp_at_pull {
@@ -537,6 +479,12 @@ impl GameScene {
             );
             return false;
         }
+        // Запись активности собирается до записи в тело: набор заимствует таблицы, а `try_body_mut` берёт сцену целиком.
+        let active_shot = ActiveShot::new(
+            shoot_activity::ShootActivity::new_at_point(shooter_index, aim, rounds_spent),
+            &loadout,
+            watched,
+        );
         if let Some(body) = self.try_body_mut(shooter_index) {
             body.current_mp = body.current_mp.map(|mp| mp - needed);
         }
@@ -553,17 +501,7 @@ impl GameScene {
                 "hidden"
             },
         );
-        self.inflight.shot = Some(ActiveShot {
-            activity: shoot_activity::ShootActivity::new_at_point(shooter_index, aim, rounds_spent),
-            weapon_slot,
-            fire_mode,
-            mp_at_pull,
-            home,
-            hit_effect,
-            trace_effect,
-            shot_sound,
-            watched,
-        });
+        self.inflight.shot = Some(active_shot);
         // Телеметрия headless-прогона: выстрел в ТОЧКУ — цели-тела нет.
         self.note_trace(
             "shot_start",
@@ -852,19 +790,7 @@ impl GameScene {
             Some(bullet) => bullet,
             None => return,
         };
-        // Звук выстрела ствола — В ТОЧКЕ дула, в 3-D группе одноразовых: `sub_5BA440`, вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает на ПЕРВОМ проходе. Один на пулю, как у оригинала.
-        if !shot.shot_sound.is_empty() {
-            let variant = sound::variant_path(&shot.shot_sound);
-            self.audio
-                .sound
-                .emit_at(sound::GROUP_ONETIME, &variant, muzzle.into());
-        }
-        // `ShootManagerDetails::AmmoDec`, раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль — по построению, а не потому что два числа сошлись.
-        if let Some(slot) = shot.weapon_slot {
-            if let Some(body) = self.try_body_mut(shooter_index) {
-                carried::spend_rounds(&mut body.inventory, slot, 1);
-            }
-        }
+        self.release_round(shot, shooter_index, muzzle.into());
         // «Пуля в стену»: очередь, чья линия упёрлась в геометрию, СТАРТУЕТ (гейта у фабрики нет — [`Self::ai_can_fire`], `attack::resolve_pull`), исход каждой пули решает полёт: трасса до точки удара, звук, патрон израсходован, урона цели НЕТ.
         // Так у оригинала живёт выстрел «в упор в стену»: фабрика ставит его, пуля застревает в геометрии (`sub_5BA230` → `sub_5B9540`), ни бросков, ни попадания. Запись прилёта — как у исхода 4 (стекло): цель `None`, точка — точка удара, исход-промах;
         // разброс не подбирается (стене отклонение не нужно), до стекла пуля не доходит — статическая геометрия ближе.
@@ -1043,6 +969,22 @@ impl GameScene {
         });
     }
 
+    /// Общая половина обеих пуль: звук выстрела ствола в точке дула (3-D группа одноразовых) и списание патрона. Один звук на пулю и до исхода — для точечного выстрела тоже (это делает робота-ремонтника слышимым).
+    fn release_round(&mut self, shot: &ActiveShot, shooter_index: usize, muzzle: [f32; 3]) {
+        // `sub_5BA440` — вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает на ПЕРВОМ проходе; `ShootManagerDetails::AmmoDec` — раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль, по построению.
+        if !shot.shot_sound.is_empty() {
+            let variant = sound::variant_path(&shot.shot_sound);
+            self.audio
+                .sound
+                .emit_at(sound::GROUP_ONETIME, &variant, muzzle);
+        }
+        if let Some(slot) = shot.weapon_slot {
+            if let Some(body) = self.try_body_mut(shooter_index) {
+                carried::spend_rounds(&mut body.inventory, slot, 1);
+            }
+        }
+    }
+
     /// `sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-байтную запись, кладёт в список летящих)
     /// и гонит `ShootManagerDetails::AmmoDec`, если не поднят `mgr+104`; `0x10085` не несёт `0x40000`, так что точечный выстрел тратит патроны как любой — всё воспроизведено.
     /// НЕ воспроизведён исход: `sub_5BA230` пишет код в `rec+80`, `sub_5BA080` ветвится по шести веткам, каждая зовёт слот синглтона `sub_5228E0()` С целью-сущностью; цели нет, а какой из шести кодов даёт трасса, кончающаяся в клетке самого стрелка, — UNRESOLVED.
@@ -1058,18 +1000,7 @@ impl GameScene {
         let Some(muzzle) = self.body_aim_point(shooter_index) else {
             return;
         };
-        // `sub_5BA440` — вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает на первом проходе. Он выше исхода и играет для точечного выстрела как для любого — это делает робота-ремонтника СЛЫШИМЫМ.
-        if !shot.shot_sound.is_empty() {
-            let variant = sound::variant_path(&shot.shot_sound);
-            self.audio
-                .sound
-                .emit_at(sound::GROUP_ONETIME, &variant, muzzle);
-        }
-        if let Some(slot) = shot.weapon_slot {
-            if let Some(body) = self.try_body_mut(shooter_index) {
-                carried::spend_rounds(&mut body.inventory, slot, 1);
-            }
-        }
+        self.release_round(shot, shooter_index, muzzle);
         eprintln!(
             "kdr level {}: bullet {shooter_index} -> point [{:.1}, {:.1}, {:.1}] (no target \
              entity: sub_5B71F0's descriptor names the shooter)",
@@ -1140,6 +1071,94 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) shot_sound: String,
     /// Кого смотрит камера, пока идёт выстрел — ответ слота 7 `CameramanImp` (`sub_52AD60`, [`Self::shot_camera_watched`]). Обычно ЦЕЛЬ; `None` — слот ответил `nullptr` (гейт маски либо shoot-чекбоксы), выстрел играется за кадром.
     pub(in crate::level::scene) watched: Option<usize>,
+}
+
+impl ActiveShot {
+    /// Запись активности по набору стрелка ([`ShotLoadout`]) и слоту камеры; строки набора копируются, набор остаётся у фабрики для её строки лога.
+    pub(in crate::level::scene) fn new(
+        activity: shoot_activity::ShootActivity,
+        loadout: &ShotLoadout<'_>,
+        watched: Option<usize>,
+    ) -> Self {
+        Self {
+            activity,
+            weapon_slot: loadout.weapon_slot,
+            fire_mode: loadout.fire_mode,
+            mp_at_pull: loadout.mp_at_pull,
+            home: loadout.home,
+            hit_effect: loadout.hit_effect.clone(),
+            trace_effect: loadout.trace_effect.clone(),
+            shot_sound: loadout.shot_sound.clone(),
+            watched,
+        }
+    }
+}
+
+/// Что спуск снимает со стрелка до первого отказа: оружие и патрон, магазин, режим, число пуль, строки эффектов и звука, клетка «дома», баланс ОД и дуло. Общий вход обеих фабрик выстрела ([`GameScene::fire_between`], [`GameScene::shoot_at_point`]); ничего не логирует и не отказывает сам — отказы, их тексты и порядок (у выстрела по телу между оружием и магазином стоит проверка пула цели) остаются у вызывающих.
+pub(in crate::level::scene) struct ShotLoadout<'a> {
+    pub(in crate::level::scene) weapon: &'a crate::logic::items::WeaponInfo,
+    pub(in crate::level::scene) ammo: Option<&'a crate::logic::items::AmmoInfo>,
+    /// Магазин: `None` у машины (её орудие — строка `tech.txt`, не предмет инвентаря; `AmmoDec` оригинала достаёт магазин ЧЕРЕЗ держимый предмет), тело без предмета патрон не платит.
+    pub(in crate::level::scene) weapon_slot: Option<usize>,
+    pub(in crate::level::scene) loaded: Option<i32>,
+    /// Режим, на котором стоит это тело ([`PopulationPlacement::fire_mode`]), а не литерал `Aimed`.
+    pub(in crate::level::scene) fire_mode: accuracy::FireMode,
+    /// `sub_537FF0(weapon, mode)` — `mgr+68`, ЕДИНСТВЕННОЕ, что решает, сколько пуль несёт спуск, а значит сколько проходов состояния 13 делает активность.
+    pub(in crate::level::scene) rounds_spent: i32,
+    /// Разрешается по поставочным таблицам и владеется: какой из двух источников отвечает — `items::hit_effect_at_impact`.
+    pub(in crate::level::scene) hit_effect: String,
+    /// Вторая строка той же пары: `ShootManager::init` берёт их ОДНИМ вызовом. У ствола колонки трассера нет — источник один, патрон.
+    pub(in crate::level::scene) trace_effect: String,
+    /// `autoshot_sound` — отдельная поставочная колонка, не тот же файл под другим именем.
+    pub(in crate::level::scene) shot_sound: String,
+    /// `sub_546900(shooter, this+4)`: клетка, ИЗ которой стреляют, запоминается сейчас и возвращается в состоянии `1`.
+    pub(in crate::level::scene) home: [f32; 2],
+    pub(in crate::level::scene) mp_at_pull: i32,
+    /// Ствол и прицел на высоте глаз — той же точке, между которой уже трассирует видимость; кости ствола у порта нет, `shot_bone` — открытый долг разведки.
+    pub(in crate::level::scene) muzzle: Vec3,
+}
+
+impl<'a> ShotLoadout<'a> {
+    /// Набор по телу стрелка; `None` — у тела нет оружия (поиск общий для обоих видов тел — [`GameScene::body_weapon`]).
+    pub(in crate::level::scene) fn of(
+        body: &'a PopulationPlacement,
+        tables: &'a ItemTables,
+    ) -> Option<Self> {
+        let (weapon, ammo) = GameScene::body_weapon(body, tables)?;
+        let (weapon_slot, loaded) = match GameScene::active_weapon_slot_of(body, tables) {
+            Some((slot, rounds)) => (Some(slot), rounds),
+            None => (None, None),
+        };
+        let fire_mode = body.fire_mode;
+        let shot_sound = match fire_mode {
+            accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),
+            accuracy::FireMode::Aimed | accuracy::FireMode::Snapshot => weapon.shot_sound.clone(),
+        };
+        Some(Self {
+            weapon,
+            ammo,
+            weapon_slot,
+            loaded,
+            fire_mode,
+            rounds_spent: shot::rounds_per_pull(weapon, fire_mode, loaded),
+            hit_effect: crate::logic::items::hit_effect_at_impact(&body.tech_hit_effect, ammo)
+                .to_owned(),
+            trace_effect: ammo.map_or_else(String::new, |ammo| ammo.trace_effect.clone()),
+            shot_sound,
+            home: [body.position[0], body.position[1]],
+            mp_at_pull: body.current_mp.unwrap_or(0),
+            muzzle: Vec3::new(
+                body.position[0],
+                body.position[1],
+                vision::eye_height(body.position[2], body.stance == movepoints::Stance::Crouch),
+            ),
+        })
+    }
+
+    /// Не пустой ли магазин: пустой не стреляет, что бы ни говорил счёт режима ([`shot::has_rounds`]).
+    pub(in crate::level::scene) fn has_rounds(&self) -> bool {
+        shot::has_rounds(self.loaded)
+    }
 }
 
 /// ≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет
