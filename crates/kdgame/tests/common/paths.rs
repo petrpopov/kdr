@@ -33,9 +33,6 @@ fn env_path(name: &str) -> Option<PathBuf> {
 ///
 /// Установки нет — паника с понятным сообщением ([`corpus_available`]): тест, которому нужна
 /// игра, не должен «проходить» без неё. Поэтому тесты без данных `game_dir()` не зовут.
-///
-/// # Panics
-/// Если по этому пути нет распакованных данных игры.
 pub fn game_dir() -> PathBuf {
     let base = env_path("KDR_GAME_DIR").unwrap_or_else(|| PathBuf::from(DEFAULT_GAME_DIR));
     corpus_available(&base);
@@ -66,9 +63,8 @@ pub fn models_dir() -> PathBuf {
     env_path("KDR_MODELS").unwrap_or_else(|| game_dir().join("Data_unpacked/kdr_maps/Models"))
 }
 
-/// Есть ли под `base` распакованные данные игры. Всегда `true` или паника: слой тестов,
-/// которому нужны данные, не имеет права «пройти» без них. Возвращает `bool` ради
-/// совместимости с прежними местами вызова (`if !corpus_available(..) { return }`).
+/// Есть ли под `base` распакованные данные игры. Всегда `true` или паника: слой тестов, которому
+/// нужны данные, не имеет права «пройти» без них.
 ///
 /// # Panics
 /// Если `base` не похож на установку игры.

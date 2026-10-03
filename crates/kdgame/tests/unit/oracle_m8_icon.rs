@@ -171,8 +171,7 @@ fn the_variant_index_matches_the_original_flag_for_flag() {
         let flags: i32 = flags.parse().expect("флаги");
         let expected: usize = index.parse().expect("индекс");
 
-        // Порт не хранит биты: он СЧИТАЕТ их из состояния бойца и предмета. Здесь проверяется та
-        // же лестница, что кодирует `icon_variant`, — «сначала 0, потом бит 2, потом бит 4».
+        // Порт не хранит биты: он СЧИТАЕТ их из состояния бойца и предмета.
         let mut actual = IconVariant::Base;
         if flags & 0x02 != 0 {
             actual = IconVariant::Highlight;

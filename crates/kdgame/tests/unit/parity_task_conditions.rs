@@ -1,7 +1,5 @@
-//! Условия completed/notcompleted/failed над ВЫРАЖЕНИЕМ задачи. Снято с
-//! 62D5D0/62D840 (стоковый движок 1.64); НЕ запись запуска оригинала. Аудит:
-//! docs/audit/probes/2026-09-12-top-down.rs (notcompleted-тест перенесён дословно,
-//! KDR-147 волна 1).
+//! Условия completed/notcompleted/failed над ВЫРАЖЕНИЕМ задачи. Снято с 62D5D0/62D840 (стоковый
+//! движок 1.64); НЕ запись запуска оригинала.
 //!
 //! Контракт: условие строит НАСТОЯЩИЙ объект задачи (той же фабрикой, что `task :`
 //! поля) и сравнивает его published-состояние с предикатом; публикация задачи
@@ -78,11 +76,8 @@ fn notcompleted_task_condition_releases_after_the_task_completes() {
 
 #[test]
 fn notcompleted_eliminate_condition_is_true_while_nothing_was_eliminated() {
-    // Живой контур финала: `context(final) & notcompleted(eliminate(s_service,final))`
-    // (__sys.act, we_wiiiiin). Пока EliminateTask не построен как событийный автомат
-    // его объект в условии существует и не завершён — условие
-    // истинно, а не мёртво: после проводки автомата этот тест должен остаться зелёным
-    // и одновременно определить стартовое состояние eliminate-условия.
+    // Живой контур финала: `context(final) & notcompleted(eliminate(s_service,final))` (__sys.act,
+    // we_wiiiiin).
     let mut builder = RegistryBuilder::new();
     builder.add_file(
         "probe.act",

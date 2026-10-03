@@ -173,9 +173,7 @@ fn the_documented_priority_is_disk_mod_polmis_data() {
 
 /// `has_level` exists so the map-change wiring can ask "did this level ship?" on every key press
 /// without paying a read of up to 5.6 MB (`stone_park.mllev`) for the answer, so what it must not
-/// do is open the file. The observable form of that: a map deleted after the index was built still
-/// reports as present, while `level_bytes` for it now fails. Both halves are asserted, because a
-/// reimplementation in terms of `level_bytes(..).is_ok()` would pass the first half alone.
+/// do is open the file.
 #[test]
 fn has_level_answers_from_the_index_without_reading_the_map() {
     let fixture = Fixture::new();

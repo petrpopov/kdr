@@ -1,10 +1,7 @@
 //! Diff-oracle for M8 block 9 — the hidden-movement curtain against the ORIGINAL'S OWN BYTES.
 //!
-//! The tables in `crates/kdgame/oracle/gold/` were taken by executing `kdgame.exe` in an x86-32
-//! emulator on the mac (`tools/gen_gold_m8_hidden_movement.py`, `oracle/EMULATOR-ORACLE.md`), not
-//! by reading the disassembly and writing down what it seemed to say. That distinction is the
-//! whole point: every other test in this milestone confirms the port against OUR READING, and a
-//! misread instruction would pass all of them.
+//! That distinction is the whole point: every other test in this milestone confirms the port
+//! against OUR READING, and a misread instruction would pass all of them.
 //!
 //! Two functions are covered, both named as golden-table candidates by the recon report
 //!
@@ -52,13 +49,6 @@ progress\tstatic\t{x1},437,{},452\t1\tbar.tga\r\n",
 }
 
 /// `sub_475000` bit for bit, on 70 points taken by executing `0x475050..0x47506D`.
-///
-/// The fraction is carried as a `f32` BIT PATTERN and not as a decimal, because four of the rows
-/// exist purely to tell single precision from double: on `0x3E9F5D3E` with the shipped wrapper the
-/// original answers 313 and the same arithmetic in `f64` answers 312. Those four were found by
-/// search (`tools/gen_gold_m8_hidden_movement.py`, `DISCRIMINATING`) — without them the table
-/// would happily accept a port that promoted to `f64`, which is exactly the class of mistake a
-/// golden table is for.
 #[test]
 fn the_progress_bar_matches_the_originals_own_arithmetic() {
     let Some(rows) = gold("hm_progress_width.tsv") else {

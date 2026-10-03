@@ -83,17 +83,6 @@ fn every_record_of_every_table_is_padded_to_the_column_count() {
 fn the_key_column_of_every_keyed_table_is_non_empty_and_unique() {
     // `sys_name` is the identifier the rest of the data references. Tables that do not have one
     // (`levelups` is a bare list of numbers) are simply skipped rather than special-cased away.
-    //
-    // Two shipped tables repeat a key, and both are authored data rather than a reader fault, so
-    // they are asserted exactly instead of being waved through:
-    //
-    // * `helper.txt` lists `new_hero` twice — two different tip texts.
-    // * `str_res.txt` lists `aui_unsuitable_pack` twice with two DIFFERENT translations
-    //   ("неподходящее место" and "Надели скафандр").
-    //
-    // Which one wins is an open question for M8: it depends on whether the original inserts into
-    // its string map with `insert` (first wins) or `operator[]` (last wins). Nothing above needs
-    // the answer yet — but a consumer that silently picks one must not do so by accident.
     let Some(assets) = assets() else { return };
     let mut duplicates: Vec<(&str, String)> = Vec::new();
     for name in LOGIC_TABLES {
@@ -186,9 +175,7 @@ fn the_level_table_and_start_level_read_from_the_shipped_scripts() {
     let Some(assets) = assets() else { return };
     let mut table = LevelTable::load(&assets).expect("levels.txt must parse");
     // Песочница разработчика (`h_sandbox`) добавляет в живой `Scripts/levels.txt` 59-ю строку и в
-    // `Maps/` 33-й `.mllev`; там же временами заводятся AppleDouble-двойники macOS. Оба числа
-    // ниже меряют ШИПНУТУЮ поставку, поэтому и таблица, и каталог проходят через
-    // `shipped_corpus` — не наоборот (числа 58/32 не трогаем).
+    // `Maps/` 33-й `.mllev`; там же временами заводятся AppleDouble-двойники macOS.
     shipped_corpus::retain_shipped_levels(&mut table);
     // 58 rows for 32 shipped maps: the surplus are Power of Law: Missions levels with no `.mllev`.
     assert_eq!(table.levels.len(), 58);
@@ -239,15 +226,12 @@ fn every_exit_names_a_level_the_table_knows() {
     assert!(unknown.is_empty(), "exits into unknown levels: {unknown:?}");
 }
 
-/// W1 (спека `docs/superpowers/specs/2026-09-24-script-coverage-spec.md`): cue-плеер
-/// UI-звуков ≙ `SndPlayerImp` `sub_558100` → `sub_558BF0(N)`. Нумерация cue — СТРОКИ ДАННЫХ
-/// `logic_sounds.txt` 0-based, заголовки секций (`Drag & Drop`, `TradeMenu`, `In Game Sounds`)
-/// НЕ считаются. Доказано парами фабрики `sub_5B0980` (head `(0,1)` … backpack `(16,17)`,
+/// Cue-плеер UI-звуков ≙ `SndPlayerImp` `sub_558100` → `sub_558BF0(N)`. Нумерация cue — СТРОКИ
+/// ДАННЫХ `logic_sounds.txt` 0-based, заголовки секций (`Drag & Drop`, `TradeMenu`, `In Game
+/// Sounds`) НЕ считаются. Доказано парами фабрики `sub_5B0980` (head `(0,1)` … backpack `(16,17)`,
 /// `docs/archive/audit/m8/recon-slots-engine.md` §2.6) и четырьмя прямыми cue: 22 =
 /// `sell_to_trader` (`sub_588B00`), 25 = `levelup` (`sub_514190`, `[0x5141EA]`), 26 =
-/// `logic_denied` (`sub_5888C0`), 27 = `journal_was_updated` (`sub_569F30`). Все 28 имён и
-/// wav-путей приколоты здесь построчно — сдвиг строки в файле сломал бы звуки перетаскивания
-/// незаметно для компилятора.
+/// `logic_denied` (`sub_5888C0`), 27 = `journal_was_updated` (`sub_569F30`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn logic_sounds_cue_numbering_skips_section_rows_and_pins_every_name() {

@@ -206,10 +206,9 @@ fn placement_payload(
     for value in world {
         writer.write_bytes(&value.to_le_bytes());
     }
-    // Сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН],
-    // прибавка в docs/audit/recon-door-animation.md); минимальный хвост (44 байта) -- это
-    // она пустая (по одному нулевому ключу на дорожку). `tail` -- байты хвоста ВМЕСТЕ с ней;
-    // недостающее до 44 -- обрезанная анимация, лишнее -- наполнитель.
+    // Сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН], прибавка в
+    // docs/audit/recon-door-animation.md); минимальный хвост (44 байта) -- это она пустая (по
+    // одному нулевому ключу на дорожку).
     let anim = [
         1u8, 0, 0, 0, // nTrans = 1
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // TransKey { t = 0.0, pos = 0 }
@@ -318,12 +317,9 @@ fn parses_exact_static_object_placement_from_floor_object_path() {
     assert_eq!(placement.world.0, world);
 }
 
-/// A placement whose trailing record is LONGER than the minimum still instances: the mesh index
-/// and world matrix sit in the same prefix, and whatever follows is runtime behavior this port
-/// does not model. This test previously asserted the opposite -- that a longer tail yields no
-/// placement at all -- which is what silently discarded 464 of the corpus's 3420 placements
-/// (13.6%), among them the lamp halos and interior lights. See `ObjectPlacement`'s doc comment for
-/// the corpus evidence that the prefix really is shared.
+/// A placement whose trailing record is LONGER than the minimum still instances: the mesh index and
+/// world matrix sit in the same prefix, and whatever follows is runtime behavior this port does not
+/// model.
 #[test]
 fn a_longer_trailing_record_still_yields_a_placement_from_its_static_prefix() {
     let mut world = identity();
@@ -429,10 +425,7 @@ fn rejects_wrong_archive_version_with_context() {
 }
 
 /// То же, что `fixture_with_basis`, но корень несёт ТОЛЬКО `general` и заголовок версии
-/// подставляется. Это форма всех 12 стоковых карт ВЗ:ПИ 1.1: у каждой корень = `[general]`
-/// без `root/transient` (probe `docs/audit/probes/2026-09-22-mllev-10-vs-11.py`:
-/// 12/12 карт 1.1 без transient против 5/5 карт 1.0 с ним; статика запечена в
-/// `general/basis`).
+/// подставляется.
 fn fixture_basis_without_transient(major: u32, minor: u32, payload: Vec<u8>) -> Vec<u8> {
     let shared = entry(
         "shared",
@@ -486,8 +479,7 @@ fn accepts_the_vz_format_1_1_without_root_transient() {
 fn version_1_0_still_requires_root_transient() {
     let bytes = fixture_basis_without_transient(1, 0, basis_triangle().build());
     let error = LevelDocument::parse("fixture", &bytes).expect_err("1.0 needs transient");
-    // Отказ приходит на корне: сначала канон числа детей (2), у настоящих карт с вырезанным
-    // transient дальше словила бы BadName/BadPath. Важен структурированный отказ с секцией root.
+    // Важен структурированный отказ с секцией root.
     assert_eq!(error.section, "root");
     assert!(matches!(
         error.kind,
@@ -1386,9 +1378,7 @@ fn a_document_without_a_lightmap_dat_leaf_simply_has_no_lightmap() {
 #[test]
 fn lightmap_derives_its_length_from_the_dimensions_not_the_declared_size() {
     // `gigamarket` ships a corrupted `size` field (0x17300000 for 0x00300000) with a payload of
-    // exactly the right length. The original sizes its buffer from width/height/bpp but then reads
-    // `size` bytes into it, so trusting the field means reading 389 MB into a 3 MB allocation.
-    // The port derives the length and records the bogus value.
+    // exactly the right length. The port derives the length and records the bogus value.
     let mut payload = lightmap_payload(2, 2, 24, &[7; 12]);
     payload[12..16].copy_from_slice(&0x1730_0000u32.to_le_bytes());
     let atlas = parse_lightmap(payload);
@@ -1474,12 +1464,9 @@ fn an_effect_sits_half_a_unit_past_the_translation_on_an_identity_record() {
 }
 
 /// The regression guard: a scaled and rotated box must land on the box's real CENTRE, which is
-/// nowhere near `translation + 0.5`. Anyone who replaces the transform with a constant offset
-/// fails here.
+/// nowhere near `translation + 0.5`.
 ///
-/// The record: a 90-degree yaw (X -> Y, Y -> -X) composed with a non-uniform scale of (4, 2, 6),
-/// row-vector, translated to (10, 20, 30). The unit box therefore spans (10,20,30)..(8,24,36) and
-/// its centre is (9, 22, 33). `translation + 0.5` would say (10.5, 20.5, 30.5).
+/// `translation + 0.5` would say (10.5, 20.5, 30.5).
 #[test]
 fn a_scaled_and_rotated_record_lands_on_the_box_centre_not_on_translation_plus_a_half() {
     let placement = effect_at([
@@ -1518,8 +1505,7 @@ fn the_projective_column_of_a_record_divides_the_effect_position() {
     assert!((p[2] - 0.5).abs() < 1e-6, "{p:?}");
 }
 
-// U8: источники звука уровня, `general/floors/*/sound/*` (`sub_41FED0`).
-// Разбор снят дизассемблером в `docs/audit/2026-08-22-level-sounds.md`.
+// Источники звука уровня, `general/floors/*/sound/*` (`sub_41FED0`).
 
 /// Тело записи источника звука: свойства, затем ровно 64 байта матрицы.
 /// `[ДИЗ 0x41FED0]` — `operator>>` вынимает свойства, потом `read(поток, буфер, 64)`.
@@ -1691,14 +1677,9 @@ fn a_sound_name_is_cut_by_the_double_hash_and_empty_pieces_are_dropped() {
 
 /// ⛔ **Обрезающий случай резки по `##` — тот самый, ради которого перенос сделан буквально.**
 ///
-/// `sub_438CF0` (`0x438CF0`) вычитает позицию ДВАЖДЫ: `[ДИЗ 0x438D9E]` `mov ebx, eax` +
-/// `[ДИЗ 0x438DA0]` `sub ebx, esi` кладут в `ebx` ДЛИНУ остатка, а следующая пара
-/// `[ДИЗ 0x438DA6]` `mov eax, ebx` / `[ДИЗ 0x438DA8]` `sub eax, esi` вычитает позицию ещё раз.
-/// Длина последнего куска выходит `размер - 2 × позиция`.
-///
-/// На `"a##bcdefghij"` (12 байт): разделитель на 1, первый кусок `"a"`, позиция становится `3`.
-/// Дальше `##` не находится, `ebx = 12 - 3 = 9`, длина куска `9 - 3 = 6` — и последнее имя
-/// обрезается до `"bcdefg"`, шесть байт из девяти.
+/// `sub_438CF0` (`0x438CF0`) вычитает позицию ДВАЖДЫ: `[ДИЗ 0x438D9E]` `mov ebx, eax` + `[ДИЗ
+/// 0x438DA0]` `sub ebx, esi` кладут в `ebx` ДЛИНУ остатка, а следующая пара `[ДИЗ 0x438DA6]` `mov
+/// eax, ebx` / `[ДИЗ 0x438DA8]` `sub eax, esi` вычитает позицию ещё раз.
 ///
 /// ⛔ **Эта строка — единственное, что отличает перенос от наивной резки.** Подстановка
 /// `raw.split("##").filter(|piece| !piece.is_empty())` проходит ВСЕ остальные проверки, включая

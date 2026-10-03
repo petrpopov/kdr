@@ -148,9 +148,6 @@ fn a_single_weapon_in_hands_lands_exactly_in_slot_3() {
 
 /// Every item a multi-call set produces really is inserted -- run against `backpack`, the ONLY
 /// group that grows, so the count answers "did the walk place them all" and nothing else.
-///
-/// The sibling test below deliberately runs the same set against a one-slot group; between them
-/// the two sides of "does a group bound the insert" are both nailed down.
 #[test]
 fn every_item_of_a_set_lands_when_the_group_can_hold_them() {
     let tables = tables_with(&[("rifle", "rifle"), ("pistol", "pistol")]);

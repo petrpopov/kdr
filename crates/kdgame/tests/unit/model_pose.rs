@@ -6,14 +6,6 @@
 //! Shares the corpus-discovery approach with `tests/model_skel.rs` (case-insensitive `*.SKEL`
 //! walk, split across `datavz/Animations/Anims` + `kdr_animations/Animations/anims`) rather than
 //! duplicating a second copy of that walk's edge cases.
-//!
-//! Duration is checked as `>= 0.0`, not `> 0.0`: 28 of the 2461 shipped files (e.g.
-//! `items/Bone.SKEL`, `vehicles/train_stay_01.SKEL`) carry exactly one rotation key and one
-//! position key per track, all timestamped `0.0` — genuinely static single-pose "clips" (idle
-//! props, parked vehicles), not truncated or corrupt data. `Clip::duration` reports `0.0` for
-//! these, which is correct, not a bug to work around. The sweep below pins that count at exactly
-//! `28`, not just `>= 0`, so a regression that made *more* clips report zero duration (e.g. a
-//! `track_max_time` that stopped reading one of the two key arrays) wouldn't quietly slip by.
 
 use crate::common::data_unpacked_dir;
 use kdgame::model::pose::Clip;
@@ -161,12 +153,6 @@ fn bone_names_round_trip_through_pose_index_of() {
     // reports must be findable in its own freshly sampled pose, confirming `Clip::bone_names`'
     // order and `Pose::index_of`'s case-insensitive lookup agree for real shipped data, not just
     // the synthetic fixtures in `pose.rs`'s own unit tests.
-    //
-    // 21 of the 2461 shipped files repeat a bone name (case-insensitively) across two bones --
-    // see `Pose::index_of`'s doc. This picks whichever file happens to sort first, so it must
-    // tolerate landing on one of those 21: the expected index for each name is computed as its
-    // *first* case-insensitive occurrence (matching `index_of`'s documented behavior), not
-    // blindly as that name's own position in `Clip::bone_names`' order.
     let files = skel_files();
     let Some(path) = files.into_iter().find(|path| {
         let bytes = std::fs::read(path).unwrap_or_default();
@@ -210,15 +196,14 @@ fn bone_names_round_trip_through_pose_index_of() {
 /// `game.anispeed`'s compile-time default, pinned as a value rather than left to whatever the
 /// constant happens to say -- it is the single multiplier that sets both how fast every animation
 /// plays and how fast every body walks and turns, so a silent drift here changes the whole game's
-/// tempo (`docs/bugs/2026-08-04-walk-speed-too-fast.md`).
+/// tempo.
 ///
 /// `1.5` is what `sub_4908A0`'s config-default list passes to `sub_48FFC0("game.anispeed", ...)`,
-/// read as INSTRUCTION BYTES at `0x4909d4`: `C7 04 24 00 00 C0 3F` (`mov dword [esp],
-/// 3FC00000h` = `1.5f`) immediately before the `push offset "game.anispeed"` of the string at
-/// `0x682790`. The `2.0` (`0x40000000`) that sits in `.data` at `0x6F1EAC` is NOT this value: it
-/// is a static initializer `Person`'s ctor (`sub_441F00`) overwrites with the config lookup's
-/// result before anything ever reads it. An earlier reading of the port took that initializer for
-/// the live value and ran the whole game 33% too fast.
+/// read as INSTRUCTION BYTES at `0x4909d4`: `C7 04 24 00 00 C0 3F` (`mov dword [esp], 3FC00000h` =
+/// `1.5f`) immediately before the `push offset "game.anispeed"` of the string at `0x682790`. The
+/// `2.0` (`0x40000000`) that sits in `.data` at `0x6F1EAC` is NOT this value: it is a static
+/// initializer `Person`'s ctor (`sub_441F00`) overwrites with the config lookup's result before
+/// anything ever reads it.
 #[test]
 fn the_shipped_anispeed_default_is_the_one_the_config_default_list_passes() {
     assert_eq!(kdgame::model::pose::DEFAULT_ANISPEED, 1.5);

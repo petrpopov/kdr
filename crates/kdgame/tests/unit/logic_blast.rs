@@ -161,10 +161,6 @@ fn a_certain_throw_lands_on_aim_and_still_draws_twice() {
 
 /// The scatter radius is the RAW radius scaled by `1 - accuracy/100`, computed here from the two
 /// published formulas rather than by calling the thing under test.
-///
-/// Rejected hypothesis, explicitly: the throw is NOT a pass/fail roll against the accuracy. A
-/// throw at 27% accuracy lands off the aim point, where a pass/fail model would put it exactly on
-/// aim 27% of the time and at the FULL scatter radius otherwise.
 #[test]
 fn the_scatter_radius_is_the_raw_radius_shrunk_by_the_accuracy() {
     let inv = shipped();
@@ -305,9 +301,7 @@ fn a_non_delivered_kind_does_not_reduce_health() {
 }
 
 /// A shock entry (kind 2) is NOT delivered (`explosion::delivers_kind(2)` is false), so it is
-/// skipped entirely and does not touch the health pool or the unmodelled vector. This tests
-/// the `!delivers_kind` early-continue path with a resisted type that WOULD route to unmodelled
-/// if it were delivered.
+/// skipped entirely and does not touch the health pool or the unmodelled vector.
 #[test]
 fn a_shock_entry_is_not_delivered_and_leaves_no_trace() {
     let inv = shipped();
@@ -381,11 +375,6 @@ fn a_lethal_blast_sets_died_and_zeroes_current() {
 
 /// Multiple targets at different distances get different falloff values. The result order
 /// matches the input order. A target outside the blast radius is absent from the result.
-///
-/// radius=12, plateau=4.0:
-///   distance 2.0 -> falloff 1.0 (on plateau)
-///   distance 6.0 -> falloff 1/(6 - 4 + 1)^3 = 1/27
-///   distance 15.0 -> outside radius, absent
 #[test]
 fn multiple_targets_get_different_falloff_and_outside_radius_is_absent() {
     let inv = shipped();

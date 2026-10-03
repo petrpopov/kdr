@@ -422,9 +422,7 @@ fn blendfunc_argument_spellings_classify_as_the_census_documents() {
 fn unrecognized_or_unimplemented_blendfunc_shorthands_fall_back_to_opaque() {
     // `filter`/`modulate2x` are grammar-level shorthands with zero occurrences in the shipped
     // corpus (recon `SHADER-RENDER-STATE.md` §1); a made-up expansion would be exactly the kind of
-    // fabrication this milestone avoids, so both fall back to the conservative default. All three
-    // are still a `blendfunc` directive this milestone failed to classify, so `unmodeled.blend`
-    // must distinguish them from a genuine `one zero` / absent directive (review finding).
+    // fabrication this milestone avoids, so both fall back to the conservative default.
     for stage_body in [
         "blendFunc filter",
         "blendFunc modulate2x",
@@ -478,9 +476,7 @@ fn alphafunc_gt0_and_ge128_decode_to_the_documented_thresholds() {
 #[test]
 fn alphafunc_lt128_and_unknown_spellings_are_not_modeled() {
     // `lt128` exists in the shipped grammar's token table but at zero occurrences in the corpus,
-    // and its "keep if less than" sense does not fit the single greater-than threshold model. Both
-    // are a present-but-unclassified directive, so `unmodeled.alpha_test` must be set (review
-    // finding) — unlike a genuinely absent `alphaFunc`.
+    // and its "keep if less than" sense does not fit the single greater-than threshold model.
     for stage_body in ["alphaFunc lt128", "alphaFunc bogus"] {
         let state = material_state_for_stage(stage_body);
         assert_eq!(state.alpha_test, None, "{stage_body}");
@@ -718,10 +714,7 @@ fn folds_to_lightmap_pair_is_true_for_the_dominant_two_stage_pattern() {
 
 #[test]
 fn folds_to_lightmap_pair_is_false_for_a_reflection_stage_in_between() {
-    // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap. M2.5 Chunk 1 dropped the
-    // reflection stage before this check, which let this collapse to the folded pair and silently
-    // skipped drawing it. Chunk 2 renders the reflection stage for real (`gpu.rs`'s
-    // `ShaderKind::Reflection`), so this must NOT fold anymore: folding would still skip it.
+    // Census pattern #2 (freq=382/2937): base -> reflection -> lightmap.
     let file = parse(
         "refl {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n }\n {\n  map textures/refl.tga\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );
@@ -764,9 +757,7 @@ fn folds_to_lightmap_pair_is_false_when_the_base_stage_carries_tcgen_reflection(
     // `has_dynamic_state()` but never `tcgen` -- the doc comment's justification for that omission
     // was a fact about the shipped corpus (a real reflection-then-lightmap material always has a
     // THIRD stage in between, so it never looks like this exact two-stage shape), not a fact this
-    // predicate enforced. Zero shipped occurrences of this exact two-stage shape, but nothing
-    // structurally prevented it: had it existed, folding would silently drop the reflection layer
-    // the same way M2.5 Chunk 1 originally did for the three-stage case.
+    // predicate enforced.
     let file = parse(
         "hypothetical {\n {\n  map textures/a.tga\n  blendFunc ONE ZERO\n  tcGen reflection\n }\n {\n  map $lightmap\n  blendFunc DST_COLOR SRC_COLOR\n }\n}\n",
     );
@@ -793,9 +784,7 @@ fn folds_to_lightmap_pair_is_false_for_a_single_stage_or_empty_material() {
 }
 
 // --- M2.7 item 2: `nomipmap`/`nopicmip` are bare per-stage directives (40/39 occurrences,
-// `SHADER-CORPUS-CENSUS.md` §"per-stage directives"). `nomipmap` is honored by `gpu.rs`'s texture
-// upload; `nopicmip` is recorded here (both `BaseMaterial`/`RenderStage` carry the field) but
-// deliberately never consulted anywhere else -- this port has no texture-detail-reduction knob. ---
+// `SHADER-CORPUS-CENSUS.md` §"per-stage directives").
 
 #[test]
 fn nomipmap_and_nopicmip_are_recognized_on_the_selected_base_stage() {

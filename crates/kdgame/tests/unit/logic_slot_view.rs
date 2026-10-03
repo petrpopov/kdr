@@ -155,9 +155,8 @@ fn item_rect_matches_the_authored_formula_exactly() {
     assert_eq!(rect, [440, 319, 480, 349]);
 }
 
-/// Hit-test: a pixel exactly on a CELL boundary belongs to the cell to its right; one pixel to
-/// its left still belongs to the cell before it. `S_HEAD` here is `100,100` to `120,110`, two
-/// cells wide, boundary at `x = 110`.
+/// Hit-test: a pixel exactly on a CELL boundary belongs to the cell to its right; one pixel to its
+/// left still belongs to the cell before it.
 #[test]
 fn hit_test_attributes_the_cell_boundary_pixel_to_the_cell_on_its_right() {
     let table = fixture();
@@ -332,8 +331,7 @@ fn firearms_are_offered_to_the_grid_before_grenades() {
 // Блок A -- память ячеек: раскладка переживает кадр.
 //
 // Сетка везде `S_MEM` -- `3×1`, `left_align = 1` (обычный first-fit слева направо), стратегия `9`
-// (`Group::Backpack`). Ожидаемые ячейки посчитаны РУКАМИ по этой геометрии, а не снятием с
-// проверяемого кода.
+// (`Group::Backpack`).
 
 const MEM_BINDINGS: &[(&str, u8, Option<Decorator>)] = &[("S_MEM", 9, None)];
 
@@ -372,10 +370,6 @@ fn three_items() -> (ItemTables, Inventory<Carried>, usize, usize, usize) {
     (tables, inventory, weapon, grenade, armor)
 }
 
-/// ГЛАВНЫЙ тест блока: два ПОДРЯД вызова [`SlotLayout::build_with_memory`] с одной и той же
-/// непустой памятью дают одни и те же ячейки -- то, чего не делал `interface_overlay` до этого
-/// блока, пересобирая раскладку first-fit'ом каждый кадр.
-///
 /// Ожидаемые значения выписаны точными, а не проверкой «одинаковые»: сравнение двух вызовов между
 /// собой прошло бы и на коде, который каждый раз ошибается ОДИНАКОВО.
 #[test]
@@ -460,11 +454,8 @@ fn taking_an_item_out_shifts_the_others_without_memory_but_not_with_it() {
     );
 }
 
-/// Проход памяти идёт ПЕРВЫМ: предмет без памяти не отбирает ячейку у того, кому она обещана, даже
-/// если [`slot_view`]'s own `order_for_grid` предлагает его раньше.
-///
 /// Сетка `3×1`, ствол (ведро 0, предлагается ПЕРВЫМ) без памяти, граната (ведро 1) с памятью на
-/// `(0, 0)`. Если проходы поменять местами, ствол занял бы `(0, 0)`, а граната уехала бы на `(1,0)`.
+/// `(0, 0)`.
 #[test]
 fn a_remembered_cell_is_claimed_before_first_fit_hands_it_to_a_sibling() {
     let table = fixture();
@@ -660,9 +651,7 @@ fn amc4_icon_path_uses_item_shader_not_item_model() {
 }
 
 /// Every shipped item's `icon_path` resolves through [`Assets`] except exactly one --
-/// `armors::base`, whose `item_shader` (`inventory.base`) names a `.tga` the overlay never
-/// shipped. Pinned as an explicit exception list so a regression back to `item_model` (which
-/// resolves for only 45 of the 182 shipped items) fails LOUD rather than merely losing icons.
+/// `armors::base`, whose `item_shader` (`inventory.base`) names a `.tga` the overlay never shipped.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_shipped_item_icon_resolves_through_assets_except_armors_base() {
@@ -1010,9 +999,8 @@ fn build_carries_the_count_label_of_every_placed_item() {
     );
 }
 
-/// sub_485260, ветка one_item (`+44 == 1`): бокс предмета ЦЕНТРИРУЕТСЯ в
-/// прямоугольнике слота — SetPos((W − 10·w)/2, (H − 10·h)/2). Живой баг владельца:
-/// маленький пистолет 5×3 в «руках» 16×4 сидел в левом верхнем углу (55 px влево).
+/// sub_485260, ветка one_item (`+44 == 1`): бокс предмета ЦЕНТРИРУЕТСЯ в прямоугольнике слота —
+/// SetPos((W − 10·w)/2, (H − 10·h)/2).
 #[test]
 fn a_one_item_slot_centers_the_footprint_box_in_the_group_rect() {
     use kdgame::logic::slot_view::one_item_rect;

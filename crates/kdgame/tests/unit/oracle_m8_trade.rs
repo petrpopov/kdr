@@ -131,8 +131,7 @@ fn the_sell_factor_matches_the_original_bit_for_bit() {
 /// Главное, ради чего снималась третья таблица: константа `0.7f` доказана ИСПОЛНЕНИЕМ ветки
 /// промаха, а не чтением байтов по `0x684B14`.
 ///
-/// И асимметрия двух промахов — тоже: у покупки инструкции умножения НЕТ ВОВСЕ (`×1.0`), у
-/// продажи она есть и читает `.data`. Порт, у которого обе ветки одинаковы, здесь падает.
+/// Порт, у которого обе ветки одинаковы, здесь падает.
 #[test]
 fn a_missing_item_sells_at_zero_point_seven_and_buys_at_one() {
     let sell = gold("trade_sell_factor.tsv");
@@ -170,9 +169,6 @@ fn a_missing_item_sells_at_zero_point_seven_and_buys_at_one() {
 }
 
 /// Ветка промаха покупки — это НЕ тождество: проход через `f32` и обратно теряет младшие биты.
-///
-/// Утверждение «множителя нет, значит ничего не происходит» тут ложно, и таблица это держит:
-/// `2^24 + 1` возвращается как `2^24`, а `i32::MAX` — как `0x80000000`.
 #[test]
 fn the_buy_miss_branch_is_a_round_trip_through_f32_and_not_the_identity() {
     let rows = gold("trade_buy_factor.tsv");
@@ -205,7 +201,6 @@ fn the_factor_grids_are_the_shipped_ones() {
     };
     let buy = distinct("trade_buy_factor.tsv");
     let sell = distinct("trade_sell_factor.tsv");
-    // 21 различное поле 1 и 10 различных полей 2 -- посчитано по шипнутому traders.txt.
     // Разведка обещала девять значений поля 1; в файле их 21.
     assert_eq!(buy.len(), 21, "различных множителей покупки");
     assert_eq!(sell.len(), 10, "различных множителей продажи");

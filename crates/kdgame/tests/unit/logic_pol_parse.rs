@@ -1,15 +1,11 @@
-//! Real-data gate for the `.act` parser (`kdgame::logic::pol`): every shipped script file parses,
-//! it parses into the declarations recorded here, and the two places where a plausible-looking
-//! parser is silently wrong are pinned to shapes rather than to counts.
+//! Real-data gate for the `.act` parser (`kdgame::logic::pol`): every shipped script file parses
+//! into the recorded declarations, and the two places where a plausible parser is silently wrong
+//! are pinned to shapes, not counts. A parser with `&` and `|` swapped still parses all 53 files
+//! and yields the same NUMBER of declarations, triggers, acts and `Parallel`/`Sequential` nodes —
+//! only the nesting moves.
 //!
-//! Why shapes and not only counts: a parser with `&` and `|` the wrong way round still parses all
-//! 53 shipped files and still produces the same NUMBER of declarations, of triggers, of acts and
-//! even of `Parallel`/`Sequential` nodes — only the nesting moves. A gate built on counts alone
-//! would have been green through that mistake, which is the project's twice-paid lesson about
-//! testing the formula and not the path to it.
-//!
-//! The corpus lives outside the repository. With no game directory mounted every test here degrades
-//! to a no-op, exactly like the other real-data gates of this crate.
+//! The corpus lives outside the repository; with no game directory mounted every test degrades to a
+//! no-op.
 
 use crate::common::shipped_corpus;
 use kdgame::logic::pol::ast::{
@@ -25,20 +21,14 @@ use std::path::PathBuf;
 /// `std::sort`, so `0_trigger.act` comes first and `__sys.act` second.
 const SHIPPED_ACT_FILES: usize = 53;
 
-/// 18 of those 53 hold code. The other 35 are one big `/* … */` from the first byte to the last —
-/// legacy the authors commented out and left in the build, `0_trigger.act` among them.
-///
-/// ⚠️ The round's brief said "19 live, 34 commented out, plus `0_trigger.act`". Measured here and
-/// independently over the raw bytes: 18 and 35 including `0_trigger.act`, which agrees with the
-/// recon report (§2.9) and not with the brief.
+/// 18 of the 53 files hold code; the other 35 are one big `/* … */` from the first byte to the last
+/// (legacy commented out and left in the build, `0_trigger.act` among them). Measured over the raw
+/// bytes; agrees with the recon report (§2.9).
 const LIVE_ACT_FILES: usize = 18;
 
 /// Per live file: `counter`, `trigger`, `strigger`, `quest`, named act.
 ///
-/// Taken by running this parser over the shipped corpus. The four column totals are checked
-/// separately against the recon report's own independent count, which was made by a different
-/// method (regular expressions over comment-stripped text) — see
-/// [`the_corpus_totals_match_the_recon_reports_independent_count`].
+/// Taken by running this parser over the shipped corpus.
 const LIVE_FILES: [(&str, usize, usize, usize, usize, usize); LIVE_ACT_FILES] = [
     ("__sys.act", 26, 25, 65, 27, 28),
     ("_airbus.act", 2, 16, 0, 0, 0),
@@ -233,9 +223,7 @@ fn a_flipped_precedence_would_produce_a_different_tree_for_a_and_b_or_c_and_d() 
     // `&` binds tighter and both operators are right-associative, so this is
     // `Parallel(Sequential(a,b), Sequential(c,d))` -- three nodes, one shape.
     //
-    // Swap the two rules and the same text becomes `Sequential(a, Sequential(Parallel(b,c), d))`:
-    // the same four leaves, the same one `|` node and the same two `&` nodes, in a different tree.
-    // No count can tell those apart. This assertion can.
+    // No count can tell those apart.
     let script = parse("x = a & b | c & d;".as_bytes());
     assert!(script.skipped.is_empty());
     let Decl::Act(def) = &script.decls[0] else {
@@ -272,12 +260,9 @@ fn a_flipped_precedence_would_produce_a_different_tree_for_a_and_b_or_c_and_d() 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_scene_that_actually_mixes_the_two_operators_nests_the_documented_way() {
-    // `_bartolomiu.act`, quest `bartolomiu_1`, `on start`. Inside `sscene(...)` the authors wrote a
-    // long `&` chain and then `| camfollow(player)` with NO parentheses -- the one place in the
-    // whole shipped corpus where the precedence of `&` against `|` is observable in real data.
+    // `_bartolomiu.act`, quest `bartolomiu_1`, `on start`.
     //
     // Correct: the camera follows the player for the WHOLE scene, in parallel with the chain.
-    // Flipped: it would only run alongside the last `runz`, and the scene would play differently.
     let Some(script) = file("_bartolomiu.act") else {
         return;
     };

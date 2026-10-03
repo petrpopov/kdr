@@ -102,11 +102,8 @@ fn projection_has_a_stable_60_degree_vertical_fov_and_zero_to_one_depth() {
     assert!((far_clip.z / far_clip.w - 1.0).abs() < EPSILON);
 }
 
-/// The 4:3 floor. The original hardwires its horizontal scale to `cot(fov/2) * 0.75`
-/// (`0x4B107D mov dword ptr [esi + 0x3c], 0x3f400000`), i.e. it always shows a 4:3 field. This port
-/// derives the field from the frame so widescreen works at all -- but on a frame NARROWER than 4:3
-/// that derivation would start cropping the sides the original showed, so below 4:3 the horizontal
-/// field is held and the vertical one opens instead.
+/// The 4:3 floor. The original hardwires its horizontal scale to `cot(fov/2) * 0.75` (`0x4B107D mov
+/// dword ptr [esi + 0x3c], 0x3f400000`), i.e. it always shows a 4:3 field.
 #[test]
 fn a_frame_narrower_than_four_three_keeps_the_originals_horizontal_field() {
     let camera = Camera::from_bounds(&bounds());
@@ -274,10 +271,9 @@ fn focus_puts_the_target_eleven_units_ahead_and_dead_centre() {
     );
 }
 
-/// Live-run defect A3 «это какой-то тупой зум, он угол не изменил»: a focus lands at EXACTLY 45°
-/// of downward tilt, whatever the camera was doing beforehand. `sub_4939E0` builds its candidate ray
-/// from the single PE constant at `0x689A30` = `(double)(float)(pi/4)`, so the tilt is not a
-/// carried-over value and not a clamp -- it is that number.
+/// Фокус всегда садится на ровно 45° наклона вниз, что бы камера делала до того: `sub_4939E0`
+/// строит луч-кандидат из одной константы `0x689A30` = `(double)(float)(pi/4)` — это не накопленное
+/// значение и не зажим.
 #[test]
 fn every_focus_lands_at_exactly_forty_five_degrees_down() {
     let mut camera = Camera::from_bounds(&bounds());
@@ -424,14 +420,10 @@ fn nonfinite_inputs_and_tiny_aspect_fall_back_to_finite_camera_state() {
 
 // M8 camera block, second pass: the flight (A2), the level clamp (A4) and the orbit pivot (A5).
 
-/// A2 «слишком быстро -- в ориге это плавно». A focus with a duration must NOT arrive on the frame
-/// it was ordered: it flies.
-///
-/// And it flies for `0.2 + 0.1` seconds, not `0.2`. The `seconds` argument is the destination
-/// KEYFRAME's time on the original's track, whose clock starts at `-0.1`
-/// (`0x4C6A29 mov dword ptr [edi+0x104], 0xbdcccccd`) with the departure pose keyed there too -- so
-/// the trip is a third longer than its nominal duration. This is the 2026-08-12 live-run complaint
-/// «скорость зума (Space) всё ещё слишком высока», and the port was flying 50% too fast.
+/// Фокус с длительностью НЕ прилетает за тот же кадр, а летит `0.2 + 0.1` секунды: аргумент
+/// `seconds` — время конечного ключа на треке оригинала, чьи часы стартуют с `-0.1` (`0x4C6A29 mov
+/// dword ptr [edi+0x104], 0xbdcccccd`), и поза отправления лежит в том же ключе, так что поездка на
+/// треть дольше номинала.
 #[test]
 fn a_focus_with_a_duration_flies_instead_of_teleporting() {
     let mut camera = Camera::from_bounds(&bounds());
@@ -475,11 +467,9 @@ fn a_focus_with_a_duration_flies_instead_of_teleporting() {
 
 /// The flight durations are the original's, read at their call sites and kept together.
 ///
-/// Блок E: a third constant, `Camera::FOLLOW_SECONDS = 0.5`, was asserted here until
-/// 2026-08-13. It was wrong (a recon report had `PoL::CamFollowAct` and `PoL::CameraFocusAct`
-/// swapped — the follow's own body `sub_631EA0` loads `0x3E4CCCCD` = `0.2`) AND it had no callers,
-/// so it was deleted rather than corrected. The follow's real period lives on the thing that
-/// actually drives it.
+/// It was wrong (a recon report had `PoL::CamFollowAct` and `PoL::CameraFocusAct` swapped — the
+/// follow's own body `sub_631EA0` loads `0x3E4CCCCD` = `0.2`) AND it had no callers, so it was
+/// deleted rather than corrected.
 #[test]
 fn the_three_flight_durations_are_the_originals() {
     assert_eq!(Camera::LOOK_AT_SECONDS, 0.2);
@@ -491,13 +481,10 @@ fn the_three_flight_durations_are_the_originals() {
     );
 }
 
-/// Блок E, the question the plan demanded be ANSWERED rather than assumed: does re-issuing a
-/// `LookAt` every 0.2 s make the camera ride continuously, or does it stutter?
-///
-/// It rides. [`Camera::fly_to`] keys the flight's start at `self.pose` — the pose the camera has
-/// RIGHT NOW, mid-flight and interpolated — so a replacement flight continues from where the old
-/// one had got to instead of snapping back to where the old one began. Nothing extra was needed in
-/// this port to reproduce the original's "every `LookAt` clears the queue" (`sub_523EA0`).
+/// Повторный `LookAt` каждые 0.2 с камеру не дёргает: [`Camera::fly_to`] берёт начало полёта из
+/// текущей позы (`self.pose`), поэтому новый полёт продолжает с того места, куда старый успел
+/// долететь; «каждый `LookAt` чистит очередь» оригинала (`sub_523EA0`) воспроизводится без
+/// доработок.
 #[test]
 fn a_reissued_focus_continues_from_where_the_camera_currently_is() {
     let mut camera = Camera::from_bounds(&bounds());
@@ -805,14 +792,12 @@ fn turning_on_the_spot_leaves_the_eye_where_it_is() {
     assert!((camera.pose().yaw_radians - 0.5).abs() < 1e-5);
 }
 
-/// `game.camera_speed` is its own number, not the `-freelook` fly rate — and it takes TWO steps to
-/// reach its live value, which is the point of this test.
+/// `game.camera_speed` — отдельное число, не скорость `-freelook`; до живого значения оно доходит
+/// ДВУМЯ шагами.
 ///
-/// ⛔ Rewritten by A3. This test used to assert `1.0` as the camera's final speed and
-/// call it "the original's". `1.0` is only the STATIC INITIALIZER: the four bytes at `0x6F1008` and
-/// `0x6F1004`. `sub_402CF0` @ `0x402CF0` — the camera scroll/rotate routine the level tick calls
-/// every frame — overwrites both of them with the config value the first time it runs, behind a
-/// one-shot latch that is never re-armed:
+/// ⛔ `1.0` — только СТАТИЧЕСКИЙ ИНИЦИАЛИЗАТОР (байты `0x6F1008` и `0x6F1004`). `sub_402CF0` @
+/// `0x402CF0` — скролл/вращение камеры, которое тик уровня зовёт каждый кадр, — при первом запуске
+/// перезаписывает оба значением из конфига за одноразовой защёлкой, которая не взводится снова:
 ///
 /// ```text
 /// 0x402CF6  cmp byte ptr [0x6F11BA], 0   ; .data init = 1
@@ -824,10 +809,9 @@ fn turning_on_the_spot_leaves_the_eye_where_it_is() {
 /// 0x402D22  mov byte ptr [0x6F11BA], 0
 /// ```
 ///
-/// A `system.cfg` that omits the key does NOT leave the initializer standing: the read resolves to
-/// `sub_4908A0`'s registered default, `1.5`. So both facts are pinned here — the constructor's
-/// `1.0`, and the `1.5` a stock install actually steers at once the config is applied, which is
-/// what `GameScene`'s load path does with `SystemConfig::float("game.camera_speed")`.
+/// Конфиг без ключа инициализатор НЕ оставляет: чтение даёт дефолт `sub_4908A0`, `1.5`. Здесь
+/// закреплены оба факта: `1.0` у конструктора и `1.5` у стокового запуска после применения конфига
+/// (`GameScene` через `SystemConfig::float("game.camera_speed")`).
 #[test]
 fn camera_speed_starts_at_the_static_initializer_and_the_config_overwrites_it() {
     let mut camera = Camera::from_bounds(&bounds());
@@ -924,9 +908,8 @@ fn the_eye_looks_along_the_bones_own_forward_axis() {
     camera.attach_to_person(0);
 
     // A quarter turn about +Z takes local +Y to world −X, and `yaw = atan2(x, y)` calls that 270
-    // degrees — the pose's yaw runs CLOCKWISE seen from above, which is the convention
-    // `CameraPose` ("yaw zero faces engine +Y") already implies and `focus_on` already uses. It
-    // wraps into `[0, TAU)` rather than answering −90.
+    // degrees — the pose's yaw runs CLOCKWISE seen from above, which is the convention `CameraPose`
+    // ("yaw zero faces engine +Y") already implies and `focus_on` already uses.
     let quarter = glam::Mat4::from_rotation_z(core::f32::consts::FRAC_PI_2);
     camera.set_person_pose(quarter);
     assert!(
@@ -1159,20 +1142,14 @@ fn placing_the_camera_cancels_a_flight_in_progress() {
     assert_vec3_close(camera.position(), Vec3::ZERO);
 }
 
-/// **L7, приёмка на настоящих картах: с какой стороны камера смотрит при заходе.**
+/// Заход на уровень у оригинала — `GameFormImp` слот 2 (`sub_569F30`), состояние `0`: выделить
+/// бойца (`sub_56B0E0`) и навести камеру за `0.2 с` (`Cameraman` слот 2, `0x3E4CCCCD`). Сторону
+/// выбирает поиск `sub_4939E0` по азимуту `цель − глаз`, так что всё решает, ГДЕ камера стояла: у
+/// оригинала это [`Camera::ENGINE_START_POSE`] (`[ДИЗ] sub_4B0FD0`: начало координат).
 ///
-/// Заход на уровень у оригинала — это `GameFormImp` слот 2 (`sub_569F30`), состояние `0`:
-/// выделить бойца (`sub_56B0E0`) и навести на него камеру за `0.2 с` (`Cameraman` слот 2,
-/// `0x3E4CCCCD`). Сторону выбирает поиск `sub_4939E0`, а он берёт азимут из `цель − глаз` —
-/// значит всё решает то, ГДЕ камера стояла до наведения. У оригинала это
-/// [`Camera::ENGINE_START_POSE`] (`[ДИЗ] sub_4B0FD0`: начало координат), у порта была рамка по
-/// габаритам карты, и сторона получалась своя.
-///
-/// Проверяется наблюдаемое следствие: все шестнадцать кандидатов лежат на азимутах
-/// `база + k·22.5°`, где `база = atan2(цель − глаз)`. При глазе в начале координат азимут
-/// «из цели на камеру» обязан отличаться от азимута «из цели на начало координат» ровно на целое
-/// число шагов. С прежней рамкой по габаритам база отсчитывалась от центра карты, и кратности не
-/// было бы.
+/// Проверяется следствие: 16 кандидатов лежат на азимутах `база + k·22.5°`, `база = atan2(цель −
+/// глаз)`; при глазе в начале координат азимут «из цели на камеру» отличается от азимута «из цели
+/// на начало координат» на целое число шагов. С рамкой по габаритам карты кратности не было бы.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_implies() {
@@ -1223,12 +1200,12 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
     );
 }
 
-/// L7-в: камера, наведённая на ТЕЛО, целится не в ноги, а на метр выше — `sub_530660`.
+/// Камера, наведённая на ТЕЛО, целится на метр выше ног (`sub_530660`).
 ///
-/// Проверяется по-настоящему боевым путём: карта корпуса, камера возвращается в позу захода
-/// движка (`GameScene::debug_place_camera_at_engine_start`, `[ДИЗ] sub_4B0FD0`), затем нажимается
-/// та же кнопка, что и `Space` (`debug_focus_camera_on_selected`). Глаз обязан оказаться ровно в
-/// `цель − взгляд · 11`, где `цель` — место тела ПЛЮС метр:
+/// Боевой путь: карта корпуса, камера в позе захода
+/// (`GameScene::debug_place_camera_at_engine_start`, `[ДИЗ] sub_4B0FD0`), затем та же кнопка, что и
+/// `Space` (`debug_focus_camera_on_selected`). Глаз обязан оказаться в `цель − взгляд · 11`, где
+/// `цель` — место тела ПЛЮС метр:
 ///
 /// ```text
 /// [ДИЗ] 0x53067F  call 0x546990                 ; точка тела в [ebp-0xC]
@@ -1236,10 +1213,8 @@ fn a_level_is_entered_with_the_camera_on_the_side_the_engines_own_start_pose_imp
 /// [ДИЗ] 0x530689  addss xmm0, [0x68210C]        ; + 1.0
 /// ```
 ///
-/// ⛔ Метр стоит не ради высоты кадра: из этой же точки поиск `sub_4939E0` стреляет шестнадцатью
-/// лучами просвета, и на `h_house` от ПОЛА десять из них упирались в двухметровые стены, а от
-/// груди не упирается ни один. Сторону при заходе решает после этого вес совпадения, а не
-/// сглаживание на хвосте — разбор в `docs/audit/recon-l7-scene-start-camera-side.md` §5в.
+/// ⛔ Метр не ради высоты кадра: из этой точки `sub_4939E0` стреляет шестнадцатью лучами просвета, и
+/// на `h_house` от ПОЛА десять из них упирались в двухметровые стены, от груди — ни один.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn focusing_on_a_body_aims_a_metre_above_it_not_at_its_feet() {
@@ -1411,8 +1386,7 @@ fn near_plane_follows_the_strategy_person_vs_free() {
     assert_eq!(doctored_free.near_plane(), 0.2);
 }
 
-/// Парити-число спеки 5b: куб skybox `s = far/√3·0.99` (`sub_413E40`). Файл с far=300 сжимает
-/// куб вдвое против шипнутых 600: 342.946… → 171.473…
+/// Парити-число спеки 5b: куб skybox `s = far/√3·0.99` (`sub_413E40`).
 #[test]
 fn the_skybox_half_extent_is_far_over_sqrt3_times_0_99() {
     let shipped = kdgame::level::skybox::half_extent(600.0);

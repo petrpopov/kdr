@@ -3,10 +3,6 @@
 //! Composition order, the hardcoded `"Bip01 R Hand"` lookup, and the fact that there is no extra
 //! rotation between the bone matrix and the entity world matrix. No shipped data is needed —
 //! every case is a one-key synthetic clip, so these run everywhere.
-//!
-//! These live here rather than in a `#[cfg(test)] mod tests` inside `model/attachment.rs` only
-//! because the lib's unit-test target was being edited concurrently while this was written; the
-//! coverage is the same either way.
 
 use glam::{Mat4, Quat, Vec3};
 use kdgame::model::attachment::{

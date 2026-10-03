@@ -22,9 +22,7 @@ fn representative_video_block_matches_boot_defaults_and_overrides() {
 }
 
 /// `SystemConfig::load` reads `%APPDATA%\KDRemaster\system.cfg` (or its per-platform translation,
-/// [`config_dir`]) -- never the game's install directory. On a machine that happens to have that
-/// per-user file already (e.g. one that has actually run `kdgame.exe`/`Options.exe`), it must parse
-/// to a sane `bpp`; on every other machine (CI, a fresh checkout) this is a no-op.
+/// [`config_dir`]) -- never the game's install directory.
 #[test]
 fn real_system_cfg_if_present() {
     let Ok(text) = std::fs::read_to_string(config_dir().join("system.cfg")) else {

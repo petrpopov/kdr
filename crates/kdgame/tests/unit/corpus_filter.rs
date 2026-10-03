@@ -5,9 +5,6 @@ use crate::common::shipped_corpus::{is_apple_double, is_shipped_level, is_shippe
 use std::path::Path;
 
 /// Сам фильтр, на синтетических именах — без тома с данными и без песочницы на диске.
-///
-/// Проверяет ровно то, ради чего он написан: AppleDouble уходит всегда, файлы песочницы уходят,
-/// обычные шипнутые имена остаются, и отсутствие песочницы ничего не ломает.
 #[test]
 fn the_filter_drops_apple_double_and_sandbox_but_keeps_shipped_names() {
     assert!(is_apple_double(Path::new("/data/Maps/._h_sandbox.mllev")));

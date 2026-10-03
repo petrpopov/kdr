@@ -5,11 +5,6 @@
 //! already there (a no-op, not an update) and `eraserec` (the whole theme, not one line) — both
 //! read off the disassembler, both invisible to a test that only counts records.
 //!
-//! The corpus half answers a question the report left as a number and this file re-measures:
-//! **do the keys the campaign writes actually resolve to text?** A locale miss is not silent in
-//! this engine — it puts `No such string: <key>` in front of the player — so a rotten key is a
-//! visible defect, and "how many are rotten" is a result whether the answer is 0 or 50.
-//!
 //! The corpus lives outside the repository; with no game directory mounted every corpus test here
 //! degrades to a no-op, like the other real-data gates of this crate.
 
@@ -31,10 +26,8 @@ use std::path::PathBuf;
 /// `addrec(...)` calls in the live (non-commented) shipped campaign.
 ///
 /// ⚠️ The recon report says **155**, counted with a regular expression over comment-stripped text
-/// including the 35 dead Power of Law files. Counted here through the port's own parser — which
-/// sees only what the campaign really declares — the live campaign holds 101, and all 101 sit in
-/// the `_`-prefixed KDR files. Both numbers are right about different populations; this one is the
-/// population the game runs. See §7.1 of the report, which found the same split from the other end.
+/// including the 35 dead Power of Law files. See §7.1 of the report, which found the same split
+/// from the other end.
 const LIVE_ADDREC_CALLS: usize = 101;
 
 /// `eraserec(...)` calls in the same population — 203 calls naming 97 distinct keys.
@@ -55,12 +48,7 @@ const LIVE_ADD_NEWS_PROFILES: usize = 6;
 /// `addrec` on a key that is already in the log does **nothing**.
 ///
 /// `[ДИЗ]` `0x5cb7f2 call 0x5cb3b0` / `0x5cb7f9 jne 0x5cb9a4`: the lookup is the first thing
-/// `sub_5CB7C0` does and a hit jumps past both `Add`s and past the map insert. Not an update of the
-/// text, not a second entry under the same theme — nothing at all.
-///
-/// This matters in shipped data: `_syndicate.act` re-issues the same `addrec` from several
-/// triggers, and a port that appended on every call would show the player the same quest line four
-/// times over.
+/// `sub_5CB7C0` does and a hit jumps past both `Add`s and past the map insert.
 #[test]
 fn a_repeated_addrec_with_the_same_key_changes_nothing() {
     let mut log = QuestLog::new();
@@ -117,9 +105,7 @@ fn eraserec_takes_the_entry_and_the_theme() {
 }
 
 /// A theme carrying more than one entry loses all of them — the case where "remove the theme" and
-/// "remove one line" stop looking alike. Shipped data never builds such a theme through `addrec`
-/// (one call makes exactly one theme and one entry); the editing widgets of `JournalSheet.txt`
-/// could, and the original's `Remove` would still take the lot.
+/// "remove one line" stop looking alike.
 #[test]
 fn removing_a_theme_takes_every_entry_hanging_under_it() {
     let mut diary = Diary::new();
@@ -194,10 +180,8 @@ fn clear_erases_every_key_one_by_one() {
 /// The hash both this index and the locale tables use, pinned to values computed by hand from the
 /// instructions.
 ///
-/// ⚠️ The recon report carries **no golden values** for it — §4.4 states the recurrence and marks
-/// the signed-byte question "not checked with the disassembler". These values close that: `[ДИЗ]`
-/// `0x5cb3d8 movsx ecx, byte ptr [edx + ebx]` sign-extends, and `0x5cb3f8 div ecx` consumes the
-/// result unsigned.
+/// These values close that: `[ДИЗ]` `0x5cb3d8 movsx ecx, byte ptr [edx + ebx]` sign-extends, and
+/// `0x5cb3f8 div ecx` consumes the result unsigned.
 #[test]
 fn the_key_hash_follows_the_instruction_sequence() {
     assert_eq!(key_hash(b""), 0);
@@ -340,8 +324,6 @@ fn the_live_campaign_writes_the_journal_this_many_times() {
 ///
 /// A miss would be visible to the player as `No such string: <key>` (`[ДИЗ]` `sub_5C5A20`,
 /// `0x5c5a3d push 0x6982f4`), so this is a gate on the shipped DATA as much as on the port.
-/// Measured: **101 of 101** header keys and **101 of 101** entry keys resolve, all of them in
-/// `locale.txt` (none in `locale2.txt`, which holds only dotted `<table>.<name>.<column>` keys).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_shipped_addrec_resolves_to_real_locale_text() {
@@ -375,10 +357,6 @@ fn every_shipped_addrec_resolves_to_real_locale_text() {
 
 /// Replaying the campaign's journal writes end to end produces a log with no diagnostic text in
 /// it, and every `eraserec` names a key some `addrec` really makes.
-///
-/// This is the path test, not the formula test: the keys go through the parser, the text through
-/// [`Locale::string`] — the entry point `PoL::JournalAct` uses — and both through
-/// [`QuestLog::add_rec`], in file order.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn replaying_every_shipped_journal_write_leaves_no_diagnostic_text() {
@@ -516,17 +494,12 @@ fn stamp_campaign() -> PolRuntime {
 
 /// The change counter behind the message pane's «В журнал добавлена запись».
 ///
-/// `[ДИЗ]` the increment (`sub_57CBF0`, `++dword_710F24`) lives at the end of `Diary::Add`
-/// (`sub_52C780`), and one `addrec` makes exactly TWO `Add`s (`sub_5CB7C0`) — so a fired
-/// `addrec` moves the stamp by exactly 2. A repeated `addrec` on the same key runs neither
-/// `Add` (`0x5cb7f2`/`0x5cb7f9`), and `eraserec` runs only `Remove`s (`sub_529770`), which
-/// carries no increment — so neither moves it. The reader is
-/// `GameFormImp::Do` (`sub_569F30`): every 0.35 s it asks [`PolRuntime::journal_changed_since`]
-/// and, on a change, posts the line — recon
-/// `docs/audit/2026-09-05-kdr81-journal-message-pane.md` §2–3.
-///
-/// Driven the way the game drives it — a signal, then a frame of the scheduler — and never by
-/// touching [`QuestLog`] directly.
+/// `[ДИЗ]` the increment (`sub_57CBF0`, `++dword_710F24`) is at the end of `Diary::Add`
+/// (`sub_52C780`); one `addrec` makes exactly TWO `Add`s (`sub_5CB7C0`), so a fired `addrec` moves
+/// the stamp by 2. A repeated `addrec` runs neither `Add` (`0x5cb7f2`/`0x5cb7f9`), and `eraserec`
+/// runs only `Remove`s (`sub_529770`, no increment). The reader is `GameFormImp::Do`
+/// (`sub_569F30`): every 0.35 s it asks [`PolRuntime::journal_changed_since`] and posts the line.
+/// Driven by a signal and a scheduler frame, never by touching [`QuestLog`].
 #[test]
 fn a_fired_addrec_raises_the_stamp_and_nothing_else_does() {
     use kdgame::logic::pol::world::NoWorld;

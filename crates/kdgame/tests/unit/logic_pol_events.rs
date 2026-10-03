@@ -1,17 +1,15 @@
 //! The script graph, driven the way the game drives it: by EVENTS.
 //!
-//! ⚠️ Every test here goes through a public entry point the game will use — `signal(...)`,
-//! `set_context(...)`, `counter_inc(...)` — and never through an internal helper. The project has
-//! twice had a full green run miss a change because the tests covered the formula and not the path
-//! to it (round 7, and the click tests that missed that no button worked at all).
+//! ⚠️ Every test goes through a public entry point the game uses — `signal(...)`,
+//! `set_context(...)`, `counter_inc(...)` — never an internal helper (a green run once missed a
+//! change because tests covered the formula and not the path to it).
 //!
-//! What is being defended here, in one line each:
+//! Defended here:
 //!
-//! * a signal is an IMPULSE — it goes up and back down inside one call, so two signals joined by
-//!   `&` can never be true at the same moment;
-//! * there is no per-frame poll — a signal that arrives BETWEEN two frames still fires its trigger,
-//!   and a frame that polls afterwards sees nothing;
-//! * `strigger` fires once, `trigger` fires on every rising edge;
+//! * a signal is an IMPULSE — up and back down inside one call, so two signals joined by `&` can
+//!   never be true together;
+//! * there is no per-frame poll — a signal between two frames still fires its trigger;
+//! * `strigger` fires once, `trigger` on every rising edge;
 //! * a counter crossing a comparison's threshold wakes the trigger by itself;
 //! * a name may be used before it is declared, in another file.
 
@@ -59,13 +57,10 @@ fn poll(registry: &mut Registry, trigger: &str) {
 
 // 1. two signals joined by `&` never coincide
 
-/// The single most load-bearing fact of the milestone, and it looks like a bug until it is read:
-/// `on_kill(a) & on_kill(b)` can NEVER fire. Each signal is raised and dropped inside its own
-/// emission (`0x62E2A0`), so the two are never true at the same moment — in either order, at any
-/// distance apart, however many times.
-///
-/// The shipped campaign is written around it: signals are joined to each other only by `|`, and the
-/// grammar has no `AND_SIGNAL` token at all.
+/// The most load-bearing fact, and it looks like a bug: `on_kill(a) & on_kill(b)` can NEVER fire.
+/// Each signal is raised and dropped inside its own emission (`0x62E2A0`), so the two are never
+/// true at once, in either order. The shipped campaign joins signals only by `|`, and the grammar
+/// has no `AND_SIGNAL` token.
 #[test]
 fn two_signals_joined_by_and_never_fire_together() {
     let mut registry = one("trigger both = on_kill(alpha) & on_kill(beta) : wait(1);
@@ -295,9 +290,7 @@ fn a_counter_pulse_is_two_waves_and_leaves_the_value_alone() {
 // 5. a name may be used before it is declared, in another file
 
 /// The registry is one namespace for the whole campaign, and resolution is a phase of its own that
-/// runs after every file has been parsed. `a_first.act` here refers to a counter and to an act that
-/// only `b_second.act` declares — and `b_second.act` is parsed second, because the builder sorts by
-/// file name exactly as the engine's `std::sort` does.
+/// runs after every file has been parsed.
 #[test]
 fn a_forward_reference_into_a_later_file_resolves() {
     let mut registry = registry(&[
@@ -365,9 +358,6 @@ fn a_broken_reference_is_recorded_and_never_fires() {
 
 /// The anti-poll test. The signal arrives BETWEEN two frames: it fires the trigger by itself, and
 /// the frame that follows sees a condition that is already false again.
-///
-/// A port that fired triggers by re-deriving conditions once a frame would produce the exact
-/// opposite of every assertion here — nothing at emission time, nothing at poll time.
 #[test]
 fn a_signal_between_two_frames_still_wakes_the_trigger() {
     let mut registry = one("trigger door = context(h_house) & on_use(door_9) : wait(1);
@@ -423,15 +413,11 @@ fn an_argument_less_signal_matches_every_emission() {
     assert_eq!(fired(&mut registry), ["leaving"]);
 }
 
-/// `alive`/`dead` mirror the world; nobody is dead until the game says so.
-///
-/// And a consequence worth stating out loud, because it decides the order of A5's wiring:
-/// **a condition that is ALREADY true when the graph is built never fires its trigger.** The
-/// original computes the whole tree once, silently (`Init` passes 0 for "notify"), and the trigger's
-/// callback only ever runs on a CHANGE. So `trigger guarded = alive(husky)` sits there quietly
-/// until husky actually dies and comes back — and, in the same way, the game must load the scripts
-/// BEFORE it announces the first level, or `strigger start_game = context(h_house,0) & ...` will
-/// have been true since birth and will never go off.
+/// `alive`/`dead` mirror the world; nobody is dead until the game says so. **A condition already
+/// true when the graph is built never fires its trigger**: the original computes the tree once,
+/// silently (`Init` passes 0 for "notify"), and the callback runs only on a CHANGE. So the game
+/// must load the scripts BEFORE it announces the first level, or `strigger start_game =
+/// context(h_house,0) & ...` is true since birth and never goes off.
 #[test]
 fn alive_and_dead_are_a_mirror_the_game_updates() {
     let mut registry = one("trigger avenged = dead(stream) : wait(1);
@@ -460,12 +446,9 @@ fn alive_and_dead_are_a_mirror_the_game_updates() {
 
 /// A name written with a capital reaches the mirror it was written into.
 ///
-/// `hero(X)` and `alive(X)` are mirrors: the game writes them, the leaves read them. The writer
-/// stored the name as given while the reader looked it up lower-cased, so a name with a capital in
-/// it was written to one key and read from another — `set_hero("Husky", true)` followed by
-/// `is_hero("Husky")` answered `false`, forever. [ДАН] 12 shipped names carry capitals
-/// (`police_dept_FField`, `science_Door_01`, … — see `act_names.tsv`), and none of them is a
-/// character name, which is why a green campaign never showed it.
+/// [ДАН] 12 shipped names carry capitals (`police_dept_FField`, `science_Door_01`, … — see
+/// `act_names.tsv`), and none of them is a character name, which is why a green campaign never
+/// showed it.
 ///
 /// Lower-casing the key is the original's rule for its name table: [ДИЗ] `0x5CA330` and the same
 /// loop at `0x5C9840`, `movsx ecx, byte [esi]` / `call [0x6812a8]` (`tolower`) / `mov [edi], al`.
@@ -502,14 +485,9 @@ fn a_capitalised_name_reaches_the_hero_and_alive_mirrors() {
 
 /// One name, two declarations, in two different files — and both objects are live.
 ///
-/// This is not a hypothetical: `strigger kill_lil` is declared in `__sys.act` AND in
-/// `_trade_co.act`, with different conditions and different acts.
-///
 /// The owner of a `PoL::` object is not the name table: every factory calls `sub_5CA620` right
-/// after `operator new`, and that `AddRef`s the object into the server's `+0x74` vector
-/// [ПСК 0x5CA620, 0x620130]. So the loser of a name collision keeps its id, keeps the subscription
-/// its constructor made, and keeps firing — all it loses is reachability by name. A registry that
-/// keeps one object per NAME instead of one per DECLARATION drops half of that behaviour silently.
+/// after `operator new`, and that `AddRef`s the object into the server's `+0x74` vector [ПСК
+/// 0x5CA620, 0x620130].
 #[test]
 fn a_name_declared_twice_leaves_both_triggers_alive() {
     let mut registry = registry(&[
@@ -545,12 +523,9 @@ fn a_name_declared_twice_leaves_both_triggers_alive() {
 /// The original has one namespace for the campaign, not one per kind: neither the name table (a
 /// sorted `string → ptr` vector) nor the live-object vector (dense, indexed by `id & 0xFFFFFF`)
 /// carries a kind field at all — the only way to tell an object's kind is its v-table (R7 §2.4).
-/// A port with six name maps by kind does not even notice this case.
 ///
 /// [ДАН] It is three of the four shipped collisions: `jerom_join` and `big_bob_join` are each a
-/// counter and a quest, `oilrill_in_team` is a strigger and a counter. The shape below is
-/// `__sys.act` lines 8/147/155/159 shortened — note that BOTH counter references sit after the
-/// quest that took the name.
+/// counter and a quest, `oilrill_in_team` is a strigger and a counter.
 #[test]
 fn a_counter_and_a_quest_may_share_one_name_and_both_go_on_working() {
     let mut registry = one("counter jerom_join;
@@ -586,9 +561,7 @@ fn a_counter_and_a_quest_may_share_one_name_and_both_go_on_working() {
 /// their kinds.
 ///
 /// [ДИЗ] `0x5CABC1 mov edi, [esi]` reads `server[0]`, `0x5CAC2A inc dword ptr [esi]` bumps it, and
-/// `sub_5CA620` indexes the live-object vector with `id & 0xFFFFFF` — the ordinal. The refuted
-/// reading ("the id is the hash of the name") and the port's four independent per-kind index spaces
-/// both allowed a trigger and a quest to be object number 0 at the same time.
+/// `sub_5CA620` indexes the live-object vector with `id & 0xFFFFFF` — the ordinal.
 #[test]
 fn every_object_gets_its_own_number_across_all_kinds() {
     let registry = one("counter c;
@@ -620,11 +593,10 @@ fn every_object_gets_its_own_number_across_all_kinds() {
     );
 }
 
-/// A quest predicate naming a quest NOBODY DECLARED is a finding, not a crash — and it answers
-/// `not_started` and nothing else (`sub_62DFA0`, the only branch that admits a null quest).
-///
-/// The predicates themselves are session B's and are exercised in `logic_pol_quest.rs`; what is
-/// pinned here is that a dangling name neither fires a trigger nor goes unrecorded.
+/// A quest predicate naming a quest NOBODY DECLARED is recorded, not a crash, and answers
+/// `not_started` (`sub_62DFA0`, the only branch that admits a null quest); a dangling name neither
+/// fires a trigger nor goes unrecorded. The predicates themselves are exercised in
+/// `logic_pol_quest.rs`.
 #[test]
 fn a_predicate_naming_no_quest_is_recorded_and_answers_not_started() {
     let mut registry = one(
@@ -720,25 +692,14 @@ fn golden_names() -> Option<Vec<(usize, String, DeclKind)>> {
     Some(rows)
 }
 
-/// The whole campaign builds into one namespace, and the numbers are measured here.
+/// The whole campaign builds into one namespace; the numbers are measured here. Counted by the
+/// port's parser: **312** triggers (177 `trigger` + 135 `strigger`; a text count over files that
+/// are 66% commented out gives 313), 111 counters, 34 named acts, 105 quests.
 ///
-/// ⚠️ The recon report's §5 says "313 triggers (178 `trigger` + 135 `strigger`)". Counted through
-/// the port's own parser the campaign holds **312**: 177 + 135. The `strigger` half agrees exactly;
-/// the `trigger` half is one short, which is what a text count over files that are 66% commented
-/// out tends to be. 111 counters and 34 named acts agree with the report to the unit.
-///
-/// The counter arena is much larger than the 111 declared, because every literal in a comparison
-/// becomes a counter of its own — exactly as in the original, where both sides of a comparison are
-/// read through the `Counter` v-table and a literal therefore has to be an object.
-///
-/// ⚠️ **Two of the arena sizes moved on 2026-08-18 and the reason is what makes them still a
-/// measurement.** Until then a quest kept only its parsed body: its `depends_on` and `remind`
-/// fields were never turned into condition nodes, because nothing read them. Session B's machine
-/// does, so the trees under those 84 + 56 fields are now built like any other — conditions
-/// 1294 → 1498, and with them the literals their comparisons wrap, counters 360 → 394. Nothing
-/// about the SHIPPED data changed; what changed is how much of it the port instantiates. The
-/// declared counts below (111 counters, 105 quests, 312 triggers) are counted off the files and did
-/// not move.
+/// The counter arena is larger than the 111 declared: every literal in a comparison becomes a
+/// counter of its own, as in the original, where both sides are read through the `Counter` v-table.
+/// Quests' `depends_on`/`remind` fields (84 + 56) are built into condition trees too (conditions
+/// 1498, counters 394); the declared counts are counted off the files.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_campaign_builds_into_one_namespace() {
@@ -767,10 +728,7 @@ fn the_shipped_campaign_builds_into_one_namespace() {
 /// The campaign declares a name twice FOUR times, and three of the four span two kinds.
 ///
 /// [ДАН] Measured by `tools/gen_gold_act_names.py` straight off the shipped files and frozen in
-/// `crates/kdgame/oracle/gold/act_names.tsv`: 562 declarations, 558 distinct names. A port with one
-/// name map per kind sees only the fourth of these — the two `strigger kill_lil` — because the
-/// other three collide ACROSS kinds, which is the case the original cannot have: neither its name
-/// table nor its live-object vector has a kind field (R7 §2.4).
+/// `crates/kdgame/oracle/gold/act_names.tsv`: 562 declarations, 558 distinct names.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_campaign_declares_four_names_twice() {
@@ -840,14 +798,6 @@ fn the_shipped_campaign_declares_four_names_twice() {
 }
 
 /// The whole namespace, against a table this parser did not produce.
-///
-/// `crates/kdgame/oracle/gold/act_names.tsv` is taken off the shipped `.act` files by
-/// `tools/gen_gold_act_names.py`, which strips the comments and walks the declarations itself. It
-/// self-checks against the four collisions the recon report measured by hand, with their files and
-/// line numbers, and refuses to write a table that disagrees with them.
-///
-/// So this compares two independent readings of the same 562 declarations: the name, the kind and
-/// — because the original hands out ids from ONE counter in declaration order — the object NUMBER.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_campaign_matches_the_golden_name_table() {
@@ -881,10 +831,6 @@ fn the_shipped_campaign_matches_the_golden_name_table() {
 
 /// **Not one name in the whole campaign resolves to nothing** — counters, acts, quests, bare
 /// condition names, all of them.
-///
-/// Measured, not assumed, and it is the strongest evidence the deferred-resolution design is right:
-/// a resolver that only looked backwards would have to invent something for every forward
-/// reference, and here there would be nothing to tell a forward reference from a typo.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_campaign_has_no_dangling_names_at_all() {
@@ -905,10 +851,8 @@ fn the_shipped_campaign_has_no_dangling_names_at_all() {
 
 // «живой кейс владельца» — расследовано до байтов: 35 завёрнутых файлов МЕРТВЫ и в оригинале.
 
-/// Дословная копия условия `lower.act:86`: ИЛИ пяти on_kill. Убийство любого из
-/// перечисленных бойцов обязано взводить триггер. Форма условия — из мёртвого файла, но сама
-/// форма живёт и в живых файлах (`kill_deny` = один on_kill; ИЛИ пяти — 21 шипнутый триггер),
-/// поэтому условие тестируется на мини-скрипте как форма.
+/// Дословная копия условия `lower.act:86`: ИЛИ пяти on_kill. Убийство любого из перечисленных
+/// бойцов обязано взводить триггер.
 #[test]
 fn an_or_of_kills_fires_on_each_member_verbatim_lower_act_shape() {
     let mut registry = one(concat!(
@@ -934,26 +878,23 @@ fn an_or_of_kills_fires_on_each_member_verbatim_lower_act_shape() {
     );
 }
 
-/// Случай `soldier_b`, доведённый до измерения. `trigger syndicate_under_attack` действительно
-/// написан в `lower.act:86` — но `lower.act` это ОДИН комментарий `/* … */` от первого байта до
-/// последнего (ровно один `/*` в нуле и один `*/` в конце, как ещё в 34 шипнутых файлах; стоковые
-/// оригиналы в `PowerOfLawMissions/Scripts/acts/` — открытый текст, ремейк их завернул). А лексер
-/// оригинала блочные комментарии ест, это измерено, не гипотеза:
+/// Случай `soldier_b`, доведённый до измерения: `trigger syndicate_under_attack` написан в
+/// `lower.act:86`, но `lower.act` — ОДИН комментарий `/* … */` от первого до последнего байта (как
+/// ещё 34 шипнутых файла; стоковые оригиналы — открытый текст, ремейк их завернул), а лексер
+/// оригинала блочные комментарии ест — измерено:
 ///
-/// * `nextToken` = `sub_5FDF70` (слот 0 vtable `ActScriptLexer` `0x699514`) посылает символ 47
-///   в `mWS` = `sub_5FDE00`, тот по case 47 — в `mSLASH` = `sub_5FBDA0` (`0x5FBDA0`);
+/// * `nextToken` = `sub_5FDF70` (слот 0 vtable `ActScriptLexer` `0x699514`) шлёт символ 47 в `mWS`
+///   = `sub_5FDE00`, тот по case 47 — в `mSLASH` = `sub_5FBDA0` (`0x5FBDA0`);
 /// * `sub_5FBDA0`: `match('/')`; `LA(1) == '*'` → `match('*')`, правило содержимого `sub_5FD000`
-///   (ест всё ВМЕСТЕ с `\r\n`/`\r`/`\n`, `newline()`-учёт строк; `*` не перед `/` — контент),
-///   затем `match("*/")` (слот vtable +48 = `CharScanner::match(const char*)`) — и НИ ОДНОГО
-///   токена; `//` — до `\r`/`\n`, тоже без токена.
+///   (ест всё ВМЕСТЕ с `\r\n`/`\r`/`\n`, `newline()`-учёт строк; `*` не перед `/` — контент), затем
+///   `match("*/")` (слот vtable +48 = `CharScanner::match(const char*)`) — и НИ ОДНОГО токена; `//`
+///   — до `\r`/`\n`, тоже без токена.
 ///
-/// Поэтому в пространстве имён, которое строит оригинал, `syndicate_under_attack` НЕТ — и порт
-/// обязан его НЕ иметь. Порт и не имеет (это и есть приёмка), а наблюдаемое со скриншота —
-/// «Синдикат стал врагом после убийства» — в оригинале живёт в ЖИВОМ `_syndicate.act`:
-/// `strigger kill_deny = on_kill(deny) : alignment(syndicate,player,enemy) & …` (строка 3) и
-/// `kill_lor` (строка 4). Ответ на самый `on_kill(soldier_b)` в живых файлах тоже есть —
-/// `strigger trade_doshi_0_task = (on_kill(soldier) | on_kill(soldier_b))` из `_trade_co.act:18`,
-/// и это ровно то, что порт и взводит.
+/// Поэтому в пространстве имён оригинала `syndicate_under_attack` НЕТ, и в порту его нет. «Синдикат
+/// стал врагом после убийства» живёт в ЖИВОМ `_syndicate.act`: `strigger kill_deny = on_kill(deny)
+/// : alignment(syndicate,player,enemy) & …` (строка 3) и `kill_lor` (строка 4); на
+/// `on_kill(soldier_b)` отвечает `strigger trade_doshi_0_task = (on_kill(soldier) |
+/// on_kill(soldier_b))` из `_trade_co.act:18` — это порт и взводит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_campaign_answers_a_guard_kill_the_way_the_original_does() {

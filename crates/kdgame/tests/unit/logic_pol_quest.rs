@@ -1,19 +1,17 @@
 //! Quests, driven the way the game drives them: by CONVERSATIONS, DEATHS and FRAMES.
 //!
-//! Session B, tasks B1–B3..
+//! ⚠️ **No test here calls the state machine**: each emits a signal or runs frames and reads the
+//! outcome (the one exception, [`Campaign::fail_end_task`], uses a public SEAM that no game event
+//! reaches yet).
 //!
-//! ⚠️ **No test here calls the state machine.** Every one of them emits a signal or runs frames and
-//! then reads the outcome, because the project has twice had a fully green run miss a change that
-//! covered the formula and not the path to it. The one exception is labelled where it appears —
-//! [`Campaign::fail_end_task`], which uses a public SEAM that no game event reaches yet.
+//! Defended:
 //!
-//! What is being defended, one line each:
-//!
-//! * the machine runs to a FIXED POINT — one conversation can carry a quest through two transitions;
+//! * the machine runs to a FIXED POINT — one conversation can carry a quest through two
+//!   transitions;
 //! * a short-circuited quest is paid once, not twice;
 //! * an ABSENT task slot counts as `Completed`, which is what makes a one-field quest work;
-//! * `start_task == end_task` needs TWO conversations, because a switched-off task ignores a
-//!   completion — and a switched-off task still BANKS a failure and publishes it on enable;
+//! * `start_task == end_task` needs TWO conversations (a switched-off task ignores a completion),
+//!   and a switched-off task still BANKS a failure and publishes it on enable;
 //! * `passed` is not `completed`, on all three terminal outcomes.
 
 use crate::common::shipped_corpus;
@@ -228,10 +226,8 @@ fn acts_dir() -> PathBuf {
 /// `_bartolomiu.act` verbatim, plus three triggers that deliver the three `qsend` messages
 /// `bartolomiu_1` needs.
 ///
-/// The helper file exists because `bartolomiu_1` opens with `start_task : stub` — a criterion that
-/// by design can only be moved by a message from a trigger, and the trigger that sends it lives in
-/// `_samlee.act`. Loading one more shipped file would drag half the campaign in with it, so the
-/// three messages are delivered the same way the campaign delivers them: from a `strigger`.
+/// Loading one more shipped file would drag half the campaign in with it, so the three messages are
+/// delivered the same way the campaign delivers them: from a `strigger`.
 fn bartolomiu() -> Option<Campaign> {
     let path = acts_dir().join("_bartolomiu.act");
     let Ok(bytes) = std::fs::read(&path) else {
@@ -268,14 +264,6 @@ fn close_bartolomiu_1(campaign: &mut Campaign) {
 }
 
 /// **The whole of `bartolomiu_2`, played the normal way, on the shipped file.**
-///
-/// Recon §4 branch A, step for step: the quest is dormant until `bartolomiu_1` closes, one
-/// conversation with Bartolomiu hands it out, a conversation with Moru resolves the objective, and a
-/// second conversation with Bartolomiu closes it and pays `exp(200)`.
-///
-/// The single most important negative assertion is in the middle: the conversation that HANDS THE
-/// QUEST OUT must not also close it, even though `start_task` and `end_task` are the same
-/// `talk(bartolomiu)`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn bartolomiu_2_runs_from_the_first_conversation_to_exp_200() {
@@ -360,11 +348,7 @@ fn bartolomiu_2_runs_from_the_first_conversation_to_exp_200() {
 
 /// **The short-circuited branch pays 200, not 400.**
 ///
-/// Recon §4 branch B: the player talks to Moru BEFORE Bartolomiu, so the quest goes
-/// `NotStarted → ReadyToPass` and the first conversation with Bartolomiu takes it
-/// `ReadyToPass → TaskDone → Completed` in one call. `on complons` runs and sets `Quest+96`;
-/// `on success` sees the flag and stays silent. Both fields spend `exp(200)`, and the campaign
-/// intends exactly one of them to.
+/// `on complons` runs and sets `Quest+96`; `on success` sees the flag and stays silent.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn complons_replaces_on_success_and_is_paid_once() {
@@ -410,13 +394,7 @@ fn complons_replaces_on_success_and_is_paid_once() {
 
 /// **One conversation, two transitions, no frame in between.**
 ///
-/// `job_join` in `__sys.act` is this shape: no `start_task`, no `end_task`, one objective. Both
-/// missing slots count as `Completed`, so the quest is `Started` from the load, and the single
-/// `talk(job)` takes it `Started → TaskDone → Completed`.
-///
-/// The assertion is deliberately made BEFORE any frame runs: a machine that made one transition per
-/// event would be sitting in `TaskDone` here, and would look perfectly healthy in a test that ticked
-/// first.
+/// `job_join` in `__sys.act` is this shape: no `start_task`, no `end_task`, one objective.
 #[test]
 fn one_fact_carries_a_quest_through_two_transitions_in_one_call() {
     let mut campaign = Campaign::new(&[(
@@ -448,9 +426,7 @@ fn one_fact_carries_a_quest_through_two_transitions_in_one_call() {
 
 /// **An ABSENT task slot resets to `Completed`, not to "not done".**
 ///
-/// `[ПСК]` `sub_625F40`: `*(this+11) = task ? task->published : 1`. Read the other way round, a
-/// one-field quest could never start and could never close, and 36 of the campaign's 105 quests have
-/// no `start_task`.
+/// `[ПСК]` `sub_625F40`: `*(this+11) = task ? task->published : 1`.
 #[test]
 fn reset_gives_an_absent_task_slot_completed() {
     let campaign = Campaign::new(&[(
@@ -490,11 +466,9 @@ fn reset_gives_an_absent_task_slot_completed() {
 
 /// **`start_task == end_task` takes TWO conversations.**
 ///
-/// The commonest shape in the campaign, and the one a plausible port gets wrong: the two fields are
-/// two INDEPENDENT task objects over the same `talk(x)`, and the `end_task` one is switched off
-/// until the objective resolves. `[ПСК]` `0x628340` gates the whole completion callback on
-/// `enabled`, so the conversation that hands the quest out is not banked by the `end_task` half and
-/// cannot close the quest behind the player's back.
+/// `[ПСК]` `0x628340` gates the whole completion callback on `enabled`, so the conversation that
+/// hands the quest out is not banked by the `end_task` half and cannot close the quest behind the
+/// player's back.
 #[test]
 fn a_quest_whose_start_and_end_are_the_same_conversation_needs_two_of_them() {
     let mut campaign = Campaign::new(&[(
@@ -536,10 +510,6 @@ fn a_quest_whose_start_and_end_are_the_same_conversation_needs_two_of_them() {
 /// The other half of `Task::setEnabled` (`sub_624610`), and the half the completion gate does not
 /// cover: `[ПСК]` `0x628310` writes `internal` outside the `enabled` test, so the state survives
 /// until `sub_624610` finds `internal != published` and notifies.
-///
-/// Observed as a difference the machine cannot fake: with the failure banked, `quest_task_failed`
-/// lands the quest straight in `Failed`; without it, the same message leaves it in `ReadyToFail`
-/// waiting for a hand-in that will never come.
 #[test]
 fn a_disabled_task_banks_a_failure_and_publishes_it_on_enable() {
     let source = "quest report_back = task : stub; end_task : talk(bart); holder : bart;
@@ -663,13 +633,11 @@ fn passed_is_not_completed_on_any_of_the_three_outcomes() {
 
 // how much of the shipped campaign is actually carried
 
-/// What the port really drives, counted off the shipped campaign rather than claimed.
-///
-/// Снял «инертность» kill(X): аргумент — именованная жертва, не фракция, и
-/// задача управляется сигналами (kill → Completed, dead → Failed). Остаётся инертным
-/// [`TaskKind::Eliminate`]: его аргументы — фракция и карта, и до проводки его
-/// TaskDatabase-сигналов он не движим. `bring` инертен по другой причине —
-/// критерий понятен, просто у порта пока нет переносимых предметов, на которых его висить.
+/// What the port really drives, counted off the shipped campaign rather than claimed. `kill(X)` is
+/// not inert: its argument is a named victim and the task is driven by signals (kill → Completed,
+/// dead → Failed). [`TaskKind::Eliminate`] stays inert (its arguments are faction and map and its
+/// TaskDatabase signals are not wired); `bring` is inert for another reason: the port has no
+/// carryable items to hang it on.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
@@ -719,11 +687,8 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
         "the one live `task : kill(<victim>)`, in quest syndicate_1"
     );
 
-    // Not a typo. `eliminate(...)` occurs 15 times in the campaign's TEXT and the recon report
-    // counts it as a task, but every live one of them is inside a `completed(...)` /
-    // `notcompleted(...)` CONDITION. The four real `task : eliminate(...)` fields are all in
-    // `beyker.act`, and that whole file is one `/* … */` block — one of the 35 dead Power of Law
-    // leftovers. So the port's `eliminate` stub costs the live campaign nothing at all.
+    // Not a typo. The four real `task : eliminate(...)` fields are all in `beyker.act`, and that
+    // whole file is one `/* … */` block — one of the 35 dead Power of Law leftovers.
     assert_eq!(count(|kind| matches!(kind, TaskKind::Eliminate { .. })), 0);
     assert_eq!(
         count(|kind| matches!(kind, TaskKind::Unmapped { .. })),
@@ -763,10 +728,8 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
 /// разбирается РАНЬШЕ `a_samlee.act` (та же сортировка, что ставит `__sys.act` перед
 /// `_samlee.act`), поэтому `add_moru` подписан на `on_talk(moru)` первым.
 ///
-/// [ДИЗ] `sub_5CF650` + `sub_5CE9A0`: новый равный ключ встаёт в дерево ПЕРЕД
-/// lower_bound ⇒ обход `sub_5CF170` идёт в обратном порядке подписки. Замер владельца
-/// (td.log:3515–3548 против его памяти об оригинале): реплика «спасите сына» обязана
-/// прозвучать ДО предложения «Взять в команду?».
+/// [ДИЗ] `sub_5CF650` + `sub_5CE9A0`: новый равный ключ встаёт в дерево ПЕРЕД lower_bound ⇒ обход
+/// `sub_5CF170` идёт в обратном порядке подписки.
 #[test]
 fn on_one_talk_the_earlier_subscribed_quest_completes_last() {
     let mut campaign = Campaign::new(&[

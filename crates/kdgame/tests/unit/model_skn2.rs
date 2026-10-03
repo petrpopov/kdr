@@ -193,8 +193,7 @@ fn parses_a_minimal_single_piece_file_to_exact_eof() {
 }
 
 /// `Vehicles/drone.SKIN` ships pieces with 0 vertices and 0 indices; the reader must accept that as
-/// valid data, not reject it. Mutation coverage: a `vertices.is_empty()` special-case error would
-/// fail this.
+/// valid data, not reject it.
 #[test]
 fn accepts_an_empty_piece() {
     let empty = PieceSpec {
@@ -212,11 +211,6 @@ fn accepts_an_empty_piece() {
 
 /// Mutation coverage: dropping the length check in `Cursor::take` (reading past the buffer) would
 /// panic instead of returning this error; each cut point lands inside a different field.
-///
-/// Every truncated buffer also gets its `payloadSize` field patched to match the shortened length
-/// (where the field itself survives the cut). Without that, `payloadSize`'s own consistency check
-/// would catch every cut past offset 9 by itself, and the deeper per-field `Cursor::take` guards
-/// this test exists to cover would never actually run.
 #[test]
 fn truncated_input_is_rejected_at_every_stage_not_a_panic() {
     let bytes = build_valid_skin(&[one_vertex_piece("mat")], "Bip01 Head");
@@ -238,10 +232,6 @@ fn truncated_input_is_rejected_at_every_stage_not_a_panic() {
 
 /// Covers the module doc's central claim: a `"Skin "`-magic file (the one shipped legacy example) is
 /// rejected as a distinguishable different-format outcome, not parsed and not a panic.
-///
-/// Mutation coverage: comparing only the first 4 bytes of the magic (dropping the explicit NUL)
-/// would make this pass by accident since `b"Skin "[..4] != b"SKN2"` anyway, so a second assertion
-/// below pins the exact 5 bytes returned.
 #[test]
 fn rejects_the_legacy_text_magic_as_a_distinct_outcome() {
     let mut bytes = b"Skin version:0.200000\n".to_vec();
@@ -529,19 +519,6 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 /// The real gate: every `.SKIN` file across the WHOLE shipped tree (not just the 203-file
 /// `datavz/**/Skins/` subset the format document scoped its own validation to), read to exact EOF
 /// or rejected as a distinguishable foreign magic.
-///
-/// Numbers below are measured, not copied from the format document: a Python byte-follower mirroring
-/// this exact algorithm was run over the real corpus before this reader was written, to know what to
-/// expect. They diverge from the document's own count in two ways worth calling out explicitly:
-/// the full tree holds 614 files (not the document's 203-file scope), and it contains a THIRD
-/// format, the legacy binary `"SKIN\0"` (72 files, all under the separate
-/// `kdr_animations/Animations/Skins/**` tree the document never examined), on top of the document's
-/// one known `"Skin "`-magic file — except the real corpus has TWO such files, not one
-/// (`Vehicles/chmo.SKIN` and `kdr_animations/Animations/anims/items/reactor_small.SKIN`).
-///
-/// Taught the reader the legacy binary layout (same header + pieces, record-based
-/// skinning section transcoded into the SKN2 shape), so those 72 files now parse: the split is
-/// 612 parsed / 2 text-magic rejections.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_shipped_skin_file_is_read_to_exact_eof_or_rejected_as_a_distinct_format() {
@@ -693,11 +670,6 @@ fn the_two_shipped_legacy_text_files_are_rejected_by_path() {
 // the `What_is` fallback among them). Layout pinned by `recon/annotations/kdgame-kdr102.jsonl`
 // ([ДИЗ 0x456280/0x456190/0x456070], transcode [ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) and
 // byte-validated by a follower over all 72 files to exact EOF before this was written.
-//
-// File: "SKIN\0" | payloadSize = size-9 | version 0x8001 | pieceCount, pieces byte-identical to
-// SKN2, then recordCount × { bone name STRING, entryCount u32, entryCount × 28B entry }.
-// Entry = { exporter-garbage u32 (never read by the original), offset f32[3], weight f32,
-// piece u32, vertex u32 }.
 
 struct LegacyEntrySpec {
     /// The opaque first dword: heap pointers in the shipped files, never read by the original
@@ -891,9 +863,8 @@ fn legacy_entries_from_different_records_group_onto_one_multi_influence_bind() {
 }
 
 /// A vertex with MORE than five influences gets no bind at all and renders at the origin — the
-/// original has bucket builders only for k = 1..5 ([ДИЗ 0x452450..0x452CD0] each gate on
-/// `count == k`), so its transcode leaves such a vertex unbound. Measured corpus degeneracy:
-/// exactly one such vertex ships (businesswoman.SKIN piece 0 vertex 294, 7 influences).
+/// original has bucket builders only for k = 1..5 ([ДИЗ 0x452450..0x452CD0] each gate on `count ==
+/// k`), so its transcode leaves such a vertex unbound.
 #[test]
 fn a_legacy_vertex_with_more_than_five_influences_is_left_unbound() {
     let piece = PieceSpec {
@@ -1005,12 +976,10 @@ fn truncation_inside_the_legacy_skinning_section_is_an_error_not_a_panic() {
     }
 }
 
-/// The nine shipped legacy skins the scattered-item path actually loads — the 8
-/// `item_model` skins of droppable items (`weapons.txt`..`equipment.txt` column resolved through
-/// the kdr_animations>datavz overlay, exactly what `resolve_scattered_kind` reads) plus the
-/// `What_is` fallback. Each must parse to exact EOF, build into a mesh, and carry REAL geometry
-/// in its influences (rest positions are accumulated from influence offsets, so an all-zero
-/// transcode would render every dropped item as a dot at its hex centre).
+/// The nine shipped legacy skins the scattered-item path actually loads — the 8 `item_model` skins
+/// of droppable items (`weapons.txt`..`equipment.txt` column resolved through the
+/// kdr_animations>datavz overlay, exactly what `resolve_scattered_kind` reads) plus the `What_is`
+/// fallback.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_legacy_item_drop_skins_parse_and_build() {
@@ -1063,12 +1032,10 @@ fn the_shipped_legacy_item_drop_skins_parse_and_build() {
     }
 }
 
-/// Corpus pin for the legacy transcode, measured by a Python follower over all 72 shipped
-/// `SKIN\0` files before the reader existed (recon/annotations/kdgame-kdr102.jsonl): 16 546
-/// binds over 16 547 vertices — every vertex except the one 6-influence businesswoman vertex —
-/// spread over buckets {1: 14 856, 2: 1 072, 3: 409, 4: 188, 5: 21} = 19 084 influences. Also
-/// re-runs the SKN2 cross-checks in transcoded form: Σ bucketCounts == binds.len(), every
-/// (pad0, pad1) unique and inside its piece, and `SkinMesh::build` green on every file.
+/// Corpus pin for the legacy transcode, measured by a Python follower over all 72 shipped `SKIN\0`
+/// files before the reader existed (recon/annotations/kdgame-kdr102.jsonl): 16 546 binds over 16
+/// 547 vertices — every vertex except the one 6-influence businesswoman vertex — spread over
+/// buckets {1: 14 856, 2: 1 072, 3: 409, 4: 188, 5: 21} = 19 084 influences.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_shipped_legacy_skin_transcodes_with_the_measured_bucket_totals() {

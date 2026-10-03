@@ -1,18 +1,14 @@
-//! Гейт кампании — задача C3 раунда «скриптовый движок, сессия C».
+//! Кампания: слоты 2/3/4/7/8/9/10/11 спавнера `dword_70FD74` (сброс фазы — разбор `recon-script-09`
+//! §3.2).
 //!
-//! Разбор оригинала: `docs/audit/recon-script-06-campaign.md` (слоты 2/3/4/7/8/9/10/11 спавнера
-//! `dword_70FD74`) и `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §3.2 (сброс
-//! фазы). Контракт шва: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md` §3.
-//!
-//! ⚠️ **Каждый глагол здесь гоняется КАДРАМИ через `ActQueue`.** Ни один тест не зовёт
-//! `act_campaign::perform` и не дёргает `Campaign` там, где действие делает скрипт: реестр
-//! повторяющихся ошибок `docs/REGLAMENT.md` №9 — «тест покрыл формулу, а не путь до неё». Прямыми
-//! вызовами здесь ходят только загрузка уровня (`Campaign::enter_level` — её проводит задача C4)
-//! и чтение результата.
+//! ⚠️ **Каждый глагол гоняется КАДРАМИ через `ActQueue`**: ни один тест не зовёт
+//! `act_campaign::perform` и не дёргает `Campaign` там, где действие делает скрипт («тест покрыл
+//! формулу, а не путь до неё»); прямыми вызовами идут только загрузка уровня
+//! (`Campaign::enter_level`) и чтение результата.
 //!
 //! Что сторожится:
 //!
-//! * флага «уровень доступен» нет — есть СПИСОК ЗАПРЕЩЁННЫХ, и на новой игре он пуст;
+//! * флага «уровень доступен» нет — есть СПИСОК ЗАПРЕЩЁННЫХ, на новой игре он пуст;
 //! * `disable_level(X)` закрывает выход, `enable_level(X)` открывает — на настоящей `levels.txt`;
 //! * фаза живёт внутри эпизода: переживает смену уровня и обнуляется при смене эпизода;
 //! * `wingame` завершается ВТОРЫМ тактом, а не первым;
@@ -257,12 +253,6 @@ fn gold() -> Vec<Vec<String>> {
 
 /// Оракул: по каждому уровню `levels.txt` и каждому из восьми слотов порт обязан дать тот же
 /// ответ, что и золотая таблица, снятая независимо (python по тем же данным).
-///
-/// Список запретов пуст — это состояние НОВОЙ ИГРЫ, и именно оно доказывает главный ответ
-/// разведки: «на старте открыт каждый выход, который назван в `levels.txt`»
-/// (`recon-script-06` §4.1).
-///
-/// ⛔ Числа править нельзя: если порт разошёлся — разошёлся порт.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_exit_of_every_level_matches_the_golden_table() {
@@ -310,10 +300,6 @@ fn every_exit_of_every_level_matches_the_golden_table() {
 
 /// Проверка целостности данных из той же §5 п.1 разведки: для каждой пары `(L, exit_i = M)` у `M`
 /// обязана быть колонка `entry_j`, равная `L`. На ней ловятся опечатки таблицы.
-///
-/// Семь переходов её не проходят, и это не опечатки, а односторонние шлюзы: три из `lift_temp`,
-/// три из `hall_temp` и один из `spaceport_temp` — карты-переходники, с которых ролик увозит
-/// игрока в следующий эпизод и на которые не возвращаются.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn every_exit_has_a_matching_entry_except_the_one_way_stubs() {
@@ -395,9 +381,7 @@ const MONORAIL: &str = "
 /// гигамаркета, и делает это на НАСТОЯЩЕЙ `levels.txt`.
 ///
 /// `[ДАН]` У `gigamarket` восемь слотов, из них `exit_4 = police_dept` и `exit_5 = suburbia` —
-/// ровно те два уровня, которые гасит `giga_close_exits`. Остальные четыре выхода
-/// (`prison`, `lift`, `bar`, `hall_temp`) обязаны остаться открытыми: закрывается ЦЕЛЕВОЙ УРОВЕНЬ,
-/// а не зона.
+/// ровно те два уровня, которые гасит `giga_close_exits`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_monorail_airlock_shuts_and_reopens_the_exits_of_gigamarket() {
@@ -489,12 +473,9 @@ fn a_forbidden_level_stays_forbidden_after_a_level_change() {
 
 // 3. фаза живёт внутри эпизода
 
-/// Приёмка второй половины задачи, на настоящих данных: `phase(N)` ставит фазу кадрами, фаза
-/// переживает переход `h_house` → `china_town` (оба — эпизод 0) и обнуляется на `prison`
-/// (эпизод 1).
-///
-/// Разбор — `recon-script-09` §3.2: `sub_54DD60` сохраняет фазу только при
-/// `dword_70FD6C == episode`, иначе кладёт ноль в обе стороны.
+/// На настоящих данных: `phase(N)` ставит фазу кадрами, фаза переживает переход `h_house` →
+/// `china_town` (эпизод 0) и обнуляется на `prison` (эпизод 1): `sub_54DD60` сохраняет фазу только
+/// при `dword_70FD6C == episode`, иначе кладёт ноль.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_phase_lives_inside_an_episode_on_the_shipped_table() {
@@ -543,10 +524,6 @@ fn phase_assigns_and_never_increments() {
 /// `[ПСК]` `sub_630BA0`: `v = this[12]++;` — при `v == 0` акт делает свою первую половину и НЕ
 /// помечает готовность, при `v == 1` переключает экран, поднимает флаг «игра окончена» и только
 /// тогда ставит `this[9] = 1`.
-///
-/// Меряется кадрами: у мгновенного акта после кадра старта уходит РОВНО один кадр
-/// (`tests/logic_pol_sched.rs::start_and_the_first_update_are_two_different_frames`), у `wingame` —
-/// два, и конец игры объявляется только во втором.
 #[test]
 fn wingame_finishes_on_its_second_takt_and_not_the_first() {
     campaign::reset();
@@ -595,10 +572,6 @@ fn loosegame_is_a_single_takt_act() {
 ///
 /// `[ДАН]` Единственный `level(...)` во всех живых данных — хвост сцены Бартоломью:
 /// `… & addrec(bartolomiu_1q,bartolomiu_1_header,bartolomiu_1_entry) & level(china_town).`
-///
-/// ⚠️ Проверок нет никаких: акт не спрашивает ни бой, ни зоны, ни список запретов, ни
-/// `levels.txt` (`recon-script-06` §Q2). Тест это и закрепляет: `china_town` ЗАПРЕЩЁН, а уехать
-/// туда всё равно можно.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_bartolomiu_scene_asks_for_china_town_through_no_check_at_all() {
@@ -678,8 +651,7 @@ fn a_movie_with_a_level_also_changes_the_level_and_takes_a_second_takt() {
 
 /// Отношения фракций, поставленные скриптом, обязаны пережить уровень: порт перечитывает
 /// `alignment.txt` при каждой загрузке, поэтому запись копится в кампании и проигрывается поверх
-/// (контракт §4, `recon-script-06` §Q5). Сеттер пишет C1, проигрывание — C4; здесь проверяется
-/// только хранилище и его порядок.
+/// (контракт §4, `recon-script-06` §Q5).
 #[test]
 fn the_campaign_keeps_script_relations_in_the_order_they_were_set() {
     campaign::reset();
@@ -699,9 +671,6 @@ fn the_campaign_keeps_script_relations_in_the_order_they_were_set() {
 }
 
 /// Каждая карта показывает ровно те выходы, которые названы в её строке — не больше.
-///
-/// Считает выходы порта по всем шипнутым уровням и сверяет с суммой золотой таблицы; это тот же
-/// вопрос, что и оракул выше, но заданный одним числом, чтобы регрессия была видна сразу.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_table_opens_a_hundred_exits_on_a_new_game() {

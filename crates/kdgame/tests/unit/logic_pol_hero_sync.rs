@@ -1,25 +1,17 @@
 //! Hero-состояние POL-реестра обязано следовать за скриптовыми глаголами отряда.
 //!
-//! Сцена спасения Томаса (`__sys.act:121-137`): `moru_win_trigger` снимает Мору с
+//! Сцена спасения Томаса (`__sys.act:121-137`): `moru_win_trigger` снимает Мору
 //! `remove_hero(moru)`, а исчезновение Мору и Томаса взводят триггеры
-//! `moru_disappear`/`tomas_disappear` на `nohero(moru) & moru_win > 0`. Симптом
-//! владельца: после смерти Лора тела не исчезают никогда.
+//! `moru_disappear`/`tomas_disappear` на `nohero(moru) & moru_win > 0`. Симптом владельца: после
+//! смерти Лора тела не исчезают никогда — hero-состояние реестра
+//! ([`kdgame::logic::pol::registry::Registry::set_hero`]) синхронизировалось ТОЛЬКО при входе на
+//! уровень ([`PolRuntime::enter_level`]), а `force_add_hero`/`add_hero`/`remove_hero` писали ростер
+//! и отряд (`ScriptWorld::roster_set`/`squad_add`/`squad_remove`), реестр не уведомляя.
 //!
-//! Диагноз: hero-состояние реестра ([`kdgame::logic::pol::registry::Registry::set_hero`])
-//! синхронизировалось ТОЛЬКО при входе на уровень ([`PolRuntime::enter_level`]) — единственный
-//! его вызывающий. Скриптовые `force_add_hero`/`add_hero`/`remove_hero` писали ростер и
-//! отряд (`ScriptWorld::roster_set`/`squad_add`/`squad_remove`), а реестр не уведомляли:
-//! `hero(X)`/`nohero(X)` оставались на загрузочном значении до конца карты.
-//!
-//! ⚠️ **Тесты СОБЫТИЯМИ, не вызовами** (`docs/REGLAMENT.md` §6, дефект №1): кампания
-//! разбирается парсером, крутится кадрами [`PolRuntime::tick`] — тем же вызовом, что и
-//! игра, — а наблюдается мир-шпион и сам реестр. Мир — двойник, потому что эти триггеры
-//! не читают уровень: `disappear(X)` — единственное, что им нужно от него сделать.
-//!
-//! Мини-кампания — выжимка шипнутых строк `__sys.act:121-137`: сцена `sscene(runz|…)`
-//! выкинута (здесь проверяется синхронизация состояния, не движение), `inc(moru_win)`
-//! перенесён из `samlee___2a / on success` в акт триггера, чтобы счётчик жил; сами
-//! триггеры исчезновения — дословно.
+//! ⚠️ **Тесты СОБЫТИЯМИ, не вызовами**: кампания разбирается парсером, крутится кадрами
+//! [`PolRuntime::tick`], наблюдаются мир-шпион и сам реестр. Мини-кампания — выжимка
+//! `__sys.act:121-137`: сцена `sscene(runz|…)` выкинута, `inc(moru_win)` перенесён из `samlee___2a
+//! / on success` в акт триггера, триггеры исчезновения — дословно.
 
 use kdgame::logic::alignment::Relation;
 use kdgame::logic::pol::runtime::PolRuntime;
@@ -163,14 +155,10 @@ strigger moru_win_trigger = context(freezone) & on_dead(lor) & hero(moru) : inc(
 trigger moru_disappear = (context(china_town) | context(freezone) | context(h_house)) & alive(moru) & nohero(moru) & moru_win > 0 : disappear(moru).
 trigger tomas_disappear = context(freezone) & alive(tomas) & nohero(moru) & moru_win > 0 : disappear(tomas).";
 
-/// **Красный тест дефекта A: `remove_hero` внутри уровня обязан открыть
-/// `nohero(moru)` — в тот же кадр, что и у оригинала.**
-///
-/// Путь целиком: смерть Лора → `moru_win_trigger` → акт (`inc`, `remove_hero`,
-/// `inc`) → применение эффектов акта → hero-листья пересчитаны →
-/// `moru_disappear`/`tomas_disappear` взводятся → их акты снимают тела миром.
-/// До фикса `nohero(moru)` оставался ложным навсегда, и мир не видел ни одного
-/// `disappear`.
+/// **`remove_hero` внутри уровня обязан открыть `nohero(moru)` в тот же кадр, что у оригинала.**
+/// Путь целиком: смерть Лора → `moru_win_trigger` → акт (`inc`, `remove_hero`, `inc`) → применение
+/// эффектов → hero-листья пересчитаны → `moru_disappear`/`tomas_disappear` взводятся → их акты
+/// снимают тела миром.
 #[test]
 fn remove_hero_inside_a_level_reopens_the_disappear_triggers() {
     let mut runtime = PolRuntime::from_sources(vec![(
@@ -219,11 +207,9 @@ fn remove_hero_inside_a_level_reopens_the_disappear_triggers() {
     );
 }
 
-/// **Тот же класс дыры: `force_add_hero` обязан ОТКРЫТЬ `hero(X)`.**
-///
-/// `_rejoining.act` держит «возвращение в отряд» на `hero(...)`; вербовка через
-/// триггер писала ростер и отряд, но не реестр — `hero(katrin)` не открывался,
-/// и вся ветка оставалась мертвой до перезахода на карту.
+/// **`force_add_hero` обязан ОТКРЫТЬ `hero(X)`.** `_rejoining.act` держит «возвращение в отряд» на
+/// `hero(...)`: вербовка через триггер писала ростер и отряд, но не реестр, и ветка `hero(katrin)`
+/// оставалась мёртвой.
 #[test]
 fn force_add_hero_inside_a_level_opens_the_hero_fact() {
     let mut runtime = PolRuntime::from_sources(vec![(
@@ -262,10 +248,9 @@ fn force_add_hero_inside_a_level_opens_the_hero_fact() {
 
 /// **`add_hero` ДАЁТ бит ДО вопроса, и отказ игрока бит НЕ откатывает.**
 ///
-/// Порядок оригинала (`PoL::HeroAct` `0x5D11E0`): ростер-счётчик инкрементируется
-/// ДО вопроса `sub_5C71E0`, и отказ вопроса счётчик не откатывает — «допущен
-/// ростером» и «вступил» разные факты (UNRESOLVED-5). `samlee___9/9a` (`nohero/
-/// hero(katrin)`) читают именно первый, поэтому бит обязан встать даже при «Нет».
+/// Порядок оригинала (`PoL::HeroAct` `0x5D11E0`): ростер-счётчик инкрементируется ДО вопроса
+/// `sub_5C71E0`, и отказ вопроса счётчик не откатывает — «допущен ростером» и «вступил» разные
+/// факты (UNRESOLVED-5).
 #[test]
 fn add_hero_grants_the_roster_fact_before_the_question_and_keeps_it_on_refusal() {
     let mut runtime = PolRuntime::from_sources(vec![(

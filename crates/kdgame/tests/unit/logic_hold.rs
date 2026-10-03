@@ -1,15 +1,11 @@
-//! M4 phase A: what a body holds, and the `species/*.txt` column that puts it in.
+//! Что держит тело и колонка `species/*.txt`, которая кладёт его в руки. Три слоя, каждый ломается
+//! своей мутацией:
 //!
-//! Three layers, each of which a different mutation breaks:
-//!
-//! * the `hold_type` -> column table itself (pure, no corpus);
-//! * the shipped corpus — every `weapons.txt`/`grenades.txt`/`equipment.txt` row resolves to a
-//!   class and to a prop `.SKIN` that exists AND parses;
-//! * end to end — a body holding a rifle on `freezone` actually plays `newarmy.txt`'s **Rifle**
-//!   `Stay` clip (`rf_st_stay_01`), not its `Freehands` one (`f_st_stay_01`).
-//!
-//! These live here rather than in a `#[cfg(test)] mod tests` inside `logic/hold.rs` only because
-//! the lib's unit-test target was being edited concurrently while this was written.
+//! * таблица `hold_type` → колонка (чистая, без корпуса);
+//! * корпус: каждая строка `weapons.txt`/`grenades.txt`/`equipment.txt` даёт класс и реквизит
+//!   `.SKIN`, который существует И разбирается;
+//! * сквозной: тело с винтовкой на `freezone` играет клип **Rifle** `Stay` из `newarmy.txt`
+//!   (`rf_st_stay_01`), а не `Freehands` (`f_st_stay_01`).
 
 use crate::common::game_dir;
 use std::collections::BTreeSet;
@@ -354,9 +350,8 @@ fn worn_and_loose_items_hold_nothing_and_change_no_class() {
 // 3. The shipped corpus
 
 /// Rows whose prop `.SKIN` is known-missing or known-unreadable in the shipped data. Empty, and
-/// deliberately so: the corpus gate below asserts it stays empty rather than quietly growing, so
-/// a future data drop that loses a prop is reported instead of absorbed. Any entry added here
-/// must also be written up in `docs/bugs/2026-07-31-shipped-data-rot.md`.
+/// deliberately so: the corpus gate below asserts it stays empty rather than quietly growing, so a
+/// future data drop that loses a prop is reported instead of absorbed.
 const KNOWN_PROP_SKIN_ROT: [&str; 0] = [];
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -493,12 +488,6 @@ fn every_shipped_prop_skin_parses_into_a_mesh() {
 /// `brooklin_normal`, whose `weapon (brooklin, …)` row spells `hold_type = rifle` — and the row's
 /// phase (`0.1.2.3`) is seated by an ordinary level load, so the column choice is observable in
 /// the loaded scene.
-///
-/// ⚠️ **Перезаякорено, диагноз прежней привязки стал точным.** Раньше уровень был
-/// `h_house`: там все стрелки (`specops_*` с `k16/mg32`) стоят в строках с ПУСТОЙ фазой — их
-/// сажает только скрипт (`load_population`'s own doc), и при загрузке уровня rifle-тело не
-/// садилось вовсе, так что тест не мог позеленеть ни при каком правильном классе. `lor` —
-/// ряд с непустой фазой: тело, чья колонка выбирается тем самым путём, который грузится.
 const RIFLE_LEVEL: &str = "freezone";
 const RIFLE_SPECIES: &str = "scripts/species/newarmy.txt";
 

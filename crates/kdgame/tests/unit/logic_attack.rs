@@ -129,11 +129,9 @@ fn shipped_inv() -> UnitInv {
     }
 }
 
-/// Однозарядный ствол (qty_in_auto_shot = 1) в режиме очереди СТРЕЛЯЕТ, а не отказывает:
-/// цена та же `trunc(aimed / 1.5)`, что у любого ствола (`sub_537EF0` не знает проверки
-/// `qty_in_auto_shot`), пуля одна ([`rounds_per_pull`] клампит burst к загруженному),
-/// и РНГ двигается. Прежняя редакция теста закрепляла живой баг
-/// `ShotRejected::ModeUnavailable` — отказа «режим недоступен» у оригинала нет вовсе.
+/// Однозарядный ствол (qty_in_auto_shot = 1) в режиме очереди СТРЕЛЯЕТ, а не отказывает: цена та же
+/// `trunc(aimed / 1.5)`, что у любого ствола (`sub_537EF0` не знает проверки `qty_in_auto_shot`),
+/// пуля одна ([`rounds_per_pull`] клампит burst к загруженному), и РНГ двигается.
 #[test]
 fn autoshot_pull_on_a_single_shot_weapon_fires_one_round() {
     let inv = shipped_inv();
@@ -385,10 +383,6 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
 }
 
 /// `sub_52E700`: the percentage becomes a probability by one `mulss` with `0x3C23D70A`.
-///
-/// Expected bit patterns computed OUTSIDE this crate (CPython `struct`, single precision) so the
-/// assertion cannot agree with the port by sharing its arithmetic -- and `100 -> exactly 1.0f` is
-/// the value the short circuit in `hits` depends on.
 #[test]
 fn a_percentage_becomes_a_probability_by_one_single_precision_multiply() {
     for (percent, expected_bits) in [
@@ -412,13 +406,10 @@ fn a_percentage_becomes_a_probability_by_one_single_precision_multiply() {
     );
 }
 
-/// The hit comparison at every boundary it has -- `comiss`/`jb` at `0x5BE01C`, recon note
-/// `0x5BDF90`.
-///
-/// Driven directly rather than through the accuracy formula: the formula's cone gate short-circuits
-/// to 100 whenever the scatter radius is small, so the endpoints that matter here are simply not
-/// reachable by choosing distances and weapons. Expected values are read off the recovered
-/// instruction, not produced by calling the code under test.
+/// Сравнение попадания на каждой границе: `comiss`/`jb` на `0x5BE01C`, заметка `0x5BDF90`. Тест
+/// бьёт по границам напрямую, не через формулу точности: конусный гейт замыкает её на 100 при малом
+/// разбросе, и нужные концы недостижимы подбором дистанций. Ожидания взяты из восстановленной
+/// инструкции.
 #[test]
 fn the_shot_lands_unless_the_probability_is_strictly_below_the_roll() {
     // The boundary itself, both sides. Equality LANDS -- `jb` only takes the miss on strictly less.
@@ -451,10 +442,6 @@ fn the_shot_lands_unless_the_probability_is_strictly_below_the_roll() {
 }
 
 /// A certain shot does NOT draw -- the `ucomiss`/`jnp` short circuit at `0x5BE002`.
-///
-/// This is the part that desynchronises a whole battle if it is wrong, so it is asserted on the
-/// generator's own state rather than on the returned flag: two generators start identical, one is
-/// asked to resolve a 100% shot, and their NEXT draws must still agree.
 #[test]
 fn a_certain_shot_leaves_the_generator_untouched() {
     let mut used = Lehmer::new(12345);
@@ -482,15 +469,9 @@ fn a_certain_shot_leaves_the_generator_untouched() {
 
 /// A miss spends the full MP cost and leaves the pool byte-identical.
 ///
-/// The miss is DETERMINISTIC, not seed-hunted: at 100 units with a 1-degree cone the scatter radius
-/// (1.75) is past `accuracy_max_scatter`, so the cone gate neither short-circuits nor interpolates
-/// and the raw formula runs -- and at `unit_accuracy` 0 it is deeply negative, so the clamp reports
-/// exactly 0. `hits` can then never return true, whatever the die shows.
+/// `hits` can then never return true, whatever the die shows.
 ///
-/// ⚠️ Do NOT raise the cone angle here to "make it wider". `cone_radius(d, 90.0)` is NEGATIVE in
-/// `f32` (the tangent overshoots near the pole), which drives the radius below
-/// `accuracy_min_scatter` and short-circuits the gate to 100 -- a shot that then always HITS. That
-/// is exactly how this test failed when it was first written.
+/// ⚠️ Do NOT raise the cone angle here to "make it wider".
 #[test]
 fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
     let inv = shipped_inv();
@@ -543,11 +524,6 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
 }
 
 /// M7: the three damage slots, end to end through a real shot.
-///
-/// The weapon here is typed `none` on its own base column -- 22 of the 49 shipped rows are, `k16`
-/// among them -- and it still wounds, because the base slot is typed by the CARTRIDGE. That is the
-/// exact defect a live run caught after the arithmetic tests and the emulator oracle both passed:
-/// every formula was right and the input to one of them came from the wrong column.
 #[test]
 fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
     let inv = shipped_inv();
@@ -667,9 +643,7 @@ fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
 
 /// A five-round burst against a certain-hit target deals FIVE blocks of damage, not one.
 ///
-/// The expectation is arithmetic done here, not a number read back out of the thing under test:
-/// the weapon deals 7 and the pool holds 100, so five certain hits leave `100 - 5*7 = 65`. Before
-/// this function existed, the same call debited five rounds and left `93`.
+/// Before this function existed, the same call debited five rounds and left `93`.
 #[test]
 fn a_five_round_burst_deals_five_blocks_of_damage() {
     let inv = shipped_inv();
@@ -771,10 +745,6 @@ fn a_burst_is_charged_once_however_many_rounds_it_sends() {
 
 /// The PRNG cost of a burst is EXACTLY the sum of its bullets' -- the property that keeps every
 /// later roll in the game on the original's value.
-///
-/// Asserted on the generator's own state against an independent reference driven by
-/// `resolve_shot`, one call per round: at the end the two must be at the same place, and one draw
-/// either side of it must not be.
 #[test]
 fn a_burst_spends_exactly_as_many_draws_as_it_has_bullets() {
     let inv = shipped_inv();
@@ -1081,12 +1051,10 @@ fn a_zero_round_pull_resolves_nothing_and_draws_nothing() {
     assert_eq!(rng, untouched, "no bullet, no draw");
 }
 
-/// The owner's «бывает так, что с первого раза убивает в любой броне насмерть или даже до
-/// разрыва на части»: a powerful cartridge, a bare body (the `base` armour row the original
-/// substitutes), a HEAD hit (roll ≤ 0.1) -- and one bullet takes 60 * 1.5 = 90 points off, which
-/// is past the 70-point tear-apart threshold, so the body dies AND vanishes instead of leaving a
-/// corpse. Fixed grain: accuracy 100 short-circuits (no hit draw), the zone draw is seeded to the
-/// head bucket.
+/// The owner's «бывает так, что с первого раза убивает в любой броне насмерть или даже до разрыва
+/// на части»: a powerful cartridge, a bare body (the `base` armour row the original substitutes), a
+/// HEAD hit (roll ≤ 0.1) -- and one bullet takes 60 * 1.5 = 90 points off, which is past the
+/// 70-point tear-apart threshold, so the body dies AND vanishes instead of leaving a corpse.
 #[test]
 fn a_head_shot_on_a_bare_body_with_a_heavy_cartridge_tears_it_apart() {
     let inv = shipped_inv();
