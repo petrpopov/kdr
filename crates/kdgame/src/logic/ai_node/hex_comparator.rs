@@ -1,12 +1,9 @@
 //! Выбор клетки для узлов: `HexComparator`, радиусы хода и подбор кандидатов.
 
-// M12: WHERE a leaf stands to shoot from -- the shared `*HexComparator` pipeline
-
-/// M12: the radius of the candidate square a `FixedEnemyNode` is given, in cells.
+/// Радиус квадрата кандидатов `FixedEnemyNode`, в клетках.
 ///
-/// PROVED BY DISASSEMBLER twice over, in the CONSTRUCTOR `sub_59C760` and again in the
-/// deserialiser `sub_59CAC0`, so a node built with the level and a node read out of a save get the
-/// same disc:
+/// Доказано дизассемблером дважды: в конструкторе `sub_59C760` и в десериализаторе `sub_59CAC0`
+/// (узел из уровня и из сейва получают один диск):
 ///
 /// ```asm
 /// ; sub_59C760, FixedEnemyNode::ctor
@@ -26,30 +23,18 @@
 /// 0x0059ccc3  call 0x5b47d0
 /// ```
 ///
-/// So the set a fixed body may ever stand on is fixed ONCE, around its POST, and never recomputed:
-/// every `thinkBase`/`thinkAttack` pass re-filters this same list. That is the mechanical reason a
-/// `fixed` body cannot wander -- not a rule in the comparator.
-///
-/// **And the POST is the cell the body stands on when its node is built**, which the constructor
-/// quoted above settles: `sub_5B5370` is "which cell is this entity on". `level::scene`'s
-/// `ai_reposition_route` used to call that an inference for want of a writer of `node+44`; the
-/// writer is `0x0059c8ae`.
+/// Множество клеток, на которых стоит фиксированное тело, задаётся один раз вокруг ПОСТА и не
+/// пересчитывается; `thinkBase`/`thinkAttack` лишь перефильтровывают этот список. Поэтому `fixed`
+/// не бродит, а не из-за правила в компараторе. Пост — клетка тела на момент сборки узла
+/// (`sub_5B5370`, «на какой клетке сущность»), писатель `node+44` — `0x0059c8ae`.
 pub const POST_CANDIDATE_RADIUS: i32 = 10;
 
-/// M12: `sub_5B47D0` -- the raw candidate cells, a disc around `center` of `radius`.
+/// `sub_5B47D0`: сырые клетки, диск вокруг `center` радиуса `radius` (`0x5B47D0`, 199 байт).
 ///
-/// PROVED BY DISASSEMBLER via the body read whole (`0x5B47D0`, 199 bytes). Three things in it are
-/// easy to get wrong and are reproduced literally:
-///
-/// * **the square is half-open**: `for (x = cx - r; x < cx + r; ++x)` and the same for `y`, so the
-///   scan reaches `cx + r - 1` and NEVER `cx + r`. The disc is therefore lopsided by one cell on
-///   the high side, which is the original's own asymmetry, not a rounding choice here;
-/// * the admission test is a `sqrt` **TRUNCATED TO AN INTEGER FIRST**, `(int)sqrtf(dx*dx + dy*dy)
-///   <= r` -- a DISC inside a square scan, not the Chebyshev square the loops suggest, but a disc
-///   one whole cell fatter than `sqrt(..) <= r` would draw. PROVED BY DISASSEMBLER, and this is a
-///   CORRECTION made 2026-08-09: the port used to compare
-///   the float against the float, which quietly dropped every cell whose true distance lands in
-///   `(r, r+1)`.
+/// * квадрат полуоткрытый: `for (x = cx - r; x < cx + r; ++x)`, достигает `cx + r - 1`, но не `cx + r`;
+///   диск смещён на клетку в сторону максимума — асимметрия оригинала;
+/// * допуск — `sqrt`, УСЕЧЁННЫЙ ДО ЦЕЛОГО: `(int)sqrtf(dx*dx + dy*dy) <= r`, диск на клетку толще,
+///   чем при сравнении float с float (те клетки, у которых расстояние в `(r, r+1)`, входят):
 ///
 ///   ```asm
 ///   0x005b4819  cvtdq2ps  xmm0, xmm0
@@ -58,12 +43,9 @@ pub const POST_CANDIDATE_RADIUS: i32 = 10;
 ///   0x005b4823  cmp       eax, edx      ; edx = r
 ///   0x005b4825  jg        0x5b4872      ; keep while trunc(sqrt(d2)) <= r
 ///   ```
-/// * **passability is not consulted at all.** The only other test is the map bounds. Whether a cell
-///   can be stood on or walked to is decided later, by [`keep_reachable`].
+/// * проходимость не проверяется, только границы карты: её решает позже [`keep_reachable`].
 ///
-/// The emission order is x-major ascending then y ascending, which matters because
-/// [`pick_best`] keeps the FIRST element as its initial best and ties therefore resolve by scan
-/// order.
+/// Порядок выдачи x-major по возрастанию, затем y: [`pick_best`] берёт первый элемент начальным, и ничьи решает порядок скана.
 #[must_use]
 pub fn candidate_disc(
     center: (i32, i32),
@@ -105,39 +87,26 @@ pub fn candidate_disc(
     out
 }
 
-/// Аудит §2.2: `sub_530FD0` —
-/// «половина маршрута», конкретная операция над представлением пути, а не `resize(floor(n/2))`.
+/// `sub_530FD0`: «половина маршрута» — erase головы вектора, остаётся `ceil(n/2)`.
 ///
 /// ```text
 /// sub_530FD0(&route, begin, begin + floor(n/2)):  erase ГОЛОВЫ вектора, остаётся ceil(n/2)
 /// ```
 ///
-/// # Какая половина и куда — решает порядок хранения
+/// У оригинала путь лежит в векторе target-first (порядок `PassField::path_to`, «Built target-first,
+/// reversed once at the end»), поэтому erase головы сносит дальнюю от тела половину, и остаётся ближняя
+/// `ceil(n/2)` клеток: «закрывает полдистанции за ход» по своим клеткам. Вызывающий — `Assault::thinkAttack`
+/// («подойдем поближе», interrupt `1`).
 ///
-/// Вызывающий (`Assault::thinkAttack`, «подойдем поближе», interrupt `1`) стирает первую
-/// половину ЗАПИСЕЙ ВЕКТОРА. У оригинала построитель пути кладёт в вектор путь
-/// **target-first** — это не догадка порта, а порядок, зафиксированный при переносе
-/// `PassField::path_to` (`crate::logic::path::PassField::path_to`: «Built target-first (the
-/// original's own order), reversed once at the end»). Значит голова вектора — сторона ЦЕЛИ,
-/// erase сносит дальнюю от тела половину маршрута, и остаётся ближняя `ceil(n/2)` клеток,
-/// связанная с телом: «закрывает полдистанции за ход», идя по СВОИМ клеткам, а не телепортом
-/// через первую половину.
-///
-/// У порта путь хранится в движковом порядке (первый шаг — сосед тела,
-/// `path_to` развёрнут при выдаче), поэтому та же операция — оставить первые `ceil(n/2)`
-/// шагов: `truncate(n - n/2)`. Приёмка аудита: пути длиной 1..5 — оставшиеся клетки и
-/// направление (всегда К цели, последняя клетка — середина исходного маршрута, `n = 1` не
-/// режется вовсе).
+/// У порта путь в движковом порядке (первый шаг — сосед тела), поэтому то же самое — `truncate(n - n/2)`:
+/// остаются первые `ceil(n/2)` шагов, `n = 1` не режется.
 #[must_use]
 pub fn half_route(path: &[usize]) -> Vec<usize> {
     let keep = path.len() - path.len() / 2;
     path[..keep].to_vec()
 }
 
-/// M12 (P1-17): `sub_527720` -- an ANGLE priced in move points, WITHOUT the fold
-/// [`super::movepoints::turn_cost`] applies.
-///
-/// PROVED BY DISASSEMBLER, `0x527720`-`0x52775A`, read whole (12 instructions):
+/// `sub_527720`: угол в очках хода БЕЗ свёртки [`super::movepoints::turn_cost`] (`0x527720`-`0x52775A`, 12 инструкций).
 ///
 /// ```asm
 /// 0x00527726  movss     xmm0, [ebp + 8]        ; the angle, in radians
@@ -148,23 +117,16 @@ pub fn half_route(path: &[usize]) -> Vec<usize> {
 /// 0x00527753  cvttss2si eax, xmm0
 /// ```
 ///
-/// # ⚠️ This is NOT [`super::movepoints::turn_cost`], and the difference is the whole point
+/// Не `turn_cost`: тот (`sub_527848`) берёт `fmod` по `2pi` и сворачивает всё выше `pi`, так что полный
+/// круг даёт `0`. `sub_527720` — голый `ceil(a / threshold)`; `sub_59FD00` зовёт его с `2*pi`, резервируя
+/// цену ПОЛНОГО разворота. С `turn_cost` резерв был бы нулевым.
 ///
-/// `turn_cost` is `sub_527848`, which `fmod`s by `2pi` and folds anything over `pi` back down --
-/// so asking IT for a full circle answers `0`, because turning all the way round and not turning at
-/// all end up facing the same way. `sub_527720` has neither step: it is a bare `ceil(a / threshold)`
-/// and is what `sub_59FD00` calls with a literal `2*pi` to reserve the price of a FULL SWEEP.
-/// Reusing `turn_cost` here would silently reserve nothing.
-///
-/// The `f64` round trip is dropped deliberately and it changes nothing: `f32 -> f64` is exact, and
-/// `ceil` of a value this small is an integer that survives the narrowing -- the same argument
-/// `turn_cost`'s own doc makes, where it is checked against a golden table.
+/// Круг через `f64` опущен без последствий: `f32 -> f64` точен, `ceil` малого значения переживает сужение.
 #[must_use]
 pub fn angle_mp(angle: f32, turn_threshold_radians: f32) -> i32 {
     if turn_threshold_radians <= 0.0 {
-        // The original divides by zero here and lets `cvttss2si` answer with the x86 "integer
-        // indefinite" pattern; `movepoints::turn_cost` carries the same knowing divergence and the
-        // same reason (the shipped file says `90.0`, so no live body reaches it).
+        // ОТСТУПЛЕНИЕ: оригинал делит на ноль и получает x86 «integer indefinite» (как `movepoints::turn_cost`);
+        // в данных `90.0`, живое тело сюда не доходит.
         return 0;
     }
     #[expect(
@@ -175,11 +137,8 @@ pub fn angle_mp(angle: f32, turn_threshold_radians: f32) -> i32 {
     mp
 }
 
-/// M12 (P1-17): `sub_5B56C0` -- move points turned into a RADIUS IN HEXES, by plain signed
-/// division.
-///
-/// PROVED BY DISASSEMBLER, `0x5B56C0`-`0x5B5734`, read whole. **There is no radius constant
-/// anywhere in it** -- not one immediate operand in the body:
+/// `sub_5B56C0`: очки хода в РАДИУС В ГЕКСАХ обычным знаковым делением (`0x5B56C0`-`0x5B5734`).
+/// Константы радиуса в ней нет вовсе:
 ///
 /// ```asm
 /// 0x005b56c7  cmp   edi, 1              ; mp < 1 -> return 0, before anything else
@@ -190,12 +149,9 @@ pub fn angle_mp(angle: f32, turn_threshold_radians: f32) -> i32 {
 /// 0x005b5706  idiv  ecx                 ; SIGNED division, truncating toward zero
 /// ```
 ///
-/// So this is [`super::movepoints::hex_budget`]'s own arithmetic with an explicitly supplied
-/// balance instead of the live one -- `sub_581A90` and `sub_5B56C0` divide by the identical
-/// `sub_516510`. What made the patrol candidate set look undecodable for two recon passes was not
-/// this function; it was WHICH balance its caller passes (see [`walk_candidate_radius`]).
-///
-/// Returns `0` for a zero hex price rather than faulting the way `idiv` would.
+/// Та же арифметика, что у [`super::movepoints::hex_budget`], с явным балансом вместо живого (`sub_581A90`
+/// и `sub_5B56C0` делят на один `sub_516510`). Трудность была в том, КАКОЙ баланс передаёт вызывающий
+/// ([`walk_candidate_radius`]). Нулевая цена гекса даёт `0`, а не фолт `idiv`.
 #[must_use]
 pub const fn mp_radius_hexes(mp: i32, mp_per_hex: i32) -> i32 {
     if mp < 1 || mp_per_hex == 0 {
@@ -204,22 +160,17 @@ pub const fn mp_radius_hexes(mp: i32, mp_per_hex: i32) -> i32 {
     mp / mp_per_hex
 }
 
-/// The answer of [`walk_candidate_radius`]: how wide the disc is, and whether a shot is still paid
-/// for inside it.
+/// Ответ [`walk_candidate_radius`]: ширина диска и оплачивается ли ещё выстрел внутри него.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalkRadius {
-    /// The radius handed to [`candidate_disc`]. `<= 0` means the engine builds no disc at all and
-    /// the body chooses no cell this turn -- `sub_59FD00`'s `test eax, eax / je` at `0x59FE0D`.
+    /// Радиус для [`candidate_disc`]; `<= 0` — диска нет и тело в этот ход клетку не выбирает (`sub_59FD00`: `test eax, eax / je` по `0x59FE0D`).
     pub radius: i32,
-    /// `sub_59FD00`'s `[ebp-0x1d]`: `true` while the reserve for one shot is still held back,
-    /// `false` after the ladder ran out and the reserve was handed back to walk with.
+    /// `[ebp-0x1d]` из `sub_59FD00`: `true`, пока резерв на выстрел удержан; `false`, когда лестница кончилась и резерв отдан на ходьбу.
     pub shot_reserved: bool,
 }
 
-/// M12 (P1-17): the RESERVE the combat nodes hold back before they turn move points into a walking
-/// radius -- `sub_59FD00`'s prologue and its fire-mode ladder.
-///
-/// PROVED BY DISASSEMBLER, `0x59FD00`-`0x59FDFE`, read in instructions:
+/// РЕЗЕРВ, который боевые узлы удерживают, прежде чем превратить очки хода в радиус ходьбы:
+/// пролог `sub_59FD00` и лестница режимов огня (`0x59FD00`-`0x59FDFE`).
 ///
 /// ```asm
 /// 0x0059fd3e  mov  [ebp-0x18], 2               ; the ladder's tail: modes 2 then 1...
@@ -236,38 +187,26 @@ pub struct WalkRadius {
 /// 0x0059fd8b  test eax, eax / jg 0x59fdfe      ; positive -> the ladder is skipped entirely
 /// ```
 ///
-/// **This is the whole finding of `docs/audit/recon-patrol-radius.md`**, and it is what closes the
-/// measured `specops` regression: wiring [`HexComparator::patrol_prefers`] onto an unreserved
-/// `MP / mp_per_hex` gave a patrolling body a radius big enough to leave the fight, because out of
-/// weapon range that predicate prefers the cell FARTHEST from the target. The engine never hands it
-/// that much room.
+/// Без резерва [`HexComparator::patrol_prefers`] на `MP / mp_per_hex` дал бы патрулирующему телу радиус,
+/// достаточный, чтобы выйти из боя (вне дальности оружия предикат предпочитает клетку, ДАЛЬШУЮ от цели);
+/// так был измерен регресс `specops`. Движок столько места не даёт.
 ///
-/// On the shipped data the fixed part of the reserve is **15 MP**: `turn_angle_for_1mp = 90`, which
-/// the loader multiplies by `pi/360` (NOT `pi/180`) into `pi/4`, so `2*pi / (pi/4)` is exactly
-/// `8.0` in `f32` and `ceil` leaves `8`; plus `mps_for_pose_change = 7`. **That `8` is a
-/// consequence of the DATA, not of the image** -- the built-in default at `0x703F64` is
-/// `0x3FC90FDA`, one ULP below `pi/2`, and would have given `ceil 5`. Hence the threshold is a
-/// parameter here and nothing is hardcoded.
+/// Постоянная часть резерва на данных игры — 15 MP: `turn_angle_for_1mp = 90`, загрузчик умножает на
+/// `pi/360` (не `pi/180`) в `pi/4`, `2*pi / (pi/4)` ровно `8.0` в `f32`, `ceil` даёт `8`, плюс
+/// `mps_for_pose_change = 7`. Это следствие ДАННЫХ, не образа: встроенный дефолт по `0x703F64` равен
+/// `0x3FC90FDA` (на ULP ниже `pi/2`) и дал бы `ceil 5`; поэтому порог — параметр.
 ///
-/// # The ladder
+/// Лестница: пока радиус неположителен, узел покупает более дешёвый выстрел, режимы `0` -> `2` -> `1`
+/// (`sub_537EF0` делит `mp_to_shot` на `autoshot_mps_factor` для `2` и `snapshot_mps_factor` для `1`).
+/// Каждая ступень сначала возвращает прежний резерв (`0x59FDC1 add esi, [ebp-0x24]`). Если не помогли
+/// все три, резерв выстрела снимается (`0x59FDF7`), и [`WalkRadius::shot_reserved`] это записывает, как `[ebp-0x1d]`.
 ///
-/// While the radius comes out non-positive the node buys a CHEAPER shot: modes `0` -> `2` -> `1`
-/// (`sub_537EF0` divides `mp_to_shot` by `autoshot_mps_factor` for `2` and `snapshot_mps_factor`
-/// for `1`). Each rung hands the previous reserve back before subtracting the new one
-/// (`0x59FDC1 add esi, [ebp-0x24]`). If all three rungs fail, the shot reserve is dropped outright
-/// (`0x59FDF7`) and [`WalkRadius::shot_reserved`] records it, exactly as the engine's `[ebp-0x1d]`
-/// does.
+/// Не воспроизведена одна проверка: голова цикла перепроверяет `sub_527160(bodyEntity, targetPoint)`
+/// (`0x59FDAC`) и выходит из лестницы при ненулевом ответе. `sub_527160` — предикат «расстояние против
+/// `damage_falloff`» семьи `sub_527130` (грузит `+136` патрона по `0x5271FE`), до конца не прочитан.
+/// Без него лестница всегда доходит до конца, так что резерв может быть только НИЖЕ движкового, не более чем на один выстрел.
 ///
-/// ⚠️ **UNRESOLVED, and the one gate not reproduced:** the loop head re-tests
-/// `sub_527160(bodyEntity, targetPoint)` (`0x59FDAC`) and BREAKS OUT of the ladder when it answers
-/// non-zero. `sub_527160` is a distance-vs-`damage_falloff` predicate of the same family as
-/// `sub_527130` (it loads the cartridge's `+136` at `0x5271FE`) but has not been read to its end,
-/// so it is left out rather than guessed. The consequence is bounded and stated: without it the
-/// ladder always runs to exhaustion, so this can only price the reserve LOWER than the engine
-/// does -- never higher -- and the difference is at most one shot.
-///
-/// `shot_mp` is the price of one shot on each rung, in the ladder's own order (`mode 0`, `mode 2`,
-/// `mode 1`).
+/// `shot_mp` — цена выстрела на каждой ступени в порядке лестницы (`mode 0`, `mode 2`, `mode 1`).
 #[must_use]
 pub fn walk_candidate_radius(
     mp: i32,
@@ -281,7 +220,7 @@ pub fn walk_candidate_radius(
     let mut radius = mp_radius_hexes(left, mp_per_hex);
     let mut rung = 0usize;
     while radius <= 0 && rung < 2 {
-        // `0x59FDC1 add esi, [ebp-0x24]` -- the PREVIOUS rung's reserve comes back first.
+        // `0x59FDC1 add esi, [ebp-0x24]`: резерв прежней ступени возвращается первым.
         left += reserve;
         rung += 1;
         reserve = shot_mp[rung];
@@ -289,8 +228,7 @@ pub fn walk_candidate_radius(
         radius = mp_radius_hexes(left, mp_per_hex);
     }
     if rung == 2 && radius <= 0 {
-        // `0x59FDF7 add esi, [ebp-0x24]` / `0x59FDFA mov byte ptr [ebp-0x1d], 0` -- walk with the
-        // whole budget and no shot held back at all.
+        // `0x59FDF7 add esi, [ebp-0x24]` / `0x59FDFA mov byte ptr [ebp-0x1d], 0`: идти на весь бюджет без резерва выстрела.
         left += reserve;
         return WalkRadius {
             radius: mp_radius_hexes(left, mp_per_hex),
@@ -303,30 +241,22 @@ pub fn walk_candidate_radius(
     }
 }
 
-/// M12: `sub_5B54F0` -- keep only the cells the body can actually get to.
-///
-/// PROVED BY DISASSEMBLER for the two tests, and the first one is a correction of an earlier
-/// reading in this project. The filter keeps a cell when
+/// `sub_5B54F0`: оставить только клетки, до которых тело может дойти.
 ///
 /// ```text
 /// basis[56*idx + 12] != -1  &&  (strict == 0 || basis[56*idx + 52] == 0)
 /// ```
 ///
-/// **`+12` is the PASS-FIELD DISTANCE, not a floor index.** `sub_55A080` (the wave that
-/// `sub_55C270` runs, i.e. this port's [`super::path::PassField`]) opens by writing `-1` into
-/// `+12` of every cell and then writes `0` into `+12` of the start cell
-/// (`00559D30_sub_559D30.c:56`/`:80` and `0055A080_sub_55A080.c:44`/`:68`). Every call site of this
-/// filter runs `sub_55C270(entity, 0, 0, 0)` on the line before, so the test reads "this cell is
-/// in the wave the body just flooded" -- i.e. REACHABLE THIS TURN. `docs/audit/recon-hex-comparators.md`
-/// records `+12` as "валидный этаж/пол"; that is wrong, and the cell record's real shape is
-/// `+0/+4/+8` world point, `+12` wave distance, `+16` property index plus one, `+20..+40` the six
-/// edge costs, `+48` the occupant (`sub_55AC80`), `+44`/`+52` unread.
+/// `+12` — РАССТОЯНИЕ ПОЛЯ ПРОХОДИМОСТИ, не индекс этажа: волна `sub_55A080` (её гоняет `sub_55C270`, у
+/// порта [`super::path::PassField`]) пишет `-1` в `+12` всех клеток и `0` в стартовую
+/// (`00559D30_sub_559D30.c:56`/`:80`, `0055A080_sub_55A080.c:44`/`:68`); каждый вызов фильтра идёт сразу
+/// после `sub_55C270(entity, 0, 0, 0)`, так что тест значит «клетка достижима в этот ход». Форма записи
+/// клетки: `+0/+4/+8` мировая точка, `+12` расстояние волны, `+16` индекс свойства плюс один, `+20..+40`
+/// шесть цен рёбер, `+48` занимающий (`sub_55AC80`), `+44`/`+52` не читаются.
 ///
-/// **`strict` is NOT reproduced and is deliberately a no-op.** Every observed call site passes `1`,
-/// so the extra `+52 == 0` test IS active in the original -- but nothing in the corpus writes
-/// `+52`, so what it means is unknown and guessing it would invent a rule. Said out loud rather
-/// than silently dropped; the parameter is kept so the call sites still record which of them the
-/// engine runs strictly.
+/// `strict` не воспроизведён и намеренно пуст: все вызовы передают `1`, значит проверка `+52 == 0` в
+/// оригинале активна, но `+52` в корпусе никто не пишет, и её смысл неизвестен. Параметр оставлен, чтобы
+/// вызовы фиксировали, какие из них движок гоняет строго.
 #[must_use]
 pub fn keep_reachable<F>(
     candidates: &[(usize, usize)],
@@ -344,13 +274,11 @@ where
         .collect()
 }
 
-/// M12: `sub_5B48A0` -- the reducer, a hand-written `min_element`.
+/// `sub_5B48A0`: редуктор, рукописный `min_element`.
 ///
-/// PROVED BY DISASSEMBLER (`0x5B48D0`-`0x5B492D`, the call site inside the loop): the predicate is
-/// called `comp(this, &candidate[i], &best)` and **`true` means the candidate REPLACES the best**.
-/// The initial best is `candidate[0]`, so an empty list has no winner at all (the engine writes
-/// `(0, 0)`, which this reports as `None` rather than as the cell `(0, 0)` -- that cell is a real
-/// one on every map and returning it would silently send bodies to the map corner).
+/// Предикат зовётся как `comp(this, &candidate[i], &best)` (`0x5B48D0`-`0x5B492D`), и `true` значит «кандидат
+/// ЗАМЕНЯЕТ лучшего»; начальный лучший — `candidate[0]`. У пустого списка победителя нет: движок пишет
+/// `(0, 0)`, здесь `None`, иначе тела уходили бы в угол карты.
 #[must_use]
 pub fn pick_best<T, F>(candidates: &[T], mut better: F) -> Option<T>
 where
@@ -366,9 +294,7 @@ where
     Some(best)
 }
 
-/// M12: `sub_530F60` -- the distance every `*HexComparator` measures with.
-///
-/// PROVED BY DISASSEMBLER (`0x530F60`, 52 bytes, read whole):
+/// `sub_530F60`: расстояние, которым меряют все `*HexComparator` (`0x530F60`, 52 байта).
 ///
 /// ```asm
 /// 0x00530f69  movss xmm0, [ecx + 4]     ; b.y
@@ -379,152 +305,102 @@ where
 /// 0x00530f87  sqrtps xmm0, xmm0
 /// ```
 ///
-/// **It is PLANAR.** Both operands are three-float points (a cell record's `+0/+4/+8`, a body's
-/// world position), and the third component is never touched. A comparator therefore treats a body
-/// on the gallery above as being exactly as far away as one on the floor below it.
+/// ПЛОСКОЕ: третья компонента (`+8`) не трогается, тело на галерее над клеткой для компаратора на том же расстоянии, что и на полу под ней.
 #[must_use]
 pub fn plane_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     (dx * dx + dy * dy).sqrt()
 }
 
-/// M12: the distance `AssaultHexComparator` (`sub_5B31E0`) prefers to stop at.
+/// Расстояние, на котором останавливается `AssaultHexComparator` (`sub_5B31E0`).
 ///
-/// PROVED BY DATA: the tail loads it from `0x68B200`, and the four bytes there are
-/// `00 00 a0 40` = `5.0f`. A cell at or inside it always beats a cell outside it, and INSIDE it the
-/// FARTHER cell wins -- so the value is a stand-off ring the body walks up to, not a target it
-/// closes on. See [`HexComparator::assault_standoff`].
-///
-/// ⚠️ Not the same `5.0` as `AssaultNode`'s shot-at radius, which is a different dword
-/// (`0x697C18`) that happens to hold the same bytes.
+/// Хвост грузит его из `0x68B200`, там `00 00 a0 40` = `5.0f`. Клетка в радиусе всегда лучше клетки
+/// снаружи, а внутри побеждает ДАЛЬНЯЯ, так что это кольцо, к которому подходят ([`HexComparator::assault_standoff`]).
+/// Не то же `5.0`, что радиус обстрела `AssaultNode`: тот другой dword (`0x697C18`) с теми же байтами.
 pub const ASSAULT_STANDOFF: f32 = 5.0;
 
-/// M12 (P1-17): `ai[+416]` -- the fraction of a shot's full damage `AssaultHexComparator` insists
-/// on still having left at the cell it picks.
+/// `ai[+416]`: доля полного урона выстрела, которую `AssaultHexComparator` требует сохранить в выбранной клетке.
 ///
-/// **`ai[+416]` is `people.txt`'s `ai_min_damage`, divided by 100 -- read, not inferred.**
-/// `sub_5193A0` (the `people.txt` row reader) writes the built-in default with
-/// `0x005195CF mov dword ptr [ebx + 0x1a0], 0x42480000` (`= 50.0f`, an integer immediate, so not
-/// one of the float constants Hex-Rays lies about), overwrites it from the file only when the
-/// column exists (`0051B8D0_sub_51B8D0.c:821` resolves the literal `"ai_min_damage"` into
-/// `dword_703144`, and the parse is guarded by `if (dword_703144 != 0)`), and finally scales the
-/// field at `0x0051A5C7 mulss xmm0, [0x6822EC]`, whose four bytes are `0a d7 23 3c` = `f32(0.01)`.
+/// Это `ai_min_damage` из `people.txt`, делённое на 100. `sub_5193A0` пишет встроенный дефолт
+/// `0x005195CF mov dword ptr [ebx + 0x1a0], 0x42480000` (`50.0f`), перезаписывает из файла только при наличии
+/// колонки (`0051B8D0_sub_51B8D0.c:821`, `dword_703144`, парс под `if (dword_703144 != 0)`), и масштабирует
+/// `0x0051A5C7 mulss xmm0, [0x6822EC]` (`0a d7 23 3c` = `f32(0.01)`).
 ///
-/// ⚠️ **Доказано данными: the shipped `people.txt` has NO `ai_*` column at all** (24 columns, none
-/// of them `ai_min_damage`), so `dword_703144` stays zero, the parse is skipped and **every body in
-/// the shipped game runs on this default**. `50.0 * f32(0.01)` is exactly `0.5f`. That is why this
-/// is a constant here rather than a column of [`super::people`]: adding the column would model a
-/// value no shipped row can supply.
+/// В поставляемом `people.txt` колонок `ai_*` нет (24 колонки), `dword_703144` остаётся нулём, и каждое
+/// тело игры живёт на дефолте; `50.0 * f32(0.01)` ровно `0.5f`. Поэтому это константа, а не колонка [`super::people`].
 ///
-/// Its sibling `ai[+420]` (default `70`, `0x005195D9 mov dword ptr [ebx + 0x1a4], 0x46`, column
-/// `ai_min_accuracy`) belongs to key K3, which is deliberately not reproduced -- see
-/// [`HexComparator::assault_prefers`].
+/// Соседний `ai[+420]` (дефолт `70`, `0x005195D9 mov dword ptr [ebx + 0x1a4], 0x46`, колонка `ai_min_accuracy`)
+/// относится к ключу K3, который не воспроизведён ([`HexComparator::assault_prefers`]).
 pub const AI_MIN_DAMAGE_DEFAULT: f32 = 0.5;
 
-/// хвост: `ai[+420]` — минимальная точность (в ПРОЦЕНТАХ), ниже
-/// которой `sub_5B6130` объявляет позицию негодной (ключ K3). Тот же метод доказательства,
-/// что у [`AI_MIN_DAMAGE_DEFAULT`]: встроенный дефолт пишется целочисленным
-/// `0x005195D9 mov dword ptr [ebx + 0x1a4], 0x46` (= 70), колонка `ai_min_accuracy`
-/// парсером `sub_51B8D0` при наличии; **на поставленном `people.txt` колонок `ai_*` нет**,
-/// поэтому каждое тело игры живёт на этом дефолте. Сравнение в `5B6130` — целочисленное:
-/// `sub_527930(...) < ai[+420] → false` (шанс попадания в целых процентах против 70).
+/// `ai[+420]`: минимальная точность в процентах, ниже которой `sub_5B6130` объявляет позицию негодной (ключ K3).
+/// Дефолт пишется `0x005195D9 mov dword ptr [ebx + 0x1a4], 0x46` (= 70), колонка `ai_min_accuracy` (`sub_51B8D0`);
+/// на поставляемом `people.txt` колонок `ai_*` нет. Сравнение в `5B6130` целочисленное: `sub_527930(...) < ai[+420] → false`.
 pub const AI_MIN_ACCURACY_DEFAULT: i32 = 70;
 
-/// M12: which of the four `operator()` bodies to use. They share EVERYTHING else -- one constructor
-/// (`sub_5B3110`), one candidate generator, one filter, one reducer -- so the class is the
-/// predicate and nothing more.
-///
-/// This is the finding of `docs/audit/recon-hex-comparators.md` in one type: an AI class's WALKING
-/// habit is not a state machine of its own, it is this one enum.
+/// Какое из четырёх тел `operator()` использовать. Всё остальное общее (конструктор `sub_5B3110`,
+/// генератор кандидатов, фильтр, редуктор), так что класс ИИ по манере ходьбы — это только этот enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HexComparatorKind {
-    /// `FixedHexComparator` (`sub_5B3880`, vtable installed by `sub_5B30F0`) -- **nearer to my own
-    /// point wins**. See [`HexComparator::fixed_prefers`].
+    /// `FixedHexComparator` (`sub_5B3880`, vtable ставит `sub_5B30F0`): ближайшая к своей точке побеждает ([`HexComparator::fixed_prefers`]).
     Fixed,
-    /// `PatrolHexComparator` (`sub_5B3C10`, vtable installed by `sub_5B31A0`) -- **farther wins, in
-    /// both branches**. See [`HexComparator::patrol_prefers`].
+    /// `PatrolHexComparator` (`sub_5B3C10`, vtable ставит `sub_5B31A0`): дальняя побеждает в обеих ветках ([`HexComparator::patrol_prefers`]).
     ///
-    /// Its candidate set is `sub_59FD00`'s: a [`candidate_disc`] around the body's CURRENT cell,
-    /// with the radius of [`walk_candidate_radius`]. **The "angular arithmetic nobody has decoded"
-    /// this doc used to warn about was a misreading** -- there is no angle in the set at all, only
-    /// the `2*pi` handed to `sub_527720` to price a full sweep out of the walking budget
+    /// Кандидаты — как у `sub_59FD00`: [`candidate_disc`] вокруг ТЕКУЩЕЙ клетки тела с радиусом [`walk_candidate_radius`].
+    /// Угловой арифметики в наборе нет, только `2*pi` для `sub_527720`, оценивающий полный разворот в бюджете ходьбы
     Patrol,
-    /// `AssaultHexComparator` (`sub_5B31E0`, vtable installed by `sub_5B30D0`) -- the two decided
-    /// keys and then the stand-off at `5.0`. See [`HexComparator::assault_prefers`].
+    /// `AssaultHexComparator` (`sub_5B31E0`, vtable ставит `sub_5B30D0`): два решённых ключа, затем кольцо `5.0` ([`HexComparator::assault_prefers`]).
     Assault,
-    /// `WalkingTechHexComparator` (`sub_5B4130`, vtable installed by `sub_5B31C0`) -- like
-    /// [`Self::Fixed`], plus one branch it has not got. See
-    /// [`HexComparator::walking_tech_prefers`].
+    /// `WalkingTechHexComparator` (`sub_5B4130`, vtable ставит `sub_5B31C0`): как [`Self::Fixed`] плюс одна ветка ([`HexComparator::walking_tech_prefers`]).
     ///
-    /// Its candidate set is the same [`walk_candidate_radius`] disc as [`Self::Patrol`]'s: six of
-    /// the ten callers of `sub_5B56C0` (`sub_5A9000`…`sub_5AC340`) install `sub_5B31C0`, and
-    /// `sub_5A5730` repeats `sub_59FD00`'s prologue byte for byte.
+    /// Кандидаты — тот же диск [`walk_candidate_radius`], что у [`Self::Patrol`]: шесть из десяти вызывающих
+    /// `sub_5B56C0` (`sub_5A9000`…`sub_5AC340`) ставят `sub_5B31C0`, а `sub_5A5730` повторяет пролог `sub_59FD00` побайтно.
     WalkingTech,
 }
 
-/// M12 (P1-17): what `AssaultHexComparator` finds in the body's hands, which is what decides WHICH
-/// of its keys can speak at all.
+/// Что `AssaultHexComparator` находит в руках тела: решает, какие из его ключей вообще говорят.
 ///
-/// PROVED BY DISASSEMBLER (`sub_5B31E0`, `0x5B3305`-`0x5B34D5`): the class asks
-/// `sub_516A10(container, 5)` for the hand slot and then `sub_4FB390` for its type. Type `1` is a
-/// firearm and reaches key K2; type `4` is a grenade and reaches key K1; **anything else, an empty
-/// hand, or a firearm with no cartridge, leaves every flag at the prologue's zero and falls
-/// straight through to the `5.0` tail** (`0x5B3319 je 0x5B3645`). So [`Self::None`] is the
-/// engine's own answer for those bodies, not a gap here.
+/// `sub_5B31E0`, `0x5B3305`-`0x5B34D5`: `sub_516A10(container, 5)` даёт слот руки, `sub_4FB390` его тип. Тип `1`
+/// огнестрел (ключ K2), `4` граната (K1); любое другое, пустая рука или огнестрел без патрона оставляют флаги
+/// нулями пролога и уходят прямо в хвост `5.0` (`0x5B3319 je 0x5B3645`). [`Self::None`] — ответ самого движка.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AssaultArmament {
-    /// Empty hands, an item that is neither firearm nor grenade, or a firearm with nothing loaded.
+    /// Пустые руки, предмет не огнестрел и не граната, или огнестрел без патрона.
     None,
-    /// Type `1` with a cartridge in it -- key K2 decides, key K1 always ties (`0x5B3397`/`0x5B339B`
-    /// write `1` into BOTH K1 slots).
+    /// Тип `1` с патроном: решает K2, K1 всегда ничья (`0x5B3397`/`0x5B339B` пишут `1` в ОБА слота K1).
     Firearm {
-        /// `R` -- `item[+100] + cartridge[+100]`, the two `basic_damage` columns summed as ints.
+        /// `R` = `item[+100] + cartridge[+100]`, две колонки `basic_damage` как int.
         ///
-        /// **`+100` IS `basic_damage`, and that is now read rather than inferred.** The recon
-        /// report filed it as `[ВЫВ]` (counted back from the proven `+116` = `range`); it is
-        /// `[ДИЗ]` as of this pass, on both tables and by the same method `range` was pinned with:
-        /// `sub_542F90` resolves the literal `"basic_damage"` into the index pair
-        /// `dword_7042AC`/`dword_7042B0` (`00542F90_sub_542F90.c:325`/`:330`), and `sub_5401D0`
-        /// consumes exactly that pair at `0x005406A3` into `0x005406DA lea eax, [ebx + 0x64]` --
-        /// `0x64` = `100`. The ammunition side matches: `sub_540CE0` resolves `"basic_damage"` into
-        /// `dword_7041BC` and `sub_53DE10` stores it at `0x0053E081 lea eax, [esi + 0x64]`.
-        /// `sub_537830` (the accessor the comparator calls) is one instruction,
-        /// `0x00537830 lea eax, [ecx + 0x64]`.
+        /// `+100` — `basic_damage` [ДИЗ] (по тому же способу, что `range`): `sub_542F90` резолвит литерал
+        /// `"basic_damage"` в пару индексов `dword_7042AC`/`dword_7042B0` (`00542F90_sub_542F90.c:325`/`:330`), `sub_5401D0`
+        /// кладёт её по `0x005406A3` в `0x005406DA lea eax, [ebx + 0x64]` (`0x64` = `100`). Патроны: `sub_540CE0`
+        /// резолвит `"basic_damage"` в `dword_7041BC`, `sub_53DE10` пишет в `0x0053E081 lea eax, [esi + 0x64]`.
+        /// Аксессор компаратора `sub_537830` — одна инструкция `0x00537830 lea eax, [ecx + 0x64]`.
         damage: i32,
-        /// `W` -- the CARTRIDGE's `damage_falloff`, its `+136` as an `f32`.
+        /// `W`: `damage_falloff` ПАТРОНА, его `+136` как `f32`.
         ///
-        /// **The column name is read, not guessed:** `sub_540CE0` resolves the literal
-        /// `"damage_falloff"` into `dword_704254`/`dword_704258`
-        /// (`00540CE0_sub_540CE0.c:596`), and `sub_53DE10` consumes that pair at `0x0053E42A` into
-        /// `0x0053E466 lea eax, [esi + 0x88]` (`0x88` = `136`) through the FLOAT extractor
-        /// `[0x681844]` (`operator>>(float&)`), not the integer one at `[0x68195C]`. This closes
-        /// `docs/audit/recon-assault-comparator-mid.md`'s open item "W -- колонка не названа".
+        /// `sub_540CE0` резолвит литерал `"damage_falloff"` в `dword_704254`/`dword_704258` (`00540CE0_sub_540CE0.c:596`),
+        /// `sub_53DE10` кладёт по `0x0053E42A` в `0x0053E466 lea eax, [esi + 0x88]` (`0x88` = `136`) через FLOAT-экстрактор
+        /// `[0x681844]`, не целочисленный `[0x68195C]`.
         ///
-        /// ⚠️ **Доказано данными: on the shipped `ammunition.txt` this is `0` for 58 of the 61
-        /// rows.** Only `standart_shot` (`14`), `heavy_shot` (`21`) and `fiery_shot` (`21`) -- the
-        /// shotgun shells -- carry a non-zero falloff, and `W == 0.0` forces both K2 flags to `1`
-        /// (`0x5B3366 jnp 0x5B34BC`), i.e. a tie. So on the shipped data key K2 changes the chosen
-        /// cell for shotgunners and for nobody else. That is the engine's balance, not a shortfall
-        /// here, and it is the thing to look at first if this looks like it "does nothing".
+        /// В поставляемом `ammunition.txt` это `0` у 58 из 61 строки; ненулевой falloff только у дробовых
+        /// (`standart_shot` 14, `heavy_shot` 21, `fiery_shot` 21), а `W == 0.0` делает оба флага K2 единицей (`0x5B3366 jnp 0x5B34BC`),
+        /// то есть ничью. K2 меняет выбор клетки только у дробовиков: баланс движка, не недоделка.
         falloff: f32,
     },
-    /// Type `4` -- key K1 decides, key K2 never gets a value of its own.
+    /// Тип `4`: решает K1, у K2 своего значения нет.
     Grenade {
-        /// `sub_527CC0` -- `(float)(strength_base + strength_bonus) / grenade_distance_factor`,
-        /// read whole at `0x527CC0`-`0x527CF4`. The shipped `unit_inv.txt` writes the divisor as
-        /// `grenade_distance_factor 3.3` and comments it "максимальная дистанция броска гранаты =
-        /// strength / GDF" in the file itself.
+        /// `sub_527CC0`: `(float)(strength_base + strength_bonus) / grenade_distance_factor` (`0x527CC0`-`0x527CF4`);
+        /// в `unit_inv.txt` делитель `grenade_distance_factor 3.3`, комментарий в файле «strength / GDF».
         throw_distance: f32,
     },
 }
 
-/// M12: one built `HexComparator` -- the state `sub_5B3110` snapshots and the predicate reads.
+/// Один собранный `HexComparator`: состояние `sub_5B3110`, которое читает предикат.
 ///
-/// PROVED BY DISASSEMBLER for the fields (`sub_5B3110`, read whole): `+4` the owner's entity id,
-/// `+8` the second entity's, `+12..+20` the owner's WORLD POINT and `+24..+32` the second
-/// entity's, both taken through `sub_546990` **once, in the constructor**. The object lives for one
-/// `think()` and is rebuilt next time, so neither point moves while the reducer runs -- a candidate
-/// is never compared against a target that has since walked.
+/// `sub_5B3110`: `+4` id владельца, `+8` id второй сущности, `+12..+20` мировая точка владельца,
+/// `+24..+32` второй сущности, обе через `sub_546990` один раз в конструкторе. Объект живёт один `think()`,
+/// точки не двигаются, пока работает редуктор.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HexComparator {
     pub(super) owner: [f32; 2],
@@ -536,11 +412,8 @@ pub struct HexComparator {
 }
 
 impl HexComparator {
-    /// `sub_5B3110` plus the range block every `operator()` recomputes at its top.
-    ///
-    /// The assault keys are left disarmed ([`AssaultArmament::None`]), which is the engine's own
-    /// behaviour for a body with nothing usable in its hands. A caller that knows the body's
-    /// armament adds it with [`Self::with_armament`].
+    /// `sub_5B3110` плюс блок дальности, который каждый `operator()` пересчитывает в начале.
+    /// Ключи атаки отключены ([`AssaultArmament::None`]) — так движок ведёт тело без пригодного в руках; вооружение добавляет [`Self::with_armament`].
     #[must_use]
     pub fn new(owner: [f32; 2], target: [f32; 2], range: i32) -> Self {
         Self {
@@ -557,12 +430,8 @@ impl HexComparator {
         }
     }
 
-    /// Arm [`Self::assault_prefers`]'s two decided keys -- what `sub_5B31E0` reads out of the hand
-    /// slot and out of `unit_inv.txt` on every single comparison.
-    ///
-    /// Separate from [`Self::new`] because the three other classes never look at any of it:
-    /// `sub_5B3110` is one constructor shared by all four `operator()` bodies, and only the assault
-    /// one reaches for the weapon.
+    /// Включить два решённых ключа [`Self::assault_prefers`]: то, что `sub_5B31E0` читает из слота руки и `unit_inv.txt` на каждом сравнении.
+    /// Отдельно от [`Self::new`]: остальные три класса этого не читают, `sub_5B3110` один на все четыре `operator()`.
     #[must_use]
     pub const fn with_armament(
         mut self,
@@ -574,11 +443,8 @@ impl HexComparator {
         self
     }
 
-    /// The `if (v4 > 1) --v4;` every one of the four bodies ends its range block with.
-    ///
-    /// A range of `0` or `1` is left alone; anything else loses exactly one. Split out because it
-    /// is the one line of the range block that is shared by all four classes and is trivially
-    /// mutable-testable (`>=` instead of `>` would change `1` into `0` and disarm every pistol).
+    /// `if (v4 > 1) --v4;` в конце блока дальности всех четырёх тел: `0` и `1` не трогаются, остальное теряет единицу
+    /// (с `>=` вместо `>` пистолет с дальностью `1` стал бы `0`).
     #[must_use]
     pub const fn effective_range(range: i32) -> i32 {
         if range > 1 {
@@ -588,9 +454,7 @@ impl HexComparator {
         }
     }
 
-    /// The range a PERSON's comparator computes, before [`Self::effective_range`].
-    ///
-    /// PROVED BY DISASSEMBLER (`sub_5B3880` head, `0x5B38DD`-`0x5B3912`):
+    /// Дальность компаратора ПЕРСОНЫ до [`Self::effective_range`] (`sub_5B3880`, `0x5B38DD`-`0x5B3912`).
     ///
     /// ```asm
     /// 0x005b38dd  cmp  eax, 1              ; item type == 1 (firearm)
@@ -603,20 +467,13 @@ impl HexComparator {
     /// 0x005b3912  add  edi, eax
     /// ```
     ///
-    /// Two facts worth keeping:
+    /// * `sub_537FB0` отдаёт `*(this + 29)`, dword строки `+116` — колонку `range`: `sub_5401D0` кладёт её через пару
+    ///   `dword_7042CC`/`dword_7042D0` в `[ebx + 0x74]` (`0x005407a7`), пару `sub_542F90` берёт из литерала `"range"`
+    ///   (`00542F90_sub_542F90.c:427`/`:436`). Итого `range` из `weapons.txt` плюс `range` из `ammunition.txt`;
+    /// * у незаряженного оружия дальность ноль (`je` пропускает сумму), и тело с пустым оружием считает все клетки вне дальности: так в движке.
     ///
-    /// * `sub_537FB0` returns `*(this + 29)`, i.e. the row's dword at `+116`, and `+116` is the
-    ///   **`range`** column: `sub_5401D0` stores that column through the index pair
-    ///   `dword_7042CC`/`dword_7042D0` into `[ebx + 0x74]` (`0x005407a7`), and `sub_542F90` resolves
-    ///   that pair from the literal string `"range"` (`00542F90_sub_542F90.c:427`/`:436`). So this
-    ///   is `weapons.txt`'s `range` plus `ammunition.txt`'s `range`, not an unknown field.
-    /// * **An unloaded gun has range zero, and that is the engine's answer, not a gap here.** The
-    ///   `je` above skips the whole sum. A body holding an empty weapon therefore rates every
-    ///   candidate cell as out of range, which is reproduced rather than smoothed over.
-    ///
-    /// ⚠️ The type-`4` branch (a grenade: `v4 = (int)sub_527CC0(item)`, a different formula
-    /// entirely) is NOT reproduced -- this port has no throw-range accessor -- so a body whose only
-    /// armament is grenades comes through here as range zero.
+    /// Ветка типа `4` (граната, `v4 = (int)sub_527CC0(item)`) не воспроизведена: у порта нет аксессора дальности броска,
+    /// тело с одними гранатами проходит здесь с дальностью ноль.
     #[must_use]
     pub const fn person_range(weapon_range: i32, cartridge_range: Option<i32>) -> i32 {
         match cartridge_range {
@@ -625,8 +482,7 @@ impl HexComparator {
         }
     }
 
-    /// `true` when `candidate` should replace `best` -- the one call the reducer
-    /// ([`pick_best`], `sub_5B48A0`) makes, dispatched to the class's own `operator()`.
+    /// `true`, когда `candidate` заменяет `best`: единственный вызов редуктора ([`pick_best`], `sub_5B48A0`), разведённый по `operator()` класса.
     #[must_use]
     pub fn prefers(&self, kind: HexComparatorKind, candidate: [f32; 2], best: [f32; 2]) -> bool {
         match kind {
@@ -637,7 +493,7 @@ impl HexComparator {
         }
     }
 
-    /// `FixedHexComparator::operator()` -- `sub_5B3880`, 784 bytes, read whole.
+    /// `FixedHexComparator::operator()`: `sub_5B3880`, 784 байта.
     ///
     /// ```text
     /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
@@ -646,14 +502,9 @@ impl HexComparator {
     /// return dist(best, OWNER) > dist(candidate, OWNER)
     /// ```
     ///
-    /// The tie-break's direction is PROVED BY DISASSEMBLER at `0x5B3B80`
-    /// (`comiss xmm0, [ebp+8]; seta al`, with `xmm0` the best's distance to the owner point and the
-    /// stack slot the candidate's): `best > candidate` wins, so **the candidate that is NEARER to
-    /// where the body was standing when the comparator was built wins**. That is the whole of
-    /// "стационар не сходит с места" -- there is no separate rule for it anywhere else.
-    ///
-    /// Note both gates use `>=` against the range on one side and `>` on the other, so a candidate
-    /// at EXACTLY `range` counts as able to shoot. Reproduced as written.
+    /// Направление развязки `0x5B3B80` (`comiss xmm0, [ebp+8]; seta al`, `xmm0` — расстояние лучшего до точки
+    /// владельца): `best > candidate` побеждает, то есть побеждает кандидат БЛИЖЕ к месту, где тело стояло при
+    /// сборке компаратора («стационар не сходит с места»). Оба гейта берут `>=` с одной стороны и `>` с другой, так что кандидат ровно на `range` стреляет.
     #[must_use]
     pub fn fixed_prefers(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
         let dc = plane_distance(candidate, self.target);
@@ -667,7 +518,7 @@ impl HexComparator {
         plane_distance(best, self.owner) > plane_distance(candidate, self.owner)
     }
 
-    /// `PatrolHexComparator::operator()` -- `sub_5B3C10`, 1145 bytes, read whole.
+    /// `PatrolHexComparator::operator()`: `sub_5B3C10`, 1145 байт.
     ///
     /// ```text
     /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
@@ -678,13 +529,9 @@ impl HexComparator {
     /// return dc >= db                                  // both out of range: measured to the TARGET
     /// ```
     ///
-    /// # The one thing that is easy to get exactly backwards
-    ///
-    /// **Both tails compare the candidate against the best, where [`Self::fixed_prefers`] compares
-    /// the best against the candidate.** Transcribing either from Hex-Rays without looking at the
-    /// operand order inverts one of them, and an inverted predicate still passes a formula test
-    /// written from the same misreading. PROVED BY DISASSEMBLER, and the two stack slots are the
-    /// scratch the body overwrote its own arguments with:
+    /// Ловушка: обе развязки сравнивают кандидата с лучшим, тогда как [`Self::fixed_prefers`] сравнивает лучшего
+    /// с кандидатом; перенос из Hex-Rays без взгляда на порядок операндов переворачивает одну из них, и тест по
+    /// той же ошибочной формуле проходит. Два слота стека — scratch, которым тело затёрло свои аргументы:
     ///
     /// ```asm
     /// ; both out of range -- the reference point is [esi+0x18] = this+24 = the TARGET
@@ -699,13 +546,9 @@ impl HexComparator {
     /// 0x005b407f  setae al
     /// ```
     ///
-    /// against `FixedHexComparator`'s `0x5B3B80 comiss xmm0, [ebp+8]` / `seta`, where `xmm0` holds
-    /// the BEST's distance. So a patrolling body prefers the cell FARTHER from where it was
-    /// standing, and a fixed one the cell NEARER -- the same pipeline, opposite habits, which is
-    /// the whole finding of `docs/audit/recon-hex-comparators.md`.
-    ///
-    /// ⚠️ `>=` and not `>`: with every candidate equidistant the LAST one scanned wins, where
-    /// `fixed`'s strict `>` keeps the FIRST. Reproduced as written.
+    /// У `FixedHexComparator` (`0x5B3B80 comiss xmm0, [ebp+8]` / `seta`, `xmm0` — расстояние ЛУЧШЕГО) наоборот: патрульное
+    /// тело предпочитает клетку ДАЛЬШЕ от места, где стояло, фиксированное БЛИЖЕ. `>=` вместо `>`: при равноудалённых
+    /// кандидатах побеждает ПОСЛЕДНИЙ в скане, у `fixed` с `>` ПЕРВЫЙ.
     #[must_use]
     pub fn patrol_prefers(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
         let dc = plane_distance(candidate, self.target);
@@ -722,7 +565,7 @@ impl HexComparator {
         dc >= db
     }
 
-    /// `WalkingTechHexComparator::operator()` -- `sub_5B4130`, 476 bytes, read whole.
+    /// `WalkingTechHexComparator::operator()`: `sub_5B4130`, 476 байт.
     ///
     /// ```text
     /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
@@ -732,9 +575,8 @@ impl HexComparator {
     /// return dist(best, OWNER) > dist(candidate, OWNER)       // both in range: stay put
     /// ```
     ///
-    /// The third branch is what `FixedHexComparator` has NOT got, and it is the whole difference
-    /// between the two habits: with nowhere to shoot from, a walking vehicle pulls toward the
-    /// target while a fixed guard huddles against its post. PROVED BY DISASSEMBLER:
+    /// Третьей ветки у `FixedHexComparator` нет, и в ней вся разница: вне досягаемости шагающая техника тянется
+    /// к цели, а неподвижный страж жмётся к посту.
     ///
     /// ```asm
     /// 0x005b4233  comiss xmm1, xmm0        ; xmm1 = dc, xmm0 = range
@@ -750,12 +592,10 @@ impl HexComparator {
     /// 0x005b42f1  seta al                  ; -> best > candidate, NEARER wins (as `fixed`)
     /// ```
     ///
-    /// ⚠️ **`range` here is NOT a weapon's.** This class never touches `sub_516A10(body, 5)` or the
-    /// weapon tables at all: its `v4` is slot 7 of the entity (`sub_5B23E0` -> `sub_516690`, the
-    /// `tech.txt` row this port already reads through
-    /// [`crate::logic::people::TechInfo::as_weapon`]), and nothing in the corpus names that column.
-    /// The caller supplies it -- `level::scene::GameScene::ai_weapon_range` -- and calling it a
-    /// weapon range is the reading, not a proven name.
+    /// `range` здесь не оружейная: класс не трогает `sub_516A10(body, 5)` и таблицы оружия, его `v4` — слот 7
+    /// сущности (`sub_5B23E0` -> `sub_516690`, строка `tech.txt`, которую порт читает через
+    /// [`crate::logic::people::TechInfo::as_weapon`]); имя колонки в корпусе не найдено. Её подаёт
+    /// вызывающий (`level::scene::GameScene::ai_weapon_range`), «оружейная дальность» — это чтение, не доказанное имя.
     #[must_use]
     pub fn walking_tech_prefers(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
         let dc = plane_distance(candidate, self.target);
@@ -772,8 +612,7 @@ impl HexComparator {
         plane_distance(best, self.owner) > plane_distance(candidate, self.owner)
     }
 
-    /// The TAIL of `AssaultHexComparator::operator()` -- `sub_5B31E0`, the block at
-    /// `0x5B3645`-`0x5B3695`, read in instructions.
+    /// ХВОСТ `AssaultHexComparator::operator()` (`sub_5B31E0`), блок `0x5B3645`-`0x5B3695`.
     ///
     /// ```text
     /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
@@ -782,10 +621,8 @@ impl HexComparator {
     /// return db > 5.0                                // one of each: the one inside 5.0 wins
     /// ```
     ///
-    /// so the ideal cell is **as close to `5.0` as possible FROM BELOW** -- a stand-off, not a
-    /// hug. PROVED BY DISASSEMBLER, including which operand is which (Hex-Rays fuses this body's
-    /// two 32-bit arguments into one fake `__int64`, so the argument order cannot be read off the
-    /// pseudocode at all):
+    /// Идеальная клетка как можно ближе к `5.0` СНИЗУ: дистанция стояния, не прижимание. Hex-Rays склеивает
+    /// два 32-битных аргумента тела в один фальшивый `__int64`, и порядок операндов по псевдокоду не прочесть:
     ///
     /// ```asm
     /// 0x005b3645  movss  xmm0, [0x68b200]  ; 00 00 a0 40 = 5.0f
@@ -796,11 +633,8 @@ impl HexComparator {
     /// 0x005b3689  comiss xmm1, xmm0 / seta   ; one of each -> db > 5.0
     /// ```
     ///
-    /// # This is the TAIL, reached only when the keys in front of it tie
-    ///
-    /// `sub_5B31E0` is lexicographic and [`Self::assault_prefers`] is the whole body. This stays a
-    /// separate function because it is the last resort of every path and because its own golden
-    /// coverage was written against it directly.
+    /// Хвост достигается только когда ключи перед ним дали ничью; `sub_5B31E0` лексикографична, [`Self::assault_prefers`] — целое тело, а это
+    /// отдельная функция, потому что она последняя инстанция каждого пути.
     #[must_use]
     pub fn assault_standoff(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
         let dc = plane_distance(candidate, self.target);
@@ -814,8 +648,7 @@ impl HexComparator {
         db > ASSAULT_STANDOFF
     }
 
-    /// M12 (P1-17): `AssaultHexComparator::operator()` -- `sub_5B31E0` whole, `0x5B31E0`-`0x5B369A`,
-    /// read in instructions.
+    /// `AssaultHexComparator::operator()` целиком: `sub_5B31E0`, `0x5B31E0`-`0x5B369A`.
     ///
     /// ```text
     /// dc = dist(candidate, TARGET);  db = dist(best, TARGET)
@@ -836,12 +669,10 @@ impl HexComparator {
     /// return assault_standoff(candidate, best)               // the 5.0 ring
     /// ```
     ///
-    /// **K2 is DAMAGE AT THAT DISTANCE, not "in range / out of range".** `docs/audit/recon-hex-comparators.md`
-    /// §12-§13 called it an effective-range test; `sub_527130` is four SSE instructions
-    /// (`0x527130`-`0x527157`) and they read `arg1 - arg0 * arg2 / [0x703F0C]`, i.e. base damage
-    /// minus the distance falloff. Different question, different answer at every distance between.
+    /// K2 — УРОН НА ЭТОЙ ДИСТАНЦИИ, не «в дальности / вне»: `sub_527130` это четыре SSE-инструкции
+    /// (`0x527130`-`0x527157`), `arg1 - arg0 * arg2 / [0x703F0C]`, базовый урон минус затухание.
     ///
-    /// Operand order, which is the thing that inverts silently:
+    /// Порядок операндов, который переворачивается молча:
     ///
     /// ```asm
     /// 0x005b3510  comiss xmm0, [ebp - 0xc] / seta   ; xmm0 = t, [ebp-0xc] = dc  -> K1c = t > dc
@@ -852,58 +683,40 @@ impl HexComparator {
     /// 0x005b3544  cmp bl, cl         / je  0x5b3635 ; K2c != K2b -> return K2c
     /// ```
     ///
-    /// Both arguments are overwritten with their own distances before any of this
-    /// (`0x5B32E8 fstp dword ptr [ebp + 8]`), which is why the argument order cannot be read off
-    /// the pseudocode at all -- the same trap [`Self::assault_standoff`] documents.
+    /// Оба аргумента затираются своими расстояниями до всего этого (`0x5B32E8 fstp dword ptr [ebp + 8]`), поэтому
+    /// порядок по псевдокоду не прочесть ([`Self::assault_standoff`]).
     ///
-    /// # ⚠️ Key K3 is NOT reproduced, and that is NOT a divergence -- it is unreachable in the
-    /// ORIGINAL
+    /// Ключ K3 не воспроизведён, и это не отступление, а недостижимое в ОРИГИНАЛЕ: K3 («шанс попадания не меньше
+    /// `ai[+420]`», `sub_527930`) считается ТОЛЬКО когда два флага K2 РАСХОДЯТСЯ (`0x5B3470 cmp byte ptr [ebp-1], cl` /
+    /// `0x5B3473 je 0x5B34C4` пропускает блок при равенстве), а СРАВНИВАЕТСЯ только когда они СОВПАДАЮТ
+    /// (`0x5B3544 cmp bl, cl` / `0x5B3546 je 0x5B3635`, `bl`/`cl` перезагружены из тех же слотов `0x5B3532`/`0x5B3535`).
+    /// Множества не пересекаются: на любом пути к `cmp bh, [ebp-6]` оба флага K3 всё ещё нули пролога, а где не нули,
+    /// функция уже вернулась. `sub_527930` зовётся дважды за сравнение, результат всякий раз выбрасывается; почти
+    /// наверняка баг 1.64 (охрана читается так, будто хотела `==`). `sub_527930` — обычный `__cdecl` с тремя
+    /// стековыми аргументами (пролог `55 8bec 83ec2c`, чистка 24 байт на два вызова `0x5B3492 add esp, 0x18`);
+    /// регистры в сигнатуре Hex-Rays вымышлены.
     ///
-    /// K3 ("hit chance at least `ai[+420]`", `sub_527930`) is computed **only when the two K2 flags
-    /// DISAGREE**: `0x5B3470 cmp byte ptr [ebp-1], cl` / `0x5B3473 je 0x5B34C4` skips the whole
-    /// block when they are equal. K3 is COMPARED **only when the two K2 flags AGREE**:
-    /// `0x5B3544 cmp bl, cl` / `0x5B3546 je 0x5B3635`, and `bl`/`cl` are reloaded from those very
-    /// slots at `0x5B3532`/`0x5B3535`. The two sets do not intersect, so on every path that reaches
-    /// `cmp bh, [ebp-6]` both K3 flags are still the prologue's zero, and on every path where they
-    /// are not, the function has already returned. `sub_527930` is called twice per comparison and
-    /// its result is discarded every time. Almost certainly a bug in 1.64 (the guard reads as if it
-    /// meant to be `==`), and for the port it means K3 costs nothing to leave out.
-    ///
-    /// 🟢 The standing project warning that `sub_527930` is `__usercall` with an `edi` mix-up is
-    /// **false and is retracted here**: its prologue is `55 8bec 83ec2c`, it reads only `[ebp+8]`,
-    /// `[ebp+0xc]` and `[ebp+0x10]`, its exits are bare `ret`, and the call site cleans 24 bytes for
-    /// two calls (`0x5B3492 add esp, 0x18`) -- an ordinary `__cdecl` with three stack arguments.
-    /// The registers in the Hex-Rays signature are fiction. Nothing needed to be carried from it
-    /// anyway.
-    ///
-    /// # ⚠️ The vehicle branch is deliberately not reproduced, because it CRASHES the original
-    ///
-    /// `0x5B3557` (no person in the entity) runs the same shape off `tech.txt`'s `+132`/`+172` and
-    /// calls `sub_5B23E0` twice with `ecx` explicitly zeroed (`0x5B35F2` and `0x5B3611`, bytes
-    /// `33c9` at both), which dereferences `*(int*)0x0C`. An `AssaultTechEnemyNode` that reaches a
-    /// reposition therefore takes an access violation in 1.64. This port answers
-    /// [`AssaultArmament::None`] for a vehicle and falls to the tail; the crash is recorded in
-    /// `crates/kdgame/oracle/KNOWN_DIVERGENCES.md` as a lead, not reproduced.
+    /// Ветка техники не воспроизведена, потому что в оригинале падает: `0x5B3557` (в сущности нет персоны) идёт той
+    /// же формой по `+132`/`+172` из `tech.txt` и зовёт `sub_5B23E0` дважды с явно обнулённым `ecx` (`0x5B35F2` и
+    /// `0x5B3611`, байты `33c9`), разыменовывая `*(int*)0x0C`; `AssaultTechEnemyNode` при перепозиционировании
+    /// получает access violation. ОТСТУПЛЕНИЕ: порт отвечает [`AssaultArmament::None`] для техники и идёт в хвост.
     #[must_use]
     pub fn assault_prefers(&self, candidate: [f32; 2], best: [f32; 2]) -> bool {
         let dc = plane_distance(candidate, self.target);
         let db = plane_distance(best, self.target);
         match self.armament {
             AssaultArmament::Grenade { throw_distance } => {
-                // `0x5B34F4 subss` then `0x5B3509 cmovbe` -- `max(throw - 1.0, 1.0)`.
+                // `0x5B34F4 subss`, `0x5B3509 cmovbe`: `max(throw - 1.0, 1.0)`.
                 let reach = (throw_distance - 1.0).max(1.0);
                 let key_candidate = reach > dc;
                 let key_best = reach > db;
                 if key_candidate != key_best {
                     return key_candidate;
                 }
-                // Both in reach: `0x5B3529` sets both K2 flags to `1`. Neither in reach: both stay
-                // at the prologue's `0`. Either way K2 ties and the tail decides.
+                // Обе в досягаемости: `0x5B3529` ставит оба флага K2 в `1`; обе вне: остаются нулями. В обоих случаях K2 ничья, решает хвост.
             }
             AssaultArmament::Firearm { damage, falloff } => {
-                // `0x5B335B ucomiss` against `[0x682C0C]` (bytes `00 00 00 00`): a cartridge with
-                // no falloff forces BOTH K2 flags to `1`, so K2 ties. 58 of the 61 shipped
-                // cartridges are in that group.
+                // `0x5B335B ucomiss` против `[0x682C0C]` (`00 00 00 00`): патрон без falloff делает оба флага K2 единицей, K2 ничья (58 из 61 патрона).
                 if falloff != 0.0 {
                     #[expect(
                         clippy::cast_precision_loss,
@@ -921,8 +734,7 @@ impl HexComparator {
                     }
                 }
             }
-            // Empty hands, an unloaded gun or an item of any other type: every flag stays at the
-            // prologue's zero and `0x5B3319 je 0x5B3645` goes straight to the tail.
+            // Пустые руки, незаряженное оружие или предмет другого типа: флаги нули пролога, `0x5B3319 je 0x5B3645` ведёт в хвост.
             AssaultArmament::None => {}
         }
         self.assault_standoff(candidate, best)

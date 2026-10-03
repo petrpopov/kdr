@@ -1,17 +1,12 @@
-//! `Scripts/Logic/item_sets.txt` — 254 named piles of items.
+//! `Scripts/Logic/item_sets.txt` — 254 named piles of items, each one [`ThingScript`] under a `sys_name`.
 //!
-//! A set is one [`ThingScript`] under a `sys_name`, and everything that hands out items refers to
-//! a set by that name: a character's `hands`/`backpack`/`body` columns in `Scripts/Spawn/*.txt`,
-//! a container's `storage=items(<set>)`, a terminal's `database=items(<set>)`.
+//! Referenced by name from spawn columns (`hands`/`backpack`/`body`), `storage=items(<set>)` and
+//! `database=items(<set>)`.
 //!
-//! Two shipped records do not parse — and neither do they in the original, which logs them to
-//! `itemsets.log` and carries on ([`ItemSets::diagnostics`] is this port's version of that log):
-//!
-//! * `set_body` = `armor(name, implant, implant, implant)`, but `armor` takes one argument.
-//! * `set_knee_left` = `equip(medic_toolkit)`, and `equip` is not a keyword.
-//!
-//! Both belong to the player's starting kit, so the effect in-game is that the hero begins
-//! without body armour and without the knee-slot toolkit those records meant to grant.
+//! Two shipped records do not parse, in the original either (it logs them to `itemsets.log`;
+//! [`ItemSets::diagnostics`] is the port's version): `set_body` (`armor` takes one argument, got four)
+//! and `set_knee_left` (`equip` is not a keyword). Both are the hero's starting kit, so he begins
+//! without body armour and knee toolkit.
 
 use super::table::Table;
 use super::tables::{load_logic_table, LogicError};
@@ -24,7 +19,7 @@ use std::collections::BTreeMap;
 pub struct ItemSet {
     pub name: String,
     pub script: ThingScript,
-    /// The `caliber` column, present on 84 of the 254 records; empty on the rest.
+    /// The `caliber` column; present on 84 of 254 records.
     pub caliber: String,
     pub description: String,
 }
@@ -33,12 +28,11 @@ pub struct ItemSet {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemSetDiagnostic {
     pub name: String,
-    /// The record's own `content`, so the log says what failed and not just where.
     pub content: String,
     pub error: ThingScriptError,
 }
 
-/// Every set that parsed, plus the diagnostics for those that did not.
+/// Every set that parsed, plus diagnostics for those that did not.
 #[derive(Debug, Clone, Default)]
 pub struct ItemSets {
     sets: BTreeMap<String, ItemSet>,
@@ -46,7 +40,6 @@ pub struct ItemSets {
 }
 
 impl ItemSets {
-    /// Build from an already-parsed `item_sets.txt`.
     #[must_use]
     pub fn from_table(table: &Table) -> Self {
         let mut sets = BTreeMap::new();
@@ -78,7 +71,6 @@ impl ItemSets {
         ItemSets { sets, diagnostics }
     }
 
-    /// Read and build from the shipped table.
     pub fn load(assets: &Assets) -> Result<Self, LogicError> {
         Ok(Self::from_table(&load_logic_table(assets, "item_sets")?))
     }
@@ -102,7 +94,7 @@ impl ItemSets {
         self.sets.values()
     }
 
-    /// Records that failed to parse — the original's `itemsets.log` contents.
+    /// Records that failed to parse (the original's `itemsets.log`).
     #[must_use]
     pub fn diagnostics(&self) -> &[ItemSetDiagnostic] {
         &self.diagnostics
