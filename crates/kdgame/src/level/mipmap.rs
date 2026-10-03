@@ -1,58 +1,21 @@
-//! RGBA8 mip downsampler (M2.7 item 2), reimplementing the original's own generator. Pure Rust,
-//! no external dependency, per this codebase's rule against adding one for a box filter this
-//! small.
-//!
-//! **Recon facts (read off the disassembly, not the Hex-Rays pseudocode):**
-//! - `sub_4F59E0` (`0x4F59E0`) is the 32-bit-per-texel downsample loop. It sums exactly four
-//!   samples per output texel and divides with `shr acc, 2` (`0x004f5be4`, `0x004f5bec`,
-//!   `0x004f5bf4`, `0x004f5c06`) -- a bare shift with **no `+2` bias, i.e. truncation toward
-//!   zero**, not round-to-nearest. Every channel including alpha goes through the same code;
-//!   there is no special alpha branch.
-//! - The window is **always exactly 2x2**: the inner counter `[ebp+var_44]` is `2`, and each
-//!   iteration reads `[edi]` (row 0) and `[esi] = src + pitch` (row 1). At an **odd** source
-//!   dimension the last column/row runs through that same code with its step zeroed
-//!   (`mov [ebp+var_14], 0` at `0x004f5c58` for the pixel step, `mov ebx, esi` at `0x004f5ca4`
-//!   for the row), so the edge texel is averaged **with itself** rather than the window widening.
-//! - `sub_4F5870` (`0x4F5870`) sizes the destination as `(w + 1) >> 1` / `(h + 1) >> 1`
-//!   (`test al, 1` / `inc` / `sar 1`): halving **rounds up**, it does not floor.
-//! - `sub_4BF530` (`0x4BF530`) writes `dwMipMapCount = ceil(log2(min(w, h)))`: it loads
-//!   `edi = min(w, h)` and does `inc edx` while `(1 << edx) < edi`. `dwMipMapCount` counts the
-//!   base level too, so a 256x256 texture gets 8 levels (256, 128, ..., 2) and **no 1x1 level is
-//!   ever created**. When `min(w, h) <= 1` the counter stays `0` and neither `DDSD_MIPMAPCOUNT`
-//!   nor `DDSCAPS_MIPMAP` is set -- such a surface gets no mips at all.
-//! - For reference only, not used by this port: the 8-bit path `sub_4F5970` takes every second
-//!   pixel of every second row with **no averaging at all** (nearest), because averaging palette
-//!   *indices* is meaningless. This port decodes everything to RGBA8, so only the 32bpp path
-//!   above applies -- do not go looking for a palette branch here.
-//!
-//! **Gamma-space, not linear.** [`gpu.rs`](super::gpu) has kept every level texture on a
-//! non-sRGB, gamma-encoded byte path since M2.5 (the design doc's blending-space decision: the
-//! original is a fixed-function D3D7 device blending 8-bit gamma-encoded framebuffer/texture
-//! bytes directly, with no linear-light stage anywhere in its pipeline). The original's generator
-//! above averages raw gamma-encoded bytes with integer adds and a shift, so this one does too:
-//! no linearization, no channel reordering, alpha treated exactly like the colour channels.
+//! Даунсэмплер mip-уровней RGBA8, повторяющий собственный генератор оригинала. Чистый Rust без внешней зависимости: ради бокс-фильтра такого размера новая зависимость запрещена правилами кодовой базы.
+//! Факты с ДИЗАССЕМБЛЕРА (не Hex-Rays): `sub_4F59E0` (`0x4F59E0`) — цикл 32-битного даунсэмплинга; суммирует ровно четыре выборки на выходной тексель и делит `shr acc, 2` (`0x004f5be4`, `0x004f5bec`, `0x004f5bf4`, `0x004f5c06`) — голый сдвиг БЕЗ добавки `+2`, то есть усечение к нулю, а не округление; все каналы, включая альфу, идут по одному коду, особой ветки альфы нет.
+//! Окно ВСЕГДА ровно 2×2: внутренний счётчик `[ebp+var_44]` равен `2`, каждая итерация читает `[edi]` (строка 0) и `[esi] = src + pitch` (строка 1). При НЕЧЁТНОМ размере источника последний столбец/строка идут тем же кодом с обнулённым шагом (`mov [ebp+var_14], 0` на `0x004f5c58` для шага пикселя, `mov ebx, esi` на `0x004f5ca4` для строки), так что краевой тексель усредняется САМ С СОБОЙ, а окно не расширяется.
+//! `sub_4F5870` (`0x4F5870`) задаёт размер приёмника `(w + 1) >> 1` / `(h + 1) >> 1` (`test al, 1` / `inc` / `sar 1`): деление пополам округляет ВВЕРХ.
+//! `sub_4BF530` (`0x4BF530`) пишет `dwMipMapCount = ceil(log2(min(w, h)))`: грузит `edi = min(w, h)` и делает `inc edx`, пока `(1 << edx) < edi`. Счётчик включает базовый уровень, так что у 256×256 восемь уровней (256, 128, …, 2) и 1×1 НЕ создаётся никогда. При `min(w, h) <= 1` счётчик остаётся `0`, ни `DDSD_MIPMAPCOUNT`, ни `DDSCAPS_MIPMAP` не ставятся — mip-уровней нет вовсе.
+//! Для справки, порт не использует: 8-битный путь `sub_4F5970` берёт каждый второй пиксель каждой второй строки БЕЗ усреднения (ближайший), потому что усреднять индексы палитры бессмысленно. Порт декодирует всё в RGBA8, поэтому применим только 32-битный путь — палитровой ветки тут искать не надо.
+//! Гамма-пространство, не линейное: все текстуры уровня идут по не-sRGB байтовому пути (оригинал — D3D7 с фиксированным конвейером, смешивающий 8-битные байты кадра и текстур напрямую, линейной стадии там нет). Генератор оригинала усредняет сырые байты целыми сложениями и сдвигом, поэтому и этот: без линеаризации, без перестановки каналов, альфа — как цветовые каналы.
 
-/// One additional generated mip level: `width`/`height` are already halved (rounded UP, as
-/// `sub_4F5870` @ `0x4F5870` does) from the level this was downsampled from, and `rgba` is tightly
-/// packed, top-left row order, the same layout [`super::assets::DecodedTexture::rgba`] uses.
+/// Один дополнительный сгенерированный mip-уровень: `width`/`height` уже вдвое меньше (округление ВВЕРХ, как делает `sub_4F5870` @ `0x4F5870`) исходного, а `rgba` плотно упакован, строки сверху вниз, тот же макет, что у [`super::assets::DecodedTexture::rgba`].
 pub(crate) struct GeneratedMip {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
 }
 
-/// Generates the mip chain the original would have created for this base level (M2.7 item 2), by
-/// repeated 2x2 downsampling. Returns only the levels AFTER the base -- the same "extra levels
-/// beyond level 0" shape [`super::assets::DecodedTexture::shipped_mips`] and
-/// [`super::dds::decode_mip_chain`] already use, so `gpu.rs`'s texture upload can treat a
-/// generated chain and a shipped chain identically once this returns.
+/// Строит цепочку mip-уровней, которую создал бы оригинал для этого базового уровня, повторным даунсэмплом 2×2. Возвращает только уровни ПОСЛЕ базового — та же форма «дополнительные уровни сверх нулевого», что у [`super::assets::DecodedTexture::shipped_mips`] и [`super::dds::decode_mip_chain`], чтобы загрузка текстуры в `gpu.rs` не различала сгенерированную и поставочную цепочки.
 ///
-/// **Chain length is the original's, and it stops at 2, not at 1x1.** `sub_4BF530` @ `0x4BF530`
-/// stores `dwMipMapCount = ceil(log2(min(w, h)))` (`edi = min(w, h)`, then `inc edx` while
-/// `(1 << edx) < edi`). DirectDraw's `dwMipMapCount` includes the base level, and this function
-/// returns everything *except* the base, so it yields `ceil(log2(min(w, h))) - 1` levels. Halving
-/// rounds up, so that is exactly "keep halving until the smaller side reaches 2" -- the loop
-/// below. Worked examples, matching what the original's surfaces get:
+/// Длина цепочки — оригинальная, и она кончается на 2, а не на 1×1. `sub_4BF530` @ `0x4BF530` пишет `dwMipMapCount = ceil(log2(min(w, h)))` (`edi = min(w, h)`, `inc edx` пока `(1 << edx) < edi`). `dwMipMapCount` в DirectDraw включает базовый уровень, а функция возвращает всё КРОМЕ базового — то есть `ceil(log2(min(w, h))) - 1` уровней. Деление округляет вверх, поэтому это ровно «делить, пока меньшая сторона не дойдёт до 2» — цикл ниже. Примеры, совпадающие с поверхностями оригинала:
 ///
 /// | base      | `dwMipMapCount` (with base) | returned here | smallest level |
 /// |-----------|-----------------------------|---------------|----------------|
@@ -61,11 +24,9 @@ pub(crate) struct GeneratedMip {
 /// | 64x64     | 6                           | 5             | 2x2            |
 /// | 256x64    | 6                           | 5             | 8x2            |
 ///
-/// A base with `min(w, h) <= 1` gets **no** mip levels at all (the original's counter stays `0`,
-/// so it sets neither `DDSD_MIPMAPCOUNT` nor `DDSCAPS_MIPMAP`); the same loop condition covers
-/// that case without a special branch.
+/// База с `min(w, h) <= 1` не получает mip-уровней вовсе (счётчик оригинала остаётся `0`, `DDSD_MIPMAPCOUNT` и `DDSCAPS_MIPMAP` не ставятся); то же условие цикла покрывает случай без особой ветки.
 ///
-/// `width`/`height` must agree with `rgba.len() == width * height * 4`.
+/// `width`/`height` должны сходиться с `rgba.len() == width * height * 4`.
 pub(crate) fn generate_mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<GeneratedMip> {
     let mut levels = Vec::new();
     let mut current_width = width;
@@ -86,16 +47,11 @@ pub(crate) fn generate_mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<Ge
     levels
 }
 
-/// One downsample step, reproducing `sub_4F59E0` @ `0x4F59E0` (32bpp path) exactly.
+/// Один шаг даунсэмплинга, в точности `sub_4F59E0` @ `0x4F59E0` (32-битный путь).
 ///
-/// - Destination size is `(w + 1) >> 1` by `(h + 1) >> 1` -- halving **rounds up** (`sub_4F5870`
-///   @ `0x4F5870`: `test al, 1` / `inc` / `sar 1`).
-/// - Every output texel averages exactly **four** samples: `row0[x]`, `row1[x]`, `row0[x+1]`,
-///   `row1[x+1]`. The window never widens. At an odd width/height the trailing column/row runs
-///   through the same code with its step zeroed (`0x004f5c58` zeroes the pixel step, `0x004f5ca4`
-///   points the second row back at the first), so the edge texel is **averaged with itself**.
-/// - The divide is `shr acc, 2` (`0x004f5be4` and friends): integer **truncation**, no `+2`
-///   rounding bias. All four channels, alpha included, go through that same code.
+/// - Размер приёмника — `(w + 1) >> 1` на `(h + 1) >> 1`: деление ОКРУГЛЯЕТ ВВЕРХ (`sub_4F5870` @ `0x4F5870`: `test al, 1` / `inc` / `sar 1`).
+/// - Каждый выходной тексель усредняет ровно ЧЕТЫРЕ выборки: `row0[x]`, `row1[x]`, `row0[x+1]`, `row1[x+1]`; окно не расширяется. При нечётной ширине/высоте хвостовой столбец/строка идут тем же кодом с обнулённым шагом (`0x004f5c58` обнуляет шаг пикселя, `0x004f5ca4` возвращает вторую строку на первую), так что краевой тексель усредняется САМ С СОБОЙ.
+/// - Деление — `shr acc, 2` (`0x004f5be4` и соседи): целое УСЕЧЕНИЕ без добавки `+2`. Все четыре канала, включая альфу, идут по одному коду.
 pub(crate) fn downsample_rgba8(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
     debug_assert_eq!(rgba.len(), (width as usize) * (height as usize) * 4);
     let next_width = width.div_ceil(2).max(1);
@@ -118,11 +74,7 @@ pub(crate) fn downsample_rgba8(width: u32, height: u32, rgba: &[u8]) -> (u32, u3
     (next_width, next_height, next)
 }
 
-/// The two source indices output index `out` reads along one axis: `2*out` and `2*out + 1`, except
-/// at an odd `source_size`'s trailing index, where the second one clamps back onto the first --
-/// the original's zeroed step (`0x004f5c58` / `0x004f5ca4`), which makes the edge texel average
-/// with itself instead of widening the window. `out < ceil(source_size / 2)` always holds here, so
-/// `2*out` is always in range.
+/// Два индекса источника, которые выходной индекс `out` читает по одной оси: `2*out` и `2*out + 1`, кроме хвостового индекса нечётного `source_size`, где второй зажимается обратно на первый — обнулённый шаг оригинала (`0x004f5c58` / `0x004f5ca4`): краевой тексель усредняется с собой, окно не расширяется. Всегда `out < ceil(source_size / 2)`, поэтому `2*out` в диапазоне.
 fn source_pair(out: u32, source_size: u32) -> (u32, u32) {
     let first = out * 2;
     (first, (first + 1).min(source_size.saturating_sub(1)))
@@ -146,28 +98,24 @@ mod tests {
         ];
         let (width, height, out) = downsample_rgba8(2, 2, &rgba);
         assert_eq!((width, height), (1, 1));
-        // Each channel's mean: (10+30+50+70)/4 = 40, (20+40+60+80)/4 = 50, etc.
+        // Среднее каждого канала: (10+30+50+70)/4 = 40, (20+40+60+80)/4 = 50 и т.д.
         assert_eq!(out, vec![40, 50, 60, 70]);
     }
 
-    /// `sub_4F59E0` divides its four-sample accumulator with a bare `shr acc, 2` (`0x004f5be4`,
-    /// `0x004f5bec`, `0x004f5bf4`, `0x004f5c06`) -- no `+2` added first, so the result truncates.
+    /// `sub_4F59E0` делит четырёхвыборочный аккумулятор голым `shr acc, 2` (`0x004f5be4`, `0x004f5bec`, `0x004f5bf4`, `0x004f5c06`) — без предварительного `+2`, результат усекается.
     #[test]
     fn truncates_rather_than_rounding() {
-        // Sum = 1 + 1 + 1 + 0 = 3; `3 >> 2` is 0. A round-to-nearest generator would say 1.
+        // Сумма = 1 + 1 + 1 + 0 = 3; `3 >> 2` — 0. Округляющий к ближайшему генератор сказал бы 1.
         let rgba = vec![1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
         let (_, _, out) = downsample_rgba8(2, 2, &rgba);
         assert_eq!(out[0], 0);
-        // ...and the bias is one-sided: 3 of 4 samples at 255 gives 191, not 192.
+        // ...и смещение односторонне: 3 из 4 выборок по 255 дают 191, а не 192.
         let rgba = vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0];
         let (_, _, out) = downsample_rgba8(2, 2, &rgba);
         assert_eq!(out[0], 191);
     }
 
-    /// An odd dimension does NOT widen the window (`sub_4F59E0`'s inner counter is a hard `2`):
-    /// the trailing column runs with a zeroed pixel step (`0x004f5c58`), so it averages with
-    /// itself, and the destination is one texel WIDER than a floored halving would make it
-    /// (`sub_4F5870`'s `test al, 1` / `inc` / `sar 1`).
+    /// Нечётный размер НЕ расширяет окно (внутренний счётчик `sub_4F59E0` — жёсткое `2`): хвостовой столбец идёт с обнулённым шагом пикселя (`0x004f5c58`) и усредняется сам с собой, а приёмник на тексель ШИРЕ, чем дало бы деление с отбрасыванием (`test al, 1` / `inc` / `sar 1` у `sub_4F5870`).
     #[test]
     fn an_odd_dimension_duplicates_its_edge_texel_instead_of_widening_the_window() {
         let rgba = vec![
@@ -176,19 +124,16 @@ mod tests {
             200, 200, 200, 255, // x=2 (the trailing column: averaged with itself)
         ];
         let (width, height, out) = downsample_rgba8(3, 1, &rgba);
-        // Rounded-UP halving: 3 -> 2, not 3 -> 1.
+        // Деление с округлением ВВЕРХ: 3 -> 2, а не 3 -> 1.
         assert_eq!((width, height), (2, 1));
-        // Texel 0 reads columns {0, 1} twice each (the row is duplicated too, height is odd):
-        // (0 + 0 + 100 + 100) >> 2 = 50. A "cover the whole rectangle" filter would have said 100.
+        // Тексель 0 читает столбцы {0, 1} по два раза (строка тоже дублируется, высота нечётна): (0 + 0 + 100 + 100) >> 2 = 50. Фильтр «покрыть весь прямоугольник» сказал бы 100.
         assert_eq!(out[0], 50);
-        // Texel 1 reads column 2 four times -- the edge duplicated, not blended with anything.
+        // Тексель 1 читает столбец 2 четыре раза — край продублирован, а не смешан ни с чем.
         assert_eq!(out[4], 200);
         assert_eq!(out[3], 255); // alpha goes through the same code, all texels opaque
     }
 
-    /// 5x1: the destination is 3 wide (`(5 + 1) >> 1`), the first two texels are plain 2x2 blocks
-    /// and the third is the duplicated edge -- not a proportional partition that would fold the
-    /// leftover column into a wider window.
+    /// 5×1: приёмник шириной 3 (`(5 + 1) >> 1`), первые два текселя — обычные блоки 2×2, а третий — продублированный край, а не пропорциональное разбиение, свернувшее бы остаточный столбец в более широкое окно.
     #[test]
     fn a_five_wide_source_produces_three_texels_the_last_of_them_the_duplicated_edge() {
         let rgba: Vec<u8> = (0..5).flat_map(|x: u8| [x * 10, 0, 0, 255]).collect();
@@ -199,10 +144,7 @@ mod tests {
         assert_eq!(out[8], 40); // column 4 alone, averaged with itself
     }
 
-    /// `sub_4BF530` @ `0x4BF530` stores `dwMipMapCount = ceil(log2(min(w, h)))` INCLUDING the base
-    /// level, so the chain bottoms out at 2, never at 1x1, and this function (which excludes the
-    /// base) returns one fewer. The four cases are the ones worked out by hand in
-    /// [`generate_mip_chain`]'s own doc comment.
+    /// `sub_4BF530` @ `0x4BF530` пишет `dwMipMapCount = ceil(log2(min(w, h)))` ВКЛЮЧАЯ базовый уровень, поэтому цепочка кончается на 2, а не на 1×1, и функция (без базового) возвращает на один меньше. Четыре случая — те, что разобраны вручную в доке [`generate_mip_chain`].
     #[test]
     fn the_chain_is_the_originals_length_and_stops_at_two_never_reaching_one_by_one() {
         for (width, height, expected_extra, smallest) in [
@@ -230,9 +172,7 @@ mod tests {
                     .any(|level| level.width == 1 || level.height == 1),
                 "{width}x{height}: the original never creates a level with a side of 1"
             );
-            // A flat-colour source must stay exactly that colour through every generated level --
-            // proves the filter introduces no drift on uniform input (truncation included: a
-            // uniform 128 sums to 512 and `512 >> 2` is exactly 128).
+            // Одноцветный источник должен остаться тем же цветом на каждом сгенерированном уровне — фильтр не вносит дрейфа на ровном входе (и усечение тоже: ровные 128 дают 512, а `512 >> 2` — ровно 128).
             for level in &levels {
                 assert!(level.rgba.iter().all(|&byte| byte == 128));
             }
@@ -247,39 +187,33 @@ mod tests {
         assert_eq!((levels[0].width, levels[0].height), (2, 2));
     }
 
-    /// `sub_4BF530`'s counter stays `0` when `min(w, h) <= 1`, and it then sets neither
-    /// `DDSD_MIPMAPCOUNT` nor `DDSCAPS_MIPMAP`: such a surface gets no mip levels at all, however
-    /// long its other side is.
+    /// Счётчик `sub_4BF530` остаётся `0` при `min(w, h) <= 1`, и тогда ни `DDSD_MIPMAPCOUNT`, ни `DDSCAPS_MIPMAP` не ставятся: mip-уровней нет вовсе, как бы длинна ни была другая сторона.
     #[test]
     fn a_base_with_a_side_of_one_generates_no_levels_however_wide_it_is() {
         assert!(generate_mip_chain(1, 1, &[1, 2, 3, 4]).is_empty());
         let rgba = vec![9u8; 256 * 4];
         assert!(generate_mip_chain(256, 1, &rgba).is_empty());
         assert!(generate_mip_chain(1, 256, &rgba).is_empty());
-        // 2 is the floor of the chain, not a level that still generates a child.
+        // 2 — пол цепочки, а не уровень, который ещё порождает дочерний.
         let rgba = vec![9u8; 256 * 2 * 4];
         assert!(generate_mip_chain(256, 2, &rgba).is_empty());
     }
 
     #[test]
     fn a_non_power_of_two_chain_halves_by_rounding_up_and_stops_at_two() {
-        // 3x5 exercises odd dimensions on BOTH axes: 3 -> 2 and 5 -> 3, and `min` hits 2 at once.
+        // 3×5 даёт нечётные размеры на ОБЕИХ осях: 3 -> 2 и 5 -> 3, и `min` сразу доходит до 2.
         let rgba = vec![7u8; 3 * 5 * 4];
         let levels = generate_mip_chain(3, 5, &rgba);
         assert_eq!(levels.len(), 1);
         assert_eq!((levels[0].width, levels[0].height), (2, 3));
-        // 9x9: 9 -> 5 -> 3 -> 2, i.e. ceil(log2(9)) = 4 levels counting the base.
+        // 9×9: 9 -> 5 -> 3 -> 2, то есть ceil(log2(9)) = 4 уровня с базовым.
         let rgba = vec![7u8; 9 * 9 * 4];
         let levels = generate_mip_chain(9, 9, &rgba);
         let sizes: Vec<(u32, u32)> = levels.iter().map(|l| (l.width, l.height)).collect();
         assert_eq!(sizes, vec![(5, 5), (3, 3), (2, 2)]);
     }
 
-    /// quality-regression triage: a fine 1-texel
-    /// checkerboard must downsample to a flat mid-grey, not drift toward either extreme -- this is
-    /// the textbook box-filter correctness check every mip generator must pass, and it is exactly
-    /// the pattern a buggy 2x2 window (e.g. one that samples the same corner twice) would get
-    /// wrong.
+    /// Мелкая шахматка в 1 тексель при даунсэмплинге обязана дать ровный средний серый, а не уйти к краю — учебная проверка бокс-фильтра, которую обязан пройти любой генератор, и именно на такой картине ошибся бы неверное окно 2×2 (например, дважды берущее один угол).
     #[test]
     fn a_fine_checkerboard_downsamples_to_flat_mid_grey() {
         let size = 8u32;
@@ -294,20 +228,13 @@ mod tests {
         }
         let (width, height, out) = downsample_rgba8(size, size, &rgba);
         assert_eq!((width, height), (4, 4));
-        // Every 2x2 source block this covers holds exactly two black (0) and two white (255)
-        // texels: sum 510, and the original divides with `shr acc, 2` (truncating), so this is
-        // exactly 127 -- one below the round-to-nearest 128, and NOT merely "close to" mid-grey.
-        // Alpha is a uniform 255, so `1020 >> 2` leaves it exactly 255: truncation only bites
-        // where the four samples do not divide evenly.
+        // Каждый блок 2×2 исходника держит ровно два чёрных (0) и два белых (255) текселя: сумма 510, и оригинал делит `shr acc, 2` (усечение), поэтому здесь ровно 127 — на единицу ниже округления к ближайшему 128, а не просто «близко к» среднему серому. Альфа ровно 255, так что `1020 >> 2` оставляет её 255: усечение кусается лишь там, где четыре выборки не делятся нацело.
         for pixel in out.chunks_exact(4) {
             assert_eq!(pixel, [127, 127, 127, 255]);
         }
     }
 
-    /// A hard half-black/half-white vertical split must downsample to the SAME sharp split, not
-    /// blur into a uniform grey band -- this is what would happen if the box filter's coverage
-    /// window silently spanned more than the one output texel it was computing (e.g. an
-    /// off-by-one `source_range` reading across the whole row instead of just its own share).
+    /// Резкое деление пополам на чёрное и белое должно дать ТОТ ЖЕ резкий раздел, а не размыться в ровную серую полосу — так вышло бы, если бы окно покрытия бокс-фильтра молча охватывало больше одного вычисляемого выходного текселя (например, сдвиг `source_range` на единицу через всю строку вместо своей доли).
     #[test]
     fn a_half_black_half_white_split_stays_a_split_not_a_blur() {
         let (width, height) = (8u32, 4u32);

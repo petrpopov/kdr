@@ -1,39 +1,21 @@
-//! The halo-sprite math, transcribed from the decompiled `HaloEffect`/`SimpleHaloEffect`
-//! (recon `HALO-EFFECTS.md`). Pure CPU math with no GPU or parser dependency, so every formula
-//! here is unit-testable on its own — the reason the port evaluates halos on the CPU and hands
-//! the GPU finished numbers rather than re-deriving them in a shader.
+//! Математика ореолов, перенесённая с декомпилята `HaloEffect`/`SimpleHaloEffect`. Чистая работа на CPU без GPU и разбора: каждую формулу можно проверить отдельно, поэтому порт считает ореолы на CPU и отдаёт GPU готовые числа.
 //!
-//! Three things in here look wrong and are not:
-//! - The near branch of [`HaloResponse::evaluate`] does **not** apply `near_color_factor`; it
-//!   leaves the colour untouched (`sub_4E89C0`). Every shipped system sets that factor to `1.0`,
-//!   so the two readings agree on real data, but the code is what it is.
-//! - [`SIZE_SCALE`] is a bare 2.199 with no obvious geometric meaning. It is
-//!   `1600 / (tan(pi/3) * 420)`, computed once at startup in `sub_67B2C0`.
-//! - Fading in takes five times as long as fading out (0.5 s against 0.1 s). That asymmetry is
-//!   in the original's own initialisation (`sub_4E8CF0`).
+//! Три места выглядят ошибкой и ей не являются:
+//! - ближняя ветка [`HaloResponse::evaluate`] НЕ применяет `near_color_factor`, цвет остаётся как есть (`sub_4E89C0`). Все поставочные системы ставят фактор `1.0`, так что на данных чтения совпадают, но код повторяет оригинал;
+//! - [`SIZE_SCALE`] — голая 2.199 без видимого смысла: это `1600 / (tan(pi/3) * 420)`, считается один раз на старте в `sub_67B2C0`;
+//! - появление идёт в пять раз дольше угасания (0.5 с против 0.1 с) — асимметрия в собственной инициализации оригинала (`sub_4E8CF0`).
 
-/// Half-extent multiplier applied to a halo's evaluated size when the quad is built
-/// (`sub_4E8650`'s `dword_70EDA0`, initialised in `sub_67B2C0` as `1600 / (tan(pi/3) * 420)`).
+/// Множитель полуразмера ореола при построении квада (`dword_70EDA0` у `sub_4E8650`, считается в `sub_67B2C0` как `1600 / (tan(pi/3) * 420)`).
 ///
-/// ⚠️ **Read off the disassembly, not the pseudocode.** Hex-Rays renders `sub_67B2C0` as
-/// `1600.0 / (1.047197461128235 * 420.0)` — it drops the `__libm_sse2_tan` call whose result the
-/// division actually uses and substitutes the tangent's ARGUMENT for its RESULT. The machine code
-/// is `tan(pi/3) = 1.7320504` in the denominator, so the true constant is **2.19943**, not the
-/// 3.63783 that reading yields: every sprite in the engine was 1.654x oversized on each axis (2.7x
-/// the area) while the port trusted it. See the test below for the six instructions.
+/// Читать с ДИЗАССЕМБЛЕРА, не с псевдокода: Hex-Rays рисует `sub_67B2C0` как `1600.0 / (1.047197461128235 * 420.0)` — теряет вызов `__libm_sse2_tan` и подставляет АРГУМЕНТ тангенса вместо РЕЗУЛЬТАТА. В машинном коде в знаменателе `tan(pi/3) = 1.7320504`, настоящая константа **2.19943**, а не 3.63783: движок рисовал бы каждый спрайт в 1.654 раза крупнее по оси (в 2.7 раза по площади), а порт этому верил. Шесть инструкций — в тесте ниже.
 ///
-/// The `pi/3` is a 60-degree field of view and `1600/420` a screen-space-over-far-plane ratio
-/// (420 is `far-clip-plane`'s own default in `sub_4B12D0`), which keeps this constant a lead for
-/// the still-open question of the original's FOV — see `HALO-EFFECTS.md`.
+/// `pi/3` — поле зрения 60°, `1600/420` — отношение экрана к дальней плоскости (420 — умолчание `far-clip-plane` в `sub_4B12D0`); константа остаётся зацепкой для открытого вопроса о FOV оригинала.
 pub const SIZE_SCALE: f32 = 1600.0 / (TAN_FRAC_PI_3 * 420.0);
 
-/// `tan(1.0471974611282349)` narrowed to `f32`, which is what `cvtsd2ss` leaves in `xmm1` — the
-/// original computes the tangent in double and does the rest of the arithmetic in single, so the
-/// port rounds at the same point. Not a `tan()` call because `f32::tan` is not `const`.
+/// `tan(1.0471974611282349)`, суженный до `f32` — то, что оставляет `cvtsd2ss` в `xmm1`: оригинал считает тангенс в double, остальное в single, порт округляет в той же точке. Не вызов `tan()`, потому что `f32::tan` не `const`.
 const TAN_FRAC_PI_3: f32 = 1.732_050_4;
 
-/// Texture coordinates of the six vertices, written once at effect init (`sub_4E8CF0`) and never
-/// touched again. Two triangles, sharing no vertices — the original does not index this quad.
+/// Текстурные координаты шести вершин, записываются один раз при инициализации эффекта (`sub_4E8CF0`) и больше не трогаются. Два треугольника без общих вершин — оригинал этот квад не индексирует.
 pub const QUAD_UVS: [[f32; 2]; 6] = [
     [0.0, 1.0],
     [1.0, 1.0],
@@ -43,16 +25,12 @@ pub const QUAD_UVS: [[f32; 2]; 6] = [
     [0.0, 0.0],
 ];
 
-/// How a halo system responds to camera distance.
+/// Как система ореолов реагирует на расстояние до камеры.
 ///
-/// The two variants are the two classes the shipped corpus actually places: `HaloEffect` (541
-/// placements once `redlamp` is counted, which is `halo_middle` under another name) and
-/// `SimpleHaloEffect` (9, all `halo_new`). `BlinkingHaloEffect` exists in the binary and in
-/// `3DEffects.txt` but is never placed in any of the 32 shipped maps, so it is deliberately not
-/// modelled here — see `HALO-EFFECTS.md`.
+/// Два варианта — два класса, которые реально расставлены в корпусе: `HaloEffect` (541 размещение с `redlamp`, это `halo_middle` под другим именем) и `SimpleHaloEffect` (9, все `halo_new`). `BlinkingHaloEffect` есть в бинаре и в `3DEffects.txt`, но ни на одной из 32 карт не расставлен, поэтому не моделируется.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HaloResponse {
-    /// `HaloEffect` (`sub_4E89C0`): size and colour interpolate between a near and a far reading.
+    /// `HaloEffect` (`sub_4E89C0`): размер и цвет интерполируются между ближним и дальним значением.
     Distance {
         small_size: f32,
         large_size: f32,
@@ -61,27 +39,23 @@ pub enum HaloResponse {
         near_color_factor: f32,
         far_color_factor: f32,
     },
-    /// `SimpleHaloEffect` (`sub_4E81D0`/`sub_4E8B90`): one constant size, colour untouched. Its
-    /// update does the occlusion check and nothing else.
+    /// `SimpleHaloEffect` (`sub_4E81D0`/`sub_4E8B90`): один постоянный размер, цвет не трогается; обновление делает только проверку окклюзии.
     Fixed { size: f32 },
 }
 
-/// What a halo looks like this frame, before occlusion is applied.
+/// Как ореол выглядит в этом кадре, до учёта окклюзии.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HaloSample {
-    /// World-space size as the original stores it at `+108`, i.e. **before** [`SIZE_SCALE`].
+    /// Размер в мире так, как оригинал хранит его в `+108`, то есть ДО [`SIZE_SCALE`].
     pub size: f32,
-    /// Multiplier applied to the placement's base colour.
+    /// Множитель к базовому цвету размещения.
     pub color_factor: f32,
 }
 
 impl HaloResponse {
-    /// Evaluates size and colour factor at a camera distance, exactly as `sub_4E89C0` does.
+    /// Считает размер и фактор цвета на расстоянии до камеры в точности как `sub_4E89C0`.
     ///
-    /// `distance` is the plain euclidean distance from the camera to the halo's world position.
-    /// A negative or non-finite distance is treated as the near case, which is what the
-    /// original's `NearDist <= d` comparison does with a NaN (the comparison fails, so it takes
-    /// the near branch).
+    /// `distance` — обычное евклидово расстояние от камеры до мировой позиции ореола. Отрицательное или нечисловое расстояние идёт по ближней ветке: сравнение `NearDist <= d` оригинала на NaN ложно и тоже падает в ближнюю.
     #[must_use]
     pub fn evaluate(&self, distance: f32) -> HaloSample {
         match *self {
@@ -97,19 +71,15 @@ impl HaloResponse {
                 near_color_factor,
                 far_color_factor,
             } => {
-                // Spelled `distance < near_dist || is_nan` rather than `!(near_dist <= distance)`
-                // so the NaN case is explicit: the original's comparison fails on a NaN and falls
-                // into this same branch.
+                // `distance < near_dist || is_nan` вместо `!(near_dist <= distance)` — чтобы случай NaN был виден: сравнение оригинала на NaN ложно и уходит в эту же ветку.
                 if distance < near_dist || distance.is_nan() {
-                    // The near branch leaves the colour alone -- it does NOT multiply by
-                    // `near_color_factor`. Transcribed, not normalised; see the module docs.
+                    // Ближняя ветка цвет не трогает: НЕ умножает на `near_color_factor` (перенесено как есть, см. док модуля).
                     HaloSample {
                         size: small_size,
                         color_factor: 1.0,
                     }
                 } else if distance <= far_dist {
-                    // The original precomputes these three spans in the constructor
-                    // (`+192`/`+196`/`+200`) and multiplies by their reciprocal.
+                    // Оригинал считает три размаха в конструкторе (`+192`/`+196`/`+200`) и умножает на обратные.
                     let span = far_dist - near_dist;
                     let t = (distance - near_dist) / span;
                     HaloSample {
@@ -128,11 +98,9 @@ impl HaloResponse {
     }
 }
 
-/// The six world-space corners of a camera-facing quad (`sub_4E8650`).
+/// Шесть мировых углов квада, повёрнутого к камере (`sub_4E8650`).
 ///
-/// `right` and `up` are the camera's own basis vectors; `size` is [`HaloSample::size`], scaled
-/// here by [`SIZE_SCALE`] the way the original scales it at build time. Vertex order and the
-/// duplicated corners match the original exactly so [`QUAD_UVS`] lines up index for index.
+/// `right` и `up` — базис самой камеры; `size` — [`HaloSample::size`], здесь масштабируется [`SIZE_SCALE`], как оригинал делает при построении. Порядок вершин и повторные углы совпадают с оригиналом, чтобы [`QUAD_UVS`] ложились индекс в индекс.
 #[must_use]
 pub fn quad_corners(center: [f32; 3], right: [f32; 3], up: [f32; 3], size: f32) -> [[f32; 3]; 6] {
     let extent = size * SIZE_SCALE;
@@ -155,18 +123,16 @@ pub fn quad_corners(center: [f32; 3], right: [f32; 3], up: [f32; 3], size: f32) 
     ]
 }
 
-/// Seconds a halo takes to reach full brightness after becoming visible (`sub_4E8CF0`'s `+96`).
+/// Секунд до полной яркости после появления (`+96` у `sub_4E8CF0`).
 pub const FADE_IN_SECONDS: f32 = 0.5;
-/// Seconds a halo takes to go dark after being occluded (`sub_4E8CF0`'s `+100`).
+/// Секунд до полного угасания после перекрытия (`+100` у `sub_4E8CF0`).
 pub const FADE_OUT_SECONDS: f32 = 0.1;
-/// Minimum interval between two occlusion traces for one halo (`sub_4E8E60`).
+/// Минимальный интервал между двумя трассами окклюзии для одного ореола (`sub_4E8E60`).
 pub const TRACE_INTERVAL_SECONDS: f32 = 0.2;
 
-/// The occlusion state machine of `sub_4E8E60`, one per placed halo.
+/// Автомат окклюзии `sub_4E8E60`, по одному на расставленный ореол.
 ///
-/// The numbering is the original's own (`+84`): `0` hidden, `1` visible, `2` fading out,
-/// `3` fading in. Kept as a Rust enum rather than the raw integers, but the transitions and the
-/// two durations are transcribed.
+/// Нумерация оригинальная (`+84`): `0` скрыт, `1` виден, `2` гаснет, `3` разгорается. Здесь это enum, но переходы и две длительности перенесены.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FadeState {
     Hidden,
@@ -175,7 +141,7 @@ pub enum FadeState {
     FadingIn { started: f32 },
 }
 
-/// One halo's visibility over time: the fade state plus when it was last traced.
+/// Видимость одного ореола во времени: состояние затухания и когда он трассировался в последний раз.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HaloVisibility {
     state: FadeState,
@@ -189,11 +155,9 @@ impl Default for HaloVisibility {
 }
 
 impl HaloVisibility {
-    /// A halo that has not been traced yet, starting hidden.
+    /// Ореол, ещё не трассированный, стартует скрытым.
     ///
-    /// Starting hidden (rather than visible) is what makes a level fade its halos up over the
-    /// first half second instead of flashing them on at full brightness — the original reaches the
-    /// same place because its records are constructed with a zero colour.
+    /// Скрытый старт (не видимый) заставляет уровень разжигать ореолы за первые полсекунды, а не включать сразу на полную яркость; оригинал приходит туда же — его записи строятся с нулевым цветом.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -207,10 +171,9 @@ impl HaloVisibility {
         self.state
     }
 
-    /// Whether this halo is due for another occlusion trace at `now`.
+    /// Пора ли этому ореолу на очередную трассу окклюзии в момент `now`.
     ///
-    /// The original throttles to one trace per [`TRACE_INTERVAL_SECONDS`] per halo; a caller that
-    /// ignores this and traces every frame gets the same picture at several times the cost.
+    /// Оригинал ограничивает частоту до одной трассы на [`TRACE_INTERVAL_SECONDS`] на ореол; вызывающий, трассирующий каждый кадр, получит ту же картинку в разы дороже.
     #[must_use]
     pub fn wants_trace(&self, now: f32) -> bool {
         match self.last_trace {
@@ -219,8 +182,7 @@ impl HaloVisibility {
         }
     }
 
-    /// Feeds in a fresh trace result. `reachable` is true when the ray from the camera to the
-    /// halo hit nothing, i.e. the halo is not occluded.
+    /// Принимает свежий результат трассы. `reachable` истинно, когда луч от камеры до ореола ничего не задел, то есть ореол не закрыт.
     pub fn observe(&mut self, now: f32, reachable: bool) {
         self.last_trace = Some(now);
         self.state = match (self.state, reachable) {
@@ -232,11 +194,9 @@ impl HaloVisibility {
         };
     }
 
-    /// Advances the fade and returns the brightness multiplier to apply to the halo's colour,
-    /// in `0.0..=1.0`.
+    /// Двигает затухание и возвращает множитель яркости цвета ореола в `0.0..=1.0`.
     ///
-    /// Completing a fade flips the state, matching the original's own branch endings: a finished
-    /// fade-in becomes `Visible` at full colour, a finished fade-out becomes `Hidden` at zero.
+    /// Завершённое затухание переключает состояние, как концовки веток оригинала: законченное появление становится `Visible` на полном цвете, законченное угасание — `Hidden` в нуле.
     pub fn brightness(&mut self, now: f32) -> f32 {
         match self.state {
             FadeState::Hidden => 0.0,
@@ -263,32 +223,27 @@ impl HaloVisibility {
     }
 }
 
-/// One placed halo: where it is, what colour it tints its sprite, and how it responds to
-/// distance. Built once at level load; only its [`HaloVisibility`] changes afterwards.
+/// Один расставленный ореол: где он, каким цветом красит спрайт и как реагирует на расстояние. Строится один раз при загрузке уровня; позже меняется только [`HaloVisibility`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct HaloInstance {
-    /// Centre of the placement's editor box, as `sub_4385F0` computes it — see
-    /// [`super::document::EffectPlacement::position`], not the matrix's translation row.
+    /// Центр редакторского бокса размещения в расчёте `sub_4385F0` (см. [`super::document::EffectPlacement::position`]), а не строка переноса матрицы.
     pub position: [f32; 3],
     pub color: [f32; 3],
     pub response: HaloResponse,
 }
 
-/// The halos of one level, plus what could not be resolved.
+/// Ореолы одного уровня и то, что разрешить не удалось.
 #[derive(Clone, Debug, Default)]
 pub struct HaloCollection {
     pub instances: Vec<HaloInstance>,
-    /// Effect systems placed in the level that this port does not draw, with their placement
-    /// counts — particles, weapon VFX, and the inert `light(...)` editor leftovers (recon
-    /// `0x41E660`: the original builds nothing from them either).
+    /// Системы эффектов, расставленные на уровне и не рисуемые портом, со счётчиком размещений: частицы, оружейные эффекты и инертные остатки редактора `light(...)` (`0x41E660`: оригинал тоже ничего из них не строит).
     ///
-    /// Reported rather than dropped: an effect the original draws and the port does not is a
-    /// visible gap, and the corpus has 449 such placements today.
+    /// Они учитываются, а не отбрасываются: эффект, который оригинал рисует, а порт нет, — видимая дыра; в корпусе таких размещений сейчас 449.
     pub unresolved: std::collections::BTreeMap<String, usize>,
 }
 
 impl HaloCollection {
-    /// Resolves every effect placement of a level against the effect table.
+    /// Разрешает все размещения эффектов уровня по таблице эффектов.
     #[must_use]
     pub fn collect(
         placements: &[super::document::EffectPlacement],
@@ -313,7 +268,7 @@ impl HaloCollection {
         collection
     }
 
-    /// How many placements were skipped, across all unresolved systems.
+    /// Сколько размещений пропущено по всем неразрешённым системам.
     #[must_use]
     pub fn unresolved_count(&self) -> usize {
         self.unresolved.values().sum()
@@ -324,8 +279,7 @@ impl HaloCollection {
 mod tests {
     use super::*;
 
-    /// `halo_middle`, the system behind 480 of the corpus's 584 halo placements (and, byte for
-    /// byte, `redlamp`).
+    /// `halo_middle` — система 480 из 584 размещений ореолов корпуса (и, байт в байт, `redlamp`).
     const HALO_MIDDLE: HaloResponse = HaloResponse::Distance {
         small_size: 0.13,
         large_size: 0.7,
@@ -341,7 +295,7 @@ mod tests {
 
     #[test]
     fn the_size_scale_matches_the_originals_startup_computation() {
-        // `sub_67B2C0`, read off the DISASSEMBLY rather than the pseudocode -- see [`SIZE_SCALE`]:
+        // `sub_67B2C0`, считано с ДИЗАССЕМБЛЕРА, а не с псевдокода (см. [`SIZE_SCALE`]):
         //
         //   movsd    xmm0, qword_6822F8      ; 1.0471974611282349 (pi/3)
         //   call     __libm_sse2_tan
@@ -351,20 +305,17 @@ mod tests {
         //   divss    xmm0, xmm1
         //   movss    dword_70EDA0, xmm0
         //
-        // Recomputed here in f64 and compared loosely, so this fails if someone replaces the
-        // expression with a wrong literal -- which is exactly how the 3.6378 regression happened.
+        // Пересчёт в f64 со слабым сравнением: тест падает, если выражение подменят неверным литералом — именно так появилась регрессия 3.6378.
         let expected = 1600.0_f64 / (1.047_197_461_128_235_f64.tan() * 420.0);
         assert!(
             (f64::from(SIZE_SCALE) - expected).abs() < 1e-5,
             "{SIZE_SCALE}"
         );
-        // The value itself, so a reader does not have to evaluate the expression, and so the
-        // Hex-Rays reading (3.6378, the tan ARGUMENT substituted for its RESULT) cannot pass.
+        // Само значение, чтобы не считать выражение в уме и чтобы чтение Hex-Rays (3.6378, АРГУМЕНТ тангенса вместо РЕЗУЛЬТАТА) не прошло.
         assert!((SIZE_SCALE - 2.199_43).abs() < 1e-4, "{SIZE_SCALE}");
     }
 
-    /// The two copies of the engine's one sprite constant must not drift apart: they mirror a
-    /// single global (`dword_70EDA0`), initialised in a single place.
+    /// Две копии спрайтовой константы движка не должны разойтись: они зеркалят один глобал (`dword_70EDA0`), заводимый в одном месте.
     #[test]
     fn the_particle_path_uses_the_same_sprite_scale() {
         assert!(
@@ -394,12 +345,12 @@ mod tests {
 
     #[test]
     fn between_the_two_distances_both_size_and_colour_interpolate_linearly() {
-        // Midpoint of 4..10 is 7, so both quantities sit exactly halfway.
+        // Середина 4..10 — 7, обе величины ровно посередине.
         let sample = HALO_MIDDLE.evaluate(7.0);
         assert!(close(sample.size, 0.13 + (0.7 - 0.13) * 0.5), "{sample:?}");
         assert!(close(sample.color_factor, 0.75), "{sample:?}");
 
-        // A quarter of the way along, to catch a formula that only happens to work at the middle.
+        // Четверть пути — чтобы поймать формулу, которая случайно верна лишь в середине.
         let sample = HALO_MIDDLE.evaluate(5.5);
         assert!(close(sample.size, 0.13 + (0.7 - 0.13) * 0.25), "{sample:?}");
         assert!(close(sample.color_factor, 0.875), "{sample:?}");
@@ -442,8 +393,7 @@ mod tests {
         let corners = quad_corners(center, right, up, 0.5);
         let extent = 0.5 * SIZE_SCALE;
 
-        // Corner 0 is left-top, 1 right-top, 2 right-bottom, 5 left-bottom; 3 and 4 repeat 0 and 2
-        // to close the second triangle.
+        // Угол 0 — левый верх, 1 — правый верх, 2 — правый низ, 5 — левый низ; 3 и 4 повторяют 0 и 2, замыкая второй треугольник.
         assert_eq!(corners[0], [10.0 - extent, 20.0, 30.0 + extent]);
         assert_eq!(corners[1], [10.0 + extent, 20.0, 30.0 + extent]);
         assert_eq!(corners[2], [10.0 + extent, 20.0, 30.0 - extent]);
@@ -451,7 +401,7 @@ mod tests {
         assert_eq!(corners[4], corners[2]);
         assert_eq!(corners[5], [10.0 - extent, 20.0, 30.0 - extent]);
 
-        // The mean of the six corners is the centre: the quad is not offset in any direction.
+        // Среднее шести углов — центр: квад ни в какую сторону не смещён.
         let mean = corners.iter().fold([0.0f32; 3], |acc, corner| {
             [
                 acc[0] + corner[0] / 6.0,
@@ -474,10 +424,7 @@ mod tests {
         let mut visibility = HaloVisibility::new();
         visibility.observe(1.0, true);
         assert!(!visibility.wants_trace(1.0));
-        // Deliberately not probed exactly at `1.0 + TRACE_INTERVAL_SECONDS`: in f32 that sum is
-        // 0.20000005 past the observation, so the boundary itself is float noise rather than a
-        // property worth pinning. What matters is that a shorter wait is refused and a longer one
-        // is allowed.
+        // Намеренно не ровно `1.0 + TRACE_INTERVAL_SECONDS`: в f32 эта сумма на 0.20000005 после наблюдения, граница — шум плавающей точки. Важно, что более короткое ожидание отклоняется, а более долгое проходит.
         assert!(!visibility.wants_trace(1.19));
         assert!(visibility.wants_trace(1.21));
     }
@@ -489,7 +436,7 @@ mod tests {
         assert!(close(visibility.brightness(0.0), 0.0));
         assert!(close(visibility.brightness(0.25), 0.5));
         assert!(close(visibility.brightness(0.5), 1.0));
-        // Past the end it latches to fully visible and stays there.
+        // После конца затухание защёлкивается на полной видимости.
         assert!(close(visibility.brightness(0.6), 1.0));
         assert_eq!(visibility.state(), FadeState::Visible);
         assert!(close(visibility.brightness(100.0), 1.0));
@@ -517,8 +464,7 @@ mod tests {
         assert!(close(visibility.brightness(0.2), 0.4));
         visibility.observe(0.3, false);
         assert!(matches!(visibility.state(), FadeState::FadingOut { .. }));
-        // The fade-out restarts from full rather than from the interrupted 0.6, matching the
-        // original: the state machine carries no partial-progress term.
+        // Угасание стартует с полного, а не с прерванных 0.6, как у оригинала: в автомате нет члена частичного прогресса.
         assert!(close(visibility.brightness(0.35), 0.5));
     }
 
@@ -527,8 +473,7 @@ mod tests {
         let mut visibility = HaloVisibility::new();
         visibility.observe(0.0, true);
         visibility.observe(0.3, true);
-        // Still the fade that began at 0.0, so a quarter second in it is halfway -- if the second
-        // observation had restarted it, this would read 0.0.
+        // Всё ещё затухание, начатое в 0.0: через четверть секунды — половина; перезапусти его второе наблюдение, вышло бы 0.0.
         assert!(close(visibility.brightness(0.25), 0.5));
     }
 }

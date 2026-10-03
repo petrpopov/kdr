@@ -2,16 +2,10 @@
 
 use super::*;
 
-/// The cross-fade a STANCE change plays, in clip seconds — `sub_449800`'s own literal
-/// `0x3F000000` (= `0.5f`) fourth argument to `setAnimation`, read straight off the decompilation
-/// (recon note `0x545FC0`). Deliberately NOT [`idle::requested_blend_seconds`]'s per-action table:
-/// the original hardcodes this one constant for every stance change of every action, and there is
-/// no transition CLIP at all — this half-second blend is the whole of the animation.
+/// Перекрёстное затухание при СМЕНЕ СТОЙКИ, в секундах клипа — собственный литерал `0x3F000000` (`0.5f`), четвёртый аргумент `setAnimation` в `sub_449800`, считан с декомпиляции (`0x545FC0`). Это НЕ таблица [`idle::requested_blend_seconds`] по действиям: оригинал прошивает одну константу на любую смену стойки любого действия, и никакого переходного КЛИПА нет — вся анимация это полусекундное смешивание.
 pub const STANCE_BLEND_SECONDS: f32 = 0.5;
 
-/// One vertex of a skinned body's deformed mesh. Position is already in world space
-/// ([`Instance::update`] applies the body's rotation and placement); there is no color attribute
-/// (see the module doc's "no lighting" section).
+/// Вершина деформированной сетки скин-тела. Позиция уже в мире ([`Instance::update`] применяет поворот и место тела); атрибута цвета нет (раздел «нет освещения» в доке модуля).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct SkinVertex {
@@ -19,46 +13,35 @@ pub struct SkinVertex {
     pub uv: [f32; 2],
 }
 
-/// Matches `skin.wgsl`'s `MaterialUniform`: `x` is the alpha-test threshold, the rest is padding
-/// to the 16-byte uniform minimum (same convention as `particles.wgsl`'s own `MaterialUniform`).
+/// Соответствует `MaterialUniform` из `skin.wgsl`: `x` — порог альфа-теста, остальное добивка до минимума uniform в 16 байт (как `MaterialUniform` в `particles.wgsl`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(super) struct MaterialUniform {
     pub(super) alpha_ref: [f32; 4],
 }
 
-/// One `.SKIN` piece's material, already reduced to GPU terms by the caller -- this module never
-/// has to know how `blendfunc`/`alphaFunc` are spelled in a `.shader` file.
+/// Материал одного куска `.SKIN`, уже сведённый вызывающим к терминам GPU: модулю не нужно знать, как `blendfunc`/`alphaFunc` пишутся в `.shader`.
 pub struct SkinMaterialSetup<'a> {
-    /// Only used to label the GPU objects, so a validation message names the piece a human can
-    /// look up in `Shaders.sys/units.shader`.
+    /// Только для подписей GPU-объектов, чтобы сообщение валидации называло кусок, который человек найдёт в `Shaders.sys/units.shader`.
     pub name: &'a str,
-    /// The piece's base-stage texture, already decoded to RGBA8.
+    /// Базовая текстура куска, уже декодированная в RGBA8.
     pub texture: &'a DecodedTexture,
-    /// From the material's own `blendfunc`, in the SAME un-resolved form the level's own stage
-    /// pipelines key on (`crate::level::gpu::pipeline_blend`/`blend_state`) -- kept un-resolved
-    /// (rather than an already-built `wgpu::BlendState`, M4.5's shape) so [`SkinPass::create`] can
-    /// use it directly as a pipeline-dedup key (`BlendMode` is `Hash`/`Eq`; a `wgpu::BlendState`
-    /// is neither).
+    /// Из `blendfunc` материала в ТОМ ЖЕ неразрешённом виде, по которому ключуются конвейеры стадий уровня (`crate::level::gpu::pipeline_blend`/`blend_state`). Не готовый `wgpu::BlendState`: [`SkinPass::create`] использует его как ключ дедупликации конвейеров (`BlendMode` — `Hash`/`Eq`, `wgpu::BlendState` — нет).
     pub blend: BlendMode,
-    /// `alphaFunc`'s threshold in "keep when `alpha > threshold`" form.
+    /// Порог `alphaFunc` в форме «оставить, когда `alpha > порог`».
     pub alpha_test: Option<f32>,
 }
 
-/// One [`super::gpu::CharacterKind`], reduced to GPU terms.
+/// Один [`super::gpu::CharacterKind`], сведённый к терминам GPU.
 pub struct SkinKindSetup<'a> {
     pub mesh: Arc<SkinMesh>,
-    /// Parallel to `mesh.pieces()`.
+    /// Параллельно `mesh.pieces()`.
     pub materials: Vec<SkinMaterialSetup<'a>>,
 }
 
-/// One [`super::gpu::PlacedCharacterInstance`], reduced to GPU terms. Frozen at exactly this shape
-/// (this crate's shadow/mutation test fixtures construct it by field-literal, so no field can be
-/// added or renamed here without breaking them): `clip_pool` is the body's default-action pool
-/// (`Action::Stay` for anything built through [`SkinPass::create_with_idle_pools`]; still just "the
-/// one pool" for anything built through plain [`SkinPass::create`] -- module doc).
+/// Один [`super::gpu::PlacedCharacterInstance`], сведённый к терминам GPU. Форма заморожена: тестовые фикстуры теней и мутаций собирают её литералом по полям, и добавление или переименование поля их ломает. `clip_pool` — пул действия по умолчанию (`Action::Stay` для всего, что строится через [`SkinPass::create_with_idle_pools`]; для простого [`SkinPass::create`] это «единственный пул» — док модуля).
 pub struct SkinInstanceSetup {
-    /// Index into the `kinds` slice [`SkinPass::create`] was given.
+    /// Индекс в срез `kinds`, переданный в [`SkinPass::create`].
     pub kind: usize,
     pub clip_pool: Arc<[Arc<Clip>]>,
     pub position: [f32; 3],
@@ -66,94 +49,40 @@ pub struct SkinInstanceSetup {
     pub rng_seed: u32,
 }
 
-/// [`SkinInstanceSetup`] plus the ONE extra idle-dispatch input it does not carry (module doc): the
-/// body's separate `Action::Lazy` pool. A new, additive struct rather than a new field on
-/// [`SkinInstanceSetup`] itself, precisely so that struct's shape stays frozen.
+/// [`SkinInstanceSetup`] плюс ОДИН дополнительный вход диспетчера простоя, которого там нет (док модуля): отдельный пул `Action::Lazy`. Отдельная аддитивная структура, а не новое поле [`SkinInstanceSetup`], именно чтобы та осталась замороженной.
 pub struct IdleInstanceSetup {
     pub base: SkinInstanceSetup,
-    /// May be empty (module doc: a species whose `Lazy` cell is blank in the data never actually
-    /// enters `Lazy`, falling back to `Stay` instead of picking from nothing).
+    /// Может быть пустым (док модуля): вид, у которого ячейка `Lazy` в данных пуста, в `Lazy` не входит и падает в `Stay`, а не выбирает из пустоты.
     pub lazy_pool: Arc<[Arc<Clip>]>,
-    /// C (`crate::logic::movement`'s own module doc): the body's `(SimpleStand, class, Walk)`
-    /// cell -- what [`Instance::request_action`] switches into while
-    /// `crate::level::scene::GameScene`'s one walker (`ActiveMovement`) is in
-    /// [`crate::logic::movement::Progress::Walking`]. May be empty; a body sent walking with an
-    /// empty pool here falls back to [`Action::Stay`] the same way an empty `lazy_pool` falls back
-    /// for `Action::Lazy` (`Self::resolved_next_action`'s own doc) -- in practice this never
-    /// happens for a body actually walking, since `crate::level::scene::start_move_to_cursor`
-    /// refuses to move a body whose own `PopulationPlacement::walk_speed` is `None`, which is
-    /// itself derived from this SAME pool being non-empty (`crate::level::scene::load_population`'s
-    /// own `walk_speed` computation).
+    /// Ячейка тела `(SimpleStand, класс, Walk)` — в неё [`Instance::request_action`] переключается, пока единственный ходок `crate::level::scene::GameScene` (`ActiveMovement`) в [`crate::logic::movement::Progress::Walking`]. Может быть пустым; тело с пустым пулом падает в [`Action::Stay`] так же, как пустой `lazy_pool` для `Action::Lazy` (`Self::resolved_next_action`). На деле у ходящего тела пул не пуст: `crate::level::scene::start_move_to_cursor` не пускает идти тело, у которого `PopulationPlacement::walk_speed` равен `None`, а он выводится из непустоты ЭТОГО же пула (`crate::level::scene::load_population`).
     pub walk_pool: Arc<[Arc<Clip>]>,
-    /// The body's `(SimpleStand, class, Run)` cell -- the SAME thing `walk_pool` is, one row
-    /// down the species matrix, entered whenever the walker's own
-    /// `crate::level::scene::PopulationPlacement::gait` is `crate::logic::movepoints::Gait::Run`
-    /// (`crate::logic::movement::action_for`'s own table; the original picks the row by mask, `8`
-    /// for `Walk` and `0x100` for `Run`, recon note `0x5476B0`). May be empty and often IS -- 10 of
-    /// the 37 shipped species carry no `Run` clips at all -- but a body whose pool is empty can
-    /// never be RUNNING either: that is exactly the case
-    /// `crate::logic::movepoints::can_run` vetoes at load time, so the `Stay` fallback below is a
-    /// defensive backstop here rather than a reachable path.
+    /// Ячейка тела `(SimpleStand, класс, Run)` — то же, что `walk_pool`, строкой ниже в матрице вида; входит, когда `crate::level::scene::PopulationPlacement::gait` ходока — `crate::logic::movepoints::Gait::Run` (таблица `crate::logic::movement::action_for`; оригинал выбирает строку маской, `8` для `Walk` и `0x100` для `Run`, `0x5476B0`). Может быть пустым и часто БЫВАЕТ: у 10 из 37 поставочных видов клипов `Run` нет вовсе, но тело с пустым пулом бегать и не может — такой случай отсекает `crate::logic::movepoints::can_run` при загрузке, так что откат в `Stay` ниже — страховка, не достижимый путь.
     pub run_pool: Arc<[Arc<Clip>]>,
-    /// c: the body's `(SimpleStand, class, Turn)` cell -- what [`Instance::request_action`]
-    /// switches into while the same walker is turning in place before its first step
-    /// ([`crate::logic::movement::Progress::Turning`]). May be empty, with the same Stay fallback
-    /// as `walk_pool` -- UNLIKE `walk_pool` this one is not gated by anything at the call site, so
-    /// an empty `Turn` cell (never observed on the shipped corpus, but not structurally impossible)
-    /// is a real, exercised fallback path, not a defensive one.
+    /// Ячейка тела `(SimpleStand, класс, Turn)` — в неё [`Instance::request_action`] переключается, пока ходок поворачивается на месте перед первым шагом ([`crate::logic::movement::Progress::Turning`]). Может быть пустым, откат в `Stay` как у `walk_pool`. В отличие от него на месте вызова ничем не ограничен, так что пустая ячейка `Turn` (на поставочном корпусе не встречалась, но структурно возможна) — реальный, а не страховочный путь.
     pub turn_pool: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): the body's `(SimpleStand, class, Shoot)` cell -- the row `ShootActivity` plays
-    /// as it brings the weapon up (anim code `12`,
-    /// `crate::logic::shoot_activity::anim_action`'s own disassembled table). May be empty; a body
-    /// whose cell is blank falls back to `Stay` like every other pool here.
+    /// Ячейка `(SimpleStand, класс, Shoot)` — строка, которую играет `ShootActivity` при вскидывании оружия (код анимации `12`, дизассемблированная таблица `crate::logic::shoot_activity::anim_action`). Может быть пустой; тело с пустой ячейкой падает в `Stay`, как все пулы здесь.
     pub shoot_pool: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): the `(SimpleStand, class, Shoot Recoil)` cell -- **the shot itself**, anim code
-    /// `13`, played once per bullet of the burst.
+    /// Ячейка `(SimpleStand, класс, Shoot Recoil)` — САМ выстрел, код анимации `13`, играется один раз на пулю очереди.
     ///
-    /// This is the pool whose absence was the user-visible bug: nothing in the port ever asked for
-    /// it, so a body that fired stood perfectly still and the player could not tell who had shot.
+    /// Отсутствие этого пула было видимым дефектом: порт его не запрашивал, стрелявшее тело стояло неподвижно, и игрок не видел, кто выстрелил.
     pub shoot_recoil_pool: Arc<[Arc<Clip>]>,
-    /// Ранения (anim code `4`, `crate::logic::shoot_activity::anim_action`): строка `Hurt`
-    /// матрицы (`st_hurt_f/r/a_01..06` в данных). Клип, который повреждатель (`sub_584D60`)
-    /// заказывает жертве ПОВЕРХ текущего движения, — «фигурка качается»
-    /// (`GameScene::apply_bullet_arrival`'s hit clip). May be empty: приседные блоки шипнутых
-    /// видов несут `-`; пустой пул fallback'ится в `Stay`, как все соседние.
+    /// Ранение (код анимации `4`, `crate::logic::shoot_activity::anim_action`): строка `Hurt` матрицы (`st_hurt_f/r/a_01..06` в данных). Клип, который повреждатель (`sub_584D60`) заказывает жертве ПОВЕРХ текущего движения, — «фигурка качается» (`GameScene::apply_bullet_arrival`). Может быть пустым: приседные блоки шипнутых видов несут `-`; пустой пул падает в `Stay`, как соседние.
     pub hurt_pool: Arc<[Arc<Clip>]>,
-    /// Тяжёлое ранение (anim code `7` → строка `Fall`, `f_st_fall`): тот же повреждатель при
-    /// сумме физ. слотов урона более 40 (`damage::hit_reaction`). May be empty, как сосед.
+    /// Тяжёлое ранение (код анимации `7` → строка `Fall`, `f_st_fall`): тот же повреждатель при сумме физических слотов урона более 40 (`damage::hit_reaction`). Может быть пустым, как сосед.
     pub fall_pool: Arc<[Arc<Clip>]>,
-    /// The body's `(stance, class, Death)` cell -- the row the death strategy plays as the
-    /// body's LAST animation order (`crate::level::scene::GameScene::lay_corpse`'s own doc). May be
-    /// empty: the shipped data does leave death cells blank in some stance blocks (the whole `Suit`
-    /// block carries an empty `Death` string, measured), and an empty pool falls back to `Stay`
-    /// exactly like every other pool here -- a recorded degradation, not an invented row.
+    /// Ячейка тела `(стойка, класс, Death)` — строка, которую стратегия смерти играет ПОСЛЕДНИМ заказом анимации (`crate::level::scene::GameScene::lay_corpse`). Может быть пустой: в данных ячейки смерти у некоторых блоков стойки пусты (весь блок `Suit` несёт пустую строку, замерено); пустой пул падает в `Stay` как все здесь — записанная деградация, а не выдуманная строка.
     pub death_pool: Arc<[Arc<Clip>]>,
-    /// Index into the SAME `kinds` slice [`SkinInstanceSetup::kind`] indexes, naming the prop this
-    /// body holds in its right hand (M4 phase B, module doc's "Held item" section). `None` for
-    /// empty hands, for an unresolvable item, and for every `tech.txt` body.
+    /// Индекс в тот же срез `kinds`, что индексирует [`SkinInstanceSetup::kind`]: предмет, который тело держит в правой руке (раздел «Предмет в руке» дока модуля). `None` — пустые руки, неразрешимый предмет и каждое тело `tech.txt`.
     ///
-    /// A prop is an ordinary kind — same `.SKIN` reader, same `units.shader` material path, same
-    /// per-`(kind, piece)` bind group and index buffer — so two bodies carrying the same weapon,
-    /// and a body whose weapon skin is also somebody's body skin, all share one entry.
+    /// Предмет — обычный вид: тот же читатель `.SKIN`, тот же путь материала `units.shader`, тот же bind group и индексный буфер на `(вид, кусок)`; два тела с одним оружием и тело, чей скин оружия — чей-то скин тела, делят одну запись.
     pub held_kind: Option<usize>,
 }
 
-/// The five clip pools ONE stance block of a body's `species/*.txt` resolves to — exactly
-/// [`IdleInstanceSetup`]'s own five, extracted so a live stance change
-/// (`crate::level::scene::GameScene::set_stance`, the original's `sub_545FC0` -> `sub_449800`) can
-/// hand a body a whole different matrix ROW without rebuilding the body.
+/// Пять пулов клипов ОДНОГО блока стойки `species/*.txt` — ровно пять из [`IdleInstanceSetup`], выделенные, чтобы живая смена стойки (`crate::level::scene::GameScene::set_stance`, `sub_545FC0` -> `sub_449800` оригинала) могла отдать телу целую другую СТРОКУ матрицы без перестройки тела.
 ///
-/// **This IS what `sub_449800` does.** Stance lives at `Person+336` and is nothing but an index
-/// into the clip matrix (`count[136*stance + 8*action + class]`, `clips[1360*stance + ...]`, recon
-/// note `0x449800`): changing it changes which clips every action resolves to, and nothing else.
-/// The port has no single flat matrix — it resolves and loads each cell's pool at level load — so
-/// "change the stance index" becomes "swap the resolved pools", which is the same operation on the
-/// same data.
+/// Это и делает `sub_449800`: стойка лежит в `Person+336` и есть лишь индекс в матрицу клипов (`count[136*stance + 8*action + class]`, `clips[1360*stance + ...]`, `0x449800`); смена меняет, в какие клипы разрешается каждое действие, и ничего больше. У порта нет единой плоской матрицы — пул каждой ячейки разрешается и грузится при загрузке уровня, — поэтому «сменить индекс стойки» значит «подменить разрешённые пулы»: та же операция над теми же данными.
 ///
-/// `stay` must be non-empty: it is every other action's fallback ([`Instance::pool_for`]), and
-/// `crate::level::gpu::GpuError::EmptyClipPool` already validates that invariant at build time.
-/// `crate::level::scene`'s crouch resolver keeps it by falling back to the body's STANDING `Stay`
-/// pool when a species leaves its whole `Sit` block blank (`civilian.txt` does; measured).
+/// `stay` не пуст: это откат любого другого действия ([`Instance::pool_for`]), инвариант проверяет при сборке `crate::level::gpu::GpuError::EmptyClipPool`. Резолвер приседа в `crate::level::scene` держит его, падая на СТОЯЧИЙ пул `Stay` тела, когда вид оставляет весь блок `Sit` пустым (`civilian.txt`, замерено).
 #[derive(Clone)]
 pub struct StancePools {
     pub stay: Arc<[Arc<Clip>]>,
@@ -161,37 +90,22 @@ pub struct StancePools {
     pub walk: Arc<[Arc<Clip>]>,
     pub run: Arc<[Arc<Clip>]>,
     pub turn: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): the `Shoot` row -- see [`IdleInstanceSetup::shoot_pool`].
+    /// Строка `Shoot` — см. [`IdleInstanceSetup::shoot_pool`].
     pub shoot: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): the `Shoot Recoil` row -- see [`IdleInstanceSetup::shoot_recoil_pool`].
+    /// Строка `Shoot Recoil` — см. [`IdleInstanceSetup::shoot_recoil_pool`].
     pub shoot_recoil: Arc<[Arc<Clip>]>,
-    /// The `Death` row -- see [`IdleInstanceSetup::death_pool`]. The cell the death
-    /// strategy's last order plays from; unlike `stay` it MAY be empty (whole stance blocks ship a
-    /// blank `Death` string), and an empty row falls back to `Stay` -- see
-    /// [`Instance::resolved_next_action`]'s own doc for why that is a recorded degradation rather
-    /// than the original's own behaviour.
+    /// Строка `Death` — см. [`IdleInstanceSetup::death_pool`]. Ячейка, из которой играет последний заказ стратегии смерти; в отличие от `stay` МОЖЕТ быть пустой (целые блоки стойки несут пустую `Death`), и пустая падает в `Stay` — записанная деградация, а не поведение оригинала ([`Instance::resolved_next_action`]).
     pub death: Arc<[Arc<Clip>]>,
-    /// Ранения: строка `Hurt` ([`IdleInstanceSetup::hurt_pool`]). May be empty (приседные
-    /// блоки шипнутых видов несут `-`), fallback в `Stay` — записанная деградация.
+    /// Ранения: строка `Hurt` ([`IdleInstanceSetup::hurt_pool`]). Может быть пустой (приседные блоки шипнутых видов несут `-`), откат в `Stay` — записанная деградация.
     pub hurt: Arc<[Arc<Clip>]>,
-    /// Тяжёлое ранение: строка `Fall` ([`IdleInstanceSetup::fall_pool`]). May be empty, как
-    /// сосед.
+    /// Тяжёлое ранение: строка `Fall` ([`IdleInstanceSetup::fall_pool`]). Может быть пустой, как сосед.
     pub fall: Arc<[Arc<Clip>]>,
 }
 
 impl StancePools {
-    /// п. 2: ЯЧЕЙКА `[стойка][действие][класс]` этой строки — срез клипов, из которого
-    /// `sub_44A000` берёт `аргумент % счёт` (`[ДИЗ 0x44A107: mov edi, [ebx + eax*4 + 0x2b8]]`,
-    /// счёт из таблицы по `this+0x2B8`). Читается стороной ЛОГИКИ ([`PlayingAction`]'s writer in
-    /// `crate::level::scene::GameScene::note_action_played`), чтобы выбрать вариант ДО пуша кадра
-    /// и нести его на записи — у оригинала `+0x160` пишет та же половина сущности, что заказала
-    /// действие (`sub_448B40` → слот 29).
+    /// ЯЧЕЙКА `[стойка][действие][класс]` этой строки — срез клипов, из которого `sub_44A000` берёт `аргумент % счёт` ([ДИЗ 0x44A107: mov edi, [ebx + eax*4 + 0x2b8]], счёт из таблицы по `this+0x2B8`). Читается стороной ЛОГИКИ (писатель [`PlayingAction`] в `crate::level::scene::GameScene::note_action_played`), чтобы выбрать вариант ДО пуша кадра и нести его на записи: у оригинала `+0x160` пишет та же половина сущности, что заказала действие (`sub_448B40` → слот 29).
     ///
-    /// Действиям без собственной ячейки порта (`Use`/`Knockout`/`Reload`/`AimShoot`/
-    /// `AimShootRecoil`, а также `Stay` самому) отдаётся `Stay`-срез — ЗЕРКАЛО
-    /// защитного плеча [`Instance::pool_for`], чтобы читатели с двух сторон порта не разошлись:
-    /// вариант, выбранный здесь, обязан лежать в том же срезе, из которого его играет инстанс.
-    /// Ранения (`Hurt`/`Fall`) теперь ячейку ИМЕЮТ (симптом владельца «фигурка не качается»).
+    /// Действиям без собственной ячейки порта (`Use`/`Knockout`/`Reload`/`AimShoot`/`AimShootRecoil` и самому `Stay`) отдаётся срез `Stay` — ЗЕРКАЛО защитного плеча [`Instance::pool_for`], чтобы читатели с двух сторон не разошлись: выбранный здесь вариант обязан лежать в том же срезе, из которого его играет экземпляр. Ранения (`Hurt`/`Fall`) ячейку ИМЕЮТ.
     #[must_use]
     pub fn cell(&self, action: Action) -> &[Arc<Clip>] {
         match action {
@@ -209,17 +123,14 @@ impl StancePools {
     }
 }
 
-/// The GPU-side settings a [`SkinPass`] is built with.
+/// Настройки стороны GPU, с которыми строится [`SkinPass`].
 pub struct SkinPassSetup<'a> {
     pub camera_layout: &'a wgpu::BindGroupLayout,
     pub color_format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
 }
 
-/// То, что нужно для постройки НОВОГО вида лежащего предмета уже ПОСЛЕ `create` —
-/// раньше всё это жили локалами конструктора и умирали в нём. Скины предметов заводятся лениво,
-/// во время игры (дроп с трупа рождает `ScatteredItem`, `[ДИЗ 0x40F350]` — там скин грузится
-/// при создании), поэтому конвейер обязан переживать собственный конструктор.
+/// Всё нужное для постройки НОВОГО вида лежащего предмета уже ПОСЛЕ `create`. Скины предметов заводятся лениво, во время игры (дроп с трупа рождает `ScatteredItem`, `[ДИЗ 0x40F350]` — там скин грузится при создании), поэтому конвейер обязан пережить собственный конструктор.
 pub(super) struct SkinResources {
     pub(super) shader: wgpu::ShaderModule,
     pub(super) pipeline_layout: wgpu::PipelineLayout,

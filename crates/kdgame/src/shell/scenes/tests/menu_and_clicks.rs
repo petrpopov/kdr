@@ -25,8 +25,7 @@ fn assets_resolve_pack_root_and_windows_case_insensitively() {
         std::process::id(),
         std::thread::current().name().unwrap_or("asset-test")
     ));
-    // The original resolves a working-directory file first: put the differently-cased
-    // art at the working-directory spelling the engine's own path strings use.
+    // Оригинал сначала ищет файл по рабочему каталогу: кладём арт с другим регистром под написание, которым пользуются собственные пути движка.
     let actual_dir = root.join("Pictures/Interface");
     std::fs::create_dir_all(&actual_dir).unwrap();
     let actual = actual_dir.join("Button.tga");
@@ -65,9 +64,7 @@ fn menu_scene_exit_asks_first_and_a_leaf_form_returns_to_main_menu() {
     let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
     let mut menu = MenuScene::open(assets, "MainMenu", SystemConfig::default());
 
-    // (4799F0→47A9C0): выхода по клику больше нет. Дерева данных нет —
-    // вопрос построить нечем, и кнопка не делает ничего: Quit достижим только
-    // согласием с настоящим вопросом (см. tests/parity_menu_exit.rs).
+    // (4799F0→47A9C0): выхода по клику больше нет. Без дерева данных вопрос построить нечем, и кнопка ничего не делает: Quit достижим только согласием с настоящим вопросом (tests/parity_menu_exit.rs).
     assert!(matches!(menu.act(MenuAction::Exit), SceneCmd::Redraw));
     assert!(!menu.exit_question_pending());
     assert!(matches!(menu.act(MenuAction::Options), SceneCmd::Redraw));
@@ -89,7 +86,7 @@ fn main_menu_game_button_opens_game_menu_instead_of_starting_a_level() {
 fn new_game_load_error_switches_to_canvas_diagnostic() {
     let _audio = crate::test_support::audio_singleton();
     let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
-    // `new` lives on GameMenu, not MainMenu.
+    // `new` живёт на GameMenu, а не на MainMenu.
     let mut menu = MenuScene::open(assets, "GameMenu", SystemConfig::default());
     assert!(matches!(
         menu.act(MenuAction::NewGame),
@@ -97,9 +94,7 @@ fn new_game_load_error_switches_to_canvas_diagnostic() {
     ));
 }
 
-/// (сток ВЗ): нечитаемый экран больше не молчит. «Чёрный экран без объяснений»
-/// (экран `.txt` не читается/не парсится) обязан оставлять заметку, называющую экран
-/// и файл, — иначе на чужом дереве данных отказ неотличим от пустого меню.
+/// Нечитаемый экран больше не молчит: если `.txt` экрана не читается или не разбирается, остаётся заметка с именем экрана и файла. Иначе на чужом дереве данных отказ неотличим от пустого меню.
 #[test]
 fn an_unreadable_screen_leaves_a_diagnostic_note() {
     let _audio = crate::test_support::audio_singleton();
@@ -120,8 +115,7 @@ fn an_unreadable_screen_leaves_a_diagnostic_note() {
     );
 }
 
-/// виджет-ролик с нечитаемым `.h264` тоже оставляет заметку с путём клипа —
-/// тот же канал, что у `play_film` при отсутствии перекодированного ролика.
+/// Виджет-ролик с нечитаемым `.h264` тоже оставляет заметку с путём клипа — тот же канал, что у `play_film` без перекодированного ролика.
 #[test]
 fn a_missing_video_widget_clip_leaves_a_diagnostic_note() {
     let _audio = crate::test_support::audio_singleton();
@@ -163,8 +157,7 @@ fn the_two_button_tables_are_not_mixed() {
     assert_eq!(action_for("GameMenu", "new"), Some(MenuAction::NewGame));
 }
 
-/// The two dead codes of `sub_47A1F0` still have to be BUTTONS: mapping them to `None` would
-/// demote them to static pictures and lose the highlight and the click sound.
+/// Два мёртвых кода `sub_47A1F0` всё равно остаются КНОПКАМИ: отображение их в `None` превратило бы их в статичные картинки без подсветки и звука клика.
 #[test]
 fn inert_game_menu_buttons_stay_buttons() {
     assert_eq!(
@@ -179,8 +172,7 @@ fn inert_game_menu_buttons_stay_buttons() {
     assert_eq!(action_for("GameMenu", "back"), Some(MenuAction::Back));
 }
 
-/// Nothing on `OptionsMenu` is a button -- while the generic fallback still makes one out of
-/// `exit`/`back` on every other sub-form. Both sides of the same rule.
+/// На `OptionsMenu` нет ни одной кнопки, а общий откат на остальных подформах по-прежнему делает кнопку из `exit`/`back`. Обе стороны одного правила.
 #[test]
 fn no_widget_of_the_options_menu_is_a_button_any_more() {
     let _audio = crate::test_support::audio_singleton();
@@ -191,8 +183,7 @@ fn no_widget_of_the_options_menu_is_a_button_any_more() {
     assert_eq!(action_for("CreditsMenu", "back"), Some(MenuAction::Back));
 }
 
-/// The whole P0 in one test: press, tremble by ONE pixel, release — and the action still
-/// fires (the form switches).
+/// Весь жест целиком: нажатие, дрожь на ОДИН пиксель, отпускание — действие всё равно срабатывает (форма переключается).
 #[test]
 fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
     let mut menu = menu_with_one_options_button();
@@ -208,7 +199,7 @@ fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
         skin_ui::widget::HotspotState::Pressed
     );
 
-    // The tremor. This is the event that used to un-press the button.
+    // Дрожь: именно это событие раньше отжимало кнопку.
     menu.on_event(UiEvent::MouseMove { x: 151, y: 120 }, &mut ctx);
     assert_eq!(
         menu.hotspots[0].state,
@@ -221,9 +212,7 @@ fn a_click_fires_after_the_hand_trembles_one_pixel_between_press_and_release() {
     assert!(!menu.mouse_down);
 }
 
-/// The other side of the same rule, and the reason the fix cannot simply ignore moves: a press
-/// that slides OFF the button and is released there fires NOTHING. That is the original
-/// button's behaviour and the port must keep it.
+/// Обратная сторона правила, из-за которой починка не может просто игнорировать движение: нажатие, ушедшее С кнопки и отпущенное там, не вызывает НИЧЕГО. Так ведёт себя кнопка оригинала, порт обязан сохранить.
 #[test]
 fn a_press_that_leaves_the_button_and_is_released_outside_fires_nothing() {
     let mut menu = menu_with_one_options_button();
@@ -244,7 +233,7 @@ fn a_press_that_leaves_the_button_and_is_released_outside_fires_nothing() {
         "a release outside the button must not act"
     );
 
-    // ...and coming BACK before the release re-arms it, exactly as `SkinnedWindow` does.
+    // ...а возврат ДО отпускания снова взводит её, как у `SkinnedWindow`.
     menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
     menu.on_event(UiEvent::MouseDown, &mut ctx);
     menu.on_event(UiEvent::MouseMove { x: 600, y: 500 }, &mut ctx);
@@ -253,8 +242,7 @@ fn a_press_that_leaves_the_button_and_is_released_outside_fires_nothing() {
     assert_eq!(menu.active, "OptionsMenu", "re-armed, the release fires");
 }
 
-/// Alt-Tab in mid-click: the `MouseUp` never arrives, so the flag and the pressed picture have
-/// to be dropped here or the button stays stuck down for the rest of the session.
+/// Alt-Tab посреди клика: `MouseUp` не придёт, поэтому флаг и нажатую картинку надо сбросить здесь, иначе кнопка залипнет до конца сеанса.
 #[test]
 fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     let mut menu = menu_with_one_options_button();
@@ -280,7 +268,7 @@ fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     );
     assert_eq!(menu.hotspots[0].state, skin_ui::widget::HotspotState::Hover);
 
-    // The release that comes back with the focus belongs to no press any more.
+    // Отпускание, вернувшееся вместе с фокусом, уже не относится ни к какому нажатию.
     menu.on_event(UiEvent::MouseUp, &mut ctx);
     assert_eq!(
         menu.active, "MainMenu",
@@ -288,11 +276,9 @@ fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     );
 }
 
-// -- Кнопка «Новая» доводит игрока до экрана загрузки ---------------------------------------
 
-// -- W2: звуки кнопок ≙ WidgetSoundMgr -------------------------------------------------------
 
-/// Маппинг переходов → слотов, снятый R2a [ДИЗ 0x4BD3E0/0x4BD5F0], на чистой функции.
+/// Отображение переходов на слоты звука [ДИЗ 0x4BD3E0/0x4BD5F0] на чистой функции.
 #[test]
 fn widget_sound_mapping_follows_the_original_branches() {
     use HotspotState::{Disabled, Hover, Normal, Pressed};
@@ -301,7 +287,7 @@ fn widget_sound_mapping_follows_the_original_branches() {
         pushed: "b_pushed".into(),
         selected: "b_selected".into(),
     };
-    // Ветка A: вход курсора из Normal — selected, кнопка мыши не при чём.
+    // Ветка A: вход курсора из Normal — selected, кнопка мыши ни при чём.
     assert_eq!(
         widget_mouse_sounds(&sounds, Normal, true, false),
         vec!["b_selected"]
@@ -335,7 +321,7 @@ fn widget_sound_mapping_follows_the_original_branches() {
         widget_mouse_sounds(&sounds, Pressed, false, true),
         vec!["b_normal"]
     );
-    // Disabled молчит до всех веток (`this[93] != 0`).
+    // Disabled молчит раньше всех веток (`this[93] != 0`).
     assert_eq!(
         widget_mouse_sounds(&sounds, Disabled, true, true),
         Vec::<&str>::new()
@@ -375,8 +361,7 @@ fn a_pushed_only_button_sounds_on_press_and_stays_silent_on_hover() {
     let _ = Pressed;
 }
 
-/// Меню с одной озвученной кнопкой: полный клик играет selected → pushed → normal ровно в
-/// порядке оригинала, и журнал виден БЕЗ звуковой системы (шов, как `ui_log` W1).
+/// Меню с одной озвученной кнопкой: полный клик играет selected → pushed → normal в порядке оригинала, и журнал виден БЕЗ звуковой системы (шов, как `ui_log`).
 #[test]
 fn a_full_click_plays_selected_pushed_normal_in_order() {
     let mut menu = menu_with_one_options_button();
@@ -390,7 +375,7 @@ fn a_full_click_plays_selected_pushed_normal_in_order() {
 
     menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx);
     menu.on_event(UiEvent::MouseDown, &mut ctx);
-    // Дрожь руки между нажатием и отпусканием — обязательна (урок раунда 3).
+    // Дрожь руки между нажатием и отпусканием обязательна.
     menu.on_event(UiEvent::MouseMove { x: 151, y: 120 }, &mut ctx);
     menu.on_event(UiEvent::MouseUp, &mut ctx);
 
@@ -405,8 +390,7 @@ fn a_full_click_plays_selected_pushed_normal_in_order() {
     );
 }
 
-/// Кнопка без звуковых колонок (`HotspotSounds::default()` прежнего долга M1) молчит: пустые
-/// слоты — это данные, а не умолчание кода.
+/// Кнопка без звуковых колонок (`HotspotSounds::default()`) молчит: пустые слоты — данные, а не умолчание кода.
 #[test]
 fn a_default_hotspot_stays_silent() {
     let mut menu = menu_with_one_options_button();
@@ -420,8 +404,7 @@ fn a_default_hotspot_stays_silent() {
     assert!(menu.widget_sounds.played_log().is_empty());
 }
 
-/// Уход с нажатой кнопки играет normal [ДИЗ 0x4BD5F0], и возврат с ещё зажатой кнопкой —
-/// снова selected и pushed (ветка A не проверяет кнопку мыши).
+/// Уход с нажатой кнопки играет normal [ДИЗ 0x4BD5F0], а возврат с ещё зажатой кнопкой — снова selected и pushed (ветка A кнопку мыши не проверяет).
 #[test]
 fn leaving_pressed_plays_normal_and_dragging_back_in_replays_both() {
     let mut menu = menu_with_one_options_button();
@@ -438,7 +421,7 @@ fn leaving_pressed_plays_normal_and_dragging_back_in_replays_both() {
     assert_eq!(menu.widget_sounds.played_log(), ["s", "p", "n"]);
     menu.on_event(UiEvent::MouseMove { x: 150, y: 120 }, &mut ctx); // вход с кнопкой → s, p
     assert_eq!(menu.widget_sounds.played_log(), ["s", "p", "n", "s", "p"]);
-    // Отпускание после возврата срабатывает (re-arm) и играет normal.
+    // Отпускание после возврата срабатывает (повторный взвод) и играет normal.
     menu.on_event(UiEvent::MouseUp, &mut ctx);
     assert_eq!(
         menu.widget_sounds.played_log(),
@@ -446,9 +429,7 @@ fn leaving_pressed_plays_normal_and_dragging_back_in_replays_both() {
     );
 }
 
-/// Плеер без звуковой системы (безголовый прогон): play не падает, имя попадает в журнал,
-/// пустое имя игнорируется. Отсутствующий wav внутри muffle — лог-мисс и `None`, паники
-/// нет по построению.
+/// Плеер без звуковой системы (безголовый прогон): play не падает, имя попадает в журнал, пустое имя игнорируется. Отсутствующий wav внутри muffle — промах в логе и `None`, паники нет по построению.
 #[test]
 fn widget_sound_player_survives_headless_play() {
     let mut player = WidgetSoundPlayer::default();
@@ -457,23 +438,16 @@ fn widget_sound_player_survives_headless_play() {
     assert_eq!(player.played_log(), ["mainmenu_button_normal"]);
 }
 
-/// **ПУТЬ ЦЕЛИКОМ, тот самый, каким идёт игрок**: навёл на «Новая» → нажал → рука дрогнула →
-/// отпустил → получил сцену загрузки → её тик прокрутил НАСТОЯЩУЮ загрузку уровня, показав
-/// заглушку, восемь фаз и «Старт уровня», и уступил место готовой GPU-сцене.
+/// ПУТЬ ЦЕЛИКОМ, каким идёт игрок: навёл на «Новая» → нажал → рука дрогнула → отпустил → получил сцену загрузки → её тик прокрутил НАСТОЯЩУЮ загрузку уровня, показав заглушку, восемь фаз и «Старт уровня», и уступил место готовой GPU-сцене.
 ///
-/// ⛔ Не «позвали `with_progress` напрямую». Ровно этот тест раунд 10 и не написал: после
-/// слияния задач A+B+C всё было зелено, а игра грузила уровень молча, потому что покрыта была
-/// формула и не покрыт ПУТЬ ДО НЕЁ.
+/// Не «позвали `with_progress` напрямую»: при такой проверке всё было зелёным, а игра грузила уровень молча — покрыта была формула, а не ПУТЬ ДО НЕЁ.
 ///
-/// ⚠️ И дрожь между `MouseDown` и `MouseUp` обязательна — урок клик без движения
-/// проверяет то, чего человек сделать не может.
+/// Дрожь между `MouseDown` и `MouseUp` обязательна: клик без движения проверяет то, чего человек сделать не может.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
     let _audio = crate::test_support::audio_singleton();
-    // ⛔ Замок не для чтения, а для ЗАПИСИ: `new` проходит через `mark_watched("episode1.bik")`
-    // и взводит бит 3 процессного реестра. Без замка этот бит приезжал соседям, которые
-    // сверяют `game.movies` точным значением, — поймано на живом прогоне.
+    // Замок нужен для ЗАПИСИ, а не для чтения: `new` проходит через `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра. Без замка бит доезжал до соседей, сверяющих `game.movies` точным значением.
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
         eprintln!("skip: дерево игры не смонтировано");
@@ -499,11 +473,7 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
     else {
         panic!("«Новая» обязана переключить на холст-сцену загрузки, а не грузить на месте");
     };
-    // ⚠️ Между «Новой» и загрузкой стоит ролик `episode1` — если он перекодирован
-    // (`MenuScene::entry_film` ≙ `sub_477A90`). §A10: пропускает ТОЛЬКО Space (цикл
-    // `sub_46BCE0` мышь не читает) — `FilmScene::advance` отдаёт `Switch` на отложенную
-    // цель. На дереве без `Video/episode1.h264` первым уже стоит держатель загрузки, и
-    // этот шаг — `Continue`, то есть ничего.
+    // Между «Новой» и загрузкой стоит ролик `episode1`, если он перекодирован (`MenuScene::entry_film` ≙ `sub_477A90`). Пропускает его ТОЛЬКО Space (цикл `sub_46BCE0` мышь не читает): `FilmScene::advance` отдаёт `Switch` на отложенную цель. Без `Video/episode1.h264` первым уже стоит держатель загрузки, и этот шаг — `Continue`, то есть ничего.
     if let SceneCmd::Switch(SceneNode::Canvas(next)) = loading.on_event(
         UiEvent::Key {
             code: winit::keyboard::KeyCode::Space,
@@ -520,8 +490,7 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
     assert_eq!((stand_by.w, stand_by.h), (800, 600));
     assert_eq!(stand_by.get(0, 0), 0xFF00_0000);
 
-    // Первый тик держателя -- прогревочный: он только просит перерисовку, чтобы заглушка ушла
-    // на экран штатным путём до того, как загрузка заблокирует цикл (`LoadingPhase::Warmup`).
+    // Первый тик держателя — прогревочный: только просит перерисовку, чтобы заглушка ушла на экран штатным путём до того, как загрузка заблокирует цикл (`LoadingPhase::Warmup`).
     let mut recorder = Recorder { frames: Vec::new() };
     let tick = |scene: &mut Box<dyn Scene>, recorder: &mut Recorder| {
         let mut live = SceneCtx {
@@ -544,16 +513,9 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
 
     // Заглушка + эмиссии ОБЕИХ половин + «Старт уровня».
     //
-    // Первая половина — девять эмиссий: восемь фаз объявляются перед своими шагами
-    // (`enter_load_stage`), девятая — `progress(Cache, 1.0)` в самом конце загрузчика,
-    // «первая половина дошла до конца, полоса на 0.5». Лайтмапы в
-    // `SystemConfig::default()` включены (`sub_4908A0` даёт `system.video.lightmaps 1`),
-    // поэтому фаза освещения тоже эмитится; с `system.video.lightmaps 0` было бы на один
-    // кадр меньше, и это оригинал (спека §1.3).
+    // Первая половина — девять эмиссий: восемь фаз объявляются перед своими шагами (`enter_load_stage`), девятая — `progress(Cache, 1.0)` в конце загрузчика («первая половина дошла до конца, полоса на 0.5»). Лайтмапы в `SystemConfig::default()` включены (`sub_4908A0` даёт `system.video.lightmaps 1`), поэтому фаза освещения тоже эмитится; с `lightmaps 0` кадр был бы на один меньше, и это оригинал.
     //
-    // Вторая половина — U7: Begin, PlayersReady, PrepareSpawn, по одному
-    // тику на каждое поставленное тело (их число — из таблицы расстановки `h_house`, не
-    // пиннится), InitEntities, Done. Итого нижняя граница: 1 + 9 + 6 + 1.
+    // Вторая половина: Begin, PlayersReady, PrepareSpawn, по одному тику на каждое поставленное тело (их число из таблицы расстановки `h_house`, не пиннится), InitEntities, Done. Нижняя граница: 1 + 9 + 6 + 1.
     assert_eq!(
         recorder.frames[0].corner, 0xFF00_0000,
         "первым идёт чёрный кадр заглушки"
@@ -569,10 +531,7 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
         .iter()
         .map(|frame| frame.fingerprint)
         .collect();
-    // РОВНО ОДНА эмиссия имеет право не менять кадр — шов половин `Begin`
-    // (`show(0.0, "")`: полоса остаётся на 0.5 — конце диапазона кэша, текст не
-    // трогается; у оригинала `sub_550260` при пустой строке текст не трогает тоже).
-    // Остальные обязаны менять кадр полосой, строкой статуса или обеими.
+    // РОВНО ОДНА эмиссия вправе не менять кадр — шов половин `Begin` (`show(0.0, "")`: полоса остаётся на 0.5 — конце диапазона кэша, текст не трогается; у оригинала `sub_550260` при пустой строке текст тоже не трогает). Остальные обязаны менять кадр полосой, строкой статуса или обеими.
     assert_eq!(
         distinct.len() + 1,
         recorder.frames.len() - 1,
@@ -585,17 +544,12 @@ fn clicking_new_hands_the_load_to_a_screen_that_presents_every_phase() {
     );
 }
 
-/// W2, ПУТЬ ЦЕЛИКОМ на ШИПНУТОМ листе: клик «Новая» в `GameMenu` играет ровно три блока
-/// `interface.seng` — selected, pushed, normal — в порядке веток A/B/C `sub_4BD3E0`.
-/// Колонки читает всё тот же загрузчик листов; звуки едут параллельным списком
-/// [`MenuScene::hotspot_sounds`].
+/// ПУТЬ ЦЕЛИКОМ на ШИПНУТОМ листе: клик «Новая» в `GameMenu` играет ровно три блока `interface.seng` — selected, pushed, normal — в порядке веток A/B/C `sub_4BD3E0`. Колонки читает тот же загрузчик листов; звуки едут параллельным списком [`MenuScene::hotspot_sounds`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn clicking_new_on_the_shipped_sheet_plays_all_three_blocks() {
     let _audio = crate::test_support::audio_singleton();
-    // ⛔ Замок не для чтения, а для ЗАПИСИ: `MouseUp` по «Новой» проходит через
-    // `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра — без замка он
-    // приезжает соседям, сверяющим `game.movies` точным значением (грабли теста выше).
+    // Замок нужен для ЗАПИСИ: `MouseUp` по «Новой» проходит через `mark_watched("episode1.bik")` и взводит бит 3 процессного реестра — без замка он доезжает до соседей, сверяющих `game.movies` точным значением.
     let _registry = lock_registry();
     let Some(base) = shipped_game_dir() else {
         eprintln!("skip: дерево игры не смонтировано");
@@ -633,10 +587,9 @@ fn clicking_new_on_the_shipped_sheet_plays_all_three_blocks() {
     );
 }
 
-/// Прогрев, загрузка, тишина — ровно в этом порядке и ровно по одному разу.
+/// Прогрев, загрузка, тишина — ровно в этом порядке и по одному разу.
 ///
-/// Третий тик обязан молчать: `Switch` мог быть применён драйвером не мгновенно, и повторный
-/// заход был бы не «лишним кадром», а вторым разбором карты.
+/// Третий тик обязан молчать: драйвер мог применить `Switch` не мгновенно, и повторный заход был бы не «лишним кадром», а вторым разбором карты.
 #[test]
 fn the_loading_scene_warms_up_once_and_loads_exactly_once() {
     let assets = std::rc::Rc::new(Assets::new("/nonexistent".into()));
@@ -662,9 +615,7 @@ fn the_loading_scene_warms_up_once_and_loads_exactly_once() {
     ));
 }
 
-/// The same gesture on the SHIPPED `MainMenu`, at the real `exit` rectangle — the exact click
-/// the owner made by hand and watched do nothing. этот клик теперь поднимает
-/// вопрос `mm_quit` (4799F0→47A9C0), и завершает процесс только согласие — Y.
+/// Тот же жест на ШИПНУТОМ `MainMenu`, на настоящем прямоугольнике `exit`: именно этот клик владелец сделал руками и увидел, что ничего не происходит. Теперь он поднимает вопрос `mm_quit` (4799F0→47A9C0), и процесс завершает только согласие — Y.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
@@ -682,7 +633,7 @@ fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
         .find(|hotspot| hotspot.action == MenuAction::Exit)
         .expect("MainMenu.txt declares an `exit` button")
         .rect;
-    // The table's own numbers, so a moved button is caught here rather than silently missed.
+    // Числа самой таблицы, чтобы уехавшая кнопка ловилась здесь, а не молча промахивалась.
     assert_eq!(exit, Rect::new(643, 541, 761, 573));
     let (x, y) = ((exit.l + exit.r) / 2, (exit.t + exit.b) / 2);
 
@@ -712,8 +663,7 @@ fn the_shipped_exit_button_quits_after_a_pixel_of_tremor_and_a_yes() {
     ));
 }
 
-/// The settings dialog reached through the menu — the child form has the same plumbing, and the
-/// same tremor used to kill its `ok`/`cancel` and every tab.
+/// Диалог настроек, достигнутый через меню: у дочерней формы та же проводка, и та же дрожь убивала её `ok`/`cancel` и каждую вкладку.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
@@ -728,7 +678,7 @@ fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
     let held = TestCtx::new();
     let mut ctx = held.ctx();
 
-    // `audio` is `156,24,233,49` in `OptionsScreen.txt`, plus the dialog's own (164, 90).
+    // `audio` — `156,24,233,49` в `OptionsScreen.txt` плюс собственный сдвиг диалога (164, 90).
     let audio = menu
         .options
         .as_ref()
@@ -748,8 +698,7 @@ fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
     );
 }
 
-/// The root form must swallow keys -- and so must every form but `CreditsMenu`: their tick is
-/// `Dialog`'s no-op `sub_630B80` [ДИЗ].
+/// Корневая форма клавиши глотает, как и любая форма, кроме `CreditsMenu`: их тик — пустой `sub_630B80` у `Dialog` [ДИЗ].
 #[test]
 fn a_key_on_the_root_form_changes_nothing() {
     let _audio = crate::test_support::audio_singleton();
@@ -770,10 +719,7 @@ fn a_key_on_the_root_form_changes_nothing() {
     assert_eq!(menu.active, "MainMenu");
 }
 
-/// The other side of the same guard, and the one form that really does read the keyboard:
-/// `sub_477230` (`CreditsMenu` vtable `0x687A14` slot 37) takes ESCAPE, RETURN, NUMPAD ENTER
-/// and SPACE alike [ДИЗ `0x477242..0x47727D`]. Its shipped table declares NO buttons, which is
-/// exactly why the original gave it four keys.
+/// Обратная сторона той же охраны и единственная форма, которая реально читает клавиатуру: `sub_477230` (`CreditsMenu`, vtable `0x687A14`, слот 37) берёт ESCAPE, RETURN, NUMPAD ENTER и SPACE одинаково [ДИЗ `0x477242..0x47727D`]. В её таблице НЕТ кнопок, поэтому оригинал и дал ей четыре клавиши.
 #[test]
 fn the_four_credits_keys_return_to_the_main_menu() {
     let _audio = crate::test_support::audio_singleton();
@@ -798,7 +744,7 @@ fn the_four_credits_keys_return_to_the_main_menu() {
             "{code:?} must end the credits"
         );
         assert_eq!(menu.active, "MainMenu", "{code:?}");
-        // ...and once home, the very same key must stop working again.
+        // ...а дома та же клавиша должна снова перестать работать.
         assert!(matches!(
             menu.on_event(press(code), &mut ctx),
             SceneCmd::Continue
@@ -807,10 +753,7 @@ fn the_four_credits_keys_return_to_the_main_menu() {
     }
 }
 
-/// ⛔ The 2026-08-14 live-run defect: ANY key closed ANY sub-form, so tapping `Cmd` or `Shift`
-/// threw the player out of the settings. Nothing in the engine ever scans for "some key" --
-/// every reader of `byte_70DB88` indexes a named DIK code [ДИЗ] -- and `OptionsMenu`'s tick is
-/// `Dialog`'s `sub_630B80` = `mov al,1 / ret`, so not even ESCAPE does anything here.
+/// Дефект живого прогона: ЛЮБАЯ клавиша закрывала ЛЮБУЮ подформу, и нажатие `Cmd` или `Shift` выбрасывало игрока из настроек. Движок нигде не опрашивает «какую-нибудь клавишу» — каждый читатель `byte_70DB88` индексирует именованный код DIK [ДИЗ], а тик `OptionsMenu` — `sub_630B80` у `Dialog` = `mov al,1 / ret`, так что здесь не работает даже ESCAPE.
 #[test]
 fn no_key_at_all_closes_the_settings_form() {
     let _audio = crate::test_support::audio_singleton();
@@ -834,7 +777,7 @@ fn no_key_at_all_closes_the_settings_form() {
         KeyCode::Tab,
         KeyCode::F1,
         KeyCode::KeyM,
-        // The four that DO work on the credits -- and must not work here.
+        // Четыре клавиши, которые РАБОТАЮТ на титрах, — здесь работать не должны.
         KeyCode::Escape,
         KeyCode::Enter,
         KeyCode::NumpadEnter,
@@ -848,10 +791,7 @@ fn no_key_at_all_closes_the_settings_form() {
     }
 }
 
-/// The same measurement against the REAL data, where the child dialog actually exists: the
-/// settings dialog must survive every modifier. `OptionsScreen`'s own tick is the same no-op
-/// `sub_630B80` (vtable `0x688344` slot 37) [ДИЗ], so no key reaches it either -- there is no
-/// "ESC closes the dialog first, then the form" cascade to reproduce.
+/// Тот же замер на НАСТОЯЩИХ данных, где дочерний диалог существует: диалог настроек обязан пережить любой модификатор. Тик самого `OptionsScreen` — тот же пустой `sub_630B80` (vtable `0x688344`, слот 37) [ДИЗ], так что клавиши до него не доходят — каскада «ESC сперва закрывает диалог, потом форму» воспроизводить не нужно.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn modifiers_leave_the_open_settings_dialog_alone() {
@@ -894,8 +834,7 @@ fn modifiers_leave_the_open_settings_dialog_alone() {
     }
 }
 
-/// The original polls an EDGE array ("pressed since the last poll"), so holding a key down is
-/// one action, not one per frame. A repeat delivered by the OS must therefore be dropped.
+/// Оригинал опрашивает массив ФРОНТОВ («нажато с прошлого опроса»), поэтому удержание клавиши — одно действие, а не по кадру. Повтор от ОС надо отбрасывать.
 #[test]
 fn auto_repeat_never_fires_a_second_time() {
     let _audio = crate::test_support::audio_singleton();
@@ -917,7 +856,7 @@ fn auto_repeat_never_fires_a_second_time() {
         menu.active, "CreditsMenu",
         "an auto-repeat is not a fresh press"
     );
-    // The genuine press that follows still works, so the guard filters rather than latches.
+    // Настоящее нажатие после этого работает, так что охрана фильтрует, а не защёлкивает.
     assert!(matches!(
         menu.on_event(press(KeyCode::Escape), &mut ctx),
         SceneCmd::Redraw
@@ -925,7 +864,7 @@ fn auto_repeat_never_fires_a_second_time() {
     assert_eq!(menu.active, "MainMenu");
 }
 
-/// The measurement behind the test above: the credits screen really has no way out by mouse.
+/// Замер за тестом выше: с экрана титров мышью выйти нельзя.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_shipped_credits_screen_has_no_buttons_at_all() {
@@ -941,8 +880,7 @@ fn the_shipped_credits_screen_has_no_buttons_at_all() {
         0,
         "no way out of the credits by mouse"
     );
-    // The neighbour does have one, so a zero above is a property of CreditsMenu and not of the
-    // loader silently failing on every sub-form.
+    // У соседа выход есть, так что ноль выше — свойство CreditsMenu, а не молчаливый отказ загрузчика на всех подформах.
     let video = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
     assert_eq!(video.hotspots.len(), 1);
 }

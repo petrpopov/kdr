@@ -2,8 +2,7 @@ use super::*;
 use crate::level::assets::MipLevel;
 use vis::algebra::{Matrix3, Point2, Point3};
 
-// --- `KDR_DEBUG_LIGHTMAP_ONLY` parsing. Pure, so it needs no device and no environment: the
-// env read itself is one `match` in `from_env`. ---
+// Разбор `KDR_DEBUG_LIGHTMAP_ONLY`: чистый, без устройства и окружения (чтение env — один `match` в `from_env`).
 
 #[test]
 fn lightmap_debug_parses_its_env_spellings() {
@@ -17,25 +16,17 @@ fn lightmap_debug_parses_its_env_spellings() {
 
 #[test]
 fn lightmap_debug_raw_cancels_the_overbright_exactly() {
-    // The shaders compute `base * light * 2`. `Raw`'s 0.5 base is the overbright's neutral
-    // point, so the diagnostic shows the atlas texel verbatim; `Overbright`'s 1.0 shows `2 *
-    // light`, the term a white surface actually receives. `Off` must stay negative, the
-    // sentinel every shader tests against.
+    // Шейдеры считают `base * light * 2`. База `Raw` 0.5 — нейтраль пересвета, диагностика показывает тексель атласа как есть; 1.0 у `Overbright` показывает `2 * light` — то, что реально получает белая поверхность. `Off` обязан оставаться отрицательным: это сентинель, который проверяет каждый шейдер.
     assert_eq!(LightmapDebug::Raw.base_override() * 2.0, 1.0);
     assert_eq!(LightmapDebug::Overbright.base_override(), 1.0);
     assert!(LightmapDebug::Off.base_override() < 0.0);
 }
 
-// --- Review finding: `mip_level_count` had no bound against what wgpu accepts for a given
-// texture's own dimensions (`bounded_mip_level_count`'s own doc comment). These are pure,
-// GPU-device-independent checks of that bound; `tests/gpu_smoke.rs`'s
-// `a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicked_on` exercises
-// the same fix end to end through a real `wgpu::Device`. ---
+// `mip_level_count` не был ограничен тем, что wgpu принимает для размеров конкретной текстуры (док `bounded_mip_level_count`). Здесь — чистые проверки этой границы без GPU; сквозную проверку через настоящий `wgpu::Device` даёт `a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicked_on` в `tests/gpu_smoke.rs`.
 
 #[test]
 fn bounded_mip_level_count_passes_through_a_request_within_range() {
-    // A 512x512 base's own full chain is exactly 10 levels (512, 256, ..., 1): 9 extra levels
-    // requested, 9 extra levels used, no diagnostic.
+    // Полная цепочка базы 512×512 — ровно 10 уровней (512, 256, …, 1): запрошено 9 дополнительных, использовано 9, диагностики нет.
     let (count, diagnostic) = bounded_mip_level_count(512, 512, 9).unwrap();
     assert_eq!(count, 10);
     assert!(diagnostic.is_none());
@@ -43,8 +34,7 @@ fn bounded_mip_level_count_passes_through_a_request_within_range() {
 
 #[test]
 fn bounded_mip_level_count_truncates_an_over_declared_dds_style_chain() {
-    // The finding's own failing case: a 512x512 base whose shipped chain over-declares to 15
-    // total levels (14 extra) -- only 10 are valid for these dimensions.
+    // Провальный случай находки: база 512×512, чья поставочная цепочка объявляет 15 уровней (14 дополнительных), а для таких размеров допустимы только 10.
     let (count, diagnostic) = bounded_mip_level_count(512, 512, 14).unwrap();
     assert_eq!(count, 10);
     assert!(diagnostic.is_some());
@@ -52,11 +42,10 @@ fn bounded_mip_level_count_truncates_an_over_declared_dds_style_chain() {
 
 #[test]
 fn bounded_mip_level_count_uses_the_larger_dimension_and_a_single_level_at_1x1() {
-    // Non-square: bounded by the LARGER side, since wgpu requires shrinking on the larger axis
-    // to eventually reach the point both sides hit 1.
+    // Неквадрат: ограничивает БОЛЬШАЯ сторона, потому что wgpu требует сжимать по большей оси до момента, когда обе стороны станут 1.
     let (count, _) = bounded_mip_level_count(4, 1024, 20).unwrap();
     assert_eq!(count, 11);
-    // A 1x1 base has exactly one valid level; any requested extra level is truncated away.
+    // У базы 1×1 ровно один допустимый уровень; любой запрошенный дополнительный отсекается.
     let (count, diagnostic) = bounded_mip_level_count(1, 1, 3).unwrap();
     assert_eq!(count, 1);
     assert!(diagnostic.is_some());
@@ -85,13 +74,7 @@ fn validate_texture_rejects_a_shipped_mip_that_does_not_halve_from_level_zero() 
     ));
 }
 
-// --- Review finding: `a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_
-// without_validation_errors` (`tests/gpu_smoke.rs`) only asserted "something rendered" and
-// "no wgpu validation error" -- both hold identically whether `mip_upload_levels` actually
-// preferred the shipped chain or (regressed to) always generating one, since a generated chain
-// from a uniform-colour base renders and validates just as cleanly. These are direct,
-// GPU-device-independent checks of what `mip_upload_levels` returns in each of its three cases.
-// ---
+// `a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_validation_errors` (`tests/gpu_smoke.rs`) проверял только «что-то нарисовалось» и «нет ошибки валидации wgpu» — оба верны независимо от того, предпочёл ли `mip_upload_levels` поставочную цепочку или (регрессией) всегда генерировал свою: сгенерированная цепочка от однотонной базы рисуется и валидируется так же чисто. Здесь — прямые проверки без GPU того, что `mip_upload_levels` возвращает в каждом из трёх случаев.
 
 #[test]
 fn mip_upload_levels_prefers_shipped_mips_over_generating_when_present() {
@@ -133,41 +116,30 @@ fn mip_upload_levels_is_empty_when_nomipmap_even_with_shipped_mips_present() {
 
 #[test]
 fn mip_upload_levels_generates_a_chain_when_nothing_is_shipped() {
-    // A uniform-colour base's box-filtered mean is that same colour again, so this also
-    // confirms this is a GENERATED level (not, say, an empty/placeholder one): a shipped level
-    // in the paired "prefers shipped" test above is a different value (100/50) precisely so the
-    // two cases cannot be confused by a reader comparing them.
+    // Бокс-фильтр однотонной базы даёт тот же цвет, так что это подтверждает именно СГЕНЕРИРОВАННЫЙ уровень (а не пустой/заглушку): поставочный уровень в парном тесте «предпочитает поставочный» выше — другое значение (100/50), чтобы читатель не спутал два случая.
     let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4]).unwrap();
     assert!(texture.shipped_mips.is_empty());
     let levels = mip_upload_levels(&texture, false);
-    // 4x4 -> 2x2, and there it stops: the original's `dwMipMapCount` is
-    // `ceil(log2(min(w, h)))` counting the base (`sub_4BF530` @ `0x4BF530`), so a 1x1 level is
-    // never created.
+    // 4×4 -> 2×2, и на этом конец: `dwMipMapCount` оригинала — `ceil(log2(min(w, h)))` с базовым (`sub_4BF530` @ `0x4BF530`), так что уровень 1×1 не создаётся никогда.
     assert_eq!(levels.len(), 1);
     assert_eq!((levels[0].width, levels[0].height), (2, 2));
     assert!(levels[0].rgba.iter().all(|byte| *byte == 200));
 }
 
-/// The generated chain halves by rounding UP (the original's `sub_4F5870` @ `0x4F5870`) while
-/// wgpu defines mip level N as `max(1, base >> N)`. For a power-of-two texture the two agree
-/// and the whole chain uploads; for a non-power-of-two one they diverge immediately, and
-/// `mip_upload_levels` must stop rather than hand `write_texture` an extent wgpu rejects
-/// (which reaches the uncaptured-error handler and panics the process on the production path).
+/// Сгенерированная цепочка делит с округлением ВВЕРХ (`sub_4F5870` @ `0x4F5870` оригинала), а wgpu определяет mip-уровень N как `max(1, base >> N)`. У текстуры со степенью двойки они сходятся и вся цепочка грузится; у не-степени расходятся сразу, и `mip_upload_levels` обязан остановиться, а не отдавать `write_texture` размер, который wgpu отвергает (он доходит до обработчика неперехваченных ошибок и валит процесс на боевом пути).
 #[test]
 fn a_generated_chain_stops_where_it_would_stop_agreeing_with_wgpus_mip_sizes() {
     let power_of_two = DecodedTexture::new(16, 8, vec![200u8; 16 * 8 * 4]).unwrap();
     let levels = mip_upload_levels(&power_of_two, false);
     let sizes: Vec<(u32, u32)> = levels.iter().map(|l| (l.width, l.height)).collect();
-    // `min(16, 8) = 8`, so the original's count is `ceil(log2 8) = 3` levels with the base:
-    // 16x8, 8x4, 4x2. The chain bottoms out when the SHORTER side reaches 2.
+    // `min(16, 8) = 8`, так что счёт оригинала — `ceil(log2 8) = 3` уровня с базовым: 16×8, 8×4, 4×2. Цепочка кончается, когда МЕНЬШАЯ сторона дошла до 2.
     assert_eq!(sizes, vec![(8, 4), (4, 2)]);
     for (index, (width, height)) in sizes.iter().enumerate() {
         let shift = index as u32 + 1;
         assert_eq!(*width, (16u32 >> shift).max(1));
         assert_eq!(*height, (8u32 >> shift).max(1));
     }
-    // 5x3: the generator's first level is 3x2, wgpu's level 1 is 2x1 -- nothing is uploaded
-    // beyond the base.
+    // 5×3: первый уровень генератора 3×2, а уровень 1 у wgpu — 2×1; сверх базового ничего не грузится.
     let odd = DecodedTexture::new(5, 3, vec![200u8; 5 * 3 * 4]).unwrap();
     assert!(mip_upload_levels(&odd, false).is_empty());
 }
@@ -215,9 +187,7 @@ fn merge_rejects_an_invalid_other_texture_reference_without_panicking() {
     ));
 }
 
-/// Particles ride through `merge` the way halos do -- they are placement data, not draws --
-/// and a material index with nothing behind it is refused instead of becoming an out-of-bounds
-/// index in the pass that will read these.
+/// Частицы идут через `merge` как ореолы — это данные размещения, а не draw'ы, — а индекс материала, за которым ничего нет, отвергается, а не становится выходом за границы в проходе, который будет его читать.
 #[test]
 fn merge_carries_particles_and_validate_rejects_a_dangling_material() {
     let empty = PreparedLevel::from_pieces(
@@ -268,7 +238,7 @@ fn merge_carries_particles_and_validate_rejects_a_dangling_material() {
         )
         .expect("a system pointing at a present material is valid");
 
-    // Either way round: the half carrying them wins, since level assembly attaches them once.
+    // Так или иначе: побеждает половина, которая их несёт, потому что сборка уровня прикрепляет их один раз.
     let merged = empty.clone().merge(with_particles.clone()).unwrap();
     assert_eq!(merged.particles, with_particles.particles);
     assert_eq!(merged.particle_materials, with_particles.particle_materials);
@@ -285,17 +255,9 @@ fn merge_carries_particles_and_validate_rejects_a_dangling_material() {
     ));
 }
 
-// --- M4.7 review: the whole population (`with_characters`/`merge`/`validate`) had zero unit
-// tests of its own -- `PreparedLevel::with_characters`'s dedup, `merge`'s kind/texture
-// remapping, and all four `GpuError` variants a bad `CharacterKind`/`PlacedCharacterInstance`
-// can trigger were exercised only by whichever real shipped level happened to be well-formed.
-// These need no `wgpu::Device` (every one of these methods is CPU-only), so they run exactly
-// like the particle tests above them. ---
+// Всё население (`with_characters`/`merge`/`validate`) не имело собственных модульных тестов: дедупликация `PreparedLevel::with_characters`, переотображение видов/текстур в `merge` и все четыре варианта `GpuError` для плохого `CharacterKind`/`PlacedCharacterInstance` проверялись лишь тем, какой настоящий поставочный уровень оказывался корректным. Устройства `wgpu::Device` не нужно (все эти методы — только CPU), так что они идут так же, как тесты частиц выше.
 
-/// A tiny [`SkinMesh`] with `piece_count` pieces, each with zero vertices and zero bind
-/// records -- valid input (`SkinMesh::build`'s own doc: an unbound vertex, and here a piece
-/// with none at all, is not an error), and everything these tests need: a real
-/// `mesh.pieces().len()` to check a [`CharacterKind`]'s material count against.
+/// Крошечный [`SkinMesh`] с `piece_count` кусками, у каждого ноль вершин и ноль записей привязки — корректный вход (док `SkinMesh::build`: непривязанная вершина и здесь кусок вовсе без них — не ошибка), и всё, что нужно этим тестам: настоящее `mesh.pieces().len()` для сверки с числом материалов [`CharacterKind`].
 fn tiny_skin_mesh(piece_count: usize) -> Arc<SkinMesh> {
     let pieces = (0..piece_count)
         .map(|index| crate::model::skn2::SkinPiece {
@@ -319,8 +281,7 @@ fn tiny_skin_mesh(piece_count: usize) -> Arc<SkinMesh> {
     Arc::new(SkinMesh::build(&skin).expect("valid fixture mesh"))
 }
 
-/// A one-clip pool with a zero-bone `.SKEL` -- nothing in `PreparedLevel`'s own methods ever
-/// samples a clip, so this only needs to be non-empty and valid to construct.
+/// Пул из одного клипа с нуль-костным `.SKEL`: методы `PreparedLevel` клип никогда не сэмплируют, так что ему достаточно быть непустым и валидным для построения.
 fn tiny_clip_pool() -> Arc<[Arc<Clip>]> {
     let skel = crate::model::skel::Skel {
         version: 0,
@@ -334,9 +295,7 @@ fn tiny_character(kind: usize) -> PlacedCharacterInstance {
     PlacedCharacterInstance {
         kind,
         clip_pool: tiny_clip_pool(),
-        // Empty: nothing in `PreparedLevel`'s own methods reads it either (`tiny_clip_pool`'s
-        // own doc), and `EmptyClipPool` is only ever checked against `clip_pool`
-        // (`lazy_clip_pool`'s own doc: empty is a legitimate state, not an error).
+        // Пусто: методы `PreparedLevel` его тоже не читают (док `tiny_clip_pool`), а `EmptyClipPool` проверяется только по `clip_pool` (док `lazy_clip_pool`: пусто — законное состояние, не ошибка).
         lazy_clip_pool: Arc::from(Vec::new()),
         walk_clip_pool: Arc::from(Vec::new()),
         run_clip_pool: Arc::from(Vec::new()),
@@ -382,9 +341,7 @@ fn with_characters_dedupes_a_texture_two_kinds_share_into_one_pool_slot() {
         },
         CharacterKindInput {
             mesh: tiny_skin_mesh(1),
-            // Same normalized texture key as the first kind (mirrors the module doc's
-            // `hacker_head_shad`/`hacker_eye_shad` case) -- both must resolve to the SAME
-            // `textures` index, not two copies of the same bytes.
+            // Тот же нормализованный ключ текстуры, что у первого вида (зеркало случая `hacker_head_shad`/`hacker_eye_shad` из дока модуля): оба обязаны разрешиться в ОДИН индекс `textures`, а не в две копии тех же байтов.
             materials: vec![CharacterKindMaterialInput {
                 texture_key: "Characters/Head.tga".to_owned(),
                 texture: DecodedTexture::checkerboard(),
@@ -413,13 +370,7 @@ fn with_characters_dedupes_a_texture_two_kinds_share_into_one_pool_slot() {
     );
 }
 
-/// Review (GPU-memory regression, `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry correction):
-/// `GpuLevel::create`'s texture-upload loop only skips a pool entry's full GPU upload when
-/// NOTHING in `sampled_by_draws` names it -- this pins the pure helper that decision is built
-/// on, independent of any `wgpu::Device`. One ordinary draw samples texture 0
-/// (`"wall.tga"`); a character kind's one material names a DIFFERENT texture (`"skin.tga"`)
-/// that no draw ever samples, in miniature the same shape `h_house`'s real 34 unsampled
-/// entries have.
+/// Утечка GPU-памяти: цикл загрузки текстур `GpuLevel::create` пропускает полную загрузку записи пула, только когда НИЧТО в `sampled_by_draws` её не называет; тест закрепляет чистый помощник, на котором строится это решение, независимо от `wgpu::Device`. Один обычный draw сэмплирует текстуру 0 (`"wall.tga"`); единственный материал вида персонажа называет ДРУГУЮ текстуру (`"skin.tga"`), которую не сэмплирует ни один draw, — в миниатюре та же форма, что у настоящих 34 несэмплируемых записей `h_house`.
 #[test]
 fn texture_indices_sampled_by_draws_excludes_character_only_pool_entries() {
     let piece = RenderPiece {
@@ -479,11 +430,7 @@ fn texture_indices_sampled_by_draws_excludes_character_only_pool_entries() {
     );
 }
 
-/// A held prop (M4 phase B) is an ordinary entry of the SAME `character_kinds` list, so
-/// [`PreparedLevel::with_characters`] must offset `held_kind` exactly the way it offsets
-/// `kind`. Mutation coverage: dropping the `held_kind` offset leaves the second half's armed
-/// body pointing at the FIRST half's kind 0 -- a real weapon mesh, just the wrong one, which no
-/// existing count- or validity-based assertion can see.
+/// Предмет в руке — обычная запись ТОГО ЖЕ списка `character_kinds`, поэтому [`PreparedLevel::with_characters`] обязан смещать `held_kind` так же, как `kind`. Покрытие мутаций: потеря смещения `held_kind` оставляет вооружённое тело второй половины указывающим на вид 0 ПЕРВОЙ — настоящая сетка оружия, только не та, чего не видит ни одна проверка по счётчикам или валидности.
 #[test]
 fn with_characters_offsets_held_kind_the_same_way_it_offsets_kind() {
     let kind_input = |key: &str| CharacterKindInput {
@@ -525,9 +472,7 @@ fn with_characters_offsets_held_kind_the_same_way_it_offsets_kind() {
     );
 }
 
-/// `validate` rejects a `held_kind` past the end of the kind list, for the same reason it
-/// rejects an out-of-range `kind`: struct-update syntax and `merge` can both produce one, and
-/// it would be an out-of-bounds index inside `SkinPass` rather than a diagnosable error.
+/// `validate` отвергает `held_kind` за концом списка видов по той же причине, что и `kind` вне диапазона: синтаксис struct-update и `merge` оба могут его породить, и это был бы выход за границы внутри `SkinPass`, а не диагностируемая ошибка.
 #[test]
 fn validate_rejects_a_held_kind_index_nothing_backs() {
     let error = empty_prepared_level()
@@ -576,8 +521,7 @@ fn merge_combines_both_halves_populations_and_remaps_kind_and_texture_indices() 
     let right = empty_prepared_level()
         .with_characters(
             vec![CharacterKindInput {
-                // Same normalized key as `left`'s one kind -- `merge` must remap this into the
-                // SAME combined texture index as `left`'s, not a second copy.
+                // Тот же нормализованный ключ, что у единственного вида `left`: `merge` обязан переотобразить его в ТОТ ЖЕ общий индекс текстуры, что у `left`, а не во вторую копию.
                 mesh: tiny_skin_mesh(1),
                 materials: vec![CharacterKindMaterialInput {
                     texture_key: "shared.tga".to_owned(),
@@ -625,8 +569,7 @@ fn merge_combines_both_halves_populations_and_remaps_kind_and_texture_indices() 
 #[test]
 fn validate_rejects_a_character_kind_whose_material_count_disagrees_with_its_mesh() {
     let mut prepared = empty_prepared_level();
-    // Two mesh pieces, only one material -- `with_characters`/`load_population` always build
-    // these parallel; only a hand-assembled (or `merge`-derived) mismatch can produce this.
+    // Два куска сетки, один материал: `with_characters`/`load_population` строят их всегда параллельно; такое рассогласование даёт только ручная (или после `merge`) сборка.
     prepared.character_kinds = Arc::from(vec![CharacterKind {
         mesh: tiny_skin_mesh(2),
         materials: vec![SkinPieceMaterial {
@@ -654,7 +597,7 @@ fn validate_rejects_a_character_kind_material_naming_a_missing_texture() {
     prepared.character_kinds = Arc::from(vec![CharacterKind {
         mesh: tiny_skin_mesh(1),
         materials: vec![SkinPieceMaterial {
-            // `prepared.textures` is empty -- index 0 names nothing.
+            // `prepared.textures` пуст — индекс 0 ничего не называет.
             texture: 0,
             blend: BlendMode::Opaque,
             alpha_test: None,
@@ -674,7 +617,7 @@ fn validate_rejects_a_character_kind_material_naming_a_missing_texture() {
 #[test]
 fn validate_rejects_a_character_naming_a_missing_kind() {
     let mut prepared = empty_prepared_level();
-    // `prepared.character_kinds` is empty -- kind index 0 names nothing.
+    // `prepared.character_kinds` пуст — индекс вида 0 ничего не называет.
     prepared.characters = Arc::from(vec![tiny_character(0)]);
 
     assert!(matches!(
@@ -704,12 +647,7 @@ fn validate_rejects_a_character_with_an_empty_clip_pool() {
     ));
 }
 
-/// Mutation coverage (M4.7 review, part 5(d) of the follow-up task): `render` used to submit
-/// opaque -> population -> transparent as three separate inline blocks, and a mutation moving
-/// the population block after the transparent one (reintroducing the M4.5 "a body always wins
-/// against a window pane" bug) left every existing test green -- nothing exercised the ORDER,
-/// only individual pass outputs. `render` now drives this literal array, so this is a direct,
-/// GPU-device-free check of the real submission order rather than a pixel-level capture.
+/// Покрытие мутаций: `render` раньше отправлял непрозрачные → население → прозрачные тремя отдельными встроенными блоками, и мутация, двигающая блок населения после прозрачного (возвращающая ошибку «тело всегда выигрывает у оконного стекла»), оставляла все тесты зелёными: ПОРЯДОК не проверял никто, только выходы отдельных проходов. Теперь `render` идёт по этому литеральному массиву, так что это прямая проверка настоящего порядка отправки без GPU, а не на уровне пикселей захвата.
 #[test]
 fn submission_order_draws_the_population_between_the_opaque_and_transparent_buckets() {
     assert_eq!(
@@ -724,10 +662,7 @@ fn submission_order_draws_the_population_between_the_opaque_and_transparent_buck
 
 #[test]
 fn validate_texture_accepts_shipped_mips_that_repeat_1x1_past_the_natural_chain_depth() {
-    // The exact shape an over-declared DDS `dwMipMapCount` produces (dds.rs floors every
-    // dimension at 1 rather than stopping the chain): this is legitimate per-mip data and must
-    // NOT be rejected by `validate_texture` -- only `bounded_mip_level_count` (a separate,
-    // narrower fix) truncates how many of these actually get uploaded.
+    // Точная форма, которую даёт завышенный `dwMipMapCount` в DDS (dds.rs прижимает каждый размер к 1, а не обрывает цепочку): это законные данные mip-уровня, и `validate_texture` их отвергать НЕ должен — только `bounded_mip_level_count` (отдельная, более узкая правка) усекает, сколько из них реально загружается.
     let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
         .unwrap()
         .with_shipped_mips(vec![
@@ -750,15 +685,11 @@ fn validate_texture_accepts_shipped_mips_that_repeat_1x1_past_the_natural_chain_
     assert!(validate_texture("repeating-1x1", &texture).is_ok());
 }
 
-// --- `gamma_ramp` (recon `LIGHTING-AND-GAMMA.md` Q2, `sub_4ACDA0` @ `0x4acda0`): hand-computed
-// against the recovered formula `pow(x, 1/gamma)`, dropping the original's `-1/65535` LUT bias
-// (documented divergence, see `gamma_ramp`'s own doc comment). Every expected value below is
-// computed from that formula by hand, not copied from the implementation. ---
+// `gamma_ramp` (`sub_4ACDA0` @ `0x4acda0`): посчитано вручную по восстановленной формуле `pow(x, 1/gamma)` без `-1/65535` смещения LUT оригинала (записанное расхождение, док `gamma_ramp`). Каждое ожидаемое значение ниже вычислено по этой формуле вручную, а не скопировано из реализации.
 
 #[test]
 fn gamma_ramp_is_an_exact_identity_at_gamma_one() {
-    // exponent = 1/1.0 = 1.0, so pow(x, 1.0) == x for every x -- exact, not approximate,
-    // because this implementation drops the original LUT's `-1/65535` bias (see doc comment).
+    // Показатель 1/1.0 = 1.0, значит pow(x, 1.0) == x для любого x — точно, а не приблизительно, потому что реализация отбрасывает смещение `-1/65535` LUT оригинала.
     for x in [0.0_f32, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0] {
         assert_eq!(gamma_ramp(x, 1.0), x);
     }
@@ -766,12 +697,7 @@ fn gamma_ramp_is_an_exact_identity_at_gamma_one() {
 
 #[test]
 fn gamma_ramp_default_0_8_darkens_midtones_not_brightens() {
-    // Default `system.video.gamma = 0.8` (sub_48FFC0("system.video.gamma", 1061997773)).
-    // exponent = 1/0.8 = 1.25. At x=0.5: 0.5^1.25 = exp(1.25 * ln(0.5)) = exp(-0.8664..) =
-    // 0.42045..., which is LESS than 0.5 -- the default curve darkens midtones, the opposite
-    // of a naive `x^gamma` (gamma<1 brightens) reading of the recon summary. This is the one
-    // fact the task explicitly required verifying from the raw disassembly rather than
-    // reasoning about it, since getting the sign wrong makes the "too dark" symptom worse.
+    // Умолчание `system.video.gamma = 0.8` (`sub_48FFC0("system.video.gamma", 1061997773)`). Показатель 1/0.8 = 1.25. При x=0.5: 0.5^1.25 = exp(1.25 * ln(0.5)) = exp(-0.8664..) = 0.42045..., то есть МЕНЬШЕ 0.5: кривая по умолчанию затемняет средние тона — обратное наивному чтению `x^gamma` (gamma<1 осветляет). Знак пришлось проверять по сырому дизассемблеру, а не рассуждением: ошибка в нём усугубила бы симптом «слишком темно».
     let got = gamma_ramp(0.5, 0.8);
     let expected = 0.5_f32.powf(1.0 / 0.8);
     assert!((got - expected).abs() < 1e-6);
@@ -780,10 +706,9 @@ fn gamma_ramp_default_0_8_darkens_midtones_not_brightens() {
 
 #[test]
 fn gamma_ramp_matches_hand_computed_values_at_both_clamp_bounds() {
-    // GAMMA_MIN = 0.5 -> exponent = 1/0.5 = 2.0 -> pow(x, 2.0) = x*x. At x=0.5: 0.25.
+    // GAMMA_MIN = 0.5 -> показатель 1/0.5 = 2.0 -> pow(x, 2.0) = x*x. При x=0.5: 0.25.
     assert!((gamma_ramp(0.5, 0.5) - 0.25).abs() < 1e-6);
-    // GAMMA_MAX = 6.0 -> exponent = 1/6.0 ~= 0.16667. At x=0.5:
-    // 0.5^(1/6) = exp((1/6) * ln(0.5)) = exp(-0.115524..) = 0.890899...
+    // GAMMA_MAX = 6.0 -> показатель 1/6.0 ~= 0.16667. При x=0.5: 0.5^(1/6) = exp((1/6) * ln(0.5)) = exp(-0.115524..) = 0.890899...
     let got = gamma_ramp(0.5, 6.0);
     let expected = 0.890_899_5_f32;
     assert!(
@@ -794,8 +719,7 @@ fn gamma_ramp_matches_hand_computed_values_at_both_clamp_bounds() {
 
 #[test]
 fn gamma_ramp_endpoints_are_fixed_for_every_gamma() {
-    // pow(0, anything positive) == 0 and pow(1, anything) == 1 -- both channel endpoints are
-    // gamma-invariant, so black stays black and white stays white at every exponent.
+    // pow(0, любое положительное) == 0 и pow(1, любое) == 1: оба конца канала инвариантны к гамме, чёрный остаётся чёрным, белый — белым при любом показателе.
     for gamma in [0.5_f32, 0.8, 1.0, 2.0, 6.0] {
         assert_eq!(gamma_ramp(0.0, gamma), 0.0);
         assert_eq!(gamma_ramp(1.0, gamma), 1.0);
