@@ -1,12 +1,10 @@
-//! Headless real-data gate for `logic::pick`'s own M5.4-followup measurement: how many cursor
-//! picks change hex once resolved against a real triangle trace
+//! Headless real-data gate for `logic::pick`'s own M5.4-followup measurement: how many cursor picks
+//! change hex once resolved against a real triangle trace
 //! ([`kdgame::logic::world_trace::WorldTrace::cast`], [`pick::pick_ray_world`]) instead of the
 //! height-field march ([`pick::ground_hit`], plain [`pick::pick_ray`]) -- the SAME methodology
 //! `examples/zz_review_pick_probe.rs` (the ORIGINAL M5.4 review's own throwaway script) used to
-//! find the height-field's own `30.4%`/`50.2%`/`66.0%` divergence in the first place
-//! (`oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry), now as a proper, gated `#[test]` instead of a
-//! script a human has to remember to re-run by hand. Mirrors `logic_vision.rs`'s own style (same
-//! env override, same silent skip when the data volume is unavailable).
+//! find the height-field's own `30.4%`/`50.2%`/`66.0%` divergence in the first place, now as a
+//! proper, gated `#[test]` instead of a script a human has to remember to re-run by hand.
 
 use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
@@ -25,9 +23,7 @@ fn assets() -> Option<kdgame::shell::Assets> {
     Some(kdgame::shell::Assets::new(base))
 }
 
-/// The SAME three interior levels the ORIGINAL M5.4 review measured
-/// (`oracle/KNOWN_DIVERGENCES.md`'s M5.4 entry: `50.2%` `h_house`, `66.0%` `china_town`, `30.4%`
-/// `cybercenter` disagreement between the height field and a real wall).
+/// The SAME three interior levels the ORIGINAL M5.4 review measured.
 const SAMPLE_LEVELS: [&str; 3] = ["h_house", "china_town", "cybercenter"];
 
 /// A tactical camera above the middle of the map, looking down -- the EXACT construction
@@ -92,16 +88,8 @@ fn through_a_solid_wall_column(
     false
 }
 
-/// The headline pick-side measurement: how many of the `4800` rays per level land on a DIFFERENT
-/// hex once resolved against the real [`kdgame::logic::world_trace::WorldTrace`]
-/// ([`pick::pick_ray_world`]) instead of the height-field march (plain [`pick::pick_ray`]) --
-/// reported alongside [`through_a_solid_wall_column`]'s own narrower, ORIGINAL-methodology count
-/// (a sanity check against `oracle/KNOWN_DIVERGENCES.md`'s already-recorded `30.4%`/`50.2%`/`66.0%`
-/// numbers, since `hex_changed` alone is a BROADER metric: the real trace also resolves a click
-/// against decorative clutter/uneven ground the height field never modeled at all, not just
-/// walls, so `hex_changed >= through_wall` on every sampled level). Plus a same-loop timing
-/// measurement of one [`pick::pick_ray_world`] call and, separately, the cost of building the
-/// trace itself.
+/// Plus a same-loop timing measurement of one [`pick::pick_ray_world`] call and, separately, the
+/// cost of building the trace itself.
 #[test]
 fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -200,13 +188,8 @@ fn real_trace_vs_height_field_pick_divergence_across_a_few_shipped_maps() {
     assert!(any_ran, "no sample level's data was available to measure");
 }
 
-/// (баг 18, карта lift): вертикальный луч над КАЖДЫМ ходовым гексом верхнего
-/// города обязан отвечать ЭТОТ ЖЕ гекс. Прежде луч, встретив горизонтальную конструкцию
-/// над улицей (мост/этаж, z≈5.9 над полом z=0), резолвился в чужой гекс — клики по земле
-/// lift умирали («UpdateAnims клика по земле нет», зонды владельца: гекс 605, центр
-/// (12.5, 35.5, z=0), costs 1, roundtrip 0/1880 сбоев — данные чистые). Фикс — проскок
-/// «летящих» горизонтальных попаданий в [`pick::geometry_hit`]. Контроль на china_town:
-/// те же вертикальные пробы там дают точные гексы и ПОСЛЕ фикса.
+/// (баг 18, карта lift): вертикальный луч над КАЖДЫМ ходовым гексом верхнего города обязан отвечать
+/// ЭТОТ ЖЕ гекс.
 #[test]
 fn a_vertical_ray_over_every_walkable_hex_of_lift_resolves_to_that_hex() {
     let Some(assets) = assets() else { return };

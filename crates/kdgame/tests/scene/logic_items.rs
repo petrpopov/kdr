@@ -20,10 +20,6 @@ fn assets() -> Option<Assets> {
 }
 
 /// Все `.mllev` ШИПНУТОГО корпуса, разобранные. «32 карты» в числах ниже — это поставка.
-///
-/// Перечисление идёт через `shipped_corpus`: без него в список попадут `h_sandbox.mllev`
-/// (песочница разработчика, остаётся на месте намеренно) и AppleDouble-двойники macOS
-/// `._*.mllev`, на которых `LevelDocument::parse` просто падает («не парсится уровень»).
 fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
     let maps = assets.base.join("Data_unpacked/kdr_maps/Maps");
     shipped_corpus::shipped_files(&maps, "mllev")
@@ -134,8 +130,7 @@ fn every_container_and_terminal_names_an_item_set_that_exists() {
     assert_eq!((containers, databases), (151, 41));
     assert!(missing.is_empty(), "containers naming no set: {missing:?}");
     // 27 properties carry no `items(...)` at all (15 distinct spellings) — empty containers
-    // (`weight(100)`) and shipped typos (`weigth(30)`, `storage(money23)` where `items` was
-    // meant). The engine reads "" for them and so do we.
+    // (`weight(100)`) and shipped typos (`weigth(30)`, `storage(money23)` where `items` was meant).
     assert_eq!(without_items, 27);
 }
 
@@ -228,9 +223,8 @@ fn locked_objects_name_a_key_item_that_some_item_set_hands_out() {
     assert_eq!(locked, 46);
     unobtainable.sort();
     unobtainable.dedup();
-    // One shipped lock is unopenable by key: `science`'s gate wants `sc_vorota_key`, which no
-    // item set contains and no act `give`s. It is asserted by name so a reader regression that
-    // loses keys shows up as a longer list, not as a silently plausible one.
+    // One shipped lock is unopenable by key: `science`'s gate wants `sc_vorota_key`, which no item
+    // set contains and no act `give`s.
     assert_eq!(unobtainable, ["science: usekey(sc_vorota_key)"]);
 }
 
@@ -294,8 +288,7 @@ fn all_five_item_tables_type_every_shipped_row() {
 #[test]
 fn the_item_namespaces_overlap_in_exactly_one_place() {
     // `ItemTables::kind_of` returns a single kind, so every overlap is a name it answers
-    // ambiguously. There is exactly one, and it is deliberate content: `fiery_grenade` is both a
-    // thrown grenade and a round of ammunition.
+    // ambiguously.
     use kdgame::logic::items::ItemTables;
 
     let Some(assets) = assets() else { return };
@@ -319,9 +312,7 @@ fn the_item_namespaces_overlap_in_exactly_one_place() {
 
 #[test]
 fn every_item_an_item_set_hands_out_resolves_to_a_typed_record() {
-    // The end of the item chain: a set names an item, and the item tables say what it is. Keys
-    // (`key(old_key)`) have no table of their own — they exist only as names — so they are the
-    // one expected miss.
+    // The end of the item chain: a set names an item, and the item tables say what it is.
     use kdgame::logic::items::ItemTables;
     use kdgame::logic::things::ThingSpec;
 
@@ -397,9 +388,7 @@ fn every_weapon_has_ammunition_of_its_caliber() {
 /// (`0x42BDC7`..`0x42BDD0`) is what makes a key-locked object key-locked.
 ///
 /// Without it every one of these would carry threshold `0`, and `sub_566F50`'s wisdom arm — which
-/// runs even when the key is MISSING — would open all of them for anybody. This asserts the split
-/// the shipped maps actually authored: some locks are meant to be pickable by a skilled character
-/// (`50`..`100`), the rest are key-only.
+/// runs even when the key is MISSING — would open all of them for anybody.
 #[test]
 fn a_shipped_lock_is_either_pickable_at_an_authored_skill_or_key_only() {
     use kdgame::logic::objects::{LevelObject, LevelObjects, KEY_ONLY_WISDOM};

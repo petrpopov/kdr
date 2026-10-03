@@ -94,9 +94,8 @@ fn opening_a_door_starts_a_move_window_lasting_clip_plus_tail() {
     assert!(!moving, "в момент дедлайна дверь доехала");
 }
 
-/// Скриптовый путь: `ScriptWorld::door` возвращает `клип + 0.2` — то, что
-/// `PoL::DoorAct::start (0x62FFA0)` кладёт в `+24` (`возврат − t`), а уже открытой двери —
-/// хвостовые 0.2 (Δфазы = 0). Неизвестное имя — 0.0 (у оригинала `+24` остаётся нулём).
+/// Скриптовый путь: `ScriptWorld::door` возвращает `клип + 0.2` — то, что `PoL::DoorAct::start
+/// (0x62FFA0)` кладёт в `+24` (`возврат − t`), а уже открытой двери — хвостовые 0.2 (Δфазы = 0).
 #[test]
 fn the_script_door_act_takes_the_clip_duration_from_the_world() {
     let clip = placement_anim_seconds("h_house", "Door05").expect("Door05 on the map");

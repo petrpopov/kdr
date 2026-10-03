@@ -2,11 +2,7 @@
 //! I take exit N" decision function — plus one end-to-end headless map switch.
 //!
 //! The measurement below deliberately does NOT compute its expected numbers by calling
-//! `resolve_exit` itself (that would just check the function against its own answer). Instead it
-//! reads `LevelEntry::exits` directly and reuses `arrival` — a separate, already unit-tested
-//! primitive (`logic/transitions.rs`'s own `#[cfg(test)]` module) — the same way a human auditing
-//! `levels.txt` by hand would, and only THEN cross-checks `resolve_exit` against that independent
-//! classification, transition by transition.
+//! `resolve_exit` itself (that would just check the function against its own answer).
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
@@ -18,10 +14,6 @@ use std::rc::Rc;
 
 /// The stem of every shipped `.mllev`, i.e. every map name a `resolve_exit` `is_shipped` predicate
 /// should accept. Read straight off the `Maps` directory, independently of `LevelTable`.
-///
-/// Через `shipped_corpus`: иначе к 32 шипнутым картам добавятся `h_sandbox.mllev` (песочница
-/// разработчика — остаётся на диске намеренно) и AppleDouble-двойники macOS, и золотое «31
-/// играбельная строка» ниже перестанет мерить ПОСТАВКУ.
 fn shipped_map_names() -> Vec<String> {
     let maps = game_dir().join("Data_unpacked/kdr_maps/Maps");
     shipped_corpus::shipped_stems(&maps, "mllev")
@@ -103,16 +95,9 @@ fn every_shipped_playable_exit_is_classified_with_the_measured_corpus_numbers() 
         }
     }
 
-    // MEASURED numbers, not assumed ones. `total`/`with_arrival`/`two_way` match HANDOFF.md's
-    // orientation figures (87 shipped transitions, 80 of them with a declared entry, 70 of THOSE
-    // leading back) exactly -- those orientors were themselves measured over shipped-to-shipped
-    // transitions only, which is exactly what this loop counts too.
+    // MEASURED numbers, not assumed ones.
     //
-    // `dead` is the one figure the task description did not have an orientor for, and it measures
-    // exactly ZERO: no exit out of a SHIPPED, PLAYABLE level ever targets the dead campaign. All 13
-    // of the corpus's dead-destination exits (found by a companion measurement, not asserted here)
-    // originate from other dead-campaign rows, which are never `playable` themselves and so never
-    // appear as a `source` in this loop. This is reported, not forced to a guessed nonzero value.
+    // This is reported, not forced to a guessed nonzero value.
     assert_eq!(total, 87, "non-none exits out of the 31 playable levels");
     assert_eq!(
         dead, 0,
@@ -134,10 +119,7 @@ fn every_shipped_playable_exit_is_classified_with_the_measured_corpus_numbers() 
 }
 
 /// A second, independent measurement: how many of the FULL 58-row table's exits (including the 27
-/// dead-campaign rows themselves) target an unshipped map. This is what actually contains the
-/// dead-campaign traffic that the playable-only measurement above found none of -- confirming that
-/// figure is a real fact about the graph's shape (the dead campaign only talks to itself) rather
-/// than an artifact of `playable()` filtering the dead rows out before they could be counted.
+/// dead-campaign rows themselves) target an unshipped map.
 #[test]
 fn the_dead_campaigns_own_exits_never_reach_a_shipped_map_either() {
     let Some((_assets, table, shipped)) = assets_and_table() else {

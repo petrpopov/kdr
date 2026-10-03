@@ -1,14 +1,11 @@
 //! M8 block 9, the WIRING gate: the hidden-movement curtain really goes up when a computer
 //! side's turn begins, and really comes down when the turn returns to the player.
 //!
-//! `docs/06-spec-driven-porting.md` exists because five modules of this port were written, proven
-//! against golden tables and never called. A unit test of `FormMgr` cannot see that: it drives the
-//! manager itself. So this one drives `GpuScene::tick` — the per-frame call the running game makes
-//! — over a real level, and asserts on the state the RING left behind.
+//! A unit test of `FormMgr` cannot see that: it drives the manager itself. So this one drives
+//! `GpuScene::tick` — the per-frame call the running game makes — over a real level, and asserts on
+//! the state the RING left behind.
 //!
-//! No GPU is touched. `GameScene::tick` is the turn driver's own home (`GameScene::pump_turn_ring`
-//! is called from it); `render` is where the pixels are, and `tests/gpu_smoke.rs` covers the
-//! `Clear` half separately.
+//! No GPU is touched.
 
 use crate::common::game_dir;
 use kdgame::core::config::SystemConfig;
@@ -86,16 +83,14 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
 
     // `PLAN.md` A5: with the shipped checkbox defaults every AI move is WATCHED, and a watched
     // activity takes the curtain down through `CameraDeviceImp` slot 3 (`sub_54F3C0`) -- which is
-    // the whole point of it. This half of the test is about the curtain machinery itself, so the
-    // checkbox word is cleared first and the takes are pinned separately at the bottom.
+    // the whole point of it.
     scene.debug_set_hidden_movement(0);
 
     // ...and the player hands it over, exactly as the `N` key does.
     //
     // Pinned IN COMBAT first: out of combat `sub_557150`'s own branch gives the player's turn
     // straight back to the player and the ring never reaches another side at all
-    // (`crate::logic::turn_ring`'s module doc). `bar` starts out of combat because the player's
-    // side has no bodies on it, which is a property of the map and not of this block.
+    // (`crate::logic::turn_ring`'s module doc).
     scene.debug_pin_combat_mode(Some(true));
     scene.debug_end_turn();
     frame(&mut scene);

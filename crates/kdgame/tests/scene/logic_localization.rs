@@ -40,11 +40,6 @@ fn bytes(assets: &Assets, logical: &str) -> Vec<u8> {
 // the record grammar, on the two files that actually exercise it
 
 /// The whole point of the 2026-08-10 parser fix, measured on shipped bytes.
-///
-/// Before it, `split_records` ended a record at a bare LF as well as at CRLF, and these two files
-/// came out as 1031 and 1225 records. Both numbers are wrong in the same way: 5 records of
-/// `locale.txt` and 1 of `locale2.txt` carry a bare LF OUTSIDE quotes (65 and 5 of them), and each
-/// extra LF invented one phantom record.
 #[test]
 fn the_two_pol_files_split_into_exactly_the_records_the_engine_grammar_gives() {
     let Some(assets) = assets() else { return };
@@ -434,16 +429,10 @@ fn hotline_is_a_control_by_context_matrix() {
 }
 
 /// `Scripts/interface/*.txt`'s `tip` column is a `str_res` key in 46 of its 74 shipped values and
-/// literal Cyrillic in the other 28 (all in `MapEpisode1..4`). Nothing is unresolved — pinned here
-/// because the widget engine will have to choose between the two readings.
+/// literal Cyrillic in the other 28 (all in `MapEpisode1..4`).
 ///
-/// ⚠️ Read through [`split_records`] rather than [`Table`] on purpose: **`MapEpisode2.txt` has
-/// records LONGER than its header** (14 columns named, up to 27 fields written), and
-/// [`Table::parse`] rejects that as a hard error. The original does not care — `sub_5CC950` finds a
-/// column by name and the reader simply indexes the record, so trailing fields are ignored. That
-/// rule of this port was measured over `Scripts/Logic/` only, where it holds; the block that
-/// starts reading `Scripts/interface/` will have to decide what to do about it. Nothing reads
-/// `MapEpisode2.txt` today, so this test only records the fact instead of changing the parser.
+/// The original does not care — `sub_5CC950` finds a column by name and the reader simply indexes
+/// the record, so trailing fields are ignored.
 #[test]
 fn the_tip_column_of_the_screen_files_is_either_a_str_res_key_or_literal_text() {
     let Some(assets) = assets() else { return };

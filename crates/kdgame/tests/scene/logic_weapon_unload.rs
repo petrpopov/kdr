@@ -3,13 +3,6 @@
 //! Гейты и результат:
 //! курсор свободен + ствол с журналом в группе рук → журнал уходит НА КУРСОР
 //! («под курсором будут патроны»), ствол пустеет, очки хода не трогаются.
-//!
-//! Настоящий путь ввода (I → клик по `unload`) закреплён сценарием
-//! `crates/harness/scenarios/kdr88_reload.kdr`; здесь та же дверь
-//! (`GameScene::debug_unload_weapon`) на живом уровне `h_house`, где игрок
-//! приходит с `weapon (amc4, standart_shell, 5)` в руках и стопкой
-//! `ammo (standart_shell, 30)` в рюкзаке (`Spawn/h_house.txt:2`,
-//! `item_sets.txt:10/:142`).
 
 use crate::common::game_dir;
 use kdgame::level::scene::{DebugOptions, GameScene};
@@ -147,14 +140,9 @@ fn item_center(scene: &mut GameScene, group_name: &str) -> (i32, i32) {
     ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
 }
 
-/// e2e отказной ветки клика: чужой журнал (advanced_shell вместо standart_shell) + пачка
-/// БОЛЬШЕ ёмкости -> `sub_5B1890` отвечает 0. Прежний порт маскировал это под успех:
-/// списывал ОД, печатал «оружее заряжено» и оставлял журнал пустым. Теперь — причина
-/// в ленте, журнал не тронут, пачка на курсоре, ОД списаны (квирк `sub_5B1300`).
-///
-/// Хвост показывает и верную сторону E: при чужом журнале, чей патрон НОСИТСЯ
-/// (все три 0.4-патрона лежат в `add_04_normal`), E заряжает журнал ЕГО патроном —
-/// отказ клика про пачку standart_shell этому не помеха.
+/// e2e отказной ветки клика: чужой журнал (advanced_shell вместо standart_shell) + пачка БОЛЬШЕ
+/// ёмкости -> `sub_5B1890` отвечает 0. Теперь — причина в ленте, журнал не тронут, пачка на
+/// курсоре, ОД списаны (квирк `sub_5B1300`).
 #[test]
 fn an_oversized_pack_on_a_foreign_magazine_refuses_with_a_reason_not_a_false_loaded() {
     let Some((mut scene, player)) = player_on_h_house() else {
@@ -178,8 +166,6 @@ fn an_oversized_pack_on_a_foreign_magazine_refuses_with_a_reason_not_a_false_loa
     let (gun_x, gun_y) = item_center(&mut scene, "S_HANDS");
     scene.debug_click_inventory_slot(gun_x, gun_y);
 
-    // Портовские строки-подсказки («оружие заряжено», «не тот патрон; сначала
-    // разряди») ушли из игровой ленты в stderr (`tech_note`) — у оригинала этих текстов нет.
     // Наблюдаемая часть отказа — поведение: журнал не тронут, пачка осталась на курсоре.
     let messages: Vec<String> = scene.debug_messages().to_vec();
     assert!(

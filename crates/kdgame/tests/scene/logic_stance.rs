@@ -5,8 +5,7 @@
 //! `can_run` recomputation the crouch block forces.
 //!
 //! Mirrors `logic_movement.rs`/`logic_movepoints.rs`'s own style: `KDR_GAME_DIR`/`KDR_MAPS`
-//! overrides, silent skip when the corpus is not mounted. CPU-only throughout --
-//! `GameScene::load_from_bytes` never touches a GPU.
+//! overrides, silent skip when the corpus is not mounted.
 
 use crate::common::{game_dir, maps_dir};
 use kdgame::level::scene::{GameScene, PopulationPlacement};
@@ -37,10 +36,8 @@ fn shipped_unit_inv() -> UnitInv {
         .inv
 }
 
-/// The first placed `Section::People` body this port resolved everything a crouch test needs for:
-/// a movement snapshot, a measured standing walk speed, AND a non-empty `Sit`/`Walk` cell. Whole
-/// shipped species leave the entire `Sit` block blank (`civilian.txt`), so "the first routable
-/// body" is NOT automatically a crouchable-and-measurable one.
+/// The first placed `Section::People` body this port resolved everything a crouch test needs for: a
+/// movement snapshot, a measured standing walk speed, AND a non-empty `Sit`/`Walk` cell.
 fn first_crouchable(scene: &GameScene) -> Option<(usize, usize)> {
     scene
         .bodies()
@@ -59,12 +56,7 @@ fn first_crouchable(scene: &GameScene) -> Option<(usize, usize)> {
 /// observe changing, not merely a body that can crouch.
 ///
 /// The distinction only started to matter with `c8a016e`, which wired `Doors::seal_all`
-/// (`sub_436100`'s tail) and so shut the shipped levels' doors for the first time. `h_house`'s first
-/// crouchable body is `loris` on hex `2567`, inside a room whose single door is now closed: it
-/// reaches 46 of the map's 4389 hexes, and BOTH its standing (26 hexes) and crouched (13 hexes)
-/// budgets already cover that room whole, so the drawn border is identical in both stances and a
-/// shrink test has nothing to measure. That is the level being read correctly, not the overlay being
-/// broken -- so the test needs a roomier body, not a weaker assertion.
+/// (`sub_436100`'s tail) and so shut the shipped levels' doors for the first time.
 fn crouchable_with_room_to_move(scene: &GameScene) -> Option<(usize, usize)> {
     let sealed = scene.debug_sealed_grid()?;
     scene
@@ -88,12 +80,8 @@ fn crouchable_with_room_to_move(scene: &GameScene) -> Option<(usize, usize)> {
 }
 
 /// The EXACT complement of [`first_crouchable`]: the first placed `Section::People` body this port
-/// resolved a standing walk speed for but NO crouched one, i.e. a body whose own
-/// `Sit`/`<weapon class>`/`Walk` cell is blank in the shipped data. `first_crouchable` skips these
-/// by construction (it requires `crouch_walk_speed.is_some()`), so every crouch test above is blind
-/// to them -- which is how "crouching freezes this body where it stands" survived M5.9's whole
-/// corpus gate. Measured over all 32 shipped maps: 31 of the 718 routable bodies are in this set,
-/// 25 `prostitute.txt` under `Freehands` and 6 `space.txt` under `Cannon`, on 11 maps.
+/// resolved a standing walk speed for but NO crouched one, i.e. a body whose own `Sit`/`<weapon
+/// class>`/`Walk` cell is blank in the shipped data.
 fn first_without_a_crouch_walk_clip(scene: &GameScene) -> Option<(usize, usize)> {
     scene
         .bodies()
@@ -113,12 +101,9 @@ fn placement(scene: &GameScene, index: usize) -> &PopulationPlacement {
 
 // The per-hex price -- `sub_583730` re-run with the live stance
 
-/// Requirement 1: crouching reprices the body's hex to exactly
-/// `mp_per_hex(dexterity, Crouch, gait, unit_inv)` -- `sub_583730`, whose crouch branch multiplies
-/// by `hex_cost_crouch_factor` (`2.0`) FIRST. Asserted against the pure function on the SAME
-/// shipped constants, so this pins the wiring (does the live setter reprice at all, and with the
-/// live stance) rather than re-deriving the arithmetic, which `movepoints`' own unit tests already
-/// pin against the task brief's worked numbers.
+/// Requirement 1: crouching reprices the body's hex to exactly `mp_per_hex(dexterity, Crouch, gait,
+/// unit_inv)` -- `sub_583730`, whose crouch branch multiplies by `hex_cost_crouch_factor` (`2.0`)
+/// FIRST.
 #[test]
 fn crouching_reprices_the_hex_exactly_as_mp_per_hex_says() {
     let level = "h_house";
@@ -302,9 +287,7 @@ fn a_body_that_cannot_afford_the_pose_change_stays_standing() {
 }
 
 /// Requirement 4: `sub_514AF0` (`canCrouch`) -- a body wearing a `suit = scuba` armour cannot
-/// crouch at all, on real shipped data. Driven over the two maps that actually place one
-/// (`spacemarine` on `crossroad`/`energy`, `armor_5` = `armor (mars_dril_m2)`), so this is a
-/// corpus fact and not a synthetic one.
+/// crouch at all, on real shipped data.
 #[test]
 fn a_scuba_suited_body_cannot_crouch_on_the_maps_that_ship_one() {
     let mut suited = 0usize;
@@ -390,11 +373,8 @@ fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
          not the standing one's ({stand_speed} u/s) -- measured {queued_speed}"
     );
 
-    // ...and an INDEPENDENT anchor for what "the crouch block" means: the `Sit`/`class`/`Walk`
-    // cell of this body's own `species/*.txt`, read straight off the shipped file. Without this the
-    // assertion above only says `crouch_walk_speed` agrees with the pools it was measured from --
-    // both would move together if the loader read the wrong stance block (verified by mutation:
-    // pointing the crouch resolver at `Stance::SimpleStand` leaves that assertion passing).
+    // ...and an INDEPENDENT anchor for what "the crouch block" means: the `Sit`/`class`/`Walk` cell
+    // of this body's own `species/*.txt`, read straight off the shipped file.
     let assets = Assets::new(game_dir());
     let people = PeopleTables::load(&assets).expect("people.txt must parse");
     let person = people
@@ -442,8 +422,7 @@ fn a_crouched_body_walks_on_the_sit_blocks_own_clips_and_speed() {
 
 /// The observable half of requirement 5: the same body over the same route, standing and then
 /// crouched, really is driven at two different speeds -- i.e. `start_move_to_cursor` read
-/// `move_speed()` and not `walk_speed`. MP accounting is pinned OFF so both runs walk the whole
-/// route and the only difference left is the speed.
+/// `move_speed()` and not `walk_speed`.
 #[test]
 fn the_same_route_takes_a_different_number_of_ticks_crouched() {
     let level = "h_house";
@@ -525,12 +504,6 @@ fn the_same_route_takes_a_different_number_of_ticks_crouched() {
 /// `start_move_to_cursor` refuses to route a body it has no speed for. That is a tactical veto the
 /// original does not have (movement while crouched is ungated, recon note `0x527930`) and it
 /// contradicts this port's own stated rule that a blank `Sit` block is a RENDER fallback only.
-/// `PopulationPlacement::move_speed` now falls back to the standing cell's measured speed.
-///
-/// Deliberately driven from `first_without_a_crouch_walk_clip`, the exact set every other test in
-/// this file skips. `redhot` is used because it places 11 of the 31 such bodies in the corpus; the
-/// test FAILS rather than skips if none is found, so a data/loader change that empties the set is
-/// reported instead of silently disarming the assertion.
 #[test]
 fn a_crouched_body_with_no_sit_walk_clip_still_moves_at_its_standing_rate() {
     let level = "redhot";
@@ -658,9 +631,7 @@ fn sitting_forces_a_walk_and_running_forces_standing() {
 /// The M5.9 review's blocking finding: the `sub_527F40` gate the three button handlers run sits in
 /// FRONT of both field writes (`je ret` jumps over `sub_545F70` AND `sub_545FC0` -- disassembled,
 /// recon note `0x573240`), so a body that cannot afford `mps_for_pose_change` has NOTHING applied
-/// to it. The port used to apply the gait half of a refused click, which walked a running body that
-/// was refused the crouch and put a crouched body into the crouch+run combination this port's own
-/// docs call unreachable.
+/// to it.
 #[test]
 fn a_gated_posture_button_writes_neither_field() {
     let level = "h_house";
@@ -769,12 +740,8 @@ fn a_gated_posture_button_writes_neither_field() {
     assert_eq!(placement(&scene, index).current_mp.unwrap(), 0);
 
     // ---- the `je ret` half: "sit" on an already crouching body returns before `sub_545F70`, so it
-    // writes NOTHING, not even the gait -- unlike the other two handlers, whose head test is
-    // `jne skip_gate`. **Mutation-tested and NOT killed, deliberately reported as such:** through
-    // the three buttons alone, a crouching body is always already walking, so falling through to
-    // the writes produces the identical state. The distinction is only observable through the
-    // `GameScene::set_stance`/`set_gait` seams, which can assemble crouch+run; it is reproduced
-    // because the disassembly says so, not because anything reachable depends on it.
+    // writes NOTHING, not even the gait -- unlike the other two handlers, whose head test is `jne
+    // skip_gate`.
     scene.debug_set_current_mp(index, 100);
     scene.switch_to_sit(index);
     assert_eq!(placement(&scene, index).stance, Stance::Crouch);
@@ -876,9 +843,7 @@ fn mortimer_can_only_run_crouched_with_a_grenade() {
 }
 
 /// Requirement 7, live: `GameScene::set_stance` recomputes `PopulationPlacement::can_run` from the
-/// stance the body just moved to. Driven over every shipped map until a body whose two stance
-/// blocks actually DISAGREE is found -- and the count of such bodies is reported, so "no body
-/// disagrees" is a visible measurement rather than a silently-passing test.
+/// stance the body just moved to.
 #[test]
 fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
     let mut checked = 0usize;
@@ -971,11 +936,7 @@ fn can_run_is_recomputed_from_the_stance_the_body_moves_to() {
 // The move range -- the `0x15` event's own consumer
 
 /// Requirement 8: the highlighted move range SHRINKS the moment a body crouches -- both the budget
-/// in hexes and the drawn `front` border layer, which is the thing a player actually sees. The
-/// border half is what pins `GameScene::set_stance`'s cache drop: `grid_overlay_layers`'s
-/// `AnchoredOverlay` is keyed on the anchor HEX alone and is deliberately not keyed on the budget,
-/// so without an explicit invalidation the border would keep its standing width until the body
-/// moved.
+/// in hexes and the drawn `front` border layer, which is the thing a player actually sees.
 #[test]
 fn crouching_shrinks_the_highlighted_move_range() {
     let level = "h_house";
@@ -1025,13 +986,10 @@ fn crouching_shrinks_the_highlighted_move_range() {
 
 // The M5.8 review's own corpus-gate correction
 
-/// Review fix: the M5.8 corpus gate counted `can_run`'s third term as
-/// `species.clips(...).len()` -- the number of clip NAMES a cell spells -- while the live loader
-/// counts `IdlePools::run.len()`, the number of names whose `.SKEL` actually opened
-/// (`resolve_clip_pool` drops the rest, diagnosed). This test re-runs the verdict over the whole
-/// corpus through the LIVE path (`GameScene::load_from_bytes` -> `PopulationPlacement::can_run`)
-/// and reports the counts per refusal reason, so the number the gate pins is the number the game
-/// actually uses.
+/// Review fix: the M5.8 corpus gate counted `can_run`'s third term as `species.clips(...).len()` --
+/// the number of clip NAMES a cell spells -- while the live loader counts `IdlePools::run.len()`,
+/// the number of names whose `.SKEL` actually opened (`resolve_clip_pool` drops the rest,
+/// diagnosed).
 #[test]
 fn can_run_over_the_corpus_counts_resolved_clips_not_spelled_names() {
     let assets = Assets::new(game_dir());

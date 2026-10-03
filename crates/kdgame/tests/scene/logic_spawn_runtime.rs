@@ -2,11 +2,6 @@
 //! `Scripts/Spawn/<level>.txt` tables, run through [`populate`] against its own `.grid` and the
 //! shared `people.txt`/`tech.txt` tables at the level-load phase (`phase == -1`), places a
 //! deterministic, reproducible set of bodies with no spurious [`SpawnProblem`]s.
-//!
-//! Mirrors `tests/logic_spawn.rs`'s own `game_dir`/level-listing conventions so both gates agree on
-//! which 31 levels ship, and `tests/model_skin_mesh.rs`'s `KDR_GAME_DIR` contract: unset AND no
-//! default install found is a quiet skip, set-but-wrong is a hard panic (never a silently vanishing
-//! test suite).
 
 use crate::common::require_game_dir;
 use crate::common::shipped_corpus;
@@ -147,37 +142,19 @@ fn every_shipped_level_populates_at_load_phase_with_no_problems() {
     assert_eq!(total_wanted, 118);
     // ...of which the difficulty rule (`sub_50D980`, at `game.type`'s default of 2) asks for 117:
     // the ceiling means every `quantity 1` row -- almost all of the empty-phase corpus -- survives
-    // untouched, and exactly one row loses a body at this phase. The gap is much wider once the
-    // campaign phases are included (`tests/logic_movepoints.rs` counts 735 -> 711 over both
-    // passes), because the multi-body rows live there.
+    // untouched, and exactly one row loses a body at this phase.
     assert_eq!(total_after_difficulty, 117);
     // 4 of the 117 adjusted bodies do not fit: three single-hex "which one of several alternate
     // NPCs stands here" zones each carry more empty-phase entries than they have hexes --
-    // `prison`'s `driver` zone (`jerom`/`tony`/`job`, one hex, one seat: only the first placed,
-    // the other two lose), `Cityhall`'s `chill` zone (`chill`/`bodyguard`, one hex) and `bar`'s
-    // `jack_run` zone (`jack`/`young_people`, one hex). Each loser is a genuine, reproducible
-    // `NoSpace { wanted: 1, placed: 0 }` -- a real shipped-data fact (more candidate occupants than
-    // seats), not a port bug, and not silenced by `dont.spawn.if.no_space` (blank on all of them).
+    // `prison`'s `driver` zone (`jerom`/`tony`/`job`, one hex, one seat: only the first placed, the
+    // other two lose), `Cityhall`'s `chill` zone (`chill`/`bodyguard`, one hex) and `bar`'s
+    // `jack_run` zone (`jack`/`young_people`, one hex).
     //
     // Пятая жалоба заведена задачей `U3` 2026-08-22, когда расстановка пошла тремя проходами в
     // порядке ОРИГИНАЛА — техника, люди, торговцы (`spawn_runtime::SECTION_ORDER`, `sub_549BC0`).
-    // Это `china_town`, запись 40, зона `china_train2`: её делят три `stormtrooper_*` (секция
-    // людей) и один `cyber_spider_2` (секция техники), все с пустой фазой. Проверка «клетка
-    // свободна» у техники смотрит ВЕСЬ след (`sub_54E3B0` передаёт слоту 8 код размера из
-    // `tech.txt`, см. `spawn_runtime::draw_free_hex`), и теперь паук занимает зону ПЕРВЫМ —
-    // третьему бойцу места не остаётся. Флага `dont.spawn.if.no_space` на этой строке нет, потому
-    // жалоба и видна.
-    //
-    // Зеркально к ней ушла потеря БЕЗ жалобы, которая стояла здесь раньше: на `h_house` зону
-    // `cyberspider` делят три `specops` и два `armored_vechicle` (у обеих строк
-    // `dont.spawn.if.no_space = yes`). Пока люди шли первыми, они дробили зону и второму автобусу
-    // 19 свободных клеток не оставалось; теперь автобусы садятся оба, а три `specops` всё равно
-    // помещаются. Отсюда сдвиг по секциям `{people: 82, vehicles: 30}` -> `{people: 81,
-    // vehicles: 31}` при том же итоге 112.
-    //
-    // ⚠️ В ЖИВОЙ игре ни того, ни другого нет: строки с пустой фазой уровень не сажает вовсе, их
-    // ставит сцена по одной (`spawnz`). Этот проход — искусственный «посадить всё скриптовое
-    // разом», и он ровно для того и нужен, чтобы такие пересечения зон были видны.
+    // Проверка «клетка свободна» у техники смотрит ВЕСЬ след (`sub_54E3B0` передаёт слоту 8 код
+    // размера из `tech.txt`, см. `spawn_runtime::draw_free_hex`), и теперь паук занимает зону
+    // ПЕРВЫМ — третьему бойцу места не остаётся.
     assert_eq!(total_placed, 112);
     assert_eq!(
         all_problems.len(),

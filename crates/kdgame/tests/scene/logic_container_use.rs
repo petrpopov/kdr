@@ -1,18 +1,12 @@
 //! Взлом вещей хакером — банкоматы (`uo_old_bank`/`uo_automat`), сейфы (`uo_safe`)
 //! и прочие контейнеры (`use` + `storage` объекты `.mllev`).
 //!
-//! Разведка: `docs/superpowers/specs/2026-09-04-kdr76-hackable-containers-atm-safe.md`.
-//! Устройство оригинала, на котором стоят оба теста:
-//!
 //! * порог взлома объекта — то поле записи, куда `ReadVars` (`0x42B440`) пишет ключ
 //!   `usewisdom`, а парсер `storage` (`sub_42ADC0`, `[ДИЗ 0x42AE80] mov [edi+0xb0], eax`)
 //!   — свой `wisdom(N)`; гейт `sub_566F50` (порт — [`kdgame::logic::doors::use_permission`])
 //!   сравнивает с ним мудрость бойца;
 //! * успех на контейнере отдаёт содержимое (`storage items(<набор>)` через
 //!   `item_sets.txt`, окно ≙ `sub_5729A0`) и `experience(N)` опыта актёру.
-//!
-//! T1 стоит на данных всего корпуса, T2 — на живой china_town: банкомат `BMachine`
-//! (wisdom(60), money1000, experience(100)) — первый банкомат кампании.
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
@@ -79,9 +73,7 @@ fn named_placement<'a>(
     })
 }
 
-/// T1 (данные, весь корпус): у контейнера «use + storage wisdom(N) без usewisdom»
-/// порог взлома — N, а не 0. На неперенесённой половине все такие объекты читают 0,
-/// то есть «открывается молча кем угодно», — тест красный.
+/// У контейнера «use + storage wisdom(N) без usewisdom» порог взлома — N, а не 0.
 #[test]
 fn a_containers_hack_threshold_is_the_wisdom_its_storage_authors() {
     let Some(assets) = assets() else { return };
@@ -180,15 +172,8 @@ fn hacking_china_towns_bmachine_yields_its_contents_once() {
     let atm_grid_hex = placement_hex(atm_placement);
     let mut scene = GameScene::load(assets, "china_town").expect("china_town грузится");
 
-    // Актёр: тело с текущей карты, переведённое в отряд игрока, -- те же швы, что у
-    // сценариев харнесса (spawn/team/select/wisdom). `stormtrooper_2` -- единственные
-    // ЛЮДИ china_town с пустой фазой, которых умеет ставить spawnz (spawnz ставит только
-    // строки без фазы; homeless-строки карты все с фазой -- потому не годятся).
-    //
-    // Боец встаёт на уличную клетку 2651 ВПЛОТНУЮ к банкомату, а не на его
-    // гекс: 2744 заперт со всех шести рёбер («киоск», замер в
-    // docs/audit/2026-09-05-kdr85-kdr86-container-approach-storebox.md), и подход
-    // из кармана невозможен.
+    // Актёр: тело с текущей карты, переведённое в отряд игрока, -- те же швы, что у сценариев
+    // харнесса (spawn/team/select/wisdom).
     const ATM_ADJACENT_HEX: usize = 2651;
     let hacker = scene.debug_spawn_at("stormtrooper_2", ATM_ADJACENT_HEX);
     assert_ne!(hacker, 0, "актёр заспавнился");

@@ -1,14 +1,7 @@
-//! TD (KDR-136/137-хвост, живой прогон владельца 21.09): порядок «вопрос „отдать?“ → реплика
-//! приёмки → прилавок» у торговца с bring-квестом на ЖИВОЙ структуре актов `_samlee.act`
-//! (`Data_unpacked/kdr_scripts/Scripts/acts/_samlee.act`): `samlee___0` с `end_task :
-//! talk(samlee)`, стартовый `strigger` (одноразовый) с `(camfocus | wait(2))` и `addrec`,
-//! remind-триггер на счётчике `on_start_turn` и ВТОРОЙ bring-квест `samlee_notebook` на том же
-//! получателе — заявка `notebook` стоит в обходе ПЕРЕД денежной (обратный порядок подписки,
-//! ) и раньше вытесняла денежную из предсказания прилавка. Тракт: вопрос `sub_629330`
-//! модален ВНУТРИ обхода `on_talk`, шаг 2 `sub_572110` (`sub_5C2060`) видит его исход; реплика
-//! `on success` играется до прилавка (владелец: вопрос → «да» → реплика → торговля). Synthetic
-//! campaign on the REAL `china_town`; NOT an original capture. Helpers adapted from
-//! crates/kdgame/tests/logic_trade_screen.rs and parity_bring_isolation.rs.
+//! Тракт: вопрос `sub_629330` модален ВНУТРИ обхода `on_talk`, шаг 2 `sub_572110` (`sub_5C2060`)
+//! видит его исход; реплика `on success` играется до прилавка (владелец: вопрос → «да» → реплика →
+//! торговля). Synthetic campaign on the REAL `china_town`; NOT an original capture. Helpers adapted
+//! from crates/kdgame/tests/logic_trade_screen.rs and parity_bring_isolation.rs.
 use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;
@@ -23,19 +16,9 @@ use winit::keyboard::KeyCode;
 
 /// Живая структура сдачи из `_samlee.act`: `samlee___0` (500 кредитов) — с `end_task :
 /// talk(samlee)` и полным `on success` (реплика приёмки, стирание записи, награда), стартовый
-/// `strigger` с `(camfocus | wait(2))`/`addrec`/`reset`, remind-триггер на счётчике
-/// `on_start_turn` — и параллельный `samlee_notebook` (второй bring на том же получателе, с
-/// `on pre_success`), выданный тем же стартовым триггером (`inc(samlee_notebook_started)`).
-/// Имена и порядок declarations повторяют файл дословно, наградные `give` сохранены.
-///
-/// KDR-136/137-хвост, волна 2 (живой прогон 21.09): выдача «формой Б» — живая форма
-/// `samlee___1` того же файла (`task` на другом получателе + `start_task : talk(samlee)` +
-/// `on start` с репликой и `addrec`), выдана `passed(samlee___0)` после сдачи денег.
-/// Объявлена В ФАЙЛЕ ПЕРЕД `samlee_notebook`: обход `on_talk` паркуется на первой
-/// незавершённой bring в ОБРАТНОМ порядке подписки, поэтому start_task
-/// формы Б доигрывается хвостом приостановленного обхода (`bring_resume_walk` хвостом
-/// `settle_bring_claims`) — ровно как в живой кампании, где `_bartolomiu.act` и квесты
-/// `_samlee.act` до bring-квестов парсятся раньше и попадают в хвост.
+/// `strigger` с `(camfocus | wait(2))`/`addrec`/`reset`, remind-триггер на счётчике `on_start_turn`
+/// — и параллельный `samlee_notebook` (второй bring на том же получателе, с `on pre_success`),
+/// выданный тем же стартовым триггером (`inc(samlee_notebook_started)`).
 const SAMLEE_LIVE_CAMPAIGN: &str = "\
 counter samlee___0_started;
 counter samlee_notebook_started;
@@ -241,11 +224,10 @@ fn talk_recording(scene: &mut GameScene, trader: usize, budget: usize) -> Vec<Ev
     events
 }
 
-/// KDR-136/137-хвост, сценарий выдачи «формой Б» на живой структуре. Выдача
-/// samlee___0 → сдача 500 кредитов (квест закрыт, `passed(samlee___0)` включил follow_up) →
-/// разговор-выдача follow_up. Возвращает ленты РАЗГОВОРА-ВЫДАЧИ и СЛЕДУЮЩЕГО разговора:
-/// у выдачи реплика `on start` обязана играть ДО всякого прилавка, прилавок — только следующим
-/// кликом (у торговца очередь из хвоста обхода держит гейт `sub_5C2060` этого же клика).
+/// KDR-136/137-хвост, сценарий выдачи «формой Б» на живой структуре. Возвращает ленты
+/// РАЗГОВОРА-ВЫДАЧИ и СЛЕДУЮЩЕГО разговора: у выдачи реплика `on start` обязана играть ДО всякого
+/// прилавка, прилавок — только следующим кликом (у торговца очередь из хвоста обхода держит гейт
+/// `sub_5C2060` этого же клика).
 fn form_b_handout_scenario() -> Option<(Vec<Event>, Vec<Event>)> {
     let mut scene = level(SAMLEE_LIVE_CAMPAIGN)?;
     let Some(trader) = scene
@@ -376,19 +358,15 @@ fn a_disabled_bring_quest_does_not_raise_the_give_question() {
     assert_eq!(scene.debug_money(), 1500, "деньги у игрока");
 }
 
-/// KDR-136/137-хвост, живая структура `_samlee.act`: сдача 500 кредитов Сам-Ли отыгрывается
-/// в порядке «вопрос „отдать?“ → „да“ → реплика `on success` → закрытие реплики → прилавок» —
-/// ОДНИМ разговором, как у владельца в оригинале. Два дефекта, которые здесь сторожатся:
+/// KDR-136/137-хвост, живая структура `_samlee.act`: сдача 500 кредитов Сам-Ли отыгрывается в
+/// порядке «вопрос „отдать?“ → „да“ → реплика `on success` → закрытие реплики → прилавок» — ОДНИМ
+/// разговором, как у владельца в оригинале.
 ///
-/// * **прилавок раньше вопроса** (живой симптом 21.09): заявка `samlee_notebook`
-///   (`bring(notebook,samlee)`, выдан тем же стартовым триггером) стоит в обходе ПЕРЕД
-///   денежной, её «не несём» вытесняло денежную заявку из предсказания прилавка — торговля
-///   открывалась сразу, а вопрос по деньгам вставал ПОВЕРХ неё;
-/// * **реплика приёмки при ПОВТОРНОМ разговоре** (живой симптом 21.09): `end_task :
-///   talk(samlee)` ходит в обходе раньше bring'а и был выключен — завершение отбрасывалось, и
-///   квест висел в `TaskDone` до следующего разговора. После подписки Start→End→Main
-///   (`quest.rs`) end_task ходит ПОСЛЕ bring'а и доигрывается хвостом `sub_629330` после
-///   ответа — `samlee___0` завершается тем же разговором.
+/// * **реплика приёмки при ПОВТОРНОМ разговоре** (живой симптом 21.09): `end_task : talk(samlee)`
+///   ходит в обходе раньше bring'а и был выключен — завершение отбрасывалось, и квест висел в
+///   `TaskDone` до следующего разговора. После подписки Start→End→Main (`quest.rs`) end_task ходит
+///   ПОСЛЕ bring'а и доигрывается хвостом `sub_629330` после ответа — `samlee___0` завершается тем
+///   же разговором.
 #[test]
 fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     let Some(mut scene) = level(SAMLEE_LIVE_CAMPAIGN) else {
@@ -414,9 +392,7 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
 
     // -- разговор 1: выдача квеста с репликой; прилавок — тем же кликом, ПОСЛЕ реплики ---------
     // п.27 (аудит 2026-09-28): у оригинала реплика модальна (вложенный цикл SayAct), к гейту
-    // `sub_5C2060` очередь УЖЕ пуста — прилавок открывается тем же кликом после фразы. Порт
-    // держит отложенное открытие (trade_pending): реплика закрыта игроком → очередь пуста →
-    // прилавок открылся сам. Инвариант — ПОРЯДОК: вся реплика доигрывает ДО прилавка.
+    // `sub_5C2060` очередь УЖЕ пуста — прилавок открывается тем же кликом после фразы.
     settle_script(&mut scene);
     let handout = talk_recording(&mut scene, trader, 400);
     settle_script(&mut scene);
@@ -438,7 +414,6 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
         );
     }
 
-    // Прилавок выдачи закрыт РУКАМИ (Esc) — как владелец: посмотрел, закрыл, кликнул ещё раз.
     // Без этого лента сдачи видит TradeOpen первым кадром -- ещё ДО своего вопроса.
     if scene.current_screen() == Some("TradeScreen") {
         press(&mut scene, KeyCode::Escape);
@@ -547,13 +522,8 @@ fn the_delivery_talk_plays_question_then_phrase_then_the_trade_screen() {
     );
 }
 
-/// /хвост + п.27 (аудит 2026-09-28): выдача квеста «формой Б» (`start_task :
-/// talk(holder)` + `on start` с репликой — живые samlee___1/2/3/9, bartolomiu_2-5) идёт в
-/// порядке «реплика выдачи → игрок закрыл руками → прилавок ТЕМ ЖЕ кликом». У оригинала
-/// реплика модальна (вложенный цикл SayAct), к гейту прилавка `sub_5C2060` очередь уже
-/// пуста — торговля открывается тем же действием. Порт держал то же обещание отложенным
-/// открытием (`trade_pending`, п.27); сторожатся ПОРЯДОК (вся реплика доигрывает ДО
-/// прилавка) и то, что хвост `on start` не проглатывается.
+/// У оригинала реплика модальна (вложенный цикл SayAct), к гейту прилавка `sub_5C2060` очередь уже
+/// пуста — торговля открывается тем же действием.
 #[test]
 fn the_form_b_handout_plays_its_line_before_any_trade_screen() {
     let Some((handout, next)) = form_b_handout_scenario() else {
@@ -585,11 +555,7 @@ fn the_form_b_handout_plays_its_line_before_any_trade_screen() {
     );
 }
 
-/// И второе лицо того же дефекта: реплика `on start` НЕ проглатывается болтовней. До фикса
-/// пустая на возврате очередь разрешала `play_random_phrase` — окно болтовни открывалось
-/// синхронно, приезжавший следом say-акт упирался в занятое окно и молча завершался: квест
-/// выдавался БЕЗ текста (жалоба «Сам-Ли/Бартоломью перестали давать квесты»). После фикса в
-/// ленте выдачи ровно одна реплика — сюжетная, и открыта она раньше всякого прилавка.
+/// И второе лицо того же дефекта: реплика `on start` НЕ проглатывается болтовней.
 #[test]
 fn the_form_b_handout_line_is_not_swallowed_by_the_chatter() {
     let Some((handout, _next)) = form_b_handout_scenario() else {

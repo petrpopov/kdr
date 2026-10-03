@@ -57,9 +57,8 @@ fn the_eleven_known_keys_match_the_shipped_file_exactly() {
 /// growing `UnitInv` sees exactly what shrinks out of this list, and a future data change to the
 /// file is visible here rather than silently absorbed.
 ///
-/// M6 update: this list shrank from 28 to 7 when `UnitInv` grew the 21 `accuracy_*`/`grenade_*`/
-/// `explosion_damage_base` combat-math keys. It shrank again to 6 when `blood`
-/// was typed (the death-decal gate, `sub_546CC0` -- see `unit_inv.rs`'s own module doc).
+/// It shrank again to 6 when `blood` was typed (the death-decal gate, `sub_546CC0` -- see
+/// `unit_inv.rs`'s own module doc).
 #[test]
 fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
     let Some(assets) = assets() else { return };
@@ -115,11 +114,7 @@ fn the_twenty_one_combat_math_keys_match_the_shipped_file_exactly() {
 /// Every `people.txt` row's [`movepoints::mp_per_hex`]/[`movepoints::turn_start_mp`] (STATS only --
 /// `strength`/`dexterity`, no carried weight at all, see
 /// [`every_placed_bodys_weight_and_mp_after_expanding_item_sets`] below for the corpus check that
-/// actually exercises weight) matches an EXACT, pinned distribution -- not just a sane range. An
-/// earlier revision of this test only checked `1..=12`/`>= 0`, which a genuine formula regression
-/// staying inside those bounds (e.g. an off-by-one in `hex_cost_factor2`) would have passed
-/// silently; a review flagged this as a real gap and independently re-derived the numbers below
-/// with its own `people.txt` parser before this test pinned them.
+/// actually exercises weight) matches an EXACT, pinned distribution -- not just a sane range.
 #[test]
 fn every_people_txt_row_gets_the_exact_pinned_mp_per_hex_and_turn_start_mp() {
     let Some(assets) = assets() else { return };
@@ -185,12 +180,6 @@ fn every_people_txt_row_gets_the_exact_pinned_mp_per_hex_and_turn_start_mp() {
 /// `carried_weight = 0.0`, so a regression in the weight-expansion path
 /// (`character_movement`'s own doc: equipment cells are `item_sets.txt` KEYS, not bare `sys_name`s)
 /// could not have been caught here even in principle.
-///
-/// Also pins [`movepoints::CharacterMovement::unweighed_items`]'s categories corpus-wide: after
-/// going through [`kdgame::logic::inventory::fill`] instead of a direct
-/// [`ItemTables::kind_of`] lookup, only `ammo(...)` (no `weight` column on `ammunition.txt` at
-/// all), `key(...)` and `money(...)` should remain -- a `weapon(...)`/`armor(...)`/... category
-/// reappearing here would mean the expansion regressed back to losing real items.
 #[test]
 fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     let Some(assets) = assets() else { return };
@@ -303,11 +292,10 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // back to the pre-fix `ItemTables::kind_of`-on-the-cell-name-directly approach (which left
     // whole weapons/armour pieces unweighed) fails loudly here, not just in a code review.
     //
-    // `735` -> `711`. The difficulty rule is now wired into the spawn factory
+    // The difficulty rule is now wired into the spawn factory
     // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): the original scales
     // every record's `quantity` by `game.type` before seating anybody, and at the shipped default
-    // (`2`, "Сложная") that is `ceil(quantity * 0.8)`. The 24 bodies that vanished were never
-    // placed by the original at all.
+    // (`2`, "Сложная") that is `ceil(quantity * 0.8)`.
     assert_eq!(total_bodies, 711);
     assert_eq!(
         overloaded_count, 1,
@@ -328,17 +316,11 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // unchanged) and that is expected, not a regression: the spawn seat search is now the
     // original's own draw-with-retries (`sub_515B80`, `spawn_runtime::draw_free_hex`) instead of
     // "first free hex in grid order", so it consumes RNG, and every `~(a|b|c)` item cell resolved
-    // after it reads a different point of the same stream. What did NOT move is what this test is
-    // really about: `total_bodies`, the one overloaded body, and the fact that only these three
-    // categories are ever left unweighed.
-    // `ammo` moved again on 2026-08-08 (1389 -> 1321) for the same class of reason: 24 fewer bodies
-    // are placed at all once the difficulty rule scales the columns, so 24 fewer loadouts are rolled.
-    // 2026-08-21 — тот же класс причины в третий раз (`ammo` 1321 -> 1325, `money` 143 -> 133):
-    // проверка «клетка свободна» у ТЕХНИКИ стала смотреть весь её след (`sub_54E3B0` передаёт слоту
-    // 8 код размера, см. `spawn_runtime::draw_free_hex`), значит попыток посадки у крупных машин
-    // больше, значит каждая ячейка `(~ a b c)` после них читает другую точку того же потока.
-    // Не сдвинулось ровно то, ради чего проверка и написана: число тел, единственное перегруженное
-    // и сам список категорий.
+    // after it reads a different point of the same stream. 2026-08-21 — тот же класс причины в
+    // третий раз (`ammo` 1321 -> 1325, `money` 143 -> 133): проверка «клетка свободна» у ТЕХНИКИ
+    // стала смотреть весь её след (`sub_54E3B0` передаёт слоту 8 код размера, см.
+    // `spawn_runtime::draw_free_hex`), значит попыток посадки у крупных машин больше, значит каждая
+    // ячейка `(~ a b c)` после них читает другую точку того же потока.
     assert_eq!(
         unweighed_category_counts,
         BTreeMap::from([
@@ -381,10 +363,6 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
 ///
 /// The gate has no combat term at all (neither `sub_581A90` nor `sub_5C03E0` consults `sub_5C3800`;
 /// only the DEDUCTION `sub_518DF0` does), so a body on this list cannot be walked in EITHER mode.
-/// The point of naming them: a doc claiming the un-gating "changes nothing on shipped data except
-/// the overloaded body" was three bodies short, and only a measurement can keep such a sentence
-/// honest. Overload is one of the two ways onto this list; **the other, larger one is simply
-/// `turn_start_mp < mp_per_hex`** -- a body whose whole turn does not buy one hex.
 #[test]
 fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
     let Some(assets) = assets() else { return };
@@ -490,9 +468,6 @@ fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
     );
     // Crouching DOUBLES the hex price (`hex_cost_crouch_factor`), so the natural worry is that a
     // crouched body joins this list -- a state `GameScene::switch_to_sit` really can put a body in.
-    // Measured: it does not, the list is the same 4. The three `turn_start_mp = 0` bodies are
-    // refused at any price at all, and no other shipped body's turn-start balance is small enough
-    // to be refused at double price either.
     assert_eq!(
         refused_crouched,
         refused.len(),
@@ -505,10 +480,6 @@ fn the_bodies_the_first_step_gate_refuses_in_both_modes() {
 /// armour (`armors.txt`'s `suit` column through `item_sets.txt`), the species-matrix column the
 /// `hands` cell puts the body in (`hold::weapon_class_of`), and whether that column's `Run` cell
 /// resolves any clip name at all.
-///
-/// Pins the exact veto counts per REASON, so that (a) the "bodies that cannot run" population is a
-/// measured number rather than a claim, and (b) a regression that quietly drops one of the three
-/// terms shows up as a changed count instead of as a still-plausible total.
 #[test]
 fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     let Some(assets) = assets() else { return };
@@ -563,13 +534,9 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
                         .ok()
                         .and_then(|bytes| Species::parse(&person.animations, &bytes).ok())
                 });
-            // Review fix: count the clips that RESOLVE, not the names the cell spells.
-            // The live loader's third `can_run` term is `IdlePools::run.len()`, and
-            // `level::scene::resolve_clip_pool` silently drops (diagnosed, not fatal) every name
-            // whose `.SKEL` does not read or parse -- so counting names here was measuring a
-            // different predicate from the one the game runs, and would have missed a cell that
-            // names only clips the tree never shipped. Same `clip_logical_path` prefix, same
-            // `Skel::parse`, same nine-LOADED-clips bound (`MAX_CLIPS_PER_CELL`).
+            // Review fix: count the clips that RESOLVE, not the names the cell spells. Same
+            // `clip_logical_path` prefix, same `Skel::parse`, same nine-LOADED-clips bound
+            // (`MAX_CLIPS_PER_CELL`).
             let run_clips = species.as_ref().map_or(0, |species| {
                 resolved_clip_count(
                     &assets,
@@ -581,12 +548,9 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
 
             if wears_scuba {
                 // Recorded finding (M5.8 mutation testing): on the shipped corpus the scuba term is
-                // UNOBSERVABLE -- every body wearing a `suit = scuba` armour is a `spacemarine`, and
-                // `space.txt`'s `Simple Stand` block has no `Run` clip in any column, so the
-                // clip-count term already refuses it. Deleting `!wears_scuba` from `can_run` changes
-                // no verdict anywhere in this corpus; only `movepoints`' own unit tests catch it.
-                // Asserted rather than merely noted, so a future data/species change that makes the
-                // two terms diverge shows up HERE as a failure that has to be re-measured.
+                // UNOBSERVABLE -- every body wearing a `suit = scuba` armour is a `spacemarine`,
+                // and `space.txt`'s `Simple Stand` block has no `Run` clip in any column, so the
+                // clip-count term already refuses it.
                 assert_eq!(
                     run_clips, 0,
                     "{level}: {:?} wears scuba AND has run clips -- the two veto terms have stopped \
@@ -636,8 +600,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     assert_eq!(can_run, 658);
     // The one shipped body where the CLASS term is doing work the clip-count term cannot:
     // `big_rat.txt`'s `Simple Stand`/`Autocannon`/`Run` cell is FILLED, so only `sub_514A70`'s own
-    // `weapon[+180] == 4` keeps this port agreeing with the original here. Drop the class term from
-    // `can_run` and this entry disappears while every other count survives.
+    // `weapon[+180] == 4` keeps this port agreeing with the original here.
     assert_eq!(
         vetoed_species
             .get("scripts/species/big_rat.txt/Autocannon")
@@ -662,8 +625,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
 /// How many of `references`' clip names actually RESOLVE to a parseable `.SKEL` -- the same count
 /// `level::scene::resolve_clip_pool` arrives at for the same cell, reproduced here (an integration
 /// test binary cannot reach that private function) so this file's `can_run` gate runs the same
-/// third term the live loader does. `MAX_CLIPS_PER_CELL` (9 LOADED clips) is reproduced too: the
-/// original's own tokenizer loop stops there.
+/// third term the live loader does.
 fn resolved_clip_count(
     assets: &Assets,
     references: &[String],

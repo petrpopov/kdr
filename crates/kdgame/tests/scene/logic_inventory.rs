@@ -22,10 +22,6 @@ fn assets() -> Option<Assets> {
 }
 
 /// Все `.mllev` ШИПНУТОГО корпуса, разобранные. «32 карты» в числах ниже — это поставка.
-///
-/// Перечисление идёт через `shipped_corpus`: без него в список попадут `h_sandbox.mllev`
-/// (песочница разработчика, остаётся на месте намеренно) и AppleDouble-двойники macOS
-/// `._*.mllev`, на которых `LevelDocument::parse` просто падает («не парсится уровень»).
 fn documents(assets: &Assets) -> Vec<(String, LevelDocument)> {
     let maps = assets.base.join("Data_unpacked/kdr_maps/Maps");
     shipped_corpus::shipped_files(&maps, "mllev")
@@ -217,9 +213,7 @@ fn the_two_dangling_item_set_references_surface_as_unresolved_weapon_calls() {
 #[test]
 fn every_database_terminal_hands_out_only_encyclopedia_records() {
     // Measured fact about the shipped data, not a rule the language enforces: every one of the 15
-    // distinct sets a `database=` property names contains only `info(...)` calls. If a future
-    // dataset routes a physical item through a terminal, this is the test that will catch it
-    // rather than the port silently treating an encyclopedia screen as an inventory.
+    // distinct sets a `database=` property names contains only `info(...)` calls.
     let Some(assets) = assets() else { return };
     let sets = ItemSets::load(&assets).expect("item_sets.txt");
     let tables = ItemTables::load(&assets).expect("item tables");

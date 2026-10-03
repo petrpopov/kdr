@@ -86,9 +86,7 @@ fn synthetic_squad(size: usize) -> Squad {
 }
 
 /// `h_house.txt`'s own spawn table names exactly one `team == "player"` row (`Squad::form`'s own
-/// module doc): the protagonist, `sys_name` `player`. Measured directly here, independently of
-/// `level::scene`, so a change to `h_house.txt` or to `Squad::form`'s filter would show up as a
-/// test failure rather than a silent behavior change.
+/// module doc): the protagonist, `sys_name` `player`.
 #[test]
 fn h_house_forms_a_one_member_squad_from_its_own_spawn_table() {
     let Some((assets, _table, _shipped)) = assets_and_table() else {
@@ -303,16 +301,12 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
 /// transitions, landing a squad through the SAME [`Occupancy`] the destination's own ordinary
 /// population (`crate::logic::spawn_runtime::populate_into`, both spawn passes) already built must
 /// never put a squad member on a hex an ordinary NPC already occupies -- for every squad size this
-/// corpus ever exercises, including the sizes that force the overflow path. The organic shipped
-/// corpus never happens to manufacture this exact collision (measured: always zero here), so this
-/// is a real-data regression net rather than proof the avoidance logic itself works -- that half is
-/// `a_squad_skips_a_real_landing_hex_already_claimed_by_an_ordinary_body`'s job, which forces one.
+/// corpus ever exercises, including the sizes that force the overflow path.
 ///
 /// ⚠️ **Порядок здесь — НЕ порядок загрузки уровня.** С 2026-08-22 (`U4`) загрузка сажает
 /// приехавший отряд ПЕРВЫМ, а население — вокруг него (`[ДИЗ]` `sub_54DD60`: событие пересадки
 /// отряда уходит на шину по `0x54E267`, расстановка зовётся только по `0x54E294`; разбор — в доке
-/// `level::scene::load_population`). Эта проверка сознательно строит обратный порядок вручную:
-/// она сторожит свойство самой [`squad::land`] — «не садиться на занятое», — а не путь загрузки.
+/// `level::scene::load_population`).
 #[test]
 fn a_landing_squad_never_shares_a_hex_with_the_destinations_own_ordinary_population() {
     let Some((assets, table, shipped)) = assets_and_table() else {

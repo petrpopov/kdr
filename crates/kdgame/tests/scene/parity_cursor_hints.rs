@@ -1,16 +1,11 @@
 //! Курсор сообщает ПОЛНЫЙ результат проверки, а не только имя.
 //!
-//! Контракт — `docs/audit/2026-09-12-top-down-parity.md` §6 оригинальный тракт
-//! `56EE90 → 55F580 → 47B760 → 47AB80` несёт ЧЕТЫРЕ независимые строки/цвета (имя зелёным,
-//! стоимость, вероятность/дистанция, причина отказа — по активному менеджеру курсора). До этой
-//! волны `GameScene::cursor_hint_lines` заполнял только `lines[0]` именем тела.
+//! До этой волны `GameScene::cursor_hint_lines` заполнял только `lines[0]` именем тела.
 //!
 //! Главный принцип проверки: **факты и отказы читаются теми же предикатами, которыми гейтится
 //! клик**, — лечение через гейт `use_medikit`, стрельба через `attack::resolve_pull` с нулём
-//! выстрелов (тот же вызов, что стоит на фабрике клика), а не вторыми копиями правил. Отказ
-//! в подсказке и отказ клика потому не могут разойтись. Тесты ведутся настоящими путями:
-//! `Ctrl` — `on_event(UiEvent::Key)`, клик — `debug_tactical_click`, наведение —
-//! `debug_set_cursor_body`, строки — `debug_cursor_hint_lines` (тот же вызов, что делает кадр).
+//! выстрелов (тот же вызов, что стоит на фабрике клика), а не вторыми копиями правил. Отказ в
+//! подсказке и отказ клика потому не могут разойтись.
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -182,8 +177,7 @@ fn a_patient_out_of_move_points_shows_the_refusal_and_the_click_refuses_the_same
     assert!(scene.debug_give_medikit(patient, "standart_medikit"));
     assert!(scene.debug_select(actor));
     stand_beside(&mut scene, actor, patient);
-    // Боевой режим и пустой баланс ЛЕКАРЯ: гейт цены (518DF0 — расход MP лечащего,
-    // аудит §4) обязан отказать. Субъект вердикта — выделенный лекарь, не пациент.
+    // Субъект вердикта — выделенный лекарь, не пациент.
     scene.debug_pin_combat_mode(Some(true));
     scene.body_mut(actor).current_mp = Some(0);
 
@@ -232,11 +226,7 @@ fn a_patient_out_of_move_points_shows_the_refusal_and_the_click_refuses_the_same
 
 /// **стрельба: наведение на врага с `Ctrl` — имя + вероятность/дистанция.**
 ///
-/// `AttackCursorMgr::test` (`sub_561730`/`sub_56F360`) пишет имя зелёным и подсказки
-/// «шанс/AP». Порт обязан показывать цену спуска (`shot::mp_cost` — за очередь) и вероятность
-/// с дистанцией — ЧИСЛАМИ того же `attack::resolve_pull(…, 0 выстрелов, …)`, которым гейтится
-/// фабрика клика. Жребий при этом не тратится: второй вызов подсказки обязан дать тот же
-/// ответ (петля пуль при счётчике 0 не ходит, кубик не бросается).
+/// `AttackCursorMgr::test` (`sub_561730`/`sub_56F360`) пишет имя зелёным и подсказки «шанс/AP».
 #[test]
 fn hovering_an_enemy_with_ctrl_shows_the_name_cost_probability_and_distance() {
     let Some(mut scene) = load("china_town", 0x0d02) else {
@@ -318,8 +308,6 @@ fn hovering_an_enemy_with_ctrl_shows_the_name_cost_probability_and_distance() {
     );
 
     // Проверка «жребий не тратится»: тот же вопрос кадром позже — тот же ответ.
-    // В оригинале `mgr->test` зовётся КАЖДЫЙ кадр; продублируй он бросок кубика,
-    // вероятности всей партии уехали бы от оригинала с первого наведения.
     let again = scene.debug_cursor_hint_lines();
     assert_eq!(lines, again, "подсказка детерминирована: кубик не тронут");
 }

@@ -82,8 +82,7 @@ fn every_shipped_row_is_the_row_the_screen_constructor_expects() {
 }
 
 /// Экраны инвентаря и торговли авторены под **800×600**, и это видно по данным, а не только по
-/// коду: `S_GROUND` доходит до `(680, 560)`, `S_BACKPACK` — до `(710, 409)`. В 640×480 не влезло
-/// бы ни то, ни другое, а значит и размер ячейки в 10 пикселей подтверждается файлом.
+/// коду: `S_GROUND` доходит до `(680, 560)`, `S_BACKPACK` — до `(710, 409)`.
 #[test]
 fn every_shipped_slot_fits_800x600_and_would_not_fit_640x480() {
     let Some(assets) = assets() else { return };
@@ -205,9 +204,8 @@ fn the_shipped_backpack_leaves_exactly_164_free_cells() {
 /// две группы ровно по колонке `type`, и деление совпадает с размерами двух слотов, в которые
 /// броню вообще можно положить.
 ///
-/// `S_HEAD` — `4×3` ячейки, `S_BODY` — `6×7`. Все `energy`-брони имеют `item_width×item_height`
-/// ровно `4×3`, все `strike` — `6×6` или `6×7`. Никакая `strike` не влезает в голову и никакая
-/// `energy` не заполняет корпус, так что другого прочтения `sub_53BBD0` данные не допускают.
+/// Никакая `strike` не влезает в голову и никакая `energy` не заполняет корпус, так что другого
+/// прочтения `sub_53BBD0` данные не допускают.
 #[test]
 fn the_shipped_armours_split_into_helmets_and_bodies_by_their_footprint() {
     let Some(assets) = assets() else { return };
@@ -265,8 +263,7 @@ fn exactly_one_shipped_armour_is_a_spacesuit() {
     assert_eq!(scuba, vec!["mars_dril_m2"]);
 }
 
-/// Все восемь ключей отказа обязаны существовать в шипнутом `str_res.txt`, включая авторскую
-/// опечатку `aiu_pack_is_full`. Ключ, которого там нет, показал бы игроку пустую строку.
+/// Ключ, которого там нет, показал бы игроку пустую строку.
 #[test]
 fn every_refusal_key_exists_in_the_shipped_string_table() {
     let Some(assets) = assets() else { return };

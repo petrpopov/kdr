@@ -82,15 +82,6 @@ fn maneuver_objects_name_mllev_placements() {
     // `ManObjName` is how a hex knows which door blocks it: the value equals the `Name` property
     // of an object placement in the level's `.mllev`, compared case-insensitively because the
     // original lower-cases the grid side on read (`sub_532750`).
-    //
-    // 168 of the corpus's 2162 references (7.8%) name an object that is NOT on the map at all —
-    // whole families of them (`redhot` alone loses 17 `strlamp_*` and 12 `object*`). Those names
-    // appear nowhere in the shipped data except the `.grid` itself, so this is a level-editing
-    // leftover: the grid was baked against an older version of the map. It is harmless, because
-    // passability is already baked into the hex costs and only the *dynamic* part of a hex needs
-    // the object. The exact totals are asserted so that a reader regression — dropping the
-    // lower-casing, say, which alone doubles the dead count to 302 — fails here instead of
-    // silently unhooking doors.
     let grids = grids();
     if grids.is_empty() {
         return;
@@ -128,10 +119,6 @@ fn doors_are_marked_by_dynamic_maneuverability_on_the_maneuver_object() {
     // A door is a maneuver object whose passability changes, and the shipped grids flag that with
     // the FIRST `DynamicManeuverability` — the one the file writes between `HeightObjName` and
     // `ManObjName`, which `Grid` calls `height_dynamic_maneuverability` after its file position.
-    // M10 measured which of the two carries it (`h_house`'s `Door4`/`Door05` blocks read
-    // `DynamicManeuverability:1` there and `:0` after `ManObjName`); the field this test reads has
-    // always been the right one, only the comment named the wrong slot. If this ever reads 0
-    // everywhere, the two same-named fields have been collapsed and the port lost doors.
     let grids = grids();
     if grids.is_empty() {
         return;
@@ -154,13 +141,10 @@ fn doors_are_marked_by_dynamic_maneuverability_on_the_maneuver_object() {
     );
 }
 
-/// M10: the OTHER `DynamicManeuverability` — the one after `ManObjName` — is `0` in every property
-/// block of every shipped grid. `sub_532750` sorts a hex into one of two door registries on
-/// exactly that field (`+16 != 0 && +32 == 0` versus `+16 != 0 && +32 != 0`), so the second
-/// registry is empty on shipped data and a port needs only the first.
-///
-/// Pinned because it is the half of the pair that is easy to reach for by name and always answers
-/// "no doors anywhere".
+/// The OTHER `DynamicManeuverability` — the one after `ManObjName` — is `0` in every property block
+/// of every shipped grid. `sub_532750` sorts a hex into one of two door registries on exactly that
+/// field (`+16 != 0 && +32 == 0` versus `+16 != 0 && +32 != 0`), so the second registry is empty on
+/// shipped data and a port needs only the first.
 #[test]
 fn the_maneuver_side_dynamic_maneuverability_is_zero_across_the_whole_corpus() {
     let grids = grids();
@@ -187,15 +171,11 @@ fn the_maneuver_side_dynamic_maneuverability_is_zero_across_the_whole_corpus() {
     );
 }
 
-/// M10: **a closed door is not blocked by the `.grid`'s own edge costs.** 434 of the corpus's 1117
-/// door hexes are fully passable in all six directions, so whatever shuts a door does it at
-/// runtime, from the name→hexes registry `sub_532750` builds — not from the file this port reads.
+/// **a closed door is not blocked by the `.grid`'s own edge costs.** 434 of the corpus's 1117 door
+/// hexes are fully passable in all six directions, so whatever shuts a door does it at runtime,
+/// from the name→hexes registry `sub_532750` builds — not from the file this port reads.
 ///
-/// This is the measurement behind the `r4` live run's "the special forces walked through a closed
-/// door": the port applies the shipped costs faithfully and the shipped costs let them through.
-/// Recon note `0x532750` has what is and is not recovered of the runtime half. Pinned so that a
-/// future session that implements door state can see, in one number, what it is expected to
-/// change — and so nobody re-diagnoses this as a passability-reading bug again.
+/// Recon note `0x532750` has what is and is not recovered of the runtime half.
 #[test]
 fn a_third_of_all_door_hexes_are_fully_passable_by_edge_cost_alone() {
     use kdgame::logic::hex::MOVE_BLOCK_THRESHOLD;
@@ -228,12 +208,7 @@ fn a_third_of_all_door_hexes_are_fully_passable_by_edge_cost_alone() {
 /// P2-17, the other half of the test above: the shipped grids are not the last word on a door's
 /// edges. `sub_436100`'s tail runs `sub_437170` with the SHUT flag over every door's cells the
 /// moment the level's entities are built, so what the pathfinder sees is the file's costs
-/// overwritten by `Doors::seal_all`. Corpus-wide, the registry the original's own rule
-/// (`prop+16 != 0 && prop+32 == 0`) selects holds 1797 doors over 7251 hexes; 6398 of those hexes
-/// are fully passable as authored, and none of them is once the pass has run.
-///
-/// The numbers are pinned so a regression in either half is visible as a number rather than as an
-/// AI walking through a door two milestones later.
+/// overwritten by `Doors::seal_all`.
 #[test]
 fn every_door_on_every_shipped_grid_is_shut_by_the_post_load_pass() {
     use kdgame::logic::doors::Doors;
@@ -577,15 +552,9 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
 
 // РАСШИРЕННЫЙ допуск реестра проходимости.
 //
-// Вердикт диза `sub_532750` (кэш `~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`,
-// SHA-256 копии = шипнутому exe): `+16`/`+32` записи свойств — сами байты двух
-// `DynamicManeuverability` (`istream >>` + `v != 0`), имя — строка `+20`; реестр A admittит
-// только `+16 != 0 && +32 == 0`. НЕфлагированные `ManObjName`-блоки размещённой мебели
-// (GarbageSack01, CartonBox_08-след, TechBox_04/WoodBox_07 Freezone) у оригинала не
-// admittятся никуда, и файл оставляет их проходимыми — «сквозь помойные баки», «Лорис
-// сквозь коробки». Данные — дыра, не движок: сцена строит реестр расширенным допуском
-// [`DoorCells::from_grid_admitting`] (имя в расстановках + не лифт + след ≤ 16 гексов),
-// оригинальное правило живёт в [`Doors::from_grid`] и гейтится тестом выше (1797/7251).
+// Вердикт диза `sub_532750` (кэш `~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`, SHA-256
+// копии = шипнутому exe): `+16`/`+32` записи свойств — сами байты двух `DynamicManeuverability`
+// (`istream >>` + `v != 0`), имя — строка `+20`; реестр A admittит только `+16 != 0 && +32 == 0`.
 
 /// Кладезь имён расстановок уровня — то, что сцена передаёт расширенному допуску.
 fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
@@ -606,10 +575,8 @@ fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// Баг владельца #7: имена РАЗМЕЩЕНИЙ-ДВЕРЕЙ уровня — то, что сцена
-/// ПЕРЕДАЁТ расширенному допуску как исключение ([`kdgame::logic::doors::Doors::
-/// from_grid_admitting_excluding`]). Предикат — [`kdgame::logic::objects::LevelObject::
-/// is_door`]: дверной `use`-тип или «door» в мешe/имени.
+/// Баг владельца #7: имена РАЗМЕЩЕНИЙ-ДВЕРЕЙ уровня — то, что сцена ПЕРЕДАЁТ расширенному допуску
+/// как исключение ([`kdgame::logic::doors::Doors:: from_grid_admitting_excluding`]).
 fn door_placement_names(level: &str) -> std::collections::BTreeSet<String> {
     use kdgame::level::document::LevelDocument;
     use kdgame::logic::objects::LevelObject;
@@ -630,11 +597,8 @@ fn door_placement_names(level: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// Корпусные числа РАСШИРЕННОГО реестра (золотые числа замера волны 4):
-/// суммарные `doors.len()` по уровням и суммарные клетки. Расширенный допуск
-/// добавляет нефлагированные следы размещённой мебели; кисти (мусорный дефолт-блок
-/// `msglass_8` h_house на 4051 гекс) отсечены потолком 16, двери-проёмы — исключением
-/// бага 7 (живая сцена передаёт [`door_placement_names`]).
+/// Корпусные числа РАСШИРЕННОГО реестра (золотые числа замера волны 4): суммарные `doors.len()` по
+/// уровням и суммарные клетки.
 #[test]
 fn the_widened_registry_adopts_the_placed_furniture_footprints() {
     use kdgame::logic::doors::{Doors, WIDENED_MAX_CELLS};
@@ -681,10 +645,8 @@ fn the_widened_registry_adopts_the_placed_furniture_footprints() {
     );
 }
 
-/// Приёмка волны 4 (h_house): мусорный бак `GarbageSack01` и след `CartonBox_08` —
-/// ЗАПЕЧАТАНЫ после загрузочного прохода, хотя в файле их рёбра проходимы. Гексы сняты
-/// python-парсом файла: GarbageSack01 — единственный гекс (29,14); CartonBox_08 несёт
-/// флагированный блок (в реестре и до волны) и нефлагированный след из двух гексов.
+/// Приёмка волны 4 (h_house): мусорный бак `GarbageSack01` и след `CartonBox_08` — ЗАПЕЧАТАНЫ после
+/// загрузочного прохода, хотя в файле их рёбра проходимы.
 #[test]
 fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
     use kdgame::logic::doors::Doors;
@@ -754,11 +716,8 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     };
     let grid = Grid::parse("Freezone", &bytes).expect("Freezone.grid parses");
     let mut doors = Doors::from_grid_admitting_excluding(&grid, &door_placement_names("Freezone"));
-    // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor` (реестр и до волны); её ключ — griddoor,
-    // а не depot01a: lookup по имени размещения пуст. Вторая половина решётки (3,26) —
-    // нефлагированный след ТОГО ЖЕ двойного имени: по правилу волны 4-хвост она выбыла
-    // из реестра (проходима, как у оригинала); замок пути Томаса это не отпирает —
-    // его держит флагированная половина (4,26) вместе с лабиринтом (ассерты ниже).
+    // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor` (реестр и до волны); её ключ — griddoor, а не
+    // depot01a: lookup по имени размещения пуст.
     assert_eq!(doors.cells().cells("griddoor").len(), 1);
     assert!(doors.cells().cells("depot01a").is_empty());
     // Нефлагированные следы штабеля вошли расширенным допуском. woodbox_07 — чистое
@@ -789,10 +748,9 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
         "решётка заперта: 1477 недостижима из 377 (run.log:2786)"
     );
 
-    // Открытие штабеля (кликом, use_permission — в сцене) освобождает клетки ящиков:
-    // коридор Томаса заперт КУЧЕЙ кликабельных коробок (cartonbox_01..06, depot01/depot_s,
-    // simplebox01, techbox_*), игроки открывают их по ходу игры. Расширенный допуск
-    // открывает весь след каждого имени, а не только флагированные клетки.
+    // Открытие штабеля (кликом, use_permission — в сцене) освобождает клетки ящиков: коридор Томаса
+    // заперт КУЧЕЙ кликабельных коробок (cartonbox_01..06, depot01/depot_s, simplebox01,
+    // techbox_*), игроки открывают их по ходу игры.
     for name in [
         "cartonbox_01",
         "cartonbox_04",
@@ -869,15 +827,8 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
     let _ = (reachable, MOVE_BLOCK_THRESHOLD, TEAM_PLAYER_SQUAD);
 }
 
-/// Баг владельца #7: дверные ПРОЁМЫ не запечатываются расширением.
-/// Живые симптомы прогона run.log 2026-09-24: «нельзя зайти в жилой дом» h_house
-/// (гексы 2026/1949/1952 недостижимы из 1954 — вход `edoor`, `use uo_maindoor`,
-/// нефлагированный след из 3 клеток) и «нельзя пройти в левый коридор» штаб-квартиры
-/// синдиката command (347/373/448 из 139 недостижимы — проём `door01`, декоративная
-/// дверь без `use`, меш `comdoor1`). У оригинала оба проёма открыты ВСЕГДА: его
-/// реестр (`sub_532750`) берёт только флаг, а у `edoor`/`door01` флага нет. Контраст —
-/// правый/центральный коридоры command за ФЛАГИРОВАННЫМИ `door04`/`door14`: те
-/// запечатаны до use, как в оригинале, и игрок их открыл.
+/// Баг владельца #7: дверные ПРОЁМЫ не запечатываются расширением. У оригинала оба проёма открыты
+/// ВСЕГДА: его реестр (`sub_532750`) берёт только флаг, а у `edoor`/`door01` флага нет.
 #[test]
 fn door_placements_stay_open_ways_not_walls() {
     use kdgame::logic::doors::Doors;

@@ -14,8 +14,7 @@ use kdgame::shell::Assets;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 31 per-level tables ship — `suburbia_night` has a `.mllev` but no `Spawn/<name>.txt`, matching
-/// its absence from `Models/*.grid` (`logic_grid.rs`'s own `SHIPPED_GRIDS`) and from `levels.txt`
-/// (`docs/bugs/2026-07-31-shipped-data-rot.md`).
+/// its absence from `Models/*.grid` (`logic_grid.rs`'s own `SHIPPED_GRIDS`) and from `levels.txt`.
 const SHIPPED_SPAWN_TABLES: usize = 31;
 
 fn assets() -> Option<Assets> {
@@ -99,10 +98,8 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
             }
         }
     }
-    // Measured over the real corpus (independently, in Python, before this reader was written —
-    // see the M4 report). A regression in the section-marker detection changes exactly this split:
-    // e.g. failing to recognise a marker row folds it into whichever section came before it, and
-    // failing to recognise it as data (a false-positive marker) drops a real spawn silently.
+    // Measured over the real corpus (independently, in Python, before this reader was written — see
+    // the M4 report).
     assert_eq!((people, vehicles, traders), (569, 141, 15));
     assert_eq!(people + vehicles + traders, 725);
 }
@@ -111,16 +108,6 @@ fn every_shipped_spawn_table_parses_with_the_measured_section_shape() {
 /// evidence behind `logic::spawn_runtime::resolve_direction`'s "no shipped table reaches the
 /// empty-cell sentinel" and `logic::facing::facing_degrees_from_clock_hour`'s "no shipped endpoint
 /// needs the `> 12` / `== 0` guards".
-///
-/// **Zero of the 725 shipped entries leave `direction` empty.** A raw `grep` for a blank sixth
-/// column suggests otherwise — `service.txt` alone has 18 lines whose every cell is empty — but
-/// those are the all-blank filler rows the file pads its tail with, which `logic::table::Table`'s
-/// own "an all-blank record is a separator" rule drops before a `SpawnEntry` ever exists. This
-/// test counts ENTRIES, which is the only population that can reach `resolve_direction` at all.
-///
-/// That does NOT make the sentinel dead code: `logic::squad::land` takes exactly that branch for
-/// every carried squad member, which is why the branch has to produce a finished stored facing
-/// (`0.0`, looking along `-Y`) rather than a raw clock hour.
 #[test]
 fn every_shipped_direction_cell_is_a_nonempty_clock_face_inside_one_to_twelve() {
     let Some(assets) = assets() else { return };
@@ -187,11 +174,6 @@ fn every_spawn_table_has_a_matching_shipped_level_and_grid() {
     // Independent of `shipped_levels` (which drives every other test here): this walks the
     // `Scripts/Spawn` directory itself, so a spawn file with no `.grid` counterpart — or vice versa
     // — would show up as a mismatch rather than silently not being iterated at all.
-    //
-    // Независимость сохранена: это по-прежнему СВОЙ обход каталога, а не `shipped_levels`. Общий
-    // с ним только фильтр «шипнутый корпус» — без него сюда попадают `Spawn/h_sandbox.txt`
-    // (песочница разработчика: лежит на диске намеренно и остаётся) и AppleDouble-двойники macOS
-    // `._*.txt`, и золотое [`SHIPPED_SPAWN_TABLES`] = 31 перестаёт мерить ПОСТАВКУ.
     let spawn_dir = assets.base.join("Data_unpacked/kdr_scripts/Scripts/Spawn");
     let spawn_files: Vec<String> = shipped_corpus::shipped_stems(&spawn_dir, "txt")
         .into_iter()

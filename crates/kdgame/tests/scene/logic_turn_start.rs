@@ -2,15 +2,6 @@
 //! through the scene's own turn ring the way a live turn change arrives: one `debug_end_turn`
 //! hands the ring off, then real `GpuScene::tick` frames let the computer sides play out until
 //! the wanted side's `TurnEvent::Started` (and `GameScene::begin_side_turn`) fires.
-//!
-//! Каждый тест загружает карту с ЧИСТОЙ кампанией (`PolRuntime::from_sources(Vec::new())`, приём
-//! `logic_registry_wiring.rs`/`install_triggerless_campaign`): вступительная сцена `h_house`
-//! (`__sys.act:44`) за три секунды снимает семь тел и ставит двенадцать — проверкам начала хода
-//! нужна загрузочная расстановка без этих подстановок.
-//!
-//! Каждый тест называет шаг и адреса дизассемблера, которые он держит; проход —
-//! `recon/annotations/kdgame-turn26.jsonl`, спека —
-//! `docs/superpowers/specs/2026-09-07-turn-steps-2-6.md`.
 
 use crate::common::{game_dir, maps_dir};
 use kdgame::level::scene::GameScene;
@@ -82,8 +73,7 @@ fn cycle_to_player(scene: &mut GameScene, max_frames: usize) -> bool {
 
 /// First body of the PLAYER side with everything the turn-start steps read: a movement snapshot
 /// (step 1's refill target), a live experience block (step 2a's morale channel), health (step 2b)
-/// and a live MP balance (step 4's correction target). The player seat never acts on its own, so
-/// nothing else moves these numbers during the player's own turn.
+/// and a live MP balance (step 4's correction target).
 fn pick_player(scene: &GameScene) -> Option<usize> {
     scene
         .bodies()
@@ -117,10 +107,9 @@ fn pick_stationary_civilian(scene: &GameScene) -> Option<usize> {
         .map(|(number, _)| number)
 }
 
-/// Шаг 2a `[ДИЗ 0x530765..0x5307b3]`: мораль тела в начале его хода поднимается на
-/// `(fibre * 10.0) как i32` (`sub_514480` = `Experience::apply_morale_delta`, зажим
-/// `0..=morale_max` внутри, сообщение 0xE), пока меньше потолка. Второй ход подряд выше
-/// потолка не поднимает.
+/// Шаг 2a `[ДИЗ 0x530765..0x5307b3]`: мораль тела в начале его хода поднимается на `(fibre * 10.0)
+/// как i32` (`sub_514480` = `Experience::apply_morale_delta`, зажим `0..=morale_max` внутри,
+/// сообщение 0xE), пока меньше потолка.
 #[test]
 fn the_turn_start_raises_morale_by_fibre_times_ten_but_never_past_the_ceiling() {
     let Some(mut scene) = load("h_house") else {
@@ -318,8 +307,6 @@ fn the_turn_start_takes_the_mp_correction_back_out_of_the_fresh_grant() {
 }
 
 /// Шаг 4, боевой гейт `sub_518DF0`: вне боя списание не работает вовсе, и коррекция тоже.
-/// Ход гражданских начинается вне боя — передача «враг → гражданский» не замораживается
-/// (замораживается только ход игрока), — и их баланс остаётся ровно полным.
 #[test]
 fn out_of_combat_the_mp_correction_does_not_fire() {
     let Some(mut scene) = load("h_house") else {

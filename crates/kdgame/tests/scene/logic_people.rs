@@ -27,11 +27,7 @@ fn assets() -> Option<Assets> {
     Some(Assets::new(base))
 }
 
-// Filesystem helpers shared by the cross-reference checks below. These walk the shipped tree
-// directly rather than through `shell::Assets`, matching `tests/model_species.rs` and
-// `tests/model_skn2.rs`: `Assets`'s overlay list does not include `kdr_animations` at all (see
-// `shell/assets.rs::overlay_roots`), which is where 72 of the 614 shipped `.SKIN` files and part
-// of the `species/` corpus actually live.
+// Filesystem helpers shared by the cross-reference checks below.
 
 /// Every `Scripts/species/*.txt` file across both overlays (mirrors `tests/model_species.rs`).
 fn species_basenames(root: &Path) -> BTreeSet<String> {
@@ -90,10 +86,7 @@ fn skin_index(root: &Path) -> BTreeMap<String, Vec<PathBuf>> {
     index
 }
 
-/// Resolves a `people.txt`/`tech.txt` skin name to one shipped path. When a basename is
-/// ambiguous, prefers a path under a `Characters/` directory: `beyker`, `jack` and `stream` are
-/// each both a person's own portrait skin (which lives there) AND an unrelated weapon prop
-/// sharing the same `sys_name` (which does not) — see `src/logic/people.rs`'s module doc.
+/// Resolves a `people.txt`/`tech.txt` skin name to one shipped path.
 fn resolve_skin<'a>(index: &'a BTreeMap<String, Vec<PathBuf>>, name: &str) -> Option<&'a PathBuf> {
     let candidates = index.get(&name.to_lowercase())?;
     if candidates.len() == 1 {
@@ -255,10 +248,7 @@ fn every_people_skin_reference_resolves_to_a_shipped_skin_file() {
 }
 
 /// `tech.txt`'s `skin` cell is a KEY into `Scripts/species/vehicle.txt`'s `vehicle name` column,
-/// not a `.SKIN` basename (`src/logic/people.rs`'s module doc, from `sub_444980`). Read the right
-/// way round, the shipped corpus has no gap at all: every one of the 59 rows finds a species row
-/// (byte-for-byte, no case folding) whose `Skin` names a shipped file under
-/// `Animations/Skins/vehicles/` that this port can build a mesh from.
+/// not a `.SKIN` basename (`src/logic/people.rs`'s module doc, from `sub_444980`).
 #[test]
 fn every_tech_row_joins_a_species_row_and_a_shipped_vehicle_skin() {
     let Some(assets) = assets() else { return };
@@ -302,16 +292,8 @@ fn every_tech_row_joins_a_species_row_and_a_shipped_vehicle_skin() {
     );
 }
 
-/// The `tech.txt` join reads exactly the ONE file the original's record loader opens
-/// (`sub_444980` -> `unk_70C3D0` = `"scripts/species/vehicle.txt"`, initialized by `sub_67A380`).
-/// This port used to also fold in `datavz/Scripts/species/small_rat.txt` — a file of the same
-/// shape that the original's loader never reads, contributing a `vehicle name` key
-/// (`small_rat`) that **no** shipped `tech.txt` row asks for. Measured here rather than argued:
-/// 41 distinct keys of the 55 available are used, `small_rat` is not among the table at all, and
-/// the row count is 55.
-///
-/// Mutation this catches: putting `small_rat.txt` back into
-/// `kdgame::logic::people::VEHICLE_SPECIES_FILES` (56 rows, `small_rat` present).
+/// The `tech.txt` join reads exactly the ONE file the original's record loader opens (`sub_444980`
+/// -> `unk_70C3D0` = `"scripts/species/vehicle.txt"`, initialized by `sub_67A380`).
 #[test]
 fn the_vehicle_join_reads_only_the_file_the_original_opens() {
     let Some(assets) = assets() else { return };
@@ -351,16 +333,6 @@ fn the_vehicle_join_reads_only_the_file_the_original_opens() {
 /// The trap the old reading of this schema fell into, measured **on the tables**: three shipped
 /// identities have a `tech.skin` key that ALSO happens to be a real `.SKIN` basename under
 /// `Animations/Skins/vehicles/` — a different, smaller model than the one their species row names.
-/// A basename resolver finds a file and draws the wrong vehicle, silently.
-///
-/// **What this test does NOT do (M4-review correction):** it does not watch the production path.
-/// It calls `vehicle_of` + `vehicle_skin_logical_path` itself, so it proves the shipped DATA has
-/// this trap in it and that the join, when used, avoids it — it cannot notice
-/// `level::scene::resolve_vehicle_body` resolving the skin some other way, and it did not: the
-/// exact mutation (resolve `tech.skin` as a basename wherever such a file ships) left the whole
-/// suite green. The gate that fails on that mutation is
-/// `tests/level_character.rs::a_placed_tech_body_draws_the_model_its_species_row_names`, which
-/// inspects the mesh a real placed body actually got.
 #[test]
 fn tech_skin_is_a_species_key_not_a_skin_basename() {
     let Some(assets) = assets() else { return };
@@ -479,9 +451,7 @@ fn vehicle_action_clips_resolve_except_the_two_measured_rotten_cells() {
     );
 }
 
-// Gate 4: `description` resolves to a `str_res.txt` key. Both tables ship it empty/`-`
-// everywhere (measured), so this is a corpus-truth assertion as much as a cross-reference check:
-// a reader regression that starts inventing non-empty descriptions would show up here.
+// Gate 4: `description` resolves to a `str_res.txt` key.
 
 #[test]
 fn no_shipped_people_or_tech_row_actually_authors_a_description() {
@@ -519,9 +489,8 @@ fn no_shipped_people_or_tech_row_actually_authors_a_description() {
     assert!(missing.is_empty(), "unreachable: nothing was authored");
 }
 
-// Gate 5: `shot_bone`/`view_bone` name bones that exist on that character's OWN skin — the
-// reason this module cross-references `model::skn2` at all. Measured exceptions are named, not
-// swallowed: see `src/logic/people.rs`'s module doc for what each one is.
+// Gate 5: `shot_bone`/`view_bone` name bones that exist on that character's OWN skin — the reason
+// this module cross-references `model::skn2` at all.
 
 #[test]
 fn shot_and_view_bones_are_found_on_the_characters_own_skin_except_the_measured_exceptions() {
@@ -579,9 +548,8 @@ fn tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exce
     let mut total_refs = 0usize;
     let mut own_skin_failures: Vec<String> = Vec::new();
     for (sys_name, info) in &tables.tech {
-        // A tech row's OWN skin is the one its species row names, NOT the `skin` cell itself —
-        // see `tech_skin_is_a_species_key_not_a_skin_basename`. Reading the cell as a basename is
-        // what used to make this gate report 22 failures instead of 2.
+        // A tech row's OWN skin is the one its species row names, NOT the `skin` cell itself — see
+        // `tech_skin_is_a_species_key_not_a_skin_basename`.
         let own_bones = tables
             .vehicle_of(info)
             .and_then(|vehicle| resolve_skin(&index, &vehicle.skin))
@@ -605,10 +573,7 @@ fn tech_shot_and_view_bones_are_found_on_their_own_skin_except_the_measured_exce
     own_skin_failures.sort();
     // Exactly TWO references fail once the skin is resolved the way `sub_444980` resolves it, and
     // both are `guard_bot`'s (its `shot_bone` and its `view_bone` are the same name): the shipped
-    // `drone_observer.SKIN` has no bone called `Drone_head`. Gate 6 below confirms it is a real
-    // bone name elsewhere in the corpus, so this is a per-model naming mismatch like the
-    // `people.txt` ones above, not a typo. The other 20 failures this gate used to report were
-    // artefacts of resolving `tech.skin` as a filename, not shipped data rot.
+    // `drone_observer.SKIN` has no bone called `Drone_head`.
     assert_eq!(
         own_skin_failures,
         [

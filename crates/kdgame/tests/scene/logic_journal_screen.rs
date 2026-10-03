@@ -4,11 +4,7 @@
 //!
 //! Разведка: `docs/superpowers/specs/2026-09-07-kdr118-journal-deep.md` §1 и заметки
 //! `recon/annotations/kdgame-kdr118.jsonl` (0x4717E0 — клик вкладок, 0x58CF40+0x470010 —
-//! индикаторы, 0x591A70 — старт-состояние, 0x52C870/0x591650 — карты). Всё через настоящие
-//! пути ввода: ключи — `on_event(UiEvent::Key)`, клики — `debug_screen_click`/
-//! `debug_screen_release` по прямоугольникам `debug_screen_widget_rect` (тот же ход, что у
-//! L1-прогона), кадровое наполнение — `debug_interface_picture_keys`, прогоняющий
-//! `interface_overlay` целиком без GPU (вместе с `sync_in_game_screens`).
+//! индикаторы, 0x591A70 — старт-состояние, 0x52C870/0x591650 — карты).
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -243,11 +239,8 @@ fn the_database_subtabs_click_where_they_are_drawn() {
 
 #[test]
 fn reopening_the_journal_shows_the_news_sheet_again() {
-    // (разведдок docs/audit/2026-09-19-journal-full-recon.md §1, J-1):
-    // `sub_591A70` на КАЖДОЕ нажатие J посылает активному листу код 4 БЕЗУСЛОВНО —
-    // не «только при непрочитанных». Прежний порт гейтил вход флагом has_unread и после
-    // прочитанного пула открывал прежнюю вкладку. Статики-вкладки код 4 не трогает:
-    // зажатие вкладки journal переживает закрытие, но активный ЛИСТ — новости.
+    // (разведдок docs/audit/2026-09-19-journal-full-recon.md §1, J-1): `sub_591A70` на КАЖДОЕ
+    // нажатие J посылает активному листу код 4 БЕЗУСЛОВНО — не «только при непрочитанных».
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -260,8 +253,6 @@ fn reopening_the_journal_shows_the_news_sheet_again() {
     assert!(before.starts_with("01/"), "первая запись: {before}");
 
     // Показ новостей при первом входе погасил «непрочитано» — пул прочитан.
-    // Закрыть и открыть снова: вкладка journal остаётся зажатой (статики код 4 не
-    // трогает), но активный лист — СНОВА новости.
     close_journal(&mut scene);
     open_journal(&mut scene);
     assert_eq!(
@@ -277,12 +268,9 @@ fn reopening_the_journal_shows_the_news_sheet_again() {
     );
 }
 
-/// Восстановлено 2026-09-21 (живой прогон владельца). Коррекция J-3
-/// (разведдок docs/audit/2026-09-19-journal-full-recon.md §5) переворачивала оси по
-/// байтовому прочтению «коды 0/1 роутятся в `sub_593180` = выводчик ЗАПИСИ» — того же,
-/// что опровергнутый своп текстов (J-2). Направление по виду стрелок
-/// подтвердилось: **up = следующая ТЕМА, down = предыдущая тема, left = предыдущая
-/// ЗАПИСЬ, right = следующая запись**; зацикливание в пределах группы.
+/// Восстановлено 2026-09-21 (живой прогон владельца). Коррекция J-3 (разведдок
+/// docs/audit/2026-09-19-journal-full-recon.md §5) переворачивала оси по байтовому прочтению «коды
+/// 0/1 роутятся в `sub_593180` = выводчик ЗАПИСИ» — того же, что опровергнутый своп текстов (J-2).
 #[test]
 fn journal_arrows_follow_the_original_numeric_codes() {
     let mut scene = load_h_house();
@@ -368,10 +356,8 @@ fn the_journal_opens_not_empty() {
 
 #[test]
 fn the_quest_entry_body_shows_in_the_content_window() {
-    // Восстановлено 2026-09-21 (живой прогон владельца; своп волны J1 снят):
-    // широкое окно `content` несёт ТЕЛО записи квеста, узкая полоса `theme_name` —
-    // короткий заголовок темы. Своп давал обратное — «в квестах остались одни
-    // заголовки, текст пропал».
+    // Восстановлено 2026-09-21 (живой прогон владельца; своп волны J1 снят): широкое окно `content`
+    // несёт ТЕЛО записи квеста, узкая полоса `theme_name` — короткий заголовок темы.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
 
@@ -646,10 +632,8 @@ fn news_sheet_opens_first_and_shows_the_item() {
 
 #[test]
 fn the_news_sheet_lives_at_its_authored_place_inside_the_journal() {
-    // KDR-147-хвост (живой прогон владельца 2026-09-21): NewsSheet — ЧЕТВЁРТЫЙ ребёнок
-    // журнала, раскладка не центрирует его в окне устройства. Бывшее центрирование
-    // уводило лист с авторского места (140,81) на центр окна: текст новости вставал
-    // справа-внизу поверх игры, внутри рамки журнала оставалась пустота.
+    // KDR-147-хвост (живой прогон владельца 2026-09-21): NewsSheet — ЧЕТВЁРТЫЙ ребёнок журнала,
+    // раскладка не центрирует его в окне устройства.
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -909,9 +893,8 @@ fn newentry_adds_an_entry_under_the_selected_theme() {
 
 #[test]
 fn user_records_are_born_read_unlike_script_records() {
-    // Стековая запись пользователя несёт flag = 0 (`sub_58ED90` команды 5/6:
-    // `v31 = 0`/`v36 = 0`), сценарный addrec пишет единицу — по биту живёт
-    // `journal_update`. Отдельных «защит» у сценарных записей нет: флаг и вопрос.
+    // Стековая запись пользователя несёт flag = 0 (`sub_58ED90` команды 5/6: `v31 = 0`/`v36 = 0`),
+    // сценарный addrec пишет единицу — по биту живёт `journal_update`.
     let mut scene = load_h_house();
     // Сценарные записи h_house: flag = 1 (SCRIPT_FLAG).
     let script_records = scene
@@ -982,10 +965,8 @@ fn esc_cancels_the_editor_and_keeps_the_journal_open() {
 
 #[test]
 fn j_types_into_the_editor_instead_of_working_as_a_command() {
-    // «J не работает как команда при вводе текста» — буква печатается,
-    // журнал не перезакрывается и не перещёлкивается. Живой путь одной буквы — ДВА
-    // события: `Key{KeyJ}` (семантика клавиши) и `Text{"j"}` (её символ);
-    // клавиша команду журнала не запускает, символ печатается.
+    // «J не работает как команда при вводе текста» — буква печатается, журнал не перезакрывается и
+    // не перещёлкивается.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let (x, y) = sheet_widget_center(&mut scene, "JournalSheet", "newtheme");
@@ -1011,11 +992,9 @@ fn j_types_into_the_editor_instead_of_working_as_a_command() {
 
 #[test]
 fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
-    // Winit отдаёт вводимый текст с учётом раскладки (`KeyEvent.text` /
-    // `Ime::Commit` → `UiEvent::Text`), поэтому в редакторе дневника печатается
-    // кириллица, а не только EN-метки клавиш. Приёмка ТЗ: newtheme → Text("Привет") →
-    // буфер содержит «Привет» → команда 5 (ok) → тема называется «Привет». Плюс
-    // латиница и цифры по тому же каналу (и забой по ним).
+    // Winit отдаёт вводимый текст с учётом раскладки (`KeyEvent.text` / `Ime::Commit` →
+    // `UiEvent::Text`), поэтому в редакторе дневника печатается кириллица, а не только EN-метки
+    // клавиш.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let themes_before = scene
@@ -1286,11 +1265,9 @@ fn deltheme_closes_the_editor_so_the_question_stands_alone() {
 
 #[test]
 fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
-    // «Мышь замирает»: `CursorPosition` под вопросом пропускается (`return None`,
-    // как у меню-вопроса) и пишет позицию курсора — поэтому клик, пришедший ПОСЛЕ
-    // движения мыши, доходит до кнопки. Живой путь: позиция + кнопки через
-    // `on_event`, без швов. До фикса позиция съедалась, `cursor_screen` оставался
-    // пустым, и клик глотался целиком.
+    // «Мышь замирает»: `CursorPosition` под вопросом пропускается (`return None`, как у
+    // меню-вопроса) и пишет позицию курсора — поэтому клик, пришедший ПОСЛЕ движения мыши, доходит
+    // до кнопки.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
@@ -1538,10 +1515,9 @@ fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
 
 #[test]
 fn the_update_line_is_dead_while_unread_and_navigates_the_news_when_read() {
-    // P2/K-2 `[ДИЗ 4717E0]`: клик по `*_update` действует только при погашенном байте
-    // включённости (`sub_470010` взводит его ПО НЕПРОЧИТАННОСТИ) и шлёт слот 2
-    // АКТИВНОГО листа с индексом кнопки. Для NewsSheet слот 2 = `58EAF0`:
-    // journal_update (индекс 1) — предыдущий канал.
+    // P2/K-2 `[ДИЗ 4717E0]`: клик по `*_update` действует только при погашенном байте включённости
+    // (`sub_470010` взводит его ПО НЕПРОЧИТАННОСТИ) и шлёт слот 2 АКТИВНОГО листа с индексом
+    // кнопки.
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);

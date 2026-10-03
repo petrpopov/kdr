@@ -29,10 +29,7 @@ fn assets() -> Option<Assets> {
 
 /// A handful of levels, not the full 31-map corpus: this is a spot-measurement of the LOS
 /// approximation's own cost (task's own "на нескольких картах" instruction), not a pinned-shape
-/// gate like `logic_movepoints.rs`'s corpus test. Chosen for a mix of open (`bar`) and
-/// interior/corridor-heavy (`h_house`, `police_dept`, `radar`) layouts -- the interior maps are
-/// exactly where a hex-edge approximation is expected to diverge most from a naive "no walls
-/// anywhere" baseline.
+/// gate like `logic_movepoints.rs`'s corpus test.
 const SAMPLE_LEVELS: [&str; 4] = ["h_house", "police_dept", "radar", "bar"];
 
 /// Deterministic per-level seed, same construction `tests/logic_movepoints.rs` already uses.
@@ -46,11 +43,6 @@ fn level_seed(level: &str) -> u32 {
 /// a STORED facing in degrees: the clock-hour conversion happens inside the `direction` tokenizer,
 /// `logic::spawn_runtime`'s module doc) straight into radians, exactly as `level::scene`'s own
 /// spawn path does, before handing off to the real, already-tested production function.
-///
-/// It used to open-code `hour * 360/12` here, and then to call
-/// `facing::facing_degrees_from_clock_hour` a second time on an already-converted value -- both are
-/// the same class of defect, a second copy of a convention, which is what
-/// `docs/bugs/2026-08-04-walking-sideways.md` was caused by.
 fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Spectator> {
     let eye_xy = [body.position[0], body.position[1]];
     vision::spectator_for(
@@ -65,20 +57,6 @@ fn spectator_for(body: &PlacedCharacter, people: &PeopleTables) -> Option<Specta
 /// The visibility matrix over a handful of maps: no panics, and every directed pair this module
 /// can evaluate at all gets a consistent, symmetric-where-expected answer -- plus the LOS-cost
 /// measurement the M5.6 task report cites.
-///
-/// **This measures the GRID-ONLY FALLBACK's own cost** ([`vision::body_visible`] called with
-/// `world_trace: None`, module doc's own fallback branch) -- the production path since the M5.6
-/// followup is the real [`crate::logic::world_trace::WorldTrace`] trace instead; see
-/// `real_trace_vs_grid_fallback_divergence_across_a_few_shipped_maps` below for how many actual
-/// answers differ between the two. This test's own number stays meaningful as documentation of
-/// what the FALLBACK alone still costs on the (rare, but real) level with no walkable geometry.
-///
-/// **What "cost" means here**: among directed pairs that pass [`Spectator::point_in_cone`] for at
-/// least one of the target's [`vision::sample_points`] (i.e. would be visible under a "no walls
-/// anywhere" baseline), how many does [`vision::grid_line_of_sight`] additionally block? That
-/// count, over the total number of in-cone pairs, is the fraction of "the wall check actually
-/// changed the answer" -- the concrete price this port's own hex-edge approximation pays (or
-/// saves) relative to doing no occlusion test at all.
 #[test]
 fn visibility_matrix_and_los_cost_across_a_few_shipped_maps() {
     let Some(assets) = assets() else { return };
@@ -420,25 +398,19 @@ fn two_spectators_facing_each_other_agree_on_mutual_visibility() {
     );
 }
 
-/// **acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания;
-/// Лорис стреляла из здания". Positions are the `selected body` entries of that very run
-/// (`nnn.log`, the second h_house load): the player entered the ambush house through
-/// `door05` and stood at hex 2027 (26.5, 21.7, z 0.455); the street west of the house at
-/// (20.0, 21.7, z 0.1) is behind the house's west wall, straight across it.
+/// **acceptance**: the owner's h_house report -- "хакер видит врагов из-за здания; Лорис стреляла
+/// из здания".
 ///
 /// The test asks the production composition SINCE the KDR-107 fix:
 /// [`GameScene::vision_world_trace`] (the trace `GameScene::visible_targets` feeds
-/// `vision::body_visible`) at the corrected eye height [`vision::eye_height`]
-/// ([ДИЗ sub_581870]: `z + 1.8` standing). It MUST answer "not visible" through the building.
+/// `vision::body_visible`) at the corrected eye height [`vision::eye_height`] ([ДИЗ sub_581870]: `z
+/// + 1.8` standing).
 ///
-/// **History**: at the red commit this same pair, asked through the then-production
-/// composition (`GameScene::world_trace` at the old `z + 3.8` eye), answered VISIBLE --
-/// measured, not assumed (a pair matrix probe over this very scene agreed). Two causes, both
-/// fixed: the gameplay trace's halo/cursor mask rule excludes floor>1 ("roof cap") and
-/// transparent/nonsolid faces, which on `h_house` removed every wall face above ~2 world
-/// units; and the eye height stacked `sub_581870`'s two mutually-exclusive arms into
-/// `z + 3.8`. The vision trace's own rule is [ДИЗ sub_425B50]/[ДИЗ sub_581CA0]: mask `1`
-/// ignores only bit-0 faces, so the walls stay in.
+/// Two causes, both fixed: the gameplay trace's halo/cursor mask rule excludes floor>1 ("roof cap")
+/// and transparent/nonsolid faces, which on `h_house` removed every wall face above ~2 world units;
+/// and the eye height stacked `sub_581870`'s two mutually-exclusive arms into `z + 3.8`. The vision
+/// trace's own rule is [ДИЗ sub_425B50]/[ДИЗ sub_581CA0]: mask `1` ignores only bit-0 faces, so the
+/// walls stay in.
 #[test]
 fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
     let Some(assets) = assets() else { return };
@@ -498,9 +470,8 @@ fn kdr107_a_sight_line_through_the_h_house_building_is_blocked() {
     );
 }
 
-/// **control**: a street-level pair with nothing between it stays visible -- the
-/// occlusion fix must never flip the OPEN answer. Both points are south of the ambush
-/// house on open street (verified against the same trace the blocked pair asks).
+/// **control**: a street-level pair with nothing between it stays visible -- the occlusion fix must
+/// never flip the OPEN answer.
 #[test]
 fn kdr107_an_open_street_pair_stays_visible() {
     let Some(assets) = assets() else { return };
@@ -549,18 +520,10 @@ fn kdr107_an_open_street_pair_stays_visible() {
 
 /// **двери**: открытая ПОСЛЕ загрузки дверь перестаёт резать луч.
 ///
-/// [ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: в оригинале дверей в статичном октодереве нет —
-/// их обходит резервный проход по объектам уровня, трассируя грани детали по ЖИВОЙ матрице
-/// (`sub_427EE0` → `sub_4282E0` пишет `+595`/`+611` из фазы), и пропуская целиком объекты
-/// с байтом принудительного открытия `+400 != 0`. Открытая створка уезжает из проёма, и луч
-/// проходит геометрически.
-///
-/// Тест ищет на `h_house` пару гексов, чей отрезок «глаз → глаз» пересекает створку закрытой
-/// двери (пока она закрыта, production-запрос `GameScene::vision_occluded` отвечает
-/// «не видно»), открывает дверь тем же toggle, что и щелчок игрока
-/// ([`GameScene::debug_open_object`]), доводит часы за пределы `клип + 0.2` и требует, чтобы
-/// ТА ЖЕ пара стала видимой. До фикса второй ответ был «не видно» всегда: дверные грани
-/// стояли в статичном трейсе в позе загрузки.
+/// [ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: в оригинале дверей в статичном октодереве нет — их
+/// обходит резервный проход по объектам уровня, трассируя грани детали по ЖИВОЙ матрице
+/// (`sub_427EE0` → `sub_4282E0` пишет `+595`/`+611` из фазы), и пропуская целиком объекты с байтом
+/// принудительного открытия `+400 != 0`.
 #[test]
 fn kdr107_doors_an_opened_door_stops_blocking_sight() {
     let Some(assets) = assets() else { return };

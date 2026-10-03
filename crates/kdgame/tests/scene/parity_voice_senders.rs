@@ -1,11 +1,5 @@
 //! п.31 аудита 2026-09-28 (§A8): отправители реплик-событий банка `0x683E68`.
 //!
-//! До этой задачи банк/кубик/приоритетный арбитраж уже работали
-//! ([`kdgame::logic::sound::SoundBridge::play_body_cue`], `parity_voice_lines.rs`),
-//! но строки `enemy sighted` / `under fire` / `enemy died` / `critical miss` /
-//! `saw termoplasma exlosion` / `treatment` / `hurt` никто не ПОСЫЛАЛ — «персы не говорят
-//! при промахах» и немота NPC в бою. Здесь проверяются живые отправители:
-//!
 //! * `VisSndPlayer` (`sub_583BF0`) — кадра видимости отряда ([`GameScene::observe_squad_sight`])
 //!   и «ходок увидел» ([`GameScene::interrupt_walk_on_new_enemy`]);
 //! * `ShootSndPlayer` (`sub_5833B0`/`sub_583240`/`sub_5832E0`/`sub_583B20`) — прилёт пули
@@ -14,12 +8,9 @@
 //! * драйвер состояния тела (`sub_448B40` бит 4) — смена движения на `Hurt`
 //!   (`note_action_played`).
 //!
-//! Пары стрелок/цель — соседние по `alignment.txt` фракции шипнутой расстановки
-//! china_town: `soldier` (syndicate) ↔ `guard` (trade_coalition) — враги [ДАН
-//! alignment.txt: enemies trade_coalition = `bar_guard syndicate`]. Наблюдатель отряда —
-//! `player` карты h_house. Кубик везде из общего прибитого потока `rand()`
-//! ([`kdgame::logic::rng::pin_seed`]), поэтому процентные тесты перебирают зерна, как
-//! `parity_voice_lines.rs`.
+//! Пары стрелок/цель — соседние по `alignment.txt` фракции шипнутой расстановки china_town:
+//! `soldier` (syndicate) ↔ `guard` (trade_coalition) — враги [ДАН alignment.txt: enemies
+//! trade_coalition = `bar_guard syndicate`].
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -167,10 +158,9 @@ fn fire_once(scene: &mut GameScene, tables: &ItemTables, shooter: usize, victim:
     true
 }
 
-/// «Бьют по мне»: ЦЕЛЬ выстрела говорит `under fire` — `sub_5833B0` (case `6` шины
-/// игры, рассылка — хвост `sub_5BA080` через `sub_5BAF80`), и в ПРОМАХЕ тоже: груз несёт
-/// цель менеджера, а не результат. Точность стрелка — ноль, все пули летят мимо.
-/// Говорит солдат (`soldier/uf_*`, [ДАН] 20 %).
+/// «Бьют по мне»: ЦЕЛЬ выстрела говорит `under fire` — `sub_5833B0` (case `6` шины игры, рассылка —
+/// хвост `sub_5BA080` через `sub_5BAF80`), и в ПРОМАХЕ тоже: груз несёт цель менеджера, а не
+/// результат. Говорит солдат (`soldier/uf_*`, [ДАН] 20 %).
 #[test]
 fn a_shot_at_a_hostile_makes_the_target_speak_under_fire_even_on_a_miss() {
     for seed in 1..=32u32 {
@@ -231,12 +221,10 @@ fn a_nonfatal_wound_makes_the_victim_speak_hurt() {
     panic!("ни при одном из 32 зёрен кубик 40 % не лёг — так не бывает");
 }
 
-/// «Три промаха подряд»: автомат `sub_583B20` (код сущности `43` от
-/// `ActivityStatusSender`). ПЕРВЫЙ выстрел по цели только записывает её (поле цели у
-/// оригинала с нуля — бит «снова та же» `sub_5833B0` ставит лишь со второго выстрела по
-/// ней), счётчик растёт со ВТОРОГО промаха, и реплика `critical miss`
-/// (`soldier/cm_*`, [ДАН] 40 %) звучит на ЧЕТВЁРТОМ выстреле серии. Точность ноль и
-/// дистанция 4 клетки: `shot_accuracy` в упор не спрашивает стрелка (100 % всегда).
+/// «Три промаха подряд»: автомат `sub_583B20` (код сущности `43` от `ActivityStatusSender`). ПЕРВЫЙ
+/// выстрел по цели только записывает её (поле цели у оригинала с нуля — бит «снова та же»
+/// `sub_5833B0` ставит лишь со второго выстрела по ней), счётчик растёт со ВТОРОГО промаха, и
+/// реплика `critical miss` (`soldier/cm_*`, [ДАН] 40 %) звучит на ЧЕТВЁРТОМ выстреле серии.
 #[test]
 fn three_missed_pulls_at_one_target_speak_critical_miss() {
     for seed in 1..=32u32 {
@@ -319,10 +307,9 @@ fn a_torn_apart_hostile_death_eats_the_killers_enemy_died_line() {
     // и это тоже тишина; различить их позволяет соседний тест с живой активностью.
 }
 
-/// «Вижу взрыв термоплазмы»: `sub_583240` (case `1` шины игры) — сравнение имени
-/// эффекта прилёта с глобалом `0x7071AC` = `"hit_large_plasma_explosion"` ([ДАН]
-/// `ammunition.txt`: `plasma_grenade`/`plasma_small_missile`). Стрелявший говорит
-/// `saw termoplasma exlosion` (у игрока `hacker/comment=90 %`).
+/// «Вижу взрыв термоплазмы»: `sub_583240` (case `1` шины игры) — сравнение имени эффекта прилёта с
+/// глобалом `0x7071AC` = `"hit_large_plasma_explosion"` ([ДАН] `ammunition.txt`:
+/// `plasma_grenade`/`plasma_small_missile`).
 #[test]
 fn a_plasma_explosion_makes_the_shooter_say_he_saw_termoplasma() {
     for seed in 1..=32u32 {
@@ -379,9 +366,8 @@ fn a_first_sighting_of_a_hostile_speaks_treatment_low() {
     panic!("ни при одном из 32 зёрен кубик 10 % не лёг — так не бывает");
 }
 
-/// «Увидел врага» — простая строка: враждебное тело с НУЛЁВОЙ опасностью не растит
-/// максимум (`0 <= 0`), значит — `enemy sighted` (ключ `4`), без эскалации.
-/// `danger_points` припечатан нулём тем же полем, которым его пишет расстановка.
+/// «Увидел врага» — простая строка: враждебное тело с НУЛЁВОЙ опасностью не растит максимум (`0 <=
+/// 0`), значит — `enemy sighted` (ключ `4`), без эскалации.
 #[test]
 fn a_zero_danger_hostile_sighting_speaks_enemy_sighted() {
     for seed in 1..=32u32 {
@@ -412,10 +398,8 @@ fn a_zero_danger_hostile_sighting_speaks_enemy_sighted() {
     panic!("ни при одном из 32 зёрен кубик 40 % не лёг — так не бывает");
 }
 
-/// «Девушка»: `sub_581FA0` — гейт по ИМЕНИ СХЕМЫ цели (`stripper`/`high_stripper`,
-/// глобалы `0x7071A4`/`A8`), БЕЗ враждебности. Простой способ получить такую схему на
-/// боевой карте — переименовать ближайшее гражданское тело: для проверки нужен только
-/// `sys_name`, банк говорит НАБЛЮДАТЕЛЬ.
+/// «Девушка»: `sub_581FA0` — гейт по ИМЕНИ СХЕМЫ цели (`stripper`/`high_stripper`, глобалы
+/// `0x7071A4`/`A8`), БЕЗ враждебности.
 #[test]
 fn a_newly_seen_stripper_speaks_pretty_girl() {
     for seed in 1..=32u32 {
@@ -446,13 +430,8 @@ fn a_newly_seen_stripper_speaks_pretty_girl() {
     panic!("ни при одном из 32 зёрен кубик 90 % не лёг — так не бывает");
 }
 
-/// Детерминизм кубика: одно и то же зерно и одна и та же цепочка реплик дают
-/// ПОБАЙТОВО одинаковый журнал — «звучать ли» и «какой файл» идут из одного прибитого
-/// потока `rand()` (`sub_445AD0`). Цепочка — событие-взрыв (две кости на реплику, никаких
-/// иных бросков): сравнивать осмысленно можно только ЗВУКОВОЙ жребий, потому что игровые
-/// броски (зоны/клипы) крутит движковый генератор, сеемый ЧАСАМИ — то же
-/// `time64`-зерно, что у оригинала, и это его собственная, документированная
-/// недетерминированность.
+/// Детерминизм кубика: одно и то же зерно и одна и та же цепочка реплик дают ПОБАЙТОВО одинаковый
+/// журнал — «звучать ли» и «какой файл» идут из одного прибитого потока `rand()` (`sub_445AD0`).
 #[test]
 fn the_same_seed_replays_the_same_voice_log() {
     let mut first: Option<Vec<String>> = None;

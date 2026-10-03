@@ -9,17 +9,6 @@ use kdgame::logic::path::PassField;
 use shipped_corpus::{grids, SHIPPED_GRIDS};
 
 /// Picks a representative, non-trivial starting hex for one map's gate run.
-///
-/// The FIRST non-solid hex in file order (this test's original choice) is a bad default: on six
-/// of the 31 shipped maps it lands inside a tiny disconnected pocket (`Freezone` reaches only 21
-/// of 4270 hexes from it, `final` 161 of 8118, `service` 166 of 4340, `spaceport`/`spaceport_temp`
-/// 202 of 6486, `factory` 349 of 5795) — the gate would then only ever exercise a closet-sized
-/// area, not the level. This instead prefers the `player` spawn zone
-/// ([`kdgame::logic::grid::Grid::regions`], the same lookup `spawn_runtime` already uses) when a
-/// map has one, and otherwise falls back to the largest weakly-connected non-solid component (an
-/// UNDIRECTED grouping — an edge counts as connecting two hexes if EITHER side reports it
-/// passable — good enough to find a big, representative playable area; not a substitute for the
-/// real, directed [`PassField`] the gate itself runs afterward).
 fn representative_start(sealed: &SealedGrid) -> usize {
     if let Some(player_zone) = sealed.regions().get("player") {
         if let Some(&first) = player_zone.iter().min() {
@@ -73,13 +62,6 @@ fn representative_start(sealed: &SealedGrid) -> usize {
 /// Every consecutive pair of `path` is a genuine grid neighbour (always true by construction of
 /// [`PassField::path_to`] — see its own doc — checked here as a corpus-wide confirmation, not a
 /// hope), and returns how many of those steps cross an edge [`hex::edge_passable`] would reject.
-///
-/// That count is NOT asserted to be zero — `logic::path`'s own module doc explains why, with the
-/// `bar.grid` example this corpus run reproduces: `path_to` never checks passability during
-/// descent (matching the original), so a same-tier hex reached via an entirely unrelated route can
-/// still win the tie-break over the genuine, connected predecessor. Asserting zero here would be
-/// asserting something false about a faithfully-reproduced original algorithm — the exact totals
-/// are pinned as golden numbers in [`GOLDEN`] instead, so a regression is still caught.
 fn walk_stats(level: &str, grid: &SealedGrid, start: usize, path: &[usize]) -> usize {
     let mut previous = start;
     let mut impassable_steps = 0usize;
@@ -104,11 +86,7 @@ fn walk_stats(level: &str, grid: &SealedGrid, start: usize, path: &[usize]) -> u
 }
 
 /// One row per shipped map: `(level, hexes, reachable_from_start, path_len_to_farthest,
-/// impassable_steps)`. Measured directly from this test's own run against the disassembly-faithful
-/// [`PassField::path_to`] (see `logic::path`'s module doc for why an earlier, over-cautious design
-/// would have measured different `path_len` numbers here — one hex longer per differing path).
-/// Sorted by level name; [`path_between_two_passable_hexes_is_found_on_every_shipped_map`] looks
-/// each map up by name rather than assuming file order matches this table's order.
+/// impassable_steps)`.
 const GOLDEN: &[(&str, usize, usize, usize, usize)] = &[
     ("Cityhall", 4736, 3584, 123, 0),
     ("Freezone", 4270, 3354, 114, 0),
@@ -143,14 +121,8 @@ const GOLDEN: &[(&str, usize, usize, usize, usize)] = &[
     ("suburbia", 4270, 3059, 86, 0),
 ];
 
-/// The M5 roadmap gate: on every shipped map, a path between two passable hexes is found, and it
-/// is a real connected walk. Start is [`representative_start`]; target is the farthest hex the
-/// flood reaches from it, ties broken by [`Iterator::max_by_key`]'s own documented behaviour (the
-/// LAST equally-maximal element wins, i.e. the highest index here, not the lowest) — both picked
-/// deterministically from the data itself, not by hand per map. Numbers are pinned in [`GOLDEN`]
-/// so a regression (in `representative_start`, in `PassField`, or in the shipped data itself) is
-/// caught rather than
-/// merely printed.
+/// The M5 roadmap gate: on every shipped map, a path between two passable hexes is found, and it is
+/// a real connected walk.
 #[test]
 fn path_between_two_passable_hexes_is_found_on_every_shipped_map() {
     let grids = grids();

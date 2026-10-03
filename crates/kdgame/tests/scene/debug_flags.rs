@@ -200,11 +200,9 @@ fn pose_wins_over_entry_when_both_are_given() {
 /// `-phase` не имеет СВОЕГО потребителя со стороны камеры: он двигает население, и всё, что
 /// камера от этого чувствует, приходит через ВЫДЕЛЕНИЕ.
 ///
-/// L7 переписал этот тест. Раньше он требовал буквального равенства поз, и это
-/// было верно, только пока камера при заходе вставала по габаритам карты — величине, от населения
-/// не зависящей. Теперь заход наводит камеру на выделенного бойца (как `sub_569F30`, состояние
-/// `0`), а на `h_house` при фазе `5` бойцов игрока на карте нет вовсе: выделять некого, наводить
-/// не на что, и камера остаётся в стартовой позе движка. Проверяется поэтому ПРАВИЛО, а не число.
+/// Теперь заход наводит камеру на выделенного бойца (как `sub_569F30`, состояние `0`), а на
+/// `h_house` при фазе `5` бойцов игрока на карте нет вовсе: выделять некого, наводить не на что, и
+/// камера остаётся в стартовой позе движка.
 #[test]
 fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     if skip_if_corpus_unavailable() {
@@ -229,10 +227,8 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     for (name, scene) in [("без фазы", &without_phase), ("фаза 5", &scene)] {
         match scene.selected() {
             Some(index) => {
-                // L7-в: камера стоит в `FOCUS_DISTANCE` от ТОЧКИ НАВЕДЕНИЯ, а она
-                // на метр выше места тела (`sub_530660`, `EntityTake::focus_point`). До этого тест
-                // мерил до ног и получал `11.73` -- `sqrt(11² + 1² + 2·11·sin45°)`, то есть падал
-                // на правильном порте.
+                // L7-в: камера стоит в `FOCUS_DISTANCE` от ТОЧКИ НАВЕДЕНИЯ, а она на метр выше
+                // места тела (`sub_530660`, `EntityTake::focus_point`).
                 let body = glam::Vec3::from_array(EntityTake::focus_point(
                     scene
                         .debug_body_world_position(index)
@@ -254,14 +250,11 @@ fn the_phase_flag_moves_the_camera_only_through_the_selection() {
     }
 }
 
-/// review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale
-/// the moment M4.6 wired `-phase` into [`load_population`]'s `populate` pass, and nothing in
-/// the test suite exercised the flag's actual EFFECT (only that it round-trips onto
+/// review: the comment this test used to carry ("`-phase` has no M9 consumer yet") went stale the
+/// moment M4.6 wired `-phase` into [`load_population`]'s `populate` pass, and nothing in the test
+/// suite exercised the flag's actual EFFECT (only that it round-trips onto
 /// [`GameScene::campaign_phase`] and leaves the camera alone, both still true and still checked
-/// above). `club_out` is a real level whose population visibly reshuffles across phases --
-/// measured directly (`GameScene::load_debug`'s own `prepared().characters.len()`, not `populate`
-/// re-derived independently, since this is exactly what a `-phase` command-line run would show):
-/// pinned as a regression gate, not read off `HANDOFF.md`.
+/// above).
 #[test]
 fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     let assets_dir = game_dir();
@@ -291,29 +284,13 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
         counts.push(scene.prepared().characters.len());
     }
     println!("club_out population by phase 0..=5: {counts:?}");
-    // Re-measured after M4 phase 3 started drawing `Section::Vehicles` bodies too (the
-    // `tech.txt` -> `species/vehicle.txt` join, `logic::people`'s module doc): phases 0..=2 each
-    // gained the tech the level places (+4, +9, +4), phases 3..=5 place none.
-    // Re-measured again 2026-08-08 (`[51, 44, 29, 14, 28, 28]` -> `[49, 44, 29, 14, 27, 27]`): the
-    // difficulty rule is now wired into the spawn factory
-    // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`), which scales every
-    // record's `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the shipped default of `2` --
-    // before a body is seated. The phases that did not move are the ones whose records all ask for
-    // a quantity the ceiling leaves alone.
-    //
-    // Re-measured again 2026-08-18 (`[49, 44, 29, 14, 27, 27]` -> `[48, 43, 28, 13, 26, 26]`): the
-    // loader dropped its second spawn pass at `phase == -1`, which was seating every EMPTY-phase
-    // row on top of the requested phase (`level::scene::load_population`'s own doc). `club_out.txt`
-    // carries exactly ONE such row (`beyker`, zone `beyker`, quantity 1 -- a `spawnz` target of
-    // `club_out`'s own scene), which is why every phase lost exactly one body and the SHAPE of the
-    // curve is untouched.
-    //
-    // Пересняты 2026-08-21 (`[48, 43, 28, 13, 26, 26]` -> `[50, 45, 30, 15, 28, 28]`): расстановку
-    // теперь ведёт генератор движка, посеянный не хешем имени уровня, а зерном потока
-    // (`logic::rng::DEFAULT_PINNED_SEED` в проверках, часы в игре). Поток чисел другой ⇒ другие
-    // клетки ⇒ на две строки больше влезает на каждой фазе. Форма кривой не изменилась, и это то,
-    // ради чего проверка написана: фаза РЕШАЕТ, кого ставить.
-    // ⚠️ Ровно две фазы разницы на всех шести — потому что зерно одно на все шесть загрузок.
+    // Re-measured after M4 phase 3 started drawing `Section::Vehicles` bodies too (the `tech.txt`
+    // -> `species/vehicle.txt` join, `logic::people`'s module doc): phases 0..=2 each gained the
+    // tech the level places (+4, +9, +4), phases 3..=5 place none. Re-measured again 2026-08-08
+    // (`[51, 44, 29, 14, 28, 28]` -> `[49, 44, 29, 14, 27, 27]`): the difficulty rule is now wired
+    // into the spawn factory (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`),
+    // which scales every record's `quantity` by `game.type` -- `ceil(quantity * 0.8)` at the
+    // shipped default of `2` -- before a body is seated.
     assert_eq!(
         counts,
         vec![50, 45, 30, 15, 28, 28],
@@ -327,13 +304,8 @@ fn phase_flag_changes_which_bodies_populate_places_on_club_out() {
     );
 }
 
-/// ⛔ Регресс-гейт правки 2026-08-13, дефект нашёл живой прогон: `-give fiery_grenade` печатал
-/// `body 0 holds no grenade` на бросок (`KeyV`). Подмена доходила только до [`hold::HeldItem`] —
-/// колонки матрицы видов и пропа `.SKIN`, — а бросок, выстрел и ИИ читают
-/// `PopulationPlacement::inventory`, карман `Group::Hands`.
-///
-/// Проверяется ТЕМ ЖЕ предикатом, который печатал ту строку (`carried::grenade_slot`), на том же
-/// уровне, которым воспроизводился дефект. Лог живого запуска этого не заменяет: он требует окна.
+/// Подмена доходила только до [`hold::HeldItem`] — колонки матрицы видов и пропа `.SKIN`, — а
+/// бросок, выстрел и ИИ читают `PopulationPlacement::inventory`, карман `Group::Hands`.
 #[test]
 fn give_fills_the_hands_pocket_not_only_the_held_model() {
     let assets_dir = game_dir();
@@ -411,11 +383,9 @@ fn give_fills_the_hands_pocket_not_only_the_held_model() {
 /// `-path-preview` end to end: the flag on the command line reaches
 /// `GameScene::path_preview` through `DebugOptions`, and OFF is the default.
 ///
-/// The default is the point. The original draws no route under the cursor at all — layer `0` is
-/// `PathShowDrv`'s and lives exactly as long as a `MoveActivity` does (`sub_5AD870` under
-/// `test bl,0x10` @ `0x5AD99C`, `docs/audit/recon-path-preview.md`) — so a session started without
-/// the flag must not show one. The flag is the port's own debug option, kept on the owner's
-/// direction rather than deleted.
+/// The original draws no route under the cursor at all — layer `0` is `PathShowDrv`'s and lives
+/// exactly as long as a `MoveActivity` does (`sub_5AD870` under `test bl,0x10` @ `0x5AD99C`,
+/// `docs/audit/recon-path-preview.md`) — so a session started without the flag must not show one.
 ///
 /// ⛔ Also pins that the option is NOT a registry key: loading with a `SystemConfig` that has never
 /// heard of it still leaves the preview off, and `game.mark_path` (the key that DOES exist, default

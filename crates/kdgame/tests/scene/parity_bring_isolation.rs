@@ -1,10 +1,7 @@
-//! Изоляция bring-задач — одна выдача предмета завершает ТОЛЬКО свой акт.
-//! Снято с 629330 (обработчик меняет поля СВОЕГО this); НЕ запись запуска оригинала.
-//! Аудит: docs/audit/2026-09-12-top-down-parity.md §4 TD-Q01 (воспроизведено в игре
-//! 13.09: обе задачи Completed после одного изъятия); проба-источник:
-//! docs/audit/probes/2026-09-13-bring-isolation.rs (перенесена дословно).
-//! Diagnostic probe of TD-Q01. Synthetic script on real h_house; NOT an original capture.
-//! Helpers adapted from crates/kdgame/tests/logic_pol_bring.rs at 913cb62.
+//! Изоляция bring-задач — одна выдача предмета завершает ТОЛЬКО свой акт. Снято с 629330
+//! (обработчик меняет поля СВОЕГО this); НЕ запись запуска оригинала. Diagnostic probe of TD-Q01.
+//! Synthetic script on real h_house; NOT an original capture. Helpers adapted from
+//! crates/kdgame/tests/logic_pol_bring.rs at 913cb62.
 use crate::common::{corpus_available, game_dir};
 use kdgame::level::scene::GameScene;
 use kdgame::logic::pol::quest::QuestState;

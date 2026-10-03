@@ -1,22 +1,11 @@
-//! **Task D3: `sscene(...)` is a MODE the running level really enters.**
-//!
-//! Recon: `docs/audit/recon-script-04-acts.md` §Q7 plus the disassembly this task added, all of
-//! which is written down on [`kdgame::logic::script_scene`].
+//! `sscene(...)` is a MODE the running level really enters.
 //!
 //! # Why these tests are shaped the way they are
 //!
-//! `docs/REGLAMENT.md` §6 defect №1 — «written, proved, never called». So **no test in this file
-//! calls a `ScriptWorld` method, a `ScriptSceneMode` method or an act method to make something
-//! happen.** Every one of them installs a campaign, loads a REAL level, runs REAL frames of
-//! [`GpuScene::tick`] — the same call the window loop makes — and then asks the scene what it
-//! became. The mode is reached the only way the game can reach it: through the verb.
-//!
-//! The acceptance case is the shipped one: the `sscene(...)` chain is **read out of
-//! `Scripts/acts/_bartolomiu.act`** at run time rather than retyped, so it cannot drift from the
-//! data.
-//!
-//! Every test skips silently when the game directory is not mounted, like every other test of this
-//! crate that reads shipped data.
+//! So **no test in this file calls a `ScriptWorld` method, a `ScriptSceneMode` method or an act
+//! method to make something happen.** Every one of them installs a campaign, loads a REAL level,
+//! runs REAL frames of [`GpuScene::tick`] — the same call the window loop makes — and then asks the
+//! scene what it became. The mode is reached the only way the game can reach it: through the verb.
 
 use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
@@ -69,10 +58,7 @@ fn frame(scene: &mut GameScene) {
 
 /// Закрыть окно реплики, если оно открыто, — тем же событием ввода, что и живой игрок.
 ///
-/// **E1 сделала это обязательным.** Шипнутая сцена `_bartolomiu.act` содержит две реплики, и
-/// каждая из них теперь ЖДЁТ нажатия: `PoL::SayAct::update` не возвращается, пока открыто
-/// модальное окно, а очередь актов стоит на реентрантном замке. Без этого шага сцена не кончилась
-/// бы никогда — что и есть доказательство, что окно работает.
+/// Без этого шага сцена не кончилась бы никогда — что и есть доказательство, что окно работает.
 fn dismiss_line(scene: &mut GameScene) {
     if scene.say_line().is_none() {
         return;
@@ -144,17 +130,9 @@ fn shipped_scene_chain(base: &Path) -> Option<String> {
 /// **The campaign's own `sscene(...)` really puts the level into the cutscene mode and really
 /// takes it out again.**
 ///
-/// Nothing here calls a mode method. A `strigger` on `context(h_house,0)` carries the shipped
-/// chain; the level is loaded and frames are run; the scene is watched turning the mode on, and
-/// then off when the inner act finishes.
-///
-/// What is measured, and why each half matters:
-///
-/// * the counter `dword_711688` goes `0 -> 1 -> 0` — the mode is entered once and left once;
 /// * `game.anispeed` is `2.0` throughout (`0x634CFC`) and the player's own value afterwards
 ///   (`0x635380`) — the one effect of the mode a player feels rather than sees;
 /// * the two curtains exist while it runs and are gone afterwards (`sub_465E40` / `sub_464790`);
-/// * the HUD is hidden while it runs and is back afterwards, by name.
 #[test]
 fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
     let base = game_dir();
@@ -227,12 +205,8 @@ fn the_shipped_bartolomiu_scene_turns_the_cutscene_mode_on_and_off() {
 
 /// **Nested `sscene` is ONE mode: entered once, left once.**
 ///
-/// `dword_711688` is why (`sub_634B80` enters only on `0 -> 1`, `sub_634BB0` leaves only on
-/// `1 -> 0`). Without the counter the inner scene's exit would put the HUD back in the middle of
-/// the outer one and the curtains would come down early.
-///
-/// Measured on a real level, through the verb: the depth is watched reaching **2**, then falling
-/// to 1 with the curtains still up and the HUD still down, and only then to 0.
+/// `dword_711688` is why (`sub_634B80` enters only on `0 -> 1`, `sub_634BB0` leaves only on `1 ->
+/// 0`).
 #[test]
 fn a_nested_scene_does_not_end_the_outer_one() {
     let Some(mut scene) = level(
@@ -283,17 +257,8 @@ fn a_nested_scene_does_not_end_the_outer_one() {
 
 // 3. the level keeps running under the curtains
 
-/// **A cutscene does NOT pause the level.** §Q7: the clock keeps going (otherwise `wait` could
-/// not tick), bodies keep walking, `dt` keeps flowing. The in-game menu's pause is a different
-/// mechanism and must not be confused with this one.
-///
-/// Two things are measured at once, and together they are the claim:
-///
-/// * the level's own clock advances while the mode is on;
-/// * a `wait(1)` INSIDE the scene really counts down — proved by what follows it happening.
-///   `disappear(controller)` is the shipped `h_house` call that takes bodies off the map
-///   (`recon-script-09` §6.2 counts them), so «the act after the wait ran» is visible in the
-///   population and not just in a log.
+/// **A cutscene does NOT pause the level.** §Q7: the clock keeps going (otherwise `wait` could not
+/// tick), bodies keep walking, `dt` keeps flowing.
 #[test]
 fn the_level_keeps_ticking_while_a_cutscene_runs() {
     let Some(mut scene) = level(
@@ -369,14 +334,7 @@ fn the_level_keeps_ticking_while_a_cutscene_runs() {
 /// **The HUD goes down for the scene and comes back by NAME.**
 ///
 /// The enter pushes each child's name and its two bits (`0x634DFD` onwards); the exit looks each
-/// name up again and writes the saved bit back (`0x635233..0x635376`). What is measured on the real level is
-/// that both halves reach a real `GameScreen.txt`: three named rows are down inside the scene and
-/// up again after it.
-///
-/// ⚠️ The other half of «by name» — a row that was ALREADY hidden staying hidden — cannot be set up
-/// here without pinning a widget from outside, which no seam of this port allows and which would
-/// anyway be measuring the test's own poke. It is proved instead where the state can be arranged
-/// honestly: `logic::script_scene`'s `a_row_that_was_already_hidden_is_still_hidden_afterwards`.
+/// name up again and writes the saved bit back (`0x635233..0x635376`).
 #[test]
 fn the_hud_goes_down_for_the_scene_and_comes_back_by_name() {
     let Some(mut scene) = level("strigger d3_rows = context(h_house,0) : sscene(wait(1)).\n")
@@ -416,9 +374,7 @@ fn the_hud_goes_down_for_the_scene_and_comes_back_by_name() {
 // 5. the curtains are measured against the device
 
 /// The two bars are 15% of the screen's height each, full width, flush to the top and the bottom
-/// edge — `0x68775C` = `0.15f`, `sub_474E50`. The arithmetic itself has a unit test of its own in
-/// `logic::script_scene`; what is measured HERE is that the numbers reach the running level, at the
-/// size the level is being drawn at.
+/// edge — `0x68775C` = `0.15f`, `sub_474E50`.
 #[test]
 fn the_curtains_the_running_level_puts_up_are_fifteen_percent_bars() {
     let Some(mut scene) = level("strigger d3_bars = context(h_house,0) : sscene(wait(2)).\n")

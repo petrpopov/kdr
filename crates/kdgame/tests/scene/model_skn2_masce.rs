@@ -5,13 +5,6 @@
 //! measurements that leave no alternative (all 1 122 778 shipped `SKN2` vertex positions are
 //! bit-exact zero, so there is no unposed geometry to convert; and 26.4% of vertices are
 //! multi-bone, so the rigid one-`Shape`-per-`Node` `MASCEV04` model cannot keep a skeleton).
-//!
-//! These tests pose with an EMPTY clip, deliberately: an empty [`Pose`] resolves no bone, so every
-//! influence takes `deform`'s documented identity fallback and the vertex lands at
-//! `Σ weightᵢ · offsetᵢ` — the cheapest pose that is (a) deterministic, (b) needs no `.SKEL`
-//! pairing per skin, and (c) still produces distinct, non-degenerate positions. What is under test
-//! here is the CONVERSION (counts, structure, reload), not the animation; the posed-with-a-real-
-//! clip path is covered by `posing_with_a_real_clip_moves_the_converted_geometry` below.
 
 use crate::common::game_dir;
 use std::path::{Path, PathBuf};
@@ -164,9 +157,7 @@ fn every_shipped_skn2_converts_to_masce_bytes_that_reload_with_the_source_counts
 
 #[test]
 fn a_converted_skin_carries_its_deformed_positions_uvs_and_indices_verbatim() {
-    // Sharper companion to the corpus counts: one real skin, compared by VALUE. Mutation guard for
-    // a converter that emitted the right shapes with zeroed / reordered / wrong-piece vertices —
-    // every count assertion above would still pass.
+    // Sharper companion to the corpus counts: one real skin, compared by VALUE.
     let base = game_dir();
     let mut paths = Vec::new();
     find_skin_files(&base.join("Data_unpacked"), &mut paths);

@@ -2,13 +2,9 @@
 //! `usekey` → `give(<имя_ключа>)` (troy_key/back_key).
 //!
 //! * Терминал `EmergencyBox_01` freezone: `database wisdom(50), items(database_01),
-//!   experience(50)`, `use uo_console` — порог гейта теперь читается ИЗ database-спеки
-//!   (тот же байт `+0xb0`, что у storage), а вскрытие раскладывает записи `info(...)`
-//!   набора в реестр знаний, даёт `experience(N)` и держится одноразовым.
-//! * `AHCargoDoor` cityhall (`usekey=troy_key`) и `bordelbackdoor` redhot
-//!   (`usekey=back_key`): ключ из `item_sets.txt` (`key(troy_key)`), выдаваемый
-//!   `give(...)`, открывает дверь, тратится, а без него мудростью не отпирается
-//!   (KEY_ONLY_WISDOM=150 / authored 100).
+//!   experience(50)`, `use uo_console` — порог гейта теперь читается ИЗ database-спеки (тот же байт
+//!   `+0xb0`, что у storage), а вскрытие раскладывает записи `info(...)` набора в реестр знаний,
+//!   даёт `experience(N)` и держится одноразовым.
 
 use crate::common::game_dir;
 use crate::common::shipped_corpus;
@@ -28,9 +24,8 @@ fn assets() -> Option<Rc<Assets>> {
     Some(Rc::new(Assets::new(base)))
 }
 
-/// Хекс, на котором боец СТОИТ для вскрытия: соседняя не-сплошная клетка клетки имени в
-/// реестре ([`kdgame::logic::doors::Doors::object_on_cell`], что в сцене). Ребро В объекT
-/// заперт самим объектом (он закрыт) — боец стоит рядом и вскрывает через край.
+/// Хекс, на котором боец СТОИТ для вскрытия: соседняя не-сплошная клетка клетки имени в реестре
+/// ([`kdgame::logic::doors::Doors::object_on_cell`], что в сцене).
 fn adjacent_walkable_hex(scene: &GameScene, object: &str) -> Option<usize> {
     use kdgame::logic::hex::hex_is_solid;
     let sealed = scene.debug_sealed_grid()?;

@@ -34,10 +34,9 @@ fn every_hex_cost_is_in_the_measured_zero_to_one_hundred_range() {
 
 /// `Grid::world_to_hex` on a hex's OWN centre must return that same hex, for every hex of every
 /// shipped grid, with one known exception: [`CORRUPT_MAP`] carries 8 hexes whose file centre is not
-/// actually a multiple of the hex pitch (recon measurement, task brief M5.1 spec) — e.g. hex
-/// `(8, 25)`'s centre is written as `(5.5, 13.650635)`, and `13.650635 / 0.8660254 ≈ 15.76`, not an
-/// integer row. That is corruption in the shipped data, not a formula bug, so it is named here
-/// rather than silently tolerated by a loose overall threshold.
+/// actually a multiple of the hex pitch (recon measurement, task brief M5.1 spec) — e.g. hex `(8,
+/// 25)`'s centre is written as `(5.5, 13.650635)`, and `13.650635 / 0.8660254 ≈ 15.76`, not an
+/// integer row.
 #[test]
 fn world_to_hex_finds_every_hexs_own_centre() {
     let grids = grids();
@@ -76,16 +75,8 @@ fn world_to_hex_finds_every_hexs_own_centre() {
 }
 
 /// The other direction of the same round trip: [`hex::hex_to_world`] on a hex's own `(x, y)` (its
-/// grid coordinates, not its file centre) must reproduce that centre, for every hex of every shipped
-/// grid bar the same 8 known-corrupt ones on [`CORRUPT_MAP`]. This is the check that actually pins
-/// [`hex::HEX_STEP_Y`] and the odd-row `+0.5` shift against 142,333 REAL centres — the unit tests in
-/// `hex.rs` only build their fixtures out of `hex_to_world` itself, so a wrong step constant there
-/// passes every unit test trivially (it agrees with itself) while still being wrong against the
-/// shipped data. Compared with a small epsilon rather than exact equality: the shipped centres and
-/// this port's own float arithmetic don't compute the same `y * step` in the same order, so some
-/// centres differ by a few ULPs even when they're not one of the 8 real corruptions — the epsilon is
-/// deep inside a flat plateau (identical mismatch COUNT from `1e-5` to `5e-2`) rather than tuned to
-/// a boundary.
+/// grid coordinates, not its file centre) must reproduce that centre, for every hex of every
+/// shipped grid bar the same 8 known-corrupt ones on [`CORRUPT_MAP`].
 #[test]
 fn hex_to_world_matches_every_shipped_centre() {
     let grids = grids();
@@ -128,12 +119,7 @@ fn hex_to_world_matches_every_shipped_centre() {
 
 /// The same round trip as [`world_to_hex_finds_every_hexs_own_centre`], but on random points
 /// scattered near (not exactly on) each hex's centre — catches a formula that happens to be right
-/// only at exact integer coordinates. Sampled uniformly over the DISC area (`radius = MAX_RADIUS *
-/// sqrt(u)`, not `MAX_RADIUS * u`), so points near the hex's own edge — precisely where the
-/// diagonal-zone branches in `world_to_hex_coords` matter most — are not systematically
-/// under-sampled the way a uniform-in-radius draw would under-sample them. `MAX_RADIUS` stays under
-/// half the hex pitch so every sampled point is unambiguously still inside the hex it was drawn from.
-/// Deterministic: `kdgame`'s own `Lehmer` stream, not `rand`, so a failure reproduces exactly.
+/// only at exact integer coordinates.
 #[test]
 fn world_to_hex_finds_the_right_hex_from_a_nearby_random_point() {
     const MAX_RADIUS: f32 = 0.42;
@@ -184,20 +170,7 @@ fn world_to_hex_finds_the_right_hex_from_a_nearby_random_point() {
 /// Edge-direction consistency: for a hex `P` and direction `d`, if `P`'s neighbour in direction `d`
 /// exists on the same grid, then whether `d` is blocked ([`MOVE_BLOCK_THRESHOLD`]) from `P`'s side
 /// should usually agree with whether the return direction `(d+3)%6` is blocked from the neighbour's
-/// side. This is a property of the SHIPPED DATA, not of this port's arithmetic, so it is not
-/// expected to be 100%.
-///
-/// **Measured on [`SealedGrid`]s, not raw ones.** The direction table's own correctness does NOT rest
-/// on this number — it is confirmed independently by a byte-for-byte PE read of `dword_703FB0` and by
-/// the 142,325-real-centre corpus match (`logic::hex`'s module doc) — this test exists to catch a
-/// REGRESSION to the table (which collapses every map's ratio into the 80%-94% range, see below) or
-/// to [`hex::seal_solid_hexes`]'s traversal order, not to reproduce any particular external figure.
-///
-/// The task brief's own recon note claims 97.13% corpus-wide with 22/31 maps at exactly 100%; this
-/// port could not reproduce that figure under ANY interpretation tried (raw data at various
-/// thresholds: 85-92%; post-seal: 99.81% with 11/31 maps at 100%, not 22) — see `logic::hex`'s module
-/// doc for the full list. The number asserted below (0.97 per map, matching this port's own measured
-/// worst case with headroom) is this crate's own reproducible measurement, not a copy of the brief's.
+/// side.
 #[test]
 fn edge_direction_consistency_after_sealing_matches_the_corpus_measurement_per_map() {
     let grids = grids();

@@ -79,8 +79,7 @@ fn every_section_has_the_shipped_number_of_rows_for_every_trader() {
 }
 
 /// Every cell of the shipped file is EITHER a bare `"0"` (no entry at all) OR a three-or-more field
-/// cell that yields a price pair. 1554 + 711 = 2265 = 151 rows × 15 traders, with nothing left over
-/// — which is what proves the reader is not silently dropping a shape it does not understand.
+/// cell that yields a price pair.
 #[test]
 fn every_shipped_cell_is_either_a_bare_zero_or_a_price_pair() {
     let Some(assets) = assets() else { return };
@@ -272,14 +271,6 @@ fn every_shipped_price_is_at_least_one_and_mostly_favours_the_trader() {
 /// The wiring, end to end on shipped data: load a real level, run BOTH spawn passes the way
 /// `level::scene::load_population` does, and check that every trader body that got a hex also got
 /// its column rolled.
-///
-/// This is the closest this block gets to "run it and look at it": traders are not rendered yet
-/// (`KNOWN_DIVERGENCES:1236`) and there is no trading screen, so nothing about a trader's stock is
-/// visible on screen — but the roll really does happen on every level load, and this is what says
-/// so against the shipped tables rather than a fixture.
-///
-/// Eleven shipped levels place traders (15 rows corpus-wide, per
-/// `tests/logic_spawn.rs`); the four with more than one are swept here.
 #[test]
 fn every_trader_seated_on_a_shipped_level_gets_a_rolled_assortment() {
     let Some(assets) = assets() else { return };

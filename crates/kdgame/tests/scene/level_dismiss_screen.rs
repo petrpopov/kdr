@@ -1,5 +1,3 @@
-//! п.30 аудита 2026-09-28 (§D): игровое увольнение из отряда — экран героя.
-//!
 //! У оригинала это кнопка `dismiss` листа персонажа (`InventoryScreen.txt`,
 //! `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case
 //! `0`) → `sub_589E10`: модальный вопрос `if_can_dismiss` («Вы действительно хотите
@@ -8,11 +6,9 @@
 //! `dismiss`/`leave`. Кнопка гейтится байтом `+108` записи (`sub_589B10`) — это
 //! `!cannot_dismiss`, а `cannot_dismiss = yes` в данных стоит ровно у `player`.
 //!
-//! Скриптовая половина у порта была (`squad_remove`); этой задачей появилась игровая.
-//! Всё через настоящие пути ввода: клик — `debug_screen_click`/`debug_screen_release`
-//! по прямоугольнику `debug_screen_widget_rect`, ответ — `on_event(UiEvent::Key)` с
-//! `Y`/`N` (слот 37 `sub_477370`, как у всех вопросов порта). CPU-only, молча
-//! пропускается без корпуса.
+//! Всё через настоящие пути ввода: клик — `debug_screen_click`/`debug_screen_release` по
+//! прямоугольнику `debug_screen_widget_rect`, ответ — `on_event(UiEvent::Key)` с `Y`/`N` (слот 37
+//! `sub_477370`, как у всех вопросов порта).
 
 use crate::common::game_dir;
 use crate::common::maps_dir;

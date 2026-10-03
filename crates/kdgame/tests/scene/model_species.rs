@@ -195,8 +195,7 @@ fn all_37_species_files_parse_with_measured_coverage() {
     // all five bytes the original's own tokenizers cut on (`", .;\t"`), which turns
     // `bardrinker.txt`'s four `drinker_lazy_03.drinker_lazy_04` cells into five references each
     // instead of four -- `+4` references, `+1` unique string (`drinker_lazy_03.drinker_lazy_04`
-    // disappears, `drinker_lazy_03`/`drinker_lazy_04` appear). See
-    // `docs/bugs/2026-07-31-shipped-data-rot.md` §11 (retracted).
+    // disappears, `drinker_lazy_03`/`drinker_lazy_04` appear).
     assert_eq!(
         references.len(),
         14_803,
@@ -213,10 +212,7 @@ fn all_37_species_files_parse_with_measured_coverage() {
     );
 }
 
-/// Gate 2: every clip name a species/vehicle file references exists among the shipped `.SKEL`
-/// files, EXCEPT a measured, named set of 28 broken references — real gaps in the shipped data
-/// (see `docs/bugs/2026-07-31-shipped-data-rot.md`), not a bug in this reader. `sounds.txt` is
-/// excluded: its cells name sounds, not animation clips (see the module doc).
+/// `sounds.txt` is excluded: its cells name sounds, not animation clips (see the module doc).
 #[test]
 fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_broken_ones() {
     let root = game_dir().join("Data_unpacked");
@@ -230,10 +226,7 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
     assert_eq!(skel_files.len(), 2_461, "expected 2461 shipped .SKEL files");
     // Lower-cased, because the original runs on a case-insensitive filesystem and this port's own
     // asset layer already matches that: `shell::assets::normalize_logical` lower-cases every index
-    // key AND every lookup. Four references only look broken under a literal compare -- the files
-    // ship as `giant_rf_sT_shoot.SKEL` and `MechanicBot_lazy_0{1,2,3}.SKEL`, stray capitals in the
-    // filenames that Windows resolves and a case-sensitive gate would report as missing clips the
-    // game plainly plays. 2058 basenames collapse to 2054 this way.
+    // key AND every lookup.
     let skel_basenames: BTreeSet<String> = skel_files
         .iter()
         .filter_map(|path| path.file_stem().and_then(|stem| stem.to_str()))
@@ -276,15 +269,10 @@ fn every_referenced_clip_exists_among_shipped_skel_files_except_the_measured_bro
     }
 
     let missing: Vec<String> = missing.into_iter().collect();
-    // Shipped data rot, reproduced rather than fixed (`docs/bugs/2026-07-31-shipped-data-rot.md`):
-    // 23 clip names no `.SKEL` file backs under any casing, so the original cannot play them
-    // either. The number is asserted by name so a reader regression shows up as a longer list
-    // rather than as a plausible-looking one.
+    // Shipped data rot, reproduced rather than fixed: 23 clip names no `.SKEL` file backs under any
+    // casing, so the original cannot play them either.
     //
-    // 23, not the 24 this list carried until the M4 review: `drinker_lazy_03.drinker_lazy_04` was
-    // never a shipped-data gap at all. The `.` is one of the five bytes the original's own cell
-    // tokenizers cut on, so it names two real, shipped clips; only the port's comma-only split
-    // fused them. Registry §11 is retracted accordingly.
+    // Registry §11 is retracted accordingly.
     assert_eq!(
         missing,
         [

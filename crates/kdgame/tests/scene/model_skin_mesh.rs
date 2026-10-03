@@ -4,17 +4,7 @@
 //! Unit-level mutation coverage (row-vector/conjugate formula, `pad0`/`pad1` placement, bucket
 //! index derivation, the ignored 5th weight float, case-insensitive bone matching) lives in
 //! `src/model/skin_mesh.rs`'s own `#[cfg(test)]` module, built against hand-constructed `Skin`
-//! values so each test can shape exactly the bind layout it wants to exercise. This file holds the
-//! two real-data gates that only a shipped install can run:
-//!
-//! * a whole-corpus build (every parseable `.SKIN`, 540 `SKN2` + 72 legacy `SKIN\0` files since
-//!   KDR-102) checking the invariants the
-//!   task pinned as measured facts (weight sums to 1.0, bind targets always land inside their
-//!   piece) actually hold when this reader's own code runs over them, not just in the Python
-//!   byte-follower used to derive those facts before writing this module;
-//! * the worked example from the task: `hacker_base.SKIN` posed by `ac_gs_fall.SKEL`'s first key
-//!   produces a connected human body with a specific measured bounding box and triangle-edge-length
-//!   distribution.
+//! values so each test can shape exactly the bind layout it wants to exercise.
 
 use crate::common::require_game_dir;
 use std::path::{Path, PathBuf};
@@ -57,12 +47,6 @@ fn find_skin_files(root: &Path, out: &mut Vec<PathBuf>) {
 /// this reader was written (SKN2: 540 files, 1,122,778 vertices, 1,486,789 influences; legacy
 /// transcode: 16,547 vertices, 19,084 influences) — a regression in either direction changes one
 /// of these numbers.
-///
-/// One measured legacy exception to the weight-sum invariant is allowed and pinned: the original
-/// transcode has bucket builders only for k = 1..5, so a vertex with more influences gets no bind
-/// at all (weight sum 0). The corpus ships exactly one such vertex — `businesswoman.SKIN` piece 0
-/// vertex 294 (7 influences) — and the original renders it at the origin the same way; this gate
-/// refuses any OTHER unbound vertex.
 #[test]
 fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
     let Some(base) = game_dir() else {
@@ -178,12 +162,6 @@ fn every_parsed_skn2_file_builds_into_a_weight_consistent_skin_mesh() {
 /// this module was written: `hacker_base.SKIN` deformed by `ac_gs_fall.SKEL`'s first keyframe
 /// (`Clip::sample(0.0)`, which clamps every independently-timed track to its first key — see
 /// `pose.rs`'s doc) produces a connected human body, not a torn-apart pile of parts.
-///
-/// A row-vector/column-vector mixup (mutation a) moves the mean edge length from ~0.027 to ~0.031
-/// and the max from ~0.16 to ~0.51 — checked directly against a from-scratch Python
-/// reimplementation of both readings before picking this test's tolerances, not against the task's
-/// numbers blindly: both this reader and the wrong-convention variant were run independently and
-/// reproduced the task's 0.0269/0.16 vs 0.0315/0.51 pair exactly.
 #[test]
 fn hacker_base_posed_by_ac_gs_fall_first_key_is_a_connected_human() {
     let Some(game_dir) = game_dir() else {

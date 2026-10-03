@@ -3,12 +3,9 @@
 //!
 //! The interesting assertions here are the ones a synthetic fixture cannot make:
 //!
-//! * the atlas tail is EXACTLY `width * height` bytes — that is what proves one byte per pixel,
-//!   since the file stores no length for it and the original just reads to EOF;
-//! * the glyph rectangles tile the atlas in rows of the file's own line height;
-//! * the atlas is stored the right way up, checked by looking at actual glyph pixels rather than
-//!   by trusting the fill loop in `sub_4B9B00` (whose descending destination pointer made the
-//!   first version of recon note `0x4B9E40` claim the opposite — see note `0x4B9B00`).
+//! * the atlas is stored the right way up, checked by looking at actual glyph pixels rather than by
+//!   trusting the fill loop in `sub_4B9B00` (whose descending destination pointer made the first
+//!   version of recon note `0x4B9E40` claim the opposite — see note `0x4B9B00`).
 
 use crate::common::game_dir;
 use kdgame::model::font::{Font, GLYPHS};
@@ -113,9 +110,6 @@ fn the_glyph_rectangles_tile_the_atlas_in_rows_of_the_line_height() {
 
 /// The pen advance equals the rectangle width on the overwhelming majority of glyphs, and where
 /// it does not, that is AUTHORED spacing: `sub_4B9580` adds all three metrics unconditionally.
-///
-/// Pinned by count so that a reader which silently started using the rectangle width instead
-/// (a tempting simplification, since it agrees 98% of the time) fails here.
 #[test]
 fn the_advance_is_the_metric_sum_and_differs_from_the_rectangle_on_46_shipped_glyphs() {
     let Some(fonts) = fonts() else { return };
@@ -136,8 +130,7 @@ fn the_advance_is_the_metric_sum_and_differs_from_the_rectangle_on_46_shipped_gl
 /// The orientation, proved by pixels rather than by the fill loop.
 ///
 /// `L` is the cleanest test character in a bitmap font: a vertical stem with a foot at the
-/// baseline. Read the right way up, its last inked row is much wider than its first; read upside
-/// down, the reverse. Checked on every shipped font.
+/// baseline.
 #[test]
 fn the_atlas_is_stored_the_right_way_up() {
     let Some(fonts) = fonts() else { return };

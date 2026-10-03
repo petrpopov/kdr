@@ -1,9 +1,6 @@
 //! W5c спеки script-coverage: HUD-панель взломанной техники (`VehicleMonitor.txt`) и
 //! событийный список `HackVehicleMgr`.
 //!
-//! Оригинал (разведка /tmp/kdr_w5c.exe, детальный разбор —
-//! `docs/archive/audit/recon-vehicle-monitor.md` + правки W5c):
-//!
 //! * `sub_461C70` строит ПУЛ `vm0..vm5` панелей `VehicleMonitor` (`sub_4637F0`, раскладка
 //!   `Scripts/interface/VehicleMonitor.txt`: фон `car.tga` 154×66 `right_top`, тексты
 //!   `health`/`movepoints`, `icon`-статик с двумя состояниями) [ДИЗ 0x461E06..0x461E4F];
@@ -14,12 +11,6 @@
 //! * клик по строке — слот 12 `IconAsWidget` (`sub_465730`): код 2 → выделить
 //!   (`sub_56B0E0`), код 8 → камера `0.2f` (`0x4654A0` → `sub_56E030`);
 //! * список сериализуется в сейв (`sub_56D630`) — это СОСТОЯНИЕ, не производная.
-//!
-//! До W5c порт НЕ строил панель и пересобирал список предикатом кадра (расхождение F4) —
-//! роботы, изначально стоящие в команде игрока, получали панель с первого кадра, а сейв
-//! список не нёс. Здесь оба звена списочные: членство — событие/сейв, значения — живые.
-//!
-//! БезGameData — молчаливый пропуск (конвенция соседних corpus-тестов).
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -174,9 +165,8 @@ fn a_dead_robot_leaves_the_monitor_and_a_recruited_human_never_enters() {
     assert!(scene.debug_hud_vehicle_rows().is_empty());
 }
 
-/// Клик по строке панели выделяет робота (код 2 → `sub_56B0E0`), двойной — ведёт камеру
-/// (код 8 → `sub_56E030`, полёт `0.2f`). Панель №0 лежит в правом верхнем углу:
-/// `485..639 × 0..66` на базовой логике 640×480, масштабируемой в размер кадра.
+/// Клик по строке панели выделяет робота (код 2 → `sub_56B0E0`), двойной — ведёт камеру (код 8 →
+/// `sub_56E030`, полёт `0.2f`).
 #[test]
 fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
     let mut scene = real_h_house();
@@ -226,8 +216,7 @@ fn clicking_the_monitor_row_selects_and_double_click_flies_the_camera() {
 }
 
 /// Список — СОСТОЯНИЕ и едет в сейв (≙ `sub_56D630`: eid каждого узла, чтение — чистка и
-/// восстановление поиском по eid через ту же дверь добавления). Круг: взлом → snapshot →
-/// «новый процесс» → лоад из сейва → список и панель на месте.
+/// восстановление поиском по eid через ту же дверь добавления).
 #[test]
 fn the_hacked_roster_survives_save_load() {
     let assets = Rc::new(Assets::new(game_dir()));

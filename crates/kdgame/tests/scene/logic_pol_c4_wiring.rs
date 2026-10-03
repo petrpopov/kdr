@@ -1,21 +1,11 @@
-//! **Task C4: the campaign's acts really change the level the player is looking at.**
-//!
-//! Contract: `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
-//! `docs/audit/recon-script-06-campaign.md` §Вопрос 2 and §Вопрос 6.
+//! The campaign's acts really change the level the player is looking at.
 //!
 //! # Why these tests are shaped the way they are
 //!
-//! `docs/REGLAMENT.md` §6 defect №1 — "written, proved, never called" — is exactly what session C
-//! risked: tasks C1, C2 and C3 each wrote a mechanism, proved it with unit tests, and were reached
-//! by nothing. A unit test of the same shape here would prove nothing new. So **no test in this file
-//! calls a `ScriptWorld` method to make something happen.** Every one of them loads a REAL level,
-//! runs REAL frames of [`GpuScene::tick`] — the same call the window loop makes — and then looks at
-//! what the level became.
-//!
-//! The campaigns are the shipped ones wherever the shipped data has a case to point at (the `h_house`
-//! opening scene is the whole of the first test). Where it does not, a campaign of exactly the
-//! declarations one test needs is installed, in the same way `logic_pol_wiring.rs` already does —
-//! but the level, the bodies and the frames stay real.
+//! A unit test of the same shape here would prove nothing new. So **no test in this file calls a
+//! `ScriptWorld` method to make something happen.** Every one of them loads a REAL level, runs REAL
+//! frames of [`GpuScene::tick`] — the same call the window loop makes — and then looks at what the
+//! level became.
 //!
 //! Every test skips silently when the game directory is not mounted, like every other test of this
 //! crate that reads shipped data.
@@ -58,8 +48,6 @@ fn run_frames(scene: &mut GameScene, frames: usize) -> SceneCmd {
     last
 }
 
-/// Ответить на модальное окно вербовки «Взять %s в команду?» — НАЖАТИЕМ КЛАВИШИ, а не вызовом
-/// внутреннего метода: `docs/REGLAMENT.md` §6 дефект №9 («тест покрыл формулу, а не путь до неё»).
 /// `Y` и `N` — те же скан-коды, что читает `QuestionBox::on_event` (слот 37, `sub_477370`).
 fn answer_recruit(scene: &mut GameScene, yes: bool) {
     let sound = SilentPlayer;
@@ -92,9 +80,8 @@ fn run_frames_answering(scene: &mut GameScene, frames: usize, yes: bool) {
 
 /// How many bodies are IN the game right now — a corpse is not one.
 ///
-/// `R4a2`: тела, которое `disappear(X)` унёс с карты, в обходе уже НЕТ вовсе — слот реестра
-/// освобождается вместе с телом. Отсеивать остаётся только труп: он лежит в своей записи
-/// помеченным ([`GameScene::bodies`] его выдаёт, [`PopulationPlacement::is_gone`] отвечает «да»).
+/// Тела, которое `disappear(X)` унёс с карты, в обходе уже НЕТ вовсе — слот реестра освобождается
+/// вместе с телом.
 fn standing(scene: &GameScene) -> usize {
     scene
         .bodies()
@@ -150,11 +137,8 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
         (17, 7),
         "recon-script-09 §6.1: the player first sees 17 bodies, 7 of them hostile"
     );
-    // Кого именно уносит сцена — по имени, а не по счёту: ниже проверяется, что ни одного из них
-    // на карте не осталось.
-    // ⛔ Все ПЯТЬ имён, а не четыре: `patrol_drone` пропускался, и его исчезновение тест не
-    // проверял вовсе. Счёт точный, а не «больше нуля»: `recon-script-09` §6.1 говорит, что сцена
-    // уносит ВСЕХ СЕМЕРЫХ враждебных, — а «больше нуля» прошло бы и на одном теле.
+    // Кого именно уносит сцена — по имени, а не по счёту: ниже проверяется, что ни одного из них на
+    // карте не осталось.
     let doomed = [
         "controller",
         "controller_n",
@@ -172,8 +156,7 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     );
 
     // The scene is a chain of acts, and the five `disappear`/five `spawnz` stand at its head; the
-    // `say`/`run` verbs behind them are stubs that finish at once. Sixty frames is three seconds of
-    // game time -- far more than the queue needs, and short enough to stay a fast test.
+    // `say`/`run` verbs behind them are stubs that finish at once.
     run_frames(&mut scene, 60);
 
     assert_eq!(
@@ -181,13 +164,11 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
         (22, 12),
         "recon-script-09 §6.2: after `first_scene_act` 22 bodies stand, 12 of them hostile"
     );
-    // `R4a1`: здесь проверялось, что снятые тела ПОМЕЧЕНЫ, а не удалены, — «индексы остальных
-    // не должны сдвинуться». Свойство никуда не делось, но проверяется теперь прямо: тело
-    // адресуется номером слота реестра, `disappear` слот освобождает, и никакой сдвиг соседей
-    // при этом невозможен по устройству.
+    // Здесь проверялось, что снятые тела ПОМЕЧЕНЫ, а не удалены, — «индексы остальных не должны
+    // сдвинуться».
     //
-    // `R4a2`: помеченных тел не бывает вовсе — исчезновение снимает запись вместе с телом
-    // (`sub_5C6960` → `sub_51F590`, «удаление из реестра ЕСТЬ уничтожение объекта»).
+    // Помеченных тел не бывает вовсе — исчезновение снимает запись вместе с телом (`sub_5C6960` →
+    // `sub_51F590`, «удаление из реестра ЕСТЬ уничтожение объекта»).
     let doomed_after = scene
         .bodies()
         .filter(|(_, placement)| doomed.contains(&placement.sys_name.as_str()))
@@ -198,19 +179,15 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     );
 }
 
-/// **`R4b`, тест 4: труп переживает выдачу его прежнего номера новому телу и не путается с ним.**
-///
 /// Живёт тут, а не в своём файле, потому что нужна ровно эта сцена: `first_scene_act` делает пять
 /// `disappear` и пять `spawnz`, то есть освобождает семь номеров и тут же раздаёт их двенадцати
-/// новым телам. Другого места, где номер переиспользуется САМ, у порта нет.
+/// новым телам.
 ///
-/// Дом трупа — СПИСОК, а не таблица по номеру, ровно поэтому. `[ДИЗ 0x516EB7..0x516ECC]`
-/// добавление отдаёт первый свободный слот начиная с единицы, метки поколения нет ни одного бита;
-/// у оригинала спутать труп с новым жильцом нельзя по устройству — труп лежит не в реестре
-/// сущностей, а в СКЛАДЕ СЦЕНЫ, у которого своя независимая нумерация (`sub_401460`,
-/// `docs/audit/2026-08-23-registry-04-death.md` §3.3: «три независимых списка, три независимых
-/// нумерации»). Реализация, которая держала бы дом отображением «номер → труп», здесь красная:
-/// новый жилец номера либо затёр бы труп, либо ответил бы вместо него.
+/// `[ДИЗ 0x516EB7..0x516ECC]` добавление отдаёт первый свободный слот начиная с единицы, метки
+/// поколения нет ни одного бита; у оригинала спутать труп с новым жильцом нельзя по устройству —
+/// труп лежит не в реестре сущностей, а в СКЛАДЕ СЦЕНЫ, у которого своя независимая нумерация
+/// (`sub_401460`, `docs/audit/2026-08-23-registry-04-death.md` §3.3: «три независимых списка, три
+/// независимых нумерации»).
 #[test]
 fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
     let base = game_dir();
@@ -280,16 +257,11 @@ fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
     );
 }
 
-/// **`R4d`: труп, чей номер уже занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.**
+/// **труп, чей номер уже занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.**
 ///
-/// ⛔ Дефект, найденный проверкой `R4c`: отбор трупов для всех сборщиков пересборки спрашивал «пуст
-/// ли слот с этим номером». После `R4c` номер освобождается сразу и достаётся следующему созданному
-/// телу (`[ДИЗ 0x516EB7..0x516ECC]`), так что на первом же `spawnz` слот снова занят — и труп молча
-/// выпадал из всех пушей. Пересборка после этого ставила его фигуру туда, где тело стояло при
-/// ЗАГРУЗКЕ карты. На `china_town` `_bus_turn.act` делает `disappear` + `spawnz` каждый ход.
-///
-/// Соседний тест (`a_corpse_outlives_the_reuse_of_the_number_it_had`) этого не видел: он читает дом
-/// напрямую, мимо отбора. Здесь спрашивается то, что реально уедет в рендер.
+/// После `R4c` номер освобождается сразу и достаётся следующему созданному телу (`[ДИЗ
+/// 0x516EB7..0x516ECC]`), так что на первом же `spawnz` слот снова занят — и труп молча выпадал из
+/// всех пушей.
 #[test]
 fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
     let base = game_dir();
@@ -337,7 +309,6 @@ fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
 
     // ⚠️ Номер РИСУЕМОГО тела за эти кадры сдвинулся: список рисуемых плотный, и `disappear`
     // вынимает из него со сдвигом (`GameScene::undraw_bodies` доводит сдвиг и до дома трупа).
-    // Спрашивать надо сегодняшний номер, а не снятый до исчезновения.
     let laid_now = scene.debug_corpse_display(number);
     assert_eq!(laid_now.len(), 1, "труп никем не затёрт и не удвоен");
     let Some(drawn_now) = laid_now[0].0 else {
@@ -364,12 +335,7 @@ fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
 /// **Contract §4: a relation the script sets survives a level change.**
 ///
 /// `recon-script-06` §Q5: in the original the faction manager `sub_576080()` is itself a global and
-/// simply keeps what `sub_577D30` wrote. This port re-parses `Scripts/Logic/alignment.txt` on every
-/// level load, so the campaign keeps a log and the loader replays it
-/// (`GameScene::replay_alignment_overrides`).
-///
-/// The act runs on `h_house`, through a real frame; the check is made on a level loaded
-/// AFTERWARDS — a second `GameScene`, built from scratch out of the same files.
+/// simply keeps what `sub_577D30` wrote.
 #[test]
 fn a_relation_the_script_set_survives_a_level_change() {
     let base = game_dir();
@@ -407,11 +373,6 @@ fn a_relation_the_script_set_survives_a_level_change() {
 // 3. `level(X)` carries the party off the map
 
 /// **Contract §6, and the acceptance of task C4's hardest half.**
-///
-/// `level(X)` passes no check of any kind (`recon-script-06` §Q2), so a trigger that fires on entry
-/// takes the party off `h_house` at once. Two things are measured, and both are needed: the field
-/// the act parked its request in (`GameScene::pending_level_change`, otherwise unobservable), and
-/// the [`SceneCmd::Switch`] the frame after it returns — a scene really replacing itself.
 ///
 /// ⚠️ The switch LOADS `china_town` for real, which is why this test is the slow one in the file.
 #[test]
@@ -472,9 +433,6 @@ fn the_verb_level_really_asks_for_another_map() {
 /// Walks the squad onto the nearest crossing patch, through the real pathfinder and the real walk —
 /// the same steps a player makes with a click, and the same helper shape
 /// `level::scene`'s own `h_houses_nearest_reachable_crossing_is_slot_1_to_china_town` uses.
-///
-/// Answers the hex it ended on. Nothing here is script-related; it exists so the exit test below
-/// can ask [`GameScene::debug_party_exit`] a question that is not vacuously `None`.
 fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
     use kdgame::logic::path::PassField;
     use kdgame::logic::transitions::CrossingPoints;
@@ -514,13 +472,9 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
 /// **`disable_level(X)` really shuts the way out, and `enable_level(X)` opens it again.**
 ///
 /// This is the third test of `sub_5498A0` — the campaign's list of FORBIDDEN levels — reaching the
-/// place it is asked from. Until C4 the port had no script runtime and treated every exit
-/// `levels.txt` declares as open, which is why the airlocks of `_monorail.act`/`_airbus.act` and
-/// `__sys.act:591`'s `disable_level(spaceport)` never shut.
+/// place it is asked from.
 ///
-/// The party is walked onto `h_house`'s crossing patch first, so the question
-/// [`GameScene::debug_party_exit`] answers is the one the `Enter` key asks. `[ДАН]` `h_house`'s
-/// `exit_1` is `china_town`.
+/// `[ДАН]` `h_house`'s `exit_1` is `china_town`.
 #[test]
 fn disable_level_really_shuts_the_way_out_of_h_house() {
     let base = game_dir();
@@ -578,9 +532,7 @@ fn disable_level_really_shuts_the_way_out_of_h_house() {
 
 /// `exp(N)` — ≙ `PoL::GiveExpAct` `0x630B40` → `sub_526A20(total, 4)` → `sub_514190` per fighter.
 ///
-/// The split itself has a golden table of its own in `logic::pol::act_world`; what is measured here
-/// is that the number reaches a real body's real pool on a real map. `h_house` starts with a squad
-/// of one (`player`), so that one fighter takes the whole 600.
+/// `h_house` starts with a squad of one (`player`), so that one fighter takes the whole 600.
 #[test]
 fn the_verb_exp_really_moves_a_fighters_experience() {
     let base = game_dir();
@@ -687,8 +639,7 @@ fn add_hero_alone_brings_a_body_into_the_squad() {
 ///
 /// Категория — байт `+108`, то есть отрицание колонки `cannot_dismiss`, и `[ДАН]` `yes` там стоит
 /// ровно у одной строки из 166 — у `player`. ⇒ **на шипнутых данных предел = 6: игрок плюс пять
-/// героев**, а порог «всего 8» не срабатывает никогда. Это и то, что владелец помнит по оригиналу
-/// («максимум хакер + 5 бойцов»), и то, что говорит текст отказа «не более шести».
+/// героев**, а порог «всего 8» не срабатывает никогда.
 ///
 /// Все имена — гражданские строки `h_house` при фазе 0 `[ДАН]`; у них `cannot_dismiss` пуст,
 /// значит они делят категорию с героями.
@@ -734,15 +685,8 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
 
 /// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня.
 ///
-/// `load_portraits` пробегает расстановку один раз, на загрузке, и берёт только тела, которые уже
-/// в команде игрока. Боец, вступивший позже скриптом, не попадал ни в один список ресурсов — и
-/// владелец 2026-08-20 увидел ровно это: «у Джоба в HUD нет аватарки, и в инвентаре тоже нет».
-///
 /// `job` берётся на `china_town`, потому что там он и стоит `[ДАН]`, и потому что его тройка
 /// портретов в поставке есть: `Job.tga` / `Job_gray.tga` / `Job_dead.tga`.
-///
-/// ⛔ Проверяется РАЗМЕР, а не наличие записи: `ensure_picture` кладёт прозрачную заглушку `1×1`
-/// на путь, который открыть не смог, поэтому тест на `is_some()` прошёл бы и с пропавшим файлом.
 #[test]
 fn a_hero_who_joins_later_gets_his_portrait_loaded() {
     let base = game_dir();
@@ -785,15 +729,11 @@ fn a_hero_who_joins_later_gets_his_portrait_loaded() {
 
 /// Окно «Взять %s в команду?» и оба его ответа.
 ///
-/// Владелец 2026-08-20: «такое окно появляется у всех персонажей, которых можно взять в команду, и
-/// если нажмёшь Нет — персонаж не присоединяется».
-///
 /// `[ПСК]` `sub_5C62E0`: `if (info[108] == 0 || noAsk || sub_5C71E0(msg)) sub_5C6780(v2, 4);` —
 /// вступление стоит ПОД вопросом, поэтому «нет» его просто не выполняет.
 ///
-/// Отдельно проверяется, что «нет» НЕ вычёркивает имя из реестра допущенных: у оригинала реестр
-/// пишет сам акт (поле `+9`), а спрашивает уже вступление — разные шаги. Без этого следующее
-/// предложение (оригинал повторяет его на каждом разговоре, `sub_5C6BF0`) было бы невозможно.
+/// Без этого следующее предложение (оригинал повторяет его на каждом разговоре, `sub_5C6BF0`) было
+/// бы невозможно.
 #[test]
 fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     let base = game_dir();
@@ -843,17 +783,9 @@ fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
 /// **Замер владельца 2026-08-20: «когда персонаж вступает в отряд, он говорит своё, а
 /// остальные откликаются» — у порта не звучало ничего.**
 ///
-/// Устройство снято с оригинала: это не диалог и не
-/// скрипт, а ОЗВУЧКА строки `teammate` таблицы `Scripts/species/sounds.txt`. `sub_5287F0` шлёт
-/// новичку событие `46` (`come:`), затем обходит отряд и шлёт `47` (`new:`) каждому, кроме него;
-/// каждый сам бросает свой кубик на процент из данных, и прошедшие реплики выстраиваются в
-/// ЕДИНСТВЕННУЮ последовательную очередь звука (`sub_444510` / `sub_44A6A0`).
-///
-/// Идёт настоящим путём вербовки: акт `add_hero(job)`, окно, ответ «да».
-///
-/// ⛔ Проверяется ПОРЯДОК, а не факт: первой обязана прозвучать реплика самого новичка
-/// (`job/team_come`), остальные — только после неё. Ошибка «`46`/`47` перепутаны» (единственное
-/// место отчёта, снятое с псевдокода) даёт ровно обратный порядок и ловится этим тестом.
+/// `sub_5287F0` шлёт новичку событие `46` (`come:`), затем обходит отряд и шлёт `47` (`new:`)
+/// каждому, кроме него; каждый сам бросает свой кубик на процент из данных, и прошедшие реплики
+/// выстраиваются в ЕДИНСТВЕННУЮ последовательную очередь звука (`sub_444510` / `sub_44A6A0`).
 #[test]
 fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
     let base = game_dir();
@@ -900,16 +832,6 @@ fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
 }
 
 /// Вторая половина того же замера: **отвечают ОСТАЛЬНЫЕ**, и отвечают откликом `new:`.
-///
-/// `china_town` для этого не годится — отряд туда ПРИХОДИТ, и в расстановке карты своих тел нет,
-/// так что откликаться там некому. На `h_house` в команде игрока стоит `player` (Хакер), у него в
-/// строке `teammate` есть `new: hacker/team_new=70%`, а у вербуемого `bartolomiu` собственной
-/// колонки в `sounds.txt` нет вовсе — значит всё, что прозвучит, это и есть отклик.
-///
-/// Кубик детерминирован: `rand()` MSVC без `srand()` стартует с зерна `1`
-/// ([`kdgame::logic::rng::CrtRand`]), поэтому «выпало или нет» здесь — воспроизводимый факт, а не
-/// случайность. Тест проверяет ПРИРОДУ прозвучавшего, а не само его наличие: при иной раскладке
-/// кубика список окажется пуст, и это тоже верное поведение.
 #[test]
 fn the_squad_answers_a_newcomer_with_its_own_line() {
     let base = game_dir();
@@ -947,14 +869,8 @@ fn the_squad_answers_a_newcomer_with_its_own_line() {
 
 /// Панель и цифровой ряд обязаны идти ОДНИМ порядком.
 ///
-/// Владелец 2026-08-20, после первой правки порядка: «в HUD да, а кнопки вызова поменялись
-/// местами: чтобы активировать хакера, пришлось нажать 2, а для Джоба 1, хотя должно быть
-/// наоборот».
-///
 /// У оригинала это буквально один список — `PersonIconMgr` (`GameScreen+0x9C`): панель рисует его
-/// строки, а `sub_569D80` индексирует их же. Двух порядков там нет.
-///
-/// Тест давит настоящую клавишу `1` и смотрит, КОГО выделило, а не спрашивает внутренний список.
+/// строки, а `sub_569D80` индексирует их же.
 #[test]
 fn the_number_row_and_the_panel_agree_on_who_is_first() {
     let base = game_dir();

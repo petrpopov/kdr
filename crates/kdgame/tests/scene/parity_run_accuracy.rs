@@ -12,24 +12,9 @@
 //! [ДАН] PE: `accuracy_fall_factor` @0x703EF0 = 1.0f (тот же ключ `unit_inv.txt`),
 //! лимит восстановления @0x703EF4 = 20.
 //!
-//! Штраф обязан жить в КАНАЛЕ, который читают и выстрел ([`GameScene::fire_between`]'s
-//! `unit_accuracy` = [`PopulationPlacement::effective_accuracy`]), и лист персонажа
-//! ([`hero_trait_values`]) — поэтому тест меряет дельту через `effective_accuracy`.
-//!
 //! Тест гоняет НАСТОЯЩЕЕ движение игрока (`debug_select` → `debug_set_cursor_hex` →
 //! `debug_start_move` → `debug_advance_movement`; бег — публичный `set_gait`, тот же
 //! `sub_545F70`) на реальной china_town, приёмки брифа:
-//!
-//! 1. пробежать несколько гексов бегом → точность упала ровно на
-//!    `trunc((входы-1)*factor)`, входы сверены с длиной настоящего маршрута;
-//! 2. ход → восстановление ровно `min(20, долг)`, НЕ больше;
-//! 3. несколько пробежек без ходов → долг копится, восстановление занимает несколько
-//!    ходов ровно по ≤20, остаток переходит;
-//! 4. включённый бег без движения → точность НЕ меняется (в том числе пробег одного
-//!    гекса: `счётчик-1 = 0`);
-//! 5. ходьба (Walk) по тому же маршруту → штрафа нет.
-//!
-//! CPU-only, как сосед `logic_walk_interrupt.rs`; молча пропускается без корпуса.
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -421,9 +406,8 @@ fn tick_until_side(scene: &mut GameScene, side: Side, max_frames: usize) -> bool
         if scene.current_turn_side() == Some(side) {
             return true;
         }
-        // Скриптовые цепочки карты (china_town встречает триггером `job_join_call` на
-        // втором ходу) ждут клавиши и держат кольцо. Закрываем реплику тем же
-        // `close_say_window`, каким её закрывает кнопка back — [`Self::debug_dismiss_line`].
+        // Скриптовые цепочки карты (china_town встречает триггером `job_join_call` на втором ходу)
+        // ждут клавиши и держат кольцо.
         scene.debug_dismiss_line();
         run_frames(scene, 1);
     }
