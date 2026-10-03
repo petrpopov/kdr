@@ -309,18 +309,21 @@ impl SkinMesh {
 
     /// Различные имена костей в порядке [`Influence::bone`] (что значит «различные» — у поля [`SkinMesh`]).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn bone_names(&self) -> &[String] {
         &self.bone_names
     }
 
     /// Число вершин куска (= `pieces()[piece].uvs.len()`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn vertex_count(&self, piece: usize) -> usize {
         self.pieces[piece].uvs.len()
     }
 
     /// Влияния одной вершины куска; пусто, если ни одна запись её не затронула (допустимые данные).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn influences(&self, piece: usize, vertex: usize) -> &[Influence] {
         let flat_vertex = self.piece_vertex_offset[piece] as usize + vertex;
         let (start, len) = self.vertex_ranges[flat_vertex];
@@ -384,10 +387,12 @@ impl SkinMesh {
 }
 
 /// Единичная `base_matrix3` (4x4 движка, построчные векторы — [`vis_mesh::mesh::MeshNode`]).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 const IDENTITY_MATRIX: Matrix3 = Matrix3([
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ]);
 /// Единичный поворот в порядке `[x, y, z, w]` [`vis::algebra::Quaternion`] (поток хранит `(w, x, y, z)`).
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 const IDENTITY_ROTATION: Quaternion = Quaternion([0.0, 0.0, 0.0, 1.0]);
 
 impl SkinMesh {
@@ -411,6 +416,7 @@ impl SkinMesh {
     /// `traceRay` не читает. `deformed` из ЭТОГО меша ([`DeformedMesh::for_mesh`]); `name` метит
     /// корень и префиксует shape по образцу `DynObj` / `DynObj_0`.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn to_vis_mesh(&self, deformed: &DeformedMesh, name: &str) -> VisMesh {
         let materials = self
             .pieces

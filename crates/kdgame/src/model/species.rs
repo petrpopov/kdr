@@ -407,21 +407,25 @@ impl Species {
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn description(&self) -> &str {
         &self.description
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn special_clip(&self) -> &[String] {
         &self.special_clip
     }
 
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn fear_clip(&self) -> &[String] {
         &self.fear_clip
     }
@@ -433,6 +437,7 @@ impl Species {
     }
 
     /// Все клипы, на которые ссылается файл (матрица и две доп. колонки) — для сверки с шипнутым корпусом `.SKEL`; дубли не убираются.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn clip_references(&self) -> impl Iterator<Item = &str> {
         self.cells
             .iter()
@@ -496,6 +501,7 @@ impl VehicleAnim {
     }
 
     /// Все клипы строки по 7 колонкам действий (дубли остаются, контракт как у [`Species::clip_references`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn clip_references(&self) -> impl Iterator<Item = &str> {
         [
             &self.lazy,

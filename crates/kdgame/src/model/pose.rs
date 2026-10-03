@@ -250,6 +250,7 @@ impl Clip {
         self.duration
     }
 
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn bone_names(&self) -> impl Iterator<Item = &str> {
         self.skel.bones.iter().map(|bone| bone.name.as_str())
     }

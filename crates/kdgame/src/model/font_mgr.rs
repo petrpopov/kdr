@@ -36,6 +36,7 @@ impl FontMgr {
 
     /// ≙ `FontMgr::Get` (`sub_4B9130`, `0x4B9130`) — кэшированная гарнитура или `None`, если её просили и прочитать не удалось.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn get(&self, name: &str) -> Option<&Font> {
         self.faces.get(name).and_then(Option::as_ref)
     }
@@ -52,6 +53,7 @@ impl FontMgr {
     }
 
     /// Загружает `name` через `read`, если оно ещё не разрешено, и отвечает кэшированной гарнитурой. `read` получает логический путь, который строит [`FontMgr::path`], а не голое имя.
+    #[cfg(test)]
     pub fn load_with(
         &mut self,
         name: &str,
@@ -66,16 +68,13 @@ impl FontMgr {
 
     /// Сколько различных гарнитур запрашивали, загружены или нет.
     #[must_use]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.faces.len()
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.faces.is_empty()
-    }
-
     /// Имена, разрешившиеся в настоящую гарнитуру, в порядке имён.
+    #[cfg(test)]
     pub fn loaded(&self) -> impl Iterator<Item = &str> {
         self.faces
             .iter()

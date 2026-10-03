@@ -47,6 +47,7 @@ pub fn held_item_world(object_world: Mat4, pose: &Pose) -> Option<Mat4> {
 ///
 /// Записано как два преобразования, которые оригинал применяет по порядку (матрица кости, затем мировая матрица сущности), а не как `bone_attachment(..).transform_point3(local)`, чтобы порядок композиции читался в единственном месте, где он определён. Оба написания согласны (соответствующий тест это проверяет), но построчно дизассемблеру соответствует только это.
 #[must_use]
+#[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn attached_point(
     object_world: Mat4,
     pose: &Pose,

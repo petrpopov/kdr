@@ -31,6 +31,7 @@ pub enum VAlign {
 impl HAlign {
     /// Оригинал зажимает сохранённое значение виджета в диапазон, а не отвергает его (`sub_48DA20`).
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn from_index(value: i32) -> HAlign {
         match value.clamp(0, 3) {
             1 => HAlign::Right,
@@ -43,6 +44,7 @@ impl HAlign {
 
 impl VAlign {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn from_index(value: i32) -> VAlign {
         match value.clamp(0, 2) {
             1 => VAlign::Bottom,
@@ -70,6 +72,7 @@ pub struct Line {
 impl Line {
     /// Слова строки, склеенные так, как рисует `sub_4B9F50`: один пробел между словами. Для тестов и журналов; рендерер обходит [`Self::words`], потому что [`Self::extra`] добавляется после каждого разделителя.
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn text(&self) -> String {
         let joined: Vec<u8> = self
             .words
