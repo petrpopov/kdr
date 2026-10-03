@@ -1,182 +1,109 @@
-//! The campaign: episode, phase, the level's exit table and the list of FORBIDDEN levels.
+//! Кампания: эпизод, фаза, таблица выходов уровня и список ЗАПРЕЩЁННЫХ уровней.
 //!
-//! ≙ the campaign half of `SpawnDetail::UsualSpawner`, the singleton `dword_70FD74` (created by
-//! `sub_549A90`, ctor `sub_548F90`, 0x70 bytes, vtable `0x692A8C`, 13 slots). Recon:
-//! `docs/audit/recon-script-06-campaign.md` — §1 for the slot table, §4.2 for this field layout,
-//! `docs/audit/recon-script-09-spawn-phase-and-scripted-spawn.md` §3.2 for the phase reset.
-//! Task C3 of `docs/superpowers/specs/2026-08-19-script-engine-session-c-seam.md`.
+//! ≙ кампанийная половина `SpawnDetail::UsualSpawner`, синглтона `dword_70FD74` (создаётся `sub_549A90`, ctor `sub_548F90`, 0x70 байт, vtable `0x692A8C`, 13 слотов).
 //!
-//! # There is no "level is available" flag. There is a list of FORBIDDEN levels
+//! # Флага «уровень доступен» нет, есть список ЗАПРЕЩЁННЫХ
 //!
-//! `[ПСК+ДИЗ]` `sub_549CF0` (slot 10, `SetLevelEnabled(name, enabled)`) erases every occurrence of
-//! `name` from a global `std::vector<std::string>` (`dword_70FD80` begin / `dword_70FD84` end /
-//! `dword_70FD88` capacity) and, when `enabled == 0`, pushes it back on. So a level is forbidden by
-//! being PRESENT in the list. `sub_548F90` never touches that vector — it lives in BSS and
-//! constructs only the eight `exit[]` strings (`+4…+99`) and the "came from" string at `+100`
-//! (`[ДИЗ 0x548FED]`, see [`Campaign::current_level`]'s field doc) — ⇒ on a new game the list is
-//! EMPTY and every exit `levels.txt` names is open.
+//! `[ПСК+ДИЗ]` `sub_549CF0` (слот 10, `SetLevelEnabled(name, enabled)`) стирает каждое вхождение `name` из глобального `std::vector<std::string>` (`dword_70FD80` начало / `dword_70FD84` конец / `dword_70FD88` ёмкость) и при
+//! `enabled == 0` кладёт обратно: уровень запрещён, пока ПРИСУТСТВУЕТ в списке. `sub_548F90` этот вектор не трогает (он в BSS) и строит только восемь строк `exit[]` (`+4…+99`) и строку «откуда пришли» на `+100`
+//! (`[ДИЗ 0x548FED]`, поле [`Campaign::current_level`]); в новой игре список ПУСТ, и каждый выход из `levels.txt` открыт.
 //!
-//! `[ДАН]` The shipped campaign agrees: the only `disable_level` that fires early is
-//! `__sys.act:591` `strigger start_skycity = context(hall,0) : … & disable_level(spaceport)`, plus
-//! the monorail/airbus airlocks (`_monorail.act`, `_airbus.act`) which open and close their exits by
-//! a turn counter inside the level. Nothing in the data ever needed a level to start closed.
+//! `[ДАН]` Кампания игры согласуется: рано срабатывающий `disable_level` один — `__sys.act:591` `strigger start_skycity = context(hall,0) : … & disable_level(spaceport)`, плюс шлюзы монорельса/аэробуса (`_monorail.act`, `_airbus.act`), открывающие
+//! и закрывающие выходы счётчиком хода внутри уровня. Уровень, который должен стартовать закрытым, данным не нужен.
 //!
-//! # Why this is its own singleton and not a field of `PolRuntime`
+//! # Почему это свой синглтон, а не поле `PolRuntime`
 //!
-//! In the original these are TWO different globals — the spawner `dword_70FD74` and the quest
-//! server `dword_711328` — and different subsystems ask them. The transition screen and the level
-//! loader ask the SPAWNER (`sub_526E50` recomputes the joint grid, `sub_566740` answers "may the
-//! party leave"), never the script engine; only the acts and `ContextCondition` reach the spawner
-//! through the script side. Folding the two into one object would force the transition screen to go
-//! through the script engine, which the original never does. Contract §3.
+//! В оригинале это ДВА разных глобала: спавнер `dword_70FD74` и сервер квестов `dword_711328`, их спрашивают разные подсистемы. Экран перехода и загрузчик уровня спрашивают СПАВНЕР (`sub_526E50` пересчитывает совместную сетку,
+//! `sub_566740` отвечает «может ли отряд уйти»), никогда скриптовый движок; только акты и `ContextCondition` достают до спавнера через скриптовую сторону. Слияние заставило бы экран перехода ходить через скриптовый движок, чего оригинал не делает.
 //!
-//! # What this module deliberately does NOT do
+//! # Чего модуль намеренно НЕ делает
 //!
-//! `sub_549CF0` does TWO things: it edits the list AND it immediately rewrites the bit mask of the
-//! current map's active exit zones (`cur = *(dword_70FC4C + 16)`, then
-//! `sub_534040(dword_70FC4C, enabled ? cur | mask : ~mask & cur)`). Only the first half is here.
-//! The mask belongs to the LEVEL and this object is a global, so the second half is performed by the
-//! act, which calls [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] straight after
-//! [`Campaign::set_level_enabled`] (contract §3). ⚠️ **Both halves are mandatory**: with only the
-//! list edit the airlock in `_monorail.act` would not shut until the next time the map is loaded,
-//! and the recon calls that out by name.
+//! `sub_549CF0` делает ДВЕ вещи: правит список И сразу переписывает битовую маску активных зон выхода текущей карты (`cur = *(dword_70FC4C + 16)`, затем `sub_534040(dword_70FC4C, enabled ? cur | mask : ~mask & cur)`). Здесь только первая половина.
+//! Маска принадлежит УРОВНЮ, а этот объект глобален, поэтому вторую половину делает акт, зовущий [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] сразу после [`Campaign::set_level_enabled`]. **Обе половины обязательны**: с одной правкой
+//! списка шлюз в `_monorail.act` не закрылся бы до следующей загрузки карты.
 
 use super::alignment::Relation;
 use super::levels::{LevelTable, SLOTS};
 use std::cell::RefCell;
 
-/// The literal `levels.txt` writes in an empty slot. `[ПСК]` `sub_5498A0` compares against it
-/// explicitly, beside the empty-string test, so both spellings mean "no exit here".
+/// Литерал, который `levels.txt` пишет в пустой слот. `[ПСК]` `sub_5498A0` сравнивает с ним явно, рядом с проверкой пустой строки: оба написания значат «выхода нет».
 pub const NO_EXIT: &str = "none";
 
-/// The campaign's global state: what survives a level change and goes into the `logic_spawner`
-/// chunk of a save.
-///
-/// ≙ the fields of `UsualSpawner` plus the three globals it reads and writes. The save chunk
-/// `sub_54AE70` (slot 1) writes them in this order: episode, phase, current level, the eight exits,
-/// the difficulty, then the count of forbidden levels and their names — which is the recon's own
-/// proof of what "survives a level" means here (`recon-script-06` §Q5).
-///
-/// ⚠️ Difficulty (`dword_70FD70`, slots 5/6) is NOT here. It is `game.type` from the config and has
-/// nothing to do with the campaign; the port already reads it elsewhere.
+/// Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.
+/// Кусок сейва `sub_54AE70` (слот 1) пишет их в порядке: эпизод, фаза, текущий уровень, восемь выходов, сложность, затем число запрещённых уровней и их имена, чем и доказано, что здесь «переживает уровень».
+/// Сложность (`dword_70FD70`, слоты 5/6) НЕ здесь: это `game.type` конфига, к кампании отношения не имеет.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Campaign {
-    /// `dword_70FD6C`. Written ONLY out of `levels.txt`, by [`Campaign::enter_level`]: there is no
-    /// act that sets an episode (`recon-script-06` §Q4).
+    /// `dword_70FD6C`. Пишется ТОЛЬКО из `levels.txt` через [`Campaign::enter_level`]; акта, ставящего эпизод, нет.
     episode: i32,
-    /// `dword_70FD68`. Written by the act `phase(N)` (slot 3, `sub_54BFD0`) and reset to 0 by
-    /// [`Campaign::enter_level`] when the episode changes.
+    /// `dword_70FD68`. Пишет акт `phase(N)` (слот 3, `sub_54BFD0`) и сбрасывает в 0 [`Campaign::enter_level`] при смене эпизода.
     phase: i32,
-    /// The name of the level the campaign is on.
+    /// Имя уровня, на котором кампания.
     ///
-    /// ⛔ **Подпись «`spawner+100`» ВЫЧЕРКНУТА 2026-08-22 (задача `U9`) — она была неверна.**
-    /// `[ДИЗ 0x548FE0…0x549009]` конструктор спавнера: `lea ecx,[ebx+0x64]` (= `this+100`),
-    /// `push 0x70FD8C`, `call [0x681778]` — поле `+100` **присваивается из `unk_70FD8C`**, и тут же
-    /// `mov ecx,0x70FD8C` / `call [0x681AD0]` его очищает. `unk_70FD8C` пишут слоты 7/8 при уходе
-    /// с карты. `[ДИЗ 0x54DF89 lea edi,[ebx+0x64]` → `0x54E106 push 0x692AF4` (`"> с уровня <"`)
-    /// → `0x54E113 push edi]` — `sub_54DD60` печатает именно это поле после слов «с уровня».
-    /// ⇒ **`spawner+100` — это уровень, С КОТОРОГО пришли.** У порта он лежит в
-    /// [`Campaign::pending_entry`] (`unk_70FD8C`), так что расходилась только ПОДПИСЬ,
-    /// поведение менять не пришлось. Отчёт — `docs/audit/2026-08-22-entry-branches.md`, §1.
-    ///
-    /// Это поле пишет только [`Campaign::enter_level`] — именем уровня, на который вошли.
+    /// Подпись «`spawner+100`» вычеркнута как неверная: `[ДИЗ 0x548FE0…0x549009]` конструктор спавнера: `lea ecx,[ebx+0x64]` (= `this+100`), `push 0x70FD8C`, `call [0x681778]`: поле `+100` **присваивается из `unk_70FD8C`** и тут же
+    /// `mov ecx,0x70FD8C` / `call [0x681AD0]` его очищает. `unk_70FD8C` пишут слоты 7/8 при уходе с карты. `[ДИЗ 0x54DF89 lea edi,[ebx+0x64]` → `0x54E106 push 0x692AF4` (`"> с уровня <"`) → `0x54E113 push edi]`:
+    /// `sub_54DD60` печатает именно это поле после слов «с уровня». То есть **`spawner+100` — уровень, С КОТОРОГО пришли**; у порта он в [`Campaign::pending_entry`] (`unk_70FD8C`), расходилась только подпись.
+    /// Это поле пишет только [`Campaign::enter_level`] именем уровня, на который вошли.
     current_level: String,
-    /// `spawner+4 … +99` — the eight `exit_N` cells of the current level's `levels.txt` row, read
-    /// by `sub_54B930` into the spawner's own strings.
+    /// `spawner+4 … +99`: восемь клеток `exit_N` строки `levels.txt` текущего уровня, прочитанных `sub_54B930` в собственные строки спавнера.
     exits: [String; SLOTS],
-    /// `dword_70FD80 … +88` — the FORBIDDEN levels, in insertion order. Empty on a new game.
+    /// `dword_70FD80 … +88`: ЗАПРЕЩЁННЫЕ уровни в порядке вставки; в новой игре пусто.
     blocked: Vec<String>,
-    /// `unk_70FD8C` — the level the party is coming FROM, set by slots 7/8 just before the level
-    /// change and consumed by the next spawner's constructor as the key for the `entry_N` lookup.
+    /// `unk_70FD8C`: уровень, ИЗ которого идёт отряд; ставят слоты 7/8 перед сменой уровня, потребляет конструктор следующего спавнера как ключ поиска `entry_N`.
     pending_entry: Option<String>,
-    /// Relations the script has set, in the order it set them.
-    ///
-    /// Not a field of the original: there the faction manager `sub_576080()` is itself global and
-    /// simply keeps them (`recon-script-06` §Q5 — "отношения переживают уровень"). The port
-    /// re-reads `Scripts/Logic/alignment.txt` on every level load, so the overrides have to be
-    /// replayed on top of the freshly parsed table; keeping the log here is what makes that
-    /// possible. Contract §4. The setter that fills it belongs to task C1 and the replay to C4.
+    /// Отношения, которые поставил скрипт, в порядке постановки. Поля оригинала нет: там менеджер фракций `sub_576080()` глобален и просто их держит («отношения переживают уровень»). Порт перечитывает `Scripts/Logic/alignment.txt` на каждой
+    /// загрузке уровня, и переопределения надо проиграть поверх свежеразобранной таблицы; ради этого журнал здесь.
     alignment_overrides: Vec<(String, String, Relation)>,
-    /// Рантайм-контейнеры `EnemyDetector` (синглтон `dword_710E5C`, писатель `sub_575330`):
-    /// «убил члена фракции → вся фракция враг». У оригинала это СОСТОЯНИЕ ВТОРОГО синглтона
-    /// рядом с менеджером фракций — переживает уровень и пишется в сейв отдельным куском
-    /// `logic_enemy_detector`; порт держит его здесь по той же причине, что и overrides:
-    /// тот же синглтон, то же время жизни, тот же кусок сейва.
-    /// Читатели — [`crate::level::scene::GameScene::is_hostile_to_player`] и
-    /// [`crate::level::scene::GameScene::hostile_between`].
+    /// Рантайм-контейнеры `EnemyDetector` (синглтон `dword_710E5C`, писатель `sub_575330`): «убил члена фракции → вся фракция враг». Состояние ВТОРОГО синглтона рядом с менеджером фракций: переживает уровень и пишется в сейв отдельным куском
+    /// `logic_enemy_detector`; порт держит его здесь по той же причине, что и overrides (тот же синглтон, время жизни, кусок сейва). Читатели — [`crate::level::scene::GameScene::is_hostile_to_player`] и [`crate::level::scene::GameScene::hostile_between`].
     enemy_detector: crate::logic::alignment::RuntimeEnemies,
 }
 
 impl Campaign {
-    /// A campaign at the start of a new game: episode 0, phase 0, no level, no forbidden levels.
-    ///
-    /// ≙ `sub_548F90`, which constructs the eight exit strings and the "came from" string at
-    /// `+100` (NOT `current_level` — `U9` 2026-08-22) and leaves the BSS vector of forbidden
-    /// levels untouched — i.e. empty.
+    /// Кампания в начале новой игры: эпизод 0, фаза 0, уровня нет, запрещённых нет. ≙ `sub_548F90`: строит восемь строк выходов и строку «откуда пришли» на `+100` (не `current_level`) и оставляет BSS-вектор запрещённых нетронутым, то есть пустым.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    // -- phase and episode ---------------------------------------------------
-
-    /// Slot 2, `GetPhase()` `0x549F30` — `return dword_70FD68`. Read by `ContextCondition`
-    /// (`sub_62EB50`) as the second argument of `context(level, N)`.
+    /// Слот 2, `GetPhase()` `0x549F30`: `return dword_70FD68`. Читает `ContextCondition` (`sub_62EB50`) вторым аргументом `context(level, N)`.
     #[must_use]
     pub const fn phase(&self) -> i32 {
         self.phase
     }
 
-    /// Slot 3, `SetPhase(n)` `0x54BFD0` — `dword_70FD68 = n`, then the spawner event #2.
+    /// Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.
     ///
-    /// ⚠️ **Assignment, not an increment.** `[ПСК]` `sub_630210` (`PoL::PhaseAct::Do`) passes
-    /// `*(int*)(this + 12)` — the literal from the script — into slot 3, and slot 3 stores it.
-    /// `[ДАН]` 16 calls in the shipped campaign, values 1..5.
+    /// Присваивание, не приращение. `[ПСК]` `sub_630210` (`PoL::PhaseAct::Do`) передаёт `*(int*)(this + 12)` (литерал из скрипта) в слот 3, и тот его сохраняет. `[ДАН]` 16 вызовов в кампании, значения 1..5.
+    /// Событие (`sub_50F660(&dword_70FD78, spawner, 2, 0)`) — то, на что `ContextCondition` подписан по виду 13 для перепроверки; в порте граф условий перевычисляет [`crate::logic::pol::runtime::PolRuntime`] на следующем факте, шины для него пока нет.
     ///
-    /// The event (`sub_50F660(&dword_70FD78, spawner, 2, 0)`) is what `ContextCondition` subscribes
-    /// to under kind 13 to re-check itself; in the port the condition graph is re-evaluated by
-    /// [`crate::logic::pol::runtime::PolRuntime`] on the next fact, so there is no bus to raise it
-    /// on yet. C4 owns that re-check.
-    ///
-    /// **Обиды забываются на этом событии.** Рассылка события 2 доходит до слота 1
-    /// `EnemyDetectionObserver`, чьё тело уведомления `sub_5752B0` стирает все контейнеры
-    /// обид (`sub_575CD0`, ≙ [`RuntimeEnemies::clear`]): «убил члена фракции → фракция
-    /// враг» держится до смены фазы/захода, а дальше опять правит статическая таблица.
+    /// Обиды забываются на этом событии: рассылка события 2 доходит до слота 1 `EnemyDetectionObserver`, чьё уведомление `sub_5752B0` стирает все контейнеры обид (`sub_575CD0`, ≙ [`RuntimeEnemies::clear`]);
+    /// «убил члена фракции → фракция враг» держится до смены фазы/захода, дальше правит статическая таблица.
     pub fn set_phase(&mut self, n: i32) {
         self.phase = n;
         self.enemy_detector.clear();
     }
 
-    /// Slot 4, `GetEpisode()` `0x549F20` — `return dword_70FD6C`. Read by `EpisodeCondition`
-    /// (`sub_62F0E0`, `GetEpisode() == const`).
+    /// Слот 4, `GetEpisode()` `0x549F20`: `return dword_70FD6C`. Читает `EpisodeCondition` (`sub_62F0E0`, `GetEpisode() == const`).
     #[must_use]
     pub const fn episode(&self) -> i32 {
         self.episode
     }
 
-    /// The level the campaign is on — the string `sub_522AE0()` hands out.
-    ///
-    /// ⛔ **`spawner+100` здесь ВЫЧЕРКНУТО 2026-08-22 (`U9`): это другое поле** — уровень, с
-    /// которого пришли (разбор у поля [`Campaign::current_level`]). `[ДИЗ 0x522B02…0x522B2B]`
-    /// `sub_522AE0` спавнера вообще не касается: `call 0x403F60` (мир) → слот `+0x20` → слот
-    /// `+0x5C`, и строку отдаёт мир, а не спавнер.
+    /// Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `[ДИЗ 0x522B02…0x522B2B]` `sub_522AE0` спавнера не касается:
+    /// `call 0x403F60` (мир) → слот `+0x20` → слот `+0x5C`, строку отдаёт мир.
     #[must_use]
     pub fn current_level(&self) -> &str {
         &self.current_level
     }
 
-    /// The eight `exit_N` cells of the current level, exactly as `levels.txt` spells them
-    /// (`none` included).
+    /// Восемь клеток `exit_N` текущего уровня, как их пишет `levels.txt` (включая `none`).
     #[must_use]
     pub fn exits(&self) -> &[String; SLOTS] {
         &self.exits
     }
 
-    // -- the forbidden levels ------------------------------------------------
-
-    /// Slot 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **first half only**.
-    ///
-    /// `[ПСК+ДИЗ]`:
+    /// Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**. `[ПСК+ДИЗ]`:
     ///
     /// ```text
     /// erase every occurrence of `name` from the vector   (sub_548920 = find, then an erase loop)
@@ -186,15 +113,9 @@ impl Campaign {
     /// sub_534040(dword_70FC4C, enabled ? (cur | mask) : (~mask & cur))
     /// ```
     ///
-    /// The last three lines are the SECOND half and are not here — see this module's own doc. The
-    /// caller (`logic::pol::act_campaign`) performs them through
-    /// [`ScriptWorld::refresh_exit_mask`](crate::logic::pol::world::ScriptWorld::refresh_exit_mask)
-    /// in the same act.
-    ///
-    /// Names are compared byte for byte, because the original's vector holds `std::string` and its
-    /// erase pass compares with `operator==`. `[ДАН]` every `enable_level`/`disable_level` argument
-    /// in the shipped scripts and every `level` cell of `levels.txt` is lower case, so the shipped
-    /// campaign never exercises the difference.
+    /// Последние три строки — ВТОРАЯ половина, её здесь нет (док модуля); вызывающий (`logic::pol::act_campaign`) делает её в том же акте через
+    /// [`ScriptWorld::refresh_exit_mask`](crate::logic::pol::world::ScriptWorld::refresh_exit_mask). Имена сравниваются побайтно: вектор оригинала держит `std::string`, проход стирания сравнивает `operator==`.
+    /// `[ДАН]` все аргументы `enable_level`/`disable_level` в скриптах и все ячейки `level` в `levels.txt` в нижнем регистре, различие кампания не задействует.
     pub fn set_level_enabled(&mut self, name: &str, on: bool) {
         self.blocked.retain(|blocked| blocked != name);
         if !on {
@@ -202,41 +123,26 @@ impl Campaign {
         }
     }
 
-    /// Is this level in the list of forbidden ones? ≙ `sub_548C40(begin, end, name) != 0`, which is
-    /// `std::count` — the recon read the loop and its `++i` counter rather than trusting the name.
+    /// В списке запрещённых ли уровень. ≙ `sub_548C40(begin, end, name) != 0`, то есть `std::count` (читался цикл и счётчик `++i`, а не имя).
     #[must_use]
     pub fn is_blocked(&self, name: &str) -> bool {
         self.blocked.iter().any(|blocked| blocked == name)
     }
 
-    /// The forbidden levels, in insertion order — what the save chunk writes after their count.
+    /// Запрещённые уровни в порядке вставки: то, что кусок сейва пишет после их числа.
     #[must_use]
     pub fn blocked(&self) -> &[String] {
         &self.blocked
     }
 
-    /// Slot 9, `QueryExit(mask, out_name)` `0x5498A0` — "is this exit open, and where does it go?"
+    /// Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».
     ///
-    /// `[ПСК]` For the FIRST set bit `i` of `mask`, three tests in order:
+    /// `[ПСК]` Для ПЕРВОГО взведённого бита `i` маски три проверки по порядку: 1) бит есть в `*(dword_70FC4C + 16)`, маске активных зон текущей карты; 2) `exit[i]` не пуст и не [`NO_EXIT`]; 3) `sub_548C40(begin, end, exit[i]) == 0`,
+    /// назначение НЕ запрещено. Только тогда отвечает, и ответ — имя уровня НАЗНАЧЕНИЯ.
     ///
-    /// 1. the bit is present in `*(dword_70FC4C + 16)`, the current map's active-zone mask;
-    /// 2. `exit[i]` is neither empty nor [`NO_EXIT`];
-    /// 3. `sub_548C40(begin, end, exit[i]) == 0` — the destination is NOT forbidden.
-    ///
-    /// Only then does it answer, and the answer is the DESTINATION level's name.
-    ///
-    /// ⚠️ **Test 1 is the caller's, not this object's.** That mask lives on the level
-    /// (`dword_70FC4C` is the world/joint grid, filled from `.grid`), and this is a global with no
-    /// level to look at — the same split as [`Self::set_level_enabled`], and for the same reason
-    /// (contract §3). The port's caller already holds it:
-    /// [`CrossingPoints`](crate::logic::transitions::CrossingPoints) knows which crossing points a
-    /// map physically has, and `GameScene::party_exit` knows which one the party is standing on. So
-    /// `mask` here is expected to be already intersected with the map.
-    ///
-    /// ⚠️ **Which bit is "the first" is not observable in shipped use.** `sub_526E50` asks
-    /// `QueryExit(1 << k, 0)` for one k at a time, and `sub_566740` hands over an intersection of
-    /// per-cell masks that is a single zone by construction (`mask != 0 && mask != -1`). The port
-    /// scans from bit 0 upwards, which is the order a `for (i = 0; i < 8; ++i)` gives.
+    /// Проверка 1 — дело вызывающего: маска живёт на уровне (`dword_70FC4C` — мир/совместная сетка из `.grid`), а этот объект глобален; то же разделение, что у [`Self::set_level_enabled`]. Вызывающий порта её держит:
+    /// [`CrossingPoints`](crate::logic::transitions::CrossingPoints) знает, какие точки перехода есть у карты, `GameScene::party_exit` — на какой стоит отряд; `mask` ожидается уже пересечённой с картой.
+    /// Какой бит «первый», в поставляемом использовании не наблюдаемо: `sub_526E50` спрашивает `QueryExit(1 << k, 0)` по одному k, а `sub_566740` отдаёт пересечение масок клеток, одну зону по построению (`mask != 0 && mask != -1`); порт идёт с бита 0 вверх, как `for (i = 0; i < 8; ++i)`.
     #[must_use]
     pub fn query_exit(&self, mask: u32) -> Option<String> {
         let bit = (0..SLOTS).find(|i| mask & (1 << i) != 0)?;
@@ -250,11 +156,7 @@ impl Campaign {
         Some(destination.clone())
     }
 
-    // -- moving between levels -----------------------------------------------
-
-    /// Slots 7 and 8 — `ChangeLevel(to, from)` `0x549EB0` and `ChangeLevel(to)` `0x549ED0`.
-    ///
-    /// `[ПСК]` slot 8, what `level(X)` calls:
+    /// Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `[ПСК]` слот 8, что зовёт `level(X)`:
     ///
     /// ```text
     /// unk_70FD8C = sub_522AE0();            // remember the name of the CURRENT level
@@ -262,33 +164,22 @@ impl Campaign {
     /// sub_523B10(newLevel);                 // the departure itself
     /// ```
     ///
-    /// `[ПСК]` slot 7, what `movie(X, level)` calls: `unk_70FD8C = from; sub_523B10(to);` — the same
-    /// thing with the entry point named outright instead of taken from where we stand. So `from`
-    /// here is `None` for slot 8 and `Some(...)` for slot 7.
-    ///
-    /// The departure itself is NOT here: `sub_523B10` hands the name to the screen manager
-    /// (`sub_46AD10` → `dword_70D3F4` → `sub_479C70`), which is the port's
-    /// [`ScriptWorld::request_level`](crate::logic::pol::world::ScriptWorld::request_level) and is
-    /// called by the act beside this.
-    ///
-    /// ⚠️ Spawner event #0 has no port equivalent: who subscribes to it is UNRESOLVED in the recon
-    /// (`recon-script-06` §3 item 6), and it is the one difference between the two slots.
+    /// `[ПСК]` слот 7, что зовёт `movie(X, level)`: `unk_70FD8C = from; sub_523B10(to);`: то же с точкой входа, названной прямо, а не взятой от места, где стоим; `from` здесь `None` для слота 8 и `Some(...)` для слота 7.
+    /// Сам уход здесь не делается: `sub_523B10` передаёт имя менеджеру экранов (`sub_46AD10` → `dword_70D3F4` → `sub_479C70`), у порта это [`ScriptWorld::request_level`](crate::logic::pol::world::ScriptWorld::request_level), зовётся актом рядом.
+    /// Событие спавнера #0 эквивалента в порте не имеет: кто на него подписан, в разведке не решено, и это единственная разница между слотами.
     pub fn change_level(&mut self, to: &str, from: Option<&str>) {
         let entry = from.unwrap_or(&self.current_level).to_owned();
         eprintln!("kdr campaign: level change to {to} (arriving from {entry})");
         self.pending_entry = Some(entry);
     }
 
-    /// The level the party is coming from — `unk_70FD8C`, read by the next level's spawner.
+    /// Уровень, из которого идёт отряд: `unk_70FD8C`, читает спавнер следующего уровня.
     #[must_use]
     pub fn pending_entry(&self) -> Option<&str> {
         self.pending_entry.as_deref()
     }
 
-    /// Part of slot 11, `Spawn(...)` `0x54DD60`: read the level's `levels.txt` row, keep or reset
-    /// the phase, and record the new episode.
-    ///
-    /// `[ПСК]` `recon-script-09` §3.2, the same lines the recon quotes:
+    /// Часть слота 11, `Spawn(...)` `0x54DD60`: прочитать строку уровня из `levels.txt`, сохранить или сбросить фазу, записать новый эпизод. `[ПСК]` те же строки, что цитирует разведка:
     ///
     /// ```text
     /// v54 = sub_54B930(level, &episode, this+4 /*exit[8]*/, entry);
@@ -300,23 +191,15 @@ impl Campaign {
     /// dword_70FD6C = episode;                               // the only writer of the episode
     /// ```
     ///
-    /// ⇒ **the phase lives inside an episode**: it survives a level change within one episode and is
-    /// zeroed the moment the player lands in another. `[ДАН]` the four episodes of `levels.txt` are
-    /// 0 (Lower City), 1 (Gigamarket/Upper), 2 (Sky City), 3 (the station), and the campaign only
-    /// ever moves between them through the `*_temp` stub maps and `movie(episodeN, level)`.
-    ///
-    /// ⚠️ The middle condition `v18 != v19` of that `if` is a pair of iterators the recon reads as
-    /// "there are entries" and does not identify further; the port takes "the row was found" to
-    /// cover it, because a row that is missing gives neither exits nor entries. Named in the report
-    /// as a place the recon does not reach.
-    ///
-    /// A level with no row at all leaves the exits empty and resets the phase — which is what the
-    /// original's `else` branch does when `sub_54B930` answers 0.
+    /// Фаза живёт внутри эпизода: переживает смену уровня в одном эпизоде и обнуляется, как только игрок оказывается в другом. `[ДАН]` четыре эпизода `levels.txt`: 0 (нижний город), 1 (гигамаркет/верхний), 2 (небесный город), 3 (станция);
+    /// кампания ходит между ними только через заглушки `*_temp` и `movie(episodeN, level)`.
+    /// Средняя проверка `v18 != v19` — пара итераторов, которые разведка читает как «записи есть» и дальше не опознаёт; порт принимает «строка найдена»: нет строки, нет ни выходов, ни входов.
+    /// Уровень вообще без строки оставляет выходы пустыми и сбрасывает фазу, как `else` оригинала, когда `sub_54B930` отвечает 0.
     pub fn enter_level(&mut self, name: &str, levels: &LevelTable) {
         let row = levels.get(name);
         let episode = row.map_or(self.episode, |entry| entry.episode);
         if row.is_some() && self.episode == episode {
-            // The phase stands.
+            // Фаза остаётся.
         } else {
             self.phase = 0;
         }
@@ -326,53 +209,36 @@ impl Campaign {
             row.and_then(|entry| entry.exits[slot].clone())
                 .unwrap_or_else(|| NO_EXIT.to_owned())
         });
-        // **Обиды забываются на построении уровня.** Слот 11 (`sub_54DD60`) рассылает
-        // событие 4 (`[ДИЗ 0x54E25B]`, стоит ДО события 1 `UsualLevelEnter` `0x54E274`),
-        // и его тело уведомления `sub_5752B0` стирает все контейнеры обид (`sub_575CD0`,
-        // ≙ [`RuntimeEnemies::clear`]): «следующее построение уровня прощает» — обида,
-        // нажитая убийством, живёт до выхода с карты. Хвост ЛОАДА СЕЙВА возвращает кусок
-        // `logic_enemy_detector` поверх этой стёрки ([`Self::apply_saved_enemy_detector`],
-        // зовёт его `GameScene::load_saved_debug_with_progress`) — у оригинала `sub_5744A0`
-        // (Load) идёт ПОСЛЕ построения и побеждает его.
+        // Обиды забываются на построении уровня: слот 11 (`sub_54DD60`) рассылает событие 4 (`[ДИЗ 0x54E25B]`, ДО события 1 `UsualLevelEnter` `0x54E274`), его уведомление `sub_5752B0` стирает контейнеры обид (`sub_575CD0`,
+        // ≙ [`RuntimeEnemies::clear`]). Хвост ЛОАДА СЕЙВА возвращает кусок `logic_enemy_detector` поверх стёрки ([`Self::apply_saved_enemy_detector`], зовёт `GameScene::load_saved_debug_with_progress`):
+        // у оригинала `sub_5744A0` (Load) идёт ПОСЛЕ построения и побеждает его.
         self.enemy_detector.clear();
     }
 
-    // -- faction relations that outlive the level ----------------------------
-
-    /// Record a relation the script set, so the next level load can replay it.
-    ///
-    /// ≙ nothing of the original by itself — there the faction manager keeps its own state and is
-    /// global (`recon-script-06` §Q5). This is the port's way of getting the same lifetime out of a
-    /// table it re-parses per level; contract §4. The act that calls it is task C1's.
+    /// Записать отношение, поставленное скриптом, чтобы следующая загрузка уровня могла его проиграть. Оригинал сам по себе этого не делает (менеджер фракций глобален); это способ порта получить то же время жизни от таблицы, которую он перечитывает на уровень.
     pub fn push_alignment(&mut self, a: &str, b: &str, relation: Relation) {
         self.alignment_overrides
             .push((a.to_owned(), b.to_owned(), relation));
     }
 
-    /// Every relation the script has set, in the order it set them — replayed on top of a freshly
-    /// parsed `alignment.txt` by the level loader (task C4).
+    /// Все отношения, поставленные скриптом, в порядке постановки; загрузчик уровня проигрывает их поверх свежеразобранного `alignment.txt`.
     #[must_use]
     pub fn alignment_overrides(&self) -> &[(String, String, Relation)] {
         &self.alignment_overrides
     }
 
-    /// Рантайм-контейнеры `EnemyDetector` — на чтение (читатели враждебности сцены).
+    /// Рантайм-контейнеры `EnemyDetector` на чтение (читатели враждебности сцены).
     #[must_use]
     pub fn enemy_detector(&self) -> &crate::logic::alignment::RuntimeEnemies {
         &self.enemy_detector
     }
 
-    /// Рантайм-контейнеры `EnemyDetector` — на запись (обработчик смерти
-    /// `sub_575330`-эквивалент в сцене).
+    /// Рантайм-контейнеры `EnemyDetector` на запись (эквивалент обработчика смерти `sub_575330` в сцене).
     pub fn enemy_detector_mut(&mut self) -> &mut crate::logic::alignment::RuntimeEnemies {
         &mut self.enemy_detector
     }
 
-    // сейв -------------------------------------------
-
-    /// Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`] —
-    /// кусок `logic_spawner` (слот 1 `sub_54AE70`) + отношения менеджера фракций.
-    /// Порядок полей снимка повторяет порядок записи куска.
+    /// Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`]: кусок `logic_spawner` (слот 1 `sub_54AE70`) плюс отношения менеджера фракций; порядок полей повторяет порядок записи куска.
     #[must_use]
     pub fn saved(&self) -> crate::logic::saves::SaveCampaign {
         crate::logic::saves::SaveCampaign {
@@ -400,9 +266,7 @@ impl Campaign {
         }
     }
 
-    /// Перезаписать кампанию из сейва — вторая половина лоада куска `logic_spawner`.
-    /// Тихая запись (как у оригинала: куски перезаписывают поля, ничего не рассылая);
-    /// события спавнера и перерасчёт масок выходов — работа вызывающего лоад.
+    /// Перезаписать кампанию из сейва: вторая половина лоада куска `logic_spawner`. Тихая запись (куски перезаписывают поля, ничего не рассылая); события спавнера и перерасчёт масок выходов — работа вызывающего лоад.
     pub fn apply_saved(&mut self, saved: &crate::logic::saves::SaveCampaign) {
         self.episode = saved.episode;
         self.phase = saved.phase;
@@ -427,16 +291,11 @@ impl Campaign {
         );
     }
 
-    /// Перезаписать ТОЛЬКО рантайм-контейнеры обид из сейва — хвост тракта лоада.
+    /// Перезаписать ТОЛЬКО рантайм-контейнеры обид из сейва: хвост тракта лоада.
     ///
-    /// У оригинала порядок такой: экран загрузки строит уровень ОБЫЧНЫМ входом — событие 4
-    /// спавнера стёрло обиды ([`Self::enter_level`]) — и только ПОТОМ куски перезаписывают
-    /// состояние: `sub_5744A0` (Load) возвращает `logic_enemy_detector` из файла, и обиды
-    /// из сейва переживают загрузку. Порт применяет куски ДО построения (§2.3 проекта
-    /// сейвов: свежая расстановка обязана пройти вето восстановленных списков убитых),
-    /// поэтому именно ЭТА половина куска возвращается на место после построения. Кампания
-    /// целиком здесь не перезаписывается: построение уже пересчитало эпизод/фазу/выходы
-    /// из `levels.txt`, и перезапись откатила бы их к моменту сохранения.
+    /// У оригинала экран загрузки строит уровень ОБЫЧНЫМ входом (событие 4 спавнера стирает обиды, [`Self::enter_level`]) и только ПОТОМ куски перезаписывают состояние: `sub_5744A0` (Load) возвращает `logic_enemy_detector` из файла,
+    /// и обиды из сейва переживают загрузку. Порт применяет куски ДО построения (свежая расстановка обязана пройти вето восстановленных списков убитых), поэтому ЭТА половина куска возвращается после построения.
+    /// Кампания целиком не перезаписывается: построение уже пересчитало эпизод/фазу/выходы из `levels.txt`, и перезапись откатила бы их к моменту сохранения.
     pub fn apply_saved_enemy_detector(&mut self, saved: &crate::logic::saves::SaveEnemyDetector) {
         self.enemy_detector = crate::logic::alignment::RuntimeEnemies::from_pairs(
             &saved.name_to_subteams,
@@ -445,20 +304,12 @@ impl Campaign {
     }
 }
 
-// the singleton
-
 thread_local! {
-    /// ≙ `dword_70FD74` plus the three globals beside it. Per THREAD rather than per process for
-    /// the same two reasons [`crate::logic::pol::runtime`] gives: the game runs its logic on one
-    /// thread, so at run time the two are the same thing, and `cargo test` then gives every test its
-    /// own clean campaign with no ordering between tests.
+    /// ≙ `dword_70FD74` плюс три глобала рядом. Per THREAD, а не per process (как в [`crate::logic::pol::runtime`]): игра ведёт логику в одном потоке, так что в рантайме это одно и то же, а `cargo test` даёт каждому тесту чистую кампанию без порядка между тестами.
     static CAMPAIGN: RefCell<Option<Campaign>> = const { RefCell::new(None) };
 }
 
-/// Start a campaign if there is none. ≙ `sub_549A90`, which creates the spawner on first demand.
-///
-/// A one-shot: a campaign that already exists is left alone, because creating a second one would
-/// throw away the forbidden levels and the phase.
+/// Начать кампанию, если её нет: ≙ `sub_549A90`, создающая спавнер по первому требованию. Разовое: существующая не трогается (вторая стёрла бы запрещённые уровни и фазу).
 pub fn init() {
     CAMPAIGN.with(|cell| {
         let mut slot = cell.borrow_mut();
@@ -468,10 +319,7 @@ pub fn init() {
     });
 }
 
-/// Do something with the campaign, starting one first if nobody has.
-///
-/// # Panics
-/// If called re-entrantly (a closure that calls `with` again). Nothing does.
+/// Сделать что-то с кампанией, начав её, если никто не начал. # Panics: при повторном входе (замыкание, снова зовущее `with`); такого нет.
 pub fn with<R>(body: impl FnOnce(&mut Campaign) -> R) -> R {
     CAMPAIGN.with(|cell| {
         let mut slot = cell.borrow_mut();
@@ -479,13 +327,12 @@ pub fn with<R>(body: impl FnOnce(&mut Campaign) -> R) -> R {
     })
 }
 
-/// Read the campaign without being able to change it. `None` before anything created one — this
-/// one never creates it, so a reader cannot become the thing that decides when the campaign starts.
+/// Прочитать кампанию без права менять. `None`, пока никто не создал: сам не создаёт, чтобы читатель не решал, когда кампания стартует.
 pub fn peek<R>(body: impl FnOnce(&Campaign) -> R) -> Option<R> {
     CAMPAIGN.with(|cell| cell.borrow().as_ref().map(body))
 }
 
-/// Throw the campaign away — a new game, and what a test starts from.
+/// Выбросить кампанию: новая игра и старт любого теста.
 pub fn reset() {
     CAMPAIGN.with(|cell| {
         *cell.borrow_mut() = None;
@@ -521,7 +368,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         ])
     }
 
-    /// The answer the whole module exists for: nothing is forbidden on a new game.
+    /// В новой игре ничего не запрещено: ответ, ради которого модуль.
     #[test]
     fn a_new_campaign_forbids_nothing() {
         let campaign = Campaign::new();
@@ -536,10 +383,10 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         campaign.enter_level("h_house", &two_episodes());
         assert_eq!(campaign.query_exit(1), Some("china_town".to_owned()));
         assert_eq!(campaign.query_exit(1 << 1), Some("freezone".to_owned()));
-        // Slot 3 says `none`, and slots 4..8 are empty for the same reason.
+        // Слот 3 говорит `none`, слоты 4..8 пусты по той же причине.
         assert_eq!(campaign.query_exit(1 << 2), None);
         assert_eq!(campaign.query_exit(1 << 7), None);
-        // A mask with no bit at all names no exit; so does one outside the eight slots.
+        // Маска без битов не называет выхода; как и маска вне восьми слотов.
         assert_eq!(campaign.query_exit(0), None);
         assert_eq!(campaign.query_exit(1 << 8), None);
     }
@@ -561,8 +408,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert!(campaign.blocked().is_empty());
     }
 
-    /// The erase pass runs on BOTH branches of `sub_549CF0`, so a level forbidden twice is in the
-    /// list once and one `enable_level` clears it.
+    /// Проход стирания идёт на ОБЕИХ ветках `sub_549CF0`: уровень, запрещённый дважды, в списке один раз, и один `enable_level` его снимает.
     #[test]
     fn forbidding_the_same_level_twice_files_it_once() {
         let mut campaign = Campaign::new();
@@ -573,7 +419,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert!(campaign.blocked().is_empty());
     }
 
-    /// The forbidden list is global: it does not care which level the campaign is on.
+    /// Список запрещённых глобален: ему всё равно, на каком уровне кампания.
     #[test]
     fn the_forbidden_list_survives_a_level_change() {
         let levels = two_episodes();
@@ -608,8 +454,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert_eq!(campaign.phase(), 0);
     }
 
-    /// A level `levels.txt` does not name resets the phase and leaves no exits — the `else` branch
-    /// of `sub_54DD60`, where `sub_54B930` answered 0.
+    /// Уровень, которого нет в `levels.txt`, сбрасывает фазу и не оставляет выходов: `else`-ветка `sub_54DD60`, где `sub_54B930` ответил 0.
     #[test]
     fn a_level_outside_the_table_resets_the_phase_and_has_no_exits() {
         let levels = two_episodes();
@@ -621,7 +466,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert_eq!(campaign.query_exit(1), None);
     }
 
-    /// Slot 8 remembers where we came FROM; slot 7 is told outright.
+    /// Слот 8 запоминает, откуда пришли; слоту 7 это сказано прямо.
     #[test]
     fn a_level_change_remembers_where_the_party_came_from() {
         let levels = two_episodes();
@@ -645,8 +490,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         assert_eq!(peek(Campaign::phase), None);
     }
 
-    /// Рантайм-контейнеры `EnemyDetector` едут через сейв-снимок кампании (кусок
-    /// `logic_enemy_detector`) — «отношения от убийств переживают уровень».
+    /// Рантайм-контейнеры `EnemyDetector` едут через сейв-снимок кампании (кусок `logic_enemy_detector`): «отношения от убийств переживают уровень».
     #[test]
     fn the_enemy_detector_containers_ride_the_campaign_snapshot() {
         use crate::logic::alignment::KillSide;
@@ -664,14 +508,12 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
                 .is_enemy_name_to_subteam("player", "syndicate"),
             "контейнер пережил снятие/перезапись"
         );
-        // Новая кампания — пустые контейнеры (новая игра).
+        // Новая кампания: пустые контейнеры.
         assert!(Campaign::new().enemy_detector().is_empty());
     }
 
-    /// Обиды забываются на спавнер-событиях: построение уровня (слот 11 `sub_54DD60`
-    /// → событие 4) и `SetPhase` (слот 3 `sub_54BFD0` → событие 2) доходят до тела
-    /// уведомления `sub_5752B0` и стирают контейнеры (`sub_575CD0`). Смысл: «убил члена
-    /// фракции → фракция враг ДО КОНЦА ЗАХОДА НА КАРТУ/ФАЗУ».
+    /// Обиды забываются на спавнер-событиях: построение уровня (слот 11 `sub_54DD60` → событие 4) и `SetPhase` (слот 3 `sub_54BFD0` → событие 2) доходят до уведомления `sub_5752B0` и стирают контейнеры (`sub_575CD0`):
+    /// «убил члена фракции → фракция враг ДО КОНЦА ЗАХОДА НА КАРТУ/ФАЗУ».
     #[test]
     fn a_level_build_and_a_phase_change_forget_the_kill_grudges() {
         use crate::logic::alignment::KillSide;
@@ -708,10 +550,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         );
     }
 
-    /// Акт `alignment(...)` — статический писатель `sub_577D30` — рантайм-обиды НЕ
-    /// стирает: чистильщик `sub_575CD0` живёт только на спавнер-событиях. «samlee___3
-    /// мирит с наёмниками» работает лишь в пределах захода — на построении следующего
-    /// уровня стёрка всё равно придёт.
+    /// Акт `alignment(...)` (статический писатель `sub_577D30`) рантайм-обиды НЕ стирает: чистильщик `sub_575CD0` живёт только на спавнер-событиях. «samlee___3 мирит с наёмниками» работает лишь в пределах захода; на построении следующего уровня стёрка придёт.
     #[test]
     fn an_alignment_act_does_not_forgive_the_runtime_grudges() {
         use crate::logic::alignment::{KillSide, Relation};
@@ -735,9 +574,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
             .is_enemy_pair("player", "mercenaries"));
     }
 
-    /// Сейв: хвост лоада возвращает кусок `logic_enemy_detector` ПОВЕРХ стёрки
-    /// построения — порядок оригинала («сначала строят — событие 4 стирает, потом
-    /// `sub_5744A0` перезаписывает»). Обиды из сейва переживают загрузку.
+    /// Сейв: хвост лоада возвращает кусок `logic_enemy_detector` ПОВЕРХ стёрки построения, порядок оригинала («сначала строят: событие 4 стирает, потом `sub_5744A0` перезаписывает»); обиды из сейва переживают загрузку.
     #[test]
     fn a_save_chunk_returns_the_grudges_after_the_build_erase() {
         use crate::logic::alignment::KillSide;
@@ -771,8 +608,7 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
         );
     }
 
-    /// Фаза, которую `enter_level` ставит для уровня таблицы (стенд: 0 — строка есть,
-    /// эпизод не менялся).
+    /// Фаза, которую `enter_level` ставит для уровня таблицы (стенд: 0, строка есть, эпизод не менялся).
     fn campaign_phase_after_enter(levels: &LevelTable, name: &str) -> i32 {
         let mut campaign = Campaign::new();
         campaign.enter_level(name, levels);
