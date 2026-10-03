@@ -251,7 +251,7 @@ impl GameScene {
         let torn_apart = died
             && bullet
                 .damage
-                .is_some_and(|block| damage::tears_the_body_apart(block.total, &inv));
+                .is_some_and(|block| damage::tears_the_body_apart(block.total, inv));
         let damage_note = bullet.damage.map_or(String::new(), |block| {
             // `тип(до->после)`: база — колонки таблиц, «после» — то, что прошло броню и фаллофф; на равенстве броня цели против этого слота не сыграла.
             let slots: Vec<String> = block

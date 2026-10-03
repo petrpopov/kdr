@@ -465,12 +465,8 @@ impl GameScene {
     /// Шаги 2-7 одного тела (под займом placement); `None` — входной сторож: шагов нет.
     fn body_turn_start_steps(&mut self, index: usize, in_combat: bool) -> Option<BodyTurnNotes> {
         // ВХОДНОЙ СТОРОЖ `[ДИЗ 0x530733..0x530741]`: пула нет или HP уже 0 — тихий возврат из обработчика тела (je 0x530991, обычный эпилог) БЕЗ смерти: убитое до своего хода тело шагов не получает, но и не «умирает повторно».
-        let Some(placement) = self.try_body_mut(index) else {
-            return None;
-        };
-        let Some(mut health) = placement.health else {
-            return None;
-        };
+        let placement = self.try_body_mut(index)?;
+        let mut health = placement.health?;
         if health.is_dead() {
             return None;
         }
