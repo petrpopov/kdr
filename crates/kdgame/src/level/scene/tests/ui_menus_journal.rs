@@ -447,14 +447,17 @@ fn the_exit_question_answers_no_after_a_pixel_of_tremor() {
 
     let command = click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.question.is_some());
+    assert!(scene.questions.menu.is_some());
 
     scene.on_event(at(NO_BUTTON.0, NO_BUTTON.1), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     scene.on_event(at(NO_BUTTON.0 + 1, NO_BUTTON.1), &mut ctx);
     let command = scene.on_event(mouse_event(false), &mut ctx);
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.question.is_none(), "«нет» dismisses the question");
+    assert!(
+        scene.questions.menu.is_none(),
+        "«нет» dismisses the question"
+    );
     assert!(scene.options.is_some(), "...and leaves the menu open");
     assert_eq!(scene.level_name, "h_house");
 }
@@ -472,27 +475,33 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
     // 1. `exit` поднимает вопрос и оставляет всё остальное на месте.
     let command = click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.question.is_some(), "`exit` asks mm_exitfromgame");
+    assert!(
+        scene.questions.menu.is_some(),
+        "`exit` asks mm_exitfromgame"
+    );
     assert!(scene.options.is_some(), "the menu is still underneath");
     assert_eq!(scene.level_name, "h_house");
 
     // 2. `no` снимает вопрос и возвращает мышь меню.
     let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.question.is_none(), "`no` dismisses the question");
+    assert!(
+        scene.questions.menu.is_none(),
+        "`no` dismisses the question"
+    );
     assert!(scene.options.is_some(), "...and leaves the menu open");
     assert_eq!(scene.level_name, "h_house", "the level was not left");
 
     // 3. `yes` — единственное, что уходит с уровня вовсе.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
-    assert!(scene.question.is_some());
+    assert!(scene.questions.menu.is_some());
     let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
     assert!(
         matches!(command, SceneCmd::Switch(SceneNode::Canvas(_))),
         "`yes` ≙ OptionsScreen+160 := 1 -> GameScreen slot 12 -> tear the level down"
     );
     assert!(scene.options.is_none());
-    assert!(scene.question.is_none());
+    assert!(scene.questions.menu.is_none());
 }
 
 /// Второе место подъёма того же вопроса — подтверждение выхода из игры — слушает `Y`/`N` так же, как переход на уровень. [ДИЗ] `sub_477370`, слот 37 vtable `0x687C24`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) — `+0x60 = 0`, и лишь затем форма просит закрыться (`0x4773A7 cmp [esi+0x60], -1`).
@@ -507,7 +516,10 @@ fn the_menu_question_answers_to_y_and_n() {
 
     // 1. `N`: вопрос снят, меню осталось, уровень цел.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
-    assert!(scene.question.is_some(), "`exit` asks mm_exitfromgame");
+    assert!(
+        scene.questions.menu.is_some(),
+        "`exit` asks mm_exitfromgame"
+    );
     // Тот же сторож, что у вопроса о переходе: два `cmp byte ptr` — две клавиши. `Esc` здесь особенно важен: без вопроса он ЗАКРЫВАЕТ меню, а под вопросом не должен делать ничего.
     for code in [
         KeyCode::Enter,
@@ -520,25 +532,25 @@ fn the_menu_question_answers_to_y_and_n() {
             matches!(command, SceneCmd::Continue),
             "{code:?} must be swallowed"
         );
-        assert!(scene.question.is_some(), "{code:?} must not answer");
+        assert!(scene.questions.menu.is_some(), "{code:?} must not answer");
         assert!(scene.options.is_some(), "{code:?} must not close the menu");
     }
     let command = scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.question.is_none(), "`N` ≙ `+0x60 := 0`");
+    assert!(scene.questions.menu.is_none(), "`N` ≙ `+0x60 := 0`");
     assert!(scene.options.is_some(), "...и меню осталось открытым");
     assert_eq!(scene.level_name, "h_house");
 
     // 2. `Y` — то же, что клик по `yes`: `OptionsScreen+160 := 1`, уровень снесён.
     click_interface(&mut scene, &mut ctx, EXIT_BUTTON.0, EXIT_BUTTON.1);
-    assert!(scene.question.is_some());
+    assert!(scene.questions.menu.is_some());
     let command = scene.on_event(key_event(KeyCode::KeyY, true), &mut ctx);
     assert!(
         matches!(command, SceneCmd::Switch(SceneNode::Canvas(_))),
         "`Y` ≙ `+0x60 := 1` -> GameScreen slot 12 -> tear the level down"
     );
     assert!(scene.options.is_none());
-    assert!(scene.question.is_none());
+    assert!(scene.questions.menu.is_none());
 }
 
 /// ≙ `sub_466610(gameScreen, 8, 1)` при открытии и `(…, 8, 0)` при закрытии. Индекс 8 — [`crate::level::hud::MENU_BUTTON`], и [`crate::level::hud::BUTTONS`]`[8]` действительно пара `menu`/`menu_hot`.

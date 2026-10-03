@@ -54,9 +54,8 @@ impl GameScene {
     pub(in crate::level::scene) fn close_ingame_menu(&mut self) {
         // Паркуется, а не сбрасывается (см. [`Self::open_ingame_menu`]): `self.options` остаётся флагом «диалог ПОДНЯТ», который читают все; здесь объект только отодвигается.
         self.parked_options = self.options.take();
-        self.question = None;
-        // Вопрос ушёл вместе с меню — «чей это был вопрос» тоже.
-        self.resave_question = None;
+        // Вопрос ушёл вместе с меню — «чей это был вопрос» (`resave`) тоже.
+        self.questions.menu = None;
         if let Some(hud) = self.hud.as_mut() {
             hud.set_toggle(crate::level::hud::MENU_BUTTON, false);
         }
@@ -110,15 +109,18 @@ impl GameScene {
         resave_slot: Option<crate::logic::saves::SaveSlot>,
     ) {
         let (width, height) = self.ui_canvas_i32();
-        self.question = crate::shell::question_box::QuestionBox::open(
+        self.questions.menu = crate::shell::question_box::QuestionBox::open(
             &self.assets,
             &self.strings,
             key,
             (width, height),
-        );
-        self.resave_question = resave_slot;
-        if let Some(question) = self.question.as_ref() {
-            let assets = question.assets();
+        )
+        .map(|question| MenuQuestion {
+            question,
+            resave: resave_slot,
+        });
+        if let Some(menu) = self.questions.menu.as_ref() {
+            let assets = menu.question.assets();
             let (pictures, fonts) = (assets.pictures, assets.fonts);
             for picture in &pictures {
                 self.ensure_picture(picture);
@@ -232,7 +234,7 @@ impl GameScene {
         let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
 
         // Подтверждение модально НАД диалогом настроек: пока оно поднято, мышь больше никто не видит. [ВЫВ] `sub_47A9C0` получает это запуском собственного модального цикла: разведка его не читала, граф вызовов — единственное свидетельство; насколько оно тонкое — в доке модуля [`crate::shell::question_box`].
-        if self.question.is_some() {
+        if self.questions.menu.is_some() {
             // Один ответ, два входа: ветка мыши ниже и ветка `Y`/`N` после неё кончаются в ОДНОМ `match answer`, как `sub_476CC0` (слот 41) и `sub_477370` (слот 37) оба пишут `QuestionBox+0x60`.
             let answer = match event {
                 UiEvent::MouseButton {
@@ -240,7 +242,10 @@ impl GameScene {
                     state,
                 } => {
                     // СЪЕДЕНО, даже когда положение курсора ещё неизвестно: `cursor_screen` заполняет только `UiEvent::CursorPosition`, до первого движения мыши он `None`, и `None`, отвеченный через `?`, пропустил бы клик в тактический мир СКВОЗЬ модальный вопрос. Окно узкое, но гард обещает проглотить всё.
-                    let (Some((x, y)), Some(question)) = (point, self.question.as_mut()) else {
+                    let (Some((x, y)), Some(question)) = (
+                        point,
+                        self.questions.menu.as_mut().map(|menu| &mut menu.question),
+                    ) else {
                         return Some(SceneCmd::Continue);
                     };
                     if *state == UiElementState::Pressed {
@@ -251,7 +256,9 @@ impl GameScene {
                 }
                 // `Y`/`N` ≙ слот 37 (`sub_477370`), см. [`QuestionBox::on_event`]: значат что-то только эти две клавиши, `Esc` включая; остальные по-прежнему ПРОГЛАТЫВАЮТСЯ (`Answer::Pending` → `Continue`), как раньше блок делал со всей клавиатурой.
                 UiEvent::Key { .. } => {
-                    let Some(question) = self.question.as_mut() else {
+                    let Some(question) =
+                        self.questions.menu.as_mut().map(|menu| &mut menu.question)
+                    else {
                         return Some(SceneCmd::Continue);
                     };
                     match question.on_event(event) {
@@ -270,8 +277,13 @@ impl GameScene {
             return Some(match answer {
                 // «Да» ≙ `OptionsScreen+160 := 1` → слот 12 `GameScreen` (`sub_4654D0`): просит РОДИТЕЛЯ снести весь `GameScreen`. «Да» вопроса `mm_resaving` — ДРУГОЕ «да»: не снос уровня, а запись сейва в занятый слот (у оригинала у каждого окна свой слот-обработчик «да»).
                 Answer::Yes => {
-                    if let Some(slot) = self.resave_question.take() {
-                        self.question = None;
+                    if let Some(slot) = self
+                        .questions
+                        .menu
+                        .as_mut()
+                        .and_then(|menu| menu.resave.take())
+                    {
+                        self.questions.menu = None;
                         self.perform_ui_save(slot);
                         SceneCmd::Redraw
                     } else {
@@ -280,8 +292,7 @@ impl GameScene {
                 }
                 // «Нет» — назад в меню, уровень не тронут.
                 Answer::No => {
-                    self.question = None;
-                    self.resave_question = None;
+                    self.questions.menu = None;
                     SceneCmd::Redraw
                 }
                 Answer::Pending => SceneCmd::Redraw,

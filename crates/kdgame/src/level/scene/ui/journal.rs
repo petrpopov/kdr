@@ -637,7 +637,7 @@ impl GameScene {
         key: &str,
         kind: JournalEraseKind,
     ) {
-        if self.journal.question.is_some() || self.question.is_some() {
+        if self.journal.question.is_some() || self.questions.menu.is_some() {
             return;
         }
         let (width, height) = self.ui_canvas_i32();

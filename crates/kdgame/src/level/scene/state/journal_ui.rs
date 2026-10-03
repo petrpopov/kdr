@@ -17,7 +17,7 @@ pub(in crate::level::scene) struct JournalUi {
     /// Буфер ввода: оригинал читает его из виджета `edit` слотом `sub_471210(0|1)`; у порта ввод приходит клавишами (`UiEvent::Key`).
     pub(in crate::level::scene) editor_text: String,
     /// Вопрос об удалении, ждущий ответа: команды 1/3 `sub_58ED90` показывают `jf_can_erase_theme`/`jf_can_erase_entry` (`sub_550A90` → модальный `QuestionBox`), удаляют ТОЛЬКО на «да».
-    /// У вопроса журнала свой насос [`GameScene::pump_journal_question`]: общий [`Self::question`] живёт под оверлеем меню, а дневник спрашивает при закрытом меню.
+    /// У вопроса журнала свой насос [`GameScene::pump_journal_question`]: общий [`Questions::menu`] живёт под оверлеем меню, а дневник спрашивает при закрытом меню.
     pub(in crate::level::scene) question:
         Option<(crate::shell::question_box::QuestionBox, JournalEraseKind)>,
     /// ≙ `dword_710F20`: снимок формы счётчика изменений дневника ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`).

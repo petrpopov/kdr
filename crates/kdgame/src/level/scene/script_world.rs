@@ -833,7 +833,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// `[ДАН]` подпись — ключ `gqs_add_hero` из `Scripts/Logic/str_res.txt`; `%s` подставляется `replacen` (шаблон из данных `format!` не принимает).
     /// `false` — спросить не на чем (нет файла экрана): акт вступает без вопроса; у оригинала то же при `+108 == 0` (ветка `||` коротит до вступления).
     fn recruit_ask(&mut self, sys_id: &str) -> bool {
-        if self.recruit_question.is_some() {
+        if self.questions.recruit.is_some() {
             return true;
         }
         let (width, height) = self.ui_canvas_i32();
@@ -869,7 +869,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         for face in &fonts {
             self.ensure_font(face);
         }
-        self.recruit_question = Some(RecruitQuestion {
+        self.questions.recruit = Some(RecruitQuestion {
             question,
             sys_id: sys_id.to_owned(),
             answer: None,
@@ -879,8 +879,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// Ответ, если дан; забрав его, окно убирается (следующий `add_hero` спросит заново).
     fn recruit_answer(&mut self) -> Option<bool> {
-        let answer = self.recruit_question.as_ref()?.answer?;
-        self.recruit_question = None;
+        let answer = self.questions.recruit.as_ref()?.answer?;
+        self.questions.recruit = None;
         Some(answer)
     }
 
@@ -938,7 +938,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ≙ `sub_550A90(sub_5230E0("qqs_want_give_item"))` внутри `sub_629330`: «Вы желаете отдать предметы?», `[ДАН] str_res.txt:195`. Форма [`Self::recruit_ask`] без `%s`: ключ один, что бы игрок ни нёс.
     fn bring_ask(&mut self, item: &str, who: &str) -> bool {
-        if self.bring_question.is_some() {
+        if self.questions.bring.is_some() {
             return true;
         }
         let (width, height) = self.ui_canvas_i32();
@@ -963,7 +963,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             self.level_name,
             self.strings.get(BRING_QUESTION_KEY)
         );
-        self.bring_question = Some(BringQuestion {
+        self.questions.bring = Some(BringQuestion {
             question,
             item: item.to_owned(),
             who: who.to_owned(),
@@ -974,8 +974,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// Ответ, если дан; забрав его, окно убирается (следующая выдача спросит заново).
     fn bring_answer(&mut self) -> Option<bool> {
-        let answer = self.bring_question.as_ref()?.answer?;
-        self.bring_question = None;
+        let answer = self.questions.bring.as_ref()?.answer?;
+        self.questions.bring = None;
         Some(answer)
     }
 

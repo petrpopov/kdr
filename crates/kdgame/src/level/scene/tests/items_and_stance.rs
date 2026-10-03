@@ -86,7 +86,7 @@ fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
     scene.input.frame_size = (800, 600);
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert_eq!(
-        scene.exit_question.as_ref().map(|pending| pending.slot),
+        scene.questions.exit.as_ref().map(|pending| pending.slot),
         Some(1),
         "the party stands on h_house's crossing point 1"
     );

@@ -1002,13 +1002,14 @@ impl GameScene {
             // Игра идёт; флаг конца поднимает только акт (`wingame`/`loosegame`).
             game_ended: None,
             pending_shell_menu: None,
-            question: None,
-            resave_question: None,
+            questions: Questions {
+                menu: None,
+                exit: None,
+                recruit: None,
+                dismiss: None,
+                bring: None,
+            },
             saves_dir,
-            exit_question: None,
-            recruit_question: None,
-            dismiss_question: None,
-            bring_question: None,
             in_game_screens,
             screen_page: 0,
             journal: JournalUi {

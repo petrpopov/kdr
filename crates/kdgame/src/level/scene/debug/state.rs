@@ -89,18 +89,18 @@ impl GameScene {
         &self.level_name
     }
 
-    /// Шов headless-прогона: поднят ли модальный вопрос «выйти на уровень?» ([`Self::exit_question`]) — «expect exit_question». Само окно с кнопками шву не нужно: сценарий отвечает клавишами `Y`/`N` ([`Self::pump_exit_question`], слот 37 оригинала), как живой игрок.
+    /// Шов headless-прогона: поднят ли модальный вопрос «выйти на уровень?» ([`Questions::exit`]) — «expect exit_question». Само окно с кнопками шву не нужно: сценарий отвечает клавишами `Y`/`N` ([`Self::pump_exit_question`], слот 37 оригинала), как живой игрок.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_exit_question_pending(&self) -> bool {
-        self.exit_question.is_some()
+        self.questions.exit.is_some()
     }
 
-    /// Шов headless-прогона: поднят ли вопрос выдачи «Вы желаете отдать предметы?» ([`Self::bring_question`]) — «expect bring_question». Отвечает сценарий клавишами `Y`/`N` ([`Self::pump_bring_question`]), как живой игрок.
+    /// Шов headless-прогона: поднят ли вопрос выдачи «Вы желаете отдать предметы?» ([`Questions::bring`]) — «expect bring_question». Отвечает сценарий клавишами `Y`/`N` ([`Self::pump_bring_question`]), как живой игрок.
     #[doc(hidden)]
     #[must_use]
     pub fn debug_bring_question_pending(&self) -> bool {
-        self.bring_question.is_some()
+        self.questions.bring.is_some()
     }
 
     /// Шов headless-прогона: флаг «игра кончена» — «expect game_ended [win|lose]». `None` — игра идёт; `Some(true)` — победа (`wingame`), `Some(false)` — поражение (`loosegame`). Это [`Self::game_ended`], байт `+18` синглтона `dword_7112EC` оригинала.
@@ -145,7 +145,10 @@ impl GameScene {
     #[doc(hidden)]
     #[must_use]
     pub fn debug_save_question_pending(&self) -> bool {
-        self.resave_question.is_some() && self.question.is_some()
+        self.questions
+            .menu
+            .as_ref()
+            .is_some_and(|menu| menu.resave.is_some())
     }
 
     /// Шов headless-прогона: строка `str_res` уровня — для сообщений, которые тест ищет в ленте по НАСТОЯЩЕЙ локализованной строке, а не по жёсткому литералу.

@@ -50,11 +50,11 @@ impl GameScene {
         let gated = self.screens.current_name().is_some()
             || self.options.is_some()
             || self.movie.is_some()
-            || self.question.is_some()
-            || self.exit_question.is_some()
-            || self.recruit_question.is_some()
-            || self.bring_question.is_some()
-            || self.dismiss_question.is_some();
+            || self.questions.menu.is_some()
+            || self.questions.exit.is_some()
+            || self.questions.recruit.is_some()
+            || self.questions.bring.is_some()
+            || self.questions.dismiss.is_some();
         let cursor = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
         let over_arrow = if gated {
             None

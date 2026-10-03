@@ -236,7 +236,7 @@ impl GameScene {
             "kdr level {}: end turn: the party shares crossing point {slot} -> {destination:?}; asking",
             self.level_name
         );
-        self.exit_question = Some(ExitQuestion { question, slot });
+        self.questions.exit = Some(ExitQuestion { question, slot });
     }
 
     /// Один ввод, пока висит «выйти на уровень?» — форма модального блока вопроса [`Self::pump_ingame_menu`], модально по той же причине: `sub_550A90` оригинала крутит свой цикл, под ним мир не видит мыши.
@@ -257,7 +257,7 @@ impl GameScene {
                 state,
             } => {
                 // Поглощается даже до первого `CursorPosition`, как у вопроса меню: клик не должен провалиться сквозь модальный вопрос в тактический мир.
-                let (Some((x, y)), Some(pending)) = (point, self.exit_question.as_mut()) else {
+                let (Some((x, y)), Some(pending)) = (point, self.questions.exit.as_mut()) else {
                     return Some(SceneCmd::Continue);
                 };
                 if *state == UiElementState::Pressed {
@@ -268,7 +268,7 @@ impl GameScene {
             }
             // `Y`/`N` — [`crate::shell::question_box::QuestionBox::on_event`]. Любая ДРУГАЯ клавиша тоже поглощается без ответа, `Esc` включая.
             UiEvent::Key { .. } => {
-                let Some(pending) = self.exit_question.as_mut() else {
+                let Some(pending) = self.questions.exit.as_mut() else {
                     return Some(SceneCmd::Continue);
                 };
                 match pending.question.on_event(event) {
@@ -287,14 +287,14 @@ impl GameScene {
         };
         match answer {
             Answer::Yes => {
-                self.exit_question = None;
+                self.questions.exit = None;
                 self.input.captured = false;
                 self.input.pressed.clear();
                 Some(self.go_through_exit(slot, present))
             }
             // `sub_569F30` оставил `this[6] = 4`: ход проходит, отряд остаётся.
             Answer::No => {
-                self.exit_question = None;
+                self.questions.exit = None;
                 self.turn_ring.end_turn_current();
                 Some(SceneCmd::Redraw)
             }
@@ -317,7 +317,7 @@ impl GameScene {
                 button: UiMouseButton::Left,
                 state,
             } => {
-                let (Some((x, y)), Some(pending)) = (point, self.recruit_question.as_mut()) else {
+                let (Some((x, y)), Some(pending)) = (point, self.questions.recruit.as_mut()) else {
                     return Some(SceneCmd::Continue);
                 };
                 if *state == UiElementState::Pressed {
@@ -327,7 +327,7 @@ impl GameScene {
                 pending.question.on_mouse_up(x, y)
             }
             UiEvent::Key { .. } => {
-                let Some(pending) = self.recruit_question.as_mut() else {
+                let Some(pending) = self.questions.recruit.as_mut() else {
                     return Some(SceneCmd::Continue);
                 };
                 match pending.question.on_event(event) {
@@ -347,7 +347,7 @@ impl GameScene {
             Answer::No => false,
             Answer::Pending => return Some(SceneCmd::Redraw),
         };
-        if let Some(pending) = self.recruit_question.as_mut() {
+        if let Some(pending) = self.questions.recruit.as_mut() {
             pending.answer = Some(said);
             eprintln!(
                 "kdr level {}: «Взять {} в команду?» -- {}",
@@ -402,7 +402,7 @@ impl GameScene {
         for face in &fonts {
             self.ensure_font(face);
         }
-        self.dismiss_question = Some(DismissQuestion { question, sys_id });
+        self.questions.dismiss = Some(DismissQuestion { question, sys_id });
     }
 
     /// Один ввод, пока висит «уволить %s?» — форма [`Self::pump_recruit_question`] буквально; отличие одно: ответ исполняется ЗДЕСЬ, акта-получателя нет — у `sub_589E10` всё синхронно под модальным окном.
@@ -422,7 +422,7 @@ impl GameScene {
                 button: UiMouseButton::Left,
                 state,
             } => {
-                let (Some((x, y)), Some(pending)) = (point, self.dismiss_question.as_mut()) else {
+                let (Some((x, y)), Some(pending)) = (point, self.questions.dismiss.as_mut()) else {
                     return Some(SceneCmd::Continue);
                 };
                 if *state == UiElementState::Pressed {
@@ -432,7 +432,7 @@ impl GameScene {
                 pending.question.on_mouse_up(x, y)
             }
             UiEvent::Key { .. } => {
-                let Some(pending) = self.dismiss_question.as_mut() else {
+                let Some(pending) = self.questions.dismiss.as_mut() else {
                     return Some(SceneCmd::Continue);
                 };
                 match pending.question.on_event(event) {
@@ -450,7 +450,8 @@ impl GameScene {
         match answer {
             Answer::Yes => {
                 let pending = self
-                    .dismiss_question
+                    .questions
+                    .dismiss
                     .take()
                     .expect("окно висит — проверено выше");
                 let sys_id = pending.sys_id.clone();
@@ -461,7 +462,7 @@ impl GameScene {
                 Some(SceneCmd::Redraw)
             }
             Answer::No => {
-                self.dismiss_question = None;
+                self.questions.dismiss = None;
                 Some(SceneCmd::Redraw)
             }
             Answer::Pending => Some(SceneCmd::Redraw),
@@ -482,7 +483,7 @@ impl GameScene {
                 button: UiMouseButton::Left,
                 state,
             } => {
-                let (Some((x, y)), Some(pending)) = (point, self.bring_question.as_mut()) else {
+                let (Some((x, y)), Some(pending)) = (point, self.questions.bring.as_mut()) else {
                     return Some(SceneCmd::Continue);
                 };
                 if *state == UiElementState::Pressed {
@@ -493,7 +494,7 @@ impl GameScene {
             }
             // `Y`/`N` — [ДИЗ 0x477387..0x4773A7], как у всех вопросов порта.
             UiEvent::Key { .. } => {
-                let Some(pending) = self.bring_question.as_mut() else {
+                let Some(pending) = self.questions.bring.as_mut() else {
                     return Some(SceneCmd::Continue);
                 };
                 match pending.question.on_event(event) {
@@ -513,7 +514,7 @@ impl GameScene {
             Answer::No => false,
             Answer::Pending => return Some(SceneCmd::Redraw),
         };
-        if let Some(pending) = self.bring_question.as_mut() {
+        if let Some(pending) = self.questions.bring.as_mut() {
             pending.answer = Some(said);
             eprintln!(
                 "kdr level {}: «отдать {} ({})?» -- {}",
@@ -784,7 +785,7 @@ pub const RECRUIT_QUESTION_KEY: &str = "gqs_add_hero";
 /// Ключ вопроса выдачи «принеси предмет» — `[ПСК]` `sub_629330`: строка `"qqs_want_give_item"` зашита в обработчик задачи и подстановок не несёт; `[ДАН]` `str_res.txt:195` = «Вы желаете отдать предметы?».
 pub const BRING_QUESTION_KEY: &str = "qqs_want_give_item";
 
-/// Окно «Взять %s в команду?» — см. [`GameScene::recruit_question`]. Ответ снимается в кадре нажатия; вступление делает акт по ответу.
+/// Окно «Взять %s в команду?» — см. [`Questions::recruit`]. Ответ снимается в кадре нажатия; вступление делает акт по ответу.
 pub(in crate::level::scene) struct RecruitQuestion {
     pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
     /// Кого спрашивают — только для журнала: вступление делает сам акт по ответу.
@@ -811,7 +812,7 @@ pub(in crate::level::scene) struct BringQuestion {
     pub(in crate::level::scene) answer: Option<bool>,
 }
 
-/// Окно «выйти на уровень %s?» с нагрузкой ответа — [`GameScene::exit_question`]. Слот несётся ВМЕСТЕ с окном, а не выводится заново при ответе: между вопросом и ответом мышь над модальным диалогом, ничто на карте не двигается, а перечитанные гексы отряда дали бы то же число — или, если что-то сдвинулось, ДРУГОЕ назначение, чем названное фразой на экране.
+/// Окно «выйти на уровень %s?» с нагрузкой ответа — [`Questions::exit`]. Слот несётся ВМЕСТЕ с окном, а не выводится заново при ответе: между вопросом и ответом мышь над модальным диалогом, ничто на карте не двигается, а перечитанные гексы отряда дали бы то же число — или, если что-то сдвинулось, ДРУГОЕ назначение, чем названное фразой на экране.
 pub(in crate::level::scene) struct ExitQuestion {
     pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
     /// Слот точки перехода `1..=8`, который получит [`GameScene::go_through_exit`] на `yes`.

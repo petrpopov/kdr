@@ -42,21 +42,21 @@ impl GameScene {
         if let Some(view) = self.options.as_mut() {
             view.layout(width_px, height_px);
         }
-        if let Some(question) = self.question.as_mut() {
-            question.layout(width_px, height_px);
+        if let Some(menu) = self.questions.menu.as_mut() {
+            menu.question.layout(width_px, height_px);
         }
-        if let Some(pending) = self.exit_question.as_mut() {
+        if let Some(pending) = self.questions.exit.as_mut() {
             pending.question.layout(width_px, height_px);
         }
-        if let Some(pending) = self.recruit_question.as_mut() {
+        if let Some(pending) = self.questions.recruit.as_mut() {
             pending.question.layout(width_px, height_px);
         }
         // Вопрос выдачи «отдать предметы?» — ТА ЖЕ модальная форма `sub_550A90`, что у «выйти на уровень?» и вербовки (`sub_629330` показывает её внутри обхода подписчиков), раскладка та же; без этого он кормился вводом ([`Self::pump_bring_question`]), но был невидим.
-        if let Some(pending) = self.bring_question.as_mut() {
+        if let Some(pending) = self.questions.bring.as_mut() {
             pending.question.layout(width_px, height_px);
         }
         // Вопрос увольнения — та же форма `sub_550A90`, перецентрируется вместе с остальными вопросами.
-        if let Some(pending) = self.dismiss_question.as_mut() {
+        if let Some(pending) = self.questions.dismiss.as_mut() {
             pending.question.layout(width_px, height_px);
         }
         // Вопрос удаления дневника — та же форма `sub_550A90`: после ресайза перецентрируется вместе с остальными.
@@ -439,8 +439,8 @@ impl GameScene {
         if let Some(options) = self.options.as_ref() {
             options.render_ui(&mut builder, clip);
         }
-        if let Some(question) = self.question.as_ref() {
-            question.render_ui(&mut builder, clip);
+        if let Some(menu) = self.questions.menu.as_ref() {
+            menu.question.render_ui(&mut builder, clip);
         }
         // Вопрос удаления дневника — над журналом (меню закрыто).
         if let Some((question, _)) = self.journal.question.as_ref() {
@@ -467,19 +467,19 @@ impl GameScene {
             }
         }
         // «Выйти на уровень?» — тот же слой, что вопрос меню; вместе они висеть не могут (меню съедает конец хода), порядок между ними значения не имеет.
-        if let Some(pending) = self.exit_question.as_ref() {
+        if let Some(pending) = self.questions.exit.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // «Взять %s в команду?» — тот же слой. С «выйти на уровень?» вместе не висит: вопрос вербовки задаётся из акта, а акт не крутится, пока идёт конец хода.
-        if let Some(pending) = self.recruit_question.as_ref() {
+        if let Some(pending) = self.questions.recruit.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // «Вы желаете отдать предметы?» — тот же слой, рисуется ПОСЛЕДНИМ из вопросов: он может сосуществовать с открытым окном реплики или прилавком (вопрос поднимает кадровая выдача [`Self::pump_bring_deliveries`], пока `SayAct` держит очередь), и игроку нужно мочь ответить. У оригинала форма видима так же: `sub_550A90(qqs_want_give_item)` внутри `sub_629330`.
-        if let Some(pending) = self.bring_question.as_ref() {
+        if let Some(pending) = self.questions.bring.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // «Уволить %s?» — тот же слой вопросов.
-        if let Some(pending) = self.dismiss_question.as_ref() {
+        if let Some(pending) = self.questions.dismiss.as_ref() {
             pending.question.render_ui(&mut builder, clip);
         }
         // САМЫМ ПОСЛЕДНИМ квадом кадра: курсор у оригинала рисует не экран и не HUD, а `MenuMgr::ic_MouseCursor` поверх всего нарисованного (`sub_47AB80`).

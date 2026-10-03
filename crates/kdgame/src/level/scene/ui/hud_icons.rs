@@ -239,17 +239,17 @@ impl GameScene {
         if let Some(view) = self.options.as_mut() {
             view.layout(width, height);
         }
-        if let Some(question) = self.question.as_mut() {
-            question.layout(width, height);
+        if let Some(menu) = self.questions.menu.as_mut() {
+            menu.question.layout(width, height);
         }
-        if let Some(pending) = self.exit_question.as_mut() {
+        if let Some(pending) = self.questions.exit.as_mut() {
             pending.question.layout(width, height);
         }
-        if let Some(pending) = self.recruit_question.as_mut() {
+        if let Some(pending) = self.questions.recruit.as_mut() {
             pending.question.layout(width, height);
         }
         // Вопрос выдачи раскладывается вместе с остальными модальными формами: ввод ([`Self::pump_bring_question`]) попадает по кнопкам только после раскладки.
-        if let Some(pending) = self.bring_question.as_mut() {
+        if let Some(pending) = self.questions.bring.as_mut() {
             pending.question.layout(width, height);
         }
     }

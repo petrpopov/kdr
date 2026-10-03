@@ -34,11 +34,11 @@ fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn()
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
 
     assert!(
-        scene.exit_question.is_some(),
+        scene.questions.exit.is_some(),
         "`Enter` with the party on a crossing point must ASK, not hand the turn to the AI"
     );
     assert_eq!(
-        scene.exit_question.as_ref().map(|pending| pending.slot),
+        scene.questions.exit.as_ref().map(|pending| pending.slot),
         Some(1)
     );
     // Ход действительно не сдвинулся: считается, а не читается по СТОРОНЕ — кольцо h_house возвращает игроку его же ход (после ходьбы, кончившей бой, тела только у одной стороны), `current_turn_side` в обоих случаях `Player` и пропустил бы мутанта, всё равно кончающего ход.
@@ -216,10 +216,10 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     // 1. «нет»
     let before = scene.turn_counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
-    assert!(scene.exit_question.is_some());
+    assert!(scene.questions.exit.is_some());
     let command = click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.exit_question.is_none(), "«нет» closes the question");
+    assert!(scene.questions.exit.is_none(), "«нет» closes the question");
     assert_eq!(scene.level_name, "h_house", "...and stays on the level");
     for _ in 0..8 {
         scene.pump_turn_ring();
@@ -232,13 +232,13 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
     // 2. «да»: игрок снова ходит (кольцо h_house — одна сторона), так что клавиша не проглочена `player_input_locked`.
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
-    assert!(scene.exit_question.is_some(), "asked again");
+    assert!(scene.questions.exit.is_some(), "asked again");
     let command = click_interface(&mut scene, &mut ctx, YES_BUTTON.0, YES_BUTTON.1);
     assert!(
         matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
         "«да» must load the destination map -- the whole point of the live-run report"
     );
-    assert!(scene.exit_question.is_none());
+    assert!(scene.questions.exit.is_none());
 }
 
 /// Тот же вопрос с клавиатуры — [ДИЗ] `sub_477370` (слот 37 vtable `0x687C24`): `Y` ≙ `+0x60 := 1`, `N` ≙ `+0x60 := 0` («кнопки Да и Нет должны выбираться клавишами `y` и `n`»). Отдельный тест от `the_menu_question_answers_to_y_and_n` намеренно: вопрос поднимается из ДВУХ мест, и проводка одного — дефект «сделано, доказано, зовётся не отовсюду».
@@ -258,7 +258,7 @@ fn the_level_transition_question_answers_to_y_and_n() {
     // 1. «нет» с клавиатуры: карта та же, ход передан (`this[6] = 4` уже записано).
     let before = scene.turn_counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
-    assert!(scene.exit_question.is_some());
+    assert!(scene.questions.exit.is_some());
     // Сторож против «добавил удобство от себя»: в теле `sub_477370` ровно ДВА `cmp byte ptr` по массиву клавиатуры, поэтому ни `Enter` (клавиша, поднявшая вопрос), ни `Esc`, ни `Space` не отвечают — модальный вопрос их проглатывает.
     for code in [
         KeyCode::Enter,
@@ -272,14 +272,14 @@ fn the_level_transition_question_answers_to_y_and_n() {
             "{code:?} must be swallowed"
         );
         assert!(
-            scene.exit_question.is_some(),
+            scene.questions.exit.is_some(),
             "{code:?} must not answer the question"
         );
         assert_eq!(scene.level_name, "h_house");
     }
     let command = scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
     assert!(matches!(command, SceneCmd::Redraw));
-    assert!(scene.exit_question.is_none(), "`N` ≙ `+0x60 := 0`");
+    assert!(scene.questions.exit.is_none(), "`N` ≙ `+0x60 := 0`");
     assert_eq!(scene.level_name, "h_house", "...и уровень не покинут");
     for _ in 0..8 {
         scene.pump_turn_ring();
@@ -292,13 +292,13 @@ fn the_level_transition_question_answers_to_y_and_n() {
     // 2. «да» с клавиатуры уводит на карту назначения — то же, что клик по `yes`.
     assert_eq!(scene.current_turn_side(), Some(turn::Side::Player));
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
-    assert!(scene.exit_question.is_some(), "asked again");
+    assert!(scene.questions.exit.is_some(), "asked again");
     let command = scene.on_event(key_event(KeyCode::KeyY, true), &mut ctx);
     assert!(
         matches!(command, SceneCmd::Switch(SceneNode::Gpu(_))),
         "`Y` ≙ `+0x60 := 1` -> `sub_569F30` state 2: уйти на уровень"
     );
-    assert!(scene.exit_question.is_none());
+    assert!(scene.questions.exit.is_none());
 }
 
 /// Выстрел игрока в Лора включает враждебность bar_guard'ов по правилу ОРИГИНАЛА — и НИЧЕГО кроме:

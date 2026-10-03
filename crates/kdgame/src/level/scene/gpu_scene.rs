@@ -324,25 +324,25 @@ impl GpuScene for GameScene {
             }
         }
         // «Вы действительно хотите выйти на уровень %s?» — тот же модальный слой со своим `да`. Ниже меню: вопрос задаётся только при закрытом меню (`Self::request_end_turn` зовётся из мира).
-        if self.exit_question.is_some() {
+        if self.questions.exit.is_some() {
             if let Some(command) = self.pump_exit_question(&event, ctx.present.as_deref_mut()) {
                 return command;
             }
         }
-        // «Взять %s в команду?» — тот же модальный слой; рядом с вопросом выхода, а не внутри: «да» у них разные ([`Self::recruit_question`]).
-        if self.recruit_question.is_some() {
+        // «Взять %s в команду?» — тот же модальный слой; рядом с вопросом выхода, а не внутри: «да» у них разные ([`Questions::recruit`]).
+        if self.questions.recruit.is_some() {
             if let Some(command) = self.pump_recruit_question(&event) {
                 return command;
             }
         }
         // «Вы желаете отдать предметы?» — тот же слой и ответ-в-поле, что у вербовки; ответ забирает кампания в следующем кадре.
-        if self.bring_question.is_some() {
+        if self.questions.bring.is_some() {
             if let Some(command) = self.pump_bring_question(&event) {
                 return command;
             }
         }
         // «Вы действительно хотите уволить %s?» — тот же модальный слой, рядом с вербовкой (экран героя уже закрыт для ввода самим вопросом).
-        if self.dismiss_question.is_some() {
+        if self.questions.dismiss.is_some() {
             if let Some(command) = self.pump_dismiss_question(&event) {
                 return command;
             }
@@ -796,13 +796,13 @@ impl GpuScene for GameScene {
                         view.on_focus_lost(x as i32, y as i32, &config);
                     }
                 }
-                if let Some(question) = self.question.as_mut() {
-                    question.on_focus_lost();
+                if let Some(menu) = self.questions.menu.as_mut() {
+                    menu.question.on_focus_lost();
                 }
-                if let Some(pending) = self.exit_question.as_mut() {
+                if let Some(pending) = self.questions.exit.as_mut() {
                     pending.question.on_focus_lost();
                 }
-                if let Some(pending) = self.recruit_question.as_mut() {
+                if let Some(pending) = self.questions.recruit.as_mut() {
                     pending.question.on_focus_lost();
                 }
                 SceneCmd::Redraw

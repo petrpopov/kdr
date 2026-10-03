@@ -133,7 +133,7 @@ fn losing_the_focus_cancels_a_press_on_both_overlays() {
     scene.on_event(at(EXIT_BUTTON.0, EXIT_BUTTON.1), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     scene.on_event(mouse_event(false), &mut ctx);
-    assert!(scene.question.is_some(), "`exit` asks first");
+    assert!(scene.questions.menu.is_some(), "`exit` asks first");
     scene.on_event(at(YES_BUTTON.0, YES_BUTTON.1), &mut ctx);
     scene.on_event(mouse_event(true), &mut ctx);
     scene.on_event(UiEvent::Focused(false), &mut ctx);

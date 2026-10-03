@@ -28,15 +28,17 @@ impl GameScene {
     /// Шов: кого сейчас спрашивают окном «Взять %s в команду?», если оно поднято; `None` — окна нет.
     #[must_use]
     pub fn debug_recruit_question(&self) -> Option<&str> {
-        self.recruit_question
+        self.questions
+            .recruit
             .as_ref()
             .map(|pending| pending.sys_id.as_str())
     }
 
-    /// Шов: кого сейчас спрашивают окном «уволить %s?» ([`Self::dismiss_question`]), если оно поднято; `None` — окна нет.
+    /// Шов: кого сейчас спрашивают окном «уволить %s?» ([`Questions::dismiss`]), если оно поднято; `None` — окна нет.
     #[must_use]
     pub fn debug_dismiss_question(&self) -> Option<&str> {
-        self.dismiss_question
+        self.questions
+            .dismiss
             .as_ref()
             .map(|pending| pending.sys_id.as_str())
     }

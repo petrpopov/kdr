@@ -141,7 +141,7 @@ fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
     scene.input.frame_size = (800, 600);
     let before = scene.turn_counter;
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
-    assert!(scene.exit_question.is_none(), "nothing to ask about");
+    assert!(scene.questions.exit.is_none(), "nothing to ask about");
     for _ in 0..8 {
         scene.pump_turn_ring();
     }
@@ -1074,7 +1074,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
 
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert!(
-        scene.exit_question.is_some(),
+        scene.questions.exit.is_some(),
         "the party is on a crossing point, so `Enter` asks"
     );
 
@@ -1092,7 +1092,7 @@ fn a_shift_release_under_the_exit_question_does_not_stick() {
 
     // Вопрос закрыт «нет»: уровень тот же, модификатор не залип.
     click_interface(&mut scene, &mut ctx, NO_BUTTON.0, NO_BUTTON.1);
-    assert!(scene.exit_question.is_none());
+    assert!(scene.questions.exit.is_none());
     assert_eq!(scene.level_name, "h_house");
     assert!(!scene.input.pressed.shift);
 }

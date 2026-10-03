@@ -68,7 +68,7 @@ fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
     // 1. Настоящий путь до перехода: `Enter` → вопрос → «да».
     scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
     assert_eq!(
-        scene.exit_question.as_ref().map(|pending| pending.slot),
+        scene.questions.exit.as_ref().map(|pending| pending.slot),
         Some(1),
         "the party stands on h_house's crossing point 1"
     );
