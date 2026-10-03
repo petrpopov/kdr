@@ -44,14 +44,14 @@ pub use world::{
     destroyed_memory, door_memory, doors, grid, hex, objects, pick, transitions, vision,
     world_trace,
 };
+mod audio;
 pub mod flags;
 pub mod handbook;
 pub mod hidden_movement_screen;
 pub mod hotline;
 pub mod interface;
-pub mod logic_sounds;
+pub use audio::{logic_sounds, music, sound};
 pub mod movies;
-pub mod music;
 pub mod options;
 pub mod pol;
 pub mod random_phrases;
@@ -59,7 +59,6 @@ pub mod rng;
 pub mod say;
 pub mod screens;
 pub mod script_scene;
-pub mod sound;
 pub mod tips;
 
 /// Совместимые пути: таблицы и словари переехали в слой `data`.
