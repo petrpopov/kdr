@@ -1,79 +1,58 @@
-//! `Scripts/pol/locale2.txt` — the localization OVERLAY over the `Scripts/Logic/` tables.
+//! `Scripts/pol/locale2.txt`: локализационный ОВЕРЛЕЙ поверх таблиц `Scripts/Logic/`.
 //!
-//! This is not a second string table beside [`super::str_res`]; it is the text that REPLACES the
-//! `name` / `description` / `initials` / `ammo_info` / `LevelName` / `news` / `desc` columns of the
-//! tables the port already reads. A key is `<table>.<sys_name>.<column>` — `weapons.amc4.name`,
-//! `people.loris.description`, `levels.h_house.levelname` — and all 1201 shipped keys have exactly
-//! that shape, over 13 table prefixes (`people` 317, `ammunition` 183, `tech` 167, `equipment` 150,
-//! `weapons` 147, `news` 64, `armors` 39, `levels` 31, `traders` 30, `grenades` 27, `forces` 24,
-//! `alignment` 14, `traits_desc` 8) and 7 column suffixes.
+//! Это не вторая таблица строк рядом с [`super::str_res`], а текст, который ЗАМЕНЯЕТ колонки `name` / `description` / `initials` / `ammo_info` / `LevelName` / `news` / `desc` таблиц, которые порт уже читает. Ключ — `<table>.<sys_name>.<column>` (`weapons.amc4.name`, `people.loris.description`, `levels.h_house.levelname`),
+//! и все 1201 поставляемых ключа имеют ровно такую форму, на 13 префиксах таблиц (`people` 317, `ammunition` 183, `tech` 167, `equipment` 150, `weapons` 147, `news` 64, `armors` 39, `levels` 31, `traders` 30, `grenades` 27, `forces` 24, `alignment` 14, `traits_desc` 8) и 7 суффиксах колонок.
 //!
-//! # The finding that makes this module change what the game shows
+//! # Находка, из-за которой модуль меняет показываемое игрой
 //!
-//! **The table's own column is dead.** Every consumer read out of the image builds the key and goes
-//! to locale2 and ONLY to locale2 — there is no fallback to the column of the same name:
+//! **Собственная колонка таблицы мертва.** Каждый потребитель, прочитанный из образа, строит ключ и идёт в locale2 и ТОЛЬКО в него: возврата к одноимённой колонке нет:
 //!
-//! * `sub_58A6B0` opens `scripts/logic/traits_desc.txt` purely to check that the `sys_name` exists,
-//!   then takes its text from `traits_desc.<x>.desc`;
-//! * `sub_518FB0` reads `forces.<x>.name` / `forces.<x>.description`;
-//! * `sub_524CC0` reads `helper.<x>.message`.
+//! * `sub_58A6B0` открывает `scripts/logic/traits_desc.txt` лишь проверить, что `sys_name` существует, а текст берёт из `traits_desc.<x>.desc`;
+//! * `sub_518FB0` читает `forces.<x>.name` / `forces.<x>.description`;
+//! * `sub_524CC0` читает `helper.<x>.message`.
 //!
-//! And the two sources really do disagree: 5 of the 8 `traits_desc` rows differ between file and
-//! overlay (`accuracy` 413 bytes vs 464, `strength` 265 vs 328, plus `dexterity`, `intelligence`,
-//! `mechanics`), 101 of 147 `weapons` display cells differ, 210 of 316 `people` ones. A port that
-//! shows `weapons.txt::name` is therefore showing text the original never shows. That is why
-//! [`super::items::ItemTables::load`], [`super::people::PeopleTables::load`] and
-//! [`super::levels::LevelTable::load`] hand their display columns through [`Locale2::field`] the
-//! moment they are read — the overlay is applied at load, not at draw, so there is no code path in
-//! this port that can reach the dead column by accident.
+//! И источники действительно расходятся: 5 из 8 строк `traits_desc` различаются в файле и оверлее (`accuracy` 413 байт против 464, `strength` 265 против 328, плюс `dexterity`, `intelligence`, `mechanics`), 101 из 147 отображаемых ячеек `weapons`, 210 из 316 `people`.
+//! Порт, показывающий `weapons.txt::name`, показывает текст, которого оригинал не показывает. Поэтому [`super::items::ItemTables::load`], [`super::people::PeopleTables::load`] и [`super::levels::LevelTable::load`] пропускают отображаемые колонки через [`Locale2::field`] сразу при чтении:
+//! оверлей применяется при загрузке, а не при отрисовке, так что в порту нет пути, который случайно достал бы мёртвую колонку.
 //!
-//! Consequence, faithfully reproduced: where the overlay has no key the text is **empty**, not the
-//! table's value. Four shipped rows land there (`people.speaker`, `people.tom_1` and two `tech`
-//! rows have no `.name` key), and the original shows them blank.
+//! Следствие, воспроизведённое верно: где в оверлее нет ключа, текст **пустой**, а не значение таблицы. Так у четырёх поставляемых строк (`people.speaker`, `people.tom_1` и двух строк `tech` нет ключа `.name`), и оригинал показывает их пустыми.
 //!
-//! # Loading, `sub_5C2DC0` (0x5C2DC0)
+//! # Загрузка, `sub_5C2DC0` (0x5C2DC0)
 //!
-//! Two columns, `sys_id` and `text`, read by NAME through `sub_5CC950`; iteration starts at record
-//! 1, so the header is skipped. The key is lower-cased with `tolower` as it goes in — that is not
-//! cosmetic, it is what makes the shipped column name `LevelName` reachable from the image's own
-//! literal `".levelname"`. Every shipped key is pure ASCII (measured on all 1201), so
-//! `to_ascii_lowercase` reproduces `tolower` exactly here. The lookup itself (`sub_5CB3B0`) is a
-//! byte-for-byte hash compare with no case folding of its own, so [`Locale2::get`] lower-cases the
-//! query for the same reason.
+//! Две колонки, `sys_id` и `text`, по ИМЕНИ через `sub_5CC950`; обход с записи 1, заголовок пропущен. Ключ приводится `tolower` при вставке: это не косметика, а то, что делает поставляемое имя колонки `LevelName` достижимым из литерала образа `".levelname"`. Все поставляемые ключи чистый ASCII (измерено на всех 1201), поэтому `to_ascii_lowercase` воспроизводит `tolower` точно.
+//! Сам поиск (`sub_5CB3B0`) — побайтовое сравнение хэша без собственного свёртывания регистра, поэтому [`Locale2::get`] по той же причине приводит запрос к нижнему регистру.
 //!
-//! A miss returns **the empty string** (`sub_5C31A0` returns `this + 20`, the empty `std::string`
-//! its constructor built) — the same silent blank [`super::str_res::StringTable::get`] produces,
-//! and unlike [`super::locale::Locale`], which prints its misses on the screen.
+//! Промах возвращает **пустую строку** (`sub_5C31A0` возвращает `this + 20`, пустую `std::string` его конструктора): тот же молчаливый пробел, что у [`super::str_res::StringTable::get`], и в отличие от [`super::locale::Locale`], печатающего промахи на экран.
 
 use super::table::{Table, TableError};
 use super::tables::LogicError;
 use crate::shell::Assets;
 use std::collections::BTreeMap;
 
-/// Logical path of the overlay, as `sub_5C2DC0` spells it (`"scripts/pol/locale2.txt"`).
+/// Логический путь оверлея, как пишет `sub_5C2DC0` (`"scripts/pol/locale2.txt"`).
 pub const LOCALE2_PATH: &str = "Scripts/pol/locale2.txt";
 
-/// The key column.
+/// Колонка ключа.
 const KEY_COLUMN: &str = "sys_id";
-/// The text column.
+/// Колонка текста.
 const TEXT_COLUMN: &str = "text";
 
-/// ≙ the `sub_5C31D0` singleton's map: every `<table>.<sys_name>.<column>` key, lower-cased.
+/// ≙ карта синглтона `sub_5C31D0`: каждый ключ `<table>.<sys_name>.<column>` в нижнем регистре.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Locale2 {
     rows: BTreeMap<String, String>,
 }
 
 impl Locale2 {
-    /// ≙ `sub_5C2DC0` (0x5C2DC0): read `Scripts/pol/locale2.txt` into the overlay.
+    /// ≙ `sub_5C2DC0` (0x5C2DC0): прочитать `Scripts/pol/locale2.txt` в оверлей.
     ///
     /// # Errors
-    /// Whatever [`Table::parse`] rejects.
+    /// Всё, что отвергает [`Table::parse`].
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Locale2, TableError> {
         Ok(Locale2::from_table(&Table::parse(name, bytes)?))
     }
 
-    /// The same over an already-parsed table.
+    /// То же поверх уже разобранной таблицы.
     #[must_use]
     pub fn from_table(table: &Table) -> Locale2 {
         let mut rows = BTreeMap::new();
@@ -92,21 +71,19 @@ impl Locale2 {
         Locale2 { rows }
     }
 
-    /// Read the overlay through the asset layer, the way the original's singleton constructor does.
+    /// Прочитать оверлей через слой ассетов, как конструктор синглтона оригинала.
     ///
     /// # Errors
-    /// [`LogicError::Read`] when the file is absent, [`LogicError::Parse`] when it is malformed.
+    /// [`LogicError::Read`], когда файла нет, [`LogicError::Parse`], когда он искажён.
     pub fn load(assets: &Assets) -> Result<Locale2, LogicError> {
         let path = assets.asset(LOCALE2_PATH);
         let bytes = std::fs::read(&path).map_err(|error| LogicError::Read { path, error })?;
         Ok(Locale2::parse("locale2.txt", &bytes)?)
     }
 
-    /// The same, but an unreadable overlay yields an EMPTY one instead of an error.
+    /// То же, но нечитаемый оверлей даёт ПУСТОЙ вместо ошибки.
     ///
-    /// Used by the table loaders: the original has no error path here either — a missing
-    /// `locale2.txt` simply makes every lookup miss, and every entity name in the game goes blank.
-    /// A level that refuses to load because a text file is absent would be this port's invention.
+    /// Для загрузчиков таблиц: у оригинала и здесь нет пути ошибки, отсутствие `locale2.txt` просто делает каждый поиск промахом, и каждое имя сущности в игре пустеет. Уровень, отказывающийся грузиться из-за отсутствия текстового файла, был бы выдумкой порта.
     #[must_use]
     pub fn load_or_empty(assets: &Assets) -> Locale2 {
         match Locale2::load(assets) {
@@ -118,7 +95,7 @@ impl Locale2 {
         }
     }
 
-    /// ≙ `sub_5C31A0` (0x5C31A0): the text for a whole key, or **the empty string** on a miss.
+    /// ≙ `sub_5C31A0` (0x5C31A0): текст по целому ключу или **пустая строка** при промахе.
     #[must_use]
     pub fn get(&self, key: &str) -> &str {
         self.rows
@@ -126,18 +103,15 @@ impl Locale2 {
             .map_or("", String::as_str)
     }
 
-    /// The overlay cell for one column of one table row: builds `<table>.<sys_name>.<column>` the
-    /// way `sub_58A6B0`/`sub_518FB0`/`sub_524CC0` build it and calls [`Self::get`].
+    /// Ячейка оверлея для одной колонки одной строки таблицы: строит `<table>.<sys_name>.<column>` так, как строят `sub_58A6B0`/`sub_518FB0`/`sub_524CC0`, и зовёт [`Self::get`].
     ///
-    /// Lower-casing is what makes `field("levels", "h_house", "LevelName")` find the shipped key
-    /// `levels.h_house.LevelName` — the image asks for `.levelname`, and the loader lower-cased
-    /// the stored key to match.
+    /// Нижний регистр и делает так, что `field("levels", "h_house", "LevelName")` находит поставляемый ключ `levels.h_house.LevelName`: образ просит `.levelname`, а загрузчик привёл хранимый ключ к нему.
     #[must_use]
     pub fn field(&self, table: &str, sys_name: &str, column: &str) -> &str {
         self.get(&format!("{table}.{sys_name}.{column}"))
     }
 
-    /// [`Self::field`] as an owned `String`, for the readers that store their display text.
+    /// [`Self::field`] владеемой `String`, для читателей, хранящих показываемый текст.
     #[must_use]
     pub fn field_owned(&self, table: &str, sys_name: &str, column: &str) -> String {
         self.field(table, sys_name, column).to_owned()
@@ -153,8 +127,7 @@ impl Locale2 {
         self.rows.is_empty()
     }
 
-    /// Every key of one table prefix, sorted — for the corpus gate, which checks the shipped shape
-    /// (13 prefixes, 1201 keys) rather than trusting this reader's own count.
+    /// Все ключи одного префикса таблицы, отсортированные: для проверки корпуса, сверяющей поставляемую форму (13 префиксов, 1201 ключ), а не верящей счёту самого читателя.
     #[must_use]
     pub fn keys_with_prefix(&self, prefix: &str) -> Vec<&str> {
         let prefix = format!("{}.", prefix.to_ascii_lowercase());
@@ -185,8 +158,7 @@ mod tests {
 
     #[test]
     fn the_key_is_lowercased_on_the_way_in_and_on_the_way_out() {
-        // The shipped file spells `LevelName`; the image asks for `.levelname`. `sub_5C2DC0`'s
-        // `tolower` loop is the only thing that makes the two meet.
+        // Поставляемый файл пишет `LevelName`, образ просит `.levelname`; их сводит только цикл `tolower` в `sub_5C2DC0`.
         let overlay = overlay("sys_id\ttext\r\nlevels.h_house.LevelName\tЖилая зона\r\n");
         assert_eq!(
             overlay.field("levels", "h_house", "levelname"),
@@ -200,8 +172,7 @@ mod tests {
 
     #[test]
     fn a_miss_is_the_empty_string_not_the_key() {
-        // `sub_5C31A0` returns the constructor's own empty `std::string` -- the same silent blank
-        // `str_res` produces, and the opposite of `locale.txt`'s on-screen diagnostic.
+        // `sub_5C31A0` возвращает собственную пустую `std::string` конструктора: тот же молчаливый пробел, что у `str_res`, и обратное экранной диагностике `locale.txt`.
         let overlay = overlay("sys_id\ttext\r\nweapons.amc4.name\tАМК-4\r\n");
         assert_eq!(overlay.field("weapons", "nosuch", "name"), "");
         assert_eq!(overlay.get("nonsense"), "");
@@ -209,7 +180,7 @@ mod tests {
 
     #[test]
     fn a_key_with_no_text_cell_reads_as_empty_rather_than_being_dropped() {
-        // `people.traveller_armchair.description` really ships as a one-field record.
+        // `people.traveller_armchair.description` действительно поставляется записью из одного поля.
         let overlay = overlay("sys_id\ttext\r\npeople.x.description\r\n");
         assert_eq!(overlay.len(), 1);
         assert_eq!(overlay.field("people", "x", "description"), "");
@@ -217,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_multi_line_unquoted_cell_stays_one_record() {
-        // `equipment.cyberegg.description` is the shipped case: a bare LF outside quotes.
+        // `equipment.cyberegg.description` — поставляемый случай: голый LF вне кавычек.
         let overlay = overlay("sys_id\ttext\r\nequipment.x.description\tодин\nдва\r\n");
         assert_eq!(overlay.len(), 1);
         assert_eq!(overlay.field("equipment", "x", "description"), "один\nдва");
