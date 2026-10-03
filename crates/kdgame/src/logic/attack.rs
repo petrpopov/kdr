@@ -12,20 +12,20 @@
 //! health::Health::apply_delta -- where it lands
 //! ```
 //!
-//! Без `level::scene`: входы — небольшие структуры ([`super::pick`],
-//! [`super::pick::BodyCandidate`]). КТО в КОГО стреляет, решают ИИ и курсор игрока; это резолвер,
+//! Без `level::scene`: входы — небольшие структуры ([`crate::logic::pick`],
+//! [`crate::logic::pick::BodyCandidate`]). КТО в КОГО стреляет, решают ИИ и курсор игрока; это резолвер,
 //! который зовут оба.
 
-use super::accuracy::{self, FireMode, ShotInputs};
-use super::damage::{self, BlockOutcome, HitReaction, HitZone, Resistances};
-use super::health::Health;
-use super::hit_zone;
-use super::items::{AmmoInfo, ArmorInfo, WeaponInfo};
-use super::pick::BodyCandidate;
-use super::rng::Lehmer;
-use super::shot::{self, LineOfFire};
-use super::unit_inv::UnitInv;
-use super::world_trace::WorldTrace;
+use crate::logic::accuracy::{self, FireMode, ShotInputs};
+use crate::logic::damage::{self, BlockOutcome, HitReaction, HitZone, Resistances};
+use crate::logic::health::Health;
+use crate::logic::hit_zone;
+use crate::logic::items::{AmmoInfo, ArmorInfo, WeaponInfo};
+use crate::logic::pick::BodyCandidate;
+use crate::logic::rng::Lehmer;
+use crate::logic::shot::{self, LineOfFire};
+use crate::logic::unit_inv::UnitInv;
+use crate::logic::world_trace::WorldTrace;
 use glam::Vec3;
 
 /// Кто стреляет: всё, что формула читает у стрелка.
@@ -72,7 +72,7 @@ pub struct ShotResolved {
     /// Бросок ГПСЧ, с которым сравнена вероятность, или `None`, когда выстрел был верным и оригинал не бросал вовсе ([`hits`]).
     pub roll: Option<f32>,
     pub hit: bool,
-    /// Куда попал выстрел: [`super::hit_zone::roll_zone`] на попадании, `None` на промахе (оригинал доходит до броска зоны, только когда попадание установлено).
+    /// Куда попал выстрел: [`crate::logic::hit_zone::roll_zone`] на попадании, `None` на промахе (оригинал доходит до броска зоны, только когда попадание установлено).
     pub zone: Option<HitZone>,
     /// Чего стоило попадание, все три слота урона; `None` на промахе.
     pub damage: Option<BlockOutcome>,
@@ -160,7 +160,7 @@ pub struct BulletResolved {
     /// Дистанция, на которой разрешена пуля (длина `line_of_fire`). Оригинал держит её тоже: затухание damager (вектор `sub_584750` на `+68..76`) строится от того же отрезка дуло-цель, и `apply_bullet_arrival` берёт её для лога трассы.
     pub distance: f32,
     pub hit: bool,
-    /// [`super::hit_zone::roll_zone`] на попадании, `None` на промахе.
+    /// [`crate::logic::hit_zone::roll_zone`] на попадании, `None` на промахе.
     pub zone: Option<HitZone>,
     /// СОБСТВЕННЫЙ блок урона пули; `None` на промахе.
     pub damage: Option<BlockOutcome>,
@@ -265,7 +265,7 @@ pub fn resolve_shot(
 ///
 /// `sub_5BA800` — ОДНО событие выстрела (`cmp dword ptr [edi+0x44], 0` отказ при пустом счётчике,
 /// `0x5BA857 dec`, цепочка попадание/зона/урон); `+0x44` — ответ `sub_537FF0`
-/// ([`super::shot::rounds_per_pull`]), активность гонит `sub_5BA800` столько раз: очередь — N
+/// ([`crate::logic::shot::rounds_per_pull`]), активность гонит `sub_5BA800` столько раз: очередь — N
 /// НЕЗАВИСИМЫХ разрешений, а не одно с множителем.
 ///
 /// * на нажатие, раз: цена режима (`shot::mp_cost`: **за НАЖАТИЕ, не за патрон**), линия огня и
@@ -280,7 +280,7 @@ pub fn resolve_shot(
 /// анимацией события, в `sub_5BA800` здоровье цели не проверяется): разрешаются все `rounds`, пул
 /// зажат нулём ([`Health::apply_delta`]), `died` защёлкивается. `rounds` не ниже нуля; нулевое
 /// нажатие ничего не разрешает (`cmp [edi+0x44], 0`), но сообщает цену
-/// ([`super::shot::has_rounds`]).
+/// ([`crate::logic::shot::has_rounds`]).
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_pull(
     inv: &UnitInv,

@@ -116,8 +116,8 @@
 //! как `RotZ(facing)`). Конвертировать только через [`facing::facing_from_heading`]; направление
 //! даёт [`facing::forward`]. Боевой режим `sub_5C3800` инвертирован: `true` = учёт выключен.
 
-use super::facing;
-use super::movepoints::{self, Gait};
+use crate::logic::facing;
+use crate::logic::movepoints::{self, Gait};
 use crate::model::pose::Clip;
 use crate::model::species::{Action, Species, Stance, WeaponClass};
 use glam::Vec3;

@@ -5,7 +5,7 @@
 //!
 //! У оригинала ОДИН класс трассировки и шесть мест, где его строят (`sub_4993C0`); курсор и линия
 //! огня различаются ТОЛЬКО маской. Маска курсора `103` (заметка `0x55D980`, на ней
-//! [`super::pick`]); у выстрела `128` — с места построения `sub_4993C0(tracer, node, origin, dir,
+//! [`crate::logic::pick`]); у выстрела `128` — с места построения `sub_4993C0(tracer, node, origin, dir,
 //! 0, 128)` в `sub_5BDE90` (заметка `0x5BDE90`). Побитно они почти противоположны, поэтому
 //! [`TracerMask`], а не голый `u32` (`sub_4993C0` распаковывает маску в `+96..+101`):
 //!
@@ -43,15 +43,17 @@
 //! разбираемый в запись типа по `+220` (число по `+412`) и разрешаемый в индексы костей при спавне
 //! конструктором `HumanEntity` `sub_511990`. Потребитель, превращающий индексы в мировую точку в
 //! момент выстрела, не найден (`0x5BDE90`, `partial`). Выдумывать его нельзя: порт уже ошибался так
-//! ([`super::vision::sample_points`] — двухточечная замена); когда потребитель найдётся, изменится
+//! ([`crate::logic::vision::sample_points`] — двухточечная замена); когда потребитель найдётся, изменится
 //! только вызывающий.
 
 use glam::{Mat4, Vec3};
 
-use super::accuracy::FireMode;
-use super::items::WeaponInfo;
-use super::pick::{ray_vs_vertical_cylinder, BodyCandidate, BODY_PICK_HEIGHT, BODY_PICK_RADIUS};
-use super::world_trace::WorldTrace;
+use crate::logic::accuracy::FireMode;
+use crate::logic::items::WeaponInfo;
+use crate::logic::pick::{
+    ray_vs_vertical_cylinder, BodyCandidate, BODY_PICK_HEIGHT, BODY_PICK_RADIUS,
+};
+use crate::logic::world_trace::WorldTrace;
 
 /// Во сколько раз СНАП дешевле прицельного: делитель `mp_to_shot` ([`mp_cost`]).
 /// Зашитая константа, а не данные: загрузчик `Scripts/pol/unit_inv.txt` (`sub_531020`) знает ключ
@@ -64,14 +66,14 @@ pub const SNAPSHOT_MP_FACTOR: f32 = 2.5;
 /// Происхождение то же: `.data` по VA `0x703F24`, `00 00 C0 3F` = `1.5f`, ключа
 /// `autoshot_mps_factor` в файле тоже нет.
 /// Он МЕНЬШЕ делителя снапа, поэтому очередь стоит БОЛЬШЕ снапа — в согласии с точностью: очередь и
-/// наименее точна из трёх ([`super::accuracy`]).
+/// наименее точна из трёх ([`crate::logic::accuracy`]).
 pub const AUTOSHOT_MP_FACTOR: f32 = 1.5;
 
 /// Маска, с которой `sub_5BDE90` строит трассировщик линии огня — таблица в модульном доке.
 pub const LINE_OF_FIRE_MASK: u32 = 128;
 
 /// Маска, с которой `sub_55D980` строит трассировщик КУРСОРА; лежит рядом для сравнения и проверки,
-/// реализация — [`super::pick`].
+/// реализация — [`crate::logic::pick`].
 pub const CURSOR_MASK: u32 = 103;
 
 /// Одна маска построения `ShotTracer`: `sub_4993C0` распаковывает младшие биты в булевы `+96..+101`
@@ -172,7 +174,7 @@ pub fn muzzle_world(body_world: Mat4, weapon_bone_local: Mat4, barrel_local: Vec
 /// `sub_53BBB0`). Поле — `WeaponInfo+0x90`, обычный `int`: `sub_5401D0` читает его целочисленным
 /// `operator>>` (`0x68195C`) в `[ebx+0x90]`, без масштаба (Hex-Rays теряет приёмник для этой
 /// колонки, как у шести соседей). Усечение к нулю (`cvttss2si`), как
-/// [`super::accuracy::percent_as_int`].
+/// [`crate::logic::accuracy::percent_as_int`].
 #[must_use]
 pub fn mp_cost(weapon: &WeaponInfo, mode: FireMode) -> i32 {
     let aimed = weapon.mp_to_shot;
@@ -220,8 +222,8 @@ pub const fn burst_available(weapon: &WeaponInfo) -> bool {
 ///
 /// # `None` значит «порт не ведёт магазин», а не «пуст»
 ///
-/// `rounds` у [`super::carried::Carried::Weapon`] — `None`, если спелл спавна не дал счёта
-/// ([`super::things::ThingSpec::Weapon`], третий аргумент); так же различает
+/// `rounds` у [`crate::logic::carried::Carried::Weapon`] — `None`, если спелл спавна не дал счёта
+/// ([`crate::logic::things::ThingSpec::Weapon`], третий аргумент); так же различает
 /// [`crate::level::scene::PopulationPlacement::health`]. Неотслеживаемый ствол берёт полный счёт
 /// режима, а не отказ.
 #[must_use]
@@ -245,7 +247,7 @@ pub fn rounds_per_pull(weapon: &WeaponInfo, mode: FireMode, loaded: Option<i32>)
 /// стрелять») открывается `if (sub_538050(weapon) != 0)` — заряжено ли; в `else` пишет код `1` и
 /// возвращает false. `sub_52F380` отображает `1` в ключ `aiu_no_ammo` (`Scripts/Logic/str_res.txt`
 /// — «Магазин пуст»). Ни `sub_528330`, ни её вызывающий `sub_5B6E20` не доходят до
-/// `sub_568A90`/`sub_566AD0`: **путь огня и путь перезарядки ([`super::carried::reload`]) у
+/// `sub_568A90`/`sub_566AD0`: **путь огня и путь перезарядки ([`crate::logic::carried::reload`]) у
 /// оригинала не соединены**, осушенное тело надо отдельным действием отправлять перезаряжаться.
 /// Порт так же, поэтому здесь перезарядку никто не зовёт.
 #[must_use]
@@ -279,7 +281,7 @@ impl LineOfFire {
 /// стреляющего, и цель: маска выстрела не фильтрует тела по команде (модульный док), и функция не
 /// отличит «цель» от прочих — цилиндр стрелка блокировал бы каждый его выстрел, а цилиндр цели —
 /// сам себя. `world_trace` необязателен, ПУСТАЯ трасса считается отсутствующей, как у
-/// [`super::vision::body_visible`] (уровень с незагруженным `general/basis` — реальный случай;
+/// [`crate::logic::vision::body_visible`] (уровень с незагруженным `general/basis` — реальный случай;
 /// «чисто» по телам лучше паники). Запасного пути по сетке нет: путь пули — не вопрос «гекс-гекс».
 /// Вырожденный отрезок (aim == muzzle) — [`LineOfFire::Clear`] с дистанцией `0`.
 #[must_use]

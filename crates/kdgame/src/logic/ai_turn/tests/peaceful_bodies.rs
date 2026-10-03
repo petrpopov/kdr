@@ -335,10 +335,10 @@ fn begin_turn_reopens_a_bot_phase() {
     let Some(Node::Bot(node)) = side.node_of(1) else {
         panic!("no bot node");
     };
-    assert_ne!(node.phase(), super::super::super::ai_bot::BotPhase::Fresh);
+    assert_ne!(node.phase(), crate::logic::ai_bot::BotPhase::Fresh);
     side.begin_turn();
     let Some(Node::Bot(node)) = side.node_of(1) else {
         panic!("no bot node");
     };
-    assert_eq!(node.phase(), super::super::super::ai_bot::BotPhase::Fresh);
+    assert_eq!(node.phase(), crate::logic::ai_bot::BotPhase::Fresh);
 }

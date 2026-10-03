@@ -1,7 +1,7 @@
 //! Кто кого видит — `sub_5800B0` (проверка конуса по точке, **дизассемблирована целиком**),
 //! `sub_5801B0` (обёртка «пройдена любая точка выборки» по сущности, **целиком**) и `sub_5193A0`
 //! (загрузчик столбцов обзора `people.txt`/`tech.txt`, **целиком**). Все три — установленный факт,
-//! а не догадка по Hex-Rays (в отличие от заливки [`super::path`]).
+//! а не догадка по Hex-Rays (в отличие от заливки [`crate::logic::path`]).
 //!
 //! # Тумана войны нет (отрицательный факт рекона)
 //!
@@ -56,18 +56,18 @@
 //!
 //! `sub_5193A0` умножает ячейку `sight_angle` на `pi/180` при загрузке, а тест рантайма потребляет
 //! `cos(angle_radians * 0.5)`: число в данных — ПОЛНАЯ ширина конуса, и порт делит пополам до
-//! косинуса. [`super::people::PersonInfo::sight_angle`]/[`super::people::TechInfo::sight_angle`]
+//! косинуса. [`crate::logic::people::PersonInfo::sight_angle`]/[`crate::logic::people::TechInfo::sight_angle`]
 //! остаются `i32` (все 166 строк `people.txt` и 59 `tech.txt` — целые); конверсия `deg.to_radians()
 //! * 0.5` → `cos` — ЗДЕСЬ, в [`Spectator::new`], единственном построителе из сырых данных.
 //! `sight_radius` конверсии не требует: шаг гекса в каждом `.grid` — `1.0` (`logic::hex`), ячейка —
-//! число гексов, сравнимое с `dx`/`dy` по [`super::grid::Hex::center`].
+//! число гексов, сравнимое с `dx`/`dy` по [`crate::logic::grid::Hex::center`].
 //!
 //! # Точки выборки: собственный выбор порта (открытое расхождение)
 //!
 //! `sub_5801B0` просит ЦЕЛЬ о «векторе точек выборки» и считает цель видимой, как только ЛЮБАЯ
 //! проходит тесты, но рекон не установил, ЧТО это за точки. [`sample_points`] берёт две: наземную
 //! позицию цели (`Grid::hexes[hex].center` — единственная точка в
-//! [`super::spawn_runtime::PlacedCharacter`]/[`crate::level::scene::PopulationPlacement`]) и
+//! [`crate::logic::spawn_runtime::PlacedCharacter`]/[`crate::level::scene::PopulationPlacement`]) и
 //! [`eye_height`]-точку. Дешёвая замена («видны ли ноги или голова»), не реконструкция силуэтной
 //! выборки оригинала.
 //!
@@ -94,12 +94,12 @@
 //! [`grid_line_of_sight`] — запасной путь, когда [`crate::logic::world_trace::WorldTrace`] не
 //! передан или пуст ([`crate::logic::world_trace::WorldTrace::is_empty`]: уровень, чей
 //! `general/basis` не загрузился): шагает по гексам прямой от наблюдателя к цели ([`hex_line`],
-//! Брезенхем в кубических координатах) и требует [`super::hex::edge_passable`] на каждом ребре
-//! (порог 80, [`super::hex::MOVE_BLOCK_THRESHOLD`]) — тот же факт «ребро открыто», что у заливки
-//! [`super::path::PassField`]. Слепые пятна приближения (низкое препятствие без блокирующего ребра,
+//! Брезенхем в кубических координатах) и требует [`crate::logic::hex::edge_passable`] на каждом ребре
+//! (порог 80, [`crate::logic::hex::MOVE_BLOCK_THRESHOLD`]) — тот же факт «ребро открыто», что у заливки
+//! [`crate::logic::path::PassField`]. Слепые пятна приближения (низкое препятствие без блокирующего ребра,
 //! переход этажей) закрывает настоящая трасса; цену запасного пути меряет корпусный тест модуля.
 //! Проверяется только УХОДЯЩЕЕ ребро каждого гекса (односторонний контракт `edge_passable`), а не И
-//! обеих сторон ([`super::hex`]).
+//! обеих сторон ([`crate::logic::hex`]).
 //!
 //! # Участники структурно не блокируют свою линию взгляда
 //!
@@ -109,12 +109,12 @@
 //! исключений. ТРЕТЬЕГО тела между ними в трассе тоже нет: оригинал для этой проверки трассирует
 //! только `general/basis`.
 
-use super::facing;
-use super::grid::EDGES;
-use super::hex::{self, SealedGrid};
-use super::people::PeopleTables;
-use super::spawn::Section;
-use super::world_trace::WorldTrace;
+use crate::logic::facing;
+use crate::logic::grid::EDGES;
+use crate::logic::hex::{self, SealedGrid};
+use crate::logic::people::PeopleTables;
+use crate::logic::spawn::Section;
+use crate::logic::world_trace::WorldTrace;
 
 /// Зашитый `inner_radius` `sub_5800B0` для наблюдателя `people.txt` (док модуля).
 pub const PERSON_INNER_RADIUS: f32 = 3.0;
@@ -354,7 +354,7 @@ pub fn body_visible_occluders(
 
 /// Строит [`Spectator`] прямо по строке `people.txt`/`tech.txt` размещённого тела — единственное
 /// место модуля, разрешающее `sys_name` в [`PeopleTables`] (как
-/// [`super::movepoints::character_movement`]). `None` для [`Section::Traders`]
+/// [`crate::logic::movepoints::character_movement`]). `None` для [`Section::Traders`]
 /// (статов обзора у торговца нет — тот же пробел, что записан у `character_movement` для
 /// `unit_inv.txt`) или когда `sys_name` не разрешается в таблице, где его искала бы [`section`].
 #[must_use]
@@ -389,9 +389,9 @@ pub fn spectator_for(
 }
 
 /// Гексы, которые пересекает прямая от `from` до `to`, в ODD-R координатах смещения (как
-/// [`super::grid::Grid`], [`super::hex`]) — линия в кубических координатах (лин. интерполяция,
+/// [`crate::logic::grid::Grid`], [`crate::logic::hex`]) — линия в кубических координатах (лин. интерполяция,
 /// округление каждой точки до ближайшего гекса); не пошаговый ход по
-/// [`super::hex::world_to_hex_coords`], у которого область подтверждена только для `wx >= -0.5`.
+/// [`crate::logic::hex::world_to_hex_coords`], у которого область подтверждена только для `wx >= -0.5`.
 /// **От свойства алгоритма зависит [`grid_line_of_sight`]**: соседние гексы результата всегда
 /// соседи по сетке, так что у каждого шага есть направление к следующему; отсутствие направления
 /// (патологический вход, например `from == to`) считается «заблокировано», а не паникой. Крошечный
@@ -427,7 +427,7 @@ fn hex_line(from: (usize, usize), to: (usize, usize)) -> Vec<(i64, i64)> {
 
 type Cube = (i64, i64, i64);
 
-/// Odd-r смещение → куб, стандартная конверсия для раскладки из [`super::hex`] (нечётные строки
+/// Odd-r смещение → куб, стандартная конверсия для раскладки из [`crate::logic::hex`] (нечётные строки
 /// сдвинуты на `+0.5` по мировому X).
 /// Координаты сетки неотрицательны (`usize`), тонкостей округления отрицательных строк нет.
 fn offset_to_cube((x, y): (usize, usize)) -> Cube {
@@ -470,8 +470,8 @@ fn cube_round((x, y, z): (f64, f64, f64)) -> Cube {
 
 /// Собственное приближение трассы луча по треугольной геометрии оригинала (что заменяет и как
 /// измерено — док модуля, «трасса мира»). `true`, когда `from_hex == to_hex` или каждое ребро
-/// [`hex_line`] [`super::hex::edge_passable`]; `false` при непроходимом ребре или когда линия
-/// выходит за сетку (координата вне диапазона либо индекс, которого [`super::grid::Grid::index`] не
+/// [`hex_line`] [`crate::logic::hex::edge_passable`]; `false` при непроходимом ребре или когда линия
+/// выходит за сетку (координата вне диапазона либо индекс, которого [`crate::logic::grid::Grid::index`] не
 /// знает): за краем данных рассуждать не о чем, «вне сетки» — заблокировано.
 #[must_use]
 pub fn grid_line_of_sight(grid: &SealedGrid, from_hex: usize, to_hex: usize) -> bool {

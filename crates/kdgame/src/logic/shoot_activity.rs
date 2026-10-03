@@ -4,7 +4,7 @@
 //! водить клипы тела или держать пулю в воздухе. Оригинал: `sub_5AE2E0` — ФАБРИКА, строит
 //! `ShootManager` и `ShootActivity` (ctor `sub_5BBA80`, vtable `0x697ED4`) и отдаёт активность
 //! телу; её тикают каждый кадр (`sub_5BBE30`, слот 1), и она сама отвечает, играет ли ещё
-//! ([`super::activity::Activity`]).
+//! ([`crate::logic::activity::Activity`]).
 //!
 //! # Машина — `sub_5BC260`, визитор пешехода (vtable `0x697EF0` слот 1)
 //!
@@ -92,12 +92,12 @@
 //!
 //! # Чем модуль НЕ является
 //!
-//! Урона и точности не считает — это [`super::attack::resolve_pull`], который сцена зовёт по разу
+//! Урона и точности не считает — это [`crate::logic::attack::resolve_pull`], который сцена зовёт по разу
 //! на пулю в момент выдачи [`ShootOrder::FireOne`]. Здесь — ПОРЯДОК событий и кадры, на которых они
 //! идут.
 
-use super::activity::{Activity, Kind};
-use super::attack::BulletResolved;
+use crate::logic::activity::{Activity, Kind};
+use crate::logic::attack::BulletResolved;
 use crate::model::species::Action;
 
 /// Карта код анимации -> СТРОКА `species/*.txt`, `sub_545CF0` (`GraphEntity` слот 6).
@@ -268,7 +268,7 @@ pub struct PendingHit {
 /// `ShootManager` (`sub_5B9990`), сведённый к двум полям, которые машина реально читает.
 /// Счётчик пуль живёт здесь, а не на активности — раскладка оригинала (`mgr+68`, заполняется
 /// `ShootManagerDetails::Initializer` из `sub_537FF0(weapon, mode)` —
-/// [`super::shot::rounds_per_pull`] у порта): так **одна активность обслуживает всю очередь**: N
+/// [`crate::logic::shot::rounds_per_pull`] у порта): так **одна активность обслуживает всю очередь**: N
 /// пуль — N проходов состояния 13, а не N активностей.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShootManager {
@@ -351,7 +351,7 @@ pub struct ShootFrame {
     /// `sub_547630` -> слот 23 `RealEntity` (`sub_446EC0`): уже ли тело повёрнуто на цель
     /// достаточно? ✅ **Порог — `0x6849E0` = π/60 = 3 градуса**, литерал `double` в `.rdata`,
     /// выброшенный Hex-Rays из вызова `cos` (недостающий операнд читали как «поле без писателя»).
-    /// Отвечает [`super::activity::is_shot_aligned`]; шестиградусный гейт ИИ и разность углов
+    /// Отвечает [`crate::logic::activity::is_shot_aligned`]; шестиградусный гейт ИИ и разность углов
     /// вместо скалярного произведения вносили причуду заворота, которой у движка нет.
     pub turned_onto_target: bool,
     /// `sub_546BE0(current, remembered_cell, 0.2f)`: вернулось ли тело на клетку, с которой стреляло?
@@ -412,7 +412,7 @@ pub const FLAG_FIRED: u32 = 4;
 
 impl ShootActivity {
     /// `sub_5BBA80`: свежая активность в состоянии `5` с нулевым сроком и `rounds` пулями в менеджере.
-    /// `rounds` — ответ `sub_537FF0(weapon, mode)` ([`super::shot::rounds_per_pull`] здесь), и это
+    /// `rounds` — ответ `sub_537FF0(weapon, mode)` ([`crate::logic::shot::rounds_per_pull`] здесь), и это
     /// ЕДИНСТВЕННОЕ, что решает, сколько пуль шлёт очередь.
     #[must_use]
     pub fn new(shooter: usize, target: usize, rounds: i32) -> Self {

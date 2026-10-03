@@ -10,7 +10,7 @@
 //! Разрешение читает таблицу, которую называет *сам вызов* (не [`ItemTables::kind_of`]):
 //! `grenade(fiery_grenade)` и `ammo(fiery_grenade)` знают свою таблицу. По `item_sets.txt` (278
 //! вызовов кроме key/money/info) ровно два промаха: `weapon(henric_specialist)` и
-//! `weapon(hustav44)` — ошибки авторства ([`super::item_sets`]). `implant`/`camera`/
+//! `weapon(hustav44)` — ошибки авторства ([`crate::logic::item_sets`]). `implant`/`camera`/
 //! `shield`/`scanner`/`medikit` разрешаются в `equipment.txt` (отдельных колонок нет, только
 //! `equipment_type`).
 //!
@@ -19,10 +19,12 @@
 //! `\d+\s*-\s*\d+`, вероятность/`rand`/`chance`: ничего); у [`ThingScript`] нет синтаксиса
 //! диапазона и процента. Зерно не нужно: инстанцирование — чистая функция.
 
-use super::item_sets::ItemSets;
-use super::items::{AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemTables, WeaponInfo};
-use super::objects::LevelObject;
-use super::things::{InfoCategory, ThingScript, ThingSpec};
+use crate::logic::item_sets::ItemSets;
+use crate::logic::items::{
+    AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemTables, WeaponInfo,
+};
+use crate::logic::objects::LevelObject;
+use crate::logic::things::{InfoCategory, ThingScript, ThingSpec};
 use std::collections::BTreeMap;
 
 /// Один конкретный предмет или запись энциклопедии, что дал скрипт, с разрешённой записью таблицы.
@@ -55,7 +57,7 @@ pub enum ItemInstance<'a> {
         equipment: &'a EquipmentInfo,
         charge: Option<i32>,
     },
-    /// `info(category, key)`: запись энциклопедии, не носимый предмет. Таблица в `Scripts/Logic/` ключ не подкрепляет (это не одна из 18 [`super::tables::LOGIC_TABLES`]), поэтому он идёт нерезолвленным по замыслу, а не по недосмотру.
+    /// `info(category, key)`: запись энциклопедии, не носимый предмет. Таблица в `Scripts/Logic/` ключ не подкрепляет (это не одна из 18 [`crate::logic::tables::LOGIC_TABLES`]), поэтому он идёт нерезолвленным по замыслу, а не по недосмотру.
     Info {
         category: InfoCategory,
         key: String,
@@ -64,7 +66,7 @@ pub enum ItemInstance<'a> {
 
 /// Вызов скрипта, назвавший предмет, которого нет ни в одной таблице.
 ///
-/// В поставляемом корпусе ровно два, оба в `weapon(...)`: `henric_specialist` и `hustav44` (док [`super::item_sets`]). Оставлены, а не выброшены: та же дисциплина, что [`super::item_sets::ItemSetDiagnostic`] применяет звеном выше.
+/// В поставляемом корпусе ровно два, оба в `weapon(...)`: `henric_specialist` и `hustav44` (док [`crate::logic::item_sets`]). Оставлены, а не выброшены: та же дисциплина, что [`crate::logic::item_sets::ItemSetDiagnostic`] применяет звеном выше.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnresolvedItem {
     /// `sys_name`, которому не соответствует ни одна запись таблицы.
@@ -190,11 +192,11 @@ fn resolve<'a, T>(
 pub enum ContainerContents<'a> {
     /// `items(<name>)` назвал набор, который разобрался; вот что дала его интерпретация.
     Filled(Instantiated<'a>),
-    /// Вовсе нет `items(...)`. Таких 27 поставляемых свойств `storage=`/`database=` по всему корпусу (пустые контейнеры одним `weight(100)` и поставляемые опечатки вроде `itemg(...)`, не совпадающие с ключом `items`, [`super::params`]); не ошибка, а собственное значение свойства.
+    /// Вовсе нет `items(...)`. Таких 27 поставляемых свойств `storage=`/`database=` по всему корпусу (пустые контейнеры одним `weight(100)` и поставляемые опечатки вроде `itemg(...)`, не совпадающие с ключом `items`, [`crate::logic::params`]); не ошибка, а собственное значение свойства.
     Empty,
     /// `items(<name>)` называет набор, которого в `item_sets.txt` нет вовсе. Ни один поставляемый контейнер или терминал так не делает (проверено по корпусу); отдельный исход от [`ContainerContents::UnparsedSet`], чтобы будущее изменение данных сообщило, *какой* именно промах.
     UnknownSet(String),
-    /// `items(<name>)` называет набор, который есть, но один из двух, которые сам оригинал разобрать не может (`set_body`, `set_knee_left`, [`super::item_sets`]). Ни один поставляемый контейнер или терминал их не называет (корпус); оба принадлежат только стартовому набору игрока.
+    /// `items(<name>)` называет набор, который есть, но один из двух, которые сам оригинал разобрать не может (`set_body`, `set_knee_left`, [`crate::logic::item_sets`]). Ни один поставляемый контейнер или терминал их не называет (корпус); оба принадлежат только стартовому набору игрока.
     UnparsedSet(String),
 }
 

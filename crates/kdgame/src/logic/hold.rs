@@ -34,14 +34,14 @@
 //! `hold_type = grenade`; `equipment.txt` `freehands` 8, `none` 14, `-` 28). У
 //! `armors.txt`/`ammunition.txt` нет `hold_type`/`hold_model`: «класс не меняется».
 
-use super::inventory::{instantiate, ItemInstance};
-use super::item_sets::ItemSets;
-use super::items::{ItemKind, ItemTables};
-use super::spawn_runtime::PlacedCharacter;
+use crate::logic::inventory::{instantiate, ItemInstance};
+use crate::logic::item_sets::ItemSets;
+use crate::logic::items::{ItemKind, ItemTables};
+use crate::logic::spawn_runtime::PlacedCharacter;
 use crate::model::skin_mesh::{item_skin_logical_path, weapon_skin_logical_path};
 use crate::model::species::WeaponClass;
 
-/// Слот [`PlacedCharacter::items`], откуда берётся держимый предмет: `weapons` колонка экипировки оригинала — `hands` крейта (`super::spawn_runtime`).
+/// Слот [`PlacedCharacter::items`], откуда берётся держимый предмет: `weapons` колонка экипировки оригинала — `hands` крейта (`crate::logic::spawn_runtime`).
 pub const HANDS_SLOT: &str = "hands";
 
 /// Класс тела с пустыми руками: `sub_548020` даёт пустым рукам маску `0x01`, чей бит 0 — [`WeaponClass::Freehands`], первая колонка каждого блока стойки `species/*.txt`.
@@ -76,7 +76,7 @@ pub fn hands_item_name(body: &PlacedCharacter) -> Option<&str> {
 
 /// Разрешает один `sys_name` в [`HeldItem`], угадывая, какая таблица им владеет ([`ItemTables::kind_of`]). Лучше [`resolve_as`], когда вызывающий знает таблицу: `fiery_grenade` есть И в `ammunition.txt`, И в `grenades.txt` (бросается как граната и стреляется как патрон),
 /// а `kind_of` сообщает `Ammo`, у которого нет ни `hold_model`, ни `hold_type`, и оно разрешилось бы в «ничего не держит, класс не меняет». [`resolve_hands`] таблицу всегда знает: её назвал вызов `item_sets.txt`, создавший предмет.
-/// `None` только когда ни одна таблица имени не несёт: так идут две поставляемые ошибки авторства (`henric_specialist`, `hustav44`, [`super::inventory`]) и любая ячейка спавна с неавторенным предметом.
+/// `None` только когда ни одна таблица имени не несёт: так идут две поставляемые ошибки авторства (`henric_specialist`, `hustav44`, [`crate::logic::inventory`]) и любая ячейка спавна с неавторенным предметом.
 #[must_use]
 pub fn resolve(tables: &ItemTables, sys_name: &str) -> Option<HeldItem> {
     resolve_as(tables, sys_name, tables.kind_of(sys_name)?)
@@ -134,7 +134,7 @@ pub fn resolve_holdable(tables: &ItemTables, sys_name: &str) -> Option<HeldItem>
 }
 
 /// Разрешает то, что назвала ячейка `hands` таблицы спавна: сперва имя набора `item_sets.txt` (то, что на деле держит каждая ячейка данных, [`hands_item_name`]), затем голое `sys_name` предмета как запасной вариант.
-/// Скрипт набора инстанцируется так же, как содержимое контейнера ([`super::inventory::instantiate`], тот же интерпретатор `ThingScript`), и первый экземпляр, который можно ДЕРЖАТЬ, становится держимым предметом. Записи `ammo(...)`/`money(...)`/`key(...)` в том же наборе пропускаются:
+/// Скрипт набора инстанцируется так же, как содержимое контейнера ([`crate::logic::inventory::instantiate`], тот же интерпретатор `ThingScript`), и первый экземпляр, который можно ДЕРЖАТЬ, становится держимым предметом. Записи `ammo(...)`/`money(...)`/`key(...)` в том же наборе пропускаются:
 /// `weapon (mag31, standart_police_shell, 14)` даёт один экземпляр `Weapon` с патронами внутри, но бывают и наборы, пишущие патроны отдельным вызовом, и рука всё равно держит оружие. `None`, когда имя не набор и не предмет, или набор не держит ничего держимого.
 #[must_use]
 pub fn resolve_hands(sets: &ItemSets, tables: &ItemTables, name: &str) -> Option<HeldItem> {

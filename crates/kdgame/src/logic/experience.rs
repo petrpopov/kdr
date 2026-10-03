@@ -32,7 +32,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::people::PersonInfo;
+use crate::logic::people::PersonInfo;
 
 /// Доля убийцы: `mulss xmm0, [0x684B14]` перед `cvttss2si` (`[ДАН 0x684B14 = 0.69999999f32]`).
 const KILLER_SHARE: f32 = 0.7;

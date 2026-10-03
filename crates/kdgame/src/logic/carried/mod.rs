@@ -1,18 +1,18 @@
-//! Что тело на самом деле НОСИТ в рантайме: владеющее зеркало [`super::inventory::ItemInstance`].
+//! Что тело на самом деле НОСИТ в рантайме: владеющее зеркало [`crate::logic::inventory::ItemInstance`].
 //!
-//! [`super::loadout::equip`] разворачивает семь колонок имён строки спавна в `Inventory<ItemInstance<'a>>`, где каждый вариант ЗАИМСТВУЕТ запись из
-//! [`super::items::ItemTables`]: для разового разбора верно, для живой игры нет (сцена должна владеть и таблицами, и телами, а заимствование
+//! [`crate::logic::loadout::equip`] разворачивает семь колонок имён строки спавна в `Inventory<ItemInstance<'a>>`, где каждый вариант ЗАИМСТВУЕТ запись из
+//! [`crate::logic::items::ItemTables`]: для разового разбора верно, для живой игры нет (сцена должна владеть и таблицами, и телами, а заимствование
 //! из соседнего поля той же структуры в Rust не выразить). Поэтому носимый предмет хранит `sys_name`, и держатель при нужде ищет запись заново;
 //! имена — ключи самих таблиц, поиск точен и не уплывает. Цена — один поиск в карте на использование.
 
-use super::death::{Group, Inventory};
-use super::inventory::ItemInstance;
-use super::items::{
+use crate::logic::death::{Group, Inventory};
+use crate::logic::inventory::ItemInstance;
+use crate::logic::items::{
     AmmoInfo, ArmorInfo, EquipmentInfo, GrenadeInfo, ItemKind, ItemTables, WeaponInfo,
 };
-use super::loadout::Loadout;
-use super::slots;
-use super::things::InfoCategory;
+use crate::logic::loadout::Loadout;
+use crate::logic::slots;
+use crate::logic::things::InfoCategory;
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -139,13 +139,13 @@ impl Carried {
     /// `item_sets.txt`-скрипта).
     ///
     /// ОТСТУПЛЕНИЕ: отладочный шов порта (флаг `-give`, `crate::level::scene::load_population`,
-    /// [`ItemKind`] из [`super::hold::resolve`]); у движка вид называет сам вызов скрипта
+    /// [`ItemKind`] из [`crate::logic::hold::resolve`]); у движка вид называет сам вызов скрипта
     /// (`weapon(...)`, `grenade(...)`, `medikit(...)`, [`Carried::from_instance`]).
     /// [`ItemKind::Equipment`] кроет пять вариантов, делится колонкой `type`; на данных совпадает с
     /// `item_sets.txt` (22 вызова), кроме двух `medic`-рядов (`metabolism_accelerator`,
     /// `auto_medikit`, они же `implant(...)`): отдаёт аптечкой, для отладки безвредно. `None`,
     /// когда таблица имени не несёт и для 28 рядов `type = -`. Оружие ПУСТОЕ (`weapons.txt` не
-    /// называет боеприпас, патрон по `caliber`, [`super::items::WeaponInfo`]).
+    /// называет боеприпас, патрон по `caliber`, [`crate::logic::items::WeaponInfo`]).
     #[must_use]
     pub fn from_kind(sys_name: &str, kind: ItemKind, tables: &ItemTables) -> Option<Carried> {
         match kind {
@@ -176,7 +176,7 @@ impl Carried {
                 let record = tables.equipment.get(sys_name)?;
                 let name = || sys_name.to_owned();
                 match record.equipment_type.as_str() {
-                    super::implants::AMPLIFIER => Some(Carried::Implant(name())),
+                    crate::logic::implants::AMPLIFIER => Some(Carried::Implant(name())),
                     "camera" => Some(Carried::Camera(name())),
                     "shield" => Some(Carried::Shield(name())),
                     "scaner" => Some(Carried::Scanner(name())),
@@ -262,8 +262,8 @@ impl Carried {
     }
 
     /// Таблица, откуда пришёл предмет: обратная сторона [`Carried::from_kind`]. Вид берётся из ВАРИАНТА, не из имени: `ItemTables::kind_of` угадывает по порядку
-    /// таблиц и на `fiery_grenade` отвечает `Ammo` ([`super::hold::resolve`]), а вариант знает точно (его поставил вызов скрипта). Нужно всякому, кому нужны
-    /// `hold_model`/`hold_type`: [`super::hold::resolve_as`] требует таблицу. `None` для [`Carried::Money`], [`Carried::Info`] и [`Carried::Key`].
+    /// таблиц и на `fiery_grenade` отвечает `Ammo` ([`crate::logic::hold::resolve`]), а вариант знает точно (его поставил вызов скрипта). Нужно всякому, кому нужны
+    /// `hold_model`/`hold_type`: [`crate::logic::hold::resolve_as`] требует таблицу. `None` для [`Carried::Money`], [`Carried::Info`] и [`Carried::Key`].
     #[must_use]
     pub const fn table(&self) -> Option<ItemKind> {
         match self {
@@ -321,7 +321,7 @@ pub fn fits_in_hands(item: &Carried) -> bool {
 
 /// Владеющая копия инвентаря всего разобранного снаряжения слот в слот; позиции сохраняются (оружие остаётся в слоте, куда его положил `equip`).
 ///
-/// Без [`Inventory::grow_to`] функция теряла ВЕСЬ рюкзак: [`Inventory::new`] даёт ровно [`super::death::FIXED_SLOTS`] = 22 слота, рюкзак с 22-го растёт
+/// Без [`Inventory::grow_to`] функция теряла ВЕСЬ рюкзак: [`Inventory::new`] даёт ровно [`crate::logic::death::FIXED_SLOTS`] = 22 слота, рюкзак с 22-го растёт
 /// [`Inventory::insert`], а [`Inventory::place`] за вектором возвращает предмет, и возврат игнорировался (на бойце `player` песочницы колонка `backpack` — три пачки патронов).
 #[must_use]
 pub fn carry(loadout: &Loadout<'_>) -> Inventory<Carried> {
@@ -348,7 +348,7 @@ pub fn weapon_in_hands<'a>(
 }
 
 /// Оружие в руках И заряженный в него патрон. Нужны оба: базовый урон выстрела `weapon.basic_damage + ammo.basic_damage`, а ТИП берётся от патрона
-/// ([`super::damage::shot_slots`]). Патрон `None`, если у оружия нет имени патрона или строки в `ammunition.txt` больше нет (истина в таблице).
+/// ([`crate::logic::damage::shot_slots`]). Патрон `None`, если у оружия нет имени патрона или строки в `ammunition.txt` больше нет (истина в таблице).
 #[must_use]
 pub fn weapon_in_hands_with_ammo<'a>(
     inventory: &Inventory<Carried>,
@@ -382,7 +382,7 @@ pub fn armed_slot(
 }
 
 /// `ShootManagerDetails::AmmoDec` (`sub_5BA990`): счётчик обоймы = `current - count`. Пол оригинальный: сеттер `sub_51FA60` это
-/// `v5 = 0; if (a2 > 0) v5 = a2; *(this + 17) = v5;`, перерасход оставляет ноль. Возврат: остаток, `None` для слота без оружия или оружия без счётчика ([`super::shot::rounds_per_pull`]).
+/// `v5 = 0; if (a2 > 0) v5 = a2; *(this + 17) = v5;`, перерасход оставляет ноль. Возврат: остаток, `None` для слота без оружия или оружия без счётчика ([`crate::logic::shot::rounds_per_pull`]).
 pub fn spend_rounds(inventory: &mut Inventory<Carried>, slot: usize, count: i32) -> Option<i32> {
     let item = inventory.slot_mut(slot)?;
     let Carried::Weapon { rounds, .. } = item else {
@@ -435,7 +435,7 @@ pub struct Reload {
 /// `sub_528780` (`return sub_528780(a2, a1)`) — тот же тест байт в байт: пара проверяется в обоих
 /// порядках («fallback не разобран» — не второе правило, а зеркало). Геттеры `0x00537850: fld
 /// [ecx+0x80]` и `0x00537860: fld [ecx+0x94]` — `caliber` из `ammunition.txt` и `weapons.txt`
-/// ([`super::items::AmmoInfo::stack_cap`], [`super::items::WeaponInfo::magazine_capacity`]).
+/// ([`crate::logic::items::AmmoInfo::stack_cap`], [`crate::logic::items::WeaponInfo::magazine_capacity`]).
 /// Совместимость — равенство калибров, float точно (`fld`/`fcompp`).
 fn compatible_stacks<'a>(
     inventory: &'a Inventory<Carried>,
@@ -520,7 +520,7 @@ pub fn reload_blocker(
 /// перезарядиться (обёртка над [`reload_blocker`]). Порядок вопросов оригинала:
 ///
 /// 1. `sub_516A10(storage, 1)`: АКТИВНЫЙ предмет, если оружие; пусто — `false`.
-/// 2. Обойма ЕСТЬ и счётчик дошёл до [`super::items::WeaponInfo::magazine_capacity`] — `false`
+/// 2. Обойма ЕСТЬ и счётчик дошёл до [`crate::logic::items::WeaponInfo::magazine_capacity`] — `false`
 ///   (тестируется существование, не счёт: пустая обойма существует, `AmmoDec` ставит ноль через
 ///   `sub_51FA60`).
 /// 3. Обход группы `8`, маска типов `2` (слот 1 до конца, [`Group::Everything`]) через
@@ -552,7 +552,7 @@ pub fn can_reload(inventory: &Inventory<Carried>, tables: &ItemTables, slot: usi
 ///   ровно на `capacity`, он — обойма), не больше — переносится ЦЕЛИКОМ.
 ///
 /// После стопки цикл останавливается, когда обойма полна: одно нажатие может вычерпать несколько
-/// стопок. Числа идут через `sub_544DC0` (зажим [`super::items::AmmoInfo::stack_cap`], на данных не
+/// стопок. Числа идут через `sub_544DC0` (зажим [`crate::logic::items::AmmoInfo::stack_cap`], на данных не
 /// срабатывает). Обойма порта — пара `(name, count)` на [`Carried::Weapon`], «другой патрон» может
 /// только пропускать; стопка без счёта пропускается (107 из 107 `ammo(...)` дают оба аргумента).
 /// `None`: нет оружия в `weapon_slot` (АКТИВНЫЙ предмет, не скан рук), нет строки, нет счёта обоймы
@@ -673,7 +673,7 @@ pub fn reload(
 /// Отказ требует ОБА: нехватку очков И бой. Вне боя перезарядка идёт при любом балансе, **но
 /// списание всё равно идёт**. `str_res.txt`: `aui_no_movepnts` = «Не хватает ходов!». Цена —
 /// `WeaponInfo+0xF4` (`0x00537F50: mov eax,[ecx+0xF4]; ret`, парсер `sub_5401D0`, колонка
-/// `mp2reload`, подсказка `sub_53AFE0` `tp_mp2reload`, [`super::items::WeaponInfo::mp_to_reload`]).
+/// `mp2reload`, подсказка `sub_53AFE0` `tp_mp2reload`, [`crate::logic::items::WeaponInfo::mp_to_reload`]).
 /// Гипотеза: `sub_5C3800` = «врагов не видно» унаследовано, здесь не передизассемблировано (как
 /// `GameScene::combat_mode`: `in_combat` = `sub_5C3800() == 0`).
 #[must_use]
@@ -693,7 +693,7 @@ pub fn grenade_slot(inventory: &Inventory<Carried>) -> Option<usize> {
 
 /// Первая аптечка тела как `(слот, заряд)`, обход как у `sub_582180`: [`Group::Everything`], слот 1 до конца по порядку.
 ///
-/// Гипотеза: Из какого кармана тянет оригинал, не установлено: `sub_5B4490` (всегда включённый путь импланта, [`super::treatment`]) берёт предмет из названного слота по маске типа, а как выбирает кнопка аптечки
+/// Гипотеза: Из какого кармана тянет оригинал, не установлено: `sub_5B4490` (всегда включённый путь импланта, [`crate::logic::treatment`]) берёт предмет из названного слота по маске типа, а как выбирает кнопка аптечки
 /// интерфейса, не прослежено. Обход всех карманов по порядку слотов — выбор порта и единственный порядок, которым пользуется оригинал в этом модуле.
 #[must_use]
 pub fn medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Option<i32>)> {
@@ -725,7 +725,7 @@ pub fn active_medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Opt
 /// Attack` (`0x5733ED`, `neg/sbb/and 3/add 7`) читает `info` предмета, выбранного цепочкой
 /// `0x5733DE`, то есть руки (с `medikit_slot` боец с аптечкой на колене «лечил» по `Ctrl`+клик,
 /// держа пистолет). Гипотеза: «класс 32 == аптечка» — допущение порта, бит 32 в четвёрке
-/// недоказанных ([`super::slots`], «Биты типа»).
+/// недоказанных ([`crate::logic::slots`], «Биты типа»).
 #[must_use]
 pub fn holds_treatment_item(inventory: &Inventory<Carried>) -> bool {
     inventory
@@ -733,7 +733,7 @@ pub fn holds_treatment_item(inventory: &Inventory<Carried>) -> bool {
         .any(|(_, item)| matches!(item, Carried::Medikit { .. }))
 }
 
-/// Записать остаток заряда аптечки после [`super::treatment::treat`]; `false` для слота с чем-то другим, чтобы другой предмет не стал молча потраченной аптечкой.
+/// Записать остаток заряда аптечки после [`crate::logic::treatment::treat`]; `false` для слота с чем-то другим, чтобы другой предмет не стал молча потраченной аптечкой.
 pub fn set_medikit_charge(inventory: &mut Inventory<Carried>, slot: usize, charge: i32) -> bool {
     match inventory.slot_mut(slot) {
         Some(Carried::Medikit { charge: stored, .. }) => {

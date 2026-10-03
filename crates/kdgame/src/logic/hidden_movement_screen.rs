@@ -1,7 +1,7 @@
 //! ЗАНАВЕС скрытого движения: `HiddenMovementScreen` и автомат форм, который его поднимает и
 //! опускает.
 //!
-//! [`super::hidden_movement`] — маска камеры («можно ли смотреть на это тело»); этот модуль —
+//! [`crate::logic::hidden_movement`] — маска камеры («можно ли смотреть на это тело»); этот модуль —
 //! независимая половина: пока ходит компьютерная сторона, движок **целиком закрывает картинку
 //! мира** и показывает полноэкранный фон с полосой прогресса.
 //!
@@ -49,8 +49,8 @@
 //!   Инициализация `true` верна: `on_enter` обнуляет `next_time`, первый тик ПОДТВЕРЖДАЕТ занавес;
 //!   мусор кучи читает только окно до первого захвата камеры.
 
-use super::interface::{Body, Region, Screen};
-use super::screens::{apply_anchors, set_static_state, GameScreenState, Screens};
+use crate::logic::interface::{Body, Region, Screen};
+use crate::logic::screens::{apply_anchors, set_static_state, GameScreenState, Screens};
 
 /// Строка фона `Scripts/interface/HiddenMovementScreen.txt`: `static`, `0,0,640,480`, `link=center`, тринадцать колонок `static_image`.
 pub const BACKGROUND: &str = "background";

@@ -16,8 +16,8 @@
 //!   (владелец помнит это как случайное); модуль отдаёт участок в порядке сетки и оставляет выбор
 //!   вызывающему.
 
-use super::grid::Grid;
-use super::levels::{LevelTable, SLOTS};
+use crate::logic::grid::Grid;
+use crate::logic::levels::{LevelTable, SLOTS};
 use std::collections::BTreeMap;
 
 /// Точки перехода одного уровня: номер точки (1..=8) → индексы гексов в [`Grid::hexes`].

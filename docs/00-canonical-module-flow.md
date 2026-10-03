@@ -159,6 +159,7 @@ cargo test -p kdgame --test <бинари по радиусу правки>
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 python3 tools/check_wiring.py                               # exit 0
+python3 tools/check_layers.py                               # exit 0: слои core→data→model→logic→level→scene/shell, зависимости только вниз
 python3 tools/portmap_gen.py                                # wired=false не должен расти
 ```
 

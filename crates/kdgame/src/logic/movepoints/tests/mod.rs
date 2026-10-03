@@ -202,7 +202,7 @@ fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observabl
 #[test]
 #[ignore = "slow illustrative derivation, not a regression gate -- see its own doc"]
 fn derive_a_crouch_run_order_divergence() {
-    use super::super::rng::Lehmer;
+    use crate::logic::rng::Lehmer;
     let mut rng = Lehmer::new(1);
     let mut found: Option<(f32, f32, f32, i32, i32)> = None;
     'search: for _ in 0..20_000 {
@@ -404,7 +404,7 @@ fn hex_budget_is_zero_when_mp_per_hex_is_non_positive() {
 
 /// `sub_581A90` сверяет носимый вес с `max_weight` ДО деления и при проигрыше возвращает `0`:
 /// бюджет перегруженного нулевой при любых MP — он вообще не ходит (гейт первого шага `sub_5BB8B0`,
-/// `super::super::movement::MovingBody::start`).
+/// `crate::logic::movement::MovingBody::start`).
 #[test]
 fn hex_budget_is_zero_for_an_overloaded_body_however_much_mp_it_has() {
     assert_eq!(
@@ -762,9 +762,9 @@ fn a_body_this_port_keeps_no_balance_for_is_not_gated() {
     assert_eq!(change.refused, None);
 }
 
-fn person(sys_name: &str, strength: i32, dexterity: i32) -> super::super::people::PersonInfo {
-    use super::super::people::PersonRole;
-    super::super::people::PersonInfo {
+fn person(sys_name: &str, strength: i32, dexterity: i32) -> crate::logic::people::PersonInfo {
+    use crate::logic::people::PersonRole;
+    crate::logic::people::PersonInfo {
         sys_name: sys_name.to_owned(),
         name: sys_name.to_owned(),
         role: PersonRole::Hero,
@@ -804,7 +804,7 @@ fn person(sys_name: &str, strength: i32, dexterity: i32) -> super::super::people
 fn placed(person: &str, items: Vec<(&'static str, Vec<String>)>) -> PlacedCharacter {
     PlacedCharacter {
         person: person.to_owned(),
-        section: super::super::spawn::Section::People,
+        section: crate::logic::spawn::Section::People,
         hex: 0,
         position: [0.0; 3],
         facing_degrees: 0.0,
@@ -816,8 +816,8 @@ fn placed(person: &str, items: Vec<(&'static str, Vec<String>)>) -> PlacedCharac
     }
 }
 
-fn common(sys_name: &str) -> super::super::items::ItemCommon {
-    super::super::items::ItemCommon {
+fn common(sys_name: &str) -> crate::logic::items::ItemCommon {
+    crate::logic::items::ItemCommon {
         sys_name: sys_name.to_owned(),
         name: sys_name.to_owned(),
         basic_cost: 0,
@@ -832,7 +832,7 @@ fn common(sys_name: &str) -> super::super::items::ItemCommon {
 /// Стандартные таблицы предметов: оружие (`du`, вес `0.4`), броня (`light_armor`, вес `2.5`) и
 /// патроны (`du_shell`, без колонки `weight`, как в настоящем `ammunition.txt`).
 fn fixture_items() -> ItemTables {
-    use super::super::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
+    use crate::logic::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
     let mut items = ItemTables::default();
     items.weapons.insert(
         "du".to_owned(),

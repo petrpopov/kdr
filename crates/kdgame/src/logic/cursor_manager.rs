@@ -49,7 +49,7 @@
 //! * [`CursorManager::Debug`]: индекс 12 есть в массиве, **`sub_573360` и `sub_573620` его не
 //!   пишут**; в [`CursorManager::ALL`] ради массива, из [`select_manager`] недостижим.
 
-use super::cursors::CursorKind;
+use crate::logic::cursors::CursorKind;
 
 /// Тринадцать менеджеров курсора в порядке, в каком конструктор `GameFormImp` (`sub_55E890`) кладёт их в массив `this+24`, то есть в порядке индексов, которые возвращает
 /// `UsualCursorSelector::select`. Критерий членства один: класс наследует `CursorManager` (vtable `0x6937A0`, три слота). `EntityHackManager`, `UsualCursorSelector`,

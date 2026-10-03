@@ -1,5 +1,5 @@
-//! Превращает разобранный `Scripts/Spawn/<level>.txt` ([`super::spawn::SpawnTable`]) и `.grid`
-//! ([`super::grid::Grid`]) в список персонажей, которых уровень должен поставить: «фабрика спавна»
+//! Превращает разобранный `Scripts/Spawn/<level>.txt` ([`crate::logic::spawn::SpawnTable`]) и `.grid`
+//! ([`crate::logic::grid::Grid`]) в список персонажей, которых уровень должен поставить: «фабрика спавна»
 //! оригинала `sub_54C000` (одно тело за вызов). Чистая логика.
 //!
 //! # Порядок фабрики на одно тело (`sub_54C000`)
@@ -16,7 +16,7 @@
 //! ```
 //!
 //! [`populate`] делает это по разу на каждое запрошенное тело каждой [`SpawnEntry`], чей [фильтр
-//! фазы](phase_matches) принял `phase`, беря гексы из [`super::grid::Grid::regions`] в порядке
+//! фазы](phase_matches) принял `phase`, беря гексы из [`crate::logic::grid::Grid::regions`] в порядке
 //! сетки.
 //!
 //! # Направление (`sub_54B1D0`)
@@ -43,7 +43,7 @@
 //!
 //! # Колонки снаряжения
 //! Семь колонок предметов; `sub_54C000` парит их на стеке как `(группа слотов, ординал колонки)`,
-//! обе половины доказаны байтами в [`super::death`] (рекон `0x54C000`):
+//! обе половины доказаны байтами в [`crate::logic::death`] (рекон `0x54C000`):
 //!
 //! | column | slot group | slots |
 //! |---|---|---|
@@ -55,20 +55,20 @@
 //! | `implants` | 6 | `12..22` |
 //! | `backpack` | 7 | `22..` |
 //!
-//! [`ITEM_SLOTS`] разрешает все 7 в порядке [`super::spawn::ITEM_COLUMNS`] (оригинал — по имени).
+//! [`ITEM_SLOTS`] разрешает все 7 в порядке [`crate::logic::spawn::ITEM_COLUMNS`] (оригинал — по имени).
 //! Каждая ячейка `(~ …)` тратит один целый жребий; порядок на тело (направление, затем 7 слотов) —
 //! выбор порта.
 //! Адреса: sub_54B1D0
 
-use super::death;
-use super::facing::facing_degrees_from_clock_hour;
-use super::grid::Grid;
-use super::hex;
-use super::people::PeopleTables;
-use super::registry::{self, EntityWord, Registry};
-use super::rng::Lehmer;
-use super::spawn::{ItemCell, Section, SpawnEntry, SpawnTable};
-use super::trade::{self, DeadTraders, StockEntry};
+use crate::logic::death;
+use crate::logic::facing::facing_degrees_from_clock_hour;
+use crate::logic::grid::Grid;
+use crate::logic::hex;
+use crate::logic::people::PeopleTables;
+use crate::logic::registry::{self, EntityWord, Registry};
+use crate::logic::rng::Lehmer;
+use crate::logic::spawn::{ItemCell, Section, SpawnEntry, SpawnTable};
+use crate::logic::trade::{self, DeadTraders, StockEntry};
 use std::collections::BTreeMap;
 
 #[cfg(test)]
@@ -77,7 +77,7 @@ mod tests;
 type ItemSlot = (&'static str, fn(&SpawnEntry) -> &ItemCell);
 
 /// Каждое предметное поле [`SpawnEntry`] с именем слота, под которым его отдаёт
-/// [`PlacedCharacter::items`]; порядок — [`super::spawn::ITEM_COLUMNS`] (порядок файла, не
+/// [`PlacedCharacter::items`]; порядок — [`crate::logic::spawn::ITEM_COLUMNS`] (порядок файла, не
 /// 7-колоночный порядок оригинала).
 const ITEM_SLOTS: [ItemSlot; 7] = [
     ("hands", |entry| &entry.hands),
@@ -198,7 +198,7 @@ pub struct Population {
 /// Таблица `sub_549160` `[ДИЗ]`: `mov [eax],4 @0x549219` (`player|p`), `2 @0x54932F` (`enemy|e`),
 /// `8 @0x549324` (`civilian|c`), `1 @0x549319` (`none|n`); прочее — исключение в `spawnerr.log`. ⇒
 /// литералом `2` не подаёт никто: `ENEMY` только из данных (`[ДАН]` `enemy` 438 строк, `civilian`
-/// 240, `none` 35, `player` 8; пусто на 15 строках торговцев, [`super::spawn`]). ОТСТУПЛЕНИЕ:
+/// 240, `none` 35, `player` 8; пусто на 15 строках торговцев, [`crate::logic::spawn`]). ОТСТУПЛЕНИЕ:
 /// пустая и неизвестная ячейка → [`registry::TEAM_CREATED`] (оригинал бросает исключение; порт
 /// «продолжает и пишет проблему»; на данных недостижимо).
 #[must_use]

@@ -661,7 +661,7 @@ fn only_six_classes_fit_in_the_hands() {
     assert_eq!(fits.len(), 6, "the whitelist is exactly six long");
 }
 
-/// [`armed_slot`] обязан отдавать СЛОТ, а не просто «оружие есть»: число и есть то, через что пишет [`spend_rounds`]. `Group::Hands` — один слот 3 ([`super::super::death::GROUP_STARTS`]), так что ожидание точное.
+/// [`armed_slot`] обязан отдавать СЛОТ, а не просто «оружие есть»: число и есть то, через что пишет [`spend_rounds`]. `Group::Hands` — один слот 3 ([`crate::logic::death::GROUP_STARTS`]), так что ожидание точное.
 #[test]
 fn the_armed_slot_is_the_hands_slot_and_carries_its_magazine() {
     let mut tables = ItemTables::default();

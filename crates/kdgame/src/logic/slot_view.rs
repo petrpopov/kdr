@@ -1,10 +1,10 @@
 //! ЭКРАННАЯ половина движка слотов: превращает [`SlotTable`] и живой [`Inventory<Carried>`] тела в
 //! пиксельные прямоугольники и пути иконок для `interface_overlay` и отвечает на «что под этим
-//! пикселем» при клике. [`super::slots`] — движок (сетка, вместимость, предикат приёма),
+//! пикселем» при клике. [`crate::logic::slots`] — движок (сетка, вместимость, предикат приёма),
 //! проверенный золотыми таблицами; здесь только вызовы: [`SlotDef::grid`], [`Grid::place`],
 //! [`Grid::pixel_to_cell`]/[`Grid::cell_is_open`].
 //!
-//! # Две вещи, которых [`super::slots`] дать не может
+//! # Две вещи, которых [`crate::logic::slots`] дать не может
 //!
 //! * **Порядок, в котором предметы ПРЕДЛАГАЮТСЯ [`Grid::place`]**, когда несколько делят сетку
 //!   группы, — [`order_for_grid`], `sub_5B2190`; движок ставит по одному и о соседях не знает.
@@ -16,15 +16,15 @@
 //! Оригинал раскладывает человеческую группу хранения четырьмя проходами по ОДНОМУ списку: сперва
 //! тип `1` (огнестрел), затем `4` (граната), затем `32`, затем остальное. Дизассемблирован ПОРЯДОК
 //! проходов, не порядок скана внутри ([`order_for_grid`]). `32` — один из четырёх битов, которые
-//! [`super::slots::Kind::Handheld`] сворачивает в `256` (док [`super::slots`]); поэтому
-//! [`super::slots::kind_of`] никогда не ответит `32`, и ТРЕТИЙ проход ключуется по
-//! [`super::slots::kind::HANDHELD`] (`256`) — представителю, принятому по крейту, а не по литералу
-//! `32`, которого ни одно [`super::carried::Carried`] не даёт.
+//! [`crate::logic::slots::Kind::Handheld`] сворачивает в `256` (док [`crate::logic::slots`]); поэтому
+//! [`crate::logic::slots::kind_of`] никогда не ответит `32`, и ТРЕТИЙ проход ключуется по
+//! [`crate::logic::slots::kind::HANDHELD`] (`256`) — представителю, принятому по крейту, а не по литералу
+//! `32`, которого ни одно [`crate::logic::carried::Carried`] не даёт.
 
-use super::carried::Carried;
-use super::death::Inventory;
-use super::items::ItemTables;
-use super::slots::{
+use crate::logic::carried::Carried;
+use crate::logic::death::Inventory;
+use crate::logic::items::ItemTables;
+use crate::logic::slots::{
     self, CellRect, Decorator, Grid, ItemFacts, Placed, SlotDef, SlotTable, StrategyDef, Taker,
 };
 use std::collections::BTreeMap;
@@ -40,7 +40,7 @@ pub struct SlotItem {
     /// Какой записи [`SlotLayout::groups`] принадлежит предмет — позиция, которую дал строке
     /// [`SlotLayout::build`]; совпадает с индексом строки таблицы, пока каждая привязанная строка
     /// разрешается (производство: каждая запись
-    /// [`super::slots::INVENTORY_SLOT_BINDINGS`]/[`super::slots::TRADE_SLOT_BINDINGS`] называет
+    /// [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]/[`crate::logic::slots::TRADE_SLOT_BINDINGS`] называет
     /// строку, которая в таблице есть).
     pub group: usize,
     /// Индекс, из которого предмет ПРОЧИТАН: слот [`Inventory<Carried>`] для человеческой группы
@@ -50,7 +50,7 @@ pub struct SlotItem {
     pub inventory_slot: usize,
     /// Ячейка, на которую лёг его левый верхний угол.
     pub cell: Placed,
-    /// Ширина × высота в КЛЕТКАХ — [`super::slots::footprint`].
+    /// Ширина × высота в КЛЕТКАХ — [`crate::logic::slots::footprint`].
     pub footprint: (i32, i32),
     /// `[left, top, right, bottom]` в тех же авторских пикселях, что [`SlotDef::region`].
     pub rect: [i32; 4],
@@ -66,9 +66,9 @@ pub struct SlotItem {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlotGroupView {
     pub def: SlotDef,
-    /// Ответ [`super::slots::strategy_for_id`] с переопределением декоратора привязки поверх, когда
+    /// Ответ [`crate::logic::slots::strategy_for_id`] с переопределением декоратора привязки поверх, когда
     /// его дал [`SlotLayout::build`]: так экран перекрашивает `S_HANDS` (`Decorator::Unloading`), а
-    /// выбор фабрики остаётся у остальных строк ([`super::slots::INVENTORY_SLOT_BINDINGS`]).
+    /// выбор фабрики остаётся у остальных строк ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]).
     pub strategy: StrategyDef,
     /// Заполненная сетка — [`SlotDef::grid`] плюс каждый [`SlotItem`] этого вида.
     pub grid: Grid,
@@ -108,7 +108,7 @@ pub enum SlotHit {
 /// закрытие экрана; контракт — карта `(группа, слот) -> ячейка`, которую заполняет сброс
 /// ([`crate::logic::slot_drag::drop_into`]) и обнуляет открытие экрана ([`Self::clear`]). ⚠️ Ключ —
 /// ПАРА: индекс группы берётся из той же раскладки ([`SlotLayout::groups`]) и стабилен, пока список
-/// привязок не менялся ([`SlotItem::group`]). В [`super::carried::Carried`] координату класть
+/// привязок не менялся ([`SlotItem::group`]). В [`crate::logic::carried::Carried`] координату класть
 /// нельзя: у оригинала её там нет, и переложенный предмет не должен тащить чужую ячейку.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CellMemory {
@@ -181,10 +181,10 @@ impl CellMemory {
 
 impl SlotLayout {
     /// Разложить каждую привязанную группу: `table.get(name)` — геометрия,
-    /// [`super::slots::strategy_for_id`] — хранилище, затем [`Grid::place`] по одному предмету в
+    /// [`crate::logic::slots::strategy_for_id`] — хранилище, затем [`Grid::place`] по одному предмету в
     /// порядке [`order_for_grid`]. Привязка, чьё имя таблица не несёт или чей `id` не отвечает ни
     /// одна стратегия, пропускается, а не паникует (производственные вызывающие —
-    /// [`super::slots::INVENTORY_SLOT_BINDINGS`]/ [`super::slots::TRADE_SLOT_BINDINGS`] — сюда не
+    /// [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]/ [`crate::logic::slots::TRADE_SLOT_BINDINGS`] — сюда не
     /// попадают, гейт `tests/logic_slots.rs`). ⚠️ **Ветка `Capacity::OneItem` у [`Grid::place`] не
     /// помечает ячейку занятой** — лишь проверяет «вся ли сетка `CELL_FREE`»; безопасно ТОЛЬКО
     /// потому, что каждая `one_item` привязана к группе с ровно одним слотом [`Inventory`]
@@ -389,7 +389,7 @@ impl SlotLayout {
 /// [`Grid::place`] — огнестрел, гранаты, представитель порта `Handheld` (вместо
 /// недизассемблированного `32`, док модуля), затем остальное. [`slice::sort_by_key`] СТАБИЛЕН,
 /// внутри корзины порядок слотов сохраняется — это всё дизассемблированное; СКАН внутри корзины —
-/// реконструкция [`super::slots::Grid::place`]. Порядок важен: два предмета на ОДНУ ячейку —
+/// реконструкция [`crate::logic::slots::Grid::place`]. Порядок важен: два предмета на ОДНУ ячейку —
 /// предложенный первым её выигрывает, другой ложится куда есть место (или в overflow).
 #[must_use]
 fn order_for_grid(mut items: Vec<(usize, &Carried)>) -> Vec<(usize, &Carried)> {
@@ -444,7 +444,7 @@ pub fn one_item_rect(group_region: [i32; 4], footprint: (i32, i32)) -> [i32; 4] 
 /// (`amc4`), где `item_model` случайно разрешается, а `item_shader` нет. По всему корпусу оверлея
 /// КДР: из 182 предметов `item_shader` разрешается у 181, `item_model` — у 45 (полные числа —
 /// [`crate::level::hud`], корпусный тест `crates/kdgame/tests/logic_slot_view.rs`). Диспетчеризация
-/// по записи, которую предмет называет, — в том же порядке, что [`super::slots::footprint`]
+/// по записи, которую предмет называет, — в том же порядке, что [`crate::logic::slots::footprint`]
 /// (СОБСТВЕННАЯ запись оружия важнее вложенного патрона): они обязаны согласоваться. `None`, когда
 /// предмет не называет записи или `item_shader` пуст; вызывающий рисует [`WRONG_IMAGE`].
 ///

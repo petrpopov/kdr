@@ -31,7 +31,7 @@
 //! Обе величины `~1/дист`, комментарий верен по ФОРМЕ, но теряет ловкость и `GTF4`: `GAF * GTF4 /
 //! ((GTF1 - (dex - GTF3) * GTF2) * dist)` = `900 / ((7 - 0.07*(dex - 10)) * dist)` (ловкий точнее
 //! на той же дистанции). [`the_accuracy_comment_disagrees_with_the_code`] считает обе. Та же
-//! ловушка в `super::accuracy`: остальные комментарии `unit_inv.txt` — наводка, не факт.
+//! ловушка в `crate::logic::accuracy`: остальные комментарии `unit_inv.txt` — наводка, не факт.
 //!
 //! `ceil` настоящий (CRT через IAT `0x6812B8` на `double`), округление ВВЕРХ; затем `cvttss2si` (к
 //! нулю). Зажим: `test eax,eax / jns` снизу, `cmp eax,100 / cmovg` сверху. Радиус ровно ноль
@@ -57,7 +57,7 @@
 //!   `explosion`) / `subss xmm0, [edi+0x24]` / `mulss xmm1, xmm0`);
 //! * `p` ставится при построении активности: `sub_5B6E20` (ИИ) и `sub_567EE0` (игрок) считают
 //!   `sub_527310(thrower, distance) * 0.01f` (`0x5B7114`, `mulss xmm0, [0x6822EC]`, как
-//!   [`super::attack::hit_probability`]) и отдают в `sub_5AE600`, кладущую её в `ThrowActivity +
+//!   [`crate::logic::attack::hit_probability`]) и отдают в `sub_5AE600`, кладущую её в `ThrowActivity +
 //!   0x24` (`sub_5BC4A0`).
 //!
 //! Точность СЖИМАЕТ круг разброса: 100% — ровно в точку (радиус на ноль), 0% — полный
@@ -82,10 +82,10 @@
 //! Траектории нет: `grenade_max_bounce` ([`UnitInv::grenade_max_bounce`], `1`) потребляет
 //! `sub_40DA40` (парабола с отскоками, `TracerParabolaModel`): геометрия пути, не исход. Урона нет:
 //! `grenades.txt` несёт `basic_dmg`/ `additional_dmg` и типы (имена сокращены), через
-//! [`super::damage`]; радиус взрыва — колонка `range` ([`super::explosion::Blast::from_grenade`]).
+//! [`crate::logic::damage`]; радиус взрыва — колонка `range` ([`crate::logic::explosion::Blast::from_grenade`]).
 
-use super::unit_inv::UnitInv;
 use crate::data::Assets;
+use crate::logic::unit_inv::UnitInv;
 
 /// Физика полёта брошенной гранаты: `sub_40DA40` (TracerParabolaModel).
 ///
@@ -147,7 +147,7 @@ pub const DEFAULTS: GrenadePhysics = GrenadePhysics {
     reflect_distance: 0.01,
 };
 
-/// Логический путь файла, литерал `"scripts/grenade.txt"` в `sub_40D840`; оверлейный разбор тот же, что у [`super::unit_inv::UNIT_INV_LOGICAL_PATH`].
+/// Логический путь файла, литерал `"scripts/grenade.txt"` в `sub_40D840`; оверлейный разбор тот же, что у [`crate::logic::unit_inv::UNIT_INV_LOGICAL_PATH`].
 pub const GRENADE_TXT_LOGICAL_PATH: &str = "Scripts/grenade.txt";
 
 /// Хвост `sub_40D840` после дефолтов: перечитать пять полей из текста файла.
@@ -187,7 +187,7 @@ pub fn parse_physics(text: &str) -> GrenadePhysics {
     physics
 }
 
-/// `sub_40D840` целиком: проверка «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28) != 0)`, иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи [`crate::data::Assets`], как [`super::unit_inv::load`].
+/// `sub_40D840` целиком: проверка «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28) != 0)`, иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи [`crate::data::Assets`], как [`crate::logic::unit_inv::load`].
 ///
 /// Ленивость вызова — дело вызывающего: оригинал читает файл при ПЕРВОМ полёте (флаг `dword_70BE18` в `sub_40DA40`), не при старте; в сцене порта это делает `GameScene::grenade_physics`.
 #[must_use]
@@ -391,9 +391,9 @@ pub const SCATTER_FULL_TURN: f32 = 6.283_185_5;
 
 /// `sub_5BC750` в `0x5BC872`: на что реально умножается радиус разброса до розыгрыша точки: сырой [`scatter_radius`], сжатый точностью броска.
 ///
-/// `accuracy_probability` — [`throw_accuracy_percent`] на `0.01f` ([`super::attack::hit_probability`] делает тот же `mulss` на `[0x6822EC]`), то есть `0..=1`, а результат `0..=`[`scatter_radius`]. Верный бросок не разбрасывается вовсе.
+/// `accuracy_probability` — [`throw_accuracy_percent`] на `0.01f` ([`crate::logic::attack::hit_probability`] делает тот же `mulss` на `[0x6822EC]`), то есть `0..=1`, а результат `0..=`[`scatter_radius`]. Верный бросок не разбрасывается вовсе.
 ///
-/// `1.0f` — `[0x68210c]`, то же слово, что называет [`super::explosion::FALLOFF_UNIT`]: оригинал читает одну константу для обеих ролей.
+/// `1.0f` — `[0x68210c]`, то же слово, что называет [`crate::logic::explosion::FALLOFF_UNIT`]: оригинал читает одну константу для обеих ролей.
 #[must_use]
 pub fn effective_scatter_radius(
     inv: &UnitInv,
@@ -430,10 +430,14 @@ fn rotate_by_quaternion(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
 
 /// `sub_5BC640`: куда граната реально ляжет при данной точке прицела и эффективном радиусе.
 ///
-/// **ДВА розыгрыша**, сначала величина, потом угол (дизассемблирование и причина `2 * angle` в модуле). `radius == 0.0` (верный бросок) всё равно тратит оба: короткого замыкания у оригинала здесь нет, в отличие от [`super::attack::hits`],
+/// **ДВА розыгрыша**, сначала величина, потом угол (дизассемблирование и причина `2 * angle` в модуле). `radius == 0.0` (верный бросок) всё равно тратит оба: короткого замыкания у оригинала здесь нет, в отличие от [`crate::logic::attack::hits`],
 /// и пропуск поставил бы генератор на два шага впереди оригинала навсегда.
 #[must_use]
-pub fn scatter_landing(aim: [f32; 3], radius: f32, rng: &mut super::rng::Lehmer) -> [f32; 3] {
+pub fn scatter_landing(
+    aim: [f32; 3],
+    radius: f32,
+    rng: &mut crate::logic::rng::Lehmer,
+) -> [f32; 3] {
     let scaled = [
         SCATTER_BASE[0] * radius,
         SCATTER_BASE[1] * radius,
@@ -467,7 +471,7 @@ pub fn scatter_landing(aim: [f32; 3], radius: f32, rng: &mut super::rng::Lehmer)
 mod tests {
     use super::*;
 
-    /// Поставляемые константы, расписанные как в тестах [`super::super::accuracy`]: сам файл проверяет тест на реальных данных в `tests/logic_movepoints.rs`, поэтому юнит-тесты не зависят от каталога игры.
+    /// Поставляемые константы, расписанные как в тестах [`crate::logic::accuracy`]: сам файл проверяет тест на реальных данных в `tests/logic_movepoints.rs`, поэтому юнит-тесты не зависят от каталога игры.
     fn shipped() -> UnitInv {
         UnitInv {
             hex_cost_factor1: 10.0,
@@ -663,7 +667,7 @@ mod tests {
         let radius = 3.0_f32;
 
         // `with_states`, а не `new`: вещественным потоком зерно не управляет, `new` всегда ставит 1 (`crate::logic::rng`). Здесь нужен известный ВЕЩЕСТВЕННЫЙ поток: обе величины разброса тянутся из него.
-        let mut sampler = super::super::rng::Lehmer::with_states(1, 1234);
+        let mut sampler = crate::logic::rng::Lehmer::with_states(1, 1234);
         let magnitude = sampler.next_f32();
         let angle = sampler.next_f32() * SCATTER_FULL_TURN;
         // `sub_4B0950` получает `angle` там, где нужен полуугол, так что поворот вдвое больше.
@@ -674,7 +678,7 @@ mod tests {
             aim[2],
         ];
 
-        let mut rng = super::super::rng::Lehmer::with_states(1, 1234);
+        let mut rng = crate::logic::rng::Lehmer::with_states(1, 1234);
         let landing = scatter_landing(aim, radius, &mut rng);
         for axis in 0..3 {
             assert!(
@@ -702,13 +706,13 @@ mod tests {
         let aim = [0.0_f32, 0.0, 0.0];
         let radius = 4.0_f32;
 
-        let mut sampler = super::super::rng::Lehmer::new(777);
+        let mut sampler = crate::logic::rng::Lehmer::new(777);
         let first = sampler.next_f32();
         let second = sampler.next_f32();
         // Два розыгрыша должны различаться, иначе тест не отличит порядки.
         assert!((first - second).abs() > 1e-3, "{first} vs {second}");
 
-        let mut rng = super::super::rng::Lehmer::new(777);
+        let mut rng = crate::logic::rng::Lehmer::new(777);
         let landing = scatter_landing(aim, radius, &mut rng);
         let miss = (landing[0] * landing[0] + landing[1] * landing[1]).sqrt();
 
@@ -727,10 +731,10 @@ mod tests {
     #[test]
     fn a_zero_radius_lands_on_aim_and_still_spends_both_draws() {
         let aim = [1.5_f32, -2.5, 3.5];
-        let mut rng = super::super::rng::Lehmer::new(42);
+        let mut rng = crate::logic::rng::Lehmer::new(42);
         assert_eq!(scatter_landing(aim, 0.0, &mut rng), aim);
 
-        let mut reference = super::super::rng::Lehmer::new(42);
+        let mut reference = crate::logic::rng::Lehmer::new(42);
         let _ = reference.next_f32();
         let _ = reference.next_f32();
         assert_eq!(rng.next_f32().to_bits(), reference.next_f32().to_bits());
@@ -741,7 +745,7 @@ mod tests {
     fn the_scatter_is_uniform_in_radius_not_in_area() {
         let aim = [0.0_f32, 0.0, 0.0];
         let radius = 10.0_f32;
-        let mut rng = super::super::rng::Lehmer::new(2024);
+        let mut rng = crate::logic::rng::Lehmer::new(2024);
         let samples = 20_000;
         let mut total = 0.0_f64;
         for _ in 0..samples {

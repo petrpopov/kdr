@@ -40,8 +40,8 @@
 //! `datavz`); оригинал адресует поля индексом колонки и лишних не смотрит, поэтому [`Table`]
 //! усекает.
 
-use super::str_res::StringTable;
-use super::table::split_records;
+use crate::logic::str_res::StringTable;
+use crate::logic::table::split_records;
 use crate::model::text::{HAlign, VAlign};
 use std::fmt;
 

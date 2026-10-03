@@ -46,8 +46,8 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-use super::rng::Lehmer;
-use super::table::{Table, TableError};
+use crate::logic::rng::Lehmer;
+use crate::logic::table::{Table, TableError};
 
 /// `PanicPlayerDetails::PanicPlayerImp` — ЕДИНСТВЕННЫЙ объект, ведущий паникующее тело. ДОКАЗАНО
 /// ДИЗАССЕМБЛЕРОМ + ПСЕВДОКОДОМ (`sub_5AD200`, `sub_5AD060`, `sub_5AD080`, `sub_5AD010`). Ленивый

@@ -95,13 +95,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::items::DamageType;
-use super::items::{ItemCommon, WeaponInfo};
-use super::locale2::Locale2;
-use super::table::{Row, Table, TableError, TableErrorKind};
-use super::tables::{load_logic_table, LogicError};
-use super::trade::TraderTable;
 use crate::data::Assets;
+use crate::logic::items::DamageType;
+use crate::logic::items::{ItemCommon, WeaponInfo};
+use crate::logic::locale2::Locale2;
+use crate::logic::table::{Row, Table, TableError, TableErrorKind};
+use crate::logic::tables::{load_logic_table, LogicError};
+use crate::logic::trade::TraderTable;
 use crate::model::species::VehicleAnim;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -383,7 +383,7 @@ pub struct TechInfo {
 impl TechInfo {
     /// Есть ли у машины оружие вообще. Инвентаря у машины нет: её пушка И ЕСТЬ строка `tech.txt`
     /// (`basic_damage`, `additional_damage`, `range`, `accuracy`, `shots`, `mp_shot`). Вопрос
-    /// [`super::carried::weapon_in_hands_with_ammo`] отвечал «безоружна» для каждой машины и
+    /// [`crate::logic::carried::weapon_in_hands_with_ammo`] отвечал «безоружна» для каждой машины и
     /// отправлял её в охоту за оружием, которой её класс узла не выразит. Данные делают различие
     /// настоящим: у `patrol_drone` `basic_damage = none`, но `additional_damage = 41,shock` при
     /// дальности `5.5`; у `cyber_spider` `12,strike` при `26`; у `armored_vechicle` нули —
@@ -412,7 +412,7 @@ impl TechInfo {
     /// ```
     ///
     /// Машина у оригинала — не «тело с оружием»: числа из её записи. У порта один конвейер выстрела
-    /// ([`super::attack::resolve_shot`]), кормить его — показать строку `tech.txt` в форме, которую
+    /// ([`crate::logic::attack::resolve_shot`]), кормить его — показать строку `tech.txt` в форме, которую
     /// он читает. Сопоставление поколонно (`tech.txt` дублирует схему `weapons.txt`): `mp_shot` ->
     /// `mp_to_shot`, `range` -> `range`, `accuracy` -> `basic_accuracy_percent`, `quality` ->
     /// `basic_quality`, обе пары урона напрямую. ⚠️ НЕ сопоставлено и оставлено нулём:
@@ -488,7 +488,7 @@ impl PeopleTables {
     }
 
     /// Заменить каждое показываемое имя ячейкой `Scripts/pol/locale2.txt`. Как у
-    /// [`super::items::ItemTables::localize`]: места показа читают `people.<sys_name>.name` /
+    /// [`crate::logic::items::ItemTables::localize`]: места показа читают `people.<sys_name>.name` /
     /// `tech.<sys_name>.name` из оверлея и столбец `name` не трогают (расходятся в 210 из 316 ячеек
     /// `people`). **Отсутствующий ключ даёт пустое имя** (запасного у оригинала нет): четыре строки
     /// (`people.speaker`, `people.tom_1` и две `tech.txt`) оригинал показывает пустыми (собственный

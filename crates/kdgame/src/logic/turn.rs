@@ -36,8 +36,8 @@
 //! ВНЕ БОЯ при ТЕКУЩЕЙ стороне [`Side::Player`] ход при попытке передачи не передаётся вовсе —
 //! ветка `sub_557150`. [`TurnManager::advance_turn`] берёт это параметром `mp_accounting_enabled:
 //! bool` (`false` = вне боя = флаг `sub_5C3800` ВЗВЕДЁН; инвертированная конвенция, как у
-//! [`super::movepoints::route_cost`]/[`super::movepoints::spend_mp`] и `global` в
-//! [`super::path::PassField::accessible`]) и возвращает `None`, не сдвигая `current`. **Что за
+//! [`crate::logic::movepoints::route_cost`]/[`crate::logic::movepoints::spend_mp`] и `global` в
+//! [`crate::logic::path::PassField::accessible`]) и возвращает `None`, не сдвигая `current`. **Что за
 //! флаг** (`0x5C3800`, `partial`): `sub_5C3800` возвращает `*(dword_7112EC + 16) == 0`, а байт —
 //! флаг боевого режима: `1` ровно пока игрок ВИДИТ враждебное тело. `sub_5C3D60`/`sub_5C3A80`
 //! (второй подписан на событие видимости) пересчитывают `sub_5C38F0()` и при смене входят в бой
@@ -61,11 +61,11 @@
 //! 3. **периодический урон** — `[0x5307B8..0x530835]`: ненулевой `person[+0xC4]`
 //!    (`PopulationPlacement::periodic_damage`; тип урона `6` = огонь, заметка `0x52FB70`)
 //!    инвертируется и применяется через `sub_5142C0` — единственный писатель живого HP
-//!    ([`super::health::Health`], заметка `0x5142C0`), затем половина штрафа от ран (`sub_526B50`,
-//!    [`super::treatment::StatPenalties`]) и запись `{amount, type 6}` для рассылки. При пустом
+//!    ([`crate::logic::health::Health`], заметка `0x5142C0`), затем половина штрафа от ран (`sub_526B50`,
+//!    [`crate::logic::treatment::StatPenalties`]) и запись `{amount, type 6}` для рассылки. При пустом
 //!    пуле HP обработчик РАННЕ выходит через `sub_518BC0` (гибель, убийца `0`, заметка `0x518BC0`)
 //!    — буквальный `ret 4`, пропуская все шаги ДЛЯ ЭТОГО ТЕЛА. Порт: `begin_side_turn` применяет
-//!    [`super::health::Health::apply_delta`] + `StatPenalties::apply` (номинал до зажима,
+//!    [`crate::logic::health::Health::apply_delta`] + `StatPenalties::apply` (номинал до зажима,
 //!    `sub_526B50`) и зовёт `retire_dead_body(index, false, None)`. Пропорциональная половина
 //!    пересчёта (`sub_526BE0`) НЕ переносима: она питает каналы точности `pool[+0x28]/[+0x34]`,
 //!    которых у порта нет.
@@ -76,7 +76,7 @@
 //!    РАЗРЕШЕНЫ (UNRESOLVED заметки `0x530710`).
 //! 5. **поправка очков хода** — `[0x530881..0x530897]`: ненулевой `person[+0xE8]`
 //!    (`PopulationPlacement::mp_correction`) инвертируется и применяется через `sub_518DF0` — то же
-//!    `pool[+0x0C]`, что присвоил шаг 1, той же функцией, что [`super::movepoints::spend_mp`]
+//!    `pool[+0x0C]`, что присвоил шаг 1, той же функцией, что [`crate::logic::movepoints::spend_mp`]
 //!    (боевой сторож и зажим нуля включены). Затем безусловно `sub_51FED0` сдвигает кольцо истории
 //!    хода, а `sub_5299B0` рассылает `aiu_entity_damaged` — оба НЕ портированы: их потребители
 //!    внутри обработчика — непереносимые каналы шага 4. Порт делает поправку в `begin_side_turn`
@@ -99,15 +99,15 @@
 //!
 //! Три строки [`side_of_team`] (`"player"`, `"enemy"`, `"civilian"`) измерены по колонке `team`
 //! корпуса `Scripts/Spawn/*.txt` (`enemy`/`civilian`/`player`/`none`, пусто у
-//! [`super::spawn::Section::Traders`]). Ни одна заметка не связывает СТРОКУ `team` с КОДОМ стороны;
-//! `"player"` привязан к [`Side::Player`] лишь через [`super::squad::PLAYER_TEAM`] (`sub_549160`).
+//! [`crate::logic::spawn::Section::Traders`]). Ни одна заметка не связывает СТРОКУ `team` с КОДОМ стороны;
+//! `"player"` привязан к [`Side::Player`] лишь через [`crate::logic::squad::PLAYER_TEAM`] (`sub_549160`).
 //! Замер (725 строк, `people`+`vehicles`): `enemy` 437, `civilian` 231, `none` 35 (ВСЕ в
 //! `Section::Vehicles`), `player` 7, пусто 15 (ВСЕ Traders). Для `"none"` и пусто [`side_of_team`]
 //! отвечает `None`: присоединиться не к чему, и ничто не говорит, что `tech.txt`-тело без команды
 //! (турель, обесточенные ворота) надо сваливать в [`Side::Civilian`]. Найдётся настоящее
 //! соответствие — менять только эту функцию.
 
-use super::squad::PLAYER_TEAM;
+use crate::logic::squad::PLAYER_TEAM;
 
 /// Число слотов контейнера порядка ходов `sub_557150` (модульный док); [`TurnManager::new`]
 /// заполняет только `0..3`.
@@ -134,8 +134,8 @@ impl Side {
     }
 
     /// Обратное к [`Self::code`]: `None` для кода, которого не называет `switch` оригинала (его
-    /// `default:` не шлёт сообщения хода — [`super::turn_ring`]).
-    /// Знаковый, как `side_code` у [`super::turn_ring::SidePlayer`].
+    /// `default:` не шлёт сообщения хода — [`crate::logic::turn_ring`]).
+    /// Знаковый, как `side_code` у [`crate::logic::turn_ring::SidePlayer`].
     #[must_use]
     pub const fn from_code(code: i32) -> Option<Side> {
         match code {
@@ -249,10 +249,10 @@ impl TurnManager {
 ///
 /// Остаток прошлого хода не переносится: тело, закончившее ход с `2` очками, начинает следующий
 /// ровно с `turn_start_mp`. Зажим `max(0, …)` стоит и здесь, и на снимке
-/// ([`super::movepoints::turn_start_mp`]), держа договор функции при любом вызывающем. **Боевого
-/// сторожа у пополнения нет**, в отличие от списания ([`super::movepoints::spend_mp`] со сторожем
+/// ([`crate::logic::movepoints::turn_start_mp`]), держа договор функции при любом вызывающем. **Боевого
+/// сторожа у пополнения нет**, в отличие от списания ([`crate::logic::movepoints::spend_mp`] со сторожем
 /// `sub_5C3800`): заметка `0x51FCC0`. `turn_start_mp == None` — у тела нет снимка движения
-/// ([`super::movepoints::character_movement`]: техника, торговцы, неудачная загрузка
+/// ([`crate::logic::movepoints::character_movement`]: техника, торговцы, неудачная загрузка
 /// `unit_inv.txt`); тело пропускается. `[ДИЗ 0x5573E1..0x5573EF]` первый проход `sub_5573C0` берёт
 /// `(0x700, сторона игрока, 0x3B0000)` и зовёт `sub_527570(e)` каждой записи; второго отбора нет —
 /// «кого пополнять» решает МАСКА. Отбор и клампинг разведены намеренно: вызывающие отбирают

@@ -7,10 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::locale2::Locale2;
-use super::table::{Row, Table, TableError};
-use super::tables::{load_logic_table, LogicError};
 use crate::data::Assets;
+use crate::logic::locale2::Locale2;
+use crate::logic::table::{Row, Table, TableError};
+use crate::logic::tables::{load_logic_table, LogicError};
 use std::collections::BTreeMap;
 
 /// Вид урона, общий у оружия, патронов и гранат. Варианты и [`DamageType::code`] — собственные оригинала, восстановлены из таблицы «написание → число» `sub_52FB70` (разведка `0x52FB70`, дизассемблирована целиком). Как у таблиц `hold_type` и `suit`, это цепочка ТОЧНЫХ сравнений строк, не префиксов,
@@ -163,7 +163,7 @@ pub struct AmmoInfo {
 
 impl WeaponInfo {
     /// `sub_537F70`: сколько патронов держит магазин оружия. Перезарядка
-    /// ([`super::carried::reload`]) заполняет до него, предикат `sub_566AD0` отказывает, когда
+    /// ([`crate::logic::carried::reload`]) заполняет до него, предикат `sub_566AD0` отказывает, когда
     /// магазин дошёл.
     ///
     /// # Почему колонка `basic_quality` — ёмкость
@@ -176,7 +176,7 @@ impl WeaponInfo {
     ///   eax,[0x7042D4]` … `0x005407EE lea eax,[ebx+0x80]` / `0x005407FB call [0x68195C]`
     ///   (`operator>>(int&)`); Hex-Rays теряет операнд, как у шести соседей. Тот же код кладёт
     ///   `qty_in_aim_shot` на `+0x7C` и `mp_to_shot` на `+0x90`, как установили
-    ///   [`super::shot::rounds_per_pull`] и [`super::shot::mp_cost`];
+    ///   [`crate::logic::shot::rounds_per_pull`] и [`crate::logic::shot::mp_cost`];
     /// * **Подпись**: `sub_53AFE0` печатает поле под `tp_bquality` = `Количество в обойме:`
     ///   (`Scripts/Logic/str_res.txt`).
     ///
@@ -538,7 +538,7 @@ fn percent(row: &Row<'_>, column: &str) -> Result<i32, TableError> {
     digits.parse().map_err(|_| TableError {
         table: String::new(),
         record: Some(row.number()),
-        kind: super::table::TableErrorKind::NotANumber {
+        kind: crate::logic::table::TableErrorKind::NotANumber {
             column: column.to_owned(),
             value: value.to_owned(),
         },

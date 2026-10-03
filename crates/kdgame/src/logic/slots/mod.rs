@@ -1,5 +1,5 @@
 //! Инвентарь как ДВИЖОК СЛОТОВ — сетка ячеек, шесть стратегий, предикат приёма и слипание стопок.
-//! Модель ХРАНЕНИЯ уже есть ([`super::death::Inventory`] + [`super::death::Group`], `sub_520630`/
+//! Модель ХРАНЕНИЯ уже есть ([`crate::logic::death::Inventory`] + [`crate::logic::death::Group`], `sub_520630`/
 //! `sub_516F50`/`sub_51F670`). Здесь остальное: 10×10-пиксельная решётка занятости ([`Grid`]),
 //! разбор `InventorySlots.txt`/`TradeSlots.txt` ([`SlotDef`]), фабрика стратегий
 //! ([`strategy_for_id`]), главный предикат приёма ([`can_take`], `sub_527F80`) с восемью кодами
@@ -52,15 +52,15 @@
 //! # Как ЭТОТ порт узнаёт шлем, скафандр и тип предмета
 //!
 //! Оригинал читает три поля `ThingInfo`, которых у порта нет: порт хранит строки таблиц
-//! ([`super::carried::Carried`] + [`super::items::ItemTables`]). Соответствия — **вывод из
+//! ([`crate::logic::carried::Carried`] + [`crate::logic::items::ItemTables`]). Соответствия — **вывод из
 //! ДАННЫХ**, проверяемый:
 //! * `sub_53BBD0` (`[info+0x68] == 3`, «шлем») ⇒ `armors.txt::type == "energy"`: все четыре
 //!   `energy`-брони `4×3` — ровно размер слота `S_HEAD`, а `strike`-брони (`6×6`/`6×7`) туда не
 //!   влезают; слотов для брони ровно два, деление данных однозначно ([`armor_is_helmet`]).
 //! * `sub_53BC40` (`[info+0x64] == 6`, «скафандр») ⇒ `armors.txt::suit == "scuba"`
-//!   ([`super::movepoints::wears_scuba`]).
+//!   ([`crate::logic::movepoints::wears_scuba`]).
 //! * `sub_514BA0` (`[person+0x6E]`) ⇒ `people.txt::can_use_scuba`
-//!   ([`super::people::PersonInfo::can_use_scuba`]).
+//!   ([`crate::logic::people::PersonInfo::can_use_scuba`]).
 //!
 //! # Биты типа: шесть доказаны, четыре — нет, и это НЕ мешает
 //!
@@ -72,12 +72,12 @@
 //! `ThingInfo`/`EquipmentInfo`, и снаряжение порта резолвится в `equipment.txt` в обоих случаях
 //! ([`Kind::Handheld`]).
 
-use super::carried::Carried;
-use super::death::Group;
-use super::items::ItemTables;
-use super::table::{Row, Table, TableError};
-use super::tables::{load_table_file, LogicError};
 use crate::data::Assets;
+use crate::logic::carried::Carried;
+use crate::logic::death::Group;
+use crate::logic::items::ItemTables;
+use crate::logic::table::{Row, Table, TableError};
+use crate::logic::tables::{load_table_file, LogicError};
 
 mod grid;
 mod rules;

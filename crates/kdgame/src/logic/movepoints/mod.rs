@@ -1,7 +1,7 @@
 //! Арифметика очков движения (MP): цена гекса, очки на начало хода, стоимость маршрута, поворота и
-//! смены позы. Чистая логика: тело по пути водит [`super::movement`], баланс ОДИН на тело (живой
+//! смены позы. Чистая логика: тело по пути водит [`crate::logic::movement`], баланс ОДИН на тело (живой
 //! `i32`, `stats[+0x0C]`) хранит `PopulationPlacement::current_mp`; формулы берутся из
-//! [`super::unit_inv::UnitInv`].
+//! [`crate::logic::unit_inv::UnitInv`].
 //!
 //! # Что воспроизводит модуль
 //! * [`mp_per_hex`] — `sub_57EA80`; [`turn_start_mp`] — `sub_5165F0` с зажимом `max(0, value)` из
@@ -17,9 +17,9 @@
 //!    `0x3B0000`, `call 0x527570`). У порта шага нет: `[ВЫВ]` `current_mp` инициализируется при
 //!    постройке населения (`load_population`); `None` — где очков нет (техника, торговцы).
 //! 1. **Начало хода стороны**: [`turn_start_mp`] ПРИСВАИВАЕТСЯ каждому телу
-//!    ([`super::turn::mp_restore`], `sub_51FCC0`); остаток не переносится, боем не гейтится.
+//!    ([`crate::logic::turn::mp_restore`], `sub_51FCC0`); остаток не переносится, боем не гейтится.
 //! 2. **До первого шага**: [`hex_budget`] решает, потянет ли тело хоть гекс (`sub_5BB8B0`,
-//!    [`super::movement`]).
+//!    [`crate::logic::movement`]).
 //! 3. **За каждый вошедший гекс**: [`spend_mp`] снимает `mp_per_hex`, затем [`hex_budget`] решает
 //!    про следующий (`sub_5BBA40`); остаток `MP mod price` не сгорает.
 //! 4. **Максимум нигде не хранится**: HUD (`sub_56C440`) зовёт `sub_5165F0` каждый кадр как
@@ -37,7 +37,7 @@
 //!   параметром; имплантов нет, вызывающий передаёт `0`.
 //! * **Флаг боевого режима `sub_5C3800`**: [`route_cost`]/[`spend_mp`] берут
 //!   `mp_accounting_enabled`. Имя перевёрнуто: `sub_5C3800` возвращает `true`, когда учёт ВЫКЛЮЧЕН
-//!   (`GameScene::combat_mode` выводит режим из [`super::vision`]).
+//!   (`GameScene::combat_mode` выводит режим из [`crate::logic::vision`]).
 //!
 //! `MPLimitDrv` в click-to-move игрока не участвует: набор флагов `0x8FBB` не содержит его бита
 //! `0x4`, маршрут обрывает только `StepLimitDrv` ([`hex_budget`]); для ИИ предполагать нельзя.
@@ -45,12 +45,12 @@
 //! достижимых значениях (до 8134 гексов на `cybercenter.grid`) не наблюдается.
 //! Адреса: 0x690D58 sub_5165F0
 
-use super::inventory::{self, ContainerContents, ItemInstance};
-use super::item_sets::ItemSets;
-use super::items::{ItemKind, ItemTables};
-use super::people::PeopleTables;
-use super::spawn_runtime::PlacedCharacter;
-use super::unit_inv::UnitInv;
+use crate::logic::inventory::{self, ContainerContents, ItemInstance};
+use crate::logic::item_sets::ItemSets;
+use crate::logic::items::{ItemKind, ItemTables};
+use crate::logic::people::PeopleTables;
+use crate::logic::spawn_runtime::PlacedCharacter;
+use crate::logic::unit_inv::UnitInv;
 use crate::model::species::WeaponClass;
 use serde::{Deserialize, Serialize};
 
@@ -161,7 +161,7 @@ fn worn_armor_suit<'a>(name: &str, items: &'a ItemTables, sets: &ItemSets) -> Op
 /// (`Autocannon`/`Rocket` из `hold_type`: `sub_535B70` → `sub_547A50` → `sub_449850`,
 /// [`WeaponClass::from_hold_type`]; `[+180] == 4`/`5` — вывод рекона `0x514A70`, `partial`);
 /// **`run_clip_count`** — клипов в клетке `(stance, class, Run)`
-/// ([`super::movement::walking_clip_pool`]): члена НЕТ в оригинале, он не даёт просить у машины
+/// ([`crate::logic::movement::walking_clip_pool`]): члена НЕТ в оригинале, он не даёт просить у машины
 /// состояний клип, которого нет в данных. Замер по 35 двуногим `species/*.txt` (88 блоков с `Run`):
 /// 61 обнуляют ровно `{Autocannon, Rocket}`, 21 ничего, 6 расходятся: `armyuser`/`newarmyuser`
 /// обнуляют и `Cannon` (оригинал дал бы бежать; тел 0); `big_rat` заполняет `Autocannon` в `Run`;
@@ -346,7 +346,7 @@ pub fn hex_budget(mp: i32, mp_per_hex: i32, overloaded: bool) -> u32 {
 ///
 /// `mp_accounting_enabled` — `sub_5C3800` наоборот (`true` = учёт ВЫКЛЮЧЕН): `false` = вне боя =
 /// баланс как есть; сам флаг — только Hex-Rays (рекон `0x5C3800`). **Любой источник MP — один вызов
-/// этой функции.** Живые вызывающие: [`super::movement::MovingBody`] (`UpdateMPDrv`) и поправка
+/// этой функции.** Живые вызывающие: [`crate::logic::movement::MovingBody`] (`UpdateMPDrv`) и поправка
 /// начала хода `GameScene::begin_side_turn` (`sub_530710` шаг 5, `mp_correction`); поворот
 /// ([`turn_cost`]) и `use` подключаются так же
 /// (`tests::spend_mp_takes_any_cost_not_just_a_per_hex_one`). **Не воспроизведён ранний выход
@@ -455,7 +455,7 @@ pub fn turn_cost(from_angle: f32, to_angle: f32, unit_inv: &UnitInv) -> u32 {
 
 /// Гейт `mps_for_pose_change` из `sub_545FC0`: `Simple Stand <-> Guard Stand` бесплатно; платит
 /// только переход через линию стоя/присед —
-/// [`UnitInv::mps_for_pose_change`](super::unit_inv::UnitInv::mps_for_pose_change) (`7`).
+/// [`UnitInv::mps_for_pose_change`](crate::logic::unit_inv::UnitInv::mps_for_pose_change) (`7`).
 ///
 /// ```text
 /// if (v8 == 1 && v9 == 2 || v8 == 2 && v9 == 1) {   // the REAL 1<->2 flip, nothing else
@@ -631,15 +631,15 @@ pub struct CharacterMovement {
 
 /// Мост [`PlacedCharacter`] → [`CharacterMovement`]: статы из `people.txt`
 /// ([`PeopleTables::people`]), вес из пяти таблиц предметов ([`ItemTables`]) ЧЕРЕЗ
-/// [`super::inventory::fill`] (прямой `kind_of` терял большую часть носимого веса).
+/// [`crate::logic::inventory::fill`] (прямой `kind_of` терял большую часть носимого веса).
 /// **`PlacedCharacter::items` — ключи `item_sets.txt`, а не голые `sys_name`**: ячейка
 /// `Scripts/Spawn/<level>.txt` называет СТРОКУ, чья `content` — целый
-/// [`super::things::ThingScript`] (`armor_2` → `armor(some_armor_sys_name)`; `eagle6_normal` →
+/// [`crate::logic::things::ThingScript`] (`armor_2` → `armor(some_armor_sys_name)`; `eagle6_normal` →
 /// `weapon(eagle6, standart_police_shell, 7)`). Измерено: 100% из 3166 ячеек — ключи; `kind_of` по
 /// имени ячейки оставлял 1562 (49%) невзвешенными. В [`CharacterMovement::unweighed_items`] после
 /// раскрытия остаются: `"ammo(..)"` ([`ItemInstance::Ammo`], в `ammunition.txt` нет `weight`);
 /// `"key(..)"`; `"money(..)"`; `"info(..)"`; `"<call>(<name>)"`
-/// ([`super::inventory::UnresolvedItem`]: две ошибки авторов `weapon(henric_specialist,
+/// ([`crate::logic::inventory::UnresolvedItem`]: две ошибки авторов `weapon(henric_specialist,
 /// ...)`/`weapon(hustav44, ...)`); `"unknown_set(..)"`/`"unparsed_set(..)"` (в
 /// `Scripts/Spawn/*.txt` не встречаются). Оружие с патронами считает вес САМОГО оружия. `None`,
 /// когда `character.person` не разрешается в `people.people` (у `tech.txt` свой столбец

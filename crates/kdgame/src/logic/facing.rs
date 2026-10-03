@@ -77,7 +77,7 @@ pub fn heading_of(facing: f32) -> f32 {
     facing - FRAC_PI_2
 }
 
-/// Выстрел сзади? Флаг `from_rear`, на который [`super::damage::armour_multiplier`] умножает
+/// Выстрел сзади? Флаг `from_rear`, на который [`crate::logic::damage::armour_multiplier`] умножает
 /// `rear_amplify`.
 ///
 /// Флаг считается не в месте урона: `sub_584D60` (`EntityDamagerImpDetails::EntityDamagerImp`)

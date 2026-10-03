@@ -10,21 +10,21 @@
 //!
 //! * `sub_5B3B90` (FixedWeapon): `sub_537FB0(info)` оружия и магазина, а `sub_537FB0` = `*(info + 29)`, dword `+116` = **колонка
 //!   `range`** (`dword_7042CC/7042D0` ← `"range"`, см.
-//!   [`super::ai_node::HexComparator::person_range`]); без магазина (`sub_538050(item) == 0`)
+//!   [`crate::logic::ai_node::HexComparator::person_range`]); без магазина (`sub_538050(item) == 0`)
 //!   только дальность ствола;
 //! * `sub_5B36A0` (AssaultWeapon): `*(info + 100)` (`sub_537830` = `lea eax,[ecx+0x64]`),
-//!   **`basic_damage`** (`dword_7042AC/7042B0`, как у [`super::ai_node::AssaultArmament`]);
+//!   **`basic_damage`** (`dword_7042AC/7042B0`, как у [`crate::logic::ai_node::AssaultArmament`]);
 //! * `sub_5B4090` (PatrolWeapon): сперва `sub_537FF0(предмет, 2)` с прижимом к заряженному магазину
-//!   ([`super::shot::rounds_per_pull`]), при равенстве счёт AssaultWeapon; без магазина первый ключ
+//!   ([`crate::logic::shot::rounds_per_pull`]), при равенстве счёт AssaultWeapon; без магазина первый ключ
 //!   0.
 //!
 //! Сравнение СТРОГОЕ: равный кандидат kept не вытесняет.
 
-use super::accuracy::FireMode;
-use super::carried::{self, Carried};
-use super::death::{Group, Inventory};
-use super::items::{AmmoInfo, ItemTables, WeaponInfo};
-use super::shot;
+use crate::logic::accuracy::FireMode;
+use crate::logic::carried::{self, Carried};
+use crate::logic::death::{Group, Inventory};
+use crate::logic::items::{AmmoInfo, ItemTables, WeaponInfo};
+use crate::logic::shot;
 
 /// Какой из трёх виртуальных компараторов оружия ведёт счёт (vtable-аргумент `sub_5B77E0`/`sub_5B8460`/`sub_5B4510`): Fixed `sub_5B3B90` у стационарного листа, Patrol `sub_5B4090` у патрульного, Assault `sub_5B36A0` у штурмового.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +95,7 @@ fn magazine_rounds(
     shot::rounds_per_pull(record, FireMode::Autoshot, Some(loaded))
 }
 
-/// `prefers(candidate, kept)` всех трёх тел — одно строгое `score(candidate) > score(kept)`. Равенство kept не вытесняет ([`super::ai_node::pick_best`] держит первый); нечитаемый kept (строки нет в таблице) уступает читаемому кандидату.
+/// `prefers(candidate, kept)` всех трёх тел — одно строгое `score(candidate) > score(kept)`. Равенство kept не вытесняет ([`crate::logic::ai_node::pick_best`] держит первый); нечитаемый kept (строки нет в таблице) уступает читаемому кандидату.
 #[must_use]
 pub fn prefers(
     comparator: WeaponComparator,

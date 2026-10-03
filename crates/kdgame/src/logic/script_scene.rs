@@ -52,8 +52,8 @@
 //! * **`sub_547740(2)` / `sub_5464C0(2)`** — пара ставит и снимает бит 2 `dword_7049F8` и метит
 //!   каждый объект уровня `|= 0x40`; такого учёта перерисовки у порта нет.
 
-use super::interface::{Region, Screen, BASE_HEIGHT, BASE_WIDTH};
-use super::screens::{set_visible, GameScreenState, Screens};
+use crate::logic::interface::{Region, Screen, BASE_HEIGHT, BASE_WIDTH};
+use crate::logic::screens::{set_visible, GameScreenState, Screens};
 
 /// `[ДИЗ]` `0x68775C` = `9A 99 19 3E` = `0.15f`: множитель, который `sub_474E50` применяет к высоте
 /// РОДИТЕЛЯ (`mulss xmm0, dword ptr [0x68775c]` на `0x474F0B` после `cvtdq2ps` от `y2 - y1`).

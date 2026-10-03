@@ -1,7 +1,7 @@
 //! Что делают вещи тела, когда оно гибнет: слот 3 `HumanDeathStrategy` (`sub_582180`) и учёт
 //! слотов.
 //!
-//! [`super::health::Health::is_dead`] отвечает, МЁРТВО ли тело; здесь — что с ношей. Функции
+//! [`crate::logic::health::Health::is_dead`] отвечает, МЁРТВО ли тело; здесь — что с ношей. Функции
 //! инвентаря: `sub_520630` (итератор по группе слотов), `sub_516F50` (положить в группу),
 //! `sub_51F670` (отвязать слот).
 //!
@@ -50,7 +50,7 @@
 //! ВТОРОЕ число пары за id группы и колонки, которых нет в `Scripts/Spawn/*.txt` (`grenades`,
 //! `weapons`, `armour`, `ammunition`); заголовок там: `people phase zone quantity label direction
 //! team hands implants backpack body head knee_left knee_right dont.spawn.if.no_space`. Та же
-//! ошибка была в `super::spawn_runtime`. Подтверждение: `sub_516F50` даёт группе 6 побочный эффект
+//! ошибка была в `crate::logic::spawn_runtime`. Подтверждение: `sub_516F50` даёт группе 6 побочный эффект
 //! установки (вид `8` в `sub_516CD0(storage[19], ...)`), `sub_51F670` — группам 2 и 3 уведомления
 //! (`0x1E`, `0x1F`) и особый случай группы 3 с видом `1024` (оружие в руках).
 //!
@@ -80,7 +80,7 @@
 //! z = centre.z                                    // untouched -- items land at hex height
 //! ```
 //!
-//! Квадрат `0.9 x 0.9`, ЧЕТЫРЕ выборки [`super::rng::Lehmer::next_f32`] ([`scatter_drop`]);
+//! Квадрат `0.9 x 0.9`, ЧЕТЫРЕ выборки [`crate::logic::rng::Lehmer::next_f32`] ([`scatter_drop`]);
 //! величина и знак отдельно, распределение симметрично, но не равномерно. Реестр (`sub_53DD60`,
 //! `dword_70FD10`) — вектор пар `(item, handle)`, ПЕРЕИСПОЛЬЗУЕТ первую освободившуюся запись и
 //! пишет индекс в поле, где был индекс слота ([`WorldDrops`]).
@@ -90,18 +90,18 @@
 //! После проходов `sub_582180` зовёт `sub_548450(x, 1)` (байт `+8`, `flag || (global & 2)` в
 //! `vtable[76]` узла сцены) и ветвится по биту `0x200000` СУЩНОСТИ: взведён — `sub_546430` (снимает
 //! с регистрации, `-1` в id сцены, объект уходит), нет — `storage->vtable[6](3)`, результат
-//! выбрасывается ([`corpse_fate`]). Бит ставит [`super::damage::tears_the_body_apart`]
+//! выбрасывается ([`corpse_fate`]). Бит ставит [`crate::logic::damage::tears_the_body_apart`]
 //! (`sub_584D60`, сумма за событие >= `explosion_damage_base` `70`). Бит убирает ТЕЛО, не добычу:
 //! оба прохода (и `sub_53DD60`) идут ДО ветки, когда `sub_546430` снимает объект
 //! (`crate::level::scene::GameScene::retire_dead_body`, тест
 //! `a_torn_apart_body_still_drops_its_loot_and_only_its_fate_changes`). Что рисует состояние `3`,
-//! не прочитано (тот же `vtable[6]` берёт `4` и `7`, [`super::damage::hit_reaction`]). Маски типов
+//! не прочитано (тот же `vtable[6]` берёт `4` и `7`, [`crate::logic::damage::hit_reaction`]). Маски типов
 //! не моделируются: на пути смерти везде `2047`, таблицы «предмет → бит типа» нет, [`Inventory`]
 //! обходит группы целиком.
 
 use serde::{Deserialize, Serialize};
 
-use super::rng::Lehmer;
+use crate::logic::rng::Lehmer;
 use std::ops::Range;
 
 /// Полуширина квадрата разброса предмета, VA `0x692630` (`0x3EE66666`, это `0.45` в одинарной точности).
@@ -292,7 +292,7 @@ impl<T> Inventory<T> {
     /// Дорастить вектор слотов до `count` пустыми.
     ///
     /// Расти умеет только рюкзак ([`Inventory::insert`], `sub_516F50`), поэтому копии «слот в слот»
-    /// (например [`super::carried::carry`]) обязаны сперва дорастить приёмник, иначе
+    /// (например [`crate::logic::carried::carry`]) обязаны сперва дорастить приёмник, иначе
     /// [`Inventory::place`] вернёт предмет, а вызывающий потеряет его, не проверив возврат.
     pub fn grow_to(&mut self, count: usize) {
         while self.slots.len() < count {
@@ -423,8 +423,8 @@ pub fn strip_on_death<T>(inventory: &mut Inventory<T>) -> Spoils<T> {
 /// при СОЗДАНИИ: `push 0`, `call 0x5806C0`, `mov [esi + 0x2c], ebx`. Фабрику стратегий зовут
 /// четверо `[ДАН, граф вызовов]`: `sub_514E90` (человек), `sub_5156A0` (торговец), `sub_5157D0`
 /// (техника), `sub_596E20`. Первые три — фабрики `EntityBuilder`, раздающие вид записи
-/// ([`super::spawn_runtime::entity_word_for`]); стратегия берётся от секции расстановки
-/// ([`super::spawn_runtime::death_strategy_for`]): `[ДИЗ 0x514F03: push 0]` человек (`sub_514E90`),
+/// ([`crate::logic::spawn_runtime::entity_word_for`]); стратегия берётся от секции расстановки
+/// ([`crate::logic::spawn_runtime::death_strategy_for`]): `[ДИЗ 0x514F03: push 0]` человек (`sub_514E90`),
 /// `[ДИЗ 0x5156F2: push 1]` торговец (`sub_5156A0`), `[ДИЗ 0x515864: push 2]` техника
 /// (`sub_5157D0`), у каждого следом `call 0x5806C0`. Сама фабрика — `[ДИЗ 0x5806C6: cmp eax, 3]`,
 /// `[ДИЗ 0x5806CB: jmp dword [eax*4 + 0x580730]]`, по `0x580730` четыре адреса `0x5806D2 / 0x5806E8

@@ -1,12 +1,12 @@
 //! `ThrowActivity` — бросок гранаты, размазанный по кадрам. Брат
-//! [`super::shoot_activity::ShootActivity`] с тем же контрактом [`super::activity::Activity`]:
+//! [`crate::logic::shoot_activity::ShootActivity`] с тем же контрактом [`crate::logic::activity::Activity`]:
 //! объект фабрики (`sub_5AE600` строит `GrenadeThrowManager` + `ThrowActivity`, ctor `sub_5BC4A0`)
 //! тикается каждый кадр и сам отвечает, жив ли ещё.
 //!
 //! # Машина — `sub_5BC750`, три живых состояния
 //!
 //! Гейт тот же, что у выстрела: «ждать, пока время `+40` > глобальных часов `dword_70D960`»
-//! (`comiss` в обратную сторону, [`super::shoot_activity`], «deadline has passed»):
+//! (`comiss` в обратную сторону, [`crate::logic::shoot_activity`], «deadline has passed»):
 //!
 //! ```text
 //! 5  -> повернуться на цель: atan2 -> sub_547870; НИКАКОГО дедлайна не пишется
@@ -19,7 +19,7 @@
 //! # Коды 12/13 — НЕ гипотеза спеки
 //!
 //! Спека §2 помечала «12 = reload, 13 = AimShoot» ГИПОТЕЗОЙ; её опровергает карта
-//! [`super::shoot_activity::anim_action`] (jump-table `sub_545CF0`, `0x545D0E..0x545D17`, доказано
+//! [`crate::logic::shoot_activity::anim_action`] (jump-table `sub_545CF0`, `0x545D0E..0x545D17`, доказано
 //! дизассемблером; тест `shoot_anim_codes_are_the_disassembled_table`): **12 = `Shoot`, 13 =
 //! `ShootRecoil`** — те же две строки матрицы `[стойка][движение][класс оружия]`, что стрельба.
 //! Класс колонки при гранате в руках — `Grenade6` (`species/*.txt`); пустая ячейка выпадает в
@@ -33,10 +33,10 @@
 //! `+52 = dword_70D960`, детонация ближайшим тиком). Ответ тика: `busy = детонация ещё не прошла ||
 //! state != 2` — активность живёт до взрыва, даже когда машина уже в `2`.
 
-use super::activity::{Activity, Kind};
+use crate::logic::activity::{Activity, Kind};
 
 /// Код движения «замаха» — строка `Shoot` матрицы species.
-/// Тот же литерал, что [`super::shoot_activity::ANIM_READY`] (`push 0xc`), но здесь его зовёт
+/// Тот же литерал, что [`crate::logic::shoot_activity::ANIM_READY`] (`push 0xc`), но здесь его зовёт
 /// бросок (`sub_5BC750` case 0xC), поэтому константа своя: чужая правка не должна молча менять
 /// гранату.
 pub const ANIM_WINDUP: u32 = 12;

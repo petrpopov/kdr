@@ -1,7 +1,7 @@
 //! `Scripts/levels.txt`: таблица уровней кампании и граф переходов, плюс `Scripts/startlevel.txt`
 //! (имя уровня новой игры).
 //!
-//! TSV ([`super::table`]), 23 колонки: `level`, `episode`, восемь пар `exit_N`/`entry_N`,
+//! TSV ([`crate::logic::table`]), 23 колонки: `level`, `episode`, восемь пар `exit_N`/`entry_N`,
 //! `Longshot` (шейдер неба), `left`/`top`, `step sounds`, `LevelName`.
 //!
 //! * 58 строк, но 32 карты `.mllev`: лишние — уровни непоставляемой кампании *Power of Law:
@@ -17,10 +17,10 @@
 //! N-1 отмечает гексы выхода N»; на 15 картах значений больше, так что не факт. Акты ссылаются на
 //! `exit_1`/`exit_2` как на цели камеры (`camfocus(exit_1)`): движок это как-то разрешает.
 
-use super::locale2::Locale2;
-use super::table::{Table, TableError};
-use super::tables::LogicError;
 use crate::data::Assets;
+use crate::logic::locale2::Locale2;
+use crate::logic::table::{Table, TableError};
+use crate::logic::tables::LogicError;
 use std::collections::BTreeMap;
 
 /// Сколько слотов выхода/входа у строки уровня.
@@ -246,7 +246,7 @@ none\tnone\tshaders.sys/sky\t4\t7\t\"walk:steps/a=100%\"\tGorod",
         let error = LevelTable::parse(b"level\tepisode\r\nh_house\t0\r\n").unwrap_err();
         assert!(matches!(
             error.kind,
-            super::super::table::TableErrorKind::NoSuchColumn { .. }
+            crate::logic::table::TableErrorKind::NoSuchColumn { .. }
         ));
     }
 }

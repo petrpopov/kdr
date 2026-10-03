@@ -33,10 +33,10 @@
 //! * **Строки `name`/`description` торговца в `traders.txt` — мёртвые данные**: `sub_57D900`
 //!   относит их к категории `0`, которую его `switch` не обрабатывает. Текст —
 //!   `Scripts/pol/locale2.txt` под `traders.<sys_name>.name` / `.description` (оверлей
-//!   [`super::items::ItemTables::localize`]).
+//!   [`crate::logic::items::ItemTables::localize`]).
 //! * **Пополнения склада не существует.** Фабрика выполняется ровно раз — из `TraderXlsSpawner`
 //!   (`sub_54D270`) при посадке; ни таймера, ни второго вызова в образе, поэтому [`assortment`]
-//!   зовётся только из [`super::spawn_runtime::populate_into_with_difficulty`].
+//!   зовётся только из [`crate::logic::spawn_runtime::populate_into_with_difficulty`].
 //!
 //! # Что проведено, а что нет
 //!
@@ -45,18 +45,18 @@
 //! [`sell_price`], [`buy`], [`sell_all`], [`rank_allows`], [`Purse`] вызывающих не имеют: у
 //! оригинала это экран торговли, у порта экранов нет; долг — в
 //! `crates/kdgame/oracle/UNWIRED_WAIVERS.md`. [`DeadTraders`] проведён как `killed` в
-//! [`super::spawn_runtime::difficulty_respawner_adjust`]: множество настоящее, место вызова
+//! [`crate::logic::spawn_runtime::difficulty_respawner_adjust`]: множество настоящее, место вызова
 //! передаёт пустое (нет персистентности уровня); проводка источника позже — смена АРГУМЕНТА, не
 //! логики.
 
-use super::carried::Carried;
-use super::items::ItemTables;
-use super::locale2::Locale2;
-use super::rng::Lehmer;
-use super::spawn::{Section, SpawnEntry};
-use super::table::{Table, TableError};
-use super::tables::{load_logic_table, LogicError};
 use crate::data::Assets;
+use crate::logic::carried::Carried;
+use crate::logic::items::ItemTables;
+use crate::logic::locale2::Locale2;
+use crate::logic::rng::Lehmer;
+use crate::logic::spawn::{Section, SpawnEntry};
+use crate::logic::table::{Table, TableError};
+use crate::logic::tables::{load_logic_table, LogicError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -67,7 +67,7 @@ mod tests;
 /// вмещает (включая NaN).
 /// `as` в Rust НАСЫЩАЕТ — другая функция ровно на входах, которые пробуют золотые таблицы блока
 /// (`ammo_cost.tsv` делит на `basic_quality`: ноль даёт бесконечность, которая обязана лечь в
-/// `0x80000000`, а не `i32::MAX`). Тот же помощник приватно в [`super::hack`].
+/// `0x80000000`, а не `i32::MAX`). Тот же помощник приватно в [`crate::logic::hack`].
 #[must_use]
 fn truncate_to_i32(value: f32) -> i32 {
     if (-2_147_483_648.0..2_147_483_648.0).contains(&value) {
@@ -220,7 +220,7 @@ pub struct TraderInfo {
     /// `traders.<sys_name>.name` из `Scripts/pol/locale2.txt`, НЕ строка `name` таблицы:
     /// `sub_57D900` строит ровно этот ключ (`"traders." + sys_name + ".name"`), строку таблицы не
     /// читает. Пусто, если ключа в оверлее нет, без запасного — как у
-    /// [`super::items::ItemTables::localize`].
+    /// [`crate::logic::items::ItemTables::localize`].
     pub name: String,
     /// `traders.<sys_name>.description`, то же правило.
     pub description: String,
@@ -278,7 +278,7 @@ impl TraderInfo {
 /// Все столбцы торговцев `Scripts/Logic/traders.txt` по заголовку — набор, из которого
 /// `TraderInfoReader` (`sub_57D900`, `0x57D900`) заполняет по одному [`TraderInfo`]. Файл
 /// ТРАНСПОНИРОВАН (имена свойств вниз по первому столбцу, торговец — столбец),
-/// поэтому читается [`Table::parse_transposed`], куда его уже направляет [`super::tables::TRANSPOSED`].
+/// поэтому читается [`Table::parse_transposed`], куда его уже направляет [`crate::logic::tables::TRANSPOSED`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TraderTable {
     pub traders: BTreeMap<String, TraderInfo>,
@@ -532,7 +532,7 @@ pub struct StockEntry {
 /// ПУСТОЙ предмет — патроны со счётом `0`, который `sub_5348D0` дозаполняет до `basic_quality`
 /// (ПОЛНАЯ пачка), и оружие без магазина и патронов. Патроны торговца стоят полные `basic_cost`,
 /// оружие — свои. Разрешение имён в [`Carried`] требует [`ItemTables`], которых у пути спавна нет,
-/// поэтому отдельный шаг (как [`super::loadout::equip`]). **Пополнения нет никогда** — один вызов,
+/// поэтому отдельный шаг (как [`crate::logic::loadout::equip`]). **Пополнения нет никогда** — один вызов,
 /// при посадке.
 #[must_use]
 pub fn assortment(trader: &TraderInfo, rng: &mut Lehmer) -> Vec<StockEntry> {
@@ -575,9 +575,9 @@ pub fn assortment(trader: &TraderInfo, rng: &mut Lehmer) -> Vec<StockEntry> {
 ///
 /// Два суждения порта:
 /// * [`Carried::Ammo`] без счёта = как построила фабрика, т.е. полная пачка
-///   ([`super::items::AmmoInfo::stack_cap`]) — то, что пишет `sub_5348D0`;
+///   ([`crate::logic::items::AmmoInfo::stack_cap`]) — то, что пишет `sub_5348D0`;
 /// * [`Carried::Weapon`] с патроном без счёта = полный магазин
-///   ([`super::items::WeaponInfo::magazine_capacity`]) — зажим `sub_53BCF0`. Ни то, ни другое — не
+///   ([`crate::logic::items::WeaponInfo::magazine_capacity`]) — зажим `sub_53BCF0`. Ни то, ни другое — не
 ///   восстановленный факт о счёте.
 ///
 /// [`Carried::Key`] строки таблицы не имеет ([`Carried::sys_name`]) и отвечает `0`, как и всё,

@@ -7,7 +7,7 @@
 //! * `usekey` — предмет `key(<name>)`, который открывает; `usewisdom` — навык, нужный чтобы
 //!   взломать;
 //! * `storage` / `database` — содержимое контейнера и терминала, строки параметров
-//!   ([`super::params`]), НЕ скрипты предметов;
+//!   ([`crate::logic::params`]), НЕ скрипты предметов;
 //! * `crushtype` (или `crashtype` — движок принимает оба написания) и `hitpoints` — разрушаемость;
 //! * `sounds` — пять слотов через `;`;
 //! * `animated`, `ghost`, `transparent`, `curstate`, `station` — флаги; последние два движок
@@ -15,8 +15,8 @@
 //!   опечатки данных `storagg`, `hitponts`, `hitpoint`, `hiypoints`, `tranparent`, `usg`, `uss`:
 //!   порт получил бы контейнеры и очки прочности, которых у оригинала нет.
 
-use super::params::{DatabaseSpec, StorageSpec};
 use crate::data::level::document::{LevelDocument, ObjectPlacement};
+use crate::logic::params::{DatabaseSpec, StorageSpec};
 use std::collections::BTreeSet;
 use vis::algebra::Matrix3;
 
@@ -244,7 +244,7 @@ impl LevelObject {
     /// выглядит как «a blast may not break this» `+401`. Смысл флага: `desc+72 & 0x100` =
     /// «**hitpoints заданы и ≠ 10000**» — маркер «у части есть настоящая прочность», а не отдельное
     /// разрешение на взрыв. 10000 — «неразрушаемо» (заводское), и предикат порта `hitpoints > 0` с
-    /// порогом фазы 1 ([`super::explosion::Blast::breaks_body`]) уже исключает взрывное разрушение
+    /// порогом фазы 1 ([`crate::logic::explosion::Blast::breaks_body`]) уже исключает взрывное разрушение
     /// записи с 10000: урон корпуса ни одной гранаты до них не достаёт, а фаза 2 (скрипт/пуля) по
     /// этому биту не ветвится. Поведение совпадает без парсинга флага.
     #[must_use]
@@ -329,7 +329,7 @@ impl LevelObjects {
             .filter(|object| object.use_label.is_some())
             .find(|object| {
                 let (gx, gy) =
-                    super::hex::world_to_hex_coords(object.world.0[12], object.world.0[13]);
+                    crate::logic::hex::world_to_hex_coords(object.world.0[12], object.world.0[13]);
                 gx == x && gy == y
             })
             .map(|object| object.name.clone())
@@ -485,9 +485,12 @@ impl ScriptUseObjects {
     /// остаётся сконструированным по умолчанию и не совпадает.
     ///
     /// # Errors
-    /// Всё, что отвергает [`super::table::split_records`].
-    pub fn parse(name: &str, bytes: &[u8]) -> Result<ScriptUseObjects, super::table::TableError> {
-        let pairs = super::table::split_records(name, bytes)?
+    /// Всё, что отвергает [`crate::logic::table::split_records`].
+    pub fn parse(
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<ScriptUseObjects, crate::logic::table::TableError> {
+        let pairs = crate::logic::table::split_records(name, bytes)?
             .into_iter()
             .skip(1)
             .filter_map(|mut fields| {

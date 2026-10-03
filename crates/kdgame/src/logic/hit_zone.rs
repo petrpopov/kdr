@@ -44,8 +44,8 @@
 //! | 3 | hands | `+120` |
 //! | 4 | legs | `+112` |
 
-use super::damage::HitZone;
-use super::rng::Lehmer;
+use crate::logic::damage::HitZone;
+use crate::logic::rng::Lehmer;
 
 /// `head_hit_prb`: дефолт движка, так как ни одна поставляемая строка не переопределяет.
 pub const HEAD_PROBABILITY: f32 = 0.1;

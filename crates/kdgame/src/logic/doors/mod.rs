@@ -42,7 +42,7 @@
 //!
 //! Второй реестр клеток (`dword_70FC4C+56`, `sub_4370A0` в противофазе) пуст на данных:
 //! `sub_532750` заполняет его при `prop+16 != 0 && prop+32 != 0`, а `prop+32`
-//! ([`super::grid::HexProperty::maneuver_dynamic_maneuverability`]) нулевой во всех 31 сетке
+//! ([`crate::logic::grid::HexProperty::maneuver_dynamic_maneuverability`]) нулевой во всех 31 сетке
 //! (`tests/logic_grid.rs`). `sub_532750` (`00532750_sub_532750.c`): `+16`/`+32` — два байта
 //! `DynamicManeurability` (`istream >>`, `v != 0` по `0x533F..`); реестр A = `+16 != 0 && +32 ==
 //! 0`, B = оба, C (`+17`, `DynHeight`) по `HeightObjName` на `+36`. Нефлагированные блоки с
@@ -51,8 +51,8 @@
 //! [`DoorCells::from_grid_admitting_excluding`] (имя в размещениях, не лифт, след <=
 //! [`WIDENED_MAX_CELLS`], не дверь); [`Self::from_grid`] — точное правило оригинала.
 
-use super::grid::{Grid, EDGES};
-use super::hex;
+use crate::logic::grid::{Grid, EDGES};
+use crate::logic::hex;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
@@ -117,7 +117,7 @@ pub const LIMITS: &[&str] = &[
 /// (`Door4` `h_house`: блок 1 флагирован, 44 и 45 нет).
 ///
 /// [`HexProperty::height_dynamic_maneuverability`]:
-/// super::grid::HexProperty::height_dynamic_maneuverability
+/// crate::logic::grid::HexProperty::height_dynamic_maneuverability
 #[derive(Debug, Clone, Default)]
 pub struct DoorCells {
     cells: BTreeMap<String, Vec<(usize, usize)>>,
@@ -622,7 +622,7 @@ impl Doors {
     ///
     /// Дизассемблер: `push 0; lea ebx, [edi+8]; push ebx; lea ecx, [esi+0x2c]; call 0x429c70; push
     /// eax; push esi; call 0x437170`; запись безусловна (у закрытия нет охран открытия). Порядок:
-    /// загрузка `.grid` → [`super::hex::seal_solid_hexes`] → `seal_all` → любой
+    /// загрузка `.grid` → [`crate::logic::hex::seal_solid_hexes`] → `seal_all` → любой
     /// `PassField::compute`; перезаписывает обе. Уже открытые двери пропускаются (повторный вызов
     /// не закроет выбитую). Все зарегистрированные объекты, не только «дверные»: оригинал гоняет
     /// конструктор для каждого размещения реестра `+44`, на `h_house` запечатывается 223 гекса,

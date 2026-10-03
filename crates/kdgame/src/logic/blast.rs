@@ -1,6 +1,6 @@
 //! Брошенная граната и взрыв, который она наносит ЖИВЫМ ТЕЛАМ.
 //!
-//! Проводка готовой арифметики, как [`super::attack`] для выстрела:
+//! Проводка готовой арифметики, как [`crate::logic::attack`] для выстрела:
 //!
 //! ```text
 //! grenade::max_throw_distance     -- may this body reach that far at all?
@@ -15,18 +15,18 @@
 //!
 //! Подключено `level::scene::GameScene::throw_between` (клавиша `V` и `AiWorld::fire` через
 //! `GameScene::fire_between`). **Две кривые затухания НЕ взаимозаменяемы**:
-//! [`super::explosion::falloff`] — для ОБЪЕКТОВ (плато в метр,
-//! [`super::explosion::Blast::breaks_body`]); [`super::explosion::body_falloff`] — для ЖИВЫХ ТЕЛ
+//! [`crate::logic::explosion::falloff`] — для ОБЪЕКТОВ (плато в метр,
+//! [`crate::logic::explosion::Blast::breaks_body`]); [`crate::logic::explosion::body_falloff`] — для ЖИВЫХ ТЕЛ
 //! (плато в треть радиуса, затем обратный куб); здесь нужна только вторая.
 
-use super::attack;
-use super::damage::{self, DamageOutcome, Resistances};
-use super::explosion::{self, Blast};
-use super::grenade;
-use super::health::Health;
-use super::items::DamageType;
-use super::rng::Lehmer;
-use super::unit_inv::UnitInv;
+use crate::logic::attack;
+use crate::logic::damage::{self, DamageOutcome, Resistances};
+use crate::logic::explosion::{self, Blast};
+use crate::logic::grenade;
+use crate::logic::health::Health;
+use crate::logic::items::DamageType;
+use crate::logic::rng::Lehmer;
+use crate::logic::unit_inv::UnitInv;
 
 /// Почему бросок отклонён. Ни одна из этих веток не трогает ГСЧ.
 #[derive(Debug, Clone, Copy, PartialEq)]

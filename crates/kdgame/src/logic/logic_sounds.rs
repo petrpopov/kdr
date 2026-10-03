@@ -29,7 +29,7 @@
 //!
 //! # Адресация по имени
 //!
-//! `sys_name → wav` через [`super::sound::variant_path`] (`SndPlayerImp`, `sub_558650`):
+//! `sys_name → wav` через [`crate::logic::sound::variant_path`] (`SndPlayerImp`, `sub_558650`):
 //! `"sounds/"` плюс lowercase плюс `".wav"`; колонка `sound` даёт путь без префикса
 //! (`interface/pickup` → `sounds/interface/pickup.wav`); опечатка «buy_sucseed» — в файле И wav:
 //! чинить нельзя.
@@ -51,15 +51,15 @@
 //! `pickup.wav`/`ground.wav`.
 //!
 //! **Группа плеера не снята**: `sub_558BF0` → `sub_558150` (не декомпилируется), слот `+20`
-//! `SndPlayerImp`. Порт играет в [`super::sound::GROUP_LOGIC_2D`] (`logic.seng: no3D`, кэш
+//! `SndPlayerImp`. Порт играет в [`crate::logic::sound::GROUP_LOGIC_2D`] (`logic.seng: no3D`, кэш
 //! `sub_558740`): [ВЫВ] интерфейсный звук непозиционен, вторая группа `onetime` — 3D-эффекты
 //! (`distance 20/100`).
 
-use super::slot_drag::{DropOutcome, TakeOutcome};
-use super::slot_view::SlotLayout;
-use super::slots::StrategyDef;
-use super::sound::variant_path;
-use super::table::Table;
+use crate::logic::slot_drag::{DropOutcome, TakeOutcome};
+use crate::logic::slot_view::SlotLayout;
+use crate::logic::slots::StrategyDef;
+use crate::logic::sound::variant_path;
+use crate::logic::table::Table;
 
 /// «Продажа состоялась»: прямой cue `sub_588B00` → `sub_558BF0(22)`.
 pub const CUE_SELL_TO_TRADER: &str = "sell_to_trader";
@@ -91,9 +91,11 @@ pub struct LogicSounds {
 }
 
 impl LogicSounds {
-    /// Прочитать `Scripts/Logic/logic_sounds.txt` через оверлеи ассетов. # Errors: [`super::tables::LogicError`]: файл не читается или не парсится. Уровень без таблицы молчит во всех пяти точках; сцена деградирует диагностикой, как у остальных таблиц.
-    pub fn load(assets: &crate::data::Assets) -> Result<LogicSounds, super::tables::LogicError> {
-        Ok(Self::parse(&super::tables::load_logic_table(
+    /// Прочитать `Scripts/Logic/logic_sounds.txt` через оверлеи ассетов. # Errors: [`crate::logic::tables::LogicError`]: файл не читается или не парсится. Уровень без таблицы молчит во всех пяти точках; сцена деградирует диагностикой, как у остальных таблиц.
+    pub fn load(
+        assets: &crate::data::Assets,
+    ) -> Result<LogicSounds, crate::logic::tables::LogicError> {
+        Ok(Self::parse(&crate::logic::tables::load_logic_table(
             assets,
             "logic_sounds",
         )?))
@@ -169,20 +171,20 @@ impl LogicSounds {
             .map(|entry| entry.variant.as_str())
     }
 
-    /// `take_variant(strategy_for_id(id))` для сценовых хранилищ без своей раскладки (земля `id=6`, прилавок `id=7`): их `Take` живёт в самой сцене, а не в [`super::slot_drag::take`].
+    /// `take_variant(strategy_for_id(id))` для сценовых хранилищ без своей раскладки (земля `id=6`, прилавок `id=7`): их `Take` живёт в самой сцене, а не в [`crate::logic::slot_drag::take`].
     #[must_use]
     pub fn take_variant_for_id(&self, id: u8) -> Option<&str> {
-        super::slots::strategy_for_id(id).and_then(|def| self.take_variant(&def))
+        crate::logic::slots::strategy_for_id(id).and_then(|def| self.take_variant(&def))
     }
 
     /// `put_variant(strategy_for_id(id))`: то же для укладки в сценовое хранилище (прилавок: `drop_to_market`).
     #[must_use]
     pub fn put_variant_for_id(&self, id: u8) -> Option<&str> {
-        super::slots::strategy_for_id(id).and_then(|def| self.put_variant(&def))
+        crate::logic::slots::strategy_for_id(id).and_then(|def| self.put_variant(&def))
     }
 }
 
-/// Декоратор взятия ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (`0x6979A4` слот 5): сначала внутренний `Take` ([`super::slot_drag::take`]), нулевой ответ — звук ПЕРЕПРЫГНУТЬ (`[ДИЗ 0x5B10C5..0x5B10CB]: call slot5; test bl,bl; je`); успех — звук пары `+8` СТРАТЕГИИ ИСТОЧНИКА.
+/// Декоратор взятия ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (`0x6979A4` слот 5): сначала внутренний `Take` ([`crate::logic::slot_drag::take`]), нулевой ответ — звук ПЕРЕПРЫГНУТЬ (`[ДИЗ 0x5B10C5..0x5B10CB]: call slot5; test bl,bl; je`); успех — звук пары `+8` СТРАТЕГИИ ИСТОЧНИКА.
 /// Деньги (`TakeOutcome::Money`) тоже успех: у оригинала ветка кошелька сидит ВНУТРИ `Take` (`sub_52C360`) и возвращает единицу. `def` — стратегия группы, из которой взяли (в сцене `layout.groups[hit.group].strategy`).
 #[must_use]
 pub fn take_cue<'s>(
@@ -196,10 +198,10 @@ pub fn take_cue<'s>(
     }
 }
 
-/// Декоратор укладки ≙ `UsualSoundDecorator` слот 7 = `sub_5B1840` (`0x6979A4`): симметрично [`take_cue`]: сначала внутренний `Drop` ([`super::slot_drag::drop_into`]), `== 0` → звук ПЕРЕПРЫГНУТЬ; успех — звук пары `+12` СТРАТЕГИИ ПРИЁМНИКА.
+/// Декоратор укладки ≙ `UsualSoundDecorator` слот 7 = `sub_5B1840` (`0x6979A4`): симметрично [`take_cue`]: сначала внутренний `Drop` ([`crate::logic::slot_drag::drop_into`]), `== 0` → звук ПЕРЕПРЫГНУТЬ; успех — звук пары `+12` СТРАТЕГИИ ПРИЁМНИКА.
 ///
 /// ОТКАЗ не молчание: `sub_5B27D0` (показ сообщения отказа) играет cue ДО текста: 18 `unsuitable_parameter` (`interface/not`), а для кодов 7/8 (пушка↔скафандр) 19 `incompatible_suit_and_weapon` (`interface/buy_failed`). Загрузочный отказ (`WeaponLoadRefused`) остаётся немым: `sub_5B1300` отбрасывает нулевой ответ `sub_5B1890`, ни сообщения, ни звука нет.
-/// `WeaponLoad` (патроны в журнал ствола из слота рук): успех внутреннего `Drop` рук (`sub_5B1300` до общего сброса доходит только при несложившейся паре): звук «положить» группы рук (группа рук в раскладке одна, `S_HANDS`, [`super::slots::INVENTORY_SLOT_BINDINGS`]).
+/// `WeaponLoad` (патроны в журнал ствола из слота рук): успех внутреннего `Drop` рук (`sub_5B1300` до общего сброса доходит только при несложившейся паре): звук «положить» группы рук (группа рук в раскладке одна, `S_HANDS`, [`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]).
 /// `NoStorage`: земля/прилавок: их укладку делает сцена (`WorldDrops`/прилавок), и звук играет та ветка своими [`LogicSounds::put_variant_for_id`]; здесь `None`.
 #[must_use]
 pub fn drop_cue<'s>(
@@ -211,7 +213,8 @@ pub fn drop_cue<'s>(
         // `sub_5B27D0`: v6 = 18; if (a2 == 8 || a2 == 7) v6 = 19.
         return if matches!(
             refusal,
-            super::slots::Refusal::CannonSpacesuit | super::slots::Refusal::SpacesuitCannon
+            crate::logic::slots::Refusal::CannonSpacesuit
+                | crate::logic::slots::Refusal::SpacesuitCannon
         ) {
             sounds.variant(CUE_INCOMPATIBLE_SUIT_AND_WEAPON)
         } else {
@@ -225,7 +228,7 @@ pub fn drop_cue<'s>(
         DropOutcome::WeaponLoad { .. } => layout
             .groups
             .iter()
-            .find(|view| view.strategy.kind == super::slots::StrategyKind::Hands)
+            .find(|view| view.strategy.kind == crate::logic::slots::StrategyKind::Hands)
             .map(|view| view.strategy),
         DropOutcome::WeaponLoadRefused { .. }
         | DropOutcome::Refused(_)
@@ -236,16 +239,16 @@ pub fn drop_cue<'s>(
 }
 
 /// Сыграть cue по имени через мост: единая точка «таблица + мост + группа `logic_2d`». Свободная функция, потому что половина мест вызова в сцене держит `self`, разобранный деструктурой на поля (`let Self { entities, sound, .. } = self`), и метод сцены там недоступен, а поля `sound`/`logic_sounds` доступны.
-pub fn play(bridge: &mut super::sound::SoundBridge, table: &LogicSounds, cue: &str) -> bool {
+pub fn play(bridge: &mut crate::logic::sound::SoundBridge, table: &LogicSounds, cue: &str) -> bool {
     table
         .variant(cue)
-        .is_some_and(|variant| bridge.play_ui_oneshot(super::sound::GROUP_LOGIC_2D, variant))
+        .is_some_and(|variant| bridge.play_ui_oneshot(crate::logic::sound::GROUP_LOGIC_2D, variant))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::slots::strategy_for_id;
     use super::*;
+    use crate::logic::slots::strategy_for_id;
 
     /// Поставляемая форма файла (секции + 28 строк данных), ЗНАЧЕНИЯ из самого файла: фикстура и корпус-гейт ловят один и тот же сдвиг.
     const FIXTURE: &[u8] = b"event\tsound\tdescription\r\n\
@@ -418,8 +421,8 @@ journal_was_updated\tinterface/j_update\t-\r\n";
     fn the_take_decorator_plays_only_on_success() {
         let sounds = fixture();
         let head = strategy_for_id(1).expect("head");
-        let held = super::super::slot_drag::Held {
-            item: super::super::carried::Carried::Money(Some(5)),
+        let held = crate::logic::slot_drag::Held {
+            item: crate::logic::carried::Carried::Money(Some(5)),
             from_group: 0,
             from_slot: 0,
             footprint: (1, 1),
@@ -442,11 +445,11 @@ journal_was_updated\tinterface/j_update\t-\r\n";
 
     #[test]
     fn the_drop_decorator_plays_only_on_success_of_the_target_group() {
-        use super::super::carried::Carried;
-        use super::super::death::Inventory;
-        use super::super::slot_drag::Held;
-        use super::super::slot_view::SlotLayout;
-        use super::super::slots::{Merge, Placed, SlotTable};
+        use crate::logic::carried::Carried;
+        use crate::logic::death::Inventory;
+        use crate::logic::slot_drag::Held;
+        use crate::logic::slot_view::SlotLayout;
+        use crate::logic::slots::{Merge, Placed, SlotTable};
 
         let sounds = fixture();
         let table = SlotTable::parse(
@@ -463,7 +466,7 @@ S_HANDS\t100\t0\t2\t2\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n",
             &[("S_HEAD", 1u8, None), ("S_HANDS", 3u8, None)],
             &Inventory::new(),
             &[],
-            &super::super::items::ItemTables::default(),
+            &crate::logic::items::ItemTables::default(),
         );
         let held = Held {
             item: Carried::Money(Some(1)),
@@ -504,7 +507,7 @@ S_HANDS\t100\t0\t2\t2\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n",
             drop_cue(
                 &sounds,
                 &layout,
-                &DropOutcome::Refused(super::super::slots::Refusal::PackIsFull)
+                &DropOutcome::Refused(crate::logic::slots::Refusal::PackIsFull)
             ),
             Some("sounds/interface/not.wav"),
             "обычный отказ — unsuitable_parameter"
@@ -513,7 +516,7 @@ S_HANDS\t100\t0\t2\t2\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n",
             drop_cue(
                 &sounds,
                 &layout,
-                &DropOutcome::Refused(super::super::slots::Refusal::CannonSpacesuit)
+                &DropOutcome::Refused(crate::logic::slots::Refusal::CannonSpacesuit)
             ),
             Some("sounds/interface/buy_failed.wav"),
             "коды 7/8 — incompatible_suit_and_weapon"
@@ -529,7 +532,7 @@ S_HANDS\t100\t0\t2\t2\t0\t1\t0\t\t100\t0\t\t0\t\t\t\r\n",
                 &layout,
                 &DropOutcome::WeaponLoadRefused {
                     mp_spent: 0,
-                    reason: super::super::slot_drag::LoadRefusal::UntrackedMagazine,
+                    reason: crate::logic::slot_drag::LoadRefusal::UntrackedMagazine,
                 }
             ),
             None

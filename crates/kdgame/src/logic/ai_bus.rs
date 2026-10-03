@@ -57,9 +57,9 @@
 //! псевдокоду с выборочной сверкой таблицы переходов, типа активности и `sub_510C20(5)`
 //! дизассемблером.
 
-use super::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
+use crate::logic::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
 
-/// Тип активности, которым автобус строит езду: `sub_5AD870(bus, &path, 0x42)`. Доказано дизассемблером: `0x598c5e push 0x42` прямо перед `call 0x5ad870` в `sub_598B80`. НЕ `0x47` ботов ([`super::ai_bot::ACTIVITY_BOT`]): два разных числа, которые строит одна функция для двух классов.
+/// Тип активности, которым автобус строит езду: `sub_5AD870(bus, &path, 0x42)`. Доказано дизассемблером: `0x598c5e push 0x42` прямо перед `call 0x5ad870` в `sub_598B80`. НЕ `0x47` ботов ([`crate::logic::ai_bot::ACTIVITY_BOT`]): два разных числа, которые строит одна функция для двух классов.
 pub const ACTIVITY_BUS: u32 = 0x42;
 
 /// Сколько ходов автобус может ждать на конечной: `sub_510C20(5)`, то есть `0..=4`. Доказано дизассемблером: `0x599004 push 5` в ветке конечной `sub_598F90`, затем `call 0x510c20` и результат прямо в `+8`.
@@ -621,7 +621,7 @@ mod tests {
     #[test]
     fn the_measured_constants_are_the_measured_values() {
         assert_eq!(ACTIVITY_BUS, 0x42);
-        assert_ne!(ACTIVITY_BUS, super::super::ai_bot::ACTIVITY_BOT);
+        assert_ne!(ACTIVITY_BUS, crate::logic::ai_bot::ACTIVITY_BOT);
         assert_eq!(TERMINUS_WAIT_DRAW, 5);
         assert_eq!(RouteCell::from_code(0), RouteCell::Plain);
         assert_eq!(RouteCell::from_code(1), RouteCell::Parking);

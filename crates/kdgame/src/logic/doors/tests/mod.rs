@@ -247,7 +247,7 @@ fn a_lift_is_not_a_door_even_though_it_names_an_object() {
 #[test]
 fn sealing_shuts_the_doors_and_leaves_everything_else_alone() {
     // Хвост `sub_436100`: полностью проходимый гекс двери после сборки уровня непроходим; гекс лифта нетронут.
-    use super::super::hex::edge_passable;
+    use crate::logic::hex::edge_passable;
     let mut grid = grid_with_a_door_and_a_lift();
     let doors = Doors::from_grid(&grid);
     assert_eq!(doors.len(), 1);

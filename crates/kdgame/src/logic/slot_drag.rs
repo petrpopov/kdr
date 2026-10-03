@@ -1,5 +1,5 @@
 //! «Клик ЛКМ взял предмет на курсор → клик ЛКМ положил» — две из трёх операций
-//! [`super::slots::StrategyKind`] над МОДЕЛЬЮ, не над пикселями.
+//! [`crate::logic::slots::StrategyKind`] над МОДЕЛЬЮ, не над пикселями.
 //!
 //! ⛔ **Перетаскивания мышью в оригинале НЕТ** (дизассемблером доказано):
 //! * клик ЛКМ **берёт** предмет на курсор, следующий клик **кладёт**; порога сдвига или задержки
@@ -11,15 +11,15 @@
 //!   слот 5 `sub_5B0FB0` -> `sub_485130` («взять на курсор»); сброс — тот же путь, ветка «на
 //!   курсоре что-то есть» -> `SEController::slot3` `sub_5B26F0` -> `SlotStrategy::Drop` слот 7.
 //!
-//! Нужное даёт [`super::slots`] (предикат приёма [`super::slots::can_take`] `sub_527F80`, цена
-//! [`super::slots::mp_cost`] `sub_5275C0`, слипание [`super::slots::merge_stacks`] `sub_5B2F50`) и
-//! [`super::slot_view`] (раскладка [`super::slot_view::SlotLayout`], хит-тест). Модуль — клей с
-//! [`super::death::Inventory`]: ни `GameScene`, ни пиксели он не читает.
+//! Нужное даёт [`crate::logic::slots`] (предикат приёма [`crate::logic::slots::can_take`] `sub_527F80`, цена
+//! [`crate::logic::slots::mp_cost`] `sub_5275C0`, слипание [`crate::logic::slots::merge_stacks`] `sub_5B2F50`) и
+//! [`crate::logic::slot_view`] (раскладка [`crate::logic::slot_view::SlotLayout`], хит-тест). Модуль — клей с
+//! [`crate::logic::death::Inventory`]: ни `GameScene`, ни пиксели он не читает.
 //!
 //! # Что РЕШЕНО портом, а не прочитано
 //! * **`take`/`drop_into` работают только с группами, у которых есть настоящий
-//!   [`super::death::Inventory`]** (`StrategyDef::group == Some(...)`). Земля и прилавок (`group ==
-//!   None`) хранятся у `GameScene` иначе ([`super::death::WorldDrops`]); [`drop_into`] сообщает
+//!   [`crate::logic::death::Inventory`]** (`StrategyDef::group == Some(...)`). Земля и прилавок (`group ==
+//!   None`) хранятся у `GameScene` иначе ([`crate::logic::death::WorldDrops`]); [`drop_into`] сообщает
 //!   [`DropOutcome::NoStorage`].
 //! * **Порядок «слияние → своп» при клике по занятой ячейке.** Разведка drop-tail §4
 //!   дизассемблировала `sub_5B1CF0` (своп) целиком и звонка `sub_5B2F50` (слипание) в нём не нашла
@@ -36,20 +36,20 @@
 //!   решение [`crate::level::scene::GameScene::pick_up_from_ground`] для `can_use_scuba`: назвать
 //!   пробел, а не подставить похожее число.
 
-use super::carried::Carried;
-use super::death::Inventory;
-use super::items::{ItemTables, WeaponInfo};
-use super::slot_view::{SlotHit, SlotLayout};
-use super::slots::{self, kind, CellRect, Merge, Placed, Refusal, Source, Taker};
+use crate::logic::carried::Carried;
+use crate::logic::death::Inventory;
+use crate::logic::items::{ItemTables, WeaponInfo};
+use crate::logic::slot_view::{SlotHit, SlotLayout};
+use crate::logic::slots::{self, kind, CellRect, Merge, Placed, Refusal, Source, Taker};
 
 /// Предмет «на курсоре» — то, что оригинал держит между `Take` и `Drop`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Held {
     pub item: Carried,
     /// Откуда взят: индекс [`SlotLayout::groups`] и слот инвентаря/земли
-    /// ([`super::slot_view::SlotItem::inventory_slot`]). Группа — индекс раскладки, ПОСТРОЕННОЙ ДЛЯ
+    /// ([`crate::logic::slot_view::SlotItem::inventory_slot`]). Группа — индекс раскладки, ПОСТРОЕННОЙ ДЛЯ
     /// ТОГО ЖЕ ЭКРАНА, что и [`drop_into`]: пока перетаскивание идёт внутри одного
-    /// `InventoryScreen` одного бойца, список привязок ([`super::slots::INVENTORY_SLOT_BINDINGS`])
+    /// `InventoryScreen` одного бойца, список привязок ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`])
     /// неизменен и индекс не плывёт (позиция строки при `SlotLayout::build` равна индексу строки
     /// таблицы, пока привязка разрешается).
     pub from_group: usize,
@@ -66,7 +66,7 @@ pub struct Held {
 pub enum TakeOutcome {
     Took(Held),
     /// Деньги (`kind == 64`) на курсор не берутся — `sub_52C360` уводит их в кошелёк.
-    /// Сумма; зачисление в [`super::trade::Purse`] делает вызывающий.
+    /// Сумма; зачисление в [`crate::logic::trade::Purse`] делает вызывающий.
     Money(i32),
     /// Промах (`hit` не [`SlotHit::Item`]) или предмет из-под попадания уже пропал.
     Nothing,
@@ -75,7 +75,7 @@ pub enum TakeOutcome {
 /// `SlotStrategy::Take` (слот 5, `sub_5B0FB0`) — поднять предмет из-под `hit` на курсор. **Взятие
 /// вынимает предмет из группы НЕМЕДЛЕННО** (`sub_51F670` + `sub_485D70` + `sub_485130`): из
 /// `inventory` он пропадает в момент вызова, а не при сбросе. `sub_485130` разрешения не спрашивает
-/// — взятие не отказывает; предикат приёма ([`super::slots::can_take`]) целиком у [`drop_into`].
+/// — взятие не отказывает; предикат приёма ([`crate::logic::slots::can_take`]) целиком у [`drop_into`].
 /// `hit` — ответ [`SlotLayout::hit`]; годится только [`SlotHit::Item`], чья `group` — ГРУППА
 /// ИСТОЧНИКА (раскладка может отличаться от раскладки будущего [`drop_into`] — забота вызывающего);
 /// остальное — [`TakeOutcome::Nothing`].
@@ -172,8 +172,8 @@ pub enum DropOutcome {
     /// которого сам `can_take` не выдаёт).
     /// Предмет остаётся на курсоре: `sub_5B1530` вернул 0.
     Refused(Refusal),
-    /// Цель попала в группу без [`super::death::Inventory`] (земля или прилавок, `group == None`).
-    /// Это не работа модуля: у `GameScene` своё хранилище земли ([`super::death::WorldDrops`]), и
+    /// Цель попала в группу без [`crate::logic::death::Inventory`] (земля или прилавок, `group == None`).
+    /// Это не работа модуля: у `GameScene` своё хранилище земли ([`crate::logic::death::WorldDrops`]), и
     /// обработать случай надо там.
     NoStorage { group: usize },
     /// Цель (`cursor - grab`) не попала ни в одну группу — `SlotLayout::hit` дал `None`.
@@ -209,14 +209,14 @@ pub enum LoadRefusal {
     /// Лечится разрядкой: старый журнал выходит на курсор прежде, чем пачка займёт место.
     ForeignMagazine { loaded: String },
     /// Счётчик журнала не прочитан (`rounds == None`) — порт отказывается выдумывать (как
-    /// [`super::carried::can_reload`]).
+    /// [`crate::logic::carried::can_reload`]).
     UntrackedMagazine,
 }
 
-/// Какой [`Source`] читают [`super::slots::can_take`]/[`super::slots::mp_cost`] при сбросе — первый
+/// Какой [`Source`] читают [`crate::logic::slots::can_take`]/[`crate::logic::slots::mp_cost`] при сбросе — первый
 /// аргумент `sub_527F80`: `from_not_ground = (курсор пуст || SlotId источника != 6)`. Курсор здесь
 /// не пуст, так что проверка — сравнение `SlotId` группы, из которой предмет ВЗЯТ, с `6` (`SlotId`
-/// земли, [`super::slots::strategy_for_id`]`(6)`).
+/// земли, [`crate::logic::slots::strategy_for_id`]`(6)`).
 fn source_of(layout: &SlotLayout, held: &Held) -> Source {
     let origin_slot_id = layout
         .groups
@@ -241,7 +241,7 @@ fn source_of(layout: &SlotLayout, held: &Held) -> Source {
 /// * журнала нет: стопка больше ёмкости — фабрика (`sub_537C20()[+32]`) отрезает остаток на курсор,
 ///   в оружие ровно ёмкость; иначе целиком. Журнал с непрочитанным счётчиком — отказ
 ///   ([`LoadRefusal::UntrackedMagazine`]), непрочитанная СТОПКА — `UnsuitablePack`: числа у
-///   оригинала есть всегда, порт не выдумывает ([`super::carried::can_reload`]).
+///   оригинала есть всегда, порт не выдумывает ([`crate::logic::carried::can_reload`]).
 fn hands_load(
     inventory: &mut Inventory<Carried>,
     weapon_slot: usize,
@@ -403,7 +403,7 @@ pub fn drop_into(
     let target = (cursor.0 - held.grab.0, cursor.1 - held.grab.1);
     let [group_left, group_top, ..] = view.def.region();
     let (want_x, want_y) =
-        super::slots::Grid::pixel_to_cell(target.0, target.1, group_left, group_top, (0, 0));
+        crate::logic::slots::Grid::pixel_to_cell(target.0, target.1, group_left, group_top, (0, 0));
     let strategy = view.strategy;
     let Some(group) = strategy.group else {
         return DropOutcome::NoStorage { group: group_index };

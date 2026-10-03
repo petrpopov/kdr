@@ -148,7 +148,7 @@ impl Blast {
     ///
     /// Значения `4..7` (`4` ручная граната, `7` плазменная бомба): верный порядок для взрыва, мало
     /// для броска (прочность `30` бросает на `30 / 3.3 = 9.09`,
-    /// [`super::grenade::max_throw_distance`]).
+    /// [`crate::logic::grenade::max_throw_distance`]).
     ///
     /// # Пары при входе МЕНЯЮТСЯ МЕСТАМИ (дело оригинала)
     ///
@@ -159,11 +159,11 @@ impl Blast {
     /// 8))` (тип: тождество для `1..=6`, иначе ноль); цепочка свёрнута. Третья пара `(0, 0.0)`:
     /// `sub_5BE9C0` обнуляет `v43[4]`/`v43[5]`, но слот не выброшен: [`DAMAGE_ENTRIES`] — ширина
     /// блока ОРИГИНАЛА, `0` — инертный вид ([`delivers_kind`]).
-    /// [`super::items::DamageType::Unknown`] кода не имеет: неизвестная ячейка падает в `else`
+    /// [`crate::logic::items::DamageType::Unknown`] кода не имеет: неизвестная ячейка падает в `else`
     /// `sub_52FB70` и становится `0` (запас `0`, не паника).
     #[must_use]
-    pub fn from_grenade(grenade: &super::items::GrenadeInfo, point: [f32; 3]) -> Blast {
-        let code = |damage_type: super::items::DamageType| damage_type.code().unwrap_or(0);
+    pub fn from_grenade(grenade: &crate::logic::items::GrenadeInfo, point: [f32; 3]) -> Blast {
+        let code = |damage_type: crate::logic::items::DamageType| damage_type.code().unwrap_or(0);
         Blast {
             point,
             radius: grenade.range as f32,
@@ -325,8 +325,8 @@ mod tests {
     /// Собственная строка `handy_grenade` из `grenades.txt`, выписанная и превращённая во взрыв. Значения поставляемые (`iconv -f cp1251 Scripts/Logic/grenades.txt`: `range 4`, `basic_dmg 30 strike`, `additional_dmg 0 none`), выписаны, а не загружены, чтобы юнит-тесту не нужен каталог игры; настоящую таблицу проверяет корпусной гейт.
     #[test]
     fn a_shipped_grenade_becomes_its_range_and_its_two_damage_entries() {
-        let grenade = super::super::items::GrenadeInfo {
-            common: super::super::items::ItemCommon {
+        let grenade = crate::logic::items::GrenadeInfo {
+            common: crate::logic::items::ItemCommon {
                 sys_name: "handy_grenade".to_owned(),
                 name: String::new(),
                 basic_cost: 260,
@@ -344,8 +344,8 @@ mod tests {
             range: 4,
             basic_damage: 30,
             additional_damage: 0,
-            basic_damage_type: super::super::items::DamageType::Strike,
-            additional_damage_type: super::super::items::DamageType::None,
+            basic_damage_type: crate::logic::items::DamageType::Strike,
+            additional_damage_type: crate::logic::items::DamageType::None,
             hold_model: String::new(),
             trace_effect: String::new(),
             hit_effect: String::new(),
@@ -371,8 +371,8 @@ mod tests {
     /// Граната, чья дополнительная запись — настоящий доставляемый вид, сохраняет обе; а вид, которого парсер не знает, падает в инертный `0`, а не в сентинел.
     #[test]
     fn both_entries_survive_and_an_unknown_flavour_is_inert() {
-        let mut grenade = super::super::items::GrenadeInfo {
-            common: super::super::items::ItemCommon {
+        let mut grenade = crate::logic::items::GrenadeInfo {
+            common: crate::logic::items::ItemCommon {
                 sys_name: "army_grenade".to_owned(),
                 name: String::new(),
                 basic_cost: 700,
@@ -390,8 +390,8 @@ mod tests {
             range: 5,
             basic_damage: 90,
             additional_damage: 5,
-            basic_damage_type: super::super::items::DamageType::Strike,
-            additional_damage_type: super::super::items::DamageType::Flame,
+            basic_damage_type: crate::logic::items::DamageType::Strike,
+            additional_damage_type: crate::logic::items::DamageType::Flame,
             hold_model: String::new(),
             trace_effect: String::new(),
             hit_effect: String::new(),
@@ -403,7 +403,7 @@ mod tests {
         assert!(delivers_kind(blast.damage[0].0));
         assert!(delivers_kind(blast.damage[1].0));
 
-        grenade.additional_damage_type = super::super::items::DamageType::Unknown;
+        grenade.additional_damage_type = crate::logic::items::DamageType::Unknown;
         let blast = Blast::from_grenade(&grenade, [0.0; 3]);
         assert_eq!(blast.damage[1], (0, 5.0));
         assert!(!delivers_kind(blast.damage[1].0));

@@ -1,6 +1,6 @@
 //! Выбор под курсором: во что попадает единственный луч тактического курсора. `sub_570DA0` каждый
 //! кадр перестраивает `CursorDeviceImp` и, если курсор не над интерфейсом, разворачивает мышь в луч
-//! мира (`sub_494840`, [`super::super::level::camera::Camera::cursor_ray`]) и трассирует его тем же
+//! мира (`sub_494840`, [`crate::level::camera::Camera::cursor_ray`]) и трассирует его тем же
 //! `ShotTracer`, что и линию огня (`sub_4993C0`/`sub_5208F0`), но с маской `103 = 0x67`. Исходов
 //! пять; порт воспроизводит: ТЕЛО (kind 3, гекс не считается), СТАТИЧЕСКУЮ ГЕОМЕТРИЮ (kind 2, гекс
 //! по `(x, y)` точки попадания, `z` игнорируется), ИМЕНОВАННЫЙ ОБЪЕКТ ([`Pick::Named`], kind 4, луч
@@ -32,10 +32,10 @@
 //! безусловное предпочтение тела сломалось бы, когда тело ЗА ближайшим гексом
 //! (`a_body_far_off_axis_does_not_shadow_a_genuinely_nearer_hex`).
 //!
-//! [`world_to_hex_coords`]: super::hex::world_to_hex_coords
+//! [`world_to_hex_coords`]: crate::logic::hex::world_to_hex_coords
 
-use super::grid::Grid;
-use super::world_trace::WorldTrace;
+use crate::logic::grid::Grid;
+use crate::logic::world_trace::WorldTrace;
 use glam::Vec3;
 
 /// Литерал `sub_570DA0` для kind 1 (дизассемблирован): при промахе точка = `origin + dir * 50`, а
@@ -174,7 +174,7 @@ pub fn pick_ray(
 
 /// [`pick_ray`], но геометрия уровня берётся настоящей трассой
 /// ([`crate::logic::world_trace::WorldTrace::cast`]), если `world_trace` есть и не пуст: гекс по
-/// `(x, y)`, `z` игнорируется (`sub_570DA0`, kind 2; [`super::hex::world_to_hex_coords`]). При
+/// `(x, y)`, `z` игнорируется (`sub_570DA0`, kind 2; [`crate::logic::hex::world_to_hex_coords`]). При
 /// `None` или пустой трассе падает на [`ground_hit`]: «геометрия недоступна» не должна ни
 /// паниковать, ни молча отвечать `Pick::Miss`. `objects` — кандидаты kind 4 (по осевому ящику);
 /// побеждает БЛИЖАЙШИЙ из {тело, объект, пол}; `&[]` даёт прежнее поведение. Замер заменённого: у

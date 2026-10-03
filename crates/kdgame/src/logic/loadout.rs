@@ -12,11 +12,11 @@
 //! смерти. `death::Inventory` и `inventory::instantiate` существуют и не переписываются: модуль —
 //! соединение.
 
-use super::death::{Group, Inventory};
-use super::inventory::{instantiate, ItemInstance, UnresolvedItem};
-use super::item_sets::ItemSets;
-use super::items::{ItemKind, ItemTables};
-use super::spawn_runtime::PlacedCharacter;
+use crate::logic::death::{Group, Inventory};
+use crate::logic::inventory::{instantiate, ItemInstance, UnresolvedItem};
+use crate::logic::item_sets::ItemSets;
+use crate::logic::items::{ItemKind, ItemTables};
+use crate::logic::spawn_runtime::PlacedCharacter;
 
 /// Результат разрешения каждого имени из семи колонок тела против таблиц предметов.
 ///
@@ -33,7 +33,7 @@ pub struct Loadout<'a> {
 
 /// Разрешить каждое имя из семи колонок спавна тела в живой инвентарь по слотам.
 ///
-/// Семь колонок и карманы, которые они заполняют, идут от `sub_54C000` (док [`super::spawn_runtime`]) и `sub_516F50` (док [`super::death`]). НЕ утверждается, что оригинал при спавне разрешает имя колонки через `item_sets.txt` так же: эта связь — собственное чтение порта (каждая поставляемая ячейка этих колонок — ключ `item_sets.txt`),
+/// Семь колонок и карманы, которые они заполняют, идут от `sub_54C000` (док [`crate::logic::spawn_runtime`]) и `sub_516F50` (док [`crate::logic::death`]). НЕ утверждается, что оригинал при спавне разрешает имя колонки через `item_sets.txt` так же: эта связь — собственное чтение порта (каждая поставляемая ячейка этих колонок — ключ `item_sets.txt`),
 /// и разведка путь разрешения оригинала не покрывает. Считать ОБХОД восстановленным, а РАЗРЕШЕНИЕ выведенным.
 #[must_use]
 pub fn equip<'a>(sets: &ItemSets, tables: &'a ItemTables, body: &PlacedCharacter) -> Loadout<'a> {
@@ -78,7 +78,7 @@ pub fn equip<'a>(sets: &ItemSets, tables: &'a ItemTables, body: &PlacedCharacter
 /// Ячейка колонки, называющая запись таблицы предметов НАПРЯМУЮ, а не ключ `item_sets.txt`.
 ///
 /// Запасной вариант (в поставляемых `Scripts/Spawn/*.txt` каждая ячейка — ключ `item_sets.txt`; то
-/// же для `hands` — [`super::hold::resolve_hands`]). ⚠️ **Каждая запись `equipment.txt` становится
+/// же для `hands` — [`crate::logic::hold::resolve_hands`]). ⚠️ **Каждая запись `equipment.txt` становится
 /// [`ItemInstance::Implant`]**: у [`ItemKind`] один `Equipment`, у [`ItemInstance`] пять, какой
 /// имелся в виду, знает только вызов скрипта; аптечка по прямому имени пришла бы имплантом. На
 /// корпусе не стоит ничего (путь не используется); по `type` `equipment.txt` не угадано (не сверено
@@ -107,7 +107,7 @@ fn build_direct<'a>(
 /// Одна вставка, где полная группа уходит в `overflow`, а не выбрасывается.
 ///
 /// `clone` стоит и на ПУТИ УСПЕХА, что выглядит расточительно и сделано намеренно: [`Inventory::insert`] потребляет предмет, а его ошибка [`GroupFull`] не возвращает его, так что сохранить отвергнутый предмет можно, только оставив копию до вызова. Дёшево: каждый вариант [`ItemInstance`] — ссылка на таблицу плюс не более `String`.
-/// Настоящее исправление — чтобы `insert` возвращал предмет при отказе, и место ему в [`super::death`], чья арифметика слотов сверена по байтам с оригиналом; ради этого её не стоит открывать.
+/// Настоящее исправление — чтобы `insert` возвращал предмет при отказе, и место ему в [`crate::logic::death`], чья арифметика слотов сверена по байтам с оригиналом; ради этого её не стоит открывать.
 fn insert_or_overflow<'a>(
     inventory: &mut Inventory<ItemInstance<'a>>,
     overflow: &mut Vec<(Group, ItemInstance<'a>)>,

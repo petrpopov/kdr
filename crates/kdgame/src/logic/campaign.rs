@@ -30,8 +30,8 @@
 //! [`Campaign::set_level_enabled`]: **обе обязательны**, иначе шлюз `_monorail.act` не закроется до
 //! загрузки карты.
 
-use super::alignment::Relation;
-use super::levels::{LevelTable, SLOTS};
+use crate::logic::alignment::Relation;
+use crate::logic::levels::{LevelTable, SLOTS};
 use std::cell::RefCell;
 
 /// Литерал, который `levels.txt` пишет в пустой слот. `[ПСК]` `sub_5498A0` сравнивает с ним явно, рядом с проверкой пустой строки: оба написания значат «выхода нет».

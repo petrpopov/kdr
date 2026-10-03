@@ -42,7 +42,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::unit_inv::UnitInv;
+use crate::logic::unit_inv::UnitInv;
 
 /// В каком из трёх режимов огня сделан выстрел: `sub_516640` возвращает ровно `0`/`1`/`2`, `sub_527930` ветвится по нему (разведка `0x527930`). Имена оригинала: `Switch2Aimshot`/`Switch2Snapshot`/`Switch2Autoshot`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -23,12 +23,12 @@
 //! [`level::scene::GameScene`](super) грузится БЕЗ приехавшего отряда — обычно первый уровень
 //! запуска, но структурно любой такой (и отладочный `-level`); различает это, а не имя уровня.
 
-use super::cursor_manager::TargetSide;
-use super::grid::Grid;
-use super::movepoints::{Gait, Stance};
-use super::rng::Lehmer;
-use super::spawn::Section;
-use super::spawn_runtime::{draw_free_hex, Occupancy, PlacedCharacter};
+use crate::logic::cursor_manager::TargetSide;
+use crate::logic::grid::Grid;
+use crate::logic::movepoints::{Gait, Stance};
+use crate::logic::rng::Lehmer;
+use crate::logic::spawn::Section;
+use crate::logic::spawn_runtime::{draw_free_hex, Occupancy, PlacedCharacter};
 use std::collections::BTreeMap;
 
 /// Значение `SpawnEntry::team`, помечающее тело членом отряда (`sub_549160`: `player`/`p` →
@@ -205,7 +205,7 @@ impl Squad {
     /// Отряд целиком в кусок `logic_players` сейва ([`crate::logic::saves::SaveSquad`]; вербовка
     /// переживает сейв/лоад).
     /// Все поля члены уже несут, кроме ключей колонок `items`: в живом типе `&'static str` из
-    /// [`super::spawn::SPAWN_COLUMNS`], в файле String; обратное сведение — [`Self::apply_saved`].
+    /// [`crate::logic::spawn::SPAWN_COLUMNS`], в файле String; обратное сведение — [`Self::apply_saved`].
     #[must_use]
     pub fn saved(&self) -> crate::logic::saves::SaveSquad {
         crate::logic::saves::SaveSquad {
@@ -229,7 +229,7 @@ impl Squad {
     }
 
     /// Перезаписать отряд приехавшим из сейва — пара к [`Self::saved`].
-    /// Ключ колонки, которого нет в [`super::spawn::SPAWN_COLUMNS`], тихо выбрасывается: именем
+    /// Ключ колонки, которого нет в [`crate::logic::spawn::SPAWN_COLUMNS`], тихо выбрасывается: именем
     /// колонки расстановки может быть только она (в данных ровно 15), остальное — порча сейва,
     /// молча носить нельзя.
     pub fn apply_saved(&mut self, saved: &crate::logic::saves::SaveSquad) {
@@ -243,7 +243,7 @@ impl Squad {
                     .items
                     .iter()
                     .filter_map(|(column, names)| {
-                        let column = super::spawn::SPAWN_COLUMNS
+                        let column = crate::logic::spawn::SPAWN_COLUMNS
                             .iter()
                             .find(|key| *key == column)?;
                         Some((*column, names.clone()))

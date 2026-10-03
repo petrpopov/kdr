@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::table::{Table, TableError, TableErrorKind};
+use crate::logic::table::{Table, TableError, TableErrorKind};
 
 /// Одна ячейка `type`, уже классифицированная. Токенизированные формы несут аргумент.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,7 +134,7 @@ impl AiTable {
         let mut by_label: BTreeMap<String, usize> = BTreeMap::new();
 
         for row in table.rows() {
-            // Короткая запись — ошибка, а не пустая ячейка: `super::alignment` читает тот же корпус так же, а молча пустой `label` вошёл бы в индекс.
+            // Короткая запись — ошибка, а не пустая ячейка: `crate::logic::alignment` читает тот же корпус так же, а молча пустой `label` вошёл бы в индекс.
             let label = row.required("label")?.to_owned();
             let behaviour = Behaviour::classify(row.required("type")?);
             let subteam = row.required("subteam")?.to_owned();

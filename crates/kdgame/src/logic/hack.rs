@@ -24,17 +24,17 @@
 //! # Три константы, снятые с инструкций
 //!
 //! * **Гейт мудрости НЕ строгий**: `0x562769: cmp esi, eax; jge`, равная проходит (у дверей
-//!   [`super::doors`] СТРОГОЕ `wisdom > usewisdom` из `sub_566F50`: операторы разные, делить
+//!   [`crate::logic::doors`] СТРОГОЕ `wisdom > usewisdom` из `sub_566F50`: операторы разные, делить
 //!   нельзя). Гейт пускает только `wisdom_eff >= intelligence`, шанс не ниже `30 %`,
 //!   [`success_chance`] нижнего зажима не нужен;
 //! * **Успех — СТРОГОЕ `roll < chance`**: `sub_56FBF0` считает `chance <= roll` провалом, шанс
-//!   `1.0` проваливается на броске `1.0` ([`super::rng::Lehmer::next_f32`], верх закрыт);
+//!   `1.0` проваливается на броске `1.0` ([`crate::logic::rng::Lehmer::next_f32`], верх закрыт);
 //! * **Цена — плоские 10 MP, платится и при ПРОВАЛЕ**: `sub_567AD0` зовёт `sub_518DF0(stats, -10)`
 //!   на общем хвосте. Число на курсоре (`(cells - 1) * mp_per_hex + 10`, `0x5625DD`) — путь туда
 //!   плюс это.
 
-use super::people::TechKind;
-use super::turn::Side;
+use crate::logic::people::TechKind;
+use crate::logic::turn::Side;
 
 /// `sub_567AD0` (`0x567AD0` → `sub_518DF0(stats, -10)`): цена одной попытки взлома, выиграл или проиграл.
 pub const MP_COST: i32 = 10;
@@ -48,7 +48,7 @@ pub const PER_WISDOM_POINT: f32 = 2.0;
 /// `[0x68B6E0]` = `30.0f`: шанс при равной мудрости и (раз гейт ниже `jge`) наименьший шанс, который игра может предложить.
 pub const BASE_PERCENT: f32 = 30.0;
 
-/// Id события, которое `sub_518BA0` получает при успешном взломе (вызывающий `sub_567AD0`). `0x31` совпадает и с cue «замок открылся» у [`super::doors`]: столкновение настоящее, оба идут через один диспетчер событий сущности.
+/// Id события, которое `sub_518BA0` получает при успешном взломе (вызывающий `sub_567AD0`). `0x31` совпадает и с cue «замок открылся» у [`crate::logic::doors`]: столкновение настоящее, оба идут через один диспетчер событий сущности.
 pub const EVENT_SUCCESS: u32 = 0x31;
 
 /// Id события провала взлома.
@@ -60,7 +60,7 @@ pub const SUCCESS_KEY: &str = "gf_hack_succeed";
 /// Ключ `str_res.txt` строки провала: `%s: не могу взломать %s`.
 pub const FAILURE_KEY: &str = "gf_hack_failed";
 
-/// `sub_516C50`: ЭФФЕКТИВНАЯ мудрость тела: `mov eax, [ecx+0x48]; add eax, [ecx+0x20]`, то есть табличная база (`people.txt::wisdom`, dword 8 пула статов) ПЛЮС живой модификатор снаряжения (dword 18, [`super::implants::Bonuses::wisdom`]).
+/// `sub_516C50`: ЭФФЕКТИВНАЯ мудрость тела: `mov eax, [ecx+0x48]; add eax, [ecx+0x20]`, то есть табличная база (`people.txt::wisdom`, dword 8 пула статов) ПЛЮС живой модификатор снаряжения (dword 18, [`crate::logic::implants::Bonuses::wisdom`]).
 /// `wrapping_add`, потому что `add` оригинала заворачивается; поставляемое к краю не подходит, но золотая таблица `hack_wisdom_eff.tsv` исполняет оригинал на паре, которая подходит, и порт держится того же ответа, а не паники отладочной сборки.
 /// `tech.txt` зовёт тот же стат `intelligence`, интерфейс «Интеллект» (`str_res.txt::tip_wisdom`): один параметр, три написания.
 #[must_use]
@@ -91,7 +91,7 @@ pub fn is_tech(kind: TechKind) -> bool {
     kind == TechKind::Tech
 }
 
-/// `0x562769` (`cmp esi, eax; jge 0x5628A3`): гейт 6 [`test`]: может ли актёр вообще попытаться взломать этого робота. **Не строгий**, в отличие от теста мудрости [`super::doors::use_permission`].
+/// `0x562769` (`cmp esi, eax; jge 0x5628A3`): гейт 6 [`test`]: может ли актёр вообще попытаться взломать этого робота. **Не строгий**, в отличие от теста мудрости [`crate::logic::doors::use_permission`].
 #[must_use]
 pub fn wisdom_gate(wisdom_eff: i32, intelligence: i32) -> bool {
     wisdom_eff >= intelligence
@@ -167,7 +167,7 @@ impl HackRefusal {
     }
 }
 
-/// Всё, по чему ветвится `sub_562040`, уже разрешённое вызывающим: та же форма, что у [`super::doors::use_permission`], по той же причине: гейты и есть механика, и их надо проверять без окна.
+/// Всё, по чему ветвится `sub_562040`, уже разрешённое вызывающим: та же форма, что у [`crate::logic::doors::use_permission`], по той же причине: гейты и есть механика, и их надо проверять без окна.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HackAttempt {
     /// Гейт 1: `GameForm+48`, выбран ли кто-то, кто действует.
@@ -180,7 +180,7 @@ pub struct HackAttempt {
     pub reachable: bool,
     /// Гейт 5: ЖИВОЙ баланс актёра. `None` (порт не ведёт MP этого тела) читается нулём, что держало бы `stats[+0x0C]` оригинала для тела без пула.
     pub current_mp: Option<i32>,
-    /// Лазейка гейта 5: `sub_5C3800() != 0` пропускает тест MP целиком. Это `combat_mode` порта, то есть **учёт MP ВКЛЮЧЁН** (та же инверсия, что у [`super::movepoints::spend_mp`]).
+    /// Лазейка гейта 5: `sub_5C3800() != 0` пропускает тест MP целиком. Это `combat_mode` порта, то есть **учёт MP ВКЛЮЧЁН** (та же инверсия, что у [`crate::logic::movepoints::spend_mp`]).
     pub mp_accounting: bool,
     /// `sub_516C50(actor)` ([`wisdom_eff`]).
     pub wisdom_eff: i32,
@@ -234,10 +234,10 @@ pub fn test(attempt: &HackAttempt) -> Result<f32, HackRefusal> {
 /// Заменяет неверное чтение: таблицу принимали за «клеток занимает тело цели» (`1 / 7 / 19`), и 18
 /// из 22 роботов (каждый `tiny`, дрон) были взламываемы с другого конца карты. `sub_55C270` —
 /// `PathUtilsDetail::PassFieldCalcer`, `dword_70FFD0` — её выход (`0x70FFD0`…`0x710BD0` = 3 dword ×
-/// **256** слотов реестра), `{cost, x, y}` = [`super::path::Blocker`]; `sub_55CC20` читает первый
+/// **256** слотов реестра), `{cost, x, y}` = [`crate::logic::path::Blocker`]; `sub_55CC20` читает первый
 /// dword против `-1` («волна дошла»), слот 1 (`sub_5683A0`) кормит `[1]`/`[2]` в `sub_55C2E0` как
 /// гекс, КУДА ИДТИ. Размер тела не входит: подход пропускается, только когда цель в одном шаге.
-/// `blocker_cost` — [`super::path::Blocker::cost`] цели из поля от гекса актёра; `None` (оригинал
+/// `blocker_cost` — [`crate::logic::path::Blocker::cost`] цели из поля от гекса актёра; `None` (оригинал
 /// пишет `-1`) — «не в одном шаге».
 #[must_use]
 pub fn needs_approach(actor: usize, target: usize, blocker_cost: Option<u32>) -> bool {
@@ -260,7 +260,7 @@ pub struct HackOutcome {
     pub mp_cost: i32,
     /// `tech.txt::expirience_for_hack` при успехе, иначе `0` (`sub_537FB0` → `sub_526650`). Опечатка в написании колонки принадлежит оригиналу; порт её хранит (`expirience_for_hack` в `people.rs`) и здесь тоже не «чинит».
     pub experience: i32,
-    /// Сторона, к которой робот присоединяется при успехе: `sub_5287F0(target, 4)` и [`super::turn::Side::Player`]`.code() == 4` — одно число. **Необратимо**: у `sub_5287F0` три вызывающих во всём образе, ни один не таймер и не хук конца хода, и ничто не восстанавливает прежнюю силу.
+    /// Сторона, к которой робот присоединяется при успехе: `sub_5287F0(target, 4)` и [`crate::logic::turn::Side::Player`]`.code() == 4` — одно число. **Необратимо**: у `sub_5287F0` три вызывающих во всём образе, ни один не таймер и не хук конца хода, и ничто не восстанавливает прежнюю силу.
     pub joins: Option<Side>,
     /// `sub_56B0E0(GameForm(), target, 0)`: взломанный робот сразу становится ВЫБРАННЫМ юнитом.
     pub select_target: bool,
@@ -272,7 +272,7 @@ pub fn succeeds(chance: f32, roll: f32) -> bool {
     roll < chance
 }
 
-/// Слот 6 `EntityHackManager` (`sub_56FBF0`) и его хвост логирования (`sub_567AD0`): что делает одна попытка взлома при шансе, посчитанном [`test`], и одной выборке [`super::rng::Lehmer::next_f32`] (`sub_510BE0`, побитно покрыта `oracle/gold/rng_real_draw.tsv`).
+/// Слот 6 `EntityHackManager` (`sub_56FBF0`) и его хвост логирования (`sub_567AD0`): что делает одна попытка взлома при шансе, посчитанном [`test`], и одной выборке [`crate::logic::rng::Lehmer::next_f32`] (`sub_510BE0`, побитно покрыта `oracle/gold/rng_real_draw.tsv`).
 #[must_use]
 pub fn resolve(chance: f32, roll: f32, experience_for_hack: i32) -> HackOutcome {
     let success = succeeds(chance, roll);

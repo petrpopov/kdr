@@ -20,9 +20,9 @@
 //! (Указатели разыменованы из образа `[ДАН]`.) Список плиток — та же грамматика записей, поэтому
 //! тот же [`split_records`].
 
-use super::table::{split_records, TableError};
-use super::tables::LogicError;
 use crate::data::Assets;
+use crate::logic::table::{split_records, TableError};
+use crate::logic::tables::LogicError;
 
 /// Логический путь, как пишет образ.
 pub const CREDITS_PATH: &str = "Scripts/credits.txt";

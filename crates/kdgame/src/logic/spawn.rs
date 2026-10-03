@@ -5,7 +5,7 @@
 //! # Колонки
 //!
 //! Каждая таблица уровня делит один 15-колоночный заголовок, и весь корпус вписывается в диалект
-//! TSV [`super::table`] без правок (нет кавычек, одиночный LF, обычное добивание коротких строк):
+//! TSV [`crate::logic::table`] без правок (нет кавычек, одиночный LF, обычное добивание коротких строк):
 //!
 //! ```text
 //! people  phase  zone  quantity  label  direction  team  hands  implants  backpack  body  head
@@ -69,15 +69,15 @@
 //! # `ai.txt` — реестр `label`
 //!
 //! `label` в таблице уровня — `sys_name` в `ai.txt` с трёхколоночной формой (`label`, `type`,
-//! `subteam`); она НЕ одна из 18 таблиц [`super::tables::LOGIC_TABLES`] (лежит в `Scripts/Spawn/`,
+//! `subteam`); она НЕ одна из 18 таблиц [`crate::logic::tables::LOGIC_TABLES`] (лежит в `Scripts/Spawn/`,
 //! а не `Scripts/Logic/`). 64 метки, без повторов. `type` хранится сырым ([`AiLabel::kind`]): в
 //! основном виды узлов ИИ (`fixed`/`patrol`/`assault` и `tech`-варианты), но есть и вызовы —
 //! `randomNPC(4)`, `bus(train01)` — осмысленные лишь для построителя узлов ИИ, а не читателя
 //! таблицы.
 
-use super::table::{Row, Table, TableError};
-use super::tables::{load_table_file, LogicError};
 use crate::data::Assets;
+use crate::logic::table::{Row, Table, TableError};
+use crate::logic::tables::{load_table_file, LogicError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -125,7 +125,7 @@ pub enum Section {
     /// `tech.txt`.
     Vehicles,
     /// Колонки торговцев `traders.txt` (транспонированная таблица: торговец — ИМЯ КОЛОНКИ, а не
-    /// `sys_name` строки; `super::table::Table::parse_transposed`).
+    /// `sys_name` строки; `crate::logic::table::Table::parse_transposed`).
     Traders,
 }
 
@@ -267,7 +267,7 @@ pub struct SpawnTable {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpawnError {
     pub level: String,
-    /// Номер записи с 1, как [`super::table::Row::number`].
+    /// Номер записи с 1, как [`crate::logic::table::Row::number`].
     pub record: usize,
     pub kind: SpawnErrorKind,
 }
@@ -361,7 +361,7 @@ pub fn load_spawn_table(assets: &Assets, level: &str) -> Result<SpawnTable, Spaw
 }
 
 /// Почему загрузка таблицы спавна не удалась, включая границу дискового ввода-вывода, которой
-/// [`SpawnError`] не покрывает — то же разделение, что у `super::tables::LogicError` для таблиц
+/// [`SpawnError`] не покрывает — то же разделение, что у `crate::logic::tables::LogicError` для таблиц
 /// `Scripts/Logic/`.
 #[derive(Debug)]
 pub enum SpawnFileError {

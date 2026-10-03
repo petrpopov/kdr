@@ -62,8 +62,8 @@
 //! статус `partial` (шесть тел прочитаны, ни одно не сверено с потоком инструкций, углы обзора
 //! тоже); писатель значения `7` поля состояния не найден.
 
-use super::activity::{Interrupt, TurnPhase};
-use super::movepoints::Gait;
+use crate::logic::activity::{Interrupt, TurnPhase};
+use crate::logic::movepoints::Gait;
 use serde::{Deserialize, Serialize};
 
 mod assault;

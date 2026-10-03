@@ -91,7 +91,7 @@ pub const NO_DRIVER_KEY: &str = "gf_no_driver";
 
 /// `sub_55C0D0`: свободные клетки вокруг габарита, места высадки.
 ///
-/// Оболочка — [`super::hex::size_shell`] (развилка по `прототип+0x30`); для каждой клетки шесть
+/// Оболочка — [`crate::logic::hex::size_shell`] (развилка по `прототип+0x30`); для каждой клетки шесть
 /// соседей, `[ДИЗ 0x55C583..0x55C657]`:
 ///
 /// ```text
@@ -112,7 +112,7 @@ pub const NO_DRIVER_KEY: &str = "gf_no_driver";
 /// клетки поменяли бы распределение. `occupied` — по номеру гекса, `запись+48`.
 #[must_use]
 pub fn drop_cells(
-    grid: &super::grid::Grid,
+    grid: &crate::logic::grid::Grid,
     occupied: &[bool],
     hex: usize,
     rings: usize,
@@ -121,15 +121,15 @@ pub fn drop_cells(
         return Vec::new();
     };
     let mut cells = Vec::new();
-    for (sx, sy) in super::hex::size_shell(x, y, rings) {
+    for (sx, sy) in crate::logic::hex::size_shell(x, y, rings) {
         let Some(source) = grid.index(sx, sy) else {
             continue;
         };
         let Some(source_hex) = grid.hexes.get(source) else {
             continue;
         };
-        for dir in 0..super::grid::EDGES {
-            let Some((nx, ny)) = super::hex::neighbour(sx, sy, dir) else {
+        for dir in 0..crate::logic::grid::EDGES {
+            let Some((nx, ny)) = crate::logic::hex::neighbour(sx, sy, dir) else {
                 continue;
             };
             let Some(neighbour) = grid.index(nx, ny) else {
@@ -138,7 +138,7 @@ pub fn drop_cells(
             if occupied.get(neighbour).copied().unwrap_or(true) {
                 continue;
             }
-            if !super::hex::edge_passable(source_hex, dir) {
+            if !crate::logic::hex::edge_passable(source_hex, dir) {
                 continue;
             }
             cells.push(neighbour);
@@ -165,7 +165,7 @@ pub fn can_board(
         return false;
     }
     // `[ДИЗ 0x5804F2: cmp eax, 1; 0x5804F5: je 0x58050c]`: единица пропускает сверку сторон целиком, потому что ничейный носитель сторону всё равно унаследует (свойство 2).
-    if carrier_team != super::registry::TEAM_CREATED && carrier_team != passenger_team {
+    if carrier_team != crate::logic::registry::TEAM_CREATED && carrier_team != passenger_team {
         return false;
     }
     // `[ДИЗ 0x58052A: cmp esi, eax; 0x58052C: jle]`: СТРОГО больше, а не «не меньше».

@@ -35,9 +35,9 @@
 //! # Колонка брони по зоне
 //!
 //! `sub_537790` переключает код зоны на `+0x74`, `+0x6C`, `+0x78`, `+0x70`; нумерация —
-//! [`super::hit_zone`] (`1` голова, `2` тело, `3` руки, `4` ноги): бросок `sub_584AF0` даёт коды
+//! [`crate::logic::hit_zone`] (`1` голова, `2` тело, `3` руки, `4` ноги): бросок `sub_584AF0` даёт коды
 //! `1, 3, 4, 2` по росту [`0x584AF0..0x584B53`], `sub_53E580` заполняет поля в порядке файла `body
-//! -> legs -> hands -> head` (`+108, +112, +120, +116`, [`super::hit_zone::zone_code`]).
+//! -> legs -> hands -> head` (`+108, +112, +120, +116`, [`crate::logic::hit_zone::zone_code`]).
 //!
 //! # Броня защищает от ОДНОГО типа урона
 //!
@@ -65,7 +65,7 @@
 //! `explosion_damage_base` — ключ `unit_inv.txt` (глобал `0x703F54`, `70`, как `.data`-дефолт
 //! `70.0f`); `explosion_damage_factor` — глобал `0x70FC44`, в файле строки НЕТ, `.bss` = 0: правило
 //! — плоское `total >= 70` ([`EXPLOSION_DAMAGE_FACTOR`]). По биту `0x200000` ветвится
-//! [`super::death::corpse_fate`]: потерявшее 70+ очков за ОДНО событие тело РАЗОРВАНО и снимается
+//! [`crate::logic::death::corpse_fate`]: потерявшее 70+ очков за ОДНО событие тело РАЗОРВАНО и снимается
 //! `sub_546430` со сцены, без трупа и добычи ([`tears_the_body_apart`]).
 //!
 //! # Реакция на удар
@@ -74,14 +74,14 @@
 //! cmov g, 7`: **больше 40** — `7`, иначе `4` ([`hit_reaction`]). Смерть пушит `3` через тот же
 //! слот (`sub_582180`); что каждый код рисует, не прочитано.
 
-use super::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
-use super::unit_inv::UnitInv;
+use crate::logic::items::{AmmoInfo, ArmorInfo, DamageType, WeaponInfo};
+use crate::logic::unit_inv::UnitInv;
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
 mod tests;
 
-/// Куда попал выстрел. Названо по четырём колонкам `armors.txt`; числовые коды оригинала — [`super::hit_zone::zone_code`] (`1` голова, `2` тело, `3` руки, `4` ноги).
+/// Куда попал выстрел. Названо по четырём колонкам `armors.txt`; числовые коды оригинала — [`crate::logic::hit_zone::zone_code`] (`1` голова, `2` тело, `3` руки, `4` ноги).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitZone {
     Body,
@@ -429,7 +429,7 @@ pub fn apply_block(
 /// (инициализатора нет), а `sub_584D60` единственный другой, кто его трогает. Константа названа, чтобы правило читалось как двухчленное сравнение оригинала.
 pub const EXPLOSION_DAMAGE_FACTOR: f32 = 0.0;
 
-/// Состояние, которое `info->vtable[6]` получает, когда тело получило урон и выжило. Числа оригинала; что каждое рисует, не прочитано; `CorpseState` в [`super::death`] — `3` через тот же слот.
+/// Состояние, которое `info->vtable[6]` получает, когда тело получило урон и выжило. Числа оригинала; что каждое рисует, не прочитано; `CorpseState` в [`crate::logic::death`] — `3` через тот же слот.
 ///
 /// Код едет в [`attack::BulletResolved::reaction`] и читается `GameScene::apply_bullet_arrival`: `Light` заказывает жертве строку `Hurt`, `Heavy` — `Fall` (переводчик кодов `sub_545CF0`, `shoot_activity::anim_action`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -469,7 +469,7 @@ pub fn tears_the_body_apart_with(total_damage: i32, base: f32, factor: f32) -> b
     total >= total * factor + base
 }
 
-/// Рвёт ли событие урона тело на константах данных: `total >= 70`. Читает `explosion_damage_base` из таблицы и в паре с [`EXPLOSION_DAMAGE_FACTOR`], который таблица не переопределяет. Ответ `true` вешает на тело [`super::death::VANISH_BIT`], и при гибели с ним ни трупа, ни дропа.
+/// Рвёт ли событие урона тело на константах данных: `total >= 70`. Читает `explosion_damage_base` из таблицы и в паре с [`EXPLOSION_DAMAGE_FACTOR`], который таблица не переопределяет. Ответ `true` вешает на тело [`crate::logic::death::VANISH_BIT`], и при гибели с ним ни трупа, ни дропа.
 #[must_use]
 pub fn tears_the_body_apart(total_damage: i32, inv: &UnitInv) -> bool {
     tears_the_body_apart_with(
@@ -489,7 +489,7 @@ pub fn tears_the_body_apart(total_damage: i32, inv: &UnitInv) -> bool {
 #[must_use]
 pub fn bare_body_armor() -> ArmorInfo {
     ArmorInfo {
-        common: super::items::ItemCommon {
+        common: crate::logic::items::ItemCommon {
             sys_name: "base".to_owned(),
             name: String::new(),
             basic_cost: 0,

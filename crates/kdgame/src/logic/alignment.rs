@@ -3,7 +3,7 @@
 //! # Два похожих файла, которые разные
 //!
 //! `alignment.txt` (14 строк) — БОЕВОЙ граф; его `subteam` те же, что в `Scripts/Spawn/ai.txt`
-//! ([`super::ai_table`]). `forces.txt` (13 строк) — справочник журнала (`JournalDetail::ForceInfo`,
+//! ([`crate::logic::ai_table`]). `forces.txt` (13 строк) — справочник журнала (`JournalDetail::ForceInfo`,
 //! `sub_518FB0`), НЕ та же таблица: совпадают только `syndicate`, `army`, `trade_coalition`,
 //! `player`, `new_order` (`police`/`htpd`, `s_service`/`securityservice`, `crusader`/`crusaders`,
 //! `mercenaries`/`freehunters` разные). Здесь не читается.
@@ -36,7 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::table::{Table, TableError};
+use crate::logic::table::{Table, TableError};
 
 /// Единственная фракция, которую движок ищет ПО ИМЕНИ: `sub_576A80` строит ответ из `enemies[ id["player"] ]`, литерал `"player"` пушится прямо в теле ([ДИЗ] `0x576A80`, строка и в `EnemyDetector::sub_575330`).
 /// Это ПЕРВАЯ строка поставляемого `alignment.txt`, поэтому важен счётчик id: [ДИЗ] `0x576360` — `mov dword ptr [ecx+0x40], 1` до загрузчика, id начинаются с ЕДИНИЦЫ. С нуля `player` получил бы `0`, и собственная охрана `sub_576A80` `pid == 0` выключила бы боевой режим на всю игру.
@@ -104,7 +104,7 @@ impl Alignment {
             let friends = split_list(row.required("friends")?);
             let name = row.required("name")?.to_owned();
             let index = factions.len();
-            // Первая строка побеждает, как `super::ai_table` разрешает свои дубли. Оригинал строит узел `std::map` на строку, вставка в `std::map` оставляет пришедший первым ключ; но ни одна строка данных подкоманду не повторяет, так что игра не проверяет ни одно чтение.
+            // Первая строка побеждает, как `crate::logic::ai_table` разрешает свои дубли. Оригинал строит узел `std::map` на строку, вставка в `std::map` оставляет пришедший первым ключ; но ни одна строка данных подкоманду не повторяет, так что игра не проверяет ни одно чтение.
             by_subteam.entry(subteam.clone()).or_insert(index);
             factions.push(Faction {
                 subteam,

@@ -81,7 +81,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::trade::DeadTraders;
+use crate::logic::trade::DeadTraders;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 

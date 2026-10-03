@@ -16,7 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::rng::Lehmer;
+use crate::logic::rng::Lehmer;
 
 /// Что заполняет слот 3 `CheckPoints` (`vtable +12`): **ЧЕТЫРЕ поля, не два**.
 ///

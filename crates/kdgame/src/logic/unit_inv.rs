@@ -1,8 +1,8 @@
 //! `Scripts/pol/unit_inv.txt` — таблица констант движения/хода/точности/гранат, которую
 //! `sub_531020` читает зашитой цепочкой `if (name == "...") ... else if (...)`. **Не** одна из 18
-//! таблиц `Scripts/Logic/*.txt` ([`super::tables::LOGIC_TABLES`]): другой каталог (`Scripts/pol/`),
+//! таблиц `Scripts/Logic/*.txt` ([`crate::logic::tables::LOGIC_TABLES`]): другой каталог (`Scripts/pol/`),
 //! другая форма (три колонки БЕЗ заголовка: `name<TAB>value<TAB>comment`) и свой загрузчик —
-//! поэтому свой читатель, а не [`super::table::Table`].
+//! поэтому свой читатель, а не [`crate::logic::table::Table`].
 //!
 //! # Охват: 33 из 39 строк
 //!
@@ -35,8 +35,8 @@
 //! одной ветке строка нигде не пишется, без лога. Этот читатель не роняет загрузку для строки,
 //! которая [`UnitInv`] (пока) не нужна (5 пределов `*_max` и `all_visible_when_moves_unlimited`),
 //! но не выбрасывает её молча: нераспознанное имя попадает в [`UnitInvLoad::unrecognized`] по
-//! конвенции крейта «диагностировать, а не терять» ([`super::inventory::Instantiated::unresolved`],
-//! [`super::spawn_runtime::SpawnProblem`]). Нужная строка, ОТСУТСТВУЮЩАЯ в файле, — жёсткий отказ:
+//! конвенции крейта «диагностировать, а не терять» ([`crate::logic::inventory::Instantiated::unresolved`],
+//! [`crate::logic::spawn_runtime::SpawnProblem`]). Нужная строка, ОТСУТСТВУЮЩАЯ в файле, — жёсткий отказ:
 //! загрузчик оригинала до чтения задаёт каждому полю зашитое умолчание (порт его не восстановил, и
 //! любое значение для, скажем, `hex_cost_factor2` исказило бы баланс), поэтому
 //! [`UnitInvError::MissingKey`], а не выдуманный `0.0`/`None`.
@@ -46,7 +46,7 @@
 //! Сырое значение (`90.0`) хранится как есть в [`UnitInv::turn_angle_for_1mp`]; превращение в порог
 //! в РАДИАНАХ на очко хода ([`UnitInv::turn_threshold_radians`]) — дело этой структуры
 //! (дизассемблированная константа `π/360` — свойство колонки ЭТОГО файла, а не формулы стоимости
-//! поворота); доказательство и тесты — в доке [`super::movepoints::turn_cost`].
+//! поворота); доказательство и тесты — в доке [`crate::logic::movepoints::turn_cost`].
 
 use mll_core::text::decode_cp1251;
 use std::error::Error;
@@ -87,7 +87,7 @@ pub struct UnitInv {
     pub hex_cost_run_factor: f32,
     pub hex_cost_crouch_factor: f32,
     /// Сырое значение в единице файла — ЕЩЁ НЕ порог в радианах на очко, который потребляет
-    /// [`super::movepoints::turn_cost`] ([`Self::turn_threshold_radians`]).
+    /// [`crate::logic::movepoints::turn_cost`] ([`Self::turn_threshold_radians`]).
     pub turn_angle_for_1mp: f32,
     pub mps_for_pose_change: i32,
     pub max_weight_factor: f32,
@@ -180,7 +180,7 @@ impl UnitInv {
     /// (`0x3C0EFA35`, встречается в бинаре ровно раз; `π/180` — ноль раз).
     /// Она ДЕЛИТ угол файла пополам: на `90.0` ответ `π/4` (45°), а не `π/2` (90°). Формулу и
     /// тесты, закрепляющие деление против путаницы с `π/180`, — в доке
-    /// [`super::movepoints::turn_cost`].
+    /// [`crate::logic::movepoints::turn_cost`].
     #[must_use]
     pub fn turn_threshold_radians(&self) -> f32 {
         self.turn_angle_for_1mp * (std::f32::consts::PI / 360.0)
@@ -251,7 +251,7 @@ impl fmt::Display for UnitInvError {
 impl Error for UnitInvError {}
 
 /// Прочитать и разобрать [`UNIT_INV_LOGICAL_PATH`] через оверлеи ресурсов — как
-/// [`super::tables::load_logic_table`] для `Scripts/Logic/`: то же разрешение оверлеев, своя форма
+/// [`crate::logic::tables::load_logic_table`] для `Scripts/Logic/`: то же разрешение оверлеев, своя форма
 /// файла.
 pub fn load(assets: &Assets) -> Result<UnitInvLoad, UnitInvError> {
     let path = assets.asset(UNIT_INV_LOGICAL_PATH);

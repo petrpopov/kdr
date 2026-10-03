@@ -2,7 +2,7 @@
 //!
 //! Класса НЕТ в поставляемых данных: в `Scripts/Spawn/ai.txt` нет строк `car(...)`, ни одно
 //! размещение не запросит этот узел. Машина портирована и НИКУДА не подключена: у
-//! [`super::ai_turn::CivilianBehaviour`] нет варианта `Car`.
+//! [`crate::logic::ai_turn::CivilianBehaviour`] нет варианта `Car`.
 //!
 //! # Четыре состояния (сырые dword таблицы `0x59A962, 0x59A986, 0x59A94F, 0x59A975`)
 //!
@@ -20,16 +20,16 @@
 //!                (state 1), exhausted goes re-entering (state 2)
 //! ```
 //!
-//! Гейтов два, как у [`super::ai_bus::BusNode`]: слот активности `+20` и `sub_5C3800`; проверки
+//! Гейтов два, как у [`crate::logic::ai_bus::BusNode`]: слот активности `+20` и `sub_5C3800`; проверки
 //! паники нет (вызываются только 598CB0/5997F0/5C3800). Порог очков `dword +64 >= 3` из
 //! `sub_598CB0` — [`FERAL_CAR_MIN_MOVE_POINTS`]; ожидание вне карты — литерал `3` хвоста
 //! `sub_598CB0`. Авторской страховки нет (`AI-STATE-LOG-STRINGS.md`, ноль строк).
 
-use super::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
+use crate::logic::ai_node::{Ticked, MAX_STEPS_PER_FRAME};
 
 /// Активность, которую строит drive: `sub_5AD870(car, &path, 0x47)`.
 ///
-/// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `0x598d47 push 0x47` перед `call 0x5ad870` в `sub_598CB0`. Та же константа, что у трёх классов ботов ([`super::ai_bot::ACTIVITY_BOT`]), и НЕ `0x42` автобуса ([`super::ai_bus::ACTIVITY_BUS`]).
+/// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `0x598d47 push 0x47` перед `call 0x5ad870` в `sub_598CB0`. Та же константа, что у трёх классов ботов ([`crate::logic::ai_bot::ACTIVITY_BOT`]), и НЕ `0x42` автобуса ([`crate::logic::ai_bus::ACTIVITY_BUS`]).
 pub const ACTIVITY_FERAL_CAR: u32 = 0x47;
 
 /// Собственная проверка бюджета `sub_598CB0`: ниже этого машина даже не смотрит на маршрут.
@@ -64,7 +64,7 @@ pub enum FeralCarAct {
     EnterMap,
 }
 
-/// Интерфейс маршрута: те же три-плюс-один слота vtable, что читает автобус, но на собственном объекте маршрута (`FeralCarRoute`, строит та же фабрика). В 1.64 поиск маршрута по имени для каждого имени даёт null (модуль [`super::ai_bus`]), поэтому швы ниже по умолчанию отвечают «маршрута нет», и машина отстаивает ход: оригинал делает то же.
+/// Интерфейс маршрута: те же три-плюс-один слота vtable, что читает автобус, но на собственном объекте маршрута (`FeralCarRoute`, строит та же фабрика). В 1.64 поиск маршрута по имени для каждого имени даёт null (модуль [`crate::logic::ai_bus`]), поэтому швы ниже по умолчанию отвечают «маршрута нет», и машина отстаивает ход: оригинал делает то же.
 pub trait FeralCarWorld {
     /// `sub_546900`: клетка, на которой стоит машина.
     fn here(&self) -> Option<usize>;
@@ -343,8 +343,8 @@ mod tests {
     #[test]
     fn the_measured_constants_are_the_measured_values() {
         assert_eq!(ACTIVITY_FERAL_CAR, 0x47);
-        assert_eq!(super::super::ai_bot::ACTIVITY_BOT, ACTIVITY_FERAL_CAR);
-        assert_ne!(super::super::ai_bus::ACTIVITY_BUS, ACTIVITY_FERAL_CAR);
+        assert_eq!(crate::logic::ai_bot::ACTIVITY_BOT, ACTIVITY_FERAL_CAR);
+        assert_ne!(crate::logic::ai_bus::ACTIVITY_BUS, ACTIVITY_FERAL_CAR);
         assert_eq!(FERAL_CAR_MIN_MOVE_POINTS, 3);
         assert_eq!(FERAL_CAR_OFF_MAP_WAIT, 3);
     }

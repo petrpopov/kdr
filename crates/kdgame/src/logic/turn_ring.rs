@@ -1,5 +1,5 @@
 //! Драйвер хода в форме оригинала — СЕМИСЛОТОВОЕ кольцо сторон, тикающее КАЖДЫЙ КАДР, `sub_557150`.
-//! [`super::turn::TurnManager`] моделирует передачу хода дискретным запросом («передай ход
+//! [`crate::logic::turn::TurnManager`] моделирует передачу хода дискретным запросом («передай ход
 //! сейчас»): когда его писали, ИИ тикать было нечему. У оригинала такого вызова нет: `sub_510280`
 //! (слот 3 vtable `UsualLogicFrame`) зовёт `sub_557150` раз в кадр, а сторона заканчивает ход,
 //! СООБЩАЯ об этом из собственного тика; эта форма нужна, потому что ход ИИ считается и
@@ -36,17 +36,17 @@
 //! * шаг кольца — `do`/`while`: сдвигается минимум на слот и затем пропускает пустые;
 //! * на ветке «игрок вне боя» «закончил» всё равно срабатывает и сразу за ним новое «начал» для ТОЙ
 //!   ЖЕ стороны, `current` не сдвинут, `game_new_*` нет. `sub_5C3800` — флаг боевого режима порта
-//!   ([`super::turn`], «вне боя»): ненулевой ровно когда игра ВНЕ боя, поэтому параметр назван по
+//!   ([`crate::logic::turn`], «вне боя»): ненулевой ровно когда игра ВНЕ боя, поэтому параметр назван по
 //!   тому, что ветка ДЕЛАЕТ.
 //!
 //! # Чего в модуле нет
 //!
 //! Он ничего не решает про ПОВЕДЕНИЕ ИИ: место компьютерной стороны держит
-//! [`super::ai_turn::AiSide`] и раз в кадр отдаёт ему мир (как `sub_557040` с корнем дерева).
-//! [`super::turn`] хранит [`super::turn::Side`] и [`super::turn::mp_restore`]; кольцо зовёт их
+//! [`crate::logic::ai_turn::AiSide`] и раз в кадр отдаёт ему мир (как `sub_557040` с корнем дерева).
+//! [`crate::logic::turn`] хранит [`crate::logic::turn::Side`] и [`crate::logic::turn::mp_restore`]; кольцо зовёт их
 //! через слушатель сцены.
 
-use super::ai_turn::{AiSide, AiWorld};
+use crate::logic::ai_turn::{AiSide, AiWorld};
 
 /// Размер контейнера оригинала — семь слотов сторон.
 pub const SLOTS: usize = 7;
@@ -143,7 +143,7 @@ impl SidePlayer for HumanPlayer {
 /// `sub_557040` делает ход компьютерной стороны одним тиком корня дерева — [`AiSide::tick`];
 /// возвращаемая доля — числитель полосы прогресса ([`SidePlayer::progress`]). Путь вне боя идёт из
 /// дерева, а не по короткому пути: заметка `0x59CCE0` — лист объявляет ход отыгранным и возвращает
-/// `1.0`, когда `sub_5C3800` говорит «боя нет» ([`super::ai_turn`]).
+/// `1.0`, когда `sub_5C3800` говорит «боя нет» ([`crate::logic::ai_turn`]).
 #[derive(Debug)]
 pub struct ComputerPlayer {
     side: i32,
@@ -281,7 +281,7 @@ impl TurnRing {
     }
 
     /// Чья очередь — единственное живое состояние кольца, уходящее в сейв (кусок `logic_players`;
-    /// сидящие стороны пересобираются входом на уровень, `current` — нет). Шов восстановления [`crate::level::scene::GameScene::apply_loaded`]: значение из [`super::saves::SaveData`],
+    /// сидящие стороны пересобираются входом на уровень, `current` — нет). Шов восстановления [`crate::level::scene::GameScene::apply_loaded`]: значение из [`crate::logic::saves::SaveData`],
     /// `NO_TURN` включительно. Сами стороны не трогаются.
     #[doc(hidden)]
     pub fn restore_current(&mut self, current: usize) {
@@ -473,8 +473,8 @@ mod tests {
         fn side_bodies(&self, _side_code: i32) -> Vec<usize> {
             Vec::new()
         }
-        fn sense(&self, _body: usize) -> super::super::ai_turn::Sensed {
-            super::super::ai_turn::Sensed::default()
+        fn sense(&self, _body: usize) -> crate::logic::ai_turn::Sensed {
+            crate::logic::ai_turn::Sensed::default()
         }
         fn fire(&mut self, _body: usize, _target: usize) -> bool {
             false

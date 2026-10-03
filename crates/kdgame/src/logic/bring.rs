@@ -3,7 +3,7 @@
 //! Имя в `bring(item, who)` — имя НАБОРА `Scripts/Logic/item_sets.txt`, не `sys_name`: все 28
 //! предметов живых `task : bring(...)` — строки этого файла. Оригинал разрешает имя (`sub_5C6E70` →
 //! `sub_537C60`: точное сравнение ПЕРВОЙ колонки) и парсит значение вещевым парсером `sub_53C890`
-//! (tolower; [`super::things::ThingScript::parse`]); владелец акта равен 0, вещи не
+//! (tolower; [`crate::logic::things::ThingScript::parse`]); владелец акта равен 0, вещи не
 //! материализуются, каждый вызов скрипта — ОДИН вызов слота приёмника:
 //!
 //! * `money(N)` — слот 1: Finder сверяет накопленную сумму с КОШЕЛЬКОМ (`sub_628CB0`: `sum += N; ok
@@ -20,17 +20,17 @@
 //! # Разряд 6 (гнёзда имплантов) убирается из скана: сужение владельца
 //!
 //! Бинарь сканирует разряд 6 и у игрока (`0x628dc0: cmp edi,8 / jz 0x628dd4`: пропуск только у
-//! стороны 8; границы разрядов — таблица `0x690010`, `12..22` = [`super::death::Group::Implants`]):
+//! стороны 8; границы разрядов — таблица `0x690010`, `12..22` = [`crate::logic::death::Group::Implants`]):
 //! оригинал предложил бы «отдать» и вынул ВСТАВЛЕННЫЙ имплант. По решению владельца установленное
-//! непереносимо, поэтому обходы идут по [`super::death::Inventory::iter_items_outside`] (слоты вне
+//! непереносимо, поэтому обходы идут по [`crate::logic::death::Inventory::iter_items_outside`] (слоты вне
 //! группы 6): сужение против буквы бинаря. [`crate::logic::carried::class`] — одиннадцать масок
 //! классов с ctor `*Info`; вторым путём (фабрики вещевого парсера `sub_53D3F0`, jump table
 //! 0x53D549) — таблица §4
 //! `docs/superpowers/specs/2026-09-04-kdr77-bring-item-set-carry-and-take.md`.
 
-use super::carried::Carried;
-use super::item_sets::ItemSets;
-use super::things::ThingSpec;
+use crate::logic::carried::Carried;
+use crate::logic::item_sets::ItemSets;
+use crate::logic::things::ThingSpec;
 
 /// Одна проверка набора: деньги против кошелька отряда, вещь против инвентарей отряда.
 ///
@@ -172,8 +172,8 @@ pub fn finder_ok(
 
 #[cfg(test)]
 mod tests {
-    use super::super::table::Table;
     use super::*;
+    use crate::logic::table::Table;
 
     /// Живые строки `item_sets.txt`: столбцы ровно в том виде, как их поставляет игра.
     const SETS: &str = "\
