@@ -1,8 +1,9 @@
 // crates/mll_core/src/printf.rs
-//! `mll::io::printf` / `vprintf` — C-`printf`-style formatting into a `String`.
+//! `mll::io::printf` / `vprintf` — C-`printf`-style formatting into a `String`. Covers the
+//! specifiers used engine-wide.
 //!
-//! Covers the specifiers used engine-wide. Float rounding follows Rust (half-to-even); the original
-//! MSVCR110 rounds half-away-from-even on exact ties — see KNOWN_DIVERGENCES.
+//! Float rounding follows Rust (half-to-even); the original MSVCR110 rounds half-away on exact ties
+//! (deliberate divergence).
 
 /// A typed printf argument (callers/oracle supply these instead of C varargs).
 #[derive(Clone, Debug)]
@@ -21,10 +22,9 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
     let mut ai = 0;
     while i < b.len() {
         if b[i] != b'%' {
-            // Copy the literal run as a string slice, not byte-by-byte: `%` is always ASCII (a
-            // char boundary), so `start..i` is always valid UTF-8, but casting individual bytes
-            // to `char` (`b[i] as char`) would mojibake multi-byte sequences (e.g. Cyrillic) by
-            // reinterpreting each UTF-8 continuation byte as its own Latin-1 codepoint.
+            // Copy the literal run as a string slice, not byte-by-byte: `%` is ASCII (a char
+            // boundary), so `start..i` is valid UTF-8, while `b[i] as char` would mojibake
+            // multi-byte sequences (e.g. Cyrillic).
             let start = i;
             while i < b.len() && b[i] != b'%' {
                 i += 1;
@@ -95,11 +95,9 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
         if i >= b.len() {
             break;
         }
-        // Decode the conversion specifier as a full Unicode scalar (not a raw-byte cast): `i` is
-        // always on a char boundary here (only ASCII-only segments — flags/width/precision/length
-        // mods — were consumed above), so this is safe and, unlike `b[i] as char`, correctly
-        // preserves a multi-byte specifier byte (e.g. a stray `%` immediately before Cyrillic
-        // text) instead of Latin-1-mangling it when it's echoed back by the unknown-specifier arm.
+        // Decode the specifier as a full Unicode scalar, not `b[i] as char`: `i` is on a char
+        // boundary here, and a multi-byte specifier (a stray `%` before Cyrillic) must not be
+        // Latin-1-mangled when the unknown-specifier arm echoes it back.
         let conv = fmt[i..].chars().next().unwrap();
         i += conv.len_utf8();
         let body = format_one(conv, args, &mut ai, plus, space, alt, prec);
@@ -211,15 +209,15 @@ fn format_one(
             format!("{}{}", sign(v.is_sign_negative() && v != 0.0), s)
         }
         'g' | 'G' => {
-            // C99 %g/%G with MSVCR110 semantics, value-for-value captured from the ORIGINAL
-            // mll_core.dll under wine (oracle/harness/direct_call):
-            //   P = precision (default 6; 0 taken as 1). Let X be the exponent of the value
-            //   ROUNDED to P significant digits. If P > X >= -4: %f style with precision
-            //   P-1-X; otherwise %e style with precision P-1. Unless `#` is given, trailing
-            //   fractional zeros (and then a bare '.') are removed. Rounding can bump the
-            //   magnitude (999999.9 -> 1.00000e+06, X=6 -> e-style: original prints `1e+006`).
-            // The exponent keeps the port's documented 2-digit minimum; the original prints
-            // 3 digits (`1.23457e+006`) — see KNOWN_DIVERGENCES.
+            // C99 %g/%G with MSVCR110 semantics, captured from the ORIGINAL mll_core.dll under wine
+            // (oracle/harness/direct_call): P = precision (default 6; 0 taken as 1), X = exponent
+            // of the value ROUNDED to P significant digits. If P > X >= -4: %f style with precision
+            // P-1-X, otherwise %e with P-1. Without `#`, trailing fractional zeros (then a bare
+            // '.') are removed. Rounding can bump the magnitude (999999.9 -> `1e+006` in the
+            // original).
+            //
+            // ОТСТУПЛЕНИЕ: порт печатает экспоненту минимум в 2 цифры, оригинал — в 3
+            // (`1.23457e+006`).
             let v = take_f64(args, ai);
             let a = v.abs();
             if !a.is_finite() {
@@ -233,11 +231,9 @@ fn format_one(
                 Some(0) => 1,
                 Some(p) => p as i64,
             };
-            // Scientific with P significant digits (p-1 fraction digits). This single rounding
-            // both yields X (exponent AFTER rounding to P digits — the decision C makes) and is
-            // reused verbatim as the e-style body. The f-style branch formats at precision
-            // P-1-X, which cuts the decimal expansion at exactly the same P-th significant
-            // digit, so both branches show identical digits.
+            // Scientific with P significant digits (p-1 fraction digits). This single rounding both
+            // yields X (exponent AFTER rounding to P digits — the decision C makes) and is reused
+            // verbatim as the e-style body.
             let sci = format!("{:.*e}", (p - 1) as usize, a);
             let x: i32 = sci[sci.find('e').expect("e-notation") + 1..]
                 .parse()

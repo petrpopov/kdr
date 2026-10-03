@@ -1,8 +1,7 @@
 // crates/mll_core/src/time.rs
 //! `mll::utils::time` / `timer` — high-resolution elapsed timing.
 //!
-//! The original is a 64-bit RDTSC tick count with `seconds() = ticks * invFreq`. We model an
-//! elapsed **duration** (raw ticks are machine-meaningless — see KNOWN_DIVERGENCES).
+//! The original is a 64-bit RDTSC tick count with `seconds() = ticks * invFreq`.
 use std::time::{Duration, Instant};
 
 /// An elapsed time value (the port of `mll::utils::time`).

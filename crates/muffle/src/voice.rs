@@ -159,12 +159,7 @@ impl Voice {
 
     /// Mix this voice into `out` (interleaved stereo, ADDITIVE).
     ///
-    /// `chain` is the rest of the control product (group volume × master) in the
-    /// 0..1 float domain. The original multiplies ALL controls as floats and
-    /// converts the TOTAL once per DS buffer (`recon/RECON-VOLUME-UNITS.md`);
-    /// we mirror that: `ds_volume_curve(base_gain · volume · chain · fade)` is
-    /// the amplitude law, `distance_atten`/pan multiply outside it (DS3D's
-    /// spatializer was separate from SetVolume in the original too).
+    /// `chain` is the rest of the control product (group volume × master) in the 0..1 float domain.
     pub fn render_add(&mut self, out: &mut [f32], listener: &Listener, chain: f32) {
         if self.finished {
             return;

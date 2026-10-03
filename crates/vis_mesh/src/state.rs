@@ -1,7 +1,7 @@
-//! `Vis::MeshState` (RECON §4a/§5) — a posed, traceable instance of a `Mesh`: a world matrix, a
-//! per-bone tree of world matrices, a cached world-space OBB, and the built `MeshPiece`s.
-//! `new`/`set_world` recompose the bone matrices (`init_matrices`) and rebuild the world OBB
-//! (`calc_obb`); the trace methods (Task 10) walk bones -> pieces -> triangles.
+//! `Vis::MeshState` (RECON §4a/§5) — a posed, traceable instance of a `Mesh`: world matrix,
+//! per-bone tree of world matrices, cached world-space OBB and the built `MeshPiece`s.
+//! `new`/`set_world` recompose bone matrices (`init_matrices`) and rebuild the world OBB
+//! (`calc_obb`); the trace methods walk bones -> pieces -> triangles.
 
 use crate::anim::MeshAnim;
 use crate::geometry::{
@@ -150,11 +150,10 @@ impl MeshState {
         self.calc_obb();
     }
 
-    /// `MeshStateAnim::update(t)` -> `updateFromNode` (RECON §5d): evaluate `anim`'s tracks into each
-    /// bone's local rotation/translation (matched by node name), then recompose bone world matrices.
-    /// **Faithfully does NOT call `calc_obb`** — the cached world OBB stays as of the last
-    /// `set_world`/`new` (RECON §5d; documented in KNOWN_DIVERGENCES). Untracked bones keep their
-    /// current local pose.
+    /// `MeshStateAnim::update(t)` -> `updateFromNode` (RECON §5d): evaluate `anim`'s tracks into
+    /// each bone's local rotation/translation (matched by node name), then recompose bone world
+    /// matrices. Faithfully does NOT call `calc_obb`: the cached world OBB stays as of the last
+    /// `set_world`/`new`. Untracked bones keep their local pose.
     pub fn apply_anim(&mut self, anim: &MeshAnim, t: f32) {
         for (i, node) in self.mesh.nodes.iter().enumerate() {
             if let Some(track) = anim.track_for(&node.name) {
@@ -170,12 +169,9 @@ impl MeshState {
         // NOTE: no calc_obb() here — matches the original (stale world OBB after an anim tick).
     }
 
-    /// `initMatrices`/`initMatrix` (RECON §5c): recompose every bone's world matrix. A node's world =
-    /// `get_transformation_pure(node) * parentWorld` (row-vector); roots use `self.world` as parent.
-    /// Nodes are processed parent-before-child (the mesh usually lists parents first; a defensive
-    /// pass handles any order). `get_transformation_pure` composes the recon-pinned formula (see its
-    /// own doc below) — `pre_rotate · R(rotation) · pre_translate · T(translation) · post_transform` —
-    /// confirmed against the live diff-oracle (`crates/vis_mesh/oracle/DEFERRED-ORACLE.md`, 104/104).
+    /// `initMatrices`/`initMatrix` (RECON §5c): recompose every bone's world matrix. A node's world
+    /// = `get_transformation_pure(node) * parentWorld` (row-vector); roots use `self.world` as
+    /// parent.
     pub(crate) fn init_matrices(&mut self) {
         let n = self.nodes.len();
         let mut done = vec![false; n];
@@ -208,10 +204,9 @@ impl MeshState {
                 progressed = true;
             }
             if !progressed {
-                // A cycle: compose the rest against identity to avoid a hang. Dangling parents
-                // violate `MeshNode::parent`'s in-range invariant guaranteed by the loader.
-                // Index access is load-bearing: `get_transformation_pure` borrows `self`, then we
-                // write `self.nodes[i]` — an iterator over `self.nodes` would double-borrow.
+                // A cycle: compose the rest against identity to avoid a hang (dangling parents
+                // violate the loader's range invariant). Index access is load-bearing:
+                // `get_transformation_pure` borrows `self`, then we write `self.nodes[i]`.
                 #[allow(clippy::needless_range_loop)]
                 for i in 0..n {
                     if !done[i] {
@@ -535,15 +530,9 @@ mod tests {
 
     #[test]
     fn get_transformation_pure_pins_pre_translate_before_the_runtime_translation() {
-        // The Task-9 compose order is idalib-pinned (RECON §6b) as
-        //   pre_rotate · R · pre_translate · T · post_transform,
-        // i.e. the node's static `pre_translate` is applied BEFORE the runtime translation `T`. The
-        // other pre_translate test uses a PURE-translation pre_translate, which COMMUTES with `T` and
-        // therefore CANNOT distinguish the pinned order from the swapped one. Here `pre_translate`
-        // carries a non-uniform SCALE block, so it does NOT commute with `T`: the pinned order and the
-        // swapped order (pre_rotate · R · T · pre_translate · post_transform) yield different matrices,
-        // and we assert `get_transformation_pure` matches the PINNED one — catching a future regression
-        // that swaps `pre_translate` past `T`.
+        // The Task-9 compose order is idalib-pinned (RECON §6b) as pre_rotate · R · pre_translate ·
+        // T · post_transform, i.e. the node's static `pre_translate` is applied BEFORE the runtime
+        // translation `T`.
         use crate::geometry::{mat_mul, quat_to_matrix, translation_matrix};
         use crate::mesh::test_support::{synth_mesh_bytes, IDENTITY16};
 

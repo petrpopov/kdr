@@ -2,7 +2,7 @@
 //!
 //! Faithful port of the determinate pieces (`utils::time`/`timer`, `utils::named_vars`,
 //! `io::printf` and the string/token manipulators) plus an idiomatic reimplementation of the
-//! `debug` log/crash/report service. See `recon/RECON.md` and `oracle/KNOWN_DIVERGENCES.md`.
+//! `debug` log/crash/report service. See `recon/RECON.md`.
 #![forbid(unsafe_code)]
 
 pub mod io;

@@ -15,13 +15,10 @@ pub const GROUP_SLOTS: usize = 7;
 
 /// The group slot a category's voices belong to.
 ///
-/// **Verified against the CONSUMER (closes the old "assumption" note).**
 /// `kdgame.exe` calls `ISound` slot +40 with these ids (`recon/annotations/kdgame-kdr126.jsonl`):
-/// musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`), effectsvol→3 (`sub_40CD60`),
-/// ambientvol→5 (`sub_40CD30`); the panic curtain mutes 3, 5, 2 (`sub_522520`). The first
-/// version of this mapping ("2 Effect, 3 Speech") had effects and speech swapped and the
-/// curtain muted the wrong voices. `Menu=4`/`Debug=6` are by elimination: the shipped
-/// scripts use no `menu` blocks and a single dead `debug` one.
+/// musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`), effectsvol→3 (`sub_40CD60`), ambientvol→5
+/// (`sub_40CD30`); the panic curtain mutes 3, 5, 2 (`sub_522520`). `Menu=4`/`Debug=6` are by
+/// elimination: shipped scripts have no `menu` blocks and a single dead `debug` one.
 #[must_use]
 pub fn group_index(category: Category) -> usize {
     match category {
@@ -188,21 +185,14 @@ impl Mixer {
         }
         for v in self.voices.iter_mut() {
             let group_muted = v.group < GROUP_SLOTS && muted[v.group];
-            // Rest of the control product for this voice: its group volume ×
-            // master, still in the 0..1 float domain. The ORIGINAL multiplied
-            // master × group × mute × local as floats and converted the TOTAL
-            // once per DS buffer (recon/RECON-VOLUME-UNITS.md) — so the chain
-            // goes INTO the voice and through ds_volume_curve with the voice's
-            // own gains, not as a separate post-multiply.
+            // Rest of the control product for this voice: its group volume × master, in the 0..1
+            // float domain. The original multiplied master × group × mute × local as floats and
+            // converted the TOTAL once per DS buffer, so the chain goes INTO the voice and through
+            // `ds_volume_curve`, not a separate post-multiply.
             //
-            // Группа ВНЕ дерева (`>= GROUP_SLOTS`, сегодня это только дорожка
-            // ролика из [`crate::api::Sound::play_stream_once`]) цепочки НЕ получает:
-            // ни мастера, ни групповой громкости, ни мьюта. Как Bink у оригинала —
-            // своим буфером МИМО ISound, где мастера и категории живут; модель
-            // «корневая группа 0» это не выражала, потому что мастер порта умножал и
-            // её. Полный обход — осознанное расширение контракта группы (аудит
-            // kdgame §A10, п. R3: «Bink-аудио шёл мимо ISound, ползунки на него не
-            // действовали»).
+            // Группа ВНЕ дерева (`>= GROUP_SLOTS`, сейчас только дорожка ролика из
+            // [`crate::api::Sound::play_stream_once`]) цепочки не получает: Bink у оригинала играет
+            // своим буфером мимо `ISound`, где живут мастер и категории.
             let chain = if v.group < GROUP_SLOTS {
                 volume[v.group] * self.master
             } else {
@@ -394,11 +384,9 @@ mod tests {
         assert_eq!(m.voice_count(), 0);
     }
 
-    /// Раскладка групп ПРОВЕРЕНА ПОТРЕБИТЕЛЕМ — kdgame.exe зовёт ISound слот +40
-    /// с этими номерами: musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`),
-    /// effectsvol→3 (`sub_40CD60`), ambientvol→5 (`sub_40CD30`) — `[ПСК, idalib]`,
-    /// `recon/annotations/kdgame-kdr126.jsonl`. Прежняя версия («2 Effect, 3 Speech») была
-    /// перепутана и глушила занавесом `[3,5,2]` не те голоса. Menu=4/Debug=6 — по исключению.
+    /// Раскладка групп ПРОВЕРЕНА ПОТРЕБИТЕЛЕМ — kdgame.exe зовёт ISound слот +40 с этими номерами:
+    /// musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`), effectsvol→3 (`sub_40CD60`),
+    /// ambientvol→5 (`sub_40CD30`) — `[ПСК, idalib]`, `recon/annotations/kdgame-kdr126.jsonl`.
     #[test]
     fn group_index_maps_the_six_categories_to_slots_one_through_six() {
         assert_eq!(group_index(Category::Theme), 1);

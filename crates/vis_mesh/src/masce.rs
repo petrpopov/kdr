@@ -1,48 +1,34 @@
 //! `MASCEV04` **writer** — the exact inverse of [`Mesh::from_masce`].
 //!
-//! `vis_mesh.dll` only ever *reads* meshes (`Mesh(name, istream&)` @ `0x100090d0`,
-//! `MeshMgr::embedMesh`); the writer lives in the exporter, not in the DLL. This module exists for
-//! two reasons, both of them about producing bytes the ORIGINAL binary will accept:
+//! `vis_mesh.dll` only *reads* meshes (`Mesh(name, istream&)` @ `0x100090d0`,
+//! `MeshMgr::embedMesh`); the writer lives in the exporter. It exists to produce bytes the ORIGINAL
+//! binary accepts: it is what a `SKN2 → MASCEV04` conversion emits (kdgame owns the `.SKIN` reader;
+//! `recon/SKN2-FORMAT.md`), and it generates input for the differential oracle
+//! (`oracle/DEFERRED-ORACLE.md`).
 //!
-//! 1. It is what a `SKN2 → MASCEV04` conversion emits (kdgame owns the `.SKIN` reader; see
-//!    [`crate::mesh`]'s module doc and `recon/SKN2-FORMAT.md`), so a skinned character mesh can be
-//!    handed to the same runtime path a level's static meshes take.
-//! 2. It is the differential oracle's input generator: the same bytes go to the original
-//!    `vis_mesh.dll` under wine and to this crate, and the `traceRay` outputs are diffed
-//!    (`oracle/DEFERRED-ORACLE.md`).
+//! # The emitted shape is measured
 //!
-//! # The emitted shape is measured, not invented
+//! Counted over all 3162 `MASCEV04` repositories in the 32 shipped `.mllev` maps
+//! (`root/general/shared/mesh/<n>`):
 //!
-//! Every claim below was counted over **all 3162 `MASCEV04` repositories embedded in the 32 shipped
-//! `.mllev` maps** (`root/general/shared/mesh/<n>`, the repositories `kdgame.exe` hands to
-//! `MeshMgr::embedMesh` — see [`crate::mesh`] and the census in `oracle/DEFERRED-ORACLE.md`):
+//! - Class order is invariant: `Channel<Index16>`, `Channel<TexCoord2>`, `Channel<Position3>`,
+//!   `Channel<Normal3>`, `Material`, `Node`, `Shape`. [`Mesh::to_masce`] reproduces it.
+//! - Channel names are invariant: `indices`/`uv`/`xyz`/`normal`, 7324 of each ([`CHANNEL_INDICES`]
+//!   etc.).
+//! - Exactly one `[Vis.Node]` per mesh: no bone hierarchy in shipped data, only a root the pieces
+//!   hang off (so the `SKN2` conversion bakes the pose and emits one root).
+//! - Material bodies and material `OptionSet`s are always empty (7324 of 7324).
 //!
-//! * **Class order is invariant.** All 3162 store their objects grouped in exactly one order:
-//!   `Channel<Index16>`, `Channel<TexCoord2>`, `Channel<Position3>`, `Channel<Normal3>`,
-//!   `Material`, `Node`, `Shape`. Not one repository deviates. [`Mesh::to_masce`] reproduces it.
-//! * **Channel names are invariant**: `indices` / `uv` / `xyz` / `normal`, 7324 of each. Those are
-//!   the [`CHANNEL_INDICES`]/[`CHANNEL_UV`]/[`CHANNEL_XYZ`]/[`CHANNEL_NORMAL`] constants.
-//! * **Exactly one `[Vis.Node]` per mesh** on all 3162 — a `MASCEV04` mesh carries no bone
-//!   hierarchy at all in shipped data, only a single root the pieces hang off. That measurement is
-//!   what makes the `SKN2` conversion's design decision (bake the pose, emit one root) a match for
-//!   the format rather than a shortcut; see [`crate::mesh`].
-//! * **Material bodies are always empty** (0-length on all 7324) and material `OptionSet`s are
-//!   always empty (0 entries on all 7324). The writer emits both empty, which is byte-faithful.
+//! # What the runtime model does not carry
 //!
-//! # What the runtime model does not carry, and therefore is not written
-//!
-//! All 7324 shipped `[Vis.Shape]`s carry a 4-entry `OptionSet`
-//! (`physicsopaque` / `visibilityopaque` / `cursoropaque`, all the string `"true"`, plus
-//! `material_type`). [`crate::mesh::RawPiece`] does not model it (`Mesh::from_repository` drops the
-//! shape's options), so this writer emits an empty shape `OptionSet`. On shipped data that is
-//! observationally identical — [`crate::piece::MeshPiece::is_opaque_to`] treats an absent option as
-//! opaque, and every shipped value is `"true"` (== opaque) — but it does mean `to_masce` is a
-//! **model** round-trip, not a byte round-trip, for a mesh read out of a level file. The
-//! exporter's per-repository *object order within a class* is not reproducible either: the channel
-//! order relative to shape order is reversed in 1960 of 3162 repositories and forward in the other
-//! 1202, i.e. the original exporter emitted them in some hash/insertion order this port has no
-//! reason to model. Byte-exactness is therefore deliberately NOT a goal here; what is verified is
-//! that the original DLL reads our bytes to the same `traceRay` answers (the oracle).
+//! All 7324 shipped `[Vis.Shape]`s have a 4-entry `OptionSet`
+//! (`physicsopaque`/`visibilityopaque`/`cursoropaque` = `"true"`, plus `material_type`);
+//! [`crate::mesh::RawPiece`] drops it and the writer emits an empty one. That is equivalent on
+//! shipped data ([`crate::piece::MeshPiece::is_opaque_to`] treats an absent option as opaque), but
+//! `to_masce` is a **model** round-trip, not a byte round-trip. Object order within a class is not
+//! reproducible either (channel-vs-shape order is reversed in 1960 of 3162 repositories, forward in
+//! 1202). Byte-exactness is deliberately NOT a goal; what is verified is that the original DLL
+//! reads our bytes to the same `traceRay` answers.
 
 use crate::mesh::{Mesh, MASCE_TAG};
 use mll_core::io::ObinStream;
@@ -70,14 +56,6 @@ impl Mesh {
     /// Serialize this mesh as a `MASCEV04` `Storage::Repository` — the byte stream
     /// [`Mesh::from_masce`] reads and the original `vis_mesh.dll` accepts through
     /// `MeshMgr::embedMesh(name, istream&)`.
-    ///
-    /// Object ordinals are laid out in the single class order all 3162 shipped repositories use
-    /// (see the module doc); cross-object `Ref`s are the referenced object's ordinal, the same
-    /// identity [`Mesh::from_repository`] resolves by.
-    ///
-    /// A piece whose vertex / index / normal / UV array is empty simply gets no channel of that
-    /// class — the same thing `from_masce` produces for a missing channel, so the round trip is
-    /// stable.
     #[must_use]
     pub fn to_masce(&self) -> Vec<u8> {
         let mut reg = Registry::new();
@@ -438,11 +416,7 @@ mod tests {
     #[test]
     fn an_out_of_range_node_parent_writes_a_null_ref() {
         // Same failure mode as `an_unresolved_node_or_material_index_writes_a_null_ref`, on the
-        // branch nobody was watching. Checked on the EMITTED Ref: `Mesh::from_repository` collapses
-        // an out-of-range parent ordinal to `None` by itself, so a reload-only assertion stays
-        // green even when the writer has emitted a dangling ordinal (verified by mutation —
-        // dropping the writer's `parent < self.nodes.len()` guard leaves a reload-only check
-        // passing and this one failing).
+        // branch nobody was watching.
         let mut mesh = discriminating_mesh();
         mesh.nodes[1].parent = Some(99);
         let bytes = mesh.to_masce();
@@ -475,10 +449,7 @@ mod tests {
     fn a_poly_group_entry_for_a_missing_piece_is_dropped_not_emitted_dangling() {
         // `[Vis.PolyGroup]` is the ONE thing this writer emits that no shipped mesh contains (0 of
         // 3162 -- `oracle/DEFERRED-ORACLE.md` §7), so the differential oracle can never see it and
-        // this test is the only guard it has. Again judged on the emitted `PolyId.piece_ref`:
-        // `from_repository` drops an unresolvable piece ref on the way back in, so a round-trip
-        // assertion passes either way (verified by mutation — removing the writer's
-        // `piece < self.raw_pieces.len()` filter reddens only this test).
+        // this test is the only guard it has.
         let mut mesh = discriminating_mesh();
         mesh.poly_groups[0].polys = vec![(1, 0), (99, 7), (0, 3)];
         let bytes = mesh.to_masce();

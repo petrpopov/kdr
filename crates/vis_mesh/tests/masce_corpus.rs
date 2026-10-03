@@ -1,28 +1,19 @@
 //! Real-data gate for the `MASCEV04` writer ([`vis_mesh::mesh::Mesh::to_masce`]).
 //!
-//! # Where the real meshes are — and why this crate's oracle was never actually data-blocked
+//! # Where the real meshes are
 //!
-//! `oracle/DEFERRED-ORACLE.md` deferred the differential oracle on the premise that **no
-//! `MASCEV04` mesh ships**, so there would be nothing to feed both the original DLL and this port.
-//! That premise is wrong, and this test is the measurement that retires it: **3162 `MASCEV04`
-//! `Storage::Repository`s ship**, embedded inside the 32 `.mllev` maps under
-//! `root/general/shared/mesh/<n>`. `kdgame.exe` hands exactly those to
-//! `Vis::MeshMgr::embedMesh(name, istream&)` — one call site, `sub_431620`, which walks
-//! `general/shared/mesh` and embeds each entry — so they are the original engine's own mesh input,
-//! not a reconstruction. (`crates/kdgame/src/level/document.rs` already loads them into
-//! `LevelDocument::shared_meshes`.)
+//! 3162 `MASCEV04` repositories ship inside the 32 `.mllev` maps under
+//! `root/general/shared/mesh/<n>`: `kdgame.exe` hands exactly those to
+//! `Vis::MeshMgr::embedMesh(name, istream&)` (one call site, `sub_431620`, walking
+//! `general/shared/mesh`), so they are the engine's own mesh input.
+//! `crates/kdgame/src/level/document.rs` loads them into `LevelDocument::shared_meshes`.
 //!
 //! # What this test proves
 //!
-//! For every one of those shipped repositories: `from_masce` → [`Mesh::to_masce`] → `from_masce`
-//! reproduces the identical `Mesh`, with the piece / vertex / triangle counts of the source. That
-//! is a writer verified against the original exporter's own output on 3162 real meshes, not
-//! against a synthetic fixture.
-//!
-//! The scan finds the repositories by locating the `MASCEV04` tag and letting
-//! `Repository::restore` decide whether what follows is really one — the same restore the runtime
-//! does. It deliberately does NOT reimplement the enclosing `.mllev` archive framing (that reader
-//! lives in `kdgame`, which depends on this crate, so it cannot be used from here).
+//! For every shipped repository `from_masce` → [`Mesh::to_masce`] → `from_masce` reproduces the
+//! identical `Mesh` with the same piece/vertex/triangle counts. The scan finds repositories by the
+//! `MASCEV04` tag and lets `Repository::restore` decide; it deliberately does NOT reimplement the
+//! `.mllev` framing (that reader lives in `kdgame`, which depends on this crate).
 
 use std::path::PathBuf;
 
@@ -37,11 +28,7 @@ const SHIPPED_MASCE_REPOSITORIES: usize = 3162;
 /// Shipped maps under `Data_unpacked/**/Maps`.
 const SHIPPED_MAPS: usize = 32;
 
-/// Корпус меряет ПОСТАВКУ, а рабочий каталог — живой человека: те же два не-шипнутых класса,
-/// что фильтрует `kdgame/tests/shipped_corpus/mod.rs` (см. его док), — песочница разработчика
-/// `h_sandbox` (кладётся руками, остаётся на месте, несёт свои MASCE-репозитории) и
-/// AppleDouble-двойники macOS `._*` (появляются и исчезают сами). Без фильтра золотые 32/3162
-/// превращаются в 33/32xx при неизменной поставке.
+/// Без фильтра золотые 32/3162 превращаются в 33/32xx при неизменной поставке.
 fn is_shipped_map(path: &std::path::Path) -> bool {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;
@@ -187,10 +174,9 @@ fn every_shipped_masce_mesh_round_trips_through_the_writer() {
 
 #[test]
 fn a_shipped_mesh_survives_being_rewritten_with_its_geometry_intact() {
-    // Narrower, sharper companion to the corpus sweep: one known mesh, checked by VALUE rather
-    // than by count, so a writer that emitted the right shapes with (say) zeroed or reordered
-    // vertices would still be caught. Mutation guard for `to_masce` writing the Position3 channel
-    // from the wrong piece.
+    // Narrower, sharper companion to the corpus sweep: one known mesh, checked by VALUE rather than
+    // by count, so a writer that emitted the right shapes with (say) zeroed or reordered vertices
+    // would still be caught.
     let maps = shipped_maps();
     let Some(map) = maps.first() else {
         eprintln!("skip: set KDR_GAME_DIR to the game root");

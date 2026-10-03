@@ -96,9 +96,7 @@ impl MeshPiece {
     }
 
     /// Trace a (bone-local) ray against this piece's triangles; return the nearest hit (RECON §4c).
-    /// A functional reimpl: a brute-force nearest-hit over all triangles returns the same nearest
-    /// distance as the original's lazy octree (the octree is a perf accel, not a different result;
-    /// see KNOWN_DIVERGENCES). `local_ray` must already be in this piece's bone-local frame.
+    /// `local_ray` must already be in this piece's bone-local frame.
     pub fn trace_ray(&self, local_ray: &Ray3) -> IntermediateTraceResult {
         let mut best = IntermediateTraceResult::MISS;
         for tri in &self.triangles {

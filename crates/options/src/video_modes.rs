@@ -4,11 +4,8 @@
 //! for the same reason).
 use std::collections::BTreeSet;
 
-/// A display mode enumerated from the OS. Plain data, no platform types.
-///
-/// `Ord` follows field declaration order (width, then height, then bpp, then refresh rate),
-/// which is exactly the comparator `video_modes.cpp` hand-wrote — deriving it here keeps that
-/// guarantee enforced by the type system instead of by a separately maintained closure.
+/// Режим дисплея от ОС: простые данные без платформенных типов. `Ord` по порядку полей (ширина,
+/// высота, bpp, частота) — ровно компаратор `video_modes.cpp`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct VideoMode {
     /// Pixel width.

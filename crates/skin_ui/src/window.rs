@@ -1,14 +1,11 @@
-//! Live winit + wgpu surface + event loop. Thin glue: it translates winit input
-//! into `Hotspot` state transitions, runs the `SoundPlayer` on the resulting effects,
-//! invokes `on_action` when a hotspot fires, and presents `SkinnedWindow::render()`.
+//! Live winit + wgpu surface + event loop. Thin glue: translates winit input into `Hotspot`
+//! transitions, runs the `SoundPlayer` on the effects, calls `on_action` when a hotspot fires and
+//! presents `SkinnedWindow::render()`.
 //!
-//! We present through wgpu (not softbuffer) so the shaped skin gets a *true transparent
-//! surface*: softbuffer's macOS backend hardcodes `NoneSkipFirst` and ignores per-pixel
-//! alpha, painting our outside-mask `0x00000000` pixels as opaque black. wgpu instead
-//! configures the surface with a composite `alpha_mode`, so the OS compositor honours the
-//! canvas alpha and the window reads as a real cut-out shape. wgpu's `create_surface` takes
-//! an owned `Arc<Window>` (a `'static` window handle via `raw-window-handle` blanket impls)
-//! and returns a `Result`, so this module still needs no `unsafe`.
+//! Presentation goes through wgpu, not softbuffer: softbuffer's macOS backend hardcodes
+//! `NoneSkipFirst` and ignores per-pixel alpha (outside-mask `0x00000000` pixels would paint opaque
+//! black), while a wgpu surface with a composite `alpha_mode` lets the compositor honour canvas
+//! alpha. `create_surface` takes an owned `Arc<Window>`, so the module needs no `unsafe`.
 use crate::app::{Flow, SkinnedWindow};
 use crate::audio::SoundPlayer;
 use crate::text::TextRenderer;
@@ -65,29 +62,20 @@ impl Viewport {
     }
 }
 
-/// Compute the physical viewport a fixed-size Canvas is presented in, centred in `surface`.
-/// A zero logical or surface dimension has no drawable viewport.
+/// Compute the physical viewport a fixed-size Canvas is presented in, centred in `surface`. A zero
+/// logical or surface dimension has no drawable viewport.
 ///
-/// **The scale is snapped to a whole number** (`k = min(sw/lw, sh/lh)`, integer division), and
-/// that is a bug fix, not a preference. The Canvas is a *pixel* sheet: the menu is shipped art at
-/// 800×600, and it is presented by stretching one texture over this viewport through a
-/// `FilterMode::Nearest` sampler. At a fractional scale nearest-resampling has to duplicate some
-/// source columns and not others, so a row of pixels that is uniform in the art comes out uneven on
-/// screen. Measured on the options-screen sliders (`docs/bugs/2026-08-14-slider-measurement.md`):
-/// the 1280×720 default gave a ×1.2 viewport of 960×720, and the six leading bars of `progress.tga`
-/// — all exactly 3 px wide in the file — were drawn `3,3,4,4,4,3` with their 1 px separators
-/// scattered as `1,2,1,1,1,1`. The owner saw that as "the progress bars are drawn unevenly", and it
-/// is an artefact of the port's presentation, not of the art. At a whole `k` every source pixel
-/// becomes exactly `k×k` screen pixels, so no such artefact can exist. The leftover of the surface
-/// stays black bars — which is also what the original did, since its menu was a fixed-size sheet.
+/// **The scale is snapped to a whole number** (`k = min(sw/lw, sh/lh)`, integer division): the
+/// Canvas is a pixel sheet (menu art 800×600) stretched through a `FilterMode::Nearest` sampler,
+/// and at a fractional scale some source columns are duplicated and others not. Measured on the
+/// options-screen sliders: at the 1280×720 default (×1.2, viewport 960×720) the six 3 px bars of
+/// `progress.tga` came out `3,3,4,4,4,3`. At a whole `k` every source pixel is exactly `k×k`; the
+/// leftover is black bars, as in the original (a fixed-size sheet).
 ///
-/// ⚠️ **A surface smaller than the Canvas cannot have a whole scale**, and there `k` would be `0`.
-/// That case falls back to the old aspect-preserving fractional fit (the whole sheet shrunk to fit,
-/// still centred). It has to: a viewport larger than the render target is a wgpu validation error
-/// (`wgpu-core` `set_viewport` rejects `x + w > extent.width`), which in the present path aborts the
-/// process, and cropping instead of shrinking would need the presentation shader to sample a
-/// sub-rectangle of the texture — a different change. So a below-800×600 window keeps today's
-/// slightly-blurred-by-duplication behaviour, and every window at or above it is pixel-exact.
+/// ⚠️ **A surface smaller than the Canvas has no whole scale** (`k` would be `0`): it falls back to
+/// the aspect-preserving fractional fit, shrunk and centred. A viewport larger than the render
+/// target is a wgpu validation error that aborts the process, and cropping instead would need a
+/// shader sampling a sub-rectangle.
 pub fn letterbox(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
     let (sw, sh) = surface;
     let (lw, lh) = logical;
@@ -203,17 +191,12 @@ fn clamp_surface_size(device: &wgpu::Device, width: u32, height: u32) -> (u32, u
 /// Which composite alpha mode a window's surface should use, and whether the canvas must be
 /// pre-multiplied for it.
 ///
-/// A **transparent** (shaped) window is the launcher's whole point: the compositor has to honour
-/// per-pixel alpha, so a blending mode is required and straight-alpha `PostMultiplied` is preferred
-/// because the canvas already stores straight alpha.
-///
-/// An **opaque** window must ask for `Opaque`, and getting this wrong is not cosmetic. The game
-/// window is opaque, but it used to be configured `PostMultiplied` anyway; the level renderer's
-/// blended stages (glass, smoke, decals) leave alpha below 1 in the framebuffer and the present
-/// blit forwards it, so the compositor mixed the DESKTOP into every such pixel. Measured on
-/// `h_house`: 11.9% of the frame carried alpha < 255 and the window glass sat at alpha 191/255 —
-/// on screen the panes washed out to flat light grey, while the identical frame captured offscreen
-/// (no compositor) was correct. That divergence made every live-vs-offscreen comparison lie.
+/// A **transparent** (shaped) window needs a blending mode; straight-alpha `PostMultiplied` is
+/// preferred because the canvas stores straight alpha. An **opaque** window must ask for `Opaque`:
+/// the level renderer's blended stages (glass, smoke, decals) leave alpha below 1 and the present
+/// blit forwards it, so a non-opaque mode let the DESKTOP bleed into those pixels (measured on
+/// `h_house`: 11.9% of the frame had alpha < 255, glass at 191/255) and live frames disagreed with
+/// offscreen captures.
 #[must_use]
 pub fn choose_alpha_mode(
     transparent: bool,
@@ -378,16 +361,11 @@ impl InputRouter {
 
     /// Raw device motion, for any GPU scene — **not only a captured one.**
     ///
-    /// ⛔ This used to be gated on [`CursorMode::Captured`], which left the ordinary (uncaptured)
-    /// camera with no source of motion but the difference between two OS cursor POSITIONS. That is
-    /// a different quantity: the OS has already run the pointer through its acceleration curve, so
-    /// a fast flick travelled further per device count than a slow one, and the camera read as
-    /// though it had inertia. The original never sees it — it reads DirectInput's own relative
+    /// ⛔ The difference of two OS cursor positions is a different quantity: the OS has already run
+    /// the pointer through its acceleration curve. The original reads DirectInput's relative
     /// counters (`CMouse::poll`, `0x4AD1AA`) and multiplies them by `system.input.sensitivity`.
-    ///
-    /// Whether to ACT on the motion is the scene's decision (it knows which button is held); the
-    /// window's job is only to deliver it. A canvas scene still gets none — its widgets work in
-    /// absolute coordinates.
+    /// Whether to ACT on the motion is the scene's decision; the window only delivers it. A canvas
+    /// scene still gets none (absolute coordinates).
     pub fn relative(&self, target: InputTarget, delta: (f64, f64)) -> Option<UiEvent> {
         matches!(target, InputTarget::Gpu(_))
             .then_some(())
@@ -398,15 +376,6 @@ impl InputRouter {
 
 /// The screen-wide tone curve this presenter applies to every canvas it blits, ≙ the hardware gamma
 /// ramp a DirectDraw app uploads with `IDirectDrawGammaControl::SetGammaRamp`.
-///
-/// A process global rather than a parameter because that is what it is in the original: the ramp
-/// sits in the DISPLAY, not in a scene, so it covers the menu, the settings dialog and the films
-/// alike, and a caller that never mentions gamma still gets it. Default `1.0` — the identity curve,
-/// i.e. exactly the pixels the canvas already holds — so a host that never sets it sees no change at
-/// all.
-///
-/// `kdgame` drives this from `core::config::set_engine_gamma`; this crate knows nothing about
-/// settings files.
 static PRESENT_GAMMA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
 
 /// Set the screen-wide tone curve exponent — see [`PRESENT_GAMMA`]. Values are used as `1/gamma`,
@@ -421,20 +390,16 @@ pub fn present_gamma() -> f32 {
     f32::from_bits(PRESENT_GAMMA.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-/// Fullscreen-triangle blit. The OS compositor does the alpha blend (via the surface
-/// `alpha_mode`), so the in-pass blend is REPLACE; `premultiply` only pre-multiplies the
-/// canvas colour by alpha when the chosen `alpha_mode` is `PreMultiplied`.
+/// Fullscreen-triangle blit. The OS compositor does the alpha blend (via the surface `alpha_mode`),
+/// so the in-pass blend is REPLACE; `premultiply` only pre-multiplies the canvas colour by alpha
+/// for `PreMultiplied`.
 ///
-/// `blit.x` is that premultiply flag (as a float, so the whole uniform is one `vec4<f32>` and needs
-/// no struct-padding arithmetic), `blit.y` the [`PRESENT_GAMMA`] exponent, `blit.z` whether the
-/// canvas texture is an sRGB format.
+/// `blit.x` is that flag (a float, so the uniform is one `vec4<f32>`), `blit.y` the
+/// [`PRESENT_GAMMA`] exponent, `blit.z` whether the canvas texture is sRGB.
 ///
-/// ⛔ `blit.z` is not a nicety. The presentation texture takes the SURFACE's format, so on an sRGB
-/// surface `textureSample` hands back a value the hardware has already DECODED to linear — while
-/// the ramp the original uploads acts on the 8-bit gamma-encoded byte. Ramping the linear value
-/// would apply the right exponent to the wrong quantity and give a visibly different curve, so on
-/// that path the value is encoded back, ramped, and decoded again (the hardware's own encode-on-
-/// store then restores it).
+/// ⛔ `blit.z` matters: on an sRGB surface `textureSample` returns a value already DECODED to
+/// linear, while the ramp the original uploads acts on the 8-bit gamma-encoded byte, so the value
+/// is encoded back, ramped and decoded again.
 const SHADER: &str = r#"
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -483,11 +448,11 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
 /// Top-left position that centers a `window_size` window on a `monitor_size` screen.
 ///
-/// The original StartUp.exe centers the launcher at creation [ДИЗ sub_41CEF0]:
-/// `x = (GetSystemMetrics(SM_CXFULLSCREEN=16) − w) >> 1`, `y = (SM_CYFULLSCREEN=17 − h) >> 1`,
-/// handed straight to `CreateWindowExA`. Sizes are the window's physical pixels and the
-/// monitor's full size. A window larger than the screen clamps to (0,0) instead of the
-/// original's negative coordinates — a port convenience for degenerate tiling cases.
+/// The original StartUp.exe centers the launcher at creation [ДИЗ sub_41CEF0]: `x =
+/// (GetSystemMetrics(SM_CXFULLSCREEN=16) − w) >> 1`, `y = (SM_CYFULLSCREEN=17 − h) >> 1`, handed
+/// straight to `CreateWindowExA`.
+///
+/// ОТСТУПЛЕНИЕ: окно больше экрана прижимается к (0,0), у оригинала координаты отрицательные.
 #[must_use]
 pub fn centered_position(monitor_size: (u32, u32), window_size: (u32, u32)) -> (i32, i32) {
     let x = monitor_size.0.saturating_sub(window_size.0) / 2;
@@ -579,11 +544,9 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
         // covers the Windows taskbar/window icon and the Linux/X11 window icon. macOS ignores
         // `with_window_icon` (its icon lives in the Dock), so we set that separately below.
         let icon = self.win.icon_png.as_deref().and_then(decode_icon);
-        // HiDPI: LOGICAL points, not physical pixels — the same decision the scene window made
-        // (see `SceneRuntime::resumed`). A physical request on a factor-2 display opened the
-        // launcher at half its intended on-screen size. `canvas_mouse` below divides incoming
-        // cursor positions by the live factor, so hotspot hit-testing keeps working in canvas
-        // pixels on either kind of display.
+        // HiDPI: LOGICAL points, not physical pixels — the same decision the scene window made (see
+        // `SceneRuntime::resumed`). A physical request on a factor-2 display opened the launcher at
+        // half its intended on-screen size.
         let attrs = Window::default_attributes()
             .with_decorations(false)
             .with_transparent(true)
@@ -1096,22 +1059,16 @@ impl Default for WindowPolicy {
     }
 }
 
-/// Run a swappable CPU Canvas/direct-wgpu scene application. Scene switches reuse the same
-/// window, surface, device and queue. The direct-GPU branch owns no presentation lifecycle: it
-/// only encodes into the driver's single command encoder.
+/// Run a swappable CPU Canvas/direct-wgpu scene application. Scene switches reuse the same window,
+/// surface, device and queue; the direct-GPU branch owns no presentation lifecycle and only encodes
+/// into the driver's single command encoder.
 ///
 /// `on_shutdown` is the port's `Shell::~Shell` (`sub_4AE740`), which the original rewrites
-/// `system.cfg` from unconditionally on the way out. It runs exactly once, from
-/// [`ApplicationHandler::exiting`] rather than after this function returns, because on macOS a
-/// `Cmd+Q` (or Dock "Quit") terminates the process through AppKit's own
-/// `applicationShouldTerminate:`/`applicationWillTerminate:` machinery: winit still calls
-/// `exiting()` for that path (measured live, see `crates/kdgame/src/shell/app.rs`), but
-/// `EventLoop::run_app` never returns control to its caller afterwards — the OS tears the process
-/// down right there. `WindowEvent::CloseRequested` (closing the window's own title-bar button)
-/// and an in-app `SceneCmd::Quit` both go through the cooperative `ActiveEventLoop::exit()` path,
-/// which *does* return from `run_app`, but `exiting()` still fires first in that case too — so
-/// running the callback from `exiting()` alone (and not also after `run_app`) covers every exit
-/// path with exactly one call.
+/// `system.cfg` from unconditionally on exit. It runs exactly once, from
+/// [`ApplicationHandler::exiting`] and not after `run_app` returns: on macOS `Cmd+Q`/Dock Quit
+/// terminates the process inside AppKit after `exiting()` fires, so `run_app` never returns there,
+/// while the cooperative `ActiveEventLoop::exit()` paths (title-bar close, `SceneCmd::Quit`) also
+/// fire `exiting()` first. One call covers every exit path.
 pub fn run_scenes<S: SoundPlayer>(
     initial: SceneNode,
     text: TextRenderer,
@@ -1135,18 +1092,16 @@ pub fn run_scenes<S: SoundPlayer>(
     event_loop.run_app(&mut app).expect("run");
 }
 
-/// Реализация [`crate::scene::Presenter`] поверх живой поверхности — ≙ `sub_4931C0`
-/// (`jmp dword_70D994`), ручной Present оригинала.
+/// Реализация [`crate::scene::Presenter`] поверх живой поверхности — ≙ `sub_4931C0` (`jmp
+/// dword_70D994`), ручной Present оригинала.
 ///
-/// Живёт ровно один заход в сцену: [`SceneRuntime::with_scene`] собирает её из `&mut Gfx` перед
-/// вызовом и роняет сразу после. Отдельного кадра она не заводит и очередь событий не крутит —
-/// делает ТО ЖЕ, что обычный презентационный путь драйвера ([`SceneRuntime::present`] в ветке
-/// `Canvas`), только по требованию сцены, а не по `RedrawRequested`.
+/// Живёт один заход в сцену ([`SceneRuntime::with_scene`] собирает её из `&mut Gfx`); делает то же,
+/// что обычный путь драйвера ([`SceneRuntime::present`], ветка `Canvas`), только по требованию
+/// сцены.
 ///
-/// ⚠️ Ошибку поверхности она глотает (`Reconfigure` внутри [`present_canvas`] уже отработает).
-/// Выйти из приложения она не может — `ActiveEventLoop` сюда не передан намеренно: обработчик,
-/// который её позвал, вернётся к драйверу, и ближайший штатный present сообщит о той же ошибке
-/// сам, уже имея право на `el.exit()`.
+/// ⚠️ Ошибку поверхности глотает (`Reconfigure` в [`present_canvas`] уже отработает);
+/// `ActiveEventLoop` сюда не передан намеренно: ближайший штатный present сам сообщит об ошибке и
+/// вправе вызвать `el.exit()`.
 struct LivePresenter<'a> {
     gfx: &'a mut Gfx,
     logical_canvas: (u32, u32),
@@ -1218,34 +1173,24 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                 let _ = gfx.window.set_cursor_grab(CursorGrabMode::Confined);
             }
             gfx.window.set_cursor_visible(false);
-            // ⛔ **Варпа в центр окна здесь БОЛЬШЕ НЕТ, и это правка по живому прогону.** Он стоял
-            // тут, пока замок держался всё время уровня: указатель мог оказаться заперт над чужим
-            // окном, и клики уходили бы туда. Теперь захват совпадает по времени с жестом камеры
-            // (`GameScene::cursor_mode`), то есть начинается С НАЖАТИЯ КНОПКИ В НАШЕМ ОКНЕ —
-            // указатель заведомо внутри, переставлять нечего.
-            //
-            // А вред от него был бы прямой: `Locked` замораживает указатель там, где застал, и
-            // сцена морозит СВОЙ курсор там же. Варп в центр развёл бы эти две точки, и первое же
-            // `CursorPosition` после отпускания кнопки телепортировало бы курсор игрока в середину
-            // экрана — ровно тот класс расхождения, которым 2026-08-15 была сломана ходьба.
+            // ⛔ Варпа указателя в центр окна здесь НЕТ намеренно: захват совпадает по времени с
+            // жестом камеры (`GameScene::cursor_mode`), то есть начинается с нажатия кнопки в нашем
+            // окне, указатель заведомо внутри. Варп развёл бы замороженную позицию `Locked` и
+            // замороженный курсор сцены, и первое `CursorPosition` после отпускания телепортировало
+            // бы курсор в середину экрана.
             self.cursor_grabbed = true;
         } else {
             self.cursor_grabbed = false;
             let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
-            // [`CursorMode::Hidden`] hides the OS arrow WITHOUT grabbing, so a
-            // scene that blits its own cursor picture is not drawn on top of the system one.
-            // Gated on focus for the same reason `Captured` is: an unfocused window whose
-            // pointer vanished would leave the player with no cursor and nothing drawing one.
+            // [`CursorMode::Hidden`] hides the OS arrow WITHOUT grabbing, so a scene that blits its
+            // own cursor picture is not drawn on top of the system one.
             gfx.window
                 .set_cursor_visible(!(focused && mode == CursorMode::Hidden));
         }
     }
 
-    /// Живой [`Presenter`] на время ОДНОГО захода в сцену — см. [`LivePresenter`].
-    ///
-    /// Поля разбираются вручную именно здесь: `gfx` и `driver` — соседние поля одной структуры, и
-    /// без разбора заимствовать их одновременно нельзя, а нужно ровно это (сцена держит `&mut`, и
-    /// презентер тоже).
+    /// Живой [`Presenter`] на время ОДНОГО захода в сцену ([`LivePresenter`]). Поля разбираются
+    /// вручную: `gfx` и `driver` — соседние поля, а сцена и презентер держат `&mut` одновременно.
     fn with_scene<R>(&mut self, body: impl FnOnce(&mut SceneNode, &mut SceneCtx<'_>) -> R) -> R {
         let SceneRuntime {
             driver,
@@ -1397,17 +1342,12 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         let (w, h) = self.policy.initial_size;
         // Windowed play needs a real title bar: it is the only way to reach
-        // `WindowEvent::CloseRequested` (there is no in-canvas close control), and without it
-        // `Cmd+W`/the traffic-light button have nothing to act on. Fullscreen
-        // (`Fullscreen::Borderless`) stays undecorated -- a title bar there is both pointless and
-        // visually wrong.
+        // `WindowEvent::CloseRequested` (no in-canvas close control), and `Cmd+W`/the traffic-light
+        // button need it. Fullscreen (`Fullscreen::Borderless`) stays undecorated.
         //
-        // HiDPI: the request goes out as LOGICAL points, not physical pixels. `with_inner_size`
-        // stores what it is given verbatim as the window's initial size; handed physical pixels on
-        // a retina display (factor 2) the window opens at half the intended ON-SCREEN size — the
-        // owner's launch of the port opened a 1600×1200-pixels window as 800×600 points. Points
-        // survive every display: factor 1 keeps today's exact pixel count, factor 2 doubles the
-        // surface (and the real size is re-synced from `window.inner_size()` just below anyway).
+        // HiDPI: the request goes out as LOGICAL points, not physical pixels: `with_inner_size`
+        // stores the value verbatim, so physical pixels on a factor-2 display opened a window at
+        // half the intended on-screen size.
         let attrs = Window::default_attributes()
             .with_decorations(!self.policy.fullscreen)
             .with_transparent(self.policy.transparent)
@@ -1489,14 +1429,10 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 let event = self.input.wheel(delta);
                 self.dispatch(event, el)
             }
-            // One physical press reaches a scene as TWO events, mirroring the
-            // original's DirectInput (WM_KEYDOWN) + WM_CHAR pair: the `Key` with the keycode
-            // first, then — when the platform produced characters for the press — the
-            // layout-aware `Text` (`KeyEvent::text`; Cyrillic on a Russian layout comes out
-            // Cyrillic). `Ime::Commit` (dead keys, IME, and some Wayland keystrokes) takes the
-            // same `Text` channel. Control characters in `text` ("\r" Enter, "\x7f" Backspace,
-            // "\x1b" Escape) are passed through: their semantics stay with `Key`, consumers
-            // filter them.
+            // One physical press reaches a scene as TWO events, mirroring the original's
+            // DirectInput (WM_KEYDOWN) + WM_CHAR pair: the `Key` with the keycode first, then —
+            // when the platform produced characters for the press — the layout-aware `Text`
+            // (`KeyEvent::text`; Cyrillic on a Russian layout comes out Cyrillic).
             WindowEvent::KeyboardInput { event, .. } => {
                 if let winit::keyboard::PhysicalKey::Code(code) = event.physical_key {
                     let translated = self.input.key(code, event.state, event.repeat);

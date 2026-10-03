@@ -330,9 +330,9 @@ impl crate::sub_fs::SubFs for PakReader {
         true
     }
     /// Modification time (unix seconds, UTC) of the file or directory entry; 0 if absent.
-    /// NOTE: the original interprets the entry's DOS date/time as *local* time, so its value is
-    /// host-timezone-dependent; we deliberately use a deterministic UTC interpretation (see
-    /// `oracle/KNOWN_DIVERGENCES.md`).
+    ///
+    /// The original reads the entry's DOS date/time as *local* time (host-timezone-dependent); the
+    /// port deliberately uses UTC to stay deterministic.
     fn date(&self, path: &crate::fs_path::FsPath) -> i64 {
         self.file_entry(path)
             .or_else(|| self.dir_entry(path))

@@ -89,10 +89,9 @@ mod tests {
         HashMap::from([("kdgame.exe".into(), "kdr".into())])
     }
 
-    /// Shipped layout in miniature: StartUp.exe / Options.exe / kdgame.exe sit in the game ROOT,
-    /// profile.lsf in Launcher/ [ДАН: раскладка /Volumes/T7/Games/ParadiseCrackedRemaster].
-    /// `tag` keeps each test's dir distinct: cargo runs tests in one process (same pid), and a
-    /// shared dir let one test's cleanup delete another's fixture mid-run.
+    /// Раскладка поставки в миниатюре: `StartUp.exe`/`Options.exe`/`kdgame.exe` в корне,
+    /// `profile.lsf` в `Launcher/` [ДАН: раскладка /Volumes/T7/Games/ParadiseCrackedRemaster].
+    /// `tag` разводит каталоги тестов: cargo гонит их в одном процессе (один pid).
     fn shipped_layout(tag: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("kdr_launch_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

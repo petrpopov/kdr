@@ -97,14 +97,11 @@ fn normalize(a: [f32; 3]) -> [f32; 3] {
 }
 
 /// Every NON-DEGENERATE triangle of the mesh as its three model-space corners, in piece-then-index
-/// order. The triangle-targeted ray class aims at these.
+/// order; the triangle-targeted ray class aims at these.
 ///
-/// Zero-area triangles are excluded because they have neither an interior to aim at nor a normal to
-/// approach along, and including them produced a false divergence: shipped meshes really do carry
-/// them (`h_house` mesh 103 has **20**, each a duplicated vertex), and for such a triangle every
-/// barycentric weighting collapses to the same bare point — which is a *neighbouring* triangle's
-/// vertex. The ray then goes exactly through that vertex, lands in the crack, and the two
-/// implementations disagree for a reason that has nothing to do with either of them.
+/// Zero-area triangles are excluded: shipped meshes carry them (`h_house` mesh 103 has 20), every
+/// barycentric weighting collapses to a bare vertex of a neighbouring triangle, the ray lands in
+/// the crack and the two implementations disagree for a reason unrelated to either.
 fn model_triangles(mesh: &Mesh) -> Vec<[[f32; 3]; 3]> {
     let mut out = Vec::new();
     for piece in &mesh.raw_pieces {
@@ -147,45 +144,20 @@ fn model_bounds(mesh: &Mesh) -> ([f32; 3], [f32; 3]) {
 /// **triangle-targeted** (perpendicular onto a named triangle's interior, from either side),
 /// axis-parallel (a slab denominator of exactly zero), and point-blank from inside.
 ///
-/// # Why there is no "behind the origin" class any more
+/// # Why there is no «behind the origin» class
 ///
-/// There used to be one: a ray placed at `center + dir·3r` pointing *away* from the mesh, meant to
-/// prove that a hit strictly behind the origin is rejected. **It measured nothing.** Over 104
-/// meshes it was 4160 of the 20800 rays (20% of the budget) and produced **0 hits on both sides,
-/// on every mesh** — and, decisively, deleting the port's `if t < 0.0 { return None }` guard
-/// produced divergences only from the *point-blank* class, never from this one. It cannot catch a
-/// negative-`t` bug by construction: the differ reads a negative distance as a miss, so "rejected
-/// because `t < 0`" and "rejected because nothing was there" are the same observation. What DOES
-/// expose that bug is a ray with geometry on BOTH sides of its origin: the spurious negative hit
-/// then shadows the real forward one (`trace_ray` keeps the smaller `t`) and the tracer reports a
-/// miss where the original hits.
+/// A ray pointing away from the mesh measured nothing: 0 hits on both sides on every mesh, and
+/// deleting the port's `if t < 0.0 { return None }` produced divergences only from the point-blank
+/// class (the differ reads a negative distance as a miss). A negative-`t` bug shows only with
+/// geometry on BOTH sides of the origin, which the triangle-targeted class provides (a ray down a
+/// named triangle's normal from a `radius/4` standoff): hit rate 4160/4160; deleting that guard
+/// gives 28 of 50 sampled mismatches here; adding back-face culling turns 12 of 12 diffed pairs red
+/// (the only class firing at a triangle from behind).
 ///
-/// The replacement fires a ray straight down a **named triangle's** own normal at a point safely
-/// inside it, from one side or the other, from a standoff of `radius/4` — so it has geometry both
-/// in front of and behind its origin, and it does catch the negative-`t` bug the old class was
-/// supposed to catch. Measured, all on `h_house`:
-///
-/// * hit rate **4160 / 4160 rays**, against the old class's **0 / 4160** — it interrogates a named
-///   triangle every time instead of hoping a random ray meets one;
-/// * deleting `ray_vs_triangle`'s `if t < 0.0 { return None }`: mismatches come from this class
-///   (28 of the 50 sampled) as well as from point-blank (22). The old class contributed none;
-/// * adding back-face culling (`if det < 0.0 { return None }`): 12 of 12 diffed pairs go red. This
-///   is the only class that deliberately fires at a triangle from behind, and the double-sided
-///   contract of `ray_vs_triangle` (it culls nothing) is otherwise unguarded.
-///
-/// Two sharper variants were tried first and rejected on measurement, because they scored the
-/// *conditioning of the configuration* rather than the port:
-///
-/// * **aim exactly at a vertex / edge midpoint** — the ray falls in the crack between adjacent
-///   triangles, and the two sides disagree at random: **1402 of 41600 rays**, about half
-///   "original hits, port misses" and half the reverse, on 104 of 104 meshes;
-/// * **aim `1e-3` inside a corner, along a random direction** — a random direction makes the ray
-///   graze whatever unrelated triangle it meets first, and a grazing hit's distance is amplified by
-///   `1/sin(incidence)`: 3 rays landed `2e-4 .. 4e-4` apart at incidences of 2–4°. Grazing
-///   incidence is class 1's job, and it does it with rays whose answer is well defined.
-///
-/// What is left — perpendicular incidence on an interior point of a non-degenerate triangle — has
-/// no ill-conditioned degree of freedom, and the whole corpus converges on it.
+/// Two variants were rejected on measurement because they scored the configuration's conditioning,
+/// not the port: aiming exactly at a vertex/edge midpoint (the ray falls in the crack, 1402 of
+/// 41600 rays disagree at random) and aiming `1e-3` inside a corner along a random direction (a
+/// grazing hit's distance is amplified by `1/sin(incidence)`).
 fn generate_rays(mesh: &Mesh, count: usize) -> Vec<Ray3> {
     let (low, high) = model_bounds(mesh);
     let extent = [
@@ -229,9 +201,7 @@ fn generate_rays(mesh: &Mesh, count: usize) -> Vec<Ray3> {
                 ]),
             ),
             // 2: triangle-targeted — perpendicular onto a NAMED triangle's interior, from either
-            // side. (This slot used to hold a "behind the origin" class; see the note on this
-            // function for the measurement that retired it, and for the two sharper variants that
-            // were tried first and turned out to measure conditioning rather than the port.)
+            // side.
             2 if !triangles.is_empty() => {
                 let tri = triangles[rng.index(triangles.len())];
                 // Barycentric weights that stay a safe distance inside the triangle: the smallest

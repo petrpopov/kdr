@@ -1,10 +1,9 @@
 use mll_core::io::{IbinStream, ObinStream};
 
-/// A serialized reference to another persistent object — a `Storage::PtrJunction` id. On the wire
-/// it is a single little-endian `u32`; the null reference (`WriteSlot::writeNull`) is `0xFFFF_FFFF`.
-/// Width + null sentinel were established by solving the ref width from 3098 real `[Vis.*]` object
-/// bodies across all 32 `.mllev` maps (and corroborated by decompiling Storage's slot). We preserve
-/// the raw id verbatim; resolving it to an object pointer is not needed for a byte-exact round-trip.
+/// Сериализованная ссылка на другой постоянный объект (`Storage::PtrJunction`): little-endian
+/// `u32`, пустая ссылка (`WriteSlot::writeNull`) = `0xFFFF_FFFF`.
+/// Ширина и пустое значение выведены по 3098 телам `[Vis.*]` из 32 `.mllev` и сверены с
+/// декомпиляцией слота; для побайтного круга хватает хранить id как есть.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ref(pub u32);
 

@@ -1,39 +1,23 @@
-//! `Config` — the `Options.exe` settings store: three typed dictionaries (int/float/string),
-//! keyed by a dotted name, persisted to `system.cfg` as `name "value"` lines.
+//! `Config` — хранилище настроек `Options.exe`: три типизированных словаря (int/float/string) по
+//! точечному имени, файл `system.cfg` строками `name "value"`.
 //!
-//! Ported from `Options/faithful/src/core/config.{hpp,cpp}` (itself a reconstruction of
-//! `sub_407C20` "DefaultConfig", `sub_406380` "Save" and `sub_404B40`/`sub_404C30`/`sub_406A50`
-//! "Load" in `Options.exe`), re-verified against the binary by
-//! `docs/audit/recon-options-exe-keys.md`. See that document for per-key evidence; the summary
-//! that matters here:
+//! Перенос `Options/faithful/src/core/config.{hpp,cpp}` (реконструкция `sub_407C20`
+//! «DefaultConfig», `sub_406380` «Save», `sub_404B40`/`sub_404C30`/`sub_406A50` «Load»).
 //!
-//! - **34 keys**, in the order `sub_407C20` registers them: 26 ints, 7 floats, 1 string.
-//! - **Save order is three GROUPS, not one stream**: all ints (lexicographic), then all floats
-//!   (lexicographic), then all strings — never merged. `BTreeMap` gives us the lexicographic
-//!   order for free within each group.
-//! - **Save format**: `%s "%d"\n` / `%s "%f"\n` / `%s "%s"\n`, i.e. `key "value"` with the value
-//!   always quoted, floats formatted to 6 decimal places, opened `fopen(path, "wt")` — which on
-//!   the original's Windows CRT turns `\n` into `\r\n`. This port writes literal `\r\n` directly
-//!   so the output is byte-identical to the captured goldens on every host platform, rather than
-//!   relying on a platform text-mode translation the way the C++ reconstruction's native (POSIX)
-//!   test build does.
-//! - **Load**: a file's value for a key always wins over that key's registered default (call
-//!   [`Config::load_defaults`] before [`Config::load`], exactly like every caller in this crate's
-//!   tests). A key ends at the first of `=` / space / tab / CR / LF (the quote is never a key
-//!   separator, so `key="value"` and `key "value"` parse identically). A value is delimited by
-//!   the first `"..."` pair found by scanning forward from there; if either quote is missing
-//!   before the buffer ends, [`Config::load`] stops reading the file right there (see its doc
-//!   comment) — this is the ORIGINAL's behaviour (`sub_4062E0` returns 0 on a missing quote,
-//!   which aborts the whole parse), not the C++ reconstruction's (which keeps going).
+//! - 34 ключа в порядке регистрации `sub_407C20`: 26 int, 7 float, 1 string.
+//! - Сохранение тремя ГРУППАМИ (все int, все float, все string), внутри каждой по алфавиту (это
+//!   даёт `BTreeMap`). Формат `%s "%d"\n` / `"%f"` (6 знаков) / `"%s"`, значение всегда в кавычках.
+//!   Оригинал открывает `fopen(path, "wt")`, то есть `\n` становится `\r\n`; порт пишет `\r\n` явно,
+//!   чтобы вывод совпадал с эталоном на любой ОС.
+//! - Загрузка: значение из файла всегда побеждает дефолт (сначала `Config::load_defaults`, потом
+//!   `Config::load`). Ключ кончается на первом из `=`/пробел/таб/CR/LF, значение — первая пара
+//!   `"..."` дальше. Нет кавычки до конца буфера — `Config::load` прекращает чтение: так делает
+//!   оригинал (`sub_4062E0` возвращает 0), а реконструкция на C++ продолжала.
 use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Faithful settings store: three typed dictionaries (int/float/string), persisted to
 /// `system.cfg` as `name "value"` lines. See the module docs for the save/load contract.
-///
-/// `BTreeMap` (rather than `HashMap`) is deliberate: `Config::render`/`save` must emit each
-/// group in lexicographic-by-key order to match the original's `std::map` traversal, and
-/// `BTreeMap`'s iteration order already is that order for our all-ASCII dotted keys.
 #[derive(Clone, Debug, Default)]
 pub struct Config {
     ints: BTreeMap<String, i32>,
@@ -134,42 +118,23 @@ impl Config {
         self.strs.contains_key(key)
     }
 
-    /// Parse `key "value"` pairs out of `path` and route each key to whichever typed map already
-    /// owns it, overwriting that key's current value. Returns `false` if the file cannot be read.
+    /// Разобрать пары `key "value"` из `path`: ключ уходит в тот типизированный словарь, который им
+    /// владеет, и перезаписывает значение. `false`, если файл не прочитан.
     ///
-    /// # Two deliberate divergences from `Options/faithful/src/core/config.cpp`
+    /// # Два намеренных отличия от `Options/faithful/src/core/config.cpp`
     ///
-    /// **1. Unknown keys are dropped, not kept.** The C++ reconstruction routes a key it doesn't
-    /// recognise into the *string* map anyway (`else setStr(key, val); // unknown -> keep as
-    /// string`), so its `save()` writes such keys back out. `docs/audit/recon-options-exe-keys.md`
-    /// §5 disassembles the real `sub_406D90`/`sub_406F50`/`sub_406BC0` registrars and shows the
-    /// original does the opposite: an unrecognised key from the file sits in a separate "raw" map
-    /// (`dword_41116c`) that only a *registrar* call can promote out of, by name, into a typed
-    /// map. `Options.exe` registers exactly the 34 keys above and nothing else, so any key the
-    /// file carries that isn't one of them is **never promoted and never written back** —
-    /// `Options.exe`'s save silently drops it.
+    /// 1. Неизвестные ключи отбрасываются, а не хранятся. Реконструкция клала их в словарь строк и
+    ///   писала обратно; настоящие регистраторы `sub_406D90`/`sub_406F50`/`sub_406BC0` держат такой
+    ///   ключ в отдельной «сырой» карте (`dword_41116c`), откуда его достаёт только вызов
+    ///   регистратора по имени. `Options.exe` регистрирует ровно 34 ключа, поэтому остальное при
+    ///   сохранении пропадает — в том числе 22 ключа `kdgame.exe` (`game.movies` — маска
+    ///   просмотренных роликов, `game.hidden_movement.*`, `game.sound.*`). **Не возвращать хранение
+    ///   неизвестных ключей.**
     ///
-    /// This matters concretely for the 22 keys `kdgame.exe` knows and `Options.exe` doesn't
-    /// (`game.movies`, all ten `game.hidden_movement.*` switches, the four `game.sound.*`
-    /// volumes, etc. — see `docs/audit/recon-options-exe-keys.md` §2(в)): running `Options.exe`
-    /// and saving *erases* every one of them from `system.cfg`, including `game.movies`, which
-    /// is not really a setting at all but a bitmask of cutscenes already watched. `kdgame.exe`
-    /// re-registers its own defaults for anything missing on its next boot, so this is lossy but
-    /// not fatal — it is, however, real behaviour to reproduce, not a bug to "fix" by keeping
-    /// unknown keys around. **Do not change this back to keeping unknown keys** — that would
-    /// reintroduce the C++ reconstruction's proven-wrong divergence from the shipped binary.
-    ///
-    /// **2. A missing quote aborts the WHOLE parse, not just that one key.** `sub_4062E0` (the
-    /// value reader) scans forward for an opening `"`, then for a closing `"`; per
-    /// `docs/audit/recon-options-exe-keys.md` §5, "если кавычки не встретилось до конца буфера —
-    /// возвращает 0", and that `0` propagates up as a hard stop of the whole load, not just a
-    /// skipped key. The C++ reconstruction instead takes whatever text remains up to EOF as the
-    /// value and carries on -- proven wrong the same way the unknown-key handling was. Note the
-    /// scan is over the raw BUFFER, with no notion of "line": if a later line happens to contain
-    /// a `"` byte, the scanner finds *that* one as the missing quote rather than reaching true
-    /// EOF, silently mis-attributing that later line's quote and corrupting whatever comes after
-    /// it. That is not a bug in this port -- it is the original parser's actual, byte-level
-    /// behaviour, faithfully reproduced.
+    /// 2. Нет кавычки — обрывается ВЕСЬ разбор, а не один ключ: `sub_4062E0` ищет открывающую,
+    ///   затем закрывающую `"` по всему буферу (не по строке), без них возвращает 0. Если ниже
+    ///   встретится чужая `"`, сканер примет её за недостающую — это побайтное поведение оригинала,
+    ///   не ошибка порта.
     #[must_use]
     pub fn load(&mut self, path: &Path) -> bool {
         let Ok(bytes) = std::fs::read(path) else {
@@ -187,20 +152,17 @@ impl Config {
                 break;
             }
             let key_start = i;
-            // The key runs until the NEXT byte from that same separator set -- so `key="value"`
-            // (no space around '=') and `key "value"` terminate the key identically, and neither
-            // leaves a trailing '=' or space glued onto it (no separate trim step needed: the
-            // scan already stopped exactly at the boundary).
+            // Ключ идёт до следующего байта из того же набора разделителей, поэтому `key="value"` и
+            // `key "value"` кончаются одинаково, без отдельной обрезки.
             while i < n && !matches!(bytes[i], b'=' | b' ' | b'\t' | b'\r' | b'\n') {
                 i += 1;
             }
             let key = String::from_utf8_lossy(&bytes[key_start..i]).into_owned();
 
-            // sub_4062E0: scan forward -- past whatever sits between the key and the value,
-            // '=' included -- for the opening quote, then for the closing one. Either one
-            // missing before EOF is the original's "return 0" case: stop reading the file here,
-            // keeping every key already applied above. See the divergence note above for why
-            // this differs from `config.cpp` and why the scan is buffer-wide, not line-wide.
+            // sub_4062E0: scan forward -- past whatever sits between the key and the value, '='
+            // included -- for the opening quote, then for the closing one. Either one missing
+            // before EOF is the original's "return 0" case: stop reading the file here, keeping
+            // every key already applied above.
             while i < n && bytes[i] != b'"' {
                 i += 1;
             }
@@ -247,11 +209,9 @@ impl Config {
         for (k, v) in &self.floats {
             out.push_str(k);
             out.push_str(" \"");
-            // 6 decimal places, exactly like the original's `%s "%f"\n`. This uses Rust's
-            // formatter, which (verified empirically, see the oracle test) rounds a float32
-            // sitting exactly on the 6th-decimal boundary the SAME way glibc/macOS libc's
-            // printf does (round-half-to-even) -- not a third rounding rule, and still not the
-            // original's MSVCR110 round-half-away-from-zero. See
+            // 6 знаков, как `%s "%f"\n` оригинала. Форматтер Rust округляет float32 на границе 6-го
+            // знака так же, как printf в glibc/macOS (до чётного), а не как MSVCR110 (от нуля) —
+            // проверено оракл-тестом.
             out.push_str(&format!("{v:.6}"));
             out.push_str("\"\r\n");
         }
@@ -408,10 +368,7 @@ mod tests {
     }
 
     /// `sub_4062E0` returns 0 -- and the whole load stops -- when the buffer runs out before it
-    /// finds a closing `"`. Here `game.helper`'s value is never closed and the file ends right
-    /// there (nothing after it at all), so the abort fires with the value scan still empty-handed:
-    /// `game.type` (parsed before the broken line) stays applied, `game.helper` is untouched and
-    /// keeps its registered default.
+    /// finds a closing `"`.
     #[test]
     fn load_stops_the_whole_parse_at_a_genuinely_unterminated_quote() {
         let mut c = Config::new();
@@ -436,16 +393,10 @@ mod tests {
         );
     }
 
-    /// Same rule, demonstrated with a THIRD, well-formed line after the broken one: the value
-    /// scanner has no notion of "line", so it keeps hunting for `"` straight through
-    /// `game.helper`'s missing closer -- into `game.mark_path "0"` on the next line -- and
-    /// swallows that line's OWN opening quote as if it were `game.helper`'s closer. The result is
-    /// not "abort cleanly at the broken line": it is that `game.mark_path`'s intended `"0"` is
-    /// never read as its own key/value pair at all, so it keeps its registered default (`1`, not
-    /// `0`) -- the observable "third line does not apply" the audit called for, produced by the
-    /// SAME buffer-wide (not line-wide) scan `sub_4062E0` actually performs. `game.helper` itself
-    /// picks up whatever garbled text got swallowed, which fails `atoi` and becomes `0` -- also
-    /// not its default, which further confirms the file was not silently ignored past that point.
+    /// Тот же закон на третьей, правильной строке: сканер не знает про строки и принимает
+    /// открывающую кавычку `game.mark_path "0"` за закрывающую для `game.helper` (`sub_4062E0` ищет
+    /// `"` по всему буферу). Итог: `game.mark_path` остаётся с дефолтом (`1`), `game.helper`
+    /// получает мусор (`atoi` даёт 0).
     #[test]
     fn an_unterminated_quote_can_swallow_a_later_well_formed_lines_own_quote() {
         let mut c = Config::new();
@@ -467,10 +418,9 @@ mod tests {
         );
     }
 
-    /// The key separator set is `=`, space, tab, CR, LF -- the quote is NOT one of them, but a
-    /// key always meets a real separator (here, `=`) before any quote either this crate or the
-    /// original ever writes. `key="value"` (no space around `=`) must parse identically to
-    /// `key "value"`.
+    /// The key separator set is `=`, space, tab, CR, LF -- the quote is NOT one of them, but a key
+    /// always meets a real separator (here, `=`) before any quote either this crate or the original
+    /// ever writes.
     #[test]
     fn load_accepts_a_key_terminated_by_bare_equals_with_no_surrounding_space() {
         let mut c = Config::new();

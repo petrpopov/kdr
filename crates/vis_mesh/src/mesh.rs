@@ -1,19 +1,17 @@
 //! `Vis::Mesh` (RECON §2/§3) — a loaded mesh asset built from a `MASCEV04` `Storage::Repository` of
-//! `[Vis.*]` objects: a bone/node hierarchy (`[Vis.Node]`), drawable pieces (`[Vis.Shape]` + their
-//! `Position3`/`Index16` `[Vis.Channel]`s), materials (`[Vis.Material]`), and named poly-groups
-//! (`[Vis.PolyGroup]`). This is PURE REUSE of `crates/storage` + `crates/vis`: `Repository::restore`
-//! through `vis::register_all`'s typed factories, then iterate the typed objects (RECON §3:
-//! buildTree/initGroups/initPieces). It is NOT a bespoke byte parser. The shipped `.SKIN` (`SKN2`) is
-//! kdgame's raw format — kdgame converts it to `MASCEV04` before `vis_mesh` sees it
-//! (`kdgame::model::skin_mesh::SkinMesh::to_vis_mesh` + [`Mesh::to_masce`], `recon/SKN2-FORMAT.md`).
+//! `[Vis.*]` objects: bone/node hierarchy (`[Vis.Node]`), pieces (`[Vis.Shape]` +
+//! `Position3`/`Index16` `[Vis.Channel]`s), materials, and named poly-groups (`[Vis.PolyGroup]`).
+//! Pure reuse of `crates/storage` + `crates/vis`: `Repository::restore` through
+//! `vis::register_all`'s typed factories, then iterate the typed objects
+//! (buildTree/initGroups/initPieces).
 //!
-//! Real `MASCEV04` meshes DO ship — 3162 of them, embedded in the `.mllev` maps at
-//! `root/general/shared/mesh/<n>`, the very repositories `kdgame.exe` feeds to
-//! `Vis::MeshMgr::embedMesh`. `tests/masce_corpus.rs` gates this loader and the writer on all of
-//! them; `oracle/DEFERRED-ORACLE.md` traces them against the original DLL.
+//! The shipped `.SKIN` (`SKN2`) is kdgame's raw format; kdgame converts it to `MASCEV04` first
+//! (`kdgame::model::skin_mesh::SkinMesh::to_vis_mesh` + [`Mesh::to_masce`],
+//! `recon/SKN2-FORMAT.md`). Real `MASCEV04` meshes also ship: 3162, embedded in the `.mllev` maps
+//! at `root/general/shared/mesh/<n>` (`tests/masce_corpus.rs`).
 //!
-//! The runtime `MeshPiece`s (traceable geometry) are built from this in `piece.rs` (Task 6); `Mesh`
-//! holds the raw per-piece tables so the loader stays independent of the tracing code.
+//! `Mesh` keeps raw per-piece tables so the loader stays independent of the tracing code
+//! (`MeshPiece`s are built in `piece.rs`).
 
 use crate::piece::MeshPiece;
 use storage::persistent::Persistent;
@@ -33,11 +31,11 @@ use vis::shape::Shape;
 /// with magic `"MASCEV04"`). `Repository::restore` checks the stream's leading tag against this.
 pub const MASCE_TAG: &str = "MASCEV04";
 
-/// One bone/node of the transform hierarchy (from `[Vis.Node]`, RECON §5b). `parent` indexes
-/// `Mesh::nodes`, or `None` for a root; a manually constructed `Mesh` must keep this index in
-/// range (the repository loader guarantees it). The rest-pose local `rest_rotation`/`rest_translation` seed
-/// `MeshState` (Task 8); the static `pre_rotate`/`pre_translate`/`post_transform` feed
-/// `get_transformation_pure` (Task 9). All fields map 1:1 off `vis::node::Node`.
+/// One bone/node of the transform hierarchy (from `[Vis.Node]`). `parent` indexes `Mesh::nodes` or
+/// is `None` for a root; a hand-built `Mesh` must keep it in range.
+/// `rest_rotation`/`rest_translation` seed `MeshState`;
+/// `pre_rotate`/`pre_translate`/`post_transform` feed `get_transformation_pure`. Fields map 1:1 off
+/// `vis::node::Node`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshNode {
     pub name: String,
@@ -74,13 +72,9 @@ impl MeshPolyGroup {
     }
 }
 
-/// Raw per-piece geometry (from a `[Vis.Shape]` + its channels): the piece name, the bone/material it
-/// binds to (index into `Mesh::nodes`/`materials`, or `u32::MAX` for none), and its `Position3`
-/// vertices + `Index16` triangle indices, plus renderer-neutral normal/UV channels. Turned into a
-/// traceable `MeshPiece` by `Mesh::pieces()` (Task 6); the additional channels are retained for
-/// [`crate::render::RenderMesh`] without changing tracing. Normal/UV channel lengths are preserved
-/// verbatim even when they differ from `vertices`; renderer validation/rejection is deferred to
-/// Task 3 rather than normalized here.
+/// Raw per-piece geometry (from a `[Vis.Shape]` + its channels): the piece name, the bone/material
+/// it binds to (index into `Mesh::nodes`/`materials`, or `u32::MAX` for none), and its `Position3`
+/// vertices + `Index16` triangle indices, plus renderer-neutral normal/UV channels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawPiece {
     pub name: String,
@@ -330,12 +324,9 @@ pub(crate) mod test_support {
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ]);
 
-    /// Serialize a `MASCEV04` mesh repository to bytes (exactly what `Mesh::from_masce` reads). Object
-    /// ordinals: `0`=Node, `1`=Material, `2`=Shape, `3`=Position3 channel, `4`=Index16 channel,
-    /// `5+`=PolyGroups. The single root node uses the given `pre_translate` (identity for most tests);
-    /// the one Shape holds the standard triangle `(0,0,0)/(1,0,0)/(0,1,0)`; each `poly_groups` entry is
-    /// a group name + the poly ids of piece 0 it owns. Built with the `vis` crate + `storage`, so it is
-    /// a real Storage stream, not a mock.
+    /// Serialize a `MASCEV04` mesh repository to bytes (exactly what `Mesh::from_masce` reads).
+    /// Object ordinals: `0`=Node, `1`=Material, `2`=Shape, `3`=Position3 channel, `4`=Index16
+    /// channel, `5+`=PolyGroups.
     pub(crate) fn synth_mesh_bytes(
         pre_translate: Matrix3,
         poly_groups: &[(&str, &[u16])],
@@ -416,13 +407,11 @@ pub(crate) mod test_support {
         w.into_bytes()
     }
 
-    /// A richer `MASCEV04` mesh repository (via the `vis` crate) that exercises the loader's
-    /// parent-link branch and its cross-object global-ordinal `Ref` scheme across MORE THAN ONE object
-    /// of each role. Object ordinals: `0`=Node root, `1`=Node child (parent -> ord 0), `2`=Material
-    /// mat0, `3`=Material mat1, `4`=Shape piece0 (node ord 0 / material ord 2), `5`=Shape piece1
-    /// (node ord 1 / material ord 3), `6`=piece0 Position3 (3 verts), `7`=piece0 Index16 (1 tri),
-    /// `8`=piece1 Position3 (4 verts), `9`=piece1 Index16 (2 tris). The DISTINCT non-zero node/material
-    /// refs on piece1 make a wrong ref interpretation visibly mis-resolve.
+    /// A richer `MASCEV04` repository exercising the loader's parent-link branch and cross-object
+    /// global-ordinal `Ref`s across MORE THAN ONE object of each role. Ordinals: `0`=Node root,
+    /// `1`=Node child (parent -> 0), `2`/`3`=Materials, `4`/`5`=Shapes piece0/piece1 (node 0 / mat
+    /// 2; node 1 / mat 3), `6`/`7`=piece0 Position3/Index16, `8`/`9`=piece1 Position3/Index16.
+    /// Distinct non-zero refs on piece1 make a wrong interpretation visibly mis-resolve.
     pub(crate) fn synth_multi_mesh_bytes() -> Vec<u8> {
         let mut reg = Registry::new();
         vis::register_all(&mut reg);

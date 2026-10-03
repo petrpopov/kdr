@@ -1,9 +1,9 @@
-//! `Vis::MeshAnim` (RECON §2) — a loaded animation asset: its own `MAANIV01` `Storage::Repository`
-//! of `[Vis.AnimTrack]` objects (RECON §2: "`MeshAnim` = its own `Storage::Repository` of
-//! `AnimTrack`s"). PURE REUSE of `storage` + `vis::animtrack::AnimTrack` — NOT a bespoke byte parser.
-//! The shipped `.SKEL` is kdgame's raw format (kdgame converts it to `MAANIV01` before `vis_mesh` sees
-//! it); that conversion + the `.SKEL` parser are deferred to the kdgame port. `MeshStateAnim` (Task
-//! 12) drives a `MeshState` from these tracks.
+//! `Vis::MeshAnim` — a loaded animation asset: its own `MAANIV01` `Storage::Repository` of
+//! `[Vis.AnimTrack]` objects. Pure reuse of `storage` + `vis::animtrack::AnimTrack`, no bespoke
+//! byte parser.
+//!
+//! The shipped `.SKEL` is kdgame's raw format (kdgame converts it to `MAANIV01` first); that
+//! conversion is on the kdgame side. `MeshStateAnim` drives a `MeshState` from these tracks.
 
 use storage::registry::Registry;
 use storage::repository::Repository;
@@ -11,12 +11,10 @@ use storage::StorageError;
 use vis::algebra::{Point3, Quaternion, Vector3};
 use vis::animtrack::AnimTrack as VisAnimTrack;
 
-/// The `Storage::Repository` tag an animation repository carries: `MAANIV01`. The original's
-/// `MeshAnim` ctor (vis_mesh.dll @0x1000A710, image base 0x10000000) constructs its inner
-/// repository as `Storage::Repository::Repository(this+0x10, "MAANIV01")` [ДИЗ] — the ANIM repo
-/// tag is NOT the mesh repo's `MASCEV04` (mesh.rs `MASCE_TAG`), even though both use the same
-/// Storage container format. No `MAANIV01` file ships (0 in the delivery); verified against the
-/// ctor, not data.
+/// Тег `Storage::Repository` анимации: `MAANIV01`. Конструктор `MeshAnim` (vis_mesh.dll
+/// @0x1000A710, image base 0x10000000) строит внутренний репозиторий как `Repository(this+0x10,
+/// "MAANIV01")` [ДИЗ]; это НЕ тег мешей `MASCEV04` (`MASCE_TAG`). Файлов `MAANIV01` в поставке нет
+/// — проверено по конструктору, не по данным.
 pub const ANIM_TAG: &str = "MAANIV01";
 
 /// One node's runtime animation track: origin (translation) + orient (rotation) keyframes. Converted
@@ -141,9 +139,6 @@ impl MeshAnim {
     /// Load an animation from `MAANIV01` `Storage::Repository` bytes: restore the `[Vis.AnimTrack]`
     /// objects through the typed registry, then wrap them (RECON §2). The asset `name` is set by the
     /// caller (`AnimMgr::embed_anim`); the repo carries no top-level name.
-    ///
-    /// # Errors
-    /// [`AnimLoadError::Restore`] if the byte stream is not a well-formed `MAANIV01` repository.
     pub fn from_masce(bytes: &[u8]) -> Result<MeshAnim, AnimLoadError> {
         let mut reg = Registry::new();
         vis::register_all(&mut reg);

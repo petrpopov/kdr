@@ -817,9 +817,7 @@ fn evaluate_trace(
                 continue;
             }
         }
-        // Диагностика п.2 аудита 28.09: `target~X` — тот же матчинг по ВТОРОЙ стороне
-        // (у `death` это жертва). Пропущенное (None) второй стороны событие фильтр
-        // отбрасывает — как и `actor~`.
+        // Пропущенное (None) второй стороны событие фильтр отбрасывает — как и `actor~`.
         if let Some(target) = target {
             let Some(number) = event.target else {
                 continue;

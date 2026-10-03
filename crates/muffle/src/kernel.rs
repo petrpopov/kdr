@@ -1,7 +1,6 @@
-//! The Kernel (≙ Muffle2::Kernel): script DB, name->SoundDef resolve (variant
-//! semantics per RECON: 2nd string, empty => default; grounded here as "the
-//! variant supplies/overrides the file path" — see KNOWN_DIVERGENCES), decode
-//! cache (device-rate stereo), voice construction, one-shot emitSound.
+//! The Kernel (≙ Muffle2::Kernel): script DB, name->SoundDef resolve (variant = 2nd string, empty
+//! => default; the variant supplies/overrides the file path), decode cache (device-rate stereo),
+//! voice construction, one-shot emitSound.
 
 use crate::decode::decode_bytes;
 use crate::mixer::Command;

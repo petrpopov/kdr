@@ -1,8 +1,7 @@
-//! Minimal 3D helpers for the audio engine: the original's volume curve (float
-//! control → amplitude, verified from muffle.dll), distance attenuation
-//! (DirectSound3D inverse rolloff, factor 5.0, frozen at max — verified, see
-//! `../recon/RECON-VOLUME-UNITS.md`) and azimuth→pan (behavioral — see
-//! KNOWN_DIVERGENCES.md №2).
+//! Minimal 3D helpers for the audio engine: the original's volume curve (float control → amplitude,
+//! verified from muffle.dll), distance attenuation (DirectSound3D inverse rolloff, factor 5.0,
+//! frozen at max — verified, see `../recon/RECON-VOLUME-UNITS.md`) and azimuth→pan (behavioral, not
+//! byte-verified).
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec3 {

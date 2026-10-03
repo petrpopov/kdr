@@ -312,10 +312,8 @@ mod tests {
             b
         }
 
-        /// Shipped data: profile.lsf says `sounds/autorun.wav`, the disk has
-        /// `sounds/Autorun.wav` [ДАН]. Windows opens it case-insensitively; on POSIX the
-        /// directory match must find it. Tested against the listing (not the FS) so it holds
-        /// on case-insensitive macOS too.
+        /// Shipped data: profile.lsf says `sounds/autorun.wav`, the disk has `sounds/Autorun.wav`
+        /// [ДАН]. Windows opens it case-insensitively; on POSIX the directory match must find it.
         #[test]
         fn finds_case_mismatched_sibling_in_listing() {
             let dir = std::env::temp_dir().join(format!("kdr_wav_case_{}", std::process::id()));

@@ -1,7 +1,6 @@
-//! `mll::geometry` runtime primitives that `vis.dll` inlined and never exported (RECON §6): the
+//! `mll::geometry` runtime primitives that `vis.dll` inlined and never exported (RECON §6):
 //! `base_ray3`/`base_obb3` POD layouts, the ray-vs-OBB slab test (`sub_10011970`), ray-vs-triangle,
-//! and the axis-aligned OBB builders. Matrix ops (multiply/inverse/transform) are added in Task 3.
-//! Reuses `vis::algebra` value types verbatim (already byte-exact POD).
+//! axis-aligned OBB builders and matrix ops. Reuses `vis::algebra` value types verbatim.
 
 use vis::algebra::{Matrix3, Point3, Quaternion, Vector3};
 
@@ -194,43 +193,25 @@ pub fn ray_vs_obb(obb: &Obb3, ray: &Ray3) -> [f32; 2] {
 }
 
 /// Ray-vs-triangle (Möller–Trumbore). Returns the hit distance `t` along `ray.dir` (in ray-dir
-/// units), or `None` on a miss. Culls back faces off (double-sided, like the engine's opaque test).
+/// units), or `None` on a miss. Back faces are not culled (double-sided, like the engine's opaque
+/// test).
 ///
 /// # The parallel guard is scale-RELATIVE, on purpose
 ///
-/// The Möller–Trumbore determinant is `det = (d × e2) · e1 = -d · (e1 × e2)`, so it carries the
-/// units of `|d| · |e1| · |e2|` — it is a **dimensional** quantity, not a dimensionless "how
-/// parallel is this ray" measure. Comparing it against an ABSOLUTE epsilon is therefore a category
-/// error: the same geometry expressed in centimetres instead of metres, or the same ray with its
-/// direction scaled, moves `det` by orders of magnitude while the ray/plane angle is unchanged.
-/// Dividing by `|d|·|e1|·|e2|` first makes the test what it claims to be — a bound on the sine of
-/// the angle between the ray and the triangle's plane.
-///
-/// This is a first-principles correction, NOT a fit to the oracle: the constant is the same
-/// `1e-7` the absolute form used, only the quantity it is compared against changed. It
-/// specifically does **not** require reading the original's own ray-vs-triangle epsilon out of the
-/// octree traversal (`sub_1000F2E0` / `sub_1000E420`, `recon/RECON.md` open question 6), which is
-/// still unread.
-///
-/// Measured consequence (the divergence that motivated it, `oracle/KNOWN_DIVERGENCES.md` §10): on
-/// `h_house`'s zero-thickness 2-triangle decal quads, the 13 rays lying in the quad's own plane
-/// have `|det| ≈ 2.14e-7` — *above* the old absolute `1e-7`, so the old guard let them through and
-/// we returned a hit where the original returns `-1` on all 67 such rays — but
-/// `|det| / (|d|·|e1|·|e2|) ≈ 5.2e-8`, i.e. coplanar to within f32's noise floor. With the
-/// relative form the guard fires and the oracle converges 104/104.
+/// `det = (d × e2) · e1` carries units of `|d|·|e1|·|e2|`, so an ABSOLUTE epsilon depends on the
+/// model's units and the ray's scale. Dividing by `|d|·|e1|·|e2|` makes it a bound on the sine of
+/// the ray/plane angle (same `1e-7`). Measured: on `h_house`'s zero-thickness decal quads 13
+/// in-plane rays had `|det| ≈ 2.14e-7` (above an absolute `1e-7`, so we hit where the original
+/// returns `-1` on all 67 such rays) but `|det|/(…) ≈ 5.2e-8`; with the relative form the oracle
+/// converges 104/104. The original's own epsilon (`sub_1000F2E0` / `sub_1000E420`, `recon/RECON.md`
+/// open question 6) is still unread.
 ///
 /// # The intermediates are f64
 ///
-/// Inputs and result stay f32 (the geometry is f32 and `traceRay` returns a float); only the
-/// products in between are widened. That is not extra precision for its own sake — the ORIGINAL is
-/// a 32-bit x86 build, so its intermediates live in x87 registers at **80-bit** extended precision.
-/// Computing this in f32 is the port artifact, not the fidelity choice.
-///
-/// It is measurable, because `1/det` amplifies input noise by `1/sin(incidence)`: on a shipped
-/// `h_house` triangle met at ~0.004° the f32 form computed `u + v ≤ 1` and reported a hit on a
-/// triangle the ray genuinely misses (`u + v = 1.000317` computed in f64 — and the original
-/// misses it too). Widening removed 8 of the 11 divergent meshes an incidence-rich ray set had
-/// exposed.
+/// Inputs and result are f32, only the products are widened: the ORIGINAL is a 32-bit x86 build
+/// with x87 intermediates at 80 bits, so computing in f32 is the port artifact. On a shipped
+/// `h_house` triangle met at ~0.004° the f32 form reported a hit (`u + v = 1.000317` in f64; the
+/// original misses too).
 pub fn ray_vs_triangle(ray: &Ray3, v0: Point3, v1: Point3, v2: Point3) -> Option<f32> {
     /// Bound on |sin(angle between the ray and the triangle plane)| below which the ray counts as
     /// lying IN the plane. Dimensionless — see the scale-relative note on the function.
@@ -554,12 +535,9 @@ mod tests {
         assert!(ray_vs_triangle(&away, a, b, c).is_none());
     }
 
-    /// `oracle/KNOWN_DIVERGENCES.md` §10, reproduced as a unit test. `h_house` ships zero-thickness
-    /// 2-triangle decal quads (~2 units on a side, `z` spread ~`2e-7`); a `+X` ray whose origin sits
-    /// inside that band lies IN the quad's plane, and the original DLL answers `miss` on all 67 such
-    /// rays. The numbers below reproduce the measured determinant: `|det| ≈ 2e-7` (ABOVE the old
-    /// absolute `1e-7` guard, which is why we used to report a hit), `|det|/(|d|·|e1|·|e2|) ≈ 5e-8`
-    /// (below it, so the scale-relative guard fires).
+    /// `h_house` ships zero-thickness 2-triangle decal quads (~2 units on a side, `z` spread
+    /// ~`2e-7`); a `+X` ray whose origin sits inside that band lies IN the quad's plane, and the
+    /// original DLL answers `miss` on all 67 such rays.
     #[test]
     fn a_ray_lying_in_a_zero_thickness_quads_plane_is_a_miss() {
         let (a, b, c) = (
@@ -576,10 +554,7 @@ mod tests {
 
     /// Real geometry and a real ray out of `h_house` mesh 56 (the oracle's ray 127), on which the
     /// f32-intermediate form of this function reported a hit at `t = 6.5242` and the original DLL
-    /// did not. The ray meets this triangle at ~0.004°, where `1/det` amplifies rounding by ~1.4e4;
-    /// evaluated in f64 the barycentric sum is `u + v = 1.000317`, i.e. the ray passes OUTSIDE the
-    /// triangle and the original is right. Nothing about the case is a tie — only the arithmetic
-    /// width decides it, and the original's x87 intermediates are wider than f32.
+    /// did not.
     #[test]
     fn a_grazing_ray_that_misses_by_3e_4_of_a_triangle_is_not_rounded_into_a_hit() {
         let ray = Ray3::new(
@@ -603,9 +578,7 @@ mod tests {
     }
 
     /// The parallel guard must depend on the ray/plane ANGLE, not on the units the model happens to
-    /// be expressed in. An absolute epsilon on the determinant fails both halves of this: a
-    /// millimetre-scale mesh becomes untraceable (`det` shrinks as `|d|·|e1|·|e2|`), and a
-    /// kilometre-scale one stops rejecting rays that lie in its own faces.
+    /// be expressed in.
     #[test]
     fn the_parallel_guard_is_invariant_to_model_and_direction_scale() {
         let head_on = |s: f32| {

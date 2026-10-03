@@ -39,11 +39,9 @@ pub enum UiWheelDelta {
     Pixels(f64, f64),
 }
 
-/// Input events delivered to a scene. Canvas pointer coordinates are logical pixels; all GPU
-/// coordinates, resize values and relative deltas are physical surface pixels.
-///
-/// Because of the [`UiEvent::Text`](UiEvent::Text) variant carrying owned text this
-/// enum is [`Clone`] but no longer `Copy`; every scene hook already takes its event by value.
+/// Input events delivered to a scene. Canvas pointer coordinates are logical pixels; GPU
+/// coordinates, resize values and relative deltas are physical surface pixels. The owned `Text`
+/// variant makes the enum [`Clone`] but not `Copy`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
     MouseMove {
@@ -61,13 +59,7 @@ pub enum UiEvent {
         state: UiElementState,
         repeat: bool,
     },
-    /// The text a key press PRODUCED, not which key was pressed — what an
-    /// edit field wants. Sourced from winit's `KeyEvent::text` (layout-aware, so a Russian
-    /// layout types Cyrillic) and from `Ime::Commit` (dead keys, IME); one variant because
-    /// a scene should not care which of the two carried the characters. May arrive alongside
-    /// a [`UiEvent::Key`] for the same physical press and carries the raw control
-    /// characters (`"\r"`, `"\x7f"`, `"\x1b"`) that winit includes for Enter/Backspace/Escape —
-    /// their semantics stay with `Key`, so a text consumer filters controls itself.
+    /// The text a key press PRODUCED, not which key was pressed — what an edit field wants.
     Text(String),
     Wheel(UiWheelDelta),
     CursorPosition {
@@ -87,10 +79,7 @@ pub enum UiEvent {
     /// The CURRENT state of the modifier keys, as the platform knows it — not an edge.
     ///
     /// winit reports this whenever the modifier set changes, including when a window regains the
-    /// focus with a modifier already held, so it is the one source that cannot go stale. A scene
-    /// that rebuilds "is Shift down" from key press/release edges alone loses the release that
-    /// happened while another application had the focus; `kdgame`'s cursor chain reads a HELD-key
-    /// array (`byte_70DC88[DIK]`, kept live by DirectInput) and needs the same guarantee.
+    /// focus with a modifier already held, so it is the one source that cannot go stale.
     Modifiers {
         shift: bool,
         ctrl: bool,
@@ -136,19 +125,15 @@ pub enum SceneNode {
 
 /// Ручной Present: положить готовый холст на экран ПРЯМО СЕЙЧАС, не возвращая управление драйверу.
 ///
-/// Это не удобство, а форма оригинала. У `kdgame.exe` Present во время загрузки уровня — прыжок
-/// через глобальный указатель, `sub_4931C0` = `jmp dword_70D994`, и каждый `setProgress`/`setText`
-/// экрана загрузки сам делает `Clear` → отрисовку интерфейса (`sub_46B3B0`) → этот прыжок
-/// (`docs/superpowers/specs/2026-08-15-loading-screen.md` §1.9). Цикла сообщений внутри загрузки
-/// нет вовсе: загрузка остаётся ОДНИМ блокирующим вызовом, а кадры на экране меняет она сама.
+/// У `kdgame.exe` Present во время загрузки уровня — прыжок через глобальный указатель
+/// (`sub_4931C0` = `jmp dword_70D994`); каждый `setProgress`/`setText` экрана загрузки сам делает
+/// `Clear` → отрисовку интерфейса (`sub_46B3B0`) → этот прыжок, а цикла сообщений внутри загрузки
+/// нет. Порт устроен наоборот (сцена отдаёт [`Canvas`], презентует драйвер), поэтому трейт отдаёт
+/// сцене только эту способность и только на время вызова.
 ///
-/// Порт устроен наоборот — сцена отдаёт [`Canvas`], а презентует драйвер, и до этого шва обработчик
-/// события поверхности не видел. Отсюда и трейт: он отдаёт сцене ровно ту одну способность, которой
-/// не хватало, и ровно на время вызова, не пуская её ни к устройству, ни к очереди.
-///
-/// ⛔ Живой презентер приходит ТОЛЬКО в [`Scene::tick`]/[`Scene::on_event`] (и их GPU-близнецы) —
-/// в `render` он `None` намеренно: презентовать изнутри отрисовки значило бы войти в презентацию
-/// повторно, пока драйвер уже держит кадр.
+/// ⛔ Живой презентер приходит ТОЛЬКО в [`Scene::tick`]/[`Scene::on_event`] (и GPU-близнецы); в
+/// `render` он `None` намеренно: презентовать изнутри отрисовки значило бы войти в презентацию
+/// повторно, пока драйвер держит кадр.
 pub trait Presenter {
     /// Загрузить холст в презентационную текстуру и показать его. Холст обязан быть логического
     /// размера окна (`WindowPolicy::logical_canvas`) — текстура создаётся ровно под него.
@@ -176,21 +161,16 @@ pub struct GpuFrame<'a> {
     pub width: u32,
     /// Physical surface pixels — see [`Self::scale_factor`].
     pub height: u32,
-    /// HiDPI: OS scale factor (`window.scale_factor()`) of the window this frame belongs to.
-    /// `1.0` wherever a real window is absent (offscreen captures, tests), so a host that never
-    /// heard of it sees no change. The whole-number UI scale derived from it lives in
-    /// [`Self::ui_scale`] — why it is WHOLE and who divides by it is that method's story.
+    /// HiDPI: масштаб ОС (`window.scale_factor()`) окна этого кадра; `1.0` там, где окна нет
+    /// (снимки, тесты). Целый масштаб интерфейса — [`Self::ui_scale`].
     pub scale_factor: f32,
 }
 
 impl GpuFrame<'_> {
     /// HiDPI-фактор интерфейсного слоя, ЦЕЛОЧИСЛЕННЫЙ: [`Self::whole_ui_scale`].
     ///
-    /// Порт раскладывает интерфейс в логические пиксели «физика ÷ [`Self::ui_scale`]» и умножает
-    /// квады обратно при заливке вершин (`kdgame::level::ui_pass`), потому что иначе на retina
-    /// (фактор 2) HUD 640×480 ложился бы в физические пиксели 1:1 и выглядел вдвое меньше
-    /// задуманного. `1.0` (и вообще всё ниже `0.5`) даёт множитель 1 — ни одного другого
-    /// поведения хост без HiDPI не видит.
+    /// `1.0` (и вообще всё ниже `0.5`) даёт множитель 1 — ни одного другого поведения хост без
+    /// HiDPI не видит.
     #[must_use]
     pub fn ui_scale(&self) -> u32 {
         Self::whole_ui_scale(self.scale_factor)
@@ -198,10 +178,9 @@ impl GpuFrame<'_> {
 
     /// Целый масштаб интерфейса из дробного фактора ОС: `max(1, round(f))`.
     ///
-    /// Дробные факторы (1.25 Windows, 1.5 Linux) округляются до соседнего целого: квад-умножение
-    /// на целый множитель сохраняет пиксель-точность пиксельной графики, дробный — рассыпал бы её
-    /// так же, как дробный letterbox ([`crate::window::letterbox`]'s own doc), только в самом
-    /// интерфейсе. `max(1)` — страховка: ноль или отрицательное делили бы холст на ноль.
+    /// Дробные факторы (1.25 Windows, 1.5 Linux) округляются до целого: целый множитель сохраняет
+    /// пиксель-точность, дробный рассыпал бы её так же, как дробный letterbox
+    /// ([`crate::window::letterbox`]). `max(1)` — страховка от деления на ноль.
     #[must_use]
     pub fn whole_ui_scale(scale_factor: f32) -> u32 {
         if !scale_factor.is_finite() {
@@ -287,11 +266,10 @@ impl SceneDriver {
     }
 }
 
-/// A looping/one-shot video bound to a region. Holds a `FrameSource`, keeps the latest frame in
-/// an ARGB scratch `Canvas`, and composites it into a target. Оба режима показывают кадр
-/// **1:1, без растяжения** (аудит 2026-09-28 §A10): полноэкранные фильмы
-/// ([`VideoWidget::new_letterboxed`]) — по центру холста с чёрными полями; декорации меню
-/// ([`VideoWidget::new`]) — нативным размером по центру региона, не растягиваясь в него.
+/// A looping/one-shot video bound to a region: holds a `FrameSource`, keeps the latest frame in an
+/// ARGB scratch `Canvas`, composites it into a target. Both modes show the frame 1:1 without
+/// stretching: films ([`VideoWidget::new_letterboxed`]) centred on the canvas with black margins,
+/// menu decorations ([`VideoWidget::new`]) at native size centred in the region.
 pub struct VideoWidget {
     source: Box<dyn FrameSource>,
     region: (i32, i32, i32, i32), // x0,y0,x1,y1
@@ -316,16 +294,14 @@ enum VideoLayout {
     Decoration,
 }
 impl VideoWidget {
-    /// Декоративный клип меню: кадр **нативного размера** (как его отдаёт источник — у
-    /// перекодированных клипов это размеры из заголовка потока) **по центру региона**, без
-    /// растяжения в прямоугольник таблицы.
+    /// Декоративный клип меню: кадр **нативного размера** (как его отдаёт источник) **по центру
+    /// региона**, без растяжения в прямоугольник таблицы.
     ///
-    /// [ДИЗ `sub_4F1D00`]: оригинал заводит поверхность ровно нативного размера клипа и
-    /// копирует её в `(0,0)` — размер прямоугольника из таблицы интерфейса он НЕ использует.
-    /// Регион остаётся базовой точкой (таблицы дают регионам нативные размеры: `bink1..3`
-    /// 95×52 = регион 95×52 [ДАН]); расхождение с кадром на пиксель гасится центрированием.
-    /// Прежнее растяжение в регион плющило клипы: перекодированные исходники несут паддинг до
-    /// чётного (`tools/transcode_videos.sh`, 95→96), и растяжение разносило его на весь регион.
+    /// [ДИЗ `sub_4F1D00`]: оригинал заводит поверхность ровно нативного размера клипа и копирует её
+    /// в `(0,0)`, размер прямоугольника из таблицы НЕ использует. Таблицы дают регионам нативные
+    /// размеры (`bink1..3` 95×52 = регион 95×52 [ДАН]); расхождение на пиксель гасится
+    /// центрированием. Перекодированные клипы несут паддинг до чётного (95→96), и растяжение
+    /// разносило бы его на весь регион.
     pub fn new(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32)) -> Self {
         Self::build(source, region, VideoLayout::Decoration)
     }
@@ -333,18 +309,11 @@ impl VideoWidget {
     /// Полноэкранный ролик: кадр **1:1 по центру холста, БЕЗ масштабирования**.
     ///
     /// [ДИЗ `sub_4BD1C0`]: оригинал зовёт `BinkCopyToBuffer` с `destx = (surfW − frameW) >> 1`,
-    /// `desty = (surfH − frameH) >> 1` — чистое центрирование, ширина/высота кадра не
-    /// пересчитываются вовсе. Клип `640×320` (сюжетные `episode1..4`, `add_final`) на экране
-    /// `800×600` идёт пиксель-в-пиксель с полями `80/140`; бут-кадры `800×600` закрывают холст
-    /// целиком. Остаток холста заливается непрозрачным чёрным.
-    ///
-    /// Масштабируется только окно/канвас ЦЕЛИКОВО (вписывающий показ `800×600`-холста в окно —
-    /// забота хоста, [`crate::window::letterbox`] и `VideoWidget::fit`); внутри канваса кадр
-    /// не растягивается никогда. Если кадр всё же больше канваса — центральная обрезка, как у
-    /// DDraw-поверхности, в которую Bink копирует кадр ([`VideoWidget::centered`]).
-    ///
-    /// Прежний UNRESOLVED («масштабировал ли оригинал до ширины экрана») снят этим
-    /// доказательством (аудит 2026-09-28 §A10).
+    /// `desty = (surfH − frameH) >> 1` — чистое центрирование. Клип `640×320` (`episode1..4`,
+    /// `add_final`) на экране `800×600` идёт пиксель-в-пиксель с полями `80/140`; остаток холста —
+    /// непрозрачный чёрный. Окно вписывает хост ([`crate::window::letterbox`], `VideoWidget::fit`),
+    /// внутри канваса кадр не растягивается; кадр больше канваса обрезается по центру, как у
+    /// DDraw-поверхности ([`VideoWidget::centered`]).
     pub fn new_letterboxed(source: Box<dyn FrameSource>, region: (i32, i32, i32, i32)) -> Self {
         Self::build(source, region, VideoLayout::Film)
     }
@@ -371,11 +340,8 @@ impl VideoWidget {
     /// Куда лёг бы кадр `fw × fh` внутри прямоугольника `rw × rh` при ВПИСЫВАНИИ с сохранением
     /// пропорций: `(x, y, w, h)`.
     ///
-    /// ⚠️ Это НЕ раскладка ни роликов (1:1 по центру — [`VideoWidget::centered`],
-    /// [ДИЗ `sub_4BD1C0`]), ни декораций (нативный размер — [ДИЗ `sub_4F1D00`]). Единственный
-    /// потребитель — хост, вписывающий ЦЕЛЫЙ `800×600`-канвас в окно произвольного размера
-    /// (`kdgame::movie_frame_ui`): окно масштабируется целиком, а что внутри канваса — уже не
-    /// его дело. Сигнатура и числа прежние — сторожатся тестом.
+    /// ⚠️ Это НЕ раскладка ни роликов (1:1 по центру — [`VideoWidget::centered`], [ДИЗ
+    /// `sub_4BD1C0`]), ни декораций (нативный размер — [ДИЗ `sub_4F1D00`]).
     #[must_use]
     pub fn fit(letterbox: bool, rw: u32, rh: u32, fw: u32, fh: u32) -> (u32, u32, u32, u32) {
         if !letterbox || fw == 0 || fh == 0 {
@@ -392,11 +358,8 @@ impl VideoWidget {
     /// `rw × rh`: `(ox, oy, fw, fh)` — смещение левого верхнего угла кадра и его СОБСТВЕННЫЕ
     /// размеры, неизменённые.
     ///
-    /// Формула — оригинал [ДИЗ `sub_4BD1C0`]: `destx = (surfW − frameW) >> 1`,
-    /// `desty = (surfH − frameH) >> 1` (арифметический сдвиг, у отрицательных — вниз).
-    /// Смещение может быть ОТРИЦАТЕЛЬНЫМ: кадр больше прямоугольника центрально обрезается —
-    /// в точности то, что увидел бы владелец DDraw-поверхности `800×600`, в которую Bink
-    /// копирует кадр. Вырожденный кадр (`0 × 0`) не рисуется вовсе.
+    /// Формула — оригинал [ДИЗ `sub_4BD1C0`]: `destx = (surfW − frameW) >> 1`, `desty = (surfH −
+    /// frameH) >> 1` (арифметический сдвиг, у отрицательных — вниз).
     #[must_use]
     pub fn centered(rw: u32, rh: u32, fw: u32, fh: u32) -> (i32, i32, u32, u32) {
         if fw == 0 || fh == 0 {
@@ -413,10 +376,6 @@ impl VideoWidget {
     /// Фильм идёт по центру холста с чёрными полями ([`VideoWidget::centered`],
     /// [ДИЗ `sub_4BD1C0`]); декорация — нативным размером в скретч кадрового размера
     /// ([ДИЗ `sub_4F1D00`]).
-    ///
-    /// Отвечает, лёг ли СЕГОНДНЯ новый кадр — диагностический шов «фильм показан,
-    /// кадры пошли», на который опирается [`super`]-потребитель `FilmScene::frames_shown`.
-    /// Прежние вызовы-выражения от возвращаемого `bool` не меняются.
     pub fn tick(&mut self, dt: Duration) -> bool {
         let Some((buf, fw, fh)) = self.source.next_rgba(dt) else {
             return false;
@@ -662,8 +621,7 @@ mod widget_tests {
     }
 
     /// R8, настоящие числа шипнутых данных: `bink1..3` нативно `95×52` [ДАН, заголовок
-    /// `binks-kdr/bink1.bik`], и ТАКОЙ ЖЕ регион даёт таблица интерфейса (`38,250,133,302`)
-    /// [ДАН]. Нативный кадр обязан заполнить регион точно, не растянувшись в него.
+    /// `binks-kdr/bink1.bik`], и ТАКОЙ ЖЕ регион даёт таблица интерфейса (`38,250,133,302`) [ДАН].
     #[test]
     fn a_native_decoration_fills_its_table_region_exactly() {
         struct Bink1 {

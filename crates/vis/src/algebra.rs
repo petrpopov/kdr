@@ -80,20 +80,15 @@ impl Vector3 {
 
 /// `base_quaternion<float>` (rotation) — 16 bytes.
 ///
-/// The in-memory component order is `[x, y, z, w]` (what `quat_to_matrix` and the animation
-/// interpolation expect), but the STREAM stores `(w, x, y, z)` — the scalar comes first. The two
-/// conversions below are the only place that difference exists; everything else sees `[x,y,z,w]`.
+/// In memory `[x, y, z, w]` (what `quat_to_matrix` and the animation interpolation expect), but the
+/// STREAM stores `(w, x, y, z)`; the two conversions below are the only place that difference
+/// exists.
 ///
-/// Evidence for the stream order, from the shipped corpus:
-/// * All 3162 `[Vis.Node]` rest rotations across all 32 maps are the identical byte pattern
-///   `1.0, 0.0, 0.0, 0.0`. Read as `(x,y,z,w)` that is a 180 degree rotation about X on **every**
-///   mesh in the game; read as `(w,x,y,z)` it is the identity, which is what static level props
-///   with no bone animation are expected to carry.
-/// * Decisive cross-check: a level's `transient/floors/*/basis/mesh` repositories hold the same
-///   geometry as its `general/basis` stream, and their raw vertices match it EXACTLY (`h_house`:
-///   both span `[0.1195, 0.107, -1.2] .. [50.074, 60.192, 16.0]`). Those vertices are therefore
-///   already posed, so the rest rotation must be the identity. Reading `(x,y,z,w)` instead yielded
-///   `diag(1,-1,-1)` and mirrored the whole world on Y and Z.
+/// Evidence: all 3162 `[Vis.Node]` rest rotations in the 32 maps are `1.0, 0.0, 0.0, 0.0` —
+/// identity as `(w,x,y,z)`, but a 180° turn about X on every mesh as `(x,y,z,w)`. Cross-check:
+/// `transient/floors/*/basis/mesh` vertices equal `general/basis` EXACTLY (`h_house`), i.e. are
+/// already posed, so the rest rotation is identity; the wrong order mirrored the whole world on Y
+/// and Z.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Quaternion(pub [f32; 4]);

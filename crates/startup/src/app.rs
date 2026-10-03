@@ -138,10 +138,9 @@ pub fn build(
         let raw = std::fs::read(base.join(&t.source)).ok()?;
         let text = TextRenderer::from_bytes(skin_ui::text::BUNDLED_FONT);
         let lines_raw = tips::parse(&decode_cp1251(&raw));
-        // The original shows a RANDOM "tip of the day" each launch (not always the first).
-        // Font size: the profile's `font.size` (e.g. 90) is TENTHS OF A POINT (recon: the launcher
-        // does `lfHeight = -round(size * 0.1 * LOGPIXELSY/72)`), so 90 → 9pt → ~12px at 96 DPI.
-        // Our hardcoded 16px was too big (clipped the tip); derive it faithfully instead.
+        // The original shows a RANDOM "tip of the day" each launch (not always the first). Font
+        // size: the profile's `font.size` (e.g. 90) is TENTHS OF A POINT (recon: the launcher does
+        // `lfHeight = -round(size * 0.1 * LOGPIXELSY/72)`), so 90 → 9pt → ~12px at 96 DPI.
         let px = ((t.font.size as f32) * 0.1 * (96.0 / 72.0)).max(8.0);
         let wrapped = if lines_raw.is_empty() {
             Vec::new()

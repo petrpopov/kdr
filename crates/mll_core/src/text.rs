@@ -2,15 +2,11 @@
 //! plus the CP1251 decoding every shipped text file needs.
 //! Escapes match the original table exactly: `"`,`\`,LF,CR,TAB.
 //!
-//! Robustness note: the original operates on raw bytes (STL `std::string` / istream), and so
-//! do we. `escape`/`unescape` build their output byte-by-byte in a `Vec<u8>` rather than
-//! casting individual bytes to `char` — a naive `byte as char` cast would silently mangle
-//! multi-byte UTF-8 sequences (e.g. Cyrillic) by reinterpreting each UTF-8 continuation byte
-//! as its own Latin-1 codepoint. Since none of the 5 escape targets (`"`, `\`, LF, CR, TAB) can
-//! ever appear as a byte within a multi-byte UTF-8 sequence (those bytes are always >= 0x80),
-//! non-ASCII bytes always take the pass-through path, so the resulting byte buffer is always
-//! valid UTF-8 and `String::from_utf8` cannot fail in practice; `unwrap_or_default()` is kept
-//! as a defensive, panic-free fallback anyway.
+//! Robustness note: the original operates on raw bytes (STL `std::string` / istream), and so do we.
+//! `escape`/`unescape` build their output byte-by-byte in a `Vec<u8>` rather than casting
+//! individual bytes to `char` — a naive `byte as char` cast would silently mangle multi-byte UTF-8
+//! sequences (e.g. Cyrillic) by reinterpreting each UTF-8 continuation byte as its own Latin-1
+//! codepoint.
 
 /// Apply the original's escape table to a raw string.
 pub fn escape(s: &str) -> String {
@@ -62,10 +58,9 @@ pub fn write_quoted(out: &mut String, s: &str) {
 
 /// Decode CP1251 bytes to a `String` (Windows-1251 → Unicode).
 ///
-/// The original never converts anything: it runs on a Russian-locale Windows where CP1251 *is*
-/// the byte encoding of `char`. Every shipped script, table and locale file is therefore CP1251,
-/// and a port that wants `str` has to decode explicitly. The mapping is total — all 256 byte
-/// values have a codepoint — so this cannot fail.
+/// The original never converts anything: it runs on a Russian-locale Windows where CP1251 *is* the
+/// byte encoding of `char`. The mapping is total — all 256 byte values have a codepoint — so this
+/// cannot fail.
 #[must_use]
 pub fn decode_cp1251(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| CP1251[b as usize]).collect()
@@ -74,13 +69,8 @@ pub fn decode_cp1251(bytes: &[u8]) -> String {
 /// The inverse of [`decode_cp1251`], one character at a time: the CP1251 byte that would decode
 /// to `c`, or `None` for a codepoint the encoding cannot represent.
 ///
-/// Needed because the engine's own indices are BYTES, not codepoints — a bitmap font's glyph
-/// table has exactly 256 entries and is addressed by the CP1251 byte
-/// (`crate::…`/`kdgame::model::font`). Decoding to `String` and never being able to get back is
-/// what would force a caller to keep raw bytes around instead.
-///
-/// Linear over 256 entries: the table has no useful ordering above `0x7F`, and every call site so
-/// far walks a handful of characters per frame at most.
+/// Decoding to `String` and never being able to get back is what would force a caller to keep raw
+/// bytes around instead.
 #[must_use]
 pub fn encode_cp1251(c: char) -> Option<u8> {
     if (c as u32) < 0x80 {

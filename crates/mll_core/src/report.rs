@@ -1,9 +1,7 @@
 // crates/mll_core/src/report.rs
-//! `mll::debug::reporter` / `crash_info` — idiomatic crash-report service.
-//!
-//! Not byte-faithful: reproduces the *behavior* — named sections, appended
-//! reports, a caption/message, and an on-panic dump. NOT the original `report.html` layout or the
-//! Windows `SetUnhandledExceptionFilter`/`__debugbreak` mechanism.
+//! `mll::debug::reporter` / `crash_info` — idiomatic crash-report service. Not byte-faithful: named
+//! sections, appended reports, a caption/message and an on-panic dump; NOT the original
+//! `report.html` layout or the Windows `SetUnhandledExceptionFilter`/`__debugbreak` mechanism.
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 

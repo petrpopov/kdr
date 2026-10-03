@@ -22,14 +22,11 @@ impl InstallProbe for AssumeInstalled {
 
 /// Cross-platform single-instance guard via an exclusive lock file. Held for process lifetime.
 ///
-/// The lock file lives in the system TEMP dir, never in the game's `Launcher/` folder: the
-/// original holds a kernel mutex (`CreateMutexA("CheckRecurrentStart…")`, `sub_41DA60`) and
-/// leaves NO artifact anywhere, while a file left behind in the game dir reads as launcher
-/// garbage [audit С-9]. The file itself is NOT the guard — the advisory `flock` on it is —
-/// so it is deliberately not unlinked on exit: unlinking would open a race where a second
-/// launcher locks the dead inode while a third locks a fresh file, and a crashed process's
-/// stale file blocks nothing (flock dies with the fd). The name is per-user so two users
-/// sharing `/tmp` on Linux cannot deadlock on each other's permissions.
+/// Файл лежит во временном каталоге, а не в `Launcher/`: оригинал держит мьютекс ядра
+/// (`CreateMutexA("CheckRecurrentStart…")`, `sub_41DA60`) и нигде не оставляет файлов. Охраняет не
+/// файл, а `flock` на нём, поэтому файл при выходе намеренно не удаляется (иначе второй и третий
+/// запуск могли бы залочить разные inode). Имя зависит от пользователя, чтобы два пользователя в
+/// `/tmp` не мешали друг другу правами.
 pub struct SingleInstance {
     _lock: std::fs::File,
 }

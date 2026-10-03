@@ -5,10 +5,9 @@ use crate::registry::Registry;
 use crate::version::Version;
 use mll_core::io::{IbinStream, ObinStream};
 
-/// The repository format version we write. Task 1 (recon/FORMAT.md) established that real Storage
-/// repos in `.mllev` carry `{major:0, minor:2}` (the `{1,0}` seen at the file start is the OUTER
-/// document version written by kdgame, not Storage). The value comes from a single global constant
-/// in the DLL, so it is the same for every repository.
+/// Версия формата репозитория, которую пишем: у настоящих `.mllev` она `{major:0, minor:2}`
+/// (`{1,0}` в начале файла — внешняя версия документа от kdgame, не Storage). Одна глобальная
+/// константа в DLL.
 pub const REPO_VERSION: Version = Version { major: 0, minor: 2 };
 
 /// The engine's typed object database (`Storage::Repository`). Objects are kept grouped by class
@@ -64,8 +63,7 @@ impl Repository {
 
         // Type table = the distinct classes present, in CLASS-ORDINAL order (ascending ClassId).
         // The engine writes it from an RB-set of class_info sorted by registration ordinal; real
-        // `.mllev` maps confirm a fixed (non-first-appearance) order — see recon/FORMAT.md. Our
-        // `ClassId` IS the registration ordinal, so sorting by it reproduces that order.
+        // `.mllev` maps confirm a fixed (non-first-appearance) order — see recon/FORMAT.md.
         let mut order: Vec<ClassId> = Vec::new();
         for o in &self.objects {
             if !order.contains(&o.class()) {
@@ -247,12 +245,9 @@ mod tests {
         assert_eq!(w.as_bytes(), exp.as_bytes());
     }
 
-    /// Regression test: the type table is written in CLASS-ORDINAL order (ascending `ClassId`),
-    /// not first-appearance order, and `class_index` in the RLE table is the class's POSITION in
-    /// that ordinal-sorted table. Sequence is class 5, then class 2, then class 5 again — first
-    /// appearance would give table `[5, 2]`, but the ordinal-sorted table is `[2, 5]` (class 2 at
-    /// position 0, class 5 at position 1). If `store` used first-appearance order instead of
-    /// ClassId order, this test would fail.
+    /// Regression test: the type table is written in CLASS-ORDINAL order (ascending `ClassId`), not
+    /// first-appearance order, and `class_index` in the RLE table is the class's POSITION in that
+    /// ordinal-sorted table.
     #[test]
     fn store_rle_uses_type_table_position_not_raw_class_id() {
         let mut repo = Repository::new("seq");
