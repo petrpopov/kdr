@@ -223,10 +223,9 @@ fn locked_objects_name_a_key_item_that_some_item_set_hands_out() {
     assert_eq!(locked, 46);
     unobtainable.sort();
     unobtainable.dedup();
-    // One shipped lock is unopenable by key: `science`'s gate wants `sc_vorota_key`, which no item
-    // set contains and no act `give`s.
-    // Назван по имени, чтобы регрессия чтения, теряющая ключи, давала более длинный список, а не
-    // правдоподобный молчаливый.
+    // Один шипнутый замок не открыть ключом: ворота `science` просят `sc_vorota_key`, которого нет
+    // ни в одном наборе и ни один акт не `give`-ит. Назван по имени: регресс чтения, теряющий
+    // ключи, дал бы более длинный список, а не правдоподобный молчаливый.
     assert_eq!(unobtainable, ["science: usekey(sc_vorota_key)"]);
 }
 
@@ -386,13 +385,10 @@ fn every_weapon_has_ammunition_of_its_caliber() {
     );
 }
 
-/// On the shipped corpus: the `usewisdom = 150` rule at the tail of both `ReadVars` twins
-/// (`0x42BDC7`..`0x42BDD0`) is what makes a key-locked object key-locked.
-///
-/// Without it every one of these would carry threshold `0`, and `sub_566F50`'s wisdom arm — which
-/// runs even when the key is MISSING — would open all of them for anybody.
-/// Закреплено разделение, которое авторы карт действительно задали: часть замков открывается
-/// навыком (`50`..`100`), остальные — только ключом.
+/// На шипнутом корпусе: правило `usewisdom = 150` в хвосте обоих `ReadVars`
+/// (`0x42BDC7`..`0x42BDD0`) делает замок ключевым. Без него у каждого порог `0`, и ветка мудрости
+/// `sub_566F50` (работает даже при ОТСУТСТВУЮЩЕМ ключе) открывала бы всё любому. Закреплено
+/// разделение авторов карт: часть замков — навыком (`50`..`100`), остальные — только ключом.
 #[test]
 fn a_shipped_lock_is_either_pickable_at_an_authored_skill_or_key_only() {
     use kdgame::logic::objects::{LevelObject, LevelObjects, KEY_ONLY_WISDOM};

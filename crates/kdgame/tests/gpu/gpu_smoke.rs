@@ -120,12 +120,10 @@ fn prepared_packets_interleave_vertices_group_materials_and_pass_file_v_through(
 
 #[test]
 fn legacy_single_stage_path_threads_material_state_clamp_into_the_prepared_stage() {
-    // Review finding: `prepare_draw` (the legacy single-stage/folded path every skybox face and
-    // every other single-stage material goes through) used to hard-code `clamp: false` on its one
-    // `PreparedStage` regardless of what `MaterialState` said -- because `MaterialState` had no
-    // `clamp` field to say anything with.
-    // Проводка проверяется целиком в обе стороны, чтобы регрессия и на стороне `false`, и на
-    // стороне `true` ловилась.
+    // `prepare_draw` (старый путь одной стадии/свёрнутый: все грани скайбокса и прочие
+    // одностадийные материалы) жёстко ставил `clamp: false` в `PreparedStage` независимо от
+    // `MaterialState`, у которого поля `clamp` не было. Проводка проверяется в обе стороны —
+    // регресс ловится и на `false`, и на `true`.
     let texture = DecodedTexture::checkerboard();
     let piece = |name: &str| RenderPiece {
         name: name.into(),
@@ -892,19 +890,14 @@ fn four_corner_texture_keeps_file_v_orientation_through_the_gpu_pipeline() {
         material_name: Some("four-corner".into()),
         world: identity(),
     };
-    // An 8x8 texture of four SOLID 4x4 quadrants, not a 2x2 four-texel one: mipmapping turned on
-    // real trilinear (bilinear + mip) filtering, so a UV sampled right at the boundary between two
-    // single differently-colored texels (the old 2x2 fixture) is no longer a plateau of exact color
-    // -- linear filtering blends it with its neighbor everywhere except an infinitesimal point,
-    // which rasterization will not hit exactly.
-    // Образец 8x8 из четырёх СПЛОШНЫХ квадрантов 4x4, а не 2x2: при трилинейной фильтрации UV на
-    // границе двух текселей уже не плато цвета, а UV 0.25/0.75 попадают в СЕРЕДИНУ блока, и
-    // фильтрация даёт точный цвет.
+    // Текстура 8x8 из четырёх СПЛОШНЫХ квадрантов 4x4, не 2x2: с мипмаппингом включилась
+    // трилинейная фильтрация — UV на границе двух текселей уже не плато цвета (смешивается с
+    // соседом везде, кроме бесконечно малой точки), а UV 0.25/0.75 попадают в СЕРЕДИНУ блока и дают
+    // точный цвет.
     let texture = solid_quadrant_texture();
-    // `nomipmap` : this test is about UV/V orientation through the pipeline, not
-    // mip filtering, so it opts the fixture texture out of the mip chain entirely -- belt and
-    // braces alongside the larger solid-block texture above, since this test's fixed camera
-    // distance/quad size was never chosen to pin down a specific mip level.
+    // `nomipmap`: тест про ориентацию UV/V через конвейер, не про мип-фильтрацию — фикстура
+    // выведена из мип-цепочки целиком (страховка к большой текстуре выше: фиксированные камера и
+    // квад не рассчитаны на конкретный мип-уровень).
     let state = MaterialState {
         no_mipmap: true,
         ..opaque_state()
@@ -1013,16 +1006,13 @@ fn single_quad_piece(texture_key: &'static str) -> RenderPiece {
     }
 }
 
-/// A gradient of the requested size, for exercising the generated mip chain through the actual GPU
-/// upload (not just the pure-Rust unit tests in `level::mipmap`).
-///
-/// Both sizes the caller uses matter. **16x8** is the ordinary power-of-two case: the original's
-/// generator halves by rounding up, which for a power of two is the same as wgpu's `base >> level`,
-/// so the whole chain (8x4 and 4x2 -- it stops once the shorter side reaches 2, since the original
-/// never creates a level with a side of 1: `sub_4BF530` @ `0x4BF530`) really is uploaded, level by
-/// level, through `queue.write_texture`. **5x3** is non-power-of-two, where the two
-/// halving rules disagree from the first level on, so `mip_upload_levels` stops the chain and
-/// uploads the base alone -- also a path that must not produce a wgpu validation error.
+/// Градиент заданного размера — проверка мип-цепочки через реальную загрузку в GPU (не только
+/// чистые тесты `level::mipmap`). **16x8** — обычная степень двойки: генератор оригинала делит с
+/// округлением вверх (для степени двойки это `base >> level` wgpu), вся цепочка (8x4 и 4x2; стоп,
+/// когда короткая сторона достигает 2 — оригинал не создаёт уровень со стороной 1: `sub_4BF530` @
+/// `0x4BF530`) идёт через `queue.write_texture`. **5x3** — не степень двойки: правила деления
+/// расходятся с первого уровня, поэтому `mip_upload_levels` останавливает цепочку и грузит одну
+/// базу — тоже путь без ошибки валидации wgpu.
 fn gradient_texture(width: usize, height: usize) -> DecodedTexture {
     let mut rgba = vec![0u8; width * height * 4];
     for y in 0..height {
@@ -1148,11 +1138,10 @@ fn a_shipped_mip_chain_is_preferred_over_a_generated_one_and_uploads_without_val
 
 #[test]
 fn a_shipped_mip_chain_deeper_than_the_texture_supports_is_truncated_not_panicked_on() {
-    // Review finding: a malformed/hostile shipped DDS `dwMipMapCount` can request more mip levels
-    // than a texture's own dimensions support (`dds.rs` clamps the declared count to `[1, 32]`, not
-    // to what the dimensions actually need) -- e.g. a 512x512 DXT1 declaring `dwMipMapCount = 15`,
-    // whose valid chain is only 10 levels (levels 11-15 all decode as 1x1, so the
-    // truncated-block-data check never fires on the ~40 trailing bytes such a file needs).
+    // Битый/враждебный шипнутый DDS: `dwMipMapCount` может запросить больше мип-уровней, чем держат
+    // размеры (`dds.rs` ограничивает заявленное `[1, 32]`, не нужным числом): 512x512 DXT1 с
+    // `dwMipMapCount = 15` при валидной цепочке в 10 уровней (уровни 11-15 — 1x1, проверка
+    // усечённых блоков на ~40 хвостовых байтах не срабатывает).
     let (device, queue) = test_device();
     let texture = DecodedTexture::new(4, 4, vec![200u8; 4 * 4 * 4])
         .unwrap()
@@ -1288,10 +1277,9 @@ fn pure_gpu_limit_validation_rejects_before_allocation_or_upload() {
     ));
     assert!(kdgame::level::gpu::rgba8_bytes_per_row(u32::MAX).is_err());
     limits = wgpu::Limits::downlevel_defaults();
-    // Room for the fixed-size `CameraUniform` (32 * 4 = 128 bytes: its own
-    // view matrix alongside view-projection), `DrawUniform` (40 * 4 = 160 bytes: includes
-    // `tex_transform`/`color_multiplier`), and the 3-vertex fixture's vertex buffer
-    // (3 * size_of::<GpuVertex>() = 120 bytes), but not for the oversized cases below.
+    // Место под `CameraUniform` (32 * 4 = 128 байт: своя view-матрица рядом с view-projection),
+    // `DrawUniform` (40 * 4 = 160: с `tex_transform`/`color_multiplier`) и вершинный буфер фикстуры
+    // из 3 вершин (3 * size_of::<GpuVertex>() = 120), но не под негабаритные случаи ниже.
     limits.max_buffer_size = 176;
     let mut oversized_vertex = prepared.clone();
     Arc::make_mut(&mut oversized_vertex.draws)[0]
@@ -1634,10 +1622,9 @@ fn offscreen_multiply_is_base_times_light_times_two() {
         "the lightmaps-off path must stay byte-identical to M2"
     );
 
-    // base * light * 2 in GAMMA space. The original is a fixed-function 8-bit DirectDraw blend, so
-    // the arithmetic runs directly on the encoded values -- which is what makes a lightmap texel of
-    // 0.5 neutral under the 2x overbright. Multiplying the linearized samples instead would crush
-    // mid-grey to roughly a third of its value.
+    // base * light * 2 в ГАММА-пространстве: оригинал — фиксированный 8-битный DirectDraw-бленд,
+    // арифметика над закодированными значениями, поэтому тексель лайтмапа `0.5` нейтрален под 2x
+    // overbright; умножение линеаризованных сэмплов раздавило бы середину серого примерно до трети.
     for channel in 0..3 {
         let gamma = |value: u8| f64::from(value) / 255.0;
         let expected = ((gamma(base[channel]) * gamma(light[channel]) * 2.0).clamp(0.0, 1.0)
@@ -1675,10 +1662,9 @@ fn offscreen_multiply_is_base_times_light_times_two() {
     );
 }
 
-// --- `effective_cull`/`effective_front_face` now resolve `cull back`/`cull front` per
-// placed-object ([`Floor::Unassigned`]) draw, using that draw's own majority-vote
-// `FrontFacePolarity` (`level/winding.rs`, `SHADER-RENDER-STATE.md`'s "Object-mesh winding — second
-// measurement round"), instead of the blanket `CullMode::None`.
+// `effective_cull`/`effective_front_face` теперь разрешают `cull back`/`cull front` на draw
+// размещённого объекта ([`Floor::Unassigned`]) по его мажоритарной `FrontFacePolarity`
+// (`level/winding.rs`), а не общим `CullMode::None`.
 
 #[test]
 fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambiguous_geometry_two_sided(
@@ -1704,10 +1690,10 @@ fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambig
             pitch_radians: 0.0,
         },
     );
-    // A real, camera-facing stored normal -- unlike `prepare_geometry`'s `[0, 0, 1]` fallback,
-    // which is orthogonal to every triangle this test builds (all flat in the XZ plane) and would
-    // make `vote_front_face_polarity`'s dot exactly zero for every winding, a coincidence of the
-    // fallback rather than a meaningful vote.
+    // Настоящая камеро-обращённая сохранённая нормаль — запасная `[0, 0, 1]` у `prepare_geometry`
+    // ортогональна каждому треугольнику теста (все плоские в XZ) и обнуляла бы скалярное
+    // произведение `vote_front_face_polarity` при любой намотке: совпадение запаса, не осмысленный
+    // голос.
     let outward_normal = Vector3([0.0, -1.0, 0.0]);
 
     let render_piece = |piece: RenderPiece, floor: Floor, camera: &Camera| -> Vec<[u8; 4]> {
@@ -1776,17 +1762,12 @@ fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambig
         world: identity(),
     };
 
-    // --- Half 1: a majority-polarity asset (one triangle -- its vote is trivially 100% one
-    // polarity, never ambiguous) now honors `cull back` under `Floor::Unassigned` too, instead of
-    // the old blanket `CullMode::None`. Note this is NOT tested by flipping the SAME triangle's
-    // winding and comparing the two independently: `effective_front_face` deliberately picks
-    // `Cw`/`Ccw` PER ASSET so that piece's own (self-consistent) winding renders correctly --
-    // flipping one lone triangle's winding produces a SECOND, independently-consistent asset
-    // whose vote and paired front face are just as internally self-consistent as the first, so
-    // both would (correctly) still render. The actual `cull back` effect is a SINGLE fixed
-    // asset viewed from two different camera angles: its own front (outward-normal) side must
-    // render, and its back must not -- exactly the gap this closes, since the old
-    // code rendered both.
+    // Половина 1: ассет мажоритарной полярности (один треугольник — голос тривиально 100%) теперь
+    // соблюдает `cull back` и под `Floor::Unassigned` (раньше общий `CullMode::None`). Проверка НЕ
+    // переворотом намотки того же треугольника: `effective_front_face` выбирает `Cw`/`Ccw` ПО
+    // АССЕТУ, и перевёрнутый одинокий треугольник — второй, столь же согласованный ассет, оба верно
+    // рисуются. Настоящий эффект `cull back` — ОДИН фиксированный ассет с двух ракурсов: лицевая
+    // (по нормали) сторона рисуется, обратная нет.
     let object_piece = single_triangle([0, 2, 1]);
     assert!(
         visible(object_piece.clone(), Floor::Unassigned, &front_camera),
@@ -1798,10 +1779,10 @@ fn per_asset_front_face_culls_majority_polarity_object_geometry_and_leaves_ambig
         "a majority-polarity Floor::Unassigned draw must now cull its back side under \
          `cull back`, instead of the pre-M2.7 blanket CullMode::None (which rendered both sides)"
     );
-    // Regression: `general/basis` (`Floor::Numbered`) keeps culling exactly as before --
-    // `effective_cull`/`effective_front_face` never consult a draw's polarity for it, so
-    // (unlike the object case above) flipping a lone triangle's raw winding under the SAME fixed
-    // camera and the SAME fixed `Cw` convention must still flip which one renders.
+    // Регресс: `general/basis` (`Floor::Numbered`) режется как раньше —
+    // `effective_cull`/`effective_front_face` полярность для него не спрашивают, поэтому (в отличие
+    // от объектов) переворот намотки одинокого треугольника при ТОЙ ЖЕ камере и ТОЙ ЖЕ конвенции
+    // `Cw` по-прежнему меняет, какой рисуется.
     let basis_forward = visible(
         single_triangle([0, 1, 2]),
         Floor::Numbered(1),
@@ -1967,10 +1948,9 @@ fn fire_particles_add_light_to_the_frame_and_never_subtract_it() {
         "fire changed only {brighter} pixels of 4096 -- the pass is not reaching the framebuffer"
     );
 
-    // One more frame, at ten seconds -- several times `small_flame`'s 1.8s `LifeTime`. The
-    // simulation is advanced by the pass itself, so a pass that asked for `sprites(now)` without
-    // calling `update(now)` first would find every particle long past the end of its life and
-    // faded to nothing, and this frame would come out identical to the particle-free one.
+    // Ещё кадр, на десятой секунде — в разы больше `LifeTime` 1.8 с у `small_flame`: симуляцию
+    // двигает сам проход; без `update(now)` перед `sprites(now)` все частицы давно мертвы и
+    // выцвели, и кадр совпал бы с кадром без частиц.
     let late = render_frames(
         &device,
         &queue,
@@ -2009,12 +1989,10 @@ fn brightness_difference(lit: &[[u8; 4]], unlit: &[[u8; 4]]) -> (usize, usize) {
     (brighter, darker)
 }
 
-/// The material's `alphaFunc` threshold reaches the shader.
-///
-/// Same systems, same blend, same texture -- only the alpha test differs. `1.0` keeps nothing (the
-/// test is "keep when `alpha > threshold`" and a particle's alpha never exceeds one), so the frame
-/// must come out byte-identical to the one with no particles at all. If the uniform were ignored,
-/// this frame would be the lit one from the test above.
+/// Порог `alphaFunc` материала доходит до шейдера: те же системы, бленд и текстура, различается
+/// только альфа-тест. `1.0` не оставляет ничего (тест «сохранить при `alpha > threshold`», альфа
+/// частицы единицы не превышает), кадр обязан совпасть побайтно с кадром без частиц; игнорируй
+/// шейдер uniform — вышел бы освещённый кадр теста выше.
 #[test]
 fn a_particle_materials_alpha_test_discards_the_sprites_it_rejects() {
     let (device, queue) = test_device();
@@ -2095,10 +2073,9 @@ fn grid_overlay_pass_updates_and_renders_without_wgpu_validation_errors() {
         "path=2 hexes pushed and no other slot has a material to draw with"
     );
 
-    // A second render call with nothing newly pushed must still succeed (and draw the same
-    // content) -- `GpuLevel::set_grid_overlay`'s own "caller sets, render uploads" contract means
-    // a frame that calls neither `set_grid_overlay` again nor toggles anything keeps drawing
-    // whatever was last pushed, not nothing.
+    // Второй вызов render без новых пушей обязан пройти и нарисовать то же: контракт
+    // `GpuLevel::set_grid_overlay` «вызывающий ставит, render загружает» — кадр без повторного
+    // `set_grid_overlay` рисует последнее положенное, не ничего.
     let _ = render(&device, &queue, &prepared, &camera, target, &mut gpu);
     assert_eq!(gpu.grid_stats(), [2, 0, 0, 0]);
 
@@ -2177,15 +2154,11 @@ fn the_visibility_contour_slot_uploads_and_renders_without_wgpu_validation_error
     );
 }
 
-/// The interface overlay really reaches the framebuffer — pictures AND glyphs.
-///
-/// This is the pass that puts the widget engine on the screen. The assertion is deliberately
-/// end-to-end rather than a unit test of `UiPass`: the whole point of the pass is that it survives
-/// `GpuLevel::render`'s present blit, which CLEARS its attachment — an overlay placed even one
-/// statement earlier would be wiped and every unit test would still pass.
-///
-/// The screen is synthetic, not shipped: this test must run wherever the GPU does, and the corpus
-/// gates for the real tables and fonts are `tests/interface_corpus.rs` and `tests/model_font.rs`.
+/// Оверлей интерфейса доходит до кадра — картинки И глифы. Проход ставит движок виджетов на экран;
+/// проверка сквозная, не юнит `UiPass`: проход должен пережить present-блит `GpuLevel::render`,
+/// который ОЧИЩАЕТ свой аттачмент — оверлей на одну команду раньше был бы стёрт, а все юнит-тесты
+/// прошли бы. Экран синтетический: тест должен идти везде, где есть GPU; корпусные проверки
+/// реальных таблиц и шрифтов — `tests/interface_corpus.rs`, `tests/model_font.rs`.
 #[test]
 fn the_interface_overlay_lands_on_the_frame_after_the_present_blit() {
     use kdgame::level::ui::{UiBuilder, UiResources};

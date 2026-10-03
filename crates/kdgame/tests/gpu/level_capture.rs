@@ -102,12 +102,9 @@ fn render_level(
     )
 }
 
-/// Renders a sequence of frames through ONE [`GpuLevel`] and reads back the last one.
-///
-/// Needed because some state lives across frames rather than being recomputed from scratch each
-/// time: halo sprites fade in over half a second (`recon/HALO-EFFECTS.md`), so a single frame at
-/// any clock value renders them at zero brightness -- the first frame is where they are first
-/// observed, and observation starts the fade at that instant.
+/// Серия кадров через ОДИН [`GpuLevel`] с чтением последнего: часть состояния живёт между кадрами —
+/// halo-спрайты нарастают за полсекунды, один кадр при любых часах даст их нулевой яркости (первый
+/// кадр — первое наблюдение, оно и стартует нарастание).
 fn render_level_frames(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -272,11 +269,11 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     };
 
     let assets = Rc::new(Assets::new(base));
-    // Three contrasting maps. suburbia_night/hall_temp/lift_temp are deliberately excluded: they
-    // ship an absent or stub per-level .shader, so every material falls back to the checkerboard.
-    // Blended draws считаются по всему прогону, чтобы проверка непрозрачности не прошла вхолостую:
-    // без прозрачной отрисовки нечему было бы записать непрозрачный пиксель, и проверка была бы
-    // зелёной на рендерере, снова пробрасывающем альфу.
+    // Три контрастные карты; suburbia_night/hall_temp/lift_temp исключены: у них нет или заглушка
+    // `.shader` уровня, и все материалы падают на шахматку. Blended draws считаются по всему
+    // прогону, чтобы проверка непрозрачности не прошла вхолостую: без прозрачной отрисовки нечему
+    // записать непрозрачный пиксель, и проверка была бы зелёной на рендерере, снова пробрасывающем
+    // альфу.
     let mut blended_draws_seen = 0usize;
     for level in ["h_house", "cityhall", "china_town"] {
         let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
@@ -288,12 +285,11 @@ fn shipped_levels_render_textured_geometry_offscreen() {
             // Рамка по габаритам, названная явно — см. соседние снимки.
             None => Camera::from_bounds(&prepared.bounds),
         };
-        // gamma=1.0: this test measures geometry coverage/pixel stats, not the gamma curve (that
-        // has its own dedicated capture below) -- 1.0 is an exact identity, so `CLEAR`'s
-        // byte-for-byte derivation above is unaffected.
-        // Two frames rather than one: halo sprites are first observed on frame one and fade in
-        // over the next half second (`recon/HALO-EFFECTS.md`), so a single-frame capture would
-        // show a level with every halo at zero brightness -- correct behaviour, misleading PNG.
+        // gamma=1.0: тест меряет покрытие геометрии и статистику пикселей, не кривую гаммы (для неё
+        // отдельный захват ниже); 1.0 — точное тождество, побайтовый вывод `CLEAR` выше не
+        // затрагивается. Два кадра, не один: halo первый раз наблюдаются на первом кадре и
+        // нарастают полсекунды — одиночный кадр показал бы уровень с нулевыми halo (верно, но PNG
+        // вводит в заблуждение).
         let (pixels, stats) =
             render_level_frames(&device, &queue, prepared, &camera, floors, &[0.0, 1.0], 1.0);
         let transparent_draws = prepared
@@ -383,14 +379,12 @@ fn shipped_levels_render_textured_geometry_offscreen() {
     );
 }
 
-/// Determinism gate: the SAME prepared level, rendered twice with only
-/// [`GameScene::set_clock_seconds`] differing, must produce a different image -- proof that
-/// animated materials (`tcMod rotate`/`scroll`, `rgbGen`/`alphaGen wave`) actually change over
-/// time, not just that the plumbing compiles. `china_town` is the level the manual play-test
-/// specifically asked about (the rotating neon sign); its `.shader` also ships several other
-/// `tcMod rotate`+`scroll` combinations and `rgbGen wave` layers
-/// (`crates/kdgame/recon/ANIMATION-AND-COLOR.md`), so a full-frame diff is expected to be
-/// nonzero regardless of exactly which material the default camera pose happens to frame.
+/// Проверка детерминизма: прогон ОДНОГО подготовленного уровня, различающийся только
+/// [`GameScene::set_clock_seconds`], обязан дать разные картинки — доказательство, что
+/// анимированные материалы (`tcMod rotate`/`scroll`, `rgbGen`/`alphaGen wave`) меняются со
+/// временем, а не только собирается проводка. `china_town` — уровень, о котором спрашивал ручной
+/// плейтест (вращающаяся неоновая вывеска); в его `.shader` ещё несколько `tcMod rotate`+`scroll` и
+/// слоёв `rgbGen wave`, поэтому полнокадровая разница ненулевая при любой позе камеры по умолчанию.
 #[test]
 fn animated_materials_actually_change_between_two_pinned_clock_values() {
     let base = game_dir();
@@ -411,10 +405,9 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    // Рамка по габаритам уровня, названная ЯВНО, потому что
-    // камера сцены — игровая: заход на уровень сажает её в позу оригинала
-    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца.
-    // Этому тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
+    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
     // Two explicit, reproducible clock values -- NOT real wall-clock time (that would make this
@@ -478,15 +471,13 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
     );
 }
 
-/// Item 3 (batching/culling) measurement: how long `GpuLevel::render` actually takes on real
-/// hardware, on the heaviest map in the 32-map corpus by draw-call count (`level_corpus.rs`'s
-/// `max_draw_calls_map`, measured separately as `final`, 854 `draw_indexed` calls at its own
-/// default camera).
-/// Жёсткий бюджет не утверждается (время зависит от железа): достаточно, что кадр далеко ниже
-/// любого разумного бюджета, чтобы настоящая регрессия (например, O(n^2) в подаче) упала. Проверка
-/// по времени включается явно: на загруженной или эмулируемой машине она мигала бы; замер и печать
-/// идут всегда. Гамма-тест утверждает лишь НАПРАВЛЕНИЕ эффекта (яркость растёт с гаммой, умолчание
-/// 0.8 темнее 1.0), а не байты оригинала.
+/// Замер (пункт 3: батчинг/отсечение): сколько реально занимает `GpuLevel::render` на самой тяжёлой
+/// карте корпуса по числу draw-вызовов (`max_draw_calls_map` `level_corpus.rs`, `final`: 854
+/// `draw_indexed` на камере по умолчанию). Жёсткий бюджет не утверждается (время зависит от
+/// железа): достаточно, что кадр далеко ниже любого разумного, чтобы настоящий регресс (O(n^2) в
+/// подаче) упал. Проверка по времени включается явно (на загруженной или эмулируемой машине мигала
+/// бы), замер и печать — всегда. Гамма-тест утверждает лишь НАПРАВЛЕНИЕ (яркость растёт с гаммой,
+/// умолчание 0.8 темнее 1.0), не байты оригинала.
 #[test]
 fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
     let base = game_dir();
@@ -507,10 +498,9 @@ fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    // Рамка по габаритам уровня, названная ЯВНО, потому что
-    // камера сцены — игровая: заход на уровень сажает её в позу оригинала
-    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца.
-    // Этому тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
+    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
     let mut mean_luminance_by_gamma = Vec::new();
@@ -579,10 +569,9 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes)
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
-    // Рамка по габаритам уровня, названная ЯВНО, потому что
-    // камера сцены — игровая: заход на уровень сажает её в позу оригинала
-    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца.
-    // Этому тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
+    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
     let color = device.create_texture(&wgpu::TextureDescriptor {
@@ -672,11 +661,9 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
         min.as_secs_f64() * 1000.0,
         max.as_secs_f64() * 1000.0,
     );
-    // A generous sanity bound, not a tuned performance budget (measurement-first, per the plan):
-    // catches a gross regression (e.g. a submission-cost blowup) without asserting a portable
-    // frame-time target on unknown CI hardware.
-    // Проверка по времени включается явно: замер идёт всегда, а жёсткое утверждение по wall-clock
-    // на загруженной или эмулируемой машине мигало бы.
+    // Щедрая проверка здравого смысла, не настроенный бюджет: ловит грубый регресс (взрыв стоимости
+    // подачи), не утверждая переносимое время кадра на неизвестном CI. Включается явно: замер идёт
+    // всегда, жёсткое утверждение по wall-clock на загруженной или эмулируемой машине мигало бы.
     if std::env::var_os("KDR_ASSERT_FRAME_BUDGET").is_some() {
         assert!(
             mean.as_secs_f64() < 0.5,
@@ -722,14 +709,12 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
     without_halos.halos = std::sync::Arc::from(Vec::new());
     without_halos.halo_material = None;
 
-    // Рамка по габаритам уровня, названная ЯВНО, потому что
-    // камера сцены — игровая: заход на уровень сажает её в позу оригинала
-    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца.
-    // Этому тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
+    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // весь уровень в кадре.
     let camera = Camera::from_bounds(&with_halos.bounds);
-    // Two frames, half a second apart: halos are first observed on frame one and reach full
-    // brightness by frame two (`FADE_IN_SECONDS`).
-    // Одного кадра мало: ореолы вышли бы с нулевой яркостью — верное поведение, но бесполезное
+    // Два кадра с интервалом полсекунды: halo первый раз наблюдаются на первом и достигают полной
+    // яркости ко второму (`FADE_IN_SECONDS`); одного мало — нулевая яркость, верное, но бесполезное
     // измерение.
     let clocks = [0.0, 1.0];
     // GroundOnly, not All: with the roof drawn, most of this map's halos sit under it and are
@@ -772,12 +757,9 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
     );
 }
 
-/// The occlusion trace hides some halos and keeps others — it neither extinguishes the level nor
-/// does nothing at all.
-///
-/// The failure this guards against is specific and was the real risk in wiring the trace: halos sit
-/// flush against the lamps they belong to, so a trace that counted those lamps as occluders would
-/// leave every halo permanently dark, and the frame would look exactly like the pre-halo one.
+/// Трасса окклюзии скрывает одни halo и оставляет другие — не гасит уровень и не бездействует.
+/// Реальный риск проводки: halo прижаты к своим фонарям, и трасса, считающая эти фонари заслонкой,
+/// оставила бы все halo тёмными (кадр совпал бы с дохаловым).
 #[test]
 fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     let maps = maps_dir();
@@ -792,10 +774,9 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     let bytes = fs::read(maps.join(format!("{level}.mllev"))).expect("read map");
     let scene = GameScene::load_from_bytes(assets, level, &bytes).expect("load level");
     let prepared = scene.prepared();
-    // Рамка по габаритам уровня, названная ЯВНО, потому что
-    // камера сцены — игровая: заход на уровень сажает её в позу оригинала
-    // (`Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`) и наводит на выделенного бойца.
-    // Этому тесту нужен весь уровень в кадре, а не то, что видит игрок.
+    // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
+    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
     let color = device.create_texture(&wgpu::TextureDescriptor {

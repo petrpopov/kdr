@@ -428,17 +428,13 @@ fn hotline_is_a_control_by_context_matrix() {
     );
 }
 
-/// `Scripts/interface/*.txt`'s `tip` column is a `str_res` key in 46 of its 74 shipped values and
-/// literal Cyrillic in the other 28 (all in `MapEpisode1..4`).
-/// Nothing is unresolved — pinned because the widget engine will have to choose between the two
-/// readings.
-///
-/// The original does not care — `sub_5CC950` finds a column by name and the reader simply indexes
-/// the record, so trailing fields are ignored.
-/// ⚠️ Read through [`split_records`] rather than [`Table`] on purpose: `MapEpisode2.txt` has
-/// records LONGER than its header (14 columns named, up to 27 fields), and [`Table::parse`] rejects
-/// that; the original does not care (it finds a column by name). Nothing reads `MapEpisode2.txt`
-/// today, so the test only records the fact.
+/// Колонка `tip` в `Scripts/interface/*.txt` — ключ `str_res` в 46 из 74 шипнутых значений и
+/// литеральная кириллица в остальных 28 (все в `MapEpisode1..4`); неразрешённых нет — закреплено,
+/// потому что движку виджетов придётся выбирать между чтениями. Оригинал не различает: `sub_5CC950`
+/// находит колонку по имени, читатель индексирует запись, хвостовые поля игнорируются. ⚠️ Чтение —
+/// через [`split_records`], не [`Table`]: записи `MapEpisode2.txt` ДЛИННЕЕ заголовка (14 колонок
+/// названо, до 27 полей), [`Table::parse`] их отвергает; его сегодня никто не читает, тест лишь
+/// фиксирует факт.
 #[test]
 fn the_tip_column_of_the_screen_files_is_either_a_str_res_key_or_literal_text() {
     let Some(assets) = assets() else { return };

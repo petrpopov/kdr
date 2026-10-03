@@ -505,13 +505,10 @@ fn hit_testing_a_shipped_screen_finds_its_widgets() {
     }
 }
 
-/// Звуковые колонки виджетов — корпус-гейт проводки
-/// `button_sound_*`/`static_sound_click` в хотспоты меню.
-///
-/// Все числа — измерения по 43 листам `kdr_scripts/Scripts/interface` (половина `datavz`
-/// звуковых колонок не несёт). Каждое непустое имя обязано быть `effect`-блоком шипнутого
-/// `interface.seng` — так кнопка зовёт звук по имени блока (`sub_48AF60` → `sub_4BD680`),
-/// и опечатка в листе осталась бы навсегда неслышной, если бы этот тест её не ловил.
+/// Звуковые колонки виджетов — корпус-проверка проводки `button_sound_*`/`static_sound_click` в
+/// хотспоты меню. Числа — по 43 листам `kdr_scripts/Scripts/interface` (половина `datavz` звука не
+/// несёт); каждое непустое имя обязано быть `effect`-блоком шипнутого `interface.seng` (кнопка
+/// зовёт звук по имени блока, `sub_48AF60` → `sub_4BD680`), иначе опечатка осталась бы неслышной.
 #[test]
 fn widget_sound_columns_come_out_at_their_shipped_counts() {
     let Some(survey) = survey() else {
@@ -722,12 +719,10 @@ fn the_shipped_hud_becomes_a_clipped_draw_list_at_any_resolution() {
     assert_eq!(frame.counts(), (9, 0), "four more pictures on screen");
 }
 
-/// The four shipped sheets become a LIVING `GameScreen` — `sub_461C70` and every
-/// setter the running game calls on what it built.
-///
-/// This one proves the pictures MOVE: a body with a weapon lights its own buttons, fills its own
-/// numbers and puts an icon in the frame, and with nothing selected the whole panel greys out again
-/// — the two halves of `sub_571D00` and `sub_56BEC0`.
+/// Четыре шипнутых листа становятся ЖИВЫМ `GameScreen` (`sub_461C70` и каждый сеттер, что зовёт
+/// игра). Доказывает, что картинки ДВИЖУТСЯ: тело с оружием зажигает свои кнопки, заполняет числа и
+/// ставит иконку в рамку, без выделения панель снова серая — две половины `sub_571D00` и
+/// `sub_56BEC0`.
 #[test]
 fn the_shipped_hud_shows_a_selected_body_and_greys_out_without_one() {
     use kdgame::level::hud::{Hud, HudHit, HudState, MonitorRow, PortraitState, SelectedBody};

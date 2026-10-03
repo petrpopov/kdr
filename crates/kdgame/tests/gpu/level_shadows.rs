@@ -195,10 +195,9 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
             .expect("a placed body always has a non-empty clip pool"),
     );
 
-    // Independently recompute the expected half-extents: deform the SAME mesh with the SAME clip
-    // at `t=0` directly (CPU only), then project onto the SAME light-basis axes `ShadowPass`
-    // itself uses (`light_basis(LIGHT_DIR)`, both public precisely so a test like this one can
-    // reuse them without duplicating the disassembly-derived basis math).
+    // Независимо пересчитать ожидаемые полуоси: деформировать ТОТ ЖЕ меш ТЕМ ЖЕ клипом на `t=0` на
+    // CPU и спроецировать на ТЕ ЖЕ оси светового базиса, что `ShadowPass` (`light_basis(LIGHT_DIR)`
+    // — публичны ради такого теста, чтобы не дублировать выведенную из дизассемблера математику).
     let pose = clip.sample(0.0);
     let binding = kind.mesh.bind_to(&pose);
     let mut deformed = DeformedMesh::for_mesh(&kind.mesh);
@@ -288,12 +287,11 @@ fn a_real_characters_shadow_extents_match_independently_recomputed_projection() 
         "half_v = {half_v}, expected {expected_half_v}"
     );
 
-    // Pinned regression guard, measured once against the real corpus (not merely self-consistent
-    // with the independent recomputation above, which would not catch a bug shared by both -- e.g.
-    // a wrong `LIGHT_DIR` sign that both this test and `ShadowPass` happened to use).
-    // Допуск мягче, чем у проверки самосогласованности выше: она ловит лишь изменение на порядок
-    // больше шума `f32`. Силуэт зависит от выбранного клипа (`Stay`-ячейка первого тела `h_house`):
-    // другой настоящий клип даёт другой настоящий силуэт, это не баг.
+    // Закреплённый регресс-замер по настоящему корпусу (самосогласованность выше не поймала бы
+    // общую для обоих ошибку — напр. неверный знак `LIGHT_DIR`). Допуск мягче: самосогласованность
+    // ловит лишь изменение на порядок больше шума `f32`; силуэт зависит от выбранного клипа
+    // (`Stay`-ячейка первого тела `h_house`) — другой настоящий клип даст другой силуэт, это не
+    // баг.
     assert!(
         (half_u - 0.5368).abs() < 0.01,
         "half_u drifted from its measured value: {half_u}"
@@ -512,16 +510,12 @@ fn light_basis_axes_are_not_degenerate() {
     assert!(u.dot(v).abs() < 1e-4);
 }
 
-/// **«У бегущих спецназовцев пропадают тени».**
-///
-/// Тень проецируется на землю под телом, и землю надо брать из ЖИВОГО положения тела, а не из
-/// слепка расстановки: `[ДИЗ]` `sub_43F230` каждую пересборку спрашивает высоту у ландшафта под
-/// текущей точкой владельца (`sub_40E580`), никакого слепка у тени нет.
-///
-/// Замер: подвинуть тело ВВЕРХ (как будто оно забежало по ступеням) и потребовать, чтобы плоскость
-/// его тени поднялась ровно на столько же. До правки квад оставался на высоте клетки, где тело
-/// заспавнилось, — при `LIGHT_DIR.z` это уводит тень из-под ног примерно на 1.4 единицы по
-/// горизонтали на каждую единицу подъёма, то есть визуально она исчезает.
+/// **«У бегущих спецназовцев пропадают тени».** Тень проецируется на землю под телом, землю берём
+/// из ЖИВОГО положения: `[ДИЗ]` `sub_43F230` каждую пересборку спрашивает высоту у ландшафта под
+/// текущей точкой владельца (`sub_40E580`), слепка нет. Замер: поднять тело (забежало по ступеням)
+/// — плоскость тени поднимается ровно на столько же. До правки квад оставался на высоте клетки
+/// спавна: при `LIGHT_DIR.z` тень уходит из-под ног ≈ на 1.4 единицы по горизонтали на единицу
+/// подъёма.
 #[test]
 fn a_shadow_follows_the_body_that_climbed_to_another_height() {
     let (device, queue) = test_device();

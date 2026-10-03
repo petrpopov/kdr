@@ -452,10 +452,9 @@ fn the_journal_indicator_lights_when_the_whole_diary_has_been_read() {
         "свежие addrec-ы h_house непрочитаны (flag&1, sub_58D960)"
     );
 
-    // На вкладку journal и листать всё (J-3: записи — up/down, темы —
-    // left/right). Гашение бита стоит в ПОКАЗЕ (sub_593180/sub_591CE0) — в порте показ
-    // это кадр, поэтому кадр после каждого шага: каждая пара тема+запись обязана
-    // побывать на экране.
+    // На вкладку journal и листать всё (записи — up/down, темы — left/right). Гашение бита стоит в
+    // ПОКАЗЕ (`sub_593180`/`sub_591CE0`), у порта показ — кадр, поэтому кадр после каждого шага:
+    // каждая пара тема+запись обязана побывать на экране.
     let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
     for _ in 0..6 {
@@ -589,10 +588,9 @@ fn the_live_input_click_switches_the_journal_tab() {
 
 #[test]
 fn the_news_pool_is_refilled_by_the_level_entry() {
-    // (симптом «J показывает пустоту»):
-    // пул наполняется Refresh'ом наблюдателя спавнера
-    // (`sub_52E960`→`sub_52EC30`, событие 1 = вход на уровень) — все строки news.txt,
-    // чьи episode/phase проходят фильтр `sub_52CD60`. h_house: episode 0, phase 0.
+    // Симптом «J показывает пустоту»: пул наполняется Refresh'ом наблюдателя спавнера
+    // (`sub_52E960`→`sub_52EC30`, событие 1 = вход на уровень) — все строки news.txt, чьи
+    // episode/phase проходят фильтр `sub_52CD60` (h_house: episode 0, phase 0).
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
@@ -707,10 +705,9 @@ fn news_arrows_switch_channels_and_entries() {
 
 #[test]
 fn the_journal_editor_widgets_are_hidden_so_clicks_reach_the_text() {
-    //  `sub_46F210` прячет `theme_edit`/`content_edit`/
-    // `ok`/`cancel` при создании журнала; до правки `content_edit` (тот же регион, что у
-    // `content`, позже по таблице) крал hit_test — «табы/текст не кликаются» и «первые
-    // слова закрыты».
+    // `sub_46F210` прячет `theme_edit`/`content_edit`/`ok`/`cancel` при создании журнала; раньше
+    // `content_edit` (тот же регион, что `content`, позже по таблице) крал hit_test — «табы/текст
+    // не кликаются», «первые слова закрыты».
     let scene = load_h_house();
     for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
         assert_eq!(
@@ -963,8 +960,7 @@ fn esc_cancels_the_editor_and_keeps_the_journal_open() {
 
 #[test]
 fn j_types_into_the_editor_instead_of_working_as_a_command() {
-    // «J не работает как команда при вводе текста» — буква печатается, журнал не перезакрывается и
-    // не перещёлкивается.
+    // «J не работает как команда при вводе текста»: буква печатается, журнал не перезакрывается.
     // Живой путь одной буквы — ДВА события: `Key{KeyJ}` (семантика клавиши, команду журнала не
     // запускает) и `Text{"j"}` (символ, печатается).
     let mut scene = load_h_house();
@@ -992,12 +988,9 @@ fn j_types_into_the_editor_instead_of_working_as_a_command() {
 
 #[test]
 fn ime_text_types_cyrillic_and_ascii_into_the_theme_editor_and_accepts() {
-    // Winit отдаёт вводимый текст с учётом раскладки (`KeyEvent.text` / `Ime::Commit` →
-    // `UiEvent::Text`), поэтому в редакторе дневника печатается кириллица, а не только EN-метки
-    // клавиш.
     // Winit отдаёт текст с учётом раскладки (`KeyEvent.text`/`Ime::Commit` → `UiEvent::Text`),
-    // поэтому в редакторе дневника печатается кириллица, а не только EN-метки клавиш: newtheme →
-    // Text «Привет» → буфер → команда 5 (ok) → тема называется «Привет».
+    // поэтому в редакторе дневника печатается кириллица, не только EN-метки клавиш: newtheme → Text
+    // «Привет» → буфер → команда 5 (ok) → тема называется «Привет».
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let themes_before = scene
@@ -1229,10 +1222,10 @@ fn answering_no_leaves_theme_name_and_content_intact() {
 
 #[test]
 fn deltheme_closes_the_editor_so_the_question_stands_alone() {
-    // «ДВА окна — системное Да/Нет и зелёные ОК/ОТМЕНА»: deltheme при открытом
-    // редакторе (после newtheme) поднимал вопрос, не закрыв редактор. ≙ `sub_58ED90`
-    // /`sub_472AC0`: у оригинала редактор и вопрос не сосуществуют — вопросу
-    // предшествует закрытие редактора, и показ-виджеты возвращаются.
+    // «ДВА окна — системное Да/Нет и зелёные ОК/ОТМЕНА»: deltheme при открытом редакторе (после
+    // newtheme) поднимал вопрос, не закрыв редактор. ≙ `sub_58ED90`/`sub_472AC0`: у оригинала
+    // редактор и вопрос не сосуществуют — вопросу предшествует закрытие редактора, показ-виджеты
+    // возвращаются.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
 
@@ -1269,11 +1262,8 @@ fn deltheme_closes_the_editor_so_the_question_stands_alone() {
 #[test]
 fn the_erase_question_answers_a_click_that_follows_a_moved_cursor() {
     // «Мышь замирает»: `CursorPosition` под вопросом пропускается (`return None`, как у
-    // меню-вопроса) и пишет позицию курсора — поэтому клик, пришедший ПОСЛЕ движения мыши, доходит
-    // до кнопки.
-    // `CursorPosition` под вопросом пропускается (`return None`, как у меню-вопроса) и пишет
-    // позицию курсора — поэтому клик ПОСЛЕ движения мыши доходит до кнопки; иначе позиция
-    // съедалась, `cursor_screen` оставался пустым, и клик глотался.
+    // меню-вопроса) и пишет позицию курсора — клик ПОСЛЕ движения мыши доходит до кнопки; иначе
+    // позиция съедалась, `cursor_screen` оставался пустым и клик глотался.
     let mut scene = load_h_house();
     to_journal_sheet(&mut scene);
     let counter_before = journal_text(&scene, "JournalSheet", "entry_number");
@@ -1410,10 +1400,9 @@ fn clicking_the_lit_mode_button_unlights_it_and_clears_the_map() {
 
 #[test]
 fn a_flag_click_opens_the_modal_description_and_esc_closes_it() {
-    // `sub_471560`: клик по маркеру флага на локальной карте поднимает
-    // модальный `FlagDescScreen` на `journal + (238, 124)`; `sub_45EE50` — описание в
-    // `content` и картинка места `Levels/Places/<image>.tga` в `image_place`;
-    // `sub_45F7E0`: Esc закрывает (и журнал не трогает).
+    // `sub_471560`: клик по маркеру флага на локальной карте поднимает модальный `FlagDescScreen`
+    // на `journal + (238, 124)`; `sub_45EE50` — описание в `content` и картинка
+    // `Levels/Places/<image>.tga` в `image_place`; `sub_45F7E0`: Esc закрывает (журнал не трогает).
     let mut scene = load_h_house();
     open_journal(&mut scene);
     let (x, y) = screen_widget_center(&mut scene, "navigation");

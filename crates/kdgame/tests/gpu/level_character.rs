@@ -89,10 +89,9 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
         "h_house's spawn table places bodies at phase 0"
     );
 
-    // Independently recompute how many `Section::People` bodies `populate` places on h_house at
-    // the SAME phase `GameScene::load` resolves (the default `0`) -- the seed does not matter for a
-    // COUNT (hex occupancy/quantity bookkeeping never touches the RNG), only for which arc/item a
-    // body's `direction`/equipment cells draw.
+    // Независимо пересчитать, сколько тел `Section::People` `populate` ставит на h_house на ТОЙ ЖЕ
+    // фазе, что и `GameScene::load` (`0`): зерно на ЧИСЛО не влияет (занятость и quantity RNG не
+    // трогают), только на дугу/предмет ячеек `direction`/снаряжения.
     let grid = {
         let bytes = assets.grid_bytes("h_house").expect("h_house.grid");
         Grid::parse("h_house", &bytes).expect("h_house.grid parses")
@@ -106,11 +105,10 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
         .iter()
         .filter(|body| body.section == Section::People)
         .count();
-    // `Section::Vehicles` bodies render too, through the `tech.txt` -> `vehicle name`
-    // -> `species/vehicle.txt` join (`logic::people`'s module doc). At phase 0 h_house seats 2 of
-    // them (`patrol_drone`, `ceil(2 * 0.8) == 2`); the other three -- `patrol_drone_1` and the two
-    // `armored_vechicle` -- sit on empty-phase rows only `spawnz` may place. The count is asserted
-    // separately so a regression that silently drops tech again cannot hide inside the total.
+    // `Section::Vehicles` тоже рисуются, через `tech.txt` → `vehicle name` → `species/vehicle.txt`
+    // (`logic::people`). На фазе 0 h_house садит 2 (`patrol_drone`, `ceil(2 * 0.8) == 2`);
+    // остальные три — `patrol_drone_1` и два `armored_vechicle` — на строках пустой фазы, их ставит
+    // только `spawnz`. Число проверяется отдельно, чтобы потеря техники не спряталась в сумме.
     let expected_vehicle_bodies = all_placed
         .iter()
         .filter(|body| body.section == Section::Vehicles)
@@ -156,19 +154,15 @@ fn h_house_places_a_population_matching_populate_on_distinct_valid_hexes() {
     );
 }
 
-/// Independent hex occupancy put them on top of each other; the shared `Occupancy`
-/// (`level::scene::load_population`, which the squad landing draws from as well) makes the loser
-/// report `NoSpace` and not appear, per the task's own "a body that no longer fits does not appear
-/// at all" rule.
-///
-/// **The two entries no longer even meet at load**: `specops` sits on an
-/// EMPTY-phase row, which only `spawnz` may place, so a phase-2 load seats `mercenaries` into a
-/// free zone. The collision returns the moment `PoL::SpawnAct` spawns `specops` onto the live map,
-/// and it is the same `Occupancy` that has to answer for it then -- which is why this gate stays.
-///
-/// Measured roster at phase 2: **18** `Section::People` bodies (`bartolomiu`, five `controller*`,
-/// four `mercenaries`, seven civilians) plus **2** `Section::Vehicles` (`patrol_drone`,
-/// `ceil(2 * 0.8)`). It was 30 while the loader also ran the empty-phase pass.
+/// Независимая занятость гексов ставила их друг на друга; общая `Occupancy`
+/// (`level::scene::load_population`, из неё же садится отряд) заставляет проигравшего получить
+/// `NoSpace` и не появиться («не поместившееся тело не появляется»). Две записи на загрузке больше
+/// не встречаются: `specops` на строке с ПУСТОЙ фазой, которую ставит только `spawnz`, поэтому
+/// загрузка фазы 2 садит `mercenaries` в свободную зону. Столкновение вернётся, когда
+/// `PoL::SpawnAct` поставит `specops` на живую карту — отвечать должна та же `Occupancy`, потому
+/// проверка остаётся. Состав на фазе 2: **18** `Section::People` (`bartolomiu`, пять `controller*`,
+/// четыре `mercenaries`, семь гражданских) + **2** `Section::Vehicles` (`patrol_drone`, `ceil(2 *
+/// 0.8)`); было 30, пока загрузчик гонял и проход пустой фазы.
 #[test]
 fn h_house_at_phase_two_places_no_two_bodies_on_the_same_hex() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -264,10 +258,9 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
                 .sum::<usize>()
         })
         .sum();
-    // Mutation coverage: an index buffer silently truncated to one triangle per piece would still
-    // report the correct VERTEX count (vertex count comes from the mesh's own UV list, never
-    // touched by an index-buffer bug) -- so the index-count total below is checked independently,
-    // not inferred from the vertex count.
+    // Мутационное покрытие: индексный буфер, молча усечённый до одного треугольника на кусок, всё
+    // равно дал бы верное число ВЕРШИН (оно берётся из списка UV меша); поэтому сумма индексов
+    // проверяется независимо, не выводится из вершин.
     let expected_indices: usize = prepared
         .characters
         .iter()
@@ -317,12 +310,10 @@ fn h_house_gpu_stats_match_the_source_skins_piece_and_index_counts() {
     assert_eq!(index_count, expected_indices);
 }
 
-/// Measurement : how much the per-KIND dedup actually saves, printed as "naive"
-/// (what a per-BODY-not-per-kind design would have built: one texture/bind-group/pipeline-slot per
-/// body per piece) vs. "actual" (what this port really builds: one per KIND per piece, shared by
-/// every body of that kind).
-/// Измерено на `prison`, а не на `h_house`: `character_kinds` считает и PROP-меши, поэтому нужен
-/// уровень с достаточным числом повторяющихся тел; у `h_house` в фазе 0 17 тел на 18 видов.
+/// Замер: сколько экономит дедупликация по ВИДАМ — «naive» (по телам: текстура/bind-group/слот
+/// пайплайна на тело на кусок) против «actual» (на вид на кусок, общее на все тела вида). Меряется
+/// на `prison`, не `h_house`: `character_kinds` считает и PROP-меши, нужен уровень с повторяющимися
+/// телами; у `h_house` в фазе 0 17 тел на 18 видов.
 #[test]
 fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -368,16 +359,13 @@ fn a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings() {
     assert!(actual_piece_slots <= naive_piece_slots);
 }
 
-/// The measurement the whole placement rests on: **every** prop a `weapons.txt`
-/// `hold_model` names is a ONE-BONE mesh whose bone is `Bip01 R Hand` -- the same bone `sub_444CB0`
-/// hardcodes as the attachment point -- with a single, full-weight influence per vertex.
-///
-/// That is what makes `SkinMesh::rest_positions` the right unposed geometry for a prop: the
-/// vertices are already authored in the wielder's hand-bone space, so `objWorld ∘ boneMatrix`
-/// applied to them is the entire chain, with no prop skeleton to pose and no bind pose to invert.
-/// Measured over the shipped tree (all 49 distinct `hold_model` cells, resolved through the overlay
-/// index): 49/49 parse, 49/49 one bone, 49/49 that bone. A shipped file that broke any of those
-/// would change the shape of the feature, not just its numbers -- hence a test, not a comment.
+/// Измерение, на котором держится размещение: **каждый** проп, названный `hold_model` в
+/// `weapons.txt`, — ОДНОКОСТНОЙ меш на кости `Bip01 R Hand` (ту же, что `sub_444CB0` зашивает как
+/// точку крепления) с одним полновесным влиянием на вершину; поэтому `SkinMesh::rest_positions` —
+/// верная нескинированная геометрия пропа: вершины уже в пространстве кости руки, `objWorld ∘
+/// boneMatrix` — вся цепочка, без скелета пропа и инверсии bind-позы. По шипнутому дереву (49
+/// различных ячеек `hold_model` через оверлей): 49/49 парсятся, 49/49 одна кость, 49/49 та самая;
+/// файл, нарушивший любое, меняет форму фичи — поэтому тест, а не комментарий.
 #[test]
 fn every_shipped_weapon_prop_is_a_one_bone_bip01_r_hand_mesh() {
     let assets = Assets::new(game_dir());
@@ -459,30 +447,25 @@ fn vehicle_mesh(assets: &Assets, name: &str) -> SkinMesh {
     SkinMesh::build(&skin).unwrap_or_else(|error| panic!("{logical}: build: {error}"))
 }
 
-/// The trap `tests/logic_people.rs::tech_skin_is_a_species_key_not_a_skin_basename` describes,
-/// checked where it can actually bite: on the mesh a PLACED `Section::Vehicles` body was given by
-/// `level::scene::resolve_vehicle_body`. That other test derives the join itself, so it stays
-/// green no matter what the renderer does; this one reads the renderer's own output.
-///
-/// `science` places both traps at phase 0 (measured over all 31 shipped spawn tables: `mini_bus`
-/// x1 and `armored_vechicle` x1 here, 10 such bodies corpus-wide across `gigamarket`, `h_house`,
-/// `police_dept`, `prison`, `science`, `suburbia`). Their `tech.skin` cells (`mini_bus`,
-/// `armored_bus`) are BOTH real shipped `.SKIN` basenames under `Animations/Skins/vehicles/`, so
-/// a basename resolver silently draws a different, much smaller model:
+/// Ловушка `tests/logic_people.rs::tech_skin_is_a_species_key_not_a_skin_basename` проверяется там,
+/// где она кусает: на меше, который ПОСТАВЛЕННОМУ телу `Section::Vehicles` дал
+/// `level::scene::resolve_vehicle_body`. Тот тест выводит джойн сам и зелен при любом рендерере;
+/// этот читает выход рендерера. `science` на фазе 0 ставит обе ловушки (по 31 таблице: `mini_bus`
+/// x1 и `armored_vechicle` x1, на корпусе 10 тел: `gigamarket`, `h_house`, `police_dept`, `prison`,
+/// `science`, `suburbia`): ячейки `tech.skin` (`mini_bus`, `armored_bus`) — оба настоящих `.SKIN`
+/// под `Animations/Skins/vehicles/`, и basename-резолвер молча нарисует другую, намного меньшую
+/// модель:
 ///
 /// | tech row | `skin` key | basename decoy | species `Skin` |
 /// |---|---|---|---|
 /// | `mini_bus` | `mini_bus` | `mini_bus.skin`, 73 vertices | `minibus.skin`, 226 vertices |
 /// | `armored_vechicle` | `armored_bus` | `armored_bus.skin`, 109 vertices | `police_bus_kdr.skin`, 234 |
 ///
-/// Neither decoy can appear on this level legitimately: no `tech.txt` row draws as
-/// `armored_bus.skin` at all, and the one species row naming `mini_bus` as its `Skin`
-/// (`city_car_5`) is referenced by no `tech.txt` row (measured). So "the decoy mesh is absent" is
-/// a sound assertion, not a coincidence.
-///
-/// Mutation this catches (and the reason it exists): resolving `vehicle_skin_logical_path(
-/// &tech.skin)` in `resolve_vehicle_body` whenever that file happens to ship. The whole suite
-/// stayed green under exactly that mutation before this test existed.
+/// Ни одна приманка здесь законно не появится: ни одна строка `tech.txt` не рисуется как
+/// `armored_bus.skin`, а единственная строка вида с `Skin = mini_bus` (`city_car_5`) не вызвана ни
+/// одной строкой `tech.txt` — «приманки нет» надёжное утверждение. Мутация: резолв
+/// `vehicle_skin_logical_path(&tech.skin)` в `resolve_vehicle_body`, когда файл случайно
+/// поставляется — до этого теста весь набор оставался зелёным.
 #[test]
 fn a_placed_tech_body_draws_the_model_its_species_row_names() {
     let assets = Rc::new(Assets::new(game_dir()));
@@ -523,16 +506,12 @@ fn a_placed_tech_body_draws_the_model_its_species_row_names() {
     }
 }
 
-/// A shipped level actually arms its population: bodies carry a resolved `held_kind`, and those
-/// props are DEDUPLICATED into far fewer kinds than there are armed bodies -- the "49 models for
-/// 434 bodies" budget, in miniature, on a level that can be checked without loading all 31.
-///
-/// The dedup half is the load-bearing assertion: nothing else in this suite would notice a
-/// regression that gave every armed body its own copy of the same weapon mesh and texture.
-///
-/// [`DEDUP_LEVEL`] rather than `h_house` for the same reason as
-/// [`a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings`]: at phase 0 `h_house`
-/// arms 6 bodies, too few for either half to mean anything.
+/// Шипнутый уровень реально вооружает население: тела несут `held_kind`, и проп ДЕДУПЛИЦИРОВАН в
+/// заметно меньше видов, чем вооружённых тел («49 моделей на 434 тела» в миниатюре). Дедуп —
+/// несущая проверка: регресс, давший каждому телу свою копию меша и текстуры оружия, больше ничто
+/// не заметит. [`DEDUP_LEVEL`], не `h_house` (как у
+/// [`a_shipped_level_reports_kind_level_texture_and_pipeline_dedup_savings`]): на фазе 0 `h_house`
+/// вооружает 6 тел, мало для обеих половин.
 #[test]
 fn a_shipped_level_arms_its_population_from_deduplicated_prop_kinds() {
     let assets = Rc::new(Assets::new(game_dir()));

@@ -1,14 +1,11 @@
-//! У оригинала это кнопка `dismiss` листа персонажа (`InventoryScreen.txt`,
-//! `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case
-//! `0`) → `sub_589E10`: модальный вопрос `if_can_dismiss` («Вы действительно хотите
-//! уволить %s?», `str_res.txt:111`) с подставленным именем героя, «да» — перевод бойца
-//! `4 → 8` (`sub_5287F0`, тот же хвост, что у скриптового `remove_hero`) с репликами
-//! `dismiss`/`leave`. Кнопка гейтится байтом `+108` записи (`sub_589B10`) — это
-//! `!cannot_dismiss`, а `cannot_dismiss = yes` в данных стоит ровно у `player`.
-//!
-//! Всё через настоящие пути ввода: клик — `debug_screen_click`/`debug_screen_release` по
-//! прямоугольнику `debug_screen_widget_rect`, ответ — `on_event(UiEvent::Key)` с `Y`/`N` (слот 37
-//! `sub_477370`, как у всех вопросов порта).
+//! Оригинал: кнопка `dismiss` листа персонажа (`InventoryScreen.txt`, `is_tip_dismiss`) → команда
+//! `0` `InventoryFormImp3` (`sub_58A560` case `0`) → `sub_589E10`: модальный вопрос
+//! `if_can_dismiss` («Вы действительно хотите уволить %s?», `str_res.txt:111`) с именем героя, «да»
+//! — `4 → 8` (`sub_5287F0`, тот же хвост, что у скриптового `remove_hero`) с репликами
+//! `dismiss`/`leave`; кнопка гейтится байтом `+108` (`sub_589B10`) = `!cannot_dismiss`
+//! (`cannot_dismiss = yes` лишь у `player`). Всё через настоящие пути ввода: клик —
+//! `debug_screen_click`/`debug_screen_release` по `debug_screen_widget_rect`, ответ —
+//! `on_event(UiEvent::Key)` `Y`/`N` (слот 37 `sub_477370`, как у всех вопросов порта).
 
 use crate::common::game_dir;
 use crate::common::maps_dir;

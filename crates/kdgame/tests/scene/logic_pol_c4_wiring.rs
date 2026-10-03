@@ -1,19 +1,10 @@
-//! The campaign's acts really change the level the player is looking at.
-//!
-//! # Why these tests are shaped the way they are
-//!
-//! A unit test of the same shape here would prove nothing new. So **no test in this file calls a
-//! `ScriptWorld` method to make something happen.** Every one of them loads a REAL level, runs REAL
-//! frames of [`GpuScene::tick`] — the same call the window loop makes — and then looks at what the
-//! level became.
-//! No test calls a `ScriptWorld` method to make something happen: the mechanisms are unit-proved
-//! but were reached by nothing, so a unit test of the same shape would prove nothing new. The
-//! campaigns are the shipped ones wherever the data has a case (the `h_house` opening scene);
-//! elsewhere a campaign of exactly the needed declarations is installed — but the level, bodies and
-//! frames stay real.
-//!
-//! Every test skips silently when the game directory is not mounted, like every other test of this
-//! crate that reads shipped data.
+//! Акты кампании реально меняют уровень, на который смотрит игрок. **Ни один тест не зовёт метод
+//! `ScriptWorld`, чтобы что-то произошло:** механизмы доказаны юнитами, но достигались ничем, и
+//! юнит той же формы ничего нового не доказал бы. Каждый грузит РЕАЛЬНЫЙ уровень, гоняет РЕАЛЬНЫЕ
+//! кадры [`GpuScene::tick`] (вызов оконного цикла) и смотрит, чем стал уровень. Кампании —
+//! поставочные, где данные дают случай (вступительная сцена `h_house`); иначе ставится кампания
+//! ровно с нужными объявлениями, но уровень, тела и кадры реальные. Без каталога игры тест тихо
+//! пропускается, как остальные тесты крейта с шипнутыми данными.
 
 use crate::common::game_dir;
 use kdgame::level::scene::GameScene;
@@ -107,10 +98,9 @@ fn hostile(scene: &GameScene) -> usize {
 
 // 1. the acceptance of the whole session: the opening scene of `h_house`
 
-/// **The first scene of the game really changes who stands on the map.**
-///
-/// `[ДАН]` `__sys.act:44` — `strigger start_game = context(h_house,0) & hero(player) : … &
-/// first_scene_act.`, and `first_scene_act` opens with
+/// **Первая сцена игры реально меняет, кто стоит на карте.** `[ДАН]` `__sys.act:44` — `strigger
+/// start_game = context(h_house,0) & hero(player) : … & first_scene_act.`, и `first_scene_act`
+/// открывается:
 ///
 /// ```text
 /// disappear(controller) & disappear(controller_n) & disappear(controller_w)
@@ -119,15 +109,12 @@ fn hostile(scene: &GameScene) -> usize {
 ///   & spawnz(specops_2) & spawnz(specops_3)
 /// ```
 ///
-/// `recon-script-09` §6.1/§6.2 counts what that does: the player sees 17 bodies, 7 of them hostile;
-/// the scene takes ALL SEVEN hostiles off (`disappear(controller)` alone takes both the light and
-/// the medium one) and puts TWELVE down (`armored_vechicle` 2, `specops` **7** — its `sys_id` names
-/// two rows of the table — `specops_1/2/3` one each), leaving 22 bodies of which 12 are hostile.
-///
-/// Nothing here calls a script verb. The level is loaded, frames are run, and the map is counted
-/// before and after — the whole chain is under test at once: the level announcement, the
-/// `context`/`hero` conditions, the trigger, the act queue, `ScriptWorld::disappear` and
-/// `ScriptWorld::spawn_by_sys_id`, and the population bookkeeping behind both.
+/// Игрок видит 17 тел, 7 враждебных; сцена уносит ВСЕХ СЕМЕРЫХ (`disappear(controller)` снимает и
+/// лёгкого, и среднего) и ставит ДВЕНАДЦАТЬ (`armored_vechicle` 2, `specops` **7** — его `sys_id`
+/// называет две строки таблицы, `specops_1/2/3` по одному): 22 тела, 12 враждебных. Ни одного
+/// скриптового глагола: уровень загружается, идут кадры, карта считается до и после — под тестом
+/// вся цепочка (объявление уровня, `context`/`hero`, триггер, очередь актов,
+/// `ScriptWorld::disappear`/`spawn_by_sys_id`, учёт населения).
 #[test]
 fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     let base = game_dir();
@@ -143,11 +130,9 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
         (17, 7),
         "recon-script-09 §6.1: the player first sees 17 bodies, 7 of them hostile"
     );
-    // Кого именно уносит сцена — по имени, а не по счёту: ниже проверяется, что ни одного из них на
-    // карте не осталось.
-    // ⛔ Все ПЯТЬ имён, а не четыре: `patrol_drone` пропускался и не проверялся. Счёт точный, а не
-    // «больше нуля» (сцена уносит ВСЕХ СЕМЕРЫХ враждебных): «больше нуля» прошло бы и на одном
-    // теле.
+    // Кого уносит сцена — по имени, не по счёту: ни одного из них на карте не осталось. ⛔ Все ПЯТЬ
+    // имён (`patrol_drone` пропускался); счёт точный, не «больше нуля» (сцена уносит ВСЕХ СЕМЕРЫХ):
+    // «больше нуля» прошло бы и на одном теле.
     let doomed = [
         "controller",
         "controller_n",
@@ -173,13 +158,10 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
         (22, 12),
         "recon-script-09 §6.2: after `first_scene_act` 22 bodies stand, 12 of them hostile"
     );
-    // Здесь проверялось, что снятые тела ПОМЕЧЕНЫ, а не удалены, — «индексы остальных не должны
-    // сдвинуться».
-    // Свойство «индексы остальных не сдвигаются» проверяется прямо: тело адресуется номером слота
-    // реестра, `disappear` слот освобождает, и сдвиг соседей невозможен по устройству.
-    //
-    // Помеченных тел не бывает вовсе — исчезновение снимает запись вместе с телом (`sub_5C6960` →
-    // `sub_51F590`, «удаление из реестра ЕСТЬ уничтожение объекта»).
+    // «Индексы остальных не сдвигаются» проверяется прямо: тело адресуется номером слота реестра,
+    // `disappear` слот освобождает, сдвиг соседей невозможен по устройству. Помеченных тел не
+    // бывает — исчезновение снимает запись вместе с телом (`sub_5C6960` → `sub_51F590`, «удаление
+    // из реестра ЕСТЬ уничтожение объекта»).
     let doomed_after = scene
         .bodies()
         .filter(|(_, placement)| doomed.contains(&placement.sys_name.as_str()))
@@ -190,19 +172,13 @@ fn the_opening_scene_of_h_house_really_swaps_the_cast() {
     );
 }
 
-/// Живёт тут, а не в своём файле, потому что нужна ровно эта сцена: `first_scene_act` делает пять
-/// `disappear` и пять `spawnz`, то есть освобождает семь номеров и тут же раздаёт их двенадцати
-/// новым телам.
-///
-/// `[ДИЗ 0x516EB7..0x516ECC]` добавление отдаёт первый свободный слот начиная с единицы, метки
-/// поколения нет ни одного бита; у оригинала спутать труп с новым жильцом нельзя по устройству —
-/// труп лежит не в реестре сущностей, а в СКЛАДЕ СЦЕНЫ, у которого своя независимая нумерация
-/// (`sub_401460`, «три независимых списка, три
-/// независимых нумерации»).
-/// Дом трупа — СПИСОК, а не таблица по номеру: у оригинала труп лежит не в реестре сущностей, а в
-/// СКЛАДЕ СЦЕНЫ с независимой нумерацией (три независимых списка), поэтому спутать его с новым
-/// жильцом нельзя; номер переиспользуется, метки поколения нет. Реализация с отображением «номер →
-/// труп» здесь красная: новый жилец затёр бы труп или ответил бы вместо него.
+/// Здесь, не в своём файле: нужна ровно эта сцена — `first_scene_act` делает пять `disappear` и
+/// пять `spawnz`: освобождает семь номеров и раздаёт их двенадцати новым телам. `[ДИЗ
+/// 0x516EB7..0x516ECC]` добавление отдаёт первый свободный слот с единицы, метки поколения нет; у
+/// оригинала труп спутать с новым жильцом нельзя — он не в реестре сущностей, а в СКЛАДЕ СЦЕНЫ с
+/// независимой нумерацией (`sub_401460`, «три независимых списка»). Дом трупа — СПИСОК, не таблица
+/// по номеру: реализация «номер → труп» красная — новый жилец затёр бы труп или ответил бы вместо
+/// него.
 #[test]
 fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
     let base = game_dir();
@@ -272,16 +248,11 @@ fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
     );
 }
 
-/// **труп, чей номер уже занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.**
-///
-/// Номер освобождается сразу и достаётся следующему созданному телу (`[ДИЗ
-/// 0x516EB7..0x516ECC]`), так что на первом же `spawnz` слот снова занят — и труп молча выпадал из
-/// всех пушей.
-/// Отбор трупов для сборщиков пересборки спрашивал «пуст ли слот с этим номером»; номер
-/// освобождается сразу и достаётся следующему телу, поэтому на первом `spawnz` слот снова занят — и
-/// труп молча выпадал из всех пушей (фигура вставала туда, где тело стояло при ЗАГРУЗКЕ; на
-/// `china_town` `_bus_turn.act` делает `disappear` + `spawnz` каждый ход). Соседний тест читает дом
-/// напрямую, мимо отбора; здесь спрашивается то, что реально уедет в рендер.
+/// **Труп, чей номер занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.** Номер освобождается
+/// сразу и достаётся следующему телу (`[ДИЗ 0x516EB7..0x516ECC]`), на первом `spawnz` слот снова
+/// занят — отбор трупов «пуст ли слот» молча выбрасывал труп из всех пушей (фигура вставала туда,
+/// где тело стояло при ЗАГРУЗКЕ; `china_town` `_bus_turn.act` делает `disappear` + `spawnz` каждый
+/// ход). Соседний тест читает дом мимо отбора; здесь — то, что реально уедет в рендер.
 #[test]
 fn a_corpse_whose_number_was_retaken_still_travels_in_the_rebuild_pushes() {
     let base = game_dir();
@@ -492,12 +463,9 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
     Some(scene.body(index).hex)
 }
 
-/// **`disable_level(X)` really shuts the way out, and `enable_level(X)` opens it again.**
-///
-/// This is the third test of `sub_5498A0` — the campaign's list of FORBIDDEN levels — reaching the
-/// place it is asked from.
-///
-/// `[ДАН]` `h_house`'s `exit_1` is `china_town`.
+/// **`disable_level(X)` реально закрывает выход, `enable_level(X)` открывает снова.** Третий тест
+/// `sub_5498A0` — кампанийного списка ЗАПРЕЩЁННЫХ уровней — доходит до места, откуда его
+/// спрашивают. `[ДАН]` `exit_1` у `h_house` — `china_town`.
 #[test]
 fn disable_level_really_shuts_the_way_out_of_h_house() {
     let base = game_dir();
@@ -614,16 +582,13 @@ fn squad_bodies(scene: &GameScene) -> Vec<String> {
         .collect()
 }
 
-/// **Приёмка правки, по настоящему пути игры и без единого прямого вызова `ScriptWorld`.** Уровень
-/// загружается, скрипт исполняется кадрами, состав отряда считается до и после.
-///
-/// Пока порт держал, что реестр допущенных пишет только `force_add_hero`, этот тест был бы красным
-/// на любом из двенадцати вербуемых героев кампании: вступление (`sub_5C62E0`) открывается
-/// проверкой реестра и отказывало всегда. `[ДИЗ]` поле `+9` равно `1` в обеих фабриках
-/// `PoL::HeroAct` — `0x62A2F5 push 1` и `0x5D1183 mov dword ptr [esi+8], 0x101`.
-///
-/// `bartolomiu` взят потому, что он стоит на `h_house` при фазе 0 `[ДАН]` и не является игроком;
-/// шипнутая кампания вербует его не этим глаголом, но глагол от личности кандидата не зависит.
+/// **Приёмка правки по настоящему пути игры, без прямых вызовов `ScriptWorld`:** уровень, скрипт
+/// кадрами, состав отряда до и после. Пока порт считал, что реестр допущенных пишет только
+/// `force_add_hero`, тест краснел бы на каждом из двенадцати вербуемых героев: вступление
+/// (`sub_5C62E0`) открывается проверкой реестра и отказывало всегда. `[ДИЗ]` поле `+9` = `1` в
+/// обеих фабриках `PoL::HeroAct` — `0x62A2F5 push 1` и `0x5D1183 mov dword ptr [esi+8], 0x101`.
+/// `bartolomiu` — стоит на `h_house` на фазе 0 `[ДАН]` и не игрок; шипнутая кампания вербует его
+/// другим глаголом, но глагол от кандидата не зависит.
 #[test]
 fn add_hero_alone_brings_a_body_into_the_squad() {
     let base = game_dir();
@@ -656,16 +621,12 @@ fn add_hero_alone_brings_a_body_into_the_squad() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Предел отряда — `sub_5C64B0`, и он ДВОЙНОЙ: 8 сущностей всего и **5 одной категории**
-/// (`[ДИЗ]` `0x5C656D mov ecx,8` / `0x5C6572 mov edx,5` / `0x5C6577 cmovne ecx,edx`, оба
-/// сравнения `>=`).
-///
-/// Категория — байт `+108`, то есть отрицание колонки `cannot_dismiss`, и `[ДАН]` `yes` там стоит
-/// ровно у одной строки из 166 — у `player`. ⇒ **на шипнутых данных предел = 6: игрок плюс пять
-/// героев**, а порог «всего 8» не срабатывает никогда.
-///
-/// Все имена — гражданские строки `h_house` при фазе 0 `[ДАН]`; у них `cannot_dismiss` пуст,
-/// значит они делят категорию с героями.
+/// Предел отряда — `sub_5C64B0`, ДВОЙНОЙ: 8 сущностей всего и **5 одной категории** (`[ДИЗ]`
+/// `0x5C656D mov ecx,8` / `0x5C6572 mov edx,5` / `0x5C6577 cmovne ecx,edx`, оба сравнения `>=`).
+/// Категория — байт `+108` = отрицание `cannot_dismiss`; `[ДАН]` `yes` ровно у одной строки из 166
+/// — `player` ⇒ **на шипнутых данных предел 6: игрок плюс пять героев**, порог «всего 8» не
+/// срабатывает никогда. Имена — гражданские строки `h_house` на фазе 0 `[ДАН]`, `cannot_dismiss`
+/// пуст, они делят категорию с героями.
 #[test]
 fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     let base = game_dir();
@@ -706,12 +667,10 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня.
-///
-/// `job` берётся на `china_town`, потому что там он и стоит `[ДАН]`, и потому что его тройка
-/// портретов в поставке есть: `Job.tga` / `Job_gray.tga` / `Job_dead.tga`.
-/// ⛔ Проверяется РАЗМЕР, а не наличие записи: `ensure_picture` кладёт прозрачную заглушку `1×1` на
-/// путь, который открыть не смог, и `is_some()` прошёл бы и с пропавшим файлом.
+/// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня: `job` на `china_town` `[ДАН]`, тройка
+/// портретов есть: `Job.tga` / `Job_gray.tga` / `Job_dead.tga`. ⛔ Проверяется РАЗМЕР, не наличие
+/// записи: `ensure_picture` кладёт прозрачную заглушку `1×1` на путь, который не смог открыть,
+/// `is_some()` прошёл бы и с пропавшим файлом.
 #[test]
 fn a_hero_who_joins_later_gets_his_portrait_loaded() {
     let base = game_dir();
@@ -752,13 +711,10 @@ fn a_hero_who_joins_later_gets_his_portrait_loaded() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Окно «Взять %s в команду?» и оба его ответа.
-///
-/// `[ПСК]` `sub_5C62E0`: `if (info[108] == 0 || noAsk || sub_5C71E0(msg)) sub_5C6780(v2, 4);` —
-/// вступление стоит ПОД вопросом, поэтому «нет» его просто не выполняет.
-///
-/// Без этого следующее предложение (оригинал повторяет его на каждом разговоре, `sub_5C6BF0`) было
-/// бы невозможно.
+/// Окно «Взять %s в команду?» и оба ответа. `[ПСК]` `sub_5C62E0`: `if (info[108] == 0 || noAsk ||
+/// sub_5C71E0(msg)) sub_5C6780(v2, 4);` — вступление ПОД вопросом, «нет» его не выполняет; иначе
+/// следующее предложение (оригинал повторяет его на каждом разговоре, `sub_5C6BF0`) было бы
+/// невозможно.
 #[test]
 fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     let base = game_dir();
@@ -805,17 +761,13 @@ fn saying_no_to_the_recruit_question_keeps_the_hero_out() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// **Замер владельца: «когда персонаж вступает в отряд, он говорит своё, а
-/// остальные откликаются» — у порта не звучало ничего.**
-///
-/// `sub_5287F0` шлёт новичку событие `46` (`come:`), затем обходит отряд и шлёт `47` (`new:`)
-/// каждому, кроме него; каждый сам бросает свой кубик на процент из данных, и прошедшие реплики
-/// выстраиваются в ЕДИНСТВЕННУЮ последовательную очередь звука (`sub_444510` / `sub_44A6A0`).
-/// Это не диалог и не скрипт, а ОЗВУЧКА строки `teammate` из `Scripts/species/sounds.txt`: новичку
-/// шлётся событие `46` (`come:`), остальным — `47` (`new:`), каждый бросает кубик на процент из
-/// данных. ⛔ Проверяется ПОРЯДОК: первой обязана прозвучать реплика самого новичка
-/// (`job/team_come`); путаница `46`/`47` даёт обратный порядок. Путь настоящий: `add_hero(job)`,
-/// окно, ответ «да».
+/// **Замер владельца: «когда персонаж вступает в отряд, он говорит своё, а остальные откликаются» —
+/// у порта не звучало ничего.** `sub_5287F0` шлёт новичку событие `46` (`come:`), обходит отряд и
+/// шлёт `47` (`new:`) каждому, кроме него; каждый сам бросает кубик на процент из данных, прошедшие
+/// реплики идут в ЕДИНСТВЕННУЮ последовательную очередь звука (`sub_444510` / `sub_44A6A0`). Это
+/// ОЗВУЧКА строки `teammate` из `Scripts/species/sounds.txt`, не диалог и не скрипт. ⛔ Проверяется
+/// ПОРЯДОК: первой — реплика новичка (`job/team_come`); путаница `46`/`47` даёт обратный. Путь
+/// настоящий: `add_hero(job)`, окно, «да».
 #[test]
 fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
     let base = game_dir();
@@ -861,12 +813,11 @@ fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Вторая половина того же замера: **отвечают ОСТАЛЬНЫЕ**, и отвечают откликом `new:`.
-/// `china_town` не годится: отряд туда ПРИХОДИТ, откликаться некому. На `h_house` в команде
-/// `player` (у него `new: hacker/team_new=70%`), а у вербуемого `bartolomiu` своей колонки нет —
-/// всё прозвучавшее и есть отклик. Кубик детерминирован (`rand()` MSVC без `srand()` стартует с
-/// зерна `1`, [`kdgame::logic::rng::CrtRand`]); проверяется ПРИРОДА прозвучавшего, пустой список
-/// при иной раскладке — тоже верное поведение.
+/// Вторая половина: **отвечают ОСТАЛЬНЫЕ** откликом `new:`. `china_town` не годится: отряд туда
+/// ПРИХОДИТ, откликаться некому. На `h_house` в команде `player` (`new: hacker/team_new=70%`), у
+/// вербуемого `bartolomiu` своей колонки нет — всё прозвучавшее и есть отклик. Кубик детерминирован
+/// (`rand()` MSVC без `srand()` стартует с зерна `1`, [`kdgame::logic::rng::CrtRand`]); проверяется
+/// ПРИРОДА прозвучавшего, пустой список при иной раскладке — тоже верное поведение.
 #[test]
 fn the_squad_answers_a_newcomer_with_its_own_line() {
     let base = game_dir();
@@ -902,12 +853,9 @@ fn the_squad_answers_a_newcomer_with_its_own_line() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Панель и цифровой ряд обязаны идти ОДНИМ порядком.
-///
-/// У оригинала это буквально один список — `PersonIconMgr` (`GameScreen+0x9C`): панель рисует его
-/// строки, а `sub_569D80` индексирует их же.
-/// Двух порядков там нет. Тест давит настоящую клавишу `1` и смотрит, КОГО выделило, а не
-/// спрашивает внутренний список.
+/// Панель и цифровой ряд идут ОДНИМ порядком: у оригинала один список — `PersonIconMgr`
+/// (`GameScreen+0x9C`), панель рисует его строки, `sub_569D80` индексирует их же. Тест давит
+/// настоящую клавишу `1` и смотрит, КОГО выделило, а не спрашивает внутренний список.
 #[test]
 fn the_number_row_and_the_panel_agree_on_who_is_first() {
     let base = game_dir();

@@ -135,10 +135,8 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
                 basis.names.len()
             );
         }
-        // The `+12` field is the face's floor index. Real range across the whole shipped
-        // corpus is `{1, 2}` (see `crates/kdgame/recon/ROOFS-AND-FLOORS.md`); a value outside that
-        // would mean the "small enum" recon call is wrong and needs revisiting, not silently
-        // accepted.
+        // Поле `+12` — индекс этажа грани; на всём корпусе `{1, 2}`; значение вне — разведка «малый
+        // enum» неверна, пересмотреть, а не принять молча.
         let mut floor1_faces = 0usize;
         let mut floor2_faces = 0usize;
         for face in &basis.faces {
@@ -317,16 +315,12 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             !prepared.draws.is_empty(),
             "{level}: no prepared draw packets"
         );
-        // Orientation guard. World geometry comes from general/basis while placed objects come
-        // from shared repositories carrying their own rest pose, so the two must agree on world
-        // space. A component-order slip in the rest-rotation quaternion previously mirrored the
-        // repositories on Y and Z, putting essentially every object a level-width outside the
-        // world. Checked as a fraction rather than as absolute bounds because designers do park
-        // the odd unused prop far off-map (gigamarket has exactly one, at x = -386).
-        // The floor repositories hold the same geometry as general/basis, so projecting them
-        // through their rest pose must land on the basis world. That pins the rest-rotation
-        // quaternion decode: reading its stream order as (x,y,z,w) rather than (w,x,y,z) turns
-        // every node's identity rotation into a 180-degree turn about X, mirroring Y and Z.
+        // Охрана ориентации: геометрия мира — из `general/basis`, размещённые объекты — из общих
+        // репозиториев со своей позой покоя; оба в одном мировом пространстве. Перепутанный порядок
+        // компонент кватерниона (стрим `(w,x,y,z)`, не `(x,y,z,w)`) зеркалил репозитории по Y и Z и
+        // уносил объекты за пределы мира. Проверяется ДОЛЕЙ, не абсолютными границами: дизайнеры
+        // паркуют лишний проп вдали (gigamarket — один, `x = -386`); репозитории пола несут ту же
+        // геометрию, что `general/basis`, и через позу покоя обязаны лечь на неё.
         if let Some(basis) = document.basis.as_ref() {
             let mut posed_min = [f32::MAX; 3];
             let mut posed_max = [f32::MIN; 3];
@@ -371,10 +365,10 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             .map(|draw| draw.indices.len() / 3)
             .sum();
 
-        // Item 3: measurement-first batching/culling numbers, at this level's own default
-        // camera (the same bounds-framing pose `level_capture.rs` uses when no `KDR_CAPTURE_POSE`
-        // is set), GPU-device-independent (`frame_submission_stats` mirrors `GpuLevel::render`'s
-        // own draw order/pipeline-key/texture resolution without needing a `wgpu::Device`).
+        // Пункт 3: числа батчинга/отсечения на стартовой камере уровня (поза кадрирования границ,
+        // как у `level_capture.rs` без `KDR_CAPTURE_POSE`), без GPU: `frame_submission_stats`
+        // повторяет порядок отрисовки, ключ пайплайна и текстуры `GpuLevel::render` без
+        // `wgpu::Device`.
         let submission = frame_submission_stats(prepared, scene.camera(), FloorVisibility::All);
         total_draw_calls += submission.draw_calls;
         total_pipeline_switches += submission.pipeline_switches;
@@ -391,10 +385,9 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
             submission.texture_switches,
         );
 
-        // per-floor draw split. `project_basis_geometry` buckets by `(material, floor)`, so
-        // a material used on both floors becomes two draws; count that too so a regression that
-        // silently folds floors back together (or splits everything unconditionally) shows up as
-        // a changed number here, not just a visual difference.
+        // Раздел отрисовки по этажам: `project_basis_geometry` бьёт по `(материал, этаж)`, материал
+        // на двух этажах — два draw; считается и это, чтобы регресс, схлопнувший этажи (или
+        // раздробивший всё), показал изменившееся число, а не только визуальную разницу.
         let mut floor1_draws = 0usize;
         let mut floor2_draws = 0usize;
         let mut unassigned_draws = 0usize;
@@ -518,14 +511,13 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     );
     assert_eq!(
         texture_fallbacks.len(),
-        // The prop `.SKIN` is now resolved for every hand-holdable item a
-        // body CARRIES, not for its `hands` cell alone (`PopulationPlacement::prop_kinds` — the
-        // model in the hand has to follow the ACTIVE item, `sub_548020`).
-        // Named rather than counted, so a future change that quietly pulls in a DIFFERENT skin is
-        // not absorbed by the number. Направление важнее числа: тел стало меньше, значит сносок
-        // могло только убавиться; рост означал бы чужой скин. 36 видов встречаются ИСКЛЮЧИТЕЛЬНО в
-        // строках с пустой фазой (их ставит только `spawnz`), но большинство делит материалы с
-        // видами фазы 0 — поэтому сносок убыло семь, а не тридцать шесть.
+        // Проп `.SKIN` разрешается для каждого рукодержимого предмета, который тело НЕСЁТ, не
+        // только для ячейки `hands` (`PopulationPlacement::prop_kinds`: модель в руке следует за
+        // АКТИВНЫМ предметом, `sub_548020`). Названо, а не посчитано: тихая подмена ДРУГИМ скином
+        // не растворится в числе. Направление важнее числа: тел стало меньше, сносок могло только
+        // убавиться, рост — чужой скин. 36 видов — ТОЛЬКО в строках с пустой фазой (их ставит
+        // `spawnz`), но большинство делит материалы с видами фазы 0, поэтому сносок убыло семь, не
+        // тридцать шесть.
         55,
         "unexpected texture-extension fallback count across the shipped corpus"
     );
@@ -560,17 +552,13 @@ fn every_shipped_map_parses_and_prepares_cpu_draw_packets() {
     }
 }
 
-/// Pins the baked atlas's row order against the whole shipped corpus (`level/lightmap.rs`'s module
-/// doc): the payload is bottom-up, so the reader flips it, and sampling it the other way up puts
-/// every surface's lighting on the wrong part of the atlas.
-///
-/// The measurement is structural rather than visual. Two triangles that share a world-space edge
-/// and lie in the same plane are two halves of one continuous surface, so a correct lightmap UV
-/// makes them sample ADJACENT atlas texels and the luminance either side of the shared edge must
-/// agree. This renders that agreement as a number and asserts the flipped reading beats the
-/// un-flipped one — which is exactly the comparison that found the bug (identity lost on 32 maps
-/// out of 32). Deliberately not an absolute threshold: the point is the ORDERING between the two
-/// readings, which is what a regression would invert.
+/// Фиксирует порядок строк запечённого атласа на всём корпусе (док модуля `level/lightmap.rs`):
+/// payload снизу вверх, читатель переворачивает; чтение наоборот кладёт освещение каждой
+/// поверхности не на ту часть атласа. Измерение структурное: два треугольника с общим ребром в
+/// одной плоскости — половины одной поверхности, верные lightmap-UV дают СМЕЖНЫЕ тексели, яркость
+/// по обе стороны ребра совпадает; тест требует, чтобы перевёрнутое чтение побеждало неперевёрнутое
+/// (так найден баг: идентичность потеряна на 32 картах из 32). Намеренно не абсолютный порог:
+/// регресс инвертирует именно ПОРЯДОК.
 #[test]
 fn the_baked_atlas_is_read_bottom_up() {
     let maps = maps_dir();
@@ -601,20 +589,15 @@ fn the_baked_atlas_is_read_bottom_up() {
     }
 }
 
-/// The original has THREE stage-draw drivers and only ONE of them draws a `$lightmap` stage
-/// (recon annotation on `0x4B3900`): `general/basis` geometry goes through `sub_4B4020`, which
-/// draws every stage; meshes go through `sub_4B3900`/`sub_4B40D0`, which skip a type-3 stage
-/// outright and set the material's `+1836` to `-1` so `sub_4B36B0` also refuses the folded
-/// base+lightmap pair. No placed object receives the atlas by either route.
-///
-/// The port expresses that through the data rather than through a driver split: `general/basis` is
-/// the only container carrying a second UV set, so geometry whose `lm_uv` is entirely zero is
-/// exactly the geometry the original would have drawn through a mesh driver. Before this was
-/// fixed, 5478 draws / 122053 triangles across the 32 shipped maps were multiplied by whatever
-/// single texel sits at the atlas's `(0,0)` corner -- on `h_house` that is `[21,24,40]`, i.e. a
-/// factor of `(0.16,0.19,0.31)` under the 2x overbright: every prop, sign and billboard three to
-/// six times too dark, and blue-shifted. The visible case was `h_house`'s `PosterPic_2Shad`
-/// billboard ("NPD POLICE"), a play-test complaint.
+/// У оригинала ТРИ драйвера отрисовки стадий, `$lightmap`-стадию рисует ОДИН (`0x4B3900`):
+/// геометрия `general/basis` — `sub_4B4020` (все стадии), меши — `sub_4B3900`/`sub_4B40D0`,
+/// пропускающие стадию типа 3 и ставящие материалу `+1836 = -1`, чтобы `sub_4B36B0` отверг и
+/// сложенную пару base+lightmap; атлас размещённым объектам не достаётся. Порт выражает это
+/// данными: второй набор UV несёт только `general/basis`, геометрия с `lm_uv` целиком нулевым — та,
+/// что оригинал рисовал бы мешевым драйвером. Раньше 5478 draw / 122053 треугольников на 32 картах
+/// умножались на тексель атласа `(0,0)` (на `h_house` `[21,24,40]` → `(0.16,0.19,0.31)` под 2x
+/// overbright): пропы, вывески и билборды в 3–6 раз темнее и синее (видно на билборде
+/// `PosterPic_2Shad` «NPD POLICE» `h_house`).
 #[test]
 fn no_lightmapped_draw_is_built_from_geometry_without_a_second_uv_set() {
     use kdgame::level::gpu::StageSource;
@@ -907,13 +890,10 @@ fn the_vz_stock_maps_read_including_format_1_1() {
     );
 }
 
-/// Every `general/floors/*/effect/*` record in the corpus is read, and every halo among them
-/// resolves against the shipped `3DEffects.txt`.
-///
-/// This is the gate that would have caught the object-placement bug this port already shipped
-/// once: a size rule that looked reasonable silently discarded 464 of 3420 records. Here the
-/// per-system counts are pinned, the deferred bucket must stay empty, and every resolved system
-/// must be one the port can actually draw.
+/// Каждая запись `general/floors/*/effect/*` читается, каждый halo резолвится против шипнутого
+/// `3DEffects.txt`. Проверка поймала бы баг размещения объектов, уже уходивший в поставку: разумное
+/// правило размера молча отбросило 464 из 3420 записей. Закреплены счёты по системам, отложенная
+/// корзина обязана быть пустой, каждая система — из тех, что порт умеет рисовать.
 #[test]
 fn every_shipped_halo_placement_is_read_and_resolved() {
     let maps = maps_dir();
@@ -1008,12 +988,9 @@ fn every_shipped_halo_placement_is_read_and_resolved() {
     );
 }
 
-/// The particle half of the same census: which of the corpus's effect placements resolve to a
-/// particle system this port models, per system name.
-///
-/// Pinned for the same reason the halo counts are: these numbers were measured before the loader
-/// existed, so a resolver that quietly stopped recognising a class — or started recognising one it
-/// cannot really draw — moves them.
+/// Частичная половина той же переписи: какие размещения эффектов резолвятся в систему частиц,
+/// которую моделирует порт, по именам. Закреплено по той же причине, что halo: числа сняты до
+/// загрузчика, резолвер, перестав узнавать класс (или начав узнавать неотрисовываемый), сдвинет их.
 #[test]
 fn every_shipped_particle_placement_resolves_to_a_modelled_system() {
     let maps = maps_dir();
@@ -1160,15 +1137,12 @@ fn prepared_draw_bounds(prepared: &kdgame::level::gpu::PreparedLevel) -> Vec<([f
     bounds
 }
 
-/// Real-data gate on where effects are spawned: `h_house`'s fire must burn INSIDE the barrel and
-/// its fireflies must swarm ON the street lamps they belong to.
-///
-/// This is the regression the box-centre fix (`sub_4385F0`, `0x4385F0`) closes. Reading the record
-/// matrix's translation row put the fire at `(23.52, 13.34, 0.56)` — outside the barrel, which
-/// starts at `x = 23.62` — and the fireflies half a metre diagonally off their lamp post. The
-/// record is the level editor's UNIT BOX, so the effect belongs at its centre; each assertion below
-/// is checked against the placement's translation too, and would pass for both readings if it were
-/// not tight enough to tell them apart.
+/// Проверка на данных, где рождаются эффекты: огонь `h_house` горит ВНУТРИ бочки, светлячки роятся
+/// НА уличных фонарях. Закрывает регресс центра бокса (`sub_4385F0`, `0x4385F0`): чтение строки
+/// трансляции матрицы ставило огонь в `(23.52, 13.34, 0.56)` — вне бочки (она с `x = 23.62`),
+/// светлячков на полметра по диагонали от столба. Запись — ЕДИНИЧНЫЙ БОКС редактора, эффект в его
+/// центре; каждая проверка сверена и с трансляцией размещения и достаточно жёсткая, чтобы отличить
+/// два чтения.
 #[test]
 fn h_house_spawns_its_effects_inside_the_props_they_belong_to() {
     let maps = maps_dir();

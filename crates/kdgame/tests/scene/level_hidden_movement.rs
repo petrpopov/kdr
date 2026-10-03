@@ -87,13 +87,9 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     // the whole point of it.
     scene.debug_set_hidden_movement(0);
 
-    // ...and the player hands it over, exactly as the `N` key does.
-    //
-    // Pinned IN COMBAT first: out of combat `sub_557150`'s own branch gives the player's turn
-    // straight back to the player and the ring never reaches another side at all
-    // (`crate::logic::turn_ring`'s module doc).
-    // `bar` starts out of combat because the player's side has no bodies on it — a property of the
-    // map, not of this block.
+    // ...и игрок передаёт ход, как клавиша `N`. Закреплено В БОЮ: вне боя ветка `sub_557150` сразу
+    // возвращает ход игроку, и кольцо другой стороны не достигает (`crate::logic::turn_ring`).
+    // `bar` стартует вне боя — у стороны игрока на карте нет тел; свойство карты, не этого блока.
     scene.debug_pin_combat_mode(Some(true));
     scene.debug_end_turn();
     frame(&mut scene);
@@ -151,12 +147,10 @@ fn the_curtain_rises_on_the_ai_turn_and_falls_when_the_player_gets_it_back() {
     assert_eq!(scene.current_screen(), None);
 }
 
-/// The port decided `camera=follows` for all thirty activities of an enemy turn and drew the
-/// backdrop over every one of them, because nothing wrote `HMForm+0xC`. Its only writer in the
-/// original is `CameraDeviceImp` slot 3 (`sub_54F3C0`), reached from `AIUtilsDetail::EntityTake`.
-/// Deliberately asserted over the WHOLE turn, not on one frame: which body gets the first watched
-/// activity is the AI's business. The defect: the port decided `camera=follows` for all thirty
-/// activities of an enemy turn because nothing wrote `HMForm+0xC`.
+/// Порт решал `camera=follows` для всех тридцати активностей хода врага и рисовал занавес поверх
+/// каждой: `HMForm+0xC` никто не писал, а у оригинала единственный писатель — `CameraDeviceImp`
+/// слот 3 (`sub_54F3C0`) из `AIUtilsDetail::EntityTake`. Проверка — на ВЕСЬ ход, не на кадр: какое
+/// тело получит первую смотримую активность — дело ИИ.
 #[test]
 fn a_watched_activity_lifts_the_curtain_during_the_computer_turn() {
     let Some(mut scene) = scene() else {

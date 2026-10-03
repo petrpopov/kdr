@@ -149,12 +149,10 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
         "losing sight must NOT drop the spotted enemy's icon (the owner's nn.log defect)"
     );
 
-    // 3. ТРЕТИЙ враг (свежий, никогда не виденный) подходит вплотную — счёт растёт,
-    //    прежний значок держит своё место в списке. `cyber_spider_2` — единственный на
-    //    china_town spawnz-способный враг, которого тут можно поставить: строка с ПУСТОЙ
-    //    фазой ([ДАН china_town.txt], spawnz сажает только их) и подкомандой `police`
-    //    (секция ИИ `pt_a` → `police`, [ДАН ai.txt]); у контролёров фаза `0.1.2.3`, их
-    //    spawnz не сажает вовсе.
+    // 3. ТРЕТИЙ враг (свежий, никогда не виденный) подходит вплотную — счёт растёт, прежний значок
+    //    держит место. `cyber_spider_2` — единственный spawnz-способный на china_town враг: строка
+    //    с ПУСТОЙ фазой ([ДАН china_town.txt]) и подкомандой `police` (секция ИИ `pt_a` → `police`,
+    //    [ДАН ai.txt]); у контролёров фаза `0.1.2.3`, spawnz их не сажает.
     let third = scene.debug_spawn_at("cyber_spider_2", scene.body(walker).hex);
     assert!(
         scene.debug_teleport_body_beside(third, walker),
@@ -190,12 +188,11 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
         "an enemy that stopped being hostile must lose its icon"
     );
 
-    // 6. Враждебность вернулась, пока враг НЕ в поле зрения (он «дома», за радиусом
-    //    зрения) — значок ВОЗВРАЩАЕТСЯ: добавление sub_56C300 спрашивает только «ещё нет
-    //    в списке» ([ДИЗ 0x56C3CA..0x56C3D1]) и «враждебна» ([ДИЗ 0x56C3DB..0x56C3E3]),
-    //    видимость не спрашивает; обработчик отношений добавляет событием вверх
-    //    ([ДИЗ sub_5738A0: 0x5738FA -> 0x57390C]); восстановление из ключей sub_55DD70 —
-    //    тоже. Значок возвращается в конец списка (в списке он один).
+    // 6. Враждебность вернулась, пока враг НЕ в поле зрения — значок ВОЗВРАЩАЕТСЯ: добавление
+    //    `sub_56C300` спрашивает «ещё нет в списке» ([ДИЗ 0x56C3CA..0x56C3D1]) и «враждебна» ([ДИЗ
+    //    0x56C3DB..0x56C3E3]), видимость не спрашивает; обработчик отношений добавляет событием
+    //    ([ДИЗ sub_5738A0: 0x5738FA -> 0x57390C]); восстановление из ключей `sub_55DD70` — тоже.
+    //    Значок — в конец списка (он один).
     scene.debug_set_relation("player", "police", Relation::Enemy);
     scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
