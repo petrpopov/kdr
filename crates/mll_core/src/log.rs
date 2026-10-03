@@ -1,7 +1,7 @@
 // crates/mll_core/src/log.rs
 //! `mll::debug::log` / `log_holder` — idiomatic named-channel logging.
 //!
-//! Not byte-faithful (see KNOWN_DIVERGENCES): reproduces the *behavior* — named channels you can
+//! Not byte-faithful: reproduces the *behavior* — named channels you can
 //! write to and read back / flush. Our rewritten `kdgame` will call this clean API.
 use std::collections::BTreeMap;
 
