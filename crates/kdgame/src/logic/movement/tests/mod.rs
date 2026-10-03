@@ -431,13 +431,10 @@ fn affordable_hexes_is_the_whole_route_out_of_combat_however_small_the_balance()
     assert_eq!(in_combat.affordable_hexes(), 3);
 }
 
-/// Каждый гекс маршрута оценивается по ОДНОЙ цене, с которой сконструирован ходок (`sub_5AD870`
-/// пишет `mp_per_hex` в `UpdateMPDrv+12` один раз при сборке цепочки Drv).
-/// **Этот тест не может доказать половину про СНИМОК и не претендует**: на этом уровне ничто не
-/// пишет `mp_per_hex` после построения, и проверка «всё ещё `4`» сравнивала бы константу с самой
-/// собой. Настоящий тест — `tests/logic_movement.rs`
-/// (`a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way`), где
-/// `GameScene::set_gait` реально переоценивает тело посреди маршрута.
+/// Каждый гекс маршрута оценивается по ОДНОЙ цене, с которой собран ходок (`sub_5AD870` пишет
+/// `mp_per_hex` в `UpdateMPDrv+12` один раз). Половину про СНИМОК этот тест доказать не может (на
+/// уровне никто не переписывает цену); её проверяет `tests/logic_movement.rs`
+/// (`a_gait_change_halfway_through_a_walk_does_not_reprice_the_route_under_way`).
 #[test]
 fn every_hex_of_a_route_is_billed_at_the_price_the_mover_was_built_with() {
     let (start, centers) = straight_line_centers();
@@ -526,13 +523,10 @@ fn an_overloaded_body_starts_no_walk_at_all_however_much_mp_it_holds() {
     );
 }
 
-/// Приказ без ограничителя очков движения в цепочке не отвергает никто.
-/// `PoL::MovePersonAct::start` (`0x633810`) отдаёт `sub_5AD870` слово `0x80020`, не несущее ни
-/// `StepLimitDrv` (`0x8`), ни `MPLimitDrv` (`0x4`), ни `UpdateMPDrv` (`0x1`)
-/// (см. [`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`], `test bl, N` за каждым): ролик ведёт
-/// тело без очков, перегруженное тело и маршрут, который никто не оплатил бы, ничего не снимая с
-/// баланса.
-/// Оба отказа двух тестов выше перепрогнаны здесь с выключенным ограничителем — это их единственная разница.
+/// Приказ без ограничителя очков никто не отвергает: `PoL::MovePersonAct::start` (`0x633810`)
+/// отдаёт `sub_5AD870` слово `0x80020` без `StepLimitDrv` (`0x8`), `MPLimitDrv` (`0x4`) и
+/// `UpdateMPDrv` (`0x1`; [`crate::logic::activity::DRV_MOVE_POINT_LIMITERS`]). Оба отказа двух
+/// тестов выше перепрогнаны с выключенным ограничителем.
 #[test]
 fn a_scripted_walk_carries_no_limiter_and_is_refused_by_nothing() {
     let (start, centers) = straight_line_centers();
@@ -687,10 +681,8 @@ fn action_for_matches_the_measured_table() {
     assert_eq!(action_for(Progress::Arrived, Gait::Run), Action::Stay);
 }
 
-// `walking_clip_pool` — на настоящих данных `species/*.txt` с тем же «пропуск, когда корпус не
-// смонтирован», что у реальных тестов `level/scene.rs` (хелперы `game_dir`/`real_level`), а не
-// рукописная фикстура 4 блока/15 строк ради поиска, который `crate::model::species::Species::clips`
-// и так исчерпывающе тестирует.
+// `walking_clip_pool` берёт настоящие `species/*.txt` (с пропуском, если корпус не смонтирован), а
+// не рукописную фикстуру: поиск и так тестирует `Species::clips`.
 
 fn load_dwarf_species() -> Option<Species> {
     let base = crate::test_support::paths::game_dir();
