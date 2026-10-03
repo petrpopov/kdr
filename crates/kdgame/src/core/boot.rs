@@ -15,6 +15,7 @@ pub enum GameRoute {
 
 impl GameRoute {
     #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn diagnostic(&self) -> String {
         match self {
             Self::DirectLevel(level) => format!("level {level:?} could not be loaded"),
