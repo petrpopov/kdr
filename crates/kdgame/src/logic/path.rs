@@ -1,215 +1,84 @@
-//! Pathfinding over a [`SealedGrid`] — `PassFieldCalcer` / `PathCalcer` / `AccessibilityCalcer`
-//! from the original, reproduced as ONE data structure ([`PassField`]) with three read-only
-//! queries on it, because that is what the original actually is: a single wave-search field that
-//! gets filled once and then consulted three different ways. There is no A*, no priority queue,
-//! and no early exit — see the "why not something smarter" section below before changing any of
-//! this. Evidence for every address cited in this module lives in `recon/annotations/kdgame.jsonl`.
+//! Поиск пути по [`SealedGrid`]: `PassFieldCalcer` / `PathCalcer` / `AccessibilityCalcer` оригинала как ОДНА структура ([`PassField`]) с тремя запросами только на чтение — оригинал и есть одно волновое поле, заполняемое раз и читаемое тремя способами.
+//! Ни A*, ни очереди с приоритетом, ни раннего выхода — см. «почему не что-то умнее» перед любым изменением. Основания для каждого адреса — `recon/annotations/kdgame.jsonl`.
 //!
-//! # The pipeline, and how solid the evidence for each stage is
+//! # Конвейер и надёжность оснований каждой стадии
 //!
 //! ```text
 //! PassFieldCalcer (sub_55A080) -> floods a distance field over the WHOLE map, BFS by levels
 //! PathCalcer      (sub_55A720) -> descends the ALREADY-FILLED field from a target back to a start
 //! AccessibilityCalcer (sub_530530) -> reads the "what did the wave hit" table the flood built
 //! ```
-//! **`sub_55A080` (the flood) is Hex-Rays pseudocode only** — the recon note for this address is
-//! marked `partial`, ending "Hex-Rays only, not disassembled". [`PassField::compute`] reproduces
-//! that pseudocode as literally as this port can manage, but nobody has walked its actual x86
-//! instructions. **`sub_55A720` (the descent) has since been fully disassembled** (a follow-up
-//! recon pass, instruction addresses cited throughout [`PassField::path_to`]'s own doc) — its
-//! semantics are settled fact, not inference, and the "exact semantics" section below is written
-//! accordingly. `sub_530530` (`AccessibilityCalcer`) remains Hex-Rays only.
+//! **`sub_55A080` (заливка) — только псевдокод Hex-Rays** (заметка рекона `partial`, «Hex-Rays only, not disassembled»); [`PassField::compute`] воспроизводит его буквально, но x86-инструкции никто не проходил.
+//! **`sub_55A720` (спуск) дизассемблирован целиком** (адреса — в доке [`PassField::path_to`]), его семантика — факт, не вывод. `sub_530530` (`AccessibilityCalcer`) — только Hex-Rays.
+//! [`PassField::compute`] — первая стадия, [`PassField::path_to`] — вторая, [`PassField::accessible`] — третья; одно [`PassField`], потому что у оригинала один массив `dist` и одна таблица блокировщиков на троих: путь и проверку досягаемости за ход считают заливкой один раз.
 //!
-//! [`PassField::compute`] is the first stage, [`PassField::path_to`] the second,
-//! [`PassField::accessible`] the third. All three share one [`PassField`] because the original
-//! shares one `dist` array and one blocker table between them — a caller that wants a path AND an
-//! accessibility check for the same turn computes the field exactly once, same as the original.
+//! # Почему не A*, не очередь с приоритетом, не взвешенные рёбра (прочти до «улучшения»)
 //!
-//! # Why not A*, a priority queue, or graded edge costs (read this before "improving" it)
+//! * **Заливка — плоский невзвешенный BFS.** Внутренний цикл `sub_55A080` безусловно считает `nd = cell(p).dist + 1` для каждого проходимого шага — никогда `dist + edge_cost`. Числа `0..100` из [`super::grid::Hex::costs`] читаются ОДИН раз на ребро как булево
+//!   через [`hex::edge_passable`] (`< 80` — шагнуть можно, `>= 80` — нет); весом их в дизассемблере оригинала не считает ничто. Dijkstra/A* с ценой ребра как весом нашёл бы другие кратчайшие пути на любой карте с рёбром `1..79`.
+//!   Мутация `nd = dist[p] + 1 + costs[dir]` не просто меняет пути — ломает инвариант завершения [`PassField::path_to`] (`dist` гекса отличается от настоящего предшественника ровно на `1`), ради чего там и стоит охрана.
+//! * **Заливка не ограничена лимитом MP.** `limit` (аргумент `sub_55A080`, уже в ГЕКСАХ: `sub_581A90` делит MP вызывающего на цену гекса до вызова) только решает, какие гексы попадут в отдельный сборник «границы» ([`PassField::border`]);
+//!   само поле `cell(*).dist` пишется для каждого достижимого гекса сколь угодно далеко. [`PassField::reachable`] воспроизводит НАБЛЮДАЕМЫЙ эффект («в зоне» ⇔ `dist <= limit`) предикатом над готовым полем — поэтому у [`PassField::compute`] нет `limit`.
+//!   Добавить его или остановить заливку при заполнении радиуса — «очевидная» оптимизация, которая ничего не меняет для предиката, но делает ложным [`the_wave_is_not_truncated_by_any_limit`] (tests). Заливку не ограничивать.
+//! * **Очереди с приоритетом нет.** Каждый шаг стоит 1, поэтому BFS по уровням (два фронта) идёт в порядке кратчайших прыжков без неё; `swap(cur, next)` оригинала (здесь `current`/`next`) — не недостающая оптимизация, а весь алгоритм.
 //!
-//! * **The flood is a flat, unweighted BFS.** `sub_55A080`'s own inner loop computes `nd =
-//!   cell(p).dist + 1` unconditionally for every passable step — never `dist + edge_cost`. The
-//!   `0..100` numbers [`super::grid::Hex::costs`] carries are read exactly ONCE per edge, as a
-//!   boolean via [`hex::edge_passable`] (`< 80` = can step, `>= 80` = can't); nothing in the
-//!   original's disassembly ever adds, compares, or otherwise treats that number as a weight. A
-//!   Dijkstra/A* reimplementation that used the cost as a step weight would find genuinely
-//!   different shortest paths on any map where a `1..79` "penalised but passable" edge exists —
-//!   silently more faithful-LOOKING, but not what the original computes. A mutation that adds the
-//!   edge cost into `nd` (`nd = dist[p] + 1 + costs[dir]`) does not just find different paths — it
-//!   breaks [`PassField::path_to`]'s own termination invariant (a hex's `dist` no longer differs
-//!   from its true predecessor's by exactly `1`), which is exactly why the guard in
-//!   [`PassField::path_to`] exists: see its own doc.
-//! * **The flood is not bounded by a movement-point limit.** `limit` (an argument to the
-//!   original's `sub_55A080`, already in HEXES — `sub_581A90` divides the caller's MP by the
-//!   per-hex MP cost before calling in, that division is M5.5's job, not this module's) only ever
-//!   gates which hexes get pushed into a separate "border" collection the original builds
-//!   alongside the field ([`PassField::border`]). The field itself — `cell(*).dist` — is written
-//!   for every reachable hex on the map, however far. [`PassField::reachable`] reproduces the
-//!   OBSERVABLE effect (a hex is "in the zone" iff `dist <= limit`) as a predicate over the
-//!   finished field, which is why [`PassField::compute`] has no `limit` parameter anywhere near
-//!   it — adding one, or stopping the flood early once every hex within some radius is filled,
-//!   would be a plausible "obvious" optimisation that quietly changes nothing here (the predicate
-//!   gives the same answer either way) but would make [`the_wave_is_not_truncated_by_any_limit`]
-//!   (tests) false. Keep the flood unbounded.
-//! * **No priority queue.** Every step costs exactly 1, so a level-order (two-frontier) BFS visits
-//!   every hex in true shortest-hop order without one — the original's own `swap(cur, next)`
-//!   two-buffer structure (mirrored here by `current`/`next`) is not a missing optimisation, it is
-//!   the whole algorithm.
+//! # Три вещи, которые модуль НЕ воспроизводит
 //!
-//! # Three things this module deliberately does NOT reproduce
+//! 1. **Исключение по занятости.** `sub_55AC80` пускает шаг в занятый гекс, если «сторона» ходящего равна 4 (игрок) и верны `sub_576A80(occupant) && !sub_5172E0(occupant, 512)` — два предиката, семантику которых рекон не восстановил
+//!    (возможно «союзник/техника» и «выведен из строя» — догадка). Замыкание `occupant` в [`PassField::compute`] блокирует гекс, о котором доложило «занят», безусловно; будущий рекон наложит исключение на замыкание вызывающего, не трогая модуль.
+//! 2. **`globalFlag` `AccessibilityCalcer`** (`sub_5C3800`) принимается как `bool` в [`PassField::accessible`], а не вычисляется. Рекон (`0x5C3800`, `partial`, **Hex-Rays only**): это боевой режим наоборот — `sub_530530` гейтит `sub_5C3800() || cost <= budget + 1`,
+//!    так что ВНЕ БОЯ достижим любой гекс независимо от цены (на это указывали и старые `all_visible_when_moves_unlimited` / `VisMapDetails::UnlimitedMovesSpectator`). `crate::level::scene::GameScene` выводит флаг из зрения (`combat_mode`);
+//!    у модуля нет дела до глобалов. [`PassField::accessible`] пока никто не зовёт — оверлей досягаемости `GameScene` применяет то же правило через `GameScene::overlay_anchor_budget_hexes` (бюджет без предела вне боя).
+//! 3. **Второй вход заливки для следов в несколько гексов (техника).** `sub_55D4C0` зовёт `sub_55A3D0` через то же семейство слотов (`0x6935B8`), но строит след шире одного гекса за шаг. Реальный близкий пробел — помечен, а не молча отсутствует.
 //!
-//! 1. **The occupancy exception.** `sub_55AC80` lets a step into an occupied hex through anyway
-//!    when the mover's own "side" is 4 (the player) and `sub_576A80(occupant) &&
-//!    !sub_5172E0(occupant, 512)` both hold — two predicates whose semantics were not recovered by
-//!    recon (plausibly "is this occupant an ally/vehicle" and "is it currently incapacitated", but
-//!    that is a guess, not a finding). [`PassField::compute`]'s `occupant` closure always blocks a
-//!    hex it reports as occupied, full stop; a future session that recovers those two predicates
-//!    can layer the exception on top of the closure the caller supplies without touching this
-//!    module.
-//! 2. **`AccessibilityCalcer`'s `globalFlag`** (`sub_5C3800`) is accepted as a plain `bool`
-//!    argument to [`PassField::accessible`] rather than computed. M5.7's recon settled WHAT the flag
-//!    is (recon note `0x5C3800`, status `partial`, **Hex-Rays only**): it is combat mode inverted —
-//!    `sub_530530` gates on `sub_5C3800() || cost <= budget + 1`, so OUT OF COMBAT every reachable
-//!    hex is accessible regardless of price, which is exactly what the older
-//!    `all_visible_when_moves_unlimited` / `VisMapDetails::UnlimitedMovesSpectator` lead was pointing
-//!    at. `crate::level::scene::GameScene` derives it live from vision (its own `combat_mode` field);
-//!    the parameter here stays a parameter because THIS module has no business consulting a global.
-//!    Nothing calls [`PassField::accessible`] in this port yet — `GameScene`'s own move-range overlay
-//!    applies the same rule through `GameScene::overlay_anchor_budget_hexes` instead (an unbounded
-//!    budget out of combat) — so the flag reaches the port through that path, not this one.
-//! 3. **A second flood entry point for multi-hex trails (vehicles).** `sub_55D4C0` calls into
-//!    `sub_55A3D0`, reached through the same vtable slot family as the flood (`0x6935B8`) but
-//!    building a footprint bigger than one hex per step. Vehicles enter the port's own scope in
-//!    M5 (`docs/roadmap.md`'s own module list), so this is a real, near-term gap, not a
-//!    speculative one — flagged here rather than silently absent.
+//! # Двери и прочая динамическая проходимость (не здесь — только форма)
 //!
-//! # Doors and other dynamic passability (not here — laying the shape only)
+//! Переключатель двери оригинала (`sub_437170`) переписывает хранимую цену ребра во время работы: `open` пишет `0`, закрыто — `100`, на ОБОИХ рёбрах (своё и обратное соседа `(d+3)%6`), и **открытие двери уничтожает ненулевую цену рельефа ребра**
+//! (закрытие не восстанавливает — запись безусловна). Модуль этого не делает: [`PassField::compute`] берёт [`SealedGrid`] как есть, вызывающий передаёт сетку с уже отражённым состоянием двери (или свежую [`SealedGrid`] после переключения).
+//! Замыкание `occupant` — другая половина «проходимость поставляется снаружи».
 //!
-//! The original's door toggle (`sub_437170`) rewrites a hex's stored edge cost at runtime — `open`
-//! writes `0`, closed writes `100`, on BOTH the door hex's own edge and the neighbour's return edge
-//! (`(d+3)%6`), and **opening a door destroys whatever non-`0` terrain cost that edge used to
-//! carry** (it does not restore it on closing either — the write is unconditional, not a
-//! save/restore). This module does not implement that: [`PassField::compute`] takes a
-//! [`SealedGrid`] as-is, so a caller that wants a door to matter is expected to hand in a grid
-//! whose edge costs already reflect the door's current state (or a fresh [`SealedGrid`] rebuilt
-//! after the door toggles). The `occupant` closure is the other half of "passability supplied from
-//! outside" — a blocking NPC/vehicle is a runtime fact this module has no business hardcoding.
+//! # Что проверяется раньше при заливке: ребро или занятость? (не определено)
 //!
-//! # Which check runs first in the flood: edge, or occupancy? (undetermined)
+//! [`PassField::compute`] проверяет [`hex::edge_passable`] до вызова `occupant`: гекс за закрытой дверью даже не спрашивают о занятости, так что сущность там НИКОГДА не попадает в таблицу блокировщиков
+//! ([`PassField::accessible`] отвечает `false` для неё и при `global = true`, поскольку поиск в таблице падает первым). Обратный порядок записал бы её. Псевдокод `sub_55AC80` порядок не фиксирует — это произвольный выбор порта;
+//! важно для боя: «можно ли атаковать охранника за дверью» — ровно вопрос [`PassField::accessible`].
 //!
-//! [`PassField::compute`] checks [`hex::edge_passable`] before calling `occupant` — a hex behind a
-//! closed door is never even asked whether something stands on it, so an entity there is NEVER
-//! recorded in the blocker table (and [`PassField::accessible`] answers `false` for it, even with
-//! `global = true`, since the blocker-table lookup itself fails first). The reverse order would
-//! record it. Nothing in `sub_55AC80`'s Hex-Rays pseudocode pins which check the original runs
-//! first, so this is this port's own arbitrary choice — worth knowing for M5.5/M6, where "can I
-//! attack the guard behind that door" is exactly the question [`PassField::accessible`] answers.
+//! # Точная семантика спуска `PathCalcer` (подтверждено дизассемблером)
 //!
-//! # Exact semantics of `PathCalcer`'s descent (confirmed via disassembly)
+//! `sub_55A720` дизассемблирована целиком; [`PassField::path_to`] воспроизводит её инструкция в инструкцию, а не прежний дизайн «`d` фиксирован на весь скан» (почему он был неверен — ниже).
+//! За ОДНУ итерацию внешнего цикла, скан шести соседей ТЕКУЩЕГО центра `(x, y)`:
 //!
-//! `sub_55A720` is now fully disassembled (not Hex-Rays pseudocode — see the module's own opening
-//! section on evidence quality). [`PassField::path_to`] reproduces it instruction for instruction,
-//! not the earlier "keep `d` fixed for the whole scan" design this port shipped first (see below
-//! for why that first design existed and why it was wrong).
+//! * **`best` стартует КАК сам центр** (`0x55A77F`/`0x55A782` — `(x, y)`), не `None`: шаг в сторону на том же уровне принимается, только если побеждает квадрат расстояния ЦЕНТРА до `ref` (на первой итерации `ref == (x, y)`, расстояние `0`, и работает лишь ветка строгого спуска).
+//! * **По направлениям `0..6`**: проверка границ (`sub_533F30`, чистая, ячейку не читает); сосед ищется (`ptr < cells.end()`, [`Grid::index`](super::grid::Grid::index)); читается `dist` (`nd`); пропуск при `nd == -1`.
+//! * **`nd + 1 == d`** (`0x55a831`/`0x55a833`): принять БЕЗУСЛОВНО, без геометрического сравнения с `best` (`0x55a869`: `d <- nd` сразу, до продвижения цикла). Первый дизайн порта ошибался, считая, что тут нужно сравнение.
+//! * **Центр `(x, y)` на весь скан только ЧИТАЕТСЯ**: переменные (`var_10`/`var_14`) пишутся один раз в конце ВНЕШНЕГО цикла (`0x55A8A4`/`0x55A8AA`), смещения соседей считаются от одного `var_14`, перезагружаемого каждую итерацию (`0x55a88c`).
+//!   Даже если `d` падает на несколько уровней за скан, каждый кандидат — настоящий геометрический сосед ОДНОГО центра, не ранее принятого кандидата.
+//! * **`d` может упасть НЕСКОЛЬКО раз за скан.** После срабатывания строгой ветки следующее направление сверяется с НОВЫМ `d`; если его `dist` тоже даёт `nd + 1 == d` (редко: гекс на несколько уровней ближе центра, достижимый, только
+//!   потому что прямое ребро к нему запечатано), он тоже принимается безусловно, и при `d == 0` цикл ломается (`0x55a7c4`). На реальных данных бывает (`tests::a_descent_can_settle_on_a_coincidentally_far_neighbour_within_one_scan`) — это не дефект,
+//!   а буква алгоритма, и несоседа центра в путь не вставляет.
+//! * **`nd == d`** (с тем `d`, что на этот момент скана): ничья — сравнить `sqDist(candidate, ref)` с `sqDist(best, ref)` (`best` — что принято в скане, центр или нет) строго `<` (`0x55a861 jge` отвергает на `>=`: точная ничья оставляет РАННИЙ выбор — меньший индекс направления).
+//!   `d` при принятии не меняется (понижает его только строгий спуск); save/restore `var_18` вокруг ветки (`0x55a86f`/`0x55a87d`) — переиспользование регистров под scratch сравнения.
+//! * **После полного скана**: если никто не побил центр (`found == 0`, `0x55a89e`), оригинал останавливается с частичным выводом; порт считает это признаком испорченного поля ([`PassField::path_to`]). Иначе центр переходит в `best`, и при `d == 0`
+//!   внешний цикл останавливается БЕЗ повторной записи (`0x55a8b2`): гекс `start` в выход не попадает (`push_back` в НАЧАЛЕ внешнего цикла, `0x55A785`, уже записал каждый гекс, где ходок стоял).
 //!
-//! For ONE outer-loop iteration, scanning the six neighbours of the CURRENT centre `(x, y)`:
+//! ## Почему первый дизайн порта (фиксированный `d`, сравнение после полного скана) был неверен
 //!
-//! * **`best` starts AS the centre itself** (`0x55A77F`/`0x55A782` initialise it to `(x, y)`) —
-//!   not `None`, not "undefined". A same-tier side step is only ever taken if it beats the
-//!   CENTRE's own squared distance to `ref`, which matters on the very first iteration of a fresh
-//!   trace (`ref == (x, y)`, so the centre's own distance to `ref` is `0` — no same-tier neighbour
-//!   can ever beat that, so the strict-descent branch below is the only way to move at all).
-//! * **Per direction, in order `0..6`**: bounds-check the offset (`sub_533F30`, a pure
-//!   in-range check that never reads a cell); if in range, look the neighbour up
-//!   (`ptr < cells.end()`, i.e. [`Grid::index`](super::grid::Grid::index)'s own bounds check);
-//!   read its `dist` (`nd`); skip if `nd == -1` (never reached by the flood).
-//! * **`nd + 1 == d`** (`0x55a831`/`0x55a833`): accept UNCONDITIONALLY — no geometric comparison
-//!   against the current `best` at all (`0x55a869`: `d <- nd` happens immediately, before the
-//!   direction loop even advances). This is the single fact this port's FIRST design got wrong:
-//!   it assumed a comparison had to happen here for correctness (see below). It does not, because
-//!   of the next point.
-//! * **The scan centre `(x, y)` itself is READ-ONLY for the whole scan** — the variables that hold
-//!   it (`var_10`/`var_14` in the disassembly) are only ever WRITTEN once, at the very end of the
-//!   OUTER loop (`0x55A8A4`/`0x55A8AA`), and every per-direction neighbour offset is computed from
-//!   the SAME `var_14` reloaded fresh each inner-loop iteration (`0x55a88c`). So even though `d`
-//!   can drop by more than one level within a single scan (see next point), every candidate
-//!   examined in that scan is still, unconditionally, a genuine geometric neighbour of the ONE
-//!   fixed centre — never of some earlier-accepted candidate. `d` dropping fast cannot make the
-//!   scan "walk into" a hex two hops away.
-//! * **`d` can drop MULTIPLE times within one scan.** Once the strict branch fires and lowers `d`,
-//!   a LATER direction in the SAME scan is judged against the NEW, lower `d` — if that later
-//!   neighbour's `dist` happens to satisfy `nd + 1 == (the now-lower d)` too (a real, if unusual,
-//!   possibility: a hex that is coincidentally several tiers closer than the centre, reachable
-//!   only because the DIRECT edge to it is sealed so the flood never used it), it is ALSO accepted
-//!   unconditionally, dropping `d` again — and if `d` reaches `0` mid-scan, the direction loop
-//!   itself breaks early (`0x55a7c4`). This can and does happen on real shipped data (see
-//!   `tests::a_descent_can_settle_on_a_coincidentally_far_neighbour_within_one_scan`) — it is not
-//!   a defect, it is the literal algorithm, and — per the point above — it never selects a hex
-//!   that is not the centre's OWN neighbour, so it can never insert a non-adjacent hex into the
-//!   path.
-//! * **`nd == d`** (using whatever `d` is AT THAT POINT in the scan, post any earlier mutation):
-//!   tie-break. Compare `sqDist(candidate, ref)` against `sqDist(best, ref)` — `best` being
-//!   whatever this scan has accepted so far, centre or otherwise, NOT the centre alone — with a
-//!   strict `<` (`0x55a861 jge` rejects on `>=`, so an exact tie keeps the EARLIER pick, i.e. the
-//!   lower direction index, or whatever was `best` already). On acceptance, `d` itself is
-//!   unchanged (only strict descent ever lowers it); the disassembly's own `var_18` save/restore
-//!   around this branch (`0x55a86f`/`0x55a87d`) is register reuse for the comparison's scratch
-//!   arithmetic, not a semantic mutation of `d`.
-//! * **After the full six-direction scan**: if nothing beat the centre (`found == 0`, `0x55a89e`),
-//!   the original stops with whatever partial output it already has; this port treats that as a
-//!   broken-field symptom instead — see [`PassField::path_to`]'s own doc for why. Otherwise the
-//!   centre moves to `best` and, if `d` is now `0`, the outer loop stops WITHOUT pushing again
-//!   (`0x55a8b2`) — `start`'s own hex is never in the output, matching the `push_back` at the TOP
-//!   of the outer loop (`0x55A785`, before the scan) always having already captured every hex the
-//!   walk actually stood on.
+//! Пока дизассемблера не было, порт считал, что `d` обязан стоять весь скан, иначе спуск «перепрыгнет» гекс на уровень дальше. Синтетический пробник вроде подтверждал, но тестировал ТРЕТИЙ гибрид (менять `d` И двигать центр посреди цикла),
+//! которого порт не поставлял и дизассемблер не описывает. Когда центр держится неподвижным на весь скан (по местам записи `var_10`/`var_14`), падение `d` садит только на соседа этого центра, и страх «перепрыгнуть» не реализуется.
+//! Фиксированный `d` — лишнее расхождение, а не исправление: независимое сравнение двух дизайнов по всему корпусу (все пары (start, target) на 31 карте — 234 782) нашло 1 353 пары (0.58%) расхождения, всегда на гекс ДЛИННЕЕ у фиксированного `d`.
+//! Корпусный гейт `logic_path.rs` фиксирует итоги верного (по дизассемблеру) дизайна.
 //!
-//! ## Why this port's first design (fixed `d`, compare-after-full-scan) was wrong
+//! # Следствие на реальных данных: шаг спуска может пересечь стену
 //!
-//! Before the disassembly existed, this port assumed `d` had to stay fixed for an entire scan, on
-//! the theory that letting it drop mid-scan would let the descent "jump" to a hex more than one
-//! tier away. A synthetic probe seemed to confirm this — but it was testing a THIRD, hybrid
-//! design (mutate `d` AND move the scan centre mid-loop) that this port never actually shipped and
-//! the real disassembly does not describe either. Once the centre is properly held fixed for the
-//! whole scan (confirmed above from `var_10`/`var_14`'s own write sites), a mid-scan `d` drop can
-//! only ever land on an actual neighbour of that fixed centre, so the "jumps past a real hop"
-//! failure mode this port worried about cannot occur. The fixed-`d` design was a needless
-//! divergence from the original, not a correctness fix: an independent reviewer's own
-//! corpus-wide comparison of the two designs (all (start, target) pairs across all 31 maps —
-//! 234,782 of them) found 1,353 pairs (0.58%) where the two designs disagree, the fixed-`d`
-//! version always giving a path exactly one hex LONGER than the disassembly-faithful one. This
-//! module's own `logic_path.rs` corpus gate pins the totals under the correct
-//! (disassembly-faithful) design as measured by this port itself, not that comparison.
+//! [`PassField::path_to`] не проверяет [`hex::edge_passable`] при спуске (читает ровно одно поле на ячейку, `dist`, не массив цен рёбер — собственное поведение оригинала): сосед на том же уровне, достигнутый маршрутом, не имеющим отношения к текущему центру,
+//! может выиграть ничью у настоящего связного предшественника. **Не гипотеза, бывает в данных.** На `bar.grid` при спуске к гексу 2559 (координаты `(44, 7)`) путь от самого дальнего достижимого гекса считает двух соседей того же уровня: гекс 2618 (направление 1) и 2560 (направление 2).
 //!
-//! # A consequence, confirmed on real data: a descent step can cross a wall
+//! * Ребро 2559–2618 запечатано В ОБЕ стороны (`100`/`100`): 2618 на том же уровне чисто по совпадению, через несвязанный маршрут за стеной.
+//! * Ребро 2559–2560 — настоящее рабочее **ОДНОСТОРОННЕЕ** ребро: обратное ребро 2560 к 2559 (направление 5 у 2560) стоит `1` (открыто) — по нему прямая заливка и дала 2559 его `dist`, — а ребро 2559 к 2560 (направление 2) стоит `80` (закрыто, ровно [`hex::MOVE_BLOCK_THRESHOLD`]).
+//!   Односторонние рёбра [`hex`] описывает как редкое (~0.19%) свойство данных; здесь оно проявилось в живой трассе.
+//! * **Порядок направлений здесь не решает.** 2618 выигрывает ничью по существу: квадрат смещения до `ref` — `52` против `61` у 2560, и выиграл бы при любом порядке скана (прежняя запись «решает порядок» ошибалась).
 //!
-//! Because [`PassField::path_to`] never checks [`hex::edge_passable`] during descent (see above —
-//! the descent reads exactly one field per cell, `dist`, never the edge-cost array — this is the
-//! ORIGINAL's own documented behaviour, not a gap this port introduced), a same-tier neighbour
-//! reached via a route that has NOTHING to do with the current centre can still win the tie-break
-//! over a genuine, connected predecessor. **This is not hypothetical: it happens on shipped
-//! data.** On `bar.grid`, descending toward hex 2559 (grid coords `(44, 7)`), the walk from the
-//! map's farthest reachable hex passes through it and considers two neighbours at the same tier:
-//! hex 2618 (direction 1) and hex 2560 (direction 2).
-//!
-//! * The edge between 2559 and 2618 is sealed BOTH ways (`100`/`100`) — 2618 sits at the matching
-//!   tier purely by coincidence, via a completely unrelated route on the other side of that wall.
-//! * The edge between 2559 and 2560 is a real, working **ONE-WAY** edge, not a "genuinely
-//!   passable" bidirectional one: 2560's own edge toward 2559 (2560's direction 5) costs `1`
-//!   (open) — this is what the FORWARD FLOOD actually used to give 2559 its own `dist` in the
-//!   first place — but the RETURN direction, 2559's own edge toward 2560 (2559's direction 2),
-//!   costs `80` (blocked, at [`hex::MOVE_BLOCK_THRESHOLD`] exactly). This module's [`hex`] doc
-//!   already documents one-way edges as a real, if rare (~0.19% of edges), feature of the shipped
-//!   data — this is that phenomenon showing up in a live trace, not a new finding.
-//! * **Direction order does not decide the outcome here.** 2618 wins the tie-break on genuine
-//!   merit: its squared offset distance to the trace's `ref` is `52`, against 2560's `61` — 2618
-//!   would win this comparison regardless of which direction happened to be scanned first. An
-//!   earlier draft of this doc claimed scan order was the deciding factor; it was not — this
-//!   port's own corpus tooling reproduced the number and it was simply wrong.
-//!
-//! `logic_path.rs`'s corpus gate MEASURES (does not hard-fail on) how often a descent step crosses
-//! an impassable edge across all 31 shipped maps, with the exact totals pinned as golden numbers,
-//! because asserting zero would be asserting something false about a faithfully-reproduced
-//! original algorithm.
+//! Корпусный гейт `logic_path.rs` ИЗМЕРЯЕТ (не валит), как часто шаг спуска пересекает непроходимое ребро на всех 31 картах, фиксируя итоги: утверждать ноль значило бы утверждать ложное о верно воспроизведённом алгоритме оригинала.
 //!
 //! [`hex`]: super::hex
 //! [`Grid::index`]: super::grid::Grid::index
@@ -219,34 +88,19 @@ use super::grid::EDGES;
 use super::hex::{self, SealedGrid};
 use std::collections::HashMap;
 
-/// One entry of `dword_70FFD0`, the original's "what did the wave hit" table: for the entity that
-/// occupies a hex the flood could not step into, the cheapest cost of entering that hex and the
-/// hex the flood was standing on when it found the entity in the way.
-///
-/// The original's table is a fixed 256-slot array indexed directly by entity id, reset to `cost =
-/// -1` before every flood (`sub_55A080`'s own preamble). That size is an allocation detail of a
-/// C++ array, not behaviour this port needs to reproduce: nothing downstream
-/// (`AccessibilityCalcer` / `sub_530530`) iterates the table by index or depends on its capacity,
-/// it only ever looks up one entity id at a time — so a [`HashMap`] keyed by entity id, with "no
-/// entry" standing in for the reset `cost == -1` state, is behaviourally identical and does not
-/// silently cap a level at 256 distinct blocking entities the way the original's array would.
+/// Запись `dword_70FFD0` — таблицы «во что упёрлась волна»: для сущности, занимающей гекс, куда заливка шагнуть не смогла, — дешёвая цена входа и гекс, на котором стояла заливка, когда нашла помеху.
+/// Таблица оригинала — массив на 256 слотов по id сущности, сбрасываемый в `cost = -1` перед каждой заливкой (`sub_55A080`); размер — деталь аллокации C++: `AccessibilityCalcer` (`sub_530530`) не обходит таблицу и от ёмкости не зависит, ищет по одному id,
+/// поэтому [`HashMap`] по id с «нет записи» вместо `cost == -1` поведенчески тождественен и не режет уровень 256 блокирующими сущностями.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Blocker {
-    /// Cost of ENTERING the occupied hex — the flood-front hex's own `dist`, plus one step
-    /// (`nd`). Not `dist - 1` of the occupied hex itself, because the occupied hex never gets a
-    /// `dist` at all (see [`PassField::compute`]'s own occupancy note).
+    /// Цена ВХОДА в занятый гекс — `dist` гекса фронта плюс шаг (`nd`), а не `dist - 1` занятого гекса: занятый гекс `dist` не получает вовсе (см. заметку о занятости в [`PassField::compute`]).
     pub cost: u32,
-    /// The frontier hex the wave backed off from (`p`). **Confirmed, no longer an
-    /// interpretation**: [ДИЗ 0x55AD0B/0x55AD12] `sub_55AC80` writes `[ebp+8]`/`[ebp+0xc]`
-    /// (its `a2`/`a3`) into the record's `{+4, +8}`, and the only caller `sub_55A080` passes
-    /// the EXPANDING hex there (`sub_55AC80(from.x, from.y, into.x, into.y, dir, nd)`), not
-    /// the occupied hex. This port's own [`PassField::compute`] writes the same `p`.
+    /// Гекс фронта, от которого волна отступила (`p`). **Подтверждено**: [ДИЗ 0x55AD0B/0x55AD12] `sub_55AC80` пишет `[ebp+8]`/`[ebp+0xc]` (свои `a2`/`a3`) в `{+4, +8}` записи, а единственный вызывающий `sub_55A080` передаёт туда РАСШИРЯЮЩИЙСЯ гекс
+    /// (`sub_55AC80(from.x, from.y, into.x, into.y, dir, nd)`), не занятый. [`PassField::compute`] пишет то же `p`.
     pub from: usize,
 }
 
-/// One candidate hex considered during a single scan of [`PassField::path_to`]'s descent — named
-/// instead of a positional tuple because that stretch of logic is already fiddly enough without
-/// four unlabelled numbers threaded through it.
+/// Один кандидат скана спуска [`PassField::path_to`] — именованная структура вместо позиционного кортежа из четырёх безымянных чисел.
 #[derive(Debug, Clone, Copy)]
 struct Candidate {
     index: usize,
@@ -254,31 +108,20 @@ struct Candidate {
     y: usize,
 }
 
-/// A wave-search distance field from one `start` hex, plus the blocker table the flood built
-/// while filling it — `PassFieldCalcer`'s complete output (`sub_55A080`), and the input every
-/// [`PassField::path_to`] / [`PassField::border`] / [`PassField::accessible`] query reads back.
-///
-/// Deliberately does NOT borrow the [`SealedGrid`] it was computed against (an earlier version of
-/// this type did) — a level's grid tends to live in the same long-lived owner (`GameScene`) that
-/// would want to hold a `PassField` computed against it, which a borrowing field cannot do in safe
-/// Rust without becoming self-referential. [`PassField::path_to`] and [`PassField::border`] take
-/// the grid as a parameter instead, and check it against [`PassField::hex_count`] so a caller that
-/// accidentally passes a DIFFERENT grid than the one this field was computed against gets a loud
-/// panic rather than silent nonsense.
+/// Волновое поле расстояний от одного гекса `start` плюс таблица блокировщиков, построенная заливкой, — полный выход `PassFieldCalcer` (`sub_55A080`) и вход всех запросов [`PassField::path_to`] / [`PassField::border`] / [`PassField::accessible`].
+/// Намеренно НЕ заимствует [`SealedGrid`] (прежняя версия заимствовала): сетка уровня живёт у того же долгоживущего владельца (`GameScene`), что хочет держать `PassField`, а заимствующее поле в безопасном Rust самоссылочно.
+/// [`PassField::path_to`] и [`PassField::border`] берут сетку параметром и сверяют с [`PassField::hex_count`]: ДРУГАЯ сетка даёт громкую панику, а не тихую бессмыслицу.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PassField {
-    /// `-1` = unreached, matching the original's own sentinel; `>= 0` = hop count from `start`.
+    /// `-1` — не достигнут (сентинел оригинала); `>= 0` — число прыжков от `start`.
     dist: Vec<i32>,
-    /// The hex count of the grid this field was computed against — not the grid itself (see the
-    /// type's own doc), just enough to catch an obviously mismatched one later.
+    /// Число гексов сетки, по которой посчитано поле, — не сама сетка, а чтобы поймать заведомо не ту.
     hex_count: usize,
     blockers: HashMap<u32, Blocker>,
     start: usize,
 }
 
-/// Deliberately terse: the default derive would print the ENTIRE `dist` vector (thousands of
-/// entries on a real map) and the whole blocker table on every `{:?}`, which is useless for a quick
-/// look and expensive for a big one.
+/// Нарочно кратко: стандартный derive печатал бы весь `dist` (тысячи записей) и таблицу блокировщиков на каждый `{:?}`.
 impl std::fmt::Debug for PassField {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -291,35 +134,15 @@ impl std::fmt::Debug for PassField {
 }
 
 impl PassField {
-    /// Runs the flood (`sub_55A080`) from `start` over every hex of `grid`: a level-order
-    /// (two-frontier) BFS where every passable step costs exactly `1`, `occupant(hex_index)`
-    /// reports the entity id occupying a hex (`None` = free), and passability is
-    /// [`hex::edge_passable`] read off the LEAVING hex's own edge, matching `sub_55AC80`'s
-    /// single-sided read.
+    /// Заливка (`sub_55A080`) от `start` по каждому гексу `grid`: BFS по уровням (два фронта), каждый проходимый шаг стоит ровно `1`; `occupant(hex_index)` отдаёт id сущности в гексе (`None` — свободно); проходимость —
+    /// [`hex::edge_passable`] по ребру УХОДЯЩЕГО гекса, как одностороннее чтение `sub_55AC80`.
     ///
-    /// `start` is never treated as occupied, regardless of what `occupant` reports for it —
-    /// matching the original's own "and it is not the mover itself" clause. This is enforced HERE
-    /// rather than left to the caller: a caller's occupancy set is naturally "everyone on the map
-    /// right now", which includes the mover itself unless the caller remembers to filter it out on
-    /// EVERY call site — a real footgun (a fresh caller's first move would record their own body
-    /// as a blocker at cost `1`) this module removes instead of documenting.
-    ///
-    /// An occupied hex is never assigned a `dist` at all (not even the entering cost) — so it is
-    /// unreachable by [`PassField::reachable`] and absent from [`PassField::path_to`] regardless
-    /// of how far the flood otherwise spread, exactly as the original leaves it out of its own
-    /// field. See the module doc's note on which of `edge_passable`/`occupant` runs first — it
-    /// affects whether an occupant behind a closed door is ever recorded as a blocker at all.
-    ///
-    /// `occupant` is called up to six times per reached hex (once per direction that leads to it —
-    /// a hex with several open neighbours is asked about multiple times over the whole flood, once
-    /// per attempted entry), roughly the hex count times six across a full flood on a real map
-    /// (tens of thousands of calls) — callers should keep it O(1). **Do not** reorder the
-    /// `dist[q] != -1` check ahead of the `occupant` call as a "skip redundant calls" optimisation:
-    /// that would change the OBSERVABLE call sequence of a stateful (non-pure) `occupant`, which
-    /// this signature does not forbid a caller from supplying.
-    ///
-    /// Panics if `start` is not a valid index into `grid`'s hexes — a caller bug, not a runtime
-    /// condition this API tries to recover from.
+    /// `start` никогда не считается занятым, что бы ни говорил `occupant` — «и это не сам ходящий» оригинала. Это обеспечено ЗДЕСЬ, а не оставлено вызывающему: его набор занятости естественно включает ходящего, и каждый вызов обязан бы отфильтровывать его
+    /// (иначе первый ход записал бы собственное тело блокировщиком с ценой `1`). Занятый гекс `dist` не получает вовсе (даже цену входа) — недостижим для [`PassField::reachable`] и отсутствует в [`PassField::path_to`], как у оригинала.
+    /// Что идёт раньше, `edge_passable` или `occupant`, — в доке модуля (влияет на то, записывается ли жилец за закрытой дверью блокировщиком).
+    /// `occupant` зовётся до шести раз на достигнутый гекс (по разу на попытку входа), на реальной карте — десятки тысяч вызовов, держать O(1). **Не** переставлять проверку `dist[q] != -1` перед вызовом `occupant` как «пропуск лишних вызовов»:
+    /// это меняет НАБЛЮДАЕМУЮ последовательность вызовов у непрозрачного (не чистого) `occupant`, который сигнатура не запрещает.
+    /// Паника, если `start` — не индекс гекса `grid`: ошибка вызывающего.
     #[must_use]
     pub fn compute(
         grid: &SealedGrid,
@@ -354,8 +177,7 @@ impl PassField {
                     }
                     if q != start {
                         if let Some(id) = occupant(q) {
-                            // `nd` is `dist[p] + 1` with `dist[p] >= 0` (only frontier hexes reach
-                            // here), so it is never negative.
+                            // `nd` = `dist[p] + 1` при `dist[p] >= 0` (сюда доходят только гексы фронта), никогда не отрицателен.
                             let nd_u32 =
                                 u32::try_from(nd).expect("nd is dist[p] + 1 with dist[p] >= 0");
                             let write = match blockers.get(&id) {
@@ -391,22 +213,18 @@ impl PassField {
         }
     }
 
-    /// The hex this field was computed from.
     #[must_use]
     pub fn start(&self) -> usize {
         self.start
     }
 
-    /// The hex count of the grid this field was computed against — the sanity check
-    /// [`PassField::path_to`] and [`PassField::border`] use to catch an obviously mismatched grid.
+    /// Число гексов сетки, по которой посчитано поле, — проверка [`PassField::path_to`] и [`PassField::border`] на заведомо не ту сетку.
     #[must_use]
     pub fn hex_count(&self) -> usize {
         self.hex_count
     }
 
-    /// Hop count from [`PassField::start`] to `index`, or `None` when `index` is unreached (either
-    /// off this grid, or genuinely unreachable — occupied hexes included, see
-    /// [`PassField::compute`]).
+    /// Число прыжков от [`PassField::start`] до `index`, `None` — не достигнут (вне сетки или недостижим, в том числе занятые гексы, [`PassField::compute`]).
     #[must_use]
     pub fn distance(&self, index: usize) -> Option<u32> {
         self.dist
@@ -415,10 +233,7 @@ impl PassField {
             .and_then(|d| u32::try_from(d).ok())
     }
 
-    /// Every hex reachable within `limit_hexes` hops — the observable form of "the wave truncated
-    /// by the move-limit", applied to the already-complete field. See the module doc for why the
-    /// FLOOD itself never truncates: this predicate, not a bounded search, is what reproduces
-    /// `AccessibilityCalcer`'s / the zone-highlight's `dist <= limit` behaviour.
+    /// Все гексы в пределах `limit_hexes` прыжков — наблюдаемая форма «волны, обрезанной лимитом хода», применённая к готовому полю (заливка сама не обрезается — док модуля); так воспроизводится `dist <= limit` у `AccessibilityCalcer` и подсветки зоны.
     pub fn reachable(&self, limit_hexes: u32) -> impl Iterator<Item = usize> + '_ {
         self.dist.iter().enumerate().filter_map(move |(index, &d)| {
             let d = u32::try_from(d).ok()?;
@@ -426,18 +241,11 @@ impl PassField {
         })
     }
 
-    /// The OTHER output of the same flood (`sub_55A080`'s own `border` vector, built alongside the
-    /// field when the original is called with a `limit`): every hex within `limit_hexes` hops of
-    /// [`PassField::start`] that is NOT a fully-interior hex of the reachable zone — either it
-    /// sits EXACTLY on the limit (`dist == limit_hexes`), or at least one of its six directions is
-    /// off-grid or blocked by the same `canStep` rule the flood itself uses (edge passability AND
-    /// occupancy — `sub_55AC80`, matching the original's own `passable < 6` per-hex counter).
+    /// ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится при вызове оригинала с `limit`): каждый гекс в пределах `limit_hexes` прыжков от [`PassField::start`], который НЕ полностью внутренний гекс достижимой зоны — он ровно на лимите (`dist == limit_hexes`)
+    /// или хоть одно из шести направлений вне сетки либо закрыто тем же правилом `canStep`, что у заливки (проходимость ребра И занятость — `sub_55AC80`, как счётчик `passable < 6` оригинала).
     ///
-    /// **This is `front_grid`'s own data source, now confirmed by a fully disassembled call
-    /// chain** (a follow-up M5.3 recon pass, not the earlier Hex-Rays-only guess this doc used to
-    /// carry): `sub_5C1E80` pushes `a4=3`, `a3=0` and a local output vector, calls `sub_55C270`,
-    /// then hands the result to the overlay manager (`crate::level::grid_pass`'s own doc — the
-    /// manager's ctor is `sub_585BB0`, its per-frame draw is `sub_585D60`) as layer `1`:
+    /// **Это источник данных `front_grid`, подтверждено полностью дизассемблированной цепочкой вызовов**: `sub_5C1E80` пушит `a4=3`, `a3=0` и локальный выходной вектор, зовёт `sub_55C270` и отдаёт результат менеджеру оверлеев
+    /// (`crate::level::grid_pass`; ctor менеджера `sub_585BB0`, рисование за кадр `sub_585D60`) слоем `1`:
     ///
     /// ```text
     /// 005c1efe  lea eax, [ebp-0x18]   ; the output vector sub_55C270 just filled
@@ -448,38 +256,16 @@ impl PassField {
     /// 005c1f0b  call 0x5478c0         ;    the __thiscall that follows
     /// ```
     ///
-    /// ⚠️ **`sub_546870(1, …)`, as Hex-Rays prints it in `sub_527060`, is a decompiler artefact.**
-    /// The function takes no arguments at all: it is a lazy singleton getter for that overlay
-    /// manager — `if ((dword_70FD5C & 1) == 0) { … dword_70FD58 = sub_585BB0(); … } return
-    /// &dword_70FD54;` — and the arguments Hex-Rays attaches to it are the pushes belonging to the
-    /// `__thiscall` on the NEXT line, which it then shows with undefined locals
-    /// (`sub_5478C0(v5, v7)`). Measured on the shipped bytes, not inferred: at `0x5270ea` the same
-    /// `push <vector>` / `push 1` / `call sub_546870` / `mov ecx, eax` / `call sub_5478C0` shape
-    /// appears, so **`sub_527060` really does publish layer `1`** — a fact the pseudocode alone
-    /// does not show. All six `sub_5478C0` call sites in the image were read this way; the slot
-    /// table is in `crate::level::scene::GameScene::grid_overlay_layers`'s own doc.
-    /// Inside `sub_55D3B0`, the pushes at `0x55d3fe`/`0x55d401` put
-    /// `calcer+12` into `a9` and `calcer+8` into `a8` — and `a8` (the border vector this method
-    /// computes) is what actually reaches the layer; `a9` ("every hex the wave touched") is passed
-    /// as `NULL` on this path and never populated. `a4` turned out to be a BITMASK, not a plain
-    /// count (Hex-Rays had only shown `v4 & 1`): bit 0 selects "record blocked entities into the
-    /// `dword_70FFD0` table", bit 1 selects "an occupied hex only blocks if
-    /// `*(byte*)(sub_5164E0(occupant)+8) != 0`" (a visibility/active filter on the occupant). Across
-    /// all 48 call sites of `sub_55C270` in the binary, the value passed is only ever `0` (AI
-    /// pathing) or `3` (player/UI paths, `sub_5C1E80` included) — never a bare `1`.
+    /// ⚠️ **`sub_546870(1, …)` в `sub_527060` у Hex-Rays — артефакт декомпилятора.** Функция аргументов не берёт: ленивый синглтон-геттер менеджера оверлеев — `if ((dword_70FD5C & 1) == 0) { … dword_70FD58 = sub_585BB0(); … } return &dword_70FD54;`;
+    /// аргументы, которые Hex-Rays к ней прицепил, — пуши следующего `__thiscall` (`sub_5478C0(v5, v7)` с неопределёнными локалами). Измерено по байтам: на `0x5270ea` та же форма `push <vector>` / `push 1` / `call sub_546870` / `mov ecx, eax` / `call sub_5478C0`,
+    /// так что **`sub_527060` публикует слой `1`** — по псевдокоду не видно. Прочитаны все шесть вызовов `sub_5478C0` в образе; таблица слотов — в доке `crate::level::scene::GameScene::grid_overlay_layers`.
+    /// Внутри `sub_55D3B0` пуши `0x55d3fe`/`0x55d401` кладут `calcer+12` в `a9` и `calcer+8` в `a8`; в слой попадает `a8` (вектор границы, который считает этот метод), а `a9` («каждый гекс, которого коснулась волна») на этом пути `NULL`.
+    /// `a4` — БИТОВАЯ МАСКА, а не счёт (Hex-Rays показал лишь `v4 & 1`): бит 0 — «записывать блокирующие сущности в таблицу `dword_70FFD0`», бит 1 — «занятый гекс блокирует, только если `*(byte*)(sub_5164E0(occupant)+8) != 0`» (фильтр видимости/активности жильца).
+    /// Из 48 вызовов `sub_55C270` в бинарнике передаётся только `0` (ИИ) или `3` (игрок/UI, в том числе `sub_5C1E80`), голой `1` нет.
     ///
-    /// Computed as a post-pass over the ALREADY-FINISHED field rather than collected incrementally
-    /// during [`PassField::compute`] (the original's own approach): every fact this depends on —
-    /// `dist`, [`hex::edge_passable`], `occupant` — is static once the field exists, so the
-    /// resulting SET is identical either way; the discovery ORDER is not (this returns hexes in
-    /// ascending index order, not the original's incremental push order). A consumer that only
-    /// needs the set is unaffected; one that depends on discovery order is not served by this
-    /// method as written. Opt-in by construction — nothing pays for this unless a caller calls it.
-    ///
-    /// `occupant` must be the SAME predicate passed to the [`PassField::compute`] call that built
-    /// `self` — a closure has no stable identity this type could retain, so the caller re-supplies
-    /// it. `grid` must be the same grid `self` was computed against (checked against
-    /// [`PassField::hex_count`], see the type's own doc on why this is a parameter, not a field).
+    /// Считается постпроходом по УЖЕ готовому полю, а не по ходу [`PassField::compute`] (как у оригинала): всё, от чего зависит (`dist`, [`hex::edge_passable`], `occupant`), статично, и МНОЖЕСТВО одинаково, а порядок обнаружения — нет
+    /// (здесь по возрастанию индекса, не в порядке push оригинала). Кому нужно множество, разницы нет; зависящему от порядка метод не годится. По построению опционален: платит только позвавший.
+    /// `occupant` — ТОТ ЖЕ предикат, что в [`PassField::compute`], построившем `self` (у замыкания нет стабильной личности — вызывающий передаёт заново). `grid` — та же сетка (проверка по [`PassField::hex_count`]).
     #[must_use]
     pub fn border(
         &self,
@@ -527,30 +313,17 @@ impl PassField {
         border
     }
 
-    /// The blocker table entry recorded for `entity`, if the flood ever met it — see
-    /// [`PassField::accessible`] for the query this table exists to answer.
+    /// Запись таблицы блокировщиков для `entity`, если заливка её встретила ([`PassField::accessible`] — запрос, ради которого таблица есть).
     #[must_use]
     pub fn blocker(&self, entity: u32) -> Option<&Blocker> {
         self.blockers.get(&entity)
     }
 
-    /// `AccessibilityCalcer` (`sub_530530`): whether `entity` — an occupant the flood met and
-    /// recorded in the blocker table — counts as "reachable enough" to interact with (attack, talk
-    /// to, …) given a move budget of `budget_hexes`. Example call:
-    /// `field.accessible(entity_id, /* budget_hexes */ 5, /* global */ true)`.
-    ///
-    /// `false` when the flood never recorded this entity at all (it was never adjacent to any hex
-    /// the wave actually reached — the original's `cost != -1` check). Otherwise `global` —
-    /// `sub_5C3800`, i.e. **NOT in combat** (module doc; `crate::level::scene::GameScene`'s own
-    /// `combat_mode` is its negation) — short-circuits the budget check entirely, so out of combat
-    /// anything the flood reached at all is accessible however far away it is. `budget_hexes` itself
-    /// is expected to be `hex_budget` of a body's LIVE movement points
-    /// (`crate::logic::movepoints::spend_mp` keeps that balance falling as it walks), not of its
-    /// turn-start snapshot; when the short-circuit does not apply, the original compares against
-    /// `budget_hexes + 1` rather
-    /// than `budget_hexes`, because [`Blocker::cost`] already counts the step INTO the occupied hex
-    /// — the entity is "reachable" once the mover could stand on the hex NEXT TO it, one hop
-    /// cheaper than the recorded cost.
+    /// `AccessibilityCalcer` (`sub_530530`): считается ли `entity` — жилец, которого заливка встретила и записала в таблицу блокировщиков, — «достижимой настолько», чтобы взаимодействовать (атаковать, говорить) при бюджете `budget_hexes`.
+    /// Пример: `field.accessible(entity_id, /* budget_hexes */ 5, /* global */ true)`.
+    /// `false`, если заливка сущность не записала (не была рядом ни с одним гексом, достигнутым волной — `cost != -1` оригинала). Иначе `global` — `sub_5C3800`, т.е. **НЕ в бою** (док модуля; `combat_mode` у `GameScene` — его отрицание) —
+    /// полностью обходит проверку бюджета: вне боя достижимо всё, что заливка вообще достигла, как бы далеко. `budget_hexes` — это `hex_budget` ЖИВЫХ MP тела (`crate::logic::movepoints::spend_mp` держит баланс падающим по ходу), а не снимка начала хода.
+    /// Без обхода оригинал сравнивает с `budget_hexes + 1`, поскольку [`Blocker::cost`] уже считает шаг В занятый гекс: сущность «достижима», когда ходок может встать на гекс РЯДОМ с ней — на прыжок дешевле записанной цены.
     #[must_use]
     pub fn accessible(&self, entity: u32, budget_hexes: u32, global: bool) -> bool {
         match self.blockers.get(&entity) {
@@ -559,31 +332,13 @@ impl PassField {
         }
     }
 
-    /// `PathCalcer` (`sub_55A720`): the greedy descent of the already-filled field from `target`
-    /// back toward [`PassField::start`], reproducing the original instruction for instruction — see
-    /// the module doc's "exact semantics" section for the full derivation and the addresses it
-    /// rests on.
+    /// `PathCalcer` (`sub_55A720`): жадный спуск по уже заполненному полю от `target` к [`PassField::start`], инструкция в инструкцию (вывод и адреса — «точная семантика» в доке модуля).
     ///
-    /// **Return value and order are this port's own choice, not the original's** (the original
-    /// leaves its `dist == -1` (unreachable) and `dist == 0` (already there) cases
-    /// INDISTINGUISHABLE — both simply return without writing to the caller's output vector). This
-    /// port tells them apart: `None` means unreachable, `Some(vec![])` means `target == start` (a
-    /// valid zero-step "path"). A non-empty `Some` is returned in MOVEMENT order — first hex to
-    /// step onto first, `target` last — the reverse of the original's own `target -> ... ->
-    /// just-before-start` build order, and (matching the original) NEVER includes `start` itself.
-    ///
-    /// **`None` also covers a broken-field symptom the original does not guard against**: if a
-    /// scan ever finds nothing better than staying put before `d` reaches `0` (`found == 0` in the
-    /// original, which just stops there and hands back a partial, disconnected vector), or if the
-    /// walk takes more steps than the field has hexes (impossible for a real BFS field; only
-    /// reachable by feeding a hand-built or corrupted [`PassField`] in, e.g. after mutation G's
-    /// graded-cost experiment breaks the "differs by exactly 1" invariant this descent depends on),
-    /// this method returns `None` and fires a `debug_assert!` rather than handing back a path that
-    /// silently stops short of `start`.
-    ///
-    /// `grid` must be the same grid `self` was computed against — see [`PassField`]'s own doc for
-    /// why this is a parameter rather than a borrowed field, and [`PassField::hex_count`] for the
-    /// check this performs.
+    /// **Возвращаемое значение и порядок — выбор порта**: оригинал не различает `dist == -1` (недостижимо) и `dist == 0` (уже там) — оба возвращаются, ничего не записав. Порт различает: `None` — недостижимо, `Some(vec![])` — `target == start` (нулевой путь).
+    /// Непустой `Some` — в порядке ДВИЖЕНИЯ (первый гекс для шага первым, `target` последним), обратном порядку сборки оригинала (`target -> ... -> перед start`), и (как у оригинала) НИКОГДА не включает `start`.
+    /// **`None` ещё и признак испорченного поля**, от которого оригинал не охраняется: скан не нашёл ничего лучше «остаться» до `d == 0` (`found == 0` — оригинал останавливается и отдаёт частичный несвязный вектор) или шагов больше, чем гексов
+    /// (у настоящего BFS-поля невозможно; только на ручном/испорченном [`PassField`], например после опыта с взвешенной ценой, ломающего инвариант «разница ровно 1») — метод возвращает `None` и поднимает `debug_assert!`, а не отдаёт путь, молча оборванный до `start`.
+    /// `grid` — та же сетка, по которой считалось поле (почему параметр, а не поле, — док [`PassField`]).
     #[must_use]
     pub fn path_to(&self, grid: &SealedGrid, target: usize) -> Option<Vec<usize>> {
         assert_eq!(
@@ -598,27 +353,22 @@ impl PassField {
         if target_distance == 0 {
             return Some(Vec::new());
         }
-        // `dist` itself is stored as `i32` (see the field's own doc), so the descent below stays
-        // in that representation throughout rather than re-converting on every comparison.
+        // `dist` хранится как `i32`, спуск остаётся в этом представлении без перекодирования на каждом сравнении.
         let mut d = i32::try_from(target_distance)
             .expect("distance() values come from dist entries this port never lets exceed i32");
-        // `ref` in the original is the trace's OWN starting point, i.e. `target` itself — fixed
-        // for the whole descent, never re-anchored as the walk moves away from it
-        // (`sub_55D570` calls `sub_55A720(x, y, out, x, y)`, both pairs the same coordinates).
+        // `ref` оригинала — СОБСТВЕННАЯ точка старта трассы, т.е. `target`: фиксирован на весь спуск, не переякоривается по мере ухода (`sub_55D570` зовёт `sub_55A720(x, y, out, x, y)` с одинаковыми парами).
         let (ref_x, ref_y) = grid
             .coords(target)
             .expect("distance() returned Some, so target is in bounds");
 
-        // Built target-first (the original's own order), reversed once at the end into the
-        // movement order this API documents.
+        // Строится от цели (порядок оригинала), в конце один раз разворачивается в порядок движения.
         let mut from_target = Vec::new();
         let mut current = target;
         let (mut x, mut y) = (ref_x, ref_y);
         loop {
-            // `0x55A785`: pushed at the TOP of the outer loop, before the scan.
+            // `0x55A785`: пишется в НАЧАЛЕ внешнего цикла, до скана.
             from_target.push(current);
-            // Runaway guard: a genuine field can never need more steps than it has hexes -- see
-            // this method's own doc for what tripping this means.
+            // Охрана от зацикливания: настоящее поле не может требовать больше шагов, чем гексов (что значит срабатывание — в доке метода).
             if from_target.len() > self.dist.len() {
                 debug_assert!(
                     false,
@@ -627,8 +377,7 @@ impl PassField {
                 return None;
             }
 
-            // `best` starts AS the current centre (`0x55A77F`/`0x55A782`) -- a same-tier side
-            // step is only accepted if it is STRICTLY closer to `ref` than staying at the centre.
+            // `best` стартует КАК текущий центр (`0x55A77F`/`0x55A782`): шаг в сторону на том же уровне принимается, только если СТРОГО ближе к `ref`, чем остаться на центре.
             let mut best = Candidate {
                 index: current,
                 x,
@@ -648,10 +397,7 @@ impl PassField {
                     continue;
                 }
                 if nd + 1 == d {
-                    // Strict descent (`0x55a831`/`0x55a833`): UNCONDITIONAL accept, no geometric
-                    // comparison. `d` drops to `nd` immediately (`0x55a869`), so a LATER
-                    // direction in this same scan is judged against a lower threshold than an
-                    // earlier one was -- see the module doc's "exact semantics" section.
+                    // Строгий спуск (`0x55a831`/`0x55a833`): БЕЗУСЛОВНОЕ принятие без геометрического сравнения; `d` падает до `nd` сразу (`0x55a869`), и ПОЗДНЕЕ направление этого же скана судится по более низкому порогу.
                     best = Candidate {
                         index: qi,
                         x: nx,
@@ -660,15 +406,13 @@ impl PassField {
                     d = nd;
                     moved = true;
                     if d == 0 {
-                        // `0x55a7c4`: the direction scan itself breaks early once `d` hits 0.
+                        // `0x55a7c4`: сам скан направлений ломается, как только `d` дошёл до 0.
                         break;
                     }
                     continue;
                 }
                 if nd == d {
-                    // Tie-break against the CURRENT best (centre, or an already-accepted
-                    // candidate from earlier in this scan), strict `<` (`0x55a861 jge` rejects on
-                    // `>=`, so an exact tie keeps the earlier pick).
+                    // Ничья против ТЕКУЩЕГО best (центр или ранее принятый кандидат), строго `<` (`0x55a861 jge` отвергает на `>=`: точная ничья сохраняет ранний выбор).
                     let candidate_sq = sq_dist(nx, ny, ref_x, ref_y);
                     let best_sq = sq_dist(best.x, best.y, ref_x, ref_y);
                     if candidate_sq < best_sq {
@@ -683,8 +427,7 @@ impl PassField {
             }
 
             if !moved {
-                // `found == 0` (`0x55a89e`): see this method's own doc for why this returns
-                // `None` instead of the original's "stop with a partial vector" behaviour.
+                // `found == 0` (`0x55a89e`): почему `None` вместо «остановиться с частичным вектором» оригинала — в доке метода.
                 debug_assert!(
                     false,
                     "path_to found no descent step with d > 0 -- broken field invariant"
@@ -695,8 +438,7 @@ impl PassField {
             x = best.x;
             y = best.y;
             if d == 0 {
-                // `0x55a8b2`: reached start's own hex -- matching the original, it is never
-                // pushed.
+                // `0x55a8b2`: дошли до гекса `start`; как у оригинала, он не пишется.
                 break;
             }
         }
@@ -705,12 +447,8 @@ impl PassField {
     }
 }
 
-/// Squared distance in raw grid `(x, y)` offset coordinates — NOT the hex metric (which would
-/// weight the two axes differently on this odd-r layout, since a hex step is not the same offset
-/// delta in every direction). `sqDist` in the original's own pseudocode operates on the same
-/// offset coordinates [`super::grid::Grid::coords`] returns, never converting through
-/// [`hex::hex_to_world`] first — a confirmed recon fact (`sub_55A720`'s own disassembly), not this
-/// port's inference.
+/// Квадрат расстояния в сырых координатах смещения сетки `(x, y)` — НЕ гекс-метрика (на odd-r раскладке шаг гекса не равен одному смещению во всех направлениях). `sqDist` оригинала работает на тех же координатах смещения, что отдаёт
+/// [`super::grid::Grid::coords`], без перехода через [`hex::hex_to_world`] — подтверждено дизассемблером `sub_55A720`.
 fn sq_dist(ax: usize, ay: usize, bx: usize, by: usize) -> i64 {
     let dx = ax as i64 - bx as i64;
     let dy = ay as i64 - by as i64;
@@ -722,9 +460,7 @@ mod tests {
     use super::*;
     use crate::logic::grid::{Grid, Hex};
 
-    /// Same shape as `hex.rs`'s own `synthetic_grid`: an all-open `width` x `height` patch with
-    /// real, `hex_to_world`-consistent centres and zero-cost edges everywhere, x-major indexed
-    /// exactly like [`Grid::index`].
+    /// Как `synthetic_grid` из `hex.rs`: полностью открытая заплатка `width` x `height` с настоящими центрами, согласованными с `hex_to_world`, и нулевыми рёбрами, индексация x-major как у [`Grid::index`].
     fn open_grid(width: usize, height: usize) -> Grid {
         let mut hexes = Vec::with_capacity(width * height);
         for x in 0..width {
@@ -750,10 +486,7 @@ mod tests {
         SealedGrid::seal(grid)
     }
 
-    /// A path returned by [`PassField::path_to`] really is a connected walk: every consecutive
-    /// pair is a grid neighbour. Returns the number of steps that cross an edge
-    /// [`hex::edge_passable`] would reject -- NOT asserted to be zero by this helper, see the
-    /// module doc's "a descent step can cross a wall" section for why.
+    /// Путь [`PassField::path_to`] — настоящая связная ходьба: каждая соседняя пара — соседи по сетке. Возвращает число шагов, пересекающих ребро, которое отвергло бы [`hex::edge_passable`]; ноль НЕ утверждается (см. «шаг спуска может пересечь стену» в доке модуля).
     fn walk_stats(grid: &SealedGrid, start: usize, path: &[usize]) -> usize {
         let mut previous = start;
         let mut impassable = 0usize;
@@ -776,8 +509,6 @@ mod tests {
         }
         impassable
     }
-
-    // PassField::compute -- the flood
 
     #[test]
     fn a_straight_open_line_gets_a_monotonically_increasing_distance_field() {
@@ -819,8 +550,7 @@ mod tests {
 
     #[test]
     fn compute_never_treats_start_as_occupied_even_if_the_caller_says_so() {
-        // A caller's occupancy set naturally includes the mover's own body unless it remembers to
-        // filter it out -- this must be a non-issue regardless.
+        // Набор занятости вызывающего естественно включает тело ходящего, если он не отфильтрует: это не должно быть проблемой.
         let grid = sealed(open_grid(3, 1));
         let field = PassField::compute(&grid, 0, |index| (index == 0).then_some(99));
         assert_eq!(
@@ -837,8 +567,7 @@ mod tests {
 
     #[test]
     fn a_sealed_wall_hex_is_never_reached_and_the_wave_routes_around_it() {
-        // 3x3 open patch with the centre hex made SOLID (costs >= 50 on every edge) -- sealing
-        // writes 100 into every neighbour's edge back into it, matching the loader's own pass.
+        // Открытая заплатка 3x3 с СПЛОШНЫМ центральным гексом (цены >= 50 на каждом ребре): запечатывание пишет 100 в обратное ребро каждого соседа, как проход загрузчика.
         let mut grid = open_grid(3, 3);
         let centre = grid.index(1, 1).unwrap();
         grid.hexes[centre].costs = [100; EDGES];
@@ -866,7 +595,7 @@ mod tests {
 
     #[test]
     fn an_occupied_hex_blocks_the_wave_and_is_recorded_in_the_blocker_table() {
-        // Straight 3-hex line: 0 -- 1 -- 2, hex 1 occupied by entity 42.
+        // Прямая из 3 гексов: 0 -- 1 -- 2, гекс 1 занят сущностью 42.
         let grid = sealed(open_grid(3, 1));
         let occupied = grid.index(1, 0).unwrap();
         let beyond = grid.index(2, 0).unwrap();
@@ -895,17 +624,9 @@ mod tests {
 
     #[test]
     fn the_blocker_table_never_lets_a_later_costlier_attempt_overwrite_an_earlier_one() {
-        // width=2, height=3 (x-major indices: (0,0)=0 (0,1)=1 (0,2)=2 (1,0)=3 (1,1)=4 (1,2)=5).
-        // Entity 7 occupies (0,1)=1. Two different frontier hexes border it: (0,0)=0 at dist 0
-        // (attempt cost 1, processed in the FIRST BFS round) and (1,0)=3 at dist 1 (attempt cost
-        // 2, processed in the SECOND round, strictly after the first). Because every hex within
-        // one BFS round shares the same `nd`, a later attempt can only ever have an EQUAL or
-        // LARGER `nd` than an earlier one -- the `nd_u32 < existing.cost` comparison in
-        // `PassField::compute` can therefore only ever keep the FIRST recorded attempt, never
-        // truly pick a "cheapest of several" from a genuine tie; it happens to equal "cheapest"
-        // only because BFS round order and cost order coincide. This test pins that the later,
-        // costlier attempt does NOT clobber the earlier one -- the property that matters
-        // downstream in `AccessibilityCalcer`.
+        // width=2, height=3 (x-major: (0,0)=0 (0,1)=1 (0,2)=2 (1,0)=3 (1,1)=4 (1,2)=5). Сущность 7 занимает (0,1)=1; два гекса фронта граничат с ней: (0,0)=0 с dist 0 (цена попытки 1, ПЕРВЫЙ раунд BFS) и (1,0)=3 с dist 1 (цена 2, ВТОРОЙ раунд).
+        // Внутри раунда `nd` общий, поэтому поздняя попытка имеет РАВНЫЙ или БОЛЬШИЙ `nd`, и сравнение `nd_u32 < existing.cost` в `PassField::compute` сохраняет лишь ПЕРВУЮ попытку; «дешевейшая» совпадает с ней, потому что порядок раундов и цен совпадает.
+        // Тест фиксирует: поздняя дорогая попытка НЕ затирает раннюю — свойство, важное для `AccessibilityCalcer`.
         let grid = sealed(open_grid(2, 3));
         let start = grid.index(0, 0).unwrap();
         let occupied = grid.index(0, 1).unwrap();
@@ -933,13 +654,8 @@ mod tests {
 
     #[test]
     fn the_wave_is_not_truncated_by_any_limit() {
-        // A generously large open patch -- big enough that its own diameter comfortably exceeds
-        // not just any plausible per-turn move budget, but any plausible ROUND-COUNT cap a future
-        // "optimisation" might impose too (e.g. "stop after 100 BFS rounds", a mutation this exact
-        // test must catch on its own, not just via the corpus gate -- an 80x80 grid's diameter is
-        // comfortably past 100, unlike a smaller one that might coincidentally stay under it).
-        // Even though a caller might only ever query `reachable(2)` for this turn's move budget,
-        // the underlying field must still have real distances far past that.
+        // Достаточно большая открытая заплатка: диаметр заведомо превышает не только бюджет хода, но и любой вероятный лимит раундов будущей «оптимизации» (например «стоп после 100 раундов BFS» — мутацию этот тест обязан ловить сам, не только корпусным гейтом;
+        // у 80x80 диаметр заведомо больше 100). Даже если вызывающий спросит `reachable(2)`, поле обязано нести настоящие расстояния далеко за пределами.
         let grid = sealed(open_grid(80, 80));
         let field = PassField::compute(&grid, 0, |_| None);
         let farthest = grid.index(79, 79).unwrap();
@@ -950,7 +666,7 @@ mod tests {
             farthest_distance > 100,
             "sanity: the far corner is farther than both a typical move budget AND a round-count cap"
         );
-        // Every hex on this fully open map must be reached -- not just the ones near `start`.
+        // Каждый гекс полностью открытой карты достигнут, а не только рядом со `start`.
         for index in 0..grid.hexes.len() {
             assert!(
                 field.distance(index).is_some(),
@@ -959,14 +675,9 @@ mod tests {
         }
     }
 
-    // PassField::border
-
     #[test]
     fn border_includes_hexes_exactly_on_the_limit_and_interior_hexes_next_to_a_wall() {
-        // 5x1 open line, hex 2 sealed solid (so hex 1's east edge and hex 3's west edge both
-        // become impassable once sealed). limit=3: hex 3 sits exactly on the limit (always
-        // border); hex 1, though inside the limit (dist 1), borders the sealed hex 2 and so has
-        // `passable < 6`, making it a border hex too even though it is nowhere near the limit.
+        // Прямая 5x1, гекс 2 запечатан сплошным (рёбра гекса 1 на восток и гекса 3 на запад непроходимы). limit=3: гекс 3 ровно на лимите (всегда граница); гекс 1, хоть и внутри лимита (dist 1), граничит с запечатанным гексом 2, `passable < 6` — тоже граница.
         let mut grid = open_grid(5, 1);
         let wall = grid.index(2, 0).unwrap();
         grid.hexes[wall].costs = [100; EDGES];
@@ -997,8 +708,6 @@ mod tests {
         );
     }
 
-    // PassField::accessible
-
     #[test]
     fn accessible_is_false_for_an_entity_the_flood_never_met() {
         let grid = sealed(open_grid(3, 1));
@@ -1015,14 +724,14 @@ mod tests {
         let grid = sealed(open_grid(3, 1));
         let occupied = grid.index(1, 0).unwrap();
         let field = PassField::compute(&grid, 0, |index| (index == occupied).then_some(9));
-        // blocker.cost == 1 here (dist[start] 0 + 1).
+        // blocker.cost == 1 (dist[start] 0 + 1).
         assert!(field.accessible(9, 0, false), "budget 0, cost 1 == 0 + 1");
-        // A budget one hex SHORT of cost - 1 must fail.
+        // Бюджет на гекс МЕНЬШЕ cost - 1 должен проваливаться.
         let far_grid = sealed(open_grid(6, 1));
         let far_occupied = far_grid.index(5, 0).unwrap();
         let far_field =
             PassField::compute(&far_grid, 0, |index| (index == far_occupied).then_some(9));
-        // blocker.cost == 5 here (dist[start..4] 4 + 1).
+        // blocker.cost == 5 (dist[start..4] 4 + 1).
         assert!(far_field.accessible(9, 4, false), "cost 5 == budget 4 + 1");
         assert!(
             !far_field.accessible(9, 3, false),
@@ -1049,12 +758,10 @@ mod tests {
         );
     }
 
-    // PassField::path_to
-
     #[test]
     fn path_to_an_unreachable_target_is_none() {
         let mut grid = open_grid(3, 1);
-        // Seal hex 1 solid so hex 2 becomes provably unreachable from hex 0.
+        // Запечатать гекс 1 сплошным, чтобы гекс 2 стал заведомо недостижим от гекса 0.
         grid.hexes[1].costs = [100; EDGES];
         let grid = sealed(grid);
         let field = PassField::compute(&grid, 0, |_| None);
@@ -1091,9 +798,7 @@ mod tests {
 
     #[test]
     fn path_length_always_equals_the_targets_own_distance() {
-        // Every step of a genuine descent is strict, so the returned path's length must equal
-        // `distance(target)` exactly -- the cheapest, strongest invariant this module has, and the
-        // one a "skip a hop" or "wander in place" regression would violate immediately.
+        // Каждый шаг настоящего спуска строг, значит длина пути равна `distance(target)` — самый дешёвый и сильный инвариант модуля, регрессии «пропуск гекса» или «топтание на месте» нарушают его сразу.
         let grid = sealed(open_grid(9, 7));
         let field = PassField::compute(&grid, 0, |_| None);
         for target in 0..grid.hexes.len() {
@@ -1112,12 +817,8 @@ mod tests {
 
     #[test]
     fn tie_break_among_equal_distance_neighbours_is_won_by_the_earlier_direction() {
-        // Search a real, plain BFS field (no hand-traced coordinates -- hex geometry is easy to
-        // get subtly wrong by hand) for a hex X with two or more distinct neighbour directions
-        // that are genuine BFS predecessors of X (dist == dist(X) - 1) tied at the SAME squared
-        // grid-offset distance to X itself -- exactly the scenario `path_to`'s tie-break exists
-        // for. Open, obstacle-free grids always contain such forks (any two hexes at the same
-        // distance from `start` that are also both adjacent to some common hex farther out).
+        // Ищем в настоящем простом BFS-поле (без вручную посчитанных координат) гекс X с двумя и более направлениями-настоящими предшественниками (dist == dist(X) - 1) при РАВНОМ квадрате смещения до самого X — сценарий, ради которого есть ничья `path_to`.
+        // Открытые сетки без препятствий всегда содержат такие развилки.
         let grid = sealed(open_grid(9, 9));
         let start = grid.index(0, 0).unwrap();
         let field = PassField::compute(&grid, start, |_| None);
@@ -1134,7 +835,7 @@ mod tests {
                 if d == 0 {
                     continue;
                 }
-                // (dir, sqDist-to-(x,y)) of every genuine predecessor, in direction order.
+                // (dir, sqDist-to-(x,y)) каждого настоящего предшественника в порядке направлений.
                 let mut predecessors: Vec<(usize, i64)> = Vec::new();
                 for dir in 0..EDGES {
                     let Some((nx, ny)) = hex::neighbour(x, y, dir) else {
@@ -1152,9 +853,7 @@ mod tests {
                 }
                 let min_sq = predecessors.iter().map(|&(_, sq)| sq).min().unwrap();
                 let ties = predecessors.iter().filter(|&&(_, sq)| sq == min_sq).count();
-                // The first predecessor found (lowest direction index) must itself be an
-                // untied-with-a-lower-index winner: it must achieve the minimum, and at least one
-                // OTHER direction must tie it exactly, or this hex is not the scenario we want.
+                // Первый найденный предшественник (меньший индекс) должен сам быть победителем без превосходства: он достигает минимума, и хотя бы ОДНО другое направление ему ровно равно, иначе это не тот сценарий.
                 if predecessors[0].1 == min_sq && ties >= 2 {
                     found = Some((index, predecessors[0].0));
                     break 'search;
@@ -1181,10 +880,7 @@ mod tests {
 
     #[test]
     fn tie_break_uses_squared_offset_distance_not_the_true_hex_metric() {
-        // Regression for mutation B (replacing sq_dist's offset-space formula with a real
-        // odd-r -> axial hex distance). The expected winner below is computed INLINE by this test
-        // using its OWN independent formula, not by calling `super::sq_dist` -- so a mutation to
-        // that function cannot flip this test's own expectation along with the code under test.
+        // Регрессия на мутацию B (замена формулы смещения в `sq_dist` настоящей odd-r → аксиальной гекс-дистанцией). Ожидаемый победитель считается ЗДЕСЬ своей независимой формулой, а не `super::sq_dist`, чтобы мутация функции не меняла ожидание теста вместе с кодом.
         fn axial(col: i64, row: i64) -> (i64, i64) {
             (col - (row - (row & 1)).div_euclid(2), row)
         }
@@ -1200,12 +896,8 @@ mod tests {
             dx * dx + dy * dy
         }
 
-        // Runs the SAME order-dependent rule `path_to` itself does (first strict-tier predecessor
-        // wins outright; each LATER one only overrides if STRICTLY closer to `ref` than the
-        // current best, under whichever `distance` metric is supplied) -- a naive pairwise "does
-        // metric X prefer A over B" check is not enough, because a later candidate can only ever
-        // unseat whatever the scan has already accepted, never compete against an arbitrary other
-        // candidate directly.
+        // Прогоняет то же порядково-зависимое правило, что `path_to` (первый предшественник строгого уровня выигрывает целиком, каждый ПОЗДНИЙ перебивает, только если СТРОГО ближе к `ref`, чем текущий best, при заданной метрике): попарное «метрика X предпочитает A над B»
+        // недостаточно — поздний кандидат лишь вытесняет уже принятое, а не соревнуется с произвольным другим.
         fn simulate_winner(
             centre: (usize, usize),
             ref_point: (usize, usize),
@@ -1225,11 +917,8 @@ mod tests {
             best
         }
 
-        // Search a walled field (an open one turns out not to diverge reliably between the two
-        // metrics -- every direct neighbour of a fresh trace's own target ties at hex-distance 1,
-        // so only the SECOND-and-later same-scan candidate's comparison can differ, and that needs
-        // real obstacles to arise often) for a hex X with >= 2 genuine dist-(d-1) predecessors
-        // where the two metrics' full, order-dependent simulations disagree on the final winner.
+        // Ищем на стенах (открытое поле стабильно не расходится между метриками: каждый прямой сосед цели свежей трассы равен на расстоянии 1, различиться может лишь второй и поздние кандидаты скана, а для них нужны настоящие препятствия)
+        // гекс X с >= 2 настоящими предшественниками dist-(d-1), где полные порядково-зависимые симуляции двух метрик расходятся в итоговом победителе.
         let mut grid = open_grid(13, 13);
         for gx in 0..13 {
             for gy in 0..13 {
@@ -1298,23 +987,11 @@ mod tests {
 
     #[test]
     fn a_descent_can_settle_on_a_coincidentally_far_neighbour_within_one_scan() {
-        // Pins the disassembly-confirmed property that `d` can drop by MORE than one level within
-        // a single scan (see the module doc's "exact semantics" section): a hex whose own
-        // neighbour is, by pure coincidence, several distance tiers closer (only possible because
-        // the DIRECT edge between them is sealed, so the flood never used it, while both stay
-        // reachable via unrelated routes) can still be the FINAL pick for that scan -- and this is
-        // CORRECT per the disassembly, not the "skip a hop" bug this port's first design worried
-        // about, because it never selects anything but a genuine geometric neighbour of the fixed
-        // scan centre. width=5, height=5: `start=(2,2)`, `p1=(3,2)` (X's direction 5, dist 1, a
-        // genuinely open predecessor), `x=(2,3)` (X's own direct edge to `start`, direction 4, is
-        // sealed -- `start` only ties X's tier by coincidence, via the flood's OTHER route
-        // through p1). Direction 4 (start) is scanned before direction 5 (p1) is never reached at
-        // all here, because `start`'s own arrival collapses `d` straight to `0` and the scan
-        // breaks early -- so the correct, disassembly-faithful result is the ONE-ELEMENT path
-        // `[x]`, not `[p1, x]` (this port's earlier, over-cautious fixed-`d` design) and
-        // certainly not a THREE-element path inserting `start` as a bogus middle step (the
-        // combined "mutate d AND move the centre" hybrid bug the fixed-`d` design was built to
-        // avoid, and which never actually matches either design).
+        // Фиксирует подтверждённое дизассемблером свойство: `d` может упасть более чем на один уровень за скан — гекс, чей сосед по чистому совпадению на несколько уровней ближе (возможно, только потому что прямое ребро запечатано, а оба достижимы несвязными маршрутами),
+        // может быть ИТОГОВЫМ выбором скана, и это ВЕРНО по дизассемблеру, а не тот «пропуск гекса», которого боялся первый дизайн: выбирается только настоящий геометрический сосед неподвижного центра.
+        // width=5, height=5: `start=(2,2)`, `p1=(3,2)` (направление 5 у X, dist 1, настоящий открытый предшественник), `x=(2,3)` (прямое ребро X к `start`, направление 4, запечатано — `start` совпадает по уровню лишь через ДРУГОЙ маршрут заливки через p1).
+        // Направление 4 (start) сканируется раньше направления 5 (p1) и до 5 дело не доходит: прибытие `start` сбрасывает `d` в `0`, скан ломается; верный по дизассемблеру итог — путь из ОДНОГО элемента `[x]`, не `[p1, x]` (прежний осторожный дизайн с фиксированным `d`)
+        // и точно не из ТРЁХ элементов с `start` как ложным средним шагом (гибрид «менять d И двигать центр»).
         let mut grid = open_grid(5, 5);
         let start = grid.index(2, 2).unwrap();
         let p1 = grid.index(3, 2).unwrap();
@@ -1336,19 +1013,13 @@ mod tests {
 
     #[test]
     fn a_descent_never_selects_a_neighbour_that_is_not_the_centres_own_neighbour() {
-        // The property the module doc's "why the first design was wrong" section rests on:
-        // regardless of how many times `d` drops within one scan, the finally-accepted hex is
-        // ALWAYS a direct grid neighbour of whatever the scan's centre was -- checked here on a
-        // grid deliberately shaped to encourage multi-level drops (several sealed short-cuts),
-        // across every reachable target, rather than trusted on a single hand-built case.
+        // Свойство, на котором стоит «почему первый дизайн был неверен»: сколько бы раз `d` ни падал за скан, окончательно принятый гекс ВСЕГДА прямой сосед центра скана — проверено на сетке, нарочно скроенной под многоуровневые падения (несколько запечатанных срезок), по всем достижимым целям.
         let mut grid = open_grid(9, 9);
         for x in 0..9 {
             for y in 0..9 {
                 if (x + y) % 3 == 0 {
                     let index = grid.index(x, y).unwrap();
-                    // Seal only SOME of this hex's edges (not solid enough to trigger
-                    // `seal_solid_hexes`) so it stays reachable via other directions but creates
-                    // exactly the kind of coincidental-tier neighbour this test wants.
+                    // Запечатан лишь ЧАСТЬ рёбер гекса (недостаточно для `seal_solid_hexes`): он достижим другими направлениями, но даёт ровно нужного соседа «по совпадению уровня».
                     grid.hexes[index].costs[0] = 100;
                     grid.hexes[index].costs[3] = 100;
                 }
@@ -1375,31 +1046,15 @@ mod tests {
         }
     }
 
-    // A hand-built synthetic reproduction of the exact `bar.grid` mechanism (a same-tier
-    // neighbour across a sealed wall beating a genuine one-way predecessor purely on
-    // squared-distance merit) was attempted here and dropped: constructing it by hand proved
-    // unreliable (two different geometry attempts both failed to reproduce the needed tier
-    // coincidence), and a randomised search over hundreds of synthetic wall configurations never
-    // found one either -- the coincidence this module's doc describes is apparently rare enough
-    // that it needs real, structured level geometry, not a small synthetic patch, to show up
-    // reliably. `logic_path.rs`'s corpus gate pins the REAL occurrence (bar.grid, exactly one
-    // impassable step) as a golden number instead, which is both stronger evidence and consistent
-    // with this crate's own convention of keeping real-data dependencies out of `src/**`'s own
-    // unit tests. `a_descent_can_settle_on_a_coincidentally_far_neighbour_within_one_scan` above
-    // covers the synthetic side of the same disassembly property (multi-tier drop within one
-    // scan) with a construction that IS reliably reproducible.
+    // Ручная синтетика точного механизма `bar.grid` (сосед того же уровня через запечатанную стену бьёт настоящего одностороннего предшественника по квадрату расстояния) пробовалась и отброшена: две геометрии не воспроизвели совпадения уровней,
+    // а случайный поиск по сотням конфигураций стен не нашёл ни одной — совпадение достаточно редко, чтобы требовать настоящей структурной геометрии уровня. Корпусный гейт `logic_path.rs` фиксирует РЕАЛЬНОЕ вхождение (`bar.grid`, ровно один непроходимый шаг) золотым числом;
+    // это и сильнее, и в духе крейта (зависимости от реальных данных вне юнит-тестов `src/**`). Синтетическую сторону того же свойства (падение на несколько уровней за скан) надёжно покрывает `a_descent_can_settle_on_a_coincidentally_far_neighbour_within_one_scan`.
 
     #[test]
     #[should_panic(expected = "broken field invariant")]
     fn path_to_refuses_a_truncated_path_when_the_field_invariant_breaks() {
-        // A hand-corrupted field (impossible from `PassField::compute`, but reachable if a future
-        // caller deserialises one or builds it some other way): hex 1's dist is set to a value
-        // that does NOT differ from hex 0's by exactly 1, breaking the invariant `path_to`'s
-        // descent depends on. Debug builds (this crate's own tests included) fire the
-        // `debug_assert!` and panic loudly rather than silently continuing; a release build
-        // would instead see this as `path_to` returning `None` -- either way, never a
-        // partial/incorrect path. This test pins the debug-build behaviour actually exercised by
-        // `cargo test`.
+        // Ручное испорченное поле (из `PassField::compute` невозможно, но достижимо при десериализации или иной сборке): `dist` гекса 1 не отличается от `dist` гекса 0 ровно на 1, чем ломается инвариант спуска. Debug-сборки (включая тесты) поднимают `debug_assert!` и паникуют громко;
+        // release вернул бы `None` — в любом случае не частичный/неверный путь. Тест фиксирует debug-поведение, реально выполняемое `cargo test`.
         let grid = sealed(open_grid(2, 1));
         let mut field = PassField::compute(&grid, 0, |_| None);
         field.dist[1] = 5; // was 1; now nothing satisfies nd+1==d nor nd==d from hex 1's scan
