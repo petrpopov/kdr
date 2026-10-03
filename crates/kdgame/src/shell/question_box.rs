@@ -1,38 +1,18 @@
-//! The yes/no confirmation box — `sub_47A9C0`, drawn from `Scripts/interface/QuestionBox.txt`.
+//! Окно подтверждения да/нет — `sub_47A9C0`, рисуется из `Scripts/interface/QuestionBox.txt`. Оригинал спрашивает его ровно там, где решение нельзя взять назад; порту нужно одно: ветка `exit` в `OptionsScreen::onWidget` (`sub_47EFE0`, recon `docs/audit/recon-ingame-menu.md` §5.2): строка `"mm_exitfromgame"` идёт через `sub_479AC0` (локализация) в `sub_47A9C0`, и только «да» ставит `OptionsScreen+160 = 1`, что и сносит уровень.
 //!
-//! The original asks it exactly where a decision cannot be taken back. The one this port needs is
-//! `OptionsScreen::onWidget`'s `exit` branch (`sub_47EFE0`, recon `docs/audit/recon-ingame-menu.md`
-//! §5.2): the string `"mm_exitfromgame"` goes through `sub_479AC0` (localization) into `sub_47A9C0`,
-//! and only a "yes" sets `OptionsScreen+160 = 1`, which is what tears the level down.
+//! # Там модально, здесь — автомат состояний
 //!
-//! # ⚠️ Modal there, a state machine here
+//! [ВЫВ] `sub_47A9C0` блокируется во вложенном модальном цикле и возвращает ответ как `int`. На чём это держится: сам recon оставил вопрос открытым — `recon-ingame-menu.md` §7 UNRESOLVED-4 дословно: «`sub_47A9C0` (вопрос да/нет) разобран только по имени таблицы `QuestionBox.txt`; что он возвращает и как крутит собственный модальный цикл — **не проверял**». Правдоподобие даёт цепочка `sub_47A9C0` → `sub_4764D0` → `sub_4AEB40`, в списке вызываемых которой `sub_403810` (покадровое обновление) — вызываемый, прокручивающий кадры изнутри вызова. Это чтение графа вызовов по Hex-Rays, а проект дважды обжигался на псевдокоде; `sub_47A9C0` никто не шагал в дизассемблере и не видел работающим.
 //!
-//! **[ВЫВ]** `sub_47A9C0` blocks in a nested modal loop and returns the answer as an `int`.
+//! Что бы ни делал `sub_47A9C0`, порту это не меняет: цикл событий `winit` блокировать нельзя, поэтому окно — состояние, которым владеет хозяин, подаёт ему события первым и спрашивает [`Answer`]. Больше ничего не выдумано: таблица, две кнопки, подложка и текстовый ресурс — шипнутые данные.
 //!
-//! What that rests on, in full: the recon itself left this open — `recon-ingame-menu.md` §7
-//! UNRESOLVED-4 says verbatim «`sub_47A9C0` (вопрос да/нет) разобран только по имени таблицы
-//! `QuestionBox.txt`; что он возвращает и как крутит собственный модальный цикл — **не проверял**».
-//! The chain that makes it plausible is `sub_47A9C0` → `sub_4764D0` → `sub_4AEB40`, whose callee
-//! list holds `sub_403810` (the per-frame update) — i.e. a callee that pumps frames from inside the
-//! call. That is a HEX-RAYS reading of a call graph, and this project has been burned by pseudocode
-//! twice; nobody has stepped `sub_47A9C0` in a disassembler or watched it run.
+//! # Чем это намеренно НЕ является
 //!
-//! None of which changes what this port must do: a `winit` event loop cannot block whatever
-//! `sub_47A9C0` does, so the box is a piece of state the host owns, feeds events to first, and asks
-//! for an [`Answer`]. Nothing else about it is invented — the table, the two buttons, the backdrop
-//! and the text resource are all the shipped data's.
+//! Не общий «message box»: у `MessageBox/ask.tga` в шипнутом арте есть родня и у движка другие модальные формы, но в порте их никто не зовёт, а виджет без вызывающего — тот самый дефект, который проект ловит аудитом. Один вопрос, две кнопки.
 //!
-//! # What this deliberately is NOT
+//! # Две кнопки, два способа нажать
 //!
-//! Not a general "message box". `MessageBox/ask.tga` has siblings in the shipped art and the engine
-//! has other modal shapes, but nothing in this port calls them, and a widget with no caller is the
-//! defect this project audits for. One question, two buttons.
-//!
-//! # ⌨️ Two buttons, two ways to press them
-//!
-//! The box also answers `Y`/`N` — see [`QuestionBox::on_event`] for the disassembly. That is not a
-//! convenience: it is the reason `QuestionBox` overrides the keyboard slot at all, and one of only
-//! two forms in the shell that do.
+//! Окно отвечает и на `Y`/`N` (дизассемблер — [`QuestionBox::on_event`]): это причина, по которой `QuestionBox` вообще переопределяет слот клавиатуры, одна из двух форм оболочки с этим.
 
 use crate::level::ui::{Rect, UiBlend, UiBuilder, UiResources};
 use crate::logic::interface::Screen;
@@ -42,52 +22,35 @@ use skin_ui::raster::Canvas;
 use skin_ui::scene::{UiElementState, UiEvent};
 use winit::keyboard::KeyCode;
 
-/// The table `sub_47A9C0` builds its dialog from.
+/// Таблица, из которой `sub_47A9C0` строит диалог.
 pub const TABLE: &str = "QuestionBox";
 
-/// What the box has been told, if anything.
-///
-/// ≙ `QuestionBox+0x60`, an `int`: **[ДИЗ]** `sub_477370` writes `1` for «да» and `0` for «нет»,
-/// and `0x4773A7 cmp dword ptr [esi+0x60], -1` is the sentinel test for «ещё не отвечено» —
-/// [`Answer::Pending`] IS that `-1`.
+/// Что окну сказали, если что-то сказали. ≙ `QuestionBox+0x60`, `int`: [ДИЗ] `sub_477370` пишет `1` за «да» и `0` за «нет», а `0x4773A7 cmp dword ptr [esi+0x60], -1` — проверка сентинела «ещё не отвечено»: [`Answer::Pending`] И ЕСТЬ этот `-1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
-    /// Still waiting — the original's `-1`.
+    /// Ждём — `-1` оригинала.
     Pending,
-    /// `yes` — the caller's irreversible thing may proceed.
+    /// `yes` — необратимое дело вызывающего может идти дальше.
     Yes,
-    /// `no` — put everything back.
+    /// `no` — вернуть всё на место.
     No,
 }
 
-/// One `yes`/`no` question, already laid out and ready to draw.
+/// Один вопрос да/нет, уже разложенный и готовый к рисованию.
 pub struct QuestionBox {
     screen: Screen,
-    /// Where the sheet's top-left corner sits in the 800×600 canvas.
+    /// Где левый верхний угол листа на холсте 800×600.
     offset: (i32, i32),
-    /// The widget the mouse went down on, so a press that slides off the button does not fire —
-    /// the same rule `skin_ui::widget::Hotspot` applies in the menu.
+    /// Виджет, на котором мышь была нажата: нажатие, ушедшее с кнопки, не срабатывает (то же правило, что `skin_ui::widget::Hotspot` в меню).
     pressed: Option<String>,
-    /// ≙ `QuestionBox+0x60` — the ONE field both inputs write, `-1` ([`Answer::Pending`]) until
-    /// one of them does.
-    ///
-    /// **[ДИЗ]** the mouse path is slot 41 (`sub_476CC0`), which writes `+0x60` off the widget
-    /// NAME (`yes`/`no`); the keyboard path is slot 37 (`sub_477370`), which writes the same
-    /// `+0x60` off two scan codes. Two inputs, one answer — so this port keeps a single writer
-    /// ([`QuestionBox::record`]) rather than a second branch of logic.
+    /// ≙ `QuestionBox+0x60` — ЕДИНСТВЕННОЕ поле, которое пишут оба входа, `-1` ([`Answer::Pending`]) пока не запишет один. [ДИЗ] путь мыши — слот 41 (`sub_476CC0`), пишущий `+0x60` по ИМЕНИ виджета (`yes`/`no`); путь клавиатуры — слот 37 (`sub_477370`), пишущий тот же `+0x60` по двум скан-кодам. Два входа, один ответ — порт держит единственного писателя ([`QuestionBox::record`]), а не вторую ветку логики.
     answer: Answer,
 }
 
 impl QuestionBox {
-    /// Read `QuestionBox.txt`, resolve `key` through `str_res.txt`, and centre the sheet.
+    /// Читает `QuestionBox.txt`, разрешает `key` через `str_res.txt` и центрирует лист. `None`, когда таблицы нет: вызывающий, не способный задать вопрос, не должен делать вид, что получил ответ, — места вызова считают `None` «не делать ничего».
     ///
-    /// `None` when the table is missing — a caller that cannot ask the question must not pretend it
-    /// got an answer, so the sites below treat `None` as "do nothing at all".
-    ///
-    /// ⚠️ **[ВЫВОД ПОРТА]** the centring, exactly as in
-    /// [`crate::shell::options_screen::OptionsScreenView::open`]: `(canvas - sheet) / 2` with
-    /// integer division. `sub_45CAF0` centres a child dialog in its parent, but the rounding of an
-    /// odd remainder was not read.
+    /// [ВЫВОД ПОРТА] центрирование, как в [`crate::shell::options_screen::OptionsScreenView::open`]: `(canvas - sheet) / 2` целочисленно. `sub_45CAF0` центрирует дочерний диалог в родителе, но округление нечётного остатка не читали.
     #[must_use]
     pub fn open(
         assets: &Assets,
@@ -95,20 +58,11 @@ impl QuestionBox {
         key: &str,
         canvas: (i32, i32),
     ) -> Option<QuestionBox> {
-        // `sub_479AC0` is the localization step: what reaches the widget is the RESOLVED sentence.
-        // A key with no row resolves to the EMPTY string (`sub_5230E0`, [`StringTable::get`]'s own
-        // doc) -- the original's own behaviour, so the box would show its buttons over a blank
-        // rather than printing a key at the player.
+        // `sub_479AC0` — шаг локализации: до виджета доходит РАЗРЕШЁННАЯ фраза. Ключ без строки разрешается в ПУСТУЮ строку (`sub_5230E0`, [`StringTable::get`]) — поведение оригинала: окно покажет кнопки над пустотой, а не напечатает игроку ключ.
         Self::ask(assets, strings, strings.get(key).to_owned(), canvas)
     }
 
-    /// The same box, built from a sentence the caller has ALREADY composed.
-    ///
-    /// Exists because not every question in the original is a bare key: `gf_can_exit_level`
-    /// («Вы действительно хотите выйти на уровень %s?») reaches `sub_550A90` through an `sprintf`
-    /// (`sub_492000` at `0x56A0xx`, fed the destination's `LevelName`), so its text is composed
-    /// before the box is built, not looked up inside it. `strings` is still needed — the sheet's own
-    /// widget tips are localized from it either way ([`Screen::resolve_tips`]).
+    /// То же окно из фразы, которую вызывающий УЖЕ составил. Нужно, потому что не каждый вопрос оригинала — голый ключ: `gf_can_exit_level` («Вы действительно хотите выйти на уровень %s?») доходит до `sub_550A90` через `sprintf` (`sub_492000` на `0x56A0xx`, подаётся `LevelName` назначения), поэтому текст составляется до окна, а не ищется внутри. `strings` всё равно нужен — подсказки виджетов листа локализуются из него в любом случае ([`Screen::resolve_tips`]).
     #[must_use]
     pub fn ask(
         assets: &Assets,
@@ -133,15 +87,13 @@ impl QuestionBox {
         })
     }
 
-    /// Every picture and face the sheet names, for a host that preloads its interface art.
+    /// Все картинки и гарнитуры листа — для хозяина, предзагружающего интерфейсный арт.
     #[must_use]
     pub fn assets(&self) -> crate::level::ui::ScreenAssets {
         crate::level::ui::screen_assets(&self.screen)
     }
 
-    /// Re-centre for a canvas of `(width, height)` — see
-    /// [`crate::shell::options_screen::OptionsScreenView::layout`] for why the window rather than
-    /// the parent sheet.
+    /// Пере-центрирует под холст `(width, height)`; почему окно, а не родительский лист — [`crate::shell::options_screen::OptionsScreenView::layout`].
     pub fn layout(&mut self, width: i32, height: i32) {
         let (left, top, right, bottom) = self.screen.sheet.bounds();
         self.offset = ((width - (right - left)) / 2, (height - (bottom - top)) / 2);
@@ -151,11 +103,7 @@ impl QuestionBox {
         builder.screen_at(&self.screen, self.offset.0, self.offset.1, clip);
     }
 
-    /// The SAME walk [`Self::render_ui`] emits, flattened onto a CPU [`Canvas`] — the menu host
-    /// (`MenuScene`) has no GPU quad pipeline, so its question is composited here:
-    /// pictures source-over verbatim, glyphs as atlas coverage tinted by the quad's colour
-    /// (the atlas byte is coverage AND brightness at once — `sub_4B9B00`'s `0x01010101 * b`).
-    /// 1:1, never scaled, clipped to the canvas — the same contract [`UiQuad`] carries.
+    /// ТОТ ЖЕ обход, что выдаёт [`Self::render_ui`], сплющенный на CPU-[`Canvas`]: у хозяина меню (`MenuScene`) нет GPU-конвейера квадов, и его вопрос собирается здесь: картинки source-over как есть, глифы — покрытием атласа, тонированным цветом квада (байт атласа — и покрытие, и яркость, `0x01010101 * b` `sub_4B9B00`). 1:1, без масштаба, с обрезкой по холсту — контракт [`UiQuad`].
     pub fn composite(&self, resources: &UiResources, canvas: &mut Canvas) {
         let clip = [0, 0, canvas.w as i32, canvas.h as i32];
         let mut builder = UiBuilder::new(resources);
@@ -186,7 +134,7 @@ impl QuestionBox {
                             (a << 24) | (r << 16) | (g << 8) | b
                         }
                         UiBlend::Glyph => {
-                            // Coverage comes from the atlas byte; RGB from the quad's colour.
+                            // Покрытие — из байта атласа, RGB — из цвета квада.
                             let coverage = rgba[offset] as f32 / 255.0;
                             let channel = |value: f32| ((value * coverage) * 255.0 + 0.5) as u32;
                             (channel(quad.color[3]) << 24)
@@ -202,34 +150,27 @@ impl QuestionBox {
         }
     }
 
-    /// The widget under the cursor, in the sheet's own coordinates.
+    /// Виджет под курсором в координатах самого листа.
     fn hit(&self, x: i32, y: i32) -> Option<&str> {
         self.screen
             .hit_test(x - self.offset.0, y - self.offset.1)
             .map(|widget| widget.name.as_str())
     }
 
-    /// Press. Always consumes the event: the box is modal, so a click that misses both buttons is
-    /// swallowed rather than reaching whatever is underneath.
+    /// Нажатие. Всегда поглощает событие: окно модально, клик мимо обеих кнопок съедается, а не доходит до нижележащего.
     pub fn on_mouse_down(&mut self, x: i32, y: i32) {
         self.pressed = self.hit(x, y).map(str::to_owned);
     }
 
-    /// The window lost focus while the button was held: the press is forgotten.
-    ///
-    /// The `Released` edge is delivered to whatever window took the focus, so a press kept here
-    /// would be matched against a release the player made somewhere else entirely — an Alt-Tab out
-    /// and back would answer «да» to a question nobody clicked twice. The box has no pressed
-    /// picture of its own, so nothing else has to be undone.
+    /// Окно потеряло фокус при зажатой кнопке: нажатие забывается. Фронт `Released` уйдёт окну, взявшему фокус, и сохранённое нажатие сопоставилось бы с отпусканием, сделанным в другом месте: Alt-Tab туда и обратно ответил бы «да» на вопрос, по которому никто не кликал дважды. Своей нажатой картинки у окна нет, больше отменять нечего.
     pub fn on_focus_lost(&mut self) {
         self.pressed = None;
     }
 
-    /// Release. Answers only when press and release landed on the same button.
+    /// Отпускание. Отвечает, только если нажатие и отпускание пришлись на одну кнопку.
     pub fn on_mouse_up(&mut self, x: i32, y: i32) -> Answer {
         let pressed = self.pressed.take();
-        // Copied out before [`Self::record`] borrows `self` mutably; the ORIGINAL compares the
-        // widget's name too (`sub_476CC0`), so the name is what this keeps.
+        // Копия до того, как [`Self::record`] заимствует `self` изменяемо; ОРИГИНАЛ сравнивает ещё и имя виджета (`sub_476CC0`), имя здесь и хранится.
         let hit = self.hit(x, y).map(str::to_owned);
         match (pressed.as_deref(), hit.as_deref()) {
             (Some("yes"), Some("yes")) => self.record(Answer::Yes),
@@ -238,12 +179,7 @@ impl QuestionBox {
         }
     }
 
-    /// ⌨️ One keyboard event — the SECOND way into the one answer.
-    ///
-    /// **[ДИЗ]** vtable `QuestionBox` = `0x687C24`, slot 37 → `sub_477370`. `QuestionBox` is only
-    /// the second form in the whole shell that overrides this slot (`CreditsMenu` is the other;
-    /// `MainMenu`/`GameMenu`/`OptionsScreen` keep the `sub_630B80` stub `mov al,1 / ret`), and it
-    /// overrides it exactly for these two keys:
+    /// ОДНО клавиатурное событие — ВТОРОЙ путь к одному ответу. [ДИЗ] vtable `QuestionBox` = `0x687C24`, слот 37 → `sub_477370`. `QuestionBox` — лишь вторая форма оболочки, переопределяющая этот слот (`CreditsMenu` — другая; `MainMenu`/`GameMenu`/`OptionsScreen` держат заглушку `sub_630B80` `mov al,1 / ret`), и переопределяет ровно ради двух клавиш:
     ///
     /// ```text
     /// 0x477387  cmp byte ptr [0x70DA9D], 0     ; DIK_Y = 0x70DA9D - 0x70DA88 = 0x15
@@ -258,31 +194,13 @@ impl QuestionBox {
     /// 0x4773B5  mov al, 1                      ; ...да: крутиться дальше
     /// ```
     ///
-    /// The array's base is proved rather than guessed: **[ДИЗ]** `sub_4A8D90` @ `0x4A8DC2` does
-    /// `memset(0x70DA88, 0, 0x300)` — three adjacent 256-byte DIK-indexed arrays (`0x70DA88`,
-    /// `0x70DB88`, `0x70DC88`).
+    /// База массива доказана, а не угадана: [ДИЗ] `sub_4A8D90` @ `0x4A8DC2` делает `memset(0x70DA88, 0, 0x300)` — три соседних 256-байтовых массива, индексируемых DIK (`0x70DA88`, `0x70DB88`, `0x70DC88`).
     ///
-    /// ⛔ **Exactly two `cmp byte ptr` in the whole body**, so exactly two keys: no `Enter`, no
-    /// `Esc`, no `Space`. Convenience the original does not have is invention, and the answer is
-    /// irreversible in both directions here.
+    /// Ровно два `cmp byte ptr` на всё тело — ровно две клавиши: ни `Enter`, ни `Esc`, ни `Space`. Удобство, которого у оригинала нет, — выдумка, а ответ здесь необратим в обе стороны.
     ///
-    /// **Scan codes, not characters.** `0x15`/`0x31` are DirectInput positions, so the layout is
-    /// irrelevant: on ЙЦУКЕН the physical `Y` prints «Н» and still means ДА. `winit`'s `KeyCode`
-    /// is a physical position too, which is why [`KeyCode::KeyY`]/[`KeyCode::KeyN`] is the literal
-    /// translation and no character mapping belongs anywhere near this.
+    /// Скан-коды, не символы: `0x15`/`0x31` — позиции DirectInput, раскладка не важна: на ЙЦУКЕН физическая `Y` печатает «Н» и всё равно значит ДА. `KeyCode` `winit` — тоже физическая позиция, поэтому [`KeyCode::KeyY`]/[`KeyCode::KeyN`] — буквальный перевод, и никакого отображения символов рядом быть не должно.
     ///
-    /// # ⚠️ Two things this does NOT prove
-    ///
-    /// **[ВЫВ]** the PRESS edge. `0x70DA88` and `0x70DB88` are both 256 bytes and both cleared by
-    /// that one `memset`; what distinguishes them is **not established** (press vs. release is the
-    /// recon's hypothesis, nothing more), so «по нажатию или по отпусканию» is not settled by the
-    /// disassembly. This port answers on `Pressed` with `repeat: false` because that is what every
-    /// other key in this port's menus does. Lead for whoever settles it: disassemble `0x4F18E0`
-    /// (the `GetDeviceData` buffer, bit `0x80`) and see which branch writes which array.
-    ///
-    /// ⚠️ **Only while the box is up.** The very same byte `0x70DA9D` is read by `sub_402CF0` as
-    /// «switch to the personal camera». There is no conflict in the original because the question
-    /// is modal and eats the input — so `Y` must never be bound globally to reach this.
+    /// Чего это НЕ доказывает: [ВЫВ] фронт НАЖАТИЯ. `0x70DA88` и `0x70DB88` оба по 256 байт и оба очищены тем же `memset`; чем они различаются, НЕ установлено (нажатие против отпускания — гипотеза recon, не более), поэтому «по нажатию или по отпусканию» дизассемблер не решает. Порт отвечает на `Pressed` с `repeat: false`, как любая клавиша меню порта. Зацепка тому, кто решит: дизассемблировать `0x4F18E0` (буфер `GetDeviceData`, бит `0x80`) и посмотреть, какая ветка пишет какой массив. И только пока окно поднято: тот же байт `0x70DA9D` читает `sub_402CF0` как «переключиться на личную камеру»; в оригинале конфликта нет, потому что вопрос модален и ест ввод, — `Y` нельзя вешать глобально.
     pub fn on_event(&mut self, event: &UiEvent) -> Answer {
         let UiEvent::Key {
             code,
@@ -299,15 +217,13 @@ impl QuestionBox {
         }
     }
 
-    /// The single writer of `+0x60`: ≙ `mov dword ptr [esi+0x60], 1|0`, reached from the mouse
-    /// slot and the keyboard slot alike.
+    /// Единственный писатель `+0x60`: ≙ `mov dword ptr [esi+0x60], 1|0`, достигается и из слота мыши, и из слота клавиатуры.
     fn record(&mut self, answer: Answer) -> Answer {
         self.answer = answer;
         answer
     }
 
-    /// What the box has been told so far — [`Answer::Pending`] ≙ the original's `-1`, i.e. the
-    /// form has no business closing yet (`0x4773A7`).
+    /// Что окну сказано: [`Answer::Pending`] ≙ `-1` оригинала — форме закрываться рано (`0x4773A7`).
     #[must_use]
     pub fn answer(&self) -> Answer {
         self.answer
@@ -336,9 +252,7 @@ mod tests {
         )
     }
 
-    /// Geometry and content, in exact numbers: the sheet is `0,0,313,127`, so a centred box sits at
-    /// `((800-313)/2, (600-127)/2)`, and the `text` widget carries the RESOLVED sentence, not the
-    /// key.
+    /// Геометрия и содержимое точными числами: лист `0,0,313,127`, центрированное окно стоит в `((800-313)/2, (600-127)/2)`, виджет `text` несёт РАЗРЕШЁННУЮ фразу, а не ключ.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_shipped_table_builds_a_centred_box_carrying_the_localized_question() {
@@ -361,7 +275,7 @@ mod tests {
         assert_ne!(style.text, "mm_exitfromgame", "the key must be resolved");
         assert_eq!(style.font, "mila_s");
         assert_eq!(style.color, 65280);
-        // The backdrop and both buttons come off the same table.
+        // Подложка и обе кнопки берутся из той же таблицы.
         assert_eq!(
             box_.screen.image.as_deref(),
             Some("pictures/interface/MessageBox/ask.tga")
@@ -373,16 +287,16 @@ mod tests {
             .contains("pictures/interface/MessageBox/yes_n.tga"));
     }
 
-    /// Both answers, and both ways of NOT answering.
+    /// Оба ответа и оба способа НЕ ответить.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_click_answers_only_when_press_and_release_share_a_button() {
         let Some(mut box_) = shipped() else {
             return;
         };
-        // `yes` is `40,99,95,123` in sheet coordinates -> `283,335 .. 338,359` on screen.
+        // `yes` — `40,99,95,123` в координатах листа → `283,335 .. 338,359` на экране.
         let (yes_x, yes_y) = (243 + 67, 236 + 111);
-        // `no` is `150,99,205,123` -> `393,335 .. 448,359`.
+        // `no` — `150,99,205,123` → `393,335 .. 448,359`.
         let (no_x, no_y) = (243 + 177, 236 + 111);
         assert_eq!(box_.hit(yes_x, yes_y), Some("yes"));
         assert_eq!(box_.hit(no_x, no_y), Some("no"));
@@ -393,25 +307,19 @@ mod tests {
         box_.on_mouse_down(no_x, no_y);
         assert_eq!(box_.on_mouse_up(no_x, no_y), Answer::No);
 
-        // Pressed on one button, released on the other: no answer, and the press is spent.
+        // Нажато на одной кнопке, отпущено на другой: ответа нет, нажатие потрачено.
         box_.on_mouse_down(yes_x, yes_y);
         assert_eq!(box_.on_mouse_up(no_x, no_y), Answer::Pending);
         assert_eq!(box_.on_mouse_up(yes_x, yes_y), Answer::Pending);
 
-        // A click on the backdrop is swallowed and answers nothing.
+        // Клик по подложке съедается и ничего не отвечает.
         box_.on_mouse_down(243 + 10, 236 + 10);
         assert_eq!(box_.on_mouse_up(243 + 10, 236 + 10), Answer::Pending);
-        // ...and so is one clean outside the sheet.
+        // ...и клик чисто за пределами листа тоже.
         assert_eq!(box_.hit(0, 0), None);
     }
 
-    /// ⛔ P0, from this widget's side: a hand that trembles between press and release still answers.
-    ///
-    /// The menu's sibling path lost every click to exactly that tremor (`Hotspot::on_mouse` was
-    /// told the button was up on each move, which un-pressed the button). This box cannot have that
-    /// bug — it keeps the press by widget NAME and is never shown a move at all — but "cannot have"
-    /// is a claim, so it is measured. The host's half of the same gesture is
-    /// `GameScene`'s own test.
+    /// P0 со стороны этого виджета: рука, дрожащая между нажатием и отпусканием, всё равно отвечает. Родственный путь меню терял каждый клик ровно из-за этой дрожи (`Hotspot::on_mouse` получал «кнопка отпущена» на каждом движении, что снимало нажатие). У этого окна такого дефекта быть не может — оно держит нажатие по ИМЕНИ виджета и движений не видит вовсе, — но «не может» — утверждение, поэтому измеряется. Половина того же жеста у хозяина — тест `GameScene`.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn a_trembling_hand_still_answers_no() {
@@ -420,11 +328,11 @@ mod tests {
         };
         let (no_x, no_y) = (243 + 177, 236 + 111);
         box_.on_mouse_down(no_x, no_y);
-        // One pixel away, still inside `no` (`150,99,205,123` -> `393,335 .. 448,359`).
+        // На пиксель в сторону, всё ещё внутри `no` (`150,99,205,123` → `393,335 .. 448,359`).
         assert_eq!(box_.hit(no_x + 1, no_y), Some("no"));
         assert_eq!(box_.on_mouse_up(no_x + 1, no_y), Answer::No);
 
-        // ...and the other side: a release that drifted onto the OTHER button answers nothing.
+        // ...и обратная сторона: отпускание, ушедшее на ДРУГУЮ кнопку, ничего не отвечает.
         let (yes_x, yes_y) = (243 + 67, 236 + 111);
         box_.on_mouse_down(no_x, no_y);
         let answer = box_.on_mouse_up(yes_x, yes_y);
@@ -433,8 +341,7 @@ mod tests {
         assert_eq!(answer, Answer::Pending);
     }
 
-    /// Alt-Tab in mid-click: the press is forgotten, so the release that arrives with the focus
-    /// answers nothing.
+    /// Alt-Tab посреди клика: нажатие забыто, отпускание, пришедшее с фокусом, ничего не отвечает.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn losing_the_focus_forgets_the_press() {
@@ -459,8 +366,7 @@ mod tests {
         }
     }
 
-    /// ⌨️ **[ДИЗ]** `sub_477370`: `Y` (DIK `0x15`) writes `+0x60 = 1`, `N` (DIK `0x31`) writes
-    /// `+0x60 = 0`, and only then may the form close.
+    /// [ДИЗ] `sub_477370`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) пишет `+0x60 = 0`, и только после этого форма может закрыться.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn y_answers_yes_and_n_answers_no() {
@@ -478,10 +384,7 @@ mod tests {
         assert_eq!(box_.answer(), Answer::No);
     }
 
-    /// ⛔ The guard against inventing convenience. The body of `sub_477370` holds EXACTLY two
-    /// `cmp byte ptr` against the keyboard array, so exactly two keys answer this box.
-    /// `Enter`/`Esc`/`Space` are the three a porter reaches for by reflex, and none of them is
-    /// there — nor is any modifier state, nor a `Released` edge, nor auto-repeat.
+    /// Защита от выдуманного удобства: тело `sub_477370` содержит РОВНО два `cmp byte ptr` по массиву клавиатуры, значит ровно две клавиши отвечают этому окну. `Enter`/`Esc`/`Space` — три, за которыми портёр тянется рефлексом, и ни одной из них нет, как и модификаторов, фронта `Released` и автоповтора.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn no_other_key_and_no_other_edge_answers_the_question() {
@@ -493,10 +396,7 @@ mod tests {
             KeyCode::NumpadEnter,
             KeyCode::Escape,
             KeyCode::Space,
-            // The layout trap, pinned as a NON-answer: on ЙЦУКЕН the physical `L` prints «Д»,
-            // so a port that mapped CHARACTERS instead of scan codes would have made this «да» —
-            // and would have made the physical `Y` («Н» on that layout) mean «нет», i.e. the exact
-            // opposite of `0x477390`. The original reads DIK positions; so does this.
+            // Ловушка раскладки как НЕ-ответ: на ЙЦУКЕН физическая `L` печатает «Д»; порт, отображавший СИМВОЛЫ, а не скан-коды, сделал бы это «да», а физическую `Y` («Н» на этой раскладке) — «нет», то есть ровно наоборот `0x477390`. Оригинал читает позиции DIK, и порт тоже.
             KeyCode::KeyL,
             KeyCode::Digit1,
         ] {
@@ -508,9 +408,7 @@ mod tests {
             assert_eq!(box_.answer(), Answer::Pending);
         }
 
-        // The RELEASE edge of the right key is not an answer either -- **[ВЫВ]**, see
-        // [`QuestionBox::on_event`]: which of `0x70DA88`/`0x70DB88` is which front is unproved, so
-        // this port answers on one edge only rather than on both.
+        // Фронт ОТПУСКАНИЯ правильной клавиши — тоже не ответ ([ВЫВ], [`QuestionBox::on_event`]): какой из `0x70DA88`/`0x70DB88` какой фронт, не доказано, поэтому порт отвечает на одном фронте, а не на обоих.
         assert_eq!(
             box_.on_event(&UiEvent::Key {
                 code: KeyCode::KeyY,
@@ -519,7 +417,7 @@ mod tests {
             }),
             Answer::Pending
         );
-        // ...and neither is a key the OS is auto-repeating.
+        // ...и клавиша, которую ОС автоповторяет, — тоже нет.
         assert_eq!(
             box_.on_event(&UiEvent::Key {
                 code: KeyCode::KeyY,
@@ -528,14 +426,12 @@ mod tests {
             }),
             Answer::Pending
         );
-        // Nor is anything that is not a key at all.
+        // И всё, что вовсе не клавиша.
         assert_eq!(box_.on_event(&UiEvent::Focused(false)), Answer::Pending);
         assert_eq!(box_.answer(), Answer::Pending, "still `-1`");
     }
 
-    /// One answer, two inputs (`sub_476CC0` and `sub_477370` write the same `+0x60`): a keyboard
-    /// answer must leave the box in exactly the state a click leaves it in, and a half-finished
-    /// click must not change what the keyboard says.
+    /// Один ответ, два входа (`sub_476CC0` и `sub_477370` пишут один `+0x60`): ответ с клавиатуры обязан оставить окно в том же состоянии, что клик, а недоделанный клик не должен менять сказанное клавиатурой.
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn the_keyboard_and_the_mouse_reach_the_same_answer() {
@@ -548,8 +444,7 @@ mod tests {
         assert_eq!(typed.on_event(&key(KeyCode::KeyN)), Answer::No);
         assert_eq!(clicked.answer(), typed.answer());
 
-        // A press held on `yes` does not stop `N` from answering, and does not survive it as a
-        // «да» either: the keyboard slot writes the field outright.
+        // Нажатие, удерживаемое на `yes`, не мешает `N` ответить и не переживает его как «да»: слот клавиатуры пишет поле целиком.
         let Some(mut box_) = shipped() else {
             return;
         };
@@ -559,7 +454,7 @@ mod tests {
         assert_eq!(box_.answer(), Answer::No);
     }
 
-    /// No table, no box — the caller must not be handed one that cannot be answered.
+    /// Нет таблицы — нет окна: вызывающему не отдают окно, на которое нельзя ответить.
     #[test]
     fn a_missing_table_yields_no_box() {
         let assets = Assets::new(PathBuf::from("/nonexistent-kdr-root"));

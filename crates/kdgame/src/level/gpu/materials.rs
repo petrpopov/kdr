@@ -2,34 +2,28 @@
 
 use super::*;
 
-/// The shipped `halo` material, reduced to what the halo pass needs.
+/// Шипнутый материал `halo`, сведённый к нужному проходу ореолов.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HaloMaterial {
     pub texture: DecodedTexture,
     pub blend: BlendMode,
 }
 
-/// One of the four tactical hex overlay materials: `joint_grid`/`path_grid`/`land_grid`/
-/// `front_grid`, all defined in the SAME `Shaders.sys/effects.shader` as [`HaloMaterial`] and
-/// [`ParticleMaterial`] (`level/grid_pass.rs`'s own module doc). Every shipped one is `blendfunc
-/// blend` with no `rgbGen`, so `blend` is the only field this reduces to.
+/// Один из четырёх материалов тактической гекс-накладки: `joint_grid`/`path_grid`/`land_grid`/`front_grid`, все в ТОМ ЖЕ `Shaders.sys/effects.shader`, что [`HaloMaterial`] и [`ParticleMaterial`] (`level/grid_pass.rs`). Все шипнутые — `blendfunc blend` без `rgbGen`, поэтому остаётся одно поле `blend`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridLayerMaterial {
     pub texture: DecodedTexture,
     pub blend: BlendMode,
 }
 
-/// A level's whole tactical hex overlay material set -- one slot per layer, `None` when
-/// that layer's material or texture did not resolve (the level still renders, just without that
-/// one layer, the same tolerant contract [`HaloMaterial`]/[`ParticleMaterial`] already have).
+/// Весь набор материалов гекс-накладки уровня — слот на слой, `None`, когда материал или текстура слоя не разрешились (уровень рисуется без этого слоя — терпимый контракт, как у [`HaloMaterial`]/[`ParticleMaterial`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GridMaterials {
     pub path: Option<GridLayerMaterial>,
     pub front: Option<GridLayerMaterial>,
     pub joint: Option<GridLayerMaterial>,
     pub land: Option<GridLayerMaterial>,
-    /// `purewhite` (`shaders.sys/shaders.shader`, НЕ effects.shader) —
-    /// белые контуры зон видимости `sub_443FA0`. Отдельный слот того же пасса меток.
+    /// `purewhite` (`shaders.sys/shaders.shader`, НЕ effects.shader) — белые контуры зон видимости `sub_443FA0`; отдельный слот того же прохода меток.
     pub contour: Option<GridLayerMaterial>,
 }
 
@@ -43,15 +37,7 @@ impl GridMaterials {
             && self.contour.is_none()
     }
 
-    /// The four layers in [`super::grid_pass`]'s own SLOT order (`SLOT_PATH`, `SLOT_FRONT`,
-    /// `SLOT_JOINT`, `SLOT_LAND`), paired with each layer's shader name -- the ONE place slot-index
-    /// <-> field correspondence is written down for the MATERIAL side, mirroring
-    /// [`GridOverlayLayers::slots`] on the content side. `GpuLevel::create` goes through this
-    /// instead of hand-writing `layers[SLOT_PATH] = ...; layers[SLOT_FRONT] = ...` four times --
-    /// review found that repetition (this method, `GpuLevel::create`'s old body, and
-    /// `GridPass::update`'s own array literal) was three UNENFORCED copies of the same mapping,
-    /// where transposing two lines in any one of them would silently draw `front`'s texture on
-    /// `path`'s hexes with no test failing.
+    /// Четыре слоя в порядке СЛОТОВ [`super::grid_pass`] (`SLOT_PATH`, `SLOT_FRONT`, `SLOT_JOINT`, `SLOT_LAND`) с шейдерным именем слоя — ЕДИНСТВЕННОЕ место, где соответствие индекс слота <-> поле записано для стороны МАТЕРИАЛОВ, зеркало [`GridOverlayLayers::slots`] у содержимого. `GpuLevel::create` идёт через него, а не пишет `layers[SLOT_PATH] = ...; layers[SLOT_FRONT] = ...` четырежды: ревью нашло три НЕЗАЩИЩЁННЫЕ копии одного соответствия (этот метод, прежнее тело `GpuLevel::create` и литерал массива `GridPass::update`), где перестановка двух строк в любой молча рисовала бы текстуру `front` на гексах `path` без падения теста.
     pub(super) fn slots(&self) -> [(&Option<GridLayerMaterial>, &'static str); 4] {
         let mut slots: [(&Option<GridLayerMaterial>, &'static str); 4] = [
             (&self.path, "path_grid"),
@@ -67,96 +53,56 @@ impl GridMaterials {
     }
 }
 
-/// The shipped `person_complex_shadow` material (`level/shadow_pass.rs`'s own module doc), reduced
-/// to what [`super::shadow_pass::ShadowPass`] needs -- which is only its blend state: the shipped
-/// stage's own map is the placeholder `_absent_`, and `ComplexShadow` rasterizes each body's
-/// silhouette texture itself every rebuild rather than sampling a shipped sprite.
+/// Шипнутый материал `person_complex_shadow` (`level/shadow_pass.rs`), сведённый к нужному [`super::shadow_pass::ShadowPass`] — только его blend: шипнутая стадия называет заглушку `_absent_`, а `ComplexShadow` сам растеризует силуэт тела при каждой перестройке, а не сэмплирует шипнутый спрайт.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShadowMaterial {
     pub blend: BlendMode,
-    /// `system.video.shadowrate` (`crate::core::config::VideoConfig::shadow_rate`), carried here
-    /// rather than as a separate [`PreparedLevel`] field since it is only ever consumed alongside
-    /// this material, by the one pass this material is for.
+    /// `system.video.shadowrate` ([`crate::core::config::VideoConfig::shadow_rate`]) — здесь, а не отдельным полем [`PreparedLevel`]: потребляется только вместе с этим материалом, тем единственным проходом, ради которого материал существует.
     pub shadow_rate: f32,
 }
 
-/// One placed particle system and the material its sprites draw with.
+/// Одна расставленная система частиц и материал, которым рисуются её спрайты.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedParticles {
-    /// The system's own name in `3DEffects.txt` (`small_flame`, `firefly`, ...), carried for
-    /// diagnostics and capture output; the simulation itself does not need it.
+    /// Имя системы в `3DEffects.txt` (`small_flame`, `firefly`, ...) — для диагностики и вывода капчура; симуляции не нужно.
     pub system_name: String,
     pub system: ParticleSystem,
-    /// Index into [`PreparedLevel::particle_materials`], validated by
-    /// [`PreparedLevel::validate`].
+    /// Индекс в [`PreparedLevel::particle_materials`], проверяется [`PreparedLevel::validate`].
     pub material: usize,
 }
 
-/// One particle material out of `Shaders.sys/effects.shader`, reduced to what a sprite pass needs.
-///
-/// The five shipped ones differ in all three fields, so none of them may be assumed: `fire` is
-/// `src_alpha one` over `rgbGen vertex`, `fire_fly` is `add`, `heavy_smoke`/`vapour` are ordinary
-/// `blend` with `alphaGen vertex`, and `smoke` adds `alphafunc gt0` on top of that.
+/// Один материал частиц из `Shaders.sys/effects.shader`, сведённый к нужному спрайтовому проходу. Пять шипнутых различаются по всем трём полям, ни одно допущение недопустимо: `fire` — `src_alpha one` над `rgbGen vertex`, `fire_fly` — `add`, `heavy_smoke`/`vapour` — обычный `blend` с `alphaGen vertex`, `smoke` добавляет сверху `alphafunc gt0`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParticleMaterial {
-    /// The material's name in the shader file, so the renderer can key its pipelines by something
-    /// stable and a diagnostic can say which material it means.
+    /// Имя материала в файле шейдеров — чтобы рендерер ключевал пайплайны чем-то стабильным, а диагностика называла материал.
     pub name: String,
     pub texture: DecodedTexture,
     pub blend: BlendMode,
-    /// `alphaFunc`'s discard threshold, in the same "keep when `alpha > threshold`" form
-    /// [`MaterialState::alpha_test`] uses. Only `smoke` ships one.
+    /// Порог отбрасывания `alphaFunc` в той же форме «оставить при `alpha > threshold`», что [`MaterialState::alpha_test`]; шипнут только у `smoke`.
     pub alpha_test: Option<f32>,
 }
 
-/// One `.SKIN` piece's material, reduced to what [`super::skin_pass::SkinPass`] needs: the base
-/// stage only (`ShaderDef::base_material`/`material_state`, resolved against
-/// `Shaders.sys/units.shader`) -- this milestone deliberately does not draw a `$lightmap` stage
-/// for a character (it has no lightmap UVs and the level atlas would be the wrong light anyway)
-/// or a `tcGen reflection` stage (`hacker_glass_shad`'s glass panel); see
+/// Материал одного куска `.SKIN`, сведённый к нужному [`super::skin_pass::SkinPass`]: только базовая стадия (`ShaderDef::base_material`/`material_state`, разрешается по `Shaders.sys/units.shader`); этап намеренно не рисует стадию `$lightmap` для персонажа (UV лайтмапа нет, и атлас уровня был бы не тем светом) и стадию `tcGen reflection` (стеклянная панель `hacker_glass_shad`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkinPieceMaterial {
-    /// Index into [`PreparedLevel::textures`] -- the SAME deduplicated pool the level's own draws
-    /// index into (`PreparedLevel::with_characters`'s doc), not an owned copy: several bodies
-    /// sharing a [`CharacterKind`], or a skin whose own pieces reuse one texture file, never hold
-    /// more than one copy of that texture's bytes **on the CPU**.
+    /// Индекс в [`PreparedLevel::textures`] — тот же дедуплицированный пул, в который индексируют draw'ы уровня ([`PreparedLevel::with_characters`]), а не собственная копия: несколько тел с одним [`CharacterKind`] или скин, чьи куски делят один файл текстуры, держат не более одной копии байт текстуры **на CPU**.
     ///
-    /// **That is a statement about host memory only (M4-review correction).** On the GPU,
-    /// `super::skin_pass::KindPiece::create` calls `create_texture` + `write_texture` once per
-    /// `(kind, piece)` pair, so two pieces resolving to the SAME index here still upload two
-    /// copies. Today that costs nothing measurable -- on every one of the 31 shipped levels the
-    /// held-prop `(kind, piece)` pairs map to exactly as many DISTINCT texture indices as there
-    /// are pairs (149 pairs corpus-wide, no level with a repeat) -- but that is a property of the
-    /// shipped data, not of this design, and a skin whose pieces shared one texture would pay for
-    /// it twice.
+    /// Это про память хоста. На GPU `super::skin_pass::KindPiece::create` зовёт `create_texture` + `write_texture` по разу на пару `(kind, piece)`, поэтому два куска с ОДНИМ индексом всё равно грузят две копии. Сегодня это бесплатно (на всех 31 шипнутом уровне пары `(kind, piece)` держимых предметов дают столько РАЗЛИЧНЫХ индексов текстур, сколько пар: 149 пар по корпусу, повторов нет), но это свойство данных, а не дизайна: скин, чьи куски делили бы текстуру, заплатил бы дважды.
     pub texture: usize,
     pub blend: BlendMode,
-    /// `alphaFunc`'s discard threshold, same convention as [`ParticleMaterial::alpha_test`].
+    /// Порог отбрасывания `alphaFunc`, та же конвенция, что [`ParticleMaterial::alpha_test`].
     pub alpha_test: Option<f32>,
 }
 
-/// One distinct skin+material set the level's population needs. Several
-/// [`PlacedCharacterInstance`]s index into the SAME [`CharacterKind`] when they share a skin
-/// (`crate::level::scene::load_population` deduplicates by normalized skin path), which is what
-/// lets [`GpuLevel`] build one pipeline/bind-group/index-buffer per KIND rather than per body --
-/// see `oracle/KNOWN_DIVERGENCES.md`'s M4.6 entry.
-///
-/// Unlike [`PreparedDraw`] this is not pre-tessellated geometry: [`Self::mesh`]'s vertex
-/// positions are an accumulator ([`SkinMesh`]'s own doc), rebuilt every frame by
-/// [`super::skin_pass::SkinPass`] from whichever clip a given instance is currently playing. So
-/// this struct carries the INPUTS to that per-frame deformation, not its output.
+/// Один различный набор skin+материал, нужный населению уровня. Несколько [`PlacedCharacterInstance`] индексируют ОДИН [`CharacterKind`], если делят скин (`crate::level::scene::load_population` дедуплицирует по нормализованному пути скина) — отсюда [`GpuLevel`] строит один пайплайн/bind-group/индексный буфер на ВИД, а не на тело (`oracle/KNOWN_DIVERGENCES.md`). В отличие от [`PreparedDraw`] это не предтесселированная геометрия: позиции вершин [`Self::mesh`] — аккумулятор ([`SkinMesh`]), перестраиваемый каждый кадр [`super::skin_pass::SkinPass`] по клипу, который играет данный экземпляр; структура несёт ВХОДЫ покадровой деформации, не её выход.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CharacterKind {
     pub mesh: Arc<SkinMesh>,
-    /// Parallel to `mesh.pieces()`, same order and length ([`PreparedLevel::validate`] checks
-    /// this).
+    /// Параллельно `mesh.pieces()`, тот же порядок и длина ([`PreparedLevel::validate`] проверяет).
     pub materials: Vec<SkinPieceMaterial>,
 }
 
-/// Материал одного куска скина ЛЕЖАЩЕГО ПРЕДМЕТА — то же, что
-/// [`SkinPieceMaterial`], но текстура несёт СВОИ байты (`Arc`), а не индекс в пуле уровня:
-/// скины предметов заводятся лениво, во время игры (дроп с трупа), в неизменяемый слепок
-/// [`PreparedLevel`] их не положить.
+/// Материал куска скина ЛЕЖАЩЕГО ПРЕДМЕТА — как [`SkinPieceMaterial`], но текстура несёт СВОИ байты (`Arc`), а не индекс в пуле уровня: скины предметов заводятся лениво во время игры (дроп с трупа), в неизменяемый слепок [`PreparedLevel`] их не положить.
 #[derive(Clone, Debug)]
 pub struct ScatteredItemMaterial {
     /// Имя материала куска — только для подписи GPU-объектов и диагностики.
@@ -166,17 +112,13 @@ pub struct ScatteredItemMaterial {
     pub alpha_test: Option<f32>,
 }
 
-/// Один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin`
-/// (`[ДИЗ 0x40F350]`: ScatteredItem::ctor грузит его тем же загрузчиком `sub_43BF40`, что и
-/// проп в руке; скелет `Animations/anims/items/item.skel` общий, промах — fallback
-/// `What_is.skin`). Предметы на shipped-скинах однотонные, так что геометрия — rest-позиции
-/// меша под одной матрицей, ровно как у пропа в руке; отдельного скиннинга нет.
+/// Один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin` (`[ДИЗ 0x40F350]`: ScatteredItem::ctor грузит его тем же загрузчиком `sub_43BF40`, что проп в руке; скелет `Animations/anims/items/item.skel` общий, промах — запасной `What_is.skin`). Предметы на шипнутых скинах однотонные, геометрия — rest-позиции меша под одной матрицей, как у пропа в руке; отдельного скининга нет.
 #[derive(Clone)]
 pub struct ScatteredItemKind {
     /// Ключ дедупликации — разрешённый логический путь скина в нижнем регистре.
     pub key: String,
     pub mesh: Arc<SkinMesh>,
-    /// Parallel to `mesh.pieces()`, same order and length.
+    /// Параллельно `mesh.pieces()`, тот же порядок и длина.
     pub materials: Vec<ScatteredItemMaterial>,
 }
 
@@ -196,139 +138,68 @@ impl std::fmt::Debug for ScatteredItemKind {
     }
 }
 
-/// ОДНА нарисованная модель лежащего предмета этого кадра — точная копия
-/// оригинального `ScatteredItem` (`+0x08..+0x18`, `[ДИЗ 0x40F350..0x40F632]`): позиция
-/// (z посажен на «пол + 0.1»), случайный поворот `rand01()*100` и случайный масштаб
-/// `1.0 + rand01()` (оба броска — ГПСЧ сцены при первом рисовании предмета; у оригинала
-/// те же формулы на `rand()` CRT, значения расходятся бросок в бросок — `KNOWN_DIVERGENCES`).
-/// Смысл полей `+0x14`/`+0x18` («поворот», «масштаб») — [ВЫВ] разведки: формулы сняты
-/// дизассемблером, но потребитель полей не найден (UNRESOLVED аудита); других float-полей
-/// у `ScatteredItem` нет.
+/// ОДНА нарисованная модель лежащего предмета этого кадра — копия оригинального `ScatteredItem` (`+0x08..+0x18`, `[ДИЗ 0x40F350..0x40F632]`): позиция (z посажен на «пол + 0.1»), случайный поворот `rand01()*100` и случайный масштаб `1.0 + rand01()` (оба броска — ГПСЧ сцены при первом рисовании предмета; у оригинала те же формулы на CRT `rand()`, значения расходятся бросок в бросок — `KNOWN_DIVERGENCES`). Смысл полей `+0x14`/`+0x18` («поворот», «масштаб») — [ВЫВ] разведки: формулы сняты дизассемблером, потребитель полей не найден (UNRESOLVED аудита); других float-полей у `ScatteredItem` нет.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScatteredItemDraw {
-    /// Ключ вида ([`ScatteredItemKind::key`]); вид, которого в кадре нет, рисуется первым
-    /// появившимся (сцена разрешает ключи в виды до пуша).
+    /// Ключ вида ([`ScatteredItemKind::key`]); вид, которого в кадре нет, рисуется первым появившимся (сцена разрешает ключи в виды до пуша).
     pub kind: String,
     pub position: [f32; 3],
     pub rotation_degrees: f32,
-    /// Наклон летящего обломка вокруг мировой Y (тангаж) и мировой X (крен),
-    /// градусы — как [`Self::rotation_degrees`]. Лежащие предметы несут нули и рисуются
-    /// прежней матрицей `T·Rz·S`; обломок в полёте кувыркается по всем трём осям
-    /// (`T·Rz·Ry·Rx·S`, [`super::skin_pass::SkinPass::set_scattered_items`]).
+    /// Наклон летящего обломка вокруг мировой Y (тангаж) и мировой X (крен), градусы, как [`Self::rotation_degrees`]. Лежащие несут нули и рисуются прежней матрицей `T·Rz·S`; обломок в полёте кувыркается по всем трём осям (`T·Rz·Ry·Rx·S`, [`super::skin_pass::SkinPass::set_scattered_items`]).
     pub tilt_y_degrees: f32,
     pub tilt_x_degrees: f32,
     pub scale: f32,
 }
 
-/// One placed, animated body: one entry of `crate::logic::spawn_runtime::populate`'s
-/// result, resolved to a drawable skin/clip-pool by `crate::level::scene::load_population`.
+/// Одно расставленное анимированное тело: запись результата `crate::logic::spawn_runtime::populate`, разрешённая в рисуемый скин/пул клипов `crate::level::scene::load_population`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedCharacterInstance {
-    /// Index into [`PreparedLevel::character_kinds`].
+    /// Индекс в [`PreparedLevel::character_kinds`].
     pub kind: usize,
-    /// This body's `(SimpleStand, Freehands, Stay)` cell -- the default idle action (
-    /// `crate::level::skin_pass`'s module doc's "Idle dispatch" section). One clip is picked
-    /// uniformly at random when the body is created, and again every time the currently-playing
-    /// one finishes (`sub_44A000`) -- never empty: [`PreparedLevel::validate`] rejects an instance
-    /// with nothing to play (`crate::level::scene::load_population` falls back to
-    /// [`Self::lazy_clip_pool`] first, when a species' own `Stay` cell is blank in the data).
+    /// Ячейка тела `(SimpleStand, Freehands, Stay)` — действие покоя по умолчанию («Idle dispatch» в `crate::level::skin_pass`). Один клип выбирается равномерно случайно при создании тела и снова при каждом окончании играющего (`sub_44A000`); не пуст: [`PreparedLevel::validate`] отвергает экземпляр без чего играть (`crate::level::scene::load_population` при пустой ячейке `Stay` вида сперва падает в [`Self::lazy_clip_pool`]).
     pub clip_pool: Arc<[Arc<Clip>]>,
-    /// This body's `(SimpleStand, Freehands, Lazy)` cell -- the occasional fidget
-    /// `crate::logic::idle::dispatch`'s `Stay -> Lazy` roll switches into. May be empty (a species
-    /// whose `Lazy` cell is blank in the data); unlike [`Self::clip_pool`] this is never validated
-    /// non-empty, since a body that never fidgets is still a fully playable body.
+    /// Ячейка тела `(SimpleStand, Freehands, Lazy)` — редкое топтание, в которое переключает жребий `Stay -> Lazy` у `crate::logic::idle::dispatch`. Может быть пуста (у вида пустая ячейка `Lazy`); в отличие от [`Self::clip_pool`] непустота не проверяется: тело, не топчущееся никогда, вполне играбельно.
     pub lazy_clip_pool: Arc<[Arc<Clip>]>,
-    /// c: this body's `(SimpleStand, class, Walk)` cell -- what a live walker (`crate::level::
-    /// scene::GameScene`'s `ActiveMovement`) switches into while this body is actually walking a
-    /// route (`crate::level::skin_pass::Instance::request_action`). May be empty, same "never
-    /// silently invented, just never entered" contract as [`Self::lazy_clip_pool`] -- see
-    /// `crate::level::skin_pass::IdleInstanceSetup::walk_pool`'s own doc for why an empty pool here
-    /// never actually reaches a walking body in practice (`crate::level::scene::load_population`
-    /// refuses to start a walk without a non-empty one).
+    /// Ячейка тела `(SimpleStand, class, Walk)` — в неё переключается живой ходок (`ActiveMovement` в `crate::level::scene::GameScene`), пока тело идёт по маршруту (`crate::level::skin_pass::Instance::request_action`). Может быть пуста — контракт «не выдумывается, просто не входим» как у [`Self::lazy_clip_pool`]: пустой пул до идущего тела на практике не доходит (`crate::level::scene::load_population` не начинает ходьбу без непустого, `crate::level::skin_pass::IdleInstanceSetup::walk_pool`).
     pub walk_clip_pool: Arc<[Arc<Clip>]>,
-    /// This body's `(SimpleStand, class, Run)` cell -- the row a walker plays instead of
-    /// [`Self::walk_clip_pool`] while its own `crate::level::scene::PopulationPlacement::gait` is
-    /// `crate::logic::movepoints::Gait::Run`. Frequently empty (10 of the 37 shipped species carry
-    /// no `Run` clips at all, and `Autocannon`/`Rocket` columns are blank in almost every species
-    /// that does); a body whose pool is empty simply can never be put into `Gait::Run` at all
-    /// (`crate::logic::movepoints::can_run`), so this pool being empty and the body running are
-    /// mutually exclusive by construction, not by luck.
+    /// Ячейка тела `(SimpleStand, class, Run)` — строка, которую ходок играет вместо [`Self::walk_clip_pool`], пока `crate::level::scene::PopulationPlacement::gait` — `crate::logic::movepoints::Gait::Run`. Часто пуста (у 10 из 37 шипнутых видов нет клипов `Run` вовсе, колонки `Autocannon`/`Rocket` пусты почти у всех, у кого они есть); тело с пустым пулом вообще не может перейти в `Gait::Run` (`crate::logic::movepoints::can_run`): пустой пул и бег взаимоисключающи по построению, а не по случайности.
     pub run_clip_pool: Arc<[Arc<Clip>]>,
-    /// c: this body's `(SimpleStand, class, Turn)` cell -- what the same live walker switches
-    /// into while turning in place before its first step. May be empty, same fallback-to-`Stay`
-    /// contract as [`Self::walk_clip_pool`].
+    /// Ячейка тела `(SimpleStand, class, Turn)` — в неё переключается тот же ходок, поворачиваясь на месте до первого шага; может быть пуста, запасной вариант `Stay`, как [`Self::walk_clip_pool`].
     pub turn_clip_pool: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): this body's `(SimpleStand, class, Shoot)` cell -- the row `ShootActivity` plays
-    /// as the weapon comes up (anim code `12`). Same fallback-to-`Stay` contract as
-    /// [`Self::walk_clip_pool`].
+    /// Ячейка тела `(SimpleStand, class, Shoot)` — строка, которую `ShootActivity` играет, когда оружие поднимается (анимкод `12`); запасной вариант `Stay`, как [`Self::walk_clip_pool`].
     pub shoot_clip_pool: Arc<[Arc<Clip>]>,
-    /// M13 (P1-16): this body's `(SimpleStand, class, Shoot Recoil)` cell -- **the shot**, anim code
-    /// `13`, once per bullet. Nothing in the port asked for it before M13, which is exactly why a
-    /// firing body did not move on screen.
+    /// Ячейка тела `(SimpleStand, class, Shoot Recoil)` — САМ ВЫСТРЕЛ, анимкод `13`, раз на пулю. Раньше порт его не просил, поэтому стреляющее тело на экране не двигалось.
     pub shoot_recoil_clip_pool: Arc<[Arc<Clip>]>,
-    /// Ранения: this body's `(stance, class, Hurt)` cell -- the row the damager
-    /// (`sub_584D60`) orders OVER the body's current motion when a bullet lands and the body
-    /// survives (anim code `4`, the "фигурка качается" clip). May be empty -- the same "may be
-    /// blank, falls back to Stay" contract as every pool above; crouched blocks of the shipped
-    /// species carry `-`.
+    /// Ячейка тела `(stance, class, Hurt)` — строка, которую повредитель (`sub_584D60`) заказывает ПОВЕРХ текущего движения, когда пуля попала и тело выжило (анимкод `4`, клип «фигурка качается»). Может быть пуста, запасной вариант `Stay`, как у всех пулов выше; у присевших блоков шипнутых видов `-`.
     pub hurt_clip_pool: Arc<[Arc<Clip>]>,
-    /// Тяжёлое ранение: `(stance, class, Fall)` cell -- anim code `7`, the same damager's
-    /// answer when the physical-slot damage total exceeds 40 (`damage::hit_reaction`). May be
-    /// empty, like its neighbour.
+    /// Ячейка тела `(stance, class, Fall)` — анимкод `7`, ответ того же повредителя при суммарном физическом уроне больше 40 (`damage::hit_reaction`); может быть пуста, как соседка.
     pub fall_clip_pool: Arc<[Arc<Clip>]>,
-    /// This body's `(stance, class, Death)` cell -- the row the death strategy plays as
-    /// the body's last animation order (anim code `3`, `crate::logic::shoot_activity::ANIM_DEATH`).
-    /// May be empty -- the same "may be blank, falls back to Stay" contract as every pool above;
-    /// `oracle/KNOWN_DIVERGENCES.md` records what the fallback means for a corpse.
+    /// Ячейка тела `(stance, class, Death)` — строка, которую стратегия смерти играет последним приказом анимации тела (анимкод `3`, `crate::logic::shoot_activity::ANIM_DEATH`). Может быть пуста, запасной вариант `Stay`, как у всех пулов выше; что значит запасной вариант для трупа — `oracle/KNOWN_DIVERGENCES.md`.
     pub death_clip_pool: Arc<[Arc<Clip>]>,
-    /// World-space placement, copied verbatim from `Grid::hexes[hex].center`.
+    /// Мировое размещение, копия `Grid::hexes[hex].center`.
     pub position: [f32; 3],
-    /// World-space rotation about the world's `+Z` axis, in DEGREES -- the body's STORED facing
-    /// ([`crate::logic::facing`]'s own invariant, `sub_449660`: the world matrix is literally
-    /// `RotZ(stored)`, which is what this field feeds), copied verbatim from
-    /// `crate::logic::spawn_runtime::PlacedCharacter::facing_degrees` -- the shipped `direction`
-    /// cell's clock hour was converted back at TOKENIZE time, where the original converts it
-    /// (`sub_54A140`'s `-(h + 6) * 30`, disassembled -- NOT the "hour times 30" this port assumed
-    /// until `docs/bugs/2026-08-04-walking-sideways.md`). The direction the body LOOKS is
-    /// [`crate::logic::facing::forward`] of this angle, a quarter turn away from it; nothing that
-    /// derives a direction from this field may open-code that quarter turn.
+    /// Поворот вокруг мировой `+Z` в ГРАДУСАХ — ХРАНИМЫЙ курс тела (инвариант [`crate::logic::facing`], `sub_449660`: мировая матрица буквально `RotZ(stored)`, её и питает это поле), копия `crate::logic::spawn_runtime::PlacedCharacter::facing_degrees`: «час» шипнутой ячейки `direction` переведён обратно при ТОКЕНИЗАЦИИ, где это делает оригинал (`sub_54A140`, `-(h + 6) * 30`, дизассемблер — НЕ «час на 30», как считал порт до `docs/bugs/2026-08-04-walking-sideways.md`). Куда тело СМОТРИТ — [`crate::logic::facing::forward`] этого угла, четверть оборота от него; ничто, выводящее направление из поля, не должно писать эту четверть оборота вручную.
     pub facing_degrees: f32,
-    /// Deterministic per-body seed for [`Self::clip_pool`]'s re-picks (`crate::logic::rng::Lehmer`)
-    /// -- drawn once, at population time, from the SAME stream that placed this body, so a
-    /// capture/test reproduces which clip plays without needing to replay the whole spawn RNG
-    /// sequence.
+    /// Детерминированное зерно тела для перевыборов [`Self::clip_pool`] (`crate::logic::rng::Lehmer`): берётся один раз при расстановке из ТОГО ЖЕ потока, что поместил тело, чтобы капчур/тест воспроизводили, какой клип играет, без переигрывания всей последовательности ГСЧ спавна.
     pub rng_seed: u32,
-    /// Index into [`PreparedLevel::character_kinds`] naming the prop this body holds in its right
-    /// hand (M4 phase B) -- `crate::logic::hold::held_item`'s `skin_logical`, resolved through the
-    /// SAME `resolve_character_kind` path (and therefore the same dedup) a body skin takes, which
-    /// is why it indexes the same list and needs the same offsetting in
-    /// [`PreparedLevel::with_characters`]/[`PreparedLevel::merge`].
+    /// Индекс в [`PreparedLevel::character_kinds`], называющий проп в правой руке тела: `skin_logical` из `crate::logic::hold::held_item`, разрешённый тем же путём `resolve_character_kind` (и той же дедупликацией), что скин тела, — потому индексирует тот же список и требует того же смещения в [`PreparedLevel::with_characters`]/[`PreparedLevel::merge`].
     ///
-    /// `None` for empty hands, for a `hands` cell nothing resolves, and for every `tech.txt` body.
-    /// That last one is a DECISION of `crate::level::scene::resolve_vehicle_body`, not a property
-    /// of the data: a `PlacedCharacter` carries all seven equipment slots whatever section placed
-    /// it, so a spawn row can arm a vehicle even though `tech.txt` has no `hold_type`/`hold_model`
-    /// columns to draw one from. No shipped row does (measured: 0 of 194 tech bodies across the 31
-    /// shipped tables carry anything in any slot), and one that did is now diagnosed rather than
-    /// silently ignored (`scene::ignored_vehicle_item_slots`).
+    /// `None` для пустых рук, для ячейки `hands`, которую ничто не разрешило, и для каждого тела `tech.txt`. Последнее — РЕШЕНИЕ `crate::level::scene::resolve_vehicle_body`, а не свойство данных: `PlacedCharacter` несёт все семь слотов снаряжения при любой секции, и строка спавна может вооружить технику, хотя в `tech.txt` нет колонок `hold_type`/`hold_model`, откуда нарисовать. Ни одна шипнутая строка не вооружает (замер: 0 из 194 тел техники по 31 таблице несёт что-то в любом слоте); такая теперь диагностируется, а не молча игнорируется (`scene::ignored_vehicle_item_slots`).
     pub held_kind: Option<usize>,
 }
 
-/// One [`CharacterKind`] piece's material, before texture dedup -- the caller-supplied input
-/// [`PreparedLevel::with_characters`] folds into the shared texture pool. Mirrors the
-/// `(texture_key, DecodedTexture, ..)` shape [`PreparedLevel::from_pieces`] already accepts for
-/// level geometry.
+/// Материал одного куска [`CharacterKind`] до дедупликации текстур — вход вызывающего, который [`PreparedLevel::with_characters`] сворачивает в общий пул текстур; форма `(texture_key, DecodedTexture, ..)`, которую принимает [`PreparedLevel::from_pieces`] для геометрии уровня.
 pub struct CharacterKindMaterialInput {
-    /// Raw (not yet normalized) logical texture path, as read off `Shaders.sys/units.shader`.
+    /// Сырой (ещё не нормализованный) логический путь текстуры, как прочитан из `Shaders.sys/units.shader`.
     pub texture_key: String,
     pub texture: DecodedTexture,
     pub blend: BlendMode,
     pub alpha_test: Option<f32>,
 }
 
-/// One [`CharacterKind`] before texture dedup -- see [`PreparedLevel::with_characters`].
+/// [`CharacterKind`] до дедупликации текстур ([`PreparedLevel::with_characters`]).
 pub struct CharacterKindInput {
     pub mesh: Arc<SkinMesh>,
-    /// Parallel to `mesh.pieces()`.
+    /// Параллельно `mesh.pieces()`.
     pub materials: Vec<CharacterKindMaterialInput>,
 }

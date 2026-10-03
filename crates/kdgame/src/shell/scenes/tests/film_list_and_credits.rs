@@ -2,11 +2,7 @@
 
 use super::*;
 
-/// Приёмка задачи B, пункт 1: дочерний диалог — свойство ОДНОЙ формы.
-///
-/// `VideoMenu` его несёт (`sub_4758F0` строит `VideoMenuImp` в конструкторе), остальные формы
-/// меню — нет, и уход с формы диалог не уничтожает, а паркует: `MenuMgr::SetActiveForm`
-/// (`sub_47B240`) форму по имени НАХОДИТ, а строит только отсутствующую.
+/// Дочерний диалог — свойство ОДНОЙ формы: `VideoMenu` его несёт (`sub_4758F0` строит `VideoMenuImp` в конструкторе), остальные формы меню — нет; уход с формы диалог не уничтожает, а паркует: `MenuMgr::SetActiveForm` (`sub_47B240`) форму по имени НАХОДИТ, а строит только отсутствующую.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn only_the_video_menu_carries_the_film_list_dialog() {
@@ -35,9 +31,7 @@ fn only_the_video_menu_carries_the_film_list_dialog() {
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// Приёмка задачи B, пункт 2, ТОЧНЫЕ индексы: маска реестра решает, какие строки подписаны.
-/// При `game.movies == 0` список пуст (чистая установка — так у оригинала), при `0b101` в нём
-/// ровно две записи, и это записи **0 и 2** таблицы `0x70BD08`.
+/// ТОЧНЫЕ индексы: маска реестра решает, какие строки подписаны. При `game.movies == 0` список пуст (чистая установка — как у оригинала), при `0b101` в нём ровно две записи — **0 и 2** таблицы `0x70BD08`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_registry_mask_decides_which_films_the_dialog_lists() {
@@ -72,15 +66,7 @@ fn the_registry_mask_decides_which_films_the_dialog_lists() {
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// Приёмка задачи B, пункт 3 — СОБЫТИЯМИ, а не вызовом обработчика.
-///
-/// `cancel` (`265,378,357,416` плюс собственный сдвиг листа `164,90`) закрывает диалог и уводит
-/// на `MainMenu` ≙ `sub_476E30`: `form->slot7()->slot12(form)`, который `sub_479E10` безусловно
-/// сводит туда же. `ok` при пустом списке не делает НИЧЕГО и никуда не уходит.
-///
-/// ⛔ Между нажатием и отпусканием ходит мышь — без этого тест слеп: `Hotspot::on_mouse`
-/// пересчитывает состояние из `(inside, down)`, и 1876 зелёных тестов однажды не заметили, что
-/// не работает ни одна кнопка меню.
+/// СОБЫТИЯМИ, а не вызовом обработчика: `cancel` (`265,378,357,416` плюс сдвиг листа `164,90`) закрывает диалог и уводит на `MainMenu` ≙ `sub_476E30`: `form->slot7()->slot12(form)`, который `sub_479E10` безусловно сводит туда же; `ok` при пустом списке не делает НИЧЕГО и никуда не уходит. Между нажатием и отпусканием ходит мышь — без этого тест слеп: `Hotspot::on_mouse` пересчитывает состояние из `(inside, down)`, и 1876 зелёных тестов однажды не заметили, что не работает ни одна кнопка меню.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn cancel_closes_the_film_list_and_ok_on_an_empty_one_does_nothing() {
@@ -93,7 +79,7 @@ fn cancel_closes_the_film_list_and_ok_on_an_empty_one_does_nothing() {
     let assets = std::rc::Rc::new(Assets::new(base));
     let held = TestCtx::new();
     let mut ctx = held.ctx();
-    // Лист 471×420 центрируется в 800×600 -> (164, 90).
+    // Лист 471×420 центрируется в 800×600 → (164, 90).
     let (ok_x, ok_y) = (164 + (118 + 209) / 2, 90 + (378 + 416) / 2);
     let (cancel_x, cancel_y) = (164 + (265 + 357) / 2, 90 + (378 + 416) / 2);
 
@@ -148,17 +134,9 @@ fn cancel_closes_the_film_list_and_ok_on_an_empty_one_does_nothing() {
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// Приёмка обеих задач раунда 13 разом, СОБЫТИЯМИ: клик по «Новая» на `GameMenu` взводит в
-/// `game.movies` бит ролика `episode1` — и ТОЛЬКО его, — а список меню «Ролики» после этого
-/// вырастает ровно на одну строку, «Эпизод 1».
+/// СОБЫТИЯМИ: клик по «Новая» на `GameMenu` взводит в `game.movies` бит ролика `episode1` — и ТОЛЬКО его, — а список меню «Ролики» после этого вырастает ровно на одну строку, «Эпизод 1». Не вызов `mark_watched` руками и не `act(NewGame)`: путь до пометки идёт через `MenuScene::entry_film` (≙ `sub_477A90`), и именно ПУТЬ уже однажды остался мёртвым при зелёной формуле. Дрожь между нажатием и отпусканием обязательна.
 ///
-/// ⛔ Не вызов `mark_watched` руками и не `act(NewGame)`: путь до пометки идёт через
-/// `MenuScene::entry_film` (≙ `sub_477A90`), и именно ПУТЬ раунд 10 уже однажды оставил мёртвым
-/// при зелёной формуле. Дрожь между нажатием и отпусканием обязательна — урок раунда 3.
-///
-/// ⚠️ `Video/episode1.h264` в поставке нет, поэтому сцена ролика не строится и `Switch` уводит
-/// сразу на загрузку. Бит при этом взводится всё равно, и это ОРИГИНАЛ: цикл `sub_46BCE0`
-/// стоит до открытия файлов (`0x46BDB5`), а не после.
+/// `Video/episode1.h264` в поставке нет, поэтому сцена ролика не строится и `Switch` уводит сразу на загрузку; бит взводится всё равно — это ОРИГИНАЛ: цикл `sub_46BCE0` стоит до открытия файлов (`0x46BDB5`), а не после.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn starting_a_new_game_raises_the_episode1_bit_and_grows_the_film_list_by_that_one_row() {
@@ -213,13 +191,7 @@ fn starting_a_new_game_raises_the_episode1_bit_and_grows_the_film_list_by_that_o
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// Вторая сторона того же механизма: `ok` в самом меню роликов тоже проходит через пометку
-/// (≙ `sub_46AF10` -> верхний цикл `sub_46BCE0`), а не только «новая игра».
-///
-/// Маска ставится в `0b1` — виден один `pub_logo`; жмём `ok` СОБЫТИЯМИ и проверяем, что маска
-/// осталась ровно `0b1`: read-modify-write повторного ролика ничего не добавляет и ничего не
-/// теряет. Мутант с `=` вместо `|=` дал бы то же значение — поэтому вторая половина теста
-/// ставит вдобавок бит 2 и требует, чтобы после `ok` по `pub_logo` он УЦЕЛЕЛ.
+/// Вторая сторона механизма: `ok` в самом меню роликов тоже проходит через пометку (≙ `sub_46AF10` → верхний цикл `sub_46BCE0`), а не только «новая игра». Маска `0b1` — виден один `pub_logo`; `ok` СОБЫТИЯМИ, маска остаётся `0b1`: read-modify-write повторного ролика ничего не добавляет и не теряет. Мутант с `=` вместо `|=` дал бы то же значение, поэтому вторая половина ставит ещё и бит 2 и требует, чтобы после `ok` по `pub_logo` он УЦЕЛЕЛ.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn ok_on_the_film_list_marks_through_the_same_read_modify_write() {
@@ -270,15 +242,7 @@ fn ok_on_the_film_list_marks_through_the_same_read_modify_write() {
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// **Приёмка задачи: двойной клик по строке играет ролик, минуя `ОК`.**
-///
-/// Гоняется СОБЫТИЯМИ сцены, как игрок: движение, нажатие, ДРОЖЬ в один пиксель, отпускание,
-/// второе нажатие. Дрожь тут не украшение — она и есть проверка допуска `<= 2.0` из
-/// `sub_4AD130`: тест без движения между нажатием и отпусканием проверял бы жест, недоступный
-/// человеку, и однажды уже пропустил, что в игре не нажимается ни одна кнопка.
-///
-/// Целится в строку 1 (`intro`) при выборе, стоящем на строке 0, — значит проверяется и то,
-/// ЧТО именно заиграло: мутант, играющий «выбранное до клика», отдал бы `pub_logo`.
+/// Двойной клик по строке играет ролик, минуя `ОК`. Гоняется СОБЫТИЯМИ сцены, как игрок: движение, нажатие, ДРОЖЬ в один пиксель, отпускание, второе нажатие. Дрожь — проверка допуска `<= 2.0` из `sub_4AD130`: тест без движения проверял бы жест, недоступный человеку, и однажды пропустил, что в игре не нажимается ни одна кнопка. Цель — строка 1 (`intro`) при выборе на строке 0: проверяется и ЧТО заиграло (мутант «выбранное до клика» отдал бы `pub_logo`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
@@ -292,7 +256,7 @@ fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
     let held = TestCtx::new();
     let mut ctx = held.ctx();
 
-    // Биты 0 и 2 -- `pub_logo` и `intro`; строка 1 списка это запись 2 таблицы.
+    // Биты 0 и 2 — `pub_logo` и `intro`; строка 1 списка — запись 2 таблицы.
     with_movie_mask(0b101);
     let mut menu = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
     let row = menu
@@ -311,14 +275,12 @@ fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
         SceneCmd::Redraw
     ));
     assert_eq!(menu.video.as_ref().map(VideoMenuImpView::selected), Some(1));
-    // ⛔ Дрожь руки между нажатием и отпусканием -- ровно один пиксель, внутри допуска.
+    // Дрожь руки между нажатием и отпусканием — один пиксель, внутри допуска.
     menu.on_event(UiEvent::MouseMove { x, y: y + 1 }, &mut ctx);
     menu.on_event(UiEvent::MouseUp, &mut ctx);
     assert_eq!(menu.active, "VideoMenu", "одиночный клик никуда не уводит");
 
-    // Второй клик -- он же двойной. проигрыватель поднимается ОВЕРЛЕЕМ ЭТОЙ ЖЕ
-    // сцены (`47B240` не заменяет объекты), поэтому сцена перерисовывается, а не
-    // переключается на построенное заново меню.
+    // Второй клик — он же двойной. Проигрыватель поднимается ОВЕРЛЕЕМ ЭТОЙ ЖЕ сцены (`47B240` не заменяет объекты): сцена перерисовывается, а не переключается на построенное заново меню.
     let played = menu.on_event(UiEvent::MouseDown, &mut ctx);
     assert!(
         matches!(played, SceneCmd::Redraw),
@@ -333,8 +295,7 @@ fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
         Some(1),
         "и играет именно выбранная строка: выбор при подъёме плёнки не трогается"
     );
-    // И заиграл ИМЕННО `intro`: бит 2 таблицы `0x70BD08`, взведённый верхним циклом
-    // `sub_46BCE0`. Бит 0 (`pub_logo`) стоял и обязан уцелеть.
+    // Заиграл ИМЕННО `intro`: бит 2 таблицы `0x70BD08`, взведённый верхним циклом `sub_46BCE0`; бит 0 (`pub_logo`) стоял и обязан уцелеть.
     assert_eq!(
         registry()
             .lock()
@@ -346,9 +307,7 @@ fn a_double_click_on_a_row_plays_that_film_without_touching_ok() {
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// ⛔ Два МЕДЛЕННЫХ клика подряд роликом не становятся: детектор двойного клика — не «второй
-/// клик по той же строке». Окно проверяется на самом детекторе (там его можно двигать), а
-/// здесь — что сцена вообще спрашивает детектор, а не играет по любому повторному нажатию.
+/// Два МЕДЛЕННЫХ клика подряд роликом не становятся: детектор двойного клика — не «второй клик по той же строке». Окно проверяется на самом детекторе (там его можно двигать), а здесь — что сцена вообще спрашивает детектор, а не играет по любому повторному нажатию.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn two_clicks_outside_the_double_click_window_do_not_play_anything() {
@@ -364,7 +323,7 @@ fn two_clicks_outside_the_double_click_window_do_not_play_anything() {
 
     with_movie_mask(0b1);
     let mut menu = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
-    // Окно сводится к нулю -- любой второй клик оказывается «поздним».
+    // Окно сводится к нулю — любой второй клик оказывается «поздним».
     menu.double_click.interval = std::time::Duration::ZERO;
     let row = menu
         .video
@@ -387,12 +346,7 @@ fn two_clicks_outside_the_double_click_window_do_not_play_anything() {
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// Клавиатура диалога — СОБЫТИЯМИ сцены, и она НЕ та же, что у титров: ↓ переставляет
-/// выбор, Esc закрывает.
-///
-/// ⛔ На `VideoMenu` без открытого диалога Escape не делает ничего (слот 37 формы —
-/// унаследованный `sub_630B80`), и обратное однажды было портовой выдумкой. Здесь клавишу
-/// ловит РЕБЁНОК, у которого слот 34 свой (`sub_476E90`).
+/// Клавиатура диалога — СОБЫТИЯМИ сцены, и НЕ та же, что у титров: ↓ переставляет выбор, Esc закрывает. На `VideoMenu` без открытого диалога Escape ничего не делает (слот 37 формы — унаследованный `sub_630B80`); обратное однажды было выдумкой порта. Здесь клавишу ловит РЕБЁНОК со своим слотом 34 (`sub_476E90`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_film_lists_own_keys_move_the_selection_and_close_it() {
@@ -428,14 +382,7 @@ fn the_film_lists_own_keys_move_the_selection_and_close_it() {
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// **Титры ползут, и ползут ровно на `(int)(прошло · 20.0)` пикселя.**
-///
-/// Гоняется СОБЫТИЯМИ сцены — `Scene::tick`, тот самый вызов, который делает драйвер, — а не
-/// вызовом [`CreditsRoll::tick`] напрямую: раунд 10 уже закрывал формулу зелёным тестом при
-/// мёртвом пути до неё.
-///
-/// Обе стороны усечения `cvttss2si` (`0x4772C1`): `0.049 · 20 = 0.98` — ноль, `0.051 · 20 =
-/// 1.02` — единица. Округляющий мутант дал бы `1` и `1`.
+/// Титры ползут ровно на `(int)(прошло · 20.0)` пикселя. Гоняется СОБЫТИЯМИ сцены — `Scene::tick`, вызовом драйвера, — а не [`CreditsRoll::tick`] напрямую: формула уже закрывалась зелёным тестом при мёртвом пути до неё. Обе стороны усечения `cvttss2si` (`0x4772C1`): `0.049 · 20 = 0.98` — ноль, `0.051 · 20 = 1.02` — единица; округляющий мутант дал бы `1` и `1`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_credits_scroll_by_exactly_twenty_pixels_per_second_of_scene_ticks() {
@@ -494,8 +441,7 @@ fn successive_scene_ticks_accumulate_into_one_offset() {
     );
 }
 
-/// ⛔ Прокрутка — свойство ОДНОЙ формы, а не всех: слот 37 переопределяет только `CreditsMenu`.
-/// Обе стороны — на `MainMenu` роли нет вовсе, и уход с титров её уносит.
+/// Прокрутка — свойство ОДНОЙ формы: слот 37 переопределяет только `CreditsMenu`. Обе стороны: на `MainMenu` роли нет вовсе, уход с титров её уносит.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn no_form_but_the_credits_has_a_roll_at_all() {
@@ -522,7 +468,7 @@ fn no_form_but_the_credits_has_a_roll_at_all() {
         credits.credits.as_ref().map(CreditsRoll::advance),
         Some(100)
     );
-    // ...а Escape уводит на `MainMenu` и роль исчезает вместе с формой.
+    // ...а Escape уводит на `MainMenu`, и роль исчезает вместе с формой.
     assert!(matches!(
         credits.on_event(press(KeyCode::Escape), &mut ctx),
         SceneCmd::Redraw
@@ -531,10 +477,7 @@ fn no_form_but_the_credits_has_a_roll_at_all() {
     assert!(credits.credits.is_none());
 }
 
-/// Кадр титров — это плитка плюс текст, а не чёрный прямоугольник.
-///
-/// ⛔ И ни одного пикселя ключа прозрачности: плитки грузятся тем же
-/// [`skin_ui::tga::decode_picture`], что и остальной интерфейс.
+/// Кадр титров — плитка плюс текст, а не чёрный прямоугольник, и ни одного пикселя ключа прозрачности: плитки грузятся тем же [`skin_ui::tga::decode_picture`], что остальной интерфейс.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_credits_frame_carries_a_tile_and_moving_text() {
@@ -578,11 +521,7 @@ fn the_credits_frame_carries_a_tile_and_moving_text() {
         "ключ прозрачности утёк в кадр"
     );
 
-    // Первый кадр -- ОДНА плитка: конструктор подбивает роль 34 пустыми строками
-    // (`0x258 / 18 + 1`), то есть 612 пикселями, а коробка высотой 599. Пока сдвиг меньше 13,
-    // ни одной буквы на экране нет, и это оригинал, а не пустой экран.
-    //
-    // Две секунды -- сорок пикселей, и текст выезжает снизу.
+    // Первый кадр — ОДНА плитка: конструктор подбивает роль 34 пустыми строками (`0x258 / 18 + 1`), то есть 612 пикселями, а коробка высотой 599. Пока сдвиг меньше 13, ни одной буквы на экране нет, и это оригинал, а не пустой экран. Две секунды — сорок пикселей, и текст выезжает снизу.
     menu.tick(Duration::from_secs_f32(2.0), &mut ctx);
     let moved = menu.render(&mut ctx);
     assert_ne!(
@@ -596,8 +535,7 @@ fn the_credits_frame_carries_a_tile_and_moving_text() {
     assert_ne!(fingerprint(&moved), fingerprint(&further));
 }
 
-/// `OptionsMenu` is a backdrop carrying a child dialog, not a menu of buttons: zero hotspots
-/// and a built `OptionsScreen`. Both sides -- `MainMenu` has the buttons and no dialog.
+/// `OptionsMenu` — подложка с дочерним диалогом, а не меню кнопок: ноль хотспотов и построенный `OptionsScreen`. Обе стороны — у `MainMenu` кнопки есть, диалога нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
@@ -619,10 +557,7 @@ fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
         options.options.is_some(),
         "the child `OptionsScreen` dialog must be built with the form"
     );
-    // The five rows are still DRAWN where their art exists -- and it mostly does not: they name
-    // `MainMenu/video|audio|gameplay|system|back.tga`, of which only `video.tga` and `back.tga`
-    // are shipped at all. That the other three are missing is itself the evidence that these
-    // rows are leftovers rather than a working menu.
+    // Пять строк всё ещё РИСУЮТСЯ там, где есть арт, а его в основном нет: они называют `MainMenu/video|audio|gameplay|system|back.tga`, шипнуты только `video.tga` и `back.tga`; отсутствие остальных трёх — само свидетельство, что строки — остатки, а не работающее меню.
     assert_eq!(options.static_images.len(), 2);
     assert_eq!(options.videos.len(), 5, "the bink decorations still play");
 
@@ -634,16 +569,7 @@ fn the_options_menu_is_pure_decoration_and_carries_the_settings_dialog() {
     assert_eq!(main.hotspots.len(), 5);
 }
 
-/// ⛔ **A level starts on the settings the player has JUST applied.**
-///
-/// The whole reason [`crate::core::config::registry`] exists: the options screen is one click
-/// away from `new`, `ok` (`sub_4811A0`) writes the registry, and the level loader is handed
-/// what the registry says at that moment — never a snapshot from when the menu was built. The
-/// scene is deliberately constructed with a stale `SystemConfig` that says the OPPOSITE, so an
-/// implementation that kept and read it would be caught here.
-///
-/// Driven the way a player drives it: a real click on a real checkbox of the shipped `Video`
-/// page, then a real click on `ok`.
+/// Уровень стартует на настройках, которые игрок ТОЛЬКО ЧТО применил. Ради этого существует [`crate::core::config::registry`]: экран опций в одном клике от `new`, `ok` (`sub_4811A0`) пишет реестр, а загрузчику уровня отдаётся то, что реестр говорит в этот момент, — не снимок со времени построения меню. Сцена нарочно строится с устаревшим `SystemConfig` с ПРОТИВОПОЛОЖНЫМ значением, так что реализация, хранившая и читавшая его, поймается здесь. Игрок ведёт так: настоящий клик по настоящему чекбоксу шипнутой страницы `Video`, затем по `ok`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
@@ -654,17 +580,13 @@ fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
         eprintln!("skip: the game data tree is not mounted");
         return;
     }
-    // `ok` writes a real `system.cfg`; send it to a scratch directory, not the developer's.
+    // `ok` пишет настоящий `system.cfg`: отправляем во временный каталог, а не в разработчика.
     let _scratch = crate::core::config::testing::ScratchConfigDir::new("menu-into-game");
-    // ⛔ Touch the registry BEFORE seeding it. `init_registry`'s `OnceLock::set` path drops its
-    // value outright when a sibling test's first `registry()` call wins the race, and then this
-    // test runs against whatever `system.cfg` that first touch happened to load. Forcing the
-    // initialization first makes `init_registry` take its overwrite-under-the-lock branch.
+    // Тронуть реестр ДО засева: путь `OnceLock::set` у `init_registry` просто теряет значение, если первый вызов `registry()` соседнего теста выиграл гонку, и тест идёт против того `system.cfg`, что случайно загрузила первая инициализация. Принудительная инициализация вынуждает `init_registry` пойти веткой перезаписи под замком.
     let _ = registry();
     crate::core::config::init_registry(SystemConfig::default());
 
-    // The stale clone says `marks_on_walls = 1`, which is also `sub_4908A0`'s own default --
-    // the player is about to turn it OFF.
+    // Устаревший клон говорит `marks_on_walls = 1` — и умолчание `sub_4908A0`; игрок собирается выключить.
     let stale = SystemConfig::parse("game.marks_on_walls \"1\"\r\n");
     let mut menu = MenuScene::open(std::rc::Rc::new(Assets::new(base)), "OptionsMenu", stale);
     assert_eq!(
@@ -673,7 +595,7 @@ fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
         "the session starts at the registered default"
     );
 
-    // `marks` is record 0 of `SETTINGS`, on the `Video` page the dialog opens on.
+    // `marks` — запись 0 `SETTINGS` на странице `Video`, на которой открывается диалог.
     let rect = menu
         .options
         .as_ref()
@@ -690,7 +612,7 @@ fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
         "a staged widget has not been applied yet -- only `ok` applies"
     );
 
-    // `ok` is `118,378,209,416` in `OptionsScreen.txt`, plus the dialog's own (164, 90).
+    // `ok` — `118,378,209,416` в `OptionsScreen.txt` плюс собственный сдвиг диалога (164, 90).
     let (ok_x, ok_y) = (164 + 163, 90 + 397);
     menu.pump_options(UiEvent::MouseMove { x: ok_x, y: ok_y });
     menu.pump_options(UiEvent::MouseDown);
@@ -701,7 +623,7 @@ fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
     );
     assert_eq!(menu.active, "MainMenu");
 
-    // And THIS is what the starting level is handed.
+    // И ЭТО получает стартующий уровень.
     assert_eq!(
         menu.level_settings().get_str("game.marks_on_walls"),
         Some("0"),
@@ -709,25 +631,18 @@ fn a_started_level_is_handed_the_settings_the_options_screen_just_wrote() {
     );
     assert_eq!(menu.level_settings().int("game.marks_on_walls"), 0);
 
-    // ...and the transition that consumes it still runs end to end.
+    // ...и переход, который это потребляет, по-прежнему проходит целиком.
     assert!(matches!(menu.act(MenuAction::Game), SceneCmd::Redraw));
     assert_eq!(menu.active, "GameMenu");
     assert!(
         matches!(menu.act(MenuAction::NewGame), SceneCmd::Switch(_)),
         "`new` starts a level (or its diagnostic), it does not sit still"
     );
-    // The registry is process-wide; leave it on the registered defaults rather than on this
-    // test's edit.
+    // Реестр общий на процесс; оставляем его на зарегистрированных умолчаниях, а не на правке этого теста.
     crate::core::config::init_registry(SystemConfig::default());
 }
 
-/// B2/1b: the settings dialog is ONE object that survives leaving `OptionsMenu`.
-///
-/// `MenuMgr::SetActiveForm` (`sub_47B240`) never destroys a form — it looks it up by name
-/// (`sub_48A730`: find, build only if absent) and activates it. `back` out of the settings is
-/// `sub_479E10` routing to `MainMenu`, not a teardown. So a value staged but not applied, the
-/// tab the player was on, and the raised `dirtyNew` flag all have to be there on the way back —
-/// and the next `ok` must apply that older edit, which is exactly what a rebuilt dialog lost.
+/// Диалог настроек — ОДИН объект, переживающий уход с `OptionsMenu`. `MenuMgr::SetActiveForm` (`sub_47B240`) форму не уничтожает — ищет по имени (`sub_48A730`: найти, строить только при отсутствии) и активирует; `back` из настроек — маршрутизация `sub_479E10` на `MainMenu`, а не снос. Поэтому поставленное, но не применённое значение, вкладка и поднятый флаг `dirtyNew` обязаны быть на месте на обратном пути, а следующий `ok` — применить эту старую правку (ровно то, что терял пересобранный диалог).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
@@ -748,7 +663,7 @@ fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
         SystemConfig::default(),
     );
 
-    // Flip `marks` (record 0) without pressing `ok`, and note the tab is `Video`.
+    // Переключить `marks` (запись 0) без `ok`, вкладка — `Video`.
     let rect = menu
         .options
         .as_ref()
@@ -767,7 +682,7 @@ fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
         "nothing has reached the registry -- only `ok` applies"
     );
 
-    // Leave the way `back` does, and come back.
+    // Уйти, как `back`, и вернуться.
     assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
     assert_eq!(menu.active, "MainMenu");
     assert!(menu.options.is_none(), "the dialog is down...");
@@ -781,7 +696,7 @@ fn leaving_the_settings_dialog_and_coming_back_keeps_what_was_staged() {
         "⛔ the staged edit must survive the round trip -- a rebuilt dialog would read 1 again"
     );
 
-    // ...and the next `ok` applies that older edit, which is the whole observable point.
+    // ...и следующий `ok` применяет эту старую правку — весь наблюдаемый смысл.
     let (ok_x, ok_y) = (164 + 163, 90 + 397);
     menu.pump_options(UiEvent::MouseMove { x: ok_x, y: ok_y });
     menu.pump_options(UiEvent::MouseDown);
@@ -841,12 +756,7 @@ fn real_main_menu_builds_five_buttons_and_five_video_decorations() {
     }));
 }
 
-/// Дефект живого прогона 2026-08-14: кнопка «ВИДЕО» приезжала сплошным голубым, и голубые
-/// полосы шли по краю рамки настроек и вокруг `ОК`/`ОТМЕНА`.
-///
-/// Голубой — ключ прозрачности ([`skin_ui::tga::SOURCE_COLOR_KEY`]), а не цвет. Проверяем по
-/// шипнутым файлам и на СОБРАННОМ кадре: у исходных растров ключевые пиксели есть, у кадра —
-/// ни одного.
+/// Дефект живого прогона: кнопка «ВИДЕО» приезжала сплошным голубым, голубые полосы шли по краю рамки настроек и вокруг `ОК`/`ОТМЕНА`. Голубой — ключ прозрачности ([`skin_ui::tga::SOURCE_COLOR_KEY`]), а не цвет. Проверка по шипнутым файлам на СОБРАННОМ кадре: у исходных растров ключевые пиксели есть, у кадра — ни одного.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
@@ -856,7 +766,7 @@ fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
         return;
     }
     let assets = Assets::new(base);
-    // Сначала — что чинить есть что: сырой растр кнопки на 64% состоит из ключа.
+    // Сначала — что чинить есть что: сырой растр кнопки на 64 % состоит из ключа.
     let raw = std::fs::read(assets.asset("pictures/interface/MainMenu/video.tga")).unwrap();
     let unkeyed = skin_ui::tga::decode(&raw).unwrap();
     assert_eq!(
@@ -891,9 +801,7 @@ fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
             .filter(|pixel| skin_ui::tga::is_source_color_key(**pixel))
             .count();
         assert_eq!(cyan, 0, "step {step}: ключ прозрачности утёк в кадр");
-        // И ключевые места стали ЧЁРНЫМИ, а не дырами: единственные непрозрачные пиксели
-        // кадра — чистый ноль из ещё не декодированной подложки видео-виджета, которую
-        // `VideoWidget::composite` кладёт копированием (это его давняя повадка, не наша).
+        // Ключевые места стали ЧЁРНЫМИ, а не дырами: единственные непрозрачные пиксели кадра — чистый ноль из ещё не декодированной подложки видео-виджета, которую `VideoWidget::composite` кладёт копированием (его давняя повадка).
         assert!(frame
             .px
             .iter()
@@ -901,12 +809,7 @@ fn the_real_menu_and_options_screens_render_without_one_cyan_pixel() {
     }
 }
 
-/// Диалог роликов действительно ПОПАДАЕТ в кадр, а не просто существует в поле.
-///
-/// Три независимые проверки: ключ прозрачности в кадр не течёт (картинки диалога грузятся
-/// `decode_picture`, как весь остальной интерфейс); кадр с диалогом отличается от кадра без
-/// него; и подсветка реально ездит — после ↓ меняются пиксели ровно в полосе строки 1
-/// (`87+32 = 119` плюс сдвиг листа `90`), а полоса строки 0 возвращается к подложке.
+/// Диалог роликов действительно ПОПАДАЕТ в кадр. Три независимые проверки: ключ прозрачности в кадр не течёт (картинки грузятся `decode_picture`); кадр с диалогом отличается от кадра без него; подсветка реально ездит — после ↓ меняются пиксели ровно в полосе строки 1 (`87+32 = 119` плюс сдвиг листа `90`), а полоса строки 0 возвращается к подложке.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_film_list_reaches_the_frame_and_its_highlight_moves() {
@@ -964,7 +867,7 @@ fn the_film_list_reaches_the_frame_and_its_highlight_moves() {
     let moved = menu.render(&mut ctx);
     assert_ne!(stripe(&moved, 0), row0_before, "подсветка ушла со строки 0");
     assert_ne!(stripe(&moved, 1), row1_before, "...и встала на строку 1");
-    // ...и ровно на эти две строки: сдвиг подсветки — не перерисовка всего списка.
+    // ...ровно на эти две строки: сдвиг подсветки — не перерисовка всего списка.
     assert_eq!(
         stripe(&moved, 2),
         row2_before,

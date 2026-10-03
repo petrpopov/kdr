@@ -3,10 +3,7 @@
 use super::*;
 
 impl PreparedLevel {
-    /// Converts renderer-neutral pieces to packets and deduplicates textures by normalized key.
-    /// Single-stage convenience: every draw gets exactly one [`PreparedStage`], built from the one
-    /// `(texture, uv_scale, MaterialState)` given per piece -- the M2/M2.2 selected-stage model.
-    /// Callers with a full multipass stage list want [`Self::from_multistage_pieces`] instead.
+    /// Превращает нейтральные к рендеру куски в пакеты и дедуплицирует текстуры по нормализованному ключу. Одностадийное удобство: каждый draw получает ровно один [`PreparedStage`] из единственной `(texture, uv_scale, MaterialState)` на кусок (модель выбранной стадии). Вызывающим с полным многопроходным списком стадий нужен [`Self::from_multistage_pieces`].
     pub fn from_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
     where
         I: IntoIterator<
@@ -59,20 +56,10 @@ impl PreparedLevel {
         Ok(prepared)
     }
 
-    /// Builds full multipass draw packets (M2.5 design doc §1-§4): one [`PreparedDraw`] per
-    /// piece, each carrying every stage a [`crate::level::shader::ShaderDef::stage_list`] resolved
-    /// (already texture-resolved by the caller, same contract as [`Self::from_pieces`]). `state`
-    /// supplies the material-level `cull`/`surfaceparam` fields
-    /// ([`MaterialState::cull`]/`trans`/`nonsolid`) shared by every stage; its own
-    /// `blend`/`alpha_test`/`depth_*` fields are not consulted here -- a multi-stage draw's real
-    /// per-stage state comes from `stage_inputs` instead. Every stage after the first has its
-    /// `depth_write` forced off regardless of its own resolution (design doc §2).
+    /// Строит полные многопроходные пакеты draw'ов: один [`PreparedDraw`] на кусок с каждой стадией, которую разрешил [`crate::level::shader::ShaderDef::stage_list`] (текстуры уже разрешены вызывающим, контракт как у [`Self::from_pieces`]). `state` даёт общие для всех стадий поля уровня материала `cull`/`surfaceparam` ([`MaterialState::cull`]/`trans`/`nonsolid`); его `blend`/`alpha_test`/`depth_*` здесь не читаются — настоящее покадровое состояние многостадийного draw'а идёт из `stage_inputs`. Каждой стадии после первой `depth_write` принудительно выключается независимо от её разрешения (§2).
     ///
     /// # Errors
-    /// [`GpuError::NoTextureStage`] if a piece's stage list contains no
-    /// [`StageTextureInput::Map`] entry at all (every real caller guarantees at least one; the
-    /// shipped corpus's two materials whose stage 0 is `$lightmap` still have a later `map` stage
-    /// -- `SHADER-CORPUS-CENSUS.md` §2).
+    /// [`GpuError::NoTextureStage`], если в списке стадий куска нет ни одной записи [`StageTextureInput::Map`] (все настоящие вызывающие гарантируют минимум одну; два шипнутых материала со стадией 0 `$lightmap` всё равно имеют позднюю стадию `map`, `SHADER-CORPUS-CENSUS.md` §2).
     pub fn from_multistage_pieces<I, S>(pieces: I, bounds: Obb3) -> Result<Self, GpuError>
     where
         I: IntoIterator<Item = (RenderPiece, MaterialState, Vec<StageInput<S>>, Floor)>,
@@ -125,8 +112,7 @@ impl PreparedLevel {
                     zbias: input.zbias,
                 });
             }
-            // Design doc §2: every stage after the first has ZWRITEENABLE forced off, overriding
-            // whatever its own `depthwrite`/blend resolution said.
+            // §2: каждой стадии после первой принудительно выключается ZWRITEENABLE поверх её собственного разрешения `depthwrite`/blend.
             for stage in stages.iter_mut().skip(1) {
                 stage.depth_write = false;
             }
@@ -175,21 +161,20 @@ impl PreparedLevel {
         Ok(prepared)
     }
 
-    /// Attach the level's baked lightmap atlas, so a stage carrying [`StageSource::Lightmap`] (or,
-    /// pre-M2.5, the whole level's now-retired `lightmapped` toggle) has something real to sample.
+    /// Прикрепляет запечённый атлас лайтмапов уровня, чтобы у стадии с [`StageSource::Lightmap`] было что сэмплировать.
     ///
     /// # Errors
-    /// [`GpuError::InvalidTexture`] if the atlas buffer and its dimensions disagree.
+    /// [`GpuError::InvalidTexture`], если буфер атласа и его размеры расходятся.
     pub fn with_lightmap(mut self, atlas: DecodedTexture) -> Result<Self, GpuError> {
         validate_texture("__kdr_lightmap__", &atlas)?;
         self.lightmap = Some(Arc::new(atlas));
         Ok(self)
     }
 
-    /// Attach the level's placed halos and the material they draw with.
+    /// Прикрепляет расставленные ореолы уровня и материал, которым они рисуются.
     ///
     /// # Errors
-    /// [`GpuError::InvalidTexture`] if the sprite texture's buffer and dimensions disagree.
+    /// [`GpuError::InvalidTexture`], если буфер текстуры спрайта и размеры расходятся.
     pub fn with_halos(
         mut self,
         instances: Vec<HaloInstance>,
@@ -201,12 +186,10 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Attach the level's placed particle systems and the materials they draw with.
+    /// Прикрепляет расставленные системы частиц уровня и их материалы.
     ///
     /// # Errors
-    /// [`GpuError::InvalidTexture`] if a material's texture buffer and dimensions disagree, or
-    /// [`GpuError::ParticleMaterialReference`] if a system names a material that is not in
-    /// `materials`.
+    /// [`GpuError::InvalidTexture`], если буфер текстуры материала и размеры расходятся, или [`GpuError::ParticleMaterialReference`], если система называет материал, которого нет в `materials`.
     pub fn with_particles(
         mut self,
         systems: Vec<PlacedParticles>,
@@ -224,16 +207,10 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Блок D: прикрепить материалы событийных эффектов ([`Self::event_particle_materials`]).
-    ///
-    /// Списка размещений рядом с ними нет и быть не может — что играть, решает игровое событие, а
-    /// не карта; спрайты приходят каждый кадр снаружи, через
-    /// [`GpuLevel::set_event_effect_sprites`]. Ровно та же форма, что у
-    /// [`Self::with_grid_materials`], и по той же причине: движковое содержимое, разрешаемое один
-    /// раз за загрузку.
+    /// Прикрепляет материалы событийных эффектов ([`Self::event_particle_materials`]). Списка размещений рядом нет и быть не может — что играть, решает игровое событие, а не карта; спрайты приходят каждый кадр снаружи через [`GpuLevel::set_event_effect_sprites`]. Та же форма, что у [`Self::with_grid_materials`], по той же причине: движковое содержимое, разрешаемое один раз за загрузку.
     ///
     /// # Errors
-    /// [`GpuError::InvalidTexture`] если растр материала не сходится со своими размерами.
+    /// [`GpuError::InvalidTexture`], если растр материала не сходится со своими размерами.
     pub fn with_event_particle_materials(
         mut self,
         materials: Vec<ParticleMaterial>,
@@ -248,22 +225,12 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Attach the level's whole population: every distinct skin+material set
-    /// (`kinds`, caller-supplied with raw texture keys/bytes still to be deduplicated -- same
-    /// contract as [`Self::from_pieces`]'s per-piece texture input) plus every placed body
-    /// (`characters`, each naming a 0-based index into `kinds`).
+    /// Прикрепляет всё население уровня: каждый различный набор skin+материал (`kinds`, от вызывающего с сырыми ключами/байтами текстур, ещё подлежащими дедупликации — контракт текстурного входа [`Self::from_pieces`]) и каждое расставленное тело (`characters`, каждое называет 0-based индекс в `kinds`).
     ///
-    /// Textures are folded into [`Self::textures`]/[`Self::texture_keys`] by normalized key, the
-    /// SAME pool the level's own draws dedupe into -- several bodies sharing a skin, and a skin
-    /// whose own pieces reuse one texture file, both collapse to one stored copy this way. Kind
-    /// indices in `characters` are relative to `kinds` and get offset into the combined
-    /// [`Self::character_kinds`] here, exactly like [`Self::merge`] does when combining two
-    /// halves that both already carry a population.
+    /// Текстуры сворачиваются в [`Self::textures`]/[`Self::texture_keys`] по нормализованному ключу — в тот же пул, в который дедуплицируются draw'ы уровня: несколько тел с одним скином и скин, чьи куски делят файл текстуры, сворачиваются в одну хранимую копию. Индексы видов в `characters` отсчитываются от `kinds` и смещаются в объединённый [`Self::character_kinds`], как [`Self::merge`] при слиянии двух половин с населением.
     ///
     /// # Errors
-    /// [`GpuError::InvalidTexture`] if a material's texture buffer and dimensions disagree, or any
-    /// [`Self::validate`] error from the combined result (a kind/mesh piece-count mismatch, a
-    /// dangling kind or texture reference, or an empty clip pool).
+    /// [`GpuError::InvalidTexture`], если буфер текстуры материала и размеры расходятся, или любая ошибка [`Self::validate`] объединённого результата (несовпадение числа кусков вида/меша, висячая ссылка на вид или текстуру, пустой пул клипов).
     pub fn with_characters(
         mut self,
         kinds: Vec<CharacterKindInput>,
@@ -304,8 +271,7 @@ impl PreparedLevel {
         let mut all_characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
         for mut character in characters {
             character.kind += kind_offset;
-            // A held prop is an ordinary kind in the same list, so it needs the same offset --
-            // missing this would silently point every armed body at somebody else's mesh.
+            // Проп в руке — обычный вид в том же списке, ему нужно то же смещение; пропуск молча направил бы каждое вооружённое тело на чужой меш.
             character.held_kind = character.held_kind.map(|held| held + kind_offset);
             all_characters.push(character);
         }
@@ -317,22 +283,16 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Attach the `person_complex_shadow` material every placed character's shadow draws with
-    /// (`level/shadow_pass.rs`). Unlike [`Self::with_characters`] this carries no per-character
-    /// data of its own -- every character in [`Self::characters`] shares this ONE material, so
-    /// there is nothing here to index or deduplicate.
+    /// Прикрепляет материал `person_complex_shadow`, которым рисуются тени всех расставленных персонажей (`level/shadow_pass.rs`). В отличие от [`Self::with_characters`] своих данных на персонажа нет — все персонажи [`Self::characters`] делят ОДИН материал, индексировать и дедуплицировать нечего.
     pub fn with_character_shadows(mut self, material: ShadowMaterial) -> Self {
         self.shadow_material = Some(Arc::new(material));
         self
     }
 
-    /// Attach the level's four tactical hex overlay materials (`level/grid_pass.rs`).
-    /// Engine-wide content resolved once per level load, so -- unlike halos/particles/the
-    /// population -- there is no placement list alongside it here; [`GpuLevel::update_grid_overlay`]
-    /// is what supplies the actual hex lists to draw, every frame, from outside [`PreparedLevel`].
+    /// Прикрепляет четыре материала тактической гекс-накладки (`level/grid_pass.rs`). Движковое содержимое, разрешаемое один раз за загрузку, поэтому — в отличие от ореолов/частиц/населения — списка размещений рядом нет: списки гексов для рисования каждый кадр снаружи [`PreparedLevel`] подаёт [`GpuLevel::update_grid_overlay`].
     ///
     /// # Errors
-    /// [`GpuError::InvalidTexture`] if any resolved layer's texture buffer and dimensions disagree.
+    /// [`GpuError::InvalidTexture`], если буфер текстуры разрешённого слоя и размеры расходятся.
     pub fn with_grid_materials(mut self, materials: GridMaterials) -> Result<Self, GpuError> {
         for (label, layer) in [
             ("path", &materials.path),
@@ -348,17 +308,10 @@ impl PreparedLevel {
         Ok(self)
     }
 
-    /// Combines two [`PreparedLevel`]s built over the SAME `bounds` into one, deduplicating
-    /// textures by their already-normalized key and remapping every texture reference in `other`'s
-    /// draws into the combined index space. Level assembly uses this to combine materials that take
-    /// M2.1's folded single-stage fast path ([`Self::from_pieces`]) with materials that need the
-    /// M2.5 general multipass path ([`Self::from_multistage_pieces`]) into one renderable level
-    /// (design doc §3). `self`'s own `lightmap`/`bounds` win; `other`'s are expected to match (both
-    /// halves of one level share the same atlas and world bounds) but are not asserted equal here --
-    /// callers that build both halves from the same level data naturally satisfy this.
+    /// Объединяет два [`PreparedLevel`] над ОДНИМИ `bounds`, дедуплицируя текстуры по уже нормализованному ключу и переотображая каждую ссылку на текстуру в draw'ах `other` в объединённое пространство индексов. Сборка уровня сводит так материалы быстрого одностадийного пути со сложением ([`Self::from_pieces`]) и материалы общего многопроходного пути ([`Self::from_multistage_pieces`]) в один рисуемый уровень (§3). Побеждают `lightmap`/`bounds` у `self`; у `other` ожидаются те же (обе половины одного уровня делят атлас и мировые габариты), но равенство не утверждается — вызывающие, строящие обе половины из одних данных уровня, естественно его обеспечивают.
     ///
     /// # Errors
-    /// Any [`Self::validate`] error from either input or the combined result.
+    /// Любая ошибка [`Self::validate`] входа или объединённого результата.
     pub fn merge(mut self, other: Self) -> Result<Self, GpuError> {
         self.validate()?;
         other.validate()?;
@@ -393,27 +346,17 @@ impl PreparedLevel {
         self.draws = Arc::from(draws);
         self.textures = Arc::from(textures);
         self.texture_keys = Arc::from(texture_keys);
-        // Halos are placement data rather than draw packets, so there is nothing to remap; the
-        // half that has them wins. Level assembly attaches them once, after merging, so in
-        // practice at most one side ever carries any.
+        // Ореолы — данные размещения, а не пакеты draw'ов, переотображать нечего; побеждает половина, у которой они есть. Сборка уровня прикрепляет их один раз после слияния, поэтому на практике их несёт не более одной стороны.
         if self.halos.is_empty() && !other.halos.is_empty() {
             self.halos = other.halos;
             self.halo_material = other.halo_material;
         }
-        // Particles are placement data too, and their material indices point into their OWN
-        // material list rather than into `textures`, so the same "the half that has them wins"
-        // rule holds -- taking both lists together would need the indices remapped.
+        // Частицы — тоже данные размещения, а индексы их материалов указывают в СОБСТВЕННЫЙ список материалов, а не в `textures`: то же правило «побеждает половина, у которой есть»; склейка обоих списков потребовала бы переотображения индексов.
         if self.particles.is_empty() && !other.particles.is_empty() {
             self.particles = other.particles;
             self.particle_materials = other.particle_materials;
         }
-        // The population is placement data too, but unlike halos/particles there can be
-        // MANY bodies from either half (each level fragment's own spawn resolution), so both
-        // halves' populations are combined rather than one "whichever side has one wins" pick.
-        // Kind indices point into `textures` transitively (through each kind's own material
-        // list), so `other`'s kinds need the SAME texture `remap` applied as `other`'s draws did
-        // above, and `other`'s characters need their own `kind` index offset by how many kinds
-        // `self` already had.
+        // Население — тоже данные размещения, но в отличие от ореолов/частиц тел может быть МНОГО в каждой половине (разрешение спавна каждого фрагмента уровня), поэтому населения обеих половин объединяются, а не «побеждает та, у которой есть». Индексы видов указывают в `textures` транзитивно (через список материалов вида), поэтому виды `other` получают ТОТ ЖЕ `remap` текстур, что draw'ы `other` выше, а персонажи `other` — смещение своего `kind` на число видов, уже бывших у `self`.
         let kind_offset = self.character_kinds.len();
         let mut character_kinds: Vec<CharacterKind> = self.character_kinds.to_vec();
         for mut kind in other.character_kinds.iter().cloned() {
@@ -426,25 +369,20 @@ impl PreparedLevel {
         let mut characters: Vec<PlacedCharacterInstance> = self.characters.to_vec();
         for mut character in other.characters.iter().cloned() {
             character.kind += kind_offset;
-            // Same reasoning as `with_characters`: a held prop indexes the same kind list.
+            // Как в `with_characters`: проп в руке индексирует тот же список видов.
             character.held_kind = character.held_kind.map(|held| held + kind_offset);
             characters.push(character);
         }
         self.characters = Arc::from(characters);
-        // The shadow material is level-wide, shared by every character regardless of which half
-        // placed them (module doc's own reasoning for `with_character_shadows`), so the same
-        // "whichever side has one wins" rule as halos/particles applies -- there is no per-side
-        // data to combine, only a single material to keep.
+        // Материал тени общий для уровня и всех персонажей независимо от половины, которая их расставила (довод модуля для `with_character_shadows`), поэтому то же правило «побеждает сторона, у которой есть», что у ореолов/частиц: данных по сторонам для объединения нет, только один материал.
         if self.shadow_material.is_none() && other.shadow_material.is_some() {
             self.shadow_material = other.shadow_material;
         }
-        // The grid overlay materials are engine-wide, same reasoning as the shadow material above:
-        // whichever half already resolved them wins, since level assembly attaches them once
-        // (`level/scene.rs`'s own load function), so in practice at most one side ever carries any.
+        // Материалы гекс-накладки — движковые, как материал тени выше: побеждает половина, уже разрешившая их, потому что сборка уровня прикрепляет их один раз (загрузка в `level/scene.rs`), и на практике их несёт не более одной стороны.
         if self.grid_materials.is_empty() && !other.grid_materials.is_empty() {
             self.grid_materials = other.grid_materials;
         }
-        // Блок D: материалы событийных эффектов — тоже движковое содержимое, и правило то же.
+        // Материалы событийных эффектов — тоже движковое содержимое, правило то же.
         if self.event_particle_materials.is_empty() && !other.event_particle_materials.is_empty() {
             self.event_particle_materials = other.event_particle_materials;
         }
@@ -453,9 +391,7 @@ impl PreparedLevel {
     }
 }
 
-/// Geometry-only half of draw preparation, shared by [`PreparedLevel::from_pieces`] (via
-/// [`prepare_draw`]) and [`PreparedLevel::from_multistage_pieces`]: everything that does not
-/// depend on which stage(s) a material resolves to.
+/// Геометрическая половина подготовки draw'а, общая для [`PreparedLevel::from_pieces`] (через [`prepare_draw`]) и [`PreparedLevel::from_multistage_pieces`]: всё, что не зависит от того, в какие стадии разрешается материал.
 pub(super) struct PreparedGeometry {
     pub(super) name: String,
     pub(super) vertices: Vec<GpuVertex>,
@@ -493,21 +429,12 @@ pub(super) fn prepare_draw(
             alpha_test: state.alpha_test,
             depth_write: state.depth_write,
             depth_equal: state.depth_equal,
-            // Review finding: this was hard-coded `false` (repeat), silently dropping
-            // `clampmap` for every legacy-path material -- including every single-stage
-            // `clampmap` material (e.g. all 48 shipped skybox faces, `level/skybox.rs`), none of
-            // which reach `StageList::folds_to_lightmap_pair`'s own `clampmap` exclusion at all
-            // (that predicate only ever runs on a two-stage sequence). `MaterialState::clamp` now
-            // carries the selected stage's own resolution through.
+            // Вывод ревью: было жёстко `false` (повтор), и `clampmap` молча терялся у каждого материала унаследованного пути — включая каждый одностадийный `clampmap` (все 48 шипнутых граней skybox, `level/skybox.rs`), которые не доходят до исключения `clampmap` у `StageList::folds_to_lightmap_pair` (предикат идёт только по двухстадийной последовательности). Теперь `MaterialState::clamp` несёт собственное разрешение выбранной стадии.
             clamp: state.clamp,
-            // `ShaderDef::base_material`/`selected_base_stage` never selects a `tcGen reflection`
-            // stage (`ShaderStage::base_material`/`base_score` both reject one outright), so the
-            // legacy single-stage path's one stage is never a reflection stage.
+            // `ShaderDef::base_material`/`selected_base_stage` никогда не выбирает стадию `tcGen reflection` (`ShaderStage::base_material`/`base_score` отвергают её прямо), поэтому единственная стадия унаследованного одностадийного пути — не отражение.
             reflection: false,
             no_mipmap: state.no_mipmap,
-            // `scene.rs`'s material-plan split only ever routes a stage with no dynamic
-            // state ([`super::shader::RenderStage::has_dynamic_state`]) through this legacy path,
-            // so these are always the "no animation" defaults here.
+            // Разбор планов материалов в `scene.rs` ведёт через унаследованный путь только стадию без динамического состояния ([`super::shader::RenderStage::has_dynamic_state`]), поэтому здесь всегда умолчания «без анимации».
             rgb_gen: RgbGen::None,
             alpha_gen: AlphaGen::None,
             tcmod: Vec::new(),
@@ -535,19 +462,9 @@ pub(super) fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, G
     if !model.iter().all(|value| value.is_finite()) {
         return Err(GpuError::NonFiniteTransform { piece: piece.name });
     }
-    // Item 1: voted once here, in the piece's own LOCAL space (positions/normals BEFORE
-    // `model` is applied) -- exactly the space `SHADER-RENDER-STATE.md`'s winding measurement
-    // used. Meaningless for `general/basis` geometry (`Floor::Numbered`, whose own convention is
-    // already settled and left untouched), but computed uniformly for every piece since this
-    // function does not see the caller's `floor` tag -- `effective_cull`/`effective_front_face`
-    // are what actually gate its use to `Floor::Unassigned`.
+    // Голосуется один раз здесь, в ЛОКАЛЬНОМ пространстве куска (позиции/нормали ДО `model`) — в том же, где замер обхода `SHADER-RENDER-STATE.md`. Для геометрии `general/basis` (`Floor::Numbered`, чья конвенция уже установлена и не тронута) бессмысленна, но считается для каждого куска единообразно, поскольку функция не видит метки `floor` вызывающего: ею гейтят применение `effective_cull`/`effective_front_face` — только `Floor::Unassigned`.
     let polarity = vote_front_face_polarity(&piece.positions, &piece.normals, &piece.indices);
-    // Local-space centroid (mean vertex position), before `model` is applied. A piece with no
-    // vertices has none to average, so it falls back to the origin -- and unlike a non-empty piece
-    // with a bad index, this does NOT get rejected below: zero indices trivially satisfies both the
-    // multiple-of-3 check and the index-in-range check (there is nothing to be out of range), so an
-    // empty piece reaches a real (degenerate, zero-index) draw with an origin centroid. Harmless in
-    // practice -- an empty piece draws nothing -- but the fallback is reachable, not just defensive.
+    // Центроид в локальном пространстве (среднее позиций вершин) до `model`. У куска без вершин усреднять нечего — откат на начало координат; и в отличие от непустого куска с плохим индексом он НЕ отвергается ниже: ноль индексов тривиально удовлетворяет и проверке кратности 3, и проверке индексов в диапазоне, так что пустой кусок доходит до настоящего (вырожденного, с нулём индексов) draw'а с центроидом в начале координат. На практике безвредно — пустой кусок ничего не рисует — но откат достижим, а не только защитен.
     let centroid = if piece.positions.is_empty() {
         [0.0, 0.0, 0.0]
     } else {
@@ -563,19 +480,7 @@ pub(super) fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, G
     let mut vertices = Vec::with_capacity(piece.positions.len());
     for (vertex, position) in piece.positions.iter().enumerate() {
         let position = position.0;
-        // Missing/short TexCoord2 channels fall back to a zeroed UV so untextured static geometry
-        // still renders (the material's base/checkerboard texel) instead of aborting the whole
-        // level. Extra UVs beyond the vertex count are ignored. File V origin is flipped once here.
-        // File V origin is TOP-left, matching the decoded texture's row order, so V passes through
-        // unchanged. Measured on the shipped corpus: for near-vertical faces the vertex higher in
-        // the world carries the SMALLER V on 5135 of 5215 h_house faces (4362/4496 cityhall,
-        // 7068/8065 china_town). Both UV sets come out of the same 44-byte vertex record and agree.
-        //
-        // M2 flipped V here and looked right only because it also rendered the world mirrored on Z
-        // (the quaternion component-order bug); the two errors cancelled. Fixing the world
-        // orientation left this flip uncompensated and turned every sign upside down.
-        //
-        // A piece with no UV falls back to zeros so untextured geometry still renders.
+        // Нет/короткий канал TexCoord2 — запасной нулевой UV, чтобы нетекстурированная статика всё равно рисовалась (базовый/шахматный тексель материала), а не обрывала весь уровень; лишние UV сверх числа вершин игнорируются. Начало V файла — ЛЕВЫЙ ВЕРХ, как порядок строк декодированной текстуры, поэтому V проходит как есть. Замер на шипнутом корпусе: у почти вертикальных граней вершина выше в мире несёт МЕНЬШИЙ V на 5135 из 5215 граней `h_house` (4362/4496 `cityhall`, 7068/8065 `china_town`); оба набора UV выходят из одной 44-байтовой записи вершины и согласны. M2 переворачивал V здесь и выглядел верно лишь потому, что одновременно рисовал мир зеркально по Z (ошибка порядка компонент кватерниона); ошибки гасили друг друга, исправление ориентации мира оставило переворот без компенсации и перевернуло каждую вывеску.
         let uv = piece
             .tex_coords
             .get(vertex)
@@ -586,11 +491,7 @@ pub(super) fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, G
             .get(vertex)
             .map(|uv| uv.0)
             .unwrap_or([0.0, 0.0]);
-        // Missing/short Normal3 channels fall back to a fixed up-facing normal (M2.5 Task 6/§5)
-        // rather than a zero vector, which would make `reflection.wgsl`'s `normalize` produce NaN.
-        // Both `general/basis` and every shipped `MASCEV04` mesh piece carry one for every vertex
-        // in the whole 32-map corpus (see `GpuVertex::normal`'s doc comment for the measurement),
-        // so this fallback is defensive, not something shipped data exercises.
+        // Нет/короткий канал Normal3 — фиксированная нормаль «вверх», а не нулевой вектор, от которого `normalize` в `reflection.wgsl` дал бы NaN. И `general/basis`, и каждый шипнутый кусок `MASCEV04` несут её для каждой вершины всего корпуса из 32 карт (замер — `GpuVertex::normal`), поэтому откат защитный, шипнутые данные его не задевают.
         let normal = piece
             .normals
             .get(vertex)
