@@ -1463,3 +1463,43 @@ fn an_empty_death_cell_degrades_to_stay_and_a_foreign_pin_does_not_panic() {
         Some(Action::Stay)
     );
 }
+
+/// Ходьба не замирает на конце клипа: у движущегося тела проверка конца клипа идёт на каждом кадре, дроссель `sub_44AF50` (`0.333` с) — только у тела без маршрута (`this+44 == 0`). Замирание на последнем кадре до `0.333` с давало «коньки» (тело едет, ноги стоят).
+#[test]
+fn a_walking_body_keeps_animating_through_clip_ends_without_a_freeze() {
+    let stay_pool = vec![Arc::new(constant_position_clip(0.0))];
+    let walk_pool = vec![Arc::new(moving_clip_of_duration(100.0, 0.137))];
+    let Some((_device, queue, mut pass)) = build_test_pass_with_idle_pools(
+        stay_pool,
+        Vec::new(),
+        walk_pool,
+        Vec::new(),
+        Vec::new(),
+        [0.0, 0.0, 0.0],
+        0.0,
+        1,
+    ) else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    pass.update(&queue, 0.0);
+    pass.set_character_action(0, Action::Walk, 0.0);
+    let mut previous: Option<f32> = None;
+    for step in 0..30 {
+        let clock = 1.0 + step as f32 * 0.02;
+        pass.update(&queue, clock);
+        let x = pass
+            .character_world_vertices(0)
+            .next()
+            .expect("one instance, one vertex")
+            .x;
+        if let Some(previous) = previous {
+            assert!(
+                (x - previous).abs() > 1e-3,
+                "the walk pose froze between clock {} and {clock}: x stayed {x}",
+                clock - 0.02
+            );
+        }
+        previous = Some(x);
+    }
+}

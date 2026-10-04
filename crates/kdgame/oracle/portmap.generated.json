@@ -7238,7 +7238,7 @@
   {
    "rva_fn": "sub_443880",
    "ours": "logic::idle::Group",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:98",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:99",
    "role": "В какую из ТРЁХ групп `sub_443880` попадает бит действия: классификация, по которой ветвится сам [`dispatch`]; вынесена, чтобы вызывающий, которому нужна только группа (без клипа и без `rng`), мог спросить, не делая вид,",
    "verified": "test",
    "wired": true,
@@ -7249,7 +7249,7 @@
   {
    "rva_fn": "sub_443880",
    "ours": "logic::idle::LOOPING_MASK",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:64",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:65",
    "role": "`0x118` из `sub_443880` (измерено): все действия, заново выбирающие вариант СЕБЯ с почти мгновенным смешиванием, а не меняющие действие.",
    "verified": "none",
    "wired": true,
@@ -7260,7 +7260,7 @@
   {
    "rva_fn": "sub_443880",
    "ours": "logic::idle::LOOP_REROLL_BLEND_SECONDS",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:76",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:77",
    "role": "Float-аргумент `sub_443880` в `set_animation` циклической ветки, декодированный (`1008981770` -> `0.009999999776...`): почти мгновенное смешивание, а не жёсткий разрез, так что смена циклического варианта сглаживается, а",
    "verified": "none",
    "wired": true,
@@ -7271,7 +7271,7 @@
   {
    "rva_fn": "sub_443880",
    "ours": "logic::idle::ONE_SHOT_MASK",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:55",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:56",
    "role": "`0x1E07` из `sub_443880` (измерено): все действия, чей кончившийся клип идёт через одноразовое разрешение `Stay`-или-`Lazy`.",
    "verified": "none",
    "wired": true,
@@ -7282,7 +7282,7 @@
   {
    "rva_fn": "sub_443880",
    "ours": "logic::idle::STAY_TO_LAZY_ROLL_NUMERATOR",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:71",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:72",
    "role": "Бросок `rand() < 2000` из `sub_443880`: числитель...",
    "verified": "none",
    "wired": true,
@@ -7293,7 +7293,7 @@
   {
    "rva_fn": "sub_443880",
    "ours": "logic::idle::dispatch",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:122",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:123",
    "role": "`sub_443880`: что делает тело, играющее `current`, когда клип кончился. `rng` берётся ровно один раз, только для броска `Stay -> Lazy`; ОТДЕЛЬНАЯ выборка, ЧТО играть из пула разрешённого действия, дело вызывающего (`crat",
    "verified": "test",
    "wired": true,
@@ -7713,7 +7713,7 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "level::skin_pass::instance::Instance::update_held",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:541",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:543",
    "role": "Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, кото",
    "verified": "none",
    "wired": true,
@@ -8795,7 +8795,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "logic::idle::RETRIGGERABLE_MASK",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:67",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:68",
    "role": "`0x1C052` из `sub_448B40` (измерено), ограниченное битами, которые дают 15 вариантов [`Action`] крейта (два опущенных бита, [`should_restart`]).",
    "verified": "none",
    "wired": true,
@@ -8806,7 +8806,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "logic::idle::requested_blend_seconds",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:147",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:148",
    "role": "Пер-действенная таблица длительностей смешивания `sub_448B40` (измеренные float-константы `0.9`/`0.5`/`1.5`) для `action` [`DispatchOutcome::Switch`]. Для [`DispatchOutcome::Reroll`] берётся отдельная [`LOOP_REROLL_BLEND",
    "verified": "test",
    "wired": true,
@@ -8817,7 +8817,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "logic::idle::should_restart",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:141",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:142",
    "role": "Ранний выход `sub_448B40`: перезапустит ли клип `set_action(requested)` у тела, играющего `current`. Всегда `true`, когда они различаются (собственная охрана оригинала `current != requested` обходит проверку маски целико",
    "verified": "test",
    "wired": true,
@@ -9866,7 +9866,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "logic::idle::PERSON_K",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:82",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:83",
    "role": "Делитель джиттера регулятора на теле в `sub_44AF50` (`this + 592`, `k` в формуле дока): оригинал читает его на теле; порт не проследил, где он ставится, все тела берут поставляемое умолчание `1.0`.",
    "verified": "none",
    "wired": true,
@@ -9877,7 +9877,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "logic::idle::UPDATE_THROTTLE_SECONDS",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:79",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:80",
    "role": "Регулятор обновления тела `sub_44AF50` в секундах (измерено `0.33333299`, сохранено бит в бит, не округлено до `1.0 / 3.0`). Записано `0.333_333` лишь потому, что точность `f32` отображает оба литерала в один битовый шаб",
    "verified": "test",
    "wired": true,
@@ -9888,7 +9888,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "logic::idle::throttle_jitter_seconds",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:161",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:162",
    "role": "Пер-телесный джиттер регулятора `sub_44AF50` (формула дока): `((rand() / 32768) - 0.5) / (2 * 31 * k)`, `k` = `PERSON_K`. Прибавляется к `now`, чтобы назначить СЛЕДУЮЩИЙ момент, когда проверка диспетчера тела вообще позв",
    "verified": "test",
    "wired": true,
@@ -31474,7 +31474,7 @@
   {
    "rva_fn": "sub_50B750",
    "ours": "logic::idle::STAY_TO_LAZY_ROLL_DENOMINATOR",
-   "at": "crates/kdgame/src/logic/motion/idle.rs:73",
+   "at": "crates/kdgame/src/logic/motion/idle.rs:74",
    "role": "...из этого знаменателя: оба измерены по `cmp eax, 7D0h` (`0x7D0 == 2000`) против голого `rand()`, чей диапазон оригинала крейт приближает как `0..32768` (`crate::logic::rng::Lehmer::next_below`: точный битовый шаблон `s",
    "verified": "none",
    "wired": true,

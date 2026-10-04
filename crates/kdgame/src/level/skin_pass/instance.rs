@@ -462,7 +462,9 @@ impl Instance {
         clock_seconds: f32,
         anispeed: f32,
     ) {
-        if clock_seconds - self.last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS {
+        // {ПСК sub_44AF50} порог `0.333` с ставится только когда у тела нет маршрута (`this+44 == 0`); идущее по маршруту (Walk/Run/Turn) проверяет конец клипа на каждом кадре, иначе поза замирает на последнем кадре, а тело едет («коньки»).
+        let on_route = idle::dispatch_group(self.current_action) == idle::Group::Looping;
+        if on_route || clock_seconds - self.last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS {
             self.last_dispatch_clock = clock_seconds + idle::throttle_jitter_seconds(&mut self.rng);
             // `sub_44A000`/`sub_443880`: когда текущий клип кончился — заморозить его последнюю позу и спросить `crate::logic::idle::dispatch`, что дальше. Ограничено, чтобы вырожденный (не шипнутый) клип нулевой длительности или не стабилизирующийся цикл не крутил update бесконечно.
             for _ in 0..MAX_CLIP_SWITCHES_PER_UPDATE {
