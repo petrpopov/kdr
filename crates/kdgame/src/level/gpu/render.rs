@@ -11,13 +11,16 @@ pub(super) enum SubmissionGroup {
     Population,
     /// Прозрачная корзина (второй список `GpuLevel::draw_order`), от дальнего к ближнему.
     Transparent,
+    /// Тактическая гекс-накладка ([`GridPass::draw`]): последней из геометрии уровня, потому что пол многих карт (многостадийный, со смешиваемой стадией лайтмапы) лежит именно в прозрачной корзине и, будучи нарисован ПОСЛЕ накладки, затирает её целиком.
+    GridOverlay,
 }
 
 /// Порядок, в котором основной проход [`GpuLevel::render`] отправляет [`SubmissionGroup`]: население уже в буфере глубины, когда смешиваемые фрагменты прозрачной корзины решают, что просвечивает (тело за окном — приглушённым за стеклом, а не выскакивать перед ним). `render` итерирует константу, а не три отдельных блока, поэтому перестановка здесь — та же правка кода, что перестановка настоящей отправки.
-pub(super) const SUBMISSION_ORDER: [SubmissionGroup; 3] = [
+pub(super) const SUBMISSION_ORDER: [SubmissionGroup; 4] = [
     SubmissionGroup::Opaque,
     SubmissionGroup::Population,
     SubmissionGroup::Transparent,
+    SubmissionGroup::GridOverlay,
 ];
 
 impl GpuLevel {
@@ -348,14 +351,16 @@ impl GpuLevel {
                     if let Some(shadows) = self.shadow_pass.as_ref() {
                         shadows.draw(&mut pass, &self.camera_bind_group);
                     }
-                    // Тактическая гекс-накладка сгруппирована здесь, а не после прозрачной корзины: `sub_585D60` оригинала — полностью отдельный legacy-проход без документированного чередования с прозрачной 3D-геометрией; выбор порта — ещё одна смешиваемая наземная декаль рядом с тенями (тот же контракт глубины: тест без записи; рисуется поверх пола, на котором лежит тень тела, но под стеклом или иной прозрачной поверхностью, сквозь которую иначе просочилась бы).
-                    if let Some(grid) = self.grid_pass.as_ref() {
-                        grid.draw(&mut pass, &self.camera_bind_group);
-                    }
                 }
                 SubmissionGroup::Transparent => {
                     for &index in &transparent {
                         self.draw_one(&mut pass, prepared, index)?;
+                    }
+                }
+                SubmissionGroup::GridOverlay => {
+                    // `sub_585D60` оригинала — отдельный legacy-проход (`sub_496860` рисует сразу, без очереди); порядок относительно мира в дизассемблере не восстановлен {ВЫВ}: накладка обязана быть видна на полу любой карты, поэтому после обеих корзин. Тест глубины без записи оставляет её за твёрдой геометрией; сквозь стекло она не просвечивает «под», это принятая цена.
+                    if let Some(grid) = self.grid_pass.as_ref() {
+                        grid.draw(&mut pass, &self.camera_bind_group);
                     }
                 }
             }
