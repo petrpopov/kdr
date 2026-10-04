@@ -2,6 +2,7 @@
 
 mod activity;
 mod boarding;
+mod body_skin;
 mod body_transforms;
 mod campaign;
 mod click;
@@ -20,6 +21,7 @@ mod use_approach;
 mod vision;
 
 pub(in crate::level::scene) use self::boarding::*;
+pub(in crate::level::scene) use self::body_skin::worn_suit;
 pub(in crate::level::scene) use self::body_transforms::CharacterPushes;
 #[cfg(test)]
 pub(in crate::level::scene) use self::combat_mode::*;

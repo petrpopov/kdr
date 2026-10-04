@@ -254,6 +254,12 @@ impl GpuLevel {
                 characters.set_character_action_clip(index, action, clock_seconds, clip);
             }
         }
+        // Очередь `Self::set_character_kind_override`: смена облика (`sub_449430`) идёт ДО пропа и `update`, чтобы этот же кадр уже нёс новый меш с позой по новой привязке.
+        if let Some(characters) = self.character_pass.as_mut() {
+            for (index, kind) in self.pending_character_kinds.drain(..) {
+                characters.set_character_kind(frame.device, index, kind);
+            }
+        }
         // Очередь `Self::set_character_held_kind_override`: предмет в правой руке следует за АКТИВНЫМ предметом (`sub_548020`). Применяется до обновления населения по причине всех оверрайдов выше: тот же `update` ставит НОВЫЙ предмет по позе этого кадра, а не рисует старое оружие ещё кадр.
         if let Some(characters) = self.character_pass.as_mut() {
             for (index, kind) in self.pending_character_held_kinds.drain(..) {

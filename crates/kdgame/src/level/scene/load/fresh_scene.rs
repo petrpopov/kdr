@@ -70,6 +70,7 @@ impl GameScene {
             item_sets,
             level_thresholds,
             prop_kinds,
+            person_skin_kinds,
             alignment_graph,
             panic_table,
             ..
@@ -113,6 +114,7 @@ impl GameScene {
                 item_sets,
                 level_thresholds,
                 prop_kinds,
+                person_skin_kinds,
                 clip_caches,
                 panic_table,
                 strings,

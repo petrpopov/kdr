@@ -52,6 +52,9 @@ pub(in crate::level::scene) struct LevelData {
     /// но не принесённую никем. {ВЫВОД ПОРТА} Нет модели без `hold_model` (броня, патроны, ключи,
     /// деньги) или с неразрешённым `.SKIN`: рука пуста (пустая ветка `sub_548020`).
     pub(in crate::level::scene) prop_kinds: BTreeMap<String, usize>,
+    /// Облики человека по ключу `sys_name` строки `people.txt`: шесть видов по [`crate::logic::people::SuitCode::index`] (`skin`, `Suit1..4`, `Scuba`), `None` — строка пуста или `.SKIN` не разрешился.
+    /// {ПСК sub_449430} оригинал держит шесть моделей в `HumanInfo` и при смене брони подменяет одну; порт обязан загрузить их при ЗАГРУЗКЕ: вид нельзя добавить в [`crate::level::gpu::PreparedLevel`] после сборки. Индексы — как у [`Self::prop_kinds`] (со смещением уровня).
+    pub(in crate::level::scene) person_skin_kinds: BTreeMap<String, [Option<usize>; 6]>,
     /// `Scripts/Logic/panic.txt`: распределение «мораль → состояние» для каждого броска паники ([`crate::logic::panic`]); пустая таблица — все спокойны.
     pub(in crate::level::scene) panic_table: panic::PanicTable,
     /// `Scripts/Logic/str_res.txt` — текст за каждым ключом движка; пусто при нечитаемой таблице: сообщение для неизвестного ключа пустое, как у `sub_5230E0`.

@@ -92,6 +92,13 @@ impl GameScene {
                 .entry(model)
                 .or_insert(kind + kind_offset);
         }
+        // Облики людей скриптового прохода: уровню уже известный человек остаётся при своих видах (как у `prop_kinds` выше).
+        for (person, kinds) in population.person_skin_kinds {
+            self.level
+                .person_skin_kinds
+                .entry(person)
+                .or_insert_with(|| kinds.map(|kind| kind.map(|kind| kind + kind_offset)));
+        }
         match self
             .world
             .prepared

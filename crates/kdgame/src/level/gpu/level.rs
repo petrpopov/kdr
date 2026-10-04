@@ -91,6 +91,8 @@ pub struct GpuLevel {
     pub(super) pending_character_stance_pools: Vec<(usize, StancePools)>,
     /// Пары `(индекс персонажа, держимый вид)` от [`Self::set_character_held_kind_override`]; одна запись на реальную смену (сцена сверяет с прошлым пушем, `SkinPass::set_held_kind` отказывает no-op и со своей стороны).
     pub(super) pending_character_held_kinds: Vec<(usize, Option<usize>)>,
+    /// Пары `(индекс персонажа, вид облика)` от [`Self::set_character_kind_override`]; одна запись на реальную смену облика (броня надета/снята).
+    pub(super) pending_character_kinds: Vec<(usize, usize)>,
     /// Тело, которое НЕ рисуется, потому что из его глаз смотрят — ≙ `sub_445B70` («режим камеры `2` И модель равна `dword_70E844`»); проверка в шаге отрисовки модели `sub_443EA0` снимает вместе с телом и предмет в руке.
     /// Индекс — РИСУЕМОГО тела, как у соседних пушей, не индекс РАЗМЕЩЕНИЯ (`Camera::attached_body`): на `china_town` (рисуется `68` из `71`) пропадал бы посторонний, а тот, из чьих глаз смотрят, оставался (REGLAMENT §6).
     pub(super) hidden_character: Option<usize>,
@@ -356,6 +358,18 @@ impl GpuLevel {
     /// Запрос телу `index` переключиться на пулы клипов другого блока стойки сейчас (`SkinPass::set_character_stance_pools`: `sub_449800`, вся анимационная сторона смены стойки оригинала); применяет следующий [`Self::render`]; `index` как у [`Self::set_character_action_override`].
     pub fn set_character_stance_pools_override(&mut self, index: usize, pools: StancePools) {
         self.pending_character_stance_pools.push((index, pools));
+    }
+
+    /// Меняет ОБЛИК тела `index` на вид `kind` (`SkinPass::set_character_kind`: `sub_449430`, смена брони); применяет следующий [`Self::render`] ДО обновления населения; `kind` индексирует [`PreparedLevel::character_kinds`]. Разовый запрос «переключить сейчас», пересборка уровня его теряет — сцена переустанавливает ([`crate::level::scene::GameScene::all_body_kinds`]).
+    pub fn set_character_kind_override(&mut self, index: usize, kind: usize) {
+        self.pending_character_kinds.push((index, kind));
+    }
+
+    /// Какой вид рисует тело `index` сейчас (применённое, не поставленное в очередь) — шов проверок.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn character_kind(&self, index: usize) -> Option<usize> {
+        self.character_pass.as_ref()?.character_kind(index)
     }
 
     /// Ставит ПРЕДМЕТ в правой руке тела `index` (`SkinPass::set_held_kind`: `GraphHuman` slot 9 кормит моделью АКТИВНОГО предмета, не слота `3`); применяет следующий [`Self::render`]; `kind` индексирует [`PreparedLevel::character_kinds`], как [`PlacedCharacterInstance::held_kind`]. `None` — пустая рука. Разовый запрос «переключить сейчас», не покадровый пин.

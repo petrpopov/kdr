@@ -199,6 +199,7 @@ impl Body {
 /// | 1 | место и поворот тела | `set_character_transform_override` | по повороту + каждый кадр у ходока | да, `GameScene::all_body_transforms` |
 /// | 2 | строка матрицы клипов (стойка) | `set_character_stance_pools_override` | разово, на [`GameScene::set_stance`] | да, `GameScene::all_body_stance_pools` |
 /// | 3 | предмет в руке | `set_character_held_kind_override` | по изменению | да, `GameScene::all_body_held_kinds` |
+/// | 3б | облик тела по броне | `set_character_kind_override` | по изменению | да, `GameScene::all_body_kinds` |
 /// | 4 | текущее движение | `set_character_action_override` | разово; у ходока каждый кадр | да, `GameScene::all_body_actions` |
 /// | 5 | подсветка клеток | `set_grid_overlay` | по флагу `grid_overlay_dirty` | да, флаг взводится в ветке сборки |
 /// | 6 | скрытое тело (вид из глаз) | `set_hidden_character` | КАЖДЫЙ кадр, безусловно | не нужно: следующий кадр ставит заново |
