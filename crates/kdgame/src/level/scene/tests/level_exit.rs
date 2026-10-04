@@ -990,15 +990,16 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         door_phases: None,
     };
     let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
-    scene.debug_set_saves_dir(dir.clone());
+    // Каталога `saves` намеренно нет заранее: запись обязана создать его сама.
+    let saves = dir.join("saves");
+    scene.debug_set_saves_dir(saves.clone());
     crate::logic::saves::save_to_file(
-        crate::logic::saves::slot_path(&dir, crate::logic::saves::SaveSlot::Zero),
+        crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Zero),
         &data,
     )
     .expect("write save0");
     if let Some(view) = scene.shell.options.as_mut() {
-        let rows = crate::logic::saves::slot_rows(&dir, &scene.level.assets);
+        let rows = crate::logic::saves::slot_rows(&saves, &scene.level.assets);
         view.refresh_save_slots(rows.to_vec());
         let [l, t, r, b] = view.slot_row_rect(0, 800, 600).expect("строка save0");
         click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);

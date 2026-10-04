@@ -385,18 +385,18 @@ impl SaveSlot {
     }
 }
 
-/// Путь слота: `<корень игры>/saves/<файл>`; каталог `saves` (`0x477610`) рядом с `Data/`, корень
-/// находит `shell::app::base_dir`.
+/// Путь слота: `<каталог сейвов>/<файл>`; сам каталог `<корень игры>/saves` (`0x477610`) вызывающие
+/// берут как `assets.base.join("saves")` — здесь `saves` не добавляется второй раз.
 #[must_use]
-pub fn slot_path(base_dir: &Path, slot: SaveSlot) -> PathBuf {
-    base_dir.join("saves").join(slot.file_name())
+pub fn slot_path(saves_dir: &Path, slot: SaveSlot) -> PathBuf {
+    saves_dir.join(slot.file_name())
 }
 
 /// ≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.
 /// Живой файл — mtime; ОТСУТСТВУЮЩИЙ или нечитаемый — ноль (самый старый): так ведёт себя
 /// `sub_4649F0` на провале stat.
-fn quick_slot_stamp(base_dir: &Path, slot: SaveSlot) -> u64 {
-    std::fs::metadata(slot_path(base_dir, slot))
+fn quick_slot_stamp(saves_dir: &Path, slot: SaveSlot) -> u64 {
+    std::fs::metadata(slot_path(saves_dir, slot))
         .and_then(|meta| meta.modified())
         .ok()
         .and_then(|moment| moment.duration_since(std::time::UNIX_EPOCH).ok())
@@ -407,8 +407,8 @@ fn quick_slot_stamp(base_dir: &Path, slot: SaveSlot) -> u64 {
 /// mtime(save1) ? save0 : save1`; обе пусты — `save0`).
 /// Отдельного быстрого файла у оригинала НЕТ: F5 пишет в регулярную пару, подпись — `os_quicksave`.
 #[must_use]
-pub fn quick_save_target(base_dir: &Path) -> SaveSlot {
-    if quick_slot_stamp(base_dir, SaveSlot::Zero) <= quick_slot_stamp(base_dir, SaveSlot::One) {
+pub fn quick_save_target(saves_dir: &Path) -> SaveSlot {
+    if quick_slot_stamp(saves_dir, SaveSlot::Zero) <= quick_slot_stamp(saves_dir, SaveSlot::One) {
         SaveSlot::Zero
     } else {
         SaveSlot::One
@@ -419,8 +419,8 @@ pub fn quick_save_target(base_dir: &Path) -> SaveSlot {
 /// выбирает `save0` только при СТРОГО новом mtime; равные — `save1`). После F5 свежим становится
 /// только что записанный слот.
 #[must_use]
-pub fn quick_load_source(base_dir: &Path) -> SaveSlot {
-    if quick_slot_stamp(base_dir, SaveSlot::Zero) > quick_slot_stamp(base_dir, SaveSlot::One) {
+pub fn quick_load_source(saves_dir: &Path) -> SaveSlot {
+    if quick_slot_stamp(saves_dir, SaveSlot::Zero) > quick_slot_stamp(saves_dir, SaveSlot::One) {
         SaveSlot::Zero
     } else {
         SaveSlot::One
@@ -434,6 +434,11 @@ pub fn quick_load_source(base_dir: &Path) -> SaveSlot {
 /// [`SaveError::Format`] — не сериализовалось (на живых типах не бывает), [`SaveError::Io`] — не записалось.
 pub fn save_to_file(path: impl AsRef<Path>, data: &SaveData) -> Result<(), SaveError> {
     let bytes = bincode::serialize(data).map_err(SaveError::Format)?;
+    let path = path.as_ref();
+    // Каталога `saves` у свежей установки нет — создаём при первой записи.
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(SaveError::Io)?;
+    }
     std::fs::write(path, bytes).map_err(SaveError::Io)
 }
 
@@ -614,7 +619,7 @@ pub struct SlotRow {
     /// Нечитаемый занятый слот — класс «Wrong save version»: панель показывает отказ вместо
     /// подписи.
     pub readable: bool,
-    /// Подпись строки: `save0 — Жилая зона — 2026-09-20 14:33` / `… — (пусто)` /
+    /// Подпись строки: `save0 — Жилая зона — 2026-09-20 14:33` / пустой слот — пустая строка /
     /// `… — wrong save version 999, …`.
     pub caption: String,
 }
@@ -623,17 +628,18 @@ pub struct SlotRow {
 /// Восемь регулярных строк (`sub_47D1A0`); имя карты — `LevelName` из `levels.txt`+`locale2` через
 /// существующий читатель, с тем же запасным `# имя #`, что у экрана загрузки.
 #[must_use]
-pub fn slot_rows(base_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
+pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
     let levels = crate::logic::levels::LevelTable::load(assets).ok();
     SAVE_SLOTS
         .map(|slot| {
-            let path = slot_path(base_dir, slot);
+            let path = slot_path(saves_dir, slot);
             if !path.is_file() {
                 return SlotRow {
                     slot,
                     occupied: false,
                     readable: false,
-                    caption: format!("{} — (пусто)", slot.original_name()),
+                    // В оригинале строка пустого слота пуста.
+                    caption: String::new(),
                 };
             }
             match load_from_file(&path) {

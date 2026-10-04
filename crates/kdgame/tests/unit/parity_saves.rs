@@ -485,7 +485,7 @@ fn slot_names_inherit_the_original_strings() {
     assert_eq!(saves::SAVE_SLOTS[0], SaveSlot::Zero);
     assert_eq!(saves::SAVE_SLOTS[7], SaveSlot::Seven);
     assert!(!saves::SAVE_SLOTS.contains(&SaveSlot::Quick));
-    let path = saves::slot_path(Path::new("/game"), SaveSlot::One);
+    let path = saves::slot_path(Path::new("/game/saves"), SaveSlot::One);
     assert_eq!(path, PathBuf::from("/game/saves/save1.kdr"));
     // `-load` понимает все имена, включая новый диапазон.
     assert_eq!(saves::slot_by_name("save7"), Some(SaveSlot::Seven));
@@ -1033,7 +1033,7 @@ mod world {
     #[test]
     fn quicksave_slot_path_is_the_original_name() {
         assert_eq!(
-            saves::slot_path(Path::new("/game"), SaveSlot::Quick),
+            saves::slot_path(Path::new("/game/saves"), SaveSlot::Quick),
             PathBuf::from("/game/saves/quicksave.kdr")
         );
     }
@@ -1260,17 +1260,18 @@ mod ui {
         let _ = key(scene, KeyCode::Escape, ctx);
     }
 
-    /// Временный КАТАЛОГ СЕЙВОВ конкретного теста: он служит корнем игры, слоты живут
-    /// в `<корень>/saves/` ([`saves::slot_path`]).
+    /// Временный КАТАЛОГ СЕЙВОВ конкретного теста — то, что вызывающие передают как `saves_dir`
+    /// ([`saves::slot_path`]).
     fn saves_dir(tag: &str) -> PathBuf {
         let dir = temp_dir().join(format!("ui-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("saves")).expect("saves dir");
+        let dir = dir.join("saves");
+        std::fs::create_dir_all(&dir).expect("saves dir");
         dir
     }
 
-    /// Файл слота внутри корня теста.
+    /// Файл слота внутри каталога сейвов теста.
     fn slot_file(dir: &Path, file: &str) -> PathBuf {
-        dir.join("saves").join(file)
+        dir.join(file)
     }
 
     /// Увести mtime файла на сутки в прошлое — детерминированный вход выбора слота
@@ -1808,4 +1809,32 @@ mod ui {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Запись в ещё не созданный `saves` создаёт каталог; файл лежит в `<saves>/<слот>`, список слотов его
+/// видит, загрузка находит; пустые слоты подписаны пустой строкой, как в оригинале.
+#[test]
+fn saving_creates_the_saves_dir_and_the_slot_list_and_load_find_the_file() {
+    live_campaign();
+    let root = std::env::temp_dir().join(format!("kdr-save-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let saves_dir = root.join("saves");
+    let path = saves::slot_path(&saves_dir, SaveSlot::Three);
+    assert_eq!(path, saves_dir.join("save3.kdr"));
+    saves::save_to_file(&path, &full_save_data()).expect("запись создаёт каталог");
+    assert!(root.join("saves").join("save3.kdr").is_file());
+    assert!(!root.join("saves").join("saves").exists());
+
+    let rows = saves::slot_rows(&saves_dir, &assets());
+    for row in &rows {
+        if row.slot == SaveSlot::Three {
+            assert!(row.occupied && row.readable);
+            assert!(row.caption.starts_with("save3"));
+        } else {
+            assert!(!row.occupied);
+            assert_eq!(row.caption, "");
+        }
+    }
+    assert!(saves::load_from_file(&path).is_ok());
+    let _ = std::fs::remove_dir_all(&root);
 }
