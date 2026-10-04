@@ -6,6 +6,25 @@ use crate::logic::placement::PopulationPlacement;
 impl GameScene {
     // StandartLeveluper — распределение очков листа персонажа; чистая половина (потолки, порядок) — [`crate::logic::levelup`].
 
+    /// Видимость кнопок «+»/«−» листа по индексам характеристик ≙ `sub_58B1B0`: «−» видна при ненулевой временной прибавке, «+» — при остатке очков > 0 и разрешении пределов `sub_5899B0` — тем же предикатом, что гейтит клик ([`Self::leveluper_plus`]). {ДИЗ 0x58B232..0x58B26A}
+    /// `None` без выделенного тела с опытом: кнопки остаются как есть.
+    pub(in crate::level::scene) fn leveluper_button_visibility(
+        &self,
+    ) -> Option<([bool; 8], [bool; 8])> {
+        use crate::logic::levelup;
+        let placement = self.try_body(self.world.selected?)?;
+        let free = placement.experience?.free_points;
+        let remaining = levelup::free_points(free, &self.inventory.leveluper_temps);
+        let b_plus_temps = self.leveluper_b_plus_temps(placement);
+        let mut plus = [false; 8];
+        let mut minus = [false; 8];
+        for index in 0..levelup::TRAIT_COUNT {
+            plus[index] = remaining > 0 && levelup::can_raise(&b_plus_temps, index);
+            minus[index] = self.inventory.leveluper_temps[index] != 0;
+        }
+        Some((plus, minus))
+    }
+
     /// ≙ слот 4, `sub_589BE0`: блок B тела **плюс временная прибавка** индекса.
     pub(in crate::level::scene) fn leveluper_channel_b(
         &self,

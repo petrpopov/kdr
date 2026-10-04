@@ -231,6 +231,12 @@ pub(super) fn printf_0_3d(value: i32) -> String {
     format!("{sign}{:03}", value.unsigned_abs())
 }
 
+/// Виджет `moral` листа персонажа: `"%0.3d/%0.3d"` — текущая и максимальная мораль (`sub_46D580`, поля `a2[19]`/`a2[20]` из `sub_516740` и `sub_4BB400`). {ДИЗ}
+#[must_use]
+pub fn hero_moral_text(current: i32, max: i32) -> String {
+    format!("{}/{}", printf_0_3d(current), printf_0_3d(max))
+}
+
 /// Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. {ДИЗ} `sub_46D580`
 /// (`0x46D580`) — лист персонажа; развилка по `sub_5C3800` (та же «боя НЕТ»), формат разный:
 ///

@@ -261,3 +261,61 @@ fn strength_bonus_reaches_the_live_weight_check() {
     scene.debug_tactical_click();
     assert!(scene.is_moving(), "без перевеса ходьба идёт");
 }
+
+/// Лист персонажа показывает опыт, уровень, порог следующего и мораль (`sub_46D580`), а «+»/«−» видны только когда есть что вкладывать/снимать (`sub_58B1B0`).
+#[test]
+fn the_character_sheet_shows_progress_and_gates_the_level_buttons() {
+    let Some(mut scene) = load(0x1e7e_1e7e) else {
+        return;
+    };
+    let player = body_by_name(&scene, "player");
+    {
+        let experience = scene
+            .body_mut(player)
+            .experience
+            .as_mut()
+            .expect("у игрока есть опыт");
+        experience.exp = 1234;
+        experience.free_points = 0;
+        experience.morale = 7;
+        experience.morale_max = 90;
+    }
+    let level = scene.body(player).experience.expect("опыт").level;
+    scene.debug_select(player);
+    press_key(&mut scene, KeyCode::KeyI);
+    tick(&mut scene);
+    sync_sheet(&mut scene);
+    let text = |scene: &GameScene, widget: &str| {
+        scene
+            .debug_screen_widget_text("InventoryScreen", widget)
+            .unwrap_or_else(|| panic!("виджет {widget} есть"))
+    };
+    assert_eq!(text(&scene, "experience"), "1234");
+    assert_eq!(text(&scene, "level"), (level + 1).to_string());
+    assert_ne!(text(&scene, "next_level"), "", "порог следующего уровня");
+    assert_eq!(text(&scene, "moral"), "007/090");
+    let visible = |scene: &GameScene, widget: &str| {
+        scene
+            .debug_screen_widget_visible("InventoryScreen", widget)
+            .unwrap_or_else(|| panic!("кнопка {widget} есть"))
+    };
+    assert!(
+        !visible(&scene, "strength_flash_plus") && !visible(&scene, "strength_flash_minus"),
+        "без свободных очков обе кнопки скрыты"
+    );
+    scene
+        .body_mut(player)
+        .experience
+        .as_mut()
+        .expect("опыт")
+        .free_points = 3;
+    sync_sheet(&mut scene);
+    assert!(
+        visible(&scene, "health_flash_plus"),
+        "со свободными очками «+» видна"
+    );
+    assert!(
+        !visible(&scene, "health_flash_minus"),
+        "«−» скрыта, пока нечего снимать"
+    );
+}

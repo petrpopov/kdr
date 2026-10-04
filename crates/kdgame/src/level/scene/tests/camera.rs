@@ -428,12 +428,20 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         Some(format!("{actor_name}: вскрыто!").as_str()),
         "open_success closes the successful use"
     );
+    // Лента несёт ОТОБРАЖАЕМОЕ имя предмета из таблиц, а не системный id.
+    let shown = scene
+        .level
+        .item_tables
+        .common("picklock")
+        .map(|common| common.name.clone())
+        .expect("picklock есть в таблицах предметов");
+    assert!(!shown.is_empty() && shown != "picklock");
     assert!(
         scene
             .debug_messages()
             .iter()
-            .any(|line| line.contains("picklock")),
-        "gf_key_used names the key that was spent: {:?}",
+            .any(|line| line.ends_with(&format!(": использовали: {shown}"))),
+        "gf_key_used names the key that was spent by its shown name {shown:?}: {:?}",
         scene.debug_messages()
     );
     assert!(

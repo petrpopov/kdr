@@ -129,8 +129,7 @@ impl GameScene {
     /// «виджет погашен»).
     /// ⚠️ Гейт «менеджер ПРИНЯЛ» смоделирован только для `Select`
     /// ([`CursorManager::written_kind`]): Treatment/Attack/Hack выбираются модификатором ДО
-    /// классификации цели. ОТСТУПЛЕНИЕ: формат чисел (голый номер, `NN%`, целая дистанция) — выбор
-    /// порта (строки `test`'ов в образе не восстановлены, переносимы числа и предикаты).
+    /// классификации цели. Порядок атаки — `sub_56F360`: вероятность, цена режима, дистанция (голые целые). ОТСТУПЛЕНИЕ: формат чисел у лечения и взлома не прочитан (там голый номер и `NN%` — выбор порта).
     #[must_use]
     pub(in crate::level::scene) fn cursor_hint_lines(
         &mut self,
@@ -188,8 +187,9 @@ impl GameScene {
                 };
                 match self.price_shot(shooter, target) {
                     Ok(probe) => {
-                        lines[1] = Some((probe.mp_cost.to_string(), HINT_TEXT));
-                        lines[2] = Some((format!("{}%", probe.accuracy_percent), HINT_TEXT));
+                        // {ПСК sub_56F360} строки 2/3/4 слота 6 = (a2 = вероятность, a3 = цена режима, расстояние `sub_527160`) — подписи «шансы»/«О.Х.» запечены в `CanAttackCursor.tga` у строк 1 и 2; числа печатаются голыми целыми (`operator<<(int)` в `sub_55F240`), без «%».
+                        lines[1] = Some((probe.accuracy_percent.to_string(), HINT_TEXT));
+                        lines[2] = Some((probe.mp_cost.to_string(), HINT_TEXT));
                         lines[3] = Some((format!("{:.0}", probe.distance), HINT_TEXT));
                     }
                     Err(ShotProbeRefusal::NoAmmo) => {

@@ -1259,6 +1259,24 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
         scene.body(body).health.expect("checked above").current,
         hurt + done.restored
     );
+    // `aiu_got_health` в ленте подставлен: имя пациента и прибавка, без голых `%s`/`%i`.
+    let patient = &scene.body(body);
+    let shown = if patient.display_name.trim().is_empty() {
+        patient.sys_name.clone()
+    } else {
+        patient.display_name.clone()
+    };
+    let expected = crate::data::str_res::format2(
+        scene.level.strings.get("aiu_got_health"),
+        &shown,
+        &done.restored.to_string(),
+    );
+    assert!(!expected.contains('%'), "{expected:?}");
+    assert!(
+        scene.debug_messages().iter().any(|line| *line == expected),
+        "лента несёт подставленное сообщение {expected:?}: {:?}",
+        scene.debug_messages()
+    );
     assert_eq!(
         carried::medikit_slot(&scene.body(body).inventory),
         Some((slot, Some(18))),

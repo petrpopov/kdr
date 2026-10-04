@@ -108,15 +108,36 @@ impl GameScene {
         }
         // ≙ шаги 4–5: сообщение «aiu_got_health» и эффект `hit_medikit` на пациенте (`sub_529C10` → `sub_547070`); пересчёт живых каналов (`sub_526BE0`, +Δ лечения) — той же парой, что `sub_526B50` внутри `treat`.
         if done.restored > 0 {
-            self.announce_healing(at);
+            self.announce_healing(patient, at, done.restored);
         }
         self.wound_channels_after_health_change(patient, done.restored, health);
         Some(done)
     }
 
     /// ≙ `sub_529C10` — «пациенту стало лучше»: сообщение `aiu_got_health` и эффект `hit_medikit` в точке пациента (слои 31/33 живут в наборе GROUND, точка сажается на землю под ним — `sub_547070`). Общий хвост лечения: им пользуются аптечка ([`Self::use_medikit`]) и регенерация импланта в начале хода тела (конец `sub_530710`) — у оригинала ОДНА функция.
-    pub(in crate::level::scene) fn announce_healing(&mut self, at: [f32; 3]) {
-        self.post_message(self.level.strings.get("aiu_got_health").to_owned());
+    pub(in crate::level::scene) fn announce_healing(
+        &mut self,
+        patient: usize,
+        at: [f32; 3],
+        restored: i32,
+    ) {
+        // `aiu_got_health` = «%s: здоровье увеличено на %i.» — имя пациента и прибавка {ДАН}.
+        let shown = self
+            .try_body(patient)
+            .map(|placement| {
+                if placement.display_name.trim().is_empty() {
+                    placement.sys_name.clone()
+                } else {
+                    placement.display_name.clone()
+                }
+            })
+            .unwrap_or_default();
+        let line = crate::data::str_res::format2(
+            self.level.strings.get("aiu_got_health"),
+            &shown,
+            &restored.to_string(),
+        );
+        self.post_message(line);
         // Хит-тханк (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка сажается на землю под пациентом. `sub_547070` передаёт позицию пациента и как `to`, и как `from` ({ДИЗ} `0x5470EB..0x5470ED` — три push одного адреса): направление вырождено, декаль MarkEffect живёт на посадочной z + 0.1 ([`effects::MARK_GROUND_LIFT`]).
         let ground = self.ground_z_at(at);
         let clock = self.world.clock_seconds;
