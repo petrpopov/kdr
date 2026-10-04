@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10396,
-  "distinct_addresses": 4494,
-  "distinct_symbols": 3018,
-  "wired_false": 171,
+  "entries": 10420,
+  "distinct_addresses": 4498,
+  "distinct_symbols": 3029,
+  "wired_false": 173,
   "verified_gold": 526,
-  "verified_test": 4932,
-  "verified_none": 4938,
+  "verified_test": 4935,
+  "verified_none": 4959,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -9056,7 +9056,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::tactical::body_transforms::GameScene::take_character_pushes",
-   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:276",
+   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:279",
    "role": "ЕДИНСТВЕННЫЙ сборщик всего, что кадр отдаёт телам в рендер, и единственное место перевода",
    "verified": "test",
    "wired": true,
@@ -9929,7 +9929,7 @@
   {
    "rva_fn": "sub_44E1C0",
    "ours": "logic::placement::PopulationPlacement::move_speed",
-   "at": "crates/kdgame/src/logic/units/placement.rs:364",
+   "at": "crates/kdgame/src/logic/units/placement.rs:369",
    "role": "Скорость корневого движения клипа, который тело РЕАЛЬНО сыграло бы, пойди оно сейчас: по",
    "verified": "test",
    "wired": true,
@@ -11826,7 +11826,7 @@
   {
    "rva_fn": "sub_4618F0",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:300",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -11848,7 +11848,7 @@
   {
    "rva_fn": "sub_461A70",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:300",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -11870,7 +11870,7 @@
   {
    "rva_fn": "sub_461B83",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:300",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -13180,7 +13180,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::scene::ui::widgets::draw_inventory_slots",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:325",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:327",
    "role": "Два слоя `InventoryScreen` поверх собственной подложки, каждый кадр, пока экран поднят: `selected_image` наведённой группы (со СВОИМИ `si_x, si_y`, не прямоугольник группы: [`crate::logic::slots::SlotDef`] несёт их отдел",
    "verified": "none",
    "wired": true,
@@ -14361,7 +14361,7 @@
   {
    "rva_fn": "sub_46C4E0",
    "ours": "level::scene::ui::widgets::printf_0_2d",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:128",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:130",
    "role": "`\"%0.2d\"` — два знакоместа с ведущим нулём, как печатает `sub_46C4E0` в `sub_46D580`. Родственник `%0.3d` [`crate::level::hud::hero_move_text`]; повторяется именно printf, а не `{:02}`, чтобы правка формата не поехала мо",
    "verified": "test",
    "wired": true,
@@ -14416,7 +14416,7 @@
   {
    "rva_fn": "sub_46D580",
    "ours": "level::scene::ui::widgets::printf_0_2d",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:128",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:130",
    "role": "`\"%0.2d\"` — два знакоместа с ведущим нулём, как печатает `sub_46C4E0` в `sub_46D580`. Родственник `%0.3d` [`crate::level::hud::hero_move_text`]; повторяется именно printf, а не `{:02}`, чтобы правка формата не поехала мо",
    "verified": "test",
    "wired": true,
@@ -17574,7 +17574,7 @@
   {
    "rva_fn": "sub_47AB80",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:276",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -17651,7 +17651,7 @@
   {
    "rva_fn": "sub_47AD1F",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:276",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -17662,7 +17662,7 @@
   {
    "rva_fn": "sub_47ADE4",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:276",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -17673,7 +17673,7 @@
   {
    "rva_fn": "sub_47AE20",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:276",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -18906,7 +18906,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::scene::ui::widgets::draw_item_count",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:399",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:401",
    "role": "Цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет `SEItemView::ctor sub_4834C0`: шрифт `\"oskar\"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::log",
    "verified": "none",
    "wired": true,
@@ -19687,7 +19687,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "level::scene::ui::widgets::draw_inventory_slots",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:325",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:327",
    "role": "Два слоя `InventoryScreen` поверх собственной подложки, каждый кадр, пока экран поднят: `selected_image` наведённой группы (со СВОИМИ `si_x, si_y`, не прямоугольник группы: [`crate::logic::slots::SlotDef`] несёт их отдел",
    "verified": "none",
    "wired": true,
@@ -21923,7 +21923,7 @@
   {
    "rva_fn": "sub_492000",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -26800,7 +26800,7 @@
   {
    "rva_fn": "sub_4BABC0",
    "ours": "level::scene::ui::widgets::draw_inventory_slots",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:325",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:327",
    "role": "Два слоя `InventoryScreen` поверх собственной подложки, каждый кадр, пока экран поднят: `selected_image` наведённой группы (со СВОИМИ `si_x, si_y`, не прямоугольник группы: [`crate::logic::slots::SlotDef`] несёт их отдел",
    "verified": "none",
    "wired": true,
@@ -27053,7 +27053,7 @@
   {
    "rva_fn": "sub_4BC060",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:300",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -35368,7 +35368,7 @@
   {
    "rva_fn": "sub_513AF0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -35994,6 +35994,40 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_514350",
+   "ours": "logic::stun",
+   "at": "crates/kdgame/src/logic/units/stun.rs:1",
+   "role": "Шок и электричество на теле: очки хода и канал точности, не HP.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_514350",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_514350",
+   "ours": "logic::stun::PopulationPlacement::take_electric",
+   "at": "crates/kdgame/src/logic/units/stun.rs:52",
+   "role": "Электричество `amount` (после сопротивления) по телу {ПСК sub_5844B0 case 4}: очередь возврата точности (`sub_514350`, потолок — действующая точность) и немедленное снятие с канала (`sub_518C80`, только в бою, не ниже ну",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_514350",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_514350",
+   "ours": "logic::stun::thirds",
+   "at": "crates/kdgame/src/logic/units/stun.rs:24",
+   "role": "Три доли числа `v`, как делит `sub_514350`/`sub_5147A0`: `v/3`, и остаток раздаётся на второй и третий слот.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_514350",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
    "rva_fn": "sub_514430",
    "ours": "level::scene::world::carriers::GameScene::driver_skill_of",
    "at": "crates/kdgame/src/level/scene/world/carriers.rs:257",
@@ -36091,6 +36125,40 @@
    "cited_as": "0x5144B5",
    "kind": "fn",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5147A0",
+   "ours": "logic::stun",
+   "at": "crates/kdgame/src/logic/units/stun.rs:1",
+   "role": "Шок и электричество на теле: очки хода и канал точности, не HP.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5147A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5147A0",
+   "ours": "logic::stun::PopulationPlacement::take_shock",
+   "at": "crates/kdgame/src/logic/units/stun.rs:33",
+   "role": "Шок `amount` (после сопротивления) по телу {ПСК sub_5844B0 case 2}: перенос штрафа на ходы вперёд (`sub_5147A0`, потолок — очки хода начала хода минус уже висящий штраф) и немедленное снятие очков (`sub_518DF0`, боевой с",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5147A0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5147A0",
+   "ours": "logic::stun::thirds",
+   "at": "crates/kdgame/src/logic/units/stun.rs:24",
+   "role": "Три доли числа `v`, как делит `sub_514350`/`sub_5147A0`: `v/3`, и остаток раздаётся на второй и третий слот.",
+   "verified": "none",
+   "wired": false,
+   "cited_as": "sub_5147A0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_514900",
@@ -36392,7 +36460,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::placement::PopulationPlacement::can_crouch",
-   "at": "crates/kdgame/src/logic/units/placement.rs:381",
+   "at": "crates/kdgame/src/logic/units/placement.rs:386",
    "role": "`sub_514AF0` (`canCrouch`): только проверка скафандра ([`crate::logic::movepoints::can_crouch`] — почему это не `can_run` с выключенными слагаемыми). Это `enabled` собственной `game.button.sit` оригинала.",
    "verified": "test",
    "wired": true,
@@ -39718,8 +39786,8 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:343",
-   "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` (D19/P4: `sub_518C80` снимает штраф тем же писателем, каким начало хода возвраща",
+   "at": "crates/kdgame/src/logic/units/placement.rs:346",
+   "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_516CD0",
@@ -39729,7 +39797,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "logic::placement::PopulationPlacement::receive_implant_bonus",
-   "at": "crates/kdgame/src/logic/units/placement.rs:320",
+   "at": "crates/kdgame/src/logic/units/placement.rs:323",
    "role": "≙ `sub_516CD0(A, type, amount)` — писатель канала `A` по типу эффекта импланта: переключатель оригинала, голое `+=` БЕЗ клампа суммы и БЕЗ проверки `status` (контракт: «нет clamp суммы и нет проверки строкового `status =",
    "verified": "none",
    "wired": true,
@@ -40391,7 +40459,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "logic::placement::PopulationPlacement::receive_implant_bonus",
-   "at": "crates/kdgame/src/logic/units/placement.rs:320",
+   "at": "crates/kdgame/src/logic/units/placement.rs:323",
    "role": "≙ `sub_516CD0(A, type, amount)` — писатель канала `A` по типу эффекта импланта: переключатель оригинала, голое `+=` БЕЗ клампа суммы и БЕЗ проверки `status` (контракт: «нет clamp суммы и нет проверки строкового `status =",
    "verified": "none",
    "wired": true,
@@ -41568,9 +41636,31 @@
   {
    "rva_fn": "sub_518C80",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:343",
-   "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` (D19/P4: `sub_518C80` снимает штраф тем же писателем, каким начало хода возвраща",
+   "at": "crates/kdgame/src/logic/units/placement.rs:346",
+   "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_518C80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518C80",
+   "ours": "logic::stun",
+   "at": "crates/kdgame/src/logic/units/stun.rs:1",
+   "role": "Шок и электричество на теле: очки хода и канал точности, не HP.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_518C80",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518C80",
+   "ours": "logic::stun::PopulationPlacement::take_electric",
+   "at": "crates/kdgame/src/logic/units/stun.rs:52",
+   "role": "Электричество `amount` (после сопротивления) по телу {ПСК sub_5844B0 case 4}: очередь возврата точности (`sub_514350`, потолок — действующая точность) и немедленное снятие с канала (`sub_518C80`, только в бою, не ниже ну",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_518C80",
    "kind": "fn",
@@ -41585,6 +41675,17 @@
    "wired": true,
    "cited_as": "sub_518C80",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518CE0",
+   "ours": "logic::stun::PopulationPlacement::take_electric",
+   "at": "crates/kdgame/src/logic/units/stun.rs:52",
+   "role": "Электричество `amount` (после сопротивления) по телу {ПСК sub_5844B0 case 4}: очередь возврата точности (`sub_514350`, потолок — действующая точность) и немедленное снятие с канала (`sub_518C80`, только в бою, не ниже ну",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_518CE0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -41802,6 +41903,28 @@
    "at": "crates/kdgame/src/logic/motion/movepoints/mod.rs:475",
    "role": "Гейт `mps_for_pose_change` из `sub_545FC0`: `Simple Stand <-> Guard Stand` бесплатно; платит",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_518DF0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518DF0",
+   "ours": "logic::stun",
+   "at": "crates/kdgame/src/logic/units/stun.rs:1",
+   "role": "Шок и электричество на теле: очки хода и канал точности, не HP.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_518DF0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_518DF0",
+   "ours": "logic::stun::PopulationPlacement::take_shock",
+   "at": "crates/kdgame/src/logic/units/stun.rs:33",
+   "role": "Шок `amount` (после сопротивления) по телу {ПСК sub_5844B0 case 2}: перенос штрафа на ходы вперёд (`sub_5147A0`, потолок — очки хода начала хода минус уже висящий штраф) и немедленное снятие очков (`sub_518DF0`, боевой с",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_518DF0",
    "kind": "fn",
@@ -42283,7 +42406,7 @@
   {
    "rva_fn": "sub_51F590",
    "ours": "logic::placement::PopulationPlacement::is_gone",
-   "at": "crates/kdgame/src/logic/units/placement.rs:312",
+   "at": "crates/kdgame/src/logic/units/placement.rs:315",
    "role": "Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`crate::level::scene::GameScene::i",
    "verified": "test",
    "wired": true,
@@ -42437,7 +42560,7 @@
   {
    "rva_fn": "sub_51F5C2",
    "ours": "logic::placement::PopulationPlacement::is_gone",
-   "at": "crates/kdgame/src/logic/units/placement.rs:312",
+   "at": "crates/kdgame/src/logic/units/placement.rs:315",
    "role": "Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`crate::level::scene::GameScene::i",
    "verified": "test",
    "wired": true,
@@ -42547,7 +42670,7 @@
   {
    "rva_fn": "sub_51F5CD",
    "ours": "logic::placement::PopulationPlacement::is_gone",
-   "at": "crates/kdgame/src/logic/units/placement.rs:312",
+   "at": "crates/kdgame/src/logic/units/placement.rs:315",
    "role": "Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`crate::level::scene::GameScene::i",
    "verified": "test",
    "wired": true,
@@ -43350,7 +43473,7 @@
   {
    "rva_fn": "sub_51FC30",
    "ours": "level::scene::ui::widgets::hero_max_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:100",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:102",
    "role": "Значения ПРАВОЙ колонки листа персонажа (`maxstrength..maxhealth`) в порядке `HERO_TRAIT_WIDGETS` — блок B оригинала плюс временная прибавка менеджера повышения (`sub_589BE0`), которую при показе добавляет кадровый синк ",
    "verified": "test",
    "wired": true,
@@ -43602,6 +43725,39 @@
   },
   {
    "rva_fn": "sub_51FED0",
+   "ours": "logic::stun",
+   "at": "crates/kdgame/src/logic/units/stun.rs:1",
+   "role": "Шок и электричество на теле: очки хода и канал точности, не HP.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_51FED0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_51FED0",
+   "ours": "logic::stun::PopulationPlacement::shift_stun_queues",
+   "at": "crates/kdgame/src/logic/units/stun.rs:88",
+   "role": "Сдвиг колец в конце обработчика начала хода (`sub_51FED0`): голова очереди точности уходит в снимок, штраф очков хода сдвигается на слот.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_51FED0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_51FED0",
+   "ours": "logic::stun::StunQueues",
+   "at": "crates/kdgame/src/logic/units/stun.rs:12",
+   "role": "Хвосты очередей шока и электричества тела (вторые и третьи слоты колец `sub_51FED0`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_51FED0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_51FED0",
    "ours": "logic::turn",
    "at": "crates/kdgame/src/logic/session/turn.rs:1",
    "role": "Чей ход и что происходит в момент начала хода стороны: `sub_557150` (передача хода, «костыль»,",
@@ -43746,7 +43902,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -43900,7 +44056,7 @@
   {
    "rva_fn": "sub_520630",
    "ours": "logic::damage::bare_body_armor",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:490",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:546",
    "role": "Строка брони, которую оригинал подставляет цели БЕЗ костюма: строка `base` из `armors.txt`.",
    "verified": "test",
    "wired": true,
@@ -44065,7 +44221,7 @@
   {
    "rva_fn": "sub_520720",
    "ours": "logic::damage::bare_body_armor",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:490",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:546",
    "role": "Строка брони, которую оригинал подставляет цели БЕЗ костюма: строка `base` из `armors.txt`.",
    "verified": "test",
    "wired": true,
@@ -45102,7 +45258,7 @@
   {
    "rva_fn": "sub_523950",
    "ours": "logic::damage::DamageSlot::is_skipped",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:242",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:235",
    "role": "Слот, который оригинал пропускает целиком: `if (amount != 0 && type != 0)` охраняет каждый из трёх, проверяется ПОСЛЕ масштабирования `sub_584750`. `type != 0` — числовой код, зажим парсера (`sub_523950`, `0..6`, остальн",
    "verified": "test",
    "wired": true,
@@ -46896,7 +47052,7 @@
   {
    "rva_fn": "sub_527830",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:724",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:729",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -47172,7 +47328,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "logic::placement::PopulationPlacement::move_speed",
-   "at": "crates/kdgame/src/logic/units/placement.rs:364",
+   "at": "crates/kdgame/src/logic/units/placement.rs:369",
    "role": "Скорость корневого движения клипа, который тело РЕАЛЬНО сыграло бы, пойди оно сейчас: по",
    "verified": "test",
    "wired": true,
@@ -48876,6 +49032,28 @@
   },
   {
    "rva_fn": "sub_5299B0",
+   "ours": "level::scene::combat::hits::GameScene::announce_damage",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:257",
+   "role": "Строка ленты `aiu_entity_damaged` («%s: Повреждение %s») {ПСК sub_5299B0}: имя тела и список « N(тип)» по слотам блока, пары одного типа сложены; пустой список строки не даёт.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5299B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5299B0",
+   "ours": "logic::damage::BlockOutcome::reported",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:349",
+   "role": "Список «цифра, тип» для строки ленты `aiu_entity_damaged` {ПСК sub_5852C0}: слот пишет свою пару, пары одного типа складываются, порядок по первому появлению.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5299B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5299B0",
    "ours": "logic::turn",
    "at": "crates/kdgame/src/logic/session/turn.rs:1",
    "role": "Чей ход и что происходит в момент начала хода стороны: `sub_557150` (передача хода, «костыль»,",
@@ -48916,6 +49094,17 @@
    "wired": true,
    "cited_as": "sub_529C10",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_529D10",
+   "ours": "logic::damage::short_name_key",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:308",
+   "role": "Ключ короткого названия типа урона в `str_res.txt` {ПСК sub_529D10, ветка без флага «длинное»}: `уд`, `ш`, `эн`, `эл`, `ог`, `вз`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_529D10",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -49911,7 +50100,7 @@
   {
    "rva_fn": "sub_52C1F0",
    "ours": "level::scene::ui::widgets::draw_item_count",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:399",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:401",
    "role": "Цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет `SEItemView::ctor sub_4834C0`: шрифт `\"oskar\"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::log",
    "verified": "none",
    "wired": true,
@@ -51604,6 +51793,28 @@
   },
   {
    "rva_fn": "sub_530710",
+   "ours": "logic::stun",
+   "at": "crates/kdgame/src/logic/units/stun.rs:1",
+   "role": "Шок и электричество на теле: очки хода и канал точности, не HP.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_530710",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_530710",
+   "ours": "logic::stun::PopulationPlacement::recover_electric",
+   "at": "crates/kdgame/src/logic/units/stun.rs:77",
+   "role": "Чтение очереди электричества в начале хода (`sub_530710` шаг 2, `H[65]`): каналу возвращается голова прошлого сдвига.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_530710",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_530710",
    "ours": "logic::treatment",
    "at": "crates/kdgame/src/logic/combat/treatment.rs:1",
    "role": "Лечение и штраф характеристик, который лечение снимает: `sub_52E540` (единственный путь лечения)",
@@ -51803,7 +52014,7 @@
   {
    "rva_fn": "sub_531020",
    "ours": "logic::damage::EXPLOSION_DAMAGE_FACTOR",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:429",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:485",
    "role": "`explosion_damage_factor`, второй член правила разрыва (док модуля). Ноль, не догадка: ключ есть в цепочке читателя `sub_531020` и пишет глобал `0x70FC44`, но `Scripts/pol/unit_inv.txt` строки для него нет, глобал в `.bs",
    "verified": "test",
    "wired": true,
@@ -52188,7 +52399,7 @@
   {
    "rva_fn": "sub_5349E0",
    "ours": "logic::damage::bare_body_armor",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:490",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:546",
    "role": "Строка брони, которую оригинал подставляет цели БЕЗ костюма: строка `base` из `armors.txt`.",
    "verified": "test",
    "wired": true,
@@ -52386,7 +52597,7 @@
   {
    "rva_fn": "sub_537790",
    "ours": "logic::damage::apply_block",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:332",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:388",
    "role": "Численная половина `sub_584D60`: целый блок урона против одного тела (асимметрия слотов снята с",
    "verified": "test",
    "wired": true,
@@ -54687,7 +54898,7 @@
   {
    "rva_fn": "sub_545CF0",
    "ours": "logic::damage::HitReaction",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:435",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:491",
    "role": "Состояние, которое `info->vtable[6]` получает, когда тело получило урон и выжило. Числа оригинала; что каждое рисует, не прочитано; `CorpseState` в [`crate::logic::death`] — `3` через тот же слот.",
    "verified": "test",
    "wired": true,
@@ -56317,7 +56528,7 @@
   {
    "rva_fn": "sub_5476B0",
    "ours": "level::scene::tactical::body_transforms::GameScene::active_movement_actions",
-   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:227",
+   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:230",
    "role": "Пары `(номер сущности, действие)` КАЖДОГО идущего тела — для вызывающего, который передаёт их в [`crate::level::gpu::GpuLevel::set_character_action_override`] в тот же кадр, что и [`Self::active_movement_transforms`] (та",
    "verified": "none",
    "wired": true,
@@ -56626,7 +56837,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::tactical::body_transforms::GameScene::take_character_pushes",
-   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:276",
+   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:279",
    "role": "ЕДИНСТВЕННЫЙ сборщик всего, что кадр отдаёт телам в рендер, и единственное место перевода",
    "verified": "test",
    "wired": true,
@@ -59433,7 +59644,7 @@
   {
    "rva_fn": "sub_54F5D0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -59510,7 +59721,7 @@
   {
    "rva_fn": "sub_54F6E0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -59862,7 +60073,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -59873,7 +60084,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -60204,7 +60415,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -60866,7 +61077,7 @@
   {
    "rva_fn": "sub_556CA0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -60877,7 +61088,7 @@
   {
    "rva_fn": "sub_556CA0",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -60987,7 +61198,7 @@
   {
    "rva_fn": "sub_557090",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -60998,7 +61209,7 @@
   {
    "rva_fn": "sub_557090",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -61020,7 +61231,7 @@
   {
    "rva_fn": "sub_5570A0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61031,7 +61242,7 @@
   {
    "rva_fn": "sub_5570BE",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61042,7 +61253,7 @@
   {
    "rva_fn": "sub_5570C7",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61053,7 +61264,7 @@
   {
    "rva_fn": "sub_5570CC",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61064,7 +61275,7 @@
   {
    "rva_fn": "sub_5570F1",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -61075,7 +61286,7 @@
   {
    "rva_fn": "sub_5570FF",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61086,7 +61297,7 @@
   {
    "rva_fn": "sub_55712E",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -61097,7 +61308,7 @@
   {
    "rva_fn": "sub_557133",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61108,7 +61319,7 @@
   {
    "rva_fn": "sub_557138",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61119,7 +61330,7 @@
   {
    "rva_fn": "sub_557142",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61130,7 +61341,7 @@
   {
    "rva_fn": "sub_55714C",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -61373,7 +61584,7 @@
   {
    "rva_fn": "sub_5573C0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61450,7 +61661,7 @@
   {
    "rva_fn": "sub_557510",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61472,7 +61683,7 @@
   {
    "rva_fn": "sub_557524",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61483,7 +61694,7 @@
   {
    "rva_fn": "sub_557555",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61494,7 +61705,7 @@
   {
    "rva_fn": "sub_55755A",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61505,7 +61716,7 @@
   {
    "rva_fn": "sub_55755D",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61516,7 +61727,7 @@
   {
    "rva_fn": "sub_55756D",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61527,7 +61738,7 @@
   {
    "rva_fn": "sub_557576",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -61538,7 +61749,7 @@
   {
    "rva_fn": "sub_55758E",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:623",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:628",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -76851,7 +77062,7 @@
   {
    "rva_fn": "sub_5823B0",
    "ours": "level::scene::tactical::body_transforms::GameScene::all_body_actions",
-   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:159",
+   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:162",
    "role": "Что каждое тело играет прямо сейчас — ЧЕТВЁРТЫЙ сборщик пересборки (рядом с [`Self::all_body_transforms`], [`Self::all_body_stance_pools`], [`Self::all_body_held_kinds`]). Перепись разовых пушей и доказательство, что дви",
    "verified": "test",
    "wired": true,
@@ -76928,7 +77139,7 @@
   {
    "rva_fn": "sub_5823B9",
    "ours": "level::scene::tactical::body_transforms::GameScene::all_body_actions",
-   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:159",
+   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:162",
    "role": "Что каждое тело играет прямо сейчас — ЧЕТВЁРТЫЙ сборщик пересборки (рядом с [`Self::all_body_transforms`], [`Self::all_body_stance_pools`], [`Self::all_body_held_kinds`]). Перепись разовых пушей и доказательство, что дви",
    "verified": "test",
    "wired": true,
@@ -77942,6 +78153,17 @@
   },
   {
    "rva_fn": "sub_5844B0",
+   "ours": "level::scene::combat::hits::GameScene::apply_shock_and_electric",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:223",
+   "role": "Шок и электричество блока бьют не по HP: очки хода и канал точности тела ({ПСК sub_5844B0}); у убитого тела пулы не трогаются.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5844B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5844B0",
    "ours": "logic::damage",
    "at": "crates/kdgame/src/logic/combat/damage/mod.rs:1",
    "role": "Урон оружия в очки HP тела: конвейер `sub_584D60`, по слоту за раз, через `sub_584750` и",
@@ -77954,7 +78176,7 @@
   {
    "rva_fn": "sub_5844B0",
    "ours": "logic::damage::apply_block",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:332",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:388",
    "role": "Численная половина `sub_584D60`: целый блок урона против одного тела (асимметрия слотов снята с",
    "verified": "test",
    "wired": true,
@@ -77965,7 +78187,7 @@
   {
    "rva_fn": "sub_5844B0",
    "ours": "logic::damage::contributes_to_total",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:282",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:275",
    "role": "Доходят ли очки слота до бегущей суммы `sub_584D60`, которая решает порог разрыва и код реакции на удар и ничего больше. Это возврат `sub_5844B0`, а не «сколько нанесено»: физическая ветка возвращает сумму, а `shock`, `e",
    "verified": "test",
    "wired": true,
@@ -77976,7 +78198,7 @@
   {
    "rva_fn": "sub_5844B0",
    "ours": "logic::damage::route",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:210",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:209",
    "role": "Раскладывает уже масштабированную сумму по типу урона, применяя сопротивление ровно к трём видам, которые оригинал сопротивляет: переключатель `sub_5844B0`.",
    "verified": "test",
    "wired": true,
@@ -77993,6 +78215,39 @@
    "wired": true,
    "cited_as": "sub_5844B0",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5844B0",
+   "ours": "logic::stun",
+   "at": "crates/kdgame/src/logic/units/stun.rs:1",
+   "role": "Шок и электричество на теле: очки хода и канал точности, не HP.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5844B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5844B0",
+   "ours": "logic::stun::PopulationPlacement::take_electric",
+   "at": "crates/kdgame/src/logic/units/stun.rs:52",
+   "role": "Электричество `amount` (после сопротивления) по телу {ПСК sub_5844B0 case 4}: очередь возврата точности (`sub_514350`, потолок — действующая точность) и немедленное снятие с канала (`sub_518C80`, только в бою, не ниже ну",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5844B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5844B0",
+   "ours": "logic::stun::PopulationPlacement::take_shock",
+   "at": "crates/kdgame/src/logic/units/stun.rs:33",
+   "role": "Шок `amount` (после сопротивления) по телу {ПСК sub_5844B0 case 2}: перенос штрафа на ходы вперёд (`sub_5147A0`, потолок — очки хода начала хода минус уже висящий штраф) и немедленное снятие очков (`sub_518DF0`, боевой с",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5844B0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -78042,7 +78297,7 @@
   {
    "rva_fn": "sub_584750",
    "ours": "logic::damage::DamageSlot::is_skipped",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:242",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:235",
    "role": "Слот, который оригинал пропускает целиком: `if (amount != 0 && type != 0)` охраняет каждый из трёх, проверяется ПОСЛЕ масштабирования `sub_584750`. `type != 0` — числовой код, зажим парсера (`sub_523950`, `0..6`, остальн",
    "verified": "test",
    "wired": true,
@@ -78064,7 +78319,7 @@
   {
    "rva_fn": "sub_584750",
    "ours": "logic::damage::apply_block",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:332",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:388",
    "role": "Численная половина `sub_584D60`: целый блок урона против одного тела (асимметрия слотов снята с",
    "verified": "test",
    "wired": true,
@@ -78075,7 +78330,7 @@
   {
    "rva_fn": "sub_584750",
    "ours": "logic::damage::bare_body_armor",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:490",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:546",
    "role": "Строка брони, которую оригинал подставляет цели БЕЗ костюма: строка `base` из `armors.txt`.",
    "verified": "test",
    "wired": true,
@@ -78097,7 +78352,7 @@
   {
    "rva_fn": "sub_58475A",
    "ours": "logic::damage::bare_body_armor",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:490",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:546",
    "role": "Строка брони, которую оригинал подставляет цели БЕЗ костюма: строка `base` из `armors.txt`.",
    "verified": "test",
    "wired": true,
@@ -78108,7 +78363,7 @@
   {
    "rva_fn": "sub_58476F",
    "ours": "logic::damage::bare_body_armor",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:490",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:546",
    "role": "Строка брони, которую оригинал подставляет цели БЕЗ костюма: строка `base` из `armors.txt`.",
    "verified": "test",
    "wired": true,
@@ -78373,7 +78628,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::tactical::body_transforms::GameScene::take_character_pushes",
-   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:276",
+   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:279",
    "role": "ЕДИНСТВЕННЫЙ сборщик всего, что кадр отдаёт телам в рендер, и единственное место перевода",
    "verified": "test",
    "wired": true,
@@ -78417,7 +78672,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "logic::damage::DamageSlot",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:233",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:226",
    "role": "Одна пара `(amount, type)` блока урона. `sub_5BA9C0` строит ТРИ на выстрел, `sub_584D60` потребляет их подряд.",
    "verified": "test",
    "wired": true,
@@ -78428,7 +78683,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "logic::damage::EXPLOSION_DAMAGE_FACTOR",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:429",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:485",
    "role": "`explosion_damage_factor`, второй член правила разрыва (док модуля). Ноль, не догадка: ключ есть в цепочке читателя `sub_531020` и пишет глобал `0x70FC44`, но `Scripts/pol/unit_inv.txt` строки для него нет, глобал в `.bs",
    "verified": "test",
    "wired": true,
@@ -78439,7 +78694,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "logic::damage::apply_block",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:332",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:388",
    "role": "Численная половина `sub_584D60`: целый блок урона против одного тела (асимметрия слотов снята с",
    "verified": "test",
    "wired": true,
@@ -78450,7 +78705,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "logic::damage::contributes_to_total",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:282",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:275",
    "role": "Доходят ли очки слота до бегущей суммы `sub_584D60`, которая решает порог разрыва и код реакции на удар и ничего больше. Это возврат `sub_5844B0`, а не «сколько нанесено»: физическая ветка возвращает сумму, а `shock`, `e",
    "verified": "test",
    "wired": true,
@@ -78554,6 +78809,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_585100",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5852C0",
+   "ours": "logic::damage::BlockOutcome::reported",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:349",
+   "role": "Список «цифра, тип» для строки ленты `aiu_entity_damaged` {ПСК sub_5852C0}: слот пишет свою пару, пары одного типа складываются, порядок по первому появлению.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5852C0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -79079,7 +79345,7 @@
   {
    "rva_fn": "sub_589840",
    "ours": "level::scene::ui::widgets::hero_max_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:100",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:102",
    "role": "Значения ПРАВОЙ колонки листа персонажа (`maxstrength..maxhealth`) в порядке `HERO_TRAIT_WIDGETS` — блок B оригинала плюс временная прибавка менеджера повышения (`sub_589BE0`), которую при показе добавляет кадровый синк ",
    "verified": "test",
    "wired": true,
@@ -79189,7 +79455,7 @@
   {
    "rva_fn": "sub_589BE0",
    "ours": "level::scene::ui::widgets::hero_max_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:100",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:102",
    "role": "Значения ПРАВОЙ колонки листа персонажа (`maxstrength..maxhealth`) в порядке `HERO_TRAIT_WIDGETS` — блок B оригинала плюс временная прибавка менеджера повышения (`sub_589BE0`), которую при показе добавляет кадровый синк ",
    "verified": "test",
    "wired": true,
@@ -84767,7 +85033,7 @@
   {
    "rva_fn": "sub_5ACFE0",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -84778,7 +85044,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -84789,7 +85055,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -84910,7 +85176,7 @@
   {
    "rva_fn": "sub_5AD060",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:675",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:680",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -92535,7 +92801,7 @@
   {
    "rva_fn": "sub_5BA9C0",
    "ours": "logic::damage::DamageSlot",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:233",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:226",
    "role": "Одна пара `(amount, type)` блока урона. `sub_5BA9C0` строит ТРИ на выстрел, `sub_584D60` потребляет их подряд.",
    "verified": "test",
    "wired": true,
@@ -92557,7 +92823,7 @@
   {
    "rva_fn": "sub_5BA9C0",
    "ours": "logic::damage::shot_slots",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:262",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:255",
    "role": "Три слота урона ОДНОГО ВЫСТРЕЛА: `sub_5BA9C0` (`0x5BA9C0`, `0x5BAA2C..0x5BAA92`):",
    "verified": "test",
    "wired": true,
@@ -92590,7 +92856,7 @@
   {
    "rva_fn": "sub_5BAA2C",
    "ours": "logic::damage::shot_slots",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:262",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:255",
    "role": "Три слота урона ОДНОГО ВЫСТРЕЛА: `sub_5BA9C0` (`0x5BA9C0`, `0x5BAA2C..0x5BAA92`):",
    "verified": "test",
    "wired": true,
@@ -92601,7 +92867,7 @@
   {
    "rva_fn": "sub_5BAA92",
    "ours": "logic::damage::shot_slots",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:262",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:255",
    "role": "Три слота урона ОДНОГО ВЫСТРЕЛА: `sub_5BA9C0` (`0x5BA9C0`, `0x5BAA2C..0x5BAA92`):",
    "verified": "test",
    "wired": true,
@@ -92612,7 +92878,7 @@
   {
    "rva_fn": "sub_5BABF0",
    "ours": "logic::damage::shot_slots",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:262",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:255",
    "role": "Три слота урона ОДНОГО ВЫСТРЕЛА: `sub_5BA9C0` (`0x5BA9C0`, `0x5BAA2C..0x5BAA92`):",
    "verified": "test",
    "wired": true,
@@ -93186,7 +93452,7 @@
   {
    "rva_fn": "sub_5BC260",
    "ours": "level::scene::tactical::body_transforms::GameScene::take_character_pushes",
-   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:276",
+   "at": "crates/kdgame/src/level/scene/tactical/body_transforms.rs:279",
    "role": "ЕДИНСТВЕННЫЙ сборщик всего, что кадр отдаёт телам в рендер, и единственное место перевода",
    "verified": "test",
    "wired": true,
@@ -93615,7 +93881,7 @@
   {
    "rva_fn": "sub_5BC750",
    "ours": "level::scene::combat::hits::GameScene::take_throw_action",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:467",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:568",
    "role": "Поглощает `CharacterOutbox::throw` — близнец [`Self::take_shot_action`] для клипов `ThrowActivity` (коды 12/13 `sub_5BC750`).",
    "verified": "none",
    "wired": true,
@@ -93824,7 +94090,7 @@
   {
    "rva_fn": "sub_5BCB50",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:724",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:729",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -93846,7 +94112,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:697",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:702",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
@@ -93857,7 +94123,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:724",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:729",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -94926,8 +95192,8 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:343",
-   "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` (D19/P4: `sub_518C80` снимает штраф тем же писателем, каким начало хода возвраща",
+   "at": "crates/kdgame/src/logic/units/placement.rs:346",
+   "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C0720",
@@ -110399,7 +110665,7 @@
   {
    "rva_fn": "sub_693164",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:645",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:650",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -111567,7 +111833,7 @@
   {
    "rva_fn": "sub_697F50",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:697",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:702",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
@@ -114373,7 +114639,7 @@
   {
    "rva_fn": "sub_70FC44",
    "ours": "logic::damage::EXPLOSION_DAMAGE_FACTOR",
-   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:429",
+   "at": "crates/kdgame/src/logic/combat/damage/mod.rs:485",
    "role": "`explosion_damage_factor`, второй член правила разрыва (док модуля). Ноль, не догадка: ключ есть в цепочке читателя `sub_531020` и пишет глобал `0x70FC44`, но `Scripts/pol/unit_inv.txt` строки для него нет, глобал в `.bs",
    "verified": "test",
    "wired": true,

@@ -34,6 +34,7 @@ mod misc;
 mod movement;
 mod selection_and_vision;
 mod shots;
+mod stun;
 mod throw_and_destruction;
 mod turns;
 mod ui_menus_journal;

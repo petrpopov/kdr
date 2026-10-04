@@ -196,11 +196,10 @@ pub struct Resistances {
 pub enum DamageOutcome {
     /// Очки, снимаемые с пула HP. Отрицательное — сопротивление выше `100`, удар ЛЕЧИТ (достижимо с имплантом).
     Health(i32),
-    /// `shock` (код 2) и `electric` (код 4) падают в пулы, которых порт не моделирует (`pool+3` и `pool+10`/`pool+13`); сообщается, а не молча сворачивается в здоровье.
-    UnmodelledPool {
-        damage_type: DamageType,
-        amount: i32,
-    },
+    /// `shock` (код 2): HP не трогает, `sub_5844B0` снимает очки хода (`pool+3`, `sub_518DF0`) и копит перенос штрафа на ближайшие ходы (`sub_514350` → `sub_5147A0`); цифра уже после сопротивления.
+    Shock(i32),
+    /// `electric` (код 4): HP не трогает, `sub_5844B0` снимает канал точности (`pool+10`, `sub_518C80`) и канал ловкости (`pool+13`, `sub_518CE0`), очередь возврата — `sub_514350`; цифра уже после сопротивления.
+    Electric(i32),
     /// `none` (код 0) или написание, которого таблица оригинала не знает.
     Nothing,
 }
@@ -215,15 +214,9 @@ pub fn route(amount: f32, damage_type: DamageType, resistances: Resistances) -> 
         }
         // 6: HP, но с сопротивлением.
         DamageType::Flame => DamageOutcome::Health(resisted(amount, resistances.flame)),
-        // 2 и 4: тоже с сопротивлением, но в пулы без модели порта.
-        DamageType::Shock => DamageOutcome::UnmodelledPool {
-            damage_type: DamageType::Shock,
-            amount: resisted(amount, resistances.shock),
-        },
-        DamageType::Electric => DamageOutcome::UnmodelledPool {
-            damage_type: DamageType::Electric,
-            amount: resisted(amount, resistances.electric),
-        },
+        // 2 и 4: тоже с сопротивлением, но не в HP.
+        DamageType::Shock => DamageOutcome::Shock(resisted(amount, resistances.shock)),
+        DamageType::Electric => DamageOutcome::Electric(resisted(amount, resistances.electric)),
         DamageType::None | DamageType::Unknown => DamageOutcome::Nothing,
     }
 }
@@ -308,6 +301,69 @@ pub struct BlockOutcome {
     pub health_lost: i32,
     /// `v42` оригинала: то, чем кормятся [`tears_the_body_apart`] и [`hit_reaction`].
     pub total: i32,
+}
+
+/// Ключ короткого названия типа урона в `str_res.txt` {ПСК sub_529D10, ветка без флага «длинное»}: `уд`, `ш`, `эн`, `эл`, `ог`, `вз`.
+#[must_use]
+pub const fn short_name_key(damage_type: DamageType) -> &'static str {
+    match damage_type {
+        DamageType::Strike => "dt_st",
+        DamageType::Shock => "dt_sh",
+        DamageType::Energy => "dt_en",
+        DamageType::Electric => "dt_el",
+        DamageType::Flame => "dt_fl",
+        DamageType::Explosive => "dt_ex",
+        DamageType::None => "dt_n",
+        DamageType::Unknown => "dt_unknown",
+    }
+}
+
+impl BlockOutcome {
+    /// Очки шока (слоты 2 и 3, после сопротивления): уходят в очки хода цели, не в HP.
+    #[must_use]
+    pub fn shock(&self) -> i32 {
+        self.slots
+            .iter()
+            .map(|slot| match slot.outcome {
+                DamageOutcome::Shock(amount) => amount,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Очки электричества (слоты 2 и 3, после сопротивления): уходят в канал точности цели, не в HP.
+    #[must_use]
+    pub fn electric(&self) -> i32 {
+        self.slots
+            .iter()
+            .map(|slot| match slot.outcome {
+                DamageOutcome::Electric(amount) => amount,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Список «цифра, тип» для строки ленты `aiu_entity_damaged` {ПСК sub_5852C0}: слот пишет свою пару, пары одного типа складываются, порядок по первому появлению.
+    /// Цифра слота 1 — после брони без сопротивления, слотов 2 и 3 — то, что ушло в пул: физический вид без сопротивления, flame/shock/electric после сопротивления. Нули `sub_5299B0` при печати пропускает, здесь они отсеяны сразу.
+    #[must_use]
+    pub fn reported(&self) -> Vec<(i32, DamageType)> {
+        let mut pairs: Vec<(i32, DamageType)> = Vec::new();
+        for slot in &self.slots {
+            let amount = match slot.outcome {
+                DamageOutcome::Health(points) => points,
+                DamageOutcome::Shock(amount) | DamageOutcome::Electric(amount) => amount,
+                DamageOutcome::Nothing => continue,
+            };
+            if amount == 0 {
+                continue;
+            }
+            match pairs.iter_mut().find(|(_, kind)| *kind == slot.damage_type) {
+                Some((sum, _)) => *sum += amount,
+                None => pairs.push((amount, slot.damage_type)),
+            }
+        }
+        pairs
+    }
 }
 
 /// Численная половина `sub_584D60`: целый блок урона против одного тела (асимметрия слотов снята с

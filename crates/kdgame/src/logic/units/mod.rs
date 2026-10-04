@@ -9,4 +9,5 @@ pub mod people;
 pub mod placement;
 pub mod registry;
 pub mod squad;
+pub mod stun;
 pub mod unit_inv;

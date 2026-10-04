@@ -118,8 +118,11 @@ impl GameScene {
         let cell_count = match self.try_body(index) {
             Some(placement) => {
                 let stance = placement.stance;
-                self.body_pools(index)
-                    .map_or(0, |pools| pools.for_stance(stance).cell(action).len())
+                // Машина: ячейка из слепка загрузки ([`Self::machine_cell`]); откат пустой ячейки на `Stay` — тот же срез, из которого играет экземпляр.
+                self.body_pools(index).map_or_else(
+                    || self.machine_cell(index, action).len(),
+                    |pools| pools.for_stance(stance).cell(action).len(),
+                )
             }
             None => 0,
         };
