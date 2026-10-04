@@ -255,16 +255,15 @@ impl DamageSlot {
 /// Сумма в слоте 1 — единственное сложение в блоке; слоты 2 и 3 — отдельные применения со своим
 /// типом и сопротивлением ([`apply_block`]). `weapon.basic_damage_type` не участвует: тип базового
 /// слота — патрона (чтение оттуда оставляло без урона 22 из 49 строк оружия с `none`, в том числе
-/// `k16`: `basic_damage` `0`, весь урон от `standart_army_shell`). Без патрона слот хранит сумму
-/// оружия без типа, [`DamageSlot::is_skipped`] его отбрасывает: чтение порта (запись патрона
-/// `sub_516A10(weapon, 1)` для пустого оружия не прослежена; в `item_sets.txt` оружия без патрона
-/// нет). Гранаты строит `sub_5BABF0` (две пары, третий слот ноль).
+/// `k16`: `basic_damage` `0`, весь урон от `standart_army_shell`). Без патрона (машина: её урон
+/// лежит в самой строке `tech.txt` вместе с типом; холодное оружие) слот берёт тип собственной
+/// ячейки оружия: иначе урон сводится к нулю {ВЫВ}. Гранаты строит `sub_5BABF0` (две пары, третий слот ноль).
 #[must_use]
 pub fn shot_slots(weapon: &WeaponInfo, ammo: Option<&AmmoInfo>) -> [DamageSlot; 3] {
     [
         DamageSlot {
             amount: weapon.basic_damage + ammo.map_or(0, |a| a.basic_damage),
-            damage_type: ammo.map_or(DamageType::None, |a| a.basic_damage_type),
+            damage_type: ammo.map_or(weapon.basic_damage_type, |a| a.basic_damage_type),
         },
         DamageSlot {
             amount: weapon.additional_damage,

@@ -718,12 +718,12 @@ fn spending_rounds_subtracts_exactly_and_floors_at_zero() {
         }),
         "an over-debit must floor, not underflow"
     );
-    // Имя ПАТРОНА переживает пустой магазин: порт не моделирует `sub_53BCF0(weapon, 0)`, уничтожение оригиналом израсходованного магазина.
+    // Опустевший журнал уничтожается ({ПСК sub_5BA920}: `sub_53BCF0(оружие, 0)`): патрона в стволе нет, счёт `Some(0)` отличает пустой ствол от неведущего счёт.
     assert_eq!(
         inv.slot(3),
         Some(&Carried::Weapon {
             weapon: "du".to_owned(),
-            ammo: Some("bullet".to_owned()),
+            ammo: None,
             rounds: Some(0),
         })
     );
@@ -1053,7 +1053,7 @@ fn the_predicate_refuses_a_full_magazine_and_an_empty_pair_of_hands() {
         })
     );
 
-    // Опустошённый магазин в оригинале ещё СУЩЕСТВУЕТ (`AmmoDec` ничего не уничтожает), поэтому ствол, выстреленный досуха, — обычная дозарядка, а не «магазина нет».
+    // Опустошённый журнал оригинал уничтожает ({ПСК sub_5BA920}), и порт его не считает журналом: ствол с нулём — та же «магазина нет» ветка, зарядка идёт той же стопкой.
     let mut dry = armed("du", Some("standart_shell"), Some(0));
     stack(&mut dry, 22, "standart_shell", 30);
     assert!(can_reload(&dry, &tables, 3));
@@ -1108,11 +1108,24 @@ fn an_untracked_magazine_is_refused_rather_than_assumed_empty_or_full() {
     assert!(reload(&mut no_magazine, &tables, 3).is_some());
 }
 
-/// Живой баг «трофейный ствол с чужим пустым журналом»: `du` (0.4) с журналом `standart_police_shell` (0.6, пустой) и стопкой 0.4 в рюкзаке. `can_reload` отвечал голым `false`, E молчал; `reload_blocker` называет ForeignMagazine и подсказку «сначала разряди». Разрядка развязывает узел: пустой журнал сменяется стопкой.
+/// Журнал с нулём патронов не существует: ствол с «чужим пустым» журналом заряжается любой стопкой калибра ({ПСК sub_5BA920} уничтожает опустевший журнал).
+#[test]
+fn an_empty_foreign_magazine_does_not_block_a_reload() {
+    let tables = reload_tables();
+    let mut inventory = armed("du", Some("standart_police_shell"), Some(0));
+    stack(&mut inventory, 22, "standart_shell", 30);
+
+    assert_eq!(reload_blocker(&inventory, &tables, 3), None);
+    let done = reload(&mut inventory, &tables, 3).expect("an empty magazine is no magazine");
+    assert_eq!(done.ammo, "standart_shell");
+    assert_eq!(done.before, 0);
+}
+
+/// Живой баг «трофейный ствол с чужим журналом»: `du` (0.4) с НЕпустым журналом `standart_police_shell` (0.6) и стопкой 0.4 в рюкзаке. `can_reload` отвечал голым `false`, E молчал; `reload_blocker` называет ForeignMagazine и подсказку «сначала разряди».
 #[test]
 fn a_foreign_magazine_is_named_as_its_own_blocker() {
     let tables = reload_tables();
-    let mut inventory = armed("du", Some("standart_police_shell"), Some(0));
+    let mut inventory = armed("du", Some("standart_police_shell"), Some(1));
     stack(&mut inventory, 22, "standart_shell", 30);
 
     assert!(!can_reload(&inventory, &tables, 3));

@@ -372,6 +372,76 @@ fn a_missed_burst_picks_its_scatter_direction_exactly_once() {
     );
 }
 
+/// Звук очереди идёт ОДИН раз на спуск: `sub_5BA230` зовёт слот 2 плеера эффектов только при `++rec[14] == 1`, на первом проходе. До правки каждая пуля запускала его заново.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_burst_starts_its_sound_once_not_per_bullet() {
+    let mut scene = real_h_house();
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let mut pair = None;
+    'search: for &shooter in &numbers {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
+            continue;
+        }
+        let Some((weapon, _ammo)) =
+            GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
+        else {
+            continue;
+        };
+        if shot::rounds_per_pull(weapon, accuracy::FireMode::Autoshot, Some(100)) < 3 {
+            continue;
+        }
+        let name = weapon.common.sys_name.clone();
+        for &target in &numbers {
+            if target != shooter
+                && scene
+                    .try_body(target)
+                    .is_some_and(|placement| placement.health.is_some())
+            {
+                pair = Some((shooter, target, name));
+                break 'search;
+            }
+        }
+    }
+    let (shooter, target, name) = pair.expect("h_house обязана предложить автог на >=3 пули");
+    if let Some(record) = scene.level.item_tables.weapons.get_mut(name.as_str()) {
+        record.autoshot_sound = "weapons/test_burst".to_owned();
+    }
+    let slot = carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
+        .expect("стрелок найден по оружию")
+        .0;
+    assert!(carried::set_rounds(
+        &mut scene.body_mut(shooter).inventory,
+        slot,
+        100
+    ));
+    scene.body_mut(shooter).current_mp = Some(500);
+    scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
+    let before = scene.audio.sound.emit_requests();
+    assert!(scene.fire_between(shooter, target));
+    for _ in 0..4096 {
+        let Some(shot) = scene.inflight.shot.as_ref() else {
+            break;
+        };
+        let deadline = shot.activity.deadline();
+        scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + 1.0 / 30.0;
+        scene.advance_active_shot(1.0 / 30.0);
+        scene.take_shot_action();
+    }
+    let (_slot, loaded) =
+        carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
+            .expect("стрелок при оружии");
+    assert!(
+        loaded.is_some_and(|left| left <= 97),
+        "очередь не короче трёх пуль"
+    );
+    assert_eq!(
+        scene.audio.sound.emit_requests() - before,
+        1,
+        "звук очереди запускается один раз, а не на каждую пулю"
+    );
+}
+
 /// P7 (в): визуальный трассер идёт к ФАКТИЧЕСКОМУ концу трассы. Первая пуля промахивается и задевает враждебного соседа — трассер смотрит В СОСЕДА, а не в исходную цель (прежнее «дуло → aim до всякого подбора»). Задевание случайно (жребий конуса), стреляем до первого.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -2192,4 +2262,51 @@ fn a_scene_shot_prices_accuracy_from_the_weapon_and_cartridge() {
                  the weapon's cone and the cartridge falloff (trace: {data})"
         );
     }
+}
+
+/// Разрядка: заряженный ствол отдаёт журнал на курсор и остаётся ПУСТЫМ (`rounds == Some(0)`, а не «счёт не ведётся») и потому не стреляет; разрядка пустого ствола ничего не кладёт на курсор (стопки из нуля патронов в игре нет).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_unloaded_weapon_is_empty_and_unloading_an_empty_one_yields_nothing() {
+    let mut scene = real_h_house();
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let shooter = numbers
+        .iter()
+        .copied()
+        .find(|&body| {
+            carried::armed_slot(&scene.body(body).inventory, &scene.level.item_tables).is_some()
+        })
+        .expect("h_house несёт вооружённое тело");
+    let (slot, _) = carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
+        .expect("найден по оружию");
+    let ammo = scene
+        .level
+        .item_tables
+        .ammunition
+        .keys()
+        .next()
+        .expect("таблица патронов не пуста")
+        .clone();
+    if let Some(carried::Carried::Weapon {
+        ammo: a, rounds, ..
+    }) = scene.body_mut(shooter).inventory.slot_mut(slot)
+    {
+        *a = Some(ammo);
+        *rounds = Some(5);
+    }
+    scene.inventory.held = None;
+    assert!(scene.debug_unload_weapon(shooter).is_some());
+    scene.inventory.held = None;
+    let (_slot, loaded) =
+        carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables)
+            .expect("ствол на месте");
+    assert_eq!(loaded, Some(0), "разряженный ствол пуст, а не «без счёта»");
+    assert!(!shot::has_rounds(loaded));
+
+    // Разрядка пустого: ничего на курсоре.
+    assert!(scene.debug_unload_weapon(shooter).is_none());
+    assert!(
+        scene.inventory.held.is_none(),
+        "нулевой стопки быть не должно"
+    );
 }

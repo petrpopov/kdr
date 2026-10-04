@@ -127,18 +127,15 @@ fn a_weapon_typed_none_still_deals_its_cartridges_damage() {
     assert_ne!(out.health_lost, 0, "the whole point of the fix");
 }
 
-/// Без патрона базовый слот держит величину оружия, но типа не имеет, и потому пропускается.
+/// Без патрона (машина, холодное оружие) базовый слот берёт тип собственной ячейки оружия: строка `tech.txt` несёт `12,strike` сама, и урон не должен обнуляться.
 #[test]
-fn without_a_cartridge_the_base_slot_has_no_type_and_deals_nothing() {
-    let w = weapon_row(30, DamageType::Strike, 0, DamageType::None);
+fn without_a_cartridge_the_base_slot_takes_the_weapons_own_type() {
+    let w = weapon_row(12, DamageType::Strike, 0, DamageType::None);
     let slots = shot_slots(&w, None);
-    assert_eq!(
-        slots[0].amount, 30,
-        "the weapon's own number is still there"
-    );
-    assert_eq!(slots[0].damage_type, DamageType::None);
-    assert!(slots[0].is_skipped());
-    assert_eq!(block(slots, Resistances::default()).health_lost, 0);
+    assert_eq!(slots[0].amount, 12);
+    assert_eq!(slots[0].damage_type, DamageType::Strike);
+    assert!(!slots[0].is_skipped());
+    assert_eq!(block(slots, Resistances::default()).health_lost, 12);
 }
 
 /// Пропуск проверяется как `amount != 0 && type != 0`, обе половины, и `Unknown` считается типом ноль, потому что парсер оригинала зажимает всё не из списка в `0`.

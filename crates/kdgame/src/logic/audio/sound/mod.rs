@@ -716,6 +716,8 @@ pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 4] = [
 /// трогает.
 pub struct SoundBridge {
     active: Vec<muffle::Emitter>,
+    /// Сколько раз просили запустить позиционный голос ([`Self::emit_at`]), даже когда звуковой системы нет: шов теста.
+    emit_requests: u32,
     /// ≙ `DialogScreen+0x64`: ОДИН голос, чей дескриптор хранят, чтобы оборвать.
     /// В оригинале такой ровно один — озвучка реплики, держит её само окно. `{ДИЗ}` `sub_45EBF0`
     /// кладёт ответ `sub_48CAC0` в поле окна `+0x64`,
@@ -834,6 +836,7 @@ impl Default for SoundBridge {
     fn default() -> Self {
         SoundBridge {
             active: Vec::new(),
+            emit_requests: 0,
             speech: None,
             queue: std::collections::VecDeque::new(),
             current: None,
@@ -846,9 +849,17 @@ impl Default for SoundBridge {
 }
 
 impl SoundBridge {
+    /// Тестовый шов: число запросов [`Self::emit_at`] с начала жизни моста.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn emit_requests(&self) -> u32 {
+        self.emit_requests
+    }
+
     /// ≙ `SndPlayerImp::sub_558870` (`0x558870`): `createEmitter(group, variant)` →
     /// `setPosition(p)` → `play()`; отвечает, начат ли голос.
     pub fn emit_at(&mut self, group: &str, variant: &str, position: [f32; 3]) -> bool {
+        self.emit_requests = self.emit_requests.wrapping_add(1);
         let Some(Some(mut emitter)) =
             muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant))
         else {

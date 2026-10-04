@@ -387,12 +387,16 @@ pub fn armed_slot(
 /// `v5 = 0; if (a2 > 0) v5 = a2; *(this + 17) = v5;`, перерасход оставляет ноль. Возврат: остаток, `None` для слота без оружия или оружия без счётчика ([`crate::logic::shot::rounds_per_pull`]).
 pub fn spend_rounds(inventory: &mut Inventory<Carried>, slot: usize, count: i32) -> Option<i32> {
     let item = inventory.slot_mut(slot)?;
-    let Carried::Weapon { rounds, .. } = item else {
+    let Carried::Weapon { ammo, rounds, .. } = item else {
         return None;
     };
     let loaded = (*rounds)?;
     let left = (loaded - count).max(0);
     *rounds = Some(left);
+    // Опустевший журнал уничтожается и ствол остаётся «без журнала» ({ПСК sub_5BA920}: `sub_53BCF0(оружие, 0)` при нуле); счёт `Some(0)` отличает его от неведомого.
+    if left == 0 {
+        *ammo = None;
+    }
     Some(left)
 }
 
@@ -498,7 +502,8 @@ pub fn reload_blocker(
             if count >= record.magazine_capacity() {
                 return Some(ReloadBlocker::MagazineFull);
             }
-            Some(name.as_str())
+            // Пустой журнал не существует: оригинал уничтожает его на последнем патроне ({ПСК sub_5BA920}).
+            (count > 0).then_some(name.as_str())
         }
         None => None,
     };
@@ -570,12 +575,23 @@ pub fn reload(
             weapon,
             ammo,
             rounds,
-        } => (weapon.clone(), ammo.clone().zip(*rounds)),
+        } => (
+            weapon.clone(),
+            // Журнал с нулём патронов не существует (см. `reload_blocker`).
+            ammo.clone()
+                .zip(*rounds)
+                .filter(|(_name, count)| *count > 0),
+        ),
         _ => return None,
     };
     // `Some(name)` без счёта — обойма без счёта, которую `can_reload` отклоняет; `zip` выше превратил бы её в `None` («обоймы нет вовсе») и перенёс целую стопку в возможно уже заряженный ствол.
     if magazine.is_none() {
-        if let Some(Carried::Weapon { ammo: Some(_), .. }) = inventory.slot(weapon_slot) {
+        if let Some(Carried::Weapon {
+            ammo: Some(_),
+            rounds: None,
+            ..
+        }) = inventory.slot(weapon_slot)
+        {
             return None;
         }
     }
