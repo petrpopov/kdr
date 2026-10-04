@@ -578,6 +578,8 @@ fn a_corpse_survives_the_rebuild_where_it_fell() {
         .bodies()
         .find(|(index, placement)| {
             placement.movement.is_some()
+                // Техника трупа не оставляет (`sub_5824F0` → `sub_546430`): нужен человек.
+                && !placement.is_vehicle
                 && placement.walk_speed.is_some()
                 && scene.debug_drawn_body_index(*index).is_some()
         })
