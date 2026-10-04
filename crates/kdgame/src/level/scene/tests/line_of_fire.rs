@@ -1,0 +1,277 @@
+//! Тесты сцены: линия стрельбы, обрыв очереди, дуло по кости.
+
+use super::*;
+
+/// Дать телу ствол с полным магазином: у размещённых бойцов `h_house` оружие есть не у всех, а «патрон израсходован» должен быть наблюдаем.
+fn lof_arm(scene: &mut GameScene, body: usize) {
+    if GameScene::body_weapon(scene.body(body), &scene.level.item_tables).is_none() {
+        let hands =
+            crate::logic::death::Group::Hands.range(scene.body(body).inventory.slot_count());
+        scene.body_mut(body).inventory.place(
+            hands.start,
+            carried::Carried::Weapon {
+                weapon: "du".to_owned(),
+                ammo: Some("standart_shell".to_owned()),
+                rounds: Some(100),
+            },
+        );
+        scene.body_mut(body).fast_access = false;
+    }
+    assert!(
+        r6_load_magazine(scene, body, 100),
+        "СТЕНД НЕ СОБРАЛСЯ: бойцу #{body} не зарядился магазин"
+    );
+}
+
+/// Стенд «стена между стрелком и целью» на `h_house`: комната патрульного с ОДНОЙ дверью (hex 2567), игрок снаружи ({ДАН Spawn/h_house.txt: loris ss_p; tests/logic_grid.rs}). `from_player`: стреляет боец отряда в патрульного; иначе — патрульный в бойца.
+/// Возвращает `(сцена, стрелок, цель)` с ОД 100 и полным магазином у стрелка.
+fn lof_walled_stand(from_player: bool) -> (GameScene, usize, usize) {
+    let mut scene = real_h_house();
+    let patroller = scene
+        .body_numbers()
+        .find(|&n| {
+            scene.body(n).subteam == "police"
+                && scene.body(n).health.is_some()
+                && !scene.body(n).is_vehicle
+        })
+        .expect("h_house seats a police-subteam patroller");
+    let squad = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house за игрока стоит Хакер");
+    assert!(scene.debug_teleport_body(patroller, 2567));
+    let (shooter, target) = if from_player {
+        (squad, patroller)
+    } else {
+        (patroller, squad)
+    };
+    assert!(
+        matches!(
+            r6_line(&scene, shooter, target),
+            shot::LineOfFire::BlockedByGeometry { .. }
+        ),
+        "стенд: между комнатой и игроком обязана быть стена -- иначе проверять нечего"
+    );
+    lof_arm(&mut scene, shooter);
+    scene.body_mut(shooter).current_mp = Some(100);
+    (scene, shooter, target)
+}
+
+/// 37: «нет линии стрельбы». Оригинал проверяет её на ПЕРВОЙ пуле очереди ({ПСК sub_5BA230}: `++rec[14] == 1` → `sub_5BDCA0` → `sub_5BDB10` → `sub_5B9540` → запрос геометрии `sub_521180` маской `130`): отказ ставит `mgr+76` — очередь обрывается, и `sub_5BA800` возвращает `0` ДО `AmmoDec`
+/// ({ДИЗ 0x5BA8A1..0x5BA8C1}), анимация отдачи не играется (`sub_5BC260` ставит бит `4` и клип `13` только после `sub_5BA800 != 0`), а ОД платит `UpdateMPDrv` на хвосте активности ТОЛЬКО если бит `4` взведён (`sub_5BBE30`: `flags & 4 && flags & 2`). Для стороны игрока (`sub_516670 == 4`) `sub_5B9760` шлёт событие `19`
+/// и строку `str_res["no_lof"]`. Краснеет на прежнем поведении: пуля «гибла в стене» с израсходованным патроном и ОД.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_player_shot_through_a_wall_is_refused_with_a_line_and_costs_nothing() {
+    let (mut scene, shooter, target) = lof_walled_stand(true);
+    let mag_before = r6_rounds_left(&scene, shooter);
+    let mp_before = scene.body(shooter).current_mp;
+    let hp_before = scene.body(target).health.as_ref().map(|h| h.current);
+    let name = scene.body(shooter).display_name.clone();
+    let voices_before = scene.audio.sound.voice_log().len();
+    let lines_before = scene.messages.lines.len();
+
+    assert!(
+        scene.debug_fire_between(shooter, target),
+        "фабрика выстрел принимает: проверка линии живёт в активности, не в ней"
+    );
+    let played = scene.debug_finish_shot();
+
+    assert_eq!(
+        r6_rounds_left(&scene, shooter),
+        mag_before,
+        "патрон не списан"
+    );
+    assert_eq!(scene.body(shooter).current_mp, mp_before, "ОД не списаны");
+    assert_eq!(
+        scene.body(target).health.as_ref().map(|h| h.current),
+        hp_before
+    );
+    assert!(
+        !played
+            .iter()
+            .any(|&(_, action)| action == Action::ShootRecoil),
+        "пуля не вылетела -- отдачи нет: {played:?}"
+    );
+    let new_lines = &scene.messages.lines[lines_before..];
+    assert!(
+        new_lines
+            .iter()
+            .any(|line| line.contains("Помеха на линии стрельбы") && line.contains(&name)),
+        "строка `no_lof` с именем стрелка обязана попасть в ленту: {new_lines:?}"
+    );
+    // Событие `19` ушло по шине сущности СТРЕЛКА (отправитель `sub_5B9760`: `sub_518BA0(стрелок, 0x13, 0)`). Саму реплику не меряем: её играет бросок `percent` строки банка и арбитраж приоритета — не детерминированно.
+    assert!(
+        scene
+            .bus
+            .log
+            .iter()
+            .any(|sent| sent.sender == Some(shooter) && sent.code == 19),
+        "событие 19 не разослано: {:?}",
+        scene.bus.log
+    );
+    let _ = voices_before;
+}
+
+/// То же у стрелка НЕ из отряда игрока: цепочка `sub_5BDCA0` зовёт `sub_5B9760` только при `sub_516670(стрелок) == 4`, поэтому ни строки, ни реплики; отказ и бесплатность те же.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_ai_shot_through_a_wall_is_refused_silently_and_costs_nothing() {
+    let (mut scene, shooter, target) = lof_walled_stand(false);
+    let mag_before = r6_rounds_left(&scene, shooter);
+    let mp_before = scene.body(shooter).current_mp;
+    let hp_before = scene.body(target).health.as_ref().map(|h| h.current);
+    let voices_before = scene.audio.sound.voice_log().len();
+    let lines_before = scene.messages.lines.len();
+
+    assert!(scene.debug_fire_between(shooter, target));
+    let played = scene.debug_finish_shot();
+
+    assert_eq!(
+        r6_rounds_left(&scene, shooter),
+        mag_before,
+        "патрон не списан"
+    );
+    assert_eq!(scene.body(shooter).current_mp, mp_before, "ОД не списаны");
+    assert_eq!(
+        scene.body(target).health.as_ref().map(|h| h.current),
+        hp_before
+    );
+    assert!(!played
+        .iter()
+        .any(|&(_, action)| action == Action::ShootRecoil));
+    assert_eq!(
+        scene.messages.lines.len(),
+        lines_before,
+        "ленте сказать нечего"
+    );
+    assert_eq!(
+        scene.audio.sound.voice_log().len(),
+        voices_before,
+        "реплики нет"
+    );
+    assert!(
+        !scene.bus.log.iter().any(|sent| sent.code == 19),
+        "ИИ-стрелку событие 19 не шлют"
+    );
+    assert!(
+        !scene.ai_can_fire(shooter, target),
+        "ИИ, получивший отказ линии, не стреляет в ту же стену снова и снова (ветка «нет линии огня» узла)"
+    );
+}
+
+/// 7а: очередь, чьи пули не вылетают (цель упала посреди очереди — тела цели в реестре уже нет), не играет клип отдачи на каждой оставшейся пуле: в оригинале клип `13` ставится только после `sub_5BA800 != 0` ({ДИЗ 0x5BC26x}), безпульный проход лишь сжигает счётчик очереди.
+/// Краснеет на прежнем поведении: `FireOne` ничего не делал, а `Play ANIM_FIRE` шёл всё равно — стрелок «отстреливал» хвост очереди в пустоту.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_burst_plays_no_recoil_for_bullets_that_cannot_leave_after_the_target_dropped() {
+    let mut scene = real_h_house();
+    let shooter = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house за игрока стоит Хакер");
+    let target = r6_enemy_people(&scene)
+        .into_iter()
+        .next()
+        .expect("h_house ставит врага-человека");
+    // Вплотную: линия заведомо чиста, стена ничего не решает.
+    assert!(scene.debug_teleport_body_beside(target, shooter));
+    assert!(
+        r6_line(&scene, shooter, target).is_clear(),
+        "стенд: линия вплотную обязана быть чистой"
+    );
+    // Оружие с очередью: у стартового пистолета `qty_in_auto_shot` равно единице.
+    let burst_weapon = scene
+        .level
+        .item_tables
+        .weapons
+        .values()
+        .filter(|weapon| weapon.qty_in_auto_shot >= 3)
+        .map(|weapon| weapon.common.sys_name.clone())
+        .min()
+        .expect("в weapons.txt есть ствол с очередью");
+    let hands = crate::logic::death::Group::Hands.range(scene.body(shooter).inventory.slot_count());
+    scene.body_mut(shooter).inventory.place(
+        hands.start,
+        carried::Carried::Weapon {
+            weapon: burst_weapon,
+            ammo: Some("standart_shell".to_owned()),
+            rounds: Some(100),
+        },
+    );
+    scene.body_mut(shooter).fast_access = false;
+    lof_arm(&mut scene, shooter);
+    scene.body_mut(shooter).current_mp = Some(500);
+    scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
+    let (weapon, _) =
+        GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables).expect("ствол есть");
+    let rounds = shot::rounds_per_pull(weapon, accuracy::FireMode::Autoshot, Some(100));
+    assert!(
+        rounds >= 3,
+        "очередь из трёх и больше -- иначе нечего обрывать ({rounds})"
+    );
+    // Цель не умирает сама: убиваем руками ровно после первой отдачи.
+    assert!(scene.debug_fire_between(shooter, target));
+    let dt = 1.0 / 30.0;
+    let mut recoils_before_kill = 0;
+    let mut recoils_after_kill = 0;
+    let mut killed = false;
+    for _ in 0..4096 {
+        let Some(shot) = scene.inflight.shot.as_ref() else {
+            break;
+        };
+        let deadline = shot.activity.deadline();
+        scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + dt;
+        scene.advance_active_shot(dt);
+        while let Some((_, action, _)) = scene.take_shot_action() {
+            if action == Action::ShootRecoil {
+                if killed {
+                    recoils_after_kill += 1;
+                } else {
+                    recoils_before_kill += 1;
+                }
+            }
+        }
+        if !killed && recoils_before_kill >= 1 {
+            scene.debug_kill_body(target, Some(shooter));
+            killed = true;
+        }
+    }
+    assert!(killed, "первая отдача так и не сыграла");
+    assert_eq!(
+        recoils_after_kill, 0,
+        "пули, которым не в кого лететь, не играют отдачу (до убийства: {recoils_before_kill})"
+    );
+}
+
+/// 6, безоконная половина: без позы тела (кости нет) пуля стартует с высоты глаз и целится в одну точку глаз цели — запасной путь явный, а не нулевой вектор оригинала (`sub_444CB0` обнуляет выход, когда кость не найдена).
+/// Живая половина — `tests/gpu/level_muzzle.rs`: там кость есть, и дуло уходит из головы в руку.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn without_a_pose_the_muzzle_and_the_aim_fall_back_to_the_eye_height() {
+    let mut scene = real_h_house();
+    let shooter = scene
+        .player_squad_people()
+        .map(|(number, _)| number)
+        .next()
+        .expect("на h_house за игрока стоит Хакер");
+    lof_arm(&mut scene, shooter);
+    let body = scene.body(shooter);
+    let eye = [
+        body.position[0],
+        body.position[1],
+        vision::eye_height(body.position[2], body.stance == movepoints::Stance::Crouch),
+    ];
+    assert_eq!(scene.debug_bullet_muzzle(shooter), Some(eye));
+    assert!(
+        !scene.body(shooter).shot_bones.is_empty(),
+        "люди несут `shot_bone` из people.txt"
+    );
+    assert_eq!(
+        scene.debug_aim_candidates(shooter),
+        vec![eye],
+        "без позы у цели одна точка прицеливания -- глаза"
+    );
+}

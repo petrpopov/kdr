@@ -182,6 +182,24 @@ impl GameScene {
         self.inflight.shot.is_some()
     }
 
+    /// Шов: точка вылета пули тела с оружием в руках ([`Self::bullet_muzzle`]); `None` — тела или оружия нет.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_bullet_muzzle(&self, shooter: usize) -> Option<[f32; 3]> {
+        let (weapon, _) = Self::body_weapon(self.try_body(shooter)?, &self.level.item_tables)?;
+        Some(self.bullet_muzzle(shooter, weapon.barrel).to_array())
+    }
+
+    /// Шов: точки прицеливания тела-цели по порядку костей `shot_bone` ([`Self::aim_candidates`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_aim_candidates(&self, target: usize) -> Vec<[f32; 3]> {
+        self.aim_candidates(target)
+            .into_iter()
+            .map(|point| point.to_array())
+            .collect()
+    }
+
     /// Шов: стреляет ровно так, как клавиша.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_fire_at_cursor(&mut self) -> bool {

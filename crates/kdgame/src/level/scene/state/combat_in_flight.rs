@@ -21,6 +21,18 @@ pub(in crate::level::scene) struct CombatInFlight {
     /// Тестовый шов: что последнему выстрелу сказали про спину цели ([`attack::Target::from_rear`]); `None` до первого выстрела.
     /// Нужен, чтобы отличить вычисленный флаг от зашитой константы: пишет [`GameScene::fire_between`] на каждом выстреле (включая промах — флаг считается до броска).
     pub(in crate::level::scene) last_shot_from_rear: Option<bool>,
+    /// Пары «стрелок — цель», которым первая пуля очереди отказала по линии стрельбы (стена). Запись живёт, пока оба тела стоят там же, где стояли: сдвинулся любой — линия новая и спрашивается заново ([`LineRefusal::still_holds`]).
+    /// Нужна ИИ: у оригинала узел при `нет линии огня` кладёт цель в список игнорирования; без памяти порт стрелял бы в ту же стену снова и снова, не тратя ничего.
+    pub(in crate::level::scene) line_refusals: Vec<LineRefusal>,
+}
+
+/// Отказ линии стрельбы на первой пуле очереди ([`CombatInFlight::line_refusals`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::level::scene) struct LineRefusal {
+    pub(in crate::level::scene) shooter: usize,
+    pub(in crate::level::scene) target: usize,
+    pub(in crate::level::scene) shooter_at: [f32; 3],
+    pub(in crate::level::scene) target_at: [f32; 3],
 }
 
 impl CombatInFlight {
@@ -33,5 +45,16 @@ impl CombatInFlight {
         {
             self.shot = None;
         }
+    }
+}
+
+impl LineRefusal {
+    /// Отказ ещё действует, пока оба тела стоят там же: сдвинулся любой — линия другая.
+    pub(in crate::level::scene) fn still_holds(
+        &self,
+        shooter_at: [f32; 3],
+        target_at: [f32; 3],
+    ) -> bool {
+        self.shooter_at == shooter_at && self.target_at == target_at
     }
 }

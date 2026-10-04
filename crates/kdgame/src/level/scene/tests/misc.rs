@@ -284,69 +284,6 @@ fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
     );
 }
 
-/// «Пуля в стену»: выстрел сквозь геометрию уровня СТАРТУЕТ — у фабрики `sub_5B71A0` двери «дойдёт ли пуля» нет, вопрос линии решает полёт (`sub_5BA230` → `sub_5B9540`): пуля умирает в стене, патрон израсходован, у цели ОЗ нетронуты. Этого не хватало живому багу «Лорис не стреляет, топчется»: прежний гейт отказывал очередь на геометрии, и патруль складывал ходы в цикл «отход — подойдём поближе». Краснеет на прежнем поведении: `attack::resolve_pull` отвечал `BlockedByGeometry`, `fire_between` возвращал `false` — выстрела нет вовсе.
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
-    let mut scene = real_h_house();
-    // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового набора записей), поэтому её роль играет настоящий patroller с настоящим стволом на её гексе 2567 — комната с ОДНОЙ дверью ({ДАН Spawn/h_house.txt: loris ss_p; tests/logic_grid.rs: hex 2567}), игрок снаружи.
-    let loris = scene
-        .body_numbers()
-        .find(|&n| {
-            scene.body(n).subteam == "police"
-                && scene.body(n).health.is_some()
-                && !scene.body(n).is_vehicle
-        })
-        .expect("h_house seats a police-subteam patroller");
-    let victim = scene
-        .player_squad_people()
-        .map(|(number, _)| number)
-        .next()
-        .expect("на h_house за игрока стоит Хакер");
-    assert!(
-        scene.debug_teleport_body(loris, 2567),
-        "hex 2567 свободен для посадки -- комната Лорис на месте"
-    );
-    // Самопроверка стенда: между комнатой Лорис и игроком — геометрия уровня.
-    assert!(
-        matches!(
-            r6_line(&scene, loris, victim),
-            shot::LineOfFire::BlockedByGeometry { .. }
-        ),
-        "стенд: между loris и игроком обязана быть стена -- иначе проверять нечего"
-    );
-    assert!(
-        scene.ai_can_fire(loris, victim),
-        "«прицелен» у ИИ измеряет цену и патроны -- стену он не видит"
-    );
-    scene.body_mut(loris).current_mp = Some(100);
-    // Магазин заряжаем швом стенда: у посаженного ряды `(~ mac15c …)` счётчик может быть не заведён, а «патрон израсходован» обязан быть наблюдаемым.
-    assert!(
-        r6_load_magazine(&mut scene, loris, 14),
-        "СТЕНД НЕ СОБРАЛСЯ: стрелку #{loris} не удалось зарядить магазин"
-    );
-    let mag_before = r6_rounds_left(&scene, loris);
-    let hp_before = scene.body(victim).health.as_ref().map(|h| h.current);
-    assert!(
-        scene.debug_fire_between(loris, victim),
-        "выстрел сквозь стену обязан СТАРТОВАТЬ -- фабрика такой двери не имеет"
-    );
-    assert!(scene.debug_shot_playing(), "очередь пуль не завелась");
-    scene.debug_finish_shot();
-    let mag_after = r6_rounds_left(&scene, loris);
-    assert!(
-        mag_after
-            .zip(mag_before)
-            .is_some_and(|(after, before)| after < before),
-        "пуля израсходована: {mag_before:?} -> {mag_after:?}"
-    );
-    assert_eq!(
-        scene.body(victim).health.as_ref().map(|h| h.current),
-        hp_before,
-        "пуля умерла в стене -- у цели ОЗ нетронуты"
-    );
-}
-
 /// «Джоб один раз говорит фразу, когда даёшь ему дробовик». Идёт настоящим кадром ([`GpuScene::tick`]), а не прямым вызовом [`GameScene::check_weapon_voices`]: проверяется и то, что кадр её вообще зовёт. Наблюдаемое без звукового устройства — [`sound::SoundBridge::voice_log`], хвост запущенных реплик банка.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
