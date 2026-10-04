@@ -794,7 +794,7 @@ impl GameScene {
         let Some(open) = doors.toggle(name, grid, now) else {
             eprintln!(
                 "kdr level {level_name}: {name:?} has no passage cells -- nothing to flip, the \
-                 opening itself already happened (KDR-76)"
+                 opening itself already happened"
             );
             return None;
         };

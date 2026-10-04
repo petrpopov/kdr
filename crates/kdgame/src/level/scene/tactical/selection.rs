@@ -80,7 +80,7 @@ impl GameScene {
             if self.debug.refused_selection_diagnostics.insert(index) {
                 eprintln!(
                     "kdr level {}: cannot select body #{index} sys_name={sys_name:?} (team \
-                     {team:?}); pass -possess-any or press KeyP to enable the M5.4 debug \
+                     {team:?}); pass -possess-any or press KeyP to enable the debug \
                      possession mode",
                     self.level.name
                 );

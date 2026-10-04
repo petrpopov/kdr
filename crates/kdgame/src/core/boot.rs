@@ -19,7 +19,9 @@ impl GameRoute {
     pub fn diagnostic(&self) -> String {
         match self {
             Self::DirectLevel(level) => format!("level {level:?} could not be loaded"),
-            Self::DeferredLoad(save) => format!("save loading (-load {save}) is deferred to M8"),
+            Self::DeferredLoad(save) => {
+                format!("save loading (-load {save}) is not supported at boot yet")
+            }
         }
     }
 }
