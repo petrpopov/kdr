@@ -105,7 +105,7 @@ pub struct Voice {
     pub live: Option<Arc<AtomicUsize>>,
     scratch: Vec<f32>,
     rate: u32,
-    /// Group slot index for muting (see [`mixer::group_index`]).
+    /// Group slot index for muting (see [`crate::mixer::group_index`]).
     pub group: usize,
 }
 

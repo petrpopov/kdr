@@ -156,7 +156,7 @@ fn recruit_question(game: &GameScene, raised: bool) -> Verdict {
     )
 }
 
-/// Предметы на полу — описания [`debug_ground_descriptions`].
+/// Предметы на полу — описания [`GameScene::debug_ground_descriptions`].
 fn ground(game: &GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict {
     let descriptions = game.debug_ground_descriptions();
     count_descriptions(&descriptions, substring, cmp, value, "на полу", "весь пол")

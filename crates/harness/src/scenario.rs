@@ -17,7 +17,7 @@ pub enum Cmd {
     /// `click world <hex>` — клик по гексу карты (проекция гекса на экран).
     ClickWorld(u32),
     /// `hover world <hex>` — навести мышь на гекс БЕЗ клика: проекция гекса
-    /// на экран + [`Host::move_mouse`]; после этого `press V` бросает гранату в точку
+    /// на экран + [`Host::move_mouse`](crate::host::Host::move_mouse); после этого `press V` бросает гранату в точку
     /// под курсором, не трогая тактический клик.
     HoverWorld(u32),
     /// `click body <имя> [alt]` — клик по телу; `alt` держит Alt (курсор «использовать»).
@@ -278,7 +278,7 @@ pub enum Cond {
     Money { cmp: Cmp, value: i32 },
     /// `icons <cmp> <n>` — сколько значков ЗАМЕЧЕННЫХ ВРАГОВ в кадре сейчас
     /// (колонка врагов [`kdgame::level::scene::GameScene::debug_icon_frame`] — список-
-    /// состояние [`kdgame::level::scene::GameScene::enemy_icon_roster`], а не «видимые
+    /// состояние `kdgame::level::scene::GameScene::enemy_icon_roster`, а не «видимые
     /// сейчас»: у меню-condition тот же смысл, что у счётчика, который смотрит владелец).
     Icons { cmp: Cmp, value: i32 },
     /// `consistent` — шесть инвариантов целостности состояния

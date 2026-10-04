@@ -426,7 +426,7 @@ pub fn mat_inverse(mat: &Matrix3) -> Matrix3 {
     Matrix3(inv)
 }
 
-/// A pure-translation matrix (row-major, translation in row 3 = elements [12,13,14]).
+/// A pure-translation matrix (row-major, translation in row 3 = elements \[12,13,14\]).
 pub fn translation_matrix(t: Vector3) -> Matrix3 {
     Matrix3([
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t.0[0], t.0[1], t.0[2], 1.0,

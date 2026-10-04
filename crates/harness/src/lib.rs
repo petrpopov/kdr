@@ -8,7 +8,7 @@
 //! исполнение шаг за шагом (`report.json` + `report.html` + `trace.jsonl`); [`html`] —
 //! `report.html` и `index.html`; [`json`] — минимальный писатель JSON (serde в workspace нет).
 //!
-//! ```no_run
+//! ```text
 //! // Прогон из командной строки:
 //! //   KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster \
 //! //   cargo run -p kdr-harness -- run harness/scenarios/kdr7_group_vision.kdr

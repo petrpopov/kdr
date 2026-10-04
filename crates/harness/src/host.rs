@@ -5,7 +5,7 @@
 //!   переводит [`skin_ui::window::InputRouter`].
 //! * Размер: виртуальная поверхность [`SURFACE`] — размер кадра игры и скриншотов; Canvas меню
 //!   800×600 вписывается целым масштабом; игровой сцене размер поднимает
-//!   [`GameScene::debug_set_frame_size`] (как в [`GameScene::render`], без GPU).
+//!   [`GameScene::debug_set_frame_size`] (как в `GameScene::render`, без GPU).
 //! * Сцены: после [`skin_ui::scene::SceneCmd::Switch`] тип наружу не виден — даункаст через
 //!   `as_any`/`as_any_mut`.
 //! * Рендер: кадр логики чисто CPU; GPU лениво и только на `screenshot` (offscreen → readback →

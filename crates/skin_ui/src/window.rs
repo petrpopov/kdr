@@ -372,7 +372,7 @@ impl InputRouter {
 /// ramp a DirectDraw app uploads with `IDirectDrawGammaControl::SetGammaRamp`.
 static PRESENT_GAMMA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
 
-/// Set the screen-wide tone curve exponent — see [`PRESENT_GAMMA`]. Values are used as `1/gamma`,
+/// Set the screen-wide tone curve exponent — see `PRESENT_GAMMA`. Values are used as `1/gamma`,
 /// so `1.0` is the identity and larger values brighten.
 pub fn set_present_gamma(gamma: f32) {
     PRESENT_GAMMA.store(gamma.to_bits(), std::sync::atomic::Ordering::Relaxed);
@@ -1262,7 +1262,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         }
     }
 
-    /// Живой [`Presenter`] на время ОДНОГО захода в сцену ([`LivePresenter`]). Поля разбираются
+    /// Живой [`Presenter`](crate::scene::Presenter) на время ОДНОГО захода в сцену ([`LivePresenter`]). Поля разбираются
     /// вручную: `gfx` и `driver` — соседние поля, а сцена и презентер держат `&mut` одновременно.
     fn with_scene<R>(&mut self, body: impl FnOnce(&mut SceneNode, &mut SceneCtx<'_>) -> R) -> R {
         let SceneRuntime {
