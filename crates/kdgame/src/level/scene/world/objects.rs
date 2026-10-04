@@ -379,6 +379,26 @@ impl GameScene {
         actor_number: usize,
         hex: usize,
     ) -> (bool, bool) {
+        // Реплики действующего (`0x30`/`0x31` гейта `sub_566F50`, `0x32` узла опыта) уходят по шине ПОСЛЕ разбора: тело ниже держит заёмы полей `self`, а шина — `&mut self`.
+        let voices = UseVoices::default();
+        let landed = self.apply_object_use_gated(name, actor_number, hex, &voices);
+        if let Some(code) = voices.open.get() {
+            self.dispatch_entity_event(actor_number, code, EventArg::None);
+        }
+        if voices.levelled_up.get() {
+            self.dispatch_entity_event(actor_number, EntityEvent::LEVELED_UP, EventArg::None);
+        }
+        landed
+    }
+
+    /// Тело [`Self::apply_object_use`]; исходы реплик пишет в `voices`.
+    fn apply_object_use_gated(
+        &mut self,
+        name: &str,
+        actor_number: usize,
+        hex: usize,
+        voices: &UseVoices,
+    ) -> (bool, bool) {
         // Лифт — свой тракт, до дверного разбора полей (у него нет ключей, мудрости и прилавка, рёбра переписывает правило высот).
         if self.objects.lifts.contains_key(&name.to_ascii_lowercase()) {
             return self.use_lift(name, actor_number);
@@ -462,17 +482,27 @@ impl GameScene {
             item_tables,
             thresholds: level_thresholds,
             now: *clock_seconds,
+            voices,
         };
         let permit =
             match Self::check_use_permission(&ctx, doors, level_objects, actor, actor_wisdom) {
                 Ok(permit) => permit,
                 Err(posted) => {
+                    // `{ДИЗ 0x567323: push 0x30}`: любой отказ гейта, раньше строк.
+                    voices.open.set(Some(EntityEvent::OPEN_FAILED));
                     for line in posted {
                         self.post_message(line);
                     }
                     return (false, false);
                 }
             };
+        // `{ДИЗ 0x567086}`/`{ДИЗ 0x56726D}`: подошёл ключ или мудрость выше ненулевого порога; порог `0` и «уже открыто» молчат.
+        if matches!(
+            permit.verdict,
+            doors::UseVerdict::KeyUsed { .. } | doors::UseVerdict::Hacked
+        ) {
+            voices.open.set(Some(EntityEvent::OPEN_SUCCEED));
+        }
         let mut posted = permit.posted;
         Self::announce_key_use(
             &ctx,
@@ -676,6 +706,7 @@ impl GameScene {
                 // ≙ [0x5141EA]: уровень поднялся — cue 25. Свободная функция: деструктура выше держит перечисленные поля `self`.
                 let raised = experience.give(&thresholds, amount, rise);
                 if raised.is_some() {
+                    ctx.voices.levelled_up.set(true);
                     crate::logic::logic_sounds::play(
                         sound,
                         logic_sounds,
@@ -1010,6 +1041,16 @@ struct ObjectUseCtx<'a> {
     item_tables: &'a ItemTables,
     thresholds: &'a crate::logic::experience::LevelThresholds,
     now: f32,
+    voices: &'a UseVoices,
+}
+
+/// Реплики действующего за одно использование; пишут шаги, шлёт [`GameScene::apply_object_use`].
+#[derive(Default)]
+struct UseVoices {
+    /// Код гейта `sub_566F50`: `0x30` отказ, `0x31` открыл.
+    open: std::cell::Cell<Option<EntityEvent>>,
+    /// Узел опыта поднял уровень.
+    levelled_up: std::cell::Cell<bool>,
 }
 
 /// Исход гейта использования для успешного использования.

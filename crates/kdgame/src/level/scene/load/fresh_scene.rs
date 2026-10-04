@@ -451,6 +451,8 @@ impl GameScene {
             shoot_state: std::collections::BTreeMap::new(),
             schemes: sound_schemes,
             logic_sounds,
+            chatter_rng: 1,
+            chatter_pools: std::collections::BTreeMap::new(),
         }
     }
 

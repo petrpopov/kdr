@@ -1,0 +1,299 @@
+//! Тесты сцены: реплики банка `Scripts/species/sounds.txt`, которые шлёт шина сущности (коды 41, 42, 48, 49, 50, 52) и болтовня `random sound`.
+
+use super::*;
+
+/// Коды, которые тело получило по своей шине, и дошёл ли каждый до озвучки тела.
+fn heard(scene: &mut GameScene) -> Vec<(Option<usize>, u16, bool)> {
+    scene
+        .debug_drain_bus_log()
+        .into_iter()
+        .filter(|entry| entry.bus == BusKind::Entity)
+        .map(|entry| {
+            (
+                entry.sender,
+                entry.code,
+                entry.delivered.contains(&ObserverId::HUMAN_SOUND_STRATEGY),
+            )
+        })
+        .collect()
+}
+
+/// Боец игрока со звуковой схемой, у которой есть строка `row`.
+fn player_body_with(scene: &GameScene, row: &str) -> usize {
+    scene
+        .body_numbers()
+        .find(|index| {
+            let placement = scene.body(*index);
+            turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                && scene.voices.schemes.cue(&placement.sys_name, row).is_some()
+        })
+        .unwrap_or_else(|| panic!("h_house ставит бойца игрока со строкой `{row}`"))
+}
+
+/// Выделение рукой игрока (клик, цифра, значок) шлёт код 41 выбранному и он доходит до озвучки; программное выделение молчит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn selecting_a_fighter_by_hand_sends_the_selection_event_but_a_programmatic_select_does_not() {
+    let mut scene = real_h_house();
+    let body = player_body_with(&scene, sound::EVENT_SELECTION);
+    let _ = heard(&mut scene);
+
+    scene.select(body);
+    assert!(
+        !heard(&mut scene)
+            .iter()
+            .any(|(_, code, _)| *code == EntityEvent::SELECTED.raw()),
+        "`sub_56B0E0(тело, 0)` кода 0x29 не шлёт"
+    );
+
+    assert!(scene.try_select_by_player(body));
+    let sent = heard(&mut scene);
+    assert!(
+        sent.contains(&(Some(body), EntityEvent::SELECTED.raw(), true)),
+        "выбранный не получил код 41 или озвучка тела его не приняла: {sent:?}"
+    );
+}
+
+/// Клик курсором атаки шлёт код 42 выделенному, пока в руке нет метательного.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_click_with_the_attack_cursor_sends_the_attack_order_event() {
+    let mut scene = real_h_house();
+    let body = player_body_with(&scene, sound::EVENT_ATTACK_COMMAND);
+    scene.world.selected = Some(body);
+    scene.cursor.manager = CursorManager::Attack;
+    scene.cursor.pick_dirty = false;
+    let _ = heard(&mut scene);
+
+    scene.handle_tactical_click();
+
+    let sent = heard(&mut scene);
+    assert!(
+        sent.contains(&(Some(body), EntityEvent::ATTACK_ORDERED.raw(), true)),
+        "выделенный не получил код 42: {sent:?}"
+    );
+}
+
+/// Ключ подошёл: действующий получает 49 и говорит `open succeed` (строка на 100%); без ключа тот же замок даёт 48 и `open failed`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn opening_a_locked_door_says_succeed_with_the_key_and_failed_without_it() {
+    for with_key in [true, false] {
+        crate::logic::door_memory::reset_for_tests();
+        let mut scene = real_level("freezone");
+        scene.set_possess_any(true);
+        assert!(select_a_body_with_wisdom(&mut scene) > 0, "нужно тело");
+        let actor = scene.world.selected.expect("выделено тело");
+        let cells = scene.objects.doors.cells().cells("depot01").to_vec();
+        let beside = a_hex_beside(&scene, &cells);
+        assert!(scene.debug_teleport_body(actor, beside));
+        assert!(scene.debug_set_wisdom(actor, 10));
+        if with_key {
+            assert!(scene.debug_put_in_backpack(
+                actor,
+                carried::Carried::Key("electronic_key_1".to_owned())
+            ));
+        }
+        let hex = scene.object_hex("depot01").expect("depot01");
+        let _ = heard(&mut scene);
+        let log_before = scene.audio.sound.voice_log().len();
+
+        let (landed, _) = scene.apply_object_use("depot01", actor, hex);
+
+        let sent = heard(&mut scene);
+        let (code, row) = if with_key {
+            (EntityEvent::OPEN_SUCCEED, sound::EVENT_OPEN_SUCCEED)
+        } else {
+            (EntityEvent::OPEN_FAILED, sound::EVENT_OPEN_FAILED)
+        };
+        assert_eq!(landed, with_key, "ключ решает, открылась ли дверь");
+        assert!(
+            sent.contains(&(Some(actor), code.raw(), true)),
+            "with_key={with_key}: действующий не получил код {}: {sent:?}",
+            code.raw()
+        );
+        let sys_name = scene.body(actor).sys_name.clone();
+        let Some(cue) = scene.voices.schemes.cue(&sys_name, row) else {
+            continue;
+        };
+        // Обе строки у героя — 100%: реплика обязана быть запрошена.
+        if cue.percent == 100 {
+            assert!(
+                scene.audio.sound.voice_log().len() > log_before,
+                "with_key={with_key}: реплика `{row}` не запрошена"
+            );
+        }
+    }
+}
+
+/// Поднялся уровень: владелец опыта получает код 50 и говорит `levelup`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_new_level_sends_the_levelup_event_to_the_owner_of_the_experience() {
+    let mut scene = real_h_house();
+    let body = player_body_with(&scene, sound::EVENT_LEVELUP);
+    let _ = heard(&mut scene);
+    let before = scene.audio.sound.voice_log().len();
+
+    scene.debug_give_experience(body, 1_000_000);
+
+    let sent = heard(&mut scene);
+    assert!(
+        sent.contains(&(Some(body), EntityEvent::LEVELED_UP.raw(), true)),
+        "владелец опыта не получил код 50: {sent:?}"
+    );
+    let sys_name = scene.body(body).sys_name.clone();
+    let names = scene
+        .voices
+        .schemes
+        .cue(&sys_name, sound::EVENT_LEVELUP)
+        .expect("строка levelup")
+        .names;
+    let said = &scene.audio.sound.voice_log()[before..];
+    assert!(
+        said.iter().any(|variant| names
+            .iter()
+            .any(|name| *variant == sound::unit_variant_path(name))),
+        "реплика `levelup` героя не запрошена: {said:?}"
+    );
+}
+
+/// Бросок `plasma_bomb` шлёт метателю код 52 и он говорит `using plasma grenade`; обычная граната кода не шлёт.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn throwing_a_plasma_bomb_sends_the_plasma_event_but_a_plain_grenade_does_not() {
+    for (grenade, expect) in [("plasma_bomb", true), ("handy_grenade", false)] {
+        let mut scene = real_h_house();
+        let thrower = player_body_with(&scene, sound::EVENT_USING_PLASMA_GRENADE);
+        let hands = crate::logic::death::Group::Hands
+            .range(scene.body(thrower).inventory.slot_count())
+            .start;
+        scene
+            .body_mut(thrower)
+            .inventory
+            .place(hands, carried::Carried::Grenade(grenade.to_owned()));
+        let from = scene.body(thrower).position;
+        let aim = [from[0] + 3.0, from[1] + 3.0, from[2]];
+        let _ = heard(&mut scene);
+        let before = scene.audio.sound.voice_log().len();
+
+        assert!(scene.debug_throw_between(thrower, aim), "бросок начат");
+        scene.debug_finish_throw();
+
+        let sent = heard(&mut scene);
+        let got = sent.contains(&(Some(thrower), EntityEvent::PLASMA_BOMB_THROWN.raw(), true));
+        assert_eq!(got, expect, "{grenade}: код 52: {sent:?}");
+        if expect {
+            assert!(
+                scene.audio.sound.voice_log().len() > before,
+                "реплика `using plasma grenade` не запрошена"
+            );
+        }
+    }
+}
+
+/// Пустой банк: `Voices` без данных игры — для проверок автомата промахов.
+fn bare_voices() -> Voices {
+    Voices {
+        vis_memory: std::collections::BTreeMap::new(),
+        shoot_state: std::collections::BTreeMap::new(),
+        schemes: sound::SoundSchemes::default(),
+        logic_sounds: crate::logic::logic_sounds::LogicSounds::default(),
+        chatter_rng: 1,
+        chatter_pools: std::collections::BTreeMap::new(),
+    }
+}
+
+/// Автомат промахов `sub_583B20`: старт каждой активности гасит биты «снова та же цель» и «попал», счётчик живёт. Четыре подряд выстрела по одной цели без попаданий — третий засчитанный промах (первый выстрел цель лишь записывает) и «critical miss»; одно попадание в середине счётчик обнуляет, и бит «попал» не переживает следующий выстрел.
+#[test]
+fn a_run_of_misses_ends_in_a_critical_miss_and_a_hit_does_not_stick() {
+    let (shooter, target) = (1, 2);
+    let run = |voices: &mut Voices, hit: bool| {
+        voices.begin_shot(shooter);
+        voices.record_shot_target(shooter, target);
+        if hit {
+            voices.record_explosion_hit(shooter, Some(target));
+        }
+        voices.finish_shot(shooter)
+    };
+
+    let mut voices = bare_voices();
+    let results: Vec<bool> = (0..4).map(|_| run(&mut voices, false)).collect();
+    assert_eq!(
+        results,
+        [false, false, false, true],
+        "четыре промаха подряд"
+    );
+
+    // Выстрел 1 записывает цель, 2 попал, 3-5 промахи: «попал» выстрела 2 не должен липнуть к выстрелу 3.
+    let mut voices = bare_voices();
+    let results: Vec<bool> = [false, true, false, false, false]
+        .into_iter()
+        .map(|hit| run(&mut voices, hit))
+        .collect();
+    assert_eq!(results, [false, false, false, false, true]);
+}
+
+/// Выстрел в точку (цель `0`) обнуляет счётчик промахов, как ветка «иная цель» `sub_5833B0`.
+#[test]
+fn a_shot_at_a_point_resets_the_miss_streak() {
+    let mut voices = bare_voices();
+    for _ in 0..3 {
+        voices.begin_shot(1);
+        voices.record_shot_target(1, 2);
+        voices.finish_shot(1);
+    }
+    voices.begin_shot(1);
+    voices.record_shot_at_point(1);
+    voices.finish_shot(1);
+    voices.begin_shot(1);
+    voices.record_shot_target(1, 2);
+    assert!(
+        !voices.finish_shot(1),
+        "после выстрела в точку цель записывается заново"
+    );
+}
+
+/// Болтовня `random sound` героя: в игре нарисованное тело со схемой, где в ячейке `2d:` есть имена и период после `=`, рано или поздно просит голос; период берётся из данных.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_hero_eventually_chatters_from_the_random_sound_pool() {
+    let mut scene = real_h_house();
+    let body = player_body_with(&scene, sound::EVENT_RANDOM_SOUND);
+    let scheme = scene.body(body).sys_name.to_ascii_lowercase();
+    let cue = scene
+        .voices
+        .schemes
+        .cue_with_key(&scheme, sound::EVENT_RANDOM_SOUND, "2d:")
+        .expect("у героя есть `random sound 2d:`");
+    assert!(cue.percent > 0, "после `=` стоит период");
+    let before = scene.audio.sound.voice_log().len();
+
+    // Настоящим кадром ([`GpuScene::tick`]): проверяется и то, что кадр тик зовёт. Часы прыгают по 5 с; за десять периодов тик обязан сработать.
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    let mut clock = 0.0_f32;
+    while clock < cue.percent as f32 * 10.0 {
+        clock += 5.0;
+        scene.set_clock_seconds(clock);
+        scene.tick(Duration::from_millis(1), &mut ctx);
+    }
+    let said = &scene.audio.sound.voice_log()[before..];
+    assert!(
+        said.iter().any(|variant| cue
+            .names
+            .iter()
+            .any(|name| *variant == sound::unit_variant_path(name))),
+        "за десять периодов болтовня героя не прозвучала: {said:?}"
+    );
+    let gaps = said.len();
+    assert!(
+        gaps <= 20,
+        "болтовня не чаще раза в период (с разбросом): {gaps} реплик за десять периодов"
+    );
+}

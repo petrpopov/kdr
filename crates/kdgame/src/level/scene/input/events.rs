@@ -450,6 +450,10 @@ impl GameScene {
             HotKey::NextSquad => {
                 if !self.player_input_locked() {
                     self.cycle_squad_selection(true);
+                    // Перебор шлёт `sub_56B0E0(тело, 0)` и затем код `0x29` явно (`{ДИЗ 0x56ABA9}`).
+                    if let Some(selected) = self.world.selected {
+                        self.announce_selection(selected);
+                    }
                 }
             }
             // `J` (0x24) журнал, `M` (0x32) меню.

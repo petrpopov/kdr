@@ -38,6 +38,7 @@ mod throw_and_destruction;
 mod turns;
 mod ui_menus_journal;
 mod ui_screens;
+mod voices;
 mod world;
 
 fn identity() -> Matrix3 {

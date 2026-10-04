@@ -35,7 +35,7 @@ impl GameScene {
             CursorManager::Select => {
                 // `sub_5692D0` → `sub_56B0E0(target, 1)`. Нет тела под курсором (голый гекс, пустота): `Select` покрывает и «ещё ничего не выбрано, курсор над пустотой», где кликать не по чему.
                 if let Some(Pick::Body { id, .. }) = self.cursor.pick {
-                    self.try_select(id as usize);
+                    self.try_select_by_player(id as usize);
                 }
             }
             CursorManager::Use => {
@@ -48,6 +48,7 @@ impl GameScene {
             }
             CursorManager::Attack => {
                 // `sub_568EB0`. Сам выстрел уже подключён к клавише `X`; Ctrl-клик — собственный триггер оригинала для той же активности.
+                self.announce_attack_order();
                 self.fire_at_cursor();
             }
             CursorManager::Treatment => {
@@ -286,6 +287,20 @@ impl GameScene {
             return false;
         };
         self.start_use_approach(target)
+    }
+
+    /// Клик курсором атаки: код `0x2A` выделенному ({ДИЗ 0x56BDF0} хвост `sub_56BD50`). `sub_568EB0` зовёт его ТОЛЬКО когда активного метательного предмета нет (`sub_516A10(inv, 772) == 0`; с гранатой в руке строится бросок, и реплики приказа нет), и шлёт безусловно по исходу выстрела — отказ фабрики (`sub_5AE2E0`) приходит позже.
+    pub(in crate::level::scene) fn announce_attack_order(&mut self) {
+        let Some(selected) = self.world.selected else {
+            return;
+        };
+        let throws = self
+            .try_body(selected)
+            .and_then(Self::throw_item_slot_of)
+            .is_some();
+        if !throws {
+            self.dispatch_entity_event(selected, EntityEvent::ATTACK_ORDERED, EventArg::None);
+        }
     }
 
     /// «Нет водителя» внутри `sub_56BB00` — наполнения `EntityMoveManager`, НЕ обработчик щелчка по

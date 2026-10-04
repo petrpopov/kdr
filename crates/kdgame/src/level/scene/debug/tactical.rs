@@ -423,7 +423,7 @@ impl GameScene {
             panic!("у тела {number} нет опыта (не человек)");
         };
         let raised = experience.give(&thresholds, delta, rise);
-        self.play_levelup_if_raised(raised);
+        self.play_levelup_if_raised(number, raised);
     }
 
     /// Шов: открытая очередь реакции — `(ходок, очередь в порядке множества)`; `None` — реакции нет. Пустой очереди в живом поле не бывает (снимается в тот же кадр), поэтому пара и есть «реакция не доиграла».

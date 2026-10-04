@@ -166,7 +166,7 @@ impl GameScene {
                 .and_then(|experience| experience.give(&thresholds, share.delta, rise));
             if let Some((old_level, new_level)) = level {
                 // ≙ [0x5141EA]: раздача подняла уровень — cue 25.
-                self.play_levelup_if_raised(level);
+                self.play_levelup_if_raised(share.body, level);
                 self.note_trace(
                     "levelup",
                     Some(share.body),

@@ -11,6 +11,11 @@ pub(in crate::level::scene) struct Voices {
     /// `Scripts/Logic/logic_sounds.txt` ≙ cue-таблица `SndPlayerImp` (`sub_558100` → `sub_558BF0`; ленивая инициализация: флаг `dword_70FEE8`, читатель `sub_557790`).
     /// Пустая — молчат перетаскивание, отказ покупки, продажа, levelup, журнал.
     pub(in crate::level::scene) logic_sounds: crate::logic::logic_sounds::LogicSounds,
+    /// Состояние СВОЕГО генератора болтовни `random sound`: оригинал крутит общий `rand()`, а общий генератор мира порт не трогает на каждый кадр (бросок тика идёт каждый кадр и сдвинул бы все остальные броски).
+    pub(in crate::level::scene) chatter_rng: u32,
+    /// Пулы `random sound` по схемам (нижний регистр): имена из ячейки `2d:` и период после `=`; `None` — у схемы строки нет. Заполняется лениво.
+    pub(in crate::level::scene) chatter_pools:
+        std::collections::BTreeMap<String, Option<(Vec<String>, f32)>>,
 }
 
 impl Voices {
@@ -48,6 +53,22 @@ impl Voices {
                 flat: true,
             }
         }
+    }
+
+    /// Старт активности СТРЕЛЬБЫ: `ActivityStatusSender` (`sub_5C1130`) шлёт код `43` с грузом `{0}`, и `sub_583B20` кладёт в флаги слово `1` — биты «снова та же цель» и «попал» гаснут ДО выстрела. Без этого бит «попал» прошлой очереди переживал бы все следующие и счётчик промахов не рос бы никогда. Цель и счётчик остаются.
+    pub(in crate::level::scene) fn begin_shot(&mut self, shooter: usize) {
+        let state = self.shoot_state.entry(shooter).or_default();
+        state.same_target = false;
+        state.hit_target = false;
+    }
+
+    /// Выстрел в ТОЧКУ: груз события `6` несёт цель `0` (`sub_5B71F0` имени цели не даёт) — ветка «иная цель» `sub_5833B0`: биты гаснут, счётчик промахов обнуляется, записанная цель `0`.
+    pub(in crate::level::scene) fn record_shot_at_point(&mut self, shooter: usize) {
+        let state = self.shoot_state.entry(shooter).or_default();
+        state.same_target = false;
+        state.hit_target = false;
+        state.miss_streak = 0;
+        state.target = None;
     }
 
     /// Выстрел произведён: стрелявший ведёт запись цели — та же цель ставит бит «снова та же», иная чистит биты «снова»/«попал» и перезаписывает цель. Первая записанная цель — та же ветка «иная цель».

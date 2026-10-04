@@ -202,7 +202,7 @@ impl GameScene {
                 if let Some(experience) = actor.experience.as_mut() {
                     // ≙ [0x5141EA]: взлом поднял уровень — cue 25.
                     let raised = experience.give(&thresholds, outcome.experience, rise);
-                    self.play_levelup_if_raised(raised);
+                    self.play_levelup_if_raised(actor_index, raised);
                 }
             }
         }

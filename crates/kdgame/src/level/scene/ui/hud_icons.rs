@@ -157,7 +157,7 @@ impl GameScene {
                 if was_double {
                     self.center_camera_on_icon_body(body);
                 } else {
-                    self.try_select(body);
+                    self.try_select_by_player(body);
                 }
             }
         }
@@ -197,7 +197,7 @@ impl GameScene {
         if self.world.selected == Some(body) {
             self.center_camera_on_icon_body(body);
         } else {
-            self.try_select(body);
+            self.try_select_by_player(body);
         }
         true
     }

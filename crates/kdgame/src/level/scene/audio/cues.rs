@@ -9,8 +9,14 @@ impl GameScene {
     }
 
     /// ≙ `sub_514190`, `{ДИЗ 0x5141EA}`: cue 25 (`levelup`) звучит ВНУТРИ узла начисления опыта в момент фиксации нового уровня. Узел порта чист ([`crate::logic::experience::Experience::give`]), поэтому КАЖДЫЙ `give`, ответивший `Some`, обязан сыграть звук — все шесть сценовых мест зовут этот хелпер.
-    pub(in crate::level::scene) fn play_levelup_if_raised(&mut self, raised: Option<(i32, i32)>) {
+    /// Узел шлёт и код `0x32` владельцу опыта (`{ДИЗ sub_514190: push 0x32}`, ПЕРЕД cue 25): тело говорит `levelup` из своего банка. `body` — владелец опыта.
+    pub(in crate::level::scene) fn play_levelup_if_raised(
+        &mut self,
+        body: usize,
+        raised: Option<(i32, i32)>,
+    ) {
         if raised.is_some() {
+            self.dispatch_entity_event(body, EntityEvent::LEVELED_UP, EventArg::None);
             self.play_logic_cue(crate::logic::logic_sounds::CUE_LEVELUP);
         }
     }

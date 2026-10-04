@@ -762,3 +762,83 @@ mod vfs_resolution_tests {
         assert!(!defined.iter().any(|name| name == "weapons/amc4_s"));
     }
 }
+
+/// Тик `random sound` схемы (`sub_44A570`/`sub_44A820`): не нарисованное тело только переносит дедлайн; нарисованное после дедлайна говорит и ставит следующий через период; прошлая запись пула не повторяется.
+#[test]
+fn scheme_chatter_postpones_while_undrawn_and_then_speaks_once_per_period() {
+    let mut bridge = SoundBridge::default();
+    let names = vec!["a/x_01".to_owned(), "b/y_02".to_owned()];
+    let mut turn = 0;
+    let mut roll = || {
+        turn += 1;
+        if turn % 2 == 0 {
+            0.9
+        } else {
+            0.1
+        }
+    };
+    let mut tick = |bridge: &mut SoundBridge, drawn: bool, now: f32| {
+        let pool = ChatterPool {
+            scheme: "Hero",
+            names: &names,
+            period: 10.0,
+            flat: true,
+            position: [0.0; 3],
+            priority: 1,
+        };
+        bridge.tick_scheme_chatter(&pool, drawn, now, &mut roll)
+    };
+    // Без тела на карте звука нет, сколько бы ни прошло, а дедлайн уезжает вперёд.
+    for step in 0..50 {
+        assert!(!tick(&mut bridge, false, step as f32));
+    }
+    assert!(bridge.voice_log().is_empty());
+    // Тело появилось: ждёт дедлайн, затем говорит.
+    let mut spoke_at = Vec::new();
+    for step in 0..400 {
+        let now = 50.0 + step as f32 * 0.5;
+        if tick(&mut bridge, true, now) {
+            spoke_at.push(now);
+        }
+    }
+    assert!(
+        spoke_at.len() >= 10,
+        "за 200 с при периоде 10 с: {spoke_at:?}"
+    );
+    assert!(
+        spoke_at.windows(2).all(|pair| pair[1] - pair[0] >= 8.0),
+        "не чаще 0,9 периода: {spoke_at:?}"
+    );
+    let log = bridge.voice_log();
+    assert!(
+        log.windows(2).all(|pair| pair[0] != pair[1]),
+        "одна и та же запись пула подряд не звучит: {log:?}"
+    );
+}
+
+/// Пока идёт очередь реплик отряда, плоская болтовня молчит (`this+6 != 0` в `sub_44A820`).
+#[test]
+fn scheme_chatter_stays_silent_while_the_squad_queue_is_busy() {
+    let mut bridge = SoundBridge::default();
+    bridge.enqueue_teammate_cue(&SoundCue {
+        names: vec!["a/team".to_owned()],
+        percent: 100,
+    });
+    let names = vec!["a/x_01".to_owned()];
+    let pool = ChatterPool {
+        scheme: "hero",
+        names: &names,
+        period: 10.0,
+        flat: true,
+        position: [0.0; 3],
+        priority: 1,
+    };
+    let mut roll = || 0.5;
+    for step in 0..100 {
+        let now = step as f32 * 100.0;
+        assert!(
+            !bridge.tick_scheme_chatter(&pool, true, now, &mut roll),
+            "очередь не пуста — болтовня переносится"
+        );
+    }
+}
