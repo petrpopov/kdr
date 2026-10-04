@@ -482,7 +482,7 @@ impl GameScene {
         }
     }
 
-    /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) как её зовёт игра: поставить внутриигровой экран поверх HUD или снять его через [`GameScreenState::None`]. Отказывает состоянию, лист которого не загрузился: недостающий `.txt` не оставит игрока перед пустым окном без пути назад.
+    /// ≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) как её зовёт игра: поставить внутриигровой экран поверх HUD или снять его через [`GameScreenState::None`](crate::logic::screens::GameScreenState::None). Отказывает состоянию, лист которого не загрузился: недостающий `.txt` не оставит игрока перед пустым окном без пути назад.
     pub(in crate::level::scene) fn open_screen(
         &mut self,
         state: crate::logic::screens::GameScreenState,

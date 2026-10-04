@@ -48,7 +48,7 @@ pub struct ConeContour {
 ///   ходьба стоила этого правила);
 /// * `sight_radius` — ДЕЙСТВУЮЩИЙ радиус зрения (`A[14] + A.float[26]`: столбец
 ///   `people.txt`/`tech.txt` плюс бонус канала Sight, `sub_516CD0`); `inner_radius` —
-///   [`crate::logic::vision::PERSON_INNER_RADIUS`] = 3.0 человек / [`TECH_INNER_RADIUS`] = 1.5
+///   [`crate::logic::vision::PERSON_INNER_RADIUS`] = 3.0 человек / `TECH_INNER_RADIUS` = 1.5
 ///   техника; `fov_radians` — ПОЛНЫЙ угол.
 ///
 /// Как у [`crate::logic::vision::Spectator::new`], радиус зрения стягивается вверх до

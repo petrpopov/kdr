@@ -127,7 +127,7 @@ impl GameScene {
     /// [`crate::level::gpu::GpuLevel::set_hidden_character`]. ⛔ Спрашивается МАСКА, не «у камеры
     /// кто-то есть»: бит `0x20` взведён у курсора (`103`) и снят у пули (`128`), поэтому
     /// [`Self::fire_one_bullet`] предикат НЕ применяет. ⚠️ Предикат ③ (бит `0x02`) не применяется —
-    /// долг: нет читаемого поля ([`shot::TracerMask::only_visible_bodies`]).
+    /// долг: нет читаемого поля (`shot::TracerMask::only_visible_bodies`).
     pub(in crate::level::scene) fn update_cursor_pick(&mut self) {
         let (Some(grid), Some((screen_x, screen_y))) =
             (self.world.grid.as_ref(), self.input.cursor_screen)
@@ -215,7 +215,7 @@ impl GameScene {
         ));
     }
 
-    /// [`CursorState::pick`], превращённый в [`CursorTarget`], по которому ветвится цепочка [`crate::logic::cursor_manager::choose_cursor_manager`]. Разрешение team → [`TargetSide`] живёт в [`squad::side_of`], не здесь: чтобы научить порт настоящей таблице сторон, меняется ОДНО место, рядом с [`crate::logic::squad::can_select`] — второй половиной того же вопроса про строку команды.
+    /// [`CursorState::pick`], превращённый в [`CursorTarget`], по которому ветвится цепочка `crate::logic::cursor_manager::choose_cursor_manager`. Разрешение team → [`TargetSide`] живёт в [`squad::side_of`], не здесь: чтобы научить порт настоящей таблице сторон, меняется ОДНО место, рядом с [`crate::logic::squad::can_select`] — второй половиной того же вопроса про строку команды.
     #[must_use]
     pub(in crate::level::scene) fn cursor_target(&self) -> CursorTarget {
         match self.cursor.pick {

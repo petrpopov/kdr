@@ -81,7 +81,7 @@ impl SayState {
         before
     }
 
-    /// Выбор фразы болтовни ([`GameScene::play_random_phrase`]): `rand()` общий, жребий тратится ДАЖЕ при одном варианте. `None` — нечего сказать (причина уже в stderr).
+    /// Выбор фразы болтовни (`GameScene::play_random_phrase`): `rand()` общий, жребий тратится ДАЖЕ при одном варианте. `None` — нечего сказать (причина уже в stderr).
     pub(in crate::level::scene) fn pick_chatter(
         &self,
         sys_name: &str,

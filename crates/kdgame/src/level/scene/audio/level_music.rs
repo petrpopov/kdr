@@ -58,7 +58,7 @@ impl GameScene {
         });
     }
 
-    /// Плёнка сюжетного ролика доиграла (или пропущена) — вернуть тему уровня. Пара к [`MusicDirector::film_cut_theme`] из [`Self::play_movie`]; нет уровня/themes — темы и не было, `None`, тихий пропуск.
+    /// Плёнка сюжетного ролика доиграла (или пропущена) — вернуть тему уровня. Пара к [`MusicDirector::film_cut_theme`](crate::logic::music::MusicDirector::film_cut_theme) из `Self::play_movie`; нет уровня/themes — темы и не было, `None`, тихий пропуск.
     pub(in crate::level::scene) fn resume_level_theme(&mut self) {
         if let Some(cue) = self.audio.music.resume_after_film() {
             self.play_theme_cue(&cue);

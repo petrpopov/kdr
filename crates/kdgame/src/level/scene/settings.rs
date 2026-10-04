@@ -16,7 +16,7 @@ impl GameScene {
         self.world.clock_seconds = seconds;
     }
 
-    /// Текущий `system.video.gamma`, уже зажатый. См. [`Self::set_gamma`].
+    /// Текущий `system.video.gamma`, уже зажатый. См. `Self::set_gamma`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn gamma(&self) -> f32 {
@@ -37,7 +37,7 @@ impl GameScene {
     /// Гамма (`sub_4ACDA0`) так же: рампа в железо тем же вызовом; ключи без движковой половины
     /// (маркеры, чекбоксы) читаются по месту. ⚠️ Применяется ТОЛЬКО изменившееся в реестре
     /// ([`LiveSettings`]), не значение каждый кадр: иначе тик затирал бы значения, которые захват и
-    /// тесты пиннят через [`Self::set_gamma`] и [`Self::debug_set_hidden_movement`]; оригинал тоже
+    /// тесты пиннят через `Self::set_gamma` и [`Self::debug_set_hidden_movement`]; оригинал тоже
     /// по СОБЫТИЮ (слот `OptionsUpdater`). ОТСТУПЛЕНИЕ: оригинал читает ключ по месту потребления
     /// (в `ctor` каждого `Person`), порт сверяет реестр раз за кадр в [`GpuScene::tick`];
     /// наблюдаемо то же, кроме пересчёта скоростей ниже.
@@ -114,19 +114,19 @@ impl GameScene {
         self.debug.possess_any
     }
 
-    /// Перекрывает [`DebugFlags::possess_any`] — см. его док.
+    /// Перекрывает `DebugFlags::possess_any` — см. его док.
     pub fn set_possess_any(&mut self, possess_any: bool) {
         self.debug.possess_any = possess_any;
     }
 
-    /// Собственный предпросмотр маршрута под курсором порта — почему это опция, а не поведение, см. [`GridOverlay::path_preview`]. `false` (значение конструктора) совпадает с оригиналом; единственный боевой вызывающий с `true` — [`Self::load_debug`] для `-path-preview`.
+    /// Собственный предпросмотр маршрута под курсором порта — почему это опция, а не поведение, см. `GridOverlay::path_preview`. `false` (значение конструктора) совпадает с оригиналом; единственный боевой вызывающий с `true` — [`Self::load_debug`] для `-path-preview`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn path_preview(&self) -> bool {
         self.overlay.path_preview
     }
 
-    /// Перекрывает [`GridOverlay::path_preview`] — тот же шов «строим обычным, переопределяем после», что у [`Self::set_possess_any`]. Сбрасывает кэш [`GridOverlay::cache`]: ответ для слоя 0 меняется в тот же миг.
+    /// Перекрывает `GridOverlay::path_preview` — тот же шов «строим обычным, переопределяем после», что у [`Self::set_possess_any`]. Сбрасывает кэш `GridOverlay::cache`: ответ для слоя 0 меняется в тот же миг.
     pub fn set_path_preview(&mut self, enabled: bool) {
         self.overlay.path_preview = enabled;
         self.overlay.cache = None;
@@ -134,7 +134,7 @@ impl GameScene {
     }
 }
 
-/// Настройки, за ИЗМЕНЕНИЯМИ которых следит идущий уровень, ≙ пять значений, чьи потребители есть у порта ([`GameScene::refresh_live_settings`]). Это не «конфиг», а последнее значение каждого из пяти ключей, НАБЛЮДАВШЕЕСЯ в реестре. Собственные поля сцены — то, на чём работает уровень; они пишутся только когда наблюдаемое значение сдвинулось, и это не даёт затереть через кадр пиннутое тестом переопределение ([`GameScene::set_gamma`], [`GameScene::debug_set_hidden_movement`]).
+/// Настройки, за ИЗМЕНЕНИЯМИ которых следит идущий уровень, ≙ пять значений, чьи потребители есть у порта ([`GameScene::refresh_live_settings`]). Это не «конфиг», а последнее значение каждого из пяти ключей, НАБЛЮДАВШЕЕСЯ в реестре. Собственные поля сцены — то, на чём работает уровень; они пишутся только когда наблюдаемое значение сдвинулось, и это не даёт затереть через кадр пиннутое тестом переопределение (`GameScene::set_gamma`, [`GameScene::debug_set_hidden_movement`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::level::scene) struct LiveSettings {
     pub(in crate::level::scene) gamma: f32,

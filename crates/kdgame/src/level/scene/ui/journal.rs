@@ -165,7 +165,7 @@ impl GameScene {
         })
     }
 
-    /// Поднять модальный `FlagDescScreen` — `sub_471560` (фаза 3 по Flag) → `sub_45DCF0`: лист позиционируется относительно журнала `+(238, 124)`, `sub_45EE50` заполняет `content`, картинка места (`Levels/Places/<image>.tga`) идёт в `image_place` натуральным размером по центру ([`UiBuilder::picture_centered`]). Ввод (`45F7E0`) — в [`Self::pump_flag_desc`].
+    /// Поднять модальный `FlagDescScreen` — `sub_471560` (фаза 3 по Flag) → `sub_45DCF0`: лист позиционируется относительно журнала `+(238, 124)`, `sub_45EE50` заполняет `content`, картинка места (`Levels/Places/<image>.tga`) идёт в `image_place` натуральным размером по центру ([`UiBuilder::picture_centered`](crate::level::ui::UiBuilder::picture_centered)). Ввод (`45F7E0`) — в [`Self::pump_flag_desc`].
     pub(in crate::level::scene) fn flag_desc_open(&mut self, flag_index: usize) {
         let flag_owned = self
             .navigation
@@ -277,7 +277,7 @@ impl GameScene {
         }
     }
 
-    /// Модальный вопрос удаления — `sub_550A90` ≙ [`QuestionBox::open`] поверх журнала, текст из `str_res.txt`. Нет ключа или таблицы — вопроса нет и удаление не начинается. Ресурсы коробки прогреваются сразу, как у вопроса выхода.
+    /// Модальный вопрос удаления — `sub_550A90` ≙ [`QuestionBox::open`](crate::shell::question_box::QuestionBox::open) поверх журнала, текст из `str_res.txt`. Нет ключа или таблицы — вопроса нет и удаление не начинается. Ресурсы коробки прогреваются сразу, как у вопроса выхода.
     pub(in crate::level::scene) fn ask_journal_erase_question(
         &mut self,
         key: &str,
@@ -327,7 +327,7 @@ pub(in crate::level::scene) const JOURNAL_TABS: [(&str, &str); 3] = [
     ("navigation", "NavigationSheet"),
 ];
 
-/// Все ЧЕТЫРЕ листа-ребёнка `JournalScreen` — вкладки и лист новостей. [`GameScene::layout_in_game_screens`] их не центрирует: у оригинала все четверо — дети журнала (`sub_46ECB0` кладёт их через `sub_45CDC0`), едут с ним, и [`Self::interface_overlay`] рисует их со смещением окна журнала. Центрированный `NewsSheet` уезжал с авторского места (140,81) на центр окна.
+/// Все ЧЕТЫРЕ листа-ребёнка `JournalScreen` — вкладки и лист новостей. [`GameScene::layout_in_game_screens`] их не центрирует: у оригинала все четверо — дети журнала (`sub_46ECB0` кладёт их через `sub_45CDC0`), едут с ним, и `Self::interface_overlay` рисует их со смещением окна журнала. Центрированный `NewsSheet` уезжал с авторского места (140,81) на центр окна.
 pub(in crate::level::scene) const JOURNAL_SHEETS: [&str; 4] = [
     "JournalSheet",
     "DatabaseSheet",
@@ -415,7 +415,7 @@ pub(in crate::level::scene) struct FlagDescWindow {
     pub(in crate::level::scene) screen: crate::logic::interface::Screen,
     /// Сдвиг листа ≙ `(journal.left + 238, journal.top + 124)`.
     pub(in crate::level::scene) offset: (i32, i32),
-    /// Картинка места — поверх `image_place` натуральным размером по центру ([`UiBuilder::picture_centered`] ≙ `sub_45EE50`).
+    /// Картинка места — поверх `image_place` натуральным размером по центру ([`UiBuilder::picture_centered`](crate::level::ui::UiBuilder::picture_centered) ≙ `sub_45EE50`).
     pub(in crate::level::scene) image: Option<String>,
 }
 

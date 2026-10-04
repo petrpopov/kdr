@@ -31,7 +31,7 @@ impl GameScene {
         true
     }
 
-    /// Шов: [`Self::open_screen`] без клика и клавиши — тот же путь `Screens::show` (`sub_4816D0`), так что капчура доказывает настоящий. У `TradeScreen` есть аргумент — торговец ([`Self::trade_partner`]), и снимок без него показал бы пустые полки; поэтому здесь и ТОЛЬКО здесь партнёром становится торговец с НАИМЕНЬШИМ номером, если игрок ни к кому не подошёл — отладочный шов, не игровая логика (настоящий путь — клик по торговцу, [`Self::start_use_approach_at_cursor`]). Товар лежит внутри записи, обход идёт по возрастанию НОМЕРА, а не по месту в списке расстановки: «первый посаженный» — снятая правда.
+    /// Шов: `Self::open_screen` без клика и клавиши — тот же путь `Screens::show` (`sub_4816D0`), так что капчура доказывает настоящий. У `TradeScreen` есть аргумент — торговец (`Self::trade_partner`), и снимок без него показал бы пустые полки; поэтому здесь и ТОЛЬКО здесь партнёром становится торговец с НАИМЕНЬШИМ номером, если игрок ни к кому не подошёл — отладочный шов, не игровая логика (настоящий путь — клик по торговцу, `Self::start_use_approach_at_cursor`). Товар лежит внутри записи, обход идёт по возрастанию НОМЕРА, а не по месту в списке расстановки: «первый посаженный» — снятая правда.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_open_screen(&mut self, state: crate::logic::screens::GameScreenState) {
         if state == crate::logic::screens::GameScreenState::Trade && self.trade.with.is_none() {
@@ -55,7 +55,7 @@ impl GameScene {
         self.audio.sound.speech_held()
     }
 
-    /// Шов: заставить следующий кадр СОБРАТЬ УРОВЕНЬ ЗАНОВО — то же, что делают два настоящих писателя `Self::gpu = None`: скриптовый спавн ([`Self::spawn_by_sys_id`]) и снятие тела ([`Self::undraw_bodies`]). Пересборка — единственный момент, когда инстансы рендера строятся из слепка загрузки, там и расходились фигура и кольцо; целый скрипт со спавном ради одного присваивания дороже, а путь после строки настоящий.
+    /// Шов: заставить следующий кадр СОБРАТЬ УРОВЕНЬ ЗАНОВО — то же, что делают два настоящих писателя `Self::gpu = None`: скриптовый спавн (`Self::spawn_by_sys_id`) и снятие тела (`Self::undraw_bodies`). Пересборка — единственный момент, когда инстансы рендера строятся из слепка загрузки, там и расходились фигура и кольцо; целый скрипт со спавном ради одного присваивания дороже, а путь после строки настоящий.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_rebuild_level_next_frame(&mut self) {
         self.world.gpu = None;
@@ -75,7 +75,7 @@ impl GameScene {
         self.world.gpu.as_ref()?.hidden_character()
     }
 
-    /// Шов: где НАРИСОВАННОЕ тело `index` стоит сейчас — против [`Self::debug_body_world_position`] («где тело по логике»). Разъезжалась именно эта пара: кольцо рисуется по логическому месту, фигура по инстансу рендера, а пересборка возвращала инстансы в места загрузки ([`Self::all_body_transforms`]). `None`, если уровень не собран (не было кадра) или тело не рисуется.
+    /// Шов: где НАРИСОВАННОЕ тело `index` стоит сейчас — против [`Self::debug_body_world_position`] («где тело по логике»). Разъезжалась именно эта пара: кольцо рисуется по логическому месту, фигура по инстансу рендера, а пересборка возвращала инстансы в места загрузки (`Self::all_body_transforms`). `None`, если уровень не собран (не было кадра) или тело не рисуется.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drawn_body_position(&self, index: usize) -> Option<[f32; 3]> {
@@ -116,7 +116,7 @@ impl GameScene {
         self.world.gpu.as_ref()?.character_clip(drawn)
     }
 
-    /// Из какой строки матрицы клипов НАРИСОВАННОЕ тело `index` играет сейчас — пара к [`Self::debug_drawn_body_position`]: «дошло ли до рендера то, что знает логика». Разъезжалась эта пара: [`PopulationPlacement::stance`] оставался приседным (HUD рисовал «сидит», клетка стоила как в приседе), а инстанс после пересборки играл СТОЯЧУЮ строку из слепка загрузки. `None`, если уровень не собран или тело не рисуется.
+    /// Из какой строки матрицы клипов НАРИСОВАННОЕ тело `index` играет сейчас — пара к [`Self::debug_drawn_body_position`]: «дошло ли до рендера то, что знает логика». Разъезжалась эта пара: [`PopulationPlacement::stance`](crate::logic::placement::PopulationPlacement::stance) оставался приседным (HUD рисовал «сидит», клетка стоила как в приседе), а инстанс после пересборки играл СТОЯЧУЮ строку из слепка загрузки. `None`, если уровень не собран или тело не рисуется.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_drawn_stance_pools(&self, index: usize) -> Option<StancePools> {
@@ -132,7 +132,7 @@ impl GameScene {
         self.world.gpu.as_ref()?.character_action(drawn)
     }
 
-    /// Шов: клик мышью по интерфейсу в точке устройства. Мимо проходит одно звено настоящего пути — чтение [`InputState::cursor_screen`] и [`InputState::frame_size`], которые пишет только [`Self::render`]; остальное настоящее: экраны расставляются ТЕМ ЖЕ [`Self::layout_in_game_screens`], дальше обычный [`Self::screen_click`]. `true` — клик съеден интерфейсом.
+    /// Шов: клик мышью по интерфейсу в точке устройства. Мимо проходит одно звено настоящего пути — чтение `InputState::cursor_screen` и `InputState::frame_size`, которые пишет только [`Self::render`]; остальное настоящее: экраны расставляются ТЕМ ЖЕ `Self::layout_in_game_screens`, дальше обычный `Self::screen_click`. `true` — клик съеден интерфейсом.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_screen_click(&mut self, x: i32, y: i32, width: i32, height: i32) -> bool {
         self.layout_in_game_screens(width, height);
@@ -140,7 +140,7 @@ impl GameScene {
         self.screen_click(x, y, width, height, false)
     }
 
-    /// Шов: ОТПУСКАНИЕ левой кнопки в той же точке — вторая половина настоящего нажатия кнопки экрана ([`Self::screen_release`], `[ДИЗ]` `sub_4BD3E0`: действие выполняет отпускание, не нажатие).
+    /// Шов: ОТПУСКАНИЕ левой кнопки в той же точке — вторая половина настоящего нажатия кнопки экрана (`Self::screen_release`, `[ДИЗ]` `sub_4BD3E0`: действие выполняет отпускание, не нажатие).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_screen_release(&mut self, x: i32, y: i32, width: i32, height: i32) {
         self.layout_in_game_screens(width, height);
@@ -183,7 +183,7 @@ impl GameScene {
         }
     }
 
-    /// Шов: устройство-точка центра маркера флага `index` — тот же пересчёт, что в [`Self::navigation_flag_under`] (картинка карты центрирована в `level_map`): тест кликает по НАРИСОВАННОМУ маркеру.
+    /// Шов: устройство-точка центра маркера флага `index` — тот же пересчёт, что в `Self::navigation_flag_under` (картинка карты центрирована в `level_map`): тест кликает по НАРИСОВАННОМУ маркеру.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_navigation_flag_point(&self, index: usize) -> Option<(i32, i32)> {
@@ -352,14 +352,14 @@ impl GameScene {
     }
 
     /// Шов теста/съёмки: левый клик по ТЕЛУ без камеры и луча пикинга
-    /// ([`Self::start_use_approach`], как [`Self::hack_body`]/[`Self::debug_start_move`]). `true` —
+    /// (`Self::start_use_approach`, как `Self::hack_body`/[`Self::debug_start_move`]). `true` —
     /// клик съеден торговой веткой (подход пошёл, экран открылся или гейт 3 отказал вслух).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_use_body(&mut self, target: usize) -> bool {
         self.start_use_approach(target)
     }
 
-    /// Блок C test seam: с кем сейчас торгуют — [`Self::trade_partner`]'s own answer.
+    /// Блок C test seam: с кем сейчас торгуют — `Self::trade_partner`'s own answer.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_partner(&self) -> Option<usize> {
@@ -367,14 +367,14 @@ impl GameScene {
     }
 
     /// Блок C test seam: кого показывает `RadiusHeroScroller` —
-    /// [`Self::trade_heroes_in_radius`]'s own answer.
+    /// `Self::trade_heroes_in_radius`'s own answer.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_trade_heroes(&self) -> Vec<usize> {
         self.trade_heroes_in_radius()
     }
 
-    /// Шов теста: нажать `next_hero`/`prev_hero` экрана торговли — публичный шов [`Self::scroll_trade_hero`].
+    /// Шов теста: нажать `next_hero`/`prev_hero` экрана торговли — публичный шов `Self::scroll_trade_hero`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_scroll_trade_hero(&mut self, forward: bool) {
         self.scroll_trade_hero(forward);
@@ -386,7 +386,7 @@ impl GameScene {
         self.hack_body(Some(target))
     }
 
-    /// W5c test seam: содержимое списка `HackVehicleMgr` ([`Sighting::hack_vehicle_roster`]) —
+    /// W5c test seam: содержимое списка `HackVehicleMgr` (`Sighting::hack_vehicle_roster`) —
     /// порядок взлома. Безголовые проверки панели `VehicleMonitor` читают его, а не
     /// пересебирают кадровый предикат (который с W5c списком больше не является).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -395,7 +395,7 @@ impl GameScene {
     }
 
     /// W5c test seam: строки панелей `VehicleMonitor` этого кадра — ровно то, что
-    /// [`Self::hud_state`] отдаёт HUD (членство — списком, значения — живые).
+    /// `Self::hud_state` отдаёт HUD (членство — списком, значения — живые).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hud_vehicle_rows(&self) -> Vec<crate::level::hud::VehicleRow> {
         self.hud_state().vehicles

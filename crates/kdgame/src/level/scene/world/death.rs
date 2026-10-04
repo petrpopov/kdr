@@ -53,7 +53,7 @@ impl GameScene {
     /// [`crate::logic::death::CorpseFate::RemovedFromScene`] записывается, но не рисуется (в
     /// `level/skin_pass.rs` нет скрытия): модель и тень остаются, логика считает тело ушедшим
     /// ([`Self::is_dead`], [`Self::occupancy_by_hex`]) — долг рендера. Номер сущности не убирается
-    /// ([`PopulationPlacement::corpse`]).
+    /// ([`PopulationPlacement::corpse`](crate::logic::placement::PopulationPlacement::corpse)).
     pub(in crate::level::scene) fn retire_dead_body(
         &mut self,
         index: usize,
@@ -371,7 +371,7 @@ impl GameScene {
     }
 
     /// §5.4 ≙ `sub_585100` (слот 1 `EntityDamagerImp`) при бите `0x20`: урон по площади при гибели техники — «настоящий взрыв» `sub_430BD0`, проведённый blast-механикой порта ([`crate::logic::blast::deliver`], как у гранаты в [`Self::throw_between`]).
-    /// Пара `(death_damage, death_radius)` — из снапшотов `tech.txt` ([`PopulationPlacement::tech_death_damage`]/[`PopulationPlacement::tech_death_radius`]); нулевой урон или радиус — нечего проводить. Убийца — тот же, кто убил машину.
+    /// Пара `(death_damage, death_radius)` — из снапшотов `tech.txt` ([`PopulationPlacement::tech_death_damage`](crate::logic::placement::PopulationPlacement::tech_death_damage)/[`PopulationPlacement::tech_death_radius`](crate::logic::placement::PopulationPlacement::tech_death_radius)); нулевой урон или радиус — нечего проводить. Убийца — тот же, кто убил машину.
     pub(in crate::level::scene) fn deliver_vehicle_death_blast(
         &mut self,
         damage: TechDamage,
@@ -574,17 +574,17 @@ pub(in crate::level::scene) struct CorpseDisplay {
     /// Движение, на котором труп застыл, и с какого показания часов оно идёт — четвёртый пуш пересборки ([`PlayingAction`]). `[ДИЗ 0x5823B0..0x5823B9]` стратегия гибели человека последним делом играет движение №3 — строку `Death` ([`crate::logic::shoot_activity::ANIM_DEATH`]), а не ту, в которой тело застали:
     /// убитое на ходу перестаёт перебирать ногами. `None` — труп не рисуется.
     pub(in crate::level::scene) playing: Option<PlayingAction>,
-    /// Клип строки `playing` — `+0x160` оригинала (`[ДИЗ 0x44A107..0x44A10E]`, выбранный вариант на сущности). Выбирается ОДИН РАЗ в [`Self::lay_corpse`] (`rand() % счёт` ячейки смерти, `sub_44A000`) и обязан пережить любое число пересборок:
+    /// Клип строки `playing` — `+0x160` оригинала (`[ДИЗ 0x44A107..0x44A10E]`, выбранный вариант на сущности). Выбирается ОДИН РАЗ в [`Self::lay_corpse`](crate::level::scene::world::death::GameScene::lay_corpse) (`rand() % счёт` ячейки смерти, `sub_44A000`) и обязан пережить любое число пересборок:
     /// иначе труп менял бы позу смерти при каждом переезде автобуса (`china_town`, `_bus_turn.act`) — ради этого поле едет В ДОМЕ. `None` — ячейка смерти пуста (записанная деградация) либо труп не рисуется.
     pub(in crate::level::scene) death_clip: Option<usize>,
     /// Вид предмета В РУКЕ, захваченный ДО опустошения склада. У оригинала модель в руке — часть узла показа (`sub_548020`, слот 9 `GraphHuman`, читает активный предмет `sub_516A10`), стратегия гибели её не трогает: в `sub_582180..0x5823CE` вызова `0x548020` нет, труп остаётся С ОРУЖИЕМ.
-    /// У порта склад к [`Self::lay_corpse`] пуст (`die_over_hex`), [`Self::active_prop_kind`] отвечает «ничего»: вид снимается заранее, в [`Self::retire_dead_body`], и едет из дома, как три пуша выше. `None` — в руке и при жизни не было рисуемого.
+    /// У порта склад к [`Self::lay_corpse`](crate::level::scene::world::death::GameScene::lay_corpse) пуст (`die_over_hex`), `Self::active_prop_kind` отвечает «ничего»: вид снимается заранее, в [`Self::retire_dead_body`](crate::level::scene::world::death::GameScene::retire_dead_body), и едет из дома, как три пуша выше. `None` — в руке и при жизни не было рисуемого.
     pub(in crate::level::scene) held_kind: Option<usize>,
     /// Ушла ли с этой смертью и ЗАПИСЬ из реестра — ответ стратегии гибели (`[ДИЗ 0x518C28]`), снятый в момент, когда он был правдой. ⛔ Позже по номеру вычислять нельзя: номер переиспользуется ([`GameScene::orphaned_corpses`]).
     pub(in crate::level::scene) orphaned: bool,
 }
 
-/// Тот же показ трупа без клипов уровня — вид дома СНАРУЖИ ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка клипов, выбран ли клип смерти, вид предмета в руке)`. [`CorpseDisplay`] наружу не выходит: в нём клипы уровня.
+/// Тот же показ трупа без клипов уровня — вид дома СНАРУЖИ ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка клипов, выбран ли клип смерти, вид предмета в руке)`. `CorpseDisplay` наружу не выходит: в нём клипы уровня.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub type CorpseFacts = (
     Option<usize>,

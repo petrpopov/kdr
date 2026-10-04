@@ -7,7 +7,7 @@ pub(in crate::level::scene) struct ShellState {
     /// через [`SceneCmd::Switch`] из `tick`, поэтому имя паркуется здесь и обрабатывается в хвосте [`GpuScene::tick`].
     /// Из [`GameScene::pump_campaign`] нельзя: кампания там занята, а сцена — её мир.
     pub(in crate::level::scene) pending_level_change: Option<String>,
-    /// Сюжетный ролик от `movie()` ([`ScriptWorld::play_movie`]): полноэкранный проигрыватель ПОВЕРХ живого уровня.
+    /// Сюжетный ролик от `movie()` ([`ScriptWorld::play_movie`](crate::logic::pol::world::ScriptWorld::play_movie)): полноэкранный проигрыватель ПОВЕРХ живого уровня.
     /// ≙ вложенный цикл `sub_46BCE0` внутри `PoL::MovieAct` (`0x630350`): пока он идёт, ни ввода, ни камеры, ни хода.
     /// Это оверлей, а не [`SceneCmd::Switch`]: пересборка сбросила бы живое состояние (трупы, двери, спавн),
     /// а поднимается он изнутри [`GameScene::pump_campaign`], где сцена себя заменить не может.

@@ -441,11 +441,11 @@ impl GameScene {
     /// push 3]` ДО стратегии гибели `[ДИЗ 0x518C14]`); синглтон `dword_710E5C`, ctor `sub_573B50`,
     /// груз `{жертва, убийца, 0}`, отношения — `scripts/logic/alignment.txt`. Стороны —
     /// [`Self::engine_kill_side`] (`sub_516670` + имена фракций); жертва — игрок → выход.
-    /// B1: обе стороны — фракции; враждебность пишет [`Self::set_alignment`] ≙ `sub_577D30` ×2
+    /// B1: обе стороны — фракции; враждебность пишет `Self::set_alignment` ≙ `sub_577D30` ×2
     /// (лента, слушатель `sub_510CB0`; хвост `0x23` + событие 9; ПОСТОЯННАЯ запись — переживает
     /// уровни и сейвы, `campaign::push_alignment`, снимается актом `neutral`); имя вне
     /// `alignment.txt` отвергается (`id != 0`). Пишется только при ФАКТИЧЕСКОЙ смене
-    /// ([`crate::logic::alignment::RuntimeEnemies::note_kill`], [`Alignment::writer_relation`]).
+    /// ([`crate::logic::alignment::RuntimeEnemies::note_kill`], [`Alignment::writer_relation`](crate::logic::alignment::Alignment::writer_relation)).
     /// B2/B3 (рантайм-пары `+68`/`+80`, стирка `sub_575CD0`) на поставленных данных недостижимы
     /// (`civ → none`); оставлены под сейв-кусочек `logic_enemy_detector`.
     pub(in crate::level::scene) fn enemy_detector_hears_a_death(&mut self, arg: EventArg) {
@@ -514,7 +514,7 @@ impl GameScene {
 
     // Нужды актов кампании от уровня.
 
-    /// Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`] и обходит [`ScriptWorld::grant_experience`], поэтому делитель и получатели не расходятся.
+    /// Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crate::logic::pol::world::ScriptWorld::grant_experience), поэтому делитель и получатели не расходятся.
     /// `sub_526A20`: оба цикла узла — обход `(0x100, сторона, 0x3B0000)` (`[ПСК]`: `sub_5205F0(v4, v15, 256, a2, 3866624)` дважды), поэтому и делитель, и получатели — [`Self::player_squad_people`]; маска вида `0x100` отсекает технику и торговцев, как секция.
     /// ОТСТУПЛЕНИЕ: фильтр `is_gone` — страховка порта; в реестре оригинала мёртвого человека не бывает (смерть снимает запись, `[ДИЗ 0x518C28]`, [`Self::retire_dead_body`]), а `FeralCarDeathStrategy` оставляет только технику, отсечённую маской. Фильтр держит окно между смертельным ранением и уборкой записи.
     pub(in crate::level::scene) fn experience_recipients(&self) -> Vec<usize> {

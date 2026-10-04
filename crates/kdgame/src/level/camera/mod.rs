@@ -705,7 +705,7 @@ impl Camera {
     }
 
     /// Продвигает перелёт [`Self::fly_to`] на `dt_seconds`, пишет позу; `true`, пока идёт
-    /// ([`crate::level::scene::GameScene::cursor_pick_dirty`]).
+    /// (`crate::level::scene::GameScene::cursor_pick_dirty`).
     ///
     /// ОТСТУПЛЕНИЕ: кривая порта, длительность оригинала: `sub_4C65B0` кладёт текущую позу в трек
     /// на `t = -0.1` (`0xBDCCCCCD`) и удерживающий ключ на `last + 1.0` (паддинг сплайна),
@@ -796,7 +796,7 @@ impl Camera {
     /// ```
     ///
     /// Сплющивание — причина, почему панорама не меняет высоту при любом наклоне. Pivot у порта —
-    /// [`crate::level::scene::GameScene::settle_camera`] после ввода.
+    /// `crate::level::scene::GameScene::settle_camera` после ввода.
     pub fn pan(&mut self, right_units: f32, forward_units: f32, zoom_units: f32) {
         if !right_units.is_finite() || !forward_units.is_finite() {
             return;

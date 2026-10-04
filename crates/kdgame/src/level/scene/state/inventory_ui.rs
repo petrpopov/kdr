@@ -3,7 +3,7 @@ use crate::logic::placement::PopulationPlacement;
 
 /// Инвентарь: рука с предметом, память ячеек, таблица слотов, прибавки лвл-апа, интерес к значкам, ящик и полка трупа.
 pub(in crate::level::scene) struct InventoryUi {
-    /// `Scripts/interface/InventorySlots.txt`, читается один раз: оригинал держит таблицу в глобале (`dword_7111F0`), выбор [`InventoryFormImp3::ctor`] ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]).
+    /// `Scripts/interface/InventorySlots.txt`, читается один раз: оригинал держит таблицу в глобале (`dword_7111F0`), выбор `InventoryFormImp3::ctor` ([`crate::logic::slots::INVENTORY_SLOT_BINDINGS`]).
     /// `None` до первого [`Self::ensure_slot_table`] (зовёт [`GameScene::ensure_inventory_slot_table`]); навсегда `None` (с одним [`GameScene::post_message`]), если таблица не загрузилась.
     pub(in crate::level::scene) slot_table: Option<crate::logic::slots::SlotTable>,
     /// Предмет «на курсоре» — состояние `DragDropManager`, а не поле тела: отпускания кнопки у оригинала нет, только клик-взял/клик-положил через ОДИН общий курсор игрока.

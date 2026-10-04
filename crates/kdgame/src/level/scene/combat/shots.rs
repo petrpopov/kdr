@@ -1164,7 +1164,7 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) trace_effect: String,
     /// `shot_sound`/`autoshot_sound` из `weapons.txt` по [`Self::fire_mode`] на фабрике.
     pub(in crate::level::scene) shot_sound: String,
-    /// Кого смотрит камера, пока идёт выстрел — ответ слота 7 `CameramanImp` (`sub_52AD60`, [`Self::shot_camera_watched`]). Обычно ЦЕЛЬ; `None` — слот ответил `nullptr` (гейт маски либо shoot-чекбоксы), выстрел играется за кадром.
+    /// Кого смотрит камера, пока идёт выстрел — ответ слота 7 `CameramanImp` (`sub_52AD60`, `Self::shot_camera_watched`). Обычно ЦЕЛЬ; `None` — слот ответил `nullptr` (гейт маски либо shoot-чекбоксы), выстрел играется за кадром.
     pub(in crate::level::scene) watched: Option<usize>,
 }
 

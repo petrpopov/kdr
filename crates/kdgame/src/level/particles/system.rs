@@ -173,7 +173,7 @@ impl ParticleSystem {
         }
     }
 
-    /// Колонка `LifeTime` РАЗОВОГО эффекта: по её исчерпании [`super::effects::ParticleEffect`] объявляет эффект законченным. У оригинала это слот 4 (`isFinished`) каждого класса: `FlashEffect` гаснет за `LifeTime` (`sub_4EA0B0`: `this+22`), `MeatEffect` кончается, когда время вышло и капли иссякли (`this+184`). Статические классы (огонь, дым, светлячки, кольцо выделения) — `None`: сами они не кончаются.
+    /// Колонка `LifeTime` РАЗОВОГО эффекта: по её исчерпании [`super::effects::ParticleEffect`](crate::level::effects::ParticleEffect) объявляет эффект законченным. У оригинала это слот 4 (`isFinished`) каждого класса: `FlashEffect` гаснет за `LifeTime` (`sub_4EA0B0`: `this+22`), `MeatEffect` кончается, когда время вышло и капли иссякли (`this+184`). Статические классы (огонь, дым, светлячки, кольцо выделения) — `None`: сами они не кончаются.
     #[must_use]
     pub fn life_time(&self) -> Option<f32> {
         match self {
@@ -246,7 +246,7 @@ impl ParticleSystem {
     ///
     /// `None` у класса или строки без такой колонки вовсе (`FlyEffect` и каждая поставочная строка `HeavySmokeEffect`): такой эффект не гаснет и сам не кончается. `Some(-1)` — поставочное «горит вечно»: уменьшение срабатывает только при ненулевом счётчике, поэтому `-1` уходит от нуля, а не к нему.
     ///
-    /// Всё правило окончания и откуда оно считано — [`super::effects::ParticleEffect`].
+    /// Всё правило окончания и откуда оно считано — [`super::effects::ParticleEffect`](crate::level::effects::ParticleEffect).
     #[must_use]
     pub fn turns_num(&self) -> Option<i32> {
         match self {

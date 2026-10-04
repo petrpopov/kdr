@@ -15,7 +15,7 @@ impl GameScene {
         &self.world.prepared
     }
 
-    /// Трасса геометрии уровня для игрового процесса ([`LevelData::world_trace`]) — для вызывающего, которому нужна ТА ЖЕ трасса, что у выбора курсором (на деле — корпусной тест, меряющий, как изменились ответы [`pick::pick_ray_world`]/[`vision::body_visible`] после замены прежних грубых приближений), без повторного [`gameplay_trace_geometry`]. Линия видимости имеет СВОЮ трассу — [`LevelData::vision_world_trace`].
+    /// Трасса геометрии уровня для игрового процесса (`LevelData::world_trace`) — для вызывающего, которому нужна ТА ЖЕ трасса, что у выбора курсором (на деле — корпусной тест, меряющий, как изменились ответы [`pick::pick_ray_world`]/[`vision::body_visible`] после замены прежних грубых приближений), без повторного [`gameplay_trace_geometry`]. Линия видимости имеет СВОЮ трассу — `LevelData::vision_world_trace`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn world_trace(&self) -> &WorldTrace {

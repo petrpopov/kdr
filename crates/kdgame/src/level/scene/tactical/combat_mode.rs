@@ -15,7 +15,7 @@ impl GameScene {
             .any(|number| self.is_hostile_to_player(number))
     }
 
-    /// Включён ли боевой режим ([`CombatMode::current`]) — для теста/капчуры, которой нужно знать, по какую сторону гейта `sub_5C3800` эта сцена.
+    /// Включён ли боевой режим (`CombatMode::current`) — для теста/капчуры, которой нужно знать, по какую сторону гейта `sub_5C3800` эта сцена.
     #[must_use]
     pub fn combat_mode(&self) -> bool {
         self.world.combat.current

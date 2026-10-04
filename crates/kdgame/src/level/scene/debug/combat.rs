@@ -3,13 +3,13 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Шов: модели лежащих предметов, нарисованные ЭТИМ кадром. Строит ТОТ ЖЕ список, что уходит в рендер ([`Self::scattered_item_frame`]), приёмом «шов строит кадр», как [`Self::debug_interface_picture_keys`]: проверка мерит нарисованный слой, а не реестр.
+    /// Шов: модели лежащих предметов, нарисованные ЭТИМ кадром. Строит ТОТ ЖЕ список, что уходит в рендер (`Self::scattered_item_frame`), приёмом «шов строит кадр», как [`Self::debug_interface_picture_keys`]: проверка мерит нарисованный слой, а не реестр.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_scattered_items(&mut self) -> Vec<crate::level::gpu::ScatteredItemDraw> {
         self.scattered_item_frame().1
     }
 
-    /// Тот же кадр целиком — виды вместе со списком, как их принимает [`super::gpu::GpuLevel::set_scattered_items`]. Оффскрин-прогон проверяет им всю цепочку до нарисованного кадра ([`super::gpu::GpuLevel::scattered_item_stats`]).
+    /// Тот же кадр целиком — виды вместе со списком, как их принимает [`super::gpu::GpuLevel::set_scattered_items`](crate::level::gpu::GpuLevel::set_scattered_items). Оффскрин-прогон проверяет им всю цепочку до нарисованного кадра ([`super::gpu::GpuLevel::scattered_item_stats`](crate::level::gpu::GpuLevel::scattered_item_stats)).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_scattered_frame(
         &mut self,
@@ -20,8 +20,8 @@ impl GameScene {
         self.scattered_item_frame()
     }
 
-    /// Шов: пиксельный размер загруженной картинки интерфейса, или `None`, если в ресурсах под этим логическим именем её нет. Размер, а не голый `bool`: [`Self::ensure_picture`] вставляет прозрачную заглушку `1×1` на путь, который НЕ удалось загрузить, поэтому «есть запись» и «картинка действительно открылась» — разные вопросы, и проверка первого прошла бы на отсутствующем файле.
-    /// Шов: номера тел в том порядке, в каком панель рисует свои строки. Отдаёт тот же [`Self::squad_panel_order`], что индексирует цифровой ряд: тест обязан уметь спросить «кто ПЕРВАЯ строка» и сравнить с тем, кого выделила клавиша `1`.
+    /// Шов: пиксельный размер загруженной картинки интерфейса, или `None`, если в ресурсах под этим логическим именем её нет. Размер, а не голый `bool`: `Self::ensure_picture` вставляет прозрачную заглушку `1×1` на путь, который НЕ удалось загрузить, поэтому «есть запись» и «картинка действительно открылась» — разные вопросы, и проверка первого прошла бы на отсутствующем файле.
+    /// Шов: номера тел в том порядке, в каком панель рисует свои строки. Отдаёт тот же `Self::squad_panel_order`, что индексирует цифровой ряд: тест обязан уметь спросить «кто ПЕРВАЯ строка» и сравнить с тем, кого выделила клавиша `1`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hud_monitor_bodies(&self) -> Vec<usize> {
@@ -38,7 +38,7 @@ impl GameScene {
             .map(|pending| pending.sys_id.as_str())
     }
 
-    /// Шов: кого сейчас спрашивают окном «уволить %s?» ([`Questions::dismiss`]), если оно поднято; `None` — окна нет.
+    /// Шов: кого сейчас спрашивают окном «уволить %s?» (`Questions::dismiss`), если оно поднято; `None` — окна нет.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_dismiss_question(&self) -> Option<&str> {
@@ -71,7 +71,7 @@ impl GameScene {
         self.audio.sound.ui_log()
     }
 
-    /// Шов: довести [`CombatInFlight::shot`] до конца прямо сейчас, перепрыгивая часами уровня к каждому дедлайну анимации вместо ожидания настоящих кадров. У безголового теста нет цикла кадров, а выстрел больше не кончается внутри [`Self::fire_between`]. Цикл ограничен, а не `while`: машина, которая не может кончить, роняет тест, а не вешает его. Возвращает КАЖДЫЙ запрос клипа, сделанный выстрелом, по порядку — те же пары `(index, action)`, что [`Self::take_shot_action`] отдаёт рендеру покадрово: безоконному тесту иначе не увидеть то, ради чего всё это.
+    /// Шов: довести `CombatInFlight::shot` до конца прямо сейчас, перепрыгивая часами уровня к каждому дедлайну анимации вместо ожидания настоящих кадров. У безголового теста нет цикла кадров, а выстрел больше не кончается внутри `Self::fire_between`. Цикл ограничен, а не `while`: машина, которая не может кончить, роняет тест, а не вешает его. Возвращает КАЖДЫЙ запрос клипа, сделанный выстрелом, по порядку — те же пары `(index, action)`, что [`Self::take_shot_action`] отдаёт рендеру покадрово: безоконному тесту иначе не увидеть то, ради чего всё это.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_finish_shot(&mut self) -> Vec<(usize, Action)> {
         let dt = 1.0 / 30.0;
@@ -91,7 +91,7 @@ impl GameScene {
         played
     }
 
-    /// Шов: довести каждый [`ActiveThrow`] до ДЕТОНАЦИИ, перепрыгивая часами уровня через каждый дедлайн анимации и каждую длительность полёта, как настоящий цикл кадров (близнец [`Self::debug_finish_shot`]). Возвращает каждый запрос клипа, сделанный бросками — пары `(index, action)`, которые [`Self::take_throw_action`] отдаёт рендеру. Цикл ограничен: бросок, который не может кончить, роняет тест.
+    /// Шов: довести каждый `ActiveThrow` до ДЕТОНАЦИИ, перепрыгивая часами уровня через каждый дедлайн анимации и каждую длительность полёта, как настоящий цикл кадров (близнец [`Self::debug_finish_shot`]). Возвращает каждый запрос клипа, сделанный бросками — пары `(index, action)`, которые [`Self::take_throw_action`] отдаёт рендеру. Цикл ограничен: бросок, который не может кончить, роняет тест.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_finish_throw(&mut self) -> Vec<(usize, Action)> {
         let dt = 1.0 / 30.0;
@@ -130,7 +130,7 @@ impl GameScene {
             .map(|throw| (throw.thrower, throw.detonate_at.unwrap_or(f32::MAX)))
     }
 
-    /// Шов: где рвалась последняя граната (см. [`CombatInFlight::last_blast`]).
+    /// Шов: где рвалась последняя граната (см. `CombatInFlight::last_blast`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_last_blast_point(&self) -> Option<[f32; 3]> {
@@ -188,19 +188,19 @@ impl GameScene {
         self.fire_at_cursor()
     }
 
-    /// Шов: начать НАСТОЯЩИЙ выстрел одного тела по другому ([`Self::fire_between`]) — та же дверь, в которую заходят и клавиша, и ИИ, без выделения, курсора и подбора цели. По той же причине, что [`Self::debug_kill_body`]: проверке, которой нужен ДЛИННЫЙ клип на настоящих кадрах (`Shoot`/`ShootRecoil` — единственные такие у порта), иначе пришлось бы воспроизводить весь путь наведения, а он к делу не относится.
+    /// Шов: начать НАСТОЯЩИЙ выстрел одного тела по другому (`Self::fire_between`) — та же дверь, в которую заходят и клавиша, и ИИ, без выделения, курсора и подбора цели. По той же причине, что [`Self::debug_kill_body`]: проверке, которой нужен ДЛИННЫЙ клип на настоящих кадрах (`Shoot`/`ShootRecoil` — единственные такие у порта), иначе пришлось бы воспроизводить весь путь наведения, а он к делу не относится.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_fire_between(&mut self, shooter: usize, target: usize) -> bool {
         self.fire_between(shooter, target)
     }
 
-    /// Шов: выстрел В ТОЧКУ ([`Self::shoot_at_point`] ≙ `sub_5B71F0`): «исход 4» (пуля ловится мешом объекта) проверяется именно на нём — точка за стеклом, тело не нужно.
+    /// Шов: выстрел В ТОЧКУ (`Self::shoot_at_point` ≙ `sub_5B71F0`): «исход 4» (пуля ловится мешом объекта) проверяется именно на нём — точка за стеклом, тело не нужно.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_shoot_at_point(&mut self, shooter: usize, aim: [f32; 3]) -> bool {
         self.shoot_at_point(shooter, aim)
     }
 
-    /// Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков ([`Self::advance_destruction`] ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.
+    /// Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_advance_destruction(&mut self, dt: f32) {
         self.world.clock_seconds += dt;
@@ -234,7 +234,7 @@ impl GameScene {
         self.inflight.shot.as_ref().map(|shot| shot.activity.target)
     }
 
-    /// Шов: КТО стреляет прямо сейчас. Отдельно от [`Self::debug_shot_playing`]: проверка про переиспользованный номер спрашивает «чей это выстрел», а не «идёт ли выстрел» — пока стрелок держался номером, остаток очереди на освободившемся слоте уезжал новому жильцу, и «выстрел идёт» был бы зелёным и до правки (см. [`Self::forget_body_number`]).
+    /// Шов: КТО стреляет прямо сейчас. Отдельно от [`Self::debug_shot_playing`]: проверка про переиспользованный номер спрашивает «чей это выстрел», а не «идёт ли выстрел» — пока стрелок держался номером, остаток очереди на освободившемся слоте уезжал новому жильцу, и «выстрел идёт» был бы зелёным и до правки (см. `Self::forget_body_number`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_shot_shooter(&self) -> Option<usize> {
@@ -303,7 +303,7 @@ impl GameScene {
         self.audio.effects.live_systems()
     }
 
-    /// Сыграть систему по имени в точке — тем же путём, которым идёт ВЗРЫВ ([`Self::play_explosion_effect`], с посадкой на землю и Ground-набором id). Нужен капчуру: у него нет ни клика, ни очереди активностей, а показать эффект глазами надо.
+    /// Сыграть систему по имени в точке — тем же путём, которым идёт ВЗРЫВ (`Self::play_explosion_effect`, с посадкой на землю и Ground-набором id). Нужен капчуру: у него нет ни клика, ни очереди активностей, а показать эффект глазами надо.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_play_effect(&mut self, system: &str, at: [f32; 3]) {
         self.play_explosion_effect(system, at);
@@ -319,14 +319,14 @@ impl GameScene {
         self.audio.effects.sprites_by_material(now)
     }
 
-    /// Шов: где тело ПРЯМО СЕЙЧАС — публичный шов [`Self::entity_world_position`]. Во время ходьбы это точка на маршруте, а не клетка, с которой боец ушёл.
+    /// Шов: где тело ПРЯМО СЕЙЧАС — публичный шов `Self::entity_world_position`. Во время ходьбы это точка на маршруте, а не клетка, с которой боец ушёл.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_body_world_position(&self, index: usize) -> Option<[f32; 3]> {
         self.entity_world_position(index)
     }
 
-    /// Шов: спрайты кольца выделения ПРЯМО СЕЙЧАС — публичный шов [`Self::selection_ring_sprites`]. Нужен, чтобы тест мерил то, что видит игрок: где кольцо нарисовано, пока боец идёт.
+    /// Шов: спрайты кольца выделения ПРЯМО СЕЙЧАС — публичный шов `Self::selection_ring_sprites`. Нужен, чтобы тест мерил то, что видит игрок: где кольцо нарисовано, пока боец идёт.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_selection_ring_sprites(

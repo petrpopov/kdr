@@ -11,7 +11,7 @@ impl GameScene {
         self.audio.sound.voice_current(scheme)
     }
 
-    /// Тестовый шов: слот, на котором стоит пятёрка обхода хода ([`TurnState::player_walk`]); `None` — обход исчерпан. Шов, не поле: курсор — значение, отданный целиком, он шагал бы по чужому реестру.
+    /// Тестовый шов: слот, на котором стоит пятёрка обхода хода (`TurnState::player_walk`); `None` — обход исчерпан. Шов, не поле: курсор — значение, отданный целиком, он шагал бы по чужому реестру.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_player_turn_walk(&self) -> Option<usize> {
@@ -732,7 +732,7 @@ impl GameScene {
         self.driver_of(number)
     }
 
-    /// Тестовый шов: путь смерти с выбранным убийцей — [`Self::retire_dead_body`] без пули и гранаты. Живые вызывающие (выстрел, взрыв) требуют заряженного оружия, цели в дальности и удачного броска; тесту «ЧЬЁ это убийство» нужны лишь настоящие размещения с их `team`.
+    /// Тестовый шов: путь смерти с выбранным убийцей — `Self::retire_dead_body` без пули и гранаты. Живые вызывающие (выстрел, взрыв) требуют заряженного оружия, цели в дальности и удачного броска; тесту «ЧЬЁ это убийство» нужны лишь настоящие размещения с их `team`.
     pub fn debug_kill_body(&mut self, index: usize, killer: Option<usize>) {
         self.retire_dead_body(index, false, killer);
     }
@@ -771,7 +771,7 @@ impl GameScene {
         }
     }
 
-    /// Тестовый шов: тот список пушей места, который получит СЛЕДУЮЩАЯ пересборка ([`Self::all_body_transforms`]), в номерах РИСУЕМЫХ тел. Нужен, потому что дом трупа проверялся мимо отбора: [`Self::debug_corpse_display`] и [`Self::debug_corpse_numbers`] читают дом напрямую, а из пушей труп выпадал молча ([`Self::orphaned_corpses`]).
+    /// Тестовый шов: тот список пушей места, который получит СЛЕДУЮЩАЯ пересборка (`Self::all_body_transforms`), в номерах РИСУЕМЫХ тел. Нужен, потому что дом трупа проверялся мимо отбора: [`Self::debug_corpse_display`] и [`Self::debug_corpse_numbers`] читают дом напрямую, а из пушей труп выпадал молча (`Self::orphaned_corpses`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_rebuild_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
@@ -789,7 +789,7 @@ impl GameScene {
             .collect()
     }
 
-    /// Шов проверок: показ трупа под номером `number` — [`CorpseFacts`]. Отдаётся шестёркой, а не [`CorpseDisplay`] (тип приватный, в нём клипы уровня). Несколько трупов под одним номером законны ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
+    /// Шов проверок: показ трупа под номером `number` — [`CorpseFacts`]. Отдаётся шестёркой, а не `CorpseDisplay` (тип приватный, в нём клипы уровня). Несколько трупов под одним номером законны ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_corpse_display(&self, number: usize) -> Vec<CorpseFacts> {
@@ -810,7 +810,7 @@ impl GameScene {
             .collect()
     }
 
-    /// Тестовый шов: реестр выпавшей добычи уровня ([`WorldObjects::drops`]).
+    /// Тестовый шов: реестр выпавшей добычи уровня (`WorldObjects::drops`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_world_drops(&self) -> &crate::logic::death::WorldDrops<carried::Carried> {
@@ -868,7 +868,7 @@ impl GameScene {
             .is_ok()
     }
 
-    /// Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только [`InventoryUi::corpse_shelf`], как у оригинала — `UsualGround` живёт, пока открыта форма (`sub_550E90`).
+    /// Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только `InventoryUi::corpse_shelf`, как у оригинала — `UsualGround` живёт, пока открыта форма (`sub_550E90`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_corpse_shelf_items(&self) -> Vec<String> {
@@ -895,7 +895,7 @@ impl GameScene {
             .map(|pending| (pending.actor, pending.goal_hex))
     }
 
-    /// Тестовый шов: описания предметов НА ПОЛКЕ активного окна-хранилища (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для условия `box <подстрока> count<N>`. Пусто без активного окна: полку показывает только [`InventoryUi::storebox_open`] (остаток без окна виден повторным вскрытием; синглтон `StoreBoxGround2` читает открыватель).
+    /// Тестовый шов: описания предметов НА ПОЛКЕ активного окна-хранилища (`StoreBoxGround2`) — те же имена, что у [`Self::debug_ground_descriptions`], для условия `box <подстрока> count<N>`. Пусто без активного окна: полку показывает только `InventoryUi::storebox_open` (остаток без окна виден повторным вскрытием; синглтон `StoreBoxGround2` читает открыватель).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_storebox_items(&self) -> Vec<String> {
@@ -910,8 +910,8 @@ impl GameScene {
             })
     }
 
-    /// Тестовый шов: ключи КАЖДОЙ картинки НАРИСОВАННОГО кадра интерфейса — слоя, который игрок видит. Состояние (`world_drops`, [`InventoryUi::storebox`]) и видимость расходились на банкомате china_town: предмет в хранилище, а на полке не нарисован
-    /// (нет табличного футпринта — [`crate::logic::slots::footprint`] отвечал `None`, [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow), при зелёном [`Self::debug_storebox_items`]. Кадр строит тот же [`Self::interface_overlay`], что [`GpuScene::render`]: условие харнесса `picture` мерит ИМЕННО отрисованное.
+    /// Тестовый шов: ключи КАЖДОЙ картинки НАРИСОВАННОГО кадра интерфейса — слоя, который игрок видит. Состояние (`world_drops`, `InventoryUi::storebox`) и видимость расходились на банкомате china_town: предмет в хранилище, а на полке не нарисован
+    /// (нет табличного футпринта — [`crate::logic::slots::footprint`] отвечал `None`, [`crate::logic::slot_view::SlotLayout`] уводил предмет в overflow), при зелёном [`Self::debug_storebox_items`]. Кадр строит тот же `Self::interface_overlay`, что [`GpuScene::render`]: условие харнесса `picture` мерит ИМЕННО отрисованное.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_interface_picture_keys(&mut self) -> Vec<String> {
@@ -935,13 +935,13 @@ impl GameScene {
             .map(|pending| (pending.actor, pending.name.clone(), pending.goal_hex))
     }
 
-    /// Тестовый шов: подъём ПЕРВОГО предмета полки в рюкзак бойца — [`Self::take_from_box`], вход харнесс-сценария «забирает».
+    /// Тестовый шов: подъём ПЕРВОГО предмета полки в рюкзак бойца — `Self::take_from_box`, вход харнесс-сценария «забирает».
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_take_from_box(&mut self, index: usize) -> bool {
         self.take_from_box(index)
     }
 
-    /// Тестовый шов: использовать ОБЪЕКТ карты по имени — тот же [`Self::use_object_at_cursor`], курсор на гекс размещения (замена пикинга меша, как у `U`). Актёр — выделенный. `false` — нет объекта или гейт отказал.
+    /// Тестовый шов: использовать ОБЪЕКТ карты по имени — тот же `Self::use_object_at_cursor`, курсор на гекс размещения (замена пикинга меша, как у `U`). Актёр — выделенный. `false` — нет объекта или гейт отказал.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_use_object(&mut self, name: &str) -> bool {
         let Some(hex) = self.object_hex(name) else {
@@ -969,7 +969,7 @@ impl GameScene {
         true
     }
 
-    /// Тестовый шов: ПОЛНЫЙ клик-тракт над объектом карты по имени — курсор на гекс размещения (замена пикинга меша, как у [`Self::debug_use_object`]), кадровая цепочка выбора менеджера ([`Self::refresh_cursor_manager`]) и тактический клик ([`Self::handle_tactical_click`]).
+    /// Тестовый шов: ПОЛНЫЙ клик-тракт над объектом карты по имени — курсор на гекс размещения (замена пикинга меша, как у [`Self::debug_use_object`]), кадровая цепочка выбора менеджера (`Self::refresh_cursor_manager`) и тактический клик (`Self::handle_tactical_click`).
     /// Отличие от [`Self::debug_use_object`] (ведёт сразу в `use_object_at_cursor`): проверяется И вход — над контейнером без модификаторов цепочка выбирает `CursorManager::Use`, над банкоматом в hack-режиме — `Hack` с отказом. Камеры и луча нет; в окне это ЛКМ по объекту.
     /// `false` — объекта с таким именем нет. Результат клика печатается в лог и панель сообщений; харнесс проверяет `expect`-ами.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -994,7 +994,7 @@ impl GameScene {
 
     /// Тестовый шов: кончает ход текущей стороны, как `Enter` — запрос идёт посаженному игроку и прокачивается ОДИН кадр драйвера, ровно как следующий [`GpuScene::tick`]; идёт реальным путём, не его копией ([`Self::debug_start_move`]).
     /// Чтобы добраться до нужной стороны, зовут многократно: сторона компьютера отыгрывается своим кадром (`turn_ring::ComputerPlayer`), один вызов двигает ход на сторону, а не до следующего хода игрока.
-    /// ⚠️ Только половина КОЛЬЦА: проверку выхода [`Self::request_end_turn`] не гоняет — парковка отряда на стыке не заменит карту под съёмкой. Выход — клавишей `Enter` (`ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn`).
+    /// ⚠️ Только половина КОЛЬЦА: проверку выхода `Self::request_end_turn` не гоняет — парковка отряда на стыке не заменит карту под съёмкой. Выход — клавишей `Enter` (`ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn`).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_end_turn(&mut self) {
         self.turn.ring.end_turn_current();

@@ -26,7 +26,7 @@ impl GameScene {
     /// играет. [ВЫВОД] в порте: «враг» — [`turn::side_of_team`]` == Some(`[`turn::Side::Enemy`]`)`
     /// (как [`Self::recompute_combat_mode`]); «виден отряду» — ОБЪЕДИНЕНИЕ
     /// [`Self::visible_bodies_matching`] по [`squad::PLAYER_TEAM`]; «техника» —
-    /// [`PopulationPlacement::is_vehicle`] и [`PopulationPlacement::is_robot`] (`sub_517300`,
+    /// [`PopulationPlacement::is_vehicle`](crate::logic::placement::PopulationPlacement::is_vehicle) и [`PopulationPlacement::is_robot`](crate::logic::placement::PopulationPlacement::is_robot) (`sub_517300`,
     /// `tech.txt::type == robot`) **и** `team == `[`squad::PLAYER_TEAM`] (иначе один взломанный
     /// робот зажигал иконки всех); «жёлтая рамка» — `self.world.selected == Some(index)`
     /// (`sub_572F80`/`sub_571F50` через `ActiveContext::SetActive` `0x51F950` → событие `11` →

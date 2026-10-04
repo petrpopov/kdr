@@ -14,7 +14,7 @@ pub(in crate::level::scene) struct WorldObjects {
     /// (`sub_437A10` меняет высоты клеток платформы); порт хранит мировую позицию тела, поэтому дельту ведёт отдельная запись на время движения.
     pub(in crate::level::scene) lift_riders: Vec<LiftRide>,
     /// Детали уровня с непустой дорожкой ключей — визуальная половина дверей (логическая — [`Self::doors`]).
-    /// [`GameScene::door_part_pushes`] выбирает дорожку на `фаза × длительность` и кладёт матрицу в рендер ([`GpuScene::set_draw_model_override`]) ≙ `DynObject+2380`, который оригинал пишет `sub_4282E0`.
+    /// [`GameScene::door_part_pushes`] выбирает дорожку на `фаза × длительность` и кладёт матрицу в рендер (`GpuScene::set_draw_model_override`) ≙ `DynObject+2380`, который оригинал пишет `sub_4282E0`.
     pub(in crate::level::scene) anim_parts: Box<[AnimatedPart]>,
     /// Свойства поведения размещений `.mllev`; открывающейся двери нужны её слоты `sounds=` ([`crate::logic::objects::LevelObject::sounds`]).
     pub(in crate::level::scene) level: objects::LevelObjects,

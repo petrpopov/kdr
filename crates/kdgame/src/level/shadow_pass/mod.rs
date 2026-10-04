@@ -31,8 +31,8 @@
 //! ```
 //!
 //! Базис `sub_43D2E0` строится из него; `1.98 == 0.7² + 0.7² + 1.0²`: `normalize(0.7, 0.7, -1.0)`
-//! ([`the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector`]). Запасная непрозрачность
-//! `sub_451BB0` — `0.94999999` (`0.95` в `f32`, [`shadow_alpha_matches_the_f32_rounding_of_0_95`]);
+//! (`the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector`). Запасная непрозрачность
+//! `sub_451BB0` — `0.94999999` (`0.95` в `f32`, `shadow_alpha_matches_the_f32_rounding_of_0_95`);
 //! `sub_4233D0` кладёт её в альфу цвета вершины.
 //!
 //! # Текстура силуэта
@@ -45,14 +45,14 @@
 //! 2. Проекция (`sub_43EA80`): вершины в базис света ([`light_basis`], столбцы `u`, `v`, `d`),
 //!   границы `(u, v)` на текстуру без полей: `tx = (int)((pu - min_u) * (w - 1) / (max_u -
 //!   min_u))`, `ty = (int)((h - 1) - (pv - min_v) * (h - 1) / (max_v - min_v))`; `+v` ВВЕРХ,
-//!   поэтому [`SHADOW_TRIANGLE_UVS`] переворачивает `V`.
+//!   поэтому `SHADOW_TRIANGLE_UVS` переворачивает `V`.
 //! 3. Контур (`sub_43EA80` + `sub_43EA30` + `sub_451500`): оригинал держит таблицу смежности рёбер
 //!   и оценивает (`0` у внутренних, `+-2` у силуэтных), рисуя ненулевые в `i16`-буфер ПОКРЫТИЯ по
 //!   одному пикселю на строку (`sub_451500` — Брезенхем сверху вниз на `|dy|` строк, нижняя
-//!   полуоткрыта). [`SilhouetteRaster::add_triangle`] — тот же буфер без таблицы: треугольник в
+//!   полуоткрыта). `SilhouetteRaster::add_triangle` — тот же буфер без таблицы: треугольник в
 //!   положительную площадь, ребро `+1`/`-1` по направлению вниз/вверх; внутреннее проходят два
 //!   треугольника навстречу, дельты гасятся ТОЧНО, силуэтное — `+-2`
-//!   ([`interior_edges_cancel_and_silhouette_edges_double`]).
+//!   (`interior_edges_cancel_and_silhouette_edges_double`).
 //! 4. Заливка (хвост `sub_43F230`): линейный проход с бегущей `i16`-суммой: нулевая — `0x00000000`,
 //!   иначе `0xAF000000` (`v22 ^= 0xAF000000` на переходе, затравка `-1358954496 == 0xAF000000`,
 //!   первый участок вне контура прозрачный): ненулевая намотка, не «залить габарит»; RGB = 0, альфа
@@ -66,7 +66,7 @@
 //! Мировые вершины тени оригинал берёт из неразрешённого косвенного вызова (`sub_450F50`,
 //! `mgr->vt[17]`, слот без RTTI-имени), вероятно декаль, обрезанная по полигонам земли.
 //! ОТСТУПЛЕНИЕ: порт строит ОДИН плоский четырёхугольник: углы `(u, v)`-габарита `sub_43EA80`
-//! (полтексела, [`SHADOW_TRIANGLE_UVS`]) проецируются ВДОЛЬ [`LIGHT_DIR`] на плоскость на высоте
+//! (полтексела, `SHADOW_TRIANGLE_UVS`) проецируются ВДОЛЬ [`LIGHT_DIR`] на плоскость на высоте
 //! ног ([`project_along_light`]): на ровной гекс-земле то же, что декаль, на склоне и лестнице —
 //! нет.
 //!
@@ -75,7 +75,7 @@
 //! `sub_43D260`: основа — `system.video.shadowrate` (`0.1` с,
 //! [`crate::core::config::VideoConfig::shadow_rate`]) на флаг рендер-состояния владельца (источника
 //! в данных нет); [`ShadowPass::update`] повторяет основу: до конца периода рисуются кэшированные
-//! углы ([`ShadowState::last_update`]).
+//! углы (`ShadowState::last_update`).
 
 use super::skin_pass::SkinPass;
 use bytemuck::{Pod, Zeroable};
@@ -94,7 +94,7 @@ pub const SHADOW_ALPHA: f32 = 0.95;
 
 /// Запасное направление света `sub_451990`, уже нормализованное. `Vec3::new` в `const` не может
 /// `.normalize()`, поэтому компоненты записаны литералами, а
-/// [`the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector`] сверяет их с рантайм-расчётом.
+/// `the_light_dir_fallback_is_the_normalized_0_7_0_7_neg_1_vector` сверяет их с рантайм-расчётом.
 pub const LIGHT_DIR: Vec3 = Vec3::new(0.497_468_35, 0.497_468_35, -0.710_669_04);
 
 /// Ниже этой сырой длины векторного произведения `d` считается параллельной `+X`, и [`light_basis`]
@@ -210,7 +210,7 @@ impl SilhouetteRaster {
     /// её дважды; горизонтальный сегмент — ничего (`y0 == y1`). Канонизация по `y` делает гашение
     /// внутренних рёбер в [`Self::add_triangle`] точным. Четыре ветки оригинала (`dx == 0`, `|dx|
     /// == |dy|`, `|dx| > |dy|`, `|dx| < |dy|`) здесь две (первые — частные случаи четвёртой):
-    /// [`the_scanline_walker_matches_the_originals_special_cased_branches`].
+    /// `the_scanline_walker_matches_the_originals_special_cased_branches`.
     fn add_edge(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, delta: i16) {
         // Зажим заранее: оригиналу он не нужен (координаты из того же габарита), но `NaN`-поза насыщает
         // `silhouette_texel` до `i32::MIN/MAX`, их разница переполняет `i32` и крутила бы цикл ~2^32 строк.
@@ -360,7 +360,7 @@ fn quad_corners(bounds: SilhouetteBounds, u: Vec3, v: Vec3, ground_z: f32) -> [V
 /// `max_u` — центр `edge - 1`): угол на полтексела ВНУТРИ границы. `0.0`/`1.0` растянули бы силуэт
 /// в `edge / (edge - 1)` (+1.6 % на 64) и сдвинули на полтексела — спор порта с самим собой
 /// (четырёхугольник оригинала из `sub_450F50` -> `vt[17]` не сравнить); держит
-/// [`tests::the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into`].
+/// `tests::the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into`.
 const UV_FIRST_TEXEL_CENTRE: f32 = 0.5 / SILHOUETTE_EDGE as f32;
 
 /// Выборка угла в центре ПОСЛЕДНЕГО текселя; см. [`UV_FIRST_TEXEL_CENTRE`].
@@ -381,7 +381,7 @@ const SHADOW_TRIANGLE_UVS: [[f32; 2]; 6] = [
 
 /// Вершина четырёхугольника тени: позиция мировая, цвет несёт [`SHADOW_ALPHA`] в альфе (запекается на
 /// CPU, как у `halo_pass`/`particle_pass`); `layer` — слой своего силуэта в массиве текстур
-/// ([`ShadowPass::silhouettes`]), одинаков у шести вершин.
+/// (`ShadowPass::silhouettes`), одинаков у шести вершин.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct ShadowVertex {
@@ -456,7 +456,7 @@ pub struct ShadowPass {
     states: Vec<ShadowState>,
     /// База `system.video.shadowrate` ([`crate::core::config::VideoConfig::shadow_rate`]).
     shadow_rate: f32,
-    /// Индексы тел ([`SkinPass`]), чья тень вырождена (туман войны); ставит [`GpuLevel::render`] через
+    /// Индексы тел ([`SkinPass`]), чья тень вырождена (туман войны); ставит [`GpuLevel::render`](crate::level::gpu::GpuLevel::render) через
     /// [`Self::set_unseen`] перед [`Self::update`].
     unseen: std::collections::HashSet<usize>,
     /// Оси проекции `sub_43D2E0` (`light_basis(LIGHT_DIR)`), считаются один раз: свет — константа.
@@ -645,13 +645,13 @@ impl ShadowPass {
     }
 
     /// Перестраивает четырёхугольник и текстуру силуэта персонажей с наступившим
-    /// [`ShadowState::last_update`], загружает буфер вершин (всегда) и по одному СЛОЮ на
+    /// `ShadowState::last_update`, загружает буфер вершин (всегда) и по одному СЛОЮ на
     /// перестроенного.
     ///
     /// Загрузка мала (замеры, [`Self::silhouette_uploads`]): по слою, не массиву
     /// (`character_count*16 КиБ` = `71*16 КиБ = 1.11 МиБ` на `china_town`, 10 раз в секунду при
     /// `shadowrate`; терпимо лишь пока все перестраиваются в один кадр, а `sub_43D260` с множителем
-    /// на владельца это сломал бы) и только если силуэт изменился ([`Self::upload_layer`]): 12 %
+    /// на владельца это сломал бы) и только если силуэт изменился (`Self::upload_layer`): 12 %
     /// перестроений `china_town` (9 % `h_house`) за секунду дают тот же образ. `characters` — тот
     /// же [`SkinPass`], с которым строились `ground_positions`
     /// ([`super::gpu::PreparedLevel::characters`]); `characters.character_count() ==

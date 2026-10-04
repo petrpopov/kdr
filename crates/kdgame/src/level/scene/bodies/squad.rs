@@ -21,7 +21,7 @@ impl GameScene {
         squad
     }
 
-    /// Сдать реестр держателю перед постройкой сцены назначения (протокол — [`super::entities`]). Путь перехода зовёт ПОСЛЕ `carried_squad` (позы снимаются с тел, пока сцена их видит); шов проверок — перед ручным `open`, который берёт реестр из держателя.
+    /// Сдать реестр держателю перед постройкой сцены назначения (протокол — `super::entities`). Путь перехода зовёт ПОСЛЕ `carried_squad` (позы снимаются с тел, пока сцена их видит); шов проверок — перед ручным `open`, который берёт реестр из держателя.
     /// ⛔ Сцена, УЖЕ сдавшая реестр (`entities_lent_out`), второй раз сдавать не должна: её поле — пустая заглушка, и перезапись держателя потеряла бы состояние перехода. На этом держится проверочный путь «переход построили, кадр-переносчик выброшен, переход зовут снова»: вторая аренда берёт реестр ПЕРВОГО прибытия — самое свежее состояние цепочки, как в живой игре, где сдавшая сцена тут же заменяется.
     pub(in crate::level::scene) fn stow_entities_for_arrival(&mut self) {
         if !self.world.entities_lent_out {
@@ -36,9 +36,9 @@ impl GameScene {
         crate::level::scene::entities::unstow(&mut self.world.entities);
     }
 
-    /// Индексы отрядных тел слева направо. `carried_bodies`/[`Incoming::carried_bodies`]
-    /// упразднены: реестр живёт весь запуск ([`super::entities`]), [`load_population`] снимает тела
-    /// по [`SquadMember::body`] (проверка `a_wound_and_a_picked_up_thing_survive_the_crossing`).
+    /// Индексы отрядных тел слева направо. `carried_bodies`/`Incoming::carried_bodies`
+    /// упразднены: реестр живёт весь запуск (`super::entities`), [`load_population`] снимает тела
+    /// по [`SquadMember::body`](crate::logic::squad::SquadMember::body) (проверка `a_wound_and_a_picked_up_thing_survive_the_crossing`).
     /// `sub_5AF810`: маска отряда + ФИЛЬТР НОСИТЕЛЯ:
     ///
     /// ```text
@@ -76,7 +76,7 @@ impl GameScene {
     /// [`Registry::set_team`](registry::Registry::set_team)), строка `team` — вторая хозяйка.
     /// Проверки «жив ли» нет и у оригинала: `[ДИЗ 0x5C6504..0x5C6577]` (`sub_5C64B0`) здоровья не
     /// читает. ⚠️ Смерть снимает запись только по СОГЛАСИЮ стратегии гибели (`[ДИЗ 0x518C28]`,
-    /// [`Self::retire_dead_body`]): `FeralCarDeathStrategy` отвечает `0` (`[ДИЗ 0x582164: xor
+    /// `Self::retire_dead_body`): `FeralCarDeathStrategy` отвечает `0` (`[ДИЗ 0x582164: xor
     /// al,al]`) и остаётся в реестре, погибший ЧЕЛОВЕК — нет
     /// ([`crate::logic::spawn_runtime::death_strategy_for`]).
     pub fn player_squad_people(&self) -> impl Iterator<Item = (usize, &PopulationPlacement)> + '_ {

@@ -142,7 +142,7 @@ impl AiWorld for GameScene {
         }
     }
 
-    /// Охота state `9` мирного (`sub_599EA0`, else-ветка, [СЕГ]) — первый ДОСТИЖИМЫЙ лежащий ствол В РУКИ (`sub_516F50(container, 3, item)`). Скан — волна-A `sub_5B57C0` (ближайший по плоской дистанции), достижимость — `sub_527F80`, у порта PassField ([`Self::ai_hex_reachable`]). Цены ОД `sub_599EA0` не списывает.
+    /// Охота state `9` мирного (`sub_599EA0`, else-ветка, [СЕГ]) — первый ДОСТИЖИМЫЙ лежащий ствол В РУКИ (`sub_516F50(container, 3, item)`). Скан — волна-A `sub_5B57C0` (ближайший по плоской дистанции), достижимость — `sub_527F80`, у порта PassField (`Self::ai_hex_reachable`). Цены ОД `sub_599EA0` не списывает.
     fn civilian_take_ground_weapon(&mut self, body: usize) -> bool {
         let Some(placement) = self.try_body(body) else {
             return false;
@@ -188,12 +188,12 @@ impl AiWorld for GameScene {
         true
     }
 
-    /// Повторный вопрос по цели [`Sensed::aimed_at_target`] — трейт-шов, который сцена оставляла на умолчании `false`: при пере-фокусе узла на другую видимую цель «прицелен» всегда отвечал «нет», и тело не стреляло вовсе. Ответ — [`Self::ai_can_fire`], как у `sense`; линии огня в нём нет (см. его доку).
+    /// Повторный вопрос по цели [`Sensed::aimed_at_target`](crate::logic::ai_turn::Sensed::aimed_at_target) — трейт-шов, который сцена оставляла на умолчании `false`: при пере-фокусе узла на другую видимую цель «прицелен» всегда отвечал «нет», и тело не стреляло вовсе. Ответ — `Self::ai_can_fire`, как у `sense`; линии огня в нём нет (см. его доку).
     fn aimed_at(&self, body: usize, target: usize) -> bool {
         self.ai_can_fire(body, target)
     }
 
-    /// Повторный вопрос по цели угла — та же проверка 6°, что в `sense` ([`Self::is_aimed_at`]); умолчание трейта (`true`) эта сцена отвечала бы нечестно.
+    /// Повторный вопрос по цели угла — та же проверка 6°, что в `sense` (`Self::is_aimed_at`); умолчание трейта (`true`) эта сцена отвечала бы нечестно.
     fn turned_onto(&self, body: usize, target: usize) -> bool {
         self.is_aimed_at(body, target)
     }
@@ -246,7 +246,7 @@ impl AiWorld for GameScene {
     ///     → вызывающий бросает (`sub_5B71A0`, он же путь выстрела)
     /// ```
     /// Обе половины гейта с побочками, поэтому шов меняет руки сам: на `true` граната УЖЕ в руках —
-    /// следующий [`Self::fire`] бросает ([`Self::throw_item_slot_of`]). На провал тело повторяет
+    /// следующий [`Self::fire`] бросает (`Self::throw_item_slot_of`). На провал тело повторяет
     /// `sub_5B77E0` (оружие в руки, граната в рюкзак) и отвечает `false` — вызывающий стреляет тем же
     /// кадром. `sub_5B7900 == 0` (гранат нет) — руки не тронуты, `false`.
     fn arm_grenade(&mut self, body: usize, target: usize) -> bool {
@@ -307,17 +307,17 @@ impl AiWorld for GameScene {
         self.start_ai_move(body, &path)
     }
 
-    /// `sub_5B64B0` — подбор аптечек в радиусе 1.5 на клетке прибытия ([`Self::ai_pick_up_ground`], маска 32, в РЮКЗАК с ценой ОД за предмет).
+    /// `sub_5B64B0` — подбор аптечек в радиусе 1.5 на клетке прибытия (`Self::ai_pick_up_ground`, маска 32, в РЮКЗАК с ценой ОД за предмет).
     fn take_kit(&mut self, body: usize, _cell: usize) -> bool {
         self.ai_pick_up_ground(body, crate::logic::carried::class::MEDIKIT, false)
     }
 
-    /// Спавн-клетка тела — дом `thinkReturn2Base` ([`PopulationPlacement::spawn_hex`], пишется при размещении).
+    /// Спавн-клетка тела — дом `thinkReturn2Base` ([`PopulationPlacement::spawn_hex`](crate::logic::placement::PopulationPlacement::spawn_hex), пишется при размещении).
     fn spawn_hex(&self, body: usize) -> Option<usize> {
         self.try_body(body).map(|placement| placement.spawn_hex)
     }
 
-    /// `sub_5B59A0(body, &cell)` — клетка ближайшего лежащего предмета классов 1|2|4 ([`Self::ai_nearest_ground_hex`], без ограничения радиуса).
+    /// `sub_5B59A0(body, &cell)` — клетка ближайшего лежащего предмета классов 1|2|4 (`Self::ai_nearest_ground_hex`, без ограничения радиуса).
     fn weapon_site(&mut self, body: usize) -> Option<usize> {
         let Some(placement) = self.try_body(body) else {
             return None;
@@ -330,12 +330,12 @@ impl AiWorld for GameScene {
         self.ai_take_weapon_at(body, cell)
     }
 
-    /// Хвост `thinkThingTake` на точке сбора — тройня подбора и нормализация стволов ([`Self::ai_take_things_at`]).
+    /// Хвост `thinkThingTake` на точке сбора — тройня подбора и нормализация стволов (`Self::ai_take_things_at`).
     fn take_things_at(&mut self, body: usize, cell: usize) -> bool {
         self.ai_take_things_at(body, cell)
     }
 
-    /// `sub_5B4490(healer, patient)` в обрамлении `sub_5A0BB0` ([`Self::ai_cure_ally`]).
+    /// `sub_5B4490(healer, patient)` в обрамлении `sub_5A0BB0` (`Self::ai_cure_ally`).
     fn cure_ally(&mut self, body: usize, patient: usize) -> bool {
         self.ai_cure_ally(body, patient)
     }
@@ -347,23 +347,23 @@ impl AiWorld for GameScene {
         Some(ai_node::plane_distance([me[0], me[1]], [him[0], him[1]]))
     }
 
-    /// Курс расстановки ([`PopulationPlacement::spawn_facing_degrees`]).
+    /// Курс расстановки ([`PopulationPlacement::spawn_facing_degrees`](crate::logic::placement::PopulationPlacement::spawn_facing_degrees)).
     fn spawn_facing(&self, body: usize) -> Option<f32> {
         self.try_body(body)
             .map(|placement| placement.spawn_facing_degrees.to_radians())
     }
 
-    /// `sub_5AE170(entity, heading, 0x87)` — та же дверь поворота, что у прицельного доворота ([`Self::queue_rotation`] с [`activity::MASK_ROTATE_AIM`]).
+    /// `sub_5AE170(entity, heading, 0x87)` — та же дверь поворота, что у прицельного доворота (`Self::queue_rotation` с [`activity::MASK_ROTATE_AIM`]).
     fn turn_to_heading(&mut self, body: usize, heading: f32) -> bool {
         self.queue_rotation(body, heading, activity::MASK_ROTATE_AIM)
     }
 
-    /// Центр `sub_5A5730` — клетка обстрела штурмового класса ([`Self::ai_firing_cell`]; победителя пишет вызывающий в chase-пару узла).
+    /// Центр `sub_5A5730` — клетка обстрела штурмового класса (`Self::ai_firing_cell`; победителя пишет вызывающий в chase-пару узла).
     fn firing_cell(&mut self, body: usize, target: usize) -> Option<usize> {
         self.ai_firing_cell(body, target)
     }
 
-    /// `sub_5B85B0` — самолечение раненого узла ([`Self::ai_self_heal`]; верх thinkBase/thinkPatrol).
+    /// `sub_5B85B0` — самолечение раненого узла (`Self::ai_self_heal`; верх thinkBase/thinkPatrol).
     fn self_heal(&mut self, body: usize) -> bool {
         self.ai_self_heal(body)
     }
@@ -437,7 +437,7 @@ impl AiWorld for GameScene {
         })
     }
 
-    /// Перезарядка собственного контейнера `sub_599EA0` — тот же [`Self::reload_body`], что у клавиши игрока: гражданский платит (`mp2reload`) и получает отказ (`sub_566AD0`) как тело игрока.
+    /// Перезарядка собственного контейнера `sub_599EA0` — тот же `Self::reload_body`, что у клавиши игрока: гражданский платит (`mp2reload`) и получает отказ (`sub_566AD0`) как тело игрока.
     fn civilian_reload(&mut self, body: usize) -> bool {
         self.reload_body(body).is_some()
     }
@@ -484,7 +484,7 @@ impl AiWorld for GameScene {
 
     // Швы БОТОВ.
 
-    /// `sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`. Фильтр — ВИД ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]), а НЕ враждебность: подстановка [`Self::hostile_between`] опровергнута дочитанным дизассемблером —
+    /// `sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)`. Фильтр — ВИД ЧЕЛОВЕК, `sub_516AC0(entity) & 256` ([`registry::EntityWord::kind`] & [`registry::KIND_PEOPLE`]), а НЕ враждебность: подстановка `Self::hostile_between` опровергнута дочитанным дизассемблером —
     /// боевой фильтр с отношением живёт в ОТДЕЛЬНОМ `sub_5B4950` (там и проверка атакуемости техники), сервисный читает только вид. Видимый мирный человек — допустимая цель (рекламный бот ходит за прохожим), видимая техника (`0x200`) маску не проходит.
     /// Про свободную подходную клетку остаётся в силе: поправлен был [`Self::bot_approach_cell`], не этот фильтр. ЗОНА `sub_5B4E00` воспроизведена: кандидат торгового бота должен стоять на одной из его клеток (`sub_5B5C70`).
     fn bot_visible_targets(&mut self, body: usize, zone: Option<ai_bot::BotZone>) -> Vec<usize> {
@@ -511,7 +511,7 @@ impl AiWorld for GameScene {
         .unwrap_or_default()
     }
 
-    /// `sub_55C270(entity, 0, &out, 4)`, пересечённая с зоной, когда у класса она есть. Волна — [`Self::ai_patrol_draw`]: `PassField`, ограниченный очками хода (`MPLimitDrv` для режима `4` движка). Пересечение — [`crate::logic::ai_node::keep_reachable`] (`sub_5B54F0`) наоборот:
+    /// `sub_55C270(entity, 0, &out, 4)`, пересечённая с зоной, когда у класса она есть. Волна — `Self::ai_patrol_draw`: `PassField`, ограниченный очками хода (`MPLimitDrv` для режима `4` движка). Пересечение — [`crate::logic::ai_node::keep_reachable`] (`sub_5B54F0`) наоборот:
     /// движок фильтрует зону волной, здесь волна фильтруется зоной, набор тот же.
     fn bot_reachable_cells(&mut self, body: usize, zone: Option<ai_bot::BotZone>) -> Vec<usize> {
         let Some(here) = self.body_hex(body) else {
@@ -566,7 +566,7 @@ impl AiWorld for GameScene {
     }
 
     /// `sub_5B71F0(myId, &(mine + (1, 1, 1)), &activity, &error)` — «починка» бота-ремонтника. Стреляет: раньше отвечал `false` безусловно (читали, что выстрелу нужна цель-тело), но `sub_5B71F0` по байтам цели не имеет — дескриптор называет САМОГО СТРЕЛКА (`0x5b72f0 push esi`, `esi` = `[ebp+8]`).
-    /// [`Self::shoot_at_point`] — эта фабрика; ремонтник стоит над работой и три хода стреляет из своего `hcyber` себе под ноги. Точка — `sub_59B200`: мировая позиция бота плюс `1.0f` по каждой из трёх осей (константа из байтов, не из декомпилятора: `0x59b328 movss xmm0, [0x68210c]`, там `00 00 80 3f`).
+    /// `Self::shoot_at_point` — эта фабрика; ремонтник стоит над работой и три хода стреляет из своего `hcyber` себе под ноги. Точка — `sub_59B200`: мировая позиция бота плюс `1.0f` по каждой из трёх осей (константа из байтов, не из декомпилятора: `0x59b328 movss xmm0, [0x68210c]`, там `00 00 80 3f`).
     fn bot_repair_shot(&mut self, body: usize) -> bool {
         let Some(position) = self.try_body(body).map(|placement| placement.position) else {
             return false;
@@ -577,9 +577,9 @@ impl AiWorld for GameScene {
         )
     }
 
-    /// Шов автобуса заполнен настоящей высадкой ([`Self::drop_all_passengers`] = `sub_598770` целиком; `N2.3`).
+    /// Шов автобуса заполнен настоящей высадкой (`Self::drop_all_passengers` = `sub_598770` целиком; `N2.3`).
     /// ⛔ Боевого вызывающего у высадки НЕТ: состояние `2` (`BusState::DropPassengers`) достижимо только через маршрут, а маршрутов в 1.64 нет (`crate::logic::ai_bus`: резолв имени маршрута `0x41E330` — `xor eax,eax; ret 4` целиком) ⇒ шов верен, остановка автобуса недостижима, как и у оригинала.
-    /// [`Self::retire_crew_of`] и [`Self::forget_body_number`] высадку НЕ зовут — делают своё.
+    /// `Self::retire_crew_of` и `Self::forget_body_number` высадку НЕ зовут — делают своё.
     fn bus_drop_passengers(&mut self, body: usize) -> bool {
         self.drop_all_passengers(body)
     }
@@ -774,12 +774,12 @@ impl AiWorld for GameScene {
         self.movement.sighting_interrupts.remove(&body)
     }
 
-    /// Погасить ОДНО событие «кончились мувпоинты» тела — [`MovementState::point_interruptions`].
+    /// Погасить ОДНО событие «кончились мувпоинты» тела — `MovementState::point_interruptions`.
     fn take_move_points_interrupt(&mut self, body: usize) -> bool {
         self.movement.point_interruptions.remove(&body)
     }
 
-    /// Владелец играющей активности ([`Self::activity_owner`]).
+    /// Владелец играющей активности (`Self::activity_owner`).
     fn activity_owner(&self) -> Option<usize> {
         GameScene::activity_owner(self)
     }

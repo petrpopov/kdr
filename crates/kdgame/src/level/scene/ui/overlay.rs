@@ -603,7 +603,7 @@ impl GameScene {
     /// границам, что `sub_4979C0`. `e+344 != 128` — не восьмая строка матрицы
     /// ([`crate::model::species::Action::Death`]): над трупом подписи нет. `e+8` — `Banner` создан
     /// (ctor `GraphEntity` взводит `*(this+7) = 127`): у порта строится на месте, остаётся «пустое
-    /// имя не рисуется». У порта первые два гейта — [`PopulationPlacement::is_gone`], третий —
+    /// имя не рисуется». У порта первые два гейта — [`PopulationPlacement::is_gone`](crate::logic::placement::PopulationPlacement::is_gone), третий —
     /// проекция. ⚠️ Предел очереди оригинала — [`crate::level::banners::QUEUE_LIMIT`], на 129-й
     /// исключение; порт перестаёт добавлять.
     #[must_use]

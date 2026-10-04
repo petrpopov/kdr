@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Шов: уровень, который запросил `level(X)` и на который кадр ещё не отреагировал — [`ShellState::pending_level_change`]; `None` в любой обычный кадр. Шов, а не просто приватное поле, потому что иначе ненаблюдаемо: сама смена приходит как [`SceneCmd::Switch`], снаружи непрозрачный, и без шва тест не отличил бы «акт попросил, сцена послушалась» от «сцена сменилась по другой причине» (тот же довод, что выделил [`Self::arrive_through_exit`]).
+    /// Шов: уровень, который запросил `level(X)` и на который кадр ещё не отреагировал — `ShellState::pending_level_change`; `None` в любой обычный кадр. Шов, а не просто приватное поле, потому что иначе ненаблюдаемо: сама смена приходит как [`SceneCmd::Switch`], снаружи непрозрачный, и без шва тест не отличил бы «акт попросил, сцена послушалась» от «сцена сменилась по другой причине» (тот же довод, что выделил `Self::arrive_through_exit`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_pending_level_change(&self) -> Option<&str> {
@@ -46,7 +46,7 @@ impl GameScene {
         self.ui.scene_mode.depth()
     }
 
-    /// Шов: две чёрные полосы, `(top, bottom)` как `(l, t, r, b)`, или `None`, когда катсцены нет. Меряются против размера, на котором [`Self::interface_overlay`] рисовал в последний раз ([`UiRoot::scene_mode_size`]).
+    /// Шов: две чёрные полосы, `(top, bottom)` как `(l, t, r, b)`, или `None`, когда катсцены нет. Меряются против размера, на котором `Self::interface_overlay` рисовал в последний раз (`UiRoot::scene_mode_size`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_scene_curtains(&self) -> Option<(CurtainBox, CurtainBox)> {
@@ -57,7 +57,7 @@ impl GameScene {
         ))
     }
 
-    /// Шов: живой `game.world.anispeed` — принудительный, пока идёт катсцена, и значение игрока в остальное время; адреса — в [`Self::set_anispeed`].
+    /// Шов: живой `game.world.anispeed` — принудительный, пока идёт катсцена, и значение игрока в остальное время; адреса — в `Self::set_anispeed`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_anispeed(&self) -> f32 {
@@ -72,21 +72,21 @@ impl GameScene {
         hud.screen.widget(name).map(|widget| widget.visible)
     }
 
-    /// Шов: что таблица фракций уровня говорит сейчас — включая то, что записал в неё `alignment(a,b,rel)` кампании ([`crate::logic::pol::world::ScriptWorld::set_alignment`]) и что [`Self::replay_alignment_overrides`] вернул поверх `alignment.txt` при загрузке. Отношение симметрично, порядок аргументов не важен ([`alignment::Alignment::set_relation`]).
+    /// Шов: что таблица фракций уровня говорит сейчас — включая то, что записал в неё `alignment(a,b,rel)` кампании ([`crate::logic::pol::world::ScriptWorld::set_alignment`]) и что `Self::replay_alignment_overrides` вернул поверх `alignment.txt` при загрузке. Отношение симметрично, порядок аргументов не важен ([`alignment::Alignment::set_relation`]).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_alignment_relation(&self, a: &str, b: &str) -> alignment::Relation {
         self.world.alignment.relation(a, b)
     }
 
-    /// Шов: какие слоты точек перехода этой карты сейчас куда-то ведут — [`Self::open_exit_slots`]: собственные зоны карты, пересечённые со списком запрещённых уровней кампании. Что закрывает `disable_level(X)` и что [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] объявляет в терминале.
+    /// Шов: какие слоты точек перехода этой карты сейчас куда-то ведут — `Self::open_exit_slots`: собственные зоны карты, пересечённые со списком запрещённых уровней кампании. Что закрывает `disable_level(X)` и что [`crate::logic::pol::world::ScriptWorld::refresh_exit_mask`] объявляет в терминале.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_open_exit_slots(&self) -> Vec<u8> {
         self.open_exit_slots()
     }
 
-    /// Шов: [`Self::party_exit`] — слот, через который отряд мог бы уйти сейчас, и отображаемое имя назначения, ровно как спрашивает обработчик клавиши `Enter` ([`Self::request_end_turn`]).
+    /// Шов: `Self::party_exit` — слот, через который отряд мог бы уйти сейчас, и отображаемое имя назначения, ровно как спрашивает обработчик клавиши `Enter` (`Self::request_end_turn`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_party_exit(&self) -> Option<(u8, String)> {

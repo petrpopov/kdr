@@ -4,7 +4,7 @@ use crate::level::scene::*;
 
 impl GameScene {
     /// Клик ЛКМ по слоту инвентаря — «клик взял, клик положил» (доказано дизассемблером; отпускания кнопки у оригинала нет вовсе). Пусто на курсоре → [`crate::logic::slot_drag::take`]; непусто → [`crate::logic::slot_drag::drop_into`]. Земля (`S_GROUND`) — особый случай ОБЕИХ веток: за ней нет собственного [`crate::logic::death::Inventory`], только [`WorldObjects::drops`], пересобираемый в [`Self::ground_under`] каждый кадр; [`crate::logic::slot_drag`] структурно не может этим владеть и правильно не пытается (см. [`crate::logic::slot_drag::DropOutcome::NoStorage`]).
-    /// ОТСТУПЛЕНИЕ: `can_use_scuba` недоступен — тот же пробел, что у [`Self::pick_up_from_ground`] (`people.txt::can_use_scuba` не снят ни на одном поле [`PopulationPlacement`]). Передаётся `false`, и здесь это РЕАЛЬНАЯ неточность (подъём с земли эту ветку никогда не бьёт): при дропе скафандра в `S_BODY` [`crate::logic::slots::Refusal::Scuba`] может отказать бойцу, который на самом деле обучен его носить.
+    /// ОТСТУПЛЕНИЕ: `can_use_scuba` недоступен — тот же пробел, что у [`Self::pick_up_from_ground`] (`people.txt::can_use_scuba` не снят ни на одном поле [`PopulationPlacement`](crate::logic::placement::PopulationPlacement)). Передаётся `false`, и здесь это РЕАЛЬНАЯ неточность (подъём с земли эту ветку никогда не бьёт): при дропе скафандра в `S_BODY` [`crate::logic::slots::Refusal::Scuba`] может отказать бойцу, который на самом деле обучен его носить.
     pub(in crate::level::scene) fn click_inventory_slot(&mut self, x: i32, y: i32) {
         let Some(index) = self.world.selected else {
             return;
@@ -321,7 +321,7 @@ impl GameScene {
         }
     }
 
-    /// ≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` через [`PopulationPlacement::receive_implant_bonus`] ≙ `sub_516CD0`. Для прочих предметов, импланта без величины (`basic_effect = None` — «-» таблицы, не ноль) и с незнакомым типом эффекта (у `sub_516CD0` нет ветки умолчания) ничего не делает. Проверка `status` отсутствует нарочно — её нет и у оригинала (`0x516F50` читает только тип/величину; «классификация предмета должна произойти выше»); на шипнутых данных ненаблюдаемо: все 12 строк `equipment.txt` с эффектом на носимом `amplifier` несут `status = always`.
+    /// ≙ `sub_516F50(H, group, item)` — писатель имплантов: предмет kind 8 (`ImplantThing`, ≙ [`carried::Carried::Implant`]), размещённый в группе 6 (`S_IMPLANT`), читает из info тип и величину и проводит их в живые каналы `A` через [`PopulationPlacement::receive_implant_bonus`](crate::logic::placement::PopulationPlacement::receive_implant_bonus) ≙ `sub_516CD0`. Для прочих предметов, импланта без величины (`basic_effect = None` — «-» таблицы, не ноль) и с незнакомым типом эффекта (у `sub_516CD0` нет ветки умолчания) ничего не делает. Проверка `status` отсутствует нарочно — её нет и у оригинала (`0x516F50` читает только тип/величину; «классификация предмета должна произойти выше»); на шипнутых данных ненаблюдаемо: все 12 строк `equipment.txt` с эффектом на носимом `amplifier` несут `status = always`.
     pub(in crate::level::scene) fn apply_implant_writer(
         &mut self,
         index: usize,
@@ -731,7 +731,7 @@ impl GameScene {
         self.tech_note(format!("поднято с земли: {icon}"));
     }
 
-    /// Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что у денег со слотов и полки ящика); вещь — на курсор (у мирового взятия нет раскладки-источника, `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в [`Self::handle_drop`]).
+    /// Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что у денег со слотов и полки ящика); вещь — на курсор (у мирового взятия нет раскладки-источника, `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в `Self::handle_drop`).
     pub(in crate::level::scene) fn take_corpse_shelf_item(
         &mut self,
         entry: usize,

@@ -19,7 +19,7 @@ impl GameScene {
     /// проверить у пассажира клетку, которой нет, и потерять «мой носитель тоже наш»
     /// ([`Self::party_carriers_are_ours`]). Предикат ④: `[ДИЗ 0x517340: xor eax,eax; cmp dword ptr
     /// [ecx+0x34], eax; sete al]` — `прототип+0x34 == 0`, парный к `sub_517300` (`== 1`, «робот»,
-    /// [`crate::logic::hack::is_robot`]); у порта [`PopulationPlacement::is_tech`]. ОТСТУПЛЕНИЕ:
+    /// [`crate::logic::hack::is_robot`]); у порта [`PopulationPlacement::is_tech`](crate::logic::placement::PopulationPlacement::is_tech). ОТСТУПЛЕНИЕ:
     /// `is_gone` — решение порта: `FeralCarDeathStrategy` отвечает `0` и оставляет запись; погибшая
     /// машина иначе заперла бы отряд на карте навсегда.
     #[must_use]
@@ -411,7 +411,7 @@ impl GameScene {
     }
 
     /// Один ввод, пока висит «уволить %s?» — форма [`Self::pump_recruit_question`] буквально; отличие одно: ответ исполняется ЗДЕСЬ, акта-получателя нет — у `sub_589E10` всё синхронно под модальным окном.
-    /// «Да» — хвост `sub_589E10`: закрыть экран героя (vt-вызовы формы), перевести бойца `4 → 8`, разослать реплики `dismiss`/`leave` (`sub_5287F0` + события `44`/`45`) — [`Self::squad_remove`], второй писатель того же перехода. «Нет» — только снять окно (`sub_550A90`, вернувшего «нет», ничего не следует).
+    /// «Да» — хвост `sub_589E10`: закрыть экран героя (vt-вызовы формы), перевести бойца `4 → 8`, разослать реплики `dismiss`/`leave` (`sub_5287F0` + события `44`/`45`) — `Self::squad_remove`, второй писатель того же перехода. «Нет» — только снять окно (`sub_550A90`, вернувшего «нет», ничего не следует).
     pub(in crate::level::scene) fn pump_dismiss_question(
         &mut self,
         event: &UiEvent,
@@ -474,7 +474,7 @@ impl GameScene {
         }
     }
 
-    /// `N5`: один ввод, пока висит «Вы желаете отдать предметы?» — форма [`Self::pump_recruit_question`] буквально: вопрос модален и ест ввод, ответ только ЗАПИСЫВАЕТСЯ, а забирает его кампания в следующем кадре ([`ScriptWorld::bring_answer`]).
+    /// `N5`: один ввод, пока висит «Вы желаете отдать предметы?» — форма [`Self::pump_recruit_question`] буквально: вопрос модален и ест ввод, ответ только ЗАПИСЫВАЕТСЯ, а забирает его кампания в следующем кадре ([`ScriptWorld::bring_answer`](crate::logic::pol::world::ScriptWorld::bring_answer)).
     pub(in crate::level::scene) fn pump_bring_question(
         &mut self,
         event: &UiEvent,
@@ -803,7 +803,7 @@ pub(in crate::level::scene) struct RecruitQuestion {
 /// Модальная форма — та же `sub_550A90`, что у «выйти на уровень?» и вербовки; ответ обрабатывается ЗДЕСЬ (у вербовки его забирает акт, у увольнения акта нет — `sub_589E10` синхронно под своим модальным окном).
 pub(in crate::level::scene) struct DismissQuestion {
     pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
-    /// Кого увольняют — `sys_name` выбранного бойца. «Да» уводит его из отряда ТОЙ ЖЕ дверью, что скриптовый `remove_hero` ([`Self::squad_remove`] ≙ `sub_5C71A0`): `sub_589E10` — второй писатель перехода `4 → 8` (`[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`).
+    /// Кого увольняют — `sys_name` выбранного бойца. «Да» уводит его из отряда ТОЙ ЖЕ дверью, что скриптовый `remove_hero` (`Self::squad_remove` ≙ `sub_5C71A0`): `sub_589E10` — второй писатель перехода `4 → 8` (`[ДИЗ 0x589F93: push 8; 0x589F96: call 0x5287F0]`).
     pub(in crate::level::scene) sys_id: String,
 }
 

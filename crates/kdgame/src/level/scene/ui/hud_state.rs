@@ -3,13 +3,13 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// `a2 != nullptr` в `0x569F5D`: то ли место игрока, которому кольцо ходов (`sub_557150`) сейчас отдаёт свой out-параметр `done`? Вынесено из [`Self::player_input_locked`], чтобы тест мог назвать две половины раздельно, а вопрос «могу ли я действовать вообще» имел один ответ на всю сцену.
+    /// `a2 != nullptr` в `0x569F5D`: то ли место игрока, которому кольцо ходов (`sub_557150`) сейчас отдаёт свой out-параметр `done`? Вынесено из `Self::player_input_locked`, чтобы тест мог назвать две половины раздельно, а вопрос «могу ли я действовать вообще» имел один ответ на всю сцену.
     #[must_use]
     pub fn player_side_has_the_turn(&self) -> bool {
         self.turn.ring.current_side_code() == Some(turn_ring::PLAYER_SIDE_CODE)
     }
 
-    /// Клик тактического курсора (`MouseButton` в `Self::on_event`): разрешает [`crate::logic::cursor_manager::choose_cursor_manager`] над [`Self::cursor_target`] и [`World::selected`] — той же цепочкой, что у `sub_56ED30` оригинала, — и диспетчеризует. [`CursorManager::Select`]/[`CursorManager::Use`] выбирают тело под курсором ([`Self::try_select`]); [`CursorManager::Move`] начинает ходьбу ([`Self::start_move_to_cursor`]); [`CursorManager::Attack`] — явный `TODO` (бой — более поздняя веха).
+    /// Клик тактического курсора (`MouseButton` в `Self::on_event`): разрешает `crate::logic::cursor_manager::choose_cursor_manager` над [`Self::cursor_target`] и [`World::selected`] — той же цепочкой, что у `sub_56ED30` оригинала, — и диспетчеризует. [`CursorManager::Select`]/[`CursorManager::Use`] выбирают тело под курсором ([`Self::try_select`]); [`CursorManager::Move`] начинает ходьбу ([`Self::start_move_to_cursor`]); [`CursorManager::Attack`] — явный `TODO` (бой — более поздняя веха).
     /// Сначала обновляется [`CursorState::pick`] ([`Self::refresh_cursor_pick_if_dirty`]): клик действует там, где курсор СЕЙЧАС, а не где был на последнем `render`. ВЕСЬ метод — `sub_570DA0` оригинала, а `sub_570DA0` достижим только из `UsualInputManager::slot1`, поэтому идущая активность его пропускает целиком, выделяющий клик включая ([`Self::player_input_locked`]).
     /// Три вопроса, которые `sub_573360` задаёт о ВЫДЕЛЕННОМ юните до взгляда на курсор: `sub_538050`/`sub_515EE0` для места и `sub_516A10(info, 32)` для предмета в руке. `None` — это `GameForm+0x30 == nullptr` (`0x56ED60`): без выделенного оригинал не может задать ни один и отвечает [`CursorManager::Select`] сразу.
     #[must_use]

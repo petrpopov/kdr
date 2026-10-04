@@ -156,7 +156,7 @@ impl Destruction {
         (kinds, items)
     }
 
-    /// ≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части, нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — [ДАН] слой `GlassDestruct` системы `wood_destruct`, читаются ИМЕННО ([`EffectDef::param_named`]): MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/FrictionFactor/MaxSquare/LifeTime; нет слоя или параметра — осколков нет («нет класса — нет слоя», как у оригинала без строки таблицы).
+    /// ≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части, нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — [ДАН] слой `GlassDestruct` системы `wood_destruct`, читаются ИМЕННО ([`EffectDef::param_named`](crate::level::effect_table::EffectDef::param_named)): MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/FrictionFactor/MaxSquare/LifeTime; нет слоя или параметра — осколков нет («нет класса — нет слоя», как у оригинала без строки таблицы).
     /// Скорость осколка ([ДИЗ] хвост ctor: `v44 = MinVel + rand()·(MaxVel−MinVel)·2⁻¹⁵`, `v56..40 = dir_k + ξ·VelDisp_k` с `ξ = 1 − rand()·6.1035e-5 ∈ (−1,1]` — случайный ЗНАК; `vel = speed·normalize(d)`); спин — `ξ·MaxAngleVel` по каждой оси независимо.
     /// Рендер: НА ОДИН осколок — один дроу в слепке уровня (клон дроу-источника: та же текстура/состояние/этаж, вершины ЛОКАЛЬНЫЕ `vi = Pi − центроид` с исходными UV и нормалями, `indices = [0,1,2]`, матрица `T(центроид)`), имя `shard:{obj}:{i}`; матрицу `T(pos)·Rz·Ry·Rx` каждый кадр даёт [`Self::shard_pushes`] оверрайдом (механизм дверей). Кап [`SHARD_CAP`] на объект. Возврат — сколько создано.
     pub(in crate::level::scene) fn spawn_glass_shards(

@@ -12,7 +12,7 @@ pub(in crate::level::scene) struct CombatInFlight {
     /// Тестовый шов: точка ПОСЛЕДНЕЙ детонации ([`GameScene::detonate_grenade`]); двери рвутся по 3D-дистанции, нужна точка настоящего взрыва.
     pub(in crate::level::scene) last_blast: Option<[f32; 3]>,
     /// Тестовый шов: сколько раз ветка подбора отклонения первой пули (`sub_5BDF90`) бросала жребий направления.
-    /// Очередь из N пуль даёт РОВНО ОДИН подбор: прилетевшие пули её не опустошают ([`ShootManager::bullets_fired`]).
+    /// Очередь из N пуль даёт РОВНО ОДИН подбор: прилетевшие пули её не опустошают ([`ShootManager::bullets_fired`](crate::logic::shoot_activity::ShootManager::bullets_fired)).
     pub(in crate::level::scene) scatter_picks: usize,
     /// Тестовый шов: полилиния последней детонации.
     pub(in crate::level::scene) last_flight: Option<crate::logic::grenade::Flight>,

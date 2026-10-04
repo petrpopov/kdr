@@ -284,7 +284,7 @@ impl TailSystem {
         system
     }
 
-    /// Полёт пули `dist/VelFactor` (ctor +164) — шов тестов; прилёт УРОНА порт считает из той же колонки в [`super::effects`] (`sub_49F010` case 9: `dist/VelFactor + eps`).
+    /// Полёт пули `dist/VelFactor` (ctor +164) — шов тестов; прилёт УРОНА порт считает из той же колонки в `super::effects` (`sub_49F010` case 9: `dist/VelFactor + eps`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
@@ -401,7 +401,7 @@ pub(super) const SHINE_SPOT_WINDOWS: [[f32; 4]; 4] = [
 ///   конца +148=0; старт-флаг +76=1. Колонки `Size VelFactor`; кадр пятна детерминирован счётчиком;
 /// * слот 10 `sub_4E2B30`: цвет вершин `this+116 = −1` (белый, цвет от материала), UV на всё окно;
 ///   слот 1 `sub_4E21D0`: пока `elapsed < полёт` голова = `from + скорость·elapsed`, окно UV =
-///   `counter & 3` из [`SHINE_SPOT_WINDOWS`], `counter++`; иначе +148 = 1;
+///   `counter & 3` из `SHINE_SPOT_WINDOWS`, `counter++`; иначе +148 = 1;
 /// * слот 2 `sub_4E2FB0`: `sub_497AD0(1, …)` — memcpy головы в центр квада (НЕ сабмит света),
 ///   `sub_4E1080`: 6 вершин `center ± Size·U/W·dword_70ED80` (инициализирован как [`SPRITE_SCALE`],
 ///   `0x67B1C8` ≙ `0x67B2E8`, `1600/(tan(π/3)·420)`), размер квада порта — сырая `Size`; слот 4
@@ -453,7 +453,7 @@ impl ShineSpotSystem {
         }
     }
 
-    /// Полёт `dist/VelFactor` (ctor +132) — шов тестов; прилёт УРОНА — из той же колонки в [`super::effects`] (`sub_49F010` case 7: `dist/VelFactor + eps`).
+    /// Полёт `dist/VelFactor` (ctor +132) — шов тестов; прилёт УРОНА — из той же колонки в `super::effects` (`sub_49F010` case 7: `dist/VelFactor + eps`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn flight_time(&self) -> f32 {
@@ -630,7 +630,7 @@ impl LineDLightSystem {
         }
     }
 
-    /// ОДНО пятно света в голове пули: радиус `Radius`, цвет — упакованный парсером, материал — зашитый `dynlight` (кладёт [`super::effects`], не колонка слоя).
+    /// ОДНО пятно света в голове пули: радиус `Radius`, цвет — упакованный парсером, материал — зашитый `dynlight` (кладёт `super::effects`, не колонка слоя).
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         if !self

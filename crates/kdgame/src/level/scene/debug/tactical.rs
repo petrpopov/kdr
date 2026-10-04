@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Выбирает [`Self::body`]`(index)` как тактический клик — тонкая обёртка над [`Self::try_select`] (тот же гейт, что зовёт [`Self::handle_tactical_click`]) для теста/съёмки без мышиных событий. `false` — индекса нет или гейт отказал.
+    /// Выбирает [`Self::body`]`(index)` как тактический клик — тонкая обёртка над `Self::try_select` (тот же гейт, что зовёт `Self::handle_tactical_click`) для теста/съёмки без мышиных событий. `false` — индекса нет или гейт отказал.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_select(&mut self, index: usize) -> bool {
         self.try_select(index)
@@ -51,7 +51,7 @@ impl GameScene {
         body.inventory.slot(hands).is_some()
     }
 
-    /// Положить АПТЕЧКУ в первый пустой слот инвентаря — «пациент с аптечкой» для второй строки подсказки курсора; читает её тот же [`carried::medikit_slot`] (обход [`crate::logic::death::Group::Everything`]), что [`Self::use_medikit`]. `false` — тела нет, инвентарь полон.
+    /// Положить АПТЕЧКУ в первый пустой слот инвентаря — «пациент с аптечкой» для второй строки подсказки курсора; читает её тот же [`carried::medikit_slot`] (обход [`crate::logic::death::Group::Everything`]), что `Self::use_medikit`. `false` — тела нет, инвентарь полон.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_give_medikit(&mut self, index: usize, equipment: &str) -> bool {
         let Some(body) = self.try_body_mut(index) else {
@@ -83,8 +83,8 @@ impl GameScene {
         true
     }
 
-    /// [`Self::debug_select`] по ГЕКСУ: выбирает тело с НАИМЕНЬШИМ номером на `hex` ([`Self::squad_anchor_hex`]). `false` — на гексе никого или гейт отказал.
-    /// ⚠️ «первое» — по номеру, а не по порядку расстановки: [`Self::bodies`] обходит реестр (адреса шага — у [`Self::body_by_sys_name`], повторять нельзя: шов игра не зовёт, и цитата завела бы в реестре соответствий запись без вызывающего). После `disappear` + `spawnz` порядки расходятся; записано в
+    /// [`Self::debug_select`] по ГЕКСУ: выбирает тело с НАИМЕНЬШИМ номером на `hex` (`Self::squad_anchor_hex`). `false` — на гексе никого или гейт отказал.
+    /// ⚠️ «первое» — по номеру, а не по порядку расстановки: [`Self::bodies`] обходит реестр (адреса шага — у `Self::body_by_sys_name`, повторять нельзя: шов игра не зовёт, и цитата завела бы в реестре соответствий запись без вызывающего). После `disappear` + `spawnz` порядки расходятся; записано в
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_select_by_hex(&mut self, hex: usize) -> bool {
         let Some(number) = self
@@ -97,7 +97,7 @@ impl GameScene {
         self.debug_select(number)
     }
 
-    /// Шов камеры: фокус клавиши `Space` ([`Self::center_camera_on_body`] → [`Camera::focus_on`], `sub_494300`) на [`World::selected`] без события ввода. `false` — ничего не выбрано или у выбранного нет placement.
+    /// Шов камеры: фокус клавиши `Space` (`Self::center_camera_on_body` → [`Camera::focus_on`], `sub_494300`) на `World::selected` без события ввода. `false` — ничего не выбрано или у выбранного нет placement.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_focus_camera_on_selected(&mut self) -> bool {
         let Some(position) = self
@@ -114,7 +114,7 @@ impl GameScene {
         true
     }
 
-    /// Шов камеры: что поиск фокуса РЕАЛЬНО измерил — шестнадцать пар `(азимут°, просвет)`, оценённые [`Self::focus_direction_for`] для `position`; `None` — кандидат ничем не перекрыт.
+    /// Шов камеры: что поиск фокуса РЕАЛЬНО измерил — шестнадцать пар `(азимут°, просвет)`, оценённые `Self::focus_direction_for` для `position`; `None` — кандидат ничем не перекрыт.
     /// Поиск — единственная часть камеры, чей результат не прочесть со скриншота: кадр со стеной одинаково согласуется с «поиск выбрал закрытую сторону» и с «закрыты все стороны»; числа это разделяют.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -137,7 +137,7 @@ impl GameScene {
         self.cursor.pick_dirty = true;
     }
 
-    /// Шов цикла крыш клавиши `Home` ([`Self::toggle_roofs`], `sub_570080`): съёмка изнутри здания иначе смотрит сквозь крышу, автоскрытие крыш оригинала порт сознательно не воспроизвёл.
+    /// Шов цикла крыш клавиши `Home` (`Self::toggle_roofs`, `sub_570080`): съёмка изнутри здания иначе смотрит сквозь крышу, автоскрытие крыш оригинала порт сознательно не воспроизвёл.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_toggle_roofs(&mut self) {
         self.toggle_roofs();
@@ -150,7 +150,7 @@ impl GameScene {
         self.cursor.pick_dirty = true;
     }
 
-    /// Шов камеры: кнопка `eyes` ([`Self::toggle_person_camera`]) — тот же путь, что виджет HUD; чтобы отчёт не утверждал про кнопку, толкнув только камеру.
+    /// Шов камеры: кнопка `eyes` (`Self::toggle_person_camera`) — тот же путь, что виджет HUD; чтобы отчёт не утверждал про кнопку, толкнув только камеру.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_toggle_person_camera(&mut self) {
         self.toggle_person_camera();
@@ -200,7 +200,7 @@ impl GameScene {
             .collect()
     }
 
-    /// Та самая таблица, по которой идёт поиск пути сцены (`Self::sealed_grid`), только чтение — на ней корпусный тест строит [`crate::logic::path::PassField`], чтобы совпасть с [`Self::start_move_to_cursor`].
+    /// Та самая таблица, по которой идёт поиск пути сцены (`Self::sealed_grid`), только чтение — на ней корпусный тест строит [`crate::logic::path::PassField`], чтобы совпасть с `Self::start_move_to_cursor`.
     /// `SealedGrid::seal(scene.debug_grid().clone())` — НЕ та же сетка: путь загрузки — разбор → [`SealedGrid::seal`] → [`crate::logic::doors::Doors::seal_all`] (хвост `sub_436100`), и только третий шаг закрывает двери уровня.
     /// На `h_house` тело на гексе `2567` достаёт **2168** гексов без третьего шага и **46** с ним: единственный гекс проёма `door05` — 2084 из разницы (тело в комнате с единственным выходом через эту дверь). Тест с целью из пере-запечатанной сетки целится сквозь закрытую дверь, и сцена правильно отказывает.
     /// `None` ровно когда [`Self::debug_grid`].
@@ -210,8 +210,8 @@ impl GameScene {
         self.world.sealed_grid.as_ref()
     }
 
-    /// Закрепляет [`CursorState::pick`] на гексе, минуя экранную проекцию [`Self::update_cursor_pick`] — для детерминированного оверлея `path`/`front` без окна, позиции курсора и размера кадра. `None` снимает закрепление (как «навели на ничто»).
-    /// Заодно сбрасывает [`CursorState::pick_dirty`] (на свежей сцене `true`): иначе первый потребитель [`Self::refresh_cursor_pick_if_dirty`] ([`Self::handle_tactical_click`], [`Self::use_object_at_cursor`]) выбросил бы закреплённое и вывел `None` из сцены без позиции курсора и размера кадра — шов молча ничего не делал бы для тех, кому нужнее всего.
+    /// Закрепляет `CursorState::pick` на гексе, минуя экранную проекцию `Self::update_cursor_pick` — для детерминированного оверлея `path`/`front` без окна, позиции курсора и размера кадра. `None` снимает закрепление (как «навели на ничто»).
+    /// Заодно сбрасывает `CursorState::pick_dirty` (на свежей сцене `true`): иначе первый потребитель `Self::refresh_cursor_pick_if_dirty` (`Self::handle_tactical_click`, `Self::use_object_at_cursor`) выбросил бы закреплённое и вывел `None` из сцены без позиции курсора и размера кадра — шов молча ничего не делал бы для тех, кому нужнее всего.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_cursor_hex(&mut self, hex: Option<usize>) {
         self.cursor.pick_dirty = false;
@@ -226,7 +226,7 @@ impl GameScene {
         });
     }
 
-    /// Закрепляет [`CursorState::pick`] на ТЕЛЕ — зеркало [`Self::debug_set_cursor_hex`] для `Pick::Body`: проверка ЦЕПОЧКИ курсора (какой менеджер, какая картинка) над известным телом без окна и камеры. `None` снимает. Тот же контракт со сбросом [`CursorState::pick_dirty`]; потребляет та же кадровая цепочка [`Self::refresh_cursor_manager`].
+    /// Закрепляет `CursorState::pick` на ТЕЛЕ — зеркало [`Self::debug_set_cursor_hex`] для `Pick::Body`: проверка ЦЕПОЧКИ курсора (какой менеджер, какая картинка) над известным телом без окна и камеры. `None` снимает. Тот же контракт со сбросом `CursorState::pick_dirty`; потребляет та же кадровая цепочка `Self::refresh_cursor_manager`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_cursor_body(&mut self, index: Option<usize>) {
         self.cursor.pick_dirty = false;
@@ -240,8 +240,8 @@ impl GameScene {
         });
     }
 
-    /// Шов: прогнать кадровую цепочку курсора по ТЕКУЩЕМУ пику и ответить, какой менеджер она выбрала и какую картинку он рисует. Цепочка, а не её копия: зовётся [`Self::refresh_cursor_manager`] с отображением на кадровый цикл курсора оригинала; пересобранное тестом решение ничего не доказало бы про игру.
-    /// Парный с [`Self::debug_set_cursor_hex`]: закрепить гекс — спросить, чем станет курсор. ⚠️ Адресов `sub_` у шва нет нарочно: отображение принадлежит [`Self::refresh_cursor_manager`], повтор завёл бы второй элемент реестра соответствий для одной функции оригинала, чей единственный вызывающий — тест.
+    /// Шов: прогнать кадровую цепочку курсора по ТЕКУЩЕМУ пику и ответить, какой менеджер она выбрала и какую картинку он рисует. Цепочка, а не её копия: зовётся `Self::refresh_cursor_manager` с отображением на кадровый цикл курсора оригинала; пересобранное тестом решение ничего не доказало бы про игру.
+    /// Парный с [`Self::debug_set_cursor_hex`]: закрепить гекс — спросить, чем станет курсор. ⚠️ Адресов `sub_` у шва нет нарочно: отображение принадлежит `Self::refresh_cursor_manager`, повтор завёл бы второй элемент реестра соответствий для одной функции оригинала, чей единственный вызывающий — тест.
     /// `width`/`height` — размер кадра для гейта «указатель над HUD»; тест без окна передаёт воображаемый.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_cursor_over_pick(
@@ -253,7 +253,7 @@ impl GameScene {
         (manager, manager.accepted_kind())
     }
 
-    /// Шов: все четыре строки подсказки курсора — тот же [`Self::cursor_hint_lines`], что кадр кладёт в [`Self::interface_overlay`] через [`Self::cursor_hint_quads`]. Пара к [`Self::debug_cursor_over_pick`]: наведение — [`Self::debug_set_cursor_body`], проверка — этим.
+    /// Шов: все четыре строки подсказки курсора — тот же `Self::cursor_hint_lines`, что кадр кладёт в `Self::interface_overlay` через `Self::cursor_hint_quads`. Пара к [`Self::debug_cursor_over_pick`]: наведение — [`Self::debug_set_cursor_body`], проверка — этим.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_cursor_hint_lines(
@@ -387,7 +387,7 @@ impl GameScene {
         self.inventory.leveluper_temps
     }
 
-    /// Шов: настоящее начисление опыта телу — `Experience::give` (`sub_514190`) с порогами сцены и `levelup_rise` тела, как зовёт [`Self::grant_experience`] из раздачи за убийство; подъём уровня платит очки — вход leveluper'а.
+    /// Шов: настоящее начисление опыта телу — `Experience::give` (`sub_514190`) с порогами сцены и `levelup_rise` тела, как зовёт `Self::grant_experience` из раздачи за убийство; подъём уровня платит очки — вход leveluper'а.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_give_experience(&mut self, number: usize, delta: i32) {
         let thresholds = self.level.level_thresholds.clone();
@@ -420,7 +420,7 @@ impl GameScene {
         self.world.entities.payload(index)?.playing
     }
 
-    /// Шов: запускает ходьбу от [`World::selected`] к [`Self::cursor_target_hex`], как настоящий клик `CursorManager::Move` ([`Self::start_move_to_cursor`], публичный шов): реальный путь, не его копия.
+    /// Шов: запускает ходьбу от `World::selected` к `Self::cursor_target_hex`, как настоящий клик `CursorManager::Move` (`Self::start_move_to_cursor`, публичный шов): реальный путь, не его копия.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_start_move(&mut self) {
         self.start_move_to_cursor();
@@ -446,7 +446,7 @@ impl GameScene {
         self.icon_frame(width, height)
     }
 
-    /// Шов: один проход кадрового наблюдателя списка значков и памяти «уже видели» ([`Self::observe_squad_sight`]) без полного [`GpuScene::tick`] (ему нужен wgpu-контекст [`SceneCtx`]); тесту нужно вычитание/возврат списка-состояния между мутациями мира.
+    /// Шов: один проход кадрового наблюдателя списка значков и памяти «уже видели» (`Self::observe_squad_sight`) без полного [`GpuScene::tick`] (ему нужен wgpu-контекст [`SceneCtx`]); тесту нужно вычитание/возврат списка-состояния между мутациями мира.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_observe_squad_sight(&mut self) {
         self.observe_squad_sight();
@@ -458,20 +458,20 @@ impl GameScene {
         self.sighting.ever_seen.insert(number);
     }
 
-    /// Шов: продвигает [`Self::active_movement`] на `dt` секунд без полного [`GpuScene::tick`] (камера/часы анимации) — [`Self::advance_active_movement`].
+    /// Шов: продвигает `Self::active_movement` на `dt` секунд без полного [`GpuScene::tick`] (камера/часы анимации) — `Self::advance_active_movement`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_advance_movement(&mut self, dt: Duration) {
         self.advance_active_movement(dt.as_secs_f32());
     }
 
-    /// Шов: один кадр СКРИПТОВОЙ очереди без полного [`GpuScene::tick`] — [`Self::pump_campaign`], парный к [`Self::debug_advance_movement`]. Нужен гейту очереди актов: тест, двигающий тело одним `debug_advance_movement`, живёт с вечно непустой очередью, и торговля у него не откроется (в живой игре очередь пустеет за несколько кадров).
+    /// Шов: один кадр СКРИПТОВОЙ очереди без полного [`GpuScene::tick`] — `Self::pump_campaign`, парный к [`Self::debug_advance_movement`]. Нужен гейту очереди актов: тест, двигающий тело одним `debug_advance_movement`, живёт с вечно непустой очередью, и торговля у него не откроется (в живой игре очередь пустеет за несколько кадров).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_pump_campaign(&mut self, dt: Duration) {
         self.pump_campaign(dt.as_secs_f32());
         self.settle_unowned_line();
     }
 
-    /// Шов: закрыть окно реплики — тот же [`Self::close_say_window`], что зовут кнопка `back` и четыре клавиши. Настоящий путь сторожит `tests/logic_pol_say.rs`; шов — для тестов ДРУГИХ подсистем, которым реплика мешает доиграть сцену.
+    /// Шов: закрыть окно реплики — тот же `Self::close_say_window`, что зовут кнопка `back` и четыре клавиши. Настоящий путь сторожит `tests/logic_pol_say.rs`; шов — для тестов ДРУГИХ подсистем, которым реплика мешает доиграть сцену.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_dismiss_line(&mut self) -> bool {
         self.close_say_window()
@@ -494,13 +494,13 @@ impl GameScene {
         out
     }
 
-    /// M8 блок 3 test/capture seam: `KeyZ` на выбранном бойце ([`Self::pick_up_from_ground`]).
+    /// M8 блок 3 test/capture seam: `KeyZ` на выбранном бойце (`Self::pick_up_from_ground`).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_pick_up_from_ground(&mut self, index: usize) -> PickUp {
         self.pick_up_from_ground(index)
     }
 
-    /// Шов теста/захвата: `KeyH` на выбранном теле ([`Self::use_medikit`]).
+    /// Шов теста/захвата: `KeyH` на выбранном теле (`Self::use_medikit`).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_use_medikit(
         &mut self,
@@ -509,14 +509,14 @@ impl GameScene {
         self.use_medikit(index)
     }
 
-    /// Шов теста/захвата: что [`Self::set_stance`] поставил в очередь рендеру и [`Self::render`] ещё не передал [`GpuLevel::set_character_stance_pools_override`] — `(номер сущности, пять пулов клипов этой стойки)`. Нужен, чтобы headless-тест без GPU проверил: присевшему телу выданы СОБСТВЕННЫЕ пулы его блока `Sit` (замером корневого движения пула `walk` против [`PopulationPlacement::crouch_walk_speed`]).
+    /// Шов теста/захвата: что [`Self::set_stance`] поставил в очередь рендеру и [`Self::render`] ещё не передал [`GpuLevel::set_character_stance_pools_override`] — `(номер сущности, пять пулов клипов этой стойки)`. Нужен, чтобы headless-тест без GPU проверил: присевшему телу выданы СОБСТВЕННЫЕ пулы его блока `Sit` (замером корневого движения пула `walk` против [`PopulationPlacement::crouch_walk_speed`](crate::logic::placement::PopulationPlacement::crouch_walk_speed)).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_pending_stance_pools(&self) -> &[(usize, StancePools)] {
         &self.outbox.stance_pools
     }
 
-    /// Шов теста/захвата: перезаписать живой баланс очков движения тела `index` ([`PopulationPlacement::current_mp`]) — единственное состояние, нужное, чтобы детерминированно дойти до ветки отказа `sub_527F40`, не гоняя тело через полкарты. Для тела, у которого порт МП не ведёт (`current_mp == None`, техника/торговец), ничего не делает: баланс там появиться не должен.
+    /// Шов теста/захвата: перезаписать живой баланс очков движения тела `index` ([`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp)) — единственное состояние, нужное, чтобы детерминированно дойти до ветки отказа `sub_527F40`, не гоняя тело через полкарты. Для тела, у которого порт МП не ведёт (`current_mp == None`, техника/торговец), ничего не делает: баланс там появиться не должен.
     pub fn debug_set_current_mp(&mut self, index: usize, mp: i32) {
         if let Some(placement) = self.try_body_mut(index) {
             if placement.current_mp.is_some() {
@@ -542,7 +542,7 @@ impl GameScene {
         }
     }
 
-    /// Бюджет хода В ГЕКСАХ у того, на ком якорится оверлей, — ширина подсвеченной зоны (публичный шов [`Self::overlay_anchor_budget_hexes`]); тест видит, как она расширяется при беге, а не выводит это по числу вершин границы.
+    /// Бюджет хода В ГЕКСАХ у того, на ком якорится оверлей, — ширина подсвеченной зоны (публичный шов `Self::overlay_anchor_budget_hexes`); тест видит, как она расширяется при беге, а не выводит это по числу вершин границы.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_move_budget_hexes(&self) -> u32 {
@@ -559,7 +559,7 @@ impl GameScene {
             .map(|active| active.body.mp_per_hex())
     }
 
-    /// Тестовый шов: ещё раз прогнать пересчёт боевых стоек ([`Self::recompute_alert_stances`]).
+    /// Тестовый шов: ещё раз прогнать пересчёт боевых стоек (`Self::recompute_alert_stances`).
     /// Оригинал считает один раз, на загрузке, второго вызывающего нет и выдумывать нельзя; шов
     /// нужен проверке направления (разворот тела).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -574,7 +574,7 @@ impl GameScene {
         self.debug.possess_any = on;
     }
 
-    /// Тестовый шов: кто занимает эту клетку сетки ([`Self::occupancy_by_hex`]).
+    /// Тестовый шов: кто занимает эту клетку сетки (`Self::occupancy_by_hex`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_occupant_of_hex(&self, hex: usize) -> Option<usize> {
@@ -593,41 +593,41 @@ impl GameScene {
         self.world.gpu.as_ref()
     }
 
-    /// Тестовый шов: ПОСТАВИТЬ подрежим руками — для снимка «как было бы без пересчёта» (игра так не делает: считает [`Self::recompute_alert_stances`]); нужен съёмке кадра, где одно тело показано в обеих стойках.
+    /// Тестовый шов: ПОСТАВИТЬ подрежим руками — для снимка «как было бы без пересчёта» (игра так не делает: считает `Self::recompute_alert_stances`); нужен съёмке кадра, где одно тело показано в обеих стойках.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_alert(&mut self, index: usize, alert: bool) {
         self.set_alert(index, alert);
     }
 
-    /// Тестовый шов: подрежим тела ([`PopulationPlacement::alert`], `GraphHuman+52`).
+    /// Тестовый шов: подрежим тела ([`PopulationPlacement::alert`](crate::logic::placement::PopulationPlacement::alert), `GraphHuman+52`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_alert(&self, index: usize) -> Option<bool> {
         self.try_body(index).map(|placement| placement.alert)
     }
 
-    /// Тестовый шов: кого тело видит СЕЙЧАС ([`Self::visible_bodies`]). Пересчёт стойки спрашивает «кого вижу я», и отличить это от «кто видит меня» можно, собрав обе стороны отношения снаружи. Адреса оригинала не цитируются: стоят у [`Self::recompute_alert_stances`], повтор завёл бы запись реестра соответствий без вызывающих.
+    /// Тестовый шов: кого тело видит СЕЙЧАС (`Self::visible_bodies`). Пересчёт стойки спрашивает «кого вижу я», и отличить это от «кто видит меня» можно, собрав обе стороны отношения снаружи. Адреса оригинала не цитируются: стоят у `Self::recompute_alert_stances`, повтор завёл бы запись реестра соответствий без вызывающих.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_visible_bodies(&self, index: usize) -> Vec<usize> {
         self.visible_bodies(index).unwrap_or_default()
     }
 
-    /// Тестовый шов: враждебен ли `subject` к `other` ([`Self::hostile_between`] — там адреса и разбор).
+    /// Тестовый шов: враждебен ли `subject` к `other` (`Self::hostile_between` — там адреса и разбор).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_hostile_between(&self, subject: usize, other: usize) -> bool {
         self.hostile_between(subject, other)
     }
 
-    /// Шов: ЗАКРЕПЛЯЕТ [`CombatMode::current`] (вход задаётся явно, как у [`Self::set_clock_seconds`]). Закрепление держится: [`Self::refresh_combat_mode`] уважает его вместо вопроса к популяции — можно гнать целый цикл хода в выбранном режиме. `None` отдаёт решение обратно.
+    /// Шов: ЗАКРЕПЛЯЕТ `CombatMode::current` (вход задаётся явно, как у [`Self::set_clock_seconds`]). Закрепление держится: `Self::refresh_combat_mode` уважает его вместо вопроса к популяции — можно гнать целый цикл хода в выбранном режиме. `None` отдаёт решение обратно.
     pub fn debug_pin_combat_mode(&mut self, in_combat: Option<bool>) {
         self.world.combat.pin = in_combat;
         self.refresh_combat_mode();
     }
 
     /// Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решает, запрос до muffle не доходит).
-    /// * `file`/`index` — путь и ступень (1..3) текущей темы (≙ `ThemesManager+12/+24`); * `combat_mode` — боевой режим (`sub_5C3800`/`sub_5C38F0`); * `danger_sum` — суммарная опасность видимых отряду врагов (вход `sub_50E110`) с учётом пина `-seedanger N` ([`Self::pin_seen_danger`]).
+    /// * `file`/`index` — путь и ступень (1..3) текущей темы (≙ `ThemesManager+12/+24`); * `combat_mode` — боевой режим (`sub_5C3800`/`sub_5C38F0`); * `danger_sum` — суммарная опасность видимых отряду врагов (вход `sub_50E110`) с учётом пина `-seedanger N` (`Self::pin_seen_danger`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_theme(&self) -> Option<DebugTheme> {
@@ -640,28 +640,28 @@ impl GameScene {
         })
     }
 
-    /// Шов: пишет [`CombatMode::current`] СЫРЬЁМ — без побочных эффектов [`Self::refresh_combat_mode`] и без [`CombatMode::pin`]. Разница громкого и тихого писателей ([`Self::resync_combat_mode_silently`]) видна, только когда флаг реально МЕНЯЕТСЯ,
+    /// Шов: пишет `CombatMode::current` СЫРЬЁМ — без побочных эффектов `Self::refresh_combat_mode` и без `CombatMode::pin`. Разница громкого и тихого писателей ([`Self::resync_combat_mode_silently`]) видна, только когда флаг реально МЕНЯЕТСЯ,
     /// а любой другой публичный путь к флагу либо закрепляет override (гасит изменение), либо сам громкий писатель (`tests/oracle_combat_mode.rs`).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_force_combat_flag(&mut self, in_combat: bool) {
         self.world.combat.current = in_combat;
     }
 
-    /// Шов: выбрать, ходы КАКИХ категорий СМОТРЯТ на этом уровне ([`TurnState::hidden_movement_checkboxes`]). Действует со следующей смены хода, как конфигуратор оригинала (висит на событии начала хода).
+    /// Шов: выбрать, ходы КАКИХ категорий СМОТРЯТ на этом уровне (`TurnState::hidden_movement_checkboxes`). Действует со следующей смены хода, как конфигуратор оригинала (висит на событии начала хода).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_hidden_movement(&mut self, checkboxes: u32) {
         self.turn.hidden_movement_checkboxes = checkboxes;
     }
 
     /// Шов: поставить МАСКУ КАМЕРЫ (`this+4` камермена) немедленно. Настоящий писатель маски — конфигуратор скрытых перемещений — работает только на смене хода (компьютер: слово чекбоксов, база 255; игрок: 0); проверке слота 7 нужна маска чужого хода БЕЗ прокрутки хода,
-    /// иначе первым выстрелом оказался бы чей-то из обхода ИИ. Адресов нет нарочно: стоят у конфигуратора и [`Self::pump_turn_ring`].
+    /// иначе первым выстрелом оказался бы чей-то из обхода ИИ. Адресов нет нарочно: стоят у конфигуратора и `Self::pump_turn_ring`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_set_camera_mask(&mut self, mask: hidden_movement::CameraMask) {
         self.turn.camera_mask = mask;
     }
 
-    /// Шов: завести настоящий поворот через [`Self::queue_rotation`] тем же путём, что ИИ перед выстрелом, — без подбора цели и хода стороны. Как [`Self::debug_fire_between`]: нужна ДЛИННАЯ деятельность на настоящих кадрах, а «сдать ход и ждать, пока сторона ИИ захочет повернуть именно это тело» — к делу не относится и от карты к карте разное.
-    /// ⚠️ Адресов нет нарочно: стоят у [`Self::queue_rotation`], повтор завёл бы запись реестра соответствий без вызывающих.
+    /// Шов: завести настоящий поворот через `Self::queue_rotation` тем же путём, что ИИ перед выстрелом, — без подбора цели и хода стороны. Как [`Self::debug_fire_between`]: нужна ДЛИННАЯ деятельность на настоящих кадрах, а «сдать ход и ждать, пока сторона ИИ захочет повернуть именно это тело» — к делу не относится и от карты к карте разное.
+    /// ⚠️ Адресов нет нарочно: стоят у `Self::queue_rotation`, повтор завёл бы запись реестра соответствий без вызывающих.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_turn_body(&mut self, body: usize, target_facing: f32) -> bool {
         self.queue_rotation(body, target_facing, activity::MASK_ROTATE_AIM)
@@ -677,7 +677,7 @@ impl GameScene {
             .map(|rotation| rotation.index)
     }
 
-    /// Шов: кто к кому идёт — оба номера [`PendingApproaches::use_`].
+    /// Шов: кто к кому идёт — оба номера `PendingApproaches::use_`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_pending_use(&self) -> Option<(usize, usize)> {
@@ -686,7 +686,7 @@ impl GameScene {
             .map(|pending| (pending.actor, pending.target))
     }
 
-    /// Шов: поднять занавес для `side` через НАСТОЯЩИЙ `FormMgr::enter_hm` (`sub_550550`) — тот же вызов, что [`Self::pump_turn_ring`] делает при начале хода компьютера. `2` — враг, `8` — гражданские.
+    /// Шов: поднять занавес для `side` через НАСТОЯЩИЙ `FormMgr::enter_hm` (`sub_550550`) — тот же вызов, что `Self::pump_turn_ring` делает при начале хода компьютера. `2` — враг, `8` — гражданские.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_enter_hidden_movement(&mut self, side: i32) {
         self.ui.forms.enter_hm(side, &mut self.ui.screens);
@@ -711,7 +711,7 @@ impl GameScene {
         self.screen_click(x, y, width, height, false)
     }
 
-    /// Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит [`InputState::double_click`] (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».
+    /// Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит `InputState::double_click` (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_interface_double_click(
         &mut self,
@@ -729,7 +729,7 @@ impl GameScene {
         self.use_object_at_cursor()
     }
 
-    /// Шов: ЛКМ по тактическому миру — тот же [`Self::handle_tactical_click`], что зовёт настоящий `UiEvent::MouseButton`. Нужен, потому что закрепление курсора ([`Self::debug_set_cursor_hex`]) позиции мыши не создаёт, а настоящий ввод требует окна.
+    /// Шов: ЛКМ по тактическому миру — тот же `Self::handle_tactical_click`, что зовёт настоящий `UiEvent::MouseButton`. Нужен, потому что закрепление курсора ([`Self::debug_set_cursor_hex`]) позиции мыши не создаёт, а настоящий ввод требует окна.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_tactical_click(&mut self) {
         self.handle_tactical_click();

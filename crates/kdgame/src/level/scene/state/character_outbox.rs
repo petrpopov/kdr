@@ -8,7 +8,7 @@ pub(in crate::level::scene) struct CharacterOutbox {
     /// Тела, чей курс изменил [`GameScene::set_body_facing`]; [`GameScene::take_facing_changes`] превращает их в пуши трансформов GPU.
     pub(in crate::level::scene) facing: BTreeSet<usize>,
     /// `(номер сущности, действие, клип)`, заказанные активностью стрельбы с прошлого [`GameScene::render`] (сторона порта слота 6 `GraphEntity`).
-    /// Разовый пуш, как у [`GameScene::just_stopped_movement`]: `request_action` — событие, а сцена не достаёт рендерер из своего тика.
+    /// Разовый пуш, как у `GameScene::just_stopped_movement`: `request_action` — событие, а сцена не достаёт рендерер из своего тика.
     /// Тройка: вариант клипа выбран жребием записи ([`GameScene::note_action_played`]) при заказе, им меряется дедлайн активности (`+0x58`);
     /// повторный жребий при пуше разошёлся бы с таймером (`Shoot`/`ShootRecoil` ретриггерятся, `idle::RETRIGGERABLE_MASK`).
     pub(in crate::level::scene) shot: Option<ClipOrder>,
@@ -19,7 +19,7 @@ pub(in crate::level::scene) struct CharacterOutbox {
     /// [`damage::hit_reaction`]; переводчик `sub_545CF0`, таблица в `shoot_activity::anim_action`: 4 → `Hurt`, 7 → `Fall`).
     /// Не очередь активностей: потребляет [`GameScene::take_character_pushes`], поздний заказ побеждает.
     pub(in crate::level::scene) hit: Option<ClipOrder>,
-    /// Номера тел, остановившихся с прошлого [`GameScene::render`] (дошли или кончился бюджет), — чтобы рендер выдал каждому ровно ОДИН `Action::Stay` (`Self::take_stopped_movement_action`). Нужен, потому что [`GameScene::active_movement_transform`]/[`GameScene::active_movement_action`] отвечают `None`, едва [`GameScene::advance_active_movement`] сбросил [`GameScene::active_movement`] при прибытии: без списка рендер не узнал бы, КАКОМУ телу сказать «стой», и его `crate::level::skin_pass::Instance` крутил бы `Action::Walk` вечно (ветка `LOOPING_MASK` в `crate::logic::idle::dispatch` сама из `Walk` не выходит). Вектор, потому что параллельные ходьбы могут кончиться одним кадром.
+    /// Номера тел, остановившихся с прошлого [`GameScene::render`] (дошли или кончился бюджет), — чтобы рендер выдал каждому ровно ОДИН `Action::Stay` (`Self::take_stopped_movement_action`). Нужен, потому что [`GameScene::active_movement_transform`]/[`GameScene::active_movement_action`] отвечают `None`, едва [`GameScene::advance_active_movement`] сбросил `GameScene::active_movement` при прибытии: без списка рендер не узнал бы, КАКОМУ телу сказать «стой», и его `crate::level::skin_pass::Instance` крутил бы `Action::Walk` вечно (ветка `LOOPING_MASK` в `crate::logic::idle::dispatch` сама из `Walk` не выходит). Вектор, потому что параллельные ходьбы могут кончиться одним кадром.
     pub(in crate::level::scene) stopped: Vec<usize>,
 }
 

@@ -47,9 +47,9 @@ pub(in crate::level::scene) const WHAT_IS_SKIN_KEY: &str = "animations/skins/ite
 pub(in crate::level::scene) struct Debris {
     /// Разрешаемый логический путь скина (ключ [`Destruction::scattered_kinds`]).
     pub(in crate::level::scene) skin: String,
-    /// Где обломок НАХОДИТСЯ: при спавне — случайно внутри объёма части, дальше двигается тиком ([`Self::advance_destruction`]).
+    /// Где обломок НАХОДИТСЯ: при спавне — случайно внутри объёма части, дальше двигается тиком (`Self::advance_destruction`).
     pub(in crate::level::scene) position: [f32; 3],
-    /// Углы, градусы: `[рысканье Z, тангаж Y, крен X]` — полный поворот `Rz·Ry·Rx` рендерит [`super::skin_pass`].
+    /// Углы, градусы: `[рысканье Z, тангаж Y, крен X]` — полный поворот `Rz·Ry·Rx` рендерит `super::skin_pass`.
     pub(in crate::level::scene) angles: [f32; 3],
     /// Угловая скорость по тем же осям, градусов/сек.
     pub(in crate::level::scene) angvel: [f32; 3],
@@ -73,7 +73,7 @@ pub(in crate::level::scene) struct Debris {
 /// `T > LifeTime` — удаляется в полёте; земли и столкновений нет.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::level::scene) struct Shard {
-    /// Индекс дроу-осколка в [`World::prepared`]`::draws` — добавлен при разрушении (`shard:{объект}:{i}`), рисуется с оверрайдом матрицы каждый кадр ([`Self::shard_pushes`] → [`super::gpu::GpuLevel::set_draw_model_override`]).
+    /// Индекс дроу-осколка в [`World::prepared`]`::draws` — добавлен при разрушении (`shard:{объект}:{i}`), рисуется с оверрайдом матрицы каждый кадр (`Self::shard_pushes` → [`super::gpu::GpuLevel::set_draw_model_override`](crate::level::gpu::GpuLevel::set_draw_model_override)).
     pub(in crate::level::scene) draw_index: usize,
     /// Позиция осколка в мире — центроид треугольника при рождении, дальше двигает тик.
     pub(in crate::level::scene) position: [f32; 3],

@@ -319,14 +319,14 @@ impl GameScene {
     /// хода (turn26: 2a мораль `fibre*10`, 2b периодический урон `person+0xC4` с досрочным выходом
     /// через смерть, 4 коррекция МП `person+0xE8` через [`crate::logic::movepoints::spend_mp`],
     /// повторная проверка пустого пула; разбор — `recon/annotations/kdgame-turn26.jsonl`).
-    /// Восстановление — ПРИСВАИВАНИЕ в [`PopulationPlacement::current_mp`]: `sub_51FCC0` пишет
+    /// Восстановление — ПРИСВАИВАНИЕ в [`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp): `sub_51FCC0` пишет
     /// `max(0, sub_5165F0(person))`; боевого гейта у раздачи нет (`0x51FCC0`): ОД выдаются и вне
     /// боя. У `sub_5573C0` ДВА прохода: `[ДИЗ 0x55743E..0x55744B]` второй — только при стороне `4`,
     /// тройка `(0x200, 0xFF, 0x3B0000)` — ОДНА ТЕХНИКА любой стороны, пополняет очки САМОЙ машине
     /// при ненулевой вместимости прототипа (`VehicleInfo.capacity`). ⚠️ Версия «машинам с ЧУЖИМ
-    /// экипажем» — ошибка разведки: vft[7] техники возвращает её же (`sub_514BB0: mov eax, ecx;
+    /// экипажем» — ошибка разведки: vft\[7\] техники возвращает её же (`sub_514BB0: mov eax, ecx;
     /// ret`), `прототип+0x5C` — вместимость. Реализация — в теле [`Self::begin_side_turn`]; пул
-    /// техники — [`PopulationPlacement::current_mp`] + [`PopulationPlacement::movement`].
+    /// техники — [`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp) + [`PopulationPlacement::movement`](crate::logic::placement::PopulationPlacement::movement).
     pub(in crate::level::scene) fn begin_side_turn(&mut self, started: turn::Side) {
         let (restored, restored_total) = self.restore_side_mp(started);
         if started == turn::Side::Player {
@@ -683,7 +683,7 @@ impl GameScene {
         self.turn.panic_player.busy(false);
     }
 
-    /// Сторона, чей сейчас ход ([`TurnState::ring`]): для проверок порядка хода без [`Self::on_event`]. `None` до sentinel-кадра драйвера и для кода стороны, которого нет в [`turn::Side`].
+    /// Сторона, чей сейчас ход (`TurnState::ring`): для проверок порядка хода без [`Self::on_event`]. `None` до sentinel-кадра драйвера и для кода стороны, которого нет в [`turn::Side`].
     #[must_use]
     pub fn current_turn_side(&self) -> Option<turn::Side> {
         self.turn.current_side()

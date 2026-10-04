@@ -134,7 +134,7 @@ pub struct ScreenAssets {
     pub fonts: BTreeSet<String>,
 }
 
-/// Расширения, которые понимает декодер текстур порта; прочее из колонки картинки пропускается: виджет `journal` в `GameScreen.txt` перечисляет `binks-kdr/sign.bik` третьим состоянием, и [`crate::data::Assets::texture_rgba`] тихо подставил бы по fallback расширения чужой `sign.tga` рядом.
+/// Расширения, которые понимает декодер текстур порта; прочее из колонки картинки пропускается: виджет `journal` в `GameScreen.txt` перечисляет `binks-kdr/sign.bik` третьим состоянием, и `crate::data::Assets::texture_rgba` тихо подставил бы по fallback расширения чужой `sign.tga` рядом.
 const PICTURE_EXTENSIONS: [&str; 2] = [".tga", ".dds"];
 
 fn is_picture(path: &str) -> bool {
@@ -144,7 +144,7 @@ fn is_picture(path: &str) -> bool {
         .any(|extension| lower.ends_with(extension))
 }
 
-/// Всё, что [`draw_screen`] запросит у [`UiResources`].
+/// Всё, что `draw_screen` запросит у [`UiResources`].
 #[must_use]
 pub fn screen_assets(screen: &Screen) -> ScreenAssets {
     let mut assets = ScreenAssets::default();
@@ -211,7 +211,7 @@ impl UiResources {
         UiResources::default()
     }
 
-    /// Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]): `SurfaceMgr::Load` (`sub_4BC680`, шапка модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш. Мировые текстуры идут из того же [`crate::level::assets::Assets::texture_rgba`], но сюда не ложатся — ключа у них нет. Наложение здесь, а не в загрузчике, потому что загрузчик один на 2D и 3D.
+    /// Кладёт картинку в кэш, НАЛОЖИВ ключ прозрачности ([`apply_picture_color_key`]): `SurfaceMgr::Load` (`sub_4BC680`, шапка модуля) вешает `DDCKEY_SRCBLT` ровно на то, что попадает в этот кэш. Мировые текстуры идут из того же `crate::level::assets::Assets::texture_rgba`, но сюда не ложатся — ключа у них нет. Наложение здесь, а не в загрузчике, потому что загрузчик один на 2D и 3D.
     pub fn insert_picture(&mut self, logical: &str, mut image: DecodedTexture) {
         apply_picture_color_key(&mut image);
         self.pictures.insert(logical.to_owned(), Arc::new(image));
@@ -612,7 +612,7 @@ impl<'a> UiBuilder<'a> {
         Some(pen_at_stop)
     }
 
-    /// ≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки — код, а не таблица `interface`. [`HAlign`]/[`VAlign`] раздельны, потому что в эту пару `vt[188]` раскладывает единый флаг виджета (`crate::logic::interface::Align::horizontal`/`vertical`).
+    /// ≙ код-виджет `text` у `SEItemView` (ctor `sub_4834C0`): строка, уложенная и нарисованная в заданном боксе с явными выравниваниями — тот же путь `sub_4C0C50` → `sub_4B9F50`, что у текста любого виджета, но источник строки — код, а не таблица `interface`. [`HAlign`](crate::model::text::HAlign)/[`VAlign`](crate::model::text::VAlign) раздельны, потому что в эту пару `vt[188]` раскладывает единый флаг виджета (`crate::logic::interface::Align::horizontal`/`vertical`).
     #[allow(clippy::too_many_arguments)]
     pub fn text_in_box(
         &mut self,

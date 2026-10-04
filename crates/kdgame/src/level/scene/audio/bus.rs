@@ -157,7 +157,7 @@ pub const TRACE_DEPTH: usize = 4096;
 pub struct TraceEvent {
     /// Сколько тиков логики прожила сцена к моменту события.
     pub tick: u64,
-    /// Секунды внутриигровых часов ([`World::clock_seconds`]) на момент события.
+    /// Секунды внутриигровых часов (`World::clock_seconds`) на момент события.
     pub seconds: f32,
     /// Вид события: `shot_start` / `shot_hit` / `shot_done` / `walk_start` / `walk_end` / `turn_start` / `turn_end` / `spawn` / `death` / `relation` / `screen`.
     pub kind: String,

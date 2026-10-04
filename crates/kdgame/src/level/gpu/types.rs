@@ -43,7 +43,7 @@ pub enum Floor {
     Numbered(u32),
     /// Нет метки этажа (расставленные объекты, shared-mesh экземпляры и запасной путь `transient/floors` при уровне без секции `general/basis`).
     Unassigned,
-    /// Skybox-куб уровня (`level/skybox.rs`): как [`Self::Unassigned`] рисуется всегда, но [`GpuLevel`] каждый кадр пере-центрирует его на ТЕКУЩУЮ камеру (а не берёт [`PreparedDraw::model`], запечённую при подготовке) и не даёт писать глубину ([`GpuLevel::render`], [`pipeline_key_for_stage`]). Recon (`recon/MULTIPASS-AND-SKY.md` Q4): шесть граней — не данные файла уровня: `kdgame.exe` безусловно конструирует `LongShot` (`env/front|back|left|right|up|down`) внутри каждого `PoLGameLevel`. ОТСТУПЛЕНИЕ: следование за камерой — реконструкция порта по «классической» конвенции дальнего фона, не восстановленный путь оригинала (точное центрирование/протяжённость/глубина не выяснены).
+    /// Skybox-куб уровня (`level/skybox.rs`): как [`Self::Unassigned`] рисуется всегда, но [`GpuLevel`] каждый кадр пере-центрирует его на ТЕКУЩУЮ камеру (а не берёт [`PreparedDraw::model`], запечённую при подготовке) и не даёт писать глубину ([`GpuLevel::render`], `pipeline_key_for_stage`). Recon (`recon/MULTIPASS-AND-SKY.md` Q4): шесть граней — не данные файла уровня: `kdgame.exe` безусловно конструирует `LongShot` (`env/front|back|left|right|up|down`) внутри каждого `PoLGameLevel`. ОТСТУПЛЕНИЕ: следование за камерой — реконструкция порта по «классической» конвенции дальнего фона, не восстановленный путь оригинала (точное центрирование/протяжённость/глубина не выяснены).
     Sky,
 }
 
@@ -83,13 +83,13 @@ pub struct PreparedStage {
     pub reflection: bool,
     /// `nomipmap`: грузить один уровень mip вместо цепочки для текстуры [`Self::source`]; для [`StageSource::Lightmap`] не значима (атлас всегда один уровень). Если две стадии уровня расходятся по этому полю для ОДНОЙ текстуры, `GpuLevel::create` решает «любой потребитель говорит `nomipmap`» (код загрузки текстур).
     pub no_mipmap: bool,
-    /// `rgbGen` (recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] считается на CPU раз на draw на кадр ([`GpuLevel::render`]) в [`DrawUniform::color_multiplier`]; [`RgbGen::Vertex`] рисуется как [`RgbGen::None`] (замер поля `+24` `general/basis` не подтвердил подключение к настоящему вершинному цвету).
+    /// `rgbGen` (recon `ANIMATION-AND-COLOR.md` Q1/Q2). [`RgbGen::Wave`] считается на CPU раз на draw на кадр ([`GpuLevel::render`]) в `DrawUniform::color_multiplier`; [`RgbGen::Vertex`] рисуется как [`RgbGen::None`] (замер поля `+24` `general/basis` не подтвердил подключение к настоящему вершинному цвету).
     pub rgb_gen: RgbGen,
     /// `alphaGen`; см. [`Self::rgb_gen`].
     pub alpha_gen: AlphaGen,
     /// Динамические `tcMod rotate`/`scroll` по порядку источника (recon Q3); на CPU раз на draw на кадр собираются в матрицу преобразования текстуры; пусто (тождество) у стадии без динамического `tcMod`.
     pub tcmod: Vec<TcModEntry>,
-    /// Литерал `zbias` как есть (recon Q4); входит в [`PipelineKey`] как состояние depth-bias; отображение порта — [`depth_bias_for`].
+    /// Литерал `zbias` как есть (recon Q4); входит в `PipelineKey` как состояние depth-bias; отображение порта — `depth_bias_for`.
     pub zbias: Option<i32>,
 }
 
@@ -102,7 +102,7 @@ impl PreparedStage {
     }
 }
 
-/// Один разрешённый вход многопроходной стадии для [`PreparedLevel::from_multistage_pieces`]; разрешение текстуры ([`StageTexture::Map`] → [`DecodedTexture`]) — дело вызывающего, как у [`PreparedLevel::from_pieces`].
+/// Один разрешённый вход многопроходной стадии для [`PreparedLevel::from_multistage_pieces`]; разрешение текстуры ([`StageTexture::Map`](crate::level::shader::StageTexture::Map) → [`DecodedTexture`]) — дело вызывающего, как у [`PreparedLevel::from_pieces`].
 pub struct StageInput<S: AsRef<str>> {
     pub texture: StageTextureInput<S>,
     pub blend: BlendMode,
@@ -154,7 +154,7 @@ pub struct PreparedDraw {
     pub stages: Vec<PreparedStage>,
     /// Является ли [`Self::stages`] (при `true` ровно одна запись) быстрым путём со сложенными база+лайтмап: `true` для каждого draw'а [`PreparedLevel::from_pieces`] (унаследованная одностадийная модель, при атласе рисуется через двухстадийный multitexture-fold `lightmap.wgsl`), `false` для [`PreparedLevel::from_multistage_pieces`] (общий поэтапный путь: стадия `$lightmap` — отдельный обычный смешиваемый проход). По нему [`GpuLevel`] выбирает скомпилированный шейдер.
     pub folds_lightmap: bool,
-    /// [`FrontFacePolarity`] этого draw'а, один раз выбранная большинством по ЛОКАЛЬНЫМ (до `model`) треугольникам куска (`prepare_geometry`; то же пространство, что замер обхода `SHADER-RENDER-STATE.md`). Значима только для [`Floor::Unassigned`]: [`effective_cull`]/[`effective_front_face`] игнорируют её для [`Floor::Numbered`]/[`Floor::Sky`] (у них свои установленные/безразличные конвенции). Считается при подготовке, не покадрово; для shared-mesh заново на каждое размещение, без кэша между ними: геометрия в локальном пространстве у всех размещений байт-в-байт одна (`scene.rs` `project_placed_objects` переписывает только `piece.world`), голосование идемпотентно, а весь шипнутый корпус (134774 треугольника объектов) дёшев.
+    /// [`FrontFacePolarity`] этого draw'а, один раз выбранная большинством по ЛОКАЛЬНЫМ (до `model`) треугольникам куска (`prepare_geometry`; то же пространство, что замер обхода `SHADER-RENDER-STATE.md`). Значима только для [`Floor::Unassigned`]: `effective_cull`/`effective_front_face` игнорируют её для [`Floor::Numbered`]/[`Floor::Sky`] (у них свои установленные/безразличные конвенции). Считается при подготовке, не покадрово; для shared-mesh заново на каждое размещение, без кэша между ними: геометрия в локальном пространстве у всех размещений байт-в-байт одна (`scene.rs` `project_placed_objects` переписывает только `piece.world`), голосование идемпотентно, а весь шипнутый корпус (134774 треугольника объектов) дёшев.
     pub polarity: FrontFacePolarity,
 }
 
@@ -170,7 +170,7 @@ pub struct PreparedLevel {
     pub texture_keys: Arc<[String]>,
     /// Запечённый атлас лайтмапов уровня. `None` — пайплайн только с базой, байт в байт как раньше: карта без атласа, выключенный `system.video.lightmaps` или геометрия без второго набора UV.
     pub lightmap: Option<Arc<DecodedTexture>>,
-    /// Расставленные ореолы уровня (`recon/HALO-EFFECTS.md`); пусто, если карта их не ставит или таблицу эффектов не прочитать. Не пакеты draw'ов: ореолы пересобирает каждый кадр [`super::halo_pass::HaloPass`], хранятся данные размещения.
+    /// Расставленные ореолы уровня (`recon/HALO-EFFECTS.md`); пусто, если карта их не ставит или таблицу эффектов не прочитать. Не пакеты draw'ов: ореолы пересобирает каждый кадр [`super::halo_pass::HaloPass`](crate::level::halo_pass::HaloPass), хранятся данные размещения.
     pub halos: Arc<[HaloInstance]>,
     /// Материал `halo` из `Shaders.sys/effects.shader`: текстура спрайта и blend из его `blendfunc`; `None`, когда [`Self::halos`] пуст.
     pub halo_material: Option<Arc<HaloMaterial>>,

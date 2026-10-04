@@ -259,7 +259,7 @@ impl GpuLevel {
             .map_or(0, crate::level::ui_pass::UiPass::textures_cached)
     }
 
-    /// Записывает содержимое тактической гекс-накладки, которое [`Self::render`] зальёт и нарисует при СЛЕДУЮЩЕМ вызове; GPU не трогает (вызывающий кладёт, `render` заливает). Несколько вызовов подряд стоят как последний ([`Self::pending_grid_overlay`]). Не в сигнатуре [`Self::render`] намеренно: какие гексы подсвечены — живое состояние игры (`GameScene`: отряд/сетка/переключатели), неизменяемый общий [`PreparedLevel`] его не несёт, а параметр заставил бы все вызовы (капчуры корпуса, `examples/shoot.rs`) его протаскивать.
+    /// Записывает содержимое тактической гекс-накладки, которое [`Self::render`] зальёт и нарисует при СЛЕДУЮЩЕМ вызове; GPU не трогает (вызывающий кладёт, `render` заливает). Несколько вызовов подряд стоят как последний (`Self::pending_grid_overlay`). Не в сигнатуре [`Self::render`] намеренно: какие гексы подсвечены — живое состояние игры (`GameScene`: отряд/сетка/переключатели), неизменяемый общий [`PreparedLevel`] его не несёт, а параметр заставил бы все вызовы (капчуры корпуса, `examples/shoot.rs`) его протаскивать.
     pub fn set_grid_overlay(&mut self, layers: GridOverlayLayers) {
         self.pending_grid_overlay = Some(layers);
     }
@@ -284,7 +284,7 @@ impl GpuLevel {
             .push((index, Vec3::from_array(position), facing_degrees));
     }
 
-    /// Ставит в очередь матрицу модели дроу `draw_index` — визуальная половина анимации детали уровня (створка двери), в представлении `PreparedDraw::model` (engine `Matrix3` через [`super::camera::engine_matrix3_to_glam`]). [`Self::render`] применяет ко ВСЕМ стадиям дроу; оверрайд живёт до следующего вызова для того же индекса, сцена пушит КАЖДЫЙ кадр, поэтому пересборка уровня сама восстанавливается.
+    /// Ставит в очередь матрицу модели дроу `draw_index` — визуальная половина анимации детали уровня (створка двери), в представлении `PreparedDraw::model` (engine `Matrix3` через [`super::camera::engine_matrix3_to_glam`](crate::level::camera::engine_matrix3_to_glam)). [`Self::render`] применяет ко ВСЕМ стадиям дроу; оверрайд живёт до следующего вызова для того же индекса, сцена пушит КАЖДЫЙ кадр, поэтому пересборка уровня сама восстанавливается.
     ///
     /// `draw_index` — по `prepared.draws` в нумерации сборки уровня (legacy-пакеты, multipass, смежные `merge`); переводчик один — статическая сборка `crate::level::scene`.
     pub fn set_draw_model_override(&mut self, draw_index: usize, model: [f32; 16]) {
@@ -380,14 +380,14 @@ impl GpuLevel {
         self.unseen_characters = drawn.iter().copied().collect();
     }
 
-    /// Какую строку матрицы клипов тело `index` играет сейчас — тот же шов, что [`Self::character_held_kind`], с той же оговоркой про применённое состояние ([`Self::set_character_stance_pools_override`]).
+    /// Какую строку матрицы клипов тело `index` играет сейчас — тот же шов, что `Self::character_held_kind`, с той же оговоркой про применённое состояние ([`Self::set_character_stance_pools_override`]).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_stance_pools(&self, index: usize) -> Option<StancePools> {
         self.character_pass.as_ref()?.character_stance_pools(index)
     }
 
-    /// Гексов на слот накладки (`[path, front, joint, land]`, порядок [`super::grid_pass::GridOverlayLayers::slots`]); `[0, 0, 0, 0]`, если материал накладки не разрешился. Шов для тестов и диагностики.
+    /// Гексов на слот накладки (`[path, front, joint, land]`, порядок `super::grid_pass::GridOverlayLayers::slots`); `[0, 0, 0, 0]`, если материал накладки не разрешился. Шов для тестов и диагностики.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn grid_stats(&self) -> [usize; 4] {

@@ -293,7 +293,7 @@ impl GameScene {
     /// ногами: слот `S_GROUND` заполняется из реестра `sub_53DD60` радиусом 2.0 от центра гекса
     /// (`sub_569660`/`sub_53BC50`/`sub_546BE0`); здесь первый предмет полки —
     /// [`Self::ground_entries_under`], как рисует `S_GROUND` (радиус, не «свой гекс»); 2)
-    /// [`crate::logic::slots::can_take`] с [`slots::Source::Ground`] и [`Group::Backpack`] (ветка
+    /// [`crate::logic::slots::can_take`] с [`slots::Source::Ground`](crate::logic::slots::Source::Ground) и [`Group::Backpack`](crate::logic::death::Group::Backpack) (ветка
     /// `sub_527F80` drag&drop с земли в рюкзак, `extra = 0` — литеральный ноль в `sub_5B0720` и
     /// `sub_5B06C0`); отказ — СВОИМ кодом и ключом `str_res`
     /// ([`crate::logic::slots::refusal_message`], как `sub_5B27D0`); 3)
@@ -301,7 +301,7 @@ impl GameScene {
     /// не срабатывает, а списание идёт — как [`Self::reload_body`]), затем `sub_516F50`
     /// ([`crate::logic::death::Inventory::insert`]) и освобождение записи реестра. ОТСТУПЛЕНИЕ:
     /// клавиша `Z` — добавка порта (как `KeyK`/`KeyV`); у оригинала — перетаскиванием. `sub_514BA0`
-    /// (`people.txt::can_use_scuba`) недоступен (не снят на [`PopulationPlacement`]):
+    /// (`people.txt::can_use_scuba`) недоступен (не снят на [`PopulationPlacement`](crate::logic::placement::PopulationPlacement)):
     /// [`crate::logic::slots::Refusal::Scuba`] читает его только при `group == 2` (броня), а
     /// предметы кладутся в группу 7, поэтому `false`; снимется с перетаскиванием в слот брони.
     pub(in crate::level::scene) fn pick_up_from_ground(&mut self, index: usize) -> PickUp {
@@ -380,7 +380,7 @@ impl GameScene {
     }
 }
 
-/// Чем кончилась попытка подобрать предмет с земли ([`GameScene::pick_up_from_ground`]). [`PickUp::Refused`] несёт КОД оригинала и ключ `str_res` — то, что `sub_5B27D0` показал бы игроку строкой; без этого «не подобралось» неотличимо от «нечего подбирать».
+/// Чем кончилась попытка подобрать предмет с земли (`GameScene::pick_up_from_ground`). [`PickUp::Refused`] несёт КОД оригинала и ключ `str_res` — то, что `sub_5B27D0` показал бы игроку строкой; без этого «не подобралось» неотличимо от «нечего подбирать».
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PickUp {
     /// Под ногами ничего нет, ход не тот или предмет некуда положить.
@@ -394,7 +394,7 @@ pub enum PickUp {
     Taken { slot: usize, cost: i32 },
 }
 
-/// Чем кончилась разрядка ([`GameScene::unload_selected_weapon`]) — журнал, ушедший на курсор drag&drop.
+/// Чем кончилась разрядка (`GameScene::unload_selected_weapon`) — журнал, ушедший на курсор drag&drop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeaponUnload {
     /// Слот инвентаря, где лежал ствол (группа рук).

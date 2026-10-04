@@ -18,7 +18,7 @@ impl GameScene {
     /// (`sub_56B780`) — ТА ЖЕ цепочка, слабее: псевдокод Hex-Rays [ВЫВ]; порт подключает оба входа
     /// по этому чтению. Оповещение `0x1F` обновляет `GameFormDetail::QuickSlotSelector`, HUD порта
     /// пересобирается каждый кадр; без выбора ничего (`sub_538050` — на ВЫБРАННОМ теле). Поднятый
-    /// флаг САЖАЕТ курсор ([`Self::seat_fast_access_cursor`]): иначе откат `sub_516A10` на пустой
+    /// флаг САЖАЕТ курсор (`Self::seat_fast_access_cursor`): иначе откат `sub_516A10` на пустой
     /// курсор оставлял ствол в руках активным после `B`.
     pub fn toggle_fast_access(&mut self) {
         let Some(index) = self.world.selected else {

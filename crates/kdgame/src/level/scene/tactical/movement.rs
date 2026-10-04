@@ -33,7 +33,7 @@ impl GameScene {
     /// `RealEntity+596` пишется в четырёх местах, ПОДНИМАЕТ только `sub_448EA0`; ctor `sub_442070`
     /// и `sub_443880` (выбор семейства клипов, [`crate::logic::movement::action_for`], перед
     /// слотом 4) обнуляют, `Person::update` (`sub_44AF50`) — когда тик мувера ответил `0`
-    /// ([`Self::advance_active_movement`] снимает [`Self::active_movement`] по прибытии, оригинал
+    /// ([`Self::advance_active_movement`] снимает `Self::active_movement` по прибытии, оригинал
     /// удаляет мувер и обнуляет `+44`). Без рантайма скриптовых действий защёлку поднять нечем — не
     /// написано намеренно. ОТСТУПЛЕНИЕ: принуждающий сеттер, защёлка и слот 4 `RealEntity`
     /// (`sub_449280`: возвращает скорость без `sub_448B40`, пока защёлка поднята). Третий аргумент
@@ -1137,16 +1137,16 @@ pub(in crate::level::scene) struct ActiveMovement {
     /// Создаётся ли для ходьбы `DecAccuracyDrv` — три условия фабрики `sub_5AD870` разом: бит [`activity::DRV_ACCURACY_FALL`] (только игрок), ЧЕЛОВЕК и режим бега (`GraphHuman+44 == 1` — [`crate::logic::movepoints::Gait::Run`] на построении).
     /// Счётчик слота 2 (`sub_5C0700`) отдельно не хранится: тикает раз за вошедший гекс и читается раз слотом 1 на завершении — его значение и есть [`crate::logic::movement::MovingBody::hexes_traveled`].
     pub(in crate::level::scene) run_accuracy: bool,
-    /// Слово заказа ЦЕЛИКОМ: пер-тельному слоту нужно различать принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ — защёлка `RealEntity+596` ([ДИЗ `sub_449ED0`/`sub_448EA0`]) держится ровно битом [`crate::logic::activity::DRV_FORCED_MOVER`] ([`Self::start_move_along`]).
+    /// Слово заказа ЦЕЛИКОМ: пер-тельному слоту нужно различать принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ — защёлка `RealEntity+596` ([ДИЗ `sub_449ED0`/`sub_448EA0`]) держится ровно битом [`crate::logic::activity::DRV_FORCED_MOVER`] ([`Self::start_move_along`](crate::level::scene::tactical::movement::GameScene::start_move_along)).
     pub(in crate::level::scene) mask: u32,
 }
 
 /// Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, [ДИЗ `sub_5AD870`]: `operator new(0x34)` + `call 0x5BFA80`);
-/// у порта гейт закрывает активность в том же кадре, где открывает очередь, поэтому очередь здесь и доигрывается насосом ходьбы ([`Self::advance_walk_reaction`]). Последовательность та же: кадры съедаются выстрелами по одному, после опустошения декоратор их не ест (`sub_5BFE50` → 0).
+/// у порта гейт закрывает активность в том же кадре, где открывает очередь, поэтому очередь здесь и доигрывается насосом ходьбы ([`Self::advance_walk_reaction`](crate::level::scene::tactical::movement::GameScene::advance_walk_reaction)). Последовательность та же: кадры съедаются выстрелами по одному, после опустошения декоратор их не ест (`sub_5BFE50` → 0).
 pub(in crate::level::scene) struct WalkReaction {
     /// Кого стреляют — владелец цепочки `sub_5BFA80` (поле `+48`).
     pub(in crate::level::scene) walker: usize,
-    /// Номера тел, готовых стрелять, в ПОРЯДКЕ МНОЖЕСТВА (`std::set` — по возрастанию; pop начала = `erase(begin())` в `sub_5BFE50`). Кормит `MarkerObserver sub_5C0100` через вопрос готовности `sub_528110` ([`Self::may_react_at`]).
+    /// Номера тел, готовых стрелять, в ПОРЯДКЕ МНОЖЕСТВА (`std::set` — по возрастанию; pop начала = `erase(begin())` в `sub_5BFE50`). Кормит `MarkerObserver sub_5C0100` через вопрос готовности `sub_528110` ([`Self::may_react_at`](crate::level::scene::tactical::movement::GameScene::may_react_at)).
     pub(in crate::level::scene) queue: std::collections::VecDeque<usize>,
 }
 

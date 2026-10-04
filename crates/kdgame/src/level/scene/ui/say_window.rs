@@ -38,9 +38,9 @@ impl GameScene {
     /// | # | оригинал | здесь |
     /// |---|---|---|
     /// | 1 | `sub_5C6A50(sys_name)` | [`Self::body_by_sys_name`] |
-    /// | 2 | `sub_5CFA30(&tmp, key)` | [`SayWindow::phrases`] — промах ключа ПОКАЗЫВАЕТСЯ игроком |
+    /// | 2 | `sub_5CFA30(&tmp, key)` | `SayWindow::phrases` — промах ключа ПОКАЗЫВАЕТСЯ игроком |
     /// | 3 | `sub_52B5B0` + литерал `": "` | [`crate::logic::say::SayRecord::compose`] |
-    /// | 4 | `sub_40CE40(vol * 0.5)` | [`Self::set_master_volume`] |
+    /// | 4 | `sub_40CE40(vol * 0.5)` | `Self::set_master_volume` |
     /// | 5 | `sub_52B850()->vt[2](e, 0.2f)` | [`Self::center_camera_on_over`] |
     /// | 6 | `sub_48CAC0(wav, "COMMON", 2.0f)` | [`crate::logic::sound::SoundBridge::speak`] |
     /// | 7 | `sub_45D720(экран, &запись)` | [`Self::open_screen`] с кодом 4 |

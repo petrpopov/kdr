@@ -73,7 +73,7 @@ impl GameScene {
         self.trade.with
     }
 
-    /// [`crate::logic::trade::TraderInfo`] партнёра [`Self::trade_partner`] — колонка торговца, нужная [`crate::logic::trade::buy_price`]/[`sell_price`]/[`buy`]/[`sell_all`]; ищется по `sys_name` тела ([`PopulationPlacement::sys_name`], у [`Section::Traders`] это и есть заголовок колонки `traders.txt`, [`spawn_runtime`]: `PlacedCharacter::person`). `None` до [`Self::ensure_trader_table`], без торговца на уровне или (на шипнутых данных не встречалось) у торговца с `people`, которого нет в таблице.
+    /// [`crate::logic::trade::TraderInfo`] партнёра [`Self::trade_partner`] — колонка торговца, нужная [`crate::logic::trade::buy_price`]/`sell_price`/`buy`/`sell_all`; ищется по `sys_name` тела ([`PopulationPlacement::sys_name`], у [`Section::Traders`] это и есть заголовок колонки `traders.txt`, [`spawn_runtime`]: `PlacedCharacter::person`). `None` до [`Self::ensure_trader_table`], без торговца на уровне или (на шипнутых данных не встречалось) у торговца с `people`, которого нет в таблице.
     #[must_use]
     pub(in crate::level::scene) fn trade_partner_info(
         &self,

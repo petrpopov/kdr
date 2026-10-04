@@ -132,7 +132,7 @@ pub(super) fn gamma_ramp(value: f32, gamma: f32) -> f32 {
     value.clamp(0.0, 1.0).powf(1.0 / gamma).clamp(0.0, 1.0)
 }
 
-/// Собственный uniform прохода present/blit: sRGB ли реальный `frame.format` вызывающего, и значит нужна ли байт-сохраняющая пред-коррекция `gamma_to_linear`, которую `present_blit.wgsl` применяет перед автоматическим sRGB-кодированием при записи; и `gamma` — показатель тоновой кривой `SetGammaRamp` оригинала по `system.video.gamma` (`sub_4ACDA0` @ `0x4acda0`, восстановленная формула — файловый комментарий шейдера), уже зажатый [`VideoConfig::gamma`].
+/// Собственный uniform прохода present/blit: sRGB ли реальный `frame.format` вызывающего, и значит нужна ли байт-сохраняющая пред-коррекция `gamma_to_linear`, которую `present_blit.wgsl` применяет перед автоматическим sRGB-кодированием при записи; и `gamma` — показатель тоновой кривой `SetGammaRamp` оригинала по `system.video.gamma` (`sub_4ACDA0` @ `0x4acda0`, восстановленная формула — файловый комментарий шейдера), уже зажатый [`VideoConfig::gamma`](crate::core::config::VideoConfig::gamma).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(super) struct BlitUniform {

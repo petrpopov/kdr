@@ -37,7 +37,7 @@ impl GameScene {
         .unwrap_or(false)
     }
 
-    /// Идёт ли тело сейчас ([`Self::active_movement`]).
+    /// Идёт ли тело сейчас (`Self::active_movement`).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn is_moving(&self) -> bool {
@@ -45,15 +45,15 @@ impl GameScene {
     }
 
     /// `sub_545F70` для ОДНОГО тела: запросить походку, получить результат
-    /// ([`movepoints::GaitChange`]), с вето `sub_514A70` ([`PopulationPlacement::can_run`]). Смена,
+    /// ([`movepoints::GaitChange`]), с вето `sub_514A70` ([`PopulationPlacement::can_run`](crate::logic::placement::PopulationPlacement::can_run)). Смена,
     /// помимо поля: 1) пересчитывает цену гекса (`sub_583730`, [`movepoints::mp_per_hex`]):
     /// [`crate::logic::movepoints::CharacterMovement::mp_per_hex`] по ловкости и
-    /// [`LevelData::unit_inv`]; 2) сбрасывает кэш оверлея дальности ([`GridOverlay::anchored`]: ширина
+    /// `LevelData::unit_inv`; 2) сбрасывает кэш оверлея дальности (`GridOverlay::anchored`: ширина
     /// `MP / mp_per_hex` изменилась; оригинал подписан на событие `0x15` от `sub_583730`); 3) не
     /// трогает идущий маршрут: `sub_5AD870` снимает цену в `UpdateMPDrv+12` при создании ходока —
     /// со СЛЕДУЮЩЕГО. Смена походки ничего не стоит: `sub_545F70` не трогает MP, в отличие от
     /// сеттера стойки `sub_545FC0` (`mps_for_pose_change` = 7); [`movepoints::spend_mp`] не
-    /// зовётся. `None` при `index` вне диапазона; тело без [`PopulationPlacement::movement`]
+    /// зовётся. `None` при `index` вне диапазона; тело без [`PopulationPlacement::movement`](crate::logic::placement::PopulationPlacement::movement)
     /// (машина, торговец) поле получает, вердикт выдаёт.
     pub fn set_gait(
         &mut self,
@@ -80,23 +80,23 @@ impl GameScene {
 
     /// `sub_545FC0` (предпроверка `sub_527F40`) для ОДНОГО тела: запросить стойку, получить
     /// результат ([`movepoints::StanceChange`]), с вето водолаза `sub_514AF0`
-    /// ([`PopulationPlacement::can_crouch`]). Смена, помимо поля: 1) списывает
+    /// ([`PopulationPlacement::can_crouch`](crate::logic::placement::PopulationPlacement::can_crouch)). Смена, помимо поля: 1) списывает
     /// [`movepoints::StanceChange::cost`] (`7` за стоя<->сидя, `0` для `Simple <-> Guard`) через
     /// [`movepoints::spend_mp`] — с боевым гейтом и зажимом в ноль, как гекс (`sub_545FC0` зовёт
     /// `sub_518DF0` с `-mps_for_pose_change`); 2) пересчитывает цену гекса (`sub_583730`, как
     /// [`Self::set_gait`]): сидя умножает `mp_per_hex` на `hex_cost_crouch_factor` (`2.0`) ПЕРВЫМ,
     /// до деления на бег ([`movepoints::mp_per_hex`]); 3) пересчитывает
-    /// [`PopulationPlacement::can_run`]: ячейка `Run` ТЕКУЩЕЙ стойки
-    /// ([`PopulationPlacement::run_clips_by_stance`]); вставшее в стойку с пустой `Run` идёт шагом
+    /// [`PopulationPlacement::can_run`](crate::logic::placement::PopulationPlacement::can_run): ячейка `Run` ТЕКУЩЕЙ стойки
+    /// ([`PopulationPlacement::run_clips_by_stance`](crate::logic::placement::PopulationPlacement::run_clips_by_stance)); вставшее в стойку с пустой `Run` идёт шагом
     /// по тому же вето, что `sub_520290` после смены снаряжения — походка через
     /// [`movepoints::set_gait`]; 4) сбрасывает кэш оверлея (изменились ОБА числа; событие `0x15` от
     /// `sub_583730`); 5) отдаёт рендереру пулы клипов другой стойки (`Body::stance_pools` →
-    /// [`CharacterOutbox::stance_pools`], `sub_449800`): перехода-клипа нет, только смешивание `0.5 с`
+    /// `CharacterOutbox::stance_pools`, `sub_449800`): перехода-клипа нет, только смешивание `0.5 с`
     /// (`crate::level::skin_pass::STANCE_BLEND_SECONDS`). Идущий маршрут не пересчитывается
     /// (`sub_5AD870` снимает цену в `UpdateMPDrv+12`). ОТСТУПЛЕНИЕ: порт не меняет СКОРОСТЬ идущего
     /// тела посреди маршрута (оригинал менял бы: скорость из клипа, `sub_44E1C0`). Это ОДНА ОСЬ, не
     /// кнопка: оригинал не меняет стойку без записи походки — все три кнопки идут через
-    /// [`Self::switch_posture`], где `sub_527F40` стоит ПЕРЕД обеими записями; шов публичен ради
+    /// `Self::switch_posture`, где `sub_527F40` стоит ПЕРЕД обеими записями; шов публичен ради
     /// теста `sub_545FC0` и несёт копию гейта ([`movepoints::set_stance`]). `None` при `index` вне
     /// диапазона или без `unit_inv.txt`: без
     /// [`crate::logic::unit_inv::UnitInv::mps_for_pose_change`] гейта `sub_527F40` нет — честнее
@@ -249,7 +249,7 @@ impl GameScene {
     /// даже при `0` MP; `Switch2Sit` — ранний `ret`: «сесть» на сидящем не пишет НИЧЕГО, даже
     /// походку. ОТСТУПЛЕНИЕ: стойка ПЕРВОЙ (у оригинала походка), чтобы вето `can_run` проверялось
     /// против новой стойки (стоя `Run` есть, сидя может не быть,
-    /// [`PopulationPlacement::run_clips_by_stance`]); исход, решённый гейтом MP, не меняется.
+    /// [`PopulationPlacement::run_clips_by_stance`](crate::logic::placement::PopulationPlacement::run_clips_by_stance)); исход, решённый гейтом MP, не меняется.
     /// Третий гейт `sub_56CBF0` не моделируется: отказ телу в экипаже машины (`aiu_in_crew`,
     /// причина `6`), экипажей нет. `(None, None)` — `index` вне диапазона или без `unit_inv.txt`
     /// ([`Self::set_stance`]); отказ гейта — обе половины без изменений, у стойки
@@ -304,7 +304,7 @@ impl GameScene {
         (stance, gait)
     }
 
-    /// `Switch2Run` (`sub_5731D0`): походка `1` И стойка `2` — две записи этой кнопки за общим гейтом MP ([`Self::switch_posture`]). Возвращает вердикты обеих половин.
+    /// `Switch2Run` (`sub_5731D0`): походка `1` И стойка `2` — две записи этой кнопки за общим гейтом MP (`Self::switch_posture`). Возвращает вердикты обеих половин.
     pub fn switch_to_run(
         &mut self,
         index: usize,
@@ -319,7 +319,7 @@ impl GameScene {
         )
     }
 
-    /// `Switch2Sit` (`sub_573240`): походка `2` И стойка `1`. Сесть значит перейти на шаг, поэтому сочетание «сидя + бег» недостижимо из интерфейса оригинала (разведка `0x527930`) и здесь. Гейт MP накрывает обе записи ([`Self::switch_posture`]).
+    /// `Switch2Sit` (`sub_573240`): походка `2` И стойка `1`. Сесть значит перейти на шаг, поэтому сочетание «сидя + бег» недостижимо из интерфейса оригинала (разведка `0x527930`) и здесь. Гейт MP накрывает обе записи (`Self::switch_posture`).
     pub fn switch_to_sit(
         &mut self,
         index: usize,
@@ -330,7 +330,7 @@ impl GameScene {
         self.switch_posture(index, movepoints::Stance::Crouch, movepoints::Gait::Walk)
     }
 
-    /// `Switch2Stand` (`sub_5732F0`): походка `2` И стойка `2` — состояние «ни одна из двух взаимоисключающих кнопок не нажата», за тем же гейтом MP ([`Self::switch_posture`]).
+    /// `Switch2Stand` (`sub_5732F0`): походка `2` И стойка `2` — состояние «ни одна из двух взаимоисключающих кнопок не нажата», за тем же гейтом MP (`Self::switch_posture`).
     pub fn switch_to_stand(
         &mut self,
         index: usize,

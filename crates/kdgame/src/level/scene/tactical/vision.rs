@@ -3,7 +3,7 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Трасса ВИДИМОСТИ уровня по настоящим треугольникам ([`LevelData::vision_world_trace`]): тот же тип [`WorldTrace`], построенный по маске [`vision_trace_geometry`] — верхние этажи, крыши и прозрачные/`nonsolid` грани остаются, потому что маска запроса видимости ([ДИЗ sub_581CA0] = `1`, [ДИЗ sub_425B50]) игнорирует только грани бита 0. Открыта для тех же вызывающих, что [`LevelData::world_trace`] (корпусные тесты, меряющие ответ боевого пути видимости).
+    /// Трасса ВИДИМОСТИ уровня по настоящим треугольникам (`LevelData::vision_world_trace`): тот же тип [`WorldTrace`], построенный по маске [`vision_trace_geometry`] — верхние этажи, крыши и прозрачные/`nonsolid` грани остаются, потому что маска запроса видимости ([ДИЗ sub_581CA0] = `1`, [ДИЗ sub_425B50]) игнорирует только грани бита 0. Открыта для тех же вызывающих, что `LevelData::world_trace` (корпусные тесты, меряющие ответ боевого пути видимости).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn vision_world_trace(&self) -> &WorldTrace {
@@ -11,14 +11,14 @@ impl GameScene {
     }
 
     /// ПРОИЗВОДСТВЕННЫЙ запрос «что стоит между двумя точками» — статичная vision-трасса ПЛЮС живые двери. Отвечает вопросу оригинала `sub_521180`: октодерево (`sub_424530`) чисто → объектный проход (`sub_433BC0` → `sub_427D40`); у порта те же два источника, сведённые в один предикат.
-    /// Зовётся тремя потребителями видимости ([`Self::walk_eye_sees`], [`Self::walk_eye_trace_sees`], [`Self::visible_targets`]) через [`vision::body_visible_occluders`], который зовёт дверное замыкание на КАЖДУЮ пробу цели; метод — его дверная половина и шов тестов/капчур.
+    /// Зовётся тремя потребителями видимости (`Self::walk_eye_sees`, `Self::walk_eye_trace_sees`, `Self::visible_targets`) через [`vision::body_visible_occluders`], который зовёт дверное замыкание на КАЖДУЮ пробу цели; метод — его дверная половина и шов тестов/капчур.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
         self.level.vision_world_trace.occluded(from, to) || self.door_vision_occluded(from, to)
     }
 
-    /// Живая дверная половина [`Self::vision_occluded`]. Для каждой анимируемой детали: forced-дверь пропускается целиком ([ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: байт `владелец+400 != 0` → объект обходится; пишут флаг только конструктор `sub_436100` нулём и `Entity::ForceOpen sub_4368E0` единицей — путь взрыва); прочая трассируется в фазе [`crate::logic::doors::Door::phase_at`]: мировая матрица = выборка дорожки × локальная матрица куска (как у [`Self::door_part_pushes`], ≙ `+595`), сегмент переводится обратной — ≙ `+611` оригинала. Деталь вне реестра дверей (анимированная вывеска) стоит в позе загрузки: фазы ей никто не двигает.
+    /// Живая дверная половина [`Self::vision_occluded`]. Для каждой анимируемой детали: forced-дверь пропускается целиком ([ДИЗ sub_427D40 @ 0x427D6A..0x427D7C]: байт `владелец+400 != 0` → объект обходится; пишут флаг только конструктор `sub_436100` нулём и `Entity::ForceOpen sub_4368E0` единицей — путь взрыва); прочая трассируется в фазе [`crate::logic::doors::Door::phase_at`]: мировая матрица = выборка дорожки × локальная матрица куска (как у `Self::door_part_pushes`, ≙ `+595`), сегмент переводится обратной — ≙ `+611` оригинала. Деталь вне реестра дверей (анимированная вывеска) стоит в позе загрузки: фазы ей никто не двигает.
     /// Публичен как ПОЛОВИНА запроса (для [`vision::body_visible_occluders`] и проверок); полный вопрос — [`Self::vision_occluded`].
     #[must_use]
     pub fn door_vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
@@ -202,7 +202,7 @@ impl GameScene {
         self.is_hostile_to_player(index) && !self.sighting.ever_seen.contains(&index)
     }
 
-    /// Строит [`vision::Spectator`] для тела с номером `index` по его загрузочному снимку [`PopulationPlacement::sight`]. `None`, если `index` вне диапазона, снимка `sight` нет ([`Section::Traders`] или неразрешённый `sys_name`) или [`Section`] не зритель (в [`vision::Spectator`] отображаются лишь [`Section::People`]/[`Section::Vehicles`], как в [`vision::spectator_for`]).
+    /// Строит [`vision::Spectator`] для тела с номером `index` по его загрузочному снимку [`PopulationPlacement::sight`](crate::logic::placement::PopulationPlacement::sight). `None`, если `index` вне диапазона, снимка `sight` нет ([`Section::Traders`] или неразрешённый `sys_name`) или [`Section`] не зритель (в [`vision::Spectator`] отображаются лишь [`Section::People`]/[`Section::Vehicles`], как в [`vision::spectator_for`]).
     #[must_use]
     pub(in crate::level::scene) fn spectator_of(&self, index: usize) -> Option<vision::Spectator> {
         let placement = self.try_body(index)?;
@@ -293,24 +293,24 @@ impl GameScene {
         )
     }
 
-    /// ≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 ([`Sighting::zones_sticky`], `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, [`PressedKeys::l`]). Оригинал пересчитывает его КАЖДЫЙ кадр и пишет `sub_547CC0(0, …)`; здесь то же — читатели спрашивают заново.
+    /// ≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 (`Sighting::zones_sticky`, `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, `PressedKeys::l`). Оригинал пересчитывает его КАЖДЫЙ кадр и пишет `sub_547CC0(0, …)`; здесь то же — читатели спрашивают заново.
     #[must_use]
     pub fn visibility_zones_on(&self) -> bool {
         self.sighting.zones_sticky || self.input.pressed.l
     }
 
     /// ≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,
-    /// что кормит рендер ([`ContourStroke`] из [`ConeContour::points`]). Адресат — КАЖДОЕ
+    /// что кормит рендер ([`ContourStroke`] из [`ConeContour::points`](crate::level::visibility_cone::ConeContour::points)). Адресат — КАЖДОЕ
     /// нарисованное тело со зрением, не только выделенное: `[ДИЗ]` `sub_401950` обходит вектор мира
     /// и при поднятых флагах зовёт слот 22 каждой. Гейты `sub_443FA0`: «нарисована» (`+585`) — есть
-    /// [`Self::drawn_body`]; «не труп» (`+344 != 128`) — [`PopulationPlacement::is_gone`] ложно;
-    /// «оба радиуса не ноль» ([ВЫВ] из тела `sub_443FA0`) — есть [`PopulationPlacement::sight`]; «в
+    /// [`Self::drawn_body`]; «не труп» (`+344 != 128`) — [`PopulationPlacement::is_gone`](crate::logic::placement::PopulationPlacement::is_gone) ложно;
+    /// «оба радиуса не ноль» ([ВЫВ] из тела `sub_443FA0`) — есть [`PopulationPlacement::sight`](crate::logic::placement::PopulationPlacement::sight); «в
     /// кадре» (`+584`) НЕ моделируется (фрустум — забота GPU). Геометрия —
     /// [`visibility_cone::cone_contour`]: дуга через полный FOV вокруг курса + замыкающая дуга
     /// внутреннего радиуса («замочная скважина», зона предиката `sub_5800B0`); радиус ДЕЙСТВУЮЩИЙ
     /// (`A[14] + A.float[26]`): `sight_radius` плюс бонус Sight
-    /// ([`PopulationPlacement::sight_bonus`], имплант зрения — писатель `sub_516CD0` через
-    /// `sub_516F50`), как лист персонажа; позиция и курс живые ([`Self::entity_world_position`]).
+    /// ([`PopulationPlacement::sight_bonus`](crate::logic::placement::PopulationPlacement::sight_bonus), имплант зрения — писатель `sub_516CD0` через
+    /// `sub_516F50`), как лист персонажа; позиция и курс живые (`Self::entity_world_position`).
     #[must_use]
     pub fn visibility_cone_contours(&self) -> Vec<visibility_cone::ConeContour> {
         if !self.visibility_zones_on() {

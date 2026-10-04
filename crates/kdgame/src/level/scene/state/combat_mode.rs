@@ -5,11 +5,11 @@ pub(in crate::level::scene) struct CombatMode {
     /// `0x18`) или выходит (`sub_5C3AE0`, событие `0x17`); `true` = в бою = учёт ОД включён. ⛔
     /// `sub_5C3800` возвращает ПРОТИВОПОЛОЖНОЕ полю (`0x5C3800` = `cmp byte [ecx+0x10], al; sete
     /// al`, «НЕ в бою»; потребитель `0x468328` берёт ветку `"--"` при ненулевом). Видимости в
-    /// предикате НЕТ ([`GameScene::recompute_combat_mode`], выводится из ПОПУЛЯЦИИ и `alignment.txt`).
+    /// предикате НЕТ (`GameScene::recompute_combat_mode`, выводится из ПОПУЛЯЦИИ и `alignment.txt`).
     /// Гейтит (`0x5C3800`): списание ОД (`sub_518DF0`), оверлей доступности (`sub_530530`: вне боя
     /// в зоне ВСЕ достижимые гексы), цену/нехватку у курсора (`sub_572470`), передачу хода
     /// (`sub_557150`).
     pub(in crate::level::scene) current: bool,
-    /// Закрепление [`World::combat`] для тестов и съёмки ([`GameScene::debug_pin_combat_mode`]); `None` — флаг по популяции.
+    /// Закрепление [`World::combat`](crate::level::scene::state::world::World::combat) для тестов и съёмки (`GameScene::debug_pin_combat_mode`); `None` — флаг по популяции.
     pub(in crate::level::scene) pin: Option<bool>,
 }

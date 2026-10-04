@@ -39,9 +39,9 @@ impl GameScene {
     /// `game.type`, `game.environment`, скорость камеры, флаги меток); передаётся вызывающим: игра
     /// читает `system.cfg` один раз ([`LevelData::system_config`], `crate::shell::app::run`), у
     /// тестов — [`SystemConfig::default`] (`sub_4908A0`). `progress` — загрузочная полоса
-    /// ([`LoadProgressSink`], числа `Scripts/loadprogress.txt` — [`super::load_progress`]).
+    /// ([`LoadProgressSink`], числа `Scripts/loadprogress.txt` — `super::load_progress`).
     /// # ⚠️ Порядок эмиссий НЕ совпадает с порядком оригинала
-    /// Оригинал (`sub_41EF70`, [`super::trace::LEVEL_LOAD_STAGES`]): `level → geom → pass → obj →
+    /// Оригинал (`sub_41EF70`, `super::trace::LEVEL_LOAD_STAGES`): `level → geom → pass → obj →
     /// lght → eff → sound → end`; порт: `level → geom → obj → lght → end → eff → pass → sound`
     /// (`.grid` читается ПОСЛЕ эффектов, `assemble_static_level` идёт сразу за лайтмапом). Фазы
     /// посажены на шаги по смыслу; перестановка загрузчика ради отчёта была бы правкой поведения.

@@ -29,7 +29,7 @@ pub(in crate::level::scene) struct PopulationAssembly {
     pub(in crate::level::scene) stance_pools: Vec<Option<BodyPools>>,
     /// Таблицы предметов этой загрузки, которыми владеет сцена: носимый предмет хранит `sys_name` ([`crate::logic::carried`]), его разрешение нужно живыми на весь уровень.
     pub(in crate::level::scene) item_tables: ItemTables,
-    /// `item_sets.txt` этого захода рядом с [`LevelData::item_tables`]: контейнер резолвится через него после загрузки ([`Self::use_object_at_cursor`]), скан bring-квеста — по имени набора (`crate::logic::bring::resolve_set_checks`).
+    /// `item_sets.txt` этого захода рядом с [`LevelData::item_tables`]: контейнер резолвится через него после загрузки (`Self::use_object_at_cursor`), скан bring-квеста — по имени набора (`crate::logic::bring::resolve_set_checks`).
     pub(in crate::level::scene) item_sets: ItemSets,
     /// Пороги уровней (`Scripts/Logic/levelups.txt`), с которыми созданы компоненты опыта расстановки; сцена держит их для начислений.
     pub(in crate::level::scene) level_thresholds: crate::logic::experience::LevelThresholds,
@@ -185,11 +185,11 @@ pub(in crate::level::scene) struct PopulationRequest<'a> {
     pub(in crate::level::scene) scripted: Option<ScriptedSpawn<'a>>,
     pub(in crate::level::scene) rng: &'a mut Lehmer,
     pub(in crate::level::scene) diagnostics: &'a mut BTreeSet<String>,
-    /// Живой реестр запуска, из которого снимаются ТЕЛА приехавшего отряда ([`SquadMember::body`] — номера слота этого реестра; держатель — [`super::entities`]).
+    /// Живой реестр запуска, из которого снимаются ТЕЛА приехавшего отряда ([`SquadMember::body`](crate::logic::squad::SquadMember::body) — номера слота этого реестра; держатель — `super::entities`).
     pub(in crate::level::scene) registry: &'a registry::Registry<Body>,
     /// Живой синглтон убитых — формула сложности читает из него killed (Count, find-or-create), правила 2/3 цепочки — поимённые вето героев и торговцев.
     pub(in crate::level::scene) kills: &'a mut crate::logic::kills::Kills,
-    /// «Сколько уже живёт» — счёт реестра НА МОМЕНТ события 4 (до сноса захода), снятый вызывающим ([`spawn_bar_total`]); на скриптовом проходе полосы нет.
+    /// «Сколько уже живёт» — счёт реестра НА МОМЕНТ события 4 (до сноса захода), снятый вызывающим (`spawn_bar_total`); на скриптовом проходе полосы нет.
     pub(in crate::level::scene) living_at_spawn_start: i32,
     /// Приёмник полосы второй половины.
     pub(in crate::level::scene) progress: LoadProgressSink<'a>,

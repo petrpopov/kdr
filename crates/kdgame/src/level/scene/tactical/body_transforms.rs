@@ -14,7 +14,7 @@ impl GameScene {
         self.outbox.facing.insert(index);
     }
 
-    /// Где КАЖДОЕ тело стоит ПРЯМО СЕЙЧАС: те же тройки, что у остальных пушей ([`Self::take_facing_changes`]), но для всей расстановки сразу и без «изменилось ли». Нужно в одном месте — сразу после ПЕРЕСБОРКИ уровня. Порт хранит место тела дважды: логически в [`PopulationPlacement::position`] и в рендере, в `prepared.characters`, откуда строятся инстансы; второй — слепок ЗАГРУЗКИ. Скриптовый спавн и снятие тела роняют `Self::gpu`, следующий кадр собирает уровень заново, и все фигуры возвращаются туда, где стояли при загрузке («фигурка хакера пропала с места, где стоит кольцо, и торчит из-под HUD; пошёл — вернулась»: ходьба пушит трансформ заново).
+    /// Где КАЖДОЕ тело стоит ПРЯМО СЕЙЧАС: те же тройки, что у остальных пушей ([`Self::take_facing_changes`]), но для всей расстановки сразу и без «изменилось ли». Нужно в одном месте — сразу после ПЕРЕСБОРКИ уровня. Порт хранит место тела дважды: логически в [`PopulationPlacement::position`](crate::logic::placement::PopulationPlacement::position) и в рендере, в `prepared.characters`, откуда строятся инстансы; второй — слепок ЗАГРУЗКИ. Скриптовый спавн и снятие тела роняют `Self::gpu`, следующий кадр собирает уровень заново, и все фигуры возвращаются туда, где стояли при загрузке («фигурка хакера пропала с места, где стоит кольцо, и торчит из-под HUD; пошёл — вернулась»: ходьба пушит трансформ заново).
     /// У оригинала расхождения нет по устройству: модель — часть сущности (`GraphHuman`), у сущности одно место, пересобирать нечего; порт обязан заново сообщить рендеру то, что и так знает.
     pub(in crate::level::scene) fn all_body_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
         // Идущих тел несколько: живая поза каждого берётся из ЕГО ходьбы.
@@ -51,7 +51,7 @@ impl GameScene {
             .filter(|display| display.orphaned)
     }
 
-    /// В какой СТОЙКЕ каждое тело стоит прямо сейчас — вторая половина той же пересборки, что [`Self::all_body_transforms`]. Владелец, `china_town`: «присел, сдал ход; после хода ИИ иконка в HUD показывает, что он сидит, а фигурка стоит и ходит стоячей анимацией». Логика цела — [`PopulationPlacement::stance`] остаётся `Crouch`; расходится доставка: строку матрицы клипов рендер знает, потому что ему её однажды сообщили ([`Self::set_stance`] → [`CharacterOutbox::stance_pools`], `sub_449800`), а инстансы строятся из `PreparedLevel::characters` — слепка ЗАГРУЗКИ со стоячей строкой.
+    /// В какой СТОЙКЕ каждое тело стоит прямо сейчас — вторая половина той же пересборки, что [`Self::all_body_transforms`]. Владелец, `china_town`: «присел, сдал ход; после хода ИИ иконка в HUD показывает, что он сидит, а фигурка стоит и ходит стоячей анимацией». Логика цела — [`PopulationPlacement::stance`](crate::logic::placement::PopulationPlacement::stance) остаётся `Crouch`; расходится доставка: строку матрицы клипов рендер знает, потому что ему её однажды сообщили ([`Self::set_stance`] → [`CharacterOutbox::stance_pools`], `sub_449800`), а инстансы строятся из `PreparedLevel::characters` — слепка ЗАГРУЗКИ со стоячей строкой.
     /// [ДАН] Почему били КАЖДЫЙ ход на `china_town`: `Scripts/acts/_bus_turn.act` вешает на `on_start_turn` счётчик `bus_turn_counter`, на значениях `1..4` идут `disappear(city_bus_*) & spawnz(city_bus_*)` — пересборка уровня на каждом из первых четырёх ходов цикла (сброс на `> 6`). Тело, чью строку слепок и так держит, из списка выпадает: пересобранный инстанс её уже играет, а лишний пуш пере-выбрал бы клип (`Instance::set_stance_pools` тянет новый номер из своего генератора) и завёл бы полусекундное смешение на ровном месте.
     pub(in crate::level::scene) fn all_body_stance_pools(&self) -> Vec<(usize, StancePools)> {
         self.body_numbers()
@@ -80,7 +80,7 @@ impl GameScene {
             .collect()
     }
 
-    /// Что у каждого тела в руке прямо сейчас — третья половина той же пересборки ([`Self::all_body_transforms`], [`Self::all_body_stance_pools`]). Предмет в руке — такой же разовый пуш ([`Self::take_held_kind_changes`], `sub_548020`) и теряется так же: инстанс собирается со слепочным `held_kind`, а [`PopulationPlacement::drawn_prop_kind`] помнит «рендеру уже сказали», поэтому после пересборки разница не находится НИКОГДА, и в руке навсегда остаётся предмет времён загрузки. Выпадает тело, у которого слепок и так держит нужный вид.
+    /// Что у каждого тела в руке прямо сейчас — третья половина той же пересборки ([`Self::all_body_transforms`], [`Self::all_body_stance_pools`]). Предмет в руке — такой же разовый пуш ([`Self::take_held_kind_changes`], `sub_548020`) и теряется так же: инстанс собирается со слепочным `held_kind`, а [`PopulationPlacement::drawn_prop_kind`](crate::logic::placement::PopulationPlacement::drawn_prop_kind) помнит «рендеру уже сказали», поэтому после пересборки разница не находится НИКОГДА, и в руке навсегда остаётся предмет времён загрузки. Выпадает тело, у которого слепок и так держит нужный вид.
     pub(in crate::level::scene) fn all_body_held_kinds(&self) -> Vec<(usize, Option<usize>)> {
         self.body_numbers()
             .filter_map(|index| {
@@ -193,7 +193,7 @@ impl GameScene {
             .collect()
     }
 
-    /// Тройки `(номер сущности, мировая позиция, курс в градусах)` КАЖДОГО идущего тела ([`MovementState::active`]: пер-тельные ходьбы, как муверы оригинала на сущностях) — для вызывающего (живой рендер-цикл или капчура/тест без окна), который передаёт их в [`crate::level::gpu::GpuLevel::set_character_transform_override`]. Пусто, если никто не идёт.
+    /// Тройки `(номер сущности, мировая позиция, курс в градусах)` КАЖДОГО идущего тела (`MovementState::active`: пер-тельные ходьбы, как муверы оригинала на сущностях) — для вызывающего (живой рендер-цикл или капчура/тест без окна), который передаёт их в [`crate::level::gpu::GpuLevel::set_character_transform_override`]. Пусто, если никто не идёт.
     #[must_use]
     pub fn active_movement_transforms(&self) -> Vec<(usize, [f32; 3], f32)> {
         self.movement
@@ -222,7 +222,7 @@ impl GameScene {
         })
     }
 
-    /// Пары `(номер сущности, действие)` КАЖДОГО идущего тела — для вызывающего, который передаёт их в [`crate::level::gpu::GpuLevel::set_character_action_override`] в тот же кадр, что и [`Self::active_movement_transforms`] (таблица `crate::logic::movement::action_for` по живому [`crate::logic::movement::MovingBody::progress`] каждого ходока). `gait` — собственная ЖИВАЯ [`PopulationPlacement::gait`] ходока, поэтому тело на [`movepoints::Gait::Run`] играет строку матрицы `Run`, а не `Walk` (оригинал выбирает строку маской, `8` против `0x100`, разведка `0x5476B0`). Если размещения ходока вдруг нет (на практике невозможно: у слота, выданного обходом, тело есть по построению), берётся [`movepoints::Gait::Walk`], а не выбрасывается действие: идущему телу всегда нужно хоть какое-то. Пусто, если никто не идёт.
+    /// Пары `(номер сущности, действие)` КАЖДОГО идущего тела — для вызывающего, который передаёт их в [`crate::level::gpu::GpuLevel::set_character_action_override`] в тот же кадр, что и [`Self::active_movement_transforms`] (таблица `crate::logic::movement::action_for` по живому [`crate::logic::movement::MovingBody::progress`] каждого ходока). `gait` — собственная ЖИВАЯ [`PopulationPlacement::gait`](crate::logic::placement::PopulationPlacement::gait) ходока, поэтому тело на [`movepoints::Gait::Run`] играет строку матрицы `Run`, а не `Walk` (оригинал выбирает строку маской, `8` против `0x100`, разведка `0x5476B0`). Если размещения ходока вдруг нет (на практике невозможно: у слота, выданного обходом, тело есть по построению), берётся [`movepoints::Gait::Walk`], а не выбрасывается действие: идущему телу всегда нужно хоть какое-то. Пусто, если никто не идёт.
     #[must_use]
     pub fn active_movement_actions(&self) -> Vec<(usize, Action)> {
         self.movement
@@ -247,7 +247,7 @@ impl GameScene {
         self.active_movement_actions().into_iter().next()
     }
 
-    /// Поглощает [`CharacterOutbox::stopped`]: `Some((index, Action::Stay))` ровно ОДИН раз на тело, остановившееся в кадр после настоящего конца ходьбы, иначе `None`. Вызывающий (живой рендер-цикл или капчура/тест) пушит это в [`crate::level::gpu::GpuLevel::set_character_action_override`], когда `Some`: тело, только что дошедшее, перестаёт проигрывать пул `Action::Walk` (зачем нужен явный пуш — в доке [`CharacterOutbox::stopped`]; позиция у [`Self::active_movement_transform`] остаётся на месте и сама). Очередь FIFO: несколько остановок одного кадра выдаются по одной на вызов.
+    /// Поглощает `CharacterOutbox::stopped`: `Some((index, Action::Stay))` ровно ОДИН раз на тело, остановившееся в кадр после настоящего конца ходьбы, иначе `None`. Вызывающий (живой рендер-цикл или капчура/тест) пушит это в [`crate::level::gpu::GpuLevel::set_character_action_override`], когда `Some`: тело, только что дошедшее, перестаёт проигрывать пул `Action::Walk` (зачем нужен явный пуш — в доке `CharacterOutbox::stopped`; позиция у [`Self::active_movement_transform`] остаётся на месте и сама). Очередь FIFO: несколько остановок одного кадра выдаются по одной на вызов.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn take_stopped_movement_action(&mut self) -> Option<(usize, Action)> {
         if self.outbox.stopped.is_empty() {

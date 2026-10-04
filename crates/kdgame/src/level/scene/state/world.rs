@@ -27,7 +27,7 @@ pub(in crate::level::scene) struct World {
     /// статический массив на 256 слотов (`0x70F648`) до конца процесса, индекс = номер сущности;
     /// `[ДИЗ 0x516E90..0x516F38]` `mov [ecx+4], eax` кладёт номер в сущность, нагрузка записи
     /// (`[ДИЗ 0x516F38: mov [edx+eax*4], ecx]`) — [`Body`]; доступ — `body`, `body_mut`,
-    /// `try_body`, `try_body_mut`, `bodies`. Реестр [`crate::level::entities`] — держатель на запуск
+    /// `try_body`, `try_body_mut`, `bodies`. Реестр `crate::level::entities` — держатель на запуск
     /// (аренда: конструктор берёт, уход сдаёт, `Drop` возвращает); смену карты переживает команда
     /// `0x04`, чужих сносят [`level_enter_sweep`] и стирка новой игры. Пишут три места, как у
     /// оригинала: [`load_population`] (`sub_549BC0`), [`GameScene::script_spawn`] (слот 12
@@ -43,7 +43,7 @@ pub(in crate::level::scene) struct World {
     /// ПСК: у оригинала нет стартовой позы, лишь `LookAt(squad, 0.2)` после расстановки отряда (исключено: `left`/`top` в `levels.txt` — нули на всех 39 уровнях,
     /// `Scripts/camera.txt`, `sub_4B0FD0`, `sub_4C5540` — `SetCamera` зовёт только сплайновая камера); порт делает это ровно один раз.
     pub(in crate::level::scene) squad_introduced: bool,
-    /// `Scripts/Logic/alignment.txt`: кто чей враг, по ПОДКОМАНДЕ ([`PopulationPlacement::subteam`]); по нему ИИ ищет цель.
+    /// `Scripts/Logic/alignment.txt`: кто чей враг, по ПОДКОМАНДЕ ([`PopulationPlacement::subteam`](crate::logic::placement::PopulationPlacement::subteam)); по нему ИИ ищет цель.
     /// Пусто, если файл не загрузился: все тела нейтральны.
     pub(in crate::level::scene) alignment: alignment::Alignment,
     /// ≙ `game.anispeed`: множитель воспроизведения, прочитанный из реестра настроек при загрузке (вместо [`crate::model::pose::DEFAULT_ANISPEED`]).

@@ -37,7 +37,7 @@ impl GridMaterials {
             && self.contour.is_none()
     }
 
-    /// Четыре слоя в порядке СЛОТОВ [`super::grid_pass`] (`SLOT_PATH`, `SLOT_FRONT`, `SLOT_JOINT`, `SLOT_LAND`) с шейдерным именем слоя — ЕДИНСТВЕННОЕ место, где соответствие индекс слота <-> поле записано для стороны МАТЕРИАЛОВ, зеркало [`GridOverlayLayers::slots`] у содержимого. `GpuLevel::create` идёт через него, а не пишет `layers[SLOT_PATH] = ...; layers[SLOT_FRONT] = ...` четырежды: ревью нашло три НЕЗАЩИЩЁННЫЕ копии одного соответствия (этот метод, прежнее тело `GpuLevel::create` и литерал массива `GridPass::update`), где перестановка двух строк в любой молча рисовала бы текстуру `front` на гексах `path` без падения теста.
+    /// Четыре слоя в порядке СЛОТОВ `super::grid_pass` (`SLOT_PATH`, `SLOT_FRONT`, `SLOT_JOINT`, `SLOT_LAND`) с шейдерным именем слоя — ЕДИНСТВЕННОЕ место, где соответствие индекс слота <-> поле записано для стороны МАТЕРИАЛОВ, зеркало [`GridOverlayLayers::slots`] у содержимого. `GpuLevel::create` идёт через него, а не пишет `layers[SLOT_PATH] = ...; layers[SLOT_FRONT] = ...` четырежды: ревью нашло три НЕЗАЩИЩЁННЫЕ копии одного соответствия (этот метод, прежнее тело `GpuLevel::create` и литерал массива `GridPass::update`), где перестановка двух строк в любой молча рисовала бы текстуру `front` на гексах `path` без падения теста.
     pub(super) fn slots(&self) -> [(&Option<GridLayerMaterial>, &'static str); 4] {
         let mut slots: [(&Option<GridLayerMaterial>, &'static str); 4] = [
             (&self.path, "path_grid"),
@@ -53,7 +53,7 @@ impl GridMaterials {
     }
 }
 
-/// Шипнутый материал `person_complex_shadow` (`level/shadow_pass.rs`), сведённый к нужному [`super::shadow_pass::ShadowPass`] — только его blend: шипнутая стадия называет заглушку `_absent_`, а `ComplexShadow` сам растеризует силуэт тела при каждой перестройке, а не сэмплирует шипнутый спрайт.
+/// Шипнутый материал `person_complex_shadow` (`level/shadow_pass.rs`), сведённый к нужному [`super::shadow_pass::ShadowPass`](crate::level::shadow_pass::ShadowPass) — только его blend: шипнутая стадия называет заглушку `_absent_`, а `ComplexShadow` сам растеризует силуэт тела при каждой перестройке, а не сэмплирует шипнутый спрайт.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShadowMaterial {
     pub blend: BlendMode,
@@ -82,7 +82,7 @@ pub struct ParticleMaterial {
     pub alpha_test: Option<f32>,
 }
 
-/// Материал одного куска `.SKIN`, сведённый к нужному [`super::skin_pass::SkinPass`]: только базовая стадия (`ShaderDef::base_material`/`material_state`, разрешается по `Shaders.sys/units.shader`); этап намеренно не рисует стадию `$lightmap` для персонажа (UV лайтмапа нет, и атлас уровня был бы не тем светом) и стадию `tcGen reflection` (стеклянная панель `hacker_glass_shad`).
+/// Материал одного куска `.SKIN`, сведённый к нужному `super::skin_pass::SkinPass`: только базовая стадия (`ShaderDef::base_material`/`material_state`, разрешается по `Shaders.sys/units.shader`); этап намеренно не рисует стадию `$lightmap` для персонажа (UV лайтмапа нет, и атлас уровня был бы не тем светом) и стадию `tcGen reflection` (стеклянная панель `hacker_glass_shad`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkinPieceMaterial {
     /// Индекс в [`PreparedLevel::textures`] — тот же дедуплицированный пул, в который индексируют draw'ы уровня ([`PreparedLevel::with_characters`]), а не собственная копия: несколько тел с одним [`CharacterKind`] или скин, чьи куски делят один файл текстуры, держат не более одной копии байт текстуры **на CPU**.
@@ -94,7 +94,7 @@ pub struct SkinPieceMaterial {
     pub alpha_test: Option<f32>,
 }
 
-/// Один различный набор skin+материал, нужный населению уровня. Несколько [`PlacedCharacterInstance`] индексируют ОДИН [`CharacterKind`], если делят скин (`crate::level::scene::load_population` дедуплицирует по нормализованному пути скина) — отсюда [`GpuLevel`] строит один пайплайн/bind-group/индексный буфер на ВИД, а не на тело. В отличие от [`PreparedDraw`] это не предтесселированная геометрия: позиции вершин [`Self::mesh`] — аккумулятор ([`SkinMesh`]), перестраиваемый каждый кадр [`super::skin_pass::SkinPass`] по клипу, который играет данный экземпляр; структура несёт ВХОДЫ покадровой деформации, не её выход.
+/// Один различный набор skin+материал, нужный населению уровня. Несколько [`PlacedCharacterInstance`] индексируют ОДИН [`CharacterKind`], если делят скин (`crate::level::scene::load_population` дедуплицирует по нормализованному пути скина) — отсюда [`GpuLevel`] строит один пайплайн/bind-group/индексный буфер на ВИД, а не на тело. В отличие от [`PreparedDraw`] это не предтесселированная геометрия: позиции вершин [`Self::mesh`] — аккумулятор ([`SkinMesh`]), перестраиваемый каждый кадр `super::skin_pass::SkinPass` по клипу, который играет данный экземпляр; структура несёт ВХОДЫ покадровой деформации, не её выход.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CharacterKind {
     pub mesh: Arc<SkinMesh>,
@@ -145,7 +145,7 @@ pub struct ScatteredItemDraw {
     pub kind: String,
     pub position: [f32; 3],
     pub rotation_degrees: f32,
-    /// Наклон летящего обломка вокруг мировой Y (тангаж) и мировой X (крен), градусы, как [`Self::rotation_degrees`]. Лежащие несут нули и рисуются прежней матрицей `T·Rz·S`; обломок в полёте кувыркается по всем трём осям (`T·Rz·Ry·Rx·S`, [`super::skin_pass::SkinPass::set_scattered_items`]).
+    /// Наклон летящего обломка вокруг мировой Y (тангаж) и мировой X (крен), градусы, как [`Self::rotation_degrees`]. Лежащие несут нули и рисуются прежней матрицей `T·Rz·S`; обломок в полёте кувыркается по всем трём осям (`T·Rz·Ry·Rx·S`, [`super::skin_pass::SkinPass::set_scattered_items`](crate::level::skin_pass::SkinPass::set_scattered_items)).
     pub tilt_y_degrees: f32,
     pub tilt_x_degrees: f32,
     pub scale: f32,

@@ -20,25 +20,25 @@
 //!
 //! [`HEX_CORNER_RADIUS`] `R = 1/sqrt(3)` — литерал `.data 0x7079C8`, `3a cd 13 3f` = `0x3F13CD3A` =
 //! `0.577_350_26` (не `0.577_350_3` = `0x3F13CD3B`, ULP больше):
-//! [`corner_zero_matches_the_disassembled_bits_exactly`]; та же константа у `crate::logic::hex`
+//! `corner_zero_matches_the_disassembled_bits_exactly`; та же константа у `crate::logic::hex`
 //! (`sub_40E9F0`, `crate::logic::hex::R`). [`ZLIFT`] = `0.1` (`0x682D40`, `0x3DCCCCCD`) — подъём
 //! вместо depth bias. POINTY-TOP: при `theta=0` угол `centre + (0, R, ZLIFT)`; ширина по `X` `1.0`,
 //! высота по `Y` `2*R = 1.154701` ([`crate::logic::hex::HEX_STEP_Y`] вдвое). Двенадцать индексов
 //! (`sub_585DE0`, `D3DPT_TRIANGLELIST`, веер от угла 1): `(1,5,0) (1,4,5) (1,3,4) (1,2,3)`
-//! ([`FAN`]); разбиение по ПЛОЩАДИ проверяет
-//! [`the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap`]. Порядок обхода не
-//! задан (в `.shader` нет `cull`): отсечение выключено ([`GridLayer::create`]).
+//! (`FAN`); разбиение по ПЛОЩАДИ проверяет
+//! `the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap`. Порядок обхода не
+//! задан (в `.shader` нет `cull`): отсечение выключено (`GridLayer::create`).
 //!
 //! # Склейка вершин соседних гексов
 //!
 //! `sub_5860B0` склеивает вершины хеш-таблицей, точность ключа не восстановлена. Замер: при
 //! `theta_k` общие углы соседей расходятся на ULP (угол 5 гекса `(0,0,0)` и угол 1 `(1,0,0)`:
 //! `0.5000000596` против `0.4999999404`, `1.192e-7`): точный ключ их не склеит (на `h_house` 26334
-//! угла → 18930, −28 %). Остаток закрывает [`quantize`]: округление до
-//! [`QUANTIZE_UNITS_PER_WORLD_UNIT`] перед хешем, порог между шумом ULP `1.192e-7` и наименьшим
+//! угла → 18930, −28 %). Остаток закрывает `quantize`: округление до
+//! `QUANTIZE_UNITS_PER_WORLD_UNIT` перед хешем, порог между шумом ULP `1.192e-7` и наименьшим
 //! настоящим зазором склона по 837 640 парам 31 сетки — `2.399832e-5` (`suburbia.grid`,
 //! `(60,41)`/`(60,42)`); при `1e6` запас ~8x над шумом и ~24x под минимумом
-//! ([`a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup`]: прежние `1e-5` и `1e-3`
+//! (`a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup`: прежние `1e-5` и `1e-3`
 //! схлопывали `h_house` с 14967 до 11150 вершин (−25 %), заварив ступени). Все шесть углов получают
 //! z центра: «склейка на ровном, разлёт на ступени», пока ступень больше нескольких микроединиц.
 //!
@@ -60,13 +60,6 @@
 //! четырёх материалов нет `rgbGen`/`alphaGen vertex` (`Shaders.sys/effects.shader:1607-1640`),
 //! диффуз-слот (`+24` 44-байтовой вершины) оригинал оставляет мусором стека: [`HexVertex`] цвета не
 //! несёт.
-//!
-//! [`corner_zero_matches_the_disassembled_bits_exactly`]:
-//! tests::corner_zero_matches_the_disassembled_bits_exactly
-//! [`the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap`]:
-//! tests::the_fans_four_triangles_exactly_cover_the_hexagon_with_no_gap_or_overlap
-//! [`a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup`]:
-//! tests::a_slope_at_the_corpus_measured_minimum_gap_does_not_dedup
 
 use std::collections::HashMap;
 
@@ -181,7 +174,7 @@ fn build_hex_layer_into(
 
 /// Дедуплицированные буферы слоя по центрам гексов, как `sub_585DE0`/`sub_5860B0` строят один из
 /// четырёх 2028-байтовых слоёв. Чистая CPU-геометрия без wgpu (шов для тестов), аллоцирует заново;
-/// [`GridLayer::update`] зовёт [`build_hex_layer_into`]. Центры с углами ближе допуска [`quantize`]
+/// `GridLayer::update` зовёт `build_hex_layer_into`. Центры с углами ближе допуска `quantize`
 /// делят угол; шаг гекса `1.0`: склейка только между СОСЕДНИМИ.
 #[must_use]
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
@@ -196,7 +189,7 @@ pub fn build_hex_layer(centres: &[[f32; 3]], uv_scale: f32) -> (Vec<HexVertex>, 
 /// Центры гексов четырёх слоёв на кадр — мировые, уже разрешённые вызывающим
 /// (`crate::level::scene::GameScene::grid_overlay_layers`), так что модуль не знает, что такое индекс гекса.
 /// Порядок полей — номера слотов оригинала (`game.mark_path`=0, `game.mark_wave_front`=1, `game.mark_exit_zone`=2,
-/// `game.mark_lands`=3); порядок ОТРИСОВКИ — [`DRAW_ORDER`], соответствие записано в [`Self::slots`].
+/// `game.mark_lands`=3); порядок ОТРИСОВКИ — [`DRAW_ORDER`], соответствие записано в `Self::slots`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GridOverlayLayers {
     pub path: Vec<[f32; 3]>,
@@ -230,7 +223,7 @@ pub struct GridLayerSetup<'a> {
     pub texture: &'a DecodedTexture,
     /// Из `blendfunc` материала (`blendfunc blend` у всех четырёх шипнутых) через общий `blend_state` рендера.
     pub blend: Option<wgpu::BlendState>,
-    /// Масштаб UV слоя — [`UV_SCALE`] (`1.0`) у всех шипнутых, но у оригинала поле слоя, поэтому не зашит в [`GridLayer::update`].
+    /// Масштаб UV слоя — [`UV_SCALE`] (`1.0`) у всех шипнутых, но у оригинала поле слоя, поэтому не зашит в `GridLayer::update`.
     pub uv_scale: f32,
 }
 
@@ -240,7 +233,7 @@ pub struct GridPassSetup<'a> {
     pub camera_layout: &'a wgpu::BindGroupLayout,
     pub color_format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
-    /// По слотам: первые четыре по порядку [`GridOverlayLayers::slots`] (`[path, front, joint, land]`), затем [`SLOT_CONTOUR`] (`purewhite`).
+    /// По слотам: первые четыре по порядку `GridOverlayLayers::slots` (`[path, front, joint, land]`), затем [`SLOT_CONTOUR`] (`purewhite`).
     pub layers: [Option<GridLayerSetup<'a>>; 5],
 }
 
@@ -265,7 +258,7 @@ pub const DRAW_ORDER: [usize; 5] = [SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT
 /// восстановлен, а у D3D-линий ширину в мировых единицах не задать; 0.1 — та же доля гекса (1.0), что у [`ZLIFT`].
 pub const CONTOUR_WIDTH: f32 = 0.1;
 
-/// Замкнутый штрих контура (36-вершинный цикл `sub_443FA0`): полилиния, которую [`build_contour_layer`] обводит
+/// Замкнутый штрих контура (36-вершинный цикл `sub_443FA0`): полилиния, которую `build_contour_layer` обводит
 /// квадами; НЕЯВНО замкнута (отрезок последней вершины в первую строится всегда, нулевые — вершины 17/18 и 35/0
 /// оригинала — пропускаются).
 #[derive(Clone, Debug, PartialEq)]
@@ -285,7 +278,7 @@ pub fn build_contour_layer(strokes: &[ContourStroke]) -> (Vec<HexVertex>, Vec<u3
     (vertices, indices)
 }
 
-/// [`build_contour_layer`] в переиспользуемые буферы (как [`build_hex_layer_into`]).
+/// `build_contour_layer` в переиспользуемые буферы (как [`build_hex_layer_into`]).
 fn build_contour_layer_into(
     strokes: &[ContourStroke],
     vertices: &mut Vec<HexVertex>,
@@ -565,7 +558,7 @@ impl GridLayer {
     }
 }
 
-/// Вся тактическая гекс-накладка уровня: до четырёх гекс-слоёв [`GridLayer`] и контурный слой `purewhite`, по слоту с разрешённым материалом.
+/// Вся тактическая гекс-накладка уровня: до четырёх гекс-слоёв `GridLayer` и контурный слой `purewhite`, по слоту с разрешённым материалом.
 pub struct GridPass {
     layers: [Option<GridLayer>; 5],
     /// Последние загруженные [`GridOverlayLayers`]: то же содержимое два кадра подряд (обычный случай, `GameScene` кэширует накладку) стоит одно сравнение `PartialEq`, а не пересборку.
@@ -646,7 +639,7 @@ impl GridPass {
     }
 
     /// Пересобирает и грузит слои с живым материалом из [`GridOverlayLayers`] кадра. Слот без разрешённого
-    /// материала — постоянный no-op; no-op целиком, если `layers` равен загруженному прошлым вызовом ([`Self::last`]).
+    /// материала — постоянный no-op; no-op целиком, если `layers` равен загруженному прошлым вызовом (`Self::last`).
     pub fn update(
         &mut self,
         device: &wgpu::Device,

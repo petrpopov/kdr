@@ -402,7 +402,7 @@ pub enum SparkleCount {
     PerDensity { per: f32, base: f32 },
 }
 
-/// Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange LifeTime [PartNum] [bFull]` — один набор у `SparkleEffect` (4), `BombSparkles` (3), `GrenadeEffect` (2) и `ExplosionSmokeEffect` (12); четыре ctor'а различаются лишь тем, откуда берётся число частиц (см. [`SparkleCount`]), и z-сдвигом фабрики (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect` — сдвиг делает [`super::effects::EffectManager`]).
+/// Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange LifeTime [PartNum] [bFull]` — один набор у `SparkleEffect` (4), `BombSparkles` (3), `GrenadeEffect` (2) и `ExplosionSmokeEffect` (12); четыре ctor'а различаются лишь тем, откуда берётся число частиц (см. [`SparkleCount`]), и z-сдвигом фабрики (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect` — сдвиг делает [`super::effects::EffectManager`](crate::level::effects::EffectManager)).
 ///
 /// [ВЫВ] Закон движения. Тела update'ов этих классов не прочитаны по байтам; порт следует СТРУКТУРЕ данных — векторные `Vel`/`Accel` (`Vel=60, 60, 60` при `Accel=-8, -8, -10` в `hit_huge_g_explosion` — амплитуды разлёта и торможение, а не направления) — и аналитической баллистике, общей для семейства. `bFull` не читается вовсе: не решено.
 #[derive(Clone, Copy, Debug, PartialEq)]

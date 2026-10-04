@@ -23,7 +23,7 @@ pub(in crate::level::scene) struct JournalUi {
     /// ≙ `dword_710F20`: снимок формы счётчика изменений дневника ([`crate::logic::pol::runtime::PolRuntime::journal_stamp`], ≙ `dword_710F24`).
     /// Берётся, когда [`GameScene::poll_journal`] решает, что панели нужно сказать; счётчик принадлежит дневнику, снимок — `GameFormImp` (`sub_57CC60`).
     pub(in crate::level::scene) stamp: u64,
-    /// ≙ `GameFormImp+84`: показание часов уровня, когда должен идти следующий опрос дневника; перевзводится на `clock + `[`JOURNAL_POLL_PERIOD`] (`sub_569F30`: `this+84 = this+85 + dword_70D960`).
+    /// ≙ `GameFormImp+84`: показание часов уровня, когда должен идти следующий опрос дневника; перевзводится на `clock + ``JOURNAL_POLL_PERIOD` (`sub_569F30`: `this+84 = this+85 + dword_70D960`).
     pub(in crate::level::scene) poll_due: f32,
 }
 

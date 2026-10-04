@@ -225,7 +225,7 @@ pub(in crate::level::scene) fn occupant_lookup(
     move |hex: usize| occupancy.get(hex).copied().flatten()
 }
 
-/// Один лот прилавка `S_TRADE` — настоящий экземпляр предмета ([`carried::Carried`], с состоянием: заряд аптечки, патроны в магазине) и номер тела, выложившего его. Двойка нужна, потому что у прилавка нет хранилища за спиной (`MarketSlotDecorator` — декоратор без `Inventory`), а контракт закрытия торговли (`589060`) возвращает непроданное «исходные экземпляры исходному владельцу через owner-slot interface» и запрещает связывать возврат с текущим выделением. Владелец запоминается при выкладывании ([`Self::click_trade_slot`]) и живёт до закрытия сессии ([`Self::return_unsold_goods`]).
+/// Один лот прилавка `S_TRADE` — настоящий экземпляр предмета ([`carried::Carried`], с состоянием: заряд аптечки, патроны в магазине) и номер тела, выложившего его. Двойка нужна, потому что у прилавка нет хранилища за спиной (`MarketSlotDecorator` — декоратор без `Inventory`), а контракт закрытия торговли (`589060`) возвращает непроданное «исходные экземпляры исходному владельцу через owner-slot interface» и запрещает связывать возврат с текущим выделением. Владелец запоминается при выкладывании (`Self::click_trade_slot`) и живёт до закрытия сессии ([`Self::return_unsold_goods`](crate::level::scene::ui::trade::GameScene::return_unsold_goods)).
 pub(in crate::level::scene) struct CounterLot {
     pub(in crate::level::scene) owner: usize,
     pub(in crate::level::scene) item: carried::Carried,

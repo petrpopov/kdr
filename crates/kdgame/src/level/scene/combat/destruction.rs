@@ -47,7 +47,7 @@ impl GameScene {
     /// `sub_430BD0` (урон взрыва) — единственный вызывающий `Entity::ForceOpen` (`sub_4368E0`),
     /// пути «игрок кликнул» к `sub_437170` в бинаре нет ([`crate::logic::doors`]). Открытая
     /// остаётся открытой (постоянный флаг `+400`). Досягаемость — радиус взрыва от гексов двери
-    /// ([`explosion::Reach`], [`explosion::reaches`]; оригинал обходит дерево объектов, радиус — из
+    /// (`explosion::Reach`, [`explosion::reaches`]; оригинал обходит дерево объектов, радиус — из
     /// `grenades.txt`).
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
         let Self {

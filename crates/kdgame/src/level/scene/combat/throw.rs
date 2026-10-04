@@ -9,7 +9,7 @@ impl GameScene {
     /// Запись и следующая зацепка (Frida-хук на `sub_49EA10`, spawn-by-name) — `recon-selection-marker.md`. ОТСТУПЛЕНИЕ: порт ведёт кольцо от выбора — то, что игрок видит у оригинала; решение порта, не разведка.
     /// Ничего не возвращает без выбора, без `small_selection` в таблице и без размещения у выбранного — молчаливый пропуск, как у `set_event_effect_sprites` для материала, не зарегистрированного уровнем.
     #[must_use]
-    /// Спрайт-маркер летящей гранаты — заглушка ПОЛИГОНА полёта. У оригинала летит МОДЕЛЬ предмета (`sub_537C50` = `item_model`, колонку `trace_effect` движок не читает); временного скин-инстанса для предмета у порта нет, по полилинии ([`grenade::Flight`]) едет один яркий спрайт (ОТСТУПЛЕНИЕ).
+    /// Спрайт-маркер летящей гранаты — заглушка ПОЛИГОНА полёта. У оригинала летит МОДЕЛЬ предмета (`sub_537C50` = `item_model`, колонку `trace_effect` движок не читает); временного скин-инстанса для предмета у порта нет, по полилинии ([`grenade::Flight`](crate::logic::grenade::Flight)) едет один яркий спрайт (ОТСТУПЛЕНИЕ).
     /// Материал — тот же зарегистрированный, что у кольца выделения: канал [`Self::selection_ring_sprites`] проверен, другие материалы пришлось бы сначала регистрировать в атласе.
     pub(in crate::level::scene) fn grenade_flight_sprites(
         &self,
@@ -137,7 +137,7 @@ impl GameScene {
     /// `ThrowActivity`: 1. радиус — `sub_537850` начинки ПРЕДМЕТА (`[fld dword ptr [ecx + 0x80]]`,
     /// колонка `range` `grenades.txt`, как у [`crate::logic::explosion::Blast::from_grenade`]),
     /// только у человека: слот 5 нечеловека даёт `0` (`[ДИЗ 0x5B5E9D..0x5B5EA2]`), «человек» —
-    /// [`PopulationPlacement::role`], `item_range` подаёт вызывающий ([`AiWorld::fire`]); 2. ×1.2 в
+    /// [`PopulationPlacement::role`](crate::logic::placement::PopulationPlacement::role), `item_range` подаёт вызывающий ([`AiWorld::fire`]); 2. ×1.2 в
     /// ДВОЙНОЙ точности — `[ДАН 0x697C08]` = `double 1.2`, `[ДИЗ 0x5B5EB6..0x5B5ECA]` `cvtps2pd` →
     /// `mulsd` → `cvtpd2ps` (не `f32 * 1.2f32`: на `1.5` `1.8` против `1.8000001`, закреплено
     /// тестом); 3. самозапрет, когда радиус СТРОГО больше дистанции (`[ДИЗ 0x5B5F14..0x5B5F21]`
@@ -291,7 +291,7 @@ impl GameScene {
     /// Кадр летящей гранаты — `sub_5BC8F0`, слот 1 `ThrowActivity`. Машина ([`throw_activity::ThrowActivity`]) даёт заказы:
     /// * [`ThrowOrder::Turn`] — доворот, тот же [`movement::step_turn`], что у выстрела;
     /// * [`ThrowOrder::Play`] — заказ клипа через [`CharacterOutbox::throw`] и дедлайн из длины клипа (`anim_seconds`);
-    /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола ([`grenade::flight`] по [`LevelData::world_trace`], константы `scripts/grenade.txt`), снятие предмета с хранения (`sub_51F670`) и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
+    /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола ([`grenade::flight`](crate::logic::grenade::flight) по [`LevelData::world_trace`], константы `scripts/grenade.txt`), снятие предмета с хранения (`sub_51F670`) и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
     /// Затем детонация: часы СТРОГО больше порога — `sub_5BE9C0` рвёт гранату ([`Self::detonate_grenade`]). Активность живёт до детонации, даже когда машина уже в `2`.
     pub(in crate::level::scene) fn advance_active_throw(&mut self, dt: f32) {
         if self.inflight.throws.is_empty() {
@@ -423,7 +423,7 @@ impl GameScene {
         self.inflight.grenade_physics.unwrap()
     }
 
-    /// Кадр раскрытия руки — `sub_5BE6C0`, manager vtbl[2]. Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по параболе ([`grenade::flight`], шаг-рейкаст по [`LevelData::world_trace`], константы `scripts/grenade.txt` через [`CombatInFlight::grenade_physics`] ≙ ленивый `sub_40D840`)
+    /// Кадр раскрытия руки — `sub_5BE6C0`, manager vtbl\[2\]. Resolve разброса (оба draw — тот же вызов, что был в [`Self::throw_between`]), ПОЛЁТ по параболе ([`grenade::flight`](crate::logic::grenade::flight), шаг-рейкаст по [`LevelData::world_trace`], константы `scripts/grenade.txt` через [`CombatInFlight::grenade_physics`] ≙ ленивый `sub_40D840`)
     /// и снятие предмета с хранения (`sub_516A10` + `sub_51F670` — первое действие оригинального слота). Эффект полёта — спрайт-маркер по полилинии ([`Self::grenade_flight_sprites`]), его длительность и есть порог детонации.
     pub(in crate::level::scene) fn release_grenade(
         &mut self,

@@ -9,7 +9,7 @@ impl GameScene {
         self.selected_hex().or_else(|| self.squad_anchor_hex())
     }
 
-    /// [`PopulationPlacement::movement`] ЯКОРЯ оверлея — `None`, когда якоря нет вовсе ИЛИ у стоящего на нём тела снимка не было (нет `unit_inv.txt`, либо якорь `tech.txt`/торговец). Читает [`Self::cursor_route_cost`].
+    /// [`PopulationPlacement::movement`](crate::logic::placement::PopulationPlacement::movement) ЯКОРЯ оверлея — `None`, когда якоря нет вовсе ИЛИ у стоящего на нём тела снимка не было (нет `unit_inv.txt`, либо якорь `tech.txt`/торговец). Читает [`Self::cursor_route_cost`].
     /// Быстрый путь: если [`GridOverlay::anchored`] уже закэширован для ЭТОГО якоря, [`AnchoredOverlay::anchor_index`] берётся прямо с него — без выделений (поле объясняет, зачем: свежее выделение [`Self::occupancy_by_hex`] на каждый `cursor_route_cost` — то двойное выделение, которого [`Self::grid_overlay_layers`] избегает для `front`).
     /// Медленный путь: разовый [`Self::occupancy_by_hex`], когда свежего кэша ещё нет (зов до первого [`Self::grid_overlay_layers`] для этого якоря — тесты и вызывающий, которому нужна лишь статистика якоря).
     #[must_use]
@@ -35,7 +35,7 @@ impl GameScene {
         usize::try_from(index).ok()
     }
 
-    /// ЖИВОЙ баланс ОД якоря ([`PopulationPlacement::current_mp`]) — по нему цену считает каждый потребитель ОД сцены, а не по снимку начала хода.
+    /// ЖИВОЙ баланс ОД якоря ([`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp)) — по нему цену считает каждый потребитель ОД сцены, а не по снимку начала хода.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub(in crate::level::scene) fn overlay_anchor_current_mp(&self) -> Option<i32> {
@@ -70,7 +70,7 @@ impl GameScene {
     }
 
     /// Четыре слоя оверлея гексов для сетки/отряда/выбора/курсора. `&mut self`: ведёт
-    /// [`GridOverlay::anchored`]. Зовётся без [`Self::render`]/`KeyG`. Сборка слоёв — [`GridOverlay::layers`];
+    /// `GridOverlay::anchored`. Зовётся без [`Self::render`]/`KeyG`. Сборка слоёв — `GridOverlay::layers`;
     /// здесь только входы, которые знает одна сцена (форма, идущий маршрут, якорь, гекс под курсором).
     #[must_use]
     pub fn grid_overlay_layers(&mut self) -> GridOverlayLayers {
@@ -92,9 +92,9 @@ impl GameScene {
         self.overlay.layers(&self.world, &inputs)
     }
 
-    /// ЦЕНА ОД (или нехватка) маршрута, который сейчас предпросматривает слой `path` [`Self::grid_overlay_layers`] — `logic::movepoints::route_cost`, по снимку [`Self::overlay_anchor_movement`] (`mp_per_hex`/`turn_start_mp`/`overloaded`) и числу шагов ЗАКЭШИРОВАННОГО [`PassField`] до [`Self::cursor_target_hex`] (то же поле, по которому `path` спускается, не пересчитывается).
-    /// `current_mp` — ЖИВОЙ баланс якоря ([`PopulationPlacement::current_mp`]), не снимок начала хода: красная НЕХВАТКА (`sub_572470`, отрицательное число) должна расти по мере трат тела, иначе недоступный уже маршрут ценился бы доступным.
-    /// `None`: нет якоря оверлея, у тела якоря нет снимка движения ([`Self::overlay_anchor_movement`]), [`Self::grid_overlay_layers`] для этого якоря ещё не звался (нет [`GridOverlay::anchored`], откуда взять шаги), либо курсор над гексом, до которого поле не достаёт. Учёт ОД — [`CombatMode::current`]: вне боя `sub_572470` показывает полную цену и нехватку не считает.
+    /// ЦЕНА ОД (или нехватка) маршрута, который сейчас предпросматривает слой `path` [`Self::grid_overlay_layers`] — `logic::movepoints::route_cost`, по снимку `Self::overlay_anchor_movement` (`mp_per_hex`/`turn_start_mp`/`overloaded`) и числу шагов ЗАКЭШИРОВАННОГО [`PassField`] до `Self::cursor_target_hex` (то же поле, по которому `path` спускается, не пересчитывается).
+    /// `current_mp` — ЖИВОЙ баланс якоря ([`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp)), не снимок начала хода: красная НЕХВАТКА (`sub_572470`, отрицательное число) должна расти по мере трат тела, иначе недоступный уже маршрут ценился бы доступным.
+    /// `None`: нет якоря оверлея, у тела якоря нет снимка движения (`Self::overlay_anchor_movement`), [`Self::grid_overlay_layers`] для этого якоря ещё не звался (нет `GridOverlay::anchored`, откуда взять шаги), либо курсор над гексом, до которого поле не достаёт. Учёт ОД — `CombatMode::current`: вне боя `sub_572470` показывает полную цену и нехватку не считает.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn cursor_route_cost(&self) -> Option<i32> {
@@ -152,7 +152,7 @@ pub(in crate::level::scene) struct AnchoredOverlay {
     /// Все гексы точек перехода уровня — только из сетки, пересчитываются вместе с `front`, а не получают свой ключ: на загруженном уровне [`CrossingPoints::from_grid`] не меняется; ключ по [`Self::anchor`] ничего не стоит (инвалидируется не чаще `front`) и избавляет от ТРЕТЬЕЙ формы кэша ради такой дешёвой величины.
     pub(in crate::level::scene) joint: Vec<[f32; 3]>,
     /// Какое тело занимает [`Self::anchor`], разрешённое ОДИН раз вместе с `front`/`joint` (переиспользуя тот же `occupancy`, что ветка промаха уже построила для `occupant_lookup`), чтобы [`GameScene::overlay_anchor_movement`] — а значит [`GameScene::cursor_route_cost`], горячий путь покадрового HUD — не платил свежим выделением [`GameScene::occupancy_by_hex`] размером с сетку на каждый вызов.
-    /// Хранится ИНДЕКС, а не клон снимка `movement`: ОД — живой баланс ([`PopulationPlacement::current_mp`]), клон на момент наполнения кэша был бы тем самым устаревшим снимком; чтение через индекс — один проверяемый индекс `Vec`, с телом не расходится.
+    /// Хранится ИНДЕКС, а не клон снимка `movement`: ОД — живой баланс ([`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp)), клон на момент наполнения кэша был бы тем самым устаревшим снимком; чтение через индекс — один проверяемый индекс `Vec`, с телом не расходится.
     pub(in crate::level::scene) anchor_index: Option<usize>,
 }
 

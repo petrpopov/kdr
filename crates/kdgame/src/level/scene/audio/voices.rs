@@ -53,7 +53,7 @@ impl GameScene {
     /// предмет»; развилка по калибру — [`crate::logic::sound::weapon_voice`]. Зовётся каждый кадр
     /// из [`Self::tick`] (в каком vtable сидит слот у оригинала, не установлено — прямых вызывающих
     /// ноль). Гейт «тело в игре»: `sub_445B40` (`0x445B40`) пропускает событие банка при
-    /// `entity+585 != 0` (кроме события `27`); у порта — [`PopulationPlacement::is_gone`].
+    /// `entity+585 != 0` (кроме события `27`); у порта — [`PopulationPlacement::is_gone`](crate::logic::placement::PopulationPlacement::is_gone).
     pub(in crate::level::scene) fn check_weapon_voices(&mut self) {
         let mut events: Vec<(usize, u8, &'static str)> = Vec::new();
         for (index, placement) in self.bodies() {

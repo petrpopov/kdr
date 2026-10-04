@@ -80,7 +80,7 @@ pub const CENTROID_THIRD: f32 = 0.333_333_34;
 /// 1.7f (тот же литерал у `sub_547070` лечения). Это z-сдвиг посадочной точки (`[ebp+0x14]`) для
 /// кейсов 11 `RotateSpotEffect` (`0x49E09C`+`0x49E0BC`), 27 `LineBallEffect` (`0x49D380`/`0x49D42A`) и
 /// 33 `RotateSpotEffect2` (`0x49E1C9`+`0x49E1D4`) switch'а `sub_49CE60`: слой живёт на `grounded.z + 1.7`
-/// ([`EffectManager::spawn_with_key`]). Наблюдаемо станет с реализацией этих классов.
+/// (`EffectManager::spawn_with_key`). Наблюдаемо станет с реализацией этих классов.
 pub const GROUND_PLAY_ARG: f32 = 1.7;
 
 /// Тот же аргумент у смерти техники — [ДИЗ] `sub_5824F0`: `1071225242 = 1.8f` перед `sub_546EA0`;
@@ -572,7 +572,7 @@ impl EffectManager {
     /// `DirectSparkles`/`ShootSmokeEffect` — нормализованная разность (`sub_49CE60` case 20),
     /// остальные — `from`. Маршрут — [`PlayRoute::Shot`] ([`OverloadIds::SHOT`]), не
     /// [`PlayRoute::TwoPoint`]: вызывающие — трассер ([`Self::play_shot`] ≙ `sub_5BA690`) и
-    /// [`GameScene::play_hit_effect`], у оригинала через `sub_49F010` с набором SHOT. Эффект
+    /// `GameScene::play_hit_effect`, у оригинала через `sub_49F010` с набором SHOT. Эффект
     /// патрона по кости — [`Self::play_two_point`].
     pub fn play(
         &mut self,
@@ -669,7 +669,7 @@ impl EffectManager {
     ///   `GlassDestruct` + id 41 `ModelDestructEffect`): спрайтовые слои `model_destruct`
     ///   (`SparkleEffect`/`ExplosionSmokeEffect`/`DirectSparkles`/ `GrenadeEffect`);
     /// * точка НЕ приземляется: ЦЕНТР AABB разрушаемой части, z-сдвиги кейсов 2/12
-    ///   ([`Self::spawn_with_key`]) не применяются.
+    ///   (`Self::spawn_with_key`) не применяются.
     ///
     /// `ModelDestructEffect` (41, обломки-модели) не рисуется (слой не порождается, как у оригинала
     /// на нереализованную перегрузку); обломки — `GameScene::destroy_object` (`items/*.skin`).
@@ -743,7 +743,7 @@ impl EffectManager {
 
     /// Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли
     /// (RiskSiteImp+8, [ДИЗ] слот 4 `sub_529760` = декремент); дошедшие до нуля сайты гаснут
-    /// [`Self::stop`] без затухания, поле трёх клеток чистится ([`Self::extinguish`] ≙ слот 0 `sub_526480`).
+    /// [`Self::stop`] без затухания, поле трёх клеток чистится (`Self::extinguish` ≙ слот 0 `sub_526480`).
     /// Висит на смене хода (`sub_557510`), не на кадре.
     pub fn turn_tick(&mut self) {
         for live in &mut self.live {
@@ -799,17 +799,17 @@ impl EffectManager {
     ///
     /// 1. семя — `sub_52CA00`: `sub_40E9F0(*a1, a1[1])` + границы `[dword_70FC4C+4]/[+8]`
     ///   ([`Grid::world_to_hex`]); мимо сетки — тихий выход;
-    /// 2. диск — [`fire_disc`]: BFS с предикатом `sub_55AB90` (границы; ребро < 80
+    /// 2. диск — `fire_disc`: BFS с предикатом `sub_55AB90` (границы; ребро < 80
     ///   [`hex::edge_passable`]; `z_to − z_seed < ` [`DISC_HEIGHT_OVER_SEED`]; `z_to − z_from < `
     ///   [`DISC_STEP_RISE`]; диск `(x−x0)² + (y−y0)² < radius²`);
-    /// 3. клинья — [`fire_wedges`]: обход готового поля (`sub_528E70`); для свободной клетки 6
+    /// 3. клинья — `fire_wedges`: обход готового поля (`sub_528E70`); для свободной клетки 6
     ///   ЦИКЛИЧЕСКИХ пар соседей `(i, i+1 mod 6)`, годна пара из двух свободных клеток диска → `{A,
     ///   B, center}`;
-    /// 4. выборка — [`sample_wedges`]: `budget = (int)(radius·0.8 + 1.0)` (`sub_529180`), попыток
+    /// 4. выборка — `sample_wedges`: `budget = (int)(radius·0.8 + 1.0)` (`sub_529180`), попыток
     ///   `1.5 × число клиньев`, индекс `sub_510C20`, дедуп 12 байт `sub_52A8B0`;
     /// 5. RiskSite на клин (`sub_52E7A0`): `play_at("ground_flame")` в центроиде с
     ///   [`CENTROID_THIRD`], z — высота земли (`sub_5229B0`), счётчик [`GROUND_FLAME_TURNS`],
-    ///   `cell+0x2C` трёх клеток → сайт ([`Self::fire_by_cell`]), `amount` ([`GroundFire`]).
+    ///   `cell+0x2C` трёх клеток → сайт (`Self::fire_by_cell`), `amount` ([`GroundFire`]).
     ///
     /// Возвращает число клиньев. `radius` — радиус взрыва (`+0x18`), `amount` — сырая сумма
     /// flame-пары (`sub_430BD0`); сетка и ГСЧ сцены (оригинал — глобальная таблица и общий

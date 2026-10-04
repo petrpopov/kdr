@@ -4,7 +4,7 @@ use crate::level::scene::*;
 pub(in crate::level::scene) struct PendingApproaches {
     /// Цель, к которой боец ИДЁТ — «подход» между кликом и разговором (для торговца — и открытием экрана).
     /// У оригинала цель держит `EntityUseManager` (`sub_56AE20`) и по завершении `MoveActivity` зовёт `TraderEntity::Accept` слотом 6 (`sub_56FD70`);
-    /// у порта менеджеров-объектов нет, «что сделать по прибытии» хранится рядом с единственной активностью [`GameScene::active_movement`].
+    /// у порта менеджеров-объектов нет, «что сделать по прибытии» хранится рядом с единственной активностью `GameScene::active_movement`.
     pub(in crate::level::scene) use_: Option<PendingUse>,
     /// То же для ВЗЛОМА: `EntityHackManager` слот 1 строит подход, слот 6 ждёт прибытия ([`GameScene::start_hack_approach`]).
     pub(in crate::level::scene) hack: Option<PendingHack>,

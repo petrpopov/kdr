@@ -50,7 +50,7 @@ impl std::error::Error for GameLoadError {
 pub(in crate::level::scene) struct Incoming {
     pub(in crate::level::scene) squad: Squad,
     /// Поля «везём тела» больше НЕТ — следствие устройства, не упрощение. `[ДИЗ 0x5107C0]` `UsualLevelEnter` НЕ пересоздаёт отряд: реестр сущностей оригинала — статический массив на 256 слотов, один на весь запуск; заход сносит из него чужих двумя проходами (`sub_50B960(0x700, ~4, 0x3B0000)` — все, кроме стороны `4`, и `sub_50B960(~0x100, 0xFF, 0x3B0000)` — всё не-человек, включая технику отряда), а оставшихся ПЕРЕСТАВЛЯЕТ: обход `sub_5205F0(0x700, 0xFF, 0x3B0000)` подаёт каждого в слот 8 «сесть на точку входа» и слот 11 «развернуться на случайный угол». Тела те же, номера те же, терять при переезде нечего.
-    /// Раньше везли только состав ([`crate::logic::squad::SquadMember`]: имя, метка, СТАРТОВАЯ экипировка, походка, поза), тело собиралось заново по `people.txt`, и при каждом переходе пропадали ранения, подобранное и будущий опыт; затем тела ВЕЗЛИСЬ клонами (`carried_bodies`), потому что реестр умирал вместе со сценой. Реестр теперь живёт весь запуск ([`super::entities`]), тела лежат в нём сами, а [`load_population`] снимает их по номерам [`crate::logic::squad::SquadMember::body`]. Пустой `members` — отряд, не сформировавшийся на прошлой карте; `None` на месте тела бойца — тела не было (погибло): место собирается из таблицы этой карты.
+    /// Раньше везли только состав ([`crate::logic::squad::SquadMember`]: имя, метка, СТАРТОВАЯ экипировка, походка, поза), тело собиралось заново по `people.txt`, и при каждом переходе пропадали ранения, подобранное и будущий опыт; затем тела ВЕЗЛИСЬ клонами (`carried_bodies`), потому что реестр умирал вместе со сценой. Реестр теперь живёт весь запуск (`super::entities`), тела лежат в нём сами, а [`load_population`] снимает их по номерам [`crate::logic::squad::SquadMember::body`]. Пустой `members` — отряд, не сформировавшийся на прошлой карте; `None` на месте тела бойца — тела не было (погибло): место собирается из таблицы этой карты.
     pub(in crate::level::scene) landing_point: Option<u8>,
     pub(in crate::level::scene) camera_pose: Option<CameraPose>,
     /// Генератор случайных чисел в состоянии, в котором остался на ПРЕДЫДУЩЕЙ карте. У движка он общий, как камера: два слова в `.data` (`0x702B44` и `0x702B4C`), заводятся один раз при старте процесса таблицей статической инициализации и ничем не сбрасываются (`crate::logic::rng`); своего генератора у уровня нет. `None` — первая загрузка запуска: сцена заводит генератор сама, [`Lehmer::at_process_start`].
@@ -144,15 +144,15 @@ pub struct DebugOptions {
     pub pose: Option<[f32; 5]>,
     /// `-entry N` — см. [`GameScene::aim_camera_at_entry`]. Уступает `pose`, когда заданы оба (док [`GameScene::load_debug`]).
     pub entry: Option<u8>,
-    /// `-phase N` — см. [`LevelData::campaign_phase`]/[`load_population`].
+    /// `-phase N` — см. `LevelData::campaign_phase`/`load_population`.
     pub phase: Option<u32>,
-    /// `-possess-any` — см. [`DebugFlags::possess_any`].
+    /// `-possess-any` — см. `DebugFlags::possess_any`.
     pub possess_any: bool,
-    /// `-give <sys_name>` — что это называет и зачем нужно, см. [`crate::core::cli::LaunchOptions::give`]. Применяется в [`load_population`], а не post-construction, как `pose`/`entry`/`possess_any`: смена предмета в руке меняет, в какой проп `.SKIN` разрешается `held_kind`, а он запечён в GPU-пакет персонажей на загрузке, дешёвого способа применить это потом нет. Меняются только тела, чей слот `hands` УЖЕ разрешает предмет ([`hold::held_item`] даёт `Some`): `None` покрывает всех безоружных (гражданские с пустой ячейкой `hands`) и все [`Section::Vehicles`]/[`Section::Traders`] (до [`hold::held_item`] не доходят), так что проверка — ровно «не трогает никого, кого флаг не касается».
+    /// `-give <sys_name>` — что это называет и зачем нужно, см. [`crate::core::cli::LaunchOptions::give`]. Применяется в `load_population`, а не post-construction, как `pose`/`entry`/`possess_any`: смена предмета в руке меняет, в какой проп `.SKIN` разрешается `held_kind`, а он запечён в GPU-пакет персонажей на загрузке, дешёвого способа применить это потом нет. Меняются только тела, чей слот `hands` УЖЕ разрешает предмет ([`hold::held_item`] даёт `Some`): `None` покрывает всех безоружных (гражданские с пустой ячейкой `hands`) и все [`Section::Vehicles`]/[`Section::Traders`] (до [`hold::held_item`] не доходят), так что проверка — ровно «не трогает никого, кого флаг не касается».
     pub give: Option<String>,
     /// `-sandbox` — закрепить сцену вне боевого режима на сессию; почему это пин, а не переключатель и почему не выдуманное состояние — [`crate::core::cli::LaunchOptions::sandbox`]. Применяется post-construction, как `pose`/`entry`/`possess_any`.
     pub sandbox: bool,
-    /// `-seedanger N` — закрепить вход опасности плеера музыки на сессию ([`crate::core::cli::LaunchOptions::seen_danger`]); применяется post-construction через [`Self::pin_seen_danger`], как `sandbox`.
+    /// `-seedanger N` — закрепить вход опасности плеера музыки на сессию ([`crate::core::cli::LaunchOptions::seen_danger`]); применяется post-construction через `Self::pin_seen_danger`, как `sandbox`.
     pub seen_danger: Option<i32>,
     /// `-autoturn` — возвращать ход игрока кольцу каждый раз, как он приходит, чтобы прогон без человека показывал, как ИИ-стороны играют свои ходы ([`crate::core::cli::LaunchOptions::autoturn`]).
     pub autoturn: bool,
@@ -181,7 +181,7 @@ impl DebugOptions {
     }
 }
 
-/// Приёмник прогресса загрузки: `(фаза, доля ВНУТРИ фазы)`. Доля, а не готовая позиция полосы: позицию считает [`LoadProgressRanges::position`](super::load_progress::LoadProgressRanges::position) по диапазону фазы — там же, где живёт шипнутый баг «эффекты берут диапазон кэша»; загрузчик про числа `loadprogress.txt` не знает и знать не должен.
+/// Приёмник прогресса загрузки: `(фаза, доля ВНУТРИ фазы)`. Доля, а не готовая позиция полосы: позицию считает `LoadProgressRanges::position` по диапазону фазы — там же, где живёт шипнутый баг «эффекты берут диапазон кэша»; загрузчик про числа `loadprogress.txt` не знает и знать не должен.
 pub type LoadProgressSink<'a> = &'a mut dyn FnMut(ProgressTick);
 
 /// Один тик загрузочной полосы: первая половина идёт фазами загрузчика ([`LoadStage`], диапазоны из `Scripts/loadprogress.txt`), вторая — шагами свежего уровня ([`LogicStage`], диапазон `[0.5, 1.0]` константой в коде, [ДИЗ 0x50C595]).
@@ -189,7 +189,7 @@ pub type LoadProgressSink<'a> = &'a mut dyn FnMut(ProgressTick);
 pub enum ProgressTick {
     /// Первая половина: `entrant_load_stage` — фаза и доля внутри неё.
     Stage(LoadStage, f32),
-    /// Вторая половина: шаг пути свежего уровня и ЛОКАЛЬНАЯ доля `0..1` (экран remap'ит её через [`super::load_progress::logic_position`]).
+    /// Вторая половина: шаг пути свежего уровня и ЛОКАЛЬНАЯ доля `0..1` (экран remap'ит её через [`super::load_progress::logic_position`](crate::level::load_progress::logic_position)).
     Logic(LogicStage, f32),
 }
 

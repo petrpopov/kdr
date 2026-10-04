@@ -112,7 +112,7 @@ impl GameScene {
     /// владельца: «имя рисуется для любого персонажа, с которым можно хоть как-то
     /// взаимодействовать»). Пустое имя не рисуется: `sub_55F580` подменяет его `nullptr`,
     /// `sub_47AF90` гасит виджет (`*(this+8) = a3 != nullptr`); пустых имён на поставленных данных
-    /// четыре ([`PopulationPlacement::display_name`]).
+    /// четыре ([`PopulationPlacement::display_name`](crate::logic::placement::PopulationPlacement::display_name)).
     /// Остальные строки — теми же проверками, что гейтят клик (тракт `56EE90 → 55F580 → 47B760 →
     /// 47AB80`, ЧЕТЫРЕ независимые строки/цвета): [`CursorManager::Treatment`] — цена лечения «с
     /// подходом» (`(клеток волны − 1) × mp_per_hex + цена действия`, форма из `0x5625DD`) по
@@ -125,7 +125,7 @@ impl GameScene {
     /// [`CursorManager::Hack`] — шанс %, цена «с подходом» (`0x5625DD`; раскладка с таблицы строк
     /// `sub_562040`: «имя / шанс% / цена / —»), вердикт [`crate::logic::hack::test`] над
     /// [`Self::hack_attempt`]; отказ — красная строка его `str_res`-ключа. Остальные
-    /// ([`CursorManager::Select`]/[`Use`]/[`Swap`]/[`Shipment`]) — только имя (пустая строка =
+    /// ([`CursorManager::Select`]/`Use`/`Swap`/`Shipment`) — только имя (пустая строка =
     /// «виджет погашен»).
     /// ⚠️ Гейт «менеджер ПРИНЯЛ» смоделирован только для `Select`
     /// ([`CursorManager::written_kind`]): Treatment/Attack/Hack выбираются модификатором ДО

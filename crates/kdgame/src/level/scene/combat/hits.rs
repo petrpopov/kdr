@@ -7,7 +7,7 @@ impl GameScene {
     /// пул ОЗ, штраф характеристик, паника, эффект попадания и звук, тревога «в меня стреляли»,
     /// снятие умершего тела. Мёртвая к прилёту цель пропускается (`sub_5BA6B0` перетрассирует
     /// запись, чья цель ушла из реестра; у порта — [`Self::retire_dead_body`]).
-    /// `sub_526BE0`: раны пересчитывают ЖИВЫЕ каналы точности (A[10]) и ловкости (A[13]) при КАЖДОЙ
+    /// `sub_526BE0`: раны пересчитывают ЖИВЫЕ каналы точности (A\[10\]) и ловкости (A\[13\]) при КАЖДОЙ
     /// смене ОЗ. `[ДИЗ 0x526C16..0x526C8A]`:
     ///
     /// ```text
@@ -23,7 +23,7 @@ impl GameScene {
     ///
     /// Писатели `sub_5140D0`/`sub_514140` — ПРИБАВЛЕНИЕ с клампом `[0, база записи]` (`[ДИЗ
     /// 0x5140f5]`): урон шлёт ОТРИЦАТЕЛЬНОЕ Δ (`[ДИЗ 0x584f23]`), лечение положительное — каналы
-    /// падают и растут пропорционально доле здоровья. Пара с [`treatment::StatPenalties`]
+    /// падают и растут пропорционально доле здоровья. Пара с [`treatment::StatPenalties`](crate::logic::treatment::StatPenalties)
     /// (`sub_526BE0` и `sub_526B50` рядом в `sub_584D60` урон, `sub_52E540` аптечка, `sub_530710`
     /// реген импланта); ловкость меняет цену шага — следом [`Self::refresh_movement_of`].
     pub(in crate::level::scene) fn wound_channels_after_health_change(
@@ -407,7 +407,7 @@ impl GameScene {
         self.note_civilian_hit(shooter, target_index);
     }
 
-    /// Ячейка `(стойка, класс, действие)` с тем же пустым фолбэком в `Stay`, каким играет инстанс ([`crate::level::skin_pass::Instance::pool_for`]). Пустой срез — у тела нет пулов вовсе; иначе всегда непуст.
+    /// Ячейка `(стойка, класс, действие)` с тем же пустым фолбэком в `Stay`, каким играет инстанс (`crate::level::skin_pass::Instance::pool_for`). Пустой срез — у тела нет пулов вовсе; иначе всегда непуст.
     pub(in crate::level::scene) fn anim_action_pool(
         &self,
         body: usize,
@@ -458,12 +458,12 @@ impl GameScene {
             .map_or(0.0, |clip| clip.duration() / self.world.anispeed)
     }
 
-    /// Поглощает [`CharacterOutbox::shot`]: `Some((index, action, clip))` ровно на один кадр, когда активность стрельбы запросила клип, иначе `None`. Тот же разовый пуш, что [`Self::take_stopped_movement_action`], в тот же `crate::level::gpu::GpuLevel::set_character_action_clip_override`. На этой строке держится симптом: без неё стреляющее тело играет idle-пул, и игрок не видит, кто стрелял. Вариант клипа едет ВНУТРИ заказа: выбран (и записан в реестр) в момент заказа тем же жребием, каким отмерен дедлайн активности.
+    /// Поглощает `CharacterOutbox::shot`: `Some((index, action, clip))` ровно на один кадр, когда активность стрельбы запросила клип, иначе `None`. Тот же разовый пуш, что [`Self::take_stopped_movement_action`], в тот же `crate::level::gpu::GpuLevel::set_character_action_clip_override`. На этой строке держится симптом: без неё стреляющее тело играет idle-пул, и игрок не видит, кто стрелял. Вариант клипа едет ВНУТРИ заказа: выбран (и записан в реестр) в момент заказа тем же жребием, каким отмерен дедлайн активности.
     pub fn take_shot_action(&mut self) -> Option<(usize, Action, Option<usize>)> {
         self.outbox.shot.take().map(ClipOrder::into_tuple)
     }
 
-    /// Поглощает [`CharacterOutbox::throw`] — близнец [`Self::take_shot_action`] для клипов `ThrowActivity` (коды 12/13 `sub_5BC750`).
+    /// Поглощает `CharacterOutbox::throw` — близнец [`Self::take_shot_action`] для клипов `ThrowActivity` (коды 12/13 `sub_5BC750`).
     pub fn take_throw_action(&mut self) -> Option<(usize, Action, Option<usize>)> {
         self.outbox.throw.take().map(ClipOrder::into_tuple)
     }

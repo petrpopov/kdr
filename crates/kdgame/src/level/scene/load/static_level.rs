@@ -5,7 +5,7 @@ use crate::level::scene::*;
 use crate::level::ui_overlays::HiddenMovementDraw;
 use crate::logic::placement::PopulationPlacement;
 
-/// Проекция геометрии мира M2. Переходные меши пола-basis уровня уже в мировых координатах; безопасное подмножество объектов инстанцирует `shared_meshes`, применяя сериализованное построчное размещение в пространстве карты перед корневым трансформом общего ассета. Версия-фолбэк пути [`Self::project_placed_objects`]: статические хранилища плюс размещения. Каждый элемент — [`PlacedMeshes`]: рендер, индекс размещения (нужен сборке для меток дроу) и, для анимируемой детали, локальные матрицы кусков (см. `project_placed_objects`).
+/// Проекция геометрии мира M2. Переходные меши пола-basis уровня уже в мировых координатах; безопасное подмножество объектов инстанцирует `shared_meshes`, применяя сериализованное построчное размещение в пространстве карты перед корневым трансформом общего ассета. Версия-фолбэк пути `Self::project_placed_objects`: статические хранилища плюс размещения. Каждый элемент — [`PlacedMeshes`]: рендер, индекс размещения (нужен сборке для меток дроу) и, для анимируемой детали, локальные матрицы кусков (см. `project_placed_objects`).
 #[derive(Debug)]
 pub(in crate::level::scene) struct PlacedMeshes {
     pub(in crate::level::scene) render: RenderMesh,
@@ -480,7 +480,7 @@ pub(in crate::level::scene) fn load_level_shader_or_fallback(
     }
 }
 
-/// Делит кусок между быстрым однопроходным путём (свёрнутая пара base+lightmap) и общим многопроходным: материал, чей [`StageList`](super::shader::StageList) — ровно свёрнутая пара base+lightmap либо даёт не больше одного прохода, остаётся на нетронутом legacy-пути — [`ShaderDef::base_material`]/[`ShaderDef::material_state`] уже дают верный результат (включая 19 расходящихся материалов «placeholder отражения, затем настоящая текстура», чей выбранный одиночный проход никогда не placeholder: `ShaderStage::base_material` исключает проход с `tcGen reflection`). Всё остальное, ВКЛЮЧАЯ любой материал с `tcGen reflection` где угодно (`folds_to_lightmap_pair` его больше не отбрасывает первым), идёт через [`PreparedLevel::from_multistage_pieces`], рисующий каждый проход по-настоящему.
+/// Делит кусок между быстрым однопроходным путём (свёрнутая пара base+lightmap) и общим многопроходным: материал, чей `StageList` — ровно свёрнутая пара base+lightmap либо даёт не больше одного прохода, остаётся на нетронутом legacy-пути — [`ShaderDef::base_material`]/[`ShaderDef::material_state`] уже дают верный результат (включая 19 расходящихся материалов «placeholder отражения, затем настоящая текстура», чей выбранный одиночный проход никогда не placeholder: `ShaderStage::base_material` исключает проход с `tcGen reflection`). Всё остальное, ВКЛЮЧАЯ любой материал с `tcGen reflection` где угодно (`folds_to_lightmap_pair` его больше не отбрасывает первым), идёт через [`PreparedLevel::from_multistage_pieces`], рисующий каждый проход по-настоящему.
 pub(in crate::level::scene) enum PiecePlan {
     Legacy {
         texture_key: String,

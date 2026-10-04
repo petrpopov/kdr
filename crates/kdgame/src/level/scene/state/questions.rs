@@ -53,7 +53,7 @@ impl Questions {
 }
 
 /// Вопрос меню и «чей он»: `resave` — перезапись занятого слота (`mm_resaving`), `None` — вопрос выхода
-/// ([`OptionsOutcome::ConfirmExit`]). Ставятся и гасятся вместе, поэтому живут в одном значении.
+/// ([`OptionsOutcome::ConfirmExit`](crate::shell::options_screen::OptionsOutcome::ConfirmExit)). Ставятся и гасятся вместе, поэтому живут в одном значении.
 pub(in crate::level::scene) struct MenuQuestion {
     pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
     pub(in crate::level::scene) resave: Option<crate::logic::saves::SaveSlot>,

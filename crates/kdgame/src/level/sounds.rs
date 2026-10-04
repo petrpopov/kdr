@@ -169,7 +169,7 @@ impl LevelSounds {
         self.started
     }
 
-    /// Последние [`LOG_LIMIT`] запусков: `(пресет, путь образца)`.
+    /// Последние `LOG_LIMIT` запусков: `(пресет, путь образца)`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn log(&self) -> &[(String, String)] {
