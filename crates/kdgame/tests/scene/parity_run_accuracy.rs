@@ -385,16 +385,21 @@ fn run_frames(scene: &mut GameScene, frames: usize) {
     use skin_ui::audio::SilentPlayer;
     use skin_ui::scene::{GpuScene, SceneCtx};
     use skin_ui::text::{TextRenderer, BUNDLED_FONT};
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    for _ in 0..frames {
-        let mut ctx = SceneCtx {
-            sound: &sound,
-            text: &text,
-            present: None,
-        };
-        scene.tick(Duration::from_millis(50), &mut ctx);
+    // Разбор шрифта дорог (~60 мс); на кадр его не создаём, а держим один на поток.
+    thread_local! {
+        static TEXT: TextRenderer = TextRenderer::from_bytes(BUNDLED_FONT);
     }
+    let sound = SilentPlayer;
+    TEXT.with(|text| {
+        for _ in 0..frames {
+            let mut ctx = SceneCtx {
+                sound: &sound,
+                text,
+                present: None,
+            };
+            scene.tick(Duration::from_millis(50), &mut ctx);
+        }
+    });
 }
 
 fn tick_until_side(scene: &mut GameScene, side: Side, max_frames: usize) -> bool {
