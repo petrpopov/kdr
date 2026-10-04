@@ -439,6 +439,7 @@ fn an_enemy_turn_shoots_the_player() {
         Rc::new(Assets::new(base)),
         LoadRequest::new(LevelSource::Name("police_dept"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad: from.squad().clone(),
                 landing_point: Some(1),
                 camera_pose: None,

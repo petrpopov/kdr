@@ -899,6 +899,7 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
         Rc::new(Assets::new(game_dir())),
         LoadRequest::new(LevelSource::Name("police_dept"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad: from.squad().clone(),
                 landing_point: Some(1),
                 camera_pose: None,

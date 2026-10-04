@@ -25,6 +25,7 @@ fn a_carried_squad_member_arrives_on_a_finished_angle_this_file_does_not_convert
         assets,
         LoadRequest::new(LevelSource::Name("prison"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad,
                 landing_point: None,
                 camera_pose: None,
@@ -341,6 +342,7 @@ fn a_teammates_own_spawn_row_places_nobody_when_he_comes_back_with_the_squad() {
         body: None,
     });
     let incoming = Incoming {
+        combat_flag: None,
         squad,
         landing_point: Some(3),
         camera_pose: None,
@@ -689,6 +691,7 @@ fn the_carried_squad_actually_renders_on_the_destinations_crossing_point() {
     );
 
     let incoming = Incoming {
+        combat_flag: None,
         squad: {
             // Тела НЕ везутся: номера `body` обнулены, места бойцам собирает таблица карты (реестр при этом живой, поэтому сброс явный).
             let mut squad = from.squad().clone();
@@ -771,6 +774,7 @@ fn arriving_at_a_level_with_its_own_player_row_does_not_double_the_squad() {
         .expect("h_house must declare at least one crossing point");
 
     let incoming = Incoming {
+        combat_flag: None,
         squad: {
             // Тела НЕ везутся: номера обнулены, места собирает таблица карты.
             let mut squad = from.squad().clone();
@@ -1141,6 +1145,7 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
         body: None,
     };
     let incoming = Incoming {
+        combat_flag: None,
         squad: Squad {
             members: vec![member("player"), member("tony"), member("job")],
         },
@@ -1235,5 +1240,64 @@ fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
         residue < 1.0e-3,
         "камера встала на азимуте, не отсчитанном от приехавшего глаза: остаток {residue} рад \
              (шаг {step}, кандидат #{steps})"
+    );
+}
+
+/// Баг «отряд не лечится при смене карты»: флаг боя (`+16` синглтона `sub_5C3240`) у оригинала переживает переход — тихий сброс `sub_5C3AC0` зовут только новая игра, загрузка сейва и конструктор `Shell` (`sub_5C28F0`), а выход через точку перехода идёт мимо них. Заход сносит чужих; деструктор каждого шлёт событие 8 → сигнал 14, на который подписан `sub_5C3A80`: на последнем снесённом враге флаг `1 → 0` и `sub_5C3AE0` лечит отряд до расстановки нового населения. Краснеет на реализации, которая на входе тихо пересчитывает флаг заново: `0 → 0`, лечения нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn leaving_a_combat_map_for_a_peaceful_one_heals_the_arriving_squad() {
+    let mut scene = real_h_house();
+    assert!(
+        scene.combat_mode(),
+        "h_house грузится в бою (замер оригинала)"
+    );
+    let squad: Vec<usize> = scene
+        .world
+        .entities
+        .walk(
+            registry::KIND_PEOPLE,
+            u32::from(registry::TEAM_PLAYER_SQUAD),
+            registry::ANY_PLACE,
+        )
+        .map(|(number, _)| number)
+        .collect();
+    assert!(!squad.is_empty());
+    let mut maxima = Vec::new();
+    for &number in &squad {
+        let max = scene.body(number).health.map_or(0, |h| h.max);
+        assert!(scene.debug_set_body_health(number, 1.max(max / 3)));
+        maxima.push(max);
+    }
+    let arrived = scene
+        .arrive_at_named_level("lift", None)
+        .expect("lift must be shipped");
+    for (&number, &max) in squad.iter().zip(&maxima) {
+        assert_eq!(
+            arrived.body(number).health.map(|h| h.current),
+            Some(max),
+            "боец #{number} пришёл на мирную карту раненым: лечение при смене карты не сработало"
+        );
+    }
+}
+
+/// Обратная сторона: уходят с карты, где флаг боя уже опущен (`0`), — сносить чужих сколько угодно, ребра `1 → 0` нет, лечения нет (без теста прошло бы «лечить на любом переходе»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn leaving_a_peaceful_map_does_not_heal_the_arriving_squad() {
+    let mut scene = real_h_house();
+    let squad = a_squad_body_of(&scene);
+    let max = scene.body(squad).health.map_or(0, |h| h.max);
+    let wounded = 1.max(max / 3);
+    // Флаг роняется ДО ранения: само закрепление `false` — честный выход из боя и вылечило бы бойца.
+    scene.debug_pin_combat_mode(Some(false));
+    assert!(scene.debug_set_body_health(squad, wounded));
+    let arrived = scene
+        .arrive_at_named_level("lift", None)
+        .expect("lift must be shipped");
+    assert_eq!(
+        arrived.body(squad).health.map(|h| h.current),
+        Some(wounded),
+        "флаг боя позади был опущен: перехода 1 -> 0 нет, лечить нечего"
     );
 }

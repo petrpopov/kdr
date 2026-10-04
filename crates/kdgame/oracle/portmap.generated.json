@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10308,
+  "entries": 10311,
   "distinct_addresses": 4468,
-  "distinct_symbols": 2989,
-  "wired_false": 164,
+  "distinct_symbols": 2990,
+  "wired_false": 167,
   "verified_gold": 525,
-  "verified_test": 4826,
+  "verified_test": 4829,
   "verified_none": 4957,
   "unwired_logic_modules": [
    "ai_car"
@@ -892,7 +892,7 @@
   {
    "rva_fn": "sub_403D20",
    "ours": "level::scene::level_exit::GameScene::serve_pending_shell_menu",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:677",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:678",
    "role": "Исполнить отложенную смену сцены на форму меню ([`ShellState::pending_menu`]), если запрошена: `{ДИЗ}` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на `CreditsMenu`. `None` — зап",
    "verified": "none",
    "wired": true,
@@ -2303,7 +2303,7 @@
   {
    "rva_fn": "sub_40F1A0",
    "ours": "level::scene::load::options::enter_load_stage",
-   "at": "crates/kdgame/src/level/scene/load/options.rs:200",
+   "at": "crates/kdgame/src/level/scene/load/options.rs:203",
    "role": "Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый край. ≙ плита `sub_41EF70`, ставящая диапазон фазы вызовом `sub_40F1A0` ПЕРЕД работой шага. Трасса и полоса — два РАЗНЫХ канала:",
    "verified": "none",
    "wired": true,
@@ -3219,7 +3219,7 @@
   {
    "rva_fn": "sub_41EF70",
    "ours": "level::scene::load::options::enter_load_stage",
-   "at": "crates/kdgame/src/level/scene/load/options.rs:200",
+   "at": "crates/kdgame/src/level/scene/load/options.rs:203",
    "role": "Объявляет начало фазы загрузки: ОДНА запись в [`LevelTrace`] плюс толчок полосы на её левый край. ≙ плита `sub_41EF70`, ставящая диапазон фазы вызовом `sub_40F1A0` ПЕРЕД работой шага. Трасса и полоса — два РАЗНЫХ канала:",
    "verified": "none",
    "wired": true,
@@ -4631,7 +4631,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "level::scene::load::bodies::alias_placement_names",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:112",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:118",
    "role": "Проход алиасинга имён размещения по реестру дверей. Реестр проходимости оригинала ключуется",
    "verified": "none",
    "wired": true,
@@ -7554,7 +7554,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::load::bodies::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:385",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:391",
    "role": "Превращает расставленное тело [`Section::Vehicles`] в рисуемый [`PlacedCharacterInstance`] в",
    "verified": "test",
    "wired": true,
@@ -8250,7 +8250,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::load::bodies::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:858",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:864",
    "role": "Сколько клипов даёт одна ячейка пулу. Оба загрузчика ячеек оригинала (`sub_446FC0` для двуногой ячейки `species/*.txt`, `sub_447200` для действия `vehicle.txt`) кончают цикл токенизатора на `while (next != -1 && v4 < 9)`",
    "verified": "test",
    "wired": true,
@@ -8283,7 +8283,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:858",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:864",
    "role": "Сколько клипов даёт одна ячейка пулу. Оба загрузчика ячеек оригинала (`sub_446FC0` для двуногой ячейки `species/*.txt`, `sub_447200` для действия `vehicle.txt`) кончают цикл токенизатора на `while (next != -1 && v4 < 9)`",
    "verified": "test",
    "wired": true,
@@ -8294,7 +8294,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:862",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:868",
    "role": "Общее тело [`resolve_action_pool`] и [`resolve_vehicle_idle_pools`]: загрузить каждый клип из `references` под префиксом `logical_path`, пул кэшируется под `cache_key`, каждый клип — под своим нормализованным путём (клип",
    "verified": "test",
    "wired": true,
@@ -8305,7 +8305,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:786",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:792",
    "role": "Оба idle-пула одной МАШИНЫ по строке `species/vehicle.txt`: `Stay` с тем же откатом пустого `Stay` → `Lazy`, что [`resolve_idle_pools`] у людей. У строки машины нет измерения класса оружия ([`VehicleAnim`]), поэтому клас",
    "verified": "none",
    "wired": true,
@@ -9001,7 +9001,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::load::bodies::BodyPools",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:582",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:588",
    "role": "Пулы обоих блоков стоек ОДНОГО тела — что возвращает [`resolve_idle_pools`], раз тело может присесть. `stand` — блок `Simple Stand`, `crouch` — блок `Sit`, разрешаемый тем же механизмом на индекс стойки дальше.",
    "verified": "none",
    "wired": true,
@@ -13585,7 +13585,7 @@
   {
    "rva_fn": "sub_46A8C0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_bar_only",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:703",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:709",
    "role": "Шов ≙ консольная команда `hm 0` (`sub_46A8C0`, `byte_70D3CA`): оставить мир видимым под полосой. Консоли для собственного вызывающего оригинала у порта нет.",
    "verified": "none",
    "wired": false,
@@ -17593,7 +17593,7 @@
   {
    "rva_fn": "sub_47B240",
    "ours": "level::scene::level_exit::GameScene::serve_pending_shell_menu",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:677",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:678",
    "role": "Исполнить отложенную смену сцены на форму меню ([`ShellState::pending_menu`]), если запрошена: `{ДИЗ}` такт 2 `WinGameAct` делает `sub_47B240(sub_403D20(), off_6F28AC)` — снос уровня уходом на `CreditsMenu`. `None` — зап",
    "verified": "none",
    "wired": true,
@@ -31666,7 +31666,7 @@
   {
    "rva_fn": "sub_50BA00",
    "ours": "level::scene::load::bodies::erase_robots",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:176",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:182",
    "role": "Шаг 5 захода: снос роботов ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF, 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr [ecx + 0x34], 1]` — колонка `type` строки `tech",
    "verified": "none",
    "wired": true,
@@ -31809,7 +31809,7 @@
   {
    "rva_fn": "sub_50C595",
    "ours": "level::scene::load::options::ProgressTick",
-   "at": "crates/kdgame/src/level/scene/load/options.rs:189",
+   "at": "crates/kdgame/src/level/scene/load/options.rs:192",
    "role": "Один тик загрузочной полосы: первая половина идёт фазами загрузчика ([`LoadStage`], диапазоны из `Scripts/loadprogress.txt`), вторая — шагами свежего уровня ([`LogicStage`], диапазон `[0.5, 1.0]` константой в коде, {ДИЗ ",
    "verified": "test",
    "wired": true,
@@ -32270,8 +32270,20 @@
   },
   {
    "rva_fn": "sub_50E110",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_50E110",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_50E110",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -32333,6 +32345,18 @@
    "cited_as": "0x50E13D",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_50E141",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x50E141",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_50E141",
@@ -33433,6 +33457,18 @@
    "cited_as": "sub_510280",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5102B0",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5102B0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_5102B0",
@@ -39613,7 +39649,7 @@
   {
    "rva_fn": "sub_516E90",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:282",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -39943,7 +39979,7 @@
   {
    "rva_fn": "sub_516F38",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:282",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -40009,7 +40045,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::tactical::GameScene::debug_inventory_layout",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:770",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:776",
    "role": "Порт-онли шов чтения: раскладка инвентаря ВЫБРАННОГО тела — та же [`Self::inventory_layout`], что строит каждый кадр; внешним parity-тестам писателя имплантов (`sub_516F50`) — кликом вести предмет из `S_BACKPACK` в `S_IM",
    "verified": "test",
    "wired": false,
@@ -40330,7 +40366,7 @@
   {
    "rva_fn": "sub_517300",
    "ours": "level::scene::load::bodies::erase_robots",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:176",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:182",
    "role": "Шаг 5 захода: снос роботов ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF, 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr [ecx + 0x34], 1]` — колонка `type` строки `tech",
    "verified": "none",
    "wired": true,
@@ -49509,7 +49545,7 @@
   {
    "rva_fn": "sub_52BBF0",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -50818,7 +50854,7 @@
   {
    "rva_fn": "sub_52F740",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -51643,7 +51679,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "level::scene::load::bodies::alias_placement_names",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:112",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:118",
    "role": "Проход алиасинга имён размещения по реестру дверей. Реестр проходимости оригинала ключуется",
    "verified": "none",
    "wired": true,
@@ -54835,7 +54871,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:593",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:599",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -55033,7 +55069,7 @@
   {
    "rva_fn": "sub_546024",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:593",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:599",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -55055,7 +55091,7 @@
   {
    "rva_fn": "sub_546032",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:593",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:599",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -57006,7 +57042,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:282",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -57358,7 +57394,7 @@
   {
    "rva_fn": "sub_549ED0",
    "ours": "level::scene::level_exit::GameScene::arrive_at_named_level",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:707",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:708",
    "role": "Строит сцену уровня, названного `level(X)` — двойник [`Self::arrive_through_exit`], но по ИМЕНИ, а не по номеру зоны выхода.",
    "verified": "test",
    "wired": true,
@@ -57930,7 +57966,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:282",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -59548,7 +59584,7 @@
   {
    "rva_fn": "sub_550550",
    "ours": "level::scene::debug::tactical::GameScene::debug_enter_hidden_movement",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:691",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:697",
    "role": "Шов: поднять занавес для `side` через НАСТОЯЩИЙ `FormMgr::enter_hm` (`sub_550550`) — тот же вызов, что `Self::pump_turn_ring` делает при начале хода компьютера. `2` — враг, `8` — гражданские.",
    "verified": "none",
    "wired": false,
@@ -59670,7 +59706,7 @@
   {
    "rva_fn": "sub_550A90",
    "ours": "level::scene::level_exit::DismissQuestion",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:804",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:806",
    "role": "Окно «Вы действительно хотите уволить %s?» — экран героя, кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).",
    "verified": "none",
    "wired": true,
@@ -60133,7 +60169,7 @@
   {
    "rva_fn": "sub_5511D0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_progress",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:697",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:703",
    "role": "Шов: `FormMgr::set_progress` (`sub_5511D0`) с долей по выбору вызывающего, а не той, на которой стоит дерево поведения.",
    "verified": "none",
    "wired": false,
@@ -60827,7 +60863,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "level::scene::tactical::combat_mode::GameScene::seat_registered_sides",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:252",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:263",
    "role": "Три стороны, которые регистрирует каждый шипнутый уровень, в порядке `sub_557150` ([`turn::REGISTERED_SIDES`]): сторона игрока получает `turn_ring::HumanPlayer` (держит ход, пока `Enter` не спросит), две другие — заглушк",
    "verified": "none",
    "wired": true,
@@ -64610,7 +64646,7 @@
   {
    "rva_fn": "sub_566740",
    "ours": "level::scene::level_exit::GameScene::arrive_at_named_level",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:707",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:708",
    "role": "Строит сцену уровня, названного `level(X)` — двойник [`Self::arrive_through_exit`], но по ИМЕНИ, а не по номеру зоны выхода.",
    "verified": "test",
    "wired": true,
@@ -66418,7 +66454,7 @@
   {
    "rva_fn": "sub_569F30",
    "ours": "level::scene::level_exit::EXIT_LEVEL_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:785",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:787",
    "role": "{ДАН} `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».",
    "verified": "none",
    "wired": true,
@@ -66429,7 +66465,7 @@
   {
    "rva_fn": "sub_569F30",
    "ours": "level::scene::level_exit::GameScene::arrive_at_named_level",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:707",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:708",
    "role": "Строит сцену уровня, названного `level(X)` — двойник [`Self::arrive_through_exit`], но по ИМЕНИ, а не по номеру зоны выхода.",
    "verified": "test",
    "wired": true,
@@ -74765,7 +74801,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::load::bodies::alight_the_squad_from_carriers",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:156",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:162",
    "role": "Шаг 4 захода: высадить отряд из техники — обход `(0x100, 4, 0x3B0000)`, каждой записи с носителем: слот 5 стратегии экипажа (`sub_5814D0`) и оповещение `7` по шине носителя.",
    "verified": "none",
    "wired": true,
@@ -74776,7 +74812,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -74853,7 +74889,7 @@
   {
    "rva_fn": "sub_5814E6",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -74897,7 +74933,7 @@
   {
    "rva_fn": "sub_5814FA",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -74941,7 +74977,7 @@
   {
    "rva_fn": "sub_581520",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -74952,7 +74988,7 @@
   {
    "rva_fn": "sub_58152C",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -74963,7 +74999,7 @@
   {
    "rva_fn": "sub_581531",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -74996,7 +75032,7 @@
   {
    "rva_fn": "sub_58153F",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75106,7 +75142,7 @@
   {
    "rva_fn": "sub_5815DC",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75128,7 +75164,7 @@
   {
    "rva_fn": "sub_58160D",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:195",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -78567,7 +78603,7 @@
   {
    "rva_fn": "sub_589E10",
    "ours": "level::scene::level_exit::DismissQuestion",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:804",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:806",
    "role": "Окно «Вы действительно хотите уволить %s?» — экран героя, кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).",
    "verified": "none",
    "wired": true,
@@ -78743,7 +78779,7 @@
   {
    "rva_fn": "sub_58A560",
    "ours": "level::scene::level_exit::DismissQuestion",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:804",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:806",
    "role": "Окно «Вы действительно хотите уволить %s?» — экран героя, кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).",
    "verified": "none",
    "wired": true,
@@ -94823,7 +94859,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -95244,7 +95280,7 @@
   {
    "rva_fn": "sub_5C38F0",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -95332,7 +95368,7 @@
   {
    "rva_fn": "sub_5C39D0",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -95420,7 +95456,7 @@
   {
    "rva_fn": "sub_5C3A1C",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -95442,7 +95478,7 @@
   {
    "rva_fn": "sub_5C3A22",
    "ours": "level::scene::tactical::combat_mode::GameScene::is_not_a_person_of_the_flip",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:245",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:256",
    "role": "«Это человек?» для обоих обходов смены боевого режима — слот +20 записи (`{ДИЗ 0x5C3A22}` / `{ДИЗ 0x5C3B53}`, `call [eax+0x14]`): техника и торговец отвечают NULL. У порта отвечает секция: [`Section::Vehicles`] — машина ",
    "verified": "none",
    "wired": true,
@@ -95497,7 +95533,7 @@
   {
    "rva_fn": "sub_5C3A42",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -95574,7 +95610,7 @@
   {
    "rva_fn": "sub_5C3A6B",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -95673,7 +95709,7 @@
   {
    "rva_fn": "sub_5C3AE0",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -95739,7 +95775,7 @@
   {
    "rva_fn": "sub_5C3B49",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -95761,7 +95797,7 @@
   {
    "rva_fn": "sub_5C3B53",
    "ours": "level::scene::tactical::combat_mode::GameScene::is_not_a_person_of_the_flip",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:245",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:256",
    "role": "«Это человек?» для обоих обходов смены боевого режима — слот +20 записи (`{ДИЗ 0x5C3A22}` / `{ДИЗ 0x5C3B53}`, `call [eax+0x14]`): техника и торговец отвечают NULL. У порта отвечает секция: [`Section::Vehicles`] — машина ",
    "verified": "none",
    "wired": true,
@@ -95805,7 +95841,7 @@
   {
    "rva_fn": "sub_5C3B7A",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -96003,7 +96039,7 @@
   {
    "rva_fn": "sub_5C3D42",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -96025,7 +96061,7 @@
   {
    "rva_fn": "sub_5C3D4E",
    "ours": "level::scene::tactical::combat_mode::CombatFlipWalk",
-   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:269",
+   "at": "crates/kdgame/src/level/scene/tactical/combat_mode.rs:280",
    "role": "Как кончился обход на смене боевого режима ([`GameScene::restore_mp_on_combat_flip`]). Штатное исчерпание итератора и досрочный возврат по трупу уходят в РАЗНЫЕ точки эпилога только на ВЫХОДЕ из боя (`sub_5C3AE0`): исчер",
    "verified": "test",
    "wired": true,
@@ -96333,7 +96369,7 @@
   {
    "rva_fn": "sub_5C62E0",
    "ours": "level::scene::level_exit::RECRUIT_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:788",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:790",
    "role": "Ключ подписи окна вербовки — `{ПСК}` `sub_5C62E0`: `msg = format(str_res[\"gqs_add_hero\"], имя)`, один `%s`.",
    "verified": "none",
    "wired": true,
@@ -102465,7 +102501,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "level::scene::level_exit::BRING_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:791",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:793",
    "role": "Ключ вопроса выдачи «принеси предмет» — `{ПСК}` `sub_629330`: строка `\"qqs_want_give_item\"` зашита в обработчик задачи и подстановок не несёт; `{ДАН}` `str_res.txt:195` = «Вы желаете отдать предметы?».",
    "verified": "none",
    "wired": true,
@@ -109611,7 +109647,7 @@
   {
    "rva_fn": "sub_69425C",
    "ours": "level::scene::level_exit::EXIT_LEVEL_QUESTION_KEY",
-   "at": "crates/kdgame/src/level/scene/level_exit.rs:785",
+   "at": "crates/kdgame/src/level/scene/level_exit.rs:787",
    "role": "{ДАН} `Scripts/Logic/str_res.txt:105` — «Вы действительно хотите выйти на уровень %s?».",
    "verified": "none",
    "wired": true,
@@ -111307,7 +111343,7 @@
   {
    "rva_fn": "sub_702B44",
    "ours": "level::scene::load::options::Incoming::from_save",
-   "at": "crates/kdgame/src/level/scene/load/options.rs:68",
+   "at": "crates/kdgame/src/level/scene/load/options.rs:70",
    "role": "Собрать [`Incoming`] ИЗ СЕЙВА — вторая точка построения того же struct. Всё, что у оригинала переживает лоад как состояние ЗАПУСКА (кошелёк `52BAD0`, архивы `50EC10`, реестр карт `52B920`, камера `52B800` — один объект `",
    "verified": "none",
    "wired": true,
@@ -112847,7 +112883,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "level::scene::debug::tactical::GameScene::debug_interface_double_click",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:716",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:722",
    "role": "Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит `InputState::double_click` (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».",
    "verified": "test",
    "wired": false,

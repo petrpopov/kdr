@@ -697,7 +697,12 @@ impl LoadStages<'_> {
         crate::logic::kills::with(|kills| {
             // Место события 4 (`sub_579DA0`): у живого оригинала здесь чистился бы список и перечитывалось поколение, но обработчик СПИТ {ВЕЩ}, `begin_level` у порта no-op (счётчики вечны в партии). Дверь — до стёрки и расстановки (шина оригинала шла здесь).
             kills.begin_level(effective_phase, episode_changed);
-            level_enter_sweep(entities, incoming.is_some() && has_grid, kills);
+            level_enter_sweep(
+                entities,
+                incoming.is_some() && has_grid,
+                kills,
+                incoming.and_then(|carried| carried.combat_flag),
+            );
         });
         // Дисковая половина `saves\levels.dat`: чтение при входе раньше всего (применяется только к нетронутым синглтонам свежего процесса, [`crate::logic::levels_dat`]); стирание — на новой игре и смене эпизода (`sub_5106E0`); запись — на УХОДЕ с карты.
         crate::logic::levels_dat::restore_if_fresh();

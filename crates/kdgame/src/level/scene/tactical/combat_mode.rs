@@ -200,9 +200,19 @@ impl GameScene {
     /// у оригинала; лечение — мимо [`crate::logic::treatment::StatPenalties::after_health_change`]
     /// (прямой `apply_delta`), чтобы водитель шрамов не сработал второй раз.
     pub(in crate::level::scene) fn combat_exit_recalc(&mut self) -> CombatFlipWalk {
-        let numbers: Vec<usize> = self.bodies().map(|(number, _)| number).collect();
+        Self::exit_combat_walk(&mut self.world.entities)
+    }
+
+    /// Тело [`Self::combat_exit_recalc`] над одним реестром, без сцены: его зовёт и заход на карту (`level_enter_sweep`), когда сцены ещё нет. Обход тот же, что у `bodies()`.
+    pub(in crate::level::scene) fn exit_combat_walk(
+        entities: &mut registry::Registry<Body>,
+    ) -> CombatFlipWalk {
+        let numbers: Vec<usize> = entities
+            .walk(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE)
+            .map(|(number, _)| number)
+            .collect();
         for number in numbers {
-            let Some(placement) = self.try_body(number) else {
+            let Some(placement) = Self::body_of(entities, number) else {
                 continue;
             };
             // Слот +20 отвечает NULL → ветка техники `{ДИЗ 0x5C3D08}`: у машины свой пул очков (`sub_51FD00`, портом не моделируется), проверки HP на этой ветке НЕТ. Торговец «не человек» в обеих ветках.
@@ -221,19 +231,20 @@ impl GameScene {
                 if placement.current_mp.is_some() {
                     let restored = turn::mp_restore([(number, Some(snapshot))]);
                     if let Some(&(_, mp)) = restored.first() {
-                        let placement = self.try_body_mut(number).expect("номер из того же обхода");
+                        let placement =
+                            Self::body_of_mut(entities, number).expect("номер из того же обхода");
                         placement.current_mp = Some(mp);
                     }
                 }
             }
             // 2. `{ДИЗ 0x5C3C60..0x5C3C6E}` — пять слотов ранений := 0.
-            let placement = self.try_body_mut(number).expect("номер из того же обхода");
+            let placement = Self::body_of_mut(entities, number).expect("номер из того же обхода");
             placement.stat_penalties = crate::logic::treatment::StatPenalties::default();
             // 3. `{ДИЗ 0x5C3CAA}` — лечение ДО ПОЛНОГО: `sub_5142C0(пул, max − текущее)`.
             let before = health.current;
             health.apply_delta(health.max - health.current);
             let healed = health.current != before;
-            let placement = self.try_body_mut(number).expect("номер из того же обхода");
+            let placement = Self::body_of_mut(entities, number).expect("номер из того же обхода");
             placement.health = Some(health);
             // 4. `{ДИЗ 0x5C3CC5}` — при изменившемся HP идут оповещения; подписчиков у порта нет, поэтому пусто (перечислено выше как не перенесённое).
             let _ = healed;

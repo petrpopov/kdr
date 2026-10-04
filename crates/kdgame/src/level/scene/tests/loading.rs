@@ -602,6 +602,7 @@ fn straight_grid_of(level: &str, cells: &[(&str, u32)]) -> Grid {
 /// Приезд отряда из ОДНОГО бойца на точку входа `point` — без камеры и генератора прежней карты, ровно то, что нужно проверке, а не полный переход.
 fn arriving_single_member(point: u8) -> Incoming {
     Incoming {
+        combat_flag: None,
         squad: Squad {
             members: vec![crate::logic::squad::SquadMember {
                 person: "player".to_owned(),
@@ -1113,6 +1114,7 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
     };
     let arrive = |items: Vec<(&'static str, Vec<String>)>| {
         let incoming = Incoming {
+            combat_flag: None,
             squad: Squad {
                 members: vec![member(items)],
             },
@@ -1321,6 +1323,7 @@ fn a_map_reentered_with_a_squad_remembers_click_opened_doors_only() {
         assets,
         LoadRequest::new(LevelSource::Name("h_house"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad,
                 landing_point: None,
                 camera_pose: None,
@@ -1406,6 +1409,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
         Rc::clone(&assets),
         LoadRequest::new(LevelSource::Name("china_town"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad,
                 landing_point: None,
                 camera_pose: None,
@@ -1449,6 +1453,7 @@ fn a_click_opened_plain_door_relocks_on_reentry() {
         assets,
         LoadRequest::new(LevelSource::Name("china_town"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad,
                 landing_point: None,
                 camera_pose: None,
