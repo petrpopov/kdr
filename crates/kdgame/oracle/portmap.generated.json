@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10308,
+  "entries": 10311,
   "distinct_addresses": 4468,
-  "distinct_symbols": 2989,
-  "wired_false": 164,
+  "distinct_symbols": 2990,
+  "wired_false": 167,
   "verified_gold": 525,
-  "verified_test": 4826,
+  "verified_test": 4829,
   "verified_none": 4957,
   "unwired_logic_modules": [
    "ai_car"
@@ -13585,7 +13585,7 @@
   {
    "rva_fn": "sub_46A8C0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_bar_only",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:703",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:709",
    "role": "Шов ≙ консольная команда `hm 0` (`sub_46A8C0`, `byte_70D3CA`): оставить мир видимым под полосой. Консоли для собственного вызывающего оригинала у порта нет.",
    "verified": "none",
    "wired": false,
@@ -32270,8 +32270,20 @@
   },
   {
    "rva_fn": "sub_50E110",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_50E110",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_50E110",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -32333,6 +32345,18 @@
    "cited_as": "0x50E13D",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_50E141",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x50E141",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_50E141",
@@ -33433,6 +33457,18 @@
    "cited_as": "sub_510280",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5102B0",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5102B0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_5102B0",
@@ -36639,7 +36675,7 @@
   {
    "rva_fn": "sub_515A20",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -39690,7 +39726,7 @@
   {
    "rva_fn": "sub_516EB7",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -39855,7 +39891,7 @@
   {
    "rva_fn": "sub_516ECC",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -40009,7 +40045,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::tactical::GameScene::debug_inventory_layout",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:770",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:776",
    "role": "Порт-онли шов чтения: раскладка инвентаря ВЫБРАННОГО тела — та же [`Self::inventory_layout`], что строит каждый кадр; внешним parity-тестам писателя имплантов (`sub_516F50`) — кликом вести предмет из `S_BACKPACK` в `S_IM",
    "verified": "test",
    "wired": false,
@@ -42200,7 +42236,7 @@
   {
    "rva_fn": "sub_51F5C2",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -42310,7 +42346,7 @@
   {
    "rva_fn": "sub_51F5CD",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -59548,7 +59584,7 @@
   {
    "rva_fn": "sub_550550",
    "ours": "level::scene::debug::tactical::GameScene::debug_enter_hidden_movement",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:691",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:697",
    "role": "Шов: поднять занавес для `side` через НАСТОЯЩИЙ `FormMgr::enter_hm` (`sub_550550`) — тот же вызов, что `Self::pump_turn_ring` делает при начале хода компьютера. `2` — враг, `8` — гражданские.",
    "verified": "none",
    "wired": false,
@@ -60133,7 +60169,7 @@
   {
    "rva_fn": "sub_5511D0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_progress",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:697",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:703",
    "role": "Шов: `FormMgr::set_progress` (`sub_5511D0`) с долей по выбору вызывающего, а не той, на которой стоит дерево поведения.",
    "verified": "none",
    "wired": false,
@@ -60574,7 +60610,7 @@
   {
    "rva_fn": "sub_557040",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:320",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:324",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -79513,7 +79549,7 @@
   {
    "rva_fn": "sub_596870",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -79524,7 +79560,7 @@
   {
    "rva_fn": "sub_596870",
    "ours": "logic::ai_turn::side::AiSide::forget_from_order",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:242",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:245",
    "role": "Вычеркнуть тело из списка детей с фиксапом курсора: учёт `sub_596870`, общий для [`Self::forget_body`] и reep'а [`Self::service`].",
    "verified": "none",
    "wired": true,
@@ -79546,7 +79582,7 @@
   {
    "rva_fn": "sub_596930",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:320",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:324",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -81447,7 +81483,7 @@
   {
    "rva_fn": "sub_59AE10",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:320",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:324",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -84090,7 +84126,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -94823,7 +94859,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -95244,7 +95280,7 @@
   {
    "rva_fn": "sub_5C38F0",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -112847,7 +112883,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "level::scene::debug::tactical::GameScene::debug_interface_double_click",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:716",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:722",
    "role": "Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит `InputState::double_click` (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».",
    "verified": "test",
    "wired": false,

@@ -133,6 +133,8 @@ pub struct AiSide {
     pub(super) nodes: BTreeMap<usize, Node>,
     pub(super) spent: BTreeSet<usize>,
     pub(super) frames: u32,
+    /// Кадры подряд, когда прогресса нет, но активность видимо играет: свой счёт и свой потолок ([`MAX_FRAMES_WHILE_ACTION_PLAYS`]), отдельно от застоя [`Self::frames`].
+    pub(super) frames_playing: u32,
     /// Порядок первого появления тел: список детей `CompoundNode` `this+1`. Порядок ВСТАВКИ (как тело впервые попало в `side_bodies`, ≙ порядок спавна), не порядок номеров: переиспользованный номер встаёт в конец, как новый ребёнок. Держится под [`Self::service`]: покинувшие сторону тела вычёркиваются с фиксапом курсора.
     pub(super) order: Vec<usize>,
     /// Курсор `this+2`: индекс в [`Self::order`] текущего ребёнка. `cursor == order.len()` ≙ «курсор == хвост»: ход стороны доигран (`sub_596870`: `*done = 1`). Сбрасывается в 0 в [`Self::begin_turn`].
@@ -166,6 +168,7 @@ impl AiSide {
             nodes: BTreeMap::new(),
             spent: BTreeSet::new(),
             frames: 0,
+            frames_playing: 0,
             order: Vec::new(),
             cursor: 0,
             completed_weight: 0.0,
@@ -297,6 +300,7 @@ impl AiSide {
     pub fn begin_turn(&mut self) {
         self.spent.clear();
         self.frames = 0;
+        self.frames_playing = 0;
         self.cursor = 0;
         self.completed_weight = 0.0;
         // Поле фазы движка в начале хода `1`, что и заново открывает блок «выбрать клетку обстрела» ([`AiSide::repositioned`]).
