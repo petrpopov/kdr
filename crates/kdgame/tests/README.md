@@ -59,5 +59,3 @@ cargo test -p kdgame --lib -- --ignored           # тяжёлые ignore (china
 
 * `scene::logic_movepoints::every_placed_bodys_*` (2) — 710 тел вместо 711 (дрейф данных).
 * `scene::logic_observer_bus_wiring::a_death_sends_six_then_three_then_five_…` — приёмников 4, а не 3.
-* `gpu::level_person_camera::the_body_whose_eyes_we_borrow_…`, `gpu::level_shadows::a_real_characters_shadow_extents_…`,
-  `gpu::level_rebuild_transforms::a_corpse_survives_the_rebuild_where_it_fell`.
