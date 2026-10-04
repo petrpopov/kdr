@@ -176,7 +176,7 @@ impl LeafNode {
         self.kit_target
     }
 
-    /// Снять одноразовый запрос «встать», если он стоит. `Some(())`: кадр обязан вызвать `AiWorld::stand_up` (`sub_5B6D80`) и отчитаться [`Act`](super::ai_turn::Act).
+    /// Снять одноразовый запрос «встать», если он стоит. `Some(())`: кадр обязан вызвать `AiWorld::stand_up` (`sub_5B6D80`) и отчитаться `Act`.
     pub fn take_stand_up_request(&mut self) -> Option<()> {
         self.owe_stand_up.then_some(())
     }
@@ -203,7 +203,7 @@ impl LeafNode {
         self.state = State::Stopped;
     }
 
-    /// `sub_59CE60`, слот 7 «выключен ли узел»: `state == 6 && *(this+4) == 0`. Второй член — слот ТЕКУЩЕЙ АКТИВНОСТИ узла, у порта вне структуры ([`super::ai_turn::Sensed::previous_action_busy`]), поэтому вызывающий передаёт его, а не метод делает вид, что знает.
+    /// `sub_59CE60`, слот 7 «выключен ли узел»: `state == 6 && *(this+4) == 0`. Второй член — слот ТЕКУЩЕЙ АКТИВНОСТИ узла, у порта вне структуры ([`super::ai_turn::Sensed::previous_action_busy`](crate::logic::ai::ai_turn::Sensed::previous_action_busy)), поэтому вызывающий передаёт его, а не метод делает вид, что знает.
     #[must_use]
     pub fn is_stopped(&self, action_busy: bool) -> bool {
         self.state == State::Stopped && !action_busy

@@ -186,7 +186,7 @@ pub fn object_settled_slot(state_after: f32) -> usize {
 /// `ISound` слотом +40 с масштабом `*0.01` (`[ПСК, idalib]`: effects→гр. 3, ambient→гр. 5,
 /// music→гр. 1, voices→гр. 2; `0.01` — `[0x480C74: mulss xmm0, [0x6822EC]]`). Зовётся из загрузки
 /// уровня (`GameScene::start_level_music`) рядом со стартом темы; без звуковой системы тихий
-/// пропуск. Пары те же, что в [`crate::logic::options::volume_group`], но по «ключу реестра».
+/// пропуск. Пары те же, что в `crate::logic::options::volume_group`, но по «ключу реестра».
 pub fn apply_registry_volumes(cfg: &crate::core::config::SystemConfig) {
     for (key, group) in [
         ("game.sound.effectsvol", 3usize),
@@ -732,7 +732,7 @@ pub struct SoundBridge {
     /// (нет устройства, тест) = «доиграла мгновенно».
     current: Option<Speech>,
     /// Последние [`VOICE_LOG_LIMIT`] реплик банка В ПОРЯДКЕ ЗАПУСКА — диагностический шов: очередь
-    /// отряда ([`SoundBridge::pump_voice_queue`]), плоские ([`SoundBridge::play_flat_cue`]) и
+    /// отряда ([`SoundBridge::pump_voice_queue`]), плоские (`SoundBridge::play_flat_cue`) и
     /// приоритетные ([`SoundBridge::play_body_cue`]); без звука порядок иначе ненаблюдаем. Длина
     /// ограничена.
     voice_log: Vec<String>,
@@ -906,7 +906,7 @@ impl SoundBridge {
     ///    (`*(this+7) == 0`) или её приоритет СТРОГО меньше (`*(текущая+64) < *(новая+64)`). Равный
     ///    НЕ перебивает, а проигравшая заявка жребия НЕ ТРАТИТ (`sub_445AD0` внутри ветки; лишний
     ///    бросок сдвинул бы общую последовательность `rand()`);
-    /// 2. кубик ([`Self::roll_cue`], два броска `sub_445AD0`);
+    /// 2. кубик (`Self::roll_cue`, два броска `sub_445AD0`);
     /// 3. запуск и — только если образец РЕАЛЬНО заиграл (`sub_445BA0` спрашивает эмиттер) —
     ///    перебивание текущей (`sub_449F70`) и запись новой в слот `*(this+7)`.
     ///
@@ -1119,7 +1119,7 @@ impl SoundBridge {
 
     /// ≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ
     /// группе (`logic_2d` разрешается и кэшируется его же `sub_558740`), позиция не задаётся — звук
-    /// интерфейса. Эмиттер паркуется в [`Self::active`] до конца голоса и убирается [`Self::reap`]:
+    /// интерфейса. Эмиттер паркуется в `Self::active` до конца голоса и убирается [`Self::reap`]:
     /// у оригинала ссылку бросают сразу после `play()` (`sub_558870`), у muffle эмиттер владеет
     /// голосом. Запись в [`Self::ui_log`] делается ВСЕГДА, и без звуковой системы: журнал «какой
     /// cue эмитирован», не «что слышно» (как [`Self::speech_held`]).

@@ -335,8 +335,8 @@ impl AiSide {
     /// ([`crate::logic::ai_node::candidate_disc`]), радиус — бюджет ходьбы после фиксированного
     /// резерва ([`crate::logic::ai_node::walk_candidate_radius`]). Без резерва (`MP / mp_per_hex`)
     /// `specops` из `h_house` уходил на двадцать гексов ОТ цели: вне дальности предикат патруля
-    /// предпочитает клетку ДАЛЬШЕ от цели ([`HexComparator::patrol_prefers`],
-    /// [`HexComparator::walking_tech_prefers`]); закреплено тестом `level::scene`.
+    /// предпочитает клетку ДАЛЬШЕ от цели ([`HexComparator::patrol_prefers`](crate::logic::ai::ai_node::HexComparator::patrol_prefers),
+    /// [`HexComparator::walking_tech_prefers`](crate::logic::ai::ai_node::HexComparator::walking_tech_prefers)); закреплено тестом `level::scene`.
     ///
     /// # Стационарный лист выбирает клетку В ДВУХ местах ДВУМЯ компараторами
     ///

@@ -42,14 +42,14 @@ pub enum PatrolState {
 /// Дистанция «пациент в досягаемости лечения»: порог `sub_5B59FAD0` в `sub_5A0BB0` (`> 1.5` — подход, иначе `sub_5B4490(healer, patient)`).
 pub const CURE_REACH: f32 = 1.5;
 
-/// Тело [`PatrolEnemyNode`]: третий класс дерева, строка `ai.txt` `patrol`.
+/// Тело `PatrolEnemyNode`: третий класс дерева, строка `ai.txt` `patrol`.
 ///
 /// Поля, сверенные по телам `sub_5A13D0`/`sub_5A2330`/`sub_5A0BB0`/`sub_5A1E80`:
 ///
 /// | поле | оригинал | роль |
 /// |---|---|---|
 /// | [`Self::patrol_target`] | `+80/+84` | ОДНА пара на всё: точка патруля, сбора, подхода «подойдем поближе», погони |
-/// | [`Self::last_enemy_seen`] | `+92/+96` | где видели врага в последний раз |
+/// | `Self::last_enemy_seen` | `+92/+96` | где видели врага в последний раз |
 /// | [`Self::patient`] | `+56` | кого лечим ([`PatrolState::Cure`]) |
 /// | `ignored_targets` | `+100` | ignore-набор `thinkAttack` (`sub_576700(this+25)`, `sub_5B7F10`) |
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,7 +238,7 @@ impl PatrolNode {
     ///
     /// * проверка оружия та же двойная (`5B7900`/`5B77E0`), и она в САМОМ ВЕРХУ;
     /// * цель пропала — не «на базу», а ПОГОНЯ: `+80/+84 = +92/+96`, `state = 6` («враг скрылся — преследуем»);
-    /// * код `1` («подойдем поближе») ВЕДЁТ: клетка подхода первого живого видимого (`55CAA0`) или случайная из диска r6, half-route `sub_530FD0`, бег `0x3A7`; у порта это общий [`AiWorld::approach`] с [`half_route`] внутри.
+    /// * код `1` («подойдем поближе») ВЕДЁТ: клетка подхода первого живого видимого (`55CAA0`) или случайная из диска r6, half-route `sub_530FD0`, бег `0x3A7`; у порта это общий [`AiWorld::approach`](crate::logic::ai::ai_turn::AiWorld::approach) с [`half_route`] внутри.
     pub(super) fn tick_attack(&mut self, inputs: &Inputs) -> bool {
         if !inputs.has_usable_weapon && !inputs.has_grenade {
             self.state = PatrolState::WeaponSearch;

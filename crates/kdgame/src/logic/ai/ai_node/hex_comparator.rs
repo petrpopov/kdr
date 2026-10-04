@@ -102,7 +102,7 @@ pub fn half_route(path: &[usize]) -> Vec<usize> {
     path[..keep].to_vec()
 }
 
-/// `sub_527720`: угол в очках хода БЕЗ свёртки [`super::movepoints::turn_cost`]
+/// `sub_527720`: угол в очках хода БЕЗ свёртки [`super::movepoints::turn_cost`](crate::logic::motion::movepoints::turn_cost)
 /// (`0x527720`-`0x52775A`, 12 инструкций).
 ///
 /// ```asm
@@ -144,7 +144,7 @@ pub fn angle_mp(angle: f32, turn_threshold_radians: f32) -> i32 {
 /// 0x005b5706  idiv  ecx                 ; SIGNED division, truncating toward zero
 /// ```
 ///
-/// Арифметика [`super::movepoints::hex_budget`] с явным балансом вместо живого (`sub_581A90` и
+/// Арифметика [`super::movepoints::hex_budget`](crate::logic::motion::movepoints::hex_budget) с явным балансом вместо живого (`sub_581A90` и
 /// `sub_5B56C0` делят на один `sub_516510`); вопрос — КАКОЙ баланс передаёт вызывающий
 /// ([`walk_candidate_radius`]). Нулевая цена гекса даёт `0`, а не фолт `idiv`.
 #[must_use]
@@ -243,7 +243,7 @@ pub fn walk_candidate_radius(
 /// ```
 ///
 /// `+12` — РАССТОЯНИЕ ПОЛЯ ПРОХОДИМОСТИ, не индекс этажа: волна `sub_55A080` (её гоняет
-/// `sub_55C270`, у порта [`super::path::PassField`]) пишет `-1` во все клетки и `0` в стартовую
+/// `sub_55C270`, у порта [`super::path::PassField`](crate::logic::motion::path::PassField)) пишет `-1` во все клетки и `0` в стартовую
 /// (`00559D30_sub_559D30.c:56`/`:80`, `0055A080_sub_55A080.c:44`/`:68`); фильтр всегда идёт после
 /// `sub_55C270(entity, 0, 0, 0)`: «достижима в этот ход». Клетка: `+0/+4/+8` мировая точка, `+16`
 /// индекс свойства плюс один, `+20..+40` шесть цен рёбер, `+48` занимающий (`sub_55AC80`),
@@ -320,7 +320,7 @@ pub const ASSAULT_STANDOFF: f32 = 5.0;
 /// (`0051B8D0_sub_51B8D0.c:821`, `dword_703144`) и масштабирует `0x0051A5C7 mulss xmm0, [0x6822EC]`
 /// (`0a d7 23 3c` = `f32(0.01)`). В поставляемом `people.txt` колонок `ai_*` нет (24 колонки):
 /// каждое тело на дефолте, `50.0 * f32(0.01)` = `0.5f`; поэтому константа, а не колонка
-/// [`super::people`]. Соседний `ai[+420]` (дефолт `70`, `0x005195D9 mov dword ptr [ebx + 0x1a4],
+/// `super::people`. Соседний `ai[+420]` (дефолт `70`, `0x005195D9 mov dword ptr [ebx + 0x1a4],
 /// 0x46`, `ai_min_accuracy`) относится к ключу K3 ([`HexComparator::assault_prefers`]).
 pub const AI_MIN_DAMAGE_DEFAULT: f32 = 0.5;
 

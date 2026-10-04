@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Поиск `REF_ACT`-имён для [`build`]; имена сравниваются без учёта регистра (оригинал приводит
+/// Поиск `REF_ACT`-имён для [`build()`]; имена сравниваются без учёта регистра (оригинал приводит
 /// ключ к нижнему, `sub_5C97D0`).
 pub trait ActResolver {
     fn resolve(&self, name: &str) -> Option<&ActExpr>;
@@ -153,7 +153,7 @@ pub(super) fn arg_text(arg: &Arg) -> String {
 }
 
 /// Ключевое слово глагола. `match` расписан намеренно: новый `ActVerbKind` не скомпилируется без имени;
-/// тест сверяет каждую ветку с [`KEYWORDS`](super::lex::KEYWORDS).
+/// тест сверяет каждую ветку с `KEYWORDS`.
 #[must_use]
 pub const fn verb_keyword(kind: ActVerbKind) -> &'static str {
     match kind {

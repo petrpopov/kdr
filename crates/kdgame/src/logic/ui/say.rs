@@ -90,7 +90,7 @@ pub const PORTRAIT_WIDGET: &str = "portrait";
 /// vtable `CreditsMenu` (`0x687A14`, слот 37 — тик титров), а `0x70DA58` — ОТПУСКАНИЕ ЛКМ (насос
 /// `sub_4AD130` `case 12` = `DIMOFS_BUTTON0`; [`crate::shell::double_click`]). У `DialogScreen`
 /// слот 37 — этот `sub_45F6F0`, мышь он читает только по ЛКМ (`dword_70DA54` — дописать текст). Где
-/// ПКМ в UI оригинала ДОКАЗАН — [`GameScene::handle_hud_right_click`].
+/// ПКМ в UI оригинала ДОКАЗАН — `GameScene::handle_hud_right_click`.
 pub const CLOSING_KEYS: [u8; 4] = [0x01, 0x1C, 0x39, 0x9C];
 
 /// Закрывает ли этот скан-код окно реплики.
@@ -324,7 +324,7 @@ impl SayWindow {
     /// Что игрок видит одной строкой: набранная часть плюс курсор, если горит.
     /// ⚠️ Это ТЕСТОВЫЙ И ЛОГОВЫЙ шов, а не то, что уходит в виджет: на экране курсор — отдельный
     /// виджет `Text` `caret`, позицию которому каждый кадр задаёт стратегия (`sub_4885F0`:
-    /// `caret->MoveTo(x, y)`), и порт рисует его в [`crate::level::ui::UiBuilder::text_box`] на
+    /// `caret->MoveTo(x, y)`), и порт рисует его в `crate::level::ui::UiBuilder::text_box` на
     /// месте пера.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]

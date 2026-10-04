@@ -4,7 +4,7 @@
 //! `docs/audit/recon-stats-experience-and-events.md` §1.4/§3.1. Здесь ЧИСТАЯ половина: порядок
 //! восьми характеристик, предикат пределов `5899B0`, остаток `589CC0`; сценовая (временные
 //! прибавки, показ, применение `589840`) — в [`crate::level::scene`] (читает
-//! [`crate::level::scene::PopulationPlacement`]).
+//! `crate::level::scene::PopulationPlacement`).
 //!
 //! # Устройство оригинала
 //!

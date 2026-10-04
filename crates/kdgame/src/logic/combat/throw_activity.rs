@@ -78,7 +78,7 @@ pub enum ThrowOrder {
     Turn { facing: f32 },
     /// Слот 6 с этим кодом движения. `sets_deadline` — берётся ли ответ как новый дедлайн.
     Play { code: u32, sets_deadline: bool },
-    /// Момент броска: manager vtbl[2] (`sub_5BE6C0`).
+    /// Момент броска: manager vtbl\[2\] (`sub_5BE6C0`).
     /// Приходит РОВНО один раз, строго перед [`ThrowOrder::Play`] с [`ANIM_RELEASE`].
     ThrowNow,
 }

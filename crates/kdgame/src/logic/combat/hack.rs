@@ -68,7 +68,7 @@ pub fn wisdom_eff(base: i32, bonus: i32) -> i32 {
     base.wrapping_add(bonus)
 }
 
-/// `sub_517300`: строка `tech.txt` — РОБОТ (`cmp dword ptr [ecx+0x34], 1; sete al`, код колонки `type`): гейт 2 [`test`]. 37 строк `type = tech` (машины, автобусы, танки, ворота) отказываются здесь и до арифметики не доходят; измерено, у всех `intelligence = 0` и `expirience_for_hack = 0`,
+/// `sub_517300`: строка `tech.txt` — РОБОТ (`cmp dword ptr [ecx+0x34], 1; sete al`, код колонки `type`): гейт 2 [`test()`]. 37 строк `type = tech` (машины, автобусы, танки, ворота) отказываются здесь и до арифметики не доходят; измерено, у всех `intelligence = 0` и `expirience_for_hack = 0`,
 /// отказом ничего не теряется. Независимо подтверждено другой подсистемой: ветка «нужен водитель» (`gf_no_driver`) отказывает роботу и требует [`is_tech`]: два предиката читают один код `type` и исключают друг друга. Та ветка принадлежит приказу ХОДЬБЫ, не клику (`GameScene::warn_if_the_move_order_has_no_driver`).
 #[must_use]
 pub fn is_robot(kind: TechKind) -> bool {
@@ -91,7 +91,7 @@ pub fn is_tech(kind: TechKind) -> bool {
     kind == TechKind::Tech
 }
 
-/// `0x562769` (`cmp esi, eax; jge 0x5628A3`): гейт 6 [`test`]: может ли актёр вообще попытаться взломать этого робота. **Не строгий**, в отличие от теста мудрости [`crate::logic::doors::use_permission`].
+/// `0x562769` (`cmp esi, eax; jge 0x5628A3`): гейт 6 [`test()`]: может ли актёр вообще попытаться взломать этого робота. **Не строгий**, в отличие от теста мудрости [`crate::logic::doors::use_permission`].
 #[must_use]
 pub fn wisdom_gate(wisdom_eff: i32, intelligence: i32) -> bool {
     wisdom_eff >= intelligence
@@ -248,7 +248,7 @@ pub fn needs_approach(actor: usize, target: usize, blocker_cost: Option<u32>) ->
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HackOutcome {
     pub success: bool,
-    /// Шанс, против которого брошен бросок, перенесённый из [`test`].
+    /// Шанс, против которого брошен бросок, перенесённый из [`test()`].
     pub chance: f32,
     /// Выборка `sub_510BE0`.
     pub roll: f32,
@@ -272,7 +272,7 @@ pub fn succeeds(chance: f32, roll: f32) -> bool {
     roll < chance
 }
 
-/// Слот 6 `EntityHackManager` (`sub_56FBF0`) и его хвост логирования (`sub_567AD0`): что делает одна попытка взлома при шансе, посчитанном [`test`], и одной выборке [`crate::logic::rng::Lehmer::next_f32`] (`sub_510BE0`, побитно покрыта `oracle/gold/rng_real_draw.tsv`).
+/// Слот 6 `EntityHackManager` (`sub_56FBF0`) и его хвост логирования (`sub_567AD0`): что делает одна попытка взлома при шансе, посчитанном [`test()`], и одной выборке [`crate::logic::rng::Lehmer::next_f32`] (`sub_510BE0`, побитно покрыта `oracle/gold/rng_real_draw.tsv`).
 #[must_use]
 pub fn resolve(chance: f32, roll: f32, experience_for_hack: i32) -> HackOutcome {
     let success = succeeds(chance, roll);

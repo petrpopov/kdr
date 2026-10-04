@@ -5,9 +5,9 @@
 //! # Действие — битовая маска
 //!
 //! Позиция бита — индекс строки в блоке стойки `species/*.txt` (`crate::model::species::Action`: `0
-//! Lazy, 1 Stay, 2 Hurt, ..., 14 AimShootRecoil`; [`bit`] = `1 << discriminant`).
+//! Lazy, 1 Stay, 2 Hurt, ..., 14 AimShootRecoil`; `bit` = `1 << discriminant`).
 //! `sub_443880`/`sub_448B40` ветвятся по AND с малыми константами на НЕСКОЛЬКО действий (`0x1E07`,
-//! `0x118`, `0x1C052`): [`ONE_SHOT_MASK`]/[`LOOPING_MASK`]/ [`RETRIGGERABLE_MASK`] измерены по
+//! `0x118`, `0x1C052`): `ONE_SHOT_MASK`/`LOOPING_MASK`/ `RETRIGGERABLE_MASK` измерены по
 //! `sub_443880`, `sub_448B40`, `sub_44AF50`.
 //!
 //! # Диспетчер (`sub_443880`)
@@ -15,11 +15,11 @@
 //! Когда время конца клипа прошло, по ГРУППЕ единственного бита текущего действия (особых случаев
 //! нет):
 //!
-//! * **Одноразовые** ([`ONE_SHOT_MASK`]: `Lazy`, `Stay`, `Hurt`, `Fall`, `Use`, `Knockout`,
+//! * **Одноразовые** (`ONE_SHOT_MASK`: `Lazy`, `Stay`, `Hurt`, `Fall`, `Use`, `Knockout`,
 //!   `Reload`): конец — [`crate::model::species::Action::Stay`], КРОМЕ уже `Stay`: бросок `rand() <
 //!   2000` (из `32768`, ~6.1%) → `Lazy`. **`Lazy -> Lazy` невозможен**, перед следующим `Lazy`
 //!   всегда хотя бы один `Stay` ([`dispatch`]);
-//! * **Циклические** ([`LOOPING_MASK`]: `Walk`, `Turn`, `Run`): то же действие, заново выбранный
+//! * **Циклические** (`LOOPING_MASK`: `Walk`, `Turn`, `Run`): то же действие, заново выбранный
 //!   вариант, смешивание `0.01`с (float-аргумент `sub_443880` `1008981770` = `0.009999999776...`);
 //!   другой слот vtable (`set_animation`, не `set_action`), охрана [`should_restart`] не
 //!   применяется;
@@ -29,7 +29,7 @@
 //!
 //! # Ранний выход `set_action` (`sub_448B40`)
 //!
-//! Запрос ТОГО ЖЕ действия — no-op, если бит текущего не в [`RETRIGGERABLE_MASK`] (`Stay`, `Turn`,
+//! Запрос ТОГО ЖЕ действия — no-op, если бит текущего не в `RETRIGGERABLE_MASK` (`Stay`, `Turn`,
 //! `ShootRecoil`, `AimShootRecoil`; `0x1C052` ставит ещё два бита без аналога среди 15
 //! [`crate::model::species::Action`]); ДРУГОЕ действие перезапускает всегда ([`should_restart`]):
 //! `set_action(Stay)` поверх `Stay` перезапускает, поверх `Lazy` нет (не наблюдается: [`dispatch`]
@@ -96,9 +96,9 @@ pub enum DispatchOutcome {
 /// Единственный такой вызывающий — `crate::level::scene::PlayingAction::loops`: оригинал вообще не хранит флаг «клип зациклен» на сущности (поля анимации сущности `+0x150`, `+0x154`, `+0x158`, `+0x15C`, `+0x160`), а выводит ответ из маски действия каждый раз, когда клип кончается, то есть это и есть.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    /// [`ONE_SHOT_MASK`]: разрешается в `Stay` (или из `Stay` бросает на `Lazy`).
+    /// `ONE_SHOT_MASK`: разрешается в `Stay` (или из `Stay` бросает на `Lazy`).
     OneShot,
-    /// [`LOOPING_MASK`]: то же действие, свежевыбранный вариант.
+    /// `LOOPING_MASK`: то же действие, свежевыбранный вариант.
     Looping,
     /// Ни та, ни другая маска: тело замирает на последней позе клипа.
     Freezing,
@@ -136,7 +136,7 @@ pub fn dispatch(current: Action, rng: &mut Lehmer) -> DispatchOutcome {
     }
 }
 
-/// Ранний выход `sub_448B40`: перезапустит ли клип `set_action(requested)` у тела, играющего `current`. Всегда `true`, когда они различаются (собственная охрана оригинала `current != requested` обходит проверку маски целиком); когда ТО ЖЕ действие, только если бит `current` в [`RETRIGGERABLE_MASK`].
+/// Ранний выход `sub_448B40`: перезапустит ли клип `set_action(requested)` у тела, играющего `current`. Всегда `true`, когда они различаются (собственная охрана оригинала `current != requested` обходит проверку маски целиком); когда ТО ЖЕ действие, только если бит `current` в `RETRIGGERABLE_MASK`.
 #[must_use]
 pub fn should_restart(current: Action, requested: Action) -> bool {
     current != requested || bit(current) & RETRIGGERABLE_MASK != 0
@@ -156,7 +156,7 @@ pub const fn requested_blend_seconds(action: Action) -> f32 {
     }
 }
 
-/// Пер-телесный джиттер регулятора `sub_44AF50` (формула дока): `((rand() / 32768) - 0.5) / (2 * 31 * k)`, `k` = [`PERSON_K`]. Прибавляется к `now`, чтобы назначить СЛЕДУЮЩИЙ момент, когда проверка диспетчера тела вообще позволена: толпа тел с одним ритмом не пересчитывается в один кадр.
+/// Пер-телесный джиттер регулятора `sub_44AF50` (формула дока): `((rand() / 32768) - 0.5) / (2 * 31 * k)`, `k` = `PERSON_K`. Прибавляется к `now`, чтобы назначить СЛЕДУЮЩИЙ момент, когда проверка диспетчера тела вообще позволена: толпа тел с одним ритмом не пересчитывается в один кадр.
 #[must_use]
 pub fn throttle_jitter_seconds(rng: &mut Lehmer) -> f32 {
     let draw =

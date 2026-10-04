@@ -65,7 +65,7 @@ pub fn armor_is_helmet(armor_type: &str) -> bool {
 
 /// `sub_53BC40` (`0x53BC40`: `cmp [ecx+0x64], 6; sete al`) — скафандр ли эта броня.
 /// У порта поле `+0x64` — колонка `armors.txt::suit`; та же проверка уже в
-/// [`super::movepoints::wears_scuba`].
+/// [`super::movepoints::wears_scuba`](crate::logic::motion::movepoints::wears_scuba).
 #[must_use]
 pub fn armor_is_scuba(suit: &str) -> bool {
     suit.trim() == "scuba"
@@ -256,7 +256,7 @@ pub fn mp_cost(
 /// `cvttss2si`: трункация к нулю, а НЕ насыщающее приведение Rust.
 /// Всё, что не влезает в `i32` (включая `NaN` и бесконечности), даёт «целую неопределённость»
 /// `0x80000000`; насыщающий `as` вернул бы `i32::MAX` — другую функцию (та же поправка в
-/// [`super::trade`]).
+/// `super::trade`).
 pub(super) fn truncate_to_i32(value: f32) -> i32 {
     // Диапазон полуоткрытый: `2^31` уже не представимо, `-2^31` ещё представимо.
     if (-2_147_483_648.0..2_147_483_648.0).contains(&value) {
@@ -369,7 +369,7 @@ pub struct ItemFacts {
 /// 2. Если `source != SkipMovePoints`: `mp < mp_cost(...)` И `sub_5C3800() == 0` →
 ///    [`Refusal::NoMovePoints`] (`0x527FF9`). `sub_5C3800` (`0x5C3800`: `mov ecx,[0x7112EC]; cmp
 ///    byte [ecx+0x10], 0; sete al`) — ИНВЕРТИРОВАННЫЙ боевой режим порта, как у
-///    [`super::carried::reload_affordable`]: **вне боя очки хода не проверяются вовсе**.
+///    [`super::carried::reload_affordable`](crate::logic::gear::carried::reload_affordable): **вне боя очки хода не проверяются вовсе**.
 /// 3. Если `sub_52E620(item, group)` (надеваемый слот): `sub_52CC90` → [`Refusal::NoWisdom`]
 ///    (`0x52802E`), затем `sub_52CC20` → [`Refusal::NoStrength`] (`0x528052`).
 /// 4. Скафандр: `group == 2 && kind == 16 && sub_53BC40 && !sub_514BA0` → [`Refusal::Scuba`]

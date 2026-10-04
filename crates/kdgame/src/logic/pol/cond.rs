@@ -365,7 +365,7 @@ impl Registry {
     }
 
     /// Добавить/убрать персонажа в то, что проверяет `hero(X)`.
-    /// Ключ нормализуется один раз в [`Registry::store_hero`]; нормализация ещё и здесь скрывала,
+    /// Ключ нормализуется один раз в `Registry::store_hero`; нормализация ещё и здесь скрывала,
     /// что само хранилище её не делает.
     pub fn set_hero(&mut self, name: &str, present: bool) {
         self.store_hero(name, present);

@@ -320,7 +320,7 @@ impl AssaultNode {
     /// [`PURSUIT_SCATTER_SHOT_AT`] / [`PURSUIT_SCATTER_REPORTED`]), фильтр ([`keep_reachable`]),
     /// равномерно случайная (`sub_5B54A0`). Нужно поле проходимости, поэтому выбор в шве
     /// [`crate::logic::ai_turn::AiWorld::take_pursuit_trigger`]
-    /// ([`crate::level::scene_ai::GameScene::ai_scatter_pursuit_cell`]); узел называет лишь
+    /// ([`crate::level::scene_ai::GameScene::ai_scatter_pursuit_cell`](crate::level::scene::GameScene::ai_scatter_pursuit_cell)); узел называет лишь
     /// потребляемый флаг.
     pub(super) fn pursuit_trigger(&mut self, inputs: &Inputs) -> Option<PursuitTrigger> {
         if inputs.shot_at {
@@ -418,7 +418,7 @@ impl AssaultNode {
     ///
     /// Не воспроизведено, общее с [`LeafNode::tick_look_round`]: движок двигает плечо, когда тело
     /// смотрит в угол плеча (`fabs(*(this+80) - facing) < [0x7088D0]`, `0.10471975` = 6°), иначе
-    /// повторяет поворот; порт ставит плечо за тик ([`super::ai_turn::AiSide`]).
+    /// повторяет поворот; порт ставит плечо за тик (`super::ai_turn::AiSide`).
     pub(super) fn tick_look_round(&mut self, inputs: &Inputs) -> bool {
         if inputs.target_found {
             self.state = AssaultState::Attack;
@@ -460,8 +460,8 @@ impl AssaultNode {
     ///   ход; у Fixed для кода `1` маршрутизации нет;
     /// 3. тест оружия «нет штурмового оружия И нет гранаты»: тело с одними гранатами вооружено.
     ///
-    /// Половина маршрута: [`Self::half_route`] (=`sub_530FD0`) в
-    /// [`super::ai_turn::AiWorld::approach`]: движок стирает половину со стороны ЦЕЛИ, тело
+    /// Половина маршрута: `Self::half_route` (=`sub_530FD0`) в
+    /// [`super::ai_turn::AiWorld::approach`](crate::logic::ai::ai_turn::AiWorld::approach): движок стирает половину со стороны ЦЕЛИ, тело
     /// проходит ближние `ceil(n/2)` клеток.
     ///
     /// Не воспроизведено, намеренно: переключение оружия по здоровью (`0x5A627F..0x5A6297`: `call

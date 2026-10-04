@@ -48,7 +48,7 @@
 //! нулю: `[ДИЗ 0x50F6FA: dec dword ptr [ebx]; 0x50F703: jne 0x50f766]`, далее `0x50F739 call
 //! 0x5ad4f0` (`remove_copy`) и `0x50F759` — освобождение хвостовых узлов по 16 байт. ⚠️
 //! `std::remove` на списке — СДВИГ СОДЕРЖИМОГО вперёд (`sub_50BBA0`/`sub_50BBF0` пишут
-//! `dst[2]`/`dst[3]` из `src`), не перецепка; [`ObserverBus::remove_erase`] делает то же.
+//! `dst[2]`/`dst[3]` из `src`), не перецепка; `ObserverBus::remove_erase` делает то же.
 //! Выкидывание узла сразу уводит обход на чужого наблюдателя — краснеет
 //! `an_observer_that_unsubscribes_itself_does_not_swallow_its_neighbour`.
 //!
@@ -265,7 +265,7 @@ impl ManagerEvent {
     /// `sub_577840(this + 1, A, B, rel)`]). Нагрузка и отправитель — нули. ⚠️ У порта подписчика на
     /// `9` нет — событие ради точки входа, как `0x23`; строку в ленте пишет
     /// `PrintForceRelationChange` (`sub_510CB0`) —
-    /// [`crate::level::scene::GameScene::print_relation_change`].
+    /// `crate::level::scene::GameScene::print_relation_change`.
     pub const FORCE_RELATION_CHANGED: Self = Self(9);
 
     /// Код без заведённого имени.

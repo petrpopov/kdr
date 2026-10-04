@@ -120,7 +120,7 @@ impl Act for SceneAct {
 /// * слот 6, `update` (`0x61C900`): тикать обёрнутый акт, потом `sub_624460(id)` — снять запись;
 ///   dispose `sp_counted_base_impl` (слот 1 @ `0x69A020` = `0x624440`) печатает через `sub_624080`
 ///   → `sub_56E350` одну строку, ТОЛЬКО если поле ненулевое
-///   ([`super::report::compose_quest_reward_line`]). Пока отчёт открыт, награды суммируются в него
+///   ([`super::report::compose_quest_reward_line`](crate::logic::pol::report::compose_quest_reward_line)). Пока отчёт открыт, награды суммируются в него
 ///   ([`ActCtx::report_experience`] и соседи): строка несёт ВСЮ добычу хука, один раз.
 #[derive(Debug)]
 pub struct ReportAct {
@@ -200,9 +200,9 @@ impl Act for ReportAct {
 /// Обёртка pre_success-акта с ЖЕТОНОМ завершения (общий `Rc<Cell<bool>>`), который взводится, когда
 /// планировщик впервые видит `isDone()`. ≙ «обёрнутый акт → его `isFinished()`» из `sub_625B20`:
 /// оригинал ждёт СВОЙ акт, а не пустую очередь (`for (state = act->isFinished(); !state; …)
-/// sub_5C2750();`). Ожидающая сторона ([`super::runtime::PolRuntime::drain_pre_success`]) акта в
+/// sub_5C2750();`). Ожидающая сторона (`super::runtime::PolRuntime::drain_pre_success`) акта в
 /// очереди не видит (реестр планировщиком не владеет), поэтому конкретность ожидания несёт жетон:
-/// реестр хранит его у квеста ([`super::quest`]), планировщик взводит, drain снимает ожидание.
+/// реестр хранит его у квеста (`super::quest`), планировщик взводит, drain снимает ожидание.
 /// Ставится СНАРУЖИ [`ReportAct`], как у `Quest::runAct` (`sub_625870`).
 #[derive(Debug)]
 pub struct PreSuccessMark {

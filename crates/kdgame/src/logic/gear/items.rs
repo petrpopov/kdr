@@ -69,7 +69,7 @@ impl DamageType {
 pub struct ItemCommon {
     pub sys_name: String,
     /// Отображаемое имя. После [`ItemTables::load`] это ячейка `Scripts/pol/locale2.txt` `<table>.<sys_name>.name`, НЕ собственная колонка `name` таблицы: колонка у оригинала мертва ([`crate::data::locale2`]), и они расходятся на 101 из 147 поставляемых `weapons`-ячеек.
-    /// [`ItemCommon::read`] по-прежнему заполняет её из колонки, так что вызывающий, разбирающий таблицу руками без [`ItemTables::localize`], получает текст самого файла.
+    /// `ItemCommon::read` по-прежнему заполняет её из колонки, так что вызывающий, разбирающий таблицу руками без [`ItemTables::localize`], получает текст самого файла.
     pub name: String,
     pub basic_cost: i32,
     /// Модель/шейдер инвентаря и габарит сетки, который резервирует экран инвентаря.

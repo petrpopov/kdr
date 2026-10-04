@@ -33,7 +33,7 @@
 //! Второго канала проходимости нет: `Entity::ForceOpen` (`0x4368E0`) пишет те же рёбра и
 //! сохраняемый байт `+400` (читают сериализация и гейт этажа лифта `sub_4372B0`).
 //!
-//! Не воспроизведено ([`crate::logic::doors::LIMITS`]): побочки `usekey`/`usewisdom` (`sub_566F50`
+//! Не воспроизведено (`crate::logic::doors::LIMITS`): побочки `usekey`/`usewisdom` (`sub_566F50`
 //! — [`use_permission`] с [`crate::logic::objects::KEY_ONLY_WISDOM`]; строки
 //! `gf_key_used`/`open_success`/`gf_need_key`/`gf_no_wisdom`/ `open_fail` идут в лог, звуки
 //! `0x30`/`0x31` и ключа нет); охрана открывающего пути `sub_437170` (`sub_43A950(cell) == 0 &&
@@ -49,7 +49,7 @@
 //! непустым `ManObjName` (`GarbageSack01`, `CartonBox_08`, `TechBox_04`/`WoodBox_07` в Freezone)
 //! оригинал не принимает нигде: дыра ДАННЫХ. ОТСТУПЛЕНИЕ: сцена строит реестр расширенным правилом
 //! [`DoorCells::from_grid_admitting_excluding`] (имя в размещениях, не лифт, след <=
-//! [`WIDENED_MAX_CELLS`], не дверь); [`Self::from_grid`] — точное правило оригинала.
+//! [`WIDENED_MAX_CELLS`], не дверь); `Self::from_grid` — точное правило оригинала.
 
 use crate::logic::grid::{Grid, EDGES};
 use crate::logic::hex;
@@ -69,7 +69,7 @@ pub const SHUT_COST: i32 = 100;
 /// по `0x6833C0` лежит `cd cc 4c 3e` = `0.2` [ДАН]. Дедлайн = `t + max(длительность_детали × |Δфазы|) + 0.2`
 pub const MOVE_TAIL_SECONDS: f32 = 0.2;
 
-/// Потолок «следа имени» для расширенного допуска ([`DoorCells::from_grid_admitting`]): сколько
+/// Потолок «следа имени» для расширенного допуска (`DoorCells::from_grid_admitting`): сколько
 /// нефлагированных гексов одного `ManObjName` на карте ещё считается мебелью. По корпусу мебель
 /// укладывается в 16 (`WoodBox_04` Freezone 9, `TechBox_02` 16), а «кисти»/мусорные блоки уходят далеко
 /// за неё (`lampstolb27` 72, `weaponbox_01` 380, `msglass_8` 4051).
@@ -98,7 +98,7 @@ pub struct DoorCells {
 
 impl DoorCells {
     /// Суженный (оригинальный) допуск: только `height_dynamic_maneuverability != 0 &&
-    /// maneuver_dynamic_maneuverability == 0` ([`sub_532750`]). Сцена живёт расширенным правилом
+    /// maneuver_dynamic_maneuverability == 0` (`sub_532750`). Сцена живёт расширенным правилом
     /// [`Self::from_grid_admitting_excluding`].
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
@@ -624,7 +624,7 @@ impl Doors {
     ///
     /// `false` без изменений, если двери нет или `forced` взведён (охрана `byte(base+400) == 0`:
     /// взрыв не открывает ту же дверь заново на каждом теле). Вторую охрану `byte(base+401) != 0`
-    /// («взрыв может это сломать») порт не повторяет: источник свойства не найден ([`LIMITS`]),
+    /// («взрыв может это сломать») порт не повторяет: источник свойства не найден (`LIMITS`),
     /// открываются все достигнутые. Окно движения взрыв не заводит (оригинал: `Entity::UpdateAnims`
     /// пропускает форсированную дверь, [ДИЗ 0x43712D: `cmp byte ptr [ebx+0x190], 0; jne`, гейт
     /// `+400` до цикла]); `moving_until` не трогается.

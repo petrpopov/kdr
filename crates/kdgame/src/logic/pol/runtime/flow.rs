@@ -24,7 +24,7 @@ impl PolRuntime {
     ///
     /// Второй аргумент — НАЗНАЧЕНИЕ: `a_system.act:137` пишет `on_leave_level(pd_5floor,plaza) |
     /// …`, читается как «уходим с pd_5floor к plaza»;
-    /// одноаргументный узел его игнорирует ([`super::signal::SignalSpec::matches`]).
+    /// одноаргументный узел его игнорирует ([`super::signal::SignalSpec::matches`](crate::logic::pol::signal::SignalSpec::matches)).
     pub fn leave_level(&mut self, level: &str, destination: Option<&str>) {
         self.registry
             .signal_about(SignalKind::LeaveLevel, level, destination);
@@ -51,7 +51,7 @@ impl PolRuntime {
 
     /// [`Self::flush_instant`] с границей: играет только суффикс очереди с позиции `mark` (акты
     /// самого сигнала и каскада); чужой префикс `[0..mark)`
-    /// снимается ([`ActQueue::split_off_prefix`]) и возвращается нетронутым ([`ActQueue::prepend`]).
+    /// снимается (`ActQueue::split_off_prefix`) и возвращается нетронутым (`ActQueue::prepend`).
     pub fn flush_instant_since(&mut self, world: &mut dyn ScriptWorld, mark: usize) {
         let prefix = self.queue.split_off_prefix(mark);
         let mut guard = 0_usize;
@@ -146,7 +146,7 @@ impl PolRuntime {
     /// что делает эмиттер**: до обоих сигналов `sub_5D0020` пишет `{sys_id жертвы → позиция}` в
     /// четвёртую хеш-карту шины (`[ДИЗ]` `0x5D0143 lea ecx, [ebx + 0x3c]`, `0x5D0146 call
     /// 0x5cf8d0`); её читает ВТОРОЙ шаг разрешения `camfocus` для тела, которого реестр сущностей
-    /// уже не держит. Пишется отсюда: делить эмиттер на две точки нельзя ([`super::death_place`]).
+    /// уже не держит. Пишется отсюда: делить эмиттер на две точки нельзя (`super::death_place`).
     pub fn body_died(&mut self, sys_name: &str, killed_by_player_side: bool, died_at: [f32; 3]) {
         crate::logic::pol::death_place::record(sys_name, died_at);
         self.registry.set_alive(sys_name, false);
@@ -159,7 +159,7 @@ impl PolRuntime {
 
     /// Объект использован. ≙ `ONUSE_SIGNAL`, `kind=2`.
     /// `what` — имя объекта из документа уровня, `who` — `sys_name` использовавшего тела
-    /// (второй аргумент сигнала, [`super::signal::SignalSpec::who`]).
+    /// (второй аргумент сигнала, [`super::signal::SignalSpec::who`](crate::logic::pol::signal::SignalSpec::who)).
     pub fn object_used(&mut self, what: &str, who: Option<&str>) {
         self.registry.signal_about(SignalKind::Use, what, who);
         self.pump();
@@ -178,7 +178,7 @@ impl PolRuntime {
     /// ```
     ///
     /// ⚠️ **Ключ — цель, а не говорящий**: `on_talk(samlee)` срабатывает, когда к Сэм Ли подошёл
-    /// любой боец отряда. Тот же импульс закрывает задачу `talk(X)` квеста ([`super::task`]) — два
+    /// любой боец отряда. Тот же импульс закрывает задачу `talk(X)` квеста (`super::task`) — два
     /// подписчика одного сигнала, как у оригинала. **Момент — по завершении ПОДХОДА**, до всякого
     /// экрана: событие 7 — первый оператор тела обоих визиторов `EntityUseManager` (`sub_5723F0` —
     /// обычный NPC, `sub_572110` — торговец), у торговца прилавок открывается только ПОСЛЕ него.
@@ -197,7 +197,7 @@ impl PolRuntime {
     /// [`crate::logic::bring`]); оригиналу нужен ВНУТРИ обхода: подписчик BringSignal стоит раньше
     /// remind-подписчика, и его импульс (через `sub_625B20`) пишет в `Quest+100` номер ЭТОЙ
     /// рассылки, подавляя remind этого же разговора (`sub_625CF0`). Порт зовёт половину «нашёл»
-    /// здесь по позиции подписчика — [`Registry::note_bring_finder`].
+    /// здесь по позиции подписчика — `Registry::note_bring_finder`.
     pub fn talk(&mut self, target_sys_name: &str, carried: &mut dyn FnMut(&str) -> bool) -> bool {
         self.talks += 1;
         eprintln!(
@@ -242,7 +242,7 @@ impl PolRuntime {
     /// игру**. Потребителей у оригинала шесть, у порта два: `TradeScreen` не открывается
     /// (`sub_572110`, шаг 2) и болтовня `random_phrases.txt` молчит (`sub_5D04B0`). ⚠️ НЕ путать с
     /// `sub_5C1FF0` — тот отдаёт байт `+8`, реентрантный замок тика
-    /// ([`super::sched::ActQueue::is_held`]).
+    /// ([`super::sched::ActQueue::is_held`](crate::logic::pol::sched::ActQueue::is_held)).
     #[must_use]
     pub fn script_holds_the_game(&self) -> bool {
         !self.queue.is_empty()

@@ -30,7 +30,7 @@
 //!   ([`PassField::border`]); `cell(*).dist` пишется для каждого достижимого гекса.
 //!   [`PassField::reachable`] воспроизводит наблюдаемое («в зоне» ⇔ `dist <= limit`) предикатом над
 //!   готовым полем, поэтому у [`PassField::compute`] нет `limit`. Остановка заливки по радиусу —
-//!   «очевидная» оптимизация, делающая ложным [`the_wave_is_not_truncated_by_any_limit`] (tests).
+//!   «очевидная» оптимизация, делающая ложным `the_wave_is_not_truncated_by_any_limit` (tests).
 //! * **Очереди с приоритетом нет.** Каждый шаг стоит 1, BFS по уровням (два фронта) идёт в порядке
 //!   кратчайших прыжков; `swap(cur, next)` оригинала — весь алгоритм.
 //!
@@ -120,7 +120,6 @@
 //!
 //! [`hex`]: crate::logic::hex
 //! [`Grid::index`]: crate::logic::grid::Grid::index
-//! [`the_wave_is_not_truncated_by_any_limit`]: tests::the_wave_is_not_truncated_by_any_limit
 
 use crate::logic::grid::EDGES;
 use crate::logic::hex::{self, SealedGrid};
@@ -157,7 +156,7 @@ struct Candidate {
 /// выход `PassFieldCalcer` (`sub_55A080`) и вход запросов [`PassField::path_to`] /
 /// [`PassField::border`] / [`PassField::accessible`]. НЕ заимствует [`SealedGrid`]: сетка живёт у
 /// того же владельца (`GameScene`), а заимствующее поле в безопасном Rust самоссылочно. `path_to` и
-/// `border` берут сетку параметром и сверяют с [`PassField::hex_count`]: ДРУГАЯ сетка даёт громкую
+/// `border` берут сетку параметром и сверяют с `PassField::hex_count`: ДРУГАЯ сетка даёт громкую
 /// панику.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PassField {
@@ -273,7 +272,7 @@ impl PassField {
         self.start
     }
 
-    /// Число прыжков от [`PassField::start`] до `index`, `None` — не достигнут (вне сетки или
+    /// Число прыжков от `PassField::start` до `index`, `None` — не достигнут (вне сетки или
     /// недостижим, в том числе занятые гексы, [`PassField::compute`]).
     #[must_use]
     pub fn distance(&self, index: usize) -> Option<u32> {
@@ -294,7 +293,7 @@ impl PassField {
     }
 
     /// ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый
-    /// гекс в пределах `limit_hexes` прыжков от [`PassField::start`], который НЕ полностью
+    /// гекс в пределах `limit_hexes` прыжков от `PassField::start`, который НЕ полностью
     /// внутренний — он ровно на лимите (`dist == limit_hexes`) или хоть одно из шести направлений
     /// вне сетки либо закрыто правилом `canStep` заливки (ребро И занятость, `sub_55AC80`; счётчик
     /// `passable < 6` оригинала).
@@ -327,7 +326,7 @@ impl PassField {
     /// Считается постпроходом по готовому полю, а не по ходу [`PassField::compute`]: всё, от чего
     /// зависит, статично, МНОЖЕСТВО одинаково, а порядок обнаружения (здесь по индексу) — нет,
     /// зависящему от порядка метод не годится. Опционален: платит позвавший. `occupant` — ТОТ ЖЕ
-    /// предикат, что в `compute`; `grid` — та же сетка (проверка по [`PassField::hex_count`]).
+    /// предикат, что в `compute`; `grid` — та же сетка (проверка по `PassField::hex_count`).
     #[must_use]
     pub fn border(
         &self,
@@ -400,7 +399,7 @@ impl PassField {
     }
 
     /// `PathCalcer` (`sub_55A720`): жадный спуск по заполненному полю от `target` к
-    /// [`PassField::start`], инструкция в инструкцию (адреса — «точная семантика» в доке модуля).
+    /// `PassField::start`, инструкция в инструкцию (адреса — «точная семантика» в доке модуля).
     ///
     /// **Возвращаемое значение и порядок — выбор порта**: оригинал не различает `dist == -1`
     /// (недостижимо) и `dist == 0` (уже там) — оба возвращают пустое. Порт: `None` — недостижимо,

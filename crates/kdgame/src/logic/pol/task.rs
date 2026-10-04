@@ -55,7 +55,7 @@
 //! | `talk(X)` | 181 | [`SignalKind::Talk`] keyed on `X` |
 //! | `dead(X)` | 48 | [`SignalKind::Dead`] keyed on `X` — `KillTask` flag=1, named-1 ONLY (`6279B0`) |
 //! | a multi-part field | 2 | its members, aggregated |
-//! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of [`Registry::walk_bus`] |
+//! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of `Registry::walk_bus` |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
 //! | `kill(X)` as a TASK | 1 | [`SignalKind::Kill`] → Completed / [`SignalKind::Dead`] → Failed, keyed on `X` — named victim, not a faction |
 //! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
@@ -125,7 +125,7 @@ pub enum TaskKind {
     /// → **Completed**, named-1 (любая смерть) → **Failed**, если ещё не Completed (убийство не
     /// должно превратиться в провал от следующего dead-сигнала). Внутреннее состояние пишется и при
     /// ВЫКЛЮЧЕННОЙ задаче, `enabled` гейтит только публикацию (в отличие от TalkTask `628340`,
-    /// [`Self::task_react`]). «`kill(X)` называет ФРАКЦИЮ» опровергнуто: в конструкторе нет ни
+    /// `Self::task_react`). «`kill(X)` называет ФРАКЦИЮ» опровергнуто: в конструкторе нет ни
     /// Alignment, ни обхода членов. Единственное живое употребление `kill(mercenaries)` (`quest
     /// syndicate_1`) называет ключ, для которого данные не порождают сигнал `Kill` — свойство
     /// ДАННЫХ, не повод моделировать зачистку. (Двухаргументный АКТ `kill(jerom,gate_1)` — другой
@@ -139,7 +139,7 @@ pub enum TaskKind {
     /// со своим состоянием: переопределяет слоты 4/5/6 и держит `TaskDatabase::Connection`. ⚠️
     /// **Инертна**, как задача без драйвера: оба аргумента — фракция и карта (`s_service,club_out`,
     /// `rich_guard,suburbia`, `police,gigamarket`, `army,crossroad`), `recon-script-03` называет
-    /// класс и соединение, семантику не берёт. [`Registry::task_eliminate_done`] — шов для будущего
+    /// класс и соединение, семантику не берёт. `Registry::task_eliminate_done` — шов для будущего
     /// рекона. [ДАН] Кампании это НИЧЕГО не стоит: `eliminate(...)` 15 раз, но все живые — внутри
     /// условий `completed(...)`/`notcompleted(...)`; четыре настоящих поля `task : eliminate(...)`
     /// — в `beyker.act`, весь файл — один `/* … */`. `tests/logic_pol_quest.rs` считает ноль
@@ -389,7 +389,7 @@ impl Registry {
     /// ```
     ///
     /// Отдельного объекта-сигнала у порта нет, слот 11 — само поле `enabled`, его читает
-    /// [`Registry::walk_bus`].
+    /// `Registry::walk_bus`.
     pub fn task_set_enabled(&mut self, id: TaskNodeId, enabled: bool) {
         let published = {
             let node = &mut self.task_nodes[id.index()];
@@ -417,7 +417,7 @@ impl Registry {
     }
 
     /// Критерий выполнен ≙ `0x628340` — полностью игнорируется при выключенной задаче (почему
-    /// банкование KillTask сюда не распространяется — [`Self::task_react`]).
+    /// банкование KillTask сюда не распространяется — `Self::task_react`).
     pub fn task_mark_completed(&mut self, id: TaskNodeId) {
         let published = {
             let node = &mut self.task_nodes[id.index()];

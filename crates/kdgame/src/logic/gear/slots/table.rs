@@ -207,10 +207,10 @@ pub(super) fn parse_rect(cell: &str) -> Option<CellRect> {
 
 /// Собрать [`ItemFacts`] для предмета порта — то, что оригинал прочитал бы у его `ThingInfo`.
 /// `None`, когда предмет НАЗЫВАЕТ запись, которой в таблицах нет. Ключ и запись энциклопедии записи
-/// не называют ([`Carried::Key`], [`super::inventory`]), поэтому у них все геттеры нулевые —
+/// не называют ([`Carried::Key`], `super::inventory`), поэтому у них все геттеры нулевые —
 /// «требований нет» (в `equipment.txt` у 28 строк-ключей колонка `wisdom` — прочерк). Деньгам
 /// запись тоже не нужна: [`group_accepts_kind`] отвергает их раньше. **Веса у боеприпасов нет** (в
-/// `ammunition.txt` нет колонки `weight`, [`super::items`]): вес стопки `0.0`, а цена подъёма с
+/// `ammunition.txt` нет колонки `weight`, `super::items`): вес стопки `0.0`, а цена подъёма с
 /// земли — одно очко хода: `sub_5275C0` поднимает нулевую добавку до единицы.
 #[must_use]
 pub fn facts_for(item: &Carried, tables: &ItemTables) -> Option<ItemFacts> {
@@ -261,7 +261,7 @@ pub fn facts_for(item: &Carried, tables: &ItemTables) -> Option<ItemFacts> {
 }
 
 /// Сколько ячеек занимает предмет — `item_width × item_height` его строки; колонки есть у всех пяти
-/// таблиц предметов ([`super::items::ItemCommon`]), и это пара, которую сетка резервирует под
+/// таблиц предметов ([`super::items::ItemCommon`](crate::logic::gear::items::ItemCommon)), и это пара, которую сетка резервирует под
 /// иконку.
 #[must_use]
 pub fn footprint(item: &Carried, tables: &ItemTables) -> Option<(i32, i32)> {

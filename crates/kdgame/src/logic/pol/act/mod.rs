@@ -54,7 +54,7 @@
 //! * [`super::act_move`]: `walk`, `run`, `crawl`, `walkz`, `runz`, `crawlz` — ДЛИТЕЛЬНЫЕ: `start`
 //!   просит мир о ходьбе, `update` спрашивает, кончилась ли;
 //! * [`super::act_cam`]: `camfocus`, `camfollow` — работа разнесена по `start` И `update`, поэтому
-//!   цепляются от [`Timing`], а не от `perform`.
+//!   цепляются от `Timing`, а не от `perform`.
 //!
 //! `camfocus` разрешает цель тремя способами, и если все промахнулись — сдвигает старт на 0.5 с
 //! назад, так что акт кончается на первом `update` (два хвоста `0x633E20` — в [`super::act_cam`]).
@@ -93,6 +93,6 @@ pub const CAMFOCUS_SECONDS: f32 = 0.5;
 /// (0x631EA0), подаётся камере из [`super::act_cam::follow_update`].
 pub const CAMFOLLOW_SMOOTHING: f32 = 0.2;
 
-/// Глубина, на какой [`build`] идёт по ссылкам на акты.
+/// Глубина, на какой [`build()`] идёт по ссылкам на акты.
 /// У оригинала лимита нет (рекурсия до конца стека); цикл — ошибка данных, порт логирует.
 pub const MAX_REF_DEPTH: usize = 32;

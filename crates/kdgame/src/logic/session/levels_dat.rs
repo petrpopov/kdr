@@ -13,8 +13,8 @@
 //! (thread-local на запуск), переходы её не трогают
 //! (`a_killed_lor_does_not_resurrect_on_freezone`). Файл добавляет след последнего ухода НА ДИСКЕ:
 //!
-//! * **запись**: [`write_on_leave`] при уходе ([`GameScene::arrive_through_exit`] — выход через
-//!   зону, [`GameScene::arrive_at_named_level`] — `level(X)`): синглтоны целиком в один файл;
+//! * **запись**: [`write_on_leave`] при уходе (`GameScene::arrive_through_exit` — выход через
+//!   зону, `GameScene::arrive_at_named_level` — `level(X)`): синглтоны целиком в один файл;
 //! * **чтение**: [`restore_if_fresh`] при входе, до расстановки, только в НЕТРОНУТЫЕ синглтоны
 //!   свежего процесса ([`crate::logic::kills::is_started`] /
 //!   [`crate::logic::door_memory::is_started`] / [`crate::logic::destroyed_memory::is_started`]);
@@ -25,7 +25,7 @@
 //!
 //! Формат v3: третий кусок `destroyed` (по КАРТАМ, [`crate::logic::destroyed_memory`]): квестовый
 //! `destruct(depot01a)` не «залечивается» возвратом ни в процессе, ни после перезапуска; применяет
-//! [`GameScene::restore_destroyed_objects`].
+//! `GameScene::restore_destroyed_objects`.
 //!
 //! # Включение
 //!

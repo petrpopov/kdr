@@ -198,7 +198,7 @@ impl Group {
             .map(|(_, column)| *column)
     }
 
-    /// Обратное к [`Group::spawn_column`], точное: оригинал резолвит колонку по имени, не по префиксу или позиции.
+    /// Обратное к `Group::spawn_column`, точное: оригинал резолвит колонку по имени, не по префиксу или позиции.
     #[must_use]
     pub fn from_spawn_column(column: &str) -> Option<Self> {
         GROUPS
@@ -312,7 +312,7 @@ impl<T> Inventory<T> {
     }
 
     /// `sub_516F50`: положить `item` в первый свободный слот `group`, вернуть слот. Группы 0 и 8 сначала переписываются
-    /// в рюкзак ([`Group::insert_target`]); полный рюкзак растёт на слот, любая другая полная группа — `CasusImprovisus`, здесь [`GroupFull`].
+    /// в рюкзак (`Group::insert_target`); полный рюкзак растёт на слот, любая другая полная группа — `CasusImprovisus`, здесь [`GroupFull`].
     pub fn insert(&mut self, group: Group, item: T) -> Result<usize, GroupFull> {
         let target = group.insert_target();
         let range = target.range(self.slot_count());

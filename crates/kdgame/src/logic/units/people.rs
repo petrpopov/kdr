@@ -81,7 +81,7 @@
 //! и [`DamageType`] на два столбца, `tech.txt` кладёт оба в ОДНУ ячейку — `"80,strike"` — для
 //! `basic_damage`, `additional_damage`, `death_damage`. `basic_damage` и `additional_damage` при
 //! отсутствии вторичного урона пишут голый `none` (без запятой); `death_damage` — никогда.
-//! [`TechDamage::parse`] берёт обе формы.
+//! `TechDamage::parse` берёт обе формы.
 //!
 //! # `sight_radius`/`sight_angle` остаются `i32` — конверсия единиц на ВЫЗЫВАЮЩЕМ
 //!

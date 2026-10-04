@@ -152,7 +152,7 @@ impl PolRuntime {
     /// из трёх путей наполнения (наблюдатель спавнера, события 1 «вход на уровень» и 2 «смена
     /// фазы»; второй путь — `add_news`). Эпизод и фазу читает ВЫЗЫВАЮЩИЙ (оригинал — слоты 2 и 4
     /// спавнера `dword_70FD74`, порт — [`crate::logic::campaign::Campaign`]). Нет `news.txt` — не
-    /// ошибка, а тот же «logged miss», что у [`Self::debug_add_news`].
+    /// ошибка, а тот же «logged miss», что у `Self::debug_add_news`.
     pub fn news_refresh(&mut self, episode: i32, phase: i32) {
         let Some(table) = self.data.news.clone() else {
             return;
@@ -199,7 +199,7 @@ impl PolRuntime {
 
     /// ≙ `sub_58ED90` команда 5 (принять заголовок): запись с `parent = 0` и **flag = 0** (`[ДИЗ]`
     /// `v31 = 0` / `v36 = 0` в декомпиляте;
-    /// `addrec` пишет единицу, [`SCRIPT_FLAG`]). Ноль в бите 0 — пользовательская запись никогда не
+    /// `addrec` пишет единицу, `SCRIPT_FLAG`). Ноль в бите 0 — пользовательская запись никогда не
     /// «непрочитана»; общий список с дневником.
     /// Возвращает id новой темы (`Diary::Add` → `++last_id`), всегда ≥ 1.
     pub fn journal_add_user_theme(&mut self, text: &str) -> i32 {

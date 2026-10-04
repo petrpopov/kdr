@@ -317,7 +317,7 @@ impl TurnRing {
     }
 
     /// Шов проверки: за какие номера тел стороны ещё держат листья дерева.
-    /// Иначе снаружи не видно: [`ComputerPlayer::ai`] отдаёт дерево, но через `dyn SidePlayer` до
+    /// Иначе снаружи не видно: `ComputerPlayer::ai` отдаёт дерево, но через `dyn SidePlayer` до
     /// него не добраться, а чинится именно унаследованный лист.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

@@ -9,8 +9,8 @@
 //! |---|---|---|
 //! | `0x634B80` | `SceneLock::SceneLock` — `dword_711688++`, входит только `0 -> 1` | [`ScriptSceneMode::acquire`] |
 //! | `0x634BB0` | `SceneLock::~SceneLock` — `--dword_711688`, выходит только `1 -> 0` | [`ScriptSceneMode::release`] |
-//! | `0x634BD0` | вход в режим | [`ScriptSceneMode::enter`] |
-//! | `0x6350B0` | выход | [`ScriptSceneMode::leave`] |
+//! | `0x634BD0` | вход в режим | `ScriptSceneMode::enter` |
+//! | `0x6350B0` | выход | `ScriptSceneMode::leave` |
 //! | `0x4748A0` | `ScriptSceneScreen::ScriptSceneScreen` — полный экран, два ребёнка `Curtain` | [`ScriptSceneScreen::new`] |
 //! | `0x474E50` | `Curtain::place(which)` — планка в 15%, верх или низ | [`ScriptSceneScreen::layout`] |
 //! | `0x474BF0` | заливка шторы: `Blt(DDBLT_COLORFILL, dwFillColor = 0)` | [`CURTAIN_COLOR`] |

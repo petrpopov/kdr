@@ -9,7 +9,7 @@
 //! |---|---|---|
 //! | [`lex`] | tokenizer: 103 keywords, CP1251, `/* */` and `//` | `ActScriptLexer`, `sub_5F9330` |
 //! | [`ast`] | the syntax tree, numbered like the original's imaginary tokens 4..=125 | `off_7097F8` |
-//! | [`parse`] | recursive descent over the EBNF | `ActScriptParser`, `sub_6105E0` |
+//! | [`parse()`] | recursive descent over the EBNF | `ActScriptParser`, `sub_6105E0` |
 //! | [`act`] | the ten-slot act interface, `&`/`\|`, `sscene`, and a stub per verb | `PoL::*Act`, ~40 classes |
 //! | [`act_world`] | what `exp`/`give`/`money`/`alignment` do TO the level | `PoL::GiveExpAct` &co. |
 //! | [`act_entity`] | what `spawnz`/`disappear`/`destruct`/`open`/`close`/`*_hero` do to the level | `PoL::{Spawn,Disappear,Destruct,Door,Hero}Act` |

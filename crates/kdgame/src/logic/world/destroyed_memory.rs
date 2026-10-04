@@ -17,9 +17,9 @@
 //!   входе «свежим процессом», как kills/двери.
 //!
 //! Чистит только новая игра (с [`crate::logic::kills`] и [`crate::logic::door_memory`]). Пишут оба
-//! тракта сцены: взрыв/пуля ([`crate::level::scene::GameScene::destroy_object`]) и `destruct(X)`
-//! ([`crate::level::scene::GameScene::destruct`]); при входе применяет
-//! [`crate::level::scene::GameScene::restore_destroyed_objects`] (флаг `+400`, скрытый меш,
+//! тракта сцены: взрыв/пуля (`crate::level::scene::GameScene::destroy_object`) и `destruct(X)`
+//! (`crate::level::scene::GameScene::destruct`); при входе применяет
+//! `crate::level::scene::GameScene::restore_destroyed_objects` (флаг `+400`, скрытый меш,
 //! открытые рёбра, мемо).
 
 use serde::{Deserialize, Serialize};

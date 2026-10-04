@@ -90,7 +90,7 @@ impl Campaign {
     /// (`sub_50F660(&dword_70FD78, spawner, 2, 0)`) — подписка `ContextCondition` по виду 13; в
     /// порте граф условий перевычисляет [`crate::logic::pol::runtime::PolRuntime`] на следующем
     /// факте. На нём же забываются обиды: событие 2 доходит до `EnemyDetectionObserver`, чьё
-    /// `sub_5752B0` стирает контейнеры (`sub_575CD0`, ≙ [`RuntimeEnemies::clear`]).
+    /// `sub_5752B0` стирает контейнеры (`sub_575CD0`, ≙ [`RuntimeEnemies::clear`](crate::logic::units::alignment::RuntimeEnemies::clear)).
     pub fn set_phase(&mut self, n: i32) {
         self.phase = n;
         self.enemy_detector.clear();

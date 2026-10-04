@@ -218,7 +218,7 @@ pub fn split_list(cell: &str) -> Vec<String> {
 ///
 /// Тип — байт стороны `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ: тип `4` — [`PLAYER_FACTION`],
 /// `2`/`8` — слот 3 контекста подкоманды (`sub_4FB390` = `*(e+0x14)`, `label → ai.txt → subteam`);
-/// контекста нет — не участвует. Порт: [`crate::level::scene::GameScene::engine_kill_side`] (имя —
+/// контекста нет — не участвует. Порт: `crate::level::scene::GameScene::engine_kill_side` (имя —
 /// колонка `subteam`: `s_a` → `syndicate`); имя героя (`lor`, `samlee`) в резолве `sub_575330` не
 /// участвует.
 #[derive(Debug, Clone, PartialEq, Eq)]

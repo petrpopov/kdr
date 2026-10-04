@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Что ПАНИКА сделала с телом, в терминах, по которым действует ход ИИ. [`super::panic`] восстанавливает четыре состояния и что каждое делает (по vtable `*Behaviour`); это результат, каким его видит ход: тело с настроением не [`Mood::Normal`] не думает вовсе, как у оригинала, где паника заменяет
+/// Что ПАНИКА сделала с телом, в терминах, по которым действует ход ИИ. `super::panic` восстанавливает четыре состояния и что каждое делает (по vtable `*Behaviour`); это результат, каким его видит ход: тело с настроением не [`Mood::Normal`] не думает вовсе, как у оригинала, где паника заменяет
 /// игрока, ведущего тело, а не питает его дерево поведения. Не воспроизведено и не гадается: как паникующее тело выходит из-под управления ИГРОКА (у `PanicPlayerImp` в корпусе разведки нет места назначения); здесь по настроению действуют только компьютерные стороны.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mood {
@@ -23,7 +23,7 @@ pub struct Sensed {
     pub previous_action_busy: bool,
     /// Может ли тело ещё что-то делать в этот ход ([`Inputs::can_act`]: одно поле заменяет два оригинала, и `false` здесь заодно объявляет ход доигранным).
     pub can_act: bool,
-    /// `sub_5B60F0`: ЧЕЛОВЕК ЛИ И СИДИТ ЛИ (`GraphHuman+48 == 1`, у порта [`super::movepoints::Stance::Crouch`]), НЕ запас MP. Техника («это не человек») отвечает `false` всегда. Потребитель — `FixedEnemyNode::tick_attack` после исчерпания ignore-набора: сидит → встать (`sub_5B6D80`, [`Act::StandUp`]) и повторить; не сидит → ветка завершения.
+    /// `sub_5B60F0`: ЧЕЛОВЕК ЛИ И СИДИТ ЛИ (`GraphHuman+48 == 1`, у порта [`super::movepoints::Stance::Crouch`](crate::logic::motion::movepoints::Stance::Crouch)), НЕ запас MP. Техника («это не человек») отвечает `false` всегда. Потребитель — `FixedEnemyNode::tick_attack` после исчерпания ignore-набора: сидит → встать (`sub_5B6D80`, [`Act::StandUp`]) и повторить; не сидит → ветка завершения.
     pub is_sitting: bool,
     pub has_usable_weapon: bool,
     /// Тело, на которое это тело напало бы, по индексу тела вызывающего.
@@ -53,9 +53,9 @@ pub struct Sensed {
     pub civilian: Option<CivilianBehaviour>,
     /// Тело — ТЕХНИКА, один из классов узлов техники ([`Inputs::tech`]): состояния поиска оружия нет, оружие (если есть) — строка `tech.txt`, а не инвентарь.
     pub tech: bool,
-    /// Тело ведёт `AssaultEnemyNode` (`ai.txt` тип `assault` или `assaulttech`), а не `FixedEnemyNode` ([`super::ai_node::AssaultNode`]). Выбирает другой КЛАСС, а не флаг внутри фиксированного листа: девять состояний против шести, два триггера погони, которых у фиксированного нет, и нигде нет состояния возврата на пост.
+    /// Тело ведёт `AssaultEnemyNode` (`ai.txt` тип `assault` или `assaulttech`), а не `FixedEnemyNode` (`super::ai_node::AssaultNode`). Выбирает другой КЛАСС, а не флаг внутри фиксированного листа: девять состояний против шести, два триггера погони, которых у фиксированного нет, и нигде нет состояния возврата на пост.
     pub assault: bool,
-    /// `ai.txt`-тип `assaulttech`: тот же класс узла ([`super::ai_node::AssaultNode`], диспетчер `5AAEC0`), но его attack-ветка — СВОЁ тело `sub_5AB170`, а не `sub_5A5B10`: у неё НЕТ ни гранатного гейта `5B7900`+`5B4310`, ни осанки по здоровью (callers `5B6D80`/`5B6D30`: только `59CEB0`, `5A5B10`, `5B8C20`). Оба рукава в [`AiSide::attack_chain`] гейтятся этим флагом.
+    /// `ai.txt`-тип `assaulttech`: тот же класс узла (`super::ai_node::AssaultNode`, диспетчер `5AAEC0`), но его attack-ветка — СВОЁ тело `sub_5AB170`, а не `sub_5A5B10`: у неё НЕТ ни гранатного гейта `5B7900`+`5B4310`, ни осанки по здоровью (callers `5B6D80`/`5B6D30`: только `59CEB0`, `5A5B10`, `5B8C20`). Оба рукава в `AiSide::attack_chain` гейтятся этим флагом.
     pub assault_tech: bool,
     /// «в меня стреляли» ([`Inputs::shot_at`]); читает только штурмовой узел.
     pub shot_at: bool,
@@ -108,7 +108,7 @@ pub struct Sensed {
 /// * `indifferent` → `IndifferentNode` (`0x6954AC`, `sub_59AA50`), `fixednpc` → `FixedNPCNode`
 ///   (`0x695400`, `sub_59A9B0`) — [`CivilianBehaviour::Still`] (43 расстановки).
 ///
-/// Боты, автобус, паникёр: [`super::ai_bot`], [`super::ai_bus`], [`super::ai_civil`].
+/// Боты, автобус, паникёр: `super::ai_bot`, `super::ai_bus`, `super::ai_civil`.
 /// **`FeralCarNode` не портирован**: в `Scripts/Spawn/ai.txt` нет строк `car(...)`.
 ///
 /// # Одиннадцать состояний портированы ([`CivilianNode`])
@@ -127,11 +127,11 @@ pub enum CivilianBehaviour {
     /// Отдаёт ход обратно, не двигаясь. Только `fixednpc`: `sub_59A9B0` не делает ничего, кроме перезавода часов idle, и среди её callees НЕТ вызова паники; гейт ниже принадлежит одному `Indifferent`, в этом вся разница двух классов `Still`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Still,
-    /// `a_bot` / `t_bot` / `r_bot`: [`super::ai_bot::BotNode`]. 22 расстановки.
+    /// `a_bot` / `t_bot` / `r_bot`: [`super::ai_bot::BotNode`](crate::logic::ai::ai_bot::BotNode). 22 расстановки.
     Bot { kind: BotKind },
-    /// `bus(<name>)`: [`super::ai_bus::BusNode`]. 15 расстановок; маршрут за именем пока не разрешается (оговорка модуля).
+    /// `bus(<name>)`: [`super::ai_bus::BusNode`](crate::logic::ai::ai_bus::BusNode). 15 расстановок; маршрут за именем пока не разрешается (оговорка модуля).
     Bus,
-    /// `alarmist`: [`super::ai_civil::AlarmistNode`]. 6 расстановок. Не автомат состояний: каждый ход принуждает себя в `shock` и остальное оставляет `panic.txt`.
+    /// `alarmist`: [`super::ai_civil::AlarmistNode`](crate::logic::ai::ai_civil::AlarmistNode). 6 расстановок. Не автомат состояний: каждый ход принуждает себя в `shock` и остальное оставляет `panic.txt`.
     Alarmist,
 }
 

@@ -3,11 +3,11 @@
 use super::*;
 
 impl PolRuntime {
-    /// Снять живое состояние кампании в [`super::saves::SavePol`] (Persistent-половина сейва:
+    /// Снять живое состояние кампании в [`super::saves::SavePol`](crate::logic::pol::saves::SavePol) (Persistent-половина сейва:
     /// `logic_news`, `logic_diary`, `PoL::Persistent` — Trigger.fired, Counter.value, Cond-узлы,
     /// Quest, Task, eliminate-наблюдаемые, зеркала мира). Звать, когда «мир осел»: очередь актов,
     /// журнал `fired` и bring-выдачи пусты и в файл не идут. Счётчики и триггеры — поимённо,
-    /// условия/квесты/задачи — поиндексно; состав — [`super::saves`].
+    /// условия/квесты/задачи — поиндексно; состав — `super::saves`.
     #[must_use]
     pub fn snapshot(&self) -> SavePol {
         SavePol {
@@ -87,7 +87,7 @@ impl PolRuntime {
         }
     }
 
-    /// Перезаписать живое состояние кампании из снимка (зовёт [`runtime::restore`] поверх заново
+    /// Перезаписать живое состояние кампании из снимка (зовёт `runtime::restore` поверх заново
     /// собранного реестра). Перезапись ТИХАЯ: поля пишутся напрямую, без
     /// `counter_set`/`set_context`/ `cond_set_enabled` — загрузка не должна поднять граф и
     /// переиграть одноразовые `strigger`. Производные состояния не пересчитываются, они сами в

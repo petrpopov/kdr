@@ -13,7 +13,7 @@ pub struct ActEvent {
     pub text: String,
     /// Аргументы разобранного вызова (чтобы потребитель не разбирал [`Self::text`] обратно); пусты
     /// у двух составных, что пишут журнал ([`SceneAct`], [`ReportAct`]) — их текст синтетический.
-    /// Журнал — единственный выходной канал заглушки, [`super::runtime`] его читает: `inc(nturns)`
+    /// Журнал — единственный выходной канал заглушки, `super::runtime` его читает: `inc(nturns)`
     /// превращается обратно в запись счётчика.
     pub args: Vec<Arg>,
 }
@@ -64,7 +64,7 @@ impl ActLog {
 
 /// Что получает акт на `start`/`update`/`stop`: часы, журнал и мир.
 /// Мир — [`ScriptWorld`], а не конкретный уровень: кампания тикает и вне уровня,
-/// и каждый тест гоняет её против [`NoWorld`](super::world::NoWorld).
+/// и каждый тест гоняет её против `NoWorld`.
 pub struct ActCtx<'a> {
     pub frame: u64,
     /// Часы планировщика, секунды (`PoL` читает `dword_70D960`).
@@ -80,7 +80,7 @@ pub struct ActCtx<'a> {
     /// Находится ли только что отработавший акт ВНУТРИ блокирующего вызова оригинала — замена
     /// вложенного игрового цикла, из которого `PoL::SayAct::update`
     /// не возвращается, пока игрок не закроет окно (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Поднимает
-    /// [`Self::hold_queue`], читает [`super::sched::ActQueue::tick`], сбрасывается каждый кадр.
+    /// [`Self::hold_queue`], читает [`super::sched::ActQueue::tick`](crate::logic::pol::sched::ActQueue::tick), сбрасывается каждый кадр.
     pub(super) hold: bool,
 }
 
@@ -116,8 +116,8 @@ impl<'a> ActCtx<'a> {
     /// «Этот `update` в оригинале ещё не вернулся»: пока флаг поднят, планировщик не двигает ни
     /// очередь, ни часы — ≙ реентрантный замок `+8` синглтона
     /// `dword_7112C0`, который `sub_5C27D0` держит на время вложенного цикла (`[ДИЗ]` `0x5C27FD`,
-    /// `0x46BAD2`). Поднимает только [`super::act_say`];
-    /// арифметика `dt` — в [`super::sched::ActQueue::tick`].
+    /// `0x46BAD2`). Поднимает только `super::act_say`;
+    /// арифметика `dt` — в [`super::sched::ActQueue::tick`](crate::logic::pol::sched::ActQueue::tick).
     pub fn hold_queue(&mut self) {
         self.hold = true;
     }
@@ -262,7 +262,7 @@ pub(super) enum Timing {
     /// `open(X)`/`close(X)` — `PoL::DoorAct`.
     /// Остаток при построении НЕ известен: `start` (`0x62FFA0`) спрашивает его у двери, затем
     /// `update` (`0x630040`) отсчитывает `dt`, как `wait`
-    /// (см. [`super::act_entity`]).
+    /// (см. `super::act_entity`).
     Door {
         remaining: f32,
     },
@@ -270,27 +270,27 @@ pub(super) enum Timing {
     /// решает мир, а не часы: `start` (`0x633810`) создаёт активность движения или нет, `update`
     /// (`0x633AB0`) спрашивает, идёт ли она, **без таймаута**. `None` — любой из пяти молчаливых
     /// отказов `start`: акт кончается на первом `update` (`if (activity == 0)` оригинала
-    /// проваливается в `done = 1`), [`super::act_move`].
+    /// проваливается в `done = 1`), `super::act_move`.
     Move {
         started: Option<crate::logic::pol::world::ScriptMove>,
     },
     /// `shoot(A,B)`/`kill(A,B)`/`die(X)` — `PoL::ShootDieAct` (`630D40`): `start` создаёт выстрел,
     /// `update` ждёт его конца и применяет kill-режим.
-    /// См. [`super::act_shoot`].
+    /// См. `super::act_shoot`.
     ShootDie {
         state: crate::logic::pol::act_shoot::ShootDieState,
     },
     /// `say` — единственный акт, ждущий ИГРОКА.
     /// `PoL::SayAct::update` (`0x62FCD0`) безусловно ставит `+9 = 1`, но вызов не возвращается,
     /// пока открыто модальное окно
-    /// (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Порт разворачивает вызов в [`super::act_say::SayState`]
+    /// (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Порт разворачивает вызов в [`super::act_say::SayState`](crate::logic::pol::act_say::SayState)
     /// и на время показа ЗАМОРАЖИВАЕТ очередь ([`ActCtx::hold_queue`]).
     Say {
         state: crate::logic::pol::act_say::SayState,
     },
     /// `add_hero` — второй акт, ждущий ИГРОКА: вступление (`sub_5C62E0`) без `force_` показывает
     /// окно `gqs_add_hero` «Взять %s в команду?», `sub_5C71E0` не возвращается до ответа.
-    /// Порт разворачивает вызов в [`super::act_entity::RecruitState`] и замораживает очередь, как
+    /// Порт разворачивает вызов в [`super::act_entity::RecruitState`](crate::logic::pol::act_entity::RecruitState) и замораживает очередь, как
     /// [`Timing::Say`].
     Recruit {
         state: crate::logic::pol::act_entity::RecruitState,

@@ -17,12 +17,12 @@ use super::*;
 ///
 /// `default` прыгает на тот же `test bl, bl / jne` (`bl = 1`): любое состояние выше `10` крутится в
 /// `tick` вечно, а `sub_59ADE0` (слот 8, «выключить узел») пишет `11`. Владелец
-/// ([`super::ai_turn::AiSide`]) не тикает узел после ответа `sub_59AE40` (слот 7) «закончил», так
+/// (`super::ai_turn::AiSide`) не тикает узел после ответа `sub_59AE40` (слот 7) «закончил», так
 /// что [`CivilianState::Finished`] выходит из цикла.
 ///
 /// * `0` не ходьба: решение на тик; ходят `3`, `4`, `8`;
 /// * `10` — ПЕРЕЗАРЯДКА: обходит СОБСТВЕННЫЙ контейнер тела (`sub_520630(sub_538050(body), .., 8,
-///   2)`), [`CivilianNode::tick_ammo`].
+///   2)`), `CivilianNode::tick_ammo`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CivilianState {
     /// `0` `sub_598EB0`: корневое решение. Тревога -> `6`/`4`, отложенная пауза -> `2`, бюджет простоя больше `3` -> `8`/`6`, иначе `1`.
@@ -66,13 +66,13 @@ pub enum CivilianAct {
     TakeWeapon,
 }
 
-/// Швы `CivilianNode` с идущим уровнем, уже привязанные к ОДНОМУ телу. Не [`super::ai_turn::Sensed`]: машина спрашивает В СЕРЕДИНЕ
+/// Швы `CivilianNode` с идущим уровнем, уже привязанные к ОДНОМУ телу. Не `super::ai_turn::Sensed`: машина спрашивает В СЕРЕДИНЕ
 /// обработчиков и ветвится по ответам (состояние `3` строит до шести маршрутов за тик, `4` до семи клеток), снимок до тика этого не выразил бы.
-/// [`super::ai_turn::AiSide`] подгоняет `dyn AiWorld` и индекс тела под это.
+/// `super::ai_turn::AiSide` подгоняет `dyn AiWorld` и индекс тела под это.
 pub trait CivilianWorld {
     /// `sub_510C20(n)`: равномерное целое на `[0, n - 1]`.
     fn roll_int(&mut self, n: u32) -> u32;
-    /// `sub_510BE0()`: равномерное вещественное на `[0, 1]`, закрытое сверху ([`super::rng::Lehmer::next_f32`]).
+    /// `sub_510BE0()`: равномерное вещественное на `[0, 1]`, закрытое сверху ([`super::rng::Lehmer::next_f32`](crate::logic::rng::Lehmer::next_f32)).
     fn roll_real(&mut self) -> f32;
     /// `sub_5B5370`: клетка тела.
     fn here(&self) -> Option<usize>;
@@ -82,12 +82,12 @@ pub trait CivilianWorld {
     fn next_point(&mut self);
     /// `sub_55C2E0` + `sub_5AD870(..., 0x27)`: маршрут к `cell` и постановка ходьбы; `false` — пустой маршрут движка, из-за него оборачивается каждый цикл повтора.
     ///
-    /// Все три ходячих состояния (`3`, `4`, `8`) передают маску `0x27`, не `0x3A7` врагов ([`super::activity::MASK_MOVE`]): у гражданского нет декораторов
+    /// Все три ходячих состояния (`3`, `4`, `8`) передают маску `0x27`, не `0x3A7` врагов (`super::activity::MASK_MOVE`): у гражданского нет декораторов
     /// `0x200`/`0x100`/`0x80`. Что они включают, не прочитано, мувер порта маску хода не читает, различие записано здесь, а не константой, которую никто не читает.
     fn walk_to(&mut self, cell: usize) -> bool;
     /// `sub_5AE170(body, facing, 3)`: поворот на собственное направление точки маршрута.
     fn turn_to(&mut self, facing: f32) -> bool;
-    /// `sub_5993A0`: `(*(vtbl + 12))(character)`, скаляр, который проверяется `>= 2` и затем идёт как расстояние В КЛЕТКАХ ([`CivilianNode::tick_flee`]: порт кормит его очками хода).
+    /// `sub_5993A0`: `(*(vtbl + 12))(character)`, скаляр, который проверяется `>= 2` и затем идёт как расстояние В КЛЕТКАХ (`CivilianNode::tick_flee`: порт кормит его очками хода).
     fn range(&self) -> i32;
     /// `sub_5B23E0(sub_516680(character))`: скаляр, который `sub_598EB0` проверяет `> 3`.
     fn wander_budget(&self) -> i32;
@@ -105,7 +105,7 @@ pub trait CivilianWorld {
     /// отщепляется магазин. `false`, если ничего не подошло: узел падает в тот же хвост, что ветка «оружия нет вовсе».
     fn reload(&mut self) -> bool;
     /// `sub_545F70(entity->graphHuman(), 1 | 2)`: испуганный гражданский БЕЖИТ
-    /// ([`super::movepoints::set_gait`]).
+    /// ([`super::movepoints::set_gait`](crate::logic::motion::movepoints::set_gait)).
     ///
     /// ```asm
     /// 0x00598ae7  push 1                 ; sub_598AB0, "somebody hit me"
@@ -120,7 +120,7 @@ pub trait CivilianWorld {
     /// Hex-Rays: `sub_545F70(v7, 1)`.)
     /// Тот же `sub_545F70` зовут кнопки позы (`sub_5731D0`, `sub_573240`, `sub_5732F0`). Попадание
     /// анимации не включает: гражданский бежит десять тиков и возвращается к ходьбе, по цене бега
-    /// [`super::movepoints::mp_per_hex`].
+    /// [`super::movepoints::mp_per_hex`](crate::logic::motion::movepoints::mp_per_hex).
     fn set_gait(&mut self, gait: Gait);
     /// Скан тел `sub_598550`: первая сущность, чей байт фракции (`sub_516670`) пересекается с `factions` и в которую `sub_528330` разрешает стрелять отсюда.
     fn hostile_in_sight(&self, factions: u32) -> Option<usize>;
@@ -174,10 +174,10 @@ pub const CIVILIAN_INTEREST_CHANCE: f32 = f32::from_bits(0x3ECC_CCCD);
 /// * ветка «оружия нет вовсе» состояния `9` (`sub_516A10(character, 2047)`, скан типа 8/режима 1
 ///   `sub_527F80`) портирована охотой `take_ground_weapon`;
 /// * длина ожидания состояния `10` (счётчики `sub_59A0E0`): гейт портирован, значение даёт тот же
-///   акцессор, индекс `8` ([`CivilianNode::tick_reload_wait`]).
+///   акцессор, индекс `8` (`CivilianNode::tick_reload_wait`).
 ///
 /// Испуганная походка (`sub_545F70(.., 1)` при попадании, `(.., 2)` через десять тиков) —
-/// [`super::movepoints::set_gait`] ([`CivilianWorld::set_gait`]); перезарядка
+/// [`super::movepoints::set_gait`](crate::logic::motion::movepoints::set_gait) ([`CivilianWorld::set_gait`]); перезарядка
 /// (половина `9` и `10`) — [`CivilianWorld::reload`]. У класса нет авторской страховки: движок
 /// печатает строку при смене состояния девяти БОЕВЫХ узлов
 /// (`crates/kdgame/recon/AI-STATE-LOG-STRINGS.md`), для гражданских ни одной.
@@ -185,7 +185,7 @@ pub const CIVILIAN_INTEREST_CHANCE: f32 = f32::from_bits(0x3ECC_CCCD);
 pub struct CivilianNode {
     /// `+8`.
     pub(super) state: CivilianState,
-    /// `+36`: сколько тиков паузы ещё должно; взводится только состоянием `5` и только если точка просила ([`super::checkpoints::CheckPoint::wait`]).
+    /// `+36`: сколько тиков паузы ещё должно; взводится только состоянием `5` и только если точка просила ([`super::checkpoints::CheckPoint::wait`](crate::logic::ai::checkpoints::CheckPoint::wait)).
     pub(super) wait_counter: i32,
     /// `+40`: тиков испуганной позы осталось (считается, не показывается).
     pub(super) scared_ticks: i32,
@@ -379,10 +379,10 @@ impl CivilianNode {
 
     /// `case 4`, `sub_5993A0`: БЕЖАТЬ, единственный числовой тест бюджета в классе.
     ///
-    /// НЕ [`super::ai_turn::Mood::Fleeing`]: `sub_5834E0` (`UsualPanicSelector`) форсирует `normal`
+    /// НЕ [`super::ai_turn::Mood::Fleeing`](crate::logic::ai::ai_turn::Mood::Fleeing): `sub_5834E0` (`UsualPanicSelector`) форсирует `normal`
     /// при `sub_516670(body) == 8` (`Side::Civilian.code()`), гражданский в таблицу паники не
     /// попадает. Направление — вектор, сохранённый при попадании. Порядок выборок `int, int, real,
-    /// real` — движка, смещение от ТЕКУЩЕЙ клетки; у [`super::checkpoints::CirclePoints::draw`] от
+    /// real` — движка, смещение от ТЕКУЩЕЙ клетки; у [`super::checkpoints::CirclePoints::draw`](crate::logic::ai::checkpoints::CirclePoints::draw) от
     /// клетки спавна и пятая выборка: общий код рассинхронизировал бы оба.
     pub(super) fn tick_flee(&mut self, world: &mut dyn CivilianWorld) -> bool {
         let range = world.range();
@@ -498,7 +498,7 @@ impl CivilianNode {
     /// ```
     ///
     /// Перезарядка: итератор на `sub_538050(body)` (контейнер тела; порт —
-    /// [`super::carried::reload`]), `return 0`; охота возвращает `1` и ОСТАЁТСЯ в `9`: взятое
+    /// [`super::carried::reload`](crate::logic::gear::carried::reload)), `return 0`; охота возвращает `1` и ОСТАЁТСЯ в `9`: взятое
     /// оружие делает следующий проход «вооружён» ([`MAX_STEPS_PER_FRAME`]).
     pub(super) fn tick_ammo(&mut self, world: &mut dyn CivilianWorld) -> bool {
         if world.loaded_weapon() {

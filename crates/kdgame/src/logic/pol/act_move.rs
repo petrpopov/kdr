@@ -64,7 +64,7 @@ pub fn is_move_verb(verb: ActVerbKind) -> bool {
     shape(verb).is_some()
 }
 
-/// `PoL::MovePersonAct::start` (`0x633810`) — из [`super::act::LeafAct::start`], в своём кадре, за
+/// `PoL::MovePersonAct::start` (`0x633810`) — из `super::act::LeafAct::start`, в своём кадре, за
 /// кадр до первого `update`. Семь шагов и все отказы — дело
 /// [`ScriptWorld::script_move`](super::world::ScriptWorld::script_move); здесь решается только то,
 /// что говорит глагол: строка походки и форма цели. Вызов, не разбирающийся ни в одну форму, — тоже
@@ -105,7 +105,7 @@ pub fn move_start(verb: ActVerbKind, args: &[Arg], ctx: &mut ActCtx<'_>) -> Opti
     started
 }
 
-/// `PoL::MovePersonAct::update` (`0x633AB0`) — из [`super::act::LeafAct::update`] каждый кадр жизни акта.
+/// `PoL::MovePersonAct::update` (`0x633AB0`) — из `super::act::LeafAct::update` каждый кадр жизни акта.
 /// `true` — акт закончен. Половина восстановления выполняется ровно один раз,
 /// в кадр, когда активность впервые найдена остановленной (тот же кадр, где у оригинала поднимается `+49`).
 pub fn move_update(handle: Option<ScriptMove>, ctx: &mut ActCtx<'_>) -> bool {

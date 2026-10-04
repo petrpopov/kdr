@@ -171,7 +171,7 @@ pub const TEAM_PLAYER_SQUAD: u8 = 0x04;
 /// `(0x100, 4, 0x3B0000)` с оповещением `0x2D` оставшимся. ⚠️ **Со строками `alignment.txt` эта
 /// сторона не связана**: их имена — ПОДКОМАНДА, поле `сущность+20` (`CommonAIContext`, колонка
 /// `subteam` `Scripts/Spawn/ai.txt`). У порта —
-/// [`crate::level::scene::PopulationPlacement::subteam`], обходы с маской `0x0A` («кем игрок не
+/// [`crate::level::scene::PopulationPlacement::subteam`](crate::logic::units::placement::PopulationPlacement::subteam), обходы с маской `0x0A` («кем игрок не
 /// командует») — `level::scene::GameScene::subteam_walk`. [ДАН] вызывающие — `sub_589E10`.
 pub const TEAM_CIVILIAN: u8 = 0x08;
 
@@ -623,7 +623,7 @@ impl<T> Registry<T> {
 
     /// Групповой снос по трём маскам (разбор и инструкции — в доке модуля). Три аргумента
     /// применяются к записи ОТДЕЛЬНО, шаг — ПОСЛЕ обнуления слота. Возвращает число снесённых.
-    /// Живой вызывающий — заход на карту ([`crate::level::scene::level_enter_sweep`]):
+    /// Живой вызывающий — заход на карту (`crate::level::scene::level_enter_sweep`):
     /// `erase_matching(0x700, 0xFFFFFFFB, 0x3B0000)` и `erase_matching(0xFFFFFEFF, 0xFF,
     /// 0x3B0000)`, шаги 6 и 7 `sub_5107C0`.
     pub fn erase_matching(&mut self, kind_mask: u32, team_mask: u32, place_mask: u32) -> usize {

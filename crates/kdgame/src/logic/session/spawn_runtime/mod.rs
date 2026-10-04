@@ -24,7 +24,7 @@
 //! a)`; ОДНА дуга выбирается равномерно ([`Lehmer::next_below`]), курс = `base + f32_draw * span`
 //! ([`Lehmer::next_f32`]). Пустая ячейка даёт `0.0` без жребия ([`resolve_direction`]). **Час
 //! переводится в угол при ТОКЕНИЗАЦИИ, до жребия**: `sub_54A140` делает `-(h + 6) * 30` градусов
-//! сразу ([`crate::logic::facing`]), [`parse_direction_arcs`] так же (`"12-1, 4-6"` → `[(-540,
+//! сразу ([`crate::logic::facing`]), `parse_direction_arcs` так же (`"12-1, 4-6"` → `[(-540,
 //! 330), (-300, -60)]`). Иначе пустая ячейка не была бы честной: её `0.0` у `sub_54B1D0` (`if
 //! (*this == v6) return 0.0;`) уже в хранимой конвенции (взгляд вдоль `-Y`, как у сброса тела
 //! `sub_436830`), а сырой час `0` прочёлся бы как двенадцать и повернул тело на 180°.
@@ -55,7 +55,7 @@
 //! | `implants` | 6 | `12..22` |
 //! | `backpack` | 7 | `22..` |
 //!
-//! [`ITEM_SLOTS`] разрешает все 7 в порядке [`crate::logic::spawn::ITEM_COLUMNS`] (оригинал — по имени).
+//! `ITEM_SLOTS` разрешает все 7 в порядке `crate::logic::spawn::ITEM_COLUMNS` (оригинал — по имени).
 //! Каждая ячейка `(~ …)` тратит один целый жребий; порядок на тело (направление, затем 7 слотов) —
 //! выбор порта.
 //! Адреса: sub_54B1D0
@@ -77,7 +77,7 @@ mod tests;
 type ItemSlot = (&'static str, fn(&SpawnEntry) -> &ItemCell);
 
 /// Каждое предметное поле [`SpawnEntry`] с именем слота, под которым его отдаёт
-/// [`PlacedCharacter::items`]; порядок — [`crate::logic::spawn::ITEM_COLUMNS`] (порядок файла, не
+/// [`PlacedCharacter::items`]; порядок — `crate::logic::spawn::ITEM_COLUMNS` (порядок файла, не
 /// 7-колоночный порядок оригинала).
 const ITEM_SLOTS: [ItemSlot; 7] = [
     ("hands", |entry| &entry.hands),
@@ -115,7 +115,7 @@ pub struct PlacedCharacter {
     /// 1-базный номер записи [`SpawnEntry`], как у [`SpawnEntry::record`]; несколько тел одной
     /// записи (`quantity > 1`) делят его.
     pub record: usize,
-    /// Запись на каждый слот [`ITEM_SLOTS`], всегда все 7 (пустой слот — пустой `Vec`): список
+    /// Запись на каждый слот `ITEM_SLOTS`, всегда все 7 (пустой слот — пустой `Vec`): список
     /// фиксированной формы удобнее индексировать, чем молча теряющий пустые слоты.
     pub items: Vec<(&'static str, Vec<String>)>,
 }
@@ -291,7 +291,7 @@ fn parse_direction_arcs(cell: &str) -> Vec<DirectionArc> {
 }
 
 /// Ячейка `direction` в один ХРАНИМЫЙ КУРС В ГРАДУСАХ (`sub_54B1D0`): дуги
-/// ([`parse_direction_arcs`]), целый жребий выбирает ОДНУ, вещественный — `base + draw * span`.
+/// (`parse_direction_arcs`), целый жребий выбирает ОДНУ, вещественный — `base + draw * span`.
 /// Пустая ячейка даёт `0.0` без жребия (`if (*this == v6) return 0.0;`): готовый курс «вдоль `-Y`»,
 /// НЕ час ноль. Таблицы данных до этой ветки не доходят (725 строк с `direction`,
 /// `tests/logic_spawn.rs`), зато каждое тело [`crate::logic::squad::land`] идёт ею: у приехавшего
@@ -433,9 +433,9 @@ pub(crate) fn draw_free_hex(
     zone_hexes.iter().copied().find(|&hex| fits(hex))
 }
 
-/// Последовательность клеток, которую [`draw_free_hex`] опрашивает на зоне из `count` клеток, где
+/// Последовательность клеток, которую `draw_free_hex` опрашивает на зоне из `count` клеток, где
 /// годна только `free`: то, что снимает золотая таблица `spawn_cell_draw.tsv` заглушкой предиката.
-/// Нужна диффу: сама [`draw_free_hex`] отдаёт ИТОГ, а расходится с оригиналом прежде всего ПОРЯДОК
+/// Нужна диффу: сама `draw_free_hex` отдаёт ИТОГ, а расходится с оригиналом прежде всего ПОРЯДОК
 /// опроса и число жребиев.
 #[must_use]
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -555,7 +555,7 @@ impl Difficulty {
 /// (`the_multiply_rounds_to_f32_before_the_ceiling`). `killed` — счёт `RespawnerDeadList`
 /// (`sub_578FA0`, `[eax+0x10]` на `0x50DA6E`): синглтон [`crate::logic::kills`], пополняет смерть
 /// ([`crate::logic::kills::KillCounters::on_death`], слот 2 `sub_57A1A0`), читает
-/// [`SpawnRules::quantity_for`] (find-or-create `[ДИЗ 0x579199]`). Персистентность
+/// `SpawnRules::quantity_for` (find-or-create `[ДИЗ 0x579199]`). Персистентность
 /// (`saves\levels.dat`) не перенесена.
 #[must_use]
 pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity: u32) -> u32 {
@@ -695,7 +695,7 @@ impl SpawnRules<'_> {
 /// ПУСТОЙ `phase` и `sys_id == sys_id`, с `quantity` таблицы.
 /// * **Пустая фаза**: `[ПСК]` `sub_54B490` отдаёт `sub_549BC0` фазу литералом `-1`, не
 ///   `dword_70FD68`; `-1` — селектор [`phase_matches`] «ставит только скрипт».
-/// * **`sys_id`**: правило из одного элемента [`SpawnRules::OnlyWithSysId`]. Без сложности, убитых
+/// * **`sys_id`**: правило из одного элемента `SpawnRules::OnlyWithSysId`. Без сложности, убитых
 ///   и пропуска тиммейтов — те пять правил принадлежат списку загрузки. Следствия данных: один
 ///   `sys_id` может называть НЕСКОЛЬКО строк, акт ставит все (`[ДАН]` `h_house.txt`: `specops`
 ///   дважды, зоны `mercenaries` 4 и `cyberspider` 3 — **7** тел); `sys_id` со строкой с фазой на
@@ -729,7 +729,7 @@ pub fn spawn_by_sys_id(
 
 /// Превращает таблицу спавна уровня в размещённых персонажей по его сетке, начиная со свежей
 /// свободной [`Occupancy`] — однозвонковая обёртка для вызывающих, делающих один проход. Общая
-/// занятость, нужная [`crate::level::scene::load_population`],
+/// занятость, нужная `crate::level::scene::load_population`,
 /// чтобы приехавший отряд встал рядом с населением, а не на него, — [`populate_into`].
 #[must_use]
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -750,15 +750,15 @@ pub fn populate(
 /// **Жребий клетки** — `sub_515B80` (слот 8 `EntityBuilder`), снят **исполнением байтов**
 /// (`crates/kdgame/oracle/gold/spawn_cell_draw.tsv`, 39 строк,
 /// `crates/kdgame/tests/oracle_spawn_cell.rs`): ровно `zone.len()` попыток (`0x515BA1 call
-/// 0x510C20`), затем проход от нуля (`0x515BF0`) — [`draw_free_hex`]. Две записи или вызова на
+/// 0x510C20`), затем проход от нуля (`0x515BF0`) — `draw_free_hex`. Две записи или вызова на
 /// одной зоне соперничают за клетки. Для каждой записи, прошедшей [`phase_matches`] с известным
-/// `people` ([`person_is_known`]; иначе [`SpawnProblem::UnknownPerson`]; почему
+/// `people` (`person_is_known`; иначе [`SpawnProblem::UnknownPerson`]; почему
 /// [`Section::Traders`] изъят — модульный док):
 /// * неизвестная `zone` — [`SpawnProblem::UnknownZone`] и ничего, КРОМЕ
 ///   [`SpawnEntry::dont_spawn_if_no_space`] (оригинал гейтит этим флагом ОБЕ ветки `spawnerr.log` —
 ///   «зона не найдена» и «нет места»);
 /// * иначе до `quantity` (**с поправкой на сложность**, [`difficulty_respawner_adjust`]) тел по
-///   одному на свободный гекс из [`draw_free_hex`]; не хватило — [`SpawnProblem::NoSpace`] (кроме
+///   одному на свободный гекс из `draw_free_hex`; не хватило — [`SpawnProblem::NoSpace`] (кроме
 ///   флага). Флаг не меняет число тел, только сообщается ли недобор.
 /// Адреса: sub_515B80 sub_54C000
 #[must_use]

@@ -106,7 +106,7 @@ pub const SPAWN_COLUMNS: [&str; 15] = [
 
 /// Какой из трёх групп принадлежит [`SpawnEntry`], а значит в какую таблицу его `people` —
 /// `sys_name` (модульный док «Три секции»).
-/// Serde — кусок `logic_entities` сейва несёт тела целиком ([`crate::level::scene::PopulationPlacement`]).
+/// Serde — кусок `logic_entities` сейва несёт тела целиком (`crate::level::scene::PopulationPlacement`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Section {
     /// `people.txt`. Секция по умолчанию — записи до первого маркера.

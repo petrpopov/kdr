@@ -84,7 +84,7 @@ fn subject(args: &[Arg]) -> Option<&str> {
 
 /// `PoL::CameraFocusAct::start` `0x633E20`: разрешить цель тремя способами и при попадании
 /// попросить камеру лететь [`super::act::CAMFOCUS_SECONDS`]. Отвечает, **найдена ли цель** —
-/// единственный бит, нужный [`super::act::LeafAct::start`]: на `false` он сдвигает часы акта назад
+/// единственный бит, нужный `super::act::LeafAct::start`: на `false` он сдвигает часы акта назад
 /// на полсекунды (как `0x633F0F`), и акт кончается на первом `update`. Зовётся из `start`, в своём
 /// кадре.
 pub fn focus_start(args: &[Arg], ctx: &mut ActCtx<'_>) -> bool {

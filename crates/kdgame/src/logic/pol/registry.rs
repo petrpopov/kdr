@@ -163,7 +163,7 @@ pub struct FiredAct {
     pub act: Option<ActId>,
     /// Жетон завершения pre_success-акта: планировщик взводит его обёрткой
     /// [`super::act::PreSuccessMark`], когда акт реально завершился, а
-    /// [`super::runtime::PolRuntime::drain_pre_success`] снимает ожидание по взведённым жетонам, не
+    /// `super::runtime::PolRuntime::drain_pre_success` снимает ожидание по взведённым жетонам, не
     /// по пустой очереди. `None` у остальных.
     pub token: Option<super::quest::PreSuccessToken>,
 }
@@ -304,11 +304,11 @@ pub struct Registry {
     /// Все живые объекты задач ≙ экземпляры `PoL::Task`, которыми владеют квесты ([`super::task`]).
     pub(super) task_nodes: Vec<TaskNode>,
     /// Заявки give-тракта, на которых остановился обход задач, в ожидании половины мира
-    /// ([`super::task::Registry::take_bring_claims`]).
+    /// (`super::task::Registry::take_bring_claims`).
     pub(super) bring_claims: Vec<BringClaim>,
     /// Заявка, на которой обход приостановлен: слушатели после неё ждут ответа выдачи, как обход
     /// подписчиков оригинала ждёт внутри модального вопроса
-    /// ([`super::task::Registry::bring_resume_walk`]).
+    /// (`super::task::Registry::bring_resume_walk`).
     pub(super) bring_suspended: Option<SuspendedBring>,
     /// Квесты, помеченные на пересчёт, и разбирает ли кто-то список.
     /// У оригинала аналога нет (он реентрантно зовёт `sub_625E10` на своём стеке); почему порт это
@@ -337,7 +337,7 @@ pub struct Registry {
     /// Обход идёт по ОБРАЩЁННОМУ списку: мультикарта оригинала вставляет новый равный ключ перед
     /// нижней границей
     /// ([ДИЗ] `sub_5CF650`), новейший подписчик диспетчится первым
-    /// ([`super::signal::Registry::signal_about`]).
+    /// (`super::signal::Registry::signal_about`).
     pub(super) bus_leaves: Vec<BusLeaf>,
     context_leaves: Vec<CondId>,
     episode_leaves: Vec<CondId>,

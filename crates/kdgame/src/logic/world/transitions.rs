@@ -128,7 +128,7 @@ pub enum ExitOutcome {
 }
 
 /// Превращает «я на `level`, беру выход `slot`» в то, куда это реально ведёт, складывая
-/// [`LevelEntry::exits`] с [`arrival`]. `is_shipped` решает, есть ли у назначения играбельные
+/// [`LevelEntry::exits`](crate::logic::session::levels::LevelEntry::exits) с [`arrival`]. `is_shipped` решает, есть ли у назначения играбельные
 /// данные (боевой вызывающий — `|name| assets.level_bytes(name).is_ok()`, тест — замыкание над
 /// малым набором). Предикат, а не готовый список (в отличие от `available: &[String]` у
 /// [`LevelTable::playable`]): разрешение одного выхода не платит за скан каталога.

@@ -18,10 +18,10 @@
 //!
 //! У маски выстрела все распакованные булевы СНЯТЫ: пуля замечает тела, которые курсор игнорирует,
 //! и игнорирует крышу, которую курсор считает. Две строки были названы НЕВЕРНО: бит `0x02`
-//! ([`TracerMask::only_visible_bodies`]) читали как «тела с ненулевой стороной», но сторона живёт в
+//! (`TracerMask::only_visible_bodies`) читали как «тела с ненулевой стороной», но сторона живёт в
 //! младшем байте слова признаков записи, а трассировщик читает байт её НАГЛЯДНОГО двойника —
 //! «показана ли фигура». Бит `0x20` ([`TracerMask::skips_camera_body`]) — «тело, из глаз которого
-//! смотрит камера» ([`crate::level::scene::GameScene::update_cursor_pick`]). Обход (`sub_5208F0`)
+//! смотрит камера» (`crate::level::scene::GameScene::update_cursor_pick`). Обход (`sub_5208F0`)
 //! читает СЫРУЮ маску второй раз из `+104` и строит отдельное слово флагов для запроса геометрии:
 //! `0x10 -> 1`, `0x40 -> 8`, `0x80 -> 2` — третий независимый канал
 //! ([`TracerMask::level_query_flags`]): `0x80` выстрела и `0x40` курсора среди булевых `+96..+101`
@@ -119,7 +119,7 @@ impl TracerMask {
 
     /// `+101` (`mask & 0x20`): выбросить из кандидатов ТЕЛО, ИЗ ГЛАЗ КОТОРОГО СМОТРИТ КАМЕРА.
     /// Адреса и применение — у единственного вызывающего
-    /// ([`crate::level::scene::GameScene::update_cursor_pick`]); здесь адрес нарочно не повторён
+    /// (`crate::level::scene::GameScene::update_cursor_pick`); здесь адрес нарочно не повторён
     /// (цитата у акцессора заводит в реестре запись без вызывающих). ⚠️ Взведён у курсора (`103`) и
     /// СНЯТ у пули (`128`): пуля бьёт и по телу, из глаз которого смотрят.
     #[must_use]
@@ -230,7 +230,7 @@ pub const fn burst_available(weapon: &WeaponInfo) -> bool {
 ///
 /// `rounds` у [`crate::logic::carried::Carried::Weapon`] — `None`, если спелл спавна не дал счёта
 /// ([`crate::logic::things::ThingSpec::Weapon`], третий аргумент); так же различает
-/// [`crate::level::scene::PopulationPlacement::health`]. Неотслеживаемый ствол берёт полный счёт
+/// [`crate::level::scene::PopulationPlacement::health`](crate::logic::units::placement::PopulationPlacement::health). Неотслеживаемый ствол берёт полный счёт
 /// режима, а не отказ.
 #[must_use]
 pub fn rounds_per_pull(weapon: &WeaponInfo, mode: FireMode, loaded: Option<i32>) -> i32 {

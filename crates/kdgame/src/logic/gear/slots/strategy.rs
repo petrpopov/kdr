@@ -242,7 +242,7 @@ pub struct Merge {
 /// изменены (`0x5B3033`), и вызывающий (`sub_5B1530`) уходит в ветку «положить остаток в сетку»
 /// (`sub_5B0650`); на этой ловушке легко ошибиться, поэтому [`Merge::changed`] отдельно от
 /// [`Merge::consumed`]. ⚠️ `sub_53BB60` здесь — ЁМКОСТЬ стопки
-/// ([`super::items::AmmoInfo::stack_cap`]), а тот же адрес в `sub_52CC90` — ТРЕБУЕМЫЙ ИНТЕЛЛЕКТ:
+/// ([`super::items::AmmoInfo::stack_cap`](crate::logic::gear::items::AmmoInfo::stack_cap)), а тот же адрес в `sub_52CC90` — ТРЕБУЕМЫЙ ИНТЕЛЛЕКТ:
 /// одно смещение у разных подклассов `ThingInfo`.
 #[must_use]
 pub fn merge_stacks(

@@ -36,7 +36,7 @@
 //!
 //! `sub_537790` переключает код зоны на `+0x74`, `+0x6C`, `+0x78`, `+0x70`; нумерация —
 //! [`crate::logic::hit_zone`] (`1` голова, `2` тело, `3` руки, `4` ноги): бросок `sub_584AF0` даёт коды
-//! `1, 3, 4, 2` по росту [`0x584AF0..0x584B53`], `sub_53E580` заполняет поля в порядке файла `body
+//! `1, 3, 4, 2` по росту `0x584AF0..0x584B53`, `sub_53E580` заполняет поля в порядке файла `body
 //! -> legs -> hands -> head` (`+108, +112, +120, +116`, [`crate::logic::hit_zone::zone_code`]).
 //!
 //! # Броня защищает от ОДНОГО типа урона
@@ -431,7 +431,7 @@ pub const EXPLOSION_DAMAGE_FACTOR: f32 = 0.0;
 
 /// Состояние, которое `info->vtable[6]` получает, когда тело получило урон и выжило. Числа оригинала; что каждое рисует, не прочитано; `CorpseState` в [`crate::logic::death`] — `3` через тот же слот.
 ///
-/// Код едет в [`attack::BulletResolved::reaction`] и читается `GameScene::apply_bullet_arrival`: `Light` заказывает жертве строку `Hurt`, `Heavy` — `Fall` (переводчик кодов `sub_545CF0`, `shoot_activity::anim_action`).
+/// Код едет в [`attack::BulletResolved::reaction`](crate::logic::combat::attack::BulletResolved::reaction) и читается `GameScene::apply_bullet_arrival`: `Light` заказывает жертве строку `Hurt`, `Heavy` — `Fall` (переводчик кодов `sub_545CF0`, `shoot_activity::anim_action`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitReaction {
     /// `4`: до 40 очков включительно.

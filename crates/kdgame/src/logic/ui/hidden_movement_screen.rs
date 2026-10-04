@@ -92,7 +92,7 @@ pub fn backdrop_index(half: usize, draw: u32, upper_half: bool) -> Option<usize>
 /// из `HiddenMovementScreen.txt`, строка `progress` вынута из детей и обёрнута в обрезающий виджет
 /// под `background`, запомнены полная ширина обёртки и половина числа фонов.
 ///
-/// Поля по смещениям оригинала: [`Self::bar`] `this[22]` (`+0x58`), [`Self::clip`] `this[23]`
+/// Поля по смещениям оригинала: `Self::bar` `this[22]` (`+0x58`), `Self::clip` `this[23]`
 /// (`+0x5C`), [`Self::full_width`] `this[24]` (`+0x60`), [`Self::half`] `this[25]` (`+0x64`). Оба
 /// виджета в пикселях, ЛОКАЛЬНЫХ для `background` (`Widget::RecalcAbsolute`, слот 38, `sub_4BAE00`,
 /// прибавляет смещение родителя): у `background` `link=center`, в окне больше 640x480 полоса
@@ -162,7 +162,7 @@ impl HiddenMovementScreen {
     /// ≙ `HiddenMovementScreen::pick_backdrop` (`sub_474D10`, `0x474D10`): выбрать фон из верхней или нижней половины набора и показать.
     ///
     /// Арифметика индекса — [`backdrop_index`], которую золотая таблица `oracle/gold/hm_backdrop_index.tsv` сверяет с байтами оригинала; здесь она обёрнута в отрисовку и `Static::SetState` (`sub_4BC060`). Жребий тот же, что у оригинала:
-    /// `sub_474D10` зовёт CRT-`rand()` через IAT `0x681248`, порт зовёт ОБЩИЙ `rand()` ([`crate::logic::rng::crt_rand_below`]), а не собственный поток [`Lehmer`]. Возвращает выбранный индекс.
+    /// `sub_474D10` зовёт CRT-`rand()` через IAT `0x681248`, порт зовёт ОБЩИЙ `rand()` ([`crate::logic::rng::crt_rand_below`]), а не собственный поток [`Lehmer`](crate::logic::rng::Lehmer). Возвращает выбранный индекс.
     pub fn pick_backdrop(&mut self, upper_half: bool) -> Option<usize> {
         if self.half == 0 {
             return None;

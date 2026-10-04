@@ -175,7 +175,7 @@ pub fn shot_accuracy_percent(inv: &UnitInv, inputs: ShotInputs) -> f32 {
     }
 }
 
-/// Финальный шаг оригинала: усечение К НУЛЮ (`cvttss2si`), не округление. НЕ зажимает: зажим в хвосте рядом с конусным гейтом ([`resolve_with_cone`], нужная для настоящей стрельбы).
+/// Финальный шаг оригинала: усечение К НУЛЮ (`cvttss2si`), не округление. НЕ зажимает: зажим в хвосте рядом с конусным гейтом (`resolve_with_cone`, нужная для настоящей стрельбы).
 #[must_use]
 pub fn percent_as_int(percent: f32) -> i32 {
     percent.trunc() as i32

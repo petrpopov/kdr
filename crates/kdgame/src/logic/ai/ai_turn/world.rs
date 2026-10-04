@@ -59,7 +59,7 @@ pub trait AiWorld {
     /// Если победитель — клетка, где тело уже стоит, `jne` не берётся и исполнение падает в
     /// `switch` прерываний: `false` = «стой и стреляй». `sub_59CEB0` НЕ ведёт фиксированное тело на
     /// цель через [`AiWorld::approach`]. `kind` — вся разница классов листьев
-    /// ([`AiSide::comparator_for`], [`HexComparatorKind`], [`LeafNode::comparator_kind`]); по
+    /// (`AiSide::comparator_for`, [`HexComparatorKind`], [`LeafNode::comparator_kind`]); по
     /// умолчанию `false`, чтобы мир без фиксированных листьев (двойник `turn_ring`) компилировался.
     fn reposition(&mut self, _body: usize, _target: usize, _kind: HexComparatorKind) -> bool {
         false
@@ -154,7 +154,7 @@ pub trait AiWorld {
 
     // Швы классов БОТОВ; по умолчанию пусты (мир без ботов компилируется), и бот тогда не видит никого и никуда не дойдёт, кончая ход на месте.
 
-    /// `sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)` ([`super::ai_bot::BotWorld::visible_targets`], там и почему маска не воспроизведена).
+    /// `sub_5B4CB0(myId, &out, 256)` / `sub_5B4E00(..., zone)` ([`super::ai_bot::BotWorld::visible_targets`](crate::logic::ai::ai_bot::BotWorld::visible_targets), там и почему маска не воспроизведена).
     fn bot_visible_targets(&mut self, _body: usize, _zone: Option<BotZone>) -> Vec<usize> {
         Vec::new()
     }
@@ -216,16 +216,16 @@ pub trait AiWorld {
         false
     }
 
-    /// `*(byte)(entity->slot5() + 36) = 1`: принудительно перевести селектор паники тела в `shock` без броска. Это первая ветка `panic.txt`, а узел-паникёр — её писатель ([`super::ai_civil`]).
+    /// `*(byte)(entity->slot5() + 36) = 1`: принудительно перевести селектор паники тела в `shock` без броска. Это первая ветка `panic.txt`, а узел-паникёр — её писатель (`super::ai_civil`).
     fn force_shock(&mut self, _body: usize) {}
 
     /// Первая половина `sub_5AD060`: оценить селектор паники тела (мораль против `panic.txt`, флаг `+36` потребляется первым) и вернуть состояние, которое паркует синглтон. Зовётся ТОЛЬКО в начале хода узла,
-    /// [`AiSide::panic_gate`] с `assign`. `None` — «нет такого тела / таблицы паники», читается `Normal`.
+    /// `AiSide::panic_gate` с `assign`. `None` — «нет такого тела / таблицы паники», читается `Normal`.
     fn refresh_panic(&mut self, _body: usize) -> Option<crate::logic::panic::PanicState> {
         None
     }
 
-    /// Вопрос `sub_5AD010`: играет ли ещё реакция паники тела, которую ведёт синглтон. Любой мир порта отвечает `false` ([`super::panic::PanicPlayer`]: активности паники нет, `Mood` решает три состояния за кадр); шов оставлен для будущей подсистемы.
+    /// Вопрос `sub_5AD010`: играет ли ещё реакция паники тела, которую ведёт синглтон. Любой мир порта отвечает `false` ([`super::panic::PanicPlayer`](crate::logic::ai::panic::PanicPlayer): активности паники нет, `Mood` решает три состояния за кадр); шов оставлен для будущей подсистемы.
     fn panic_reaction_playing(&self, _body: usize) -> bool {
         false
     }
@@ -316,8 +316,8 @@ pub trait AiWorld {
     }
 
     /// ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает его, а не «какую-то активность мира»). Потребители: завершение курсорного
-    /// ребёнка и его догоняющий каскад ([`Self::tick`]: тело с играющей активностью курсор не отпускает, как у движка) и `Sensed::previous_action_busy` настоящего мира: `owner == Some(body)`
-    /// ([`crate::level::scene::GameScene::activity_owner`]). По умолчанию `None`: миры без активностей (тестовые фейки) ход не держат.
+    /// ребёнка и его догоняющий каскад (`Self::tick`: тело с играющей активностью курсор не отпускает, как у движка) и `Sensed::previous_action_busy` настоящего мира: `owner == Some(body)`
+    /// (`crate::level::scene::GameScene::activity_owner`). По умолчанию `None`: миры без активностей (тестовые фейки) ход не держат.
     fn activity_owner(&self) -> Option<usize> {
         None
     }
@@ -342,7 +342,7 @@ pub trait AiWorld {
     fn bodies_distance(&self, _a: usize, _b: usize) -> Option<f32> {
         None
     }
-    /// Курс расстановки тела (`+40` из `sub_5A8910`, у порта [`crate::level::PopulationPlacement::spawn_facing_degrees`]) в радианах; `None` — «домашнего курса нет», узел доигрывает ход.
+    /// Курс расстановки тела (`+40` из `sub_5A8910`, у порта [`crate::level::PopulationPlacement::spawn_facing_degrees`](crate::logic::units::placement::PopulationPlacement::spawn_facing_degrees)) в радианах; `None` — «домашнего курса нет», узел доигрывает ход.
     fn spawn_facing(&self, _body: usize) -> Option<f32> {
         None
     }

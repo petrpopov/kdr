@@ -46,7 +46,7 @@
 //!
 //! [`eye_height`]: `z + 1.8` стоя, `z + 1.2` в приседе ([ДИЗ `sub_581870`]: плечи +1.2/+1.8 — ВСЯ
 //! ветка человека, выбираются полем позы `+48 == 1`; `+2.0` — плечо для тела, чей запрос слота 4
-//! вернул null, [`EYE_HEIGHT_NO_PROTO`]). Сложение плеч («`z + 2.0` плюс 1.2/1.8» = `z + 3.8` стоя)
+//! вернул null, `EYE_HEIGHT_NO_PROTO`). Сложение плеч («`z + 2.0` плюс 1.2/1.8» = `z + 3.8` стоя)
 //! давало взгляд поверх стен `h_house` («видит из-за здания»). Все тесты дальности/угла двумерны,
 //! поэтому высота в [`Spectator::point_in_cone`] и [`grid_line_of_sight`] НЕ участвует; она нужна,
 //! потому что глазная точка ЦЕЛИ в [`sample_points`] — одна из двух проб, а трассе нужен Z глаза
@@ -67,7 +67,7 @@
 //! `sub_5801B0` просит ЦЕЛЬ о «векторе точек выборки» и считает цель видимой, как только ЛЮБАЯ
 //! проходит тесты, но рекон не установил, ЧТО это за точки. [`sample_points`] берёт две: наземную
 //! позицию цели (`Grid::hexes[hex].center` — единственная точка в
-//! [`crate::logic::spawn_runtime::PlacedCharacter`]/[`crate::level::scene::PopulationPlacement`]) и
+//! [`crate::logic::spawn_runtime::PlacedCharacter`]/`crate::level::scene::PopulationPlacement`) и
 //! [`eye_height`]-точку. Дешёвая замена («видны ли ноги или голова»), не реконструкция силуэтной
 //! выборки оригинала.
 //!
@@ -93,7 +93,7 @@
 //!
 //! [`grid_line_of_sight`] — запасной путь, когда [`crate::logic::world_trace::WorldTrace`] не
 //! передан или пуст ([`crate::logic::world_trace::WorldTrace::is_empty`]: уровень, чей
-//! `general/basis` не загрузился): шагает по гексам прямой от наблюдателя к цели ([`hex_line`],
+//! `general/basis` не загрузился): шагает по гексам прямой от наблюдателя к цели (`hex_line`,
 //! Брезенхем в кубических координатах) и требует [`crate::logic::hex::edge_passable`] на каждом ребре
 //! (порог 80, [`crate::logic::hex::MOVE_BLOCK_THRESHOLD`]) — тот же факт «ребро открыто», что у заливки
 //! [`crate::logic::path::PassField`]. Слепые пятна приближения (низкое препятствие без блокирующего ребра,
@@ -358,7 +358,7 @@ pub fn body_visible_occluders(
 /// место модуля, разрешающее `sys_name` в [`PeopleTables`] (как
 /// [`crate::logic::movepoints::character_movement`]). `None` для [`Section::Traders`]
 /// (статов обзора у торговца нет — тот же пробел, что записан у `character_movement` для
-/// `unit_inv.txt`) или когда `sys_name` не разрешается в таблице, где его искала бы [`section`].
+/// `unit_inv.txt`) или когда `sys_name` не разрешается в таблице, где его искала бы `section`.
 #[must_use]
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
 pub fn spectator_for(
@@ -473,7 +473,7 @@ fn cube_round((x, y, z): (f64, f64, f64)) -> Cube {
 
 /// Собственное приближение трассы луча по треугольной геометрии оригинала (что заменяет и как
 /// измерено — док модуля, «трасса мира»). `true`, когда `from_hex == to_hex` или каждое ребро
-/// [`hex_line`] [`crate::logic::hex::edge_passable`]; `false` при непроходимом ребре или когда линия
+/// `hex_line` [`crate::logic::hex::edge_passable`]; `false` при непроходимом ребре или когда линия
 /// выходит за сетку (координата вне диапазона либо индекс, которого [`crate::logic::grid::Grid::index`] не
 /// знает): за краем данных рассуждать не о чем, «вне сетки» — заблокировано.
 #[must_use]
