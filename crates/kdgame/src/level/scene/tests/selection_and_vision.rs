@@ -1185,3 +1185,34 @@ fn the_hull_strip_cuts_the_route_only_before_a_non_hostile_body() {
         "враждебное тело не блокирует полосу — машина давит его"
     );
 }
+
+/// Музыка: вход опасности — замеченные живые враги, а не кадровая видимость ({ДИЗ `0x50E15B..0x50E1C6`}, ячейка матрицы без терма «виден сейчас»).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_noticed_enemy_out_of_sight_stays_in_the_music_danger() {
+    let mut scene = real_h_house();
+    let anchor = scene
+        .squad_anchor_hex()
+        .expect("h_house has a squad anchor");
+    assert!(scene.debug_select_by_hex(anchor));
+    scene.debug_observe_squad_sight();
+    let target = hostiles_of(&scene)
+        .into_iter()
+        .find(|index| {
+            unseen_by_squad(&scene, *index)
+                && scene
+                    .try_body(*index)
+                    .is_some_and(|body| body.danger_points > 0)
+        })
+        .expect("h_house has an unseen hostile with weight");
+    let before = scene.sighting.seen_danger.live;
+    scene.debug_mark_ever_seen(target);
+    scene.debug_observe_squad_sight();
+    let weight = scene.try_body(target).map_or(0, |body| body.danger_points);
+    assert_eq!(
+        scene.sighting.seen_danger.live,
+        before + weight,
+        "замеченный, но не видимый сейчас враг входит в сумму опасности"
+    );
+    assert!(scene.sighting.squad_hostiles.contains(&target));
+}
