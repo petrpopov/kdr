@@ -57,5 +57,5 @@ cargo test -p kdgame --lib -- --ignored           # тяжёлые ignore (china
 
 ## Известные красные
 
-* `gpu::level_person_camera::the_body_whose_eyes_we_borrow_…`, `gpu::level_shadows::a_real_characters_shadow_extents_…`,
-  `gpu::level_rebuild_transforms::a_corpse_survives_the_rebuild_where_it_fell`.
+
+Нет: все слои зелёные. Новое падение — разбирать сразу, а не записывать сюда.

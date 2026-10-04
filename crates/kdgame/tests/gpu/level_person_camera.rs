@@ -159,7 +159,12 @@ fn the_body_whose_eyes_we_borrow_is_hidden_by_its_drawn_index() {
     // отличить от его отсутствия.
     let Some((index, drawn)) = scene
         .body_numbers()
-        .filter(|&index| !scene.body(index).view_bone.is_empty())
+        // Вид из глаз берётся обходом стороны 4 (`{ДИЗ 0x403435..0x4034AA}`, `first_selected_squad_body`):
+        // у тела не из отряда (патрульный дрон) режим не включается вовсе — берём бойца отряда.
+        .filter(|&index| {
+            let body = scene.body(index);
+            !body.view_bone.is_empty() && body.team == kdgame::logic::squad::PLAYER_TEAM
+        })
         .find_map(|index| {
             let drawn = scene.debug_drawn_body_index(index)?;
             (drawn != index).then_some((index, drawn))
