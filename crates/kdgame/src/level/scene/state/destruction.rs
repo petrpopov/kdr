@@ -175,35 +175,16 @@ impl Destruction {
         else {
             return 0;
         };
-        let single = |key: &str| {
-            layer
-                .param_named(key)
-                .and_then(|values| values.first().copied())
-        };
-        let triple = |key: &str| {
-            layer
-                .param_named(key)
-                .and_then(|values| <[f32; 3]>::try_from(values).ok())
-        };
-        let (
-            Some(min_vel),
-            Some(max_vel),
-            Some(accel),
-            Some(vel_disp),
-            Some(max_angle_vel),
-            Some(friction),
-            Some(max_square),
-            Some(lifetime),
-        ) = (
-            single("MinVelFactor"),
-            single("MaxVelFactor"),
-            triple("Accel"),
-            triple("VelDisp"),
-            single("MaxAngleVel"),
-            single("FrictionFactor"),
-            single("MaxSquare"),
-            single("LifeTime"),
-        )
+        let Some(GlassParams {
+            min_vel,
+            max_vel,
+            accel,
+            vel_disp,
+            max_angle_vel,
+            friction,
+            max_square,
+            lifetime,
+        }) = glass_params(layer)
         else {
             eprintln!(
                 "kdr level {}: у слоя GlassDestruct неполные параметры -- стекло без осколков",
@@ -212,38 +193,7 @@ impl Destruction {
             return 0;
         };
         // 1. Треугольники дроу размещения в МИРОВЫХ координатах (вершины дроу локальные, матрица размещения — в `PreparedDraw::model`), с UV/нормалями; за каждым его дроу-источник: текстура осколка = материал объекта.
-        let mut collected: Vec<(ShardTriangle, usize)> = Vec::new();
-        for draw_index in draw_indices.iter().copied() {
-            let Some(draw) = world.prepared.draws.get(draw_index) else {
-                continue;
-            };
-            let model = glam::Mat4::from_cols_array(&draw.model);
-            let vertex = |index: u32| {
-                let vertex = &draw.vertices[index as usize];
-                (
-                    model
-                        .transform_point3(glam::Vec3::from(vertex.position))
-                        .to_array(),
-                    vertex.uv,
-                    vertex.lm_uv,
-                    vertex.normal,
-                )
-            };
-            for corners in draw.indices.chunks_exact(3) {
-                let (p0, uv0, lm0, n0) = vertex(corners[0]);
-                let (p1, uv1, lm1, n1) = vertex(corners[1]);
-                let (p2, uv2, lm2, n2) = vertex(corners[2]);
-                collected.push((
-                    ShardTriangle {
-                        position: [p0, p1, p2],
-                        uv: [uv0, uv1, uv2],
-                        lm_uv: [lm0, lm1, lm2],
-                        normal: [n0, n1, n2],
-                    },
-                    draw_index,
-                ));
-            }
-        }
+        let collected = world_triangles(world, draw_indices);
         if collected.is_empty() {
             return 0;
         }
@@ -632,4 +582,99 @@ impl Destruction {
         }
         best.map(|(_, name, point)| (name, point))
     }
+}
+
+/// Параметры слоя `GlassDestruct`, читаемые по именам; нет хотя бы одного — осколков нет.
+struct GlassParams {
+    min_vel: f32,
+    max_vel: f32,
+    accel: [f32; 3],
+    vel_disp: [f32; 3],
+    max_angle_vel: f32,
+    friction: f32,
+    max_square: f32,
+    lifetime: f32,
+}
+
+/// Снимает [`GlassParams`] со слоя; `None` — параметры неполные.
+fn glass_params(layer: &crate::level::effect_table::EffectDef) -> Option<GlassParams> {
+    let single = |key: &str| {
+        layer
+            .param_named(key)
+            .and_then(|values| values.first().copied())
+    };
+    let triple = |key: &str| {
+        layer
+            .param_named(key)
+            .and_then(|values| <[f32; 3]>::try_from(values).ok())
+    };
+    let (
+        Some(min_vel),
+        Some(max_vel),
+        Some(accel),
+        Some(vel_disp),
+        Some(max_angle_vel),
+        Some(friction),
+        Some(max_square),
+        Some(lifetime),
+    ) = (
+        single("MinVelFactor"),
+        single("MaxVelFactor"),
+        triple("Accel"),
+        triple("VelDisp"),
+        single("MaxAngleVel"),
+        single("FrictionFactor"),
+        single("MaxSquare"),
+        single("LifeTime"),
+    )
+    else {
+        return None;
+    };
+    Some(GlassParams {
+        min_vel,
+        max_vel,
+        accel,
+        vel_disp,
+        max_angle_vel,
+        friction,
+        max_square,
+        lifetime,
+    })
+}
+
+/// Треугольники дроу размещения в мировых координатах и индекс дроу-источника каждого.
+fn world_triangles(world: &World, draw_indices: &[usize]) -> Vec<(ShardTriangle, usize)> {
+    let mut collected: Vec<(ShardTriangle, usize)> = Vec::new();
+    for draw_index in draw_indices.iter().copied() {
+        let Some(draw) = world.prepared.draws.get(draw_index) else {
+            continue;
+        };
+        let model = glam::Mat4::from_cols_array(&draw.model);
+        let vertex = |index: u32| {
+            let vertex = &draw.vertices[index as usize];
+            (
+                model
+                    .transform_point3(glam::Vec3::from(vertex.position))
+                    .to_array(),
+                vertex.uv,
+                vertex.lm_uv,
+                vertex.normal,
+            )
+        };
+        for corners in draw.indices.chunks_exact(3) {
+            let (p0, uv0, lm0, n0) = vertex(corners[0]);
+            let (p1, uv1, lm1, n1) = vertex(corners[1]);
+            let (p2, uv2, lm2, n2) = vertex(corners[2]);
+            collected.push((
+                ShardTriangle {
+                    position: [p0, p1, p2],
+                    uv: [uv0, uv1, uv2],
+                    lm_uv: [lm0, lm1, lm2],
+                    normal: [n0, n1, n2],
+                },
+                draw_index,
+            ));
+        }
+    }
+    collected
 }
