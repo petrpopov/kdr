@@ -231,9 +231,7 @@ fn is_ws(b: u8) -> bool {
 /// `sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего
 /// пробельного. Токен у конца буфера без завершающего пробела (`0x48F03D: cmp eax,[edi+0x1C]; jne`)
 /// даёт `None`: последний ключ файла без `\n` теряется
-/// ([`loses_the_last_key_when_the_file_has_no_trailing_newline`][test]).
-///
-/// [test]: tests::loses_the_last_key_when_the_file_has_no_trailing_newline
+/// (`loses_the_last_key_when_the_file_has_no_trailing_newline`).
 fn read_key(buf: &[u8], pos: &mut usize) -> Option<String> {
     let len = buf.len();
     while *pos < len && is_ws(buf[*pos]) {
@@ -253,14 +251,10 @@ fn read_key(buf: &[u8], pos: &mut usize) -> Option<String> {
 ///
 /// - поиск открывающей кавычки не смотрит на последний байт: граница `len - 1` (`0x48F0A3: mov
 ///   eax,[edi+0x1C]; dec eax; cmp ecx,eax; je`,
-///   [`never_finds_an_opening_quote_sitting_in_the_buffers_last_byte`][t1]);
+///   `never_finds_an_opening_quote_sitting_in_the_buffers_last_byte`);
 /// - курсор движется разрушительно и при неудаче
-///   ([`a_failed_value_read_still_advances_the_cursor`][t2], для [`SystemConfig::parse`] —
-///   [`an_entirely_unquoted_file_parses_to_nothing`][t3]).
-///
-/// [t1]: tests::never_finds_an_opening_quote_sitting_in_the_buffers_last_byte [t2]:
-/// tests::a_failed_value_read_still_advances_the_cursor [t3]:
-/// tests::an_entirely_unquoted_file_parses_to_nothing
+///   (`a_failed_value_read_still_advances_the_cursor`, для [`SystemConfig::parse`] —
+///   `an_entirely_unquoted_file_parses_to_nothing`).
 fn read_value(buf: &[u8], pos: &mut usize) -> Option<String> {
     let len = buf.len();
     // Поиск открывающей кавычки не смотрит на buf[len - 1].
@@ -381,7 +375,7 @@ pub fn registry_snapshot() -> SystemConfig {
 /// кривая. Биты в атомике (читается раз в кадр, пишется экраном опций).
 static ENGINE_GAMMA: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
-/// Гамма движка ([`ENGINE_GAMMA`]); уже зажата, годна как знаменатель показателя.
+/// Гамма движка (`ENGINE_GAMMA`); уже зажата, годна как знаменатель показателя.
 #[must_use]
 pub fn engine_gamma() -> f32 {
     f32::from_bits(ENGINE_GAMMA.load(Ordering::Relaxed))
@@ -414,7 +408,7 @@ pub fn install_gamma_sink(sink: fn(f32)) {
 }
 
 impl SystemConfig {
-    /// Цикл разбора `sub_48F810` с [`read_key`]/[`read_value`] как у оригинала: неудача чтения ключа
+    /// Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа
     /// кончает ВЕСЬ разбор; неудача чтения значения теряет вставку строки без отката курсора, поэтому
     /// одна битая строка глотает остальное (три особенности — в `//!` модуля).
     #[must_use]
