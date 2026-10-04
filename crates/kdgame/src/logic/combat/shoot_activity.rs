@@ -483,8 +483,7 @@ impl ShootActivity {
         core::mem::take(&mut self.arrivals)
     }
 
-    /// Эффект `sub_5AEB10(activity, 1, 0)`: остановить очередь на следующем проходе состояния 13.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
+    /// Остановить очередь на следующем проходе состояния 13: `sub_5BA230` ставит `mgr+76` при отказе линии стрельбы, `sub_5BA040` обнуляет остаток (и один раз шлёт `sub_5AEB10(activity, 1, 0)`). Оригинал не обрывает очередь ничем другим: смерть цели `mgr+76` не трогает.
     pub fn interrupt(&mut self) {
         self.manager.interrupted = true;
     }

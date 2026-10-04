@@ -979,6 +979,15 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
             .map(|person| person.view_bone.clone())
             .or_else(|| tech_row.and_then(|tech| tech.view_bone.clone()))
             .unwrap_or_default(),
+        // Кости прицеливания — с той же строки, что `view_bone`; дуло машины — первая кость её строки `vehicle.txt` (`PeopleTables::vehicle_of`: соединение по `skin`).
+        shot_bones: person_row
+            .map(|person| person.shot_bones.clone())
+            .or_else(|| tech_row.map(|tech| tech.shot_bones.clone()))
+            .unwrap_or_default(),
+        muzzle_bone: tech_row
+            .and_then(|tech| people.vehicle_of(tech))
+            .map(|vehicle| vehicle.bone_one.clone())
+            .unwrap_or_default(),
         is_vehicle: people.tech.contains_key(&body.person),
         tech_weapon: tech_row
             .filter(|tech| tech.is_armed())

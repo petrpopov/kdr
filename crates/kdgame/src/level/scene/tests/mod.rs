@@ -28,6 +28,7 @@ mod grid_overlay;
 mod hidden_turn;
 mod input;
 mod items_and_stance;
+mod line_of_fire;
 mod level_exit;
 mod loading;
 mod misc;

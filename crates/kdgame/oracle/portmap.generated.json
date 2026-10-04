@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10420,
-  "distinct_addresses": 4498,
-  "distinct_symbols": 3029,
-  "wired_false": 173,
+  "entries": 10453,
+  "distinct_addresses": 4506,
+  "distinct_symbols": 3032,
+  "wired_false": 171,
   "verified_gold": 526,
-  "verified_test": 4935,
-  "verified_none": 4959,
+  "verified_test": 4938,
+  "verified_none": 4989,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -815,7 +815,7 @@
   {
    "rva_fn": "sub_4037C0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:731",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:802",
    "role": "`sub_5BA800` — ОДНА пуля покидает ствол. Всё, от чего зависит исход, решается ЗДЕСЬ, при спуске: трасса, бросок точности, бросок зоны, блок урона — через [`attack::resolve_pull`] со счётом ровно один; применение ждёт ([`",
    "verified": "none",
    "wired": true,
@@ -980,7 +980,7 @@
   {
    "rva_fn": "sub_403F60",
    "ours": "logic::shot::TracerMask::level_query_flags",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:137",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:136",
    "role": "ОТДЕЛЬНОЕ слово флагов, которое `sub_5208F0` выводит из сырой маски для запроса геометрии:",
    "verified": "test",
    "wired": false,
@@ -2137,7 +2137,7 @@
   {
    "rva_fn": "sub_40E9F0",
    "ours": "level::scene::ai_bridge::GameScene::civilian_projected_cell",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:429",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:437",
    "role": "Проекция `sub_5993A0`: собственная клетка тела в мировых XY плюс `range * direction`, возвращённая в клетку `sub_40E9F0`. `None` — три отказа движка вместе: вне карты, либо клетка с поднятым `+52` («занято», 56-байтная з",
    "verified": "none",
    "wired": true,
@@ -7641,6 +7641,17 @@
   },
   {
    "rva_fn": "sub_444CB0",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_444CB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444CB0",
    "ours": "level::skin_pass",
    "at": "crates/kdgame/src/level/skin_pass/mod.rs:1",
    "role": "GPU-сторона всего населения уровня: несколько расставленных анимированных тел (`crate::level::gpu::PlacedCharacterInstance`), каждое со своей позой и перекрёстным затуханием, рисуются по общим ресурсам на ВИД, а не на те",
@@ -7686,14 +7697,13 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "logic::shot::muzzle_world",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:158",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:156",
    "role": "Дульный срез в мире: `barrel_local` через ЛОКАЛЬНУЮ матрицу кости оружия, затем МИРОВУЮ матрицу",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "sub_444CB0",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_444CB0",
@@ -7749,6 +7759,28 @@
    "wired": true,
    "cited_as": "sub_444CB0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444DC0",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_444DC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444DC0",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_444DC0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -9929,7 +9961,7 @@
   {
    "rva_fn": "sub_44E1C0",
    "ours": "logic::placement::PopulationPlacement::move_speed",
-   "at": "crates/kdgame/src/logic/units/placement.rs:369",
+   "at": "crates/kdgame/src/logic/units/placement.rs:374",
    "role": "Скорость корневого движения клипа, который тело РЕАЛЬНО сыграло бы, пойди оно сейчас: по",
    "verified": "test",
    "wired": true,
@@ -14669,7 +14701,7 @@
   {
    "rva_fn": "sub_4714D0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:461",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:525",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -22915,7 +22947,7 @@
   {
    "rva_fn": "sub_4993C0",
    "ours": "logic::shot::TracerMask",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:84",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:83",
    "role": "Одна маска построения `ShotTracer`: `sub_4993C0` распаковывает младшие биты в булевы `+96..+101`",
    "verified": "test",
    "wired": true,
@@ -24995,7 +25027,7 @@
   {
    "rva_fn": "sub_4B07C0",
    "ours": "level::scene::combat::shots::scatter_first_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1285",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1416",
    "role": "≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет",
    "verified": "test",
    "wired": true,
@@ -25050,7 +25082,7 @@
   {
    "rva_fn": "sub_4B0950",
    "ours": "level::scene::combat::shots::scatter_first_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1285",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1416",
    "role": "≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет",
    "verified": "test",
    "wired": true,
@@ -25875,14 +25907,13 @@
   {
    "rva_fn": "sub_4B6890",
    "ours": "logic::shot::muzzle_world",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:158",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:156",
    "role": "Дульный срез в мире: `barrel_local` через ЛОКАЛЬНУЮ матрицу кости оружия, затем МИРОВУЮ матрицу",
    "verified": "test",
-   "wired": false,
+   "wired": true,
    "cited_as": "sub_4B6890",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_4B6890",
@@ -28629,7 +28660,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:205",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:223",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -30588,7 +30619,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::debug::combat::GameScene::debug_spawn_debris_flight",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:213",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:231",
    "role": "Шов: волна обломков ctor `sub_4EE760` по СВОИМ aabb/hitpoint, без разрушения объекта — точечные проверки формул масштаба/скоростей/углов и расхода RNG за обломок.",
    "verified": "test",
    "wired": false,
@@ -30776,7 +30807,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::debug::combat::GameScene::debug_advance_destruction",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:205",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:223",
    "role": "Шов: подвинуть часы сцены на `dt` и сделать ОДИН шаг полёта осколков/обломков (`Self::advance_destruction` ≙ `sub_4D1570`/`sub_4EF230`) — то, что [`Self::tick`] делает каждый кадр, для тестов без окна.",
    "verified": "test",
    "wired": false,
@@ -34499,7 +34530,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -35088,17 +35119,6 @@
    "wired": true,
    "cited_as": "sub_511990",
    "kind": "const",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_511990",
-   "ours": "logic::shot",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
-   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_511990",
-   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -36460,7 +36480,7 @@
   {
    "rva_fn": "sub_514AF0",
    "ours": "logic::placement::PopulationPlacement::can_crouch",
-   "at": "crates/kdgame/src/logic/units/placement.rs:386",
+   "at": "crates/kdgame/src/logic/units/placement.rs:391",
    "role": "`sub_514AF0` (`canCrouch`): только проверка скафандра ([`crate::logic::movepoints::can_crouch`] — почему это не `can_run` с выключенными слагаемыми). Это `enabled` собственной `game.button.sit` оригинала.",
    "verified": "test",
    "wired": true,
@@ -37892,7 +37912,7 @@
   {
    "rva_fn": "sub_516510",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -38322,7 +38342,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::ai_bridge::GameScene::civilian_hostile_in_sight",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:476",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:484",
    "role": "Скан тел `sub_598550` — первое ЖИВОЕ тело, чей код фракции входит в маску обиды этого гражданского и в которое оно реально может стрелять отсюда. Тест движка — `sub_516670(entity) & *(node + 56)` и `sub_528330` («можно л",
    "verified": "none",
    "wired": true,
@@ -38404,6 +38424,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "0x516670",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516670",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516670",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -38828,7 +38859,7 @@
   {
    "rva_fn": "sub_516690",
    "ours": "level::scene::ai_bridge::GameScene::ai_weapon_range",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:205",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:213",
    "role": "`v4`, который каждый `*HexComparator` считает в начале `operator()`, до общего `if (v4 > 1) --v4`. Две ветки движка (доказаны на [`crate::logic::ai_node::HexComparator::person_range`]):",
    "verified": "none",
    "wired": true,
@@ -38916,7 +38947,7 @@
   {
    "rva_fn": "sub_516760",
    "ours": "level::scene::ai_bridge::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:261",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:269",
    "role": "Что `AssaultHexComparator` находит в руках тела — [`crate::logic::ai_node::AssaultArmament`] (дизассемблер на каждом поле). Три источника, все порт уже читал:",
    "verified": "none",
    "wired": true,
@@ -38960,7 +38991,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::ai_bridge::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:261",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:269",
    "role": "Что `AssaultHexComparator` находит в руках тела — [`crate::logic::ai_node::AssaultArmament`] (дизассемблер на каждом поле). Три источника, все порт уже читал:",
    "verified": "none",
    "wired": true,
@@ -39015,7 +39046,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -39786,7 +39817,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:346",
+   "at": "crates/kdgame/src/logic/units/placement.rs:351",
    "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
@@ -39797,7 +39828,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "logic::placement::PopulationPlacement::receive_implant_bonus",
-   "at": "crates/kdgame/src/logic/units/placement.rs:323",
+   "at": "crates/kdgame/src/logic/units/placement.rs:328",
    "role": "≙ `sub_516CD0(A, type, amount)` — писатель канала `A` по типу эффекта импланта: переключатель оригинала, голое `+=` БЕЗ клампа суммы и БЕЗ проверки `status` (контракт: «нет clamp суммы и нет проверки строкового `status =",
    "verified": "none",
    "wired": true,
@@ -40459,7 +40490,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "logic::placement::PopulationPlacement::receive_implant_bonus",
-   "at": "crates/kdgame/src/logic/units/placement.rs:323",
+   "at": "crates/kdgame/src/logic/units/placement.rs:328",
    "role": "≙ `sub_516CD0(A, type, amount)` — писатель канала `A` по типу эффекта импланта: переключатель оригинала, голое `+=` БЕЗ клампа суммы и БЕЗ проверки `status` (контракт: «нет clamp суммы и нет проверки строкового `status =",
    "verified": "none",
    "wired": true,
@@ -41636,7 +41667,7 @@
   {
    "rva_fn": "sub_518C80",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:346",
+   "at": "crates/kdgame/src/logic/units/placement.rs:351",
    "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
@@ -42406,7 +42437,7 @@
   {
    "rva_fn": "sub_51F590",
    "ours": "logic::placement::PopulationPlacement::is_gone",
-   "at": "crates/kdgame/src/logic/units/placement.rs:315",
+   "at": "crates/kdgame/src/logic/units/placement.rs:320",
    "role": "Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`crate::level::scene::GameScene::i",
    "verified": "test",
    "wired": true,
@@ -42560,7 +42591,7 @@
   {
    "rva_fn": "sub_51F5C2",
    "ours": "logic::placement::PopulationPlacement::is_gone",
-   "at": "crates/kdgame/src/logic/units/placement.rs:315",
+   "at": "crates/kdgame/src/logic/units/placement.rs:320",
    "role": "Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`crate::level::scene::GameScene::i",
    "verified": "test",
    "wired": true,
@@ -42670,7 +42701,7 @@
   {
    "rva_fn": "sub_51F5CD",
    "ours": "logic::placement::PopulationPlacement::is_gone",
-   "at": "crates/kdgame/src/logic/units/placement.rs:315",
+   "at": "crates/kdgame/src/logic/units/placement.rs:320",
    "role": "Тело выбыло из игры — мертво. Единственный предикат всех проверок «может ли тело ещё действовать / может ли что-то действовать на него»; в двух написаниях: это — когда есть размещение, [`crate::level::scene::GameScene::i",
    "verified": "test",
    "wired": true,
@@ -43781,7 +43812,7 @@
   {
    "rva_fn": "sub_51FFD0",
    "ours": "level::scene::combat::shots::scatter_first_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1285",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1416",
    "role": "≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет",
    "verified": "test",
    "wired": true,
@@ -44320,7 +44351,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "logic::shot::TracerMask::level_query_flags",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:137",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:136",
    "role": "ОТДЕЛЬНОЕ слово флагов, которое `sub_5208F0` выводит из сырой маски для запроса геометрии:",
    "verified": "test",
    "wired": false,
@@ -44862,7 +44893,7 @@
   {
    "rva_fn": "sub_5228E0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1077",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1196",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -45390,7 +45421,7 @@
   {
    "rva_fn": "sub_523EF0",
    "ours": "level::scene::ai_bridge::GameScene::civilian_next_point",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:394",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:402",
    "role": "`CheckPoints` слот 5 — `CircleCheckPoints::operator++` (`sub_523EF0`): свежий розыгрыш в квадрате `±spread` вокруг клетки, на которую тело было РАССТАВЛЕНО. Цикл движка проверяет лишь границы карты, разыгранная клетка мо",
    "verified": "test",
    "wired": true,
@@ -46986,7 +47017,7 @@
   {
    "rva_fn": "sub_527720",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -47328,7 +47359,7 @@
   {
    "rva_fn": "sub_527930",
    "ours": "logic::placement::PopulationPlacement::move_speed",
-   "at": "crates/kdgame/src/logic/units/placement.rs:369",
+   "at": "crates/kdgame/src/logic/units/placement.rs:374",
    "role": "Скорость корневого движения клипа, который тело РЕАЛЬНО сыграло бы, пойди оно сейчас: по",
    "verified": "test",
    "wired": true,
@@ -47471,7 +47502,7 @@
   {
    "rva_fn": "sub_527CC0",
    "ours": "level::scene::ai_bridge::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:261",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:269",
    "role": "Что `AssaultHexComparator` находит в руках тела — [`crate::logic::ai_node::AssaultArmament`] (дизассемблер на каждом поле). Три источника, все порт уже читал:",
    "verified": "none",
    "wired": true,
@@ -47922,7 +47953,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::ai_bridge::GameScene::civilian_hostile_in_sight",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:476",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:484",
    "role": "Скан тел `sub_598550` — первое ЖИВОЕ тело, чей код фракции входит в маску обиды этого гражданского и в которое оно реально может стрелять отсюда. Тест движка — `sub_516670(entity) & *(node + 56)` и `sub_528330` («можно л",
    "verified": "none",
    "wired": true,
@@ -47988,7 +48019,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:260",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -47999,7 +48030,7 @@
   {
    "rva_fn": "sub_5283B0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:461",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:525",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -49586,6 +49617,17 @@
    "at": "crates/kdgame/src/level/scene/ai_world.rs:622",
    "role": "≙ первая половина `sub_5AD060` (`sub_5AD200`): оценить селектор паники тела — мораль против `panic.txt`, флаг `+36` съедается первым — и вернуть состояние, которым синглтон парковал тело. Единственный вызывающий — `AiSid",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52B5B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52B5B0",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_52B5B0",
    "kind": "fn",
@@ -51277,7 +51319,7 @@
   {
    "rva_fn": "sub_52F380",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:260",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -51420,7 +51462,7 @@
   {
    "rva_fn": "sub_530530",
    "ours": "level::scene::ai_bridge::GameScene::body_budget_hexes",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:552",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:560",
    "role": "Лимит хода В ГЕКСАХ произвольного тела — [`Self::overlay_anchor_budget_hexes`] для тела по индексу, а не по якорю оверлея. Вне боя собственное короткое замыкание оригинала делает доступными все достижимые гексы (`sub_530",
    "verified": "test",
    "wired": true,
@@ -52047,7 +52089,7 @@
   {
    "rva_fn": "sub_531020",
    "ours": "logic::shot::SNAPSHOT_MP_FACTOR",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:63",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:62",
    "role": "Во сколько раз СНАП дешевле прицельного: делитель `mp_to_shot` ([`mp_cost`]).",
    "verified": "test",
    "wired": true,
@@ -52771,6 +52813,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_537840",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_537840",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_537850",
    "ours": "level::scene::ai::GameScene::ai_grenade_hits_group",
    "at": "crates/kdgame/src/level/scene/ai.rs:313",
@@ -53202,7 +53255,7 @@
   {
    "rva_fn": "sub_537EF0",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -53235,7 +53288,7 @@
   {
    "rva_fn": "sub_537EF0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:185",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -53246,7 +53299,7 @@
   {
    "rva_fn": "sub_537F34",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -53257,7 +53310,7 @@
   {
    "rva_fn": "sub_537F34",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:185",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -53466,7 +53519,7 @@
   {
    "rva_fn": "sub_537FF0",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -53555,7 +53608,7 @@
   {
    "rva_fn": "sub_537FF0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -53577,7 +53630,7 @@
   {
    "rva_fn": "sub_538050",
    "ours": "level::scene::ai_bridge::GameScene::ai_assault_armament",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:261",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:269",
    "role": "Что `AssaultHexComparator` находит в руках тела — [`crate::logic::ai_node::AssaultArmament`] (дизассемблер на каждом поле). Три источника, все порт уже читал:",
    "verified": "none",
    "wired": true,
@@ -53720,7 +53773,7 @@
   {
    "rva_fn": "sub_538050",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:260",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -53819,7 +53872,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "logic::shot::burst_available",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:200",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:198",
    "role": "КНОПОЧНЫЙ гейт очереди, `sub_573180` → `sub_53BBB0`: можно ли ПОСТАВИТЬ ствол в режим очереди —",
    "verified": "test",
    "wired": true,
@@ -53830,7 +53883,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:185",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -53841,7 +53894,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -53852,7 +53905,7 @@
   {
    "rva_fn": "sub_53B802",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -53863,7 +53916,7 @@
   {
    "rva_fn": "sub_53B83B",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -53874,7 +53927,7 @@
   {
    "rva_fn": "sub_53B841",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -53941,7 +53994,7 @@
   {
    "rva_fn": "sub_53BBB0",
    "ours": "logic::shot::burst_available",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:200",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:198",
    "role": "КНОПОЧНЫЙ гейт очереди, `sub_573180` → `sub_53BBB0`: можно ли ПОСТАВИТЬ ствол в режим очереди —",
    "verified": "test",
    "wired": true,
@@ -53952,7 +54005,7 @@
   {
    "rva_fn": "sub_53BBB0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:185",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -54590,7 +54643,7 @@
   {
    "rva_fn": "sub_5401D0",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:185",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -55897,6 +55950,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5466E0",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5466E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_546870",
    "ours": "level::scene::state::grid_overlay::GridOverlay::layers",
    "at": "crates/kdgame/src/level/scene/state/grid_overlay.rs:129",
@@ -56115,6 +56179,50 @@
    "wired": true,
    "cited_as": "sub_5469C0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_546A00",
+   "ours": "level::scene::combat::shots::GameScene::aim_candidates",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:76",
+   "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_546A00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_546A70",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_546A70",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_546AA0",
+   "ours": "level::scene::combat::shots::GameScene::aim_candidates",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:76",
+   "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_546AA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_546AA0",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_546AA0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -56473,7 +56581,7 @@
   {
    "rva_fn": "sub_5475E0",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:577",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:641",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -56572,7 +56680,7 @@
   {
    "rva_fn": "sub_547870",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:577",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:641",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -62310,7 +62418,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -62740,7 +62848,7 @@
   {
    "rva_fn": "sub_55AC80",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -63169,7 +63277,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -63180,7 +63288,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -63345,7 +63453,7 @@
   {
    "rva_fn": "sub_55C2E0",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_path",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:530",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:538",
    "role": "Маршрут к уже выбранной точке патруля — `thinkPatrol`: «идем в заданную точку». `None` — случай пустого маршрута оригинала (`sub_55C2E0` ничего не вернул): тогда сохранённая точка кладётся туда, где стоит тело, а ход не ",
    "verified": "test",
    "wired": true,
@@ -64152,7 +64260,7 @@
   {
    "rva_fn": "sub_55D3B0",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -64207,7 +64315,7 @@
   {
    "rva_fn": "sub_55D4C0",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -64318,7 +64426,7 @@
   {
    "rva_fn": "sub_55D980",
    "ours": "logic::shot::CURSOR_MASK",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:78",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:77",
    "role": "Маска, с которой `sub_55D980` строит трассировщик КУРСОРА; лежит рядом для сравнения и проверки,",
    "verified": "test",
    "wired": true,
@@ -64848,7 +64956,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::debug::combat::GameScene::debug_hack_attempt",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:368",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:386",
    "role": "Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`",
    "verified": "test",
    "wired": false,
@@ -65707,7 +65815,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:260",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -66678,7 +66786,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:260",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -66689,7 +66797,7 @@
   {
    "rva_fn": "sub_568EB0",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -69144,6 +69252,17 @@
   },
   {
    "rva_fn": "sub_56E350",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_56E350",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_56E350",
    "ours": "level::scene::debug::world::GameScene::debug_message_extent",
    "at": "crates/kdgame/src/level/scene/debug/world.rs:50",
    "role": "Тестовый шов: текущая ступень выдвижения ленты (`sub_463200`/`sub_56E350`).",
@@ -70269,7 +70388,7 @@
   {
    "rva_fn": "sub_571250",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -70908,7 +71027,7 @@
   {
    "rva_fn": "sub_573180",
    "ours": "logic::shot::burst_available",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:200",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:198",
    "role": "КНОПОЧНЫЙ гейт очереди, `sub_573180` → `sub_53BBB0`: можно ли ПОСТАВИТЬ ствол в режим очереди —",
    "verified": "test",
    "wired": true,
@@ -70919,7 +71038,7 @@
   {
    "rva_fn": "sub_573180",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:185",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -72108,7 +72227,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::combat::shots::scatter_first_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1285",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1416",
    "role": "≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет",
    "verified": "test",
    "wired": true,
@@ -76192,7 +76311,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -76324,7 +76443,7 @@
   {
    "rva_fn": "sub_581B00",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -80654,7 +80773,7 @@
   {
    "rva_fn": "sub_596A40",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -80932,7 +81051,7 @@
   {
    "rva_fn": "sub_598390",
    "ours": "level::scene::ai_bridge::GameScene::bot_zone_cells",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:331",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:339",
    "role": "Клетки зоны торгового бота — `sub_5B47D0(this + 32, 10, this + 40)`. `sub_598390` раскрывает её ОДИН раз при чтении узла, и бот не покидает результат до конца уровня; [`crate::logic::ai_node::candidate_disc`] — эта функц",
    "verified": "test",
    "wired": true,
@@ -81009,7 +81128,7 @@
   {
    "rva_fn": "sub_598550",
    "ours": "level::scene::ai_bridge::GameScene::civilian_hostile_in_sight",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:476",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:484",
    "role": "Скан тел `sub_598550` — первое ЖИВОЕ тело, чей код фракции входит в маску обиды этого гражданского и в которое оно реально может стрелять отсюда. Тест движка — `sub_516670(entity) & *(node + 56)` и `sub_528330` («можно л",
    "verified": "none",
    "wired": true,
@@ -81350,7 +81469,7 @@
   {
    "rva_fn": "sub_598AB0",
    "ours": "level::scene::ai_bridge::GameScene::note_civilian_hit",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:350",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:358",
    "role": "`sub_598AB0` — событие `5` наблюдателя `CivilianNode`: «кто-то ударил МЕНЯ». Единственное чувство гражданского во всём движке: `sub_59AD60` декодирует два события — `5` (это) и `6` (шум в `10.0`, заставляет заговорить и ",
    "verified": "none",
    "wired": true,
@@ -81655,7 +81774,7 @@
   {
    "rva_fn": "sub_5993A0",
    "ours": "level::scene::ai_bridge::GameScene::civilian_offset_cell",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:447",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:455",
    "role": "Тот же тест для целого смещения `(dx, dy)` запасной ветки от текущей клетки — вторая половина `sub_5993A0`.",
    "verified": "none",
    "wired": true,
@@ -81666,7 +81785,7 @@
   {
    "rva_fn": "sub_5993A0",
    "ours": "level::scene::ai_bridge::GameScene::civilian_projected_cell",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:429",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:437",
    "role": "Проекция `sub_5993A0`: собственная клетка тела в мировых XY плюс `range * direction`, возвращённая в клетку `sub_40E9F0`. `None` — три отказа движка вместе: вне карты, либо клетка с поднятым `+52` («занято», 56-байтная з",
    "verified": "none",
    "wired": true,
@@ -82390,7 +82509,7 @@
   {
    "rva_fn": "sub_59AD60",
    "ours": "level::scene::ai_bridge::GameScene::note_civilian_hit",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:350",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:358",
    "role": "`sub_598AB0` — событие `5` наблюдателя `CivilianNode`: «кто-то ударил МЕНЯ». Единственное чувство гражданского во всём движке: `sub_59AD60` декодирует два события — `5` (это) и `6` (шум в `10.0`, заставляет заговорить и ",
    "verified": "none",
    "wired": true,
@@ -82866,7 +82985,7 @@
   {
    "rva_fn": "sub_59CAC0",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -82965,7 +83084,7 @@
   {
    "rva_fn": "sub_59CEB0",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -83097,7 +83216,7 @@
   {
    "rva_fn": "sub_59D950",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -83273,7 +83392,7 @@
   {
    "rva_fn": "sub_59FD00",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -83284,7 +83403,7 @@
   {
    "rva_fn": "sub_59FD00",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -83383,7 +83502,7 @@
   {
    "rva_fn": "sub_59FE0D",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -83394,7 +83513,7 @@
   {
    "rva_fn": "sub_5A00A9",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -83526,7 +83645,7 @@
   {
    "rva_fn": "sub_5A13D0",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -83757,7 +83876,7 @@
   {
    "rva_fn": "sub_5A44A0",
    "ours": "level::scene::ai_bridge::GameScene::note_shot_landed",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:504",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:512",
    "role": "`sub_5A44A0` — «в меня стреляли», поднимается на каждом теле, к которому выстрел прошёл рядом. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ (`0x5A44A0`, единственный писатель флага, прочитан целиком): тело запоминает клетку СТРЕЛКА, когда вы",
    "verified": "test",
    "wired": true,
@@ -84307,7 +84426,7 @@
   {
    "rva_fn": "sub_5A5B10",
    "ours": "level::scene::ai_bridge::GameScene::ai_route_toward",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:97",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:105",
    "role": "Достижимый гекс, который сближает `body` с `target` НАИБОЛЕЕ, и маршрут к нему. `None`, когда тело уже настолько близко, насколько позволяет его поле проходимости, — это и значит «маршрута нет» для [`crate::logic::ai_nod",
    "verified": "none",
    "wired": true,
@@ -84714,7 +84833,7 @@
   {
    "rva_fn": "sub_5A9000",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -85605,7 +85724,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -86315,7 +86434,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -86326,7 +86445,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:461",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:525",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -86536,7 +86655,7 @@
   {
    "rva_fn": "sub_5AE600",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -86702,8 +86821,8 @@
   {
    "rva_fn": "sub_5AEB10",
    "ours": "logic::shoot_activity::ShootActivity::interrupt",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:488",
-   "role": "Эффект `sub_5AEB10(activity, 1, 0)`: остановить очередь на следующем проходе состояния 13.",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:487",
+   "role": "Остановить очередь на следующем проходе состояния 13: `sub_5BA230` ставит `mgr+76` при отказе линии стрельбы, `sub_5BA040` обнуляет остаток (и один раз шлёт `sub_5AEB10(activity, 1, 0)`). Оригинал не обрывает очередь нич",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5AEB10",
@@ -87318,7 +87437,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::ai_bridge::GameScene::ai_weapon_range",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:205",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:213",
    "role": "`v4`, который каждый `*HexComparator` считает в начале `operator()`, до общего `if (v4 > 1) --v4`. Две ветки движка (доказаны на [`crate::logic::ai_node::HexComparator::person_range`]):",
    "verified": "none",
    "wired": true,
@@ -87791,7 +87910,7 @@
   {
    "rva_fn": "sub_5B30F0",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -88617,7 +88736,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -88628,7 +88747,7 @@
   {
    "rva_fn": "sub_5B47D0",
    "ours": "level::scene::ai_bridge::GameScene::bot_zone_cells",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:331",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:339",
    "role": "Клетки зоны торгового бота — `sub_5B47D0(this + 32, 10, this + 40)`. `sub_598390` раскрывает её ОДИН раз при чтении узла, и бот не покидает результат до конца уровня; [`crate::logic::ai_node::candidate_disc`] — эта функц",
    "verified": "test",
    "wired": true,
@@ -88727,7 +88846,7 @@
   {
    "rva_fn": "sub_5B48A0",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -89068,7 +89187,7 @@
   {
    "rva_fn": "sub_5B5280",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -89090,7 +89209,7 @@
   {
    "rva_fn": "sub_5B5370",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -89178,7 +89297,7 @@
   {
    "rva_fn": "sub_5B54A0",
    "ours": "level::scene::ai_bridge::GameScene::ai_patrol_draw",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:310",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:318",
    "role": "СЛЕДУЮЩАЯ точка патруля — `thinkPatrol` (`sub_5A13D0`, `0x5A13D0`): дошёл до точки — выбирает новую.",
    "verified": "test",
    "wired": true,
@@ -89277,7 +89396,7 @@
   {
    "rva_fn": "sub_5B54F0",
    "ours": "level::scene::ai_bridge::GameScene::ai_reposition_route",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:126",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:134",
    "role": "`|F|thinkAttack: выбираем лучшую точку и идем в нее` — откуда стрелять FIXED-телу (`sub_59CEB0`,",
    "verified": "test",
    "wired": true,
@@ -89365,7 +89484,7 @@
   {
    "rva_fn": "sub_5B55B0",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -89398,7 +89517,7 @@
   {
    "rva_fn": "sub_5B56C0",
    "ours": "level::scene::ai_bridge::GameScene::ai_walk_radius",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:226",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:234",
    "role": "Радиус диска огневой клетки ХОДЯЩЕГО боевого класса: цепочка `sub_5B5280`/`sub_527720`/`sub_5B55B0`/",
    "verified": "test",
    "wired": true,
@@ -89750,7 +89869,7 @@
   {
    "rva_fn": "sub_5B5D60",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:461",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:525",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -90509,7 +90628,7 @@
   {
    "rva_fn": "sub_5B6E20",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -90564,7 +90683,7 @@
   {
    "rva_fn": "sub_5B6E20",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:260",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -90641,7 +90760,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::combat::shots::GameScene::shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:461",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:525",
    "role": "Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,",
    "verified": "none",
    "wired": true,
@@ -90652,7 +90771,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shoot_at_point",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:199",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:217",
    "role": "Шов: выстрел В ТОЧКУ (`Self::shoot_at_point` ≙ `sub_5B71F0`): «исход 4» (пуля ловится мешом объекта) проверяется именно на нём — точка за стеклом, тело не нужно.",
    "verified": "test",
    "wired": false,
@@ -90664,7 +90783,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::debug::combat::GameScene::debug_shot_target",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:233",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:251",
    "role": "Шов: на что нацелен идущий сейчас выстрел. «Выстрел был» и «выстрел В ТОЧКУ был» — разные утверждения, и только второе добавляет `sub_5B71F0`; турновый тест иначе снаружи их не различит.",
    "verified": "test",
    "wired": false,
@@ -90841,7 +90960,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -90852,7 +90971,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::ShotProbe",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1368",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1499",
    "role": "Факты одного прицелившегося выстрела — что показывает курсор `Attack` и чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).",
    "verified": "none",
    "wired": true,
@@ -91964,7 +92083,7 @@
   {
    "rva_fn": "sub_5B8C20",
    "ours": "level::scene::ai_bridge::GameScene::ai_route_away_from",
-   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:572",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:580",
    "role": "Зеркало: достижимый гекс, который уводит `body` от `from` ДАЛЬШЕ всего — что делает паникующее тело (`sub_5B8C20`: бегство строит список кандидатов и ставит движение).",
    "verified": "none",
    "wired": true,
@@ -92029,6 +92148,17 @@
   },
   {
    "rva_fn": "sub_5B9540",
+   "ours": "level::scene::combat::shots::GameScene::aim_candidates",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:76",
+   "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9540",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9540",
    "ours": "level::scene::combat::shots::GameScene::line_bodies_for_shot",
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:14",
    "role": "≙ шаг 2 `sub_5B9540` (`{ДИЗ 0x5B963D..0x5B9714}`): правило «сквозь кого МОЖНО стрелять» на кандидатах линии. У оригинала — гейт первой пули очереди (`sub_5BA230 → sub_5BDCA0 → sub_5BDB10 → sub_5B9540`, один вызывающий);",
@@ -92036,6 +92166,17 @@
    "wired": true,
    "cited_as": "sub_5B9540",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9540",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9540",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -92084,6 +92225,17 @@
   },
   {
    "rva_fn": "sub_5B9760",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9760",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9760",
    "ours": "logic::sound::EVENT_NO_LINE_OF_FIRE",
    "at": "crates/kdgame/src/logic/audio/sound/mod.rs:447",
    "role": "«Нет линии огня» — код `19`; отправитель `sub_5B9760` собирает рядом сообщение из",
@@ -92118,7 +92270,7 @@
   {
    "rva_fn": "sub_5B9AA0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1077",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1196",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -92140,11 +92292,33 @@
   {
    "rva_fn": "sub_5B9E60",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5B9E60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA040",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA040",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA040",
+   "ours": "logic::shoot_activity::ShootActivity::interrupt",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:487",
+   "role": "Остановить очередь на следующем проходе состояния 13: `sub_5BA230` ставит `mgr+76` при отказе линии стрельбы, `sub_5BA040` обнуляет остаток (и один раз шлёт `sub_5AEB10(activity, 1, 0)`). Оригинал не обрывает очередь нич",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BA040",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -92184,7 +92358,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:577",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:641",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -92195,7 +92369,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1077",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1196",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -92250,7 +92424,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1077",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1196",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -92264,6 +92438,17 @@
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:14",
    "role": "≙ шаг 2 `sub_5B9540` (`{ДИЗ 0x5B963D..0x5B9714}`): правило «сквозь кого МОЖНО стрелять» на кандидатах линии. У оригинала — гейт первой пули очереди (`sub_5BA230 → sub_5BDCA0 → sub_5BDB10 → sub_5B9540`, один вызывающий);",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BA230",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA230",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA230",
    "kind": "fn",
@@ -92290,6 +92475,17 @@
    "wired": true,
    "cited_as": "sub_5BA230",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA230",
+   "ours": "logic::shoot_activity::ShootActivity::interrupt",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:487",
+   "role": "Остановить очередь на следующем проходе состояния 13: `sub_5BA230` ставит `mgr+76` при отказе линии стрельбы, `sub_5BA040` обнуляет остаток (и один раз шлёт `sub_5AEB10(activity, 1, 0)`). Оригинал не обрывает очередь нич",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BA230",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -92425,6 +92621,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5BA440",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA440",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5BA690",
    "ours": "level::effects::EffectManager::play",
    "at": "crates/kdgame/src/level/effects/mod.rs:577",
@@ -92504,7 +92711,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:577",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:641",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -92537,7 +92744,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:591",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:590",
    "role": "`sub_5BBE30`, слот 1 vtable `0x697ED4`: машина визитора, затем насос пуль, затем ответ.",
    "verified": "test",
    "wired": true,
@@ -92603,7 +92810,7 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:577",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:641",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -92613,8 +92820,19 @@
   },
   {
    "rva_fn": "sub_5BA800",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:731",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:802",
    "role": "`sub_5BA800` — ОДНА пуля покидает ствол. Всё, от чего зависит исход, решается ЗДЕСЬ, при спуске: трасса, бросок точности, бросок зоны, блок урона — через [`attack::resolve_pull`] со счётом ровно один; применение ждёт ([`",
    "verified": "none",
    "wired": true,
@@ -92625,8 +92843,19 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1077",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1196",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA800",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA800",
@@ -92668,8 +92897,19 @@
   },
   {
    "rva_fn": "sub_5BA800",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA800",
    "ours": "logic::shot::has_rounds",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:260",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:258",
    "role": "Начало `sub_5BA800`: `cmp dword ptr [edi+0x44], 0` — пустой магазин не стреляет, что бы ни",
    "verified": "test",
    "wired": true,
@@ -92680,12 +92920,56 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5BA800",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA843",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA843",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA843",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA843",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA852",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA852",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA852",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x5BA852",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -92702,7 +92986,7 @@
   {
    "rva_fn": "sub_5BA857",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -92713,7 +92997,7 @@
   {
    "rva_fn": "sub_5BA8C6",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -92724,7 +93008,7 @@
   {
    "rva_fn": "sub_5BA8D0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -92768,7 +93052,7 @@
   {
    "rva_fn": "sub_5BA990",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -92785,6 +93069,17 @@
    "wired": true,
    "cited_as": "sub_5BA9C0",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA9C0",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA9C0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -92845,7 +93140,7 @@
   {
    "rva_fn": "sub_5BA9C0",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -93319,7 +93614,7 @@
   {
    "rva_fn": "sub_5BBA80",
    "ours": "level::scene::combat::shots::GameScene::fire_between",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:190",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:251",
    "role": "Одно тело АТАКУЕТ другое — ФАБРИКА `sub_5AE2E0`: выстрел не разрешается, а ЗАПУСКАЕТСЯ",
    "verified": "test",
    "wired": true,
@@ -93408,9 +93703,20 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:577",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:641",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BBE30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BBE30",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_5BBE30",
    "kind": "fn",
@@ -93441,7 +93747,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:591",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:590",
    "role": "`sub_5BBE30`, слот 1 vtable `0x697ED4`: машина визитора, затем насос пуль, затем ответ.",
    "verified": "test",
    "wired": true,
@@ -93474,7 +93780,7 @@
   {
    "rva_fn": "sub_5BC260",
    "ours": "logic::shoot_activity::ShootActivity::step",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:517",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:516",
    "role": "`switch` `sub_5BC260` с гейтом срока перед ним.",
    "verified": "gold",
    "wired": true,
@@ -94188,6 +94494,17 @@
   },
   {
    "rva_fn": "sub_5BDB10",
+   "ours": "level::scene::combat::shots::GameScene::aim_candidates",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:76",
+   "role": "Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BDB10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BDB10",
    "ours": "level::scene::combat::shots::GameScene::line_bodies_for_shot",
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:14",
    "role": "≙ шаг 2 `sub_5B9540` (`{ДИЗ 0x5B963D..0x5B9714}`): правило «сквозь кого МОЖНО стрелять» на кандидатах линии. У оригинала — гейт первой пули очереди (`sub_5BA230 → sub_5BDCA0 → sub_5BDB10 → sub_5B9540`, один вызывающий);",
@@ -94198,11 +94515,44 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5BDB10",
+   "ours": "logic::shot",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:1",
+   "role": "Откуда стартует луч выстрела, какую маску несёт и что стоит на пути — половина `ShotTracer`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BDB10",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BDCA0",
+   "ours": "level::scene::ai_bridge::GameScene::ai_can_fire",
+   "at": "crates/kdgame/src/level/scene/ai_bridge.rs:71",
+   "role": "Может ли `body` выстрелить в `target` СЕЙЧАС — выстрел, на который хватает ОД и патронов. Это [`crate::logic::ai_node::Inputs::aimed_at_target`]. Обработчик оригинала доворачивает тело на цель за несколько кадров и затем",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BDCA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::GameScene::line_bodies_for_shot",
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:14",
    "role": "≙ шаг 2 `sub_5B9540` (`{ДИЗ 0x5B963D..0x5B9714}`): правило «сквозь кого МОЖНО стрелять» на кандидатах линии. У оригинала — гейт первой пули очереди (`sub_5BA230 → sub_5BDCA0 → sub_5BDB10 → sub_5B9540`, один вызывающий);",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BDCA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BDCA0",
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1031",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_5BDCA0",
    "kind": "fn",
@@ -94233,7 +94583,7 @@
   {
    "rva_fn": "sub_5BDE90",
    "ours": "logic::shot::LINE_OF_FIRE_MASK",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:74",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:73",
    "role": "Маска, с которой `sub_5BDE90` строит трассировщик линии огня — таблица в модульном доке.",
    "verified": "test",
    "wired": false,
@@ -94256,7 +94606,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1077",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1196",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -94267,7 +94617,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::scatter_first_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1285",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1416",
    "role": "≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет",
    "verified": "test",
    "wired": true,
@@ -94356,7 +94706,7 @@
   {
    "rva_fn": "sub_5BE402",
    "ours": "level::scene::combat::shots::scatter_first_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1285",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1416",
    "role": "≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет",
    "verified": "test",
    "wired": true,
@@ -95192,7 +95542,7 @@
   {
    "rva_fn": "sub_5C0720",
    "ours": "logic::placement::PopulationPlacement::effective_accuracy",
-   "at": "crates/kdgame/src/logic/units/placement.rs:346",
+   "at": "crates/kdgame/src/logic/units/placement.rs:351",
    "role": "Действующий канал точности оригинала — `A[10] + A[20]` (база `people.txt` плюс писаный `sub_516CD0` type 5 бонус) минус ДОЛГ за бег `H[68]` и снятое электричеством ([`crate::logic::units::stun::StunQueues::accuracy_loss`",
    "verified": "test",
    "wired": true,
@@ -107736,7 +108086,7 @@
   {
    "rva_fn": "sub_68195C",
    "ours": "logic::shot::mp_cost",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:185",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:183",
    "role": "Цена выстрела в очках хода.",
    "verified": "gold",
    "wired": true,
@@ -111723,7 +112073,7 @@
   {
    "rva_fn": "sub_697E28",
    "ours": "logic::shot::rounds_per_pull",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:236",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:234",
    "role": "Сколько патронов из магазина берёт ОДИН спуск — `sub_537FF0` и пошаговое списание `sub_5BA800`.",
    "verified": "test",
    "wired": true,
@@ -111767,7 +112117,7 @@
   {
    "rva_fn": "sub_697ED4",
    "ours": "level::scene::combat::shots::GameScene::advance_active_shot",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:577",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:641",
    "role": "Один кадр [`CombatInFlight::shot`] — `sub_5BBE30`, слот 1 vtable `0x697ED4`; автомат —",
    "verified": "test",
    "wired": true,
@@ -111800,7 +112150,7 @@
   {
    "rva_fn": "sub_697ED4",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:591",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:590",
    "role": "`sub_5BBE30`, слот 1 vtable `0x697ED4`: машина визитора, затем насос пуль, затем ответ.",
    "verified": "test",
    "wired": true,
@@ -112933,7 +113283,7 @@
   {
    "rva_fn": "sub_703F20",
    "ours": "logic::shot::SNAPSHOT_MP_FACTOR",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:63",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:62",
    "role": "Во сколько раз СНАП дешевле прицельного: делитель `mp_to_shot` ([`mp_cost`]).",
    "verified": "test",
    "wired": true,
@@ -112944,7 +113294,7 @@
   {
    "rva_fn": "sub_703F24",
    "ours": "logic::shot::AUTOSHOT_MP_FACTOR",
-   "at": "crates/kdgame/src/logic/combat/shot.rs:70",
+   "at": "crates/kdgame/src/logic/combat/shot.rs:69",
    "role": "Во сколько раз АВТОВЫСТРЕЛ дешевле прицельного: делитель `mp_to_shot`.",
    "verified": "test",
    "wired": true,
@@ -113621,6 +113971,17 @@
    "wired": true,
    "cited_as": "0x70c378",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70C440",
+   "ours": "level::scene::combat::shots::GameScene::bullet_muzzle",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:45",
+   "role": "Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70C440",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {

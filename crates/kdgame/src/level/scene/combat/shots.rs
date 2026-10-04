@@ -10,7 +10,7 @@ impl GameScene {
     /// порт ставит тот же вопрос на выстрельных дверях ФИЛЬТРОМ: тело, которому выстрел «не мешает», в кандидаты-блокеры не попадает.
     /// * сторона стрелка `4` (отряд игрока) — `{ДИЗ 0x5B9642 cmp eax,4; 0x5B9645 je 0x5B9714}`: проверка тел пропускается ЦЕЛИКОМ, «можно» ⇒ кандидатов нет;
     /// * прочий стрелок — широкий луч `sub_51FFD0` (маска `0x3B0000`): никого не задел — можно; задел ВРАЖДЕБНОГО (`sub_5767A0` ≙ [`Self::hostile_between`]) — можно (враждебные не блокируют); задел не-враждебного — нельзя (свои и нейтралы блокируют).
-    /// Геометрия уровня не трогается: шаг 1 оригинала — отдельный запрос (`sub_521180`), его роль у порта — `LineOfFire::BlockedByGeometry`.
+    /// Геометрия уровня здесь не трогается: шаг 1 оригинала — отдельный запрос (`sub_521180`), его делает [`Self::trace_first_bullet`] на первой пуле очереди (перебор костей цели, отказ без трат — [`Self::refuse_line_of_fire`]).
     pub(in crate::level::scene) fn line_bodies_for_shot(
         &self,
         shooter: usize,
@@ -30,6 +30,67 @@ impl GameScene {
                 base: placement.position,
             })
             .collect()
+    }
+
+    /// Мировая матрица кости ЖИВОЙ позы тела `body` (`objWorld ∘ boneMatrix`); `None` — тела нет в популяции рендера или оно ещё не позировано (безоконный прогон, первый кадр).
+    fn shot_bone_world(&self, body: usize, bone: &str) -> Option<glam::Mat4> {
+        let drawn = self.drawn_body(body)?;
+        self.world.gpu.as_ref()?.character_bone_world(drawn, bone)
+    }
+
+    /// Точка вылета пули — дуло, а не голова. `sub_5BA800` на КАЖДОЙ пуле зовёт слот 5 стрелка с `barrel` оружия и кладёт ответ в `mgr+12` — точку, из которой идут проверка линии, трасса пули и трассер ({ДИЗ 0x5BA843..0x5BA852}: `lea esi,[edi+0xC]; push esi; lea eax,[edi+0x38]; push eax; call 0x5466E0`;
+    /// `mgr+0x38` — столбец `barrel` оружия, `ShootManagerDetails::Initializer` `sub_5BA9C0` кладёт его через `sub_537840`). Слот 5 человека — `sub_444CB0`: кость `Bip01 R Hand`, точка через матрицу кости, затем мировую ([`shot::muzzle_world`]); слот 5 машины — `sub_444DC0`: кость `Bone one` строки `vehicle.txt`, точка ноль (`0x70C440`), то есть начало кости.
+    /// ЗАПАСНОЙ путь — высота глаз ([`vision::eye_height`]), где раньше стартовали все пули: безоконный прогон и тело, ещё не позированное, кости не имеют {ВЫВ}. У оригинала при отсутствии кости ответ — нулевой вектор (`sub_444CB0` обнуляет выход), порт берёт глаз, а не начало мира.
+    /// ОТСТУПЛЕНИЕ: машина чередует `Bone one`/`Bone two` (`this+248 ^= 1` на КАЖДЫЙ вызов слота, а его зовёт и вспышка `sub_5BA440`) — порт берёт первую кость, какой ствол выстрелит, из дизассемблера однозначно не следует.
+    pub(in crate::level::scene) fn bullet_muzzle(
+        &self,
+        shooter: usize,
+        barrel: Option<[f32; 3]>,
+    ) -> Vec3 {
+        let Some(body) = self.try_body(shooter) else {
+            return Vec3::ZERO;
+        };
+        let (bone, local) = if body.is_vehicle {
+            (body.muzzle_bone.as_str(), Vec3::ZERO)
+        } else {
+            (
+                crate::model::attachment::HELD_ITEM_BONE,
+                barrel.map_or(Vec3::ZERO, Vec3::from_array),
+            )
+        };
+        if !bone.is_empty() {
+            if let Some(attachment) = self.shot_bone_world(shooter, bone) {
+                // Матрица кости уже содержит мировую матрицу тела: две матрицы оригинала (кость, затем тело) сложены в одну.
+                return shot::muzzle_world(glam::Mat4::IDENTITY, attachment, local);
+            }
+        }
+        Vec3::new(
+            body.position[0],
+            body.position[1],
+            vision::eye_height(body.position[2], body.stance == movepoints::Stance::Crouch),
+        )
+    }
+
+    /// Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_546A00` (у порта — высота глаз).
+    /// Нет позы (безоконный прогон) — одна точка на высоте глаз, как до костей.
+    pub(in crate::level::scene) fn aim_candidates(&self, target: usize) -> Vec<Vec3> {
+        let Some(body) = self.try_body(target) else {
+            return Vec::new();
+        };
+        let mut points: Vec<Vec3> = body
+            .shot_bones
+            .iter()
+            .filter_map(|bone| self.shot_bone_world(target, bone))
+            .map(|world| world.transform_point3(Vec3::ZERO))
+            .collect();
+        if points.is_empty() {
+            points.push(Vec3::new(
+                body.position[0],
+                body.position[1],
+                vision::eye_height(body.position[2], body.stance == movepoints::Stance::Crouch),
+            ));
+        }
+        points
     }
 
     /// Огонь из оружия ВЫБРАННОГО тела по телу под курсором. Единая фактическая проверка выстрела — `attack::resolve_pull` с НУЛЁМ выстрелов, тот же предикат, которым гейтится клик ([`Self::fire_between`], шаг «ZERO rounds on purpose»):
@@ -203,16 +264,20 @@ impl GameScene {
         let PricedShot {
             pull,
             formula,
-            active_shot,
+            mut active_shot,
             fire_mode,
             rounds_spent,
         } = priced;
         // Цена один раз на спуск: `shot::mp_cost` оценивает РЕЖИМ, не пулю. Списание — ТОЛЬКО в бою (гейт `sub_5C3800` в `sub_518DF0` ≙ `mp_accounting_enabled` у [`movepoints::spend_mp`]).
+        // У оригинала ОД платит `UpdateMPDrv` на ХВОСТЕ активности и только если пуля реально вылетела; порт платит сразу и ЗАПОМИНАЕТ сколько ([`ActiveShot::mp_paid`]), чтобы вернуть при отказе линии стрельбы {ВЫВ}.
         let combat_billing = self.world.combat.current;
         if let Some(body) = self.try_body_mut(shooter_index) {
-            body.current_mp = body
-                .current_mp
-                .map(|mp| movepoints::spend_mp(mp, pull.mp_spent, combat_billing));
+            let before = body.current_mp;
+            body.current_mp =
+                before.map(|mp| movepoints::spend_mp(mp, pull.mp_spent, combat_billing));
+            active_shot.mp_paid = before
+                .zip(body.current_mp)
+                .map_or(0, |(before, after)| before - after);
         }
         let (shooter_name, target_name) = (
             self.try_body(shooter_index).map_or(String::new(), |body| {
@@ -400,10 +465,9 @@ impl GameScene {
         };
         // Блокер — КАЖДОЕ ДРУГОЕ тело на линии (стрелок и цель исключены, `shot::line_of_fire`);
         // кандидаты — по правилу шага 2 `sub_5B9540` ([`Self::line_bodies_for_shot`]): стрелок
-        // отряда стреляет сквозь любые тела, чужой — сквозь враждебных. Шага «дойдёт ли пуля» нет —
-        // порт-сторонняя дверь, у фабрики `sub_5B71A0` её нет: выстрел ставится после ценовых
-        // гейтов ВСЕГДА, стену разбирает полёт ([`Self::fire_one_bullet`]); не-враждебное тело
-        // стрелка отказывает очереди в `attack::resolve_pull`.
+        // отряда стреляет сквозь любые тела, чужой — сквозь враждебных. Линию геометрии спрашивает
+        // не фабрика, а первая пуля очереди ([`Self::trace_first_bullet`]): стена отказывает без
+        // трат; не-враждебное тело стрелка отказывает очереди в `attack::resolve_pull`.
         let bystanders: Vec<BodyCandidate> =
             self.line_bodies_for_shot(shooter_index, &[target_index]);
         // НОЛЬ пуль намеренно: `attack::resolve_pull` гонит все гейты спуска (цена режима, ОД; геометрия линии — не отказ, а исход полёта) и формулу точности ДО цикла по пулям, а при счётчике ноль цикл не идёт —
@@ -614,6 +678,8 @@ impl GameScene {
             at_home,
         });
         let busy = shot.activity.tick();
+        // Пуля, которая не вылетела, не играет клип отдачи: у оригинала `sub_5BC260` ставит бит `4` и клип `13` только после `sub_5BA800 != 0`; безпульный проход лишь сжигает счётчик очереди.
+        let mut bullet_missed = false;
         for order in shot.activity.take_orders() {
             match order {
                 ShootOrder::Turn { facing } => {
@@ -630,6 +696,10 @@ impl GameScene {
                     sets_deadline,
                 } => {
                     // Код без строки (`fldz` по умолчанию у `sub_545CF0`) ничего не играет и у оригинала отдаёт `0.0` — как дедлайн «действуй сразу».
+                    if bullet_missed && code == shoot_activity::ANIM_FIRE {
+                        bullet_missed = false;
+                        continue;
+                    }
                     let Some(action) = shoot_activity::anim_action(code) else {
                         if sets_deadline {
                             shot.activity.set_deadline(0.0);
@@ -664,7 +734,7 @@ impl GameScene {
                         shot.activity.set_deadline(clock + seconds);
                     }
                 }
-                ShootOrder::FireOne => self.fire_one_bullet(&mut shot, clock),
+                ShootOrder::FireOne => bullet_missed = !self.fire_one_bullet(&mut shot, clock),
                 // `sub_5475E0(entity, remembered cell)` — см. док метода.
                 ShootOrder::GoHome => {}
             }
@@ -728,29 +798,35 @@ impl GameScene {
     /// Бюджет ОД резолверу — [`ActiveShot::mp_at_pull`], баланс, по которому оценён спуск: живой (уже списанный) отказал бы второй пуле очереди.
     /// ОТСТУПЛЕНИЕ: время прилёта = сами часы. Оригинал спрашивает его у слота 3 `EffectPlayer` (`rec[19] = slot3(from, to)`); какой плеер и какая скорость — UNRESOLVED. Вместо выдуманной скорости пуля берёт собственную другую ветку оригинала —
     /// `if (sub_4037C0() == 0) *((_DWORD *)rec + 19) = dword_70D960;` (когда эффекты выключены): прилёт на кадр после выстрела.
-    pub(in crate::level::scene) fn fire_one_bullet(&mut self, shot: &mut ActiveShot, clock: f32) {
+    /// `true` — пуля вылетела (патрон списан, запись в списке полёта); `false` — нет: `sub_5BA800` возвращает `0`, и активность не играет отдачу ([`Self::advance_active_shot`]).
+    pub(in crate::level::scene) fn fire_one_bullet(
+        &mut self,
+        shot: &mut ActiveShot,
+        clock: f32,
+    ) -> bool {
         let shooter_index = shot.activity.shooter;
         let target_index = match shot.activity.target {
             ShootTarget::Body(index) => index,
             // Запись `sub_5B71F0` цели-сущности не называет — [`Self::fire_one_bullet_at_point`].
             ShootTarget::Point(point) => {
-                self.fire_one_bullet_at_point(shot, clock, point);
-                return;
+                return self.fire_one_bullet_at_point(shot, clock, point);
             }
         };
-        let Some(TracedBullet {
+        let TracedBullet {
             bullet,
             line,
             muzzle,
             aim,
-        }) = self.trace_first_bullet(shot, shooter_index, target_index)
-        else {
-            return;
+        } = match self.trace_first_bullet(shot, shooter_index, target_index) {
+            Ok(traced) => traced,
+            Err(Untraced::NoLineOfFire) => {
+                self.refuse_line_of_fire(shot, shooter_index, target_index);
+                return false;
+            }
+            Err(Untraced::NotFired) => return false,
         };
         self.release_round(shot, shooter_index, muzzle.into());
-        // «Пуля в стену»: очередь, чья линия упёрлась в геометрию, СТАРТУЕТ (гейта у фабрики нет — [`Self::ai_can_fire`], `attack::resolve_pull`), исход каждой пули решает полёт: трасса до точки удара, звук, патрон израсходован, урона цели НЕТ.
-        // Так у оригинала живёт выстрел «в упор в стену»: фабрика ставит его, пуля застревает в геометрии (`sub_5BA230` → `sub_5B9540`), ни бросков, ни попадания. Запись прилёта — как у исхода 4 (стекло): цель `None`, точка — точка удара, исход-промах;
-        // разброс не подбирается (стене отклонение не нужно), до стекла пуля не доходит — статическая геометрия ближе.
+        // «Пуля в стену» ПОСЛЕ первой пули: линию спрашивает только первая пуля очереди ([`Self::trace_first_bullet`], `sub_5BDCA0`), и дальше она чиста; остаток — стена, которая встала между пулями (тело сдвинулось внутри очереди). Пуля такой очереди гибнет в стене: трасса до точки удара, звук, патрон израсходован, урона нет.
         if let shot::LineOfFire::BlockedByGeometry { point, .. } = line {
             let tracer = shot.trace_effect.clone();
             let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), point.to_array());
@@ -765,7 +841,7 @@ impl GameScene {
                 point: point.to_array(),
                 outcome: bullet,
             });
-            return;
+            return true;
         }
         let (bullet, stray_target) =
             self.pick_stray_victim(shot, shooter_index, target_index, muzzle, aim, bullet);
@@ -820,7 +896,7 @@ impl GameScene {
                     reaction: None,
                 },
             });
-            return;
+            return true;
         }
 
         shot.activity.push_bullet(shoot_activity::PendingHit {
@@ -830,48 +906,46 @@ impl GameScene {
             point: [aim.x, aim.y, aim.z],
             outcome: bullet,
         });
+        true
     }
 
     /// Бросок жребия точности и трасса одной пули: стрелок, цель, броня, блокеры, `attack::resolve_pull`
-    /// со счётом один. `None` — пуля не вылетела (нет таблицы, тел, отказ резолвера; текст в журнале).
+    /// со счётом один. `Err` — пуля не вылетела: [`Untraced::NoLineOfFire`] — первая пуля очереди не нашла линии ни к одной кости цели (стена), [`Untraced::NotFired`] — нет таблицы, тел, отказ резолвера (текст в журнале).
     fn trace_first_bullet(
         &mut self,
         shot: &ActiveShot,
         shooter_index: usize,
         target_index: usize,
-    ) -> Option<TracedBullet> {
+    ) -> Result<TracedBullet, Untraced> {
         let Some(inv) = self.level.unit_inv else {
-            return None;
+            return Err(Untraced::NotFired);
         };
         // Заимствование по частям, как у брата-выстрела выше.
         let (Some(shooter_body), Some(target_body)) = (
             Self::body_of(&self.world.entities, shooter_index),
             Self::body_of(&self.world.entities, target_index),
         ) else {
-            return None;
+            return Err(Untraced::NotFired);
         };
         let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
-            return None;
+            return Err(Untraced::NotFired);
         };
         let Some(health) = target_body.health else {
-            return None;
+            return Err(Untraced::NotFired);
         };
-        let muzzle = Vec3::new(
-            shooter_body.position[0],
-            shooter_body.position[1],
-            vision::eye_height(
-                shooter_body.position[2],
-                shooter_body.stance == movepoints::Stance::Crouch,
-            ),
-        );
-        let aim = Vec3::new(
-            target_body.position[0],
-            target_body.position[1],
-            vision::eye_height(
-                target_body.position[2],
-                target_body.stance == movepoints::Stance::Crouch,
-            ),
-        );
+        // Дуло и прицел — ТОЧКИ ПУЛИ, а не глаз: [`Self::bullet_muzzle`], [`Self::aim_candidates`]. Линию спрашивает ТОЛЬКО первая пуля очереди (`++rec[14] == 1` в `sub_5BA230`): перебор костей цели, первая с чистой линией геометрии (`sub_5B9540` → `sub_521180`) — прицел; ни одной — отказ.
+        // Остальные пули берут тот же выбор без отказа: линия уже признана чистой, а отказать посреди очереди нечем (`sub_5BA230` второй пули линии не спрашивает).
+        let muzzle = self.bullet_muzzle(shooter_index, weapon.barrel);
+        let candidates = self.aim_candidates(target_index);
+        let clear_aim = candidates.iter().copied().find(|&candidate| {
+            shot::line_of_fire(muzzle, candidate, Some(&self.level.world_trace), &[]).is_clear()
+        });
+        let first_bullet = shot.activity.manager.bullets_fired == 0;
+        let aim = match clear_aim {
+            Some(aim) => aim,
+            None if first_bullet => return Err(Untraced::NoLineOfFire),
+            None => candidates.first().copied().unwrap_or(muzzle),
+        };
         let shooter = attack::Shooter {
             muzzle,
             weapon,
@@ -935,20 +1009,65 @@ impl GameScene {
                      {rejected:?}",
                     self.level.name
                 );
-                return None;
+                return Err(Untraced::NotFired);
             }
             Ok(pull) => pull,
         };
-        let bullet = match pull.bullets.first().copied() {
-            Some(bullet) => bullet,
-            None => return None,
+        let Some(bullet) = pull.bullets.first().copied() else {
+            return Err(Untraced::NotFired);
         };
-        Some(TracedBullet {
+        Ok(TracedBullet {
             bullet,
             line: pull.line,
             muzzle,
             aim,
         })
+    }
+
+    /// Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `AmmoDec` — патрон цел.
+    /// ОД оригинал платит на хвосте активности и только за вылетевшую пулю (`UpdateMPDrv`, бит `4` в `sub_5BBE30`): здесь возвращаются списанные на спуске ([`ActiveShot::mp_paid`]).
+    /// Стороне игрока (`sub_516670 == 4`, `{ДИЗ sub_5BDCA0}`) `sub_5B9760` шлёт событие `19` (реплика `no line of fire`, свой гейт — `human_sound_strategy`) и строку `str_res["no_lof"]` с именем стрелка (`sub_52B5B0`) в ленту (`sub_56E350`); прочим — тишина.
+    /// ИИ запоминает отказ ([`CombatInFlight::line_refusals`]): ветка узла «нет линии огня» ([`Self::ai_can_fire`]).
+    fn refuse_line_of_fire(&mut self, shot: &mut ActiveShot, shooter: usize, target: usize) {
+        shot.activity.interrupt();
+        let refund = core::mem::take(&mut shot.mp_paid);
+        if refund != 0 {
+            if let Some(body) = self.try_body_mut(shooter) {
+                body.current_mp = body.current_mp.map(|mp| mp + refund);
+            }
+        }
+        let (Some(shooter_at), Some(target_at)) = (
+            self.try_body(shooter).map(|body| body.position),
+            self.try_body(target).map(|body| body.position),
+        ) else {
+            return;
+        };
+        self.inflight
+            .line_refusals
+            .retain(|known| !(known.shooter == shooter && known.target == target));
+        self.inflight.line_refusals.push(LineRefusal {
+            shooter,
+            target,
+            shooter_at,
+            target_at,
+        });
+        eprintln!(
+            "kdr level {}: shot {shooter} -> {target} refused: no line of fire (level geometry \
+             between the muzzle and every shot bone) -- no round, no move points spent",
+            self.level.name
+        );
+        let player_side = self
+            .try_body(shooter)
+            .is_some_and(|body| turn::side_of_team(&body.team) == Some(turn::Side::Player));
+        if !player_side {
+            return;
+        }
+        self.dispatch_entity_event(shooter, EntityEvent::from_raw(19), EventArg::None);
+        let name = self
+            .try_body(shooter)
+            .map(|body| body.display_name.clone())
+            .unwrap_or_default();
+        self.post_message(str_res::format1(self.level.strings.get("no_lof"), &name));
     }
 
     /// Первая пуля очереди с промахом подбирает отклонение: пуля может уйти в задетое враждебное тело.
@@ -1079,10 +1198,10 @@ impl GameScene {
         shot: &mut ActiveShot,
         clock: f32,
         point: [f32; 3],
-    ) {
+    ) -> bool {
         let shooter_index = shot.activity.shooter;
         let Some(muzzle) = self.body_aim_point(shooter_index) else {
-            return;
+            return false;
         };
         self.release_round(shot, shooter_index, muzzle);
         eprintln!(
@@ -1112,7 +1231,7 @@ impl GameScene {
                     reaction: None,
                 },
             });
-            return;
+            return true;
         }
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at: clock,
@@ -1130,6 +1249,7 @@ impl GameScene {
                 reaction: None,
             },
         });
+        true
     }
 }
 
@@ -1140,6 +1260,14 @@ struct PricedShot {
     active_shot: ActiveShot,
     fire_mode: accuracy::FireMode,
     rounds_spent: i32,
+}
+
+/// Почему пуля не вылетела ([`GameScene::trace_first_bullet`]).
+enum Untraced {
+    /// Первая пуля очереди не нашла линии стрельбы ни к одной кости цели: отказ с репликой и строкой ([`GameScene::refuse_line_of_fire`]).
+    NoLineOfFire,
+    /// Нет таблицы, тела или оружия, отказ резолвера: пуля просто не идёт.
+    NotFired,
 }
 
 /// Исход трассы одной пули: бросок, линия огня и дуло с прицелом, по которым она шла.
@@ -1174,6 +1302,8 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) sound_started: bool,
     /// Кого смотрит камера, пока идёт выстрел — ответ слота 7 `CameramanImp` (`sub_52AD60`, `Self::shot_camera_watched`). Обычно ЦЕЛЬ; `None` — слот ответил `nullptr` (гейт маски либо shoot-чекбоксы), выстрел играется за кадром.
     pub(in crate::level::scene) watched: Option<usize>,
+    /// Сколько ОД списано со стрелка на спуске ([`GameScene::fire_between`]): возвращается, если очередь оборвана отказом линии стрельбы, — у оригинала ОД платит `UpdateMPDrv` на хвосте активности, и только когда пуля вылетела.
+    pub(in crate::level::scene) mp_paid: i32,
 }
 
 impl ActiveShot {
@@ -1194,6 +1324,7 @@ impl ActiveShot {
             shot_sound: loadout.shot_sound.clone(),
             sound_started: false,
             watched,
+            mp_paid: 0,
         }
     }
 }

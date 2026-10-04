@@ -22,6 +22,8 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
                 || scene
                     .try_body(target)
                     .is_none_or(|placement| placement.health.is_none())
+                // Линию стрельбы спрашивает первая пуля очереди: пара за стеной отказывается без трат, а тесту нужен выстрел, который вылетает.
+                || !r6_line(&scene, shooter, target).is_clear()
             {
                 continue;
             }
@@ -106,6 +108,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
                         .try_body(number)
                         .and_then(|placement| placement.health)
                         .is_some_and(|health| health.current > 0)
+                    && r6_line(&scene, shooter, number).is_clear()
                     && {
                         scene.body_mut(shooter).current_mp = Some(500);
                         let ok = scene.fire_between(shooter, number);
@@ -663,6 +666,8 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
                 || scene
                     .try_body(target)
                     .is_none_or(|placement| placement.health.is_none())
+                // Линию стрельбы спрашивает первая пуля очереди: пара за стеной отказывается без трат, а тесту нужен выстрел, который вылетает.
+                || !r6_line(&scene, shooter, target).is_clear()
             {
                 continue;
             }
@@ -1068,6 +1073,8 @@ fn a_shot_spends_the_pulls_rounds_and_an_empty_magazine_refuses_to_fire() {
                 || scene
                     .try_body(target)
                     .is_none_or(|placement| placement.health.is_none())
+                // Линию стрельбы спрашивает первая пуля очереди: пара за стеной отказывается без трат, а тесту нужен выстрел, который вылетает.
+                || !r6_line(&scene, shooter, target).is_clear()
             {
                 continue;
             }
@@ -1149,6 +1156,8 @@ fn a_shooting_body_asks_for_the_shoot_and_recoil_rows_once_per_bullet() {
                 || scene
                     .try_body(target)
                     .is_none_or(|placement| placement.health.is_none())
+                // Линию стрельбы спрашивает первая пуля очереди: пара за стеной отказывается без трат, а тесту нужен выстрел, который вылетает.
+                || !r6_line(&scene, shooter, target).is_clear()
             {
                 continue;
             }

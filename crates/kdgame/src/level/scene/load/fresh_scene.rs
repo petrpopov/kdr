@@ -437,6 +437,7 @@ impl GameScene {
             last_flight: None,
             arrivals_live: None,
             last_shot_from_rear: None,
+            line_refusals: Vec::new(),
         }
     }
 

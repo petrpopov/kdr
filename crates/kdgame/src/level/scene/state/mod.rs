@@ -39,7 +39,7 @@ pub(in crate::level::scene) use self::character_outbox::{CharacterOutbox, ClipOr
 mod pending_approaches;
 pub(in crate::level::scene) use self::pending_approaches::PendingApproaches;
 mod combat_in_flight;
-pub(in crate::level::scene) use self::combat_in_flight::CombatInFlight;
+pub(in crate::level::scene) use self::combat_in_flight::{CombatInFlight, LineRefusal};
 mod combat_mode;
 pub(in crate::level::scene) use self::combat_mode::CombatMode;
 mod seen_danger;
