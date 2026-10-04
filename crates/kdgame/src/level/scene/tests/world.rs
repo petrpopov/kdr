@@ -613,7 +613,7 @@ fn the_relation_line_carries_the_golden_cyrillic_display_name() {
 /// Второй рантайм-триггер дверей: игрок наводит курсор на гекс двери, жмёт `U`, и проходимость сцены меняется — `Self::use_object_at_cursor`, то есть `sub_5242D0` и ниже. Проверяется на `Self::sealed_grid` (таблица, по которой маршрутит `start_move_to_cursor`) и на шипнутой двери шипнутой карты. `Door05` — главная: на `h_house` её единственная клетка стоит 2084 достижимых гексов (`tests/logic_grid.rs::a_used_door_gives_h_house_its_map_back`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
+fn pressing_use_over_a_shipped_door_opens_it_and_an_open_door_is_not_a_use_target() {
     let mut scene = real_h_house();
     // `sub_566F50` читает ключи и мудрость АКТЁРА, поэтому команда использования нуждается в теле — оригинал выходит тем же тестом (`sub_567E20`: `mov eax,[esi+0x78]; test eax,eax; je`). Годится любое тело; `-possess-any` — способ порта его выбрать.
     scene.set_possess_any(true);
@@ -700,12 +700,19 @@ fn pressing_use_over_a_shipped_door_opens_it_and_pressing_it_again_shuts_it() {
         Some(false)
     );
 
-    // Повторное использование — в этом вся разница с `force_open`.
-    assert!(scene.debug_use_at_cursor());
-    assert_eq!(blocked(&scene), cells.len(), "using it again shuts it");
+    // Открытую дверь рукой не закрывают: курсор над проёмом — «идти», повторное использование ничего не делает (в этом разница с `Toggle` по имени).
+    let until = scene
+        .objects
+        .doors
+        .get(door)
+        .map(|state| state.moving_until)
+        .expect(door);
+    scene.set_clock_seconds(until + 0.01);
+    assert!(!scene.debug_use_at_cursor(), "an open door is a doorway");
+    assert_eq!(blocked(&scene), 0, "the doorway stays passable");
     assert_eq!(
         scene.objects.doors.get(door).map(|state| state.open),
-        Some(false)
+        Some(true)
     );
 
     // Гекс без зарегистрированного объекта не используем, как и зарегистрированный объект без свойства `use`: мусорки и ящики `h_house` лежат в том же реестре, что двери (`doors::DoorCells`), и на команду использования отвечать НЕ должны.

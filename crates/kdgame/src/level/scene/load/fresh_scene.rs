@@ -195,6 +195,7 @@ impl GameScene {
             alignment: alignment_graph,
             anispeed,
             talk_hold: false,
+            use_busy_until: 0.0,
             respawn_crew: Vec::new(),
             script_kill_queue: Vec::new(),
             // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.

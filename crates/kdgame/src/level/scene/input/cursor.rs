@@ -148,6 +148,11 @@ impl GameScene {
                 .camera
                 .cursor_ray(screen_x * k, screen_y * k, width as f32, height as f32);
         let max_distance = self.rig.camera.far_plane();
+        let far = [
+            origin[0] + direction[0] * max_distance,
+            origin[1] + direction[1] * max_distance,
+            origin[2] + direction[2] * max_distance,
+        ];
         // Торговец ЛОВИТСЯ лучом наравне со всеми. Раньше исключался как «не рисуется вовсе»; фигура есть, и замер владельца показал обратную сторону исключения: курсор над Сам-Ли не менялся, будто игра его не видит. Тот же разворот у [`Self::occupancy_by_hex`]: маршрут и наведение обязаны отвечать про одно тело одинаково.
         // Буфер вынимается из сцены на время заполнения — обход тел держит `&self`, писать в поле сцены нельзя; `mem::take` оставляет тот же буфер, выделения памяти на кадр по-прежнему нет (ради чего поле и заведено).
         let mut scratch = std::mem::take(&mut self.cursor.body_scratch);
@@ -193,6 +198,16 @@ impl GameScene {
                 .iter()
                 .enumerate()
                 .filter(|(index, object)| u32::try_from(*index).is_ok() && object.is_usable())
+                // Открытая дверь ловит луч только своей створкой в ТЕКУЩЕЙ позе, выбитая — никак: оригинал выбирает по мешу, а статичная рамка (закрытая поза) перехватывала бы клики сквозь проём ([`Self::door_is_passed_through`]).
+                .filter(|(_, object)| {
+                    !self.door_is_passed_through(&object.name)
+                        || (!self
+                            .objects
+                            .doors
+                            .get(&object.name)
+                            .is_some_and(|door| door.forced)
+                            && self.door_mesh_crossed(&object.name, origin.to_array(), far))
+                })
                 .filter_map(|(index, object)| {
                     object
                         .box_aabb()
@@ -298,6 +313,15 @@ impl GameScene {
         }
     }
 
+    /// Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.
+    /// {ДИЗ `sub_567540`/`sub_522080`: подпись курсора у двери только при `IsClosed()` (`sub_436BC0`)}; закрыть открытую дверь рукой оригинал не предлагает {ВЫВ: двери нет в реестре `sub_578040`, не доказано}.
+    #[must_use]
+    pub(in crate::level::scene) fn door_is_passed_through(&self, name: &str) -> bool {
+        self.objects.doors.is_passed_through(name)
+            && !self.objects.level.opens_as_furniture(name)
+            && !self.objects.lifts.contains_key(&name.to_ascii_lowercase())
+    }
+
     /// Имя размещения по индексу кандидата пика ([`CursorState::object_scratch`] несёт индексы записей [`WorldObjects::level`]).
     #[must_use]
     pub(in crate::level::scene) fn object_name_by_index(&self, index: usize) -> Option<String> {
@@ -351,6 +375,10 @@ impl GameScene {
         // ПОДПИСЬ (`sub_522080` → `sub_567540`): повторный клик закрывает дверь / открывает остаток
         // полки (`container reopened`), проходимость — в рёбрах сетки (`Entity::Toggle`).
         if let Some(name) = self.objects.doors.object_on_cell(x, y) {
+            // Открытая/выбитая дверь — проём: курсор «идти», клик не закрывает створку ([`Self::door_is_passed_through`]).
+            if self.door_is_passed_through(name) {
+                return None;
+            }
             let use_label = self
                 .objects
                 .level

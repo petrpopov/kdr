@@ -97,10 +97,12 @@ impl GameScene {
                     .map(|centre| (name.to_owned(), centre))
             })
             .collect();
+        let mut blown: Vec<String> = Vec::new();
         for (name, centre) in reached {
             if !doors.force_open(&name, grid) {
                 continue;
             }
+            blown.push(name.clone());
             *grid_overlay_dirty = true;
             eprintln!("kdr level {level_name}: blast forced door {name:?} open (sub_4368E0)");
             // Слот 2 `sounds=` объекта: «начал двигаться, и был закрыт» (`sub_426BD0`), играется одноразово в `lodinamic` (`sub_410060`).
@@ -116,6 +118,48 @@ impl GameScene {
                 continue;
             };
             sound.emit_at(group, &sound::plain_variant_path(name), centre);
+        }
+        if !blown.is_empty() {
+            // Зелёная зона залита в мире с закрытой дверью; выбитая створка снимается с экрана, а не остаётся нарисованной закрытой.
+            self.overlay.anchored = None;
+            self.hide_blown_door_meshes(&blown);
+        }
+    }
+
+    /// Выбитая взрывом дверь исчезает с экрана: `sub_4368E0` снимает ви-узел найденной сущности, а `Entity::UpdateAnims` форсированную дверь не двигает ({ДИЗ 0x43712D}) — без этого створка оставалась нарисованной в закрытой позе при открытых клетках. Только анимируемые детали (двери); мебель и ящики реестра остаются.
+    fn hide_blown_door_meshes(&mut self, names: &[String]) {
+        let mut hid = false;
+        for name in names {
+            let animated = self
+                .objects
+                .anim_parts
+                .iter()
+                .any(|part| part.name == *name && part.tracks.duration() > 0.0);
+            if !animated || self.objects.lifts.contains_key(name) {
+                continue;
+            }
+            let placements: Vec<usize> = self
+                .objects
+                .level
+                .iter()
+                .enumerate()
+                .filter(|(_, object)| object.name.eq_ignore_ascii_case(name))
+                .map(|(index, _)| index)
+                .collect();
+            for placement in placements {
+                let Some(draw_indices) = self.objects.object_draws.get(&placement) else {
+                    continue;
+                };
+                let draws = Arc::make_mut(&mut self.world.prepared.draws);
+                for draw_index in draw_indices {
+                    draws[*draw_index].indices.clear();
+                    hid = true;
+                }
+            }
+        }
+        if hid {
+            // Пересборка уровня следующим кадром — тот же механизм, что у разрушения.
+            self.world.gpu = None;
         }
     }
 
@@ -185,7 +229,7 @@ impl GameScene {
             );
         }
         if restored > 0 {
-            self.overlay.dirty = true;
+            self.overlay.invalidate();
         }
     }
 
@@ -256,7 +300,7 @@ impl GameScene {
         if !self.objects.doors.cells().cells(name).is_empty() {
             if let Some(grid) = self.world.sealed_grid.as_mut() {
                 if self.objects.doors.force_open(name, grid.door_edges_mut()) {
-                    self.overlay.dirty = true;
+                    self.overlay.invalidate();
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
                         self.level.name

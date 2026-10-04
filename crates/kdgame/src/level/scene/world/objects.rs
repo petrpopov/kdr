@@ -85,6 +85,7 @@ impl GameScene {
         };
         // Луч, поймавший AABB `use`-размещения, уже назвал объект и прошёл [`Self::usable_named_object`]. Иначе — реестр проходимости гекса первым, добор по гексу размещения вторым (банкомат `BMachine` на china_town в `.grid` не упомянут вовсе).
         let registered = doors.object_on_cell(x, y).is_some();
+        let named_by_ray = named.is_some();
         let name = match named {
             Some(name) => name,
             None => {
@@ -114,6 +115,17 @@ impl GameScene {
                 }
             }
         };
+        // Луч, попавший в створку, называет дверь прямо — её можно закрыть; гекс проёма открытой двери — ходьба.
+        if !named_by_ray
+            && doors.is_passed_through(&name)
+            && !level_objects.opens_as_furniture(&name)
+            && !self.objects.lifts.contains_key(&name.to_ascii_lowercase())
+        {
+            eprintln!(
+                "kdr level {level_name}: {name:?} is already open or broken -- nothing to use"
+            );
+            return false;
+        }
         // `+32 & 4` в `sub_436BC0`: строка `use` в `.mllev` и делает объект кликабельным, её значение — ключ подписи (`uo_wooddoor` → «Деревянная дверь»). Имя размещения может повторяться, достаточно любого с `use`: реестр оригинала ключован именем и делит клетки между ними.
         let use_label = level_objects
             .by_name(&name)
@@ -371,6 +383,20 @@ impl GameScene {
         if self.objects.lifts.contains_key(&name.to_ascii_lowercase()) {
             return self.use_lift(name, actor_number);
         }
+        // Створка едет или выбита: `UseActivity` двери ещё держит форму (`sub_5BB470`), а выбитая дверь — не дверь (меш снят, `sub_4368E0`); ни гейта, ни расхода ключа, ни переключения.
+        if !self.objects.level.opens_as_furniture(name) {
+            let now = self.world.clock_seconds;
+            if let Some(door) = self.objects.doors.get(name) {
+                if door.forced || self.objects.doors.moving(name, now) {
+                    eprintln!(
+                        "kdr level {}: {name:?} is {} -- the use does nothing (UseActivity)",
+                        self.level.name,
+                        if door.forced { "broken" } else { "still moving" }
+                    );
+                    return (false, false);
+                }
+            }
+        }
         let Self {
             overlay:
                 GridOverlay {
@@ -494,6 +520,10 @@ impl GameScene {
         if let Some(toggled) = toggled {
             // Оверлей дальности залит в мире, где дверь стояла наоборот — та же инвалидация, что на пути броска после взрыва, сдвинувшего стены.
             self.overlay.anchored = None;
+            // `UseActivity` держит ввод до дедлайна двери ([`Self::door_use_in_flight`]).
+            if let Some(door) = self.objects.doors.get(name) {
+                self.world.use_busy_until = self.world.use_busy_until.max(door.moving_until);
+            }
             // Телеметрия headless-прогона — дверь поехала. Дедлайн окна = `клип + 0.2` ({ДИЗ 0x426740..0x4267E8}, константа {ДАН 0x6833C0}); держит его UseActivity ({ДИЗ 0x5BB4CF}), здесь только запись. Числа сняты с заёмов заранее: `note_trace` берёт `&mut self` целиком.
             self.note_trace(
                 "door",

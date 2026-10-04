@@ -705,6 +705,8 @@ mod world {
             door_memory::was_used("door05"),
             "клик-открытие дошло до памяти употреблений"
         );
+        // Створка доехала: пока она едет, ввод заперт (UseActivity), подбор не пройдёт.
+        scene.set_clock_seconds(scene.clock_seconds() + 30.0);
         // очки хода бойцу — живой баланс, а не формулы; хватает и на подбор.
         scene.debug_set_current_mp(soldier, 10);
         // предмет на пол у ног бойца → подобрать (дроп с рук = дырка в world_drops).

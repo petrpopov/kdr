@@ -22,12 +22,31 @@ impl GameScene {
     /// Публичен как ПОЛОВИНА запроса (для [`vision::body_visible_occluders`] и проверок); полный вопрос — [`Self::vision_occluded`].
     #[must_use]
     pub fn door_vision_occluded(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        self.door_parts_cross(None, from, to)
+    }
+
+    /// Пересекает ли отрезок `from → to` створку двери `name` В ЕЁ ТЕКУЩЕЙ ПОЗЕ (открытая створка уехала из проёма): мышиный выбор оригинала идёт по мешу, а не по статичной рамке. Выбитая дверь (меш снят) не пересекается.
+    #[must_use]
+    pub(in crate::level::scene) fn door_mesh_crossed(
+        &self,
+        name: &str,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> bool {
+        self.door_parts_cross(Some(name), from, to)
+    }
+
+    /// Общее тело [`Self::door_vision_occluded`] и [`Self::door_mesh_crossed`]: детали (все или одного имени) в живой фазе, отрезок переводится обратной матрицей.
+    fn door_parts_cross(&self, only: Option<&str>, from: [f32; 3], to: [f32; 3]) -> bool {
         for (part, traces) in self
             .objects
             .anim_parts
             .iter()
             .zip(self.level.door_vision.iter())
         {
+            if only.is_some_and(|name| !part.name.eq_ignore_ascii_case(name)) {
+                continue;
+            }
             let phase = match self.objects.doors.get(&part.name) {
                 Some(door) if door.forced => continue,
                 Some(door) => door.phase_at(self.world.clock_seconds),
