@@ -25,8 +25,9 @@ impl GameScene {
                 .is_none_or(|entry| entry.word().kind() == registry::KIND_PEOPLE),
             // ≙ `sub_515EE0`: сидит ли выделенный в носителе. Раньше стоял литеральный `false`, и ветка `Landing`/`Shipment` была недостижима.
             in_vehicle: self.carrier_of(index).is_some(),
-            // `sub_516A10(info, 32)` спрашивает про предмет В РУКЕ, а не про инвентарь целиком: прежнее `medikit_slot(&placement.inventory)` («аптечка ГДЕ-НИБУДЬ») давало `Treatment` по `Ctrl`+клику, даже когда в руке пистолет (боец `player` носит `standart_medikit` на левом колене). Развилка `10 Treatment : 7 Attack` (`0x5733ED`, безветочный `neg/sbb/and 3/add 7`) читает ровно `info` предмета в руке, уже выбранный цепочкой `0x5733DE`. ⚠️ Отображение «класс 32 == аптечка» — ДОПУЩЕНИЕ порта (бит 32 в четвёрке недоказанных, см. `logic::slots`); правка чинит ОБЛАСТЬ поиска, а не признак.
-            holds_treatment_item: carried::holds_treatment_item(&placement.inventory),
+            // `sub_516A10(info, 32)` спрашивает про АКТИВНЫЙ предмет (руки или выбор быстрого доступа), а не про инвентарь целиком: прежнее `medikit_slot(&placement.inventory)` («аптечка ГДЕ-НИБУДЬ») давало `Treatment` по `Ctrl`+клику, даже когда в руке пистолет (боец `player` носит `standart_medikit` на левом колене). Развилка `10 Treatment : 7 Attack` (`0x5733ED`, безветочный `neg/sbb/and 3/add 7`) читает ровно `info` предмета в руке, уже выбранный цепочкой `0x5733DE`. ⚠️ Отображение «класс 32 == аптечка» — ДОПУЩЕНИЕ порта (бит 32 в четвёрке недоказанных, см. `logic::slots`); правка чинит ОБЛАСТЬ поиска, а не признак.
+            holds_treatment_item: Self::active_item_slot_of(placement, carried::class::MEDIKIT)
+                .is_some(),
         })
     }
 

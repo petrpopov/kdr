@@ -726,34 +726,6 @@ pub fn medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Option<i32
         })
 }
 
-/// `sub_516A10(info, 32)`: АКТИВНЫЙ предмет по маске 32 как `(слот, заряд)`.
-///
-/// Ветка быстрого доступа (`+72 == 1`, курсор `UsualFastAccessStrategy`) у порта не моделируется ни для кого: сторона ИИ в неё не попадает (флаг ставит игрок), а курсора
-/// быстрого доступа у порта нет; откат «курсор пуст -> слот рук» и ветка «не игрок -> слот рук» совпадают. Поэтому активный предмет здесь всегда слот РУК, аптечка в кармане/рюкзаке не активна.
-#[must_use]
-pub fn active_medikit_slot(inventory: &Inventory<Carried>) -> Option<(usize, Option<i32>)> {
-    inventory
-        .iter_group(Group::Hands)
-        .find_map(|(slot, item)| match item {
-            Carried::Medikit { charge, .. } => Some((slot, *charge)),
-            _ => None,
-        })
-}
-
-/// ≙ `sub_516A10(info, 32)`: «в РУКЕ предмет класса 32», то есть аптечка.
-///
-/// Не [`medikit_slot`] (весь инвентарь, кнопка лечения): курсорная развилка `10 Treatment : 7
-/// Attack` (`0x5733ED`, `neg/sbb/and 3/add 7`) читает `info` предмета, выбранного цепочкой
-/// `0x5733DE`, то есть руки (с `medikit_slot` боец с аптечкой на колене «лечил» по `Ctrl`+клик,
-/// держа пистолет). Гипотеза: «класс 32 == аптечка» — допущение порта, бит 32 в четвёрке
-/// недоказанных ([`crate::logic::slots`], «Биты типа»).
-#[must_use]
-pub fn holds_treatment_item(inventory: &Inventory<Carried>) -> bool {
-    inventory
-        .iter_group(Group::Hands)
-        .any(|(_, item)| matches!(item, Carried::Medikit { .. }))
-}
-
 /// Записать остаток заряда аптечки после [`crate::logic::treatment::treat`]; `false` для слота с чем-то другим, чтобы другой предмет не стал молча потраченной аптечкой.
 pub fn set_medikit_charge(inventory: &mut Inventory<Carried>, slot: usize, charge: i32) -> bool {
     match inventory.slot_mut(slot) {

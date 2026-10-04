@@ -84,48 +84,58 @@ impl GameScene {
         }
     }
 
-    /// Карточка оружия в руках выбранного героя.
+    /// Карточка предмета для `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) читает имя, описание и пары «метка — значение» из ПРЕДМЕТА, который ей передал открыватель ([`Self::open_description_of`]).
+    /// Оружие несёт урон и патрон, остальные классы — вес и цену; какие пары оригинал печатает у не-оружия, не восстановлено {ВЫВ}, поэтому только общие поля таблицы.
     fn sync_description_screen(&mut self) {
-        // Данные карточки оружия.
-        let weapon_card = self.world.selected.and_then(|index| {
-            let placement = self.try_body(index)?;
-            let (weapon, ammo) =
-                carried::weapon_in_hands_with_ammo(&placement.inventory, &self.level.item_tables)?;
-            let name = weapon.common.name.clone();
-            let description = weapon.common.description.clone();
-            let weight = weapon.weight.to_string();
-            let basic_cost = weapon.common.basic_cost.to_string();
-            // УРОН ОГНЕСТРЕЛА НА ПАТРОНЕ, а не на стволе: по поставочному `weapons.txt` `basic_damage`/`additional_damage` у `amc4` оба `0`, ранящие числа — в строке `ammunition.txt`, с которой он заряжен. Та же ловушка однажды лишила урона весь бой порта («гейт зелёный, оракл согласен, оружие не наносило ничего»):
-            // карточка спрашивает патрон ПЕРВЫМ и откатывается на оружие — это нужно холодному оружию без патрона.
-            // ⚠️ Пара — НЕ диапазон min-max: `basic_damage` и `additional_damage` несут СВОЙ тип (`basic_damage_type`/`additional_damage_type`), это две составляющие одного удара; `12-18` заявил бы разброс, которого в данных нет.
-            let (basic, additional) = ammo
-                .filter(|ammo| ammo.basic_damage != 0 || ammo.additional_damage != 0)
-                .map_or((weapon.basic_damage, weapon.additional_damage), |ammo| {
-                    (ammo.basic_damage, ammo.additional_damage)
-                });
-            let damage = if additional == 0 {
-                basic.to_string()
-            } else {
-                format!("{basic}+{additional}")
-            };
-            let ammo_name = ammo.map_or_else(|| "-".to_owned(), |a| a.common.name.clone());
-            Some((name, description, weight, basic_cost, damage, ammo_name))
+        let weapon_card = self.ui.description_item.as_ref().and_then(|item| {
+            let tables = &self.level.item_tables;
+            let common = item_common(item, tables)?;
+            let name = common.name.clone();
+            let description = common.description.clone();
+            let basic_cost = common.basic_cost.to_string();
+            let weight = item
+                .weapon(tables)
+                .map(|weapon| weapon.weight)
+                .or_else(|| item.armor(tables).map(|armor| armor.weight))
+                .or_else(|| item.grenade(tables).map(|grenade| grenade.weight))
+                .or_else(|| item.equipment(tables).map(|equipment| equipment.weight))
+                .map(|weight| weight.to_string());
+            let mut pairs = Vec::new();
+            if let Some(weight) = weight {
+                pairs.push(("Вес".to_owned(), weight));
+            }
+            pairs.push(("Цена".to_owned(), basic_cost));
+            if let Some(weapon) = item.weapon(tables) {
+                let ammo = item.ammo(tables);
+                // УРОН ОГНЕСТРЕЛА НА ПАТРОНЕ, а не на стволе: по поставочному `weapons.txt` `basic_damage`/`additional_damage` у `amc4` оба `0`, ранящие числа — в строке `ammunition.txt`, с которой он заряжен. Та же ловушка однажды лишила урона весь бой порта:
+                // карточка спрашивает патрон ПЕРВЫМ и откатывается на оружие — это нужно холодному оружию без патрона.
+                // ⚠️ Пара — НЕ диапазон min-max: `basic_damage` и `additional_damage` несут СВОЙ тип, это две составляющие одного удара.
+                let (basic, additional) = ammo
+                    .filter(|ammo| ammo.basic_damage != 0 || ammo.additional_damage != 0)
+                    .map_or((weapon.basic_damage, weapon.additional_damage), |ammo| {
+                        (ammo.basic_damage, ammo.additional_damage)
+                    });
+                let damage = if additional == 0 {
+                    basic.to_string()
+                } else {
+                    format!("{basic}+{additional}")
+                };
+                pairs.push(("Урон".to_owned(), damage));
+                pairs.push((
+                    "Патрон".to_owned(),
+                    ammo.map_or_else(|| "-".to_owned(), |a| a.common.name.clone()),
+                ));
+            }
+            // TODO(str_res): подписи зашиты по-русски — ключи `str_res`/`locale2`, откуда их берёт оригинал, ещё не расшифрованы.
+            Some((name, description, pairs))
         });
 
         // DescriptionScreen.
         if let Some(screen) = self.ui.in_game_screens.get_mut("DescriptionScreen") {
             match weapon_card {
-                Some((name, description, weight, basic_cost, damage, ammo_name)) => {
+                Some((name, description, pairs)) => {
                     set_widget_text(screen, "name", name);
                     set_widget_text(screen, "text", description);
-
-                    // TODO(str_res): подписи зашиты по-русски — ключи `str_res`/`locale2`, откуда их берёт оригинал, ещё не расшифрованы.
-                    let pairs = vec![
-                        ("Вес".to_owned(), weight),
-                        ("Цена".to_owned(), basic_cost),
-                        ("Урон".to_owned(), damage),
-                        ("Патрон".to_owned(), ammo_name),
-                    ];
                     let (left, right) = item_card_columns(&pairs);
                     set_widget_text(screen, "left", left);
                     set_widget_text(screen, "right", right);

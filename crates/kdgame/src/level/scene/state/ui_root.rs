@@ -33,4 +33,6 @@ pub(in crate::level::scene) struct UiRoot {
     /// иначе окно реплики закрывалось в том же кадре и нажатую картинку никто не успевал показать.
     /// Пара `(лист-диспетчер, виджет)`: вложенный лист журнала диспетчится СВОИМ именем.
     pub(in crate::level::scene) armed_screen_button: Option<(String, String)>,
+    /// Предмет, чью карточку показывает `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) получает предмет аргументом и читает карточку из него, а не из «оружия в руках»; ставит открыватель ([`GameScene::open_description_of`]).
+    pub(in crate::level::scene) description_item: Option<crate::logic::carried::Carried>,
 }
