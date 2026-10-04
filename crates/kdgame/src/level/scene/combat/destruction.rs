@@ -126,41 +126,45 @@ impl GameScene {
         }
     }
 
-    /// Выбитая взрывом дверь исчезает с экрана: `sub_4368E0` снимает ви-узел найденной сущности, а `Entity::UpdateAnims` форсированную дверь не двигает ({ДИЗ 0x43712D}) — без этого створка оставалась нарисованной в закрытой позе при открытых клетках. Только анимируемые детали (двери); мебель и ящики реестра остаются.
+    /// Выбитый взрывом объект исчезает с экрана целиком: сущность оригинала — владелец ВСЕХ деталей с этим `Name` (конструктор `sub_436100` обходит диапазон деталей и пишет себя в каждую, `+2216`), `Entity::ForceOpen` открывает клетки владельца, а нарисованные детали снимает визуал разрушения {ДИЗ 0x430BD0 → 0x4A03B0}. Без этого створка/стекло/мебель оставались нарисованными поверх открытых клеток. Лифт вне игры: его клетки ездят, меш остаётся.
     fn hide_blown_door_meshes(&mut self, names: &[String]) {
         let mut hid = false;
         for name in names {
-            let animated = self
-                .objects
-                .anim_parts
-                .iter()
-                .any(|part| part.name == *name && part.tracks.duration() > 0.0);
-            if !animated || self.objects.lifts.contains_key(name) {
+            if self.objects.lifts.contains_key(name) {
                 continue;
             }
-            let placements: Vec<usize> = self
-                .objects
-                .level
-                .iter()
-                .enumerate()
-                .filter(|(_, object)| object.name.eq_ignore_ascii_case(name))
-                .map(|(index, _)| index)
-                .collect();
-            for placement in placements {
-                let Some(draw_indices) = self.objects.object_draws.get(&placement) else {
-                    continue;
-                };
-                let draws = Arc::make_mut(&mut self.world.prepared.draws);
-                for draw_index in draw_indices {
-                    draws[*draw_index].indices.clear();
-                    hid = true;
-                }
-            }
+            hid |= self.hide_placements_named(name) > 0;
         }
         if hid {
             // Пересборка уровня следующим кадром — тот же механизм, что у разрушения.
             self.world.gpu = None;
         }
+    }
+
+    /// Опустошает геометрию ВСЕХ размещений имени `name` в слепке уровня; возвращает, сколько дроу очищено. Детали одного имени — один объект ([`Self::hide_blown_door_meshes`]), поэтому прятать только первое размещение нельзя: остальные детали (башня машины, вторая створка, соседняя панель) оставались стоять.
+    pub(in crate::level::scene) fn hide_placements_named(&mut self, name: &str) -> usize {
+        let placements: Vec<usize> = self
+            .objects
+            .level
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| object.name.eq_ignore_ascii_case(name))
+            .map(|(index, _)| index)
+            .collect();
+        let mut cleared = 0;
+        for placement in placements {
+            let Some(draw_indices) = self.objects.object_draws.get(&placement) else {
+                continue;
+            };
+            let draws = Arc::make_mut(&mut self.world.prepared.draws);
+            for draw_index in draw_indices {
+                if !draws[*draw_index].indices.is_empty() {
+                    draws[*draw_index].indices.clear();
+                    cleared += 1;
+                }
+            }
+        }
+        cleared
     }
 
     /// Разрушения ПРОШЛЫХ заходов на свежую
@@ -184,21 +188,8 @@ impl GameScene {
             let Some(placement) = self.objects.level.smash_unconditionally(&name) else {
                 continue;
             };
-            // (2) скрыть дроу записи — та же пара «индексы дроу → опустошить геометрию», что у живого разрушения.
-            let draw_indices: Vec<usize> = self
-                .objects
-                .object_draws
-                .get(&placement)
-                .into_iter()
-                .flatten()
-                .copied()
-                .collect();
-            if !draw_indices.is_empty() {
-                let draws = std::sync::Arc::make_mut(&mut self.world.prepared.draws);
-                for draw_index in &draw_indices {
-                    draws[*draw_index].indices.clear();
-                }
-            }
+            // (2) скрыть дроу всех размещений имени — тот же вызов, что у живого разрушения.
+            self.hide_placements_named(&name);
             // (3) открыть клетки: сначала реестр (алиас имени размещения стоит в реестре с загрузки), затем след размещения.
             let object = self.objects.level.get(placement).cloned();
             let registered = !self.objects.doors.cells().cells(&name).is_empty();
@@ -277,23 +268,8 @@ impl GameScene {
         } else {
             0
         };
-        // (2) Скрыть меш: опустошить геометрию дроу разрушенной записи в слепке.
-        let draw_indices: Vec<usize> = self
-            .objects
-            .object_draws
-            .get(&placement)
-            .into_iter()
-            .flatten()
-            .copied()
-            .collect();
-        let mut hidden = 0;
-        if !draw_indices.is_empty() {
-            let draws = Arc::make_mut(&mut self.world.prepared.draws);
-            for draw_index in &draw_indices {
-                draws[*draw_index].indices.clear();
-                hidden += 1;
-            }
-        }
+        // (2) Скрыть меш: опустошить геометрию дроу ВСЕХ размещений имени (детали одной сущности), а не только найденной первой — иначе остальные части (башня танка, вторая створка) остаются нарисованными.
+        let hidden = self.hide_placements_named(name);
         // Пересборка уровня следующим кадром — механизм скриптового спавна.
         self.world.gpu = None;
         // (3) Освободить гексы, если объект их держит, — `sub_4368E0` + `sub_4370A0`.

@@ -110,44 +110,44 @@ fn grid_with_doorway_and_furniture() -> Grid {
     }
 }
 
-/// Расширенный допуск не запечатывает дверные проёмы: без исключения `edoor` попал бы в реестр и
-/// `seal_all` сделал бы проём стеной; мебель (`garbagesack01`) запечатывается. Флагированная дверь
-/// исключением не снимается, даже если её имя в множестве.
+/// Реестр оригинала берёт только флагированные блоки: нефлагированные проём (`edoor`) и бак (`garbagesack01`) в него не попадают, их клетки остаются такими, как записал редактор {ДИЗ sub_532750}.
 #[test]
-fn the_widened_admission_leaves_door_placements_out() {
-    let mut excluded: BTreeSet<String> = BTreeSet::new();
-    excluded.insert("edoor".to_owned());
-    // Флагированное имя в множестве нарочно: исключение не должно его снять.
-    excluded.insert("door4".to_owned());
+fn only_flagged_blocks_enter_the_registry() {
+    let cells = DoorCells::from_grid(&grid_with_doorway_and_furniture());
+    assert_eq!(cells.cells("door4"), [(1, 1)], "флаг — рука оригинала");
+    assert!(cells.cells("edoor").is_empty(), "проём — не реестр");
+    assert!(cells.cells("garbagesack01").is_empty(), "метка — не стена");
 
-    // Без исключения расширение берёт и проём, и бак.
-    let plain = DoorCells::from_grid_admitting(&grid_with_doorway_and_furniture());
-    assert_eq!(plain.cells("edoor").len(), 2);
-    assert_eq!(plain.cells("garbagesack01").len(), 1);
-
-    let admitting =
-        DoorCells::from_grid_admitting_excluding(&grid_with_doorway_and_furniture(), &excluded);
-    assert!(admitting.cells("edoor").is_empty(), "проём — не мебель");
-    assert_eq!(admitting.cells("garbagesack01").len(), 1, "мебель на месте");
-    assert_eq!(admitting.cells("door4").len(), 1, "флаг — рука оригинала");
-
-    // После seal_all бак — стена, проём — проход.
     let mut grid = grid_with_doorway_and_furniture();
-    let mut doors = Doors::from_grid_admitting_excluding(&grid, &excluded);
-    doors.seal_all(&mut grid);
-    let solid = |x: usize, y: usize| {
+    Doors::from_grid(&grid).seal_all(&mut grid);
+    let solid = |grid: &Grid, x: usize, y: usize| {
         grid.hex(x, y)
             .expect("гекс на карте")
             .costs
             .iter()
             .all(|&cost| cost >= hex::MOVE_BLOCK_THRESHOLD)
     };
-    assert!(
-        !solid(2, 1) && !solid(3, 1),
-        "edoor открыт, как оставил оригинал"
-    );
-    assert!(solid(5, 1), "бак запечатан расширением");
-    assert!(solid(1, 1), "door4 запечатан флагом");
+    assert!(!solid(&grid, 2, 1) && !solid(&grid, 3, 1), "edoor открыт");
+    assert!(!solid(&grid, 5, 1), "бак проходим, как в данных");
+    assert!(solid(&grid, 1, 1), "door4 запечатан флагом");
+}
+
+/// Запечатывает владелец-размещение: имя реестра без владельца остаётся открытым проёмом ({ДИЗ 0x436100}), с владельцем — запечатано.
+#[test]
+fn a_registry_name_is_sealed_only_when_something_owns_it() {
+    let mut grid = grid_with_doorway_and_furniture();
+    let doors = Doors::from_grid(&grid);
+    doors.seal_owned(&mut grid, |_| false);
+    let shut = |grid: &Grid| {
+        grid.hex(1, 1)
+            .expect("гекс на карте")
+            .costs
+            .iter()
+            .all(|&cost| cost >= hex::MOVE_BLOCK_THRESHOLD)
+    };
+    assert!(!shut(&grid), "владельца нет — проём остался открытым");
+    doors.seal_owned(&mut grid, |name| name == "door4");
+    assert!(shut(&grid), "владелец есть — запечатано");
 }
 
 #[test]

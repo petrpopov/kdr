@@ -429,41 +429,18 @@ impl LoadStages<'_> {
         Ok((grid, grid_diagnostic, sealed_grid))
     }
 
-    /// Реестр дверей: запечатка по расширенному допуску, псевдонимы и запечатка клеткоблокирующих объектов.
+    /// Реестр дверей: правило оригинала, псевдонимы и запечатка клеток объектов-владельцев.
     fn build_door_registry(
         &mut self,
         document: &LevelDocument,
         sealed_grid: &mut Option<SealedGrid>,
     ) -> doors::Doors {
-        // Реестр проходимости строится РАСШИРЕННЫМ допуском: нефлагированные `ManObjName`-следы
-        // мебели (не лифт, след ≤ [`crate::logic::doors::WIDENED_MAX_CELLS`], без флагированной
-        // части имени на карте — 4-хвост; следы двойных имён рвали живые проходы) запечатываются на
-        // загрузке и освобождаются использованием/разрушением (оригинал их не admit-ит, мебель
-        // проходима — «сквозь помойные баки», «Лорис сквозь коробки» — дыра данных, не движка).
-        // РАЗМЕЩЕНИЯ-ДВЕРИ расширением НЕ запечатываются: нефлагированный след двери — открытый
-        // ПРОЁМ (реестр `sub_532750` берёт только флаг): `edoor` h_house (2026/1949/1952
-        // недостижимы из 1954), `door01` command (347/348 из 139), `doorlast` command, `Door_08`
-        // suburbia. Предикат — [`objects::LevelObject::is_door`] (дверной `use` или «door» в
-        // меше/имени); флагированные двери — рукой оригинала.
-        let door_placements: std::collections::BTreeSet<String> = document
-            .object_placements
-            .iter()
-            .map(objects::LevelObject::from_placement)
-            .filter(|object| object.is_door() && !object.name.is_empty())
-            .map(|object| object.name)
-            .collect();
-        if !door_placements.is_empty() {
-            eprintln!(
-                "kdr: {} door placement name(s) stay unsealed by the widened admission \
-                 (баг 7: двери-проёмы не мебель)",
-                door_placements.len()
-            );
-        }
+        // Реестр — правило оригинала (`sub_532750`): только флагированные блоки; нефлагированные следы имён оригинал не запечатывает нигде {ДИЗ}.
         // Строится по ЗАПЕЧАТАННОЙ сетке: в неё пишут рёбра двери.
         let mut level_doors = sealed_grid
             .as_ref()
             .map_or_else(doors::Doors::default, |sealed| {
-                doors::Doors::from_grid_admitting_excluding(sealed, &door_placements)
+                doors::Doors::from_grid(sealed)
             });
         // Баг владельца #6b: проход алиасинга — каждое `use`-размещение получает в реестре ПСЕВДОНИМ своего имени на существующие клетки (след AABB ∩ реестр; `depot01a` → клетка решётки `griddoor`).
         // Корпус и запечатка не меняются (алиас, не новый допуск); клип даёт проход `max_clip_seconds` ниже (детали размещения с тем же `Name`).
@@ -472,8 +449,16 @@ impl LoadStages<'_> {
         }
         // Хвост `sub_436100`: каждый клеткоблокирующий объект запечатывает свои клетки при построении сущностей уровня, поверх авторских цен `.grid` И запечатки загрузчика.
         // Здесь, до первого `PassField::compute`: поставочные сетки эти клетки закрытыми НЕ пишут (6398 из 7251 разбираются полностью проходимыми), отряды ходили сквозь закрытые двери, дроны вставали под мусорные баки.
+        // Запечатывают владельцы-размещения ({ДИЗ 0x436100}): имя `.grid` без размещения (`door_main1` police_dept, `cbdoor` radar) остаётся открытым проёмом.
+        let owners: std::collections::BTreeSet<String> = document
+            .object_placements
+            .iter()
+            .map(objects::LevelObject::from_placement)
+            .filter(|object| !object.name.is_empty())
+            .map(|object| object.name)
+            .collect();
         if let Some(sealed) = sealed_grid.as_mut() {
-            level_doors.seal_all(sealed.door_edges_mut());
+            level_doors.seal_owned(sealed.door_edges_mut(), |name| owners.contains(name));
         }
         level_doors
     }

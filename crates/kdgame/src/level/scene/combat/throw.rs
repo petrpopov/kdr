@@ -500,11 +500,31 @@ impl GameScene {
         let started = self.world.clock_seconds;
         let physics = self.grenade_physics();
         let computed = {
-            let trace = &self.level.world_trace;
+            let Self {
+                level,
+                destruction,
+                objects,
+                world,
+                ..
+            } = &mut *self;
+            let trace = &level.world_trace;
+            let prepared = &world.prepared;
+            // Шаг-рейкаст оригинала `sub_40DF10` берёт ближайшее из трёх: меш уровня (слот 14 с маской 2), части объектов `sub_433E00` (все, кроме `ghost`), сущности `sub_401EE0`. Объектов-частей у порта прежде в трассе не было — граната летела сквозь стекло.
             let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
-                trace
-                    .cast(origin, direction, max_distance)
-                    .map(|hit| (hit.point, hit.normal, hit.distance))
+                let level_hit = trace.cast(origin, direction, max_distance);
+                let object_hit = solid_object_hit(
+                    destruction,
+                    objects,
+                    prepared,
+                    origin,
+                    direction,
+                    max_distance,
+                );
+                let nearest = match (level_hit, object_hit) {
+                    (Some(a), Some(b)) => Some(if b.distance < a.distance { b } else { a }),
+                    (a, b) => a.or(b),
+                };
+                nearest.map(|hit| (hit.point, hit.normal, hit.distance))
             };
             crate::logic::grenade::flight(from, aim, inv.grenade_max_bounce, &physics, &mut step)
         };
@@ -668,4 +688,45 @@ pub(in crate::level::scene) struct ActiveThrow {
     pub(in crate::level::scene) flight: Option<(crate::logic::grenade::Flight, f32)>,
     /// Отложенная детонация: порог `GrenadeThrowManager+52` — длительность проигранного эффекта полёта; взрыв, когда часы сцены СТРОГО больше (`sub_5BE9C0`). `None` до кадра броска.
     pub(in crate::level::scene) detonate_at: Option<f32>,
+}
+
+/// Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440`) {ДИЗ}.
+/// Разрушенное имя и размещение с опустошённой геометрией (сломанная дверь, выбитое стекло) не держат: трасса видит то, что нарисовано.
+pub(in crate::level::scene) fn solid_object_hit(
+    destruction: &mut Destruction,
+    objects: &WorldObjects,
+    prepared: &PreparedLevel,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    max_distance: f32,
+) -> Option<crate::logic::world_trace::Hit> {
+    let mut best: Option<crate::logic::world_trace::Hit> = None;
+    for (index, object) in objects.level.iter().enumerate() {
+        if object.ghost || objects.level.is_destroyed(&object.name) {
+            continue;
+        }
+        let Some(draws) = objects.object_draws.get(&index) else {
+            continue;
+        };
+        let standing = draws.iter().any(|&draw| {
+            prepared
+                .draws
+                .get(draw)
+                .is_some_and(|draw| !draw.indices.is_empty())
+        });
+        if !standing {
+            continue;
+        }
+        let trace = destruction.object_mesh_trace(index, &objects.object_draws, prepared);
+        let Some(hit) = trace.cast(origin, direction, max_distance) else {
+            continue;
+        };
+        if best
+            .as_ref()
+            .is_none_or(|nearest| hit.distance < nearest.distance)
+        {
+            best = Some(hit);
+        }
+    }
+    best
 }
