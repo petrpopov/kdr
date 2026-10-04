@@ -115,7 +115,7 @@ fn plant_a_foreign_magazine(scene: &mut GameScene, player: usize) {
         .expect("в руках игрока ствол");
     if let Some(Carried::Weapon { ammo, rounds, .. }) = placement.inventory.slot_mut(slot) {
         *ammo = Some("advanced_shell".to_owned());
-        *rounds = Some(0);
+        *rounds = Some(1);
     } else {
         panic!("слот рук держит не ствол");
     }
@@ -181,8 +181,8 @@ fn an_oversized_pack_on_a_foreign_magazine_refuses_with_a_reason_not_a_false_loa
     );
     assert_eq!(
         scene.debug_rounds(player),
-        Some(0),
-        "журнал пуст, как и был: раунды не переехали"
+        Some(1),
+        "журнал не тронут: раунды не переехали"
     );
     let mp_after = scene
         .try_body(player)
@@ -234,7 +234,7 @@ fn a_magazine_whose_cartridge_is_not_carried_silences_e_and_names_the_blocker() 
         .expect("в руках игрока ствол");
     if let Some(Carried::Weapon { ammo, rounds, .. }) = placement.inventory.slot_mut(slot) {
         *ammo = Some("standart_police_shell".to_owned());
-        *rounds = Some(0);
+        *rounds = Some(1);
     } else {
         panic!("слот рук держит не ствол");
     }
@@ -253,6 +253,6 @@ fn a_magazine_whose_cartridge_is_not_carried_silences_e_and_names_the_blocker() 
         }),
         "E молчит не «просто так»: журнал держит не тот патрон — сначала разряди"
     );
-    assert_eq!(scene.debug_rounds(player), Some(0));
+    assert_eq!(scene.debug_rounds(player), Some(1));
     assert!(scene.debug_reload_body(player).is_none(), "E молчит");
 }

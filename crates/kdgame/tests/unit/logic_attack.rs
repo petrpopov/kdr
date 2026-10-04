@@ -598,8 +598,8 @@ fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
 #[test]
 fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
     let inv = shipped_inv();
-    let w = weapon(20, 3, 10, DamageType::Strike, 70);
-    // No cartridge at all: the base slot has no type and every slot is skipped.
+    let w = weapon(20, 3, 10, DamageType::None, 70);
+    // No cartridge and a weapon cell without a type: every slot is skipped.
     let shooter = Shooter {
         muzzle: Vec3::ZERO,
         weapon: &w,
