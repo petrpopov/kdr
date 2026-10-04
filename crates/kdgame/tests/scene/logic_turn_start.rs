@@ -324,9 +324,10 @@ fn out_of_combat_the_mp_correction_does_not_fire() {
 
     scene.debug_end_turn(); // Enemy begins (в бою)
     scene.debug_pin_combat_mode(Some(false)); // с ближайшего кадра бой снят
+                                              // Ждём возврата хода игроку, а не кадра «ходит гражданская сторона»: невидимый ход ИИ догоняется целиком за один кадр, и этот кадр между проверками можно пропустить. Баланс неподвижного гражданского заливается в начале его хода и до хода игрока не меняется.
     assert!(
-        tick_until_side(&mut scene, Side::Civilian, 4000),
-        "the ring never reached the civilian side"
+        tick_until_side(&mut scene, Side::Player, 40000),
+        "the ring never came back to the player side"
     );
     assert_eq!(
         scene.body(index).current_mp,

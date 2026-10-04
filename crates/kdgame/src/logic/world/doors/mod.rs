@@ -47,9 +47,15 @@
 //! `DynamicManeurability` (`istream >>`, `v != 0` по `0x533F..`); реестр A = `+16 != 0 && +32 ==
 //! 0`, B = оба, C (`+17`, `DynHeight`) по `HeightObjName` на `+36`. Нефлагированные блоки с
 //! непустым `ManObjName` (`GarbageSack01`, `CartonBox_08`, `TechBox_04`/`WoodBox_07` в Freezone)
-//! оригинал не принимает нигде: дыра ДАННЫХ. ОТСТУПЛЕНИЕ: сцена строит реестр расширенным правилом
-//! [`DoorCells::from_grid_admitting_excluding`] (имя в размещениях, не лифт, след <=
-//! [`WIDENED_MAX_CELLS`], не дверь); `Self::from_grid` — точное правило оригинала.
+//! оригинал не принимает нигде, и клетки остаются проходимыми ровно так, как их цены записал
+//! редактор: проходимость решают только цена ребра (`>= 80`, `sub_55C3F0`/`sub_55AC80`) и
+//! занятость сущностью, третьего источника в обходе нет {ДИЗ}. Порт повторяет это: реестр —
+//! [`DoorCells::from_grid`], без расширения «мебель по имени».
+//!
+//! Запечатывает реестр не загрузчик, а конструктор владельца `sub_436100`: по одному на
+//! размещение `.mllev` с именем. Имя `.grid` без размещения (`door_main1..4`/`door_entrance1..2`
+//! `police_dept`, `cbdoor` `radar`, `object03..14` `h_house`) владельца не имеет и остаётся таким,
+//! каким его оставил редактор — открытым проёмом ([`Doors::seal_owned`]).
 
 use crate::logic::grid::{Grid, EDGES};
 use crate::logic::hex;
@@ -68,12 +74,6 @@ pub const SHUT_COST: i32 = 100;
 /// доехали. `0x4267DB addss xmm0, [0x6833c0]` в `sub_426740` (тот же шаг в `sub_426670`) {ДИЗ};
 /// по `0x6833C0` лежит `cd cc 4c 3e` = `0.2` {ДАН}. Дедлайн = `t + max(длительность_детали × |Δфазы|) + 0.2`
 pub const MOVE_TAIL_SECONDS: f32 = 0.2;
-
-/// Потолок «следа имени» для расширенного допуска (`DoorCells::from_grid_admitting`): сколько
-/// нефлагированных гексов одного `ManObjName` на карте ещё считается мебелью. По корпусу мебель
-/// укладывается в 16 (`WoodBox_04` Freezone 9, `TechBox_02` 16), а «кисти»/мусорные блоки уходят далеко
-/// за неё (`lampstolb27` 72, `weaponbox_01` 380, `msglass_8` 4051).
-pub const WIDENED_MAX_CELLS: usize = 16;
 
 /// Клетки каждого проходо-блокирующего объекта: замена реестра `dword_70FC4C+44`, который
 /// `sub_532750` (`0x532750`) строит при загрузке, с поиском по имени владельца (как `sub_4370A0`),
@@ -97,11 +97,9 @@ pub struct DoorCells {
 }
 
 impl DoorCells {
-    /// Суженный (оригинальный) допуск: только `height_dynamic_maneuverability != 0 &&
-    /// maneuver_dynamic_maneuverability == 0` (`sub_532750`). Сцена живёт расширенным правилом
-    /// [`Self::from_grid_admitting_excluding`].
+    /// Допуск оригинала: только `height_dynamic_maneuverability != 0 &&
+    /// maneuver_dynamic_maneuverability == 0` (`sub_532750`) {ДИЗ}.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn from_grid(grid: &Grid) -> Self {
         let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
         for y in 0..grid.height {
@@ -115,108 +113,6 @@ impl DoorCells {
                     })
                     .map(|property| property.maneuver_object_name.as_str())
                     .filter(|name| !name.is_empty())
-                else {
-                    continue;
-                };
-                cells.entry(name.to_owned()).or_default().push((x, y));
-            }
-        }
-        DoorCells { cells }
-    }
-
-    /// То же, что [`Self::from_grid_admitting_excluding`] с пустым множеством дверей (для замеров и тестов).
-    #[must_use]
-    #[cfg(test)]
-    pub fn from_grid_admitting(grid: &Grid) -> Self {
-        Self::from_grid_admitting_excluding(grid, &BTreeSet::new())
-    }
-
-    /// Расширенный допуск: нефлагированный блок с непустым `ManObjName` входит в реестр своего
-    /// имени, если:
-    ///
-    /// 1. блок не лифтовый (`DynHeight:0`, пустой `HeightObjName`);
-    /// 2. след имени <= [`WIDENED_MAX_CELLS`] (отсекает «кисти»: `h_house` `MSGlass_8` на 4051
-    ///   гекс, `club_out` `boardglass_19` на 1460);
-    /// 3. пустой `RegionName` (иначе запечатка двигает рассадку тел: h_house, контейнер у зоны
-    ///   `player`);
-    /// 4. имя не «двойное» (нет флагированных блоков, правило `sub_532750`): иначе запечатка давила
-    ///   живые проходы (china_town 4938→4936 по `weaponcase_07`/`09`; h_house
-    ///   `garbcontainersmall04` запирал площадь, занятость `sub_52CBC0` отказывала в подходе);
-    ///   расширение нужно «чистой» мебели (`GarbageSack01`, `TechBox_04`/`WoodBox_07`);
-    /// 5. среди размещений нет двери с таким именем
-    ///   ([`crate::logic::objects::LevelObject::is_door`]): реестр `sub_532750` берёт только флаг
-    ///   {ДИЗ}, клетки этих дверей файл оставляет открытыми {ДАН} (`edoor` h_house (25,28)/(26,28),
-    ///   `door01` command (13,22)); запечатка без ключа ломает проход (`edoor` — вход в жилой дом,
-    ///   `door01`/`doorlast` command, `Door_08` suburbia, `Door_Device03` sewer); снимает 5 имён /
-    ///   16 клеток.
-    ///
-    /// Фильтр «имя в расстановках карты» не используется: `GarbageSack01` (h_house) и `WoodBox_07`
-    /// (Freezone) в `.mllev` не размещены, «кисти» отсекает потолок (2). ОТСТУПЛЕНИЕ: оригинал
-    /// нефлагированные блоки не принимает («сквозь помойные баки»): дыра данных, порт затыкает при
-    /// загрузке ([`Doors::seal_all`]) и снимает при использовании/разрушении
-    /// ([`Doors::force_open`]/[`Doors::toggle`]).
-    #[must_use]
-    pub fn from_grid_admitting_excluding(grid: &Grid, door_placements: &BTreeSet<String>) -> Self {
-        let mut cells: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
-        // Счётчики следа: нефлагированные блоки и флагированные клетки по именам (для условия 4).
-        let mut unflagged_per_name: BTreeMap<&str, usize> = BTreeMap::new();
-        let mut flagged_per_name: BTreeMap<&str, usize> = BTreeMap::new();
-        for y in 0..grid.height {
-            for x in 0..grid.width {
-                let Some(property) = grid.hex(x, y).and_then(|hex| grid.property_of(hex)) else {
-                    continue;
-                };
-                let name = property.maneuver_object_name.as_str();
-                if name.is_empty()
-                    || property.dynamic_height
-                    || !property.height_object_name.is_empty()
-                    || !property.region_name.is_empty()
-                {
-                    continue;
-                }
-                if property.height_dynamic_maneuverability != 0
-                    && property.maneuver_dynamic_maneuverability == 0
-                {
-                    *flagged_per_name.entry(name).or_default() += 1;
-                } else if property.height_dynamic_maneuverability == 0
-                    && property.maneuver_dynamic_maneuverability == 0
-                {
-                    *unflagged_per_name.entry(name).or_default() += 1;
-                }
-            }
-        }
-        for y in 0..grid.height {
-            for x in 0..grid.width {
-                let Some(name) = grid
-                    .hex(x, y)
-                    .and_then(|hex| grid.property_of(hex))
-                    .filter(|property| {
-                        property.height_dynamic_maneuverability != 0
-                            && property.maneuver_dynamic_maneuverability == 0
-                    })
-                    .map(|property| property.maneuver_object_name.as_str())
-                    .filter(|name| !name.is_empty())
-                    .or_else(|| {
-                        // Условие 4: имя без флагированных клеток; условие 5: имя не дверное.
-                        grid.hex(x, y)
-                            .and_then(|hex| grid.property_of(hex))
-                            .filter(|property| {
-                                property.height_dynamic_maneuverability == 0
-                                    && property.maneuver_dynamic_maneuverability == 0
-                                    && !property.dynamic_height
-                                    && property.height_object_name.is_empty()
-                                    && property.region_name.is_empty()
-                            })
-                            .map(|property| property.maneuver_object_name.as_str())
-                            .filter(|name| {
-                                !name.is_empty()
-                                    && !flagged_per_name.contains_key(*name)
-                                    && !door_placements.contains(*name)
-                                    && unflagged_per_name
-                                        .get(*name)
-                                        .is_some_and(|&count| count <= WIDENED_MAX_CELLS)
-                            })
-                    })
                 else {
                     continue;
                 };
@@ -493,18 +389,10 @@ pub struct Doors {
 }
 
 impl Doors {
+    /// Реестр объектов уровня по правилу оригинала ([`DoorCells::from_grid`]).
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn from_grid(grid: &Grid) -> Self {
         let cells = DoorCells::from_grid(grid);
-        Doors::with_cells(cells)
-    }
-
-    /// С исключением дверей: `door_placements` — имена размещений-дверей карты в нижнем регистре
-    /// ([`crate::logic::objects::LevelObject::is_door`]); расширенная рука их не берёт, флагированная не фильтруется.
-    #[must_use]
-    pub fn from_grid_admitting_excluding(grid: &Grid, door_placements: &BTreeSet<String>) -> Self {
-        let cells = DoorCells::from_grid_admitting_excluding(grid, door_placements);
         Doors::with_cells(cells)
     }
 
@@ -575,14 +463,24 @@ impl Doors {
     ///
     /// Дизассемблер: `push 0; lea ebx, [edi+8]; push ebx; lea ecx, [esi+0x2c]; call 0x429c70; push
     /// eax; push esi; call 0x437170`; запись безусловна (у закрытия нет охран открытия). Порядок:
-    /// загрузка `.grid` → [`crate::logic::hex::seal_solid_hexes`] → `seal_all` → любой
+    /// загрузка `.grid` → [`crate::logic::hex::seal_solid_hexes`] → `seal_owned` → любой
     /// `PassField::compute`; перезаписывает обе. Уже открытые двери пропускаются (повторный вызов
     /// не закроет выбитую). Все зарегистрированные объекты, не только «дверные»: оригинал гоняет
     /// конструктор для каждого размещения реестра `+44`, на `h_house` запечатывается 223 гекса,
     /// `door4` лишь один.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn seal_all(&self, grid: &mut Grid) {
+        self.seal_owned(grid, |_| true);
+    }
+
+    /// То же, что [`Self::seal_all`], но только для имён, у которых есть владелец: конструктор
+    /// `sub_436100` гонится по размещениям `.mllev`, а не по именам `.grid` {ДИЗ 0x436100}. Имя
+    /// реестра без размещения (`door_main1` `police_dept`, `cbdoor` `radar`) никто не запечатывает:
+    /// проём остаётся открытым, как в сетке редактора. `owned` — «есть размещение с этим именем»
+    /// (имя в нижнем регистре, как ключ реестра).
+    pub fn seal_owned(&self, grid: &mut Grid, owned: impl Fn(&str) -> bool) {
         for (name, door) in &self.doors {
-            if door.open {
+            if door.open || !owned(name) {
                 continue;
             }
             write_edges(grid, self.cells.cells(name), false);

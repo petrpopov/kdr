@@ -549,108 +549,47 @@ fn every_shipped_transition_lands_the_party_on_real_hexes() {
     );
 }
 
-// РАСШИРЕННЫЙ допуск реестра проходимости. Вердикт `sub_532750` (кэш
+// Реестр проходимости — правило оригинала. Вердикт `sub_532750` (кэш
 // `~/.cache/kdr-recon/kdgame/code/00532750_sub_532750.c`, SHA-256 копии = шипнутому exe):
 // `+16`/`+32` записи свойств — байты двух `DynamicManeuverability` (`istream >>` + `v != 0`), имя —
-// строка `+20`; реестр A admit-ит только `+16 != 0 && +32 == 0`. Данные — дыра, не движок:
-// НЕфлагированные блоки мебели (GarbageSack01, CartonBox_08-след, TechBox_04/WoodBox_07 Freezone)
-// оригинал не admit-ит, файл оставляет их проходимыми. Сцена строит реестр допуском
-// [`DoorCells::from_grid_admitting`] (имя в расстановках + не лифт + след ≤ 16 гексов);
-// оригинальное правило — [`Doors::from_grid`], гейтится тестом выше (1797/7251).
+// строка `+20`; реестр A admit-ит только `+16 != 0 && +32 == 0`. Нефлагированные блоки мебели
+// (GarbageSack01, CartonBox_08-след, TechBox_04/WoodBox_07 Freezone) оригинал не admit-ит: проходимость
+// решают цена ребра и занятость сущностью (`sub_55C3F0`/`sub_55AC80`), третьего источника нет.
+// Прежнее «расширение» реестра было выдумкой порта и оставляло дыру за жилым домом h_house.
 
-/// Кладезь имён расстановок уровня — то, что сцена передаёт расширенному допуску.
-fn placed_names(level: &str) -> std::collections::BTreeSet<String> {
-    use kdgame::data::level::document::LevelDocument;
-    let base = game_dir();
-    let path = base.join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"));
-    let Ok(bytes) = std::fs::read(&path) else {
-        return std::collections::BTreeSet::new();
-    };
-    let Ok(document) = LevelDocument::parse(level, &bytes) else {
-        return std::collections::BTreeSet::new();
-    };
-    document
-        .object_placements
-        .iter()
-        .filter_map(|placement| placement.name())
-        .map(|name| name.trim().to_ascii_lowercase())
-        .collect()
-}
-
-/// Баг владельца #7: имена РАЗМЕЩЕНИЙ-ДВЕРЕЙ уровня — то, что сцена ПЕРЕДАЁТ расширенному допуску
-/// как исключение ([`kdgame::logic::doors::Doors:: from_grid_admitting_excluding`]).
-fn door_placement_names(level: &str) -> std::collections::BTreeSet<String> {
-    use kdgame::data::level::document::LevelDocument;
-    use kdgame::logic::objects::LevelObject;
-    let base = game_dir();
-    let path = base.join(format!("Data_unpacked/kdr_maps/Maps/{level}.mllev"));
-    let Ok(bytes) = std::fs::read(&path) else {
-        return std::collections::BTreeSet::new();
-    };
-    let Ok(document) = LevelDocument::parse(level, &bytes) else {
-        return std::collections::BTreeSet::new();
-    };
-    document
-        .object_placements
-        .iter()
-        .map(LevelObject::from_placement)
-        .filter(|object| object.is_door() && !object.name.is_empty())
-        .map(|object| object.name)
-        .collect()
-}
-
-/// Корпусные числа РАСШИРЕННОГО реестра (золотые числа замера): суммарные `doors.len()` по
-/// уровням и суммарные клетки.
+/// Каждая клетка реестра несёт флаг; нефлагированных имён там нет ни на одной карте корпуса.
 #[test]
-fn the_widened_registry_adopts_the_placed_furniture_footprints() {
-    use kdgame::logic::doors::{Doors, WIDENED_MAX_CELLS};
+fn the_registry_holds_only_flagged_blocks() {
+    use kdgame::logic::doors::Doors;
     let grids = grids();
     if grids.is_empty() {
         return;
     }
-    assert_eq!(WIDENED_MAX_CELLS, 16);
     let (mut doors_total, mut cells_total) = (0usize, 0usize);
-    let mut msglass_8_cells = 0usize;
     for (level, grid) in &grids {
-        let placed = placed_names(level);
-        if placed.is_empty() {
-            continue;
-        }
-        let doors = Doors::from_grid_admitting_excluding(grid, &door_placement_names(level));
+        let doors = Doors::from_grid(grid);
         doors_total += doors.len();
         for name in doors.cells().names() {
-            let cells = doors.cells().cells(name).len();
-            cells_total += cells;
-            if name == "msglass_8" {
-                msglass_8_cells += cells;
+            for &(x, y) in doors.cells().cells(name) {
+                cells_total += 1;
+                let property = grid
+                    .hex(x, y)
+                    .and_then(|hex| grid.property_of(hex))
+                    .expect("клетка реестра несёт блок свойств");
+                assert!(
+                    property.height_dynamic_maneuverability != 0
+                        && property.maneuver_dynamic_maneuverability == 0,
+                    "{level}: клетка ({x},{y}) имени {name} без флага попала в реестр"
+                );
             }
         }
     }
-    // Мусорный дефолт-блок h_house/h_sandbox (ManObjName:MSGlass_8 на 4051 гекс, из них
-    // 1855 — проходимый пол комнат) НЕ должен войти в реестр ни целиком, ни частично.
-    assert_eq!(
-        msglass_8_cells, 0,
-        "кисть msglass_8 не мебель: её след не admittится"
-    );
-    assert_eq!(
-        (doors_total, cells_total),
-        (2055, 8481),
-        "волна 4-хвост + баг 7: расширенный реестр = оригинальные 1797/7251 плюс следы \
-         ТОЛЬКО чистых имён (двойные имена — с флагированной частью на той же карте — \
-         своим нефлагированным следом рвали живые проходы: weaponcase_07/09 china_town \
-         под спавном kdr83, garbcontainersmall04 h_house у площади Бартоломиу; замер \
-         2026-09-22) МИНУС дверные проёмы (5 имён / 16 клеток на 4 картах корпуса: edoor \
-         h_house, door01/doorlast command, door_08 suburbia, door_device03 sewer — баг \
-         владельца #7, 2026-09-24; вне корпуса то же правило снимает edoor песочницы \
-         h_sandbox). Имена не сдвинулись против 4-хвоста: двойное имя остаётся \
-         в реестре флагированными клетками"
-    );
+    assert_eq!((doors_total, cells_total), (1797, 7251));
 }
 
-/// h_house: мусорный бак `GarbageSack01` и след `CartonBox_08` — ЗАПЕЧАТАНЫ после
-/// загрузочного прохода, хотя в файле их рёбра проходимы.
+/// h_house: бак `GarbageSack01` — нефлагированная метка без размещения: реестр её не берёт и клетка (29,14) остаётся проходимой; флагированное тело `CartonBox_08` запечатано.
 #[test]
-fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
+fn h_house_garbage_sack_is_not_a_wall_and_flagged_cartons_are() {
     use kdgame::logic::doors::Doors;
     use kdgame::logic::hex::{SealedGrid, MOVE_BLOCK_THRESHOLD};
     let base = game_dir();
@@ -659,52 +598,50 @@ fn h_house_garbage_sack_and_carton_footprints_are_sealed() {
         return;
     };
     let grid = Grid::parse("h_house", &bytes).expect("h_house.grid parses");
-    let mut doors = Doors::from_grid_admitting_excluding(&grid, &door_placement_names("h_house"));
-    // В расширенном реестре бак на месте (чистое имя — расширение его берёт); в
-    // оригинальном (from_grid) бак отсутствует вовсе — это и была дыра.
-    assert!(doors.cells().cells("garbagesack01").len() == 1);
-    // CartonBox_08 — ДВОЙНОЕ имя (флагированный блок 4 гекса + нефлагированный след
-    // (34,21)/(34,22)): след выбыл по правилу двойных имён (запечатывал живой проход), в реестре
-    // остаётся флагированное тело.
-    assert!(doors.cells().cells("cartonbox_08").len() >= 4);
-    let plain = Doors::from_grid(&grid);
+    let mut doors = Doors::from_grid(&grid);
     assert!(
-        plain.cells().cells("garbagesack01").is_empty(),
-        "оригинальный допуск бак НЕ admittит — расхождение волны 4"
+        doors.cells().cells("garbagesack01").is_empty(),
+        "нефлагированная метка в реестр оригинала не входит"
     );
+    // CartonBox_08 — ДВОЙНОЕ имя (флагированный блок 4 гекса + нефлагированный след
+    // (34,21)/(34,22)): в реестре остаётся флагированное тело.
+    assert_eq!(doors.cells().cells("cartonbox_08").len(), 4);
 
     let mut sealed = SealedGrid::seal(grid.clone());
     doors.seal_all(sealed.door_edges_mut());
-    let sealed_solid = |x: usize, y: usize| {
+    let sealed_solid = |sealed: &SealedGrid, x: usize, y: usize| {
         let hex = sealed.hex(x, y).expect("гекс на карте");
         hex.costs.iter().all(|&cost| cost >= MOVE_BLOCK_THRESHOLD)
     };
     assert!(
-        sealed_solid(29, 14),
-        "гекс (29,14) GarbageSack01 непроходим"
+        !sealed_solid(&sealed, 29, 14),
+        "гекс (29,14) GarbageSack01 проходим, как в файле"
     );
     for &(x, y) in doors.cells().cells("cartonbox_08") {
         assert!(
-            sealed_solid(x, y),
-            "гекс ({x},{y}) CartonBox_08 непроходим (след+флаг)"
+            sealed_solid(&sealed, x, y),
+            "гекс ({x},{y}) флагированного CartonBox_08 непроходим"
         );
     }
     // Разрушение освобождает: force_open — тот же хвост, что зовёт destroy_object.
-    assert!(doors.force_open("garbagesack01", sealed.door_edges_mut()));
-    let hex = sealed.hex(29, 14).expect("гекс на карте");
+    assert!(doors.force_open("cartonbox_08", sealed.door_edges_mut()));
+    let &(x, y) = doors
+        .cells()
+        .cells("cartonbox_08")
+        .first()
+        .expect("клетки есть");
+    let hex = sealed.hex(x, y).expect("гекс на карте");
     assert!(
-        hex.costs.iter().all(|&cost| cost < MOVE_BLOCK_THRESHOLD),
-        "разрушенный бак не держит гекс"
+        hex.costs.iter().any(|&cost| cost < MOVE_BLOCK_THRESHOLD),
+        "разрушенный ящик не держит гекс"
     );
 }
 
-/// Freezone: коробочный штабель у каморки (TechBox_04/WoodBox_07 —
-/// нефлагированные следы) запечатывается расширенным допуском, открывается кликом
-/// (toggle), а `destruct(depot01a)` поднимает запечатку решётки ПО СЛЕДУ РАЗМЕЩЕНИЯ:
+/// Freezone: `destruct(depot01a)` поднимает запечатку решётки ПО СЛЕДУ РАЗМЕЩЕНИЯ:
 /// клетка решётки зовётся `griddoor`, именем размещения реестр не отвечает — и путь
 /// Томаса (377 → 1477) стоял запертым (run.log:2786).
 #[test]
-fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
+fn the_depot01a_traced_grille_opens_tomass_way() {
     use kdgame::logic::doors::{write_edges, Doors};
     use kdgame::logic::hex::{SealedGrid, MOVE_BLOCK_THRESHOLD};
     use kdgame::logic::path::PassField;
@@ -716,24 +653,12 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
         return;
     };
     let grid = Grid::parse("Freezone", &bytes).expect("Freezone.grid parses");
-    let mut doors = Doors::from_grid_admitting_excluding(&grid, &door_placement_names("Freezone"));
+    let doors = Doors::from_grid(&grid);
     // Решётка — ФЛАГИРОВАННАЯ клетка `griddoor`; ключ griddoor, не depot01a (lookup по имени
-    // размещения пуст). Вторая половина (3,26) — нефлагированный след ТОГО ЖЕ двойного имени,
-    // выбыла (проходима, как у оригинала); замок пути Томаса держит флагированная (4,26) с
-    // лабиринтом.
+    // размещения пуст). Вторая половина (3,26) — нефлагированный след ТОГО ЖЕ двойного имени
+    // (проходима, как у оригинала); замок пути Томаса держит флагированная (4,26) с лабиринтом.
     assert_eq!(doors.cells().cells("griddoor").len(), 1);
     assert!(doors.cells().cells("depot01a").is_empty());
-    // Нефлагированные следы штабеля вошли расширенным допуском. woodbox_07 — чистое имя (6 гексов);
-    // techbox_04/woodbox_04 — двойные: в реестре флагированные тела (4 и 10), юбки (8 и 9 гексов)
-    // выбыли — проходы живы, штабель держат флагированные тела.
-    assert_eq!(
-        doors.cells().cells("woodbox_07").len(),
-        6,
-        "блок 229 несёт регион tomas — вне расширения"
-    );
-    assert!(doors.cells().cells("techbox_04").len() >= 4);
-    assert!(doors.cells().cells("woodbox_04").len() >= 10);
-
     let mut sealed = SealedGrid::seal(grid.clone());
     doors.seal_all(sealed.door_edges_mut());
     let start = 377usize; // Томас, (5,27)
@@ -749,38 +674,22 @@ fn freezone_box_stack_seals_and_the_depot01a_traced_grille_opens_tomass_way() {
             .any(|hex| hex == exit),
         "решётка заперта: 1477 недостижима из 377 (run.log:2786)"
     );
-
-    // Открытие штабеля (клик, use_permission — в сцене) освобождает клетки ящиков: коридор Томаса
-    // заперт КУЧЕЙ кликабельных коробок (cartonbox_01..06, depot01/depot_s, simplebox01,
-    // techbox_*), расширенный допуск открывает весь след имени, не только флагированные клетки.
-    for name in [
-        "cartonbox_01",
-        "cartonbox_04",
-        "cartonbox_05",
-        "cartonbox_06",
-        "depot01",
-        "depot_s",
-        "simplebox01",
-        "techbox_01",
-        "techbox_02",
-        "techbox_03",
-        "techbox_04",
-        "woodbox_02",
-        "woodbox_04",
-        "woodbox_07",
-    ] {
-        assert!(
-            doors.toggle(name, sealed.door_edges_mut(), 0.0).is_some(),
-            "{name} в реестре — открывается"
-        );
+    // Коридор Томаса заперт и кучей коробок: открываем всё, кроме самой решётки, — она одна держит путь.
+    let others: Vec<String> = doors
+        .cells()
+        .names()
+        .filter(|name| *name != "griddoor")
+        .map(str::to_owned)
+        .collect();
+    let mut doors = doors;
+    for name in &others {
+        let _ = doors.toggle(name, sealed.door_edges_mut(), 0.0);
     }
-    // В расширенном мире следы коробок запечатаны и открываются ЦЕЛИКОМ — дорожка через коробочный
-    // alley освобождается самим открытием штабеля, решётка уже не нужна.
     assert!(
-        PassField::compute(&sealed, start, |_| None)
+        !PassField::compute(&sealed, start, |_| None)
             .reachable(u32::MAX)
             .any(|hex| hex == exit),
-        "после открытия коробочного штабеля волна от 377 достигает 1477"
+        "без решётки пути всё равно нет: 1477 недостижима, пока `griddoor` заперта"
     );
 
     // destruct(depot01a): сцена снимает запечатку ПО СЛЕДУ РАЗМЕЩЕНИЯ — AABB → гексы →
@@ -840,13 +749,13 @@ fn door_placements_stay_open_ways_not_walls() {
 
     let base = game_dir();
     // Тот же конвейер, что у сцены на загрузке: parse → seal_solid → реестр
-    // (расширенный допуск МИНУС размещения-двери) → seal_all.
+    // (правило оригинала) → seal_all.
     let load = |level: &str| -> Option<(SealedGrid, Doors)> {
         let bytes =
             std::fs::read(base.join(format!("Data_unpacked/kdr_maps/Models/{level}.grid"))).ok()?;
         let grid = Grid::parse(level, &bytes).ok()?;
         let mut sealed = SealedGrid::seal(grid);
-        let doors = Doors::from_grid_admitting_excluding(&sealed, &door_placement_names(level));
+        let doors = Doors::from_grid(&sealed);
         doors.seal_all(sealed.door_edges_mut());
         Some((sealed, doors))
     };
@@ -866,7 +775,7 @@ fn door_placements_stay_open_ways_not_walls() {
     }
     assert!(
         doors.cells().cells("edoor").is_empty(),
-        "edoor — дверь-проём (uo_maindoor), не мебель: расширение её не берёт"
+        "edoor нефлагирован: реестр оригинала его не берёт"
     );
 
     // command: левый коридор за проёмом door01 (клики живого прогона 347/373/448);
