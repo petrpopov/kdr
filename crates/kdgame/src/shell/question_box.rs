@@ -108,7 +108,7 @@ impl QuestionBox {
         builder.screen_at(&self.screen, self.offset.0, self.offset.1, clip);
     }
 
-    /// ТОТ ЖЕ обход, что выдаёт [`Self::render_ui`], сплющенный на CPU-[`Canvas`]: у хозяина меню (`MenuScene`) нет GPU-конвейера квадов, и его вопрос собирается здесь: картинки source-over как есть, глифы — покрытием атласа, тонированным цветом квада (байт атласа — и покрытие, и яркость, `0x01010101 * b` `sub_4B9B00`). 1:1, без масштаба, с обрезкой по холсту — контракт [`UiQuad`].
+    /// ТОТ ЖЕ обход, что выдаёт [`Self::render_ui`], сплющенный на CPU-[`Canvas`]: у хозяина меню (`MenuScene`) нет GPU-конвейера квадов, и его вопрос собирается здесь: картинки source-over как есть, глифы — покрытием атласа, тонированным цветом квада (байт атласа — и покрытие, и яркость, `0x01010101 * b` `sub_4B9B00`). 1:1, без масштаба, с обрезкой по холсту — контракт [`UiQuad`](crate::level::ui::UiQuad).
     pub fn composite(&self, resources: &UiResources, canvas: &mut Canvas) {
         let clip = [0, 0, canvas.w as i32, canvas.h as i32];
         let mut builder = UiBuilder::new(resources);

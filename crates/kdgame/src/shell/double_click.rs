@@ -49,7 +49,7 @@
 //! ОТСТУПЛЕНИЕ: `GetDoubleClickTime()` — Win32; порт берёт [`DEFAULT_INTERVAL`] = 500 мс (заводское
 //! значение Windows, `HKCU\Control Panel\Mouse\DoubleClickSpeed`); число в поле
 //! [`DoubleClick::interval`] (платформенный источник — одной строкой). Зовётся из
-//! [`crate::shell::scenes::MenuScene::on_event`]: защёлкивает фронт нажатия там же, где
+//! `crate::shell::scenes::MenuScene::on_event`: защёлкивает фронт нажатия там же, где
 //! `mouse_down`, и раздаёт результат дочерним диалогам (оригинал считает ОДИН раз в `CMouse` на
 //! всех потребителей снимка).
 

@@ -336,14 +336,14 @@ impl OptionsScreenView {
         self.offset = offset;
     }
 
-    /// Шов headless-прогона: вшитый при [`Self::open`] режим диалога ([`GameScene::debug_options_mode`] различает окно игрока и окно конца игры).
+    /// Шов headless-прогона: вшитый при [`Self::open`] режим диалога ([`GameScene::debug_options_mode`](crate::level::scene::GameScene::debug_options_mode) различает окно игрока и окно конца игры).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn mode(&self) -> OptionsMode {
         self.mode
     }
 
-    /// Шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и на текущей панели ([`button_visible`]): клик по спрятанной кнопке — то же «никуда», что у оригинала, где спрятанный виджет не получает событий. От [`Self::button_rect`] отличается дважды: тот не фильтрует по видимости и не перекладывает диалог.
+    /// Шов headless-прогона: прямоугольник ВИДИМОЙ кнопки по имени, в пикселях кадра (после [`Self::layout`]). `None` — такой кнопки нет или она невидима в текущем режиме и на текущей панели (`button_visible`): клик по спрятанной кнопке — то же «никуда», что у оригинала, где спрятанный виджет не получает событий. От `Self::button_rect` отличается дважды: тот не фильтрует по видимости и не перекладывает диалог.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn visible_button_rect(&mut self, name: &str, width: i32, height: i32) -> Option<[i32; 4]> {
         self.layout(width, height);

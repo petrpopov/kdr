@@ -117,7 +117,7 @@ impl Screen {
 
     /// Сворачивает модель движка в то, что рисует оболочка.
     ///
-    /// `table` нужна лишь для одного спасения на стороне порта, описанного у [`button_art_of`]: поставочные `OptionsMenu.txt` и `VideoMenu.txt` пишут свои пять кнопок навигации как строки `widget`, которые всё равно несут колонки кнопок.
+    /// `table` нужна лишь для одного спасения на стороне порта, описанного у `button_art_of`: поставочные `OptionsMenu.txt` и `VideoMenu.txt` пишут свои пять кнопок навигации как строки `widget`, которые всё равно несут колонки кнопок.
     #[must_use]
     pub fn project(model: interface::Screen, table: Option<&interface::Table>) -> Screen {
         let (origin_x, origin_y) = model.origin();

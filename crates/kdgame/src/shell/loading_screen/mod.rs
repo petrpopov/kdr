@@ -10,7 +10,7 @@
 //! строку статуса (`title`) конструктор создаёт КОДОМ (`sub_4BA200`/`sub_486C40`,
 //! `0x474599`/`0x4745F9`/`0x4746E7`) `[ДИЗ]`. Порту таблицу читать незачем (картинку по умолчанию
 //! ctor перезаписывает случайной, коробка `0,0,800,600` — размер холста):
-//! [`tests::the_shipped_sheet_carries_nothing_but_the_background_widget`].
+//! `tests::the_shipped_sheet_carries_nothing_but_the_background_widget`.
 //!
 //! # Рисуется ТРИ вещи, рамки нет
 //!
@@ -144,7 +144,7 @@ pub fn stand_by_frame(assets: &Assets) -> Canvas {
     canvas
 }
 
-/// ≙ `LoadingScreen` (ctor `sub_474350`, `0x474350`): ровно то, что он рисует. Поля по виджетам оригинала: [`Self::background`] — картинка `background`, [`Self::fill`] — картинка `image` внутри `progress`, [`Self::rect`] — прямоугольник `progress` (и `title`), [`Self::value`] — доля, полученная `sub_475090` последней.
+/// ≙ `LoadingScreen` (ctor `sub_474350`, `0x474350`): ровно то, что он рисует. Поля по виджетам оригинала: `Self::background` — картинка `background`, `Self::fill` — картинка `image` внутри `progress`, `Self::rect` — прямоугольник `progress` (и `title`), `Self::value` — доля, полученная `sub_475090` последней.
 pub struct LoadingScreen {
     background: Option<Canvas>,
     #[cfg_attr(not(test), expect(dead_code, reason = "читает только тест"))]
@@ -437,7 +437,7 @@ pub fn with_loading_screen<T>(
     result
 }
 
-/// Сцена-держатель ЕЩЁ не загруженного уровня: показывает [`stand_by_frame`], на втором тике прокручивает [`with_loading_screen`] и уступает место готовой [`GameScene`] (почему на втором — [`LoadingPhase::Warmup`]).
+/// Сцена-держатель ЕЩЁ не загруженного уровня: показывает [`stand_by_frame`], на втором тике прокручивает [`with_loading_screen`] и уступает место готовой [`GameScene`] (почему на втором — `LoadingPhase::Warmup`).
 ///
 /// Нужна не чтобы резать загрузку на кадры (§1.9), а чтобы у загрузки БЫЛА поверхность: `shell::app::route_scene` зовётся ДО `run_scenes` (окна ещё нет), `MenuScene::act` — из `on_event`, куда драйвер поверхность не отдавал. Сцена сдвигает старт на тик вперёд, в цикл, где [`SceneCtx::present`] уже живой; загрузчик — один блокирующий вызов внутри ОДНОГО [`Scene::tick`]. Прецедент: `FilmScene::from_sources_deferred` так же откладывает подготовку уровня до конца роликов.
 pub struct LoadingScene {

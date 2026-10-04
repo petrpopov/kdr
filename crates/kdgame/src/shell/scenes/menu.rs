@@ -22,7 +22,7 @@ pub struct MenuScene {
     /// `OptionsScreen` — не форма: `sub_4757D0` строит её ДОЧЕРНИМ диалогом `OptionsMenu` (`operator new(0xA8)` -> `sub_47CCC0`,
     /// вложение `sub_45CDC0(this, child, 5)`), поэтому `OptionsMenu.txt` — лишь подложка и пять декоративных строк. Живёт рядом с активной формой и только пока активна `OptionsMenu`.
     pub(super) options: Option<OptionsScreenView>,
-    /// Тот же диалог, пока `OptionsMenu` не активна: паркуется, а не уничтожается ([`Self::load_active`]; почему два поля, а не объект с флагом — [`crate::level::scene::GameScene::parked_options`]).
+    /// Тот же диалог, пока `OptionsMenu` не активна: паркуется, а не уничтожается ([`Self::load_active`]; почему два поля, а не объект с флагом — `crate::level::scene::GameScene::parked_options`).
     pub(super) parked_options: Option<OptionsScreenView>,
     /// Тот же узор для `VideoMenu`: подложка с дочерним диалогом. Ctor `sub_4758F0` кладёт в `+22` `sub_4759D0(operator new(0x8C))` — `VideoMenuImp` — швом `sub_45CDC0(this, child, 5)` `[ДИЗ]`; своего кода у `VideoMenu` нет (43 слота, override — только деструктор). См. [`crate::shell::video_menu`].
     pub(super) video: Option<VideoMenuImpView>,
@@ -91,7 +91,7 @@ pub(super) fn empty_screen(name: &str) -> Screen {
 
 impl MenuScene {
     /// `_system_config` принимается и ОТБРАСЫВАЕТСЯ: единственный источник настроек — [`crate::core::config::registry`]
-    /// (≙ `dword_70D90C`), экран опций пишет туда посреди сессии, любой снимок до вызова устаревает. Сохранённый в поле аргумент — одна строка до запуска уровня на устаревших значениях; [`Self::level_settings`] — единственный источник. Параметр остался, потому что два вызывающих (выход с уровня и диагностический экран [`crate::level::scene::GameScene`]) несут снимок сессии.
+    /// (≙ `dword_70D90C`), экран опций пишет туда посреди сессии, любой снимок до вызова устаревает. Сохранённый в поле аргумент — одна строка до запуска уровня на устаревших значениях; `Self::level_settings` — единственный источник. Параметр остался, потому что два вызывающих (выход с уровня и диагностический экран [`crate::level::scene::GameScene`]) несут снимок сессии.
     pub fn open(assets: Rc<Assets>, screen: &str, _system_config: SystemConfig) -> Self {
         let strings = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
             .ok()
@@ -406,14 +406,14 @@ impl MenuScene {
         }
     }
 
-    /// Шов headless-прогона: имя активной формы ([`Self::active`] ≙ активный ребёнок `MenuMgr`); `SceneNode` из [`SceneCmd::Switch`] тип не раскрывает.
+    /// Шов headless-прогона: имя активной формы (`Self::active` ≙ активный ребёнок `MenuMgr`); `SceneNode` из [`SceneCmd::Switch`] тип не раскрывает.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn active_form(&self) -> &str {
         &self.active
     }
 
-    /// Шов headless-прогона: живые кнопки активной формы — `(имя, прямоугольник листа 800×600)`, тот же [`Hotspot`]'овский, по которому срабатывает настоящий клик. Пары из параллельных списков [`Self::hotspots`]/[`Self::hotspot_names`]; лишние имена обрезаются молча (шов диагностический).
+    /// Шов headless-прогона: живые кнопки активной формы — `(имя, прямоугольник листа 800×600)`, тот же [`Hotspot`]'овский, по которому срабатывает настоящий клик. Пары из параллельных списков `Self::hotspots`/`Self::hotspot_names`; лишние имена обрезаются молча (шов диагностический).
     /// Если поверх формы открыт диалог настроек, добавляются и ЕГО кнопки ([`OptionsScreenView::visible_buttons`]): диалог модален, пути из `OptionsMenu`, кроме `cancel`/`ok`, нет (Esc диалог в оригинале не закрывает).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

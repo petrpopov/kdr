@@ -19,7 +19,7 @@ use super::*;
 // * `Disabled` молчит (`sub_4BD3E0` выходит по `this[93] != 0` до веток); пустая колонка — слот
 //   NULL, не звучит (проверка в плеере).
 
-/// Три звуковых слота кнопки ≙ `Button+0x50/+0x54/+0x58`. Индексация по [`ButtonState`] (normal=0/pushed=1/selected=2), НЕ по порядку колонок листа.
+/// Три звуковых слота кнопки ≙ `Button+0x50/+0x54/+0x58`. Индексация по [`ButtonState`](crate::logic::interface::ButtonState) (normal=0/pushed=1/selected=2), НЕ по порядку колонок листа.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WidgetSounds {
     pub normal: String,
@@ -72,10 +72,10 @@ pub(crate) fn widget_release_sound(sounds: &WidgetSounds, clicked: bool) -> Opti
     (clicked && !sounds.normal.is_empty()).then_some(sounds.normal.as_str())
 }
 
-/// Длина диагностического хвоста [`WidgetSoundPlayer::played_log`] — тот же лимит, что у `SoundBridge::ui_log`.
+/// Длина диагностического хвоста `WidgetSoundPlayer::played_log` — тот же лимит, что у `SoundBridge::ui_log`.
 pub(super) const WIDGET_SOUND_LOG_LIMIT: usize = 32;
 
-/// ≙ `WidgetSoundMgr::Player` (общий игрок синглтона `dword_70D8D8` [ДИЗ 0x48C830]): играть блок `.seng` по имени — vt[1] `sub_48CE90` (Muffle `createEmitter`, слот +12). (vt[2] `sub_48D110` — стоп без фейда — вызова в порте не имеет: у оригинала общий игрок не останавливается при смене форм, и стопа на этих краях тоже нет.) Голоса 2D: блоки interface.seng несут `no3D`, позиция не задаётся. Эмиттер паркуется до конца голоса (у оригинала ссылку бросают сразу после `play()`, у muffle эмиттер владеет голосом — приём `SoundBridge::play_ui_oneshot`). Отсутствующий wav — промах в логе внутри muffle (`file not found`) и `None`: не падение, `console.wav` в поставке нет. Журнал имён ведётся и без звуковой системы — безголовые тесты меряют его, а не звук.
+/// ≙ `WidgetSoundMgr::Player` (общий игрок синглтона `dword_70D8D8` [ДИЗ 0x48C830]): играть блок `.seng` по имени — vt\[1\] `sub_48CE90` (Muffle `createEmitter`, слот +12). (vt\[2\] `sub_48D110` — стоп без фейда — вызова в порте не имеет: у оригинала общий игрок не останавливается при смене форм, и стопа на этих краях тоже нет.) Голоса 2D: блоки interface.seng несут `no3D`, позиция не задаётся. Эмиттер паркуется до конца голоса (у оригинала ссылку бросают сразу после `play()`, у muffle эмиттер владеет голосом — приём `SoundBridge::play_ui_oneshot`). Отсутствующий wav — промах в логе внутри muffle (`file not found`) и `None`: не падение, `console.wav` в поставке нет. Журнал имён ведётся и без звуковой системы — безголовые тесты меряют его, а не звук.
 #[derive(Default)]
 pub(crate) struct WidgetSoundPlayer {
     pub(super) parked: Vec<muffle::Emitter>,
@@ -83,7 +83,7 @@ pub(crate) struct WidgetSoundPlayer {
 }
 
 impl WidgetSoundPlayer {
-    /// vt[1] `sub_48CE90`: играть блок по имени. Пустое имя — пустая колонка, молчим.
+    /// vt\[1\] `sub_48CE90`: играть блок по имени. Пустое имя — пустая колонка, молчим.
     pub(crate) fn play(&mut self, name: &str) {
         if name.is_empty() {
             return;
