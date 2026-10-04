@@ -222,57 +222,12 @@ pub(in crate::level::scene) fn load_interface(
 ) {
     use crate::level::ui;
     use crate::logic::interface::Screen;
-    use crate::model::font::Font;
     use crate::model::font_mgr::FontMgr;
 
     let mut resources = ui::UiResources::new();
     let mut fonts = FontMgr::new();
-    let load_face = |name: &str, fonts: &mut FontMgr, resources: &mut ui::UiResources| {
-        if fonts.is_resolved(name) {
-            return;
-        }
-        // `FontMgr::Get` сам строит `fonts/<name>.mlf` (`sub_4B9130`); разрешение через индекс оверлея позволяет моду поставлять собственную гарнитуру.
-        let path = assets.asset(&FontMgr::path(name));
-        let font = match std::fs::read(&path) {
-            Ok(bytes) => match Font::parse(name, &bytes) {
-                Ok(font) => Some(font),
-                Err(error) => {
-                    eprintln!("kdr: interface font unreadable: {error}");
-                    None
-                }
-            },
-            Err(error) => {
-                eprintln!("kdr: no interface font ({}): {error}", path.display());
-                None
-            }
-        };
-        if let Some(font) = font.clone() {
-            resources.insert_font(name, font);
-        }
-        fonts.insert(name, font);
-    };
-    load_face(MESSAGE_FACE, &mut fonts, &mut resources);
-
-    let sheet = |stem: &str| -> Option<Screen> {
-        let path = assets.screen_file(stem);
-        match std::fs::read(&path) {
-            Ok(bytes) => match Screen::parse(&format!("{stem}.txt"), &bytes) {
-                Ok(mut screen) => {
-                    // `sub_48C2B0`: каждая ячейка `tip` — КЛЮЧ строкового ресурса, разрешается при загрузке.
-                    screen.resolve_tips(strings);
-                    Some(screen)
-                }
-                Err(error) => {
-                    eprintln!("kdr interface: {stem} unreadable: {error}");
-                    None
-                }
-            },
-            Err(error) => {
-                eprintln!("kdr interface: no {} ({error})", path.display());
-                None
-            }
-        }
-    };
+    load_interface_face(assets, MESSAGE_FACE, &mut fonts, &mut resources);
+    let sheet = |stem: &str| load_interface_sheet(assets, strings, stem);
 
     // ≙ `sub_461C70`: HUD — ЧЕТЫРЕ листа, не один: `GameScreen.txt` плюс три вложенных `Dialog` его конструктора (`MessageWindow`, шесть `PersonIconMgr::Monitor` и монитор техники, который порту нечем заполнять без посаженного тела). Лист `VehicleMonitor.txt` читается тем же `sheet(...)`; его отсутствие не отказ HUD (панели просто не строятся), как отсутствие любой вложенной панели.
     let vehicle_monitor_sheet = sheet(VEHICLE_MONITOR_SCREEN);
@@ -321,7 +276,83 @@ pub(in crate::level::scene) fn load_interface(
     );
 
     // ≙ `MenuMgr::ic_MouseCursor::ctor` (`0x478430`): двенадцать строк курсора читаются там же, где остальные листы интерфейса (раньше файл не читал никто, и в игре был виден системный курсор).
-    let cursor_table = match assets.asset_bytes(crate::logic::cursors::LOGICAL_PATH) {
+    let cursor_table = load_cursor_table(assets);
+
+    preload_interface_pictures(
+        assets,
+        hud.as_ref(),
+        &in_game_screens,
+        &forms,
+        &cursor_table,
+        &mut fonts,
+        &mut resources,
+    );
+    (hud, in_game_screens, resources, fonts, forms, cursor_table)
+}
+
+/// Гарнитура интерфейса: строится из `fonts/<name>.mlf` и попадает и в `FontMgr`, и в ресурсы кадра.
+fn load_interface_face(
+    assets: &Assets,
+    name: &str,
+    fonts: &mut crate::model::font_mgr::FontMgr,
+    resources: &mut crate::level::ui::UiResources,
+) {
+    use crate::model::font::Font;
+    use crate::model::font_mgr::FontMgr;
+    if fonts.is_resolved(name) {
+        return;
+    }
+    // `FontMgr::Get` сам строит `fonts/<name>.mlf` (`sub_4B9130`); разрешение через индекс оверлея позволяет моду поставлять собственную гарнитуру.
+    let path = assets.asset(&FontMgr::path(name));
+    let font = match std::fs::read(&path) {
+        Ok(bytes) => match Font::parse(name, &bytes) {
+            Ok(font) => Some(font),
+            Err(error) => {
+                eprintln!("kdr: interface font unreadable: {error}");
+                None
+            }
+        },
+        Err(error) => {
+            eprintln!("kdr: no interface font ({}): {error}", path.display());
+            None
+        }
+    };
+    if let Some(font) = font.clone() {
+        resources.insert_font(name, font);
+    }
+    fonts.insert(name, font);
+}
+
+/// Лист интерфейса `Scripts/interface/<stem>.txt` с разрешёнными подсказками; промах — `None` и строка в лог.
+fn load_interface_sheet(
+    assets: &Assets,
+    strings: &crate::data::str_res::StringTable,
+    stem: &str,
+) -> Option<crate::logic::interface::Screen> {
+    use crate::logic::interface::Screen;
+    let path = assets.screen_file(stem);
+    match std::fs::read(&path) {
+        Ok(bytes) => match Screen::parse(&format!("{stem}.txt"), &bytes) {
+            Ok(mut screen) => {
+                // `sub_48C2B0`: каждая ячейка `tip` — КЛЮЧ строкового ресурса, разрешается при загрузке.
+                screen.resolve_tips(strings);
+                Some(screen)
+            }
+            Err(error) => {
+                eprintln!("kdr interface: {stem} unreadable: {error}");
+                None
+            }
+        },
+        Err(error) => {
+            eprintln!("kdr interface: no {} ({error})", path.display());
+            None
+        }
+    }
+}
+
+/// `Cursors.txt`: двенадцать строк курсора; нечитаемый файл — пустая таблица и строка в лог.
+fn load_cursor_table(assets: &Assets) -> crate::logic::cursors::CursorTable {
+    match assets.asset_bytes(crate::logic::cursors::LOGICAL_PATH) {
         Ok(bytes) => match crate::logic::cursors::CursorTable::parse(&bytes) {
             Ok(table) => table,
             Err(error) => {
@@ -333,8 +364,20 @@ pub(in crate::level::scene) fn load_interface(
             eprintln!("kdr interface: no Cursors.txt: {error}");
             crate::logic::cursors::CursorTable::default()
         }
-    };
+    }
+}
 
+/// Картинки и гарнитуры, которые называют HUD и экраны: перепись и загрузка в ресурсы кадра.
+fn preload_interface_pictures(
+    assets: &Assets,
+    hud: Option<&crate::level::hud::Hud>,
+    in_game_screens: &BTreeMap<String, crate::logic::interface::Screen>,
+    forms: &crate::logic::hidden_movement_screen::FormMgr,
+    cursor_table: &crate::logic::cursors::CursorTable,
+    fonts: &mut crate::model::font_mgr::FontMgr,
+    resources: &mut crate::level::ui::UiResources,
+) {
+    use crate::level::ui;
     let mut census = ui::ScreenAssets::default();
     if let Some(hud) = hud.as_ref() {
         census = hud.assets();
@@ -350,7 +393,7 @@ pub(in crate::level::scene) fn load_interface(
         census.fonts.extend(more.fonts);
     }
     for face in &census.fonts {
-        load_face(face, &mut fonts, &mut resources);
+        load_interface_face(assets, face, fonts, resources);
     }
     let mut missing = 0usize;
     for logical in &census.pictures {
@@ -372,7 +415,6 @@ pub(in crate::level::scene) fn load_interface(
     if missing > 0 {
         eprintln!("kdr interface: {missing} interface picture(s) did not load");
     }
-    (hud, in_game_screens, resources, fonts, forms, cursor_table)
 }
 
 /// Портреты, нужные мониторам персонажей этого уровня. Статическая перепись `ui::screen_assets` их не видит: у `icon` в `PersonMonitor.txt` `static_states = 0`, картинку ставит рантайм (`sub_4682A0`). Оригинал грузит её в момент построения пути; порт — все сразу при загрузке уровня, до первого кадра (их немного).
