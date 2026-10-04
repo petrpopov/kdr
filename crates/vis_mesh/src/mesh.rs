@@ -139,119 +139,12 @@ impl Mesh {
         let mut mat_of_ord = vec![usize::MAX; n];
         let mut piece_of_ord = vec![usize::MAX; n];
 
-        // --- buildTree: [Vis.Node]s (parent links resolved in a second pass) ---
-        let mut nodes: Vec<MeshNode> = Vec::new();
-        let mut parent_refs: Vec<Ref> = Vec::new();
-        for (ord, obj) in objects.iter().enumerate() {
-            if let Some(node) = obj.as_any().downcast_ref::<Node>() {
-                node_of_ord[ord] = nodes.len();
-                parent_refs.push(node.parent_ref);
-                nodes.push(MeshNode {
-                    name: node.name.clone(),
-                    parent: None,
-                    rest_rotation: node.rotation,
-                    rest_translation: node.translation,
-                    pre_rotate: node.pre_rotate,
-                    pre_translate: node.pre_translate,
-                    post_transform: node.post_transform,
-                });
-            }
-        }
-        for (ni, pref) in parent_refs.iter().enumerate() {
-            let idx = resolve_ref(*pref, n, &node_of_ord);
-            if idx != u32::MAX {
-                nodes[ni].parent = Some(idx as usize);
-            }
-        }
-
-        // --- materials: [Vis.Material]s ---
-        let mut materials: Vec<MeshMaterial> = Vec::new();
-        for (ord, obj) in objects.iter().enumerate() {
-            if let Some(m) = obj.as_any().downcast_ref::<Material>() {
-                mat_of_ord[ord] = materials.len();
-                materials.push(MeshMaterial {
-                    name: m.name.clone(),
-                    options: m.options.clone(),
-                });
-            }
-        }
-
-        // --- initPieces (part 1): [Vis.Shape]s (geometry gathered from channels below) ---
-        struct RawShape {
-            name: String,
-            node_ref: Ref,
-            material_ref: Ref,
-        }
-        let mut shapes: Vec<RawShape> = Vec::new();
-        for (ord, obj) in objects.iter().enumerate() {
-            if let Some(s) = obj.as_any().downcast_ref::<Shape>() {
-                piece_of_ord[ord] = shapes.len();
-                shapes.push(RawShape {
-                    name: s.body.name.clone(),
-                    node_ref: s.body.node_ref,
-                    material_ref: s.body.material_ref,
-                });
-            }
-        }
-
-        // --- initPieces (part 2): match each channel to its owning Shape by piece_ref ---
-        // A channel back-references its owning Shape via `base.piece_ref`. The tracer consumes only
-        // Position3 + Index16, while the renderer-neutral projection retains Normal3 + TexCoord2.
-        let mut positions: Vec<Vec<Point3>> = vec![Vec::new(); shapes.len()];
-        let mut normals: Vec<Vec<Vector3>> = vec![Vec::new(); shapes.len()];
-        let mut tex_coords: Vec<Vec<Point2>> = vec![Vec::new(); shapes.len()];
-        let mut index_lists: Vec<Vec<u16>> = vec![Vec::new(); shapes.len()];
-        for obj in &objects {
-            if let Some(ch) = obj.as_any().downcast_ref::<Channel>() {
-                let owner = ch.base.piece_ref.0 as usize;
-                if owner >= n {
-                    continue;
-                }
-                let pi = piece_of_ord[owner];
-                if pi == usize::MAX {
-                    continue;
-                }
-                match &ch.data {
-                    ChannelData::Position3(v) => positions[pi] = v.clone(),
-                    ChannelData::Normal3(v) => normals[pi] = v.clone(),
-                    ChannelData::TexCoord2(v) => tex_coords[pi] = v.clone(),
-                    ChannelData::Index16(v) => index_lists[pi] = v.clone(),
-                    _ => {}
-                }
-            }
-        }
-
-        let mut raw_pieces: Vec<RawPiece> = Vec::with_capacity(shapes.len());
-        for (pi, s) in shapes.iter().enumerate() {
-            raw_pieces.push(RawPiece {
-                name: s.name.clone(),
-                node_index: resolve_ref(s.node_ref, n, &node_of_ord),
-                material_index: resolve_ref(s.material_ref, n, &mat_of_ord),
-                vertices: std::mem::take(&mut positions[pi]),
-                normals: std::mem::take(&mut normals[pi]),
-                tex_coords: std::mem::take(&mut tex_coords[pi]),
-                indices: std::mem::take(&mut index_lists[pi]),
-            });
-        }
-
-        // --- initGroups: [Vis.PolyGroup]s -> MeshPolyGroup (poly.piece_ref -> piece index) ---
-        let mut poly_groups: Vec<MeshPolyGroup> = Vec::new();
-        for obj in &objects {
-            if let Some(pg) = obj.as_any().downcast_ref::<PolyGroup>() {
-                let polys = pg
-                    .polys
-                    .iter()
-                    .filter_map(|p| {
-                        let pi = resolve_ref(p.piece_ref, n, &piece_of_ord);
-                        (pi != u32::MAX).then_some((pi as usize, p.poly_id))
-                    })
-                    .collect();
-                poly_groups.push(MeshPolyGroup {
-                    name: pg.name.clone(),
-                    polys,
-                });
-            }
-        }
+        let nodes = build_tree(&objects, &mut node_of_ord);
+        let materials = collect_materials(&objects, &mut mat_of_ord);
+        let shapes = collect_shapes(&objects, &mut piece_of_ord);
+        let channels = gather_channels(&objects, &piece_of_ord, shapes.len());
+        let raw_pieces = build_pieces(shapes, channels, &node_of_ord, &mat_of_ord);
+        let poly_groups = collect_poly_groups(&objects, &piece_of_ord);
 
         // MASCEV04 mesh repos carry no top-level name; use the first shape/piece's name.
         let name = raw_pieces
@@ -294,6 +187,164 @@ impl Mesh {
             })
             .collect()
     }
+}
+
+/// Shape без геометрии: геометрию добавят каналы ([`gather_channels`]).
+struct RawShape {
+    name: String,
+    node_ref: Ref,
+    material_ref: Ref,
+}
+
+/// Геометрия кусков, собранная из каналов (индекс = номер шейпа).
+struct PieceChannels {
+    positions: Vec<Vec<Point3>>,
+    normals: Vec<Vec<Vector3>>,
+    tex_coords: Vec<Vec<Point2>>,
+    index_lists: Vec<Vec<u16>>,
+}
+
+/// buildTree: `[Vis.Node]`s (parent links resolved in a second pass).
+fn build_tree(objects: &[&dyn Persistent], node_of_ord: &mut [usize]) -> Vec<MeshNode> {
+    let n = objects.len();
+    let mut nodes: Vec<MeshNode> = Vec::new();
+    let mut parent_refs: Vec<Ref> = Vec::new();
+    for (ord, obj) in objects.iter().enumerate() {
+        if let Some(node) = obj.as_any().downcast_ref::<Node>() {
+            node_of_ord[ord] = nodes.len();
+            parent_refs.push(node.parent_ref);
+            nodes.push(MeshNode {
+                name: node.name.clone(),
+                parent: None,
+                rest_rotation: node.rotation,
+                rest_translation: node.translation,
+                pre_rotate: node.pre_rotate,
+                pre_translate: node.pre_translate,
+                post_transform: node.post_transform,
+            });
+        }
+    }
+    for (ni, pref) in parent_refs.iter().enumerate() {
+        let idx = resolve_ref(*pref, n, node_of_ord);
+        if idx != u32::MAX {
+            nodes[ni].parent = Some(idx as usize);
+        }
+    }
+    nodes
+}
+
+/// materials: `[Vis.Material]`s.
+fn collect_materials(objects: &[&dyn Persistent], mat_of_ord: &mut [usize]) -> Vec<MeshMaterial> {
+    let mut materials: Vec<MeshMaterial> = Vec::new();
+    for (ord, obj) in objects.iter().enumerate() {
+        if let Some(m) = obj.as_any().downcast_ref::<Material>() {
+            mat_of_ord[ord] = materials.len();
+            materials.push(MeshMaterial {
+                name: m.name.clone(),
+                options: m.options.clone(),
+            });
+        }
+    }
+    materials
+}
+
+/// initPieces (part 1): `[Vis.Shape]`s (geometry gathered from channels afterwards).
+fn collect_shapes(objects: &[&dyn Persistent], piece_of_ord: &mut [usize]) -> Vec<RawShape> {
+    let mut shapes: Vec<RawShape> = Vec::new();
+    for (ord, obj) in objects.iter().enumerate() {
+        if let Some(s) = obj.as_any().downcast_ref::<Shape>() {
+            piece_of_ord[ord] = shapes.len();
+            shapes.push(RawShape {
+                name: s.body.name.clone(),
+                node_ref: s.body.node_ref,
+                material_ref: s.body.material_ref,
+            });
+        }
+    }
+    shapes
+}
+
+/// initPieces (part 2): match each channel to its owning Shape by piece_ref.
+/// A channel back-references its owning Shape via `base.piece_ref`. The tracer consumes only
+/// Position3 + Index16, while the renderer-neutral projection retains Normal3 + TexCoord2.
+fn gather_channels(
+    objects: &[&dyn Persistent],
+    piece_of_ord: &[usize],
+    shape_count: usize,
+) -> PieceChannels {
+    let n = objects.len();
+    let mut out = PieceChannels {
+        positions: vec![Vec::new(); shape_count],
+        normals: vec![Vec::new(); shape_count],
+        tex_coords: vec![Vec::new(); shape_count],
+        index_lists: vec![Vec::new(); shape_count],
+    };
+    for obj in objects {
+        if let Some(ch) = obj.as_any().downcast_ref::<Channel>() {
+            let owner = ch.base.piece_ref.0 as usize;
+            if owner >= n {
+                continue;
+            }
+            let pi = piece_of_ord[owner];
+            if pi == usize::MAX {
+                continue;
+            }
+            match &ch.data {
+                ChannelData::Position3(v) => out.positions[pi] = v.clone(),
+                ChannelData::Normal3(v) => out.normals[pi] = v.clone(),
+                ChannelData::TexCoord2(v) => out.tex_coords[pi] = v.clone(),
+                ChannelData::Index16(v) => out.index_lists[pi] = v.clone(),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// Собирает `RawPiece`: шейп + его каналы + разрешённые индексы узла и материала.
+fn build_pieces(
+    shapes: Vec<RawShape>,
+    mut channels: PieceChannels,
+    node_of_ord: &[usize],
+    mat_of_ord: &[usize],
+) -> Vec<RawPiece> {
+    let n = node_of_ord.len();
+    let mut raw_pieces: Vec<RawPiece> = Vec::with_capacity(shapes.len());
+    for (pi, s) in shapes.iter().enumerate() {
+        raw_pieces.push(RawPiece {
+            name: s.name.clone(),
+            node_index: resolve_ref(s.node_ref, n, node_of_ord),
+            material_index: resolve_ref(s.material_ref, n, mat_of_ord),
+            vertices: std::mem::take(&mut channels.positions[pi]),
+            normals: std::mem::take(&mut channels.normals[pi]),
+            tex_coords: std::mem::take(&mut channels.tex_coords[pi]),
+            indices: std::mem::take(&mut channels.index_lists[pi]),
+        });
+    }
+    raw_pieces
+}
+
+/// initGroups: `[Vis.PolyGroup]`s -> `MeshPolyGroup` (poly.piece_ref -> piece index).
+fn collect_poly_groups(objects: &[&dyn Persistent], piece_of_ord: &[usize]) -> Vec<MeshPolyGroup> {
+    let n = objects.len();
+    let mut poly_groups: Vec<MeshPolyGroup> = Vec::new();
+    for obj in objects {
+        if let Some(pg) = obj.as_any().downcast_ref::<PolyGroup>() {
+            let polys = pg
+                .polys
+                .iter()
+                .filter_map(|p| {
+                    let pi = resolve_ref(p.piece_ref, n, piece_of_ord);
+                    (pi != u32::MAX).then_some((pi as usize, p.poly_id))
+                })
+                .collect();
+            poly_groups.push(MeshPolyGroup {
+                name: pg.name.clone(),
+                polys,
+            });
+        }
+    }
+    poly_groups
 }
 
 #[cfg(test)]
