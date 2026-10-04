@@ -95,7 +95,7 @@ impl GameScene {
                             crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                                 campaign.start_turn();
                             });
-                            // ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150` вещает перед баннером `game_new_turn`): наблюдатель музыки `sub_5102B0` гасит пик опасности — hold--; hold <= 0 → peak = 0.
+                            // ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150` вещает перед баннером `game_new_turn`): наблюдатель музыки `sub_5102B0`: hold--, hold <= 0 → peak = 0, и тут же взводит пересчёт опасности.
                             self.audio.music.on_player_turn_start();
                         }
                     }
@@ -122,6 +122,8 @@ impl GameScene {
                     // `on_end_turn` — зеркало `on_start_turn` под тем же гейтом: скриптовый наблюдатель `sub_556210` берёт сообщение `2` и отвергает всё, кроме стороны 4 (`{ДИЗ}` `0x5563ca cmp dword ptr [eax], 4`), затем фазу `1` ведёт в `sub_5C2150` → вид 5 (`{ДИЗ}` `0x5563e1`/`0x5563ea`).
                     // Ни один поставочный `.act` не подписан; подключено всё равно (`crate::logic::pol::runtime::PolRuntime::end_turn`).
                     if turn::Side::from_code(side) == Some(turn::Side::Player) {
+                        // ≙ событие `{2, 4, 1}` (`sub_5102B0`: конец хода игрока) — закрывает окно пересчёта опасности музыки.
+                        self.audio.music.on_player_turn_end();
                         crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                             campaign.end_turn();
                         });

@@ -25,6 +25,6 @@ pub(in crate::level::scene) struct Sighting {
     pub(in crate::level::scene) hack_vehicle_roster: Vec<usize>,
     /// Опасность видимых врагов: замер этого кадра и закрепление флагом -seedanger.
     pub(in crate::level::scene) seen_danger: SeenDanger,
-    /// Отсортированный НАБОР видимых врагов прошлого кадра: изменение ≙ оповещение spectator'а `sub_510340`, взводящее пересчёт опасности для [`AudioOut::music`].
+    /// Отсортированный НАБОР замеченных живых врагов прошлого кадра (ключи матрицы с ячейкой `1`): изменение ≙ оповещение spectator'а `sub_510340`, взводящее пересчёт опасности для [`AudioOut::music`].
     pub(in crate::level::scene) squad_hostiles: Vec<usize>,
 }

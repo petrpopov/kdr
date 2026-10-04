@@ -18,18 +18,26 @@
 //!
 //! # Кого слушает счётчик опасности
 //!
-//! `sub_50E110` ходит по КЛЮЧАМ ВИДИМОСТИ spectator'а (`sub_52BB60` — синглтон «что видит игрок»),
-//! фильтрует отношением к фракции `player` (`sub_576130 == 1`, тот же код «враг», что у
-//! `logic::alignment`) и суммирует веса. Пересчёт взводит ЛЮБОЕ оповещение видимости (`sub_510340`)
-//! и событие 23 «ушли из боя» (`sub_5102B0`); спад пика — СТАРТ хода игрока (событие `{2, 4, 0}`
-//! драйвера кольца `sub_557150`): `--hold; hold <= 0 → peak = 0`. Музыка стихает через три своих
-//! хода, даже если враг ещё виден, — пока картина видимости не изменится. У порта тот же
-//! наблюдатель уже есть: `crate::level::scene::GameScene::observe_squad_sight` каждый кадр
-//! считает, кого отряд видит; сцена отдаёт директору сумму `danger_points` и флаг «набор
-//! изменился». ⚠️ ОТСТУПЛЕНИЕ (симметрия): у оригинала уход ИЗ боя (событие 23) взводит пересчёт, а
-//! вход В бой (событие 24) — нет (вход всегда сопровождается сменой видимости или враждебности,
-//! подписан и наблюдатель отношений, vtable 5), так что асимметрия не наблюдаема; порт взводит
-//! пересчёт на оба края.
+//! `sub_50E110` ходит по КЛЮЧАМ строки spectator'а (`sub_52BB60` — синглтон «что видит игрок»)
+//! с ячейкой `1`, фильтрует отношением к фракции `player` (`sub_576130 == 1`, тот же код «враг», что у
+//! `logic::alignment`) и суммирует веса. Ячейка не содержит терма «виден сейчас» (`sub_585720`),
+//! так что набор — «замеченные живые враги», как у списка значков {ВЫВ}.
+//!
+//! Пересчёт взводят (все — биты флагов `+0x1C` changer'а):
+//! - спектатор-наблюдатель (`sub_510340`, vtable `0x68FD74`) — на ЛЮБОЕ событие 1/2 ячейки
+//!   (подписка `sub_50E370`: `0x5AD6D0` с кодами 1 и 2), то есть на смену набора;
+//! - наблюдатель отношений (`sub_510C50`, vtable `0x68FD80`, подписка `sub_575CA0`) — смена
+//!   отношения тела, чья ячейка ненулевая `[0x510C92..0x510C98]`;
+//! - событие 23 «ушли из боя» (`sub_5102B0`), и КАЖДОЕ событие стороны игрока `{2, 4, x}`: оба края
+//!   хода (`[0x5102D0..0x5102D9]`: `flags = (flags & ~6) | 1`).
+//!
+//! Пересчёт идёт ТОЛЬКО при бите 2 `[0x50E141: test al, 2]` — «ход игрока идёт»: его ставит старт
+//! хода игрока (`{2, 4, 0}`, `[0x5102F2]`), снимает любое событие игрока. Старт хода игрока ещё
+//! делает `--hold; hold <= 0 → peak = 0`. Итог: пик пересчитывается на каждом старте хода игрока по
+//! замеченным врагам, поэтому тема не стихает, пока враг жив и замечен; из боя тема уходит только
+//! событием 23. Вход В бой (событие 24) пересчёт не взводит (его сопровождает смена набора); порт
+//! взводит на оба края. `crate::level::scene::GameScene::observe_squad_sight` отдаёт сумму и
+//! сообщает смену набора.
 //!
 //! # Звук
 //!
@@ -137,6 +145,8 @@ struct DangerCounter {
     peak: i32,
     hold: i32,
     recalc: bool,
+    /// Бит 2 флагов: ход игрока идёт, пересчёту разрешено считать `[0x50E141]`.
+    turn_live: bool,
 }
 
 impl DangerCounter {
@@ -150,7 +160,7 @@ impl DangerCounter {
             self.hold = 0;
             return 1;
         }
-        if self.recalc {
+        if self.recalc && self.turn_live {
             if danger_sum > self.peak {
                 self.peak = danger_sum;
                 self.hold = PEAK_HOLD_TURNS;
@@ -166,13 +176,21 @@ impl DangerCounter {
         }
     }
 
-    /// ≙ ветка `a4[1] == 0` наблюдателя `sub_5102B0`: старт хода игрока — `--hold`, дошёл до нуля —
-    /// пик обнулён.
+    /// ≙ ветка `a4[1] == 0` наблюдателя `sub_5102B0` (`[0x5102D0..0x5102F5]`): взвод пересчёта, `--hold`,
+    /// дошёл до нуля — пик обнулён, ход игрока «идёт».
     fn on_player_turn_start(&mut self) {
+        self.recalc = true;
         self.hold -= 1;
         if self.hold <= 0 {
             self.peak = 0;
         }
+        self.turn_live = true;
+    }
+
+    /// ≙ ветка `a4[1] == 1` (`[0x5102F8..0x5102FE]`): взвод пересчёта, окно хода закрыто.
+    fn on_player_turn_end(&mut self) {
+        self.recalc = true;
+        self.turn_live = false;
     }
 }
 
@@ -240,9 +258,14 @@ impl MusicDirector {
         self.danger.recalc = true;
     }
 
-    /// Старт хода игрока ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150`): спад пика.
+    /// Старт хода игрока ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150`): спад пика и взвод пересчёта.
     pub fn on_player_turn_start(&mut self) {
         self.danger.on_player_turn_start();
+    }
+
+    /// Конец хода игрока ≙ событие `{2, 4, 1}`: пересчёт взведён, но считать до следующего старта нельзя.
+    pub fn on_player_turn_end(&mut self) {
+        self.danger.on_player_turn_end();
     }
 
     /// Кадр плеера ≙ `sub_510280`.
@@ -422,7 +445,7 @@ mod tests {
         ];
         for (sum, in_combat, want) in cases {
             let mut director = director(table(), "h_house");
-            director.notice_danger_change();
+            director.on_player_turn_start();
             director.tick(1.0, in_combat, sum);
             director.tick(2.0, in_combat, sum);
             let got = director.debug_theme().map(|(index, _)| index).unwrap_or(0);
@@ -430,53 +453,95 @@ mod tests {
         }
     }
 
-    /// Опасность, не растущая три старта хода игрока, стихает даже при видимом враге — спад пика
-    /// события `{2,4,0}` (`sub_5102B0`: `--hold; hold <= 0 → peak = 0`; hold=3 переживает два
-    /// декремента и гаснет на третьем).
+    /// Враг остаётся замеченным 6 ходов подряд: каждый старт хода игрока взводит пересчёт
+    /// (`sub_5102B0`), пик подхватывается заново, тема не падает (баг: музыка мирная при живом враге).
     #[test]
-    fn the_peak_survives_three_player_turns_then_falls() {
+    fn a_still_seen_enemy_keeps_the_theme_through_many_turns() {
         let mut director = director(table(), "h_house");
-        director.notice_danger_change();
-        director.tick(1.0, true, 110); // пик 110, hold 3 -> ступень 3, дедлайн 3.0
+        director.on_player_turn_start();
+        director.tick(1.0, true, 110);
         assert_eq!(
             director.tick(3.5, true, 110).unwrap().file,
             "sounds/themes/h_house_c.ogg"
         );
-        director.on_player_turn_start(); // hold 2
-        director.tick(4.0, true, 110);
-        director.on_player_turn_start(); // hold 1
-        director.tick(5.0, true, 110);
-        assert_eq!(
-            director.debug_theme().unwrap().1,
-            "sounds/themes/h_house_c.ogg"
-        );
-        director.on_player_turn_start(); // hold 0 -> пик обнулён
-        director.tick(6.0, true, 110); // опрос: индекс 1, дедлайн спада 11.0
+        let mut now = 4.0;
+        for _ in 0..6 {
+            director.on_player_turn_end();
+            director.tick(now, true, 110); // ход врагов: считать нельзя
+            now += 1.0;
+            director.on_player_turn_start(); // hold уже мог дойти до нуля: пик 0, но пересчёт взведён
+            director.tick(now, true, 110);
+            now += 20.0;
+            director.tick(now, true, 110);
+            assert_eq!(director.debug_theme().unwrap().0, 3, "ступень не падает");
+            assert_eq!(
+                director.debug_theme().unwrap().1,
+                "sounds/themes/h_house_c.ogg"
+            );
+        }
+    }
+
+    /// Пик сгорает (`hold` три старта), если на пересчёте врагов нет: тема падает через 5 с.
+    #[test]
+    fn the_peak_falls_when_the_resample_finds_nobody() {
+        let mut director = director(table(), "h_house");
+        director.on_player_turn_start();
+        director.tick(1.0, true, 110);
+        director.tick(3.5, true, 110);
+        for turn in 0..3u8 {
+            director.on_player_turn_start();
+            director.tick(4.0 + f32::from(turn), true, 0);
+        }
+        director.tick(8.0, true, 0);
         assert_eq!(
             director.debug_theme().unwrap().1,
             "sounds/themes/h_house_c.ogg",
-            "файл ещё прежний: спад 5 с не сгорел"
+            "спад 5 с не сгорел"
         );
-        director.tick(11.5, true, 110); // дедлайн сгорел
+        director.tick(11.5, true, 0); // опрос на третьем старте дал дедлайн 11.0
         assert_eq!(
             director.debug_theme().unwrap().1,
             "sounds/themes/h_house_a.ogg"
         );
-        // ...и новый ПЕРЕСЧЁТ (смена видимости) поднимает снова.
+        // Новая смена набора на открытом ходе поднимает снова.
         director.notice_danger_change();
-        director.tick(12.0, true, 110);
-        director.tick(12.6, true, 110); // опрос: пик 110 -> индекс 3
-        director.tick(15.0, true, 110); // дедлайн роста 14.6 сгорел
+        director.tick(12.1, true, 110);
+        director.tick(15.0, true, 110);
         assert_eq!(
             director.debug_theme().unwrap().1,
             "sounds/themes/h_house_c.ogg"
         );
     }
 
+    /// Бит 2 `[0x50E141]`: вне окна хода игрока (до первого старта и между концом и стартом) пересчёт
+    /// не считает, как бы ни менялся набор.
+    #[test]
+    fn nothing_is_counted_outside_the_player_turn_window() {
+        let mut director = director(table(), "h_house");
+        director.notice_danger_change();
+        director.tick(1.0, true, 110);
+        assert_eq!(
+            director.debug_theme().unwrap().0,
+            1,
+            "хода игрока ещё не было"
+        );
+        director.on_player_turn_start();
+        director.tick(2.0, true, 110);
+        assert_eq!(director.debug_theme().unwrap().0, 3);
+        director.on_player_turn_end();
+        director.notice_danger_change();
+        director.tick(3.0, true, 0);
+        assert_eq!(
+            director.debug_theme().unwrap().0,
+            3,
+            "ход врагов не пересчитывает"
+        );
+    }
+
     #[test]
     fn leaving_combat_resets_and_the_theme_falls_back_after_five_seconds() {
         let mut director = director(table(), "h_house");
-        director.notice_danger_change();
+        director.on_player_turn_start();
         director.tick(1.0, true, 110); // ступень 3, дедлайн 1+2
         let lifted = director.tick(3.5, true, 110);
         assert_eq!(lifted.unwrap().file, "sounds/themes/h_house_c.ogg");
@@ -500,7 +565,7 @@ mod tests {
     fn a_rising_theme_is_delayed_by_two_seconds_a_falling_one_by_five() {
         let mut director = director(table(), "h_house");
         // Рост 1 -> 3: смена НЕ раньше 2.0 с после опроса.
-        director.notice_danger_change();
+        director.on_player_turn_start();
         director.tick(10.0, true, 240);
         assert_eq!(director.tick(11.9, true, 240), None);
         assert!(director.tick(12.01, true, 240).is_some());
@@ -521,7 +586,7 @@ mod tests {
         let mut director = MusicDirector::new();
         director.enter_level(ThemeTable::parse(single.as_bytes()), "reactor", 0, false);
         assert_eq!(director.debug_theme().unwrap().1, "onesame.ogg");
-        director.notice_danger_change();
+        director.on_player_turn_start();
         director.tick(1.0, true, 240);
         director.tick(4.0, true, 240);
         assert_eq!(

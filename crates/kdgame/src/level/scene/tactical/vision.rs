@@ -162,14 +162,22 @@ impl GameScene {
         self.sighting
             .hack_vehicle_roster
             .retain(|index| !hacked_gone.contains(index));
-        // Тот же проход кормит музыку. Сумма `danger_points` по ВИДИМЫМ врагам — вход `sub_50E110` (у оригинала changer сам ходит по ключам видимости spectator'а и суммирует веса записей; у порта набор уже собран здесь тем же вопросом, что значки). Смена НАБОРА видимых ≙ оповещение spectator'а (`sub_510340`): взводит пересчёт опасности на следующем опросе плеера.
-        let mut seen_sorted: Vec<usize> = seen_now.iter().copied().collect();
-        seen_sorted.sort_unstable();
-        if seen_sorted != self.sighting.squad_hostiles {
-            self.sighting.squad_hostiles = seen_sorted;
+        // Тот же проход кормит музыку. Вход `sub_50E110` — ключи строки командного spectator'а матрицы с ячейкой `1` ({ДИЗ `0x50E15B..0x50E180`: фильтр `byte_707180`}) и отношением «враг» ({ДИЗ `0x50E1C1`: `sub_576130 == 1`}). Ячейка не содержит терма «виден сейчас» ({ДИЗ `sub_585720`}), поэтому набор — те же «видели ∩ враждебен ∩ живой», что список значков (`ever_seen`), а не кадровая видимость {ВЫВ}. Смена набора ≙ события 1/2 ячейки → оповещение spectator'а (`sub_510340`): взводит пересчёт опасности на следующем опросе плеера.
+        let mut danger_set: Vec<usize> = self
+            .sighting
+            .ever_seen
+            .iter()
+            .copied()
+            .filter(|index| hostile.contains(index) && !self.is_gone(*index))
+            .collect();
+        danger_set.sort_unstable();
+        if danger_set != self.sighting.squad_hostiles {
+            self.sighting.squad_hostiles = danger_set;
             self.audio.music.notice_danger_change();
         }
-        self.sighting.seen_danger.live = seen_now
+        self.sighting.seen_danger.live = self
+            .sighting
+            .squad_hostiles
             .iter()
             .map(|index| self.try_body(*index).map_or(0, |body| body.danger_points))
             .sum();
