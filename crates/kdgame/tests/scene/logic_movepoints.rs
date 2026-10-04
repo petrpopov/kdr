@@ -295,7 +295,11 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     // (`logic::spawn_runtime::difficulty_respawner_adjust`, `sub_50D980`): `quantity`
     // масштабируется по `game.type` до посадки (по умолчанию `2`, «Сложная»: `ceil(quantity *
     // 0.8)`).
-    assert_eq!(total_bodies, 711);
+    // 710, не 711: коммит 2b24d393 (расстановка тремя проходами — техника, люди, торговцы, как
+    // хвост `sub_549BC0`, порядок снят исполнением) заставил технику занимать клетки раньше людей;
+    // в china_town один `stormtrooper_3` теперь не находит свободного места (50 -> 49, остальные
+    // карты тело в тело те же). Пин 711 остался от прежнего порядка «по строкам файла».
+    assert_eq!(total_bodies, 710);
     assert_eq!(
         overloaded_count, 1,
         "exactly one shipped body is over its own max_weight, and it is {overloaded_bodies:?}"
@@ -318,9 +322,9 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
     assert_eq!(
         unweighed_category_counts,
         BTreeMap::from([
-            ("ammo".to_owned(), 1325),
+            ("ammo".to_owned(), 1327),
             ("key".to_owned(), 12),
-            ("money".to_owned(), 133),
+            ("money".to_owned(), 138),
         ])
     );
     assert_eq!(turn_start_mp_min, 0);
@@ -330,7 +334,7 @@ fn every_placed_bodys_weight_and_mp_after_expanding_item_sets() {
         (3, 7),
         (4, 115),
         (5, 7),
-        (6, 219),
+        (6, 218),
         (7, 41),
         (8, 25),
         (9, 1),
@@ -579,7 +583,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     );
 
     assert_eq!(
-        total, 711,
+        total, 710,
         "same body population the weight gate above counts"
     );
     assert_eq!(can_run + scuba + heavy_class + no_run_clip, total);
@@ -587,7 +591,7 @@ fn every_placed_bodys_can_run_verdict_over_the_whole_corpus() {
     // `crossroad`/`energy`, все `spacemarine`, у чьего вида `space.txt` нет и `Simple Stand` Run:
     // срабатывают обе половины, отчитывается scuba, потому что `sub_514A70` проверяет её первой.
     assert_eq!(scuba, 6);
-    assert_eq!(heavy_class, 30);
+    assert_eq!(heavy_class, 29);
     assert_eq!(no_run_clip, 17);
     // The three VETO counts are unchanged, only the population shrank
     // (the difficulty rule, `sub_50D980` -- see the weight gate's own note above).

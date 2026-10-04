@@ -287,8 +287,9 @@ fn a_death_sends_six_then_three_then_five_and_the_three_comes_from_the_manager_b
             killer: None
         }
     );
-    // Приёмников стало ТРИ — кампания, счётчики респауна и опыт/мораль
-    // (`sub_50F7F0`, обработчик типа `3` из `sub_5106A0`). Порядок выдачи — порядок подписки
+    // Приёмников ЧЕТЫРЕ — кампания, счётчики респауна, опыт/мораль (`sub_50F7F0`, обработчик типа
+    // `3` из `sub_5106A0`) и `EnemyDetector` (ctor `sub_573B50` подписан ключом `3`; добавлен в
+    // ae83dbb1 вместе с «убил члена фракции → вся фракция враг»). Порядок выдачи — порядок подписки
     // (шина вставляет узел за всеми равными кодами, `{ДИЗ 0x5ACA49}`).
     assert_eq!(
         notice.delivered,
@@ -296,8 +297,9 @@ fn a_death_sends_six_then_three_then_five_and_the_three_comes_from_the_manager_b
             ObserverId::CAMPAIGN_DEATHS,
             ObserverId::RESPAWNER_DEAD_LIST,
             ObserverId::SHARED_EXPERIENCE,
+            ObserverId::ENEMY_DETECTOR,
         ],
-        "оповещение `3` дошло не до всех трёх приёмников смерти"
+        "оповещение `3` дошло не до всех четырёх приёмников смерти"
     );
 
     // Оповещение ушло ДО стратегии гибели: `{ДИЗ 0x518BF9}` выше `{ДИЗ 0x518C14}`. ⛔ КРАСНЕЕТ на
