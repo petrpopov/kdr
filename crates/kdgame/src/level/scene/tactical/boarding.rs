@@ -173,6 +173,9 @@ impl GameScene {
         }
         // Слот 2 → ShipmentActivity (срок 0) → `sub_516E60` → слот 4 стратегии.
         let boarded = self.board_carrier(pending.carrier, pending.passenger);
+        if boarded {
+            self.hand_selection_to_carrier(pending.carrier);
+        }
         eprintln!(
             "kdr level {}: body #{} boarding #{} at hex {reached}: {} (sub_567DF0)",
             self.level.name,
@@ -180,6 +183,21 @@ impl GameScene {
             pending.carrier,
             if boarded { "seated" } else { "refused" },
         );
+    }
+
+    /// Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выделение снимается (`Deselector` + `GameForm+0x30 = 0`). {ДИЗ 0x56FD90}
+    /// ОТСТУПЛЕНИЕ: второй вызов слота — `sub_56C890` (внесение носителя в шестиместный список `GameForm+156` со счётчиком) — не перенесён: у порта панели этого списка нет.
+    fn hand_selection_to_carrier(&mut self, carrier: usize) {
+        let ours = self
+            .world
+            .entities
+            .entry(carrier)
+            .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
+        if ours {
+            self.select(carrier);
+        } else {
+            self.world.selected = None;
+        }
     }
 
     /// ≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА (`this+1/+2` менеджера) в активность `sub_5AD740(сущность, клетка, 0x8083)`.

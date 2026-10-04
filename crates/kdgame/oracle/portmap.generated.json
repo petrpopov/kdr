@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10308,
-  "distinct_addresses": 4468,
-  "distinct_symbols": 2989,
-  "wired_false": 164,
+  "entries": 10315,
+  "distinct_addresses": 4470,
+  "distinct_symbols": 2991,
+  "wired_false": 167,
   "verified_gold": 525,
-  "verified_test": 4826,
-  "verified_none": 4957,
+  "verified_test": 4836,
+  "verified_none": 4954,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -13585,7 +13585,7 @@
   {
    "rva_fn": "sub_46A8C0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_bar_only",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:703",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:709",
    "role": "Шов ≙ консольная команда `hm 0` (`sub_46A8C0`, `byte_70D3CA`): оставить мир видимым под полосой. Консоли для собственного вызывающего оригинала у порта нет.",
    "verified": "none",
    "wired": false,
@@ -32270,8 +32270,20 @@
   },
   {
    "rva_fn": "sub_50E110",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_50E110",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_50E110",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -32333,6 +32345,18 @@
    "cited_as": "0x50E13D",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_50E141",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "0x50E141",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_50E141",
@@ -33433,6 +33457,18 @@
    "cited_as": "sub_510280",
    "kind": "module",
    "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5102B0",
+   "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5102B0",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
   },
   {
    "rva_fn": "sub_5102B0",
@@ -38192,6 +38228,17 @@
   },
   {
    "rva_fn": "sub_516670",
+   "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:190",
+   "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516670",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516670",
    "ours": "level::scene::tactical::hidden_movement::GameScene::hidden_movement_candidate",
    "at": "crates/kdgame/src/level/scene/tactical/hidden_movement.rs:15",
    "role": "Что видит матчер скрытого движения, глядя на это тело. Классификация идёт по СТОРОНЕ СЛОВА записи (`sub_516670` = `byte [entity+8]`), а не по строке расстановки: носитель, принявший сторону севшего бойца словом (`sub_515",
@@ -40009,7 +40056,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::tactical::GameScene::debug_inventory_layout",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:770",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:776",
    "role": "Порт-онли шов чтения: раскладка инвентаря ВЫБРАННОГО тела — та же [`Self::inventory_layout`], что строит каждый кадр; внешним parity-тестам писателя имплантов (`sub_516F50`) — кликом вести предмет из `S_BACKPACK` в `S_IM",
    "verified": "test",
    "wired": false,
@@ -59548,7 +59595,7 @@
   {
    "rva_fn": "sub_550550",
    "ours": "level::scene::debug::tactical::GameScene::debug_enter_hidden_movement",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:691",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:697",
    "role": "Шов: поднять занавес для `side` через НАСТОЯЩИЙ `FormMgr::enter_hm` (`sub_550550`) — тот же вызов, что `Self::pump_turn_ring` делает при начале хода компьютера. `2` — враг, `8` — гражданские.",
    "verified": "none",
    "wired": false,
@@ -60133,7 +60180,7 @@
   {
    "rva_fn": "sub_5511D0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_progress",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:697",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:703",
    "role": "Шов: `FormMgr::set_progress` (`sub_5511D0`) с долей по выбору вызывающего, а не той, на которой стоит дерево поведения.",
    "verified": "none",
    "wired": false,
@@ -65461,7 +65508,7 @@
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
    "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:158",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_567DF0",
    "kind": "fn",
@@ -65470,9 +65517,9 @@
   {
    "rva_fn": "sub_567DF0",
    "ours": "level::scene::tactical::boarding::PendingShipment",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:261",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:279",
    "role": "Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`]: `HumanShipmentManager` (`0x693E68`) делит с ними протокол слотов, и его слот 1 (`sub_5683A0`) — тот же построитель подхода. Сама посадка (слот 2, `su",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_567DF0",
    "kind": "struct",
@@ -65669,9 +65716,9 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::tactical::boarding::PendingShipment",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:261",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:279",
    "role": "Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`]: `HumanShipmentManager` (`0x693E68`) делит с ними протокол слотов, и его слот 1 (`sub_5683A0`) — тот же построитель подхода. Сама посадка (слот 2, `su",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5683A0",
    "kind": "struct",
@@ -65913,7 +65960,7 @@
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
    "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:158",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5687D0",
    "kind": "fn",
@@ -66109,7 +66156,7 @@
   {
    "rva_fn": "sub_569020",
    "ours": "level::scene::tactical::boarding::GameScene::alight_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:188",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:206",
    "role": "≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА",
    "verified": "test",
    "wired": true,
@@ -66912,6 +66959,17 @@
   },
   {
    "rva_fn": "sub_56B0E0",
+   "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:190",
+   "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_56B0E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_56B0E0",
    "ours": "level::scene::tactical::selection::GameScene::select",
    "at": "crates/kdgame/src/level/scene/tactical/selection.rs:97",
    "role": "Единственный сеттер выделения — эквивалент `sub_56B0E0`, который разведка устанавливает как НЕЗАВИСИМЫЙ ОТ КОМАНДЫ (делает одно и то же для любого тела). Гейт по команде — [`Self::try_select`] ([`crate::logic::squad::can",
@@ -67644,6 +67702,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_56C750",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_56C890",
+   "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:190",
+   "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_56C890",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -68956,6 +69025,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_56FD70",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_56FD90",
+   "ours": "level::scene::tactical::boarding::GameScene::hand_selection_to_carrier",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:190",
+   "role": "Слот 6 `HumanShipmentManager` (`sub_56FD90`, после посадки): носитель стороны игрока (`sub_516670 == 4`) становится выделенным (`sub_56B0E0(форма, носитель, 0)`, второй аргумент 0 — без кода «принял приказ»); чужой — выд",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_56FD90",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -80055,7 +80135,7 @@
   {
    "rva_fn": "sub_598770",
    "ours": "level::scene::tactical::boarding::GameScene::alight_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:188",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:206",
    "role": "≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА",
    "verified": "test",
    "wired": true,
@@ -84563,7 +84643,7 @@
   {
    "rva_fn": "sub_5AD740",
    "ours": "level::scene::tactical::boarding::GameScene::alight_at_cursor",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:188",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:206",
    "role": "≙ `LandingCursorMgr::click` (`sub_569020`): клик при `Landing`-курсоре — «выйти из техники здесь». Селектор даёт `Landing` сидящему в машине выделенному бойцу над любой не-своей-стороной целью, и клик несёт КЛЕТКУ ВЫХОДА",
    "verified": "test",
    "wired": true,
@@ -85121,7 +85201,7 @@
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
    "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:158",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5ADFC0",
    "kind": "fn",
@@ -85209,7 +85289,7 @@
    "ours": "level::scene::tactical::boarding::GameScene::finish_shipment_approach",
    "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:158",
    "role": "Слоты 3 и 2 по прибытии: повернуться к машине (`sub_5687D0` → `atan2` → `TurnActivity`, `sub_5AE170`/`sub_5ADFC0`) и сесть (`sub_567DF0` → `ShipmentActivity`, срок `0.0`: сажает на первом же тике при свободном контексте)",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5AE170",
    "kind": "fn",
@@ -94823,7 +94903,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -95244,7 +95324,7 @@
   {
    "rva_fn": "sub_5C38F0",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:633",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -109578,9 +109658,9 @@
   {
    "rva_fn": "sub_693E68",
    "ours": "level::scene::tactical::boarding::PendingShipment",
-   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:261",
+   "at": "crates/kdgame/src/level/scene/tactical/boarding.rs:279",
    "role": "Отложенная ПОСАДКА в технику — близнец [`PendingUse`]/[`PendingHack`]: `HumanShipmentManager` (`0x693E68`) делит с ними протокол слотов, и его слот 1 (`sub_5683A0`) — тот же построитель подхода. Сама посадка (слот 2, `su",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x693E68",
    "kind": "struct",
@@ -112847,7 +112927,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "level::scene::debug::tactical::GameScene::debug_interface_double_click",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:716",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:722",
    "role": "Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит `InputState::double_click` (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».",
    "verified": "test",
    "wired": false,
