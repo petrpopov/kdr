@@ -85,7 +85,7 @@ pub enum CursorKind {
 
 impl CursorKind {
     /// Каждый вид, для которого у таблицы переходов есть ветка, по порядку: область [`cursor_kind_to_image`].
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    #[cfg(test)]
     pub const ALL: [CursorKind; 13] = [
         CursorKind::CanUse,
         CursorKind::Pickup,

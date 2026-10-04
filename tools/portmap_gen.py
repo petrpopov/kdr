@@ -125,6 +125,23 @@ def strip_comments(text):
     return "".join(out)
 
 
+def _semicolon_item_end(lines, k):
+    """Last line of the `;`-terminated item starting at line `k`, else None (a block item)."""
+    depth = 0
+    for j in range(k, len(lines)):
+        text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', lines[j].split("//")[0])
+        if j == k and re.match(r"\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", text):
+            return None
+        for ch in text:
+            if ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                depth -= 1
+            elif ch == ";" and depth <= 0:
+                return j
+    return None
+
+
 def test_spans(lines):
     """Line ranges covered by `#[cfg(test)] ... { }` (same rule as port_coverage)."""
     spans, i, n = [], 0, len(lines)
@@ -136,11 +153,16 @@ def test_spans(lines):
             while k < n and re.match(r"\s*#\[", lines[k]):
                 k += 1
             if k < n and re.match(
-                    r"\s*(?:pub(?:\([^)]*\))?\s+)?(?:mod\s+\w+|use\s[^{]*)\s*;?\s*$", lines[k]) \
-                    and lines[k].rstrip().endswith(";"):
-                spans.append((i, k))
-                i = k + 1
-                continue
+                    r"\s*(?:pub(?:\([^)]*\))?\s+)?(?:mod\s+\w+|use\s|"
+                    r"const\s+(?!fn\b|unsafe\b|async\b)|static\s|type\s|extern\s+crate\s)",
+                    lines[k]):
+                # A `;`-terminated item (maybe several lines, braces in an initializer)
+                # ends at the first `;` outside brackets; a block item falls through.
+                end = _semicolon_item_end(lines, k)
+                if end is not None:
+                    spans.append((i, end))
+                    i = end + 1
+                    continue
             j, depth, started = i, 0, False
             while j < n:
                 depth += lines[j].count("{") - lines[j].count("}")

@@ -411,7 +411,7 @@ impl<E> ObserverBus<E> {
     }
 
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    #[cfg(test)]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -681,7 +681,7 @@ impl<E: Copy + Ord> ObserverBus<E> {
     /// Все коды списка по порядку — шов для проверки сортировки.
     #[doc(hidden)]
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    #[cfg(test)]
     pub fn codes(&self) -> Vec<E> {
         self.node_order()
             .into_iter()
