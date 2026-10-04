@@ -402,6 +402,19 @@ pub enum SparkleCount {
     PerDensity { per: f32, base: f32 },
 }
 
+/// Закон роста и окраски одного из классов искрового семейства — у них РАЗНЫЕ update'ы.
+///
+/// {ПСК sub_4D9400} `SparkleEffect`: размер `SizeBegin + SizeRange*age`, серое затухание на ВСЮ `LifeTime` эффекта (отдельной жизни у частицы нет).
+/// {ПСК sub_4D9270} `GrenadeEffect`: размер `SizeBegin + SizeRange*sqrt(age)`, цвет R=v, G=B=A=0.7v.
+/// {ПСК sub_4D8F00} `ExplosionSmokeEffect`: размер `SizeBegin + SizeRange*sqrt(age)`, цвет R=A=v, G=B=0.7v.
+/// `BombSparkles` (`sub_4DA790`, шлейф из десяти квадов) порт всё ещё считает по закону `SparkleEffect`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SparkleKind {
+    Sparkle,
+    Grenade,
+    ExplosionSmoke,
+}
+
 /// Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange LifeTime [PartNum] [bFull]` — один набор у `SparkleEffect` (4), `BombSparkles` (3), `GrenadeEffect` (2) и `ExplosionSmokeEffect` (12); четыре ctor'а различаются лишь тем, откуда берётся число частиц (см. [`SparkleCount`]), и z-сдвигом фабрики (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect` — сдвиг делает [`super::effects::EffectManager`](crate::level::effects::EffectManager)).
 ///
 /// {ВЫВ} Закон движения. Тела update'ов этих классов не прочитаны по байтам; порт следует СТРУКТУРЕ данных — векторные `Vel`/`Accel` (`Vel=60, 60, 60` при `Accel=-8, -8, -10` в `hit_huge_g_explosion` — амплитуды разлёта и торможение, а не направления) — и аналитической баллистике, общей для семейства. `bFull` не читается вовсе: не решено.
@@ -414,10 +427,15 @@ pub struct SparkleParams {
     pub size_range: f32,
     pub life_time: f32,
     pub count: SparkleCount,
+    pub kind: SparkleKind,
 }
 
 impl SparkleParams {
-    pub(super) fn from_def(def: &EffectDef, count: SparkleCount) -> Option<Self> {
+    pub(super) fn from_def(
+        def: &EffectDef,
+        count: SparkleCount,
+        kind: SparkleKind,
+    ) -> Option<Self> {
         Some(Self {
             velocity: vector_param(def, 0)?,
             acceleration: vector_param(def, 1)?,
@@ -426,6 +444,7 @@ impl SparkleParams {
             size_range: def.param(4)?,
             life_time: def.param(5)?,
             count,
+            kind,
         })
     }
 }
@@ -456,8 +475,8 @@ impl SparkleSystem {
             duration: params.life_time,
         };
         for _ in 0..count {
-            let uv = atlas_quadrant(&mut system.rng);
-            let particle = system.spawn(now, 0.99, uv);
+            // {ПСК sub_4D9D70} кадр на всю текстуру (шесть вершин пишут 0/1), без квадранта атласа; жизнь частицы = вся `LifeTime` эффекта (`age < LifeTime` в update'ах семейства).
+            let particle = system.spawn(now, 0.0, FULL_UV);
             system.particles.push(particle);
         }
         system
@@ -496,10 +515,25 @@ impl SparkleSystem {
             .map(|particle| {
                 let age = (now - particle.birth).max(0.0);
                 let half_square = 0.5 * age * age;
-                let fade = if particle.life > 0.0 {
-                    ((particle.life - age) / particle.life).clamp(0.0, 1.0)
+                // Затухание идёт по `LifeTime` ЭФФЕКТА, не по частице: `(LifeTime - age) * 255 / LifeTime` в каждом update'е семейства.
+                let fade = if self.params.life_time > 0.0 {
+                    ((self.params.life_time - age) / self.params.life_time).clamp(0.0, 1.0)
                 } else {
                     0.0
+                };
+                let (size, color) = match self.params.kind {
+                    SparkleKind::Sparkle => (
+                        self.params.size_begin + self.params.size_range * age,
+                        [fade; 4],
+                    ),
+                    SparkleKind::Grenade => (
+                        self.params.size_begin + self.params.size_range * age.sqrt(),
+                        [fade, 0.7 * fade, 0.7 * fade, 0.7 * fade],
+                    ),
+                    SparkleKind::ExplosionSmoke => (
+                        self.params.size_begin + self.params.size_range * age.sqrt(),
+                        [fade, 0.7 * fade, 0.7 * fade, fade],
+                    ),
                 };
                 ParticleSprite {
                     position: [
@@ -510,9 +544,8 @@ impl SparkleSystem {
                         particle.velocity[2].mul_add(age, self.origin[2])
                             + particle.acceleration[2] * half_square,
                     ],
-                    size: particle.size_at_birth + self.params.size_range * age,
-                    // {ВЫВ} серое затухание, как у дыма: искровые материалы аддитивные, так что затухание читается как остывание.
-                    color: [fade, fade, fade, fade],
+                    size,
+                    color,
                     uv: particle.uv,
                     orientation: SpriteOrientation::Billboard,
                 }

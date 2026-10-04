@@ -65,6 +65,11 @@ pub fn sprite_vertices(
             scaled([1.0, 0.0, 0.0], sprite.size),
             scaled([0.0, 1.0, 0.0], sprite.size),
         ),
+        // Ромб на земле: вершины `(+R,0) (0,+R) (-R,0) (0,-R)` с UV углов 0,0 / 1,0 / 1,1 / 0,1 (`sub_4D90A0`, `sub_4D9B80`), без камерного множителя; половинные оси квада — `r = (-R/2, R/2)`, `u = (R/2, R/2)`.
+        SpriteOrientation::GroundDiamond => (
+            [-0.5 * sprite.size, 0.5 * sprite.size, 0.0],
+            [0.5 * sprite.size, 0.5 * sprite.size, 0.0],
+        ),
         // Штрих трассера: трапеция по мировому up (см. доку функции); отдельная ветвь, потому что у неё ПОЛУширины РАЗНЫЕ на концах, общий парный базис (r, u) не подходит.
         SpriteOrientation::Segment {
             axis,

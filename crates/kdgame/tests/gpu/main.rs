@@ -7,6 +7,8 @@ mod common;
 mod gpu_smoke;
 mod level_capture;
 mod level_character;
+mod level_effect_sprites;
+mod level_effect_textures;
 mod level_muzzle;
 mod level_person_camera;
 mod level_rebuild_transforms;

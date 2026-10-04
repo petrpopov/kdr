@@ -138,7 +138,11 @@ impl ParticleSystem {
             ))),
             // id 4 (SparkleEffect) и 3 (BombSparkles): точное `PartNum` из колонки 7.
             "SparkleEffect" | "BombSparkles" => Some(Self::Sparkle(SparkleSystem::new(
-                SparkleParams::from_def(def, SparkleCount::Fixed(def.param(6).unwrap_or(1.0)))?,
+                SparkleParams::from_def(
+                    def,
+                    SparkleCount::Fixed(def.param(6).unwrap_or(1.0)),
+                    SparkleKind::Sparkle,
+                )?,
                 ctx.origin,
                 ctx.density,
                 ctx.seed,
@@ -152,6 +156,7 @@ impl ParticleSystem {
                         per: 8.0,
                         base: 1.0,
                     },
+                    SparkleKind::Grenade,
                 )?,
                 ctx.origin,
                 ctx.density,
@@ -166,6 +171,7 @@ impl ParticleSystem {
                         per: 4.0,
                         base: 1.0,
                     },
+                    SparkleKind::ExplosionSmoke,
                 )?,
                 ctx.origin,
                 ctx.density,
@@ -226,9 +232,17 @@ impl ParticleSystem {
             // id 20: направление — нормализованная разность точек, считает менеджер ({ДИЗ} `sub_49CE60` case 20).
             "DirectSparkles" => Some(Self::DirectSparkles(DirectSparklesSystem::new(
                 ctx.direction,
-                def.param(0).unwrap_or(1.0).max(1.0) as u32,
-                def.param(1).unwrap_or(1.0).max(0.0) as u32,
-                vector_param(def, 2)?,
+                DirectSparklesParams {
+                    sparks: def.param(0).unwrap_or(1.0).max(1.0) as u32,
+                    trail: def.param(1).unwrap_or(1.0).max(1.0) as u32,
+                    vel_disp: vector_param(def, 2)?,
+                    vel_factor: def.param(3)?,
+                    // У шипнутых строк `Accel=--0.1, ...`: `atof("--0.1")` даёт 0, вектор целиком не разбирается — ноль, а не потеря системы.
+                    acceleration: vector_param(def, 4).unwrap_or([0.0; 3]),
+                    size_begin: def.param(5)?,
+                    size_rnd: def.param(6)?,
+                    life_time: def.param(7)?,
+                },
                 ctx.origin,
                 ctx.seed,
                 ctx.now,
