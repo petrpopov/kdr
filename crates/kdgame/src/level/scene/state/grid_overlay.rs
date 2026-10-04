@@ -154,38 +154,7 @@ impl GridOverlay {
         // Волна от собственной клетки сидящего не строится вовсе: его клетка — точка посадки, давно не его. Поведение оригинала для этого случая не разведано — ОТСТУПЛЕНИЕ.
         let carrier_of = |number: usize| world.entities.payload(number).and_then(Body::carrier);
         if let Some(selected) = world.selected.filter(|&index| carrier_of(index).is_some()) {
-            let Some(carrier) = carrier_of(selected) else {
-                return GridOverlayLayers::default();
-            };
-            let Some(placement) = GameScene::body_of(&world.entities, carrier) else {
-                return GridOverlayLayers::default();
-            };
-            let occupied: Vec<bool> = world
-                .occupancy_by_hex()
-                .iter()
-                .map(Option::is_some)
-                .collect();
-            let landing =
-                carrier::drop_cells(grid, &occupied, placement.hex, placement.footprint_rings)
-                    .into_iter()
-                    .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
-                    .collect();
-            // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёную зону) оригинал рисует ТОЛЬКО в бою — `v3 = sub_5C3800(); if (v3 == 0 && слой включён) рисовать`. Это СЛОТ на отрисовке, не на содержимом, поэтому круг высадки гейтится тем же условием: вне боя слой погашен ЦЕЛИКОМ, какого бы содержимого ни нёс.
-            let front = if self.marks_wave_front && world.combat.current {
-                landing
-            } else {
-                Vec::new()
-            };
-            return GridOverlayLayers {
-                path: if self.marks_path {
-                    walking_path
-                } else {
-                    Vec::new()
-                },
-                front,
-                joint: GameScene::joint_hexes(grid),
-                land: Vec::new(),
-            };
+            return self.seated_drop_layers(world, grid, selected, walking_path);
         }
         let Some(sealed) = world.sealed_grid.as_ref() else {
             return GridOverlayLayers::default();
@@ -203,6 +172,81 @@ impl GridOverlay {
             };
         };
 
+        self.refresh_anchored(world, grid, sealed, anchor_hex);
+        // Без `unwrap` по построению: ветка выше только что поставила значение, если его не было или оно устарело, — здесь всегда `Some`.
+        let Some(anchored) = self.anchored.as_ref() else {
+            debug_assert!(false, "anchored_overlay must be Some right after being set");
+            return GridOverlayLayers::default();
+        };
+
+        let path = self.route_preview(anchored, grid, sealed, inputs, walking_path);
+
+        // ≙ `sub_522910` индексы 0 и 1: единственные два слоя, которые конфиг может заглушить; `joint` (2) и `land` (3) форсируются включёнными до чтения конфига.
+        // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёная зона досягаемости) оригинал рисует ТОЛЬКО в бою — четвёртая, последняя отрисовка стоит за `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, то есть «в бою И слой включён». `sub_5C3800() != 0` = ВНЕ боя (`cmp byte [ecx+0x10], al; sete al`, [`CombatMode::current`]);
+        // прежний «порт рисует front всегда» расходился с оригиналом именно здесь (флаг считали непрочитанным, он прочитан). Гейт на содержимом, не в пассе: [`GridPass`] остаётся чистым растеризатором, вызывающий просто не отдаёт ему гексы — тот же шов, которым `sub_547BB0` гасит слой у оригинала.
+        GridOverlayLayers {
+            path: if self.marks_path { path } else { Vec::new() },
+            front: if self.marks_wave_front && world.combat.current {
+                anchored.front.clone()
+            } else {
+                Vec::new()
+            },
+            joint: anchored.joint.clone(),
+            land: Vec::new(),
+        }
+    }
+
+    /// Слои для выделенного СИДЯЩЕГО: «фронт» — круг клеток высадки вокруг носителя.
+    fn seated_drop_layers(
+        &self,
+        world: &World,
+        grid: &Grid,
+        selected: usize,
+        walking_path: Vec<[f32; 3]>,
+    ) -> GridOverlayLayers {
+        let carrier_of = |number: usize| world.entities.payload(number).and_then(Body::carrier);
+        let Some(carrier) = carrier_of(selected) else {
+            return GridOverlayLayers::default();
+        };
+        let Some(placement) = GameScene::body_of(&world.entities, carrier) else {
+            return GridOverlayLayers::default();
+        };
+        let occupied: Vec<bool> = world
+            .occupancy_by_hex()
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        let landing =
+            carrier::drop_cells(grid, &occupied, placement.hex, placement.footprint_rings)
+                .into_iter()
+                .filter_map(|index| grid.hexes.get(index).map(|hex| hex.center))
+                .collect();
+        // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёную зону) оригинал рисует ТОЛЬКО в бою — `v3 = sub_5C3800(); if (v3 == 0 && слой включён) рисовать`. Это СЛОТ на отрисовке, не на содержимом, поэтому круг высадки гейтится тем же условием: вне боя слой погашен ЦЕЛИКОМ, какого бы содержимого ни нёс.
+        let front = if self.marks_wave_front && world.combat.current {
+            landing
+        } else {
+            Vec::new()
+        };
+        return GridOverlayLayers {
+            path: if self.marks_path {
+                walking_path
+            } else {
+                Vec::new()
+            },
+            front,
+            joint: GameScene::joint_hexes(grid),
+            land: Vec::new(),
+        };
+    }
+
+    /// Перестраивает кэш подсветки по якорю, когда якорь сдвинулся (или кэша нет).
+    fn refresh_anchored(
+        &mut self,
+        world: &World,
+        grid: &Grid,
+        sealed: &SealedGrid,
+        anchor_hex: usize,
+    ) {
         // Кэш устарел, когда якорь СДВИНУЛСЯ, и иначе только когда его явно сбросили — полный набор событий, на которых оригинал перестраивает подсветку, и какие `self.overlay.anchored = None` их воспроизводят, в доке метода. Намеренно НЕ ключуется живым лимитом: так было, и это гоняло весь флуд `PassField::compute` на каждый пройденный гекс
         // ПЛЮС рисовало каждый флуд от УСТАРЕВШЕГО гекса тела (`placement.hex` пишется лишь по прибытии). Замер на `radar`, одна ходьба в 643 тика с вызовом метода на тик: 87.2 мс при ключе по лимиту против 15.1 мс при ключе по одному якорю.
         let stale = match self.anchored.as_ref() {
@@ -247,14 +291,20 @@ impl GridOverlay {
                 anchored.joint = joint;
             }
         }
-        // Без `unwrap` по построению: ветка выше только что поставила значение, если его не было или оно устарело, — здесь всегда `Some`.
-        let Some(anchored) = self.anchored.as_ref() else {
-            debug_assert!(false, "anchored_overlay must be Some right after being set");
-            return GridOverlayLayers::default();
-        };
+    }
 
+    /// Слой 0: идущая ходьба владеет им целиком; иначе собственный предпросмотр порта по наведению,
+    /// когда опция просит.
+    fn route_preview(
+        &self,
+        anchored: &AnchoredOverlay,
+        grid: &Grid,
+        sealed: &SealedGrid,
+        inputs: &OverlayInputs,
+        walking_path: Vec<[f32; 3]>,
+    ) -> Vec<[f32; 3]> {
         // Идущая ходьба владеет слоем 0 целиком; собственный предпросмотр порта по наведению заполняет его, лишь когда нечего показывать и опция просит ([`GridOverlay::path_preview`]).
-        let path: Vec<[f32; 3]> = if !walking_path.is_empty() || !self.path_preview {
+        if !walking_path.is_empty() || !self.path_preview {
             walking_path
         } else {
             let cursor_target = inputs
@@ -278,20 +328,6 @@ impl GridOverlay {
                 .into_iter()
                 .map(|index| grid.hexes[index].center)
                 .collect()
-        };
-
-        // ≙ `sub_522910` индексы 0 и 1: единственные два слоя, которые конфиг может заглушить; `joint` (2) и `land` (3) форсируются включёнными до чтения конфига.
-        // ≙ `sub_585D60` [ПСК 0x585D60]: фронт-слой (зелёная зона досягаемости) оригинал рисует ТОЛЬКО в бою — четвёртая, последняя отрисовка стоит за `v3 = sub_5C3800(); if (v3 == 0 && *(this+2028) != 0)`, то есть «в бою И слой включён». `sub_5C3800() != 0` = ВНЕ боя (`cmp byte [ecx+0x10], al; sete al`, [`CombatMode::current`]);
-        // прежний «порт рисует front всегда» расходился с оригиналом именно здесь (флаг считали непрочитанным, он прочитан). Гейт на содержимом, не в пассе: [`GridPass`] остаётся чистым растеризатором, вызывающий просто не отдаёт ему гексы — тот же шов, которым `sub_547BB0` гасит слой у оригинала.
-        GridOverlayLayers {
-            path: if self.marks_path { path } else { Vec::new() },
-            front: if self.marks_wave_front && world.combat.current {
-                anchored.front.clone()
-            } else {
-                Vec::new()
-            },
-            joint: anchored.joint.clone(),
-            land: Vec::new(),
         }
     }
 }
