@@ -177,57 +177,8 @@ impl<'a> Parser<'a> {
         mesh_target: Option<MeshTarget>,
         depth: usize,
     ) -> Result<(), LevelError> {
-        if depth > MAX_DEPTH {
-            return Err(self
-                .cursor
-                .error(parent, self.cursor.pos, LevelErrorKind::NestingTooDeep));
-        }
-        let start = self.cursor.pos;
-        let name_bytes = self.cursor.read_cstr(parent)?;
-        if let Some(expected) = expected_name {
-            if name_bytes.as_slice() != expected {
-                return Err(self.cursor.error(
-                    parent,
-                    start,
-                    LevelErrorKind::BadName {
-                        expected: String::from_utf8_lossy(expected).into_owned(),
-                        got: String::from_utf8_lossy(&name_bytes).into_owned(),
-                    },
-                ));
-            }
-        }
-        let name = String::from_utf8_lossy(&name_bytes).into_owned();
-        let path_len = parent
-            .len()
-            .checked_add(usize::from(!parent.is_empty()))
-            .and_then(|value| value.checked_add(name.len()))
-            .ok_or_else(|| {
-                self.cursor.error(
-                    parent,
-                    start,
-                    LevelErrorKind::ResourceLimit {
-                        resource: "display path bytes",
-                        limit: MAX_TOTAL_PATH_BYTES,
-                    },
-                )
-            })?;
-        self.budget
-            .reserve_entry(parent, start, self.cursor.level, path_len, 0)?;
-        let mut path = String::new();
-        path.try_reserve(path_len).map_err(|_| {
-            self.cursor.error(
-                parent,
-                start,
-                LevelErrorKind::Allocation {
-                    resource: "display path",
-                },
-            )
-        })?;
-        if !parent.is_empty() {
-            path.push_str(parent);
-            path.push('/');
-        }
-        path.push_str(&name);
+        let (start, name_bytes, name, path) =
+            self.read_entry_header(parent, expected_name, depth)?;
         let kind_offset = self.cursor.pos;
         let kind = self.cursor.read_u32(&path)?;
         let size_offset = self.cursor.pos;
@@ -240,98 +191,7 @@ impl<'a> Parser<'a> {
         self.budget
             .reserve_children(&path, count_offset, self.cursor.level, child_count)?;
         self.validate_canonical_count(&path, child_count, count_offset)?;
-        if is_static_object_path(&path) && kind == 0 && child_count == 0 {
-            let allocation_error = |cursor: &Cursor| {
-                cursor.error(
-                    &path,
-                    payload_start,
-                    LevelErrorKind::Allocation {
-                        resource: "static object placements",
-                    },
-                )
-            };
-            match self.parse_static_object_placement(&path, payload_start, payload)? {
-                Ok(placement) => {
-                    self.object_placements
-                        .try_reserve(1)
-                        .map_err(|_| allocation_error(&self.cursor))?;
-                    self.object_placements.push(placement);
-                }
-                // Записывается, а не теряется молча: что поставочный корпус теряет таким путём — см. док поля.
-                Err(remainder) => {
-                    self.deferred_object_placements
-                        .try_reserve(1)
-                        .map_err(|_| allocation_error(&self.cursor))?;
-                    self.deferred_object_placements.push(remainder);
-                }
-            }
-        }
-        if is_sound_path(&path) && kind == 0 && child_count == 0 {
-            let allocation_error = |cursor: &Cursor| {
-                cursor.error(
-                    &path,
-                    payload_start,
-                    LevelErrorKind::Allocation {
-                        resource: "sound placements",
-                    },
-                )
-            };
-            match self.parse_sound_placement(&path, payload_start, payload)? {
-                Ok(placement) => {
-                    self.sound_placements
-                        .try_reserve(1)
-                        .map_err(|_| allocation_error(&self.cursor))?;
-                    self.sound_placements.push(placement);
-                }
-                Err(remainder) => {
-                    self.deferred_sound_placements
-                        .try_reserve(1)
-                        .map_err(|_| allocation_error(&self.cursor))?;
-                    self.deferred_sound_placements.push(remainder);
-                }
-            }
-        }
-        if is_effect_path(&path) && kind == 0 && child_count == 0 {
-            let allocation_error = |cursor: &Cursor| {
-                cursor.error(
-                    &path,
-                    payload_start,
-                    LevelErrorKind::Allocation {
-                        resource: "effect placements",
-                    },
-                )
-            };
-            match self.parse_effect_placement(&path, payload_start, payload)? {
-                Ok(placement) => {
-                    self.effect_placements
-                        .try_reserve(1)
-                        .map_err(|_| allocation_error(&self.cursor))?;
-                    self.effect_placements.push(placement);
-                }
-                Err(remainder) => {
-                    self.deferred_effect_placements
-                        .try_reserve(1)
-                        .map_err(|_| allocation_error(&self.cursor))?;
-                    self.deferred_effect_placements.push(remainder);
-                }
-            }
-        }
-        if path == BASIS_PATH && kind == 0 && child_count == 0 && self.basis.is_none() {
-            self.basis = Some(crate::data::level::basis::parse(
-                self.cursor.level,
-                &path,
-                payload_start,
-                payload,
-            )?);
-        }
-        if path == LIGHTMAP_PATH && kind == 0 && child_count == 0 && self.lightmap.is_none() {
-            self.lightmap = Some(crate::data::level::lightmap::parse(
-                self.cursor.level,
-                &path,
-                payload_start,
-                payload,
-            )?);
-        }
+        self.collect_leaf_payload(&path, kind, child_count, payload_start, payload)?;
         if let Some(target) = mesh_target {
             if let MeshTarget::Shared { index } = target {
                 let expected_name = index.to_string();
@@ -424,6 +284,173 @@ impl<'a> Parser<'a> {
             count: child_count,
             range: start..end,
         });
+        Ok(())
+    }
+
+    /// Имя записи, проверка ожидаемого имени, лимиты и полный путь `родитель/имя`; возвращает
+    /// `(начало записи, байты имени, имя, путь)`.
+    fn read_entry_header(
+        &mut self,
+        parent: &str,
+        expected_name: Option<&[u8]>,
+        depth: usize,
+    ) -> Result<(usize, Vec<u8>, String, String), LevelError> {
+        if depth > MAX_DEPTH {
+            return Err(self
+                .cursor
+                .error(parent, self.cursor.pos, LevelErrorKind::NestingTooDeep));
+        }
+        let start = self.cursor.pos;
+        let name_bytes = self.cursor.read_cstr(parent)?;
+        if let Some(expected) = expected_name {
+            if name_bytes.as_slice() != expected {
+                return Err(self.cursor.error(
+                    parent,
+                    start,
+                    LevelErrorKind::BadName {
+                        expected: String::from_utf8_lossy(expected).into_owned(),
+                        got: String::from_utf8_lossy(&name_bytes).into_owned(),
+                    },
+                ));
+            }
+        }
+        let name = String::from_utf8_lossy(&name_bytes).into_owned();
+        let path_len = parent
+            .len()
+            .checked_add(usize::from(!parent.is_empty()))
+            .and_then(|value| value.checked_add(name.len()))
+            .ok_or_else(|| {
+                self.cursor.error(
+                    parent,
+                    start,
+                    LevelErrorKind::ResourceLimit {
+                        resource: "display path bytes",
+                        limit: MAX_TOTAL_PATH_BYTES,
+                    },
+                )
+            })?;
+        self.budget
+            .reserve_entry(parent, start, self.cursor.level, path_len, 0)?;
+        let mut path = String::new();
+        path.try_reserve(path_len).map_err(|_| {
+            self.cursor.error(
+                parent,
+                start,
+                LevelErrorKind::Allocation {
+                    resource: "display path",
+                },
+            )
+        })?;
+        if !parent.is_empty() {
+            path.push_str(parent);
+            path.push('/');
+        }
+        path.push_str(&name);
+        Ok((start, name_bytes, name, path))
+    }
+
+    /// Лист без детей и вида `0` по своему пути: размещения объектов, звуков, эффектов, базис и
+    /// карта освещения.
+    fn collect_leaf_payload(
+        &mut self,
+        path: &str,
+        kind: u32,
+        child_count: u32,
+        payload_start: usize,
+        payload: &[u8],
+    ) -> Result<(), LevelError> {
+        if is_static_object_path(path) && kind == 0 && child_count == 0 {
+            let allocation_error = |cursor: &Cursor| {
+                cursor.error(
+                    path,
+                    payload_start,
+                    LevelErrorKind::Allocation {
+                        resource: "static object placements",
+                    },
+                )
+            };
+            match self.parse_static_object_placement(path, payload_start, payload)? {
+                Ok(placement) => {
+                    self.object_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.object_placements.push(placement);
+                }
+                // Записывается, а не теряется молча: что поставочный корпус теряет таким путём — см. док поля.
+                Err(remainder) => {
+                    self.deferred_object_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.deferred_object_placements.push(remainder);
+                }
+            }
+        }
+        if is_sound_path(path) && kind == 0 && child_count == 0 {
+            let allocation_error = |cursor: &Cursor| {
+                cursor.error(
+                    path,
+                    payload_start,
+                    LevelErrorKind::Allocation {
+                        resource: "sound placements",
+                    },
+                )
+            };
+            match self.parse_sound_placement(path, payload_start, payload)? {
+                Ok(placement) => {
+                    self.sound_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.sound_placements.push(placement);
+                }
+                Err(remainder) => {
+                    self.deferred_sound_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.deferred_sound_placements.push(remainder);
+                }
+            }
+        }
+        if is_effect_path(path) && kind == 0 && child_count == 0 {
+            let allocation_error = |cursor: &Cursor| {
+                cursor.error(
+                    path,
+                    payload_start,
+                    LevelErrorKind::Allocation {
+                        resource: "effect placements",
+                    },
+                )
+            };
+            match self.parse_effect_placement(path, payload_start, payload)? {
+                Ok(placement) => {
+                    self.effect_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.effect_placements.push(placement);
+                }
+                Err(remainder) => {
+                    self.deferred_effect_placements
+                        .try_reserve(1)
+                        .map_err(|_| allocation_error(&self.cursor))?;
+                    self.deferred_effect_placements.push(remainder);
+                }
+            }
+        }
+        if path == BASIS_PATH && kind == 0 && child_count == 0 && self.basis.is_none() {
+            self.basis = Some(crate::data::level::basis::parse(
+                self.cursor.level,
+                path,
+                payload_start,
+                payload,
+            )?);
+        }
+        if path == LIGHTMAP_PATH && kind == 0 && child_count == 0 && self.lightmap.is_none() {
+            self.lightmap = Some(crate::data::level::lightmap::parse(
+                self.cursor.level,
+                path,
+                payload_start,
+                payload,
+            )?);
+        }
         Ok(())
     }
 
