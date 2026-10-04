@@ -25,3 +25,6 @@ symphonia = { workspace = true, optional = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }
 objc2-foundation = { workspace = true }
+
+[lints]
+workspace = true

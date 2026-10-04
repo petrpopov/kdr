@@ -243,7 +243,7 @@ fn sabotage_is_detected() {
         rr.read_u32().unwrap();
         off + rr.tell()
     };
-    let mut bad = bytes.clone();
+    let mut bad = bytes;
     bad[name_off] = b'Z'; // "[Vis...]" -> "Zvis...]" : no such class
     let mut r2 = IbinStream::new(&bad[off..]);
     assert!(

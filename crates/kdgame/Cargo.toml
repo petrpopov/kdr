@@ -19,11 +19,11 @@ mll_core = { path = "../mll_core" }
 storage = { path = "../storage" }
 vis = { path = "../vis" }
 vis_mesh = { path = "../vis_mesh" }
-fs2 = "0.4"
+fs2.workspace = true
 # KDR-147/P9 волна 1 (проект docs/superpowers/specs/2026-09-20-saves-design.md §3.1):
 # все сериализуемые типы сейва — плоские структуры/enum, derive закрывает весь инвентарь §2.
-serde = { version = "1", features = ["derive"] }
-bincode = "1.3"
+serde.workspace = true
+bincode.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
 wgpu.workspace = true

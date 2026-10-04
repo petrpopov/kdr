@@ -10,4 +10,7 @@ description = "Faithful cross-platform reimplementation of the KDR engine's mll_
 
 [dev-dependencies]
 # Direct-call printf oracle replay (tests/direct_call_replay.rs) parses the wine-captured goldens.
-serde_json = "1"
+serde_json.workspace = true
+
+[lints]
+workspace = true

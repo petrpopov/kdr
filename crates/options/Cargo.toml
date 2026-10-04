@@ -7,3 +7,6 @@ repository.workspace = true
 description = "Rust port of Options.exe's settings core (system.cfg store, Mods/ scan, video-mode dedupe) -- step 1 of retiring Options/faithful's C++; the dialog UI is a follow-up"
 
 [dependencies]
+
+[lints]
+workspace = true

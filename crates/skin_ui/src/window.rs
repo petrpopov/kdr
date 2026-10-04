@@ -223,6 +223,7 @@ pub enum SurfaceErrorAction {
     Exit,
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "публичная сигнатура; SurfaceError приходит по значению из wgpu")]
 pub fn surface_error_action(error: wgpu::SurfaceError) -> SurfaceErrorAction {
     match error {
         wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated => SurfaceErrorAction::Reconfigure,

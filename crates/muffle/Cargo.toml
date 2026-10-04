@@ -10,3 +10,6 @@ repository.workspace = true
 mll_fs = { path = "../mll_fs" }
 symphonia.workspace = true
 cpal.workspace = true
+
+[lints]
+workspace = true
