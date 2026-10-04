@@ -125,6 +125,25 @@ impl SkinPass {
         }
     }
 
+    /// Живая смена ОБЛИКА тела `index` на вид `kind` (индекс тех же `kinds`, что у [`SkinInstanceSetup::kind`]): тело остаётся тем же, меняются меш и текстуры. ≙ `sub_449430` {ПСК}: `this+93` (модель) подменяется, графический узел пересобирается; скелет у видов одного человека общий, поэтому клип, поза и кросс-фейд идут дальше, а привязка костей пересчитывается заново под новый меш. Тот же вид, индекс тела или вида вне диапазона — молчаливый no-op (как [`Self::set_held_kind`]); GPU трогает только настоящая смена.
+    pub fn set_character_kind(&mut self, device: &wgpu::Device, index: usize, kind: usize) {
+        let Some(new_kind) = self.kinds.get(kind) else {
+            return;
+        };
+        if let Some(instance) = self.instances.get_mut(index) {
+            if instance.kind != kind {
+                instance.replace_kind(device, new_kind, kind);
+            }
+        }
+    }
+
+    /// Какой вид тела тело `index` рисует сейчас; шов проверки [`Self::set_character_kind`] без кадрового буфера.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn character_kind(&self, index: usize) -> Option<usize> {
+        self.instances.get(index).map(|instance| instance.kind)
+    }
+
     /// Какой вид тело `index` сейчас держит как проп или `None` для пустой руки; шов, чтобы тест видел [`Self::set_held_kind`] без кадрового буфера.
     #[must_use]
     #[cfg(test)]
@@ -272,5 +291,17 @@ impl SkinPass {
                         .map(|vertex| Vec3::from(vertex.position))
                 })
             })
+    }
+}
+
+impl Instance {
+    /// Подмена меша тела: буферы вершин, деформированная сетка и привязка костей строятся под новый вид; всё остальное состояние (клип, часы, поза, место, предмет в руке) остаётся.
+    pub(super) fn replace_kind(&mut self, device: &wgpu::Device, kind: &Kind, index: usize) {
+        // `time_seconds = 0.0`: привязке важны лишь имена костей, как в `Instance::create`.
+        let pose = self.pool_for(self.current_action)[self.current_clip].sample(0.0);
+        self.binding = kind.mesh.bind_to(&pose);
+        self.deformed = DeformedMesh::for_mesh(&kind.mesh);
+        self.pieces = staging_pieces(device, &kind.mesh, "skin instance vertices");
+        self.kind = index;
     }
 }

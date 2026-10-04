@@ -1331,6 +1331,53 @@ fn the_held_prop_can_be_swapped_after_construction() {
     assert!((back - place(PROP_LOCAL)).length() < 1e-4);
 }
 
+/// Живая смена облика тела (`sub_449430`, броня надета/снята): меш другого вида ложится на ТУ ЖЕ позу, клип и место не сбрасываются, тот же вид и негодные индексы — no-op.
+#[test]
+fn a_body_can_change_its_look_after_construction() {
+    let position = [10.0, 20.0, 30.0];
+    let facing_degrees = 90.0;
+    let Some((device, queue, mut pass)) =
+        build_held_test_pass(HELD_ITEM_BONE_FIXTURE, true, position, facing_degrees)
+    else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    pass.update(&queue, 0.0);
+    assert_eq!(pass.character_kind(0), Some(0));
+    let place = |local: Vec3| {
+        Quat::from_rotation_z(facing_degrees.to_radians()) * (OTHER_BONE_POSITION + local)
+            + Vec3::from(position)
+    };
+    // Меш второго вида привязан к кости руки (так построен `build_held_test_pass`), поэтому и ложится на неё.
+    let place_on_hand = |local: Vec3| {
+        Quat::from_rotation_z(facing_degrees.to_radians()) * (HAND_BONE_POSITION + local)
+            + Vec3::from(position)
+    };
+    let before = pass.character_world_vertices(0).next().expect("one vertex");
+    assert!((before - place(Vec3::new(1.0, 0.0, 0.0))).length() < 1e-4);
+
+    pass.set_character_kind(&device, 0, 2);
+    assert_eq!(pass.character_kind(0), Some(2));
+    pass.update(&queue, 0.0);
+    let after = pass.character_world_vertices(0).next().expect("one vertex");
+    assert!(
+        (after - place_on_hand(SECOND_PROP_LOCAL)).length() < 1e-4,
+        "the body must draw the NEW mesh on the same pose, got {after:?}"
+    );
+
+    // Негодное не ломает тело.
+    pass.set_character_kind(&device, 0, 99);
+    pass.set_character_kind(&device, 7, 1);
+    assert_eq!(pass.character_kind(0), Some(2));
+    // Предмет в руке пережил смену облика.
+    assert_eq!(pass.held_kind(0), Some(1));
+    // Обратно.
+    pass.set_character_kind(&device, 0, 0);
+    pass.update(&queue, 0.0);
+    let back = pass.character_world_vertices(0).next().expect("one vertex");
+    assert!((back - before).length() < 1e-4);
+}
+
 /// Написано иначе, чем [`crate::model::attachment::HELD_ITEM_BONE`], нарочно: тесты проверяют кость, которую зашивает ДВИЖОК, а импорт константы скрыл бы её мутацию; равенство держит [`the_fixture_names_the_same_bone_the_engine_hardcodes`].
 const HELD_ITEM_BONE_FIXTURE: &str = "Bip01 R Hand";
 

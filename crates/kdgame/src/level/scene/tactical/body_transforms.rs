@@ -303,6 +303,7 @@ impl GameScene {
         actions.extend(self.outbox.hit.take().map(ClipOrder::into_tuple));
         let stances: Vec<(usize, StancePools)> = self.outbox.stance_pools.drain(..).collect();
         let held = self.take_held_kind_changes();
+        let body_kinds = self.take_body_kind_changes();
         CharacterPushes {
             transforms: facing
                 .into_iter()
@@ -318,6 +319,10 @@ impl GameScene {
             stance_pools: stances
                 .into_iter()
                 .filter_map(|(index, pools)| Some((self.drawn_body(index)?, pools)))
+                .collect(),
+            body_kinds: body_kinds
+                .into_iter()
+                .filter_map(|(index, kind)| Some((self.drawn_body(index)?, kind)))
                 .collect(),
             held_kinds: held
                 .into_iter()
@@ -335,4 +340,6 @@ pub(in crate::level::scene) struct CharacterPushes {
     pub(in crate::level::scene) actions: Vec<(usize, Action, Option<usize>)>,
     pub(in crate::level::scene) stance_pools: Vec<(usize, StancePools)>,
     pub(in crate::level::scene) held_kinds: Vec<(usize, Option<usize>)>,
+    /// Смена облика по броне (`sub_449430`): `(номер рисуемого тела, вид)`.
+    pub(in crate::level::scene) body_kinds: Vec<(usize, usize)>,
 }

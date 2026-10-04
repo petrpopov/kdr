@@ -72,6 +72,8 @@ impl GameScene {
         // `sub_548020` в диапазоне стратегии нет: труп остаётся с оружием; у порта склад
         // раздевается первым делом, `die_over_hex`).
         let held_kind = self.active_prop_kind(index);
+        // Облик — тоже ДО раздевания: по пустому складу он вернулся бы к базовому ([`CorpseDisplay::body_kind`]).
+        let body_kind = self.active_body_kind(index);
         let stripped = self.strip_dead_body(index, torn_apart, held_kind);
         let StrippedBody {
             laid_to_rest,
@@ -87,6 +89,7 @@ impl GameScene {
                 facing_degrees,
                 crouching,
                 held_kind,
+                body_kind,
                 entry_erased_by_the_strategy,
             );
         }
@@ -473,6 +476,7 @@ impl GameScene {
         facing_degrees: f32,
         crouching: bool,
         held_kind: Option<usize>,
+        body_kind: Option<usize>,
         orphaned: bool,
     ) {
         if fate == crate::logic::death::CorpseFate::RemovedFromScene {
@@ -524,6 +528,7 @@ impl GameScene {
             playing,
             death_clip,
             held_kind,
+            body_kind,
             orphaned,
         };
         if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.world.gpu.as_mut()) {
@@ -580,6 +585,8 @@ pub(in crate::level::scene) struct CorpseDisplay {
     /// Вид предмета В РУКЕ, захваченный ДО опустошения склада. У оригинала модель в руке — часть узла показа (`sub_548020`, слот 9 `GraphHuman`, читает активный предмет `sub_516A10`), стратегия гибели её не трогает: в `sub_582180..0x5823CE` вызова `0x548020` нет, труп остаётся С ОРУЖИЕМ.
     /// У порта склад к [`Self::lay_corpse`](crate::level::scene::world::death::GameScene::lay_corpse) пуст (`die_over_hex`), `Self::active_prop_kind` отвечает «ничего»: вид снимается заранее, в [`Self::retire_dead_body`](crate::level::scene::world::death::GameScene::retire_dead_body), и едет из дома, как три пуша выше. `None` — в руке и при жизни не было рисуемого.
     pub(in crate::level::scene) held_kind: Option<usize>,
+    /// Вид ОБЛИКА (скин по броне), захваченный ДО раздевания, как [`Self::held_kind`]: пересборка рисует труп в той одежде, в которой он умер ([`GameScene::all_body_kinds`]). `None` — у тела нет сменных обликов.
+    pub(in crate::level::scene) body_kind: Option<usize>,
     /// Ушла ли с этой смертью и ЗАПИСЬ из реестра — ответ стратегии гибели (`{ДИЗ 0x518C28}`), снятый в момент, когда он был правдой. ⛔ Позже по номеру вычислять нельзя: номер переиспользуется ([`GameScene::orphaned_corpses`]).
     pub(in crate::level::scene) orphaned: bool,
 }

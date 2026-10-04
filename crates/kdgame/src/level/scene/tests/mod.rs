@@ -20,6 +20,7 @@ mod active_item;
 mod ai_behaviour_a;
 mod ai_behaviour_b;
 mod bodies;
+mod body_skin;
 mod breakage;
 mod camera;
 mod cells;

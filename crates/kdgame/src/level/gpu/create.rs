@@ -120,6 +120,7 @@ impl GpuLevel {
             pending_character_action_restores: Vec::new(),
             pending_character_stance_pools: Vec::new(),
             pending_character_held_kinds: Vec::new(),
+            pending_character_kinds: Vec::new(),
             hidden_character: None,
             unseen_characters: std::collections::HashSet::new(),
             stats: GpuStats {

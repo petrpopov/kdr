@@ -409,13 +409,17 @@ impl GameScene {
                     for (drawn, position, facing) in self.all_body_transforms() {
                         gpu.set_character_transform_override(drawn, position, facing);
                     }
-                    // Разовые пуши теряются при пересборке все вместе (инстанс собран из слепка загрузки). Их четыре, список держать полным:
+                    // Разовые пуши теряются при пересборке все вместе (инстанс собран из слепка загрузки). Их пять, список держать полным:
                     // место (выше), строка матрицы клипов ([`Self::all_body_stance_pools`], `sub_449800`), предмет в руке ([`Self::all_body_held_kinds`], `sub_548020`), играемое сейчас движение (ниже).
                     for (drawn, pools) in self.all_body_stance_pools() {
                         gpu.set_character_stance_pools_override(drawn, pools);
                     }
                     for (drawn, kind) in self.all_body_held_kinds() {
                         gpu.set_character_held_kind_override(drawn, kind);
+                    }
+                    // Пятое — облик по броне ([`Self::all_body_kinds`], `sub_449430`): слепок несёт скин времён загрузки.
+                    for (drawn, kind) in self.all_body_kinds() {
+                        gpu.set_character_kind_override(drawn, kind);
                     }
                     // Четвёртое — играемое сейчас движение: поле записи ([`PlayingAction`], `{ДИЗ 0x448C8F}`), пересборка берёт его из реестра, как остальные.
                     // ВАРИАНТ клипа там же: у трупа это выбранный при смерти номер (`+0x160` оригинала), поэтому поза смерти переживает любое число пересборок; у живых `None` — вариант за инстансом.
@@ -567,6 +571,10 @@ impl GameScene {
             // Заказ действия несёт и ВЫБРАННЫЙ логикой вариант клипа (`+0x160` оригинала; тот же шов, что у клипа смерти): так заказанный клип восстанавливается и при пересборке ([`Self::all_body_actions`]).
             for (index, action, clip) in character_pushes.actions {
                 gpu.set_character_action_clip_override(index, action, clip);
+            }
+            // ≙ `sub_5479D0` → `sub_449430`: облик следует за надетой бронёй; запись только у изменившихся тел ([`Self::take_body_kind_changes`]).
+            for (index, kind) in character_pushes.body_kinds {
+                gpu.set_character_kind_override(index, kind);
             }
             // ≙ `sub_548020`: проп в руке следует за АКТИВНЫМ предметом; запись только у изменившихся тел ([`Self::take_held_kind_changes`]).
             for (index, kind) in character_pushes.held_kinds {

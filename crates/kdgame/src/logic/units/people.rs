@@ -740,6 +740,19 @@ impl SuitCode {
         }
     }
 
+    /// Номер строки `HumanInfo` этого кода: `skin`, `Suit1..4`, `Scuba` = `0..=5` (порядок `sub_5193A0`; `sub_5479D0` отдаёт `sub_449430` код минус один).
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            SuitCode::Norm => 0,
+            SuitCode::Suit1 => 1,
+            SuitCode::Suit2 => 2,
+            SuitCode::Suit3 => 3,
+            SuitCode::Suit4 => 4,
+            SuitCode::Scuba => 5,
+        }
+    }
+
     /// Скин тела `person` для этой брони: `sub_5193A0` держит шесть строк подряд (+136 skin, +148
     /// Suit1, +160 Suit2, +172 Suit3, +184 Suit4, +196 Scuba), выбор — `sub_548020` (бит 2): нет
     /// брони/`norm` -> `skin`, иначе одноимённая строка.

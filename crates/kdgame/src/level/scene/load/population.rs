@@ -36,6 +36,8 @@ pub(in crate::level::scene) struct PopulationAssembly {
     /// Каждый `hold_model`, разрешённый в рисуемый вид, по нижнерегистровому логическому пути `.SKIN` ([`LevelData::prop_kinds`]).
     /// На уровень, а не на тело: одинаковое оружие у двух тел — ОДИН вид (кеш `resolve_character_kind`), а копия на тело не отвечала бы за перенесённый предмет.
     pub(in crate::level::scene) prop_kinds: BTreeMap<String, usize>,
+    /// Облики людей по `sys_name` ([`LevelData::person_skin_kinds`]).
+    pub(in crate::level::scene) person_skin_kinds: BTreeMap<String, [Option<usize>; 6]>,
     /// `alignment.txt`: ИИ спрашивает его каждый кадр каждого хода компьютера ([`World::alignment`]).
     pub(in crate::level::scene) alignment: alignment::Alignment,
     /// `panic.txt` ([`LevelData::panic_table`]).
@@ -422,6 +424,7 @@ fn empty_assembly(squad: Squad) -> PopulationAssembly {
         level_thresholds: crate::logic::experience::LevelThresholds::parse(b"0")
             .expect("порог 0 читается"),
         prop_kinds: BTreeMap::new(),
+        person_skin_kinds: BTreeMap::new(),
         alignment: alignment::Alignment::default(),
         panic_table: panic::PanicTable::default(),
         trader_stock: BTreeMap::new(),
@@ -541,6 +544,7 @@ pub(in crate::level::scene) fn load_population(
         drawn,
         stance_pools,
         prop_kinds,
+        person_skin_kinds,
         clip_caches,
         ..
     } = drawing;
@@ -568,6 +572,7 @@ pub(in crate::level::scene) fn load_population(
         item_sets,
         level_thresholds,
         prop_kinds,
+        person_skin_kinds,
         alignment: alignment_graph,
         panic_table,
         trader_stock,
@@ -1075,6 +1080,7 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         fast_access_slot: None,
         // Заполняется ниже, в том же цикле людей, что разрешает вид тела: списка видов здесь ещё нет. Тело, не дошедшее до записи (техника, торговец, провал skin), остаётся без пропа — его оно и рисует.
         drawn_prop_kind: None,
+        drawn_body_kind: None,
         said_weapon_voices: 0,
         // `label` → `ai.txt` → `subteam` — ЕДИНСТВЕННЫЙ писатель имени подкоманды ≙ `[ПСК
         // 0x5526E0:130..143, ДИЗ 0x5527D4/0x5527DC]`: контекст создаётся из колонки
@@ -1331,6 +1337,7 @@ fn restore_arrived_placements(
             fresh.record = record;
             // Кэш «рендеру сказали, что в руке» — про прошлую карту, её моделей здесь нет.
             fresh.drawn_prop_kind = None;
+            fresh.drawn_body_kind = None;
             // Память боя (в кого стреляли, куда бежать докладывать) — номера тел ПРОШЛОЙ карты.
             fresh.shot_at_from = None;
             fresh.reported_enemy_at = None;
@@ -1430,6 +1437,7 @@ struct BodyDrawing<'a> {
     kind_cache: BTreeMap<String, usize>,
     /// ПРОП-половина `kind_cache`: только модели, которые называет предмет, чтобы [`GameScene::prop_kind_of`] не ответил скином ТЕЛА с тем же путём.
     prop_kinds: BTreeMap<String, usize>,
+    person_skin_kinds: BTreeMap<String, [Option<usize>; 6]>,
     clip_caches: ClipCaches,
     /// Параллельно местам; `None` у тел без разрешённого вида (техника, торговец, провал скина).
     stance_pools: Vec<Option<BodyPools>>,
@@ -1453,6 +1461,7 @@ impl<'a> BodyDrawing<'a> {
             kinds: Vec::new(),
             kind_cache: BTreeMap::new(),
             prop_kinds: BTreeMap::new(),
+            person_skin_kinds: BTreeMap::new(),
             clip_caches: ClipCaches {
                 pools: BTreeMap::new(),
                 clips: BTreeMap::new(),
@@ -1617,20 +1626,46 @@ impl<'a> BodyDrawing<'a> {
                 };
                 // Скин тела по надетой броне — `{ДИЗ sub_548020}` бит 2 (+0x1C): `sub_520630(&it, 2, 0x10)` = первый предмет ГРУППЫ 2 (Body) класса 16; нет брони → код 1 (`norm`, базовый `skin`),
                 // есть → `sub_4714C0(info)` = колонка `suit` брони (`ArmorInfo+0x64`, коды `sub_535750`: norm/suit1..4/scuba). Код → одна из шести строк `HumanInfo` (`sub_5193A0`: skin, Suit1..4, Scuba; порт — `SuitCode::body_skin`).
-                // Оригинал пересчитывает при каждой смене брони (`sub_5479D0` → `sub_449430`); при загрузке хватает одного выбора — экипировка спавна уже разложена.
-                let worn_suit = placements
-                    .get(placement_index)
-                    .and_then(|placement| {
-                        placement
-                            .inventory
-                            .iter_group(crate::logic::death::Group::Body)
-                            .find_map(|(_, item)| item.armor(item_tables))
-                    })
-                    .map(|armor| crate::logic::people::SuitCode::parse(&armor.suit))
-                    .unwrap_or(crate::logic::people::SuitCode::Norm);
+                // Оригинал пересчитывает при каждой смене брони (`sub_5479D0` → `sub_449430`): порт делает это в рантайме ([`GameScene::take_body_kind_changes`]), поэтому здесь грузятся ВСЕ шесть видов человека, а не только надетый — вид после сборки добавить нельзя.
+                let worn_suit = placements.get(placement_index).map_or(
+                    crate::logic::people::SuitCode::Norm,
+                    |placement| {
+                        crate::level::scene::tactical::worn_suit(&placement.inventory, item_tables)
+                    },
+                );
                 let skin =
                     worn_suit.body_skin(&person.skin, &person.suits, person.scuba.as_deref());
-                (skin.to_owned(), person.animations.clone())
+                let skin = skin.to_owned();
+                let animations = person.animations.clone();
+                let rows: [&str; 6] = [
+                    &person.skin,
+                    &person.suits[0],
+                    &person.suits[1],
+                    &person.suits[2],
+                    &person.suits[3],
+                    person.scuba.as_deref().unwrap_or(""),
+                ];
+                if !self.person_skin_kinds.contains_key(&placed.person) {
+                    let assets = self.assets;
+                    let units_shader = &self.tables.units_shader;
+                    let mut kinds = [None; 6];
+                    for (slot, row) in kinds.iter_mut().zip(rows) {
+                        // Пустая строка `Suit`/`Scuba` — «модели нет»: {ПСК sub_449430} такой слот текущую модель не заменяет.
+                        if row.is_empty() {
+                            continue;
+                        }
+                        *slot = resolve_character_kind(
+                            assets,
+                            units_shader,
+                            &skin_logical_path(row),
+                            &mut self.kinds,
+                            &mut self.kind_cache,
+                            diagnostics,
+                        );
+                    }
+                    self.person_skin_kinds.insert(placed.person.clone(), kinds);
+                }
+                (skin, animations)
             }
             Section::Traders => {
                 let info = trader_table
