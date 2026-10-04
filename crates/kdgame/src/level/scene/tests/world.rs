@@ -1333,6 +1333,84 @@ fn a_seated_body_selects_his_own_carrier_instead_of_landing() {
     );
 }
 
+/// Езда игроком: посадил водителя, выделил машину кликом по ней, кликнул гекс — машина едет вместе с пассажиром. Весь путь настоящим вводом (курсор → менеджер → клик), без прямых вызовов `start_move_along`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_selected_carrier_with_a_driver_drives_to_the_clicked_hex() {
+    let Some(mut scene) = china_town_for_vehicles() else {
+        return;
+    };
+    let jeep = the_jeep(&scene);
+    let beside = a_free_cell_beside(&scene, jeep, 0);
+    let moru = a_player_mechanic(&mut scene, beside);
+    assert!(scene.debug_board_carrier(jeep, moru));
+    scene.debug_set_frame_size(1280, 720);
+    // Выделяем машину кликом по ней.
+    scene.debug_select(moru);
+    scene.debug_set_cursor_body(Some(jeep));
+    let _ = scene.debug_cursor_over_pick(1280, 720);
+    scene.debug_tactical_click();
+    assert_eq!(scene.world.selected, Some(jeep));
+
+    let start = scene.body(jeep).hex;
+    let grid = scene.debug_grid().expect("grid").clone();
+    let (jx, jy) = grid.coords(start).expect("hex");
+    let goal = [(jx + 6, jy), (jx, jy + 6), (jx.saturating_sub(6), jy)]
+        .into_iter()
+        .filter_map(|(x, y)| grid.index(x, y))
+        .find(|&hex| scene.debug_occupant_of_hex(hex).is_none())
+        .expect("есть клетка в шести шагах");
+    scene.debug_set_cursor_hex(Some(goal));
+    let (manager, _) = scene.debug_cursor_over_pick(1280, 720);
+    assert_eq!(
+        manager,
+        CursorManager::Move,
+        "выделенная машина над землёй даёт Move"
+    );
+    scene.debug_tactical_click();
+    assert!(
+        !scene.movement.active.is_empty(),
+        "приказ идти машине не принят: машина не поехала"
+    );
+    for _ in 0..1200 {
+        scene.advance_active_movement(16.0 / 1000.0);
+        if scene.movement.active.is_empty() {
+            break;
+        }
+    }
+    assert_ne!(scene.body(jeep).hex, start, "машина осталась на месте");
+    assert_eq!(
+        scene.body(moru).hex,
+        scene.body(jeep).hex,
+        "водитель не поехал с машиной"
+    );
+    assert_eq!(scene.debug_body_carrier(moru), Some(jeep));
+}
+
+/// Посадка по клику завершается слотом 6 `HumanShipmentManager` (`sub_56FD90`): носитель стороны игрока (`sub_516670 == 4`) становится ВЫДЕЛЕННЫМ (`sub_56B0E0(форма, носитель, 0)`), иначе выделение снимается. Без этого выделение оставалось на водителе, а над сидящим выделенным бойцом любая цель не своей стороны даёт `Landing` — приказ ехать был недостижим.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn boarding_by_click_hands_the_selection_to_the_carrier() {
+    let Some(mut scene) = china_town_for_vehicles() else {
+        return;
+    };
+    let jeep = the_jeep(&scene);
+    let beside = a_free_cell_beside(&scene, jeep, 0);
+    let moru = a_player_mechanic(&mut scene, beside);
+    assert_eq!(scene.world.selected, Some(moru));
+    scene.finish_shipment_approach(PendingShipment {
+        passenger: moru,
+        carrier: jeep,
+        goal_hex: beside,
+    });
+    assert_eq!(scene.debug_body_carrier(moru), Some(jeep), "боец не сел");
+    assert_eq!(
+        scene.world.selected,
+        Some(jeep),
+        "после посадки выделение обязано перейти на носитель своей стороны"
+    );
+}
+
 /// Клетка выхода — ТОЛЬКО из круга клеток вокруг габарита носителя («высаживается в любом месте карты, даже на другом конце»): клик на дальний конец карты выбирает БЛИЖАЙШУЮ клетку круга, а не гекс под курсором.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
