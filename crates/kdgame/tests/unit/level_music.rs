@@ -109,7 +109,8 @@ fn seeing_a_dangerous_enemy_lifts_the_theme_and_it_falls_back() {
         calm.file, "sounds/themes/punkzone01.ogg",
         "sewer = эпизод 0 -> спокойный punkzone01"
     );
-    // Опасность 110 (> 100) уже закреплена флагом.
+    // Опасность 110 (> 100) уже закреплена флагом; окно хода игрока открывает старт хода (`0x50E141`).
+    scene.debug_start_player_turn_for_music();
     let mut lifted = false;
     for _ in 0..80 {
         frame_ms(&mut scene, 100);
@@ -216,7 +217,7 @@ fn six_plain_soldiers_cross_the_threshold_but_two_plus_two_drones_do_not() {
     );
 
     // Шесть обычных солдат, увиденных одновременно: 6 × 15 = 90 ∈ (50, 100] → ступень 2.
-    director.notice_danger_change();
+    director.on_player_turn_start(); // без окна хода игрока `sub_50E110` не считает (`0x50E141`)
     director.tick(1.0, true, 6 * 15);
     director.tick(4.0, true, 6 * 15);
     assert_eq!(
@@ -233,7 +234,7 @@ fn six_plain_soldiers_cross_the_threshold_but_two_plus_two_drones_do_not() {
         0,
         false,
     );
-    director.notice_danger_change();
+    director.on_player_turn_start(); // без окна хода игрока `sub_50E110` не считает (`0x50E141`)
     director.tick(1.0, true, 2 * 15 + 2 * 5);
     director.tick(4.0, true, 2 * 15 + 2 * 5);
     assert_eq!(
@@ -250,7 +251,7 @@ fn six_plain_soldiers_cross_the_threshold_but_two_plus_two_drones_do_not() {
         0,
         false,
     );
-    director.notice_danger_change();
+    director.on_player_turn_start(); // без окна хода игрока `sub_50E110` не считает (`0x50E141`)
     director.tick(1.0, true, 110);
     director.tick(4.0, true, 110);
     assert_eq!(
