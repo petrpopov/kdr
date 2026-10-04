@@ -1059,46 +1059,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// уменьшает счётчик `add_hero` (`{ДИЗ}` `0x5D1234 cmp byte ptr [esi + 9], al` → `0x5D1242 call
     /// 0x5CA730`).
     fn squad_remove(&mut self, sys_id: &str) -> bool {
-        let Some(index) = self.body_by_sys_name(sys_id) else {
-            return false;
-        };
-        let Some(placement) = self.try_body_mut(index) else {
-            return false;
-        };
-        if placement.team != squad::PLAYER_TEAM {
-            return false;
-        }
-        placement.team = String::new();
-        placement.subteam = String::new();
-        // И слово записи, `[ДИЗ 0x5C71BF: mov [ebp+0xc], 8]` → `sub_5287F0(тело, 8)`.
-        self.world.entities.set_team(index, registry::TEAM_CIVILIAN);
-        self.world
-            .squad
-            .members
-            .retain(|member| member.person != sys_id);
-        if self.world.selected == Some(index) {
-            self.world.selected = None;
-        }
-        // Реплики об уходе — зеркало пополнения и тоже ПОСЛЕ смены команды: уходящий из команды 4 уже вышел, обход `broadcast_teammate_voices` его не найдёт, а `dismiss` он получает первым аргументом (`recon-recruit-phrases.md` §4, п. 3).
-        self.broadcast_teammate_voices(
-            index,
-            EntityEvent::TEAMMATE_DISMISS,
-            EntityEvent::TEAMMATE_LEAVE,
-        );
-        // Зеркало `aiu_join` — {ДАН} `aiu_leave` «`%s` покинул(а) команду».
-        let shown = self
-            .try_body(index)
-            .map(|placement| placement.display_name.clone())
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| sys_id.to_owned());
-        let line = str_res::format1(self.level.strings.get("aiu_leave"), &shown);
-        self.post_message(line);
-        eprintln!(
-            "kdr level {}: remove_hero({sys_id}) -- left, squad is now {}",
-            self.level.name,
-            self.world.squad.len()
-        );
-        true
+        self.squad_leave(sys_id, false)
     }
 
     /// Вторая половина `enable_level`/`disable_level`: ≙ `sub_534040(dword_70FC4C, …)` в `sub_549CF0`, перезаписывает битовую маску активных зон выхода ТЕКУЩЕЙ карты.
@@ -1447,5 +1408,56 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// ≙ уборка после возврата из вложенного цикла.
     fn say_finish(&mut self) {
         self.finish_say_window();
+    }
+}
+
+impl GameScene {
+    /// Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики
+    /// `0x2C`/`0x2D`: их шлёт только кнопка «выгнать» (`{ДИЗ 0x589FA2: push 0x2c}`, `{ДИЗ
+    /// 0x589FE9: push 0x2d}` в `sub_589E10`); `sub_5287F0` целиком (`0x5287F0..0x528D50`) шлёт лишь
+    /// `0x2E`/`0x2F` и только ВХОДЯЩЕМУ, поэтому скриптовый `remove_hero` (`sub_5C71A0`) молчит.
+    pub(in crate::level::scene) fn squad_leave(&mut self, sys_id: &str, voices: bool) -> bool {
+        let Some(index) = self.body_by_sys_name(sys_id) else {
+            return false;
+        };
+        let Some(placement) = self.try_body_mut(index) else {
+            return false;
+        };
+        if placement.team != squad::PLAYER_TEAM {
+            return false;
+        }
+        placement.team = String::new();
+        placement.subteam = String::new();
+        // И слово записи, `[ДИЗ 0x5C71BF: mov [ebp+0xc], 8]` → `sub_5287F0(тело, 8)`.
+        self.world.entities.set_team(index, registry::TEAM_CIVILIAN);
+        self.world
+            .squad
+            .members
+            .retain(|member| member.person != sys_id);
+        if self.world.selected == Some(index) {
+            self.world.selected = None;
+        }
+        // Реплики об уходе — зеркало пополнения и тоже ПОСЛЕ смены команды: уходящий из команды 4 уже вышел, обход `broadcast_teammate_voices` его не найдёт, а `dismiss` он получает первым аргументом (`recon-recruit-phrases.md` §4, п. 3).
+        if voices {
+            self.broadcast_teammate_voices(
+                index,
+                EntityEvent::TEAMMATE_DISMISS,
+                EntityEvent::TEAMMATE_LEAVE,
+            );
+        }
+        // Зеркало `aiu_join` — {ДАН} `aiu_leave` «`%s` покинул(а) команду».
+        let shown = self
+            .try_body(index)
+            .map(|placement| placement.display_name.clone())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| sys_id.to_owned());
+        let line = str_res::format1(self.level.strings.get("aiu_leave"), &shown);
+        self.post_message(line);
+        eprintln!(
+            "kdr level {}: remove_hero({sys_id}) -- left, squad is now {}",
+            self.level.name,
+            self.world.squad.len()
+        );
+        true
     }
 }

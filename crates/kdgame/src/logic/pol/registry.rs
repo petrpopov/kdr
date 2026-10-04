@@ -350,6 +350,10 @@ pub struct Registry {
     /// второй раз).
     pub(super) level: String,
     pub(super) phase: i32,
+    /// Уровень покинут: все `context(...)` ложны до следующего входа. ≙ байт `+36` `ContextCondition`
+    /// (`sub_62EAA0` пишет 0 на kind 11, `sub_62EA90` — 1 на kind 12; при 0 `sub_62EB50` сверяет с пустой
+    /// строкой). Не в сейве: сейв пишется на карте, загрузка оставляет `false`.
+    pub(super) context_left: bool,
     pub(super) episode: i32,
     pub(super) heroes: BTreeSet<String>,
     pub(super) corpses: BTreeSet<String>,
@@ -646,6 +650,7 @@ impl Registry {
     }
 
     pub(super) fn store_context(&mut self, level: &str, phase: i32) {
+        self.context_left = false;
         self.level = level.to_owned();
         self.phase = phase;
     }

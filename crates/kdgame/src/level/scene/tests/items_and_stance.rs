@@ -755,6 +755,37 @@ fn the_carried_squad_takes_each_members_pose_from_its_own_body() {
     );
 }
 
+/// Реплики ухода (`0x2C` уходящему, `0x2D` остальным) шлёт ТОЛЬКО кнопка «выгнать» (`{ДИЗ 0x589FA2}`,
+/// `{ДИЗ 0x589FE9}` в `sub_589E10`); скриптовый `remove_hero` (`sub_5C71A0` → `sub_5287F0`) молчит.
+/// Наблюдение — шов `debug_teammate_broadcast` (кому ушла рассылка `0x2D`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_dismiss_button_broadcasts_voices_but_the_script_verb_does_not() {
+    use crate::logic::pol::world::ScriptWorld;
+
+    let mut scene = real_h_house();
+    crate::logic::squad::roster::with(|roster| {
+        roster.allow("bartolomiu");
+        roster.allow("player");
+    });
+    assert!(scene.squad_add("bartolomiu"), "Бартоломью стоит на h_house");
+    // Вступление само рассылает `0x2F`: снимок обнуляется, чтобы мерить только уход.
+    scene.bus.teammate_broadcast.clear();
+    assert!(scene.squad_remove("bartolomiu"), "скриптовый уход");
+    assert!(
+        scene.debug_teammate_broadcast().is_empty(),
+        "скриптовое увольнение разослало реплики ухода"
+    );
+    assert!(scene.squad_add("bartolomiu"), "вернулся в отряд");
+    scene.bus.teammate_broadcast.clear();
+    assert!(scene.squad_leave("bartolomiu", true), "кнопка «выгнать»");
+    assert!(
+        !scene.debug_teammate_broadcast().is_empty(),
+        "кнопка не разослала реплику `leave` оставшимся"
+    );
+    crate::logic::squad::roster::reset();
+}
+
 /// «Снял выделение по `Esc` — серые гексы продолжают рисоваться, хотя идти некем», закрыто с обеих сторон; обе половины событиями, приказ кликом: (1) выделение снято, боец ИДЁТ — маршрут остаётся: слой принадлежит активности, а не выделению (по снятию выделения гасятся только `front` `sub_52C620` и `land` `sub_52C600`, {ДИЗ}); (2) ходьба кончилась, выделения нет — слой пуст: его гасит завершение активности ({ДИЗ} dtor `0x5C0271` / слот 1 `0x5C0379`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

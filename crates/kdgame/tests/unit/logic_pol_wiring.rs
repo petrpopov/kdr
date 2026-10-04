@@ -1325,3 +1325,26 @@ fn the_leave_flush_does_not_touch_acts_queued_before_the_signal() {
         "чужой акт не проглочен флешом: инкремент закончившегося хода лёг ПОСЛЕ шва"
     );
 }
+
+/// Уход с карты роняет ВСЕ `context(...)` (флаг «уровень жив», `{ПСК 0x62EAA0}`): `trigger` на
+/// `context(a) | context(b) | context(c)` снова берёт передний фронт при переходе b -> a (новый лист раньше старого в порядке пересчёта: OR не падает) (Мору на
+/// china_town/freezone/h_house: `moru_disappear` обязан сработать на каждом входе).
+#[test]
+fn leaving_a_level_drops_every_context_so_an_or_of_contexts_edges_again() {
+    let mut campaign = campaign(
+        "counter n;\n\
+         trigger t = (context(a) | context(b) | context(c)) : inc(n);\n",
+    );
+    campaign.enter_level("b", 0, &[]);
+    campaign.tick(0.05, &mut NoWorld);
+    campaign.leave_level("b", Some("a"));
+    campaign.enter_level("a", 0, &[]);
+    for _ in 0..4 {
+        campaign.tick(0.05, &mut NoWorld);
+    }
+    assert_eq!(
+        campaign.counter("n"),
+        Some(2),
+        "каждый вход на карту набора — фронт"
+    );
+}

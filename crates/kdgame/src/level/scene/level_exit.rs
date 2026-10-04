@@ -416,7 +416,6 @@ impl GameScene {
         &mut self,
         event: &UiEvent,
     ) -> Option<SceneCmd> {
-        use crate::logic::pol::world::ScriptWorld as _;
         use crate::logic::screens::GameScreenState;
         use crate::shell::question_box::Answer;
 
@@ -463,7 +462,7 @@ impl GameScene {
                 // Экран героя закрывается ПЕРВЫМ: хвост `sub_589E10` гасит форму до смены стороны (vt-слоты 16/20/24 формы и `sub_58A140`).
                 self.open_screen(GameScreenState::None);
                 // Сущностная половина, реплики, роспись отряда и строка ленты — в [`Self::squad_remove`], порте `sub_5C71A0`.
-                self.squad_remove(&sys_id);
+                self.squad_leave(&sys_id, true);
                 Some(SceneCmd::Redraw)
             }
             Answer::No => {

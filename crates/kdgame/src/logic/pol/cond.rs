@@ -243,7 +243,8 @@ impl Registry {
                 self.counter_value(*right),
             )),
             CondKind::Context { level, phase } => Some(
-                self.level().eq_ignore_ascii_case(level)
+                !self.context_left
+                    && self.level().eq_ignore_ascii_case(level)
                     && phase.is_none_or(|wanted| wanted == self.phase()),
             ),
             CondKind::Episode { number } => Some(self.episode() == *number),
@@ -358,6 +359,17 @@ impl Registry {
     /// от смены уровня.
     pub fn set_context(&mut self, level: &str, phase: i32) {
         self.store_context(&level.to_ascii_lowercase(), phase);
+        let nodes = self.context_leaves().to_vec();
+        for id in nodes {
+            self.cond_recompute(id);
+        }
+    }
+
+    /// Уход с уровня: все `context(...)` падают в ложь С уведомлением ≙ `sub_62EAA0` на kind 11.
+    /// Без этого `(context(a) | context(b))` при переходе a -> b не падает и `trigger` не берёт
+    /// фронт: тела, пересозданные из шаблона карты, не убираются повторно.
+    pub fn leave_context(&mut self) {
+        self.context_left = true;
         let nodes = self.context_leaves().to_vec();
         for id in nodes {
             self.cond_recompute(id);
