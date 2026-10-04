@@ -94,23 +94,47 @@ impl GameScene {
             .filter(|index| self.is_hostile_to_player(*index))
             .collect();
         let mut seen_now: HashSet<usize> = HashSet::new();
+        // Все чужие тела, которые видит команда: рендер прячет и мирных ({ДИЗ sub_548450} через маркер), поэтому вопрос шире враждебных.
+        let mut seen_all: HashSet<usize> = HashSet::new();
         // Тот же проход, но с памятью, КТО именно видит: `VisSndPlayer` (`sub_583BF0`) слушает видимость КАЖДОГО тела, не только отряда как целого. Тела команды игрока: враждебная часть списка уходит в «enemy sighted»/`treatment`; параллельный мелкий запрос — «pretty girl» (стриптизёрши ГРАЖДАНСКИЕ, во враждебный фильтр не попадают, а трассировать ради них всех дорого; предикат отсекает всё, кроме пары схем на карте).
         let mut observers: Vec<(usize, Vec<usize>)> = Vec::new();
-        if !hostile.is_empty() {
-            for (index, _) in self
-                .bodies()
-                .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
-            {
-                if let Some(targets) =
-                    self.visible_bodies_matching(index, |other| hostile.contains(&other))
-                {
+        let player_bodies: Vec<usize> = self
+            .bodies()
+            .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+            .map(|(index, _)| index)
+            .collect();
+        for index in player_bodies {
+            if let Some(all) = self.visible_bodies_matching(index, |other| {
+                self.try_body(other)
+                    .is_some_and(|placement| placement.team != squad::PLAYER_TEAM)
+            }) {
+                seen_all.extend(all.iter().copied());
+                let targets: Vec<usize> = all
+                    .into_iter()
+                    .filter(|other| hostile.contains(other))
+                    .collect();
+                if !hostile.is_empty() {
                     seen_now.extend(targets.iter().copied());
                     observers.push((index, targets));
                 }
             }
         }
+        // Флаг маркера: на ходу игрока увиденное остаётся, на чужом — пересчёт по живому зрению.
+        if self.player_side_has_the_turn() {
+            self.sighting.drawn_marks.extend(seen_all.iter().copied());
+        } else {
+            self.sighting.drawn_marks = seen_all;
+        }
         if !seen_now.is_empty() {
             // Первая встреча — одно событие на обоих потребителей: память гейта хода и список значков.
+            if self.sighting.cells_stale {
+                let fresh: Vec<usize> = seen_now
+                    .iter()
+                    .copied()
+                    .filter(|index| !self.sighting.ever_seen.contains(index))
+                    .collect();
+                self.sighting.fresh_sightings.extend(fresh);
+            }
             self.sighting.ever_seen.extend(seen_now.iter().copied());
         }
         // Реплики наблюдения отряда — по-кадровое событие обнаружения (у оригинала — переход ячейки матрицы видимости в `1`); повторную видимость отсеет карта «уже отреагированных» (`vis_snd_player_notices`).
@@ -202,10 +226,9 @@ impl GameScene {
             .sum();
     }
 
-    /// Туман войны — РЕНДЕР-ГЕЙТ незамеченных врагов («на картах видно всех врагов и NPC, так в ориге не бывает»). Враждебное тело ([`Self::is_hostile_to_player`]), которого отряд ЕЩЁ НИ РАЗУ не видел на этой карте, не рисуется — ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком.
-    /// Память — [`Sighting::ever_seen`] («уже видели», ≙ ключи матрицы видимости): не чистится при потере прямой видимости, поэтому «увиденный однажды рисуется и дальше» — «уже известные префилятся» (`sub_554EF0`/`sub_5556A0`, обход строки матрицы) и та же память, что у списка значков («потеря видимости значок НЕ снимает»). Видимость пересчитывает [`Self::observe_squad_sight`] раз в кадр.
-    /// Только ВРАЖДЕБНЫЕ: значки оригинал ведёт только по врагам (`EnemyIconMgr`), и корпус не даёт места, где мирного прятали бы от рендера. Труп незамеченного врага тоже скрыт (единое правило по номеру тела); увиденный и убитый остаётся в кадре.
-    /// ⚠️ Точный механизм «матрица → отрисовка» у оригинала корпусом не пинуется (рендер-гейт `sub_443EA0` читает `+584`/`+585`, чьи писатели — спавн/смерть/сцена); поведение задано решением владельца: «не рисовать невиданных», без «чёрных клеток» тумана (только гейт сущностей).
+    /// Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни мирное, ни NPC. {ДИЗ} слот 6 маркера `sub_581620` → `sub_548450` ставит видимость узла по флагу «виден команде 4»; бит 2 `dword_7049F8` (катсцена) показывает всё.
+    /// Флаг ставит замечание любым бойцом команды и держит его до конца хода игрока; на чужом ходу пересчёт по счётчикам (`sub_5ACED0`) оставляет только видимое сейчас — см. [`Self::observe_squad_sight`]. Труп — то же тело по номеру.
+    /// ⚠️ Не установлено: привязка событий `{4,0}`/`{4,1}` к началу/концу хода игрока выведена из `sub_557150`/`sub_585A10` (отправитель — кольцо ходов), без живого замера оригинала {ВЫВ}.
     #[must_use]
     pub(in crate::level::scene) fn fog_hidden_characters(&self) -> Vec<usize> {
         // В первой катсцене новой игры штурмовики и техника ИСЧЕЗАЛИ (речь идёт, камера наводится) — гейт гасил «невиданных» и под занавесом. У оригинала катсцена показывает всех: пока скрипт ведёт игру, туман не действует; кинокамера к тому же помечает цель увиденной ([`Self::advance_camera_take`]).
@@ -213,9 +236,7 @@ impl GameScene {
             return Vec::new();
         }
         self.bodies()
-            .filter(|(index, _)| {
-                self.is_hostile_to_player(*index) && !self.sighting.ever_seen.contains(index)
-            })
+            .filter(|(index, _)| self.fog_hides_body(*index))
             .filter_map(|(index, _)| self.drawn_body(index))
             .collect()
     }
@@ -226,7 +247,9 @@ impl GameScene {
         if self.ui.scene_mode.is_active() {
             return false;
         }
-        self.is_hostile_to_player(index) && !self.sighting.ever_seen.contains(&index)
+        self.try_body(index)
+            .is_some_and(|placement| placement.team != squad::PLAYER_TEAM)
+            && !self.sighting.drawn_marks.contains(&index)
     }
 
     /// Строит [`vision::Spectator`] для тела с номером `index` по его загрузочному снимку [`PopulationPlacement::sight`](crate::logic::placement::PopulationPlacement::sight). `None`, если `index` вне диапазона, снимка `sight` нет ([`Section::Traders`] или неразрешённый `sys_name`) или [`Section`] не зритель (в [`vision::Spectator`] отображаются лишь [`Section::People`]/[`Section::Vehicles`], как в [`vision::spectator_for`]).

@@ -391,7 +391,11 @@ impl GameScene {
                     eprintln!(
                         "kdr level {}: {name:?} is {} -- the use does nothing (UseActivity)",
                         self.level.name,
-                        if door.forced { "broken" } else { "still moving" }
+                        if door.forced {
+                            "broken"
+                        } else {
+                            "still moving"
+                        }
                     );
                     return (false, false);
                 }
@@ -517,6 +521,10 @@ impl GameScene {
             };
             Some(toggled)
         };
+        if toggled.is_some() {
+            // Створка сменилась: ячейки видимости обновит только шаг ходьбы.
+            self.sighting.cells_stale = true;
+        }
         if let Some(toggled) = toggled {
             // Оверлей дальности залит в мире, где дверь стояла наоборот — та же инвалидация, что на пути броска после взрыва, сдвинувшего стены.
             self.overlay.anchored = None;

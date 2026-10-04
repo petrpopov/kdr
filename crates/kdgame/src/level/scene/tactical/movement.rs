@@ -227,6 +227,8 @@ impl GameScene {
                 // То же событие первой встречи держит список значков формы (+148) — [`Self::memorize_sighted`].
                 self.memorize_sighted(known.iter().copied());
                 known.extend(self.sighting.ever_seen.iter().copied());
+                // Враг, открывшийся после смены двери, в слепке ячеек ещё не стоит ({ВЫВ} `sub_5BFA80`).
+                known.retain(|body| !self.sighting.fresh_sightings.contains(body));
             }
             known
         } else {
@@ -579,6 +581,16 @@ impl GameScene {
         // Весь набор, не только первое тело: каждый вновь замеченный враг — событие маркера (подача `sub_5C0100`), и у каждого свой вопрос готовности.
         let spotted =
             self.hostiles_in_sight_of_walk(walker, live_hex, live_position, live_facing, &known);
+        if self
+            .try_body(walker)
+            .is_some_and(|p| p.team == squad::PLAYER_TEAM)
+        {
+            // Шаг обновил ячейки строки: дверная неопределённость снята, опрошенные уходят из «свежих».
+            self.sighting.cells_stale = false;
+            for body in &spotted {
+                self.sighting.fresh_sightings.remove(body);
+            }
+        }
         let Some(enemy) = spotted.first().copied() else {
             if let Some(active) = self
                 .movement

@@ -552,3 +552,42 @@ fn a_walker_killed_by_the_reaction_ends_the_walk() {
         "со смертью ходока очередь реакции уничтожена вместе с активностью"
     );
 }
+
+/// Враг, открывшийся кадровому наблюдению ПОСЛЕ смены двери, не «известен» слепку следующей ходьбы:
+/// ячейки строки обновляет шаг, а не дверь ({ВЫВ} `sub_5BFA80`), поэтому первый шаг флипает ячейку
+/// и реактор стреляет. Без правки кадровая память `ever_seen` делала его «известным» и реакции не было.
+#[test]
+fn an_enemy_revealed_by_a_door_reacts_on_the_next_walk() {
+    let Some(mut scene) = load() else {
+        return;
+    };
+    scene.debug_pin_combat_mode(Some(true));
+    let walker = body_by_name(&scene, "troll");
+    let reactor = body_by_name(&scene, "controller");
+    scene.body_mut(walker).reaction = Some(1);
+    scene.body_mut(reactor).reaction = Some(99);
+    scene.body_mut(reactor).accuracy = Some(999.0);
+    scene.debug_set_current_mp(reactor, 500);
+    assert!(scene.debug_set_body_team(walker, 4));
+    assert!(scene.debug_teleport_body(walker, 4938));
+    scene.debug_set_current_mp(walker, 200);
+    let beside = free_neighbor_of(&scene, 4938);
+    assert!(scene.debug_teleport_body(reactor, beside));
+    scene.debug_set_relation("player", "police", Relation::Enemy);
+
+    // Дверь открыли, кадр наблюдения увидел врага.
+    scene.debug_mark_door_changed();
+    scene.debug_observe_squad_sight();
+
+    let target = farthest_reachable(&scene, 4938);
+    assert!(scene.debug_select(walker));
+    scene.debug_set_cursor_hex(Some(target));
+    scene.debug_start_move();
+    assert!(scene.is_moving(), "the walk must start");
+    let shots = run_until_settled(&mut scene);
+    assert_eq!(
+        shots,
+        vec![(reactor, walker)],
+        "реактор открывает огонь на первом шаге после двери: {shots:?}"
+    );
+}

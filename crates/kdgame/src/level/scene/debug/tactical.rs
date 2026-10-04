@@ -476,10 +476,18 @@ impl GameScene {
         self.observe_squad_sight();
     }
 
+    /// Шов: створка двери сменилась ([`Sighting::cells_stale`]) — как после настоящего вскрытия, без самой двери.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_mark_door_changed(&mut self) {
+        self.sighting.cells_stale = true;
+    }
+
     /// Шов: пометить тело «отряд уже видел» (память тумана [`Sighting::ever_seen`]) БЕЗ прохода зрения — для тестов механики, ортогональной туману (маски курсора, посадка, подписи), на врагах вне зоны видимости отряда. Живая игра пишет эту память только событием зрения ([`Self::observe_squad_sight`]); никакой другой гейт шов не обходит.
     #[cfg(test)]
     pub fn debug_mark_ever_seen(&mut self, number: usize) {
         self.sighting.ever_seen.insert(number);
+        self.sighting.drawn_marks.insert(number);
     }
 
     /// Шов: продвигает `Self::active_movement` на `dt` секунд без полного [`GpuScene::tick`] (камера/часы анимации) — `Self::advance_active_movement`.
