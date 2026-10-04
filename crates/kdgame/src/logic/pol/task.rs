@@ -475,6 +475,10 @@ impl Registry {
                 }
             }
             TaskKind::Dead { .. } => self.task_bank_completed(id),
+            // `talk(X)` (токен 66, `sub_5F5430` → `sub_627DA0`) подписан и на DEAD(X) вторым узлом
+            // (`sub_628310`, вид 1): собеседник погиб — разговор уже не состоится, задача
+            // проваливается (банкуется и выключенной). `talk2` (67, флаг=1) второго узла не имеет.
+            TaskKind::Talk { .. } if kind == SignalKind::Dead => self.task_mark_failed(id),
             _ => self.task_mark_completed(id),
         }
     }
@@ -578,10 +582,11 @@ impl Registry {
     /// [`Registry::bring_resume_walk`] в момент ответа.
     pub(super) fn task_leaf_matches(&self, id: TaskNodeId, kind: SignalKind, key: &str) -> bool {
         let kind_of = |who: &str| who.eq_ignore_ascii_case(key);
-        // `talk(X)` висит только на kind 3. `dead(X)` — только на DEAD (`6279B0` flag=1, named-1);
+        // `talk(X)` висит на kind 3 (разговор) и kind 1 (смерть X — провал).
+        // `dead(X)` — только на DEAD (`6279B0` flag=1, named-1);
         // `kill(X)` — на ОБА вида смерти с разной реакцией ([`Self::task_react`]).
         match (&self.task_nodes[id.index()].kind, kind) {
-            (TaskKind::Talk { who }, SignalKind::Talk) => kind_of(who),
+            (TaskKind::Talk { who }, SignalKind::Talk | SignalKind::Dead) => kind_of(who),
             (TaskKind::Dead { who }, SignalKind::Dead) => kind_of(who),
             (TaskKind::Kill { victim }, SignalKind::Kill | SignalKind::Dead) => kind_of(victim),
             (TaskKind::Bring { who, .. }, SignalKind::Talk) => kind_of(who),
@@ -748,6 +753,27 @@ impl Registry {
         node.enabled() && node.internal() == TaskState::NotCompleted
     }
 
+    /// Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей
+    /// байт «включён» поднят СЕЙЧАС (`sub_5CCC80` — stable_partition по флагу `elem+12`), остальные
+    /// остаются ждать. Флаг пишет слот 11 задачи: у `TalkTask` (`sub_6282F0`) это `enabled`;
+    /// `KillTask`/`StubTask` держат слот пустым (`0x520370`) — их узел включён всегда, поэтому
+    /// kill/dead слышат импульс и выключенными. `bring` порт не гейтит ([`Registry::walk_bus`]).
+    pub(super) fn next_task_pass(
+        &self,
+        pending: &mut Vec<TaskNodeId>,
+        kind: SignalKind,
+    ) -> Vec<TaskNodeId> {
+        let (pass, rest): (Vec<TaskNodeId>, Vec<TaskNodeId>) =
+            pending.iter().copied().partition(|id| {
+                let node = &self.task_nodes[id.index()];
+                kind != SignalKind::Talk
+                    || !matches!(node.kind, TaskKind::Talk { .. })
+                    || node.enabled
+            });
+        *pending = rest;
+        pass
+    }
+
     /// Продолжить приостановленный заявкой обход. `delivered` отвечает на give-вопрос, на котором
     /// оригинал блокируется: `true` ≙ «да», bring завершается НА СВОЕЙ позиции обхода (хвост
     /// `sub_629330` — тело `0x628340`) до слушателей после неё; `false` ≙ «нет» или «не спросили» —
@@ -765,35 +791,50 @@ impl Registry {
         }
         // Хвост обхода — ТОЛЬКО Task-листья того же (kind, key): слой условий `walk_bus` уже
         // отработал при импульсе целиком (двойной pulse был бы ошибкой).
-        let mut remaining = suspended.remaining.into_iter();
-        while let Some(leaf) = remaining.next() {
-            let BusLeaf::Task(id) = leaf else {
-                continue;
-            };
-            let node = &self.task_nodes[id.index()];
-            let alive = node.enabled() && node.internal() == TaskState::NotCompleted;
-            if let TaskKind::Bring { item, who } = self.task_nodes[id.index()].kind.clone() {
-                if alive {
-                    // Новая точка остановки обхода: вопрос встанет по этой заявке, хвост после неё
-                    // продолжится её ответом.
-                    self.bring_claims.push(BringClaim {
-                        task: id,
-                        item: item.clone(),
-                        who,
-                    });
-                    self.bring_suspended = Some(SuspendedBring {
-                        task: id,
-                        item,
-                        remaining: remaining.collect(),
-                    });
-                    return;
-                }
-                // Гейт `sub_629330` (`байт 24 == 0 || dword 16 != 0 → выйти молча`) стоит ДО его
-                // хвоста: выключенная/решённая bring НЕ завершается и НЕ банкуется, обход идёт
-                // дальше (владелец импульса — обработчик выдачи, а не общий `0x628340`).
-                continue;
+        // Хвост — те же проходы, что в `walk_bus`: выключенный в начале прохода ждёт следующего.
+        let mut pending: Vec<TaskNodeId> = suspended
+            .remaining
+            .into_iter()
+            .filter_map(|leaf| match leaf {
+                BusLeaf::Task(id) => Some(id),
+                BusLeaf::Cond(_) => None,
+            })
+            .collect();
+        loop {
+            let pass = self.next_task_pass(&mut pending, SignalKind::Talk);
+            if pass.is_empty() {
+                return;
             }
-            self.task_react(id, SignalKind::Talk);
+            let mut rest = pass.into_iter();
+            while let Some(id) = rest.next() {
+                let node = &self.task_nodes[id.index()];
+                let alive = node.enabled() && node.internal() == TaskState::NotCompleted;
+                if let TaskKind::Bring { item, who } = self.task_nodes[id.index()].kind.clone() {
+                    if alive {
+                        // Новая точка остановки обхода: вопрос встанет по этой заявке, хвост после
+                        // неё продолжится её ответом.
+                        self.bring_claims.push(BringClaim {
+                            task: id,
+                            item: item.clone(),
+                            who,
+                        });
+                        self.bring_suspended = Some(SuspendedBring {
+                            task: id,
+                            item,
+                            remaining: rest
+                                .map(BusLeaf::Task)
+                                .chain(pending.iter().copied().map(BusLeaf::Task))
+                                .collect(),
+                        });
+                        return;
+                    }
+                    // Гейт `sub_629330` (`байт 24 == 0 || dword 16 != 0 → выйти молча`) стоит ДО
+                    // его хвоста: выключенная/решённая bring НЕ завершается и НЕ банкуется, обход
+                    // идёт дальше (владелец импульса — обработчик выдачи, а не общий `0x628340`).
+                    continue;
+                }
+                self.task_react(id, SignalKind::Talk);
+            }
         }
     }
 

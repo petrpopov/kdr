@@ -171,37 +171,46 @@ impl Registry {
                 }
             }
         }
-        for (position, leaf) in leaves.iter().enumerate() {
-            let BusLeaf::Task(id) = *leaf else {
-                continue;
-            };
-            if !self.task_leaf_matches(id, kind, key) {
-                continue;
+        // Слой задач идёт ПРОХОДАМИ ≙ `sub_5CF170`: снимок подписчиков, затем цикл «первый
+        // включённый узел задаёт группу, зовутся включённые узлы группы». Узел, выключенный в
+        // начале прохода, ждёт следующего — флаг читается заново, и задача, которую включил
+        // обработчик раньше по проходу (сдача квеста включает следующий), слышит ТОТ ЖЕ импульс.
+        let mut pending: Vec<TaskNodeId> = leaves
+            .iter()
+            .filter_map(|leaf| match leaf {
+                BusLeaf::Task(id) if self.task_leaf_matches(*id, kind, key) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        loop {
+            let pass = self.next_task_pass(&mut pending, kind);
+            if pass.is_empty() {
+                break;
             }
-            // Обход останавливается на первой НЕРЕШЁННОЙ bring, каким бы ни было её enabled: гейт
-            // (`bring_claim_alive`) перечитывается, когда выдача доходит до вопроса. Уже
-            // запаркованный обход (вложенный импульс, которого оригинал породить не может)
-            // пропускает этот импульс без второй заявки. Приостановка держит только ЛИСТЬЯ ЗАДАЧ,
-            // до которых импульс ещё дошёл бы (тот же (kind, key)); слой условий уже пройден
-            // целиком (иначе его пульснуло бы дважды).
-            let remaining: Vec<BusLeaf> = leaves[position + 1..]
-                .iter()
-                .filter(|leaf| match leaf {
-                    BusLeaf::Task(id) => self.task_leaf_matches(*id, kind, key),
-                    _ => false,
-                })
-                .copied()
-                .collect();
-            if self.task_park_bring(id, kind, remaining) {
-                return;
+            for (position, id) in pass.iter().copied().enumerate() {
+                // Обход останавливается на первой НЕРЕШЁННОЙ bring, каким бы ни было её enabled:
+                // гейт (`bring_claim_alive`) перечитывается, когда выдача доходит до вопроса. Уже
+                // запаркованный обход (вложенный импульс, которого оригинал породить не может)
+                // пропускает этот импульс без второй заявки. Приостановка держит только ЛИСТЬЯ
+                // ЗАДАЧ, до которых импульс ещё дошёл бы (тот же (kind, key)), включая ждущих
+                // следующего прохода; слой условий уже пройден целиком (иначе его пульснуло бы
+                // дважды).
+                let remaining: Vec<BusLeaf> = pass[position + 1..]
+                    .iter()
+                    .chain(pending.iter())
+                    .map(|id| BusLeaf::Task(*id))
+                    .collect();
+                if self.task_park_bring(id, kind, remaining) {
+                    return;
+                }
+                if self.task_leaf_is_unsolved_bring(id, kind) {
+                    continue;
+                }
+                // Реакция ПО ВИДУ задачи: kill/dead завершаются «забанкованным» фактом и при
+                // выключенной задаче, а dead у kill(X) фейлит (`627D40`/`627CD0`); talk/bring — по
+                // правилу `628340`.
+                self.task_react(id, kind);
             }
-            if self.task_leaf_is_unsolved_bring(id, kind) {
-                continue;
-            }
-            // Реакция ПО ВИДУ задачи: kill/dead завершаются «забанкованным» фактом и при
-            // выключенной задаче, а dead у kill(X) фейлит (`627D40`/`627CD0`); talk/bring — по
-            // правилу `628340`.
-            self.task_react(id, kind);
         }
     }
 }

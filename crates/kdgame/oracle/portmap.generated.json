@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10322,
-  "distinct_addresses": 4474,
-  "distinct_symbols": 2993,
+  "entries": 10326,
+  "distinct_addresses": 4477,
+  "distinct_symbols": 2994,
   "wired_false": 167,
   "verified_gold": 525,
   "verified_test": 4842,
-  "verified_none": 4955,
+  "verified_none": 4959,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -14787,7 +14787,7 @@
   {
    "rva_fn": "sub_473D30",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:648",
+   "at": "crates/kdgame/src/logic/pol/task.rs:653",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -43466,6 +43466,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_520370",
+   "ours": "logic::pol::task::Registry::next_task_pass",
+   "at": "crates/kdgame/src/logic/pol/task.rs:761",
+   "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x520370",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_520450",
    "ours": "logic::observers::ObserverBus::subscribe",
    "at": "crates/kdgame/src/logic/units/observers.rs:526",
@@ -59849,7 +59860,7 @@
   {
    "rva_fn": "sub_550A90",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:579",
+   "at": "crates/kdgame/src/logic/pol/task.rs:583",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -69868,7 +69879,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "logic::pol::task::Registry::bring_claim_will_ask",
-   "at": "crates/kdgame/src/logic/pol/task.rs:659",
+   "at": "crates/kdgame/src/logic/pol/task.rs:664",
    "role": "Гейт прилавка: живая заявка (включена и не решена, [`Self::bring_claim_alive`]) И предмет",
    "verified": "none",
    "wired": true,
@@ -94539,7 +94550,7 @@
   {
    "rva_fn": "sub_5C2060",
    "ours": "logic::pol::task::Registry::bring_claim_will_ask",
-   "at": "crates/kdgame/src/logic/pol/task.rs:659",
+   "at": "crates/kdgame/src/logic/pol/task.rs:664",
    "role": "Гейт прилавка: живая заявка (включена и не решена, [`Self::bring_claim_alive`]) И предмет",
    "verified": "none",
    "wired": true,
@@ -99034,6 +99045,17 @@
    "noisy_symbol": true
   },
   {
+   "rva_fn": "sub_5CCC80",
+   "ours": "logic::pol::task::Registry::next_task_pass",
+   "at": "crates/kdgame/src/logic/pol/task.rs:761",
+   "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5CCC80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5CD290",
    "ours": "logic::pol::death_place",
    "at": "crates/kdgame/src/logic/pol/death_place.rs:1",
@@ -99190,7 +99212,7 @@
   {
    "rva_fn": "sub_5CECF0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:648",
+   "at": "crates/kdgame/src/logic/pol/task.rs:653",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -99237,6 +99259,17 @@
    "at": "crates/kdgame/src/logic/pol/signal.rs:144",
    "role": "[`Self::signal`] с субъектом — вторым аргументом `on_use`.",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5CF170",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5CF170",
+   "ours": "logic::pol::task::Registry::next_task_pass",
+   "at": "crates/kdgame/src/logic/pol/task.rs:761",
+   "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_5CF170",
    "kind": "fn",
@@ -99443,7 +99476,7 @@
   {
    "rva_fn": "sub_5CF9F0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:648",
+   "at": "crates/kdgame/src/logic/pol/task.rs:653",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -99927,7 +99960,7 @@
   {
    "rva_fn": "sub_5D04B0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:648",
+   "at": "crates/kdgame/src/logic/pol/task.rs:653",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -101687,7 +101720,7 @@
   {
    "rva_fn": "sub_625B00",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:707",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -101786,7 +101819,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:648",
+   "at": "crates/kdgame/src/logic/pol/task.rs:653",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,
@@ -101797,7 +101830,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:707",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -101896,7 +101929,7 @@
   {
    "rva_fn": "sub_625CF0",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:707",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -102083,7 +102116,7 @@
   {
    "rva_fn": "sub_626060",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:579",
+   "at": "crates/kdgame/src/logic/pol/task.rs:583",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -102160,7 +102193,7 @@
   {
    "rva_fn": "sub_627750",
    "ours": "logic::pol::task::Registry::task_recompute_list",
-   "at": "crates/kdgame/src/logic/pol/task.rs:507",
+   "at": "crates/kdgame/src/logic/pol/task.rs:511",
    "role": "Пересчитать `TaskList` по членам ≙ `sub_627750`: любой провал проваливает список, иначе",
    "verified": "none",
    "wired": true,
@@ -102188,6 +102221,17 @@
    "wired": true,
    "cited_as": "sub_6282C0",
    "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6282F0",
+   "ours": "logic::pol::task::Registry::next_task_pass",
+   "at": "crates/kdgame/src/logic/pol/task.rs:761",
+   "role": "Следующий проход обхода шины ≙ один круг цикла `sub_5CF170`: из ждущих берутся листья, чей",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_6282F0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -102226,7 +102270,7 @@
   {
    "rva_fn": "sub_628340",
    "ours": "logic::pol::task::Registry::bring_resume_walk",
-   "at": "crates/kdgame/src/logic/pol/task.rs:759",
+   "at": "crates/kdgame/src/logic/pol/task.rs:785",
    "role": "Продолжить приостановленный заявкой обход. `delivered` отвечает на give-вопрос, на котором",
    "verified": "none",
    "wired": true,
@@ -102292,7 +102336,7 @@
   {
    "rva_fn": "sub_628CB0",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:707",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -102556,7 +102600,7 @@
   {
    "rva_fn": "sub_629260",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:707",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -102567,7 +102611,7 @@
   {
    "rva_fn": "sub_629260",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:681",
+   "at": "crates/kdgame/src/logic/pol/task.rs:686",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -102589,7 +102633,7 @@
   {
    "rva_fn": "sub_6292FB",
    "ours": "logic::pol::task::Registry::note_bring_finder",
-   "at": "crates/kdgame/src/logic/pol/task.rs:707",
+   "at": "crates/kdgame/src/logic/pol/task.rs:712",
    "role": "Половина «нашёл» обхода разговора на позиции, которую даёт оригинал: подписчик `BringSignal`",
    "verified": "none",
    "wired": true,
@@ -102600,7 +102644,7 @@
   {
    "rva_fn": "sub_6292FB",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:681",
+   "at": "crates/kdgame/src/logic/pol/task.rs:686",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -102710,7 +102754,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::BringClaim",
-   "at": "crates/kdgame/src/logic/pol/task.rs:949",
+   "at": "crates/kdgame/src/logic/pol/task.rs:990",
    "role": "Одна заявка give-тракта: задача `bring`, на которой остановился обход разговора, плюс предмет и",
    "verified": "none",
    "wired": true,
@@ -102721,7 +102765,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::bring_claim_alive",
-   "at": "crates/kdgame/src/logic/pol/task.rs:746",
+   "at": "crates/kdgame/src/logic/pol/task.rs:751",
    "role": "Открывающий гейт `sub_629330`, перечитанный, когда выдача доходит до вопроса: `if (байт 24",
    "verified": "none",
    "wired": true,
@@ -102732,7 +102776,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::bring_claim_will_ask",
-   "at": "crates/kdgame/src/logic/pol/task.rs:659",
+   "at": "crates/kdgame/src/logic/pol/task.rs:664",
    "role": "Гейт прилавка: живая заявка (включена и не решена, [`Self::bring_claim_alive`]) И предмет",
    "verified": "none",
    "wired": true,
@@ -102743,7 +102787,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::bring_resume_walk",
-   "at": "crates/kdgame/src/logic/pol/task.rs:759",
+   "at": "crates/kdgame/src/logic/pol/task.rs:785",
    "role": "Продолжить приостановленный заявкой обход. `delivered` отвечает на give-вопрос, на котором",
    "verified": "none",
    "wired": true,
@@ -102754,7 +102798,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:681",
+   "at": "crates/kdgame/src/logic/pol/task.rs:686",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -102765,7 +102809,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::take_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:636",
+   "at": "crates/kdgame/src/logic/pol/task.rs:641",
    "role": "Заявки give-тракта: обработчики `bring`, которые оригинал выполнил бы на импульсе разговора,",
    "verified": "none",
    "wired": true,
@@ -102776,7 +102820,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:579",
+   "at": "crates/kdgame/src/logic/pol/task.rs:583",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -102842,7 +102886,7 @@
   {
    "rva_fn": "sub_6293E8",
    "ours": "logic::pol::task::Registry::settle_bring_claims",
-   "at": "crates/kdgame/src/logic/pol/task.rs:681",
+   "at": "crates/kdgame/src/logic/pol/task.rs:686",
    "role": "Долежать обход выдач ВНУТРИ импульса разговора до первой «несомой» заявки (живой прогон:",
    "verified": "none",
    "wired": true,
@@ -102908,7 +102952,7 @@
   {
    "rva_fn": "sub_6295B0",
    "ours": "logic::pol::task::Registry::task_leaf_matches",
-   "at": "crates/kdgame/src/logic/pol/task.rs:579",
+   "at": "crates/kdgame/src/logic/pol/task.rs:583",
    "role": "Сигнал дошёл до задач; зовётся из [`Registry::signal_about`] сразу после того, как условия",
    "verified": "none",
    "wired": true,
@@ -102919,7 +102963,7 @@
   {
    "rva_fn": "sub_6295B0",
    "ours": "logic::pol::task::Registry::task_notify",
-   "at": "crates/kdgame/src/logic/pol/task.rs:542",
+   "at": "crates/kdgame/src/logic/pol/task.rs:546",
    "role": "Обойти список уведомлений в порядке подписки ≙ `sub_6295B0`.",
    "verified": "none",
    "wired": true,
@@ -103404,7 +103448,7 @@
   {
    "rva_fn": "sub_62FCD0",
    "ours": "logic::pol::task::Registry::bring_claim_carried",
-   "at": "crates/kdgame/src/logic/pol/task.rs:648",
+   "at": "crates/kdgame/src/logic/pol/task.rs:653",
    "role": "По хотя бы одной заявке отряд НЕСЁТ предмет — разговор ещё заведёт реплику `on pre_success`",
    "verified": "none",
    "wired": true,

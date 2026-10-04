@@ -130,7 +130,6 @@ impl Campaign {
     }
 
     /// `who` died at the squad's hand. ≙ what `GameScene`'s death path emits.
-    #[allow(dead_code)]
     fn died(&mut self, who: &str) {
         self.registry.set_alive(who, false);
         self.registry.signal(SignalKind::Kill, who);
@@ -756,6 +755,97 @@ fn on_one_talk_the_earlier_subscribed_quest_completes_last() {
         son < join,
         "реплика «спасите сына» (подписана позже) обязана играть раньше \
          «add_hero» (подписана первым): {acts:?}"
+    );
+}
+
+/// {ПСК sub_5CF170} обход шины — снимок подписчиков, потом ПРОХОДЫ: проход зовёт подписчиков,
+/// чей байт «включён» (`elem+12`, его пишет слот 11 `TalkTask`, `sub_6282F0`) поднят В НАЧАЛЕ
+/// прохода; остальные ждут следующего прохода, где флаг читается заново. Следующий квест цепочки
+/// (`depends_on: passed(prev)`, `start_task: talk(npc)`) подписан позже и в проходе 1 выключен;
+/// сдача предыдущего включает его, и проход 2 зовёт его на тот же разговор.
+#[test]
+fn the_next_quest_of_a_chain_starts_in_the_conversation_that_hands_in_the_previous_one() {
+    let mut campaign = Campaign::new(&[(
+        "test.act",
+        "quest first =
+             task : talk(moru); start_task : talk(npc); end_task : talk(npc);
+             holder : npc; on start : say(npc,first_start);
+             on success : say(npc,first_success); .
+         quest second =
+             depends_on : passed(first);
+             task : talk(motty); start_task : talk(npc);
+             holder : npc; on start : say(npc,second_start); .",
+    )]);
+    campaign.talk("npc");
+    assert_eq!(campaign.state("first"), QuestState::Started);
+    campaign.talk("moru");
+    assert_eq!(campaign.state("first"), QuestState::TaskDone);
+
+    let mark = campaign.mark();
+    campaign.talk("npc");
+    assert_eq!(campaign.state("first"), QuestState::Completed);
+    assert_eq!(
+        campaign.acts_since(mark),
+        ["say(npc,first_success)", "say(npc,second_start)"],
+        "сдача и старт следующего квеста — в ОДНОМ разговоре, по порядку"
+    );
+    assert_eq!(campaign.state("second"), QuestState::Started);
+}
+
+/// {ПСК sub_5F5430 -> sub_627DA0} задача `talk(X)` подписана и на смерть X (узел `sub_628310`): у
+/// квеста, выдавшего поручение, погиб держатель — `end_task: talk(holder)` проваливается, квест
+/// идёт в `Failed`, и следующие квесты цепочки (`passed(..)`) открываются.
+#[test]
+fn the_death_of_the_holder_fails_a_quest_waiting_to_be_handed_in_to_him() {
+    let mut campaign = Campaign::new(&[(
+        "test.act",
+        "quest job =
+             task : talk(lil); start_task : talk(gill); end_task : talk(gill);
+             holder : gill; on start : say(gill,job_start); .
+         quest next = depends_on : passed(job); task : stub; start_task : talk(bob); .",
+    )]);
+    campaign.talk("gill");
+    assert_eq!(campaign.state("job"), QuestState::Started);
+    assert!(!campaign.enabled("next"));
+
+    campaign.died("gill");
+    assert_eq!(
+        campaign.task_state("job", QuestTaskSlot::End),
+        TaskState::NotCompleted,
+        "выключенная end_task молчит: провал только запомнен"
+    );
+    // Цель решена — сдача открывается, и запомненный провал публикуется.
+    campaign.talk("lil");
+    assert_eq!(campaign.state("job"), QuestState::Failed);
+    assert!(
+        campaign.enabled("next"),
+        "провалом закончился: passed(job) истинно"
+    );
+}
+
+/// Цель `talk(X)` проваливается со смертью X (`sub_628310`): квест доходит до `ReadyToFail`,
+/// сдача открыта, и разговор с держателем играет `on failure` (у `trade_doshi_5` — «Волк-2»).
+#[test]
+fn killing_the_person_to_talk_to_makes_the_hand_in_play_on_failure() {
+    let mut campaign = Campaign::new(&[(
+        "test.act",
+        "quest advice =
+             task : talk(troy); start_task : talk(doshi); end_task : talk(doshi);
+             holder : doshi; on start : say(doshi,advice_start);
+             on success : exp(1500); on failure : say(doshi,advice_failed) & exp(100); .",
+    )]);
+    campaign.talk("doshi");
+    assert_eq!(campaign.state("advice"), QuestState::Started);
+
+    campaign.died("troy");
+    assert_eq!(campaign.state("advice"), QuestState::ReadyToFail);
+
+    let mark = campaign.mark();
+    campaign.talk("doshi");
+    assert_eq!(campaign.state("advice"), QuestState::Failed);
+    assert_eq!(
+        campaign.acts_since(mark),
+        ["say(doshi,advice_failed)", "exp(100)"]
     );
 }
 

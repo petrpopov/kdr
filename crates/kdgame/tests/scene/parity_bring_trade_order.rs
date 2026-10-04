@@ -233,7 +233,7 @@ fn talk_recording(scene: &mut GameScene, trader: usize, budget: usize) -> Vec<Ev
 /// разговора: у выдачи реплика `on start` обязана играть ДО всякого прилавка, прилавок — только
 /// следующим кликом (у торговца очередь из хвоста обхода держит гейт `sub_5C2060` этого же клика).
 /// Сценарий: выдача samlee___0 → сдача 500 кредитов (квест закрыт, `passed(samlee___0)` включил
-/// follow_up) → разговор-выдача follow_up.
+/// follow_up, тот же разговор его выдаёт). Лента `handout` — РАЗГОВОР СДАЧИ целиком.
 fn form_b_handout_scenario() -> Option<(Vec<Event>, Vec<Event>)> {
     let mut scene = level(SAMLEE_LIVE_CAMPAIGN)?;
     let Some(trader) = scene
@@ -267,7 +267,7 @@ fn form_b_handout_scenario() -> Option<(Vec<Event>, Vec<Event>)> {
     scene.debug_set_money(500);
 
     // Разговор 2: сдача — «да» закрывает samlee___0 тем же разговором, `passed` включает
-    // follow_up (start_task : talk(samlee) включается, но НЕ завершается — ждёт разговора).
+    // и выдаёт follow_up (start_task : talk(samlee) — вторым проходом обхода шины).
     let delivery = talk_recording(&mut scene, trader, 600);
     frames(&mut scene, 8);
     assert_eq!(
@@ -280,34 +280,24 @@ fn form_b_handout_scenario() -> Option<(Vec<Event>, Vec<Event>)> {
         "санитария сценария: вопрос выдачи обязан подняться: {delivery:?}"
     );
     settle_script(&mut scene);
-    assert_eq!(
-        quest_state("follow_up"),
-        Some(QuestState::NotStarted),
-        "passed(samlee___0) включил квест, но start_task ещё не решён — разговора-выдачи \
-         не было"
-    );
-
-    // Прилавок сдачи закрыт РУКАМИ (Esc, приём parity_trade_instances) — владелец: вопрос → реплика
-    // → торговля → закрыл → кликнул Сам-Ли ещё раз.
-    press(&mut scene, KeyCode::Escape);
-    assert_eq!(scene.current_screen(), None, "прилавок закрыт Esc");
-    frames(&mut scene, 2);
-
-    // Разговор 3 — САМА выдача формы Б: start_task : talk(samlee) доигрывает хвостом
-    // приостановленного bring-обхода (samlee_notebook паркует обход), хук `on start`
-    // кладёт (camfocus|wait) & say & addrec & inc в очередь.
-    let handout = talk_recording(&mut scene, trader, 400);
-    settle_script(&mut scene);
+    // {ПСК sub_5CF170} обход шины идёт проходами: `start_task : talk(samlee)` следующего квеста
+    // выключен в первом проходе, сдача его включает, и второй проход зовёт его на тот же
+    // разговор — следующая реплика играет сразу за репликой сдачи, прилавок после обеих.
     assert_eq!(
         quest_state("follow_up"),
         Some(QuestState::Started),
-        "разговор-выдача обязан решить start_task и запустить квест"
+        "сдача включила follow_up, и тот же разговор решил его start_task"
     );
     assert_eq!(
         runtime::peek(|campaign| campaign.counter("follow_up_cnt")).flatten(),
         Some(1),
         "хвост `on start` (inc) обязан доиграть — реплика не проглочена, тело акта цело"
     );
+
+    // Прилавок сдачи закрыт РУКАМИ (Esc, приём parity_trade_instances).
+    press(&mut scene, KeyCode::Escape);
+    frames(&mut scene, 2);
+    let handout = delivery;
 
     // Разговор 4: прилавок — только СЛЕДУЮЩИМ кликом.
     let next = talk_recording(&mut scene, trader, 400);
@@ -572,8 +562,9 @@ fn the_form_b_handout_line_is_not_swallowed_by_the_chatter() {
             .iter()
             .filter(|event| **event == Event::SayOpen)
             .count(),
-        1,
-        "ровно одно окно реплики — болтовня молчит, когда скрипт говорит: {handout:?}"
+        2,
+        "ровно два окна: реплика сдачи и реплика выдачи следующего квеста — болтовня молчит, \
+         когда скрипт говорит: {handout:?}"
     );
     assert!(
         handout
