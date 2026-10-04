@@ -48,8 +48,8 @@ pub use ui::{
 };
 mod world;
 pub use world::{
-    destroyed_memory, door_memory, doors, grid, hex, objects, pick, transitions, vision,
-    world_trace,
+    container_shelves, destroyed_memory, door_memory, doors, grid, hex, objects, pick,
+    transitions, vision, world_trace,
 };
 mod audio;
 pub use audio::{logic_sounds, music, sound};

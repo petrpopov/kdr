@@ -100,8 +100,8 @@ impl GameScene {
         &self,
     ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::CaptureError> {
         use crate::logic::saves::{
-            SaveBody, SaveCamera, SaveData, SaveDepot, SaveHeader, SaveLevels, SaveRng,
-            SAVE_FORMAT_VERSION, SAVE_MAGIC,
+            SaveBody, SaveCamera, SaveData, SaveHeader, SaveLevels, SaveRng, SAVE_FORMAT_VERSION,
+            SAVE_MAGIC,
         };
 
         let campaign = crate::logic::campaign::peek(crate::logic::campaign::Campaign::saved)
@@ -176,10 +176,7 @@ impl GameScene {
                 pose: saved_camera_pose(self.rig.camera.pose()),
                 person_return: self.rig.person_return.map(saved_camera_pose),
             }),
-            depot: self.inventory.storebox.as_ref().map(|state| SaveDepot {
-                name: state.name.clone(),
-                items: state.items.clone(),
-            }),
+            depot: Some(self.saved_depot()),
             turn_current: Some(self.turn.ring.current()),
             squad: Some(self.world.squad.saved()),
             rng: Some(SaveRng {
@@ -280,10 +277,19 @@ impl GameScene {
         }
         // Открытость окна — состояние кадра: полка восстанавливается закрытой.
         if let Some(depot) = &save.depot {
-            self.inventory.storebox = Some(StoreBoxState {
-                name: depot.name.clone(),
-                items: depot.items.clone(),
-            });
+            crate::logic::container_shelves::replace_all(depot.shelves.clone());
+            if !depot.name.is_empty() {
+                let key = if depot.key.is_empty() {
+                    crate::logic::container_shelves::key(&self.level.name, &depot.name)
+                } else {
+                    depot.key.clone()
+                };
+                self.inventory.storebox = Some(StoreBoxState {
+                    key,
+                    name: depot.name.clone(),
+                    items: depot.items.clone(),
+                });
+            }
         }
         self.inventory.storebox_open = false;
         if let Some(turn_current) = save.turn_current {

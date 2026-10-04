@@ -231,6 +231,12 @@ pub struct SaveDepot {
     pub name: String,
     /// Остаток полки в порядке набора.
     pub items: Vec<Carried>,
+    /// Ключ активной полки (`<карта>:<имя>`); пусто в старых сейвах.
+    #[serde(default)]
+    pub key: String,
+    /// Полки всех вскрытых контейнеров по ключам менеджера `sub_5C5270` (`<карта>:<имя>`).
+    #[serde(default)]
+    pub shelves: std::collections::BTreeMap<String, Vec<Carried>>,
 }
 
 /// Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.

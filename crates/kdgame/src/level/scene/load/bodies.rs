@@ -38,6 +38,7 @@ pub(in crate::level::scene) fn level_enter_sweep(
         kills.reset_for_new_game();
         // И память дверей: `levels.dat` пересоздаётся пустым на новой игре (`sub_5106E0`, событие 1), ни одна «открытая» дверь новой игры не переживает.
         crate::logic::door_memory::reset_for_new_game();
+        crate::logic::container_shelves::reset_for_new_game();
         // И память разрушений — той же стёркой: новая игра строит карты целиком.
         crate::logic::destroyed_memory::reset_for_new_game();
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");

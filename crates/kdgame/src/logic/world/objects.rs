@@ -239,6 +239,12 @@ impl LevelObject {
             .is_some_and(|storage| !storage.items.is_empty())
     }
 
+    /// Есть ли у вещи свойство `storage` вообще, пусть и с пустым `items()` (баки и шкафы `h_house`: `storage()` без набора). Такая вещь — контейнер для `BoxVisitor` (`sub_5729A0`): окно открывается над пустой полкой.
+    #[must_use]
+    pub fn has_storage(&self) -> bool {
+        self.storage.is_some()
+    }
+
     /// Можно ли разрушить. Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`) здесь НЕ читается:
     /// в данные уровня он приходит из флага `0x100` (`desc+72 & 0x100`), а у дверей тот же бит
     /// выглядит как «a blast may not break this» `+401`. Смысл флага: `desc+72 & 0x100` =
@@ -340,18 +346,30 @@ impl LevelObjects {
         self.objects.iter()
     }
 
-    /// Потребить хранилище объекта: вернуть `(имя набора, опыт)` и опустошить `storage`, чтобы
-    /// повторное использование ничего не высыпало (у оригинала окно `sub_5729A0` переоткрывается,
-    /// но незабранного после полного высыпания нет). `None` — объект с этим именем не контейнер или
-    /// уже потреблён. Первая запись имени побеждает — как у чтения `use`/`usewisdom` в сцене.
-    pub fn take_container(&mut self, name: &str) -> Option<(String, i32)> {
+    /// Набор и опыт хранилища объекта: `(имя набора, опыт)`. Не потребляет: «один раз» держит полка
+    /// ([`crate::logic::container_shelves`], ключ `<карта>:<имя>`, как менеджер `sub_5C5270`), а
+    /// запись `.mllev` остаётся неизменной, чтобы объект и после вскрытия оставался контейнером.
+    /// Пустой набор отдаёт пустое имя. `None` — у объекта с этим именем нет `storage`. Первая запись имени побеждает — как у чтения
+    /// `use`/`usewisdom` в сцене.
+    #[must_use]
+    pub fn container_payload(&self, name: &str) -> Option<(String, i32)> {
         let storage = self
             .objects
-            .iter_mut()
-            .find(|object| object.name.eq_ignore_ascii_case(name) && object.is_container())?
+            .iter()
+            .find(|object| object.name.eq_ignore_ascii_case(name) && object.has_storage())?
             .storage
-            .take()?;
-        Some((storage.items, storage.experience))
+            .as_ref()?;
+        Some((storage.items.clone(), storage.experience))
+    }
+
+    /// Объект открывается окном, а не створкой: контейнер (`storage`) либо мебель с `use`, не
+    /// дверь ([`LevelObject::is_door`]). Клик по такому объекту НЕ переворачивает проходимость
+    /// ({ВЫВ}: двигать створку у реестра `sub_532750` умеют только двери; мебель с флагом
+    /// динамики в `.grid` — след шкафа, а не проём) и не крутит OPEN/SHUT.
+    #[must_use]
+    pub fn opens_as_furniture(&self, name: &str) -> bool {
+        self.by_name(name)
+            .any(|object| object.has_storage() || (object.use_label.is_some() && !object.is_door()))
     }
 
     /// Потребить базу данных терминала: вернуть `(имя набора, опыт)` и опустошить `database`, чтобы
@@ -689,8 +707,8 @@ mod tests {
     }
 
     #[test]
-    fn take_container_consumes_the_storage_once() {
-        let mut objects = LevelObjects {
+    fn container_payload_does_not_consume_the_storage() {
+        let objects = LevelObjects {
             objects: vec![LevelObject::from_placement(&placement(&[
                 ("Name", "BMachine"),
                 ("use", "uo_old_bank"),
@@ -701,16 +719,14 @@ mod tests {
             ]))],
             ..Default::default()
         };
-        assert_eq!(
-            objects.take_container("bmachine"),
-            Some(("money1000".to_owned(), 100)),
-            "первое вскрытие отдаёт набор и опыт"
-        );
-        assert_eq!(
-            objects.take_container("bmachine"),
-            None,
-            "повторное -- хранилище уже пусто"
-        );
+        for _ in 0..2 {
+            assert_eq!(
+                objects.container_payload("bmachine"),
+                Some(("money1000".to_owned(), 100)),
+                "запись не потребляется: «один раз» держит полка"
+            );
+        }
+        assert!(objects.opens_as_furniture("bmachine"));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 //! Мир: сетка, гексы, двери, объекты, видимость, переходы.
+pub mod container_shelves;
 pub mod destroyed_memory;
 pub mod door_memory;
 pub mod doors;
