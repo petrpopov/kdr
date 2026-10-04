@@ -48,6 +48,8 @@ pub enum SpriteOrientation {
     Billboard,
     /// Плашмя на плоскости земли (XY), как нужно декалям `MarkEffect`.
     GroundFlat,
+    /// Плашмя на земле, повёрнутый на 45°: четыре вершины стоят в сторонах света `(+R,0) (0,+R) (-R,0) (0,-R)` от центра, `size` = `R` (полудиагональ), БЕЗ камерного множителя. Так строит кольцо `ExplosionSmokeRing` ({ПСК sub_4D90A0}: вершины пишутся прямо в мировые `x±R`, `y±R`).
+    GroundDiamond,
     /// Вытянутый вдоль линии летящий штрих (`LineEffect`): `axis` — нормированный `to − from`, `length` — ТЕКУЩАЯ длина штриха вдоль линии, `width_first`/`width_second` — ПОЛУширины концов (колонки `WidthFirst`/`WidthSecond`: полная ширина = 2W; `WidthFirst` у ГОЛОВЫ штриха, `WidthSecond` у хвоста — трапеция `sub_4DE0F0`). Поперечина строится по МИРОВОМУ up (`particle_pass::sprite_vertices`), поэтому рендер `ParticleSprite::size` у таких спрайтов не читает.
     Segment {
         axis: [f32; 3],
@@ -78,6 +80,9 @@ pub struct ParticleSprite {
 ///
 /// `tan` несёт нагрузку и в псевдокоде невидим: см. `super::halo::SIZE_SCALE`, где док хранит дизассемблер. Чтение `sub_67B2C0` с Hex-Rays даёт 3.63783 и делало каждый спрайт порта в 1.654 раза шире.
 pub const SPRITE_SCALE: f32 = crate::level::halo::SIZE_SCALE;
+
+/// Кадр на всю текстуру: так строят вершины все классы, кроме трёх с атласом 2×2 (`FireEffect`, `SmokeEffect`, `HeavySmokeEffect`, `TailEffect`).
+pub(super) const FULL_UV: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 /// Выбирает один квадрант атласа 2×2: `switch ((int)(rand01 * 4.0))` в `start()` каждой системы.
 pub(super) fn atlas_quadrant(rng: &mut Rng) -> [f32; 4] {

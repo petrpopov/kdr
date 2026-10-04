@@ -167,6 +167,9 @@ pub(in crate::level::scene) fn resolve_event_particle_materials(
         })
         .collect();
     if resolved.len() != names.len() {
+        for line in &own {
+            eprintln!("kdr effects: {line}");
+        }
         eprintln!(
             "kdr effects: {} of {} event-effect material(s) resolved; missing ones simply never \
              draw",

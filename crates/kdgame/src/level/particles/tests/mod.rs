@@ -401,49 +401,41 @@ fn grenade_ring_row() -> EffectDef {
     )
 }
 
-/// Кольцо: ЧЕТЫРЕ сегмента по СТОРОНАМ СВЕТА на радиусе `SizeBegin + SizeRange·√t` (тик `sub_4D90A0`,
-/// буфер +0/+44/+88/+132), серый фейд `0.7·(1 − t/life)`, однокадровая текстура на весь кадр.
+/// Кольцо — ОДИН плоский ромб на земле с полудиагональю `SizeBegin + SizeRange·√t` (тик `sub_4D90A0`: четыре вершины в сторонах света, `sub_4D9B80`: UV углов), серый фейд `0.7·(1 − t/life)`, без камерного множителя.
 #[test]
-fn a_grenade_ring_has_four_cardinal_segments_on_a_sqrt_growing_radius() {
+fn a_grenade_ring_is_one_flat_diamond_on_a_sqrt_growing_radius() {
     let system = ParticleSystem::from_def(&grenade_ring_row(), [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
         .expect("shipped ring row parses");
-    assert_eq!(system.particle_count(), 4);
+    assert_eq!(system.particle_count(), 1);
     let sprites = system.sprites(0.3);
-    assert_eq!(sprites.len(), 4);
-    // R(0.3) = 1.5 + 10·√0.3 ≈ 6.98; сегменты на осях.
+    assert_eq!(sprites.len(), 1);
     let r = 1.5 + 10.0 * 0.3_f32.sqrt();
-    let positions: Vec<[f32; 3]> = sprites.iter().map(|s| s.position).collect();
-    for (dx, dy) in [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)] {
-        assert!(
-            positions.iter().any(|p| {
-                (p[0] - dx).abs() < 1e-3 && (p[1] - dy).abs() < 1e-3 && p[2].abs() < 1e-3
-            }),
-            "нет сегмента ({dx}, {dy}): {positions:?}"
-        );
-    }
-    // Серый фейд 0.7·(1 − 0.3/1.2) ≈ 0.525 во всех каналах; полный UV.
+    assert_eq!(sprites[0].orientation, SpriteOrientation::GroundDiamond);
+    assert!(
+        (sprites[0].size - r).abs() < 1e-3,
+        "полудиагональ = R в мировых единицах"
+    );
     let gray = 0.7 * (1.0 - 0.3 / 1.2);
     assert!((sprites[0].color[0] - gray).abs() < 1e-3);
     assert_eq!(sprites[0].color, [sprites[0].color[0]; 4]);
     assert_eq!(sprites[0].uv, [0.0, 0.0, 1.0, 1.0], "однокадровая текстура");
 }
 
-/// Волна (WaveSpot): та же крестовая раскладка, радиус ЛИНЕЙНЫЙ (тик `sub_4E2680`), белая первые 40 % жизни.
+/// Волна (WaveSpot, {ПСК sub_4E17A0}/{ПСК sub_4E2680}): один квад плашмя на земле с полуребром `StartSize + SizeVel·t` в мировых единицах, белая первые 40 % жизни.
 #[test]
-fn a_wave_spot_spreads_four_segments_linearly_and_stays_white_first() {
+fn a_wave_spot_is_one_flat_square_growing_linearly_and_white_first() {
     let row = def("WaveSpot", "flash_wave", &["0.1", "10.0", "0.3"]);
     let system =
         ParticleSystem::from_def(&row, [0.0; 3], [0.0; 3], 1.0, 1, 0.0).expect("row parses");
     let early = system.sprites(0.05); // < 40% жизни (0.12)
-    assert_eq!(early.len(), 4);
+    assert_eq!(early.len(), 1);
+    assert_eq!(early[0].orientation, SpriteOrientation::GroundFlat);
+    assert!(early[0].color[0] >= 0.999, "белая до 40% жизни");
     assert!(
-        early.iter().all(|s| s.color[0] >= 0.999),
-        "белая до 40% жизни"
+        (early[0].size - (0.1 + 10.0 * 0.05)).abs() < 1e-3,
+        "{:?}",
+        early[0]
     );
-    let r = 0.1 + 10.0 * 0.05;
-    assert!(early
-        .iter()
-        .any(|s| (s.position[0] - r).abs() < 1e-3 && s.position[1].abs() < 1e-3));
     let late = system.sprites(0.25); // > 40%
     let gray: f32 = ((0.3_f32 - 0.25) * 1.666_667 / 0.3).clamp(0.0, 1.0);
     assert!((late[0].color[0] - gray).abs() < 1e-3, "фейд после 40%");
@@ -476,26 +468,96 @@ fn a_flash_switches_its_size_at_switch_time_and_fades_over_life_time() {
     assert_eq!(system.life_time(), Some(0.7));
 }
 
-/// `DirectSparkles` строится по НАПРАВЛЕНИЮ (нормализованная разность, считает менеджер): скорости в полупространстве вдоль него.
+/// `DirectSparkles` ({ПСК sub_4DBD20}/{ПСК sub_4DBF50}): `SeqNum` искр, у каждой хвост из `PartNum` квадов на ВСЮ текстуру; размер `(LifeTime - 0.8 t) * SizeBegin` — у `hit_small_sparks` это тысячные доли метра, а не прежние 0.02 и не полоска `1/SeqNum` с яркими краями.
 #[test]
-fn direct_sparkles_are_coned_along_the_given_direction() {
+fn direct_sparkles_are_trails_of_full_texture_quads_with_tiny_sizes() {
     let row = def(
         "DirectSparkles",
         "hit_spark",
-        &["10", "40", "0.9, 0.9, 1.8"],
+        &[
+            "10",
+            "3",
+            "0.9, 0.9, 1.8",
+            "2.0",
+            "-0.1, -0.1, -6.0",
+            "0.02",
+            "0",
+            "0.3",
+        ],
     );
-    let direction = [0.0, 0.0, 1.0]; // вверх
+    let direction = [0.0, 0.0, 1.0];
     let system = ParticleSystem::from_def(&row, [0.0; 3], direction, 1.0, 7, 0.0)
         .expect("shipped DirectSparkles row parses");
-    let sprites = system.sprites(0.0);
-    assert_eq!(sprites.len(), 40, "PartNum");
-    // Все UV-полосы — доли SeqNum=10, кадр выбирается разово.
+    assert_eq!(system.particle_count(), 30, "SeqNum искр по PartNum квадов");
+    let sprites = system.sprites(0.1);
+    assert_eq!(sprites.len(), 30);
     for sprite in &sprites {
-        let width = sprite.uv[2] - sprite.uv[0];
-        assert!((width - 0.1).abs() < 1e-6, "кадр из 10: {sprite:?}");
+        assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0], "кадр на всю текстуру");
+        assert!(
+            sprite.size > 0.0 && sprite.size <= 0.3 * 0.02 + 1e-6,
+            "размер хвоста не больше LifeTime*SizeBegin: {sprite:?}"
+        );
     }
-    // Живёт секунду ({ВЫВ}, у класса нет LifeTime).
-    assert_eq!(system.life_time(), Some(1.0));
+    // Голова хвоста белая, остальное серое затухающее.
+    assert_eq!(sprites[0].color, [1.0; 4]);
+    assert!((sprites[1].color[0] - (0.3 - 0.1) / 0.3).abs() < 1e-5);
+    assert_eq!(system.life_time(), Some(0.3));
+    assert!(system.sprites(0.31).is_empty(), "после LifeTime искр нет");
+}
+
+/// Брызги крови (`ShootSmokeEffect`, {ПСК sub_4EC2F0}) рисуют ВСЮ текстуру `hit_blood`, а не её четверть, и гаснут серым по `LifeTime` ({ПСК sub_4EC190}).
+#[test]
+fn blood_spray_uses_the_whole_texture_and_fades_with_its_life() {
+    let system = ParticleSystem::from_def(&hit_small_blood(), [0.0; 3], [0.0; 3], 1.0, 3, 0.0)
+        .expect("shipped hit_small_blood row parses");
+    let early = system.sprites(0.1);
+    assert!(!early.is_empty());
+    for sprite in &early {
+        assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0], "кадр на всю текстуру");
+        assert!(
+            (sprite.color[3] - (1.0 - 0.1 / 0.4)).abs() < 1e-5,
+            "{sprite:?}"
+        );
+        assert_eq!(sprite.color[0], sprite.color[3], "серый во все каналы");
+    }
+}
+
+/// Дымовой шар взрыва и граната растут по КОРНЮ из возраста ({ПСК sub_4D8F00}, {ПСК sub_4D9270}), искры `SparkleEffect` — линейно ({ПСК sub_4D9400}); все рисуют ВСЮ текстуру, гаснут по `LifeTime` эффекта.
+#[test]
+fn the_explosion_family_grows_by_the_original_law_on_the_whole_texture() {
+    let cells = |_: ()| vec!["1.0, 1.0, 1.0", "0.0, 0.0, 0.0", "0.1", "0.0", "0.5", "2.0"];
+    for (class, grows_by_sqrt) in [
+        ("ExplosionSmokeEffect", true),
+        ("GrenadeEffect", true),
+        ("SparkleEffect", false),
+    ] {
+        let row = def(class, "hit_grenade_smoke", &cells(()));
+        let system =
+            ParticleSystem::from_def(&row, [0.0; 3], [0.0; 3], 1.0, 5, 0.0).expect("row parses");
+        let sprites = system.sprites(1.0);
+        assert!(!sprites.is_empty(), "{class}");
+        for sprite in &sprites {
+            let expected = if grows_by_sqrt {
+                0.1 + 0.5
+            } else {
+                0.1 + 0.5 * 1.0
+            };
+            assert!((sprite.size - expected).abs() < 1e-5, "{class}: {sprite:?}");
+            assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0], "{class}: вся текстура");
+            assert!(
+                (sprite.color[0] - 0.5).abs() < 1e-5,
+                "{class}: затухание по LifeTime"
+            );
+        }
+        let late = system.sprites(1.5);
+        let size = late[0].size;
+        let expected = if grows_by_sqrt {
+            0.1 + 0.5 * 1.5_f32.sqrt()
+        } else {
+            0.1 + 0.5 * 1.5
+        };
+        assert!((size - expected).abs() < 1e-5, "{class}: {size}");
+    }
 }
 
 /// Фонтан (`ShootSmokeEffect`): при вырожденном направлении бьёт ВВЕРХ, растёт и падает под `Accel`; точная баллистика.

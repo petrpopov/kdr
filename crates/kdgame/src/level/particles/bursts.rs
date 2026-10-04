@@ -4,7 +4,7 @@ use super::*;
 
 /// `ExplosionSmokeRing` (id 13) — расширяющееся кольцо взрыва. Колонки (`sub_4D7FE0`): `SizeBegin SizeRange LifeTime`.
 ///
-/// Тик `sub_4D90A0` прочитан: ЧЕТЫРЕ частицы стоят в ЧЕТЫРЁХ СТОРОНАХ СВЕТА от центра — (+R,0), (0,+R), (−R,0), (0,−R) — и разлетаются наружу с радиусом `R(t) = SizeBegin + SizeRange·√t` ({ДИЗ} `fsqrt(v4)·this[29] + this[28]`, позиция буфера +0/+44/+88/+132); цвет — серый фейд `0.7·(1 − t/LifeTime)` во все четыре канала. `grenade_ring.tga` — ОДНОКАДРОВОЕ кольцо на весь кадр ({ДАН} bbox 20..114 из 128); четвертование атласа было ошибкой и читалось «квадратами». Точка у оригинала — точечный конвейер; размер квада порта — {ВЫВ}: половина радиуса (соседние сегменты 1.41·R перекрываются в толстое кольцо).
+/// Тик `sub_4D90A0` прочитан: ОДИН плоский ромб на земле, вершины в сторонах света — (+R,0), (0,+R), (−R,0), (0,−R) от центра, радиус `R(t) = SizeBegin + SizeRange·√t` ({ДИЗ} `fsqrt(v4)·this[29] + this[28]`); UV углов квада пишет `sub_4D9B80`; цвет — серый фейд `0.7·(1 − t/LifeTime)` во все четыре канала. `grenade_ring.tga` — ОДНОКАДРОВОЕ кольцо на весь кадр. Мировые единицы, камерного множителя нет.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExplosionSmokeRingSystem {
     pub(super) size_begin: f32,
@@ -12,7 +12,7 @@ pub struct ExplosionSmokeRingSystem {
     /// Колонка `LifeTime` — длительность эффекта.
     pub(super) life_time: f32,
     pub(super) origin: [f32; 3],
-    /// Литерал `4` из `sub_4D7FE0` (кардинальные сегменты).
+    /// Спрайтов в кадре: один ромб (четыре ВЕРШИНЫ `sub_4D7FE0`, не четыре частицы).
     pub(super) count: usize,
 }
 
@@ -24,7 +24,7 @@ impl ExplosionSmokeRingSystem {
             size_range,
             life_time,
             origin,
-            count: 4,
+            count: 1,
         }
     }
 
@@ -42,19 +42,14 @@ impl ExplosionSmokeRingSystem {
         let t = now.min(self.life_time).max(0.0);
         let radius = self.radius_at(now);
         let gray = 0.7 * (1.0 - t / self.life_time.max(f32::EPSILON));
-        // Полный радиус — МИРОВЫЕ единицы (позиции), квад — половина радиуса с компенсацией камерного множителя прохода.
-        let size = radius * 0.5 / SPRITE_SCALE;
-        [1.0, -1.0]
-            .iter()
-            .flat_map(|&s| [(s * radius, 0.0), (0.0, s * radius)])
-            .map(|(dx, dy)| ParticleSprite {
-                position: [self.origin[0] + dx, self.origin[1] + dy, self.origin[2]],
-                size,
-                color: [gray; 4],
-                uv: [0.0, 0.0, 1.0, 1.0],
-                orientation: SpriteOrientation::Billboard,
-            })
-            .collect()
+        // {ПСК sub_4D90A0, sub_4D9B80} ОДИН плоский ромб на земле: четыре вершины в сторонах света на расстоянии `R` от центра, UV углов квада; прежние четыре билборда по половине радиуса были другой формой.
+        vec![ParticleSprite {
+            position: self.origin,
+            size: radius,
+            color: [gray; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            orientation: SpriteOrientation::GroundDiamond,
+        }]
     }
 
     #[must_use]
@@ -65,7 +60,7 @@ impl ExplosionSmokeRingSystem {
 
 /// `WaveSpot` (6) / `WaveSpot2` (42) — расширяющееся «пятно-волна». Колонки (`sub_4DFE00`: `this+25 = a5[7]`, `this+29 = a5[9]`): `StartSize SizeVel LifeTime`.
 ///
-/// {ВЫВ} ctor заводит 4 частицы (`this+8 = 4`, то же у `sub_4DFAE0` для `WaveSpot2`), но их раскладка (материалы `flash_cross1`/`flash_cross2` намекают на крест) не прочитана; порт рисует четыре квада в центре, чей размер линейно растёт от `StartSize` со скоростью `SizeVel`.
+/// {ПСК sub_4E17A0} один квад плашмя на земле: шесть вершин в `(x±s, y±s)` на высоте центра, `s` = `StartSize + SizeVel·t` ({ПСК sub_4E2680}) в мировых единицах, без камерного множителя.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WaveSpotSystem {
     pub(super) start_size: f32,
@@ -84,7 +79,7 @@ impl WaveSpotSystem {
             size_vel,
             life_time,
             origin,
-            count: 4,
+            count: 1,
         }
     }
 
@@ -100,18 +95,14 @@ impl WaveSpotSystem {
         } else {
             ((self.life_time - t) * 1.666_667 / self.life_time.max(f32::EPSILON)).clamp(0.0, 1.0)
         };
-        let size = radius * 0.5 / SPRITE_SCALE;
-        [1.0, -1.0]
-            .iter()
-            .flat_map(|&s| [(s * radius, 0.0), (0.0, s * radius)])
-            .map(|(dx, dy)| ParticleSprite {
-                position: [self.origin[0] + dx, self.origin[1] + dy, self.origin[2]],
-                size,
-                color: [gray; 4],
-                uv: [0.0, 0.0, 1.0, 1.0],
-                orientation: SpriteOrientation::Billboard,
-            })
-            .collect()
+        // {ПСК sub_4E17A0} ОДИН квад: шесть вершин в `(x±s, y±s)` вокруг центра на высоте центра (плашмя на земле), `s` = `+0x68` = размер `StartSize + SizeVel*t` БЕЗ камерного множителя. Прежние четыре билборда по половине радиуса были другой формой.
+        vec![ParticleSprite {
+            position: self.origin,
+            size: radius,
+            color: [gray; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            orientation: SpriteOrientation::GroundFlat,
+        }]
     }
 
     pub fn particle_count(&self) -> usize {
@@ -266,74 +257,72 @@ impl FlashSystem {
     }
 }
 
-/// `DirectSparkles` (id 20) — искры-конус по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек. Колонки: `SeqNum PartNum VelDisp` — {ДАН} `hit_small_sparks`: `SeqNum=10 PartNum=1 VelDisp=0.9, 0.9, 1.8`.
+/// `DirectSparkles` (id 20) — искры с хвостом по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек.
 ///
-/// {ВЫВ} `SeqNum` — кадры текстуры (кадр выбирается разово при рождении, как 4 кадра `MeatEffect`); закон разброса скоростей вокруг направления не прочитан по байтам, порт даёт скорость вдоль направления, масштабированную долей `VelDisp.z`, с боковым джиттером из `VelDisp.x`/`VelDisp.y`.
+/// Колонки (ячейки таблицы, {ПСК sub_4DB560}): `SeqNum PartNum VelDisp VelFactor Accel SizeBegin SizeRnd LifeTime`. ⚠️ Имена обманывают: `SeqNum` — ЧИСЛО ИСКР (`this+39`), `PartNum` — число квадов в хвосте каждой искры (`this+38`); кадров текстуры у класса нет — каждый квад рисует ВСЮ текстуру (`sub_4DC170` пишет UV 0/1). Прежняя полоска `1/SeqNum` шириной давала прямоугольники с яркими краями.
+///
+/// Искра ({ПСК sub_4DBF50}): скорость `dir * VelFactor + VelDisp * (1 - 2*rand)` по осям, ускорение `Accel`, масштаб размера `SizeBegin + rand*SizeRnd`. Кадр ({ПСК sub_4DBD20}, пока `age < LifeTime`): квад хвоста `j` стоит в `t_j = max(0, age - age/PartNum * 0.3 * j)` (`p0 + v*t_j + a*t_j^2/2`), его размер `(LifeTime - 0.8*t_j) * масштаб`; голова (`j = 0`) белая, остальные серые `(LifeTime - age)/LifeTime` во все четыре канала.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DirectSparklesSystem {
-    pub(super) direction: [f32; 3],
-    pub(super) seq_num: u32,
-    pub(super) vel_disp: [f32; 3],
-    /// {ВЫВ} Колонки `LifeTime` у класса нет; искры живут секунду (жизнь частицы).
+    pub(super) trail: u32,
+    pub(super) acceleration: [f32; 3],
     pub(super) life_time: f32,
     pub(super) origin: [f32; 3],
-    pub(super) particles: Vec<Ballistic>,
-    pub(super) rng: Rng,
+    pub(super) birth: f32,
+    pub(super) sparks: Vec<Spark>,
+}
+
+/// Одна искра `DirectSparkles`: скорость и масштаб размера, брошенные при рождении.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Spark {
+    velocity: [f32; 3],
+    size_scale: f32,
+}
+
+/// Колонки `DirectSparkles`, разобранные из строки таблицы.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DirectSparklesParams {
+    pub sparks: u32,
+    pub trail: u32,
+    pub vel_disp: [f32; 3],
+    pub vel_factor: f32,
+    pub acceleration: [f32; 3],
+    pub size_begin: f32,
+    pub size_rnd: f32,
+    pub life_time: f32,
 }
 
 impl DirectSparklesSystem {
     #[must_use]
     pub fn new(
         direction: [f32; 3],
-        seq_num: u32,
-        part_num: u32,
-        vel_disp: [f32; 3],
+        params: DirectSparklesParams,
         origin: [f32; 3],
         seed: u32,
         now: f32,
     ) -> Self {
-        let count = (part_num as usize).min(4096);
-        let mut system = Self {
-            direction,
-            seq_num,
-            vel_disp,
-            life_time: 1.0,
+        let mut rng = Rng::new(seed);
+        let count = (params.sparks as usize).min(4096);
+        let sparks = (0..count)
+            .map(|_| {
+                let r = [rng.signed_unit(), rng.signed_unit(), rng.signed_unit()];
+                Spark {
+                    velocity: [
+                        direction[0].mul_add(params.vel_factor, params.vel_disp[0] * r[0]),
+                        direction[1].mul_add(params.vel_factor, params.vel_disp[1] * r[1]),
+                        direction[2].mul_add(params.vel_factor, params.vel_disp[2] * r[2]),
+                    ],
+                    size_scale: rng.unit().mul_add(params.size_rnd, params.size_begin),
+                }
+            })
+            .collect();
+        Self {
+            trail: params.trail.clamp(1, 256),
+            acceleration: params.acceleration,
+            life_time: params.life_time,
             origin,
-            particles: Vec::with_capacity(count),
-            rng: Rng::new(seed),
-        };
-        for _ in 0..count {
-            let particle = system.spawn(now);
-            system.particles.push(particle);
-        }
-        system
-    }
-
-    pub(super) fn spawn(&mut self, now: f32) -> Ballistic {
-        let speed = self.vel_disp[2] * self.rng.unit();
-        let uv = {
-            // Кадр — целая доля `SeqNum` полос текстуры, выбирается один раз.
-            let frame = if self.seq_num == 0 {
-                0u32
-            } else {
-                (self.rng.unit() * self.seq_num as f32) as u32
-            };
-            let width = 1.0 / self.seq_num.max(1) as f32;
-            let u0 = frame as f32 * width;
-            [u0, 0.0, u0 + width, 1.0]
-        };
-        Ballistic {
             birth: now,
-            life: self.life_time,
-            velocity: [
-                self.direction[0].mul_add(speed, self.rng.signed_unit() * self.vel_disp[0]),
-                self.direction[1].mul_add(speed, self.rng.signed_unit() * self.vel_disp[1]),
-                self.direction[2] * speed,
-            ],
-            acceleration: [0.0; 3],
-            size_at_birth: 0.02,
-            size_vel: 0.0,
-            uv,
+            sparks,
         }
     }
 
@@ -341,29 +330,39 @@ impl DirectSparklesSystem {
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
-        self.particles
-            .iter()
-            .filter(|particle| now - particle.birth <= particle.life)
-            .map(|particle| {
-                let age = (now - particle.birth).max(0.0);
-                ParticleSprite {
+        let age = (now - self.birth).max(0.0);
+        if age >= self.life_time {
+            return Vec::new();
+        }
+        let grey = ((self.life_time - age) / self.life_time).clamp(0.0, 1.0);
+        let step = age / self.trail as f32 * 0.3;
+        let mut sprites = Vec::with_capacity(self.sparks.len() * self.trail as usize);
+        for spark in &self.sparks {
+            for j in 0..self.trail {
+                let t = (age - step * j as f32).max(0.0);
+                let half_square = 0.5 * t * t;
+                sprites.push(ParticleSprite {
                     position: [
-                        particle.velocity[0].mul_add(age, self.origin[0]),
-                        particle.velocity[1].mul_add(age, self.origin[1]),
-                        particle.velocity[2].mul_add(age, self.origin[2]),
+                        self.acceleration[0]
+                            .mul_add(half_square, spark.velocity[0].mul_add(t, self.origin[0])),
+                        self.acceleration[1]
+                            .mul_add(half_square, spark.velocity[1].mul_add(t, self.origin[1])),
+                        self.acceleration[2]
+                            .mul_add(half_square, spark.velocity[2].mul_add(t, self.origin[2])),
                     ],
-                    size: particle.size_at_birth,
-                    color: [1.0; 4],
-                    uv: particle.uv,
+                    size: (self.life_time - 0.8 * t) * spark.size_scale,
+                    color: if j == 0 { [1.0; 4] } else { [grey; 4] },
+                    uv: FULL_UV,
                     orientation: SpriteOrientation::Billboard,
-                }
-            })
-            .collect()
+                });
+            }
+        }
+        sprites
     }
 
     #[must_use]
     pub fn particle_count(&self) -> usize {
-        self.particles.len()
+        self.sparks.len() * self.trail as usize
     }
 }
 
@@ -441,8 +440,8 @@ impl ShootSmokeSystem {
             rng: Rng::new(seed),
         };
         for _ in 0..count {
-            let uv = atlas_quadrant(&mut system.rng);
-            let particle = system.spawn(now, uv);
+            // {ПСК sub_4EC2F0} кадр на ВСЮ текстуру (шесть вершин пишут 0/1), без случайного квадранта: у `hit_blood.tga` четверть кадра давала бы прямоугольники с непрозрачными краями.
+            let particle = system.spawn(now, FULL_UV);
             system.particles.push(particle);
         }
         system
@@ -501,7 +500,8 @@ impl ShootSmokeSystem {
                         ),
                     ],
                     size: particle.size_vel.mul_add(age, particle.size_at_birth),
-                    color: [1.0; 4],
+                    // {ПСК sub_4EC190} серый `(1 - age/LifeTime) * 255` во все четыре канала, альфу тоже: капля гаснет вместе с жизнью эффекта.
+                    color: [fade_of(age, life_time); 4],
                     uv: particle.uv,
                     orientation: SpriteOrientation::Billboard,
                 }
@@ -512,6 +512,15 @@ impl ShootSmokeSystem {
     #[must_use]
     pub fn particle_count(&self) -> usize {
         self.particles.len()
+    }
+}
+
+/// Серое затухание `1 - age/life`, зажатое в `0..=1`; нулевая жизнь даёт 0.
+fn fade_of(age: f32, life: f32) -> f32 {
+    if life > 0.0 {
+        (1.0 - age / life).clamp(0.0, 1.0)
+    } else {
+        0.0
     }
 }
 

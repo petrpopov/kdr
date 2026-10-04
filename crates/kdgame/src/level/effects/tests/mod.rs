@@ -10,7 +10,7 @@ hit_huge_g_explosion_fire\tdesc\t11\n\
 \t\t\tMarkEffect\tblackmark\t\t\tRadius=4.0\tdmark\tColor=1.0, 1.0, 1.0\tLifeTime=200.0\tSwitchTime=1.0\n\
 \t\t\tFireEffect\tfire\t\t0\tVelXY=2.8\tVelZ=3.8\tSizeBegin=0.4\tSizeRnd=0.4\tSizeRange=0.3\tLifeTime=3.0\tTurnsNum=0\tReduceTime=3.0\n\
 hit_small_sparks\tdesc\t3\n\
-\t\t\tDirectSparkles\thit_spark\tstuff/ricoshot_00\t0\tSeqNum=10\tPartNum=1\tVelDisp=0.9, 0.9, 1.8\n\
+\t\t\tDirectSparkles\thit_spark\tstuff/ricoshot_00\t0\tSeqNum=10\tPartNum=1\tVelDisp=0.9, 0.9, 1.8\tVelFactor=2.0\tAccel=-0.1, -0.1, -6.0\tSizeBegin=0.02\tSizeRnd=0\tLifeTime=0.3\n\
 \t\t\tMarkEffect\tbullet1, bullet2\t\t\tRadius=0.05\tdmark\n\
 hit_small_blood\tdesc\t1\n\
 \t\t\tShootSmokeEffect\thit_blood2\t\t\tPartNum=8\tStartSize=0.01\tSlowSizeVel=0.08\tFastSizeVel=0.12\tSlowVel=0.4, 0.4, 0.3\tFastVel=3.0, 3.0, 0.8\tAccel=-0.8, -0.8, -2.0\tLifeTime=0.4\n\

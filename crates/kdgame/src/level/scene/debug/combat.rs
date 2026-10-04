@@ -327,6 +327,12 @@ impl GameScene {
         self.play_explosion_effect(system, at);
     }
 
+    /// Сыграть эффект ПО КОСТИ живой цели (кровь) — тем же путём, что попадание пули ([`Self::play_body_hit_effect`]): двухточечная перегрузка без посадки на землю. Нужен капчуру эффекта ранения.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_play_body_hit_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) {
+        self.play_body_hit_effect(system, from, to);
+    }
+
     /// Снимок спрайтов живых эффектов на момент `now` — вход [`GpuLevel::set_event_effect_sprites`] для капчура, рисующего мимо [`GpuScene::render`].
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
