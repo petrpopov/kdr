@@ -173,11 +173,48 @@ impl GameScene {
             .and_then(|placement| placement.experience)
             .map(|experience| experience.free_points);
         let hero_resistances = hero_sheet.map(|placement| placement.resistances);
+        // `experience`/`level`/`next_level`/`moral` ≙ `sub_46D580` над снимком `sub_58AD60`: опыт `+0x14`, уровень `+0x10` плюс один (`sub_5164E0 + 1`), порог следующего — `levelups[уровень + 1]` через `sub_58A440` (отрицательный — `if_max_next_level`), мораль `%0.3d/%0.3d`. {ДИЗ}
+        let hero_progress =
+            hero_sheet
+                .and_then(|placement| placement.experience)
+                .map(|experience| {
+                    let next = self
+                        .level
+                        .level_thresholds
+                        .threshold_at(experience.level + 1);
+                    let next_text = if next >= 0 {
+                        next.to_string()
+                    } else {
+                        self.level.strings.get("if_max_next_level").to_owned()
+                    };
+                    (
+                        experience.exp.to_string(),
+                        (experience.level + 1).to_string(),
+                        next_text,
+                        crate::level::hud::hero_moral_text(
+                            experience.morale,
+                            experience.morale_max,
+                        ),
+                    )
+                });
         let hero_weight = hero_sheet
             .and_then(|placement| placement.movement.as_ref())
             .map(|movement| (movement.carried_weight, movement.max_weight));
+        let leveluper_buttons = self.leveluper_button_visibility();
         if let Some(screen) = self.ui.in_game_screens.get_mut("InventoryScreen") {
             set_widget_text(screen, "money", money.to_string());
+            // Кнопки `<имя>_flash_plus`/`_flash_minus` ≙ `sub_58B1B0` через `sub_46E2A0` (слот 17 виджета — видимость).
+            if let Some((plus, minus)) = leveluper_buttons {
+                for (index, trait_name) in HERO_TRAIT_WIDGETS.iter().enumerate() {
+                    for (suffix, visible) in [("plus", plus[index]), ("minus", minus[index])] {
+                        if let Some(widget) =
+                            screen.widget_mut(&format!("{trait_name}_flash_{suffix}"))
+                        {
+                            widget.visible = visible;
+                        }
+                    }
+                }
+            }
             if let Some((current_mp, max_mp)) = hero_move {
                 set_hero_move(screen, current_mp, max_mp, in_combat);
             }
@@ -210,6 +247,12 @@ impl GameScene {
                         );
                     }
                 }
+            }
+            if let Some((experience, level, next_level, moral)) = hero_progress {
+                set_widget_text(screen, "experience", experience);
+                set_widget_text(screen, "level", level);
+                set_widget_text(screen, "next_level", next_level);
+                set_widget_text(screen, "moral", moral);
             }
             // ≙ `sub_589CC0`: остаток = свободные очки минус сумма временных. Клетка с авторским плейсхолдером `0` и у героя без опыта: `None` не пишет ничего.
             if let Some(free) = hero_free_points {

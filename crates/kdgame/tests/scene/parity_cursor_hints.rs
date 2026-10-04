@@ -265,32 +265,28 @@ fn hovering_an_enemy_with_ctrl_shows_the_name_cost_probability_and_distance() {
     let lines = scene.debug_cursor_hint_lines();
     let name = scene.body(victim).display_name.clone();
     assert_eq!(lines[0], Some((name, HINT_TEXT)), "имя цели, зелёным");
-    let cost = match &lines[1] {
-        Some((text, colour)) => {
-            assert_eq!(*colour, HINT_TEXT, "цена — не отказ");
-            text.parse::<i32>()
-                .unwrap_or_else(|_| panic!("цена спуска — целое число MP, {text:?}"))
-        }
-        other => panic!("вторая строка — цена спуска, получено {other:?}"),
-    };
-    assert!(cost > 0, "режим стрельбы стоит МП, получено {cost}");
-    let probability = match &lines[2] {
+    // Порядок картинки `CanAttackCursor.tga` ("имя / шансы / О.Х.") и `sub_56F360`: вероятность, цена, дистанция; числа голые (`operator<<(int)`).
+    let probability = match &lines[1] {
         Some((text, colour)) => {
             assert_eq!(*colour, HINT_TEXT);
-            assert!(
-                text.ends_with('%'),
-                "вероятность пишется с процентом: {text:?}"
-            );
-            text.trim_end_matches('%')
-                .parse::<i32>()
-                .unwrap_or_else(|_| panic!("вероятность — целые проценты, {text:?}"))
+            text.parse::<i32>()
+                .unwrap_or_else(|_| panic!("вероятность — голое целое без «%», {text:?}"))
         }
-        other => panic!("третья строка — вероятность, получено {other:?}"),
+        other => panic!("вторая строка (шансы) — вероятность, получено {other:?}"),
     };
     assert!(
         (1..=100).contains(&probability),
         "проценты точности в границах формулы, получено {probability}"
     );
+    let cost = match &lines[2] {
+        Some((text, colour)) => {
+            assert_eq!(*colour, HINT_TEXT, "цена — не отказ");
+            text.parse::<i32>()
+                .unwrap_or_else(|_| panic!("цена спуска — целое число MP, {text:?}"))
+        }
+        other => panic!("третья строка (О.Х.) — цена спуска, получено {other:?}"),
+    };
+    assert!(cost > 0, "режим стрельбы стоит МП, получено {cost}");
     let distance = match &lines[3] {
         Some((text, colour)) => {
             assert_eq!(*colour, HINT_TEXT);

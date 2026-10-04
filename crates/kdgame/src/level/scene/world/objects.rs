@@ -586,6 +586,7 @@ impl GameScene {
             actor_number,
             actor_name,
             strings,
+            item_tables,
             ..
         } = *ctx;
         // `0x567213 call 0x51F650` отвязывает ключ от тела, `0x567226 call [eax]` зовёт деструктор: ключ РАСХОДУЕТСЯ, отмычка тоже (25 из 46 замков корпуса хотят `picklock`). Назад не возвращается.
@@ -593,11 +594,17 @@ impl GameScene {
             if let Some(actor) = Self::body_of_mut(entities, actor_number) {
                 actor.inventory.take(slot);
             }
-            // `gf_key_used` = `%s: использовали: %s` — актёр, затем ключ. Оригинал кладёт ОТОБРАЖАЕМОЕ имя предмета (`prototype+40`); у ключа в порту записи в таблице предметов нет (`ItemInstance::Key`: «имя — это всё, что есть»), показывается его имя.
+            // `gf_key_used` = `%s: использовали: %s` — актёр, затем ключ. Оригинал кладёт ОТОБРАЖАЕМОЕ имя предмета (`prototype+40`); имя берётся из таблиц предметов (локализованное), а ключ без записи показывается своим системным именем.
+            let key = use_key.unwrap_or("");
+            let shown = item_tables
+                .common(key)
+                .map(|common| common.name.as_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or(key);
             posted.push(str_res::format2(
                 strings.get("gf_key_used"),
                 actor_name,
-                use_key.unwrap_or(""),
+                shown,
             ));
             posted.push(str_res::format1(strings.get("open_success"), actor_name));
         } else if matches!(verdict, doors::UseVerdict::Hacked) {

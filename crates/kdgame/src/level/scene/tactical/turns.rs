@@ -567,7 +567,7 @@ impl GameScene {
         // Хвост шага 7 — порядок буквальный по §1.2: `sub_529C10` (сообщение+эффект) → `sub_526BE0` (rescale каналов, порт их ведёт, [`Self::wound_channels_after_health_change`]) →
         // `sub_526B50(H, -actual)` (раны, знак оригинала: лечение с минусом, [`StatPenalties::after_health_change`] разворачивает).
         if let Some((actual, at, health)) = regen_note {
-            self.announce_healing(at);
+            self.announce_healing(index, at, actual);
             if let Some(placement) = self.try_body_mut(index) {
                 placement.stat_penalties.after_health_change(actual, health);
             }

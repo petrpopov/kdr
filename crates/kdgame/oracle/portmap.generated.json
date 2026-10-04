@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10300,
-  "distinct_addresses": 4464,
-  "distinct_symbols": 2987,
+  "entries": 10308,
+  "distinct_addresses": 4468,
+  "distinct_symbols": 2989,
   "wired_false": 164,
   "verified_gold": 525,
-  "verified_test": 4825,
-  "verified_none": 4950,
+  "verified_test": 4826,
+  "verified_none": 4957,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -11184,7 +11184,7 @@
   {
    "rva_fn": "sub_45D0F0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:604",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -11889,7 +11889,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:604",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -11900,7 +11900,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:590",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:633",
    "role": "Монитор персоны: `sub_461C70` создаёт шесть (`this+88 .. this+135`).",
    "verified": "none",
    "wired": true,
@@ -11911,7 +11911,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:593",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -11944,7 +11944,7 @@
   {
    "rva_fn": "sub_461E06",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:593",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -11966,7 +11966,7 @@
   {
    "rva_fn": "sub_461E4F",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:593",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -12022,7 +12022,7 @@
   {
    "rva_fn": "sub_463200",
    "ours": "level::scene::ui::screens::MESSAGE_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:596",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:639",
    "role": "≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): настоящая панель сообщений — вложенный `Dialog` с `textbox` и двумя стрелками скролла. Окно оригинала — справа-снизу (`230,215,630,480`, `link=right_bottom`); слев",
    "verified": "none",
    "wired": true,
@@ -12055,7 +12055,7 @@
   {
    "rva_fn": "sub_4637F0",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:593",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -14237,7 +14237,7 @@
   {
    "rva_fn": "sub_46C4E0",
    "ours": "level::hud::state::hero_move_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:246",
+   "at": "crates/kdgame/src/level/hud/state.rs:252",
    "role": "Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. {ДИЗ} `sub_46D580`",
    "verified": "test",
    "wired": true,
@@ -14269,8 +14269,19 @@
   },
   {
    "rva_fn": "sub_46D580",
+   "ours": "level::hud::state::hero_moral_text",
+   "at": "crates/kdgame/src/level/hud/state.rs:236",
+   "role": "Виджет `moral` листа персонажа: `\"%0.3d/%0.3d\"` — текущая и максимальная мораль (`sub_46D580`, поля `a2[19]`/`a2[20]` из `sub_516740` и `sub_4BB400`). {ДИЗ}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_46D580",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_46D580",
    "ours": "level::hud::state::hero_move_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:246",
+   "at": "crates/kdgame/src/level/hud/state.rs:252",
    "role": "Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. {ДИЗ} `sub_46D580`",
    "verified": "test",
    "wired": true,
@@ -14787,7 +14798,7 @@
   {
    "rva_fn": "sub_473E10",
    "ours": "level::scene::ui::screens::HIDDEN_MOVEMENT_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:599",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:642",
    "role": "≙ собственная таблица занавеса, `Scripts/interface/HiddenMovementScreen.txt` — лист, который читает `sub_473E10`. НЕ в [`IN_GAME_SCREENS`]: игрок такой рамки не открывает, а его два виджета переподвешиваются конструкторо",
    "verified": "none",
    "wired": true,
@@ -17560,7 +17571,7 @@
   {
    "rva_fn": "sub_47AF90",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:135",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -18584,7 +18595,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "level::scene::ui::screens::GameScene::open_screen",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:486",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:529",
    "role": "≙ `Screens::show` (`sub_4816D0`, `0x4816D0`) как её зовёт игра: поставить внутриигровой экран поверх HUD или снять его через [`GameScreenState::None`](crate::logic::screens::GameScreenState::None). Отказывает состоянию, ",
    "verified": "test",
    "wired": true,
@@ -18595,7 +18606,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:604",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -26762,6 +26773,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4BB400",
+   "ours": "level::hud::state::hero_moral_text",
+   "at": "crates/kdgame/src/level/hud/state.rs:236",
+   "role": "Виджет `moral` листа персонажа: `\"%0.3d/%0.3d\"` — текущая и максимальная мораль (`sub_46D580`, поля `a2[19]`/`a2[20]` из `sub_516740` и `sub_4BB400`). {ДИЗ}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BB400",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4BB410",
    "ours": "logic::hidden_movement_screen::HiddenMovementScreen::new",
    "at": "crates/kdgame/src/logic/ui/hidden_movement_screen.rs:122",
@@ -31082,7 +31104,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -35693,7 +35715,7 @@
   {
    "rva_fn": "sub_5142C0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:74",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -35770,7 +35792,7 @@
   {
    "rva_fn": "sub_514310",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:74",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -36188,7 +36210,7 @@
   {
    "rva_fn": "sub_514BA0",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -38609,6 +38631,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_516740",
+   "ours": "level::hud::state::hero_moral_text",
+   "at": "crates/kdgame/src/level/hud/state.rs:236",
+   "role": "Виджет `moral` листа персонажа: `\"%0.3d/%0.3d\"` — текущая и максимальная мораль (`sub_46D580`, поля `a2[19]`/`a2[20]` из `sub_516740` и `sub_4BB400`). {ДИЗ}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516740",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_516760",
    "ours": "level::scene::ai_bridge::GameScene::ai_assault_armament",
    "at": "crates/kdgame/src/level/scene/ai_bridge.rs:261",
@@ -40000,7 +40033,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -41386,7 +41419,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -43586,7 +43619,7 @@
   {
    "rva_fn": "sub_520630",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -46362,7 +46395,7 @@
   {
    "rva_fn": "sub_5275C0",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -47188,7 +47221,7 @@
   {
    "rva_fn": "sub_527F80",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -47496,7 +47529,7 @@
   {
    "rva_fn": "sub_528330",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:135",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -49091,7 +49124,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:135",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -50367,7 +50400,7 @@
   {
    "rva_fn": "sub_52E540",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:423",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:444",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -52754,7 +52787,7 @@
   {
    "rva_fn": "sub_537F50",
    "ours": "level::scene::tactical::item_actions::GameScene::reload_body",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:138",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:159",
    "role": "Перезарядить оружие тела `index` — `sub_568A90` за собственным предикатом `sub_566AD0`, через [`crate::logic::carried::can_reload`] и [`crate::logic::carried::reload`]. Без этого магазин мог только убывать: порт умел тра",
    "verified": "none",
    "wired": true,
@@ -53504,7 +53537,7 @@
   {
    "rva_fn": "sub_53BC50",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -53515,7 +53548,7 @@
   {
    "rva_fn": "sub_53BCF0",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -53713,7 +53746,7 @@
   {
    "rva_fn": "sub_53DD60",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -55606,7 +55639,7 @@
   {
    "rva_fn": "sub_546BE0",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -59582,7 +59615,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::world::objects::GameScene::open_storebox_window",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:829",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:836",
    "role": "Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.",
    "verified": "none",
    "wired": true,
@@ -59813,7 +59846,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:604",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -59913,7 +59946,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:870",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:877",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -63872,7 +63905,7 @@
   {
    "rva_fn": "sub_55F580",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:135",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -64258,7 +64291,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:135",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -64357,7 +64390,7 @@
   {
    "rva_fn": "sub_5625DD",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:135",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -64511,7 +64544,7 @@
   {
    "rva_fn": "sub_5658F0",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:423",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:444",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -65039,7 +65072,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "level::scene::tactical::item_actions::GameScene::reload_body",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:138",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:159",
    "role": "Перезарядить оружие тела `index` — `sub_568A90` за собственным предикатом `sub_566AD0`, через [`crate::logic::carried::can_reload`] и [`crate::logic::carried::reload`]. Без этого магазин мог только убывать: порт умел тра",
    "verified": "none",
    "wired": true,
@@ -65481,7 +65514,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:859",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:866",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -65691,7 +65724,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:870",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:877",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -65823,7 +65856,7 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:859",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:866",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -65933,7 +65966,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "level::scene::tactical::item_actions::GameScene::reload_body",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:138",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:159",
    "role": "Перезарядить оружие тела `index` — `sub_568A90` за собственным предикатом `sub_566AD0`, через [`crate::logic::carried::can_reload`] и [`crate::logic::carried::reload`]. Без этого магазин мог только убывать: порт умел тра",
    "verified": "none",
    "wired": true,
@@ -66164,7 +66197,7 @@
   {
    "rva_fn": "sub_569350",
    "ours": "level::scene::tactical::item_actions::TreatmentVerdict",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:423",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:444",
    "role": "Вердикт ЕДИНОЙ проверки лечения — того же предиката, что гейтит клик ([`GameScene::use_medikit`] ≙ `sub_569350` через `sub_52E540`) и пишет вторую строку подсказки курсора ([`GameScene::cursor_hint_lines`], слот подсказк",
    "verified": "test",
    "wired": true,
@@ -66253,7 +66286,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -66264,7 +66297,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:880",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:887",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -68774,6 +68807,17 @@
   },
   {
    "rva_fn": "sub_56F360",
+   "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
+   "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_56F360",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_56F360",
    "ours": "logic::cursor_manager::CursorManager::writes_target_name",
    "at": "crates/kdgame/src/logic/ui/cursor_manager.rs:192",
    "role": "Пишет ли `test` менеджера ПЕРВОЙ строкой подсказки имя цели: перебор `sub_52B5B0` (имя,",
@@ -69645,7 +69689,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:880",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:887",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -69678,7 +69722,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:870",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:877",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -69921,7 +69965,7 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::StoreBoxState",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:886",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:893",
    "role": "Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): имя контейнера и остаток полки. Заводится хвостом вскрытия (`sub_5729A0`), гасится закрытием экрана ([`GameScene::open_screen`]); пока жив, нижняя полка",
    "verified": "none",
    "wired": true,
@@ -69943,7 +69987,7 @@
   {
    "rva_fn": "sub_572E10",
    "ours": "level::scene::tactical::item_actions::GameScene::reload_body",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:138",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:159",
    "role": "Перезарядить оружие тела `index` — `sub_568A90` за собственным предикатом `sub_566AD0`, через [`crate::logic::carried::can_reload`] и [`crate::logic::carried::reload`]. Без этого магазин мог только убывать: порт умел тра",
    "verified": "none",
    "wired": true,
@@ -75854,7 +75898,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -78116,7 +78160,7 @@
   {
    "rva_fn": "sub_587FB0",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:880",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:887",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -78292,7 +78336,7 @@
   {
    "rva_fn": "sub_5897B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:74",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -78314,7 +78358,7 @@
   {
    "rva_fn": "sub_589840",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:74",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -78357,6 +78401,17 @@
   },
   {
    "rva_fn": "sub_5899B0",
+   "ours": "level::scene::tactical::level_up::GameScene::leveluper_button_visibility",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:11",
+   "role": "Видимость кнопок «+»/«−» листа по индексам характеристик ≙ `sub_58B1B0`: «−» видна при ненулевой временной прибавке, «+» — при остатке очков > 0 и разрешении пределов `sub_5899B0` — тем же предикатом, что гейтит клик ([`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5899B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5899B0",
    "ours": "logic::levelup::can_raise",
    "at": "crates/kdgame/src/logic/units/levelup.rs:77",
    "role": "≙ `sub_5899B0`: «можно ли поднять характеристику `index` ещё на единицу».",
@@ -78369,7 +78424,7 @@
   {
    "rva_fn": "sub_589AF0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_minus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:60",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:79",
    "role": "≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.",
    "verified": "none",
    "wired": true,
@@ -78402,7 +78457,7 @@
   {
    "rva_fn": "sub_589BE0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_channel_b",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:10",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:29",
    "role": "≙ слот 4, `sub_589BE0`: блок B тела **плюс временная прибавка** индекса.",
    "verified": "none",
    "wired": true,
@@ -78666,7 +78721,7 @@
   {
    "rva_fn": "sub_58A310",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_plus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:32",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:51",
    "role": "≙ `sub_58A310` под проверкой `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении пределов; сам mutator оригинала проверок не несёт, они в обработчике событий, поэтому и здесь стоят в обработчике клика. Событие `9`",
    "verified": "none",
    "wired": true,
@@ -78699,7 +78754,7 @@
   {
    "rva_fn": "sub_58A560",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -78743,7 +78798,7 @@
   {
    "rva_fn": "sub_58AA00",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:74",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -78797,8 +78852,19 @@
   },
   {
    "rva_fn": "sub_58B1B0",
+   "ours": "level::scene::tactical::level_up::GameScene::leveluper_button_visibility",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:11",
+   "role": "Видимость кнопок «+»/«−» листа по индексам характеристик ≙ `sub_58B1B0`: «−» видна при ненулевой временной прибавке, «+» — при остатке очков > 0 и разрешении пределов `sub_5899B0` — тем же предикатом, что гейтит клик ([`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_58B1B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_58B1B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_minus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:60",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:79",
    "role": "≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.",
    "verified": "none",
    "wired": true,
@@ -78809,7 +78875,7 @@
   {
    "rva_fn": "sub_58B1B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_plus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:32",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:51",
    "role": "≙ `sub_58A310` под проверкой `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении пределов; сам mutator оригинала проверок не несёт, они в обработчике событий, поэтому и здесь стоят в обработчике клика. Событие `9`",
    "verified": "none",
    "wired": true,
@@ -78836,6 +78902,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_58B1B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_58B232",
+   "ours": "level::scene::tactical::level_up::GameScene::leveluper_button_visibility",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:11",
+   "role": "Видимость кнопок «+»/«−» листа по индексам характеристик ≙ `sub_58B1B0`: «−» видна при ненулевой временной прибавке, «+» — при остатке очков > 0 и разрешении пределов `sub_5899B0` — тем же предикатом, что гейтит клик ([`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x58B232",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_58B26A",
+   "ours": "level::scene::tactical::level_up::GameScene::leveluper_button_visibility",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:11",
+   "role": "Видимость кнопок «+»/«−» листа по индексам характеристик ≙ `sub_58B1B0`: «−» видна при ненулевой временной прибавке, «+» — при остатке очков > 0 и разрешении пределов `sub_5899B0` — тем же предикатом, что гейтит клик ([`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x58B26A",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -85693,7 +85781,7 @@
   {
    "rva_fn": "sub_5B06C0",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -85748,7 +85836,7 @@
   {
    "rva_fn": "sub_5B0720",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -86232,7 +86320,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::input::cursor_hints::GameScene::cursor_hint_lines",
-   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:135",
+   "at": "crates/kdgame/src/level/scene/input/cursor_hints.rs:134",
    "role": "Имя цели под курсором — первая из четырёх строк подсказки. {ДИЗ} Семь `test` из тринадцати",
    "verified": "test",
    "wired": true,
@@ -86254,7 +86342,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -86463,7 +86551,7 @@
   {
    "rva_fn": "sub_5B27D0",
    "ours": "level::scene::tactical::item_actions::GameScene::pick_up_from_ground",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:321",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:342",
    "role": "Подобрать предмет с земли — предикат приёма `sub_527F80` и цена `sub_5275C0` через",
    "verified": "none",
    "wired": true,
@@ -86474,7 +86562,7 @@
   {
    "rva_fn": "sub_5B27D0",
    "ours": "level::scene::tactical::item_actions::PickUp",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:399",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:420",
    "role": "Чем кончилась попытка подобрать предмет с земли (`GameScene::pick_up_from_ground`). [`PickUp::Refused`] несёт КОД оригинала и ключ `str_res` — то, что `sub_5B27D0` показал бы игроку строкой; без этого «не подобралось» не",
    "verified": "test",
    "wired": true,
@@ -86529,7 +86617,7 @@
   {
    "rva_fn": "sub_5B2CF0",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -91605,7 +91693,7 @@
   {
    "rva_fn": "sub_5BA990",
    "ours": "level::scene::tactical::item_actions::GameScene::unload_selected_weapon",
-   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:213",
+   "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:234",
    "role": "Разрядить оружие выделенного тела — кнопка `unload` экрана инвентаря (`is_tip_unload`), ≙",
    "verified": "none",
    "wired": true,
@@ -94702,7 +94790,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::hud::state::hero_move_text",
-   "at": "crates/kdgame/src/level/hud/state.rs:246",
+   "at": "crates/kdgame/src/level/hud/state.rs:252",
    "role": "Что ЭКРАН ГЕРОЯ (`InventoryScreen.txt`) пишет в текстовый виджет `move`. {ДИЗ} `sub_46D580`",
    "verified": "test",
    "wired": true,
