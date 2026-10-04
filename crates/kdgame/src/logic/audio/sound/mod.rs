@@ -404,6 +404,9 @@ pub const EVENT_GOT_SHOTGUN: &str = "got shotgun";
 /// См. [`EVENT_GOT_ROCKET_LAUNCHER`]; запись `32`, ключ банка `32`.
 pub const EVENT_GOT_ENERGY_GUN: &str = "got energy gun";
 
+/// Строка `random sound` (ключи банка `0`/`1`): периодическая болтовня, период — число после `=`.
+pub const EVENT_RANDOM_SOUND: &str = "random sound";
+
 /// Имена прочих строк `Scripts/species/sounds.txt`, которые переводят `sub_583800`/соседние обработчики.
 /// Имя строки — запись `+0x00` статической таблицы `0x683E68` (побайтно из образа); приоритеты —
 /// колонка `Priority` той же таблицы ([`SoundSchemes::priority`]).
@@ -668,16 +671,17 @@ pub fn event_voice(code: u16) -> Option<VoiceLine> {
 ///   РЕНДЕР-ИНСТАНЦИИ (`level::skin_pass`, `logic::idle::dispatch`) мимо `note_action_played` — шва
 ///   к банку нет; заводить его ради одной строки — вопрос владельцу.
 /// * `random sound` (ключи `0`/`1`) — ни один `switch` не входит: болтовня живёт на периодическом
-///   таймере (после `=` ИНТЕРВАЛ — у `player` `600`, не процент), обработчик не найден
-///   (`recon-recruit-phrases.md`, `UNRESOLVED` №3). `2d:` помечена байтом `+0x3C = 1`, а
-///   `sub_445AD0` не играет запись с ненулевым `+0` — «random sound 2d» не звучит ВООБЩЕ; оба факта
-///   запрещают подавать строку в общий процентный проигрыватель.
+///   таймере (после `=` ИНТЕРВАЛ — у `player` `600`, не процент). ТИКЕР НАЙДЕН: `sub_44AF50`
+///   (обновление сущности) на каждом кадре зовёт `sub_44A820(банк, время, байт +585)`, а та —
+///   `sub_44A570` на каждой записи банка. Плоская `2d:` подключена
+///   ([`SoundBridge::tick_scheme_chatter`]); позиционная `3d:` в данных пуста. Запись НЕ идёт через
+///   `sub_445AD0` (процентный проигрыватель), поэтому байт `+0x3C` её не глушит.
 /// * Ключи `3`/`4` (termoscanner) и `37` — жёсткие записи `sub_447440` («termoscanner=100%»,
 ///   приоритет 100) и ветка «мимо банка» (`sub_444510`: `3`/`4`/`35`/`37` играются СРАЗУ, без
 ///   приоритета и слота текущей). Ключ `37` — ещё и цель СТОП-вызова `0x8000|37` (`32805`), которым
 ///   `sub_583630` гасит «no line of fire» при смене предмета на не-оружие.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 4] = [
+pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 3] = [
     // (строка, подключ, плоская, ключ банка, отправитель оригинала)
     (
         "lazy",
@@ -688,17 +692,10 @@ pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 4] = [
     ),
     (
         "random sound",
-        "2d:",
-        true,
-        0,
-        "периодический болтун; запись +0x3C=1 — не звучит вовсе (UNRESOLVED №3)",
-    ),
-    (
-        "random sound",
         "3d:",
         false,
         1,
-        "периодический болтун; после `=` ИНТЕРВАЛ (player 600); обработчик не найден",
+        "позиционная запись `3d:` — в данных пуста у всех схем, играть нечего (плоская `2d:` подключена: SoundBridge::tick_scheme_chatter)",
     ),
     (
         "walk/run termoscanner",
@@ -755,6 +752,34 @@ pub struct SoundBridge {
     /// [`SoundBridge::set_cycled_chatter`]; кто наполняет его в живой игре — UNRESOLVED-3
     /// (`recon-recruit-phrases.md`), проводка не выдумана.
     cycled_chatter: Option<CycledChatter>,
+    /// Таймеры болтовни ПО СХЕМАМ ≙ поля `+0x44` (дедлайн) и `+0x10` (прошлый индекс) записи `random sound` банка схемы: банк один на схему, запись одна на ячейку (`2d:` и `3d:` — две записи). Ключ — имя схемы в нижнем регистре и флаг плоской. Тикает [`SoundBridge::tick_scheme_chatter`].
+    scheme_chatter: std::collections::BTreeMap<(String, bool), SchemeChatter>,
+}
+
+/// Запись `random sound` одной схемы: что и как часто говорить ([`SoundBridge::tick_scheme_chatter`]).
+#[derive(Clone, Copy)]
+pub struct ChatterPool<'a> {
+    /// Имя схемы (банк один на схему).
+    pub scheme: &'a str,
+    /// Имена cue ячейки в порядке файла.
+    pub names: &'a [String],
+    /// Число после `=`: период в секундах.
+    pub period: f32,
+    /// Плоская (`2d:`) или позиционная (`3d:`) запись.
+    pub flat: bool,
+    /// Позиция тела для позиционной записи.
+    pub position: [f32; 3],
+    /// Колонка `Priority` строки (`random sound` — `1`).
+    pub priority: i32,
+}
+
+/// Таймер одной записи `random sound` банка схемы.
+#[derive(Default)]
+struct SchemeChatter {
+    /// `*(this+17)`: дедлайн, стартует нулём (`{ДАН}` запись создаётся нулями).
+    next_at: f32,
+    /// `*(this+4)`: прошлый индекс, `None` = `-1`.
+    last: Option<usize>,
 }
 
 /// Состояние тикера `sub_44A570`: период `*(this+3)`, прошлый индекс `*(this+4)` (`-1` = не
@@ -844,6 +869,7 @@ impl Default for SoundBridge {
             ui_log: Vec::new(),
             currents: std::collections::BTreeMap::new(),
             cycled_chatter: None,
+            scheme_chatter: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -1119,6 +1145,78 @@ impl SoundBridge {
             self.voice_log.remove(0);
         }
         self.voice_log.push(variant);
+    }
+
+    /// Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).
+    /// `{ПСК sub_44A570}` ветки по флагу «перенести»: флаг взведён — дедлайн = `(rand01 + 0.5)·период + сейчас`, звука нет; иначе при `дедлайн < сейчас` и `сейчас − дедлайн > rand01·период` — жребий `rand() % размер` с перебросом, пока выпала прошлая запись (пул из одного имени не перебрасывают), игра, `дедлайн += (rand01·0.2 + 0.9)·период`.
+    /// `{ПСК sub_44A820}` флаг взводится, когда: тело не нарисовано (`drawn == false`, байт `+585`); запись плоская и очередь реплик отряда не пуста (`this+6 != 0`); приоритет записи (`random sound` — `1`) НИЖЕ приоритета звучащей сейчас реплики банка (`запись+64 < текущая+64`). `period` — число после `=` ячейки, в секундах (единица времени тика — часы мира, как у `sub_44AF50`); `roll` — равномерное `[0, 1)` (`sub_4FAB30`/`rand()`), общий генератор мира. Возвращает, заиграла ли болтовня.
+    pub fn tick_scheme_chatter(
+        &mut self,
+        pool: &ChatterPool<'_>,
+        drawn: bool,
+        now: f32,
+        roll: &mut dyn FnMut() -> f32,
+    ) -> bool {
+        let ChatterPool {
+            scheme,
+            names,
+            period,
+            flat,
+            position,
+            priority,
+        } = *pool;
+        if names.is_empty() {
+            return false;
+        }
+        let bank = scheme.to_ascii_lowercase();
+        let current_priority = self
+            .currents
+            .get(&bank)
+            .map_or(0, |current| current.priority);
+        let postpone = !drawn || (flat && !self.queue.is_empty()) || priority < current_priority;
+        let clock = self.scheme_chatter.entry((bank, flat)).or_default();
+        if postpone {
+            clock.next_at = (roll() + 0.5) * period + now;
+            return false;
+        }
+        if clock.next_at >= now || now - clock.next_at <= roll() * period {
+            return false;
+        }
+        let len = names.len();
+        let draw = |roll: &mut dyn FnMut() -> f32| ((roll() * len as f32) as usize).min(len - 1);
+        let mut index = draw(roll);
+        if let Some(last) = clock.last {
+            // `for (i = rand() % n; last != -1; i = rand() % n) { if (n == 1) break; if (i != last) break; }`
+            let mut guard = 0;
+            while len > 1 && index == last && guard < 64 {
+                index = draw(roll);
+                guard += 1;
+            }
+        }
+        clock.last = Some(index);
+        clock.next_at += (roll() * 0.2 + 0.9) * period;
+        let variant = unit_variant_path(&names[index]);
+        // `sub_448890`/`sub_448930` с флагом CYCLED (`+5`): группа `charactercycled[2d]`.
+        let group = character_bank(flat, true);
+        let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, &variant))
+        {
+            Some(Some(mut emitter)) => {
+                if !flat {
+                    emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
+                }
+                emitter.play();
+                Some(emitter)
+            }
+            _ => None,
+        };
+        if let Some(voice) = voice {
+            self.active.push(voice);
+        }
+        if self.voice_log.len() == VOICE_LOG_LIMIT {
+            self.voice_log.remove(0);
+        }
+        self.voice_log.push(variant);
+        true
     }
 
     /// Тестовый и диагностический шов: последние реплики очереди в порядке запуска.

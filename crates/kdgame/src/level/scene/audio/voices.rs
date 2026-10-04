@@ -39,6 +39,53 @@ impl GameScene {
         self.audio.sound.enqueue_teammate_cue(&cue);
     }
 
+    /// Болтовня `random sound` — тик записи банка (`sub_44A570`) каждый кадр для каждой схемы с нарисованным телом ([`sound::SoundBridge::tick_scheme_chatter`]). Пул схемы — ячейка `random sound` с подключом `2d:` (плоская запись, ключ `0`), период — число после `=`. Запись `3d:` (ключ `1`) в данных ни у одной схемы не заполнена, поэтому позиционная ветка не заводится. Нарисованность тела — `entity+585` ≙ тело есть на карте ([`PopulationPlacement::is_gone`](crate::logic::placement::PopulationPlacement::is_gone)).
+    pub(in crate::level::scene) fn pump_scheme_chatter(&mut self) {
+        let now = self.world.clock_seconds;
+        let mut schemes: Vec<(String, [f32; 3])> = Vec::new();
+        for (_, placement) in self.bodies() {
+            if placement.is_gone() || placement.sys_name.is_empty() {
+                continue;
+            }
+            let key = placement.sys_name.to_ascii_lowercase();
+            if !schemes.iter().any(|(known, _)| *known == key) {
+                schemes.push((key, placement.position));
+            }
+        }
+        for (scheme, position) in schemes {
+            if !self.voices.chatter_pools.contains_key(&scheme) {
+                let pool = self
+                    .voices
+                    .schemes
+                    .cue_with_key(&scheme, sound::EVENT_RANDOM_SOUND, "2d:")
+                    .filter(|cue| !cue.names.is_empty() && cue.percent > 0)
+                    .map(|cue| (cue.names, cue.percent as f32));
+                self.voices.chatter_pools.insert(scheme.clone(), pool);
+            }
+            let Some(Some((names, period))) = self.voices.chatter_pools.get(&scheme).cloned()
+            else {
+                continue;
+            };
+            let priority = self.voices.schemes.priority(sound::EVENT_RANDOM_SOUND);
+            let state = &mut self.voices.chatter_rng;
+            let mut roll = || {
+                *state = state.wrapping_mul(214_013).wrapping_add(2_531_011);
+                ((*state >> 16) & 0x7FFF) as f32 * 0.000_030_517_578
+            };
+            let pool = sound::ChatterPool {
+                scheme: &scheme,
+                names: &names,
+                period,
+                flat: true,
+                position,
+                priority,
+            };
+            self.audio
+                .sound
+                .tick_scheme_chatter(&pool, true, now, &mut roll);
+        }
+    }
+
     /// «Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.
     /// `{ПСК}` `sub_583630` (`0x583630`), слот наблюдателя озвучки тела:
     ///

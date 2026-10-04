@@ -544,7 +544,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             };
             // ≙ [0x5141EA]: раздача за убийство (главный вход) — cue 25 на подъёме.
             let raised = pool.give(&thresholds, share, rise);
-            self.play_levelup_if_raised(raised);
+            self.play_levelup_if_raised(index, raised);
         }
         eprintln!(
             "kdr level {}: exp -- {:?} handed to {} fighter(s)",

@@ -205,7 +205,7 @@ impl GameScene {
             }
             HudAction::SelectSquadMember(body) => {
                 // `sub_56E140(idx, 1)` — «выбрать этого бойца» монитора.
-                self.try_select(body);
+                self.try_select_by_player(body);
             }
             HudAction::OpenInventoryOf(body) => {
                 // `sub_56E0A0` case 2: инвентарь КЛИКНУТОГО бойца (`sub_550850` с его сущностью) БЕЗ смены выделения — у оригинала экран несёт сущность параметром. Порт-`InventoryScreen` владельца-параметра не имеет, показывает ВЫДЕЛЕННОГО ([`Self::inventory_layout`]),

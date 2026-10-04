@@ -380,6 +380,21 @@ impl GameScene {
                     }
                     ThrowOrder::ThrowNow => {
                         let aim = throw.activity.aim;
+                        // `{ДИЗ 0x5BE74E}` `sub_5BE6C0`: имя брошенного предмета — `plasma_bomb` (`sub_53BBE0`) — код `0x34` метателю; проверка ДО снятия предмета со слота (`sub_51F670` стоит в оригинале после взятия указателя).
+                        let plasma = self
+                            .try_body(throw.thrower)
+                            .and_then(|body| body.inventory.slot(throw.slot))
+                            .is_some_and(|item| {
+                                matches!(item, carried::Carried::Grenade(name)
+                                    if name.eq_ignore_ascii_case("plasma_bomb"))
+                            });
+                        if plasma {
+                            self.dispatch_entity_event(
+                                throw.thrower,
+                                EntityEvent::PLASMA_BOMB_THROWN,
+                                EventArg::None,
+                            );
+                        }
                         self.release_grenade(throw.thrower, throw.slot, aim, &mut throw.flight);
                         if let Some((flight, started)) = throw.flight.as_ref() {
                             // Порог `manager+52`: длительность проигранного эффекта полёта.

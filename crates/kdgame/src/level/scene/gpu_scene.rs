@@ -359,6 +359,8 @@ impl GameScene {
         self.audio.sound.pump_voice_queue();
         // ≙ тикер пула болтовни `sub_44A570`: ПЕРИОДИЧЕСКИЙ (дедлайн `*(this+17)`), не последовательный. Пока живой наполнятор не снят (UNRESOLVED-3), без пула — тихий no-op (`SoundBridge::set_cycled_chatter`).
         self.audio.sound.pump_cycled_chatter(now);
+        // Болтовня героев `random sound`: периодический тик записи банка схемы.
+        self.pump_scheme_chatter();
         // ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом один раз.
         self.check_weapon_voices();
     }

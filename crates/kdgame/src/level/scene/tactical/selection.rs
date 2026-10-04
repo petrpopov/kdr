@@ -206,6 +206,20 @@ impl GameScene {
         }
     }
 
+    /// Выделение РУКОЙ ИГРОКА: `try_select` и тот же код `0x29`, что шлёт `sub_56B0E0` при `notify == 1` (`{ДИЗ 0x56B20B}`) — тело отвечает репликой `selection`. Программные выделения (вход на уровень, посадка, торговля) зовут [`Self::select`]/[`Self::try_select`] молча, как `notify == 0` оригинала.
+    pub(in crate::level::scene) fn try_select_by_player(&mut self, index: usize) -> bool {
+        let selected = self.try_select(index);
+        if selected {
+            self.announce_selection(index);
+        }
+        selected
+    }
+
+    /// Код `0x29` выбранному телу ([`EntityEvent::SELECTED`]).
+    pub(in crate::level::scene) fn announce_selection(&mut self, index: usize) {
+        self.dispatch_entity_event(index, EntityEvent::SELECTED, EventArg::None);
+    }
+
     /// `Shift+1..8`: выбирает слот отряда `slot` (с 1) — что такое «слот», в доке [`Self::squad_member_index`]. Повторное нажатие того же слота подряд центрирует камеру на нём вместо повторного выбора, как у оригинала: «цифры 1..8 — i-й слот отряда, причём повторное нажатие по уже выделенному центрирует камеру».
     pub(in crate::level::scene) fn select_squad_slot(&mut self, slot: usize) {
         let Some(index) = self.squad_member_index(slot) else {
@@ -218,6 +232,8 @@ impl GameScene {
             }
         } else {
             self.select(index);
+            // `sub_56A420`: цифра зовёт `sub_56B0E0(тело, 1)`.
+            self.announce_selection(index);
         }
     }
 
