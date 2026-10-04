@@ -73,6 +73,10 @@ fn try_lock_exclusive(f: &std::fs::File) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Оба теста берут один и тот же файл блокировки: параллельно второй получает отказ.
+    static LOCK_FILE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn assume_installed_default_true() {
         assert!(AssumeInstalled { marker: None }.is_installed());
@@ -87,6 +91,7 @@ mod tests {
     }
     #[test]
     fn second_instance_blocked() {
+        let _serial = LOCK_FILE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let a = SingleInstance::acquire().expect("first");
         assert!(SingleInstance::acquire().is_none()); // second blocked while `a` alive
         drop(a);
@@ -98,6 +103,7 @@ mod tests {
     fn lock_file_lives_in_temp_not_the_game_dir() {
         let game_dir = std::env::temp_dir().join(format!("kdr_lockclean_{}", std::process::id()));
         std::fs::create_dir_all(&game_dir).unwrap();
+        let _serial = LOCK_FILE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let _a = SingleInstance::acquire().expect("first");
         assert!(
             !game_dir.join(".startup.lock").exists(),
