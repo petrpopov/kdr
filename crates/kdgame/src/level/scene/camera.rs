@@ -214,6 +214,7 @@ impl GameScene {
         if self.is_hostile_to_player(target) {
             self.sighting.ever_seen.insert(target);
         }
+        self.sighting.drawn_marks.insert(target);
         self.center_camera_on_body(position);
     }
 

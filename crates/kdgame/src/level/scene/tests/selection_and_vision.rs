@@ -1217,3 +1217,72 @@ fn a_noticed_enemy_out_of_sight_stays_in_the_music_danger() {
     );
     assert!(scene.sighting.squad_hostiles.contains(&target));
 }
+
+/// Туман касается и мирных: рендер прячет любое чужое тело, которого команда не видит (флаг маркера, `sub_581620` → `sub_548450`), а не только враждебных.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_unseen_civilian_is_hidden_too() {
+    let mut scene = real_h_house();
+    let anchor = scene
+        .squad_anchor_hex()
+        .expect("h_house has a squad anchor");
+    assert!(scene.debug_select_by_hex(anchor));
+    scene.debug_observe_squad_sight();
+    let target = scene
+        .bodies()
+        .find(|(index, placement)| {
+            !scene.is_hostile_to_player(*index)
+                && placement.team != squad::PLAYER_TEAM
+                && unseen_by_squad(&scene, *index)
+        })
+        .map(|(index, _)| index)
+        .expect("h_house: нужен невидимый нейтрал");
+    assert!(scene.fog_hides_body(target), "невидимый мирный в тумане");
+    let drawn = scene.drawn_body(target).expect("нейтрал рисуется");
+    assert!(scene.fog_hidden_characters().contains(&drawn));
+}
+
+/// На чужом ходу флаг пересчитывается по живому зрению (`PlayerTeamSpectator` `sub_585A10` на конце хода игрока → `sub_5ACED0`): увиденный и ушедший с глаз снова скрыт; на ходу игрока он остался бы нарисованным.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_body_that_left_sight_is_hidden_again_on_the_enemy_turn() {
+    let mut scene = real_h_house();
+    let anchor = scene
+        .squad_anchor_hex()
+        .expect("h_house has a squad anchor");
+    assert!(scene.debug_select_by_hex(anchor));
+    scene.debug_observe_squad_sight();
+    let target = scene
+        .bodies()
+        .find(|(index, placement)| {
+            placement.team != squad::PLAYER_TEAM && unseen_by_squad(&scene, *index)
+        })
+        .map(|(index, _)| index)
+        .expect("h_house: нужно невидимое тело");
+    let home_hex = scene.body(target).hex;
+    let anchor_body = scene
+        .bodies()
+        .find(|(_, placement)| placement.hex == anchor)
+        .map(|(index, _)| index)
+        .expect("anchor hex names a body");
+    assert!(scene.debug_teleport_body_beside(target, anchor_body));
+    scene.debug_observe_squad_sight();
+    assert!(!scene.fog_hides_body(target), "вплотную виден");
+    assert!(scene.debug_teleport_body(target, home_hex));
+    scene.debug_observe_squad_sight();
+    assert!(
+        !scene.fog_hides_body(target),
+        "на ходу игрока увиденное остаётся нарисованным"
+    );
+    let mut guard = 0;
+    while scene.player_side_has_the_turn() && guard < 8 {
+        scene.debug_end_turn();
+        guard += 1;
+    }
+    assert!(!scene.player_side_has_the_turn(), "ход перешёл");
+    scene.debug_observe_squad_sight();
+    assert!(
+        scene.fog_hides_body(target),
+        "на чужом ходу вне зрения тело снова скрыто"
+    );
+}

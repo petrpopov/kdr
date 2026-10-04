@@ -20,6 +20,8 @@ fn a_trader_occupies_his_hex_and_the_cursor_ray_finds_him() {
         "клетка торговца обязана быть занята им самим -- «хакер проходит сквозь него»"
     );
 
+    // Тест мерит луч курсора, не зрение: торговец вне зоны видимости отряда, и туман (рендер прячет и мирных) снял бы его с луча.
+    scene.debug_mark_ever_seen(trader);
     let position = scene.body(trader).position;
     scene.center_camera_on_body_over(position, 0.0);
     scene.settle_camera();
