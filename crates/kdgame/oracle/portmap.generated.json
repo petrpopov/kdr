@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10346,
-  "distinct_addresses": 4481,
-  "distinct_symbols": 3004,
+  "entries": 10347,
+  "distinct_addresses": 4483,
+  "distinct_symbols": 3003,
   "wired_false": 168,
   "verified_gold": 526,
-  "verified_test": 4876,
-  "verified_none": 4944,
+  "verified_test": 4875,
+  "verified_none": 4946,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -7431,7 +7431,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::grid_pass::ContourStroke",
-   "at": "crates/kdgame/src/level/grid_pass.rs:265",
+   "at": "crates/kdgame/src/level/grid_pass.rs:261",
    "role": "Замкнутый штрих контура (36-вершинный цикл `sub_443FA0`): полилиния, которую `build_contour_layer` обводит",
    "verified": "test",
    "wired": true,
@@ -22679,14 +22679,14 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_496860",
-   "ours": "level::grid_pass::CONTOUR_WIDTH",
-   "at": "crates/kdgame/src/level/grid_pass.rs:259",
-   "role": "Ширина квадов контура, мировых единиц. ОТСТУПЛЕНИЕ: выбор порта — примитив `sub_496860` по корпусу не",
-   "verified": "test",
+   "rva_fn": "sub_496830",
+   "ours": "level::visibility_cone",
+   "at": "crates/kdgame/src/level/visibility_cone.rs:1",
+   "role": "Геометрия БЕЛОГО КОНТУРА зон видимости — слот 22 сущности `sub_443FA0` (`0x443FA0`, 1271 байт) +",
+   "verified": "none",
    "wired": true,
-   "cited_as": "sub_496860",
-   "kind": "const",
+   "cited_as": "sub_496830",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -25625,6 +25625,17 @@
    "wired": true,
    "cited_as": "sub_4B2E00",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B3900",
+   "ours": "level::visibility_cone",
+   "at": "crates/kdgame/src/level/visibility_cone.rs:1",
+   "role": "Геометрия БЕЛОГО КОНТУРА зон видимости — слот 22 сущности `sub_443FA0` (`0x443FA0`, 1271 байт) +",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B3900",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -78216,7 +78227,7 @@
   {
    "rva_fn": "sub_585D60",
    "ours": "level::grid_pass::GridPass::draw",
-   "at": "crates/kdgame/src/level/grid_pass.rs:667",
+   "at": "crates/kdgame/src/level/grid_pass.rs:664",
    "role": "Рисует результат последнего [`Self::update`] в порядке `sub_585D60` ([`DRAW_ORDER`]).",
    "verified": "gold",
    "wired": true,

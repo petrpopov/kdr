@@ -254,10 +254,6 @@ pub const SLOT_CONTOUR: usize = 4;
 /// порядок относительно гексов ни один шипнутый кадр не фиксирует.
 pub const DRAW_ORDER: [usize; 5] = [SLOT_JOINT, SLOT_PATH, SLOT_LAND, SLOT_FRONT, SLOT_CONTOUR];
 
-/// Ширина квадов контура, мировых единиц. ОТСТУПЛЕНИЕ: выбор порта — примитив `sub_496860` по корпусу не
-/// восстановлен, а у D3D-линий ширину в мировых единицах не задать; 0.1 — та же доля гекса (1.0), что у [`ZLIFT`].
-pub const CONTOUR_WIDTH: f32 = 0.1;
-
 /// Замкнутый штрих контура (36-вершинный цикл `sub_443FA0`): полилиния, которую `build_contour_layer` обводит
 /// квадами; НЕЯВНО замкнута (отрезок последней вершины в первую строится всегда, нулевые — вершины 17/18 и 35/0
 /// оригинала — пропускаются).
@@ -266,9 +262,10 @@ pub struct ContourStroke {
     pub points: Vec<[f32; 3]>,
 }
 
-/// Обводит штрихи тонкими квадами: каждый отрезок (включая замыкающий) — два треугольника, перпендикуляр в
-/// плоскости XY, высота из самих точек (уже на [`ZLIFT`]). Чистый CPU — шов для тестов. UV — [`hex_uv`]
-/// (`purewhite` — один цвет, UV держит формат).
+/// Разбивает штрихи на отрезки `LineList` (по две вершины и паре индексов), включая замыкающий. Чистый CPU — шов для
+/// тестов. {ПСК sub_4B3900}: оригинал рисует контур D3D7 `DrawPrimitive(D3DPT_LINESTRIP)` (тип меша 4 -> 3), то есть
+/// линией в 1 пиксель кадра, без ширины в мировых единицах; порт рисует `wgpu::PrimitiveTopology::LineList`.
+/// UV — [`hex_uv`] (`purewhite` — один цвет, UV держит формат).
 #[must_use]
 #[cfg(test)]
 pub fn build_contour_layer(strokes: &[ContourStroke]) -> (Vec<HexVertex>, Vec<u32>) {
@@ -286,34 +283,25 @@ fn build_contour_layer_into(
 ) {
     vertices.clear();
     indices.clear();
-    let half_width = CONTOUR_WIDTH * 0.5;
     for stroke in strokes {
         for pair in 0..stroke.points.len() {
             let start = &stroke.points[pair];
             let end = &stroke.points[(pair + 1) % stroke.points.len()];
             let dx = end[0] - start[0];
             let dy = end[1] - start[1];
-            let length = (dx * dx + dy * dy).sqrt();
-            // Нулевые отрезки (дубли вершин 17/18 и 35/0 в цикле 443FA0) квада не дают.
-            if length <= f32::EPSILON {
+            // Нулевые отрезки (дубли вершин 17/18 и 35/0 в цикле 443FA0) линии не дают.
+            if (dx * dx + dy * dy).sqrt() <= f32::EPSILON {
                 continue;
             }
-            let (normal_x, normal_y) = (-dy / length * half_width, dx / length * half_width);
             let base = vertices.len() as u32;
-            for (offset_x, offset_y) in [(normal_x, normal_y), (-normal_x, -normal_y)] {
-                for point in [start, end] {
-                    let vertex = HexVertex {
-                        position: [point[0] + offset_x, point[1] + offset_y, point[2]],
-                        normal: [0.0, 0.0, 1.0],
-                        uv: hex_uv(
-                            [point[0] + offset_x, point[1] + offset_y, point[2]],
-                            UV_SCALE,
-                        ),
-                    };
-                    vertices.push(vertex);
-                }
+            for point in [start, end] {
+                vertices.push(HexVertex {
+                    position: *point,
+                    normal: [0.0, 0.0, 1.0],
+                    uv: hex_uv(*point, UV_SCALE),
+                });
             }
-            indices.extend_from_slice(&[base, base + 1, base + 2, base + 2, base + 1, base + 3]);
+            indices.extend_from_slice(&[base, base + 1]);
         }
     }
 }
@@ -348,6 +336,7 @@ impl GridLayer {
         texture_layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
         setup: &GridLayerSetup<'_>,
+        topology: wgpu::PrimitiveTopology,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
@@ -428,7 +417,7 @@ impl GridLayer {
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             }),
             primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
+                topology,
                 // Обход recon не задаёт (ни у одного из четырёх `.shader` нет `cull`): рисуем обе стороны, не гадая.
                 cull_mode: None,
                 ..Default::default()
@@ -616,7 +605,14 @@ impl GridPass {
             bind_group_layouts: &[camera_layout, &texture_layout],
             push_constant_ranges: &[],
         });
+        let mut slot_index = 0;
         let built = layers.map(|slot| {
+            let topology = if slot_index == SLOT_CONTOUR {
+                wgpu::PrimitiveTopology::LineList
+            } else {
+                wgpu::PrimitiveTopology::TriangleList
+            };
+            slot_index += 1;
             slot.as_ref().map(|setup| {
                 GridLayer::create(
                     device,
@@ -626,6 +622,7 @@ impl GridPass {
                     &texture_layout,
                     &sampler,
                     setup,
+                    topology,
                     color_format,
                     depth_format,
                 )
@@ -953,10 +950,9 @@ mod tests {
         // Все четыре — различимые одноэлементные списки, перестановка двух слотов нарушит хотя бы одно равенство.
     }
 
-    /// Каждый отрезок полилинии (включая НЕЯВНОЕ замыкание) — ровно 4 вершины и 2 треугольника; нулевые (дубли вершин в цикле 443FA0) — ничего.
+    /// Каждый отрезок полилинии (включая НЕЯВНОЕ замыкание) — ровно 2 вершины и пара индексов линии; нулевые (дубли вершин в цикле 443FA0) — ничего.
     #[test]
     fn a_closed_polyline_strokes_every_segment_including_the_closing_one() {
-        // Квадрат: 4 вершины, 4 отрезка с замыканием.
         let stroke = ContourStroke {
             points: vec![
                 [0.0, 0.0, 0.1],
@@ -966,10 +962,10 @@ mod tests {
             ],
         };
         let (vertices, indices) = build_contour_layer(&[stroke.clone()]);
-        assert_eq!(vertices.len(), 16, "4 отрезка по 4 вершины");
-        assert_eq!(indices.len(), 24, "4 отрезка по 2 треугольника");
+        assert_eq!(vertices.len(), 8, "4 отрезка по 2 вершины");
+        assert_eq!(indices.len(), 8, "4 отрезка по паре индексов LineList");
 
-        // Один отрезок, заданный дублированной точкой: короткое замыкание квадов не даёт.
+        // Один отрезок, заданный дублированной точкой: нулевая линия не строится.
         let degenerate = ContourStroke {
             points: vec![[5.0, 5.0, 0.1], [5.0, 5.0, 0.1], [5.0, 5.0, 0.1]],
         };
@@ -977,28 +973,20 @@ mod tests {
         assert!(vertices.is_empty() && indices.is_empty());
     }
 
-    /// Квад ОБВОДИТ отрезок: центр на отрезке, ширина [`CONTOUR_WIDTH`]. Двухточечный штрих даёт отрезок и обратную
-    /// пару (оба ненулевые) — 8 вершин; у настоящего контура `sub_443FA0` замыкающая вершина 35 совпадает с 0 и отсекается epsilon.
+    /// Контур — линия БЕЗ ширины в мировых единицах ({ПСК sub_4B3900}: тип 4 -> `D3DPT_LINESTRIP`, у D3D7 линия всегда 1 px):
+    /// вершины лежат точно на отрезке, высота из точек.
     #[test]
-    fn a_segment_quad_is_centered_on_the_segment_with_the_port_width() {
+    fn a_contour_segment_is_a_zero_width_line_on_the_segment() {
         let stroke = ContourStroke {
             points: vec![[0.0, 0.0, 0.1], [10.0, 0.0, 0.1]],
         };
         let (vertices, indices) = build_contour_layer(&[stroke]);
-        assert_eq!(vertices.len(), 8, "прямой отрезок + замыкающая пара");
-        assert_eq!(indices.len(), 12);
-        // Все вершины в полосе y ∈ [-w/2, +w/2], x ∈ [0, 10].
+        assert_eq!(vertices.len(), 4, "прямой отрезок + замыкающий");
+        assert_eq!(indices.len(), 4);
         for vertex in &vertices {
-            assert!(vertex.position[0] >= -1e-6 && vertex.position[0] <= 10.0 + 1e-6);
-            assert!((vertex.position[1].abs() - CONTOUR_WIDTH * 0.5) <= 1e-6);
+            assert!(vertex.position[1].abs() < 1e-6, "ни смещения, ни ширины");
             assert!((vertex.position[2] - 0.1).abs() < 1e-6, "высота из точек");
         }
-        // Обе стороны полосы представлены (по 4 вершины).
-        let above = vertices
-            .iter()
-            .filter(|vertex| vertex.position[1] > 0.0)
-            .count();
-        assert_eq!(above, 4);
     }
 
     /// Настоящий случай 443FA0: замыкающая вершина дублирует первую (нулевая длина) и не рисуется — 36-вершинный контур = 35 отрезков.
@@ -1008,7 +996,7 @@ mod tests {
         points.push(points[0]); // вершина 35 ≙ вершина 0
         let stroke = ContourStroke { points };
         let (vertices, indices) = build_contour_layer(&[stroke]);
-        assert_eq!(vertices.len(), 12, "3 отрезка, замыкающий нулевой отсечён");
-        assert_eq!(indices.len(), 18);
+        assert_eq!(vertices.len(), 6, "3 отрезка, замыкающий нулевой отсечён");
+        assert_eq!(indices.len(), 6);
     }
 }
