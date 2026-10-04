@@ -3,6 +3,17 @@
 use super::*;
 use crate::level::assets::LevelAssets;
 
+/// Всё, что `open` берёт из таблицы `SaveLoad`.
+struct SaveLoadParts {
+    origin: (i32, i32),
+    backdrop_logical: String,
+    selection_logical: String,
+    resources: UiResources,
+    face: String,
+    color: u32,
+    panel: SaveLoadPanel,
+}
+
 impl OptionsScreenView {
     /// Читает пять таблиц и их арт и ставит текущую позицию каждой записи.
     ///
@@ -25,6 +36,51 @@ impl OptionsScreenView {
             .as_deref()
             .and_then(|rel| load_tga(assets, rel));
 
+        let buttons = Self::build_buttons(assets, &screen, offset);
+        let (panels, controls) = Self::build_panels_and_controls(assets, offset);
+        let SaveLoadParts {
+            origin: save_load_origin,
+            backdrop_logical,
+            selection_logical,
+            resources: save_load_resources,
+            face: save_load_face,
+            color: save_load_color,
+            panel: save_load,
+        } = Self::build_save_load_panel(assets, mode, offset);
+
+        let mut view = Self {
+            mode,
+            offset,
+            sheet: (sheet_width, sheet_height),
+            frame,
+            frame_logical,
+            tip: load_tip_panel(assets),
+            panels,
+            buttons,
+            controls,
+            values: [0.0; 25],
+            wrapper: OptionsWrapper::new(),
+            active: match mode {
+                OptionsMode::Options => Panel::Video,
+                OptionsMode::InGame => Panel::Tip,
+                OptionsMode::LoadOnly => Panel::SaveLoad,
+            },
+            dragging: None,
+            save_load,
+            save_load_origin,
+            save_load_backdrop_logical: backdrop_logical,
+            save_load_selection_logical: selection_logical,
+            save_load_resources,
+            save_load_face,
+            save_load_color: text_color(save_load_color),
+            widget_sounds: WidgetSoundPlayer::default(),
+        };
+        view.resync(config);
+        Some(view)
+    }
+
+    /// Кнопки диалога по листу `OptionsScreen`: прямоугольник со сдвигом центрирования и три картинки.
+    fn build_buttons(assets: &Assets, screen: &Screen, offset: (i32, i32)) -> Vec<ButtonView> {
         let mut buttons = Vec::new();
         for name in BUTTON_NAMES {
             let Some(widget) = screen.widget(name) else {
@@ -57,7 +113,14 @@ impl OptionsScreenView {
                 sounds: WidgetSounds::from_columns(sounds),
             });
         }
+        buttons
+    }
 
+    /// Вкладки и их органы управления: подложка каждой вкладки и по виджету на каждую запись `SETTINGS`.
+    fn build_panels_and_controls(
+        assets: &Assets,
+        offset: (i32, i32),
+    ) -> (Vec<PanelView>, Vec<ControlView>) {
         let mut panels = Vec::new();
         let mut controls = Vec::new();
         for (tab, table) in TAB_TABLES {
@@ -130,7 +193,15 @@ impl OptionsScreenView {
                 });
             }
         }
+        (panels, controls)
+    }
 
+    /// Панель сейвов: таблица `SaveLoad`, строки списка, картинки и гарнитура подписей.
+    fn build_save_load_panel(
+        assets: &Assets,
+        mode: OptionsMode,
+        offset: (i32, i32),
+    ) -> SaveLoadParts {
         // Панель сейвов (`Scripts/interface/SaveLoad.txt`). Таблица объявляет подложку `save.tga` (лист 53,77,415,365 — в той же системе координат, что вкладки: их виджеты лежат в координатах диалога без сдвига на угол листа, см. [`ControlView`]), ОДНУ строку-шаблон `slot` и `selection`-маркер того же размера. Список рисуется кодом оригинала (`sub_47D1A0`: восемь строк, шаг «высота + 5px» через [`SAVE_LOAD_ROW_GAP`]); все строки влезают в панель, прокрутки в оригинале нет.
         let save_load_table = load_screen(assets, "SaveLoad");
         let save_load_origin = save_load_table
@@ -216,36 +287,15 @@ impl OptionsScreenView {
             },
             row_rects,
         );
-
-        let mut view = Self {
-            mode,
-            offset,
-            sheet: (sheet_width, sheet_height),
-            frame,
-            frame_logical,
-            tip: load_tip_panel(assets),
-            panels,
-            buttons,
-            controls,
-            values: [0.0; 25],
-            wrapper: OptionsWrapper::new(),
-            active: match mode {
-                OptionsMode::Options => Panel::Video,
-                OptionsMode::InGame => Panel::Tip,
-                OptionsMode::LoadOnly => Panel::SaveLoad,
-            },
-            dragging: None,
-            save_load,
-            save_load_origin,
-            save_load_backdrop_logical: backdrop_logical,
-            save_load_selection_logical: selection_logical,
-            save_load_resources,
-            save_load_face,
-            save_load_color: text_color(save_load_color),
-            widget_sounds: WidgetSoundPlayer::default(),
-        };
-        view.resync(config);
-        Some(view)
+        SaveLoadParts {
+            origin: save_load_origin,
+            backdrop_logical,
+            selection_logical,
+            resources: save_load_resources,
+            face: save_load_face,
+            color: save_load_color,
+            panel: save_load,
+        }
     }
 
     /// Заново центрирует диалог для холста `(width, height)`.
