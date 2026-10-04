@@ -2,6 +2,7 @@
 //! one that owns it. The original is a global singleton with an internal directory tree; we
 //! model it as an owned value with a flat mount list (later mounts shadow earlier ones for the
 //! same path). The observable behavior — resolve / read / query / iterate — is identical.
+use crate::error::{FsError, FsResult};
 use crate::file_id::FileId;
 use crate::fs_path::FsPath;
 use crate::sub_fs::SubFs;
@@ -27,13 +28,15 @@ impl System {
         self.mounts.iter().any(|fs| fs.file_exists(path))
     }
 
-    pub fn read(&self, path: &FsPath) -> Result<Vec<u8>, String> {
+    pub fn read(&self, path: &FsPath) -> FsResult<Vec<u8>> {
         for fs in self.mounts.iter().rev() {
             if fs.file_exists(path) {
                 return fs.read(path);
             }
         }
-        Err(format!("system: file not found: {}", path.to_str()))
+        Err(FsError::SystemNotFound {
+            path: path.to_str().to_string(),
+        })
     }
 
     pub fn file_size(&self, path: &FsPath) -> Option<u64> {

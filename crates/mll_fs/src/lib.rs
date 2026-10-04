@@ -5,6 +5,7 @@
 
 pub mod cache;
 pub mod crc32;
+pub mod error;
 pub mod file_id;
 pub mod fs_guider;
 pub mod fs_path;
@@ -18,6 +19,7 @@ pub mod zip_archive;
 pub mod zipcrypto;
 
 pub use cache::Cache;
+pub use error::{FsError, FsResult};
 pub use file_id::FileId;
 pub use fs_guider::FsGuider;
 pub use fs_path::FsPath;
