@@ -227,77 +227,13 @@ impl GameScene {
         &mut self,
         event: &UiEvent,
     ) -> Option<SceneCmd> {
-        use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
-        use crate::shell::question_box::Answer;
-
         // Пиксели окна, как у `Self::screen_click` и `Hud::hit_test`: фиксированного интерфейсного разрешения у порта нет ([`crate::logic::interface::Screen::sheet`]), каждый внутриигровой лист раскладывается по ЖИВОМУ размеру, оверлей центруется в нём — диалог надо перецентрировать до вопроса о точке.
         self.layout_overlays();
         let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
 
         // Подтверждение модально НАД диалогом настроек: пока оно поднято, мышь больше никто не видит. [ВЫВ] `sub_47A9C0` получает это запуском собственного модального цикла: разведка его не читала, граф вызовов — единственное свидетельство; насколько оно тонкое — в доке модуля [`crate::shell::question_box`].
         if self.questions.menu.is_some() {
-            // Один ответ, два входа: ветка мыши ниже и ветка `Y`/`N` после неё кончаются в ОДНОМ `match answer`, как `sub_476CC0` (слот 41) и `sub_477370` (слот 37) оба пишут `QuestionBox+0x60`.
-            let answer = match event {
-                UiEvent::MouseButton {
-                    button: UiMouseButton::Left,
-                    state,
-                } => {
-                    // СЪЕДЕНО, даже когда положение курсора ещё неизвестно: `cursor_screen` заполняет только `UiEvent::CursorPosition`, до первого движения мыши он `None`, и `None`, отвеченный через `?`, пропустил бы клик в тактический мир СКВОЗЬ модальный вопрос. Окно узкое, но гард обещает проглотить всё.
-                    let (Some((x, y)), Some(question)) = (
-                        point,
-                        self.questions.menu.as_mut().map(|menu| &mut menu.question),
-                    ) else {
-                        return Some(SceneCmd::Continue);
-                    };
-                    if *state == UiElementState::Pressed {
-                        question.on_mouse_down(x, y);
-                        return Some(SceneCmd::Redraw);
-                    }
-                    question.on_mouse_up(x, y)
-                }
-                // `Y`/`N` ≙ слот 37 (`sub_477370`), см. [`QuestionBox::on_event`]: значат что-то только эти две клавиши, `Esc` включая; остальные по-прежнему ПРОГЛАТЫВАЮТСЯ (`Answer::Pending` → `Continue`), как раньше блок делал со всей клавиатурой.
-                UiEvent::Key { .. } => {
-                    let Some(question) =
-                        self.questions.menu.as_mut().map(|menu| &mut menu.question)
-                    else {
-                        return Some(SceneCmd::Continue);
-                    };
-                    match question.on_event(event) {
-                        Answer::Pending => return Some(SceneCmd::Continue),
-                        answered => answered,
-                    }
-                }
-                // Все прочие события глотаются: на вопрос надо ответить. `Focused` не из них — оно принадлежит окну и отменяет нажатие, с которым игрок ушёл Alt-Tab'ом (ветка `Focused(false)` в `Self::on_event` зовёт [`QuestionBox::on_focus_lost`]); проглоченное, оно оставляло нажатие живым, и отпускание, пришедшее с фокусом, отвечало на вопрос, на который никто не кликал дважды.
-                UiEvent::Resized { .. }
-                | UiEvent::ScaleFactorChanged { .. }
-                | UiEvent::Focused(_)
-                | UiEvent::Close => return None,
-                UiEvent::CursorPosition { .. } => return None,
-                _ => return Some(SceneCmd::Continue),
-            };
-            return Some(match answer {
-                // «Да» ≙ `OptionsScreen+160 := 1` → слот 12 `GameScreen` (`sub_4654D0`): просит РОДИТЕЛЯ снести весь `GameScreen`. «Да» вопроса `mm_resaving` — ДРУГОЕ «да»: не снос уровня, а запись сейва в занятый слот (у оригинала у каждого окна свой слот-обработчик «да»).
-                Answer::Yes => {
-                    if let Some(slot) = self
-                        .questions
-                        .menu
-                        .as_mut()
-                        .and_then(|menu| menu.resave.take())
-                    {
-                        self.questions.menu = None;
-                        self.perform_ui_save(slot);
-                        SceneCmd::Redraw
-                    } else {
-                        self.switch_to_main_menu()
-                    }
-                }
-                // «Нет» — назад в меню, уровень не тронут.
-                Answer::No => {
-                    self.questions.menu = None;
-                    SceneCmd::Redraw
-                }
-                Answer::Pending => SceneCmd::Redraw,
-            });
+            return self.pump_menu_question(event, point);
         }
 
         if let UiEvent::CursorPosition { .. } = event {
@@ -323,61 +259,142 @@ impl GameScene {
             UiEvent::MouseButton {
                 button: UiMouseButton::Left,
                 state,
-            } => {
-                // То же правило, что у вопроса выше: клик до первого `CursorPosition` ГЛОТАЕТСЯ, а не пропускается вниз в уровень.
-                let Some((x, y)) = point else {
-                    return Some(SceneCmd::Continue);
-                };
-                let mut config = crate::core::config::registry()
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let Some(view) = self.shell.options.as_mut() else {
-                    drop(config);
-                    return Some(SceneCmd::Continue);
-                };
-                let outcome = if *state == UiElementState::Pressed {
-                    view.on_mouse_down(x, y, &mut config)
-                } else {
-                    view.on_mouse_up(x, y, &mut config)
-                };
-                drop(config);
-                Some(match outcome {
-                    // ≙ `back` → `controller->slot1()` → `OptionsDlg::onDone` (`sub_5500F0`): оверлей уходит, уровень продолжается.
-                    OptionsOutcome::Close => {
-                        self.close_ingame_menu();
-                        SceneCmd::Redraw
-                    }
-                    // Панель сейвов открыта — строки перечитываются (файлы могли измениться с прошлого показа).
-                    OptionsOutcome::SaveLoadOpened => {
-                        self.refresh_save_slots();
-                        SceneCmd::Redraw
-                    }
-                    // `ok` панели в стратегии ЗАПИСИ. Занятый слот сначала спрашивает (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`), пустой пишется сразу; обе ветки остаются в меню.
-                    OptionsOutcome::SaveSlot(slot) => {
-                        if saves::slot_path(&self.shell.saves_dir, slot).is_file() {
-                            self.open_ingame_question("mm_resaving", Some(slot));
-                        } else {
-                            self.perform_ui_save(slot);
-                        }
-                        SceneCmd::Redraw
-                    }
-                    // `ok` панели в стратегии ЗАГРУЗКИ ≙ `OptionsScreen+160 = 2`: снос уровня и пересборка из сейва. Отказ чтения остаётся сообщением на панели — процесс жив.
-                    OptionsOutcome::LoadSlot(slot) => self.ui_load_slot(slot),
-                    OptionsOutcome::ConfirmExit => {
-                        self.open_ingame_question(EXIT_QUESTION_KEY, None);
-                        SceneCmd::Redraw
-                    }
-                    OptionsOutcome::Redraw => SceneCmd::Redraw,
-                    OptionsOutcome::Idle => SceneCmd::Continue,
-                    // Вышел из употребления: `ok` режима 2 теперь несёт слот ([`OptionsOutcome::LoadSlot`]); прежнее «грузить = уйти в меню» было заглушкой времён, когда сейвов у порта не было.
-                    OptionsOutcome::Load => SceneCmd::Continue,
-                })
-            }
+            } => self.click_options_dialog(*state, point),
             UiEvent::MouseButton { .. }
             | UiEvent::Wheel(_)
             | UiEvent::RelativeMouseMotion { .. } => Some(SceneCmd::Continue),
             // События уровня окна принадлежат окну, а не диалогу.
             _ => None,
         }
+    }
+
+    /// Событие при поднятом подтверждении (модально НАД диалогом настроек): вопрос отвечает сам, всё
+    /// прочее проглатывается, кроме событий окна. Всегда `Some`, кроме событий, принадлежащих окну.
+    fn pump_menu_question(
+        &mut self,
+        event: &UiEvent,
+        point: Option<(i32, i32)>,
+    ) -> Option<SceneCmd> {
+        use crate::shell::question_box::Answer;
+
+        // Один ответ, два входа: ветка мыши ниже и ветка `Y`/`N` после неё кончаются в ОДНОМ `match answer`, как `sub_476CC0` (слот 41) и `sub_477370` (слот 37) оба пишут `QuestionBox+0x60`.
+        let answer = match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                // СЪЕДЕНО, даже когда положение курсора ещё неизвестно: `cursor_screen` заполняет только `UiEvent::CursorPosition`, до первого движения мыши он `None`, и `None`, отвеченный через `?`, пропустил бы клик в тактический мир СКВОЗЬ модальный вопрос. Окно узкое, но гард обещает проглотить всё.
+                let (Some((x, y)), Some(question)) = (
+                    point,
+                    self.questions.menu.as_mut().map(|menu| &mut menu.question),
+                ) else {
+                    return Some(SceneCmd::Continue);
+                };
+                if *state == UiElementState::Pressed {
+                    question.on_mouse_down(x, y);
+                    return Some(SceneCmd::Redraw);
+                }
+                question.on_mouse_up(x, y)
+            }
+            // `Y`/`N` ≙ слот 37 (`sub_477370`), см. [`QuestionBox::on_event`]: значат что-то только эти две клавиши, `Esc` включая; остальные по-прежнему ПРОГЛАТЫВАЮТСЯ (`Answer::Pending` → `Continue`), как раньше блок делал со всей клавиатурой.
+            UiEvent::Key { .. } => {
+                let Some(question) = self.questions.menu.as_mut().map(|menu| &mut menu.question)
+                else {
+                    return Some(SceneCmd::Continue);
+                };
+                match question.on_event(event) {
+                    Answer::Pending => return Some(SceneCmd::Continue),
+                    answered => answered,
+                }
+            }
+            // Все прочие события глотаются: на вопрос надо ответить. `Focused` не из них — оно принадлежит окну и отменяет нажатие, с которым игрок ушёл Alt-Tab'ом (ветка `Focused(false)` в `Self::on_event` зовёт [`QuestionBox::on_focus_lost`]); проглоченное, оно оставляло нажатие живым, и отпускание, пришедшее с фокусом, отвечало на вопрос, на который никто не кликал дважды.
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close => return None,
+            UiEvent::CursorPosition { .. } => return None,
+            _ => return Some(SceneCmd::Continue),
+        };
+        return Some(match answer {
+            // «Да» ≙ `OptionsScreen+160 := 1` → слот 12 `GameScreen` (`sub_4654D0`): просит РОДИТЕЛЯ снести весь `GameScreen`. «Да» вопроса `mm_resaving` — ДРУГОЕ «да»: не снос уровня, а запись сейва в занятый слот (у оригинала у каждого окна свой слот-обработчик «да»).
+            Answer::Yes => {
+                if let Some(slot) = self
+                    .questions
+                    .menu
+                    .as_mut()
+                    .and_then(|menu| menu.resave.take())
+                {
+                    self.questions.menu = None;
+                    self.perform_ui_save(slot);
+                    SceneCmd::Redraw
+                } else {
+                    self.switch_to_main_menu()
+                }
+            }
+            // «Нет» — назад в меню, уровень не тронут.
+            Answer::No => {
+                self.questions.menu = None;
+                SceneCmd::Redraw
+            }
+            Answer::Pending => SceneCmd::Redraw,
+        });
+    }
+
+    /// Левая кнопка по диалогу настроек: нажатие и отпускание идут в вид, исход — в действие уровня.
+    fn click_options_dialog(
+        &mut self,
+        state: UiElementState,
+        point: Option<(i32, i32)>,
+    ) -> Option<SceneCmd> {
+        use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
+
+        // То же правило, что у вопроса выше: клик до первого `CursorPosition` ГЛОТАЕТСЯ, а не пропускается вниз в уровень.
+        let Some((x, y)) = point else {
+            return Some(SceneCmd::Continue);
+        };
+        let mut config = crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(view) = self.shell.options.as_mut() else {
+            drop(config);
+            return Some(SceneCmd::Continue);
+        };
+        let outcome = if state == UiElementState::Pressed {
+            view.on_mouse_down(x, y, &mut config)
+        } else {
+            view.on_mouse_up(x, y, &mut config)
+        };
+        drop(config);
+        Some(match outcome {
+            // ≙ `back` → `controller->slot1()` → `OptionsDlg::onDone` (`sub_5500F0`): оверлей уходит, уровень продолжается.
+            OptionsOutcome::Close => {
+                self.close_ingame_menu();
+                SceneCmd::Redraw
+            }
+            // Панель сейвов открыта — строки перечитываются (файлы могли измениться с прошлого показа).
+            OptionsOutcome::SaveLoadOpened => {
+                self.refresh_save_slots();
+                SceneCmd::Redraw
+            }
+            // `ok` панели в стратегии ЗАПИСИ. Занятый слот сначала спрашивает (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`), пустой пишется сразу; обе ветки остаются в меню.
+            OptionsOutcome::SaveSlot(slot) => {
+                if saves::slot_path(&self.shell.saves_dir, slot).is_file() {
+                    self.open_ingame_question("mm_resaving", Some(slot));
+                } else {
+                    self.perform_ui_save(slot);
+                }
+                SceneCmd::Redraw
+            }
+            // `ok` панели в стратегии ЗАГРУЗКИ ≙ `OptionsScreen+160 = 2`: снос уровня и пересборка из сейва. Отказ чтения остаётся сообщением на панели — процесс жив.
+            OptionsOutcome::LoadSlot(slot) => self.ui_load_slot(slot),
+            OptionsOutcome::ConfirmExit => {
+                self.open_ingame_question(EXIT_QUESTION_KEY, None);
+                SceneCmd::Redraw
+            }
+            OptionsOutcome::Redraw => SceneCmd::Redraw,
+            OptionsOutcome::Idle => SceneCmd::Continue,
+            // Вышел из употребления: `ok` режима 2 теперь несёт слот ([`OptionsOutcome::LoadSlot`]); прежнее «грузить = уйти в меню» было заглушкой времён, когда сейвов у порта не было.
+            OptionsOutcome::Load => SceneCmd::Continue,
+        })
     }
 }
