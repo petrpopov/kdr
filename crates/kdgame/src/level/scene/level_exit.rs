@@ -612,6 +612,7 @@ impl GameScene {
                 let incoming = Incoming {
                     // Не `self.world.squad` как есть: там СОСТАВ отряда, снятый на загрузке, а поза бойца живёт на теле (`PopulationPlacement`) и менялась кнопками бега/приседа (`Self::carried_squad`).
                     squad: self.carried_squad(),
+                    combat_flag: Some(self.world.combat.current),
                     landing_point: crossing.map(|point| point.point),
                     // Камера уезжает на новую карту вместе с отрядом.
                     camera_pose: Some(self.rig.camera.pose()),
@@ -724,6 +725,7 @@ impl GameScene {
             .and_then(|table| transitions::arrival(&table, destination, &from));
         let incoming = Incoming {
             squad: self.carried_squad(),
+            combat_flag: Some(self.world.combat.current),
             landing_point: crossing.map(|point| point.point),
             // Та же камера, что на переходе через выход.
             camera_pose: Some(self.rig.camera.pose()),

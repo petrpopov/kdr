@@ -230,6 +230,7 @@ fn a_used_door_opens_again_without_its_key() {
         Rc::clone(&assets),
         LoadRequest::new(LevelSource::Name("china_town"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad,
                 landing_point: None,
                 camera_pose: None,
@@ -285,6 +286,7 @@ fn a_used_door_opens_again_without_its_key() {
         assets,
         LoadRequest::new(LevelSource::Name("china_town"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad,
                 landing_point: None,
                 camera_pose: None,

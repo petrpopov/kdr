@@ -835,6 +835,7 @@ fn depot01a_is_clickable_and_pickable() {
         assets,
         LoadRequest::new(LevelSource::Name("freezone"))
             .incoming(Incoming {
+                combat_flag: None,
                 squad,
                 landing_point: None,
                 camera_pose: None,

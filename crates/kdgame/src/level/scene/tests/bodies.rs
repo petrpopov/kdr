@@ -37,6 +37,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
     );
 
     let incoming = Incoming {
+        combat_flag: None,
         squad: from.carried_squad(),
         landing_point: Some(3),
         camera_pose: None,
