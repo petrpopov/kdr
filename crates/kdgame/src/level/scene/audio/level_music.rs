@@ -14,6 +14,9 @@ impl GameScene {
     /// ≙ `sub_50E4C0` (инициализация логики читает `Themes.txt` и `system.sound.themes`) + `sub_50E370` (событие 1 входа подписывает `EnemyMusicChanger` и НЕМЕДЛЕННО стартует тему, `sub_558AE0` → `sub_558C60`). Зовётся из [`Self::load`] рядом с [`Self::activate_level_sounds`], после расстановки и пересчёта боевого режима.
     /// Ключ таблицы — имя карты, при промахе номер эпизода (`sub_558B90`). Заодно `game.audio.sound.musicvol` доезжает до группы 1 muffle — слот +40 с `vol*0.01` (`[ДИЗ 0x480C74]`); оригинал подаёт то же значение на старте (`sub_402650`) и из меню.
     pub(in crate::level::scene) fn start_level_music(&mut self) {
+        // Тема и громкости групп пишутся в процессный `muffle::Sound`: тест, поднявший звук рядом, не должен видеть эту запись.
+        #[cfg(test)]
+        let _audio = crate::test_support::audio_singleton();
         // Слот 7 таблицы `off_7035F8` = `system.sound.themes` (`[ДАН]` дамп таблицы); 0 гасит музыку целиком (байт `ThemesManager+8`).
         let disabled = self.level.system_config.get_int("system.sound.themes") == Some(0);
         let table = match std::fs::read(self.level.assets.asset("Scripts/ThemesManager/Themes.txt"))

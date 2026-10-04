@@ -131,17 +131,31 @@ impl GameScene {
             &population.preassigned,
         );
         // Скриптовый проход разбирает виды в СВОЁМ кеше; сцена продлевает им свой, чтобы смена класса на живой карте не перечитывала разобранное.
-        for (key, pool) in population.clip_caches.pools {
-            self.level.clip_caches.pools.insert(key, pool);
-        }
-        for (key, clip) in population.clip_caches.clips {
-            self.level.clip_caches.clips.insert(key, clip);
-        }
-        for (key, species) in population.clip_caches.species {
-            self.level.clip_caches.species.insert(key, species);
-        }
+        self.merge_clip_caches(population.clip_caches);
         // Тела на карте; картинка догоняет в следующем кадре.
         self.world.gpu = None;
+        self.pick_up_waiting_crew(&vehicles_before);
+        eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
+        // Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
+        self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
+        placed
+    }
+
+    /// Кеши клипов скриптового прохода дописываются в кеши сцены.
+    fn merge_clip_caches(&mut self, caches: ClipCaches) {
+        for (key, pool) in caches.pools {
+            self.level.clip_caches.pools.insert(key, pool);
+        }
+        for (key, clip) in caches.clips {
+            self.level.clip_caches.clips.insert(key, clip);
+        }
+        for (key, species) in caches.species {
+            self.level.clip_caches.species.insert(key, species);
+        }
+    }
+
+    /// Первый заспавненный корпус техники забирает ждущих пассажиров исчезнувшего носителя.
+    fn pick_up_waiting_crew(&mut self, vehicles_before: &[usize]) {
         // Если этим же скриптовым прогоном «уехал» носитель (`disappear` положил экипаж в [`World::respawn_crew`]), первый заспавненный корпус техники ЗАБИРАЕТ ждущих пассажиров:
         // трамвай телепортируется `disappear(city_bus_02) & spawnz(city_bus_02a)`, боец «едет» с ним (фигуры остаются запаркованными, выделение и HUD не меняются). FIFO: порядок `spawnz` в акте = порядку `disappear`.
         if !self.world.respawn_crew.is_empty() {
@@ -184,10 +198,6 @@ impl GameScene {
                 }
             }
         }
-        eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
-        // Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
-        self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
-        placed
     }
 
     /// Отношения, поставленные скриптом, воспроизводятся поверх только что разобранного `alignment.txt` уровня (контракт §4).

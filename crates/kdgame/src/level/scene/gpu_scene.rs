@@ -78,72 +78,7 @@ impl GpuScene for GameScene {
             self.audio.sound.reap();
             return SceneCmd::Redraw;
         }
-        self.world.clock_seconds += dt.as_secs_f32();
-        // Лифты везут пассажиров сразу за часами, на той же оси, что фаза платформы (`doors::Door::phase_at`).
-        self.carry_lift_riders();
-        // ≙ `EffectManager::tick` (`0x4A2490`) из кадрового `sub_403810` (рядом
-        // `sub_4A8440("level.tick")`): слот 1 каждому эффекту, затем удаление закончивших (слот 4);
-        // часы те же, что у анимации, halo и партиклей. ≙ `sub_4210E0` (`0x4210E0`), `PoLGameLevel`
-        // слот 3: случайные источники звука; место с кадра `[ПСК 0x403810]` (`sub_403F60()` → мир,
-        // слот 32 → уровень, `vt[12]` с `dword_70D960`), порядок до `sub_4A2490` сохранён.
-        self.audio
-            .sounds
-            .tick(self.world.clock_seconds, &mut self.audio.sound);
-        self.audio.effects.tick(self.world.clock_seconds);
-        // Полёт осколков стекла и обломков — [ДИЗ] тики `sub_4D1570`/`sub_4EF230` (у оригинала их зовёт тот же `EffectManager::tick`; у порта геометрия в слепке уровня).
-        self.advance_destruction(dt.as_secs_f32());
-        // Единственный идущий ходок — на том же `dt`, что камера.
-        self.advance_active_movement(dt.as_secs_f32());
-        // И единственное тело, поворачивающее на месте — `RotateActivity`.
-        self.advance_active_rotation(dt.as_secs_f32());
-        // И единственное СТРЕЛЯЮЩЕЕ тело — `ShootActivity`: у оригинала все три активности в слоте узла `+0x10`, `sub_5B8750` тикает любую раз за кадр.
-        self.advance_active_shot(dt.as_secs_f32());
-        // И каждая ЛЕТЯЩАЯ граната — `sub_5BC8F0`, слот 1 `ThrowActivity`: объект сам отвечает, играет ли ещё.
-        self.advance_active_throw(dt.as_secs_f32());
-        // Список значков замеченных врагов: пополнение (враг вошёл в поле зрения сам) и вычитание (смерть, потеря враждебности). После тика активностей: замеченный — виден уже в ЭТОМ кадре.
-        self.observe_squad_sight();
-        // ≙ `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`), слот 1 `Cameraman` каждый кадр: пока идёт наблюдаемая активность, раз в 0.2 с заново `LookAt(body + z 1.0, 0.2)`.
-        // После тика активностей — целится туда, где тело оказалось в ЭТОМ кадре (`Self::advance_camera_take`).
-        self.advance_camera_take();
-        // Кадр драйвера ходов `sub_557150`: слот 3 `UsualLogicFrame` (`sub_510280`), раз за кадр. ≙
-        // `sub_510260` — ВЫБОР, не сумма (`[ДИЗ 0x510260..0x510275] call 0x5c2060; jne 0x5c2750`):
-        // непустая очередь актов тикает СКРИПТ (`sub_5C2750`), иначе кадр хода
-        // (`dword_70F5B0->vt[3]` = `sub_510280`); пока играет катсцена, кольцо не тикает.
-        // Sentinel-кадр загрузки (`Self::load`) зовёт `pump_turn_ring` напрямую (шов порта).
-        let campaign_busy =
-            crate::logic::pol::runtime::peek(|campaign| !campaign.queue().is_empty())
-                .unwrap_or(false);
-        if !campaign_busy {
-            self.pump_turn_ring();
-            // ≙ хвост `sub_510280`: плеер музыки тикает в том же вызове, что драйвер кольца (`sub_557150`), и не тикает, пока играет катсцена (гейт `sub_510260` выше).
-            // Запрос играет через `muffle`; без устройства решение видно в [`Self::debug_theme`].
-            if let Some(cue) = self.audio.music.tick(
-                self.world.clock_seconds,
-                self.world.combat.current,
-                self.effective_seen_danger(),
-            ) {
-                self.play_theme_cue(&cue);
-            }
-        }
-        // Кадр планировщика актов кампании (`sub_5C27D0`). Ниже драйвера ходов: `strigger`, разбуженный `on_start_turn` этого кадра, должен успеть встать в очередь, иначе реакция на ход опоздает на кадр.
-        // Внутри паузы, как вся логика уровня: часы оригинала (`dword_70D960`) стоят, пока поднят `byte_70D970`.
-        self.pump_campaign(dt.as_secs_f32());
-        // ≙ `sub_4885F0`, слот 5 стратегии `console`: набор текста и мигание курсора — ход ВРЕМЕНИ, поэтому в тике, а не в отрисовке ([`crate::logic::say::SayWindow::advance_typing`]).
-        let now = self.world.clock_seconds;
-        if let Some(window) = self.say.window.as_mut() {
-            window.advance_typing(now);
-        }
-        // За болтовнёй (окном без акта-хозяина) прибирает кадр, строго ПОСЛЕ `pump_campaign`: за репликой акта приходит сам акт.
-        self.settle_unowned_line();
-        // Кадр звука: слушатель следует за камерой, парковые эмиттеры одноразовых звуков освобождаются, когда голоса доиграли.
-        self.update_listener();
-        self.audio.sound.reap();
-        // ≙ насос `sub_44A6A0`: очередь реплик отряда — единственная, где следующая ждёт предыдущую.
-        self.audio.sound.pump_voice_queue();
-        // ≙ тикер пула болтовни `sub_44A570`: ПЕРИОДИЧЕСКИЙ (дедлайн `*(this+17)`), не последовательный. Пока живой наполнятор не снят (UNRESOLVED-3), без пула — тихий no-op (`SoundBridge::set_cycled_chatter`).
-        self.audio.sound.pump_cycled_chatter(now);
-        // ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом один раз.
-        self.check_weapon_voices();
+        self.advance_level_frame(dt);
         // Отложенная смена сцены на форму меню ([`ShellState::pending_menu`]): `wingame` просит `off_6F28AC` = `CreditsMenu` ([`Self::end_game`]), но из тика очереди сцену не заменить (контракт §6).
         if let Some(command) = self.serve_pending_shell_menu() {
             return command;
@@ -301,6 +236,79 @@ impl GpuScene for GameScene {
     }
 }
 
+impl GameScene {
+    /// Кадр логики уровня без пауз и ранних выходов: часы, лифты, эффекты и звук, активности тел,
+    /// драйвер ходов, кампания, окно реплики и звуковой кадр.
+    fn advance_level_frame(&mut self, dt: Duration) {
+        self.world.clock_seconds += dt.as_secs_f32();
+        // Лифты везут пассажиров сразу за часами, на той же оси, что фаза платформы (`doors::Door::phase_at`).
+        self.carry_lift_riders();
+        // ≙ `EffectManager::tick` (`0x4A2490`) из кадрового `sub_403810` (рядом
+        // `sub_4A8440("level.tick")`): слот 1 каждому эффекту, затем удаление закончивших (слот 4);
+        // часы те же, что у анимации, halo и партиклей. ≙ `sub_4210E0` (`0x4210E0`), `PoLGameLevel`
+        // слот 3: случайные источники звука; место с кадра `[ПСК 0x403810]` (`sub_403F60()` → мир,
+        // слот 32 → уровень, `vt[12]` с `dword_70D960`), порядок до `sub_4A2490` сохранён.
+        self.audio
+            .sounds
+            .tick(self.world.clock_seconds, &mut self.audio.sound);
+        self.audio.effects.tick(self.world.clock_seconds);
+        // Полёт осколков стекла и обломков — [ДИЗ] тики `sub_4D1570`/`sub_4EF230` (у оригинала их зовёт тот же `EffectManager::tick`; у порта геометрия в слепке уровня).
+        self.advance_destruction(dt.as_secs_f32());
+        // Единственный идущий ходок — на том же `dt`, что камера.
+        self.advance_active_movement(dt.as_secs_f32());
+        // И единственное тело, поворачивающее на месте — `RotateActivity`.
+        self.advance_active_rotation(dt.as_secs_f32());
+        // И единственное СТРЕЛЯЮЩЕЕ тело — `ShootActivity`: у оригинала все три активности в слоте узла `+0x10`, `sub_5B8750` тикает любую раз за кадр.
+        self.advance_active_shot(dt.as_secs_f32());
+        // И каждая ЛЕТЯЩАЯ граната — `sub_5BC8F0`, слот 1 `ThrowActivity`: объект сам отвечает, играет ли ещё.
+        self.advance_active_throw(dt.as_secs_f32());
+        // Список значков замеченных врагов: пополнение (враг вошёл в поле зрения сам) и вычитание (смерть, потеря враждебности). После тика активностей: замеченный — виден уже в ЭТОМ кадре.
+        self.observe_squad_sight();
+        // ≙ `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`), слот 1 `Cameraman` каждый кадр: пока идёт наблюдаемая активность, раз в 0.2 с заново `LookAt(body + z 1.0, 0.2)`.
+        // После тика активностей — целится туда, где тело оказалось в ЭТОМ кадре (`Self::advance_camera_take`).
+        self.advance_camera_take();
+        // Кадр драйвера ходов `sub_557150`: слот 3 `UsualLogicFrame` (`sub_510280`), раз за кадр. ≙
+        // `sub_510260` — ВЫБОР, не сумма (`[ДИЗ 0x510260..0x510275] call 0x5c2060; jne 0x5c2750`):
+        // непустая очередь актов тикает СКРИПТ (`sub_5C2750`), иначе кадр хода
+        // (`dword_70F5B0->vt[3]` = `sub_510280`); пока играет катсцена, кольцо не тикает.
+        // Sentinel-кадр загрузки (`Self::load`) зовёт `pump_turn_ring` напрямую (шов порта).
+        let campaign_busy =
+            crate::logic::pol::runtime::peek(|campaign| !campaign.queue().is_empty())
+                .unwrap_or(false);
+        if !campaign_busy {
+            self.pump_turn_ring();
+            // ≙ хвост `sub_510280`: плеер музыки тикает в том же вызове, что драйвер кольца (`sub_557150`), и не тикает, пока играет катсцена (гейт `sub_510260` выше).
+            // Запрос играет через `muffle`; без устройства решение видно в [`Self::debug_theme`].
+            if let Some(cue) = self.audio.music.tick(
+                self.world.clock_seconds,
+                self.world.combat.current,
+                self.effective_seen_danger(),
+            ) {
+                self.play_theme_cue(&cue);
+            }
+        }
+        // Кадр планировщика актов кампании (`sub_5C27D0`). Ниже драйвера ходов: `strigger`, разбуженный `on_start_turn` этого кадра, должен успеть встать в очередь, иначе реакция на ход опоздает на кадр.
+        // Внутри паузы, как вся логика уровня: часы оригинала (`dword_70D960`) стоят, пока поднят `byte_70D970`.
+        self.pump_campaign(dt.as_secs_f32());
+        // ≙ `sub_4885F0`, слот 5 стратегии `console`: набор текста и мигание курсора — ход ВРЕМЕНИ, поэтому в тике, а не в отрисовке ([`crate::logic::say::SayWindow::advance_typing`]).
+        let now = self.world.clock_seconds;
+        if let Some(window) = self.say.window.as_mut() {
+            window.advance_typing(now);
+        }
+        // За болтовнёй (окном без акта-хозяина) прибирает кадр, строго ПОСЛЕ `pump_campaign`: за репликой акта приходит сам акт.
+        self.settle_unowned_line();
+        // Кадр звука: слушатель следует за камерой, парковые эмиттеры одноразовых звуков освобождаются, когда голоса доиграли.
+        self.update_listener();
+        self.audio.sound.reap();
+        // ≙ насос `sub_44A6A0`: очередь реплик отряда — единственная, где следующая ждёт предыдущую.
+        self.audio.sound.pump_voice_queue();
+        // ≙ тикер пула болтовни `sub_44A570`: ПЕРИОДИЧЕСКИЙ (дедлайн `*(this+17)`), не последовательный. Пока живой наполнятор не снят (UNRESOLVED-3), без пула — тихий no-op (`SoundBridge::set_cycled_chatter`).
+        self.audio.sound.pump_cycled_chatter(now);
+        // ≙ `sub_583630`: ствол нужного калибра оказался в активной руке — тело говорит об этом один раз.
+        self.check_weapon_voices();
+    }
+}
+
 /// Всё, что кадр собирает у сцены до займа `GpuLevel` (снимок под борроу-чекер): пуши тел, оверлей, спрайты, контуры.
 struct FrameInputs {
     character_pushes: CharacterPushes,
@@ -410,9 +418,9 @@ impl GameScene {
             .camera
             .attached_body()
             .and_then(|index| self.drawn_body(index));
-        // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         // Пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала, `sub_46BCE0`). Снимается до займа `&mut self` ниже, из поля оверлея.
         let film_frame = self.shell.movie.as_mut().map(|film| film.render(ctx));
+        // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         let interface_overlay = match film_frame {
             // HiDPI: оба слоя в логическом холсте; умножение квадов — в ui_pass.
             Some(canvas) => movie_frame_ui(&canvas, ui_w, ui_h),

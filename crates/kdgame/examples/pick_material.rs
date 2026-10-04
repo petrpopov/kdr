@@ -116,7 +116,7 @@ fn main() {
             draw.folds_lightmap,
             draw.state.lightmapped,
             if placed {
-                "PLACED OBJECT (no atlas since the 2026-07-31 fix)"
+                "PLACED OBJECT (no lightmap atlas: object meshes carry no second UV set)"
             } else {
                 "general/basis"
             }

@@ -465,6 +465,19 @@ impl GameScene {
         let mut violations: Vec<String> = Vec::new();
         let (width, height) = (1280_i32, 720_i32);
 
+        self.check_squad_panel(&mut violations);
+        self.check_side_words(&mut violations);
+        let frame = self.check_corpses_off_panels(&mut violations, width, height);
+        self.check_subteams(&mut violations);
+        self.check_enemy_icons(&mut violations, &frame);
+        self.check_carriers(&mut violations);
+
+        violations
+    }
+
+    /// Инвариант 1: панель отряда = живые люди стороны игрока.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    fn check_squad_panel(&self, violations: &mut Vec<String>) {
         // 1. Панель отряда.
         let mut panel: HashSet<usize> = HashSet::new();
         for member in &self.world.squad.members {
@@ -502,7 +515,11 @@ impl GameScene {
                 placement.sys_name
             ));
         }
+    }
 
+    /// Инвариант 2: слово стороны ↔ строка команды.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    fn check_side_words(&self, violations: &mut Vec<String>) {
         // 2. Слово стороны ↔ строка команды.
         for (number, entry) in
             self.world
@@ -530,7 +547,16 @@ impl GameScene {
                 ));
             }
         }
+    }
 
+    /// Инвариант 3: трупы вне панелей и подписей; возвращает кадр значков для проверки 5.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    fn check_corpses_off_panels(
+        &self,
+        violations: &mut Vec<String>,
+        width: i32,
+        height: i32,
+    ) -> crate::level::enemy_icons::IconFrame {
         // 3. Трупы вне панелей и подписей.
         let gone: HashSet<usize> = self
             .bodies()
@@ -553,7 +579,12 @@ impl GameScene {
                 ));
             }
         }
+        frame
+    }
 
+    /// Инвариант 4: subteam ↔ ai.txt.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    fn check_subteams(&self, violations: &mut Vec<String>) {
         // 4. subteam ↔ ai.txt.
         let mut diagnostics = BTreeSet::new();
         let table = read_table_bytes(&self.level.assets, AI_TABLE_LOGICAL_PATH, &mut diagnostics)
@@ -591,7 +622,15 @@ impl GameScene {
                 }
             }
         }
+    }
 
+    /// Инвариант 5: значок врага ⇒ тело враждебно игроку.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    fn check_enemy_icons(
+        &self,
+        violations: &mut Vec<String>,
+        frame: &crate::level::enemy_icons::IconFrame,
+    ) {
         // 5. Значок ⇒ враждебна.
         for icon in &frame.enemies {
             if !self.is_hostile_to_player(icon.body) {
@@ -601,7 +640,11 @@ impl GameScene {
                 ));
             }
         }
+    }
 
+    /// Инвариант 6: носитель ↔ пассажиры.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    fn check_carriers(&self, violations: &mut Vec<String>) {
         // 6. Носитель ↔ пассажиры.
         for (number, entry) in
             self.world
@@ -631,7 +674,5 @@ impl GameScene {
                 }
             }
         }
-
-        violations
     }
 }

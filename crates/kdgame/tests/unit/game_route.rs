@@ -99,7 +99,7 @@ fn load_route_is_explicitly_deferred_to_m8() {
     );
     assert_eq!(
         GameRoute::DeferredLoad("save1".to_owned()).diagnostic(),
-        "save loading (-load save1) is deferred to M8"
+        "save loading (-load save1) is not supported at boot yet"
     );
 }
 

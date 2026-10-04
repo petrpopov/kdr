@@ -171,8 +171,7 @@ pub(in crate::level::scene) fn load_string_table(
     }
 }
 
-/// ≙ `WidgetFactory::Load("GameScreen")` (`sub_48B4D0`) плюс загрузки картинок и шрифтов восьми конструкторов виджетов: HUD, его графика и каждая названная гарнитура. Отсутствие таблицы, картинки или шрифта НЕ отказ загрузки: оригинал без них остался бы вовсе без интерфейса, а порт восемь вех не рисовал ничего поверх кадра, и остальное работает; отказ открыть уровень из-за пропавшего `.tga` превратил бы косметический пробел в неиграбельность. Причины идут в лог, сцена работает «голой». [`MESSAGE_FACE`] грузится, называет ли его HUD или нет: панель сообщений — собственный оверлей порта без виджета, который спросил бы шрифт.
-/// Ниже — док `load_navigation_flag_rows`: прочитать `Scripts/interface/Flags.txt` — таблицу точек карт вкладки navigation, ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер колонок у оригинала не разобран, порт берёт колонки по имени (`level color xy hint image description` [ДАН]), лишние/недостающие строки молча пропуская.
+/// Читает `Scripts/interface/Flags.txt` — таблицу точек карт вкладки navigation, ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер колонок у оригинала не разобран, порт берёт колонки по имени (`level color xy hint image description` [ДАН]), лишние/недостающие строки молча пропуская.
 pub(in crate::level::scene) fn load_navigation_flag_rows(
     assets: &Assets,
 ) -> Vec<NavigationFlagRow> {
@@ -209,6 +208,7 @@ pub(in crate::level::scene) fn load_navigation_flag_rows(
     }
 }
 
+/// ≙ `WidgetFactory::Load("GameScreen")` (`sub_48B4D0`) плюс загрузки картинок и шрифтов восьми конструкторов виджетов: HUD, его графика и каждая названная гарнитура. Отсутствие таблицы, картинки или шрифта НЕ отказ загрузки: оригинал без них остался бы вовсе без интерфейса, а порт восемь вех не рисовал ничего поверх кадра, и остальное работает; отказ открыть уровень из-за пропавшего `.tga` превратил бы косметический пробел в неиграбельность. Причины идут в лог, сцена работает «голой». [`MESSAGE_FACE`] грузится, называет ли его HUD или нет: панель сообщений — собственный оверлей порта без виджета, который спросил бы шрифт.
 pub(in crate::level::scene) fn load_interface(
     assets: &Assets,
     strings: &crate::data::str_res::StringTable,
@@ -222,57 +222,12 @@ pub(in crate::level::scene) fn load_interface(
 ) {
     use crate::level::ui;
     use crate::logic::interface::Screen;
-    use crate::model::font::Font;
     use crate::model::font_mgr::FontMgr;
 
     let mut resources = ui::UiResources::new();
     let mut fonts = FontMgr::new();
-    let load_face = |name: &str, fonts: &mut FontMgr, resources: &mut ui::UiResources| {
-        if fonts.is_resolved(name) {
-            return;
-        }
-        // `FontMgr::Get` сам строит `fonts/<name>.mlf` (`sub_4B9130`); разрешение через индекс оверлея позволяет моду поставлять собственную гарнитуру.
-        let path = assets.asset(&FontMgr::path(name));
-        let font = match std::fs::read(&path) {
-            Ok(bytes) => match Font::parse(name, &bytes) {
-                Ok(font) => Some(font),
-                Err(error) => {
-                    eprintln!("kdr: interface font unreadable: {error}");
-                    None
-                }
-            },
-            Err(error) => {
-                eprintln!("kdr: no interface font ({}): {error}", path.display());
-                None
-            }
-        };
-        if let Some(font) = font.clone() {
-            resources.insert_font(name, font);
-        }
-        fonts.insert(name, font);
-    };
-    load_face(MESSAGE_FACE, &mut fonts, &mut resources);
-
-    let sheet = |stem: &str| -> Option<Screen> {
-        let path = assets.screen_file(stem);
-        match std::fs::read(&path) {
-            Ok(bytes) => match Screen::parse(&format!("{stem}.txt"), &bytes) {
-                Ok(mut screen) => {
-                    // `sub_48C2B0`: каждая ячейка `tip` — КЛЮЧ строкового ресурса, разрешается при загрузке.
-                    screen.resolve_tips(strings);
-                    Some(screen)
-                }
-                Err(error) => {
-                    eprintln!("kdr interface: {stem} unreadable: {error}");
-                    None
-                }
-            },
-            Err(error) => {
-                eprintln!("kdr interface: no {} ({error})", path.display());
-                None
-            }
-        }
-    };
+    load_interface_face(assets, MESSAGE_FACE, &mut fonts, &mut resources);
+    let sheet = |stem: &str| load_interface_sheet(assets, strings, stem);
 
     // ≙ `sub_461C70`: HUD — ЧЕТЫРЕ листа, не один: `GameScreen.txt` плюс три вложенных `Dialog` его конструктора (`MessageWindow`, шесть `PersonIconMgr::Monitor` и монитор техники, который порту нечем заполнять без посаженного тела). Лист `VehicleMonitor.txt` читается тем же `sheet(...)`; его отсутствие не отказ HUD (панели просто не строятся), как отсутствие любой вложенной панели.
     let vehicle_monitor_sheet = sheet(VEHICLE_MONITOR_SCREEN);
@@ -321,7 +276,83 @@ pub(in crate::level::scene) fn load_interface(
     );
 
     // ≙ `MenuMgr::ic_MouseCursor::ctor` (`0x478430`): двенадцать строк курсора читаются там же, где остальные листы интерфейса (раньше файл не читал никто, и в игре был виден системный курсор).
-    let cursor_table = match assets.asset_bytes(crate::logic::cursors::LOGICAL_PATH) {
+    let cursor_table = load_cursor_table(assets);
+
+    preload_interface_pictures(
+        assets,
+        hud.as_ref(),
+        &in_game_screens,
+        &forms,
+        &cursor_table,
+        &mut fonts,
+        &mut resources,
+    );
+    (hud, in_game_screens, resources, fonts, forms, cursor_table)
+}
+
+/// Гарнитура интерфейса: строится из `fonts/<name>.mlf` и попадает и в `FontMgr`, и в ресурсы кадра.
+fn load_interface_face(
+    assets: &Assets,
+    name: &str,
+    fonts: &mut crate::model::font_mgr::FontMgr,
+    resources: &mut crate::level::ui::UiResources,
+) {
+    use crate::model::font::Font;
+    use crate::model::font_mgr::FontMgr;
+    if fonts.is_resolved(name) {
+        return;
+    }
+    // `FontMgr::Get` сам строит `fonts/<name>.mlf` (`sub_4B9130`); разрешение через индекс оверлея позволяет моду поставлять собственную гарнитуру.
+    let path = assets.asset(&FontMgr::path(name));
+    let font = match std::fs::read(&path) {
+        Ok(bytes) => match Font::parse(name, &bytes) {
+            Ok(font) => Some(font),
+            Err(error) => {
+                eprintln!("kdr: interface font unreadable: {error}");
+                None
+            }
+        },
+        Err(error) => {
+            eprintln!("kdr: no interface font ({}): {error}", path.display());
+            None
+        }
+    };
+    if let Some(font) = font.clone() {
+        resources.insert_font(name, font);
+    }
+    fonts.insert(name, font);
+}
+
+/// Лист интерфейса `Scripts/interface/<stem>.txt` с разрешёнными подсказками; промах — `None` и строка в лог.
+fn load_interface_sheet(
+    assets: &Assets,
+    strings: &crate::data::str_res::StringTable,
+    stem: &str,
+) -> Option<crate::logic::interface::Screen> {
+    use crate::logic::interface::Screen;
+    let path = assets.screen_file(stem);
+    match std::fs::read(&path) {
+        Ok(bytes) => match Screen::parse(&format!("{stem}.txt"), &bytes) {
+            Ok(mut screen) => {
+                // `sub_48C2B0`: каждая ячейка `tip` — КЛЮЧ строкового ресурса, разрешается при загрузке.
+                screen.resolve_tips(strings);
+                Some(screen)
+            }
+            Err(error) => {
+                eprintln!("kdr interface: {stem} unreadable: {error}");
+                None
+            }
+        },
+        Err(error) => {
+            eprintln!("kdr interface: no {} ({error})", path.display());
+            None
+        }
+    }
+}
+
+/// `Cursors.txt`: двенадцать строк курсора; нечитаемый файл — пустая таблица и строка в лог.
+fn load_cursor_table(assets: &Assets) -> crate::logic::cursors::CursorTable {
+    match assets.asset_bytes(crate::logic::cursors::LOGICAL_PATH) {
         Ok(bytes) => match crate::logic::cursors::CursorTable::parse(&bytes) {
             Ok(table) => table,
             Err(error) => {
@@ -333,8 +364,20 @@ pub(in crate::level::scene) fn load_interface(
             eprintln!("kdr interface: no Cursors.txt: {error}");
             crate::logic::cursors::CursorTable::default()
         }
-    };
+    }
+}
 
+/// Картинки и гарнитуры, которые называют HUD и экраны: перепись и загрузка в ресурсы кадра.
+fn preload_interface_pictures(
+    assets: &Assets,
+    hud: Option<&crate::level::hud::Hud>,
+    in_game_screens: &BTreeMap<String, crate::logic::interface::Screen>,
+    forms: &crate::logic::hidden_movement_screen::FormMgr,
+    cursor_table: &crate::logic::cursors::CursorTable,
+    fonts: &mut crate::model::font_mgr::FontMgr,
+    resources: &mut crate::level::ui::UiResources,
+) {
+    use crate::level::ui;
     let mut census = ui::ScreenAssets::default();
     if let Some(hud) = hud.as_ref() {
         census = hud.assets();
@@ -350,7 +393,7 @@ pub(in crate::level::scene) fn load_interface(
         census.fonts.extend(more.fonts);
     }
     for face in &census.fonts {
-        load_face(face, &mut fonts, &mut resources);
+        load_interface_face(assets, face, fonts, resources);
     }
     let mut missing = 0usize;
     for logical in &census.pictures {
@@ -372,7 +415,6 @@ pub(in crate::level::scene) fn load_interface(
     if missing > 0 {
         eprintln!("kdr interface: {missing} interface picture(s) did not load");
     }
-    (hud, in_game_screens, resources, fonts, forms, cursor_table)
 }
 
 /// Портреты, нужные мониторам персонажей этого уровня. Статическая перепись `ui::screen_assets` их не видит: у `icon` в `PersonMonitor.txt` `static_states = 0`, картинку ставит рантайм (`sub_4682A0`). Оригинал грузит её в момент построения пути; порт — все сразу при загрузке уровня, до первого кадра (их немного).
@@ -450,7 +492,6 @@ pub(in crate::level::scene) enum PiecePlan {
     },
 }
 
-#[allow(clippy::too_many_arguments)]
 /// Метка куска геометрии размещения объектов уровня: чьё это размещение в `document.object_placements` и, только у АНИМИРУЕМОЙ детали (створки двери), какая локальная матрица куска была ДО наложения матрицы записи. Сборка (`assemble_static_level`) по меткам возвращает индексы дроу: анимируемые — в [`StaticAssembly::anim_draws`] (сцена кладёт на них выборку дорожки), ВСЕ размещённые — в [`StaticAssembly::object_draws`] (разрушение опустошает их геометрию).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::level::scene) struct PartTag {
@@ -482,116 +523,11 @@ where
     // Метки идут ПАРАЛЛЕЛЬНО кускам каждого плана: позиция в векторе станет индексом дроу этого плана (legacy-пакеты нумеруются первыми, multipass следом).
     let mut legacy_tags: Vec<Option<PartTag>> = Vec::new();
     let mut multistage_tags: Vec<Option<PartTag>> = Vec::new();
-    let mut diagnostics = BTreeSet::new();
-    let mut material_count = 0_usize;
-    let mut fallback_count = 0_usize;
-    let mut triangle_count = 0_usize;
-    let mut folded_count = 0_usize;
-    let mut general_multipass_count = 0_usize;
+    let mut tally = AssemblyTally::default();
     for (piece, floor, part) in render_pieces {
-        triangle_count = triangle_count.saturating_add(piece.indices.len() / 3);
-        let definition = piece
-            .material_name
-            .as_deref()
-            .and_then(|name| shader.definition(name));
-        // Извлекается, даже когда у материала нет пригодного прохода: определение лишь с lightmap-only/reflection-only проходами всё равно несёт настоящие директивы `cull`/`surfaceparam` уровня материала, хотя текстура падает на шахматку ниже. Кусок без разрешимого определения получает консервативный дефолт.
-        let material_state =
-            definition.map_or_else(MaterialState::default, ShaderDef::material_state);
-        let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
-        // Модулирует ли запечённый атлас материал, решает наличие `$lightmap` ПРОХОДА, а не `surfaceparam nolightmap` — тот подсказка оффлайн-запекальщику, не состояние рендера (`MaterialState::lightmapped` несёт surfaceparam и пересекается с этим). Различие невидимо для стен и полов `general/basis` (почти все несут проход) и решающе для размещённых объектов, у которых второго набора UV НЕТ: каждый шипнутый `[Vis.Shape]` владеет ровно одним `TexCoord2`, их `lm_uv` занулён, и модуляция брала бы один произвольный тексель атласа, затемняя каждый предмет, вывеску и ящик уровня на константу. Оригинал так не может: его `$lightmap` читает `TEXCOORDINDEX = 1`, которого у этих мешей нет.
-        let has_lightmap_stage = stages
-            .iter()
-            .any(|stage| matches!(stage.texture, StageTexture::Lightmap));
-        // Вторая половина того же вопроса, снятая разведкой (аннотация на `0x4B3900`): КАКУЮ геометрию оригинал вообще готов отдать атласу. Три драйвера отрисовки проходов не эквивалентны: `general/basis` идёт в `sub_4B4020`, рисующий каждый проход, включая тип 3 (`$lightmap`); меши идут в `sub_4B3900`/`sub_4B40D0`, оба пропускают проход типа 3 целиком И ставят материалу `+1836` в `-1` — флаг, по которому `sub_4B36B0` отказывает и свёрнутой паре base+lightmap. Размещённый объект не получает атлас ни одним путём, как бы ни был записан его материал. Зеркалить раздел драйверов порту не нужно: `general/basis` — единственный контейнер со вторым набором UV, поэтому пустой `lightmap_uv` — ровно геометрия, которую оригинал рисовал бы через драйвер мешей.
-        let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
-        let folds =
-            definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
-        // Проход с ЛЮБЫМ динамическим состоянием (`rgbGen`/`alphaGen` wave/vertex, динамический `tcMod`, `zbias`) заставляет идти общим многопроходным путём, даже когда он ЕДИНСТВЕННЫЙ проход: `MaterialState` legacy-пути не может нести это состояние (то же рассуждение, что для `tcGen reflection`). Поэтому одинарный анимированный материал вроде `NS_Dragon_signShad` из `china_town.shader` (вращающаяся вывеска, один проход, только `tcMod rotate`) действительно анимируется.
-        let any_dynamic = stages.iter().any(RenderStage::has_dynamic_state);
-        let plan = if folds || (stages.len() <= 1 && !any_dynamic) {
-            if folds {
-                folded_count = folded_count.saturating_add(1);
-            }
-            let material = definition.and_then(ShaderDef::base_material);
-            let (texture_key, texture, uv_scale) = match material {
-                Some(material) => {
-                    material_count = material_count.saturating_add(1);
-                    match assets.texture_rgba(&material.texture) {
-                        Ok(texture) => (material.texture, texture, material.uv_scale),
-                        Err(error) => {
-                            fallback_count = fallback_count.saturating_add(1);
-                            diagnostics.insert(format!("texture error: {error}"));
-                            (
-                                "__kdr_checkerboard__".to_owned(),
-                                DecodedTexture::checkerboard(),
-                                material.uv_scale,
-                            )
-                        }
-                    }
-                }
-                None => {
-                    fallback_count = fallback_count.saturating_add(1);
-                    let name = piece.material_name.as_deref().unwrap_or("<none>");
-                    diagnostics.insert(format!("no usable base material {name:?}"));
-                    (
-                        "__kdr_checkerboard__".to_owned(),
-                        DecodedTexture::checkerboard(),
-                        [1.0, 1.0],
-                    )
-                }
-            };
-            PiecePlan::Legacy {
-                texture_key,
-                texture,
-                uv_scale,
-            }
-        } else {
-            general_multipass_count = general_multipass_count.saturating_add(1);
-            material_count = material_count.saturating_add(1);
-            let mut stage_inputs = Vec::with_capacity(stages.len());
-            for stage in stages {
-                let texture = match stage.texture {
-                    StageTexture::Map(name) => match assets.texture_rgba(&name) {
-                        Ok(texture) => StageTextureInput::Map { key: name, texture },
-                        Err(error) => {
-                            fallback_count = fallback_count.saturating_add(1);
-                            diagnostics.insert(format!("texture error: {error}"));
-                            StageTextureInput::Map {
-                                key: "__kdr_checkerboard__".to_owned(),
-                                texture: DecodedTexture::checkerboard(),
-                            }
-                        }
-                    },
-                    // На уровне нет атласа (выключен или карта его не несёт): стадии не с чем сэмплировать, её отбрасывают, а не оставляют висячей ссылкой — то же структурное рассуждение, что у переключателя `lightmapped` legacy-пути.
-                    StageTexture::Lightmap if lightmap.is_none() || !carries_lightmap_uv => {
-                        continue;
-                    }
-                    StageTexture::Lightmap => StageTextureInput::Lightmap,
-                };
-                stage_inputs.push(StageInput {
-                    texture,
-                    blend: stage.blend,
-                    uv_scale: stage.uv_scale,
-                    alpha_test: stage.alpha_test,
-                    depth_write: stage.depth_write,
-                    depth_equal: stage.depth_equal,
-                    clamp: stage.clamp,
-                    // Проход с `tcGen reflection` рисует view-space UV отражения вместо вершинного (`gpu.rs`, `ShaderKind::Reflection`); с `clamp` вместе в шипнутом корпусе не встречается (`SHADER-CORPUS-CENSUS.md` §4).
-                    reflection: stage.tcgen == TcGen::Reflection,
-                    no_mipmap: stage.no_mipmap,
-                    rgb_gen: stage.rgb_gen,
-                    alpha_gen: stage.alpha_gen,
-                    tcmod: stage.tcmod,
-                    zbias: stage.zbias,
-                });
-            }
-            PiecePlan::Multistage { stage_inputs }
-        };
-        // Считается один раз для обоих планов, чтобы флаг не расходился с реально рисуемым: свёрнутый конвейер читает его как переключатель lightmap, а multipass-дро несёт лишь как состояние материала, где устаревшее `true` ложно сообщило бы о дро, чей `$lightmap`-проход только что отброшен.
-        let material_state = MaterialState {
-            lightmapped: material_state.lightmapped && has_lightmap_stage && carries_lightmap_uv,
-            ..material_state
-        };
+        tally.triangle_count = tally.triangle_count.saturating_add(piece.indices.len() / 3);
+        let (plan, material_state) =
+            plan_piece(assets, shader, &piece, lightmap.is_some(), &mut tally);
         match plan {
             PiecePlan::Legacy {
                 texture_key,
@@ -619,6 +555,144 @@ where
             .with_lightmap(atlas)
             .map_err(GameLoadError::Prepare)?;
     }
+    let (anim_draws, object_draws) = index_part_draws(legacy_tags, multistage_tags);
+    Ok(StaticAssembly {
+        prepared,
+        diagnostics: tally.diagnostics,
+        material_count: tally.material_count,
+        fallback_count: tally.fallback_count,
+        triangle_count: tally.triangle_count,
+        folded_count: tally.folded_count,
+        general_multipass_count: tally.general_multipass_count,
+        anim_draws,
+        object_draws,
+    })
+}
+
+/// План одного куска: legacy-текстура или многопроходный набор стадий, плюс состояние материала,
+/// согласованное с реально рисуемым. Счётчики и диагностика копятся в `tally`.
+fn plan_piece(
+    assets: &Assets,
+    shader: &ShaderFile,
+    piece: &RenderPiece,
+    has_lightmap: bool,
+    tally: &mut AssemblyTally,
+) -> (PiecePlan, MaterialState) {
+    let definition = piece
+        .material_name
+        .as_deref()
+        .and_then(|name| shader.definition(name));
+    // Извлекается, даже когда у материала нет пригодного прохода: определение лишь с lightmap-only/reflection-only проходами всё равно несёт настоящие директивы `cull`/`surfaceparam` уровня материала, хотя текстура падает на шахматку ниже. Кусок без разрешимого определения получает консервативный дефолт.
+    let material_state = definition.map_or_else(MaterialState::default, ShaderDef::material_state);
+    let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
+    // Модулирует ли запечённый атлас материал, решает наличие `$lightmap` ПРОХОДА, а не `surfaceparam nolightmap` — тот подсказка оффлайн-запекальщику, не состояние рендера (`MaterialState::lightmapped` несёт surfaceparam и пересекается с этим). Различие невидимо для стен и полов `general/basis` (почти все несут проход) и решающе для размещённых объектов, у которых второго набора UV НЕТ: каждый шипнутый `[Vis.Shape]` владеет ровно одним `TexCoord2`, их `lm_uv` занулён, и модуляция брала бы один произвольный тексель атласа, затемняя каждый предмет, вывеску и ящик уровня на константу. Оригинал так не может: его `$lightmap` читает `TEXCOORDINDEX = 1`, которого у этих мешей нет.
+    let has_lightmap_stage = stages
+        .iter()
+        .any(|stage| matches!(stage.texture, StageTexture::Lightmap));
+    // Вторая половина того же вопроса, снятая разведкой (аннотация на `0x4B3900`): КАКУЮ геометрию оригинал вообще готов отдать атласу. Три драйвера отрисовки проходов не эквивалентны: `general/basis` идёт в `sub_4B4020`, рисующий каждый проход, включая тип 3 (`$lightmap`); меши идут в `sub_4B3900`/`sub_4B40D0`, оба пропускают проход типа 3 целиком И ставят материалу `+1836` в `-1` — флаг, по которому `sub_4B36B0` отказывает и свёрнутой паре base+lightmap. Размещённый объект не получает атлас ни одним путём, как бы ни был записан его материал. Зеркалить раздел драйверов порту не нужно: `general/basis` — единственный контейнер со вторым набором UV, поэтому пустой `lightmap_uv` — ровно геометрия, которую оригинал рисовал бы через драйвер мешей.
+    let carries_lightmap_uv = !piece.lightmap_uv.is_empty();
+    let folds =
+        definition.is_some_and(|definition| definition.stage_list().folds_to_lightmap_pair());
+    // Проход с ЛЮБЫМ динамическим состоянием (`rgbGen`/`alphaGen` wave/vertex, динамический `tcMod`, `zbias`) заставляет идти общим многопроходным путём, даже когда он ЕДИНСТВЕННЫЙ проход: `MaterialState` legacy-пути не может нести это состояние (то же рассуждение, что для `tcGen reflection`). Поэтому одинарный анимированный материал вроде `NS_Dragon_signShad` из `china_town.shader` (вращающаяся вывеска, один проход, только `tcMod rotate`) действительно анимируется.
+    let any_dynamic = stages.iter().any(RenderStage::has_dynamic_state);
+    let plan = if folds || (stages.len() <= 1 && !any_dynamic) {
+        if folds {
+            tally.folded_count = tally.folded_count.saturating_add(1);
+        }
+        let material = definition.and_then(ShaderDef::base_material);
+        let (texture_key, texture, uv_scale) = match material {
+            Some(material) => {
+                tally.material_count = tally.material_count.saturating_add(1);
+                match assets.texture_rgba(&material.texture) {
+                    Ok(texture) => (material.texture, texture, material.uv_scale),
+                    Err(error) => {
+                        tally.fallback_count = tally.fallback_count.saturating_add(1);
+                        tally.diagnostics.insert(format!("texture error: {error}"));
+                        (
+                            "__kdr_checkerboard__".to_owned(),
+                            DecodedTexture::checkerboard(),
+                            material.uv_scale,
+                        )
+                    }
+                }
+            }
+            None => {
+                tally.fallback_count = tally.fallback_count.saturating_add(1);
+                let name = piece.material_name.as_deref().unwrap_or("<none>");
+                tally
+                    .diagnostics
+                    .insert(format!("no usable base material {name:?}"));
+                (
+                    "__kdr_checkerboard__".to_owned(),
+                    DecodedTexture::checkerboard(),
+                    [1.0, 1.0],
+                )
+            }
+        };
+        PiecePlan::Legacy {
+            texture_key,
+            texture,
+            uv_scale,
+        }
+    } else {
+        tally.general_multipass_count = tally.general_multipass_count.saturating_add(1);
+        tally.material_count = tally.material_count.saturating_add(1);
+        let mut stage_inputs = Vec::with_capacity(stages.len());
+        for stage in stages {
+            let texture = match stage.texture {
+                StageTexture::Map(name) => match assets.texture_rgba(&name) {
+                    Ok(texture) => StageTextureInput::Map { key: name, texture },
+                    Err(error) => {
+                        tally.fallback_count = tally.fallback_count.saturating_add(1);
+                        tally.diagnostics.insert(format!("texture error: {error}"));
+                        StageTextureInput::Map {
+                            key: "__kdr_checkerboard__".to_owned(),
+                            texture: DecodedTexture::checkerboard(),
+                        }
+                    }
+                },
+                // На уровне нет атласа (выключен или карта его не несёт): стадии не с чем сэмплировать, её отбрасывают, а не оставляют висячей ссылкой — то же структурное рассуждение, что у переключателя `lightmapped` legacy-пути.
+                StageTexture::Lightmap if !has_lightmap || !carries_lightmap_uv => {
+                    continue;
+                }
+                StageTexture::Lightmap => StageTextureInput::Lightmap,
+            };
+            stage_inputs.push(StageInput {
+                texture,
+                blend: stage.blend,
+                uv_scale: stage.uv_scale,
+                alpha_test: stage.alpha_test,
+                depth_write: stage.depth_write,
+                depth_equal: stage.depth_equal,
+                clamp: stage.clamp,
+                // Проход с `tcGen reflection` рисует view-space UV отражения вместо вершинного (`gpu.rs`, `ShaderKind::Reflection`); с `clamp` вместе в шипнутом корпусе не встречается (`SHADER-CORPUS-CENSUS.md` §4).
+                reflection: stage.tcgen == TcGen::Reflection,
+                no_mipmap: stage.no_mipmap,
+                rgb_gen: stage.rgb_gen,
+                alpha_gen: stage.alpha_gen,
+                tcmod: stage.tcmod,
+                zbias: stage.zbias,
+            });
+        }
+        PiecePlan::Multistage { stage_inputs }
+    };
+    // Считается один раз для обоих планов, чтобы флаг не расходился с реально рисуемым: свёрнутый конвейер читает его как переключатель lightmap, а multipass-дро несёт лишь как состояние материала, где устаревшее `true` ложно сообщило бы о дро, чей `$lightmap`-проход только что отброшен.
+    let material_state = MaterialState {
+        lightmapped: material_state.lightmapped && has_lightmap_stage && carries_lightmap_uv,
+        ..material_state
+    };
+    (plan, material_state)
+}
+
+/// Индексы дроу по меткам кусков: позиция куска в своём плане даёт индекс, multipass-пакеты идут
+/// после legacy. Возвращает `(анимируемые, все размещённые)`.
+fn index_part_draws(
+    legacy_tags: Vec<Option<PartTag>>,
+    multistage_tags: Vec<Option<PartTag>>,
+) -> (
+    BTreeMap<usize, Vec<(usize, Matrix3)>>,
+    BTreeMap<usize, Vec<usize>>,
+) {
     // Позиция куска в своём плане = индекс его дроу; multipass-пакеты идут следом за legacy (`merge` дописывает в конец). Меши неба/эффектов тоже дописывают и базовые индексы не трогают.
     let legacy_draw_count = legacy_tags.len();
     let mut anim_draws: BTreeMap<usize, Vec<(usize, Matrix3)>> = BTreeMap::new();
@@ -647,17 +721,18 @@ where
             object_draws.entry(placement).or_default().push(draw_index);
         }
     }
-    Ok(StaticAssembly {
-        prepared,
-        diagnostics,
-        material_count,
-        fallback_count,
-        triangle_count,
-        folded_count,
-        general_multipass_count,
-        anim_draws,
-        object_draws,
-    })
+    (anim_draws, object_draws)
+}
+
+/// Счётчики и диагностика сборки: растут по куску за раз и уходят в [`StaticAssembly`].
+#[derive(Default)]
+struct AssemblyTally {
+    diagnostics: BTreeSet<String>,
+    material_count: usize,
+    fallback_count: usize,
+    triangle_count: usize,
+    folded_count: usize,
+    general_multipass_count: usize,
 }
 
 /// Читает и разбирает `Models/<level>.grid` один раз в форму, нужную и [`load_population`], и [`GameScene::aim_camera_at_entry`]. Любой отказ идёт строкой `String`, а не пробрасывается: уровень без годной сетки никого не расставляет и не отвечает на `-entry N`, но загружается (контракт [`load_effects`]: каждый пробел диагностируется, ни один не роняет уровень). `String` всегда начинается с `"cannot read grid"` или `"cannot parse grid"`, их дословно ждёт `tests/debug_flags.rs`.

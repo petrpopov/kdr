@@ -81,7 +81,7 @@ impl GameScene {
         if let Some(phase) = options.phase {
             eprintln!(
                 "kdr level {level_name}: -phase {phase}: population resolved against this \
-                 phase, plus the level-load defaults (M4.6)"
+                 phase, plus the level-load defaults"
             );
         }
         if let Some(pose) = options.pose {

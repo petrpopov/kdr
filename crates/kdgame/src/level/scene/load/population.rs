@@ -295,9 +295,46 @@ impl PopulationTables {
                 ItemSets::default()
             }
         };
+        let (give_override, give_carried) = Self::resolve_give(give, &item_tables, diagnostics);
+        // `Scripts/pol/unit_inv.txt`: своя форма файла, вне `Scripts/Logic/` (`logic::unit_inv`). Отсутствие/неразбор — диагностика, как у таблиц выше; тогда `movement` всех расстановок `None`.
+        let unit_inv = match unit_inv::load(assets) {
+            Ok(load) => Some(load.inv),
+            Err(error) => {
+                diagnostics.insert(format!(
+                    "population: unit_inv.txt unreadable ({error}); movement points unavailable"
+                ));
+                None
+            }
+        };
+
+        let (ai_table, alignment_graph, panic_table) = Self::load_ai_tables(assets, diagnostics);
+        Some(Self {
+            people,
+            level_thresholds,
+            locale2,
+            table,
+            units_shader,
+            item_tables,
+            item_sets,
+            give_override,
+            give_carried,
+            unit_inv,
+            ai_table,
+            alignment_graph,
+            panic_table,
+        })
+    }
+
+    /// `-give`: подмена предмета в руках — разрешённый предмет и его вид в инвентаре. Диагностика
+    /// неразрешимого имени и вида без инвентарного предмета пишется здесь.
+    fn resolve_give(
+        give: Option<&str>,
+        item_tables: &ItemTables,
+        diagnostics: &mut BTreeSet<String>,
+    ) -> (Option<hold::HeldItem>, Option<carried::Carried>) {
         // `-give <sys_name>`: разрешается ОДИН раз здесь, по тем же `item_tables`, по которым разрешается слот `hands` каждого тела (правило подстановки — в разделе «`-give`» доки функции, зачем флаг — в `crate::core::cli::LaunchOptions::give`). `None` — флага нет или названное имя не разрешается нигде; их различают ниже, чтобы второе диагностировалось, а не молча ничего не делало.
         // НЕ `hold::resolve`: его ход через `ItemTables::kind_of` отвечает `Ammo` для `fiery_grenade` (есть в обеих таблицах), а в `ammunition.txt` нет колонок `hold_model`/`hold_type`, и `-give fiery_grenade` положил бы в руку ПАТРОН. `resolve_holdable` пробует ровно три таблицы, названные диагностикой ниже.
-        let give_override = give.and_then(|name| hold::resolve_holdable(&item_tables, name));
+        let give_override = give.and_then(|name| hold::resolve_holdable(item_tables, name));
         if let Some(name) = give {
             if give_override.is_none() {
                 diagnostics.insert(format!(
@@ -312,7 +349,7 @@ impl PopulationTables {
         // нашёл имя).
         let give_carried = give_override
             .as_ref()
-            .and_then(|item| carried::Carried::from_kind(&item.sys_name, item.kind, &item_tables));
+            .and_then(|item| carried::Carried::from_kind(&item.sys_name, item.kind, item_tables));
         if let Some(item) = give_override.as_ref() {
             if give_carried.is_none() {
                 diagnostics.insert(format!(
@@ -323,17 +360,14 @@ impl PopulationTables {
             ));
             }
         }
-        // `Scripts/pol/unit_inv.txt`: своя форма файла, вне `Scripts/Logic/` (`logic::unit_inv`). Отсутствие/неразбор — диагностика, как у таблиц выше; тогда `movement` всех расстановок `None`.
-        let unit_inv = match unit_inv::load(assets) {
-            Ok(load) => Some(load.inv),
-            Err(error) => {
-                diagnostics.insert(format!(
-                    "population: unit_inv.txt unreadable ({error}); movement points unavailable"
-                ));
-                None
-            }
-        };
+        (give_override, give_carried)
+    }
 
+    /// Таблицы ИИ, графа фракций и паники — каждая необязательна, нечитаемая диагностируется.
+    fn load_ai_tables(
+        assets: &Assets,
+        diagnostics: &mut BTreeSet<String>,
+    ) -> (ai_table::AiTable, alignment::Alignment, panic::PanicTable) {
         // Таблицы ИИ, графа фракций и паники: каждая необязательна — без них уровень грузится, тела вне фракций (ничей не враг, ни одна сторона компьютера не атакует) и спокойны.
         let ai_table = read_table_bytes(assets, AI_TABLE_LOGICAL_PATH, diagnostics)
             .and_then(|bytes| match ai_table::AiTable::parse(&bytes) {
@@ -362,21 +396,7 @@ impl PopulationTables {
                 }
             })
             .unwrap_or_default();
-        Some(Self {
-            people,
-            level_thresholds,
-            locale2,
-            table,
-            units_shader,
-            item_tables,
-            item_sets,
-            give_override,
-            give_carried,
-            unit_inv,
-            ai_table,
-            alignment_graph,
-            panic_table,
-        })
+        (ai_table, alignment_graph, panic_table)
     }
 }
 
@@ -914,6 +934,9 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         ai_table,
         ..
     } = tables;
+    // Строки тела в обеих таблицах: у человека есть только первая, у техники только вторая, у торговца ни одной.
+    let person_row = people.people.get(&body.person);
+    let tech_row = people.tech.get(&body.person);
     // `None`, когда `unit_inv.txt` не загрузился или `body.person` — имя из `tech.txt`/торговца, а не `people.txt` (`character_movement`, `PopulationPlacement::movement`).
     // Тело из `tech.txt` получает свой снимок: очки хода прямо из колонки `movepoints` и цена гекса `VehicleMoveStrategy`; путь людей техника обслужить не может.
     let movement = movepoints::vehicle_movement(&body.person, people).or_else(|| {
@@ -952,46 +975,22 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         hex: body.hex,
         // `view_bone` из `people.txt`: `PeopleTables` функцию не переживает, а камера «из глаз» нуждается в имени каждый кадр. Пустое имя у `tech.txt` (`TechInfo::view_bone` — `Option`) = «нет кости, остаться на свободной камере»:
         // `sub_4B7C10` отказывает, когда `sub_444E70(mesh, name)` ничего не находит.
-        view_bone: people
-            .people
-            .get(&body.person)
+        view_bone: person_row
             .map(|person| person.view_bone.clone())
-            .or_else(|| {
-                people
-                    .tech
-                    .get(&body.person)
-                    .and_then(|tech| tech.view_bone.clone())
-            })
+            .or_else(|| tech_row.and_then(|tech| tech.view_bone.clone()))
             .unwrap_or_default(),
         is_vehicle: people.tech.contains_key(&body.person),
-        tech_weapon: people
-            .tech
-            .get(&body.person)
+        tech_weapon: tech_row
             .filter(|tech| tech.is_armed())
             .map(TechInfo::as_weapon),
         // Читается с той же строки `tech.txt`, что `tech_weapon`: `as_weapon` его роняет (`PopulationPlacement::tech_hit_effect`). Не фильтруется `is_armed`: ячейка безоружной строки пуста (замер: все 47).
-        tech_hit_effect: people
-            .tech
-            .get(&body.person)
-            .map_or_else(String::new, |tech| tech.hit_effect.clone()),
+        tech_hit_effect: tech_row.map_or_else(String::new, |tech| tech.hit_effect.clone()),
         // Три колонки смерти техники с той же строки `tech.txt`, что `tech_hit_effect` (§5.3/§5.4): таблицы закрываются.
-        tech_death_effect: people
-            .tech
-            .get(&body.person)
-            .map_or_else(String::new, |tech| tech.death_effect.clone()),
-        tech_death_damage: people
-            .tech
-            .get(&body.person)
-            .map_or_else(TechDamage::default, |tech| tech.death_damage),
-        tech_death_radius: people
-            .tech
-            .get(&body.person)
-            .map_or(0.0, |tech| tech.death_radius),
+        tech_death_effect: tech_row.map_or_else(String::new, |tech| tech.death_effect.clone()),
+        tech_death_damage: tech_row.map_or_else(TechDamage::default, |tech| tech.death_damage),
+        tech_death_radius: tech_row.map_or(0.0, |tech| tech.death_radius),
         // Колонка `size` из `tech.txt`, переведённая через собственные несортированные коды размера движка (`PopulationPlacement::footprint_rings`). Человека в `people.tech` нет — остаётся `0`, как у оригинала.
-        footprint_rings: people
-            .tech
-            .get(&body.person)
-            .map_or(0, |tech| tech.size.occupied_rings()),
+        footprint_rings: tech_row.map_or(0, |tech| tech.size.occupied_rings()),
         // Где тело НАЧАЛО: `hex` двигается при ходьбе, а `CircleCheckPoints` гражданского рисуется вокруг клетки расстановки (`sub_5221F0` снимает позицию при построении один раз).
         spawn_hex: body.hex,
         spawn_facing_degrees: body.facing_degrees,
@@ -1005,10 +1004,7 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         label: body.label.clone(),
         spawn_zone: body.zone.clone(),
         // Читается здесь, из ещё открытых таблиц: гейт использования нужен после их закрытия (`PopulationPlacement::wisdom`).
-        wisdom: people
-            .people
-            .get(&body.person)
-            .map_or(0, |person| person.wisdom),
+        wisdom: person_row.map_or(0, |person| person.wisdom),
         // Второе слагаемое `sub_516C50` — из тех же `worn`-бонусов, что и сопротивления ниже (`PopulationPlacement::wisdom_bonus`).
         wisdom_bonus: worn.wisdom,
         // Остальные каналы `A` оригинала — тот же одноразовый пересчёт при построении тела. СТАРТОВОЕ заполнение живых каналов: писатель установки (`sub_516F50` / `sub_516CD0`, [`GameScene::click_inventory_slot`]) добавляет дельты, повторного чтения инвентаря поверх живых каналов нет.
@@ -1022,50 +1018,26 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         // Свежее тело без применённой прокачки: блоки A и B совпадают, восемь сумм [`Self::levelup`] пусты.
         levelup: [0; crate::logic::levelup::TRAIT_COUNT],
         // Колонка `rank` из `people.txt` — читается с выбранного тела: сущности `"player"` у порта нет (`PopulationPlacement::rank`).
-        rank: people
-            .people
-            .get(&body.person)
-            .map_or(0, |person| person.rank),
+        rank: person_row.map_or(0, |person| person.rank),
         // Вес «опасности» боевой темы (`danger_points`): человек и техника читают свою колонку, торговцу (нет ни в people, ни в tech) — 0.
-        danger_points: if let Some(person) = people.people.get(&body.person) {
+        danger_points: if let Some(person) = person_row {
             person.danger_points
         } else {
-            people
-                .tech
-                .get(&body.person)
-                .map_or(0, |tech| tech.danger_points)
+            tech_row.map_or(0, |tech| tech.danger_points)
         },
         // Колонка `type`: снимок, потому что таблицы закрываются, а `recompute_alert_stances` спрашивает роль на каждом пересчёте.
-        role: people.people.get(&body.person).map(|person| person.role),
+        role: person_row.map(|person| person.role),
         // См. `PopulationPlacement::cannot_dismiss`. Тело не из `people.txt` (техника, торговец) остаётся `false` («выгнать можно»), в отряд всё равно не вступает.
-        cannot_dismiss: people
-            .people
-            .get(&body.person)
-            .is_some_and(|person| person.cannot_dismiss),
+        cannot_dismiss: person_row.is_some_and(|person| person.cannot_dismiss),
         // Три колонки `tech.txt`, которые читает взлом. Человека в `people.tech` нет — `false`/`0`/`0`, как нашли бы геттеры оригинала.
-        is_robot: people
-            .tech
-            .get(&body.person)
-            .is_some_and(|tech| hack::is_robot(tech.kind)),
+        is_robot: tech_row.is_some_and(|tech| hack::is_robot(tech.kind)),
         // Та же колонка, второе её значение — `sub_517340`.
-        is_tech: people
-            .tech
-            .get(&body.person)
-            .is_some_and(|tech| hack::is_tech(tech.kind)),
-        intelligence: people
-            .tech
-            .get(&body.person)
-            .map_or(0, |tech| tech.intelligence),
-        experience_for_hack: people
-            .tech
-            .get(&body.person)
-            .map_or(0, |tech| tech.experience_for_hack),
+        is_tech: tech_row.is_some_and(|tech| hack::is_tech(tech.kind)),
+        intelligence: tech_row.map_or(0, |tech| tech.intelligence),
+        experience_for_hack: tech_row.map_or(0, |tech| tech.experience_for_hack),
         // Две колонки носителя (`прототип+0x5C` и `прототип+0x60`), снятые по той же причине. Человек и торговец в `people.tech` не лежат — нули: посадить в них нельзя, вместимость обязана быть СТРОГО больше экипажа.
-        carrier_capacity: people
-            .tech
-            .get(&body.person)
-            .map_or(0, |tech| tech.capacity),
-        driver_skill_required: people.tech.get(&body.person).map_or(0, |tech| tech.drive),
+        carrier_capacity: tech_row.map_or(0, |tech| tech.capacity),
+        driver_skill_required: tech_row.map_or(0, |tech| tech.drive),
         // Живой баланс начинает ход полным (`PopulationPlacement::current_mp`); `None` ровно у тел, у которых `movement` — `None`.
         current_mp: movement.as_ref().map(|movement| movement.turn_start_mp),
         // Поля шагов начала хода (`PopulationPlacement::mp_correction`/`periodic_damage`): писателя нет ни у оригинала (UNRESOLVED), ни у порта — всегда 0 при загрузке; механизм в `begin_side_turn` спит.
@@ -1110,7 +1082,7 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
             .get(&body.label)
             .map_or(ai_table::Behaviour::None, |row| row.behaviour.clone()),
         morale: match body.section {
-            Section::People => people.people.get(&body.person).map(|person| person.morale),
+            Section::People => person_row.map(|person| person.morale),
             Section::Vehicles | Section::Traders => None,
         },
         panic: panic::PanicSelector::new(),
@@ -1122,61 +1094,37 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         civilian_point: None,
         civilian_hit: None,
         accuracy: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map(|person| person.accuracy as f32),
+            Section::People => person_row.map(|person| person.accuracy as f32),
             Section::Vehicles | Section::Traders => None,
         },
         // Записанные базы для пересчёта ран (`sub_526BE0` читает запись, не канал) — снимок тем же местом, что сами каналы.
-        record_accuracy: people
-            .people
-            .get(&body.person)
-            .map_or(0, |person| person.accuracy),
-        record_dexterity: people
-            .people
-            .get(&body.person)
-            .map_or(0, |person| person.dexterity),
+        record_accuracy: person_row.map_or(0, |person| person.accuracy),
+        record_dexterity: person_row.map_or(0, |person| person.dexterity),
         // Две метательные характеристики с той же строки и тем же матчем секции (`PopulationPlacement::strength`: что оригинал прибавляет к силе, чего порт не может).
         strength: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map(|person| person.strength),
+            Section::People => person_row.map(|person| person.strength),
             Section::Vehicles | Section::Traders => None,
         },
         dexterity: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map(|person| person.dexterity),
+            Section::People => person_row.map(|person| person.dexterity),
             Section::Vehicles | Section::Traders => None,
         },
         reaction: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map(|person| person.reaction),
+            Section::People => person_row.map(|person| person.reaction),
             Section::Vehicles | Section::Traders => None,
         },
         mechanics: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map(|person| person.mechanics),
+            Section::People => person_row.map(|person| person.mechanics),
             Section::Vehicles | Section::Traders => None,
         },
         // База `people.txt` ПЛЮС бонус надетого: именно это возвращают все три геттера оригинала. Без зажима: у `damage::resisted` его тоже нет, итог выше `100` превращает удар в лечение,
         // и достичь этого могут только импланты (`implants`; `oilrill` даёт `10 + 3*45 = 145` пламени по строке `science.txt`).
         resistances: match body.section {
-            Section::People => {
-                let row = people.people.get(&body.person);
-                worn.resistances(
-                    row.map_or(0, |person| person.shock_res),
-                    row.map_or(0, |person| person.electric_res),
-                    row.map_or(0, |person| person.flame_res),
-                )
-            }
+            Section::People => worn.resistances(
+                person_row.map_or(0, |person| person.shock_res),
+                person_row.map_or(0, |person| person.electric_res),
+                person_row.map_or(0, |person| person.flame_res),
+            ),
             // У техники/торговца в `tech.txt` колонок сопротивления нет (замер: заголовка `*_res` нет), надетого порт не моделирует: оба слагаемых нули, сумма `Resistances::default()`.
             Section::Vehicles | Section::Traders => damage::Resistances::default(),
         },
@@ -1186,57 +1134,37 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         animations: String::new(),
         // Читается с той же строки `people`/`tech`, что `movement`/`character_movement`; `Section::Traders` и неразрешённый `sys_name` дают `None`, как `crate::logic::vision::spectator_for`.
         sight: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map(|person| (person.sight_radius as f32, person.sight_angle as f32)),
-            Section::Vehicles => people
-                .tech
-                .get(&body.person)
-                .map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32)),
+            Section::People => {
+                person_row.map(|person| (person.sight_radius as f32, person.sight_angle as f32))
+            }
+            Section::Vehicles => {
+                tech_row.map(|tech| (tech.sight_radius as f32, tech.sight_angle as f32))
+            }
             Section::Traders => None,
         },
         // Тот же матч секции, что у `sight`, по колонке `health` (`PopulationPlacement::health`); свежее тело цело (`Health::full`).
         // Торговец получает [`TRADER_HEALTH`] (решение порта: величины в данных движка нет). Без пула все три пути урона молча отказывали торговцу (гейт `fire_between`, `apply_bullet_arrival`, фильтр жертв `detonate_grenade`): Ctrl-огонь не делал ничего.
         health: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map(|person| health::Health::full(person.health)),
-            Section::Vehicles => people
-                .tech
-                .get(&body.person)
-                .map(|tech| health::Health::full(tech.health)),
+            Section::People => person_row.map(|person| health::Health::full(person.health)),
+            Section::Vehicles => tech_row.map(|tech| health::Health::full(tech.health)),
             Section::Traders => Some(health::Health::full(TRADER_HEALTH)),
         },
         // Опыт/уровень/очки/мораль — только людям; `Experience::at_spawn` повторяет `sub_511DF0` + `[ДИЗ 0x511EF3..0x511F07]` (базовые уровни `base_levelup`, нулевые очки, полная мораль).
         experience: match body.section {
-            Section::People => people.people.get(&body.person).map(|person| {
+            Section::People => person_row.map(|person| {
                 crate::logic::experience::Experience::at_spawn(person, level_thresholds)
             }),
             Section::Vehicles | Section::Traders => None,
         },
         // Цена смерти — колонка `experience` человека либо `expirience_for_kill` техники (`sub_50F7F0` берёт слотом 5/7).
         exp_for_kill: match body.section {
-            Section::People => people
-                .people
-                .get(&body.person)
-                .map_or(0, |person| person.experience),
-            Section::Vehicles => people
-                .tech
-                .get(&body.person)
-                .map_or(0, |tech| tech.experience_for_kill),
+            Section::People => person_row.map_or(0, |person| person.experience),
+            Section::Vehicles => tech_row.map_or(0, |tech| tech.experience_for_kill),
             Section::Traders => 0,
         },
         // `fibre` и `levelup_rise` — только людям: штраф морали (`sub_5274C0`) и очки за уровень (`sub_527530`).
-        fibre: people
-            .people
-            .get(&body.person)
-            .map_or(0.0, |person| person.fibre),
-        levelup_rise: people
-            .people
-            .get(&body.person)
-            .map_or(0, |person| person.levelup_rise),
+        fibre: person_row.map_or(0.0, |person| person.fibre),
+        levelup_rise: person_row.map_or(0, |person| person.levelup_rise),
         // Режим, с которого стартует каждое тело (`PopulationPlacement::fire_mode`: поле тела, не сцены).
         fire_mode: accuracy::FireMode::Aimed,
         // Свежее тело цело, `sub_526B50` и так сбрасывает пять слотов при полном здоровье: штраф нулевой по обоим путям.

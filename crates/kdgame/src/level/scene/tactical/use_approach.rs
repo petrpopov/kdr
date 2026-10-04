@@ -197,7 +197,7 @@ impl GameScene {
         if will_ask {
             eprintln!(
                 "kdr level {}: TradeScreen отложен до конца разговора -- bring-заявка этого \
-                 разговора задаст вопрос (KDR-136/баг26, шаг 2 sub_572110)",
+                 разговора задаст вопрос (шаг 2 sub_572110)",
                 self.level.name
             );
             self.trade.pending = Some(pending.target);

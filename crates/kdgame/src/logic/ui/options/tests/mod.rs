@@ -409,6 +409,8 @@ fn apply_writes_only_the_dirty_records_and_then_clears_every_flag() {
 /// гаммой (⚡) и громкостями (не ⚡) видна только через `revert`; тест фиксирует её с обеих сторон.
 #[test]
 fn no_setter_writes_the_registry_and_only_the_immediate_ones_take_a_backup() {
+    // Громкости идут в процессный `muffle::Sound`: без замка запись затирает чужой тест звука.
+    let _audio = crate::test_support::audio_singleton();
     let mut cfg = SystemConfig::default();
     let mut wrapper = OptionsWrapper::new();
 
@@ -446,6 +448,8 @@ fn no_setter_writes_the_registry_and_only_the_immediate_ones_take_a_backup() {
 /// постоянной.
 #[test]
 fn leaving_without_ok_or_cancel_persists_the_value_the_screen_was_entered_with() {
+    // Громкости идут в процессный `muffle::Sound`: без замка запись затирает чужой тест звука.
+    let _audio = crate::test_support::audio_singleton();
     // ⛔ Не `mut` — в этом и суть: на этом пути ничто не может писать реестр, и компилятор это говорит.
     let cfg = SystemConfig::default();
     let mut wrapper = OptionsWrapper::new();
@@ -506,6 +510,8 @@ fn revert_restores_the_original_value_after_two_moves_and_ignores_untouched_reco
 /// отдающего копию `60 * 0.01f` применителю `trunc(p * 100.0f)`.
 #[test]
 fn cancelling_a_volume_nudge_leaves_it_one_lower() {
+    // Громкости идут в процессный `muffle::Sound`: без замка запись затирает чужой тест звука.
+    let _audio = crate::test_support::audio_singleton();
     let mut cfg = SystemConfig::default();
     cfg.set_int("game.sound.musicvol", 60);
     let mut wrapper = OptionsWrapper::new();
