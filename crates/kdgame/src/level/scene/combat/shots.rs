@@ -2,6 +2,8 @@
 
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
+use crate::logic::unit_inv::UnitInv;
+use std::ops::ControlFlow;
 
 impl GameScene {
     /// ≙ шаг 2 `sub_5B9540` (`[ДИЗ 0x5B963D..0x5B9714]`): правило «сквозь кого МОЖНО стрелять» на кандидатах линии. У оригинала — гейт первой пули очереди (`sub_5BA230 → sub_5BDCA0 → sub_5BDB10 → sub_5B9540`, один вызывающий);
@@ -190,12 +192,83 @@ impl GameScene {
         shooter_index: usize,
         target_index: usize,
     ) -> bool {
+        let (inv, watched) = match self.fire_between_preflight(shooter_index, target_index) {
+            ControlFlow::Continue(checked) => checked,
+            ControlFlow::Break(started) => return started,
+        };
+        let Some(priced) = self.price_trigger_pull(shooter_index, target_index, &inv, watched)
+        else {
+            return false;
+        };
+        let PricedShot {
+            pull,
+            formula,
+            active_shot,
+            fire_mode,
+            rounds_spent,
+        } = priced;
+        // Цена один раз на спуск: `shot::mp_cost` оценивает РЕЖИМ, не пулю. Списание — ТОЛЬКО в бою (гейт `sub_5C3800` в `sub_518DF0` ≙ `mp_accounting_enabled` у [`movepoints::spend_mp`]).
+        let combat_billing = self.world.combat.current;
+        if let Some(body) = self.try_body_mut(shooter_index) {
+            body.current_mp = body
+                .current_mp
+                .map(|mp| movepoints::spend_mp(mp, pull.mp_spent, combat_billing));
+        }
+        let (shooter_name, target_name) = (
+            self.try_body(shooter_index).map_or(String::new(), |body| {
+                format!("{}/{}", body.sys_name, body.subteam)
+            }),
+            self.try_body(target_index).map_or(String::new(), |body| {
+                format!("{}/{}", body.sys_name, body.subteam)
+            }),
+        );
+        eprintln!(
+            "kdr level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
+             ({target_name}): {rounds_spent} round(s) of {fire_mode:?} at {:.1} units, acc {}% \
+             (cone {:.0}\u{b0}, falloff {:.0}), {} MP (camera={})",
+            self.level.name,
+            pull.distance,
+            pull.accuracy_percent,
+            formula.cone_angle_degrees,
+            formula.accuracy_falloff,
+            pull.mp_spent,
+            if watched.is_some() {
+                "follows"
+            } else {
+                "hidden"
+            },
+        );
+        // `sub_5BBA80`: состояние 5, дедлайн 0, менеджер загружен. Замена того, что было в слоте — как делают тела состояний (`crate::logic::activity::ActivitySlot::queue`).
+        self.inflight.shot = Some(active_shot);
+        // Телеметрия headless-прогона: выстрел НАЧАЛСЯ.
+        self.note_trace(
+            "shot_start",
+            Some(shooter_index),
+            Some(target_index),
+            format!(
+                "rounds={rounds_spent} mode={fire_mode:?} distance={:.1}",
+                pull.distance
+            ),
+        );
+        // Меньший бюджет — меньше досягаемая зона.
+        self.invalidate_move_range();
+        true
+    }
+
+    /// Отказы и переключатель до цены: выстрел в себя, мёртвый конец, нет таблицы, бросок вместо
+    /// выстрела. `Break` — вызов закончен (`true` только у броска); `Continue` — таблица спуска и
+    /// то, кого смотрит камера.
+    fn fire_between_preflight(
+        &mut self,
+        shooter_index: usize,
+        target_index: usize,
+    ) -> ControlFlow<bool, (UnitInv, Option<usize>)> {
         if target_index == shooter_index {
             eprintln!(
                 "kdr level {}: a body cannot fire at itself",
                 self.level.name
             );
-            return false;
+            return ControlFlow::Break(false);
         }
         // Ни один конец выстрела не может быть трупом: стрелок (живой прогон: мёртвый продолжал стрелять) и цель (убитое тело не должно впитывать боезапас хода).
         if self.is_gone(shooter_index) {
@@ -203,21 +276,21 @@ impl GameScene {
                 "kdr level {}: body {shooter_index} is dead and cannot fire",
                 self.level.name
             );
-            return false;
+            return ControlFlow::Break(false);
         }
         if self.is_gone(target_index) {
             eprintln!(
                 "kdr level {}: body {target_index} is already dead",
                 self.level.name
             );
-            return false;
+            return ControlFlow::Break(false);
         }
         let Some(inv) = self.level.unit_inv else {
             eprintln!(
                 "kdr level {}: no unit_inv.txt, no shot arithmetic",
                 self.level.name
             );
-            return false;
+            return ControlFlow::Break(false);
         };
         // Тело с АКТИВНЫМ метательным предметом бросает его вместо выстрела: `sub_5B6E20`
         // (единственная команда атаки ИИ) переключается по `sub_4FB390(item)`: `1` — выстрел
@@ -230,21 +303,33 @@ impl GameScene {
             .is_some_and(|body| Self::throw_item_slot_of(body).is_some())
         {
             let Some(aim) = self.body_aim_point(target_index) else {
-                return false;
+                return ControlFlow::Break(false);
             };
-            return self.throw_between(shooter_index, aim);
+            return ControlFlow::Break(self.throw_between(shooter_index, aim));
         }
         // Вопрос камеры выстрела — слот 7 `sub_52AD60` ([`Self::shot_camera_watched`]), НЕ ходовый `shows_move_of` (слот 3): фабрика `sub_5AE2E0` зовёт слот 7 с ПАРОЙ (стрелок, цель). До заимствований полей: читает `&self` целиком.
         let watched = self.shot_camera_watched(shooter_index, Some(target_index));
         if let Some(watched) = watched {
             self.look_at_shown_activity(watched);
         }
-        // Заимствование по частям ([`Self::body_of`]): ниже из той же сцены берутся таблицы предметов, трасса мира и генератор — целиком её занять нельзя.
+        ControlFlow::Continue((inv, watched))
+    }
+
+    /// Входы выстрела по телу и цена спуска при нуле пуль: оружие, цель, броня, блокеры, затем
+    /// `attack::resolve_pull`. `None` — отказ (текст уже в журнале); иначе цена, формула и запись
+    /// активности.
+    fn price_trigger_pull(
+        &mut self,
+        shooter_index: usize,
+        target_index: usize,
+        inv: &UnitInv,
+        watched: Option<usize>,
+    ) -> Option<PricedShot> {
         let (Some(shooter_body), Some(target_body)) = (
             Self::body_of(&self.world.entities, shooter_index),
             Self::body_of(&self.world.entities, target_index),
         ) else {
-            return false;
+            return None;
         };
         // Оружие, магазин, режим и всё, что спуск снимает со стрелка, — один набор на обе фабрики выстрела ([`ShotLoadout`]); отказы и их порядок остаются здесь.
         let Some(loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
@@ -252,14 +337,14 @@ impl GameScene {
                 "kdr level {}: body {shooter_index} holds no weapon",
                 self.level.name
             );
-            return false;
+            return None;
         };
         let Some(health) = target_body.health else {
             eprintln!(
                 "kdr level {}: body {target_index} has no HP pool to shoot at",
                 self.level.name
             );
-            return false;
+            return None;
         };
         if !loadout.has_rounds() {
             // Простой отказ, НЕ перезарядка: `sub_528330` отвечает кодом `1` (`aiu_no_ammo`, «Магазин пуст»), и ничто на пути выстрела не доходит до `sub_568A90` (`shot::has_rounds`). Перезарядка — отдельное действие, `Self::reload_body` на `KeyE`
@@ -269,7 +354,7 @@ impl GameScene {
                  with `E`; the original does not reload on a dry trigger either",
                 self.level.name
             );
-            return false;
+            return None;
         }
         let (weapon, ammo) = (loadout.weapon, loadout.ammo);
         let (fire_mode, rounds_spent) = (loadout.fire_mode, loadout.rounds_spent);
@@ -323,7 +408,7 @@ impl GameScene {
         // НОЛЬ пуль намеренно: `attack::resolve_pull` гонит все гейты спуска (цена режима, ОД; геометрия линии — не отказ, а исход полёта) и формулу точности ДО цикла по пулям, а при счётчике ноль цикл не идёт —
         // фабрика отказывает ровно там, где `sub_5B7360`, и не тянет ничего из ГСЧ. Пули тянутся по одной позже, в состоянии 13.
         let priced = attack::resolve_pull(
-            &inv,
+            inv,
             &shooter,
             &target,
             fire_mode,
@@ -340,7 +425,7 @@ impl GameScene {
                     "kdr level {}: shot {shooter_index} -> {target_index} rejected: {rejected:?}",
                     self.level.name
                 );
-                return false;
+                return None;
             }
             Ok(pull) => pull,
         };
@@ -354,52 +439,13 @@ impl GameScene {
             &loadout,
             watched,
         );
-        // Цена один раз на спуск: `shot::mp_cost` оценивает РЕЖИМ, не пулю. Списание — ТОЛЬКО в бою (гейт `sub_5C3800` в `sub_518DF0` ≙ `mp_accounting_enabled` у [`movepoints::spend_mp`]).
-        let combat_billing = self.world.combat.current;
-        if let Some(body) = self.try_body_mut(shooter_index) {
-            body.current_mp = body
-                .current_mp
-                .map(|mp| movepoints::spend_mp(mp, pull.mp_spent, combat_billing));
-        }
-        let (shooter_name, target_name) = (
-            self.try_body(shooter_index).map_or(String::new(), |body| {
-                format!("{}/{}", body.sys_name, body.subteam)
-            }),
-            self.try_body(target_index).map_or(String::new(), |body| {
-                format!("{}/{}", body.sys_name, body.subteam)
-            }),
-        );
-        eprintln!(
-            "kdr level {}: SHOOT {shooter_index} ({shooter_name}) -> {target_index} \
-             ({target_name}): {rounds_spent} round(s) of {fire_mode:?} at {:.1} units, acc {}% \
-             (cone {:.0}\u{b0}, falloff {:.0}), {} MP (camera={})",
-            self.level.name,
-            pull.distance,
-            pull.accuracy_percent,
-            formula.cone_angle_degrees,
-            formula.accuracy_falloff,
-            pull.mp_spent,
-            if watched.is_some() {
-                "follows"
-            } else {
-                "hidden"
-            },
-        );
-        // `sub_5BBA80`: состояние 5, дедлайн 0, менеджер загружен. Замена того, что было в слоте — как делают тела состояний (`crate::logic::activity::ActivitySlot::queue`).
-        self.inflight.shot = Some(active_shot);
-        // Телеметрия headless-прогона: выстрел НАЧАЛСЯ.
-        self.note_trace(
-            "shot_start",
-            Some(shooter_index),
-            Some(target_index),
-            format!(
-                "rounds={rounds_spent} mode={fire_mode:?} distance={:.1}",
-                pull.distance
-            ),
-        );
-        // Меньший бюджет — меньше досягаемая зона.
-        self.invalidate_move_range();
-        true
+        Some(PricedShot {
+            pull,
+            formula,
+            active_shot,
+            fire_mode,
+            rounds_spent,
+        })
     }
 
     /// Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,
@@ -688,21 +734,123 @@ impl GameScene {
                 return;
             }
         };
-        let Some(inv) = self.level.unit_inv else {
+        let Some(TracedBullet {
+            bullet,
+            line,
+            muzzle,
+            aim,
+        }) = self.trace_first_bullet(shot, shooter_index, target_index)
+        else {
             return;
+        };
+        self.release_round(shot, shooter_index, muzzle.into());
+        // «Пуля в стену»: очередь, чья линия упёрлась в геометрию, СТАРТУЕТ (гейта у фабрики нет — [`Self::ai_can_fire`], `attack::resolve_pull`), исход каждой пули решает полёт: трасса до точки удара, звук, патрон израсходован, урона цели НЕТ.
+        // Так у оригинала живёт выстрел «в упор в стену»: фабрика ставит его, пуля застревает в геометрии (`sub_5BA230` → `sub_5B9540`), ни бросков, ни попадания. Запись прилёта — как у исхода 4 (стекло): цель `None`, точка — точка удара, исход-промах;
+        // разброс не подбирается (стене отклонение не нужно), до стекла пуля не доходит — статическая геометрия ближе.
+        if let shot::LineOfFire::BlockedByGeometry { point, .. } = line {
+            let tracer = shot.trace_effect.clone();
+            let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), point.to_array());
+            eprintln!(
+                "kdr level {}: bullet {shooter_index} -> {target_index} died in the level \
+                 geometry at [{:.1}, {:.1}, {:.1}] -- no damage, round spent",
+                self.level.name, point[0], point[1], point[2],
+            );
+            shot.activity.push_bullet(shoot_activity::PendingHit {
+                arrive_at,
+                target: None,
+                point: point.to_array(),
+                outcome: bullet,
+            });
+            return;
+        }
+        let (bullet, stray_target) =
+            self.pick_stray_victim(shot, shooter_index, target_index, muzzle, aim, bullet);
+
+        // «Исход 4»: трасса ловит меш целого destructible-объекта ДО тела ([ДИЗ] «4 = именованный
+        // объект»): СТЕКЛО ломается ([`Self::destroy_object`], точка пересечения — точка удара),
+        // урон не наносится, пуля израсходована. ОТСТУПЛЕНИЕ: линия огня исход 4 не различает —
+        // перехват только у летящей пули. Трассер (`EffectPlayer` слот 3, `sub_5BA690`) идёт ПОСЛЕ
+        // выбора тела и перехвата — к ФАКТИЧЕСКОМУ концу трассы (путь обязан совпадать с исходом).
+        // Тем же вызовом (`sub_49F010`, §6.1) снимается АБСОЛЮТНОЕ время прилёта (поле `+0x4C`,
+        // `now` не прибавляется; нет слоя — 0).
+        let tracer = shot.trace_effect.clone();
+        let aim_point = [aim.x, aim.y, aim.z];
+        let glass = self.destructible_mesh_hit(muzzle.into(), aim_point);
+        let tracer_to = glass
+            .as_ref()
+            .map(|(_, point)| *point)
+            .or_else(|| {
+                stray_target
+                    .and_then(|victim| self.try_body(victim))
+                    .map(|victim| {
+                        [
+                            victim.position[0],
+                            victim.position[1],
+                            vision::eye_height(
+                                victim.position[2],
+                                victim.stance == movepoints::Stance::Crouch,
+                            ),
+                        ]
+                    })
+            })
+            .unwrap_or(aim_point);
+        let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), tracer_to);
+        if let Some((name, point)) = glass {
+            eprintln!(
+                "kdr level {}: bullet {shooter_index} -> {target_index} caught by object \
+                 {name:?} (исход 4) at [{:.1}, {:.1}, {:.1}] -- тело без урона, пуля израсходована",
+                self.level.name, point[0], point[1], point[2],
+            );
+            self.destroy_object(&name, "bullet", Some(point));
+            shot.activity.push_bullet(shoot_activity::PendingHit {
+                arrive_at,
+                target: None,
+                point,
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: bullet.accuracy_percent,
+                    distance: bullet.distance,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            });
+            return;
+        }
+
+        shot.activity.push_bullet(shoot_activity::PendingHit {
+            arrive_at,
+            target: stray_target.or(Some(target_index)),
+            // Точка прилёта — прицел цели на момент спуска: пуля, промахнувшаяся мимо тела (и стреляного), у оригинала ловится объектом по исходу трассы, у порта — габаритом вокруг этой точки.
+            point: [aim.x, aim.y, aim.z],
+            outcome: bullet,
+        });
+    }
+
+    /// Бросок жребия точности и трасса одной пули: стрелок, цель, броня, блокеры, `attack::resolve_pull`
+    /// со счётом один. `None` — пуля не вылетела (нет таблицы, тел, отказ резолвера; текст в журнале).
+    fn trace_first_bullet(
+        &mut self,
+        shot: &ActiveShot,
+        shooter_index: usize,
+        target_index: usize,
+    ) -> Option<TracedBullet> {
+        let Some(inv) = self.level.unit_inv else {
+            return None;
         };
         // Заимствование по частям, как у брата-выстрела выше.
         let (Some(shooter_body), Some(target_body)) = (
             Self::body_of(&self.world.entities, shooter_index),
             Self::body_of(&self.world.entities, target_index),
         ) else {
-            return;
+            return None;
         };
         let Some((weapon, ammo)) = Self::body_weapon(shooter_body, &self.level.item_tables) else {
-            return;
+            return None;
         };
         let Some(health) = target_body.health else {
-            return;
+            return None;
         };
         let muzzle = Vec3::new(
             shooter_body.position[0],
@@ -783,45 +931,35 @@ impl GameScene {
                      {rejected:?}",
                     self.level.name
                 );
-                return;
+                return None;
             }
             Ok(pull) => pull,
         };
         let bullet = match pull.bullets.first().copied() {
             Some(bullet) => bullet,
-            None => return,
+            None => return None,
         };
-        self.release_round(shot, shooter_index, muzzle.into());
-        // «Пуля в стену»: очередь, чья линия упёрлась в геометрию, СТАРТУЕТ (гейта у фабрики нет — [`Self::ai_can_fire`], `attack::resolve_pull`), исход каждой пули решает полёт: трасса до точки удара, звук, патрон израсходован, урона цели НЕТ.
-        // Так у оригинала живёт выстрел «в упор в стену»: фабрика ставит его, пуля застревает в геометрии (`sub_5BA230` → `sub_5B9540`), ни бросков, ни попадания. Запись прилёта — как у исхода 4 (стекло): цель `None`, точка — точка удара, исход-промах;
-        // разброс не подбирается (стене отклонение не нужно), до стекла пуля не доходит — статическая геометрия ближе.
-        if let shot::LineOfFire::BlockedByGeometry { point, .. } = pull.line {
-            let tracer = shot.trace_effect.clone();
-            let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), point.to_array());
-            eprintln!(
-                "kdr level {}: bullet {shooter_index} -> {target_index} died in the level \
-                 geometry at [{:.1}, {:.1}, {:.1}] -- no damage, round spent",
-                self.level.name, point[0], point[1], point[2],
-            );
-            shot.activity.push_bullet(shoot_activity::PendingHit {
-                arrive_at,
-                target: None,
-                point: point.to_array(),
-                outcome: bullet,
-            });
-            return;
-        }
-        // ПЕРВАЯ пуля очереди с ПРОМАХОМ подбирает отклонение `sub_5BDF90` (`[ДИЗ
-        // 0x5BE3C9..0x5BE458]`) внутри трейса, до полёта: кандидат, упёршийся во враждебное тело,
-        // отправляет пулю в ЗАДЕТОГО (`attack::resolve_certain_hit`, без броска точности); пустой
-        // кандидат и «все восемь не годны» оставляют пулю мимо всех. Следующие — по посчитанному
-        // направлению ([ПСК sub_5BA230]: счётчик 1 — `sub_5BDCA0`, иначе `sub_5BDE90`). ⚠️ Стрелок
-        // строится ЗАНОВО из реестра (старый заём продлил бы borrow `self.world.entities` за
-        // `play_tracer_effect`/`spend_rounds`). «Первая» — по УСТОЙЧИВОМУ счётчику (`sub_5BA230`
-        // `[edi+0x38]`), не по пустоте `in_flight` (насос удаляет прилетевшие — иначе повторный
-        // подбор и лишние броски RNG).
+        Some(TracedBullet {
+            bullet,
+            line: pull.line,
+            muzzle,
+            aim,
+        })
+    }
+
+    /// Первая пуля очереди с промахом подбирает отклонение: пуля может уйти в задетое враждебное тело.
+    /// Остальные пули и попадания приходят без изменений — `(пуля, None)`.
+    fn pick_stray_victim(
+        &mut self,
+        shot: &mut ActiveShot,
+        shooter_index: usize,
+        target_index: usize,
+        muzzle: Vec3,
+        aim: Vec3,
+        bullet: attack::BulletResolved,
+    ) -> (attack::BulletResolved, Option<usize>) {
         let first_bullet = shot.activity.manager.take_bullet_ordinal() == 1;
-        let (bullet, stray_target) = if first_bullet && !bullet.hit {
+        if first_bullet && !bullet.hit {
             let fresh_shooter =
                 Self::body_of(&self.world.entities, shooter_index).and_then(|body| {
                     Self::body_weapon(body, &self.level.item_tables).map(|(weapon, ammo)| {
@@ -906,68 +1044,7 @@ impl GameScene {
             }
         } else {
             (bullet, None)
-        };
-
-        // «Исход 4»: трасса ловит меш целого destructible-объекта ДО тела ([ДИЗ] «4 = именованный
-        // объект»): СТЕКЛО ломается ([`Self::destroy_object`], точка пересечения — точка удара),
-        // урон не наносится, пуля израсходована. ОТСТУПЛЕНИЕ: линия огня исход 4 не различает —
-        // перехват только у летящей пули. Трассер (`EffectPlayer` слот 3, `sub_5BA690`) идёт ПОСЛЕ
-        // выбора тела и перехвата — к ФАКТИЧЕСКОМУ концу трассы (путь обязан совпадать с исходом).
-        // Тем же вызовом (`sub_49F010`, §6.1) снимается АБСОЛЮТНОЕ время прилёта (поле `+0x4C`,
-        // `now` не прибавляется; нет слоя — 0).
-        let tracer = shot.trace_effect.clone();
-        let aim_point = [aim.x, aim.y, aim.z];
-        let glass = self.destructible_mesh_hit(muzzle.into(), aim_point);
-        let tracer_to = glass
-            .as_ref()
-            .map(|(_, point)| *point)
-            .or_else(|| {
-                stray_target
-                    .and_then(|victim| self.try_body(victim))
-                    .map(|victim| {
-                        [
-                            victim.position[0],
-                            victim.position[1],
-                            vision::eye_height(
-                                victim.position[2],
-                                victim.stance == movepoints::Stance::Crouch,
-                            ),
-                        ]
-                    })
-            })
-            .unwrap_or(aim_point);
-        let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), tracer_to);
-        if let Some((name, point)) = glass {
-            eprintln!(
-                "kdr level {}: bullet {shooter_index} -> {target_index} caught by object \
-                 {name:?} (исход 4) at [{:.1}, {:.1}, {:.1}] -- тело без урона, пуля израсходована",
-                self.level.name, point[0], point[1], point[2],
-            );
-            self.destroy_object(&name, "bullet", Some(point));
-            shot.activity.push_bullet(shoot_activity::PendingHit {
-                arrive_at,
-                target: None,
-                point,
-                outcome: attack::BulletResolved {
-                    roll: None,
-                    accuracy_percent: bullet.accuracy_percent,
-                    distance: bullet.distance,
-                    hit: false,
-                    zone: None,
-                    damage: None,
-                    reaction: None,
-                },
-            });
-            return;
         }
-
-        shot.activity.push_bullet(shoot_activity::PendingHit {
-            arrive_at,
-            target: stray_target.or(Some(target_index)),
-            // Точка прилёта — прицел цели на момент спуска: пуля, промахнувшаяся мимо тела (и стреляного), у оригинала ловится объектом по исходу трассы, у порта — габаритом вокруг этой точки.
-            point: [aim.x, aim.y, aim.z],
-            outcome: bullet,
-        });
     }
 
     /// Общая половина обеих пуль: звук выстрела ствола в точке дула (3-D группа одноразовых) и списание патрона. Один звук на пулю и до исхода — для точечного выстрела тоже (это делает робота-ремонтника слышимым).
@@ -1048,6 +1125,23 @@ impl GameScene {
             },
         });
     }
+}
+
+/// Итог цены спуска по телу: всё, что [`GameScene::fire_between`] нужно после `attack::resolve_pull`.
+struct PricedShot {
+    pull: attack::PullResolved,
+    formula: ShotFormula,
+    active_shot: ActiveShot,
+    fire_mode: accuracy::FireMode,
+    rounds_spent: i32,
+}
+
+/// Исход трассы одной пули: бросок, линия огня и дуло с прицелом, по которым она шла.
+struct TracedBullet {
+    bullet: attack::BulletResolved,
+    line: shot::LineOfFire,
+    muzzle: Vec3,
+    aim: Vec3,
 }
 
 /// Тело, отыгрывающее спуск — `ShootActivity` порта плюс несколько фактов сцены, по которым оценён один спуск. Автомат — в [`crate::logic::shoot_activity`] (про инвентари и таблицы не знает);
