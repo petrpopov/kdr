@@ -245,8 +245,8 @@ fn a_repeat_click_on_an_open_container_reopens_the_shelf_window() {
     assert!(
         scene
             .debug_door_state("chest02")
-            .is_some_and(|(open, _)| open),
-        "вскрытый сундук открыт"
+            .is_some_and(|(open, _)| !open),
+        "сундук открывается окном, створка не переключается и проходимость не меняется"
     );
     assert_eq!(
         scene.debug_storebox_items().len(),
@@ -260,7 +260,7 @@ fn a_repeat_click_on_an_open_container_reopens_the_shelf_window() {
         "закрытое окно полку не рисует"
     );
 
-    // Курсор над ОТКРЫТЫМ контейнером -- «использовать», а не «идти».
+    // Курсор над вскрытым контейнером -- «использовать», а не «идти».
     scene.debug_set_cursor_hex(Some(box_hex));
     assert_eq!(
         scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,

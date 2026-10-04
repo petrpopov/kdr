@@ -593,6 +593,10 @@ impl GameScene {
         }
         // Полка ящика показывается, пока открыт ЕЁ экран. Уход (Esc, любой другой экран) гасит ФЛАГ: у оригинала открыватель получает `StoreBoxGround2` аргументом, и обычный инвентарь по `I` полку ящика не показывает. Остаток ([`InventoryUi::storebox`]) живёт: содержимое ящика не исчезает от закрытия окна, повторное вскрытие покажет его снова.
         if state != GameScreenState::Inventory {
+            // Закрытие окна возвращает остаток в полку контейнера: тело-копия живёт дольше экрана, но уровень может смениться раньше следующего вскрытия.
+            if let Some(active) = &self.inventory.storebox {
+                crate::logic::container_shelves::put(&active.key, active.items.clone());
+            }
             self.inventory.storebox_open = false;
             // Полка трупа гасится вместе с её экраном — как полка ящика (`UsualGround` окна живёт, пока открыта его форма, `sub_550E90`).
             self.inventory.corpse_shelf = None;

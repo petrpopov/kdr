@@ -1,6 +1,7 @@
 //! Мир: использование объектов, трупы, ящики.
 
 use crate::level::scene::*;
+use crate::logic::container_shelves;
 use crate::logic::placement::PopulationPlacement;
 
 impl GameScene {
@@ -412,7 +413,8 @@ impl GameScene {
         let Some(actor) = Self::body_of(entities, actor_number) else {
             return (false, false);
         };
-        let actor_wisdom = actor.wisdom;
+        // `sub_566F50` сравнивает `usewisdom` с `sub_516C50(sub_516680(person))` = база + бонус снаряжения (`wisdom_eff`, тот же узел, что у взлома), а не с одной базой из `people.txt`.
+        let actor_wisdom = crate::logic::hack::wisdom_eff(actor.wisdom, actor.wisdom_bonus);
         let grid = sealed.door_edges_mut();
         let Some((x, y)) = grid.coords(hex) else {
             return (false, false);
@@ -451,7 +453,6 @@ impl GameScene {
         );
         let (new_storebox, storebox_opened) = Self::open_container(
             &ctx,
-            doors,
             level_objects,
             entities,
             sound,
@@ -466,35 +467,44 @@ impl GameScene {
             &self.voices.logic_sounds,
             &mut self.database,
         );
-        let Some(toggled) = Self::toggle_door_with_sound(
-            &ctx,
-            doors,
-            grid,
-            level_objects,
-            sound,
-            grid_overlay_dirty,
-            (x, y),
-        ) else {
-            for line in posted {
-                self.post_message(line);
-            }
-            if let Some(state) = new_storebox {
-                self.inventory.storebox = Some(state);
-            }
-            return (true, storebox_opened);
+        // Контейнер и мебель с `use` открываются ОКНОМ, створка не двигается: память «употреблено» пишется, проходимость не трогается (клетки следа остаются запечатанными, OPEN/SHUT нет).
+        let toggled = if level_objects.opens_as_furniture(name) {
+            Self::note_furniture_used(&ctx, doors);
+            None
+        } else {
+            let Some(toggled) = Self::toggle_door_with_sound(
+                &ctx,
+                doors,
+                grid,
+                level_objects,
+                sound,
+                grid_overlay_dirty,
+                (x, y),
+            ) else {
+                for line in posted {
+                    self.post_message(line);
+                }
+                if let Some(state) = new_storebox {
+                    self.inventory.storebox = Some(state);
+                }
+                return (true, storebox_opened);
+            };
+            Some(toggled)
         };
-        // Оверлей дальности залит в мире, где дверь стояла наоборот — та же инвалидация, что на пути броска после взрыва, сдвинувшего стены.
-        self.overlay.anchored = None;
-        // Телеметрия headless-прогона — дверь поехала. Дедлайн окна = `клип + 0.2` ({ДИЗ 0x426740..0x4267E8}, константа {ДАН 0x6833C0}); держит его UseActivity ({ДИЗ 0x5BB4CF}), здесь только запись. Числа сняты с заёмов заранее: `note_trace` берёт `&mut self` целиком.
-        self.note_trace(
-            "door",
-            Some(actor_number),
-            None,
-            format!(
-                "name={name} open={} move_seconds={:.3}",
-                toggled.open, toggled.move_seconds
-            ),
-        );
+        if let Some(toggled) = toggled {
+            // Оверлей дальности залит в мире, где дверь стояла наоборот — та же инвалидация, что на пути броска после взрыва, сдвинувшего стены.
+            self.overlay.anchored = None;
+            // Телеметрия headless-прогона — дверь поехала. Дедлайн окна = `клип + 0.2` ({ДИЗ 0x426740..0x4267E8}, константа {ДАН 0x6833C0}); держит его UseActivity ({ДИЗ 0x5BB4CF}), здесь только запись. Числа сняты с заёмов заранее: `note_trace` берёт `&mut self` целиком.
+            self.note_trace(
+                "door",
+                Some(actor_number),
+                None,
+                format!(
+                    "name={name} open={} move_seconds={:.3}",
+                    toggled.open, toggled.move_seconds
+                ),
+            );
+        }
         // `on_use(<object>[, <who>])` — здесь, а не в начале функции: каждый ранний возврат выше — использование, которого НЕ было (нет объекта, не используем, замок отказал ключу). Сообщение шины `kind = 2` оригинал шлёт тоже уже после движения.
         crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
             campaign.object_used(name, Some(&actor_name));
@@ -638,10 +648,9 @@ impl GameScene {
         }
     }
 
-    /// Контейнер: окно-хранилище над набором, опыт записи. Возвращает новое хранилище и «окно открывается».
+    /// Контейнер: окно-хранилище над полкой этого контейнера, опыт записи. Возвращает новое активное окно и «окно открывается».
     fn open_container(
         ctx: &ObjectUseCtx<'_>,
-        doors: &doors::Doors,
         level_objects: &mut objects::LevelObjects,
         entities: &mut registry::Registry<Body>,
         sound: &mut sound::SoundBridge,
@@ -658,60 +667,77 @@ impl GameScene {
             ..
         } = *ctx;
         // (б) + хвост успеха для КОНТЕЙНЕРА ≙ `sub_5729A0` (слот 1 второй vtable `ObjectUseManager`, 0x693B18): событие 7 визитором отдаёт объект `BoxVisitor`, окно-хранилище строится над `storage items(<набор>)` (`sub_537C60` + GetItemSetStr `sub_570160`, полка `StoreBoxGround2` — та же оконная семья, что у торговли: `sub_550850` с парой `SingleHumanScroller`/`GroundBin`), в хвосте `sub_526650` даёт актёру опыт записи (+64, его же пишет парсер `storage experience(N)`, {ДИЗ 0x42AE34}).
-        // Пол содержимое НЕ получает (всё сразу на пол не кладётся): остаток живёт в [`InventoryUi::storebox`], повторное вскрытие показывает окно с остатком (чтение хранилища у `sub_5729A0` стоит за множеством «уже использованных», хвост окна — вне его), опыт не дублируется (`sub_5C5130` — [`LevelObjects::take_container`] отдаёт payload один раз).
-        let mut new_storebox: Option<StoreBoxState> = None;
-        let mut storebox_opened = false;
-        let payload = level_objects.take_container(name);
-        if let Some((set_name, container_experience)) = payload {
-            match item_sets.get(&set_name) {
-                Some(set) => {
-                    let resolved = inventory::instantiate(&set.script, item_tables);
-                    for unresolved in &resolved.unresolved {
-                        eprintln!(
-                            "kdr level {level_name}: container {name:?} set {set_name:?} has an \
-                             unresolved item: {unresolved:?}"
-                        );
-                    }
-                    let count = resolved.items.len();
-                    new_storebox = Some(StoreBoxState {
-                        name: name.to_owned(),
-                        items: resolved
-                            .items
-                            .iter()
-                            .map(carried::Carried::from_instance)
-                            .collect(),
-                    });
-                    storebox_opened = true;
-                    eprintln!(
-                        "kdr level {level_name}: container {name:?} ({}) opened by {actor_name:?} \
-                         -- window with {count} item(s) of set {set_name:?} (sub_5729A0: \
-                         StoreBoxGround2)",
-                        use_label.unwrap_or(""),
-                    );
-                }
-                None => {
-                    eprintln!(
-                        "kdr level {level_name}: container {name:?} names set {set_name:?}, which \
-                         item_sets.txt does not carry -- nothing to show"
-                    );
-                }
-            }
-            // Опыт открытия — тот же узел `sub_526650`/`Experience::give`, что у взлома робота.
-            if container_experience != 0 {
-                Self::give_open_experience(
-                    ctx,
-                    entities,
-                    sound,
-                    logic_sounds,
-                    container_experience,
-                );
-            }
-        } else if doors.was_used(name) && current_storebox.is_some_and(|state| state.name == name) {
-            storebox_opened = true;
+        // Полка у каждого контейнера СВОЯ и живёт в менеджере по ключу `<карта>:<имя>` {ДИЗ 0x5C5280}: окно `StoreBoxGround2` лишь показывает её, поэтому А, затем Б, затем снова А даёт окно А с остатком А. Пол содержимое НЕ получает. Опыт — только когда полки ещё нет (`sub_5C5130` «ключ есть?» стоит перед `sub_526650`).
+        let key = container_shelves::key(level_name, name);
+        // Активное окно — копия полки: остаток, взятый из него, уходит в менеджер до любого разбора ключа.
+        if let Some(active) = current_storebox {
+            container_shelves::put(&active.key, active.items.clone());
+        }
+        let Some((set_name, container_experience)) = level_objects.container_payload(name) else {
+            return (None, false);
+        };
+        if let Some(items) = container_shelves::get(&key) {
             eprintln!(
                 "kdr level {level_name}: container {name:?} reopened -- the window shows what is \
-                 left of its shelf (sub_5729A0 skips the used-set storage, the window tail runs)"
+                 left of its own shelf {key:?} ({} item(s), sub_5C4A50 finds the key)",
+                items.len()
             );
+            return (
+                Some(StoreBoxState {
+                    key,
+                    name: name.to_owned(),
+                    items,
+                }),
+                true,
+            );
+        }
+        let mut new_storebox: Option<StoreBoxState> = None;
+        let mut storebox_opened = false;
+        let mut shelf: Vec<carried::Carried> = Vec::new();
+        // `storage items()` без набора — пустая полка, окно всё равно открывается (`sub_5C4A50` отдаёт пустой вектор, `sub_5729A0` строит окно безусловно): мусорные баки и шкафы без добычи.
+        let set = (!set_name.is_empty()).then(|| item_sets.get(&set_name));
+        match set {
+            Some(Some(set)) => {
+                let resolved = inventory::instantiate(&set.script, item_tables);
+                for unresolved in &resolved.unresolved {
+                    eprintln!(
+                        "kdr level {level_name}: container {name:?} set {set_name:?} has an \
+                         unresolved item: {unresolved:?}"
+                    );
+                }
+                shelf = resolved
+                    .items
+                    .iter()
+                    .map(carried::Carried::from_instance)
+                    .collect();
+            }
+            Some(None) => {
+                eprintln!(
+                    "kdr level {level_name}: container {name:?} names set {set_name:?}, which \
+                     item_sets.txt does not carry -- nothing to show"
+                );
+            }
+            None => {}
+        }
+        if set.is_none() || matches!(set, Some(Some(_))) {
+            new_storebox = Some(StoreBoxState {
+                key: key.clone(),
+                name: name.to_owned(),
+                items: shelf.clone(),
+            });
+            storebox_opened = true;
+            eprintln!(
+                "kdr level {level_name}: container {name:?} ({}) opened by {actor_name:?} \
+                 -- window with {} item(s) of set {set_name:?} (sub_5729A0: StoreBoxGround2)",
+                use_label.unwrap_or(""),
+                shelf.len(),
+            );
+        }
+        // Полка заводится и при пустом наборе: ключ в менеджере и есть «опыт уже выдан».
+        container_shelves::put(&key, shelf);
+        // Опыт открытия — тот же узел `sub_526650`/`Experience::give`, что у взлома робота.
+        if container_experience != 0 {
+            Self::give_open_experience(ctx, entities, sound, logic_sounds, container_experience);
         }
         (new_storebox, storebox_opened)
     }
@@ -777,6 +803,19 @@ impl GameScene {
         }
     }
 
+    /// Употребление контейнера или мебели: только память «уже употреблено» — ≙ `sub_57A960` из того же клик-тракта, что у двери, без переключения створки.
+    fn note_furniture_used(ctx: &ObjectUseCtx<'_>, doors: &mut doors::Doors) {
+        let ObjectUseCtx {
+            name, level_name, ..
+        } = *ctx;
+        doors.mark_used(name);
+        crate::logic::door_memory::record_used(name);
+        eprintln!(
+            "kdr level {level_name}: used {name:?} -- a container/furniture, opens as a window, \
+             its cells are not flipped"
+        );
+    }
+
     /// Дверная часть употребления: память «уже употреблено», переключение створки, звук движения. `None` — у объекта нет клеток проходимости.
     fn toggle_door_with_sound(
         ctx: &ObjectUseCtx<'_>,
@@ -830,6 +869,28 @@ impl GameScene {
             sound.emit_at(group, &sound::plain_variant_path(cue), centre);
         }
         Some(DoorToggled { open, move_seconds })
+    }
+
+    /// Кусок `logic_depot` сейва: все полки менеджера, с остатком активного окна поверх (его копия новее записи менеджера).
+    pub(in crate::level::scene) fn saved_depot(&self) -> crate::logic::saves::SaveDepot {
+        let mut shelves = container_shelves::all();
+        let (name, key, items) = match &self.inventory.storebox {
+            Some(active) => {
+                shelves.insert(active.key.clone(), active.items.clone());
+                (
+                    active.name.clone(),
+                    active.key.clone(),
+                    active.items.clone(),
+                )
+            }
+            None => (String::new(), String::new(), Vec::new()),
+        };
+        crate::logic::saves::SaveDepot {
+            name,
+            items,
+            key,
+            shelves,
+        }
     }
 
     /// Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.
@@ -889,8 +950,10 @@ pub(in crate::level::scene) struct CorpseShelf {
     pub(in crate::level::scene) center: [f32; 3],
 }
 
-/// Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): имя контейнера и остаток полки. Заводится хвостом вскрытия (`sub_5729A0`), гасится закрытием экрана ([`GameScene::open_screen`]); пока жив, нижняя полка листа персонажа показывает его, а не пол.
+/// Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): рабочая копия полки одного контейнера. Заводится хвостом вскрытия (`sub_5729A0`); остаток возвращается в [`crate::logic::container_shelves`] при следующем вскрытии, закрытии экрана и сохранении; пока жив, нижняя полка листа персонажа показывает его, а не пол.
 pub(in crate::level::scene) struct StoreBoxState {
+    /// Ключ полки в менеджере ([`crate::logic::container_shelves::key`]): карта и имя.
+    pub(in crate::level::scene) key: String,
     /// Имя контейнера — ключ, которым его звал [`PendingApproaches::object`].
     pub(in crate::level::scene) name: String,
     /// Вещи полки в порядке набора: взятое уходит, остаток здесь.

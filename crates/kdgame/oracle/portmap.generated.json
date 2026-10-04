@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10326,
-  "distinct_addresses": 4477,
-  "distinct_symbols": 2994,
-  "wired_false": 167,
-  "verified_gold": 525,
-  "verified_test": 4842,
-  "verified_none": 4959,
+  "entries": 10337,
+  "distinct_addresses": 4481,
+  "distinct_symbols": 3000,
+  "wired_false": 168,
+  "verified_gold": 526,
+  "verified_test": 4850,
+  "verified_none": 4961,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1300,7 +1300,7 @@
   {
    "rva_fn": "sub_406E40",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:471",
+   "at": "crates/kdgame/src/logic/world/objects.rs:489",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -2148,7 +2148,7 @@
   {
    "rva_fn": "sub_40E9F0",
    "ours": "level::scene::world::objects::GameScene::corpse_hex",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:260",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:261",
    "role": "Клетка трупа — перевод позиции узла показа в гекс, каким оригинал считает гекс выпадения лута (`sub_546900` -> `sub_40E9F0`); порт-эквивалент — [`crate::logic::hex::world_to_hex_coords`] + [`Grid::index`].",
    "verified": "none",
    "wired": true,
@@ -4211,7 +4211,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves.rs:293",
+   "at": "crates/kdgame/src/logic/session/saves.rs:299",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -4477,9 +4477,9 @@
   {
    "rva_fn": "sub_429C70",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:297",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_429C70",
    "kind": "fn",
@@ -4631,7 +4631,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "level::scene::load::bodies::alias_placement_names",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:118",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:119",
    "role": "Проход алиасинга имён размещения по реестру дверей. Реестр проходимости оригинала ключуется",
    "verified": "none",
    "wired": true,
@@ -4642,7 +4642,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -4686,7 +4686,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "logic::objects::LevelObjects::is_destroyed",
-   "at": "crates/kdgame/src/logic/world/objects.rs:380",
+   "at": "crates/kdgame/src/logic/world/objects.rs:398",
    "role": "≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.",
    "verified": "test",
    "wired": true,
@@ -4697,9 +4697,9 @@
   {
    "rva_fn": "sub_430560",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:297",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_430560",
    "kind": "fn",
@@ -4830,7 +4830,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "logic::objects::LevelObjects::smash",
-   "at": "crates/kdgame/src/logic/world/objects.rs:399",
+   "at": "crates/kdgame/src/logic/world/objects.rs:417",
    "role": "≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, ещё НЕ разрушенную (`+400 == 0`) и",
    "verified": "test",
    "wired": true,
@@ -5083,7 +5083,7 @@
   {
    "rva_fn": "sub_433890",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -5438,7 +5438,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "logic::objects::LevelObjects::mark_destroyed",
-   "at": "crates/kdgame/src/logic/world/objects.rs:387",
+   "at": "crates/kdgame/src/logic/world/objects.rs:405",
    "role": "≙ взведение `+400` (`sub_4368E0` пишет на выходе): отметить имя разрушенным.",
    "verified": "test",
    "wired": true,
@@ -5449,7 +5449,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "logic::objects::LevelObjects::smash",
-   "at": "crates/kdgame/src/logic/world/objects.rs:399",
+   "at": "crates/kdgame/src/logic/world/objects.rs:417",
    "role": "≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, ещё НЕ разрушенную (`+400 == 0`) и",
    "verified": "test",
    "wired": true,
@@ -5526,7 +5526,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -5670,7 +5670,7 @@
   {
    "rva_fn": "sub_4370F0",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -7554,7 +7554,7 @@
   {
    "rva_fn": "sub_444980",
    "ours": "level::scene::load::bodies::resolve_vehicle_body",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:391",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:392",
    "role": "Превращает расставленное тело [`Section::Vehicles`] в рисуемый [`PlacedCharacterInstance`] в",
    "verified": "test",
    "wired": true,
@@ -8250,7 +8250,7 @@
   {
    "rva_fn": "sub_446FC0",
    "ours": "level::scene::load::bodies::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:864",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:865",
    "role": "Сколько клипов даёт одна ячейка пулу. Оба загрузчика ячеек оригинала (`sub_446FC0` для двуногой ячейки `species/*.txt`, `sub_447200` для действия `vehicle.txt`) кончают цикл токенизатора на `while (next != -1 && v4 < 9)`",
    "verified": "test",
    "wired": true,
@@ -8283,7 +8283,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::MAX_CLIPS_PER_CELL",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:864",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:865",
    "role": "Сколько клипов даёт одна ячейка пулу. Оба загрузчика ячеек оригинала (`sub_446FC0` для двуногой ячейки `species/*.txt`, `sub_447200` для действия `vehicle.txt`) кончают цикл токенизатора на `while (next != -1 && v4 < 9)`",
    "verified": "test",
    "wired": true,
@@ -8294,7 +8294,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::resolve_clip_pool",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:868",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:869",
    "role": "Общее тело [`resolve_action_pool`] и [`resolve_vehicle_idle_pools`]: загрузить каждый клип из `references` под префиксом `logical_path`, пул кэшируется под `cache_key`, каждый клип — под своим нормализованным путём (клип",
    "verified": "test",
    "wired": true,
@@ -8305,7 +8305,7 @@
   {
    "rva_fn": "sub_447200",
    "ours": "level::scene::load::bodies::resolve_vehicle_idle_pools",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:792",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:793",
    "role": "Оба idle-пула одной МАШИНЫ по строке `species/vehicle.txt`: `Stay` с тем же откатом пустого `Stay` → `Lazy`, что [`resolve_idle_pools`] у людей. У строки машины нет измерения класса оружия ([`VehicleAnim`]), поэтому клас",
    "verified": "none",
    "wired": true,
@@ -9001,7 +9001,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::load::bodies::BodyPools",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:588",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:589",
    "role": "Пулы обоих блоков стоек ОДНОГО тела — что возвращает [`resolve_idle_pools`], раз тело может присесть. `stand` — блок `Simple Stand`, `crouch` — блок `Sit`, разрешаемый тем же механизмом на индекс стойки дальше.",
    "verified": "none",
    "wired": true,
@@ -11184,7 +11184,7 @@
   {
    "rva_fn": "sub_45D0F0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:651",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -11889,7 +11889,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:651",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -11900,7 +11900,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:633",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:637",
    "role": "Монитор персоны: `sub_461C70` создаёт шесть (`this+88 .. this+135`).",
    "verified": "none",
    "wired": true,
@@ -11911,7 +11911,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:640",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -11944,7 +11944,7 @@
   {
    "rva_fn": "sub_461E06",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:640",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -11966,7 +11966,7 @@
   {
    "rva_fn": "sub_461E4F",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:640",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -12022,7 +12022,7 @@
   {
    "rva_fn": "sub_463200",
    "ours": "level::scene::ui::screens::MESSAGE_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:639",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:643",
    "role": "≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): настоящая панель сообщений — вложенный `Dialog` с `textbox` и двумя стрелками скролла. Окно оригинала — справа-снизу (`230,215,630,480`, `link=right_bottom`); слев",
    "verified": "none",
    "wired": true,
@@ -12055,7 +12055,7 @@
   {
    "rva_fn": "sub_4637F0",
    "ours": "level::scene::ui::screens::VEHICLE_MONITOR_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:636",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:640",
    "role": "`Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4",
    "verified": "none",
    "wired": true,
@@ -12209,7 +12209,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves.rs:398",
+   "at": "crates/kdgame/src/logic/session/saves.rs:404",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -12341,7 +12341,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves.rs:422",
+   "at": "crates/kdgame/src/logic/session/saves.rs:428",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -12352,7 +12352,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves.rs:410",
+   "at": "crates/kdgame/src/logic/session/saves.rs:416",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -12363,7 +12363,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves.rs:398",
+   "at": "crates/kdgame/src/logic/session/saves.rs:404",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -14798,7 +14798,7 @@
   {
    "rva_fn": "sub_473E10",
    "ours": "level::scene::ui::screens::HIDDEN_MOVEMENT_SCREEN",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:642",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:646",
    "role": "≙ собственная таблица занавеса, `Scripts/interface/HiddenMovementScreen.txt` — лист, который читает `sub_473E10`. НЕ в [`IN_GAME_SCREENS`]: игрок такой рамки не открывает, а его два виджета переподвешиваются конструкторо",
    "verified": "none",
    "wired": true,
@@ -16745,7 +16745,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves.rs:391",
+   "at": "crates/kdgame/src/logic/session/saves.rs:397",
    "role": "Путь слота: `<каталог сейвов>/<файл>`; сам каталог `<корень игры>/saves` (`0x477610`) вызывающие",
    "verified": "test",
    "wired": true,
@@ -17747,7 +17747,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves.rs:560",
+   "at": "crates/kdgame/src/logic/session/saves.rs:566",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -17758,7 +17758,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves.rs:331",
+   "at": "crates/kdgame/src/logic/session/saves.rs:337",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -17769,7 +17769,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves.rs:631",
+   "at": "crates/kdgame/src/logic/session/saves.rs:637",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -17857,7 +17857,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves.rs:560",
+   "at": "crates/kdgame/src/logic/session/saves.rs:566",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -17868,7 +17868,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves.rs:331",
+   "at": "crates/kdgame/src/logic/session/saves.rs:337",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -17879,7 +17879,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves.rs:356",
+   "at": "crates/kdgame/src/logic/session/saves.rs:362",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -18606,7 +18606,7 @@
   {
    "rva_fn": "sub_4816D0",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:651",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -23792,7 +23792,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "logic::objects::LevelObject::box_centre",
-   "at": "crates/kdgame/src/logic/world/objects.rs:281",
+   "at": "crates/kdgame/src/logic/world/objects.rs:287",
    "role": "Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ({ДИЗ} `sub_4A0790`, фабрика",
    "verified": "test",
    "wired": false,
@@ -31666,7 +31666,7 @@
   {
    "rva_fn": "sub_50BA00",
    "ours": "level::scene::load::bodies::erase_robots",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:182",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:183",
    "role": "Шаг 5 захода: снос роботов ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF, 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr [ecx + 0x34], 1]` — колонка `type` строки `tech",
    "verified": "none",
    "wired": true,
@@ -32636,7 +32636,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveData",
-   "at": "crates/kdgame/src/logic/session/saves.rs:238",
+   "at": "crates/kdgame/src/logic/session/saves.rs:244",
    "role": "Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.",
    "verified": "test",
    "wired": true,
@@ -33307,7 +33307,7 @@
   {
    "rva_fn": "sub_50FC80",
    "ours": "level::scene::load::node_loaders::GameScene::apply_loaded",
-   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:198",
+   "at": "crates/kdgame/src/level/scene/load/node_loaders.rs:195",
    "role": "Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах ([`crate::logic::saves::appl",
    "verified": "none",
    "wired": true,
@@ -39660,7 +39660,7 @@
   {
    "rva_fn": "sub_516E90",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:289",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -39990,7 +39990,7 @@
   {
    "rva_fn": "sub_516F38",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:289",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -40377,7 +40377,7 @@
   {
    "rva_fn": "sub_517300",
    "ours": "level::scene::load::bodies::erase_robots",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:182",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:183",
    "role": "Шаг 5 захода: снос роботов ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF, 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr [ecx + 0x34], 1]` — колонка `type` строки `tech",
    "verified": "none",
    "wired": true,
@@ -42071,7 +42071,7 @@
   {
    "rva_fn": "sub_51F590",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -44251,9 +44251,9 @@
   {
    "rva_fn": "sub_522050",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:297",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_522050",
    "kind": "fn",
@@ -45122,7 +45122,7 @@
   {
    "rva_fn": "sub_5242D0",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -51723,7 +51723,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "level::scene::load::bodies::alias_placement_names",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:118",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:119",
    "role": "Проход алиасинга имён размещения по реестру дверей. Реестр проходимости оригинала ключуется",
    "verified": "none",
    "wired": true,
@@ -51857,6 +51857,17 @@
    "ours": "logic::objects::LevelObject::is_door",
    "at": "crates/kdgame/src/logic/world/objects.rs:226",
    "role": "Размещение — ДВЕРЬ (или ворота), а не мебель. Критерий двух рук (измерены по корпусу):",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_532750",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_532750",
+   "ours": "logic::objects::LevelObjects::opens_as_furniture",
+   "at": "crates/kdgame/src/logic/world/objects.rs:370",
+   "role": "Объект открывается окном, а не створкой: контейнер (`storage`) либо мебель с `use`, не",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_532750",
@@ -54915,7 +54926,7 @@
   {
    "rva_fn": "sub_545FC0",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:599",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:600",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -55113,7 +55124,7 @@
   {
    "rva_fn": "sub_546024",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:599",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:600",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -55135,7 +55146,7 @@
   {
    "rva_fn": "sub_546032",
    "ours": "level::scene::load::bodies::BodyPools::for_stance",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:599",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:600",
    "role": "Какой из трёх блоков играет тело в этой стойке. `{ДИЗ 0x546024..0x546032}`: выбор у оригинала тоже трёхсторонний — присед в своей ветке `sub_545FC0`, между двумя стоячими решает подрежим `GraphHuman+52` (`cmp [edi+0x34],",
    "verified": "test",
    "wired": true,
@@ -55487,7 +55498,7 @@
   {
    "rva_fn": "sub_546900",
    "ours": "level::scene::world::objects::GameScene::corpse_hex",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:260",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:261",
    "role": "Клетка трупа — перевод позиции узла показа в гекс, каким оригинал считает гекс выпадения лута (`sub_546900` -> `sub_40E9F0`); порт-эквивалент — [`crate::logic::hex::world_to_hex_coords`] + [`Grid::index`].",
    "verified": "none",
    "wired": true,
@@ -57086,7 +57097,7 @@
   {
    "rva_fn": "sub_549BC0",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:289",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -58010,7 +58021,7 @@
   {
    "rva_fn": "sub_54B490",
    "ours": "level::scene::load::bodies::seat_bodies",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:288",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:289",
    "role": "Посадить продукт ОДНОГО прохода расстановки, выдав каждому телу номер сущности. `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -59695,7 +59706,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::world::objects::GameScene::open_storebox_window",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:836",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:897",
    "role": "Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.",
    "verified": "none",
    "wired": true,
@@ -59926,7 +59937,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::ui::screens::IN_GAME_SCREENS",
-   "at": "crates/kdgame/src/level/scene/ui/screens.rs:647",
+   "at": "crates/kdgame/src/level/scene/ui/screens.rs:651",
    "role": "Пять внутриигровых экранов-рамок по основе [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name). Три вкладки `JournalScreen` — отдельные листы (`JournalSheet.txt`, `DatabaseSheet.txt`, `N",
    "verified": "none",
    "wired": true,
@@ -60004,7 +60015,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::GameScene::open_corpse_shelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:267",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:268",
    "role": "Открыть полку трупа — образ `sub_572110` → `sub_550E90`: тот же открыватель листа персонажа, что у [`Self::open_storebox_window`], но нижняя полка — [`InventoryUi::corpse_shelf`] (центр = труп), а не [`InventoryUi::store",
    "verified": "none",
    "wired": true,
@@ -60015,7 +60026,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -60026,7 +60037,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:877",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:938",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -63299,9 +63310,9 @@
   {
    "rva_fn": "sub_55C9E0",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:297",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_55C9E0",
    "kind": "fn",
@@ -63398,9 +63409,9 @@
   {
    "rva_fn": "sub_55CB60",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:297",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_55CB60",
    "kind": "fn",
@@ -63409,7 +63420,7 @@
   {
    "rva_fn": "sub_55CB60",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -63895,7 +63906,7 @@
   {
    "rva_fn": "sub_55E0E0",
    "ours": "logic::objects::SSCENE_OBJ_PATH",
-   "at": "crates/kdgame/src/logic/world/objects.rs:455",
+   "at": "crates/kdgame/src/logic/world/objects.rs:473",
    "role": "Логический путь, как его пишет образ (`sub_55E0E0`: `\"scripts/pol/sscene_obj.txt\"`).",
    "verified": "none",
    "wired": false,
@@ -63907,7 +63918,7 @@
   {
    "rva_fn": "sub_55E0E0",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:471",
+   "at": "crates/kdgame/src/logic/world/objects.rs:489",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -64657,7 +64668,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -65251,7 +65262,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:363",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "none",
    "wired": true,
@@ -65262,7 +65273,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -65561,7 +65572,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:363",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "none",
    "wired": true,
@@ -65572,7 +65583,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::GameScene::finish_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:339",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:340",
    "role": "Подход кончился: `sub_56AE20` в состоянии «действие» зовёт слот 2 (`sub_567E20`). Дошёл до намеченной клетки — гейты и вскрытие заново; не дошёл (подход прервали) — действие отменяется, как в [`Self::finish_use_approach`",
    "verified": "none",
    "wired": true,
@@ -65583,7 +65594,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -65594,7 +65605,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:866",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:927",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -65649,7 +65660,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:471",
+   "at": "crates/kdgame/src/logic/world/objects.rs:489",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -65793,7 +65804,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -65804,7 +65815,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:877",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:938",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -65914,9 +65925,9 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:297",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_568640",
    "kind": "fn",
@@ -65925,7 +65936,7 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -65936,7 +65947,7 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:866",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:927",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -66310,7 +66321,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -66321,7 +66332,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:471",
+   "at": "crates/kdgame/src/logic/world/objects.rs:489",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -66377,7 +66388,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:887",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:948",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -66927,7 +66938,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::world::objects::GameScene::finish_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:339",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:340",
    "role": "Подход кончился: `sub_56AE20` в состоянии «действие» зовёт слот 2 (`sub_567E20`). Дошёл до намеченной клетки — гейты и вскрытие заново; не дошёл (подход прервали) — действие отменяется, как в [`Self::finish_use_approach`",
    "verified": "none",
    "wired": true,
@@ -66938,7 +66949,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -67532,7 +67543,7 @@
   {
    "rva_fn": "sub_56BE00",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -67774,7 +67785,7 @@
   {
    "rva_fn": "sub_56CD00",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:363",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "none",
    "wired": true,
@@ -67785,7 +67796,7 @@
   {
    "rva_fn": "sub_56CD00",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:471",
+   "at": "crates/kdgame/src/logic/world/objects.rs:489",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -67797,7 +67808,7 @@
   {
    "rva_fn": "sub_56CD00",
    "ours": "logic::objects::ScriptUseObjects::is_scripted_use",
-   "at": "crates/kdgame/src/logic/world/objects.rs:506",
+   "at": "crates/kdgame/src/logic/world/objects.rs:524",
    "role": "`sub_56CD00`: идёт ли use ЭТОГО объекта на ЭТОМ уровне скриптовым путём?",
    "verified": "test",
    "wired": false,
@@ -69053,7 +69064,7 @@
   {
    "rva_fn": "sub_56FD70",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -69802,7 +69813,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:887",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:948",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -69813,7 +69824,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::GameScene::open_corpse_shelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:267",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:268",
    "role": "Открыть полку трупа — образ `sub_572110` → `sub_550E90`: тот же открыватель листа персонажа, что у [`Self::open_storebox_window`], но нижняя полка — [`InventoryUi::corpse_shelf`] (центр = труп), а не [`InventoryUi::store",
    "verified": "none",
    "wired": true,
@@ -69824,7 +69835,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -69835,7 +69846,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:877",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:938",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -70067,7 +70078,7 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:363",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
    "verified": "none",
    "wired": true,
@@ -70078,8 +70089,8 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::StoreBoxState",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:893",
-   "role": "Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): имя контейнера и остаток полки. Заводится хвостом вскрытия (`sub_5729A0`), гасится закрытием экрана ([`GameScene::open_screen`]); пока жив, нижняя полка",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:954",
+   "role": "Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): рабочая копия полки одного контейнера. Заводится хвостом вскрытия (`sub_5729A0`); остаток возвращается в [`crate::logic::container_shelves`] при следующ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5729A0",
@@ -70088,10 +70099,21 @@
   },
   {
    "rva_fn": "sub_5729A0",
-   "ours": "logic::objects::LevelObjects::take_container",
-   "at": "crates/kdgame/src/logic/world/objects.rs:347",
-   "role": "Потребить хранилище объекта: вернуть `(имя набора, опыт)` и опустошить `storage`, чтобы",
-   "verified": "test",
+   "ours": "logic::container_shelves",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:1",
+   "role": "Содержимое контейнеров: по полке на каждый контейнер каждой карты.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5729A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5729A0",
+   "ours": "logic::objects::LevelObject::has_storage",
+   "at": "crates/kdgame/src/logic/world/objects.rs:244",
+   "role": "Есть ли у вещи свойство `storage` вообще, пусть и с пустым `items()` (баки и шкафы `h_house`: `storage()` без набора). Такая вещь — контейнер для `BoxVisitor` (`sub_5729A0`): окно открывается над пустой полкой.",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_5729A0",
    "kind": "fn",
@@ -71499,7 +71521,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -73153,6 +73175,17 @@
    "at": "crates/kdgame/src/level/scene/script_world.rs:484",
    "role": "≙ `PoL::DoorAct::start` `0x62FFA0`: найти объект, проверить свойство двери, двинуть, взять",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_57A960",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_57A960",
+   "ours": "level::scene::world::objects::GameScene::note_furniture_used",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:807",
+   "role": "Употребление контейнера или мебели: только память «уже употреблено» — ≙ `sub_57A960` из того же клик-тракта, что у двери, без переключения створки.",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_57A960",
    "kind": "fn",
@@ -74878,7 +74911,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::load::bodies::alight_the_squad_from_carriers",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:162",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:163",
    "role": "Шаг 4 захода: высадить отряд из техники — обход `(0x100, 4, 0x3B0000)`, каждой записи с носителем: слот 5 стратегии экипажа (`sub_5814D0`) и оповещение `7` по шине носителя.",
    "verified": "none",
    "wired": true,
@@ -74889,7 +74922,7 @@
   {
    "rva_fn": "sub_5814D0",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -74966,7 +74999,7 @@
   {
    "rva_fn": "sub_5814E6",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75010,7 +75043,7 @@
   {
    "rva_fn": "sub_5814FA",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75054,7 +75087,7 @@
   {
    "rva_fn": "sub_581520",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75065,7 +75098,7 @@
   {
    "rva_fn": "sub_58152C",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75076,7 +75109,7 @@
   {
    "rva_fn": "sub_581531",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75109,7 +75142,7 @@
   {
    "rva_fn": "sub_58153F",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75219,7 +75252,7 @@
   {
    "rva_fn": "sub_5815DC",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -75241,7 +75274,7 @@
   {
    "rva_fn": "sub_58160D",
    "ours": "level::scene::load::bodies::unboard_state",
-   "at": "crates/kdgame/src/level/scene/load/bodies.rs:201",
+   "at": "crates/kdgame/src/level/scene/load/bodies.rs:202",
    "role": "Состояние отцепления пассажира от носителя — общая половина живой высадки ([`GameScene::unboard_slot5`]) и высадки захода ([`alight_the_squad_from_carriers`]). `{ДИЗ 0x5814D0..0x58160D}` слот 5 целиком.",
    "verified": "none",
    "wired": true,
@@ -78273,7 +78306,7 @@
   {
    "rva_fn": "sub_587FB0",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:887",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:948",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -78284,7 +78317,7 @@
   {
    "rva_fn": "sub_587FB0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:180",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -85750,7 +85783,7 @@
   {
    "rva_fn": "sub_5AE860",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -85783,7 +85816,7 @@
   {
    "rva_fn": "sub_5AE860",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:471",
+   "at": "crates/kdgame/src/logic/world/objects.rs:489",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -92049,7 +92082,7 @@
   {
    "rva_fn": "sub_5BB470",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -92093,7 +92126,7 @@
   {
    "rva_fn": "sub_5BB4CA",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:24",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
    "verified": "none",
    "wired": true,
@@ -96246,6 +96279,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5C4920",
+   "ours": "logic::container_shelves",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:1",
+   "role": "Содержимое контейнеров: по полке на каждый контейнер каждой карты.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C4920",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C4A50",
+   "ours": "logic::container_shelves",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:1",
+   "role": "Содержимое контейнеров: по полке на каждый контейнер каждой карты.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C4A50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5C4A50",
    "ours": "logic::things",
    "at": "crates/kdgame/src/logic/gear/things.rs:1",
@@ -96254,6 +96309,73 @@
    "wired": true,
    "cited_as": "sub_5C4A50",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C5130",
+   "ours": "logic::container_shelves",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:1",
+   "role": "Содержимое контейнеров: по полке на каждый контейнер каждой карты.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C5130",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C5130",
+   "ours": "logic::container_shelves::exists",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:39",
+   "role": "Есть ли уже полка этого контейнера (`sub_5C5130`).",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5C5130",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_5C5270",
+   "ours": "logic::container_shelves",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:1",
+   "role": "Содержимое контейнеров: по полке на каждый контейнер каждой карты.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C5270",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C5270",
+   "ours": "logic::objects::LevelObjects::container_payload",
+   "at": "crates/kdgame/src/logic/world/objects.rs:355",
+   "role": "Набор и опыт хранилища объекта: `(имя набора, опыт)`. Не потребляет: «один раз» держит полка",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C5270",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C5280",
+   "ours": "logic::container_shelves",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:1",
+   "role": "Содержимое контейнеров: по полке на каждый контейнер каждой карты.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C5280",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C5280",
+   "ours": "logic::container_shelves::key",
+   "at": "crates/kdgame/src/logic/world/container_shelves.rs:29",
+   "role": "Ключ менеджера `sub_5C5280`: `<карта>:<имя>` в нижнем регистре.",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_5C5280",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -104141,7 +104263,7 @@
   {
    "rva_fn": "sub_630D10",
    "ours": "logic::objects::LevelObjects::smash_unconditionally",
-   "at": "crates/kdgame/src/logic/world/objects.rs:423",
+   "at": "crates/kdgame/src/logic/world/objects.rs:441",
    "role": "Скриптовая ветка `destruct(X)` (сцена спасения Томаса): радиус-0 дескриптор",
    "verified": "none",
    "wired": true,
@@ -113632,7 +113754,7 @@
   {
    "rva_fn": "sub_710C80",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:471",
+   "at": "crates/kdgame/src/logic/world/objects.rs:489",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
