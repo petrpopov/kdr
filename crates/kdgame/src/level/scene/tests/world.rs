@@ -503,7 +503,7 @@ fn a_player_side_kill_of_lor_posts_two_relation_lines_syndicate_first() {
     );
 }
 
-/// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит, отношений никто не менял — лента отношений не растёт, оверрайдов нет.
+/// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит, отношение пишет только провал `talk(lor)` — одна строка ленты, одна запись.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_enemy_side_kill_of_lor_keeps_the_relation_feed_silent() {
@@ -517,12 +517,22 @@ fn an_enemy_side_kill_of_lor_keeps_the_relation_feed_silent() {
     scene.debug_kill_body(lor, Some(killer));
     kdr112_run_frames(&mut scene, 12);
 
-    assert!(
-        kdr112_relation_lines(&scene.debug_messages()[before..]).is_empty(),
-        "чужое убийство не пишет строк-отношений: {:?}",
-        kdr112_relation_lines(&scene.debug_messages()[before..])
+    // `on_kill` молчит, но `talk(lor)` проваливается со смертью (`{ПСК sub_628310}`): квесты с
+    // `failons` пишут player→syndicate — ровно одна строка, Охрана бара (`kill_lor`) не тронута.
+    let lines = kdr112_relation_lines(&scene.debug_messages()[before..]);
+    assert_eq!(
+        lines.len(),
+        1,
+        "одна строка от провала talk(lor): {lines:?}"
     );
-    assert!(kdr112_overrides().is_empty());
+    assert_eq!(
+        kdr112_overrides(),
+        vec![(
+            "player".to_owned(),
+            "syndicate".to_owned(),
+            alignment::Relation::Enemy
+        )]
+    );
 }
 
 /// no-op-гейт ({ДИЗ 0x577DFD}): запись УЖЕ СТОЯЩЕГО отношения не пишет ни строки при любой паре и значении; та же запись через ДРУГОЕ значение строку пишет (контроль, что проверка вообще видит строки).

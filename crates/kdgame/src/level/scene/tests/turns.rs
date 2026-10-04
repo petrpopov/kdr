@@ -333,7 +333,12 @@ fn a_player_side_kill_of_lor_enemies_the_syndicate_and_the_bar_guards() {
             "движок (syndicate) + акт kill_lor (bar_guard) — ровно эти две пары: {overrides:?}"
         );
     }
-    assert_eq!(overrides.len(), 2, "никаких третьих: {overrides:?}");
+    // Третья — провал `talk(lor)` (`sub_628310`) у квестов с `failons`: player→syndicate.
+    assert_eq!(
+        overrides.len(),
+        3,
+        "две пары + провал talk(lor): {overrides:?}"
+    );
     assert_eq!(
         scene.debug_relation("player", "syndicate"),
         alignment::Relation::Enemy,

@@ -78,6 +78,16 @@ fn a_dead_squad_member_is_not_counted() {
     );
 }
 
+/// Что пишут квесты, чья цель `talk(lor)` провалилась со смертью Лора, при ЛЮБОМ убийце
+/// (`{ПСК sub_628310}`, узел вида 1 у `talk`): `alignment(player,syndicate,enemy)`.
+fn lor_dead_talk_failure_overrides() -> Vec<(String, String, alignment::Relation)> {
+    vec![(
+        "player".to_owned(),
+        "syndicate".to_owned(),
+        alignment::Relation::Enemy,
+    )]
+}
+
 /// Тот же выстрел ЧУЖОЙ стороной: `on_kill` молчит (`{ДИЗ 0x5d019c} cmp eax,4 / jne`), отношений не касается никто — стриггер `kill_lor` на сигнал kind 0, а он не вышел.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -91,9 +101,11 @@ fn an_enemy_side_kill_of_lor_changes_no_relations() {
     scene.debug_kill_body(lor, Some(killer));
     kdr112_run_frames(&mut scene, 12);
 
-    assert!(
-        kdr112_overrides().is_empty(),
-        "чужое убийство — только on_dead: кампания отношений не писала"
+    assert_eq!(
+        kdr112_overrides(),
+        lor_dead_talk_failure_overrides(),
+        "чужое убийство: `on_kill` молчит, но `talk(lor)` проваливается со смертью (sub_628310), и \
+         квесты с `failons`/`failure` пишут player→syndicate; bar_guard (kill_lor) не тронут"
     );
     assert_eq!(
         scene.debug_relation("player", "bar_guard"),
@@ -113,7 +125,7 @@ fn an_ownerless_death_of_lor_changes_no_relations() {
     scene.debug_kill_body(lor, None);
     kdr112_run_frames(&mut scene, 12);
 
-    assert!(kdr112_overrides().is_empty());
+    assert_eq!(kdr112_overrides(), lor_dead_talk_failure_overrides());
     assert_eq!(
         scene.debug_relation("player", "bar_guard"),
         alignment::Relation::Neutral
