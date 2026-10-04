@@ -429,7 +429,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             let opened_by_name = !self.objects.doors.cells().cells(name).is_empty() && {
                 let opened = self.objects.doors.force_open(name, grid.door_edges_mut());
                 if opened {
-                    self.overlay.dirty = true;
+                    self.overlay.invalidate();
                     eprintln!(
                         "kdr level {}: разрушение {name:?} освободило его гексы (sub_4368E0)",
                         self.level.name
@@ -439,7 +439,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             };
             if !opened_by_name && !traced_cells.is_empty() {
                 doors::write_edges(grid.door_edges_mut(), &traced_cells, true);
-                self.overlay.dirty = true;
+                self.overlay.invalidate();
                 placement_traced = traced_cells.len();
                 eprintln!(
                     "kdr level {}: destruct({name}) -- реестр по имени молчит; запечатка снята \
@@ -501,7 +501,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             );
             return 0.0;
         };
-        self.overlay.dirty = true;
+        self.overlay.invalidate();
         eprintln!(
             "kdr level {}: {}({name}) -- {} ({seconds:.3}s, sub_4367F0)",
             self.level.name,

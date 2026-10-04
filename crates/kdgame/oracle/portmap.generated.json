@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10337,
+  "entries": 10346,
   "distinct_addresses": 4481,
-  "distinct_symbols": 3000,
+  "distinct_symbols": 3004,
   "wired_false": 168,
   "verified_gold": 526,
-  "verified_test": 4850,
-  "verified_none": 4961,
+  "verified_test": 4876,
+  "verified_none": 4944,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -221,7 +221,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:342",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -2148,7 +2148,7 @@
   {
    "rva_fn": "sub_40E9F0",
    "ours": "level::scene::world::objects::GameScene::corpse_hex",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:261",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:273",
    "role": "Клетка трупа — перевод позиции узла показа в гекс, каким оригинал считает гекс выпадения лута (`sub_546900` -> `sub_40E9F0`); порт-эквивалент — [`crate::logic::hex::world_to_hex_coords`] + [`Grid::index`].",
    "verified": "none",
    "wired": true,
@@ -3936,7 +3936,7 @@
   {
    "rva_fn": "sub_426660",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:631",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:634",
    "role": "`Entity::ForceOpen` (`sub_4368E0`) с `DoorProperty::ForceOpen` (`sub_426660`) и",
    "verified": "test",
    "wired": true,
@@ -3958,7 +3958,7 @@
   {
    "rva_fn": "sub_426670",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:679",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:685",
    "role": "`DoorProperty::SetOpen` (`sub_426670`, слот 4): состояние ставится явно; возврат — `|Δфазы|",
    "verified": "test",
    "wired": true,
@@ -4013,7 +4013,7 @@
   {
    "rva_fn": "sub_426740",
    "ours": "logic::doors::Doors::max_clip_seconds",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:606",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:610",
    "role": "Запомнить за именем наибольшую длительность клипа: деталей у двери несколько (placements с одним",
    "verified": "test",
    "wired": true,
@@ -4024,7 +4024,7 @@
   {
    "rva_fn": "sub_426740",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -4046,7 +4046,7 @@
   {
    "rva_fn": "sub_426754",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -4057,7 +4057,7 @@
   {
    "rva_fn": "sub_4267CA",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -4068,7 +4068,7 @@
   {
    "rva_fn": "sub_4267CF",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -4101,7 +4101,7 @@
   {
    "rva_fn": "sub_4267E8",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -4123,7 +4123,7 @@
   {
    "rva_fn": "sub_426B50",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -4178,7 +4178,7 @@
   {
    "rva_fn": "sub_426BD0",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:679",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:685",
    "role": "`DoorProperty::SetOpen` (`sub_426670`, слот 4): состояние ставится явно; возврат — `|Δфазы|",
    "verified": "test",
    "wired": true,
@@ -4322,7 +4322,7 @@
   {
    "rva_fn": "sub_427EE0",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:691",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:745",
    "role": "Фаза двери `0..1` на момент `now`, которой `sub_427EE0` двигает дорожку (`время в дорожке = фаза × длительность`,",
    "verified": "test",
    "wired": true,
@@ -4367,7 +4367,7 @@
   {
    "rva_fn": "sub_42805A",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:691",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:745",
    "role": "Фаза двери `0..1` на момент `now`, которой `sub_427EE0` двигает дорожку (`время в дорожке = фаза × длительность`,",
    "verified": "test",
    "wired": true,
@@ -4378,7 +4378,7 @@
   {
    "rva_fn": "sub_428069",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:691",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:745",
    "role": "Фаза двери `0..1` на момент `now`, которой `sub_427EE0` двигает дорожку (`время в дорожке = фаза × длительность`,",
    "verified": "test",
    "wired": true,
@@ -4422,7 +4422,7 @@
   {
    "rva_fn": "sub_428090",
    "ours": "logic::doors::Doors::phase",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:691",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:745",
    "role": "Фаза двери `0..1` на момент `now`, которой `sub_427EE0` двигает дорожку (`время в дорожке = фаза × длительность`,",
    "verified": "test",
    "wired": true,
@@ -4477,7 +4477,7 @@
   {
    "rva_fn": "sub_429C70",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:310",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -4488,7 +4488,7 @@
   {
    "rva_fn": "sub_429C70",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:579",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:583",
    "role": "Закрывает клетки каждой двери сразу после сборки уровня: хвост конструктора `sub_436100`",
    "verified": "test",
    "wired": true,
@@ -4664,7 +4664,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "logic::doors::Doors::alias_cells",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:545",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:548",
    "role": "Псевдоним имени размещения: реестр оригинала ключуется именем размещения (`sub_532750`",
    "verified": "none",
    "wired": true,
@@ -4675,7 +4675,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "logic::doors::Doors::object_on_cell",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:754",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:808",
    "role": "Какой объект реестра управляет гексом `(x, y)`; замена «найти сущность, куда попал клик» из `sub_42D340`.",
    "verified": "test",
    "wired": true,
@@ -4697,7 +4697,7 @@
   {
    "rva_fn": "sub_430560",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:310",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -4730,7 +4730,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -4741,7 +4741,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::combat::destruction::GameScene::smash_destructibles",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:328",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:372",
    "role": "≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`ob",
    "verified": "test",
    "wired": true,
@@ -4863,7 +4863,7 @@
   {
    "rva_fn": "sub_430D95",
    "ours": "level::scene::combat::destruction::GameScene::smash_destructibles",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:328",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:372",
    "role": "≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`ob",
    "verified": "test",
    "wired": true,
@@ -4940,7 +4940,7 @@
   {
    "rva_fn": "sub_430EA0",
    "ours": "level::scene::combat::destruction::GameScene::smash_destructibles",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:328",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:372",
    "role": "≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`ob",
    "verified": "test",
    "wired": true,
@@ -5217,7 +5217,7 @@
   {
    "rva_fn": "sub_436100",
    "ours": "logic::doors::Doors::alias_cells",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:545",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:548",
    "role": "Псевдоним имени размещения: реестр оригинала ключуется именем размещения (`sub_532750`",
    "verified": "none",
    "wired": true,
@@ -5228,7 +5228,7 @@
   {
    "rva_fn": "sub_436100",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:579",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:583",
    "role": "Закрывает клетки каждой двери сразу после сборки уровня: хвост конструктора `sub_436100`",
    "verified": "test",
    "wired": true,
@@ -5250,7 +5250,7 @@
   {
    "rva_fn": "sub_43623B",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:579",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:583",
    "role": "Закрывает клетки каждой двери сразу после сборки уровня: хвост конструктора `sub_436100`",
    "verified": "test",
    "wired": true,
@@ -5272,7 +5272,7 @@
   {
    "rva_fn": "sub_43626F",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:579",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:583",
    "role": "Закрывает клетки каждой двери сразу после сборки уровня: хвост конструктора `sub_436100`",
    "verified": "test",
    "wired": true,
@@ -5371,9 +5371,20 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4368E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4368E0",
+   "ours": "level::scene::combat::destruction::GameScene::hide_blown_door_meshes",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:130",
+   "role": "Выбитая взрывом дверь исчезает с экрана: `sub_4368E0` снимает ви-узел найденной сущности, а `Entity::UpdateAnims` форсированную дверь не двигает ({ДИЗ 0x43712D}) — без этого створка оставалась нарисованной в закрытой поз",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_4368E0",
    "kind": "fn",
@@ -5427,7 +5438,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:631",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:634",
    "role": "`Entity::ForceOpen` (`sub_4368E0`) с `DoorProperty::ForceOpen` (`sub_426660`) и",
    "verified": "test",
    "wired": true,
@@ -5503,8 +5514,19 @@
   },
   {
    "rva_fn": "sub_436BC0",
+   "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:319",
+   "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_436BC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:313",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:337",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -5515,7 +5537,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "level::scene::input::cursor::GameScene::usable_object_on_hex",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:329",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:353",
    "role": "Имя зарегистрированного `use`-объекта, чьи клетки содержат `hex`, — замена порта kind-4 пика оригинала ([`Self::cursor_target`]: обоснование и конъюнкт `sub_436BC0`). Открытость объекта из руки больше НЕ исключает (комме",
    "verified": "none",
    "wired": true,
@@ -5548,7 +5570,7 @@
   {
    "rva_fn": "sub_436BC0",
    "ours": "logic::doors::Doors::is_closed",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:722",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:776",
    "role": "Половина `&& property->IsClosed()` из `sub_436BC0`: относится только к курсору.",
    "verified": "none",
    "wired": false,
@@ -5559,8 +5581,19 @@
   },
   {
    "rva_fn": "sub_436BC0",
+   "ours": "logic::doors::Doors::is_passed_through",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:736",
+   "role": "Дверь пройдена насквозь: открыта рукой/скриптом или выбита. Курсор и выбор мышью такой объект не предлагают для `use` ({ДИЗ `sub_567540`: подпись только у закрытого, `sub_436BC0` = `use && IsClosed`}) — клик по проёму ид",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_436BC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_436BC0",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:710",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:764",
    "role": "Половина `+32 & 4` из `Entity::IsUsableAndClosed` (`sub_436BC0`): можно ли вообще кликнуть",
    "verified": "test",
    "wired": true,
@@ -5571,7 +5604,7 @@
   {
    "rva_fn": "sub_436BF0",
    "ours": "level::scene::combat::destruction::GameScene::restore_destroyed_objects",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:131",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:175",
    "role": "Разрушения ПРОШЛЫХ заходов на свежую",
    "verified": "none",
    "wired": true,
@@ -5637,7 +5670,7 @@
   {
    "rva_fn": "sub_4370A0",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:631",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:634",
    "role": "`Entity::ForceOpen` (`sub_4368E0`) с `DoorProperty::ForceOpen` (`sub_426660`) и",
    "verified": "test",
    "wired": true,
@@ -5648,7 +5681,7 @@
   {
    "rva_fn": "sub_4370A0",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:679",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:685",
    "role": "`DoorProperty::SetOpen` (`sub_426670`, слот 4): состояние ставится явно; возврат — `|Δфазы|",
    "verified": "test",
    "wired": true,
@@ -5659,7 +5692,7 @@
   {
    "rva_fn": "sub_4370A0",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -5692,7 +5725,7 @@
   {
    "rva_fn": "sub_4370F0",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -5724,8 +5757,19 @@
   },
   {
    "rva_fn": "sub_43712D",
+   "ours": "level::scene::combat::destruction::GameScene::hide_blown_door_meshes",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:130",
+   "role": "Выбитая взрывом дверь исчезает с экрана: `sub_4368E0` снимает ви-узел найденной сущности, а `Entity::UpdateAnims` форсированную дверь не двигает ({ДИЗ 0x43712D}) — без этого створка оставалась нарисованной в закрытой поз",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x43712D",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_43712D",
    "ours": "logic::doors::Doors::force_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:631",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:634",
    "role": "`Entity::ForceOpen` (`sub_4368E0`) с `DoorProperty::ForceOpen` (`sub_426660`) и",
    "verified": "test",
    "wired": true,
@@ -5758,7 +5802,7 @@
   {
    "rva_fn": "sub_437170",
    "ours": "logic::doors::Doors::seal_all",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:579",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:583",
    "role": "Закрывает клетки каждой двери сразу после сборки уровня: хвост конструктора `sub_436100`",
    "verified": "test",
    "wired": true,
@@ -5769,7 +5813,7 @@
   {
    "rva_fn": "sub_437170",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -7299,7 +7343,7 @@
   {
    "rva_fn": "sub_443EA0",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:191",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:210",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ незамеченных врагов («на картах видно всех врагов и NPC, так в ориге не бывает»). Враждебное тело ([`Self::is_hostile_to_player`]), которого отряд ЕЩЁ НИ РАЗУ не видел на этой карте, не рисуется",
    "verified": "test",
    "wired": true,
@@ -7420,7 +7464,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:342",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -12242,7 +12286,7 @@
   {
    "rva_fn": "sub_464BE0",
    "ours": "level::scene::tactical::vision::GameScene::memorize_sighted",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:56",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:75",
    "role": "Замеченных врагов в [`Sighting::enemy_icon_roster`] — порт события «цель",
    "verified": "none",
    "wired": true,
@@ -12253,7 +12297,7 @@
   {
    "rva_fn": "sub_465100",
    "ours": "level::scene::tactical::vision::GameScene::memorize_sighted",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:56",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:75",
    "role": "Замеченных врагов в [`Sighting::enemy_icon_roster`] — порт события «цель",
    "verified": "none",
    "wired": true,
@@ -12682,7 +12726,7 @@
   {
    "rva_fn": "sub_466260",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -13585,7 +13629,7 @@
   {
    "rva_fn": "sub_46A8C0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_bar_only",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:709",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:733",
    "role": "Шов ≙ консольная команда `hm 0` (`sub_46A8C0`, `byte_70D3CA`): оставить мир видимым под полосой. Консоли для собственного вызывающего оригинала у порта нет.",
    "verified": "none",
    "wired": false,
@@ -23099,7 +23143,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -23726,7 +23770,7 @@
   {
    "rva_fn": "sub_4A03B0",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -23781,7 +23825,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -28450,7 +28494,7 @@
   {
    "rva_fn": "sub_4D0430",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -28483,7 +28527,7 @@
   {
    "rva_fn": "sub_4D1570",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -30442,7 +30486,7 @@
   {
    "rva_fn": "sub_4EE760",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -30630,7 +30674,7 @@
   {
    "rva_fn": "sub_4EF230",
    "ours": "level::scene::combat::destruction::GameScene::destroy_object",
-   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:216",
+   "at": "crates/kdgame/src/level/scene/combat/destruction.rs:260",
    "role": "≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —",
    "verified": "test",
    "wired": true,
@@ -32271,7 +32315,7 @@
   {
    "rva_fn": "sub_50E110",
    "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:655",
    "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
    "verified": "test",
    "wired": false,
@@ -32283,7 +32327,7 @@
   {
    "rva_fn": "sub_50E110",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:663",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -32349,7 +32393,7 @@
   {
    "rva_fn": "sub_50E141",
    "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:655",
    "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
    "verified": "test",
    "wired": false,
@@ -33351,7 +33395,7 @@
   {
    "rva_fn": "sub_50FD80",
    "ours": "logic::door_memory::used_names",
-   "at": "crates/kdgame/src/logic/world/door_memory.rs:92",
+   "at": "crates/kdgame/src/logic/world/door_memory.rs:113",
    "role": "Снимок множества употреблённых имён: то, что читает вход на карту (восстановление «already used» у реестра дверей сцены, `sub_50FD80(0)`).",
    "verified": "test",
    "wired": true,
@@ -33461,7 +33505,7 @@
   {
    "rva_fn": "sub_5102B0",
    "ours": "level::scene::debug::tactical::GameScene::debug_start_player_turn_for_music",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:631",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:655",
    "role": "Шов: старт хода игрока для плеера музыки — то же событие `{2, 4, 0}` (`sub_5102B0`), что в бою шлёт драйвер кольца: взводит пересчёт и открывает окно хода, вне которого `sub_50E110` не считает (`0x50E141`). Карта без отр",
    "verified": "test",
    "wired": false,
@@ -33781,7 +33825,7 @@
   {
    "rva_fn": "sub_5106E0",
    "ours": "logic::door_memory::begin_level",
-   "at": "crates/kdgame/src/logic/world/door_memory.rs:97",
+   "at": "crates/kdgame/src/logic/world/door_memory.rs:132",
    "role": "Вход в уровень (в том числе со сменой эпизода) память НЕ трогает: дерево 1 чистит только новая игра (`sub_579D50`). Смена эпизода у оригинала пересоздаёт пустым лишь ФАЙЛ `levels.dat` (`sub_5106E0`): этим занимается [`cr",
    "verified": "test",
    "wired": true,
@@ -35596,7 +35640,7 @@
   {
    "rva_fn": "sub_514190",
    "ours": "level::scene::debug::tactical::GameScene::debug_give_experience",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:392",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:416",
    "role": "Шов: настоящее начисление опыта телу — `Experience::give` (`sub_514190`) с порогами сцены и `levelup_rise` тела, как зовёт `Self::grant_experience` из раздачи за убийство; подъём уровня платит очки — вход leveluper'а.",
    "verified": "test",
    "wired": false,
@@ -38570,7 +38614,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -39440,7 +39484,7 @@
   {
    "rva_fn": "sub_516C50",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -39473,7 +39517,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:342",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -40056,7 +40100,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::tactical::GameScene::debug_inventory_layout",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:776",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:800",
    "role": "Порт-онли шов чтения: раскладка инвентаря ВЫБРАННОГО тела — та же [`Self::inventory_layout`], что строит каждый кадр; внешним parity-тестам писателя имплантов (`sub_516F50`) — кликом вести предмет из `S_BACKPACK` в `S_IM",
    "verified": "test",
    "wired": false,
@@ -40091,7 +40135,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:342",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -42071,7 +42115,7 @@
   {
    "rva_fn": "sub_51F590",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -43787,7 +43831,7 @@
   {
    "rva_fn": "sub_520630",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -44251,7 +44295,7 @@
   {
    "rva_fn": "sub_522050",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:310",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -44261,8 +44305,19 @@
   },
   {
    "rva_fn": "sub_522080",
+   "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:319",
+   "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_522080",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_522080",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:313",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:337",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -44273,7 +44328,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "logic::doors::Doors::is_closed",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:722",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:776",
    "role": "Половина `&& property->IsClosed()` из `sub_436BC0`: относится только к курсору.",
    "verified": "none",
    "wired": false,
@@ -44285,7 +44340,7 @@
   {
    "rva_fn": "sub_522080",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:710",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:764",
    "role": "Половина `+32 & 4` из `Entity::IsUsableAndClosed` (`sub_436BC0`): можно ли вообще кликнуть",
    "verified": "test",
    "wired": true,
@@ -44364,7 +44419,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_522510",
    "kind": "fn",
@@ -44901,7 +44956,7 @@
   {
    "rva_fn": "sub_5232B0",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -47191,7 +47246,7 @@
   {
    "rva_fn": "sub_527F40",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_current_mp",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:520",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:544",
    "role": "Шов теста/захвата: перезаписать живой баланс очков движения тела `index` ([`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp)) — единственное состояние, нужное, чтобы детерминиро",
    "verified": "test",
    "wired": true,
@@ -51778,7 +51833,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "logic::doors::Doors::alias_cells",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:545",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:548",
    "role": "Псевдоним имени размещения: реестр оригинала ключуется именем размещения (`sub_532750`",
    "verified": "none",
    "wired": true,
@@ -51789,7 +51844,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:710",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:764",
    "role": "Половина `+32 & 4` из `Entity::IsUsableAndClosed` (`sub_436BC0`): можно ли вообще кликнуть",
    "verified": "test",
    "wired": true,
@@ -55498,7 +55553,7 @@
   {
    "rva_fn": "sub_546900",
    "ours": "level::scene::world::objects::GameScene::corpse_hex",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:261",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:273",
    "role": "Клетка трупа — перевод позиции узла показа в гекс, каким оригинал считает гекс выпадения лута (`sub_546900` -> `sub_40E9F0`); порт-эквивалент — [`crate::logic::hex::world_to_hex_coords`] + [`Grid::index`].",
    "verified": "none",
    "wired": true,
@@ -56337,7 +56392,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_zones_on",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:306",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:325",
    "role": "≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 (`Sighting::zones_sticky`, `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, `PressedKeys::l`). Оригинал пересчитывает его КАЖДЫЙ кадр",
    "verified": "none",
    "wired": true,
@@ -59256,7 +59311,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_54F6E0",
    "kind": "fn",
@@ -59575,7 +59630,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_550490",
    "kind": "fn",
@@ -59639,7 +59694,7 @@
   {
    "rva_fn": "sub_550550",
    "ours": "level::scene::debug::tactical::GameScene::debug_enter_hidden_movement",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:697",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:721",
    "role": "Шов: поднять занавес для `side` через НАСТОЯЩИЙ `FormMgr::enter_hm` (`sub_550550`) — тот же вызов, что `Self::pump_turn_ring` делает при начале хода компьютера. `2` — враг, `8` — гражданские.",
    "verified": "none",
    "wired": false,
@@ -59706,7 +59761,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::world::objects::GameScene::open_storebox_window",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:897",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:927",
    "role": "Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.",
    "verified": "none",
    "wired": true,
@@ -60015,7 +60070,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::GameScene::open_corpse_shelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:268",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:280",
    "role": "Открыть полку трупа — образ `sub_572110` → `sub_550E90`: тот же открыватель листа персонажа, что у [`Self::open_storebox_window`], но нижняя полка — [`InventoryUi::corpse_shelf`] (центр = труп), а не [`InventoryUi::store",
    "verified": "none",
    "wired": true,
@@ -60026,7 +60081,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -60037,7 +60092,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:938",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:968",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -60224,7 +60279,7 @@
   {
    "rva_fn": "sub_5511D0",
    "ours": "level::scene::debug::tactical::GameScene::debug_set_hidden_movement_progress",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:703",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:727",
    "role": "Шов: `FormMgr::set_progress` (`sub_5511D0`) с долей по выбору вызывающего, а не той, на которой стоит дерево поведения.",
    "verified": "none",
    "wired": false,
@@ -60357,7 +60412,7 @@
   {
    "rva_fn": "sub_554EF0",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:191",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:210",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ незамеченных врагов («на картах видно всех врагов и NPC, так в ориге не бывает»). Враждебное тело ([`Self::is_hostile_to_player`]), которого отряд ЕЩЁ НИ РАЗУ не видел на этой карте, не рисуется",
    "verified": "test",
    "wired": true,
@@ -60401,7 +60456,7 @@
   {
    "rva_fn": "sub_554FE0",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -60467,7 +60522,7 @@
   {
    "rva_fn": "sub_5553C0",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -60489,7 +60544,7 @@
   {
    "rva_fn": "sub_555470",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -60522,7 +60577,7 @@
   {
    "rva_fn": "sub_5556A0",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:191",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:210",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ незамеченных врагов («на картах видно всех врагов и NPC, так в ориге не бывает»). Враждебное тело ([`Self::is_hostile_to_player`]), которого отряд ЕЩЁ НИ РАЗУ не видел на этой карте, не рисуется",
    "verified": "test",
    "wired": true,
@@ -60722,7 +60777,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_557090",
    "kind": "fn",
@@ -60887,7 +60942,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_557150",
    "kind": "fn",
@@ -61053,7 +61108,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x5571B0",
    "kind": "fn",
@@ -61064,7 +61119,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x5571DF",
    "kind": "fn",
@@ -63310,7 +63365,7 @@
   {
    "rva_fn": "sub_55C9E0",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:310",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -63409,7 +63464,7 @@
   {
    "rva_fn": "sub_55CB60",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:310",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -63420,7 +63475,7 @@
   {
    "rva_fn": "sub_55CB60",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -63851,7 +63906,7 @@
   {
    "rva_fn": "sub_55DD70",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -63873,7 +63928,7 @@
   {
    "rva_fn": "sub_55DE32",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -63884,7 +63939,7 @@
   {
    "rva_fn": "sub_55DE53",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -64657,7 +64712,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:313",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:337",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -64668,7 +64723,7 @@
   {
    "rva_fn": "sub_5663A0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -65262,9 +65317,9 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:376",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_566F50",
    "kind": "fn",
@@ -65328,7 +65383,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:744",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:798",
    "role": "`sub_57A960` (вставка, если нет) на том же множестве.",
    "verified": "none",
    "wired": true,
@@ -65339,7 +65394,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:734",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:788",
    "role": "`sub_57A7F0(sub_57A760(), name)`: этот объект уже открывали?",
    "verified": "test",
    "wired": true,
@@ -65350,7 +65405,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::UseVerdict",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:766",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:820",
    "role": "Ответ [`use_permission`] в порядке решений оригинала.",
    "verified": "test",
    "wired": true,
@@ -65361,7 +65416,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::UseVerdict::opens",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:789",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:843",
    "role": "Пропустила ли проверка использование: возврат `sub_566F50`.",
    "verified": "test",
    "wired": true,
@@ -65372,7 +65427,7 @@
   {
    "rva_fn": "sub_566F50",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -65405,7 +65460,7 @@
   {
    "rva_fn": "sub_567235",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -65415,8 +65470,19 @@
   },
   {
    "rva_fn": "sub_567540",
+   "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:319",
+   "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_567540",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_567540",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:313",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:337",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -65427,7 +65493,7 @@
   {
    "rva_fn": "sub_567540",
    "ours": "logic::doors::Doors::is_closed",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:722",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:776",
    "role": "Половина `&& property->IsClosed()` из `sub_436BC0`: относится только к курсору.",
    "verified": "none",
    "wired": false,
@@ -65438,8 +65504,19 @@
   },
   {
    "rva_fn": "sub_567540",
+   "ours": "logic::doors::Doors::is_passed_through",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:736",
+   "role": "Дверь пройдена насквозь: открыта рукой/скриптом или выбита. Курсор и выбор мышью такой объект не предлагают для `use` ({ДИЗ `sub_567540`: подпись только у закрытого, `sub_436BC0` = `use && IsClosed`}) — клик по проёму ид",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_567540",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_567540",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:710",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:764",
    "role": "Половина `+32 & 4` из `Entity::IsUsableAndClosed` (`sub_436BC0`): можно ли вообще кликнуть",
    "verified": "test",
    "wired": true,
@@ -65572,9 +65649,9 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:376",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_567E20",
    "kind": "fn",
@@ -65583,7 +65660,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::GameScene::finish_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:340",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:352",
    "role": "Подход кончился: `sub_56AE20` в состоянии «действие» зовёт слот 2 (`sub_567E20`). Дошёл до намеченной клетки — гейты и вскрытие заново; не дошёл (подход прервали) — действие отменяется, как в [`Self::finish_use_approach`",
    "verified": "none",
    "wired": true,
@@ -65605,7 +65682,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:927",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:957",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -65627,7 +65704,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::doors::Doors::is_usable",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:710",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:764",
    "role": "Половина `+32 & 4` из `Entity::IsUsableAndClosed` (`sub_436BC0`): можно ли вообще кликнуть",
    "verified": "test",
    "wired": true,
@@ -65638,7 +65715,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:744",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:798",
    "role": "`sub_57A960` (вставка, если нет) на том же множестве.",
    "verified": "none",
    "wired": true,
@@ -65649,7 +65726,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -65672,7 +65749,7 @@
   {
    "rva_fn": "sub_567EB2",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -65804,7 +65881,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -65815,7 +65892,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:938",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:968",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -65925,7 +66002,7 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::GameScene::object_use_goal",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:298",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:310",
    "role": "Клетки-кандидаты подхода к объекту и минимум волны по ним ≙ вход `sub_568640`: вектор клеток собирает `sub_430560` (через `sub_522050`), минимум дистанции — `sub_55C9E0` («первый строго меньший», скан в порядке вектора);",
    "verified": "test",
    "wired": true,
@@ -65947,7 +66024,7 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:927",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:957",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -66321,7 +66398,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -66388,7 +66465,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:948",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:978",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -66489,7 +66566,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_569E80",
    "kind": "fn",
@@ -66555,7 +66632,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_569F30",
    "kind": "fn",
@@ -66621,7 +66698,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x569F5D",
    "kind": "fn",
@@ -66643,7 +66720,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x56A0FC",
    "kind": "fn",
@@ -66654,7 +66731,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x56A115",
    "kind": "fn",
@@ -66665,7 +66742,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x56A11E",
    "kind": "fn",
@@ -66676,7 +66753,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x56A123",
    "kind": "fn",
@@ -66687,7 +66764,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x56A3EA",
    "kind": "fn",
@@ -66731,7 +66808,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_56A420",
    "kind": "fn",
@@ -66751,7 +66828,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::tactical::vision::GameScene::visibility_zones_on",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:306",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:325",
    "role": "≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 (`Sighting::zones_sticky`, `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, `PressedKeys::l`). Оригинал пересчитывает его КАЖДЫЙ кадр",
    "verified": "none",
    "wired": true,
@@ -66885,7 +66962,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_56AE20",
    "kind": "fn",
@@ -66938,7 +67015,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::world::objects::GameScene::finish_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:340",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:352",
    "role": "Подход кончился: `sub_56AE20` в состоянии «действие» зовёт слот 2 (`sub_567E20`). Дошёл до намеченной клетки — гейты и вскрытие заново; не дошёл (подход прервали) — действие отменяется, как в [`Self::finish_use_approach`",
    "verified": "none",
    "wired": true,
@@ -66949,7 +67026,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -66962,7 +67039,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x56AEAF",
    "kind": "fn",
@@ -67543,7 +67620,7 @@
   {
    "rva_fn": "sub_56BE00",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -67598,7 +67675,7 @@
   {
    "rva_fn": "sub_56C300",
    "ours": "level::scene::tactical::vision::GameScene::memorize_sighted",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:56",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:75",
    "role": "Замеченных врагов в [`Sighting::enemy_icon_roster`] — порт события «цель",
    "verified": "none",
    "wired": true,
@@ -67609,7 +67686,7 @@
   {
    "rva_fn": "sub_56C300",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -67642,7 +67719,7 @@
   {
    "rva_fn": "sub_56C3CA",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -67653,7 +67730,7 @@
   {
    "rva_fn": "sub_56C3D1",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -67664,7 +67741,7 @@
   {
    "rva_fn": "sub_56C3DB",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -67675,7 +67752,7 @@
   {
    "rva_fn": "sub_56C3E3",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -67785,9 +67862,9 @@
   {
    "rva_fn": "sub_56CD00",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:376",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_56CD00",
    "kind": "fn",
@@ -68624,7 +68701,7 @@
   {
    "rva_fn": "sub_56E6F0",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -68648,7 +68725,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_56EBC0",
    "kind": "fn",
@@ -69064,7 +69141,7 @@
   {
    "rva_fn": "sub_56FD70",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -69108,7 +69185,7 @@
   {
    "rva_fn": "sub_56FE80",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:744",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:798",
    "role": "`sub_57A960` (вставка, если нет) на том же множестве.",
    "verified": "none",
    "wired": true,
@@ -69208,7 +69285,7 @@
   {
    "rva_fn": "sub_570650",
    "ours": "level::scene::tactical::vision::GameScene::memorize_sighted",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:56",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:75",
    "role": "Замеченных врагов в [`Sighting::enemy_icon_roster`] — порт события «цель",
    "verified": "none",
    "wired": true,
@@ -69419,7 +69496,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_570DA0",
    "kind": "fn",
@@ -69813,7 +69890,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:948",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:978",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -69824,7 +69901,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::GameScene::open_corpse_shelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:268",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:280",
    "role": "Открыть полку трупа — образ `sub_572110` → `sub_550E90`: тот же открыватель листа персонажа, что у [`Self::open_storebox_window`], но нижняя полка — [`InventoryUi::corpse_shelf`] (центр = труп), а не [`InventoryUi::store",
    "verified": "none",
    "wired": true,
@@ -69835,7 +69912,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -69846,7 +69923,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:938",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:968",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -70078,9 +70155,9 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::GameScene::apply_object_use",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:364",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:376",
    "role": "Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5729A0",
    "kind": "fn",
@@ -70089,7 +70166,7 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::StoreBoxState",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:954",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:984",
    "role": "Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): рабочая копия полки одного контейнера. Заводится хвостом вскрытия (`sub_5729A0`); остаток возвращается в [`crate::logic::container_shelves`] при следующ",
    "verified": "none",
    "wired": true,
@@ -70749,7 +70826,7 @@
   {
    "rva_fn": "sub_5738A0",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -70760,7 +70837,7 @@
   {
    "rva_fn": "sub_5738FA",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -70771,7 +70848,7 @@
   {
    "rva_fn": "sub_57390C",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -71201,7 +71278,7 @@
   {
    "rva_fn": "sub_576130",
    "ours": "level::scene::tactical::vision::GameScene::memorize_sighted",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:56",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:75",
    "role": "Замеченных врагов в [`Sighting::enemy_icon_roster`] — порт события «цель",
    "verified": "none",
    "wired": true,
@@ -71212,7 +71289,7 @@
   {
    "rva_fn": "sub_576130",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -71521,7 +71598,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -72236,8 +72313,19 @@
   },
   {
    "rva_fn": "sub_578040",
+   "ours": "level::scene::input::cursor::GameScene::door_is_passed_through",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:319",
+   "role": "Створка двери пройдена насквозь (открыта или выбита): курсор над ней не `use`, клик идёт ходьбой. Мебель/контейнер с `use` и лифт сюда не относятся — они открываются окном/платформой, а не створкой.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_578040",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_578040",
    "ours": "level::scene::input::cursor::GameScene::usable_named_object",
-   "at": "crates/kdgame/src/level/scene/input/cursor.rs:313",
+   "at": "crates/kdgame/src/level/scene/input/cursor.rs:337",
    "role": "Гейт курсора и клика над объектом, найденным ЛУЧОМ (kind 4): имя размещения несёт `use` (конъюнкт `+32 & 4` `sub_436BC0`), а у зарегистрированного имени состоит в реестре клеток (`Doors::is_usable`).",
    "verified": "none",
    "wired": true,
@@ -72754,7 +72842,7 @@
   {
    "rva_fn": "sub_579D50",
    "ours": "logic::door_memory::begin_level",
-   "at": "crates/kdgame/src/logic/world/door_memory.rs:97",
+   "at": "crates/kdgame/src/logic/world/door_memory.rs:132",
    "role": "Вход в уровень (в том числе со сменой эпизода) память НЕ трогает: дерево 1 чистит только новая игра (`sub_579D50`). Смена эпизода у оригинала пересоздаёт пустым лишь ФАЙЛ `levels.dat` (`sub_5106E0`): этим занимается [`cr",
    "verified": "test",
    "wired": true,
@@ -72765,7 +72853,7 @@
   {
    "rva_fn": "sub_579D50",
    "ours": "logic::door_memory::reset_for_new_game",
-   "at": "crates/kdgame/src/logic/world/door_memory.rs:102",
+   "at": "crates/kdgame/src/logic/world/door_memory.rs:137",
    "role": "≙ `sub_579D50` на новой игре / `Kills::reset_for_new_game`: память пуста.",
    "verified": "test",
    "wired": true,
@@ -73084,7 +73172,7 @@
   {
    "rva_fn": "sub_57A5D0",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:734",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:788",
    "role": "`sub_57A7F0(sub_57A760(), name)`: этот объект уже открывали?",
    "verified": "test",
    "wired": true,
@@ -73117,7 +73205,7 @@
   {
    "rva_fn": "sub_57A760",
    "ours": "logic::door_memory::was_used",
-   "at": "crates/kdgame/src/logic/world/door_memory.rs:86",
+   "at": "crates/kdgame/src/logic/world/door_memory.rs:106",
    "role": "Употреблён ли объект с этим именем в этой партии ≙ `sub_57A7F0(sub_57A760(), name)`.",
    "verified": "test",
    "wired": true,
@@ -73128,7 +73216,7 @@
   {
    "rva_fn": "sub_57A760",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:734",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:788",
    "role": "`sub_57A7F0(sub_57A760(), name)`: этот объект уже открывали?",
    "verified": "test",
    "wired": true,
@@ -73150,7 +73238,7 @@
   {
    "rva_fn": "sub_57A7F0",
    "ours": "logic::door_memory::was_used",
-   "at": "crates/kdgame/src/logic/world/door_memory.rs:86",
+   "at": "crates/kdgame/src/logic/world/door_memory.rs:106",
    "role": "Употреблён ли объект с этим именем в этой партии ≙ `sub_57A7F0(sub_57A760(), name)`.",
    "verified": "test",
    "wired": true,
@@ -73161,7 +73249,7 @@
   {
    "rva_fn": "sub_57A7F0",
    "ours": "logic::doors::Doors::was_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:734",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:788",
    "role": "`sub_57A7F0(sub_57A760(), name)`: этот объект уже открывали?",
    "verified": "test",
    "wired": true,
@@ -73183,7 +73271,7 @@
   {
    "rva_fn": "sub_57A960",
    "ours": "level::scene::world::objects::GameScene::note_furniture_used",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:807",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:837",
    "role": "Употребление контейнера или мебели: только память «уже употреблено» — ≙ `sub_57A960` из того же клик-тракта, что у двери, без переключения створки.",
    "verified": "none",
    "wired": true,
@@ -73205,7 +73293,7 @@
   {
    "rva_fn": "sub_57A960",
    "ours": "logic::door_memory::record_used",
-   "at": "crates/kdgame/src/logic/world/door_memory.rs:77",
+   "at": "crates/kdgame/src/logic/world/door_memory.rs:96",
    "role": "Отметить объект употреблённым ≙ `sub_57A960` (insert-if-absent) в дереве 1: ЕДИНСТВЕННЫЙ писатель, клик-употребление ([`crate::logic::doors::Doors::toggle`] из `GameScene::apply_object_use`). Скриптовые `open()` (`GameSc",
    "verified": "test",
    "wired": true,
@@ -73216,7 +73304,7 @@
   {
    "rva_fn": "sub_57A960",
    "ours": "logic::doors::Doors::mark_used",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:744",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:798",
    "role": "`sub_57A960` (вставка, если нет) на том же множестве.",
    "verified": "none",
    "wired": true,
@@ -74338,7 +74426,7 @@
   {
    "rva_fn": "sub_5800B0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:323",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:342",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -76066,7 +76154,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -78007,7 +78095,7 @@
   {
    "rva_fn": "sub_5853B0",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -78040,7 +78128,7 @@
   {
    "rva_fn": "sub_585720",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -78306,7 +78394,7 @@
   {
    "rva_fn": "sub_587FB0",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:948",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:978",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -78317,7 +78405,7 @@
   {
    "rva_fn": "sub_587FB0",
    "ours": "level::scene::world::objects::GameScene::use_corpse_at_cursor",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:181",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:193",
    "role": "Третья попытка ветки `Use` — ТРУП. Клик по трупу у оригинала — тот же use-тракт, что по торговцу: `sub_569380` → `sub_56BE00` наполняет `EntityUseManager` (`sub_56AE20`), слот 4 «нужен подход», слот 1 `sub_5683A0` (`Make",
    "verified": "none",
    "wired": true,
@@ -84786,7 +84874,7 @@
   {
    "rva_fn": "sub_5AD870",
    "ours": "level::scene::debug::tactical::GameScene::debug_active_route_price",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:555",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:579",
    "role": "Шов теста/захвата: цена гекса, с которой ПОСТРОЕНА идущая сейчас ходьба ([`crate::logic::movement::MovingBody::mp_per_hex`], снимок `sub_5AD870` в `UpdateMPDrv+12`), или `None`, если никто не идёт. Тест отличает снимок о",
    "verified": "test",
    "wired": false,
@@ -85805,7 +85893,7 @@
   {
    "rva_fn": "sub_5AE860",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -90737,7 +90825,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "level::scene::tactical::activity::GameScene::activity_in_flight",
-   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:66",
+   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:75",
    "role": "Половина [`Self::player_input_locked`]: играет ли ещё одна из трёх активностей порта? `GameForm+0x10` у игрока, собственный слот узла (`sub_5B8750`) у ИИ. ⚠️ Отделена от [`Self::player_input_locked`] нарочно: тот же вопр",
    "verified": "none",
    "wired": true,
@@ -90748,7 +90836,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "level::scene::tactical::activity::GameScene::activity_of_body",
-   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:96",
+   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:105",
    "role": "ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиноч",
    "verified": "none",
    "wired": true,
@@ -90759,7 +90847,7 @@
   {
    "rva_fn": "sub_5B8750",
    "ours": "level::scene::tactical::activity::GameScene::activity_owner",
-   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:74",
+   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:83",
    "role": "ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла, и `sub_5B8750` читает его per-node — BUSY-кадр у узла, чья активность играет, а не у всей сторон",
    "verified": "test",
    "wired": true,
@@ -92081,6 +92169,17 @@
   },
   {
    "rva_fn": "sub_5BB470",
+   "ours": "level::scene::tactical::activity::GameScene::door_use_in_flight",
+   "at": "crates/kdgame/src/level/scene/tactical/activity.rs:69",
+   "role": "`UseActivity` двери ещё жива: пока створка едет (`клип × |Δфазы| + 0.2`), ввод игрока заперт, как у оригинала, где активность держит форму ({ДИЗ `sub_5BB470`}); повторный клик в это окно не переключает дверь.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5BB470",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BB470",
    "ours": "level::scene::world::objects::GameScene::use_object_at_cursor",
    "at": "crates/kdgame/src/level/scene/world/objects.rs:25",
    "role": "Игрок использует объект под курсором — клавиша `U`, ВТОРОЙ рантайм-триггер дверей: хвост",
@@ -92115,7 +92214,7 @@
   {
    "rva_fn": "sub_5BB470",
    "ours": "logic::doors::Doors::moving",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:616",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:619",
    "role": "«Дверь едет»: часы ещё не дошли до дедлайна; предикат `UseActivity::Update` (`sub_5BB470`):",
    "verified": "test",
    "wired": true,
@@ -95002,7 +95101,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:663",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -95423,7 +95522,7 @@
   {
    "rva_fn": "sub_5C38F0",
    "ours": "level::scene::debug::tactical::GameScene::debug_theme",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:639",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:663",
    "role": "Решение плеера музыки СЕЙЧАС + то, чем его кормит сцена («мерь решение, а не ухо»). `None` — музыки нет (выключатель, пустая таблица или карта без набора тем); без звукового устройства шов работает так же (директор решае",
    "verified": "test",
    "wired": true,
@@ -97063,7 +97162,7 @@
   {
    "rva_fn": "sub_5C6960",
    "ours": "level::scene::tactical::vision::GameScene::observe_squad_sight",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:71",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:90",
    "role": "Кадровое наблюдение «что отряд видит»: держит список значков и память «уже видели» ([`Sighting::ever_seen`]) в согласии с видимой картиной БЕЗ ходьбы — враг, вошедший в поле зрения сам (патруль), замечается как замеченны",
    "verified": "none",
    "wired": true,
@@ -103614,7 +103713,7 @@
   {
    "rva_fn": "sub_62FFA0",
    "ours": "logic::doors::Doors::set_open",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:679",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:685",
    "role": "`DoorProperty::SetOpen` (`sub_426670`, слот 4): состояние ставится явно; возврат — `|Δфазы|",
    "verified": "test",
    "wired": true,
@@ -106851,7 +106950,7 @@
   {
    "rva_fn": "sub_681AD0",
    "ours": "logic::doors::use_permission",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:847",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:901",
    "role": "`sub_566F50` (`0x566F50`, 1515 байт): может ли это тело открыть этот объект?",
    "verified": "test",
    "wired": true,
@@ -107985,7 +108084,7 @@
   {
    "rva_fn": "sub_6833C0",
    "ours": "logic::doors::Doors::toggle",
-   "at": "crates/kdgame/src/logic/world/doors/mod.rs:661",
+   "at": "crates/kdgame/src/logic/world/doors/mod.rs:665",
    "role": "`Entity::Toggle` (`sub_4370F0`) с `DoorProperty::Toggle` (`sub_426740`) и `sub_4370A0`:",
    "verified": "test",
    "wired": true,
@@ -109837,7 +109936,7 @@
    "ours": "level::scene::tactical::activity::GameScene::player_input_locked",
    "at": "crates/kdgame/src/level/scene/tactical/activity.rs:59",
    "role": "ЕДИНСТВЕННАЯ проверка оригинала на ввод игрока — `GameFormImp::tick`, `sub_569F30`, слот 2",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x693868",
    "kind": "fn",
@@ -113170,7 +113269,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "level::scene::debug::tactical::GameScene::debug_interface_double_click",
-   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:722",
+   "at": "crates/kdgame/src/level/scene/debug/tactical.rs:746",
    "role": "Шов: ДВОЙНОЙ клик по абсолютной точке — тот же `screen_click` с флагом пары, который на живом вводе ставит `InputState::double_click` (`0x70DA78`); для проверки «двойной клик по строке `VehicleMonitor` ведёт камеру».",
    "verified": "test",
    "wired": false,

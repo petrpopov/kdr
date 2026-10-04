@@ -210,6 +210,30 @@ impl GameScene {
         self.world.sealed_grid.as_ref()
     }
 
+    /// Шов: курсор пойман ЛУЧОМ в именованный объект (`Pick::Named`, kind 4) — для двери это попадание в створку. `false` — размещения с таким именем нет.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_set_cursor_named(&mut self, name: &str) -> bool {
+        let Some(index) = self
+            .objects
+            .level
+            .iter()
+            .position(|object| object.name.eq_ignore_ascii_case(name))
+        else {
+            return false;
+        };
+        let point = self.objects.level.get(index).map_or([0.0; 3], |object| {
+            [object.world.0[12], object.world.0[13], object.world.0[14]]
+        });
+        self.cursor.pick_dirty = false;
+        self.cursor.pick = Some(Pick::Named {
+            id: index as u32,
+            point,
+            distance: 0.0,
+        });
+        true
+    }
+
     /// Закрепляет `CursorState::pick` на гексе, минуя экранную проекцию `Self::update_cursor_pick` — для детерминированного оверлея `path`/`front` без окна, позиции курсора и размера кадра. `None` снимает закрепление (как «навели на ничто»).
     /// Заодно сбрасывает `CursorState::pick_dirty` (на свежей сцене `true`): иначе первый потребитель `Self::refresh_cursor_pick_if_dirty` (`Self::handle_tactical_click`, `Self::use_object_at_cursor`) выбросил бы закреплённое и вывел `None` из сцены без позиции курсора и размера кадра — шов молча ничего не делал бы для тех, кому нужнее всего.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

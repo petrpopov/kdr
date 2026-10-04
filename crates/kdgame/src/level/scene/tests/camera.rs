@@ -451,8 +451,10 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
         "the key is spent -- sub_566F50 destroys it on use"
     );
 
-    // Мемо проводит тело мимо замка, который оно больше не вскроет.
+    // Мемо проводит тело мимо замка, который оно больше не вскроет. Створка доехала (UseActivity держала ввод); закрывает клик по САМОЙ створке (луч в меш), гекс проёма открытой двери — ходьба.
     assert!(scene.objects.doors.was_used(door));
+    scene.set_clock_seconds(scene.clock_seconds() + 30.0);
+    assert!(scene.debug_set_cursor_named(door));
     assert!(
         scene.debug_use_at_cursor(),
         "an already-used object needs no key the second time"

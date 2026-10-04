@@ -52,6 +52,25 @@ impl Memory {
 
 thread_local! {
     static DOOR_MEMORY: RefCell<Option<Memory>> = const { RefCell::new(None) };
+    /// Карта, на которой сейчас играют: имена в [`Memory::used`] хранятся как `<карта>:<имя>`, чтобы одноимённые двери разных карт (`door_1`, `door05`) не считались одной и ключ с одной карты не открывал чужую дверь.
+    static CURRENT_LEVEL: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Запоминает карту, чьи имена сейчас пишутся и читаются ([`record_used`], [`was_used`], [`used_names`]); зовёт загрузка уровня.
+pub fn enter_level_map(level: &str) {
+    CURRENT_LEVEL.with(|cell| *cell.borrow_mut() = level.to_ascii_lowercase());
+}
+
+/// Ключ записи: имя с префиксом текущей карты (пустая карта — имя как есть).
+fn key_for(name: &str) -> String {
+    CURRENT_LEVEL.with(|cell| {
+        let level = cell.borrow();
+        if level.is_empty() {
+            name.to_ascii_lowercase()
+        } else {
+            format!("{level}:{}", name.to_ascii_lowercase())
+        }
+    })
 }
 
 /// Сделать что-то с синглтоном памяти дверей, сперва заведя пустой, если никто не завёл.
@@ -73,10 +92,11 @@ pub fn is_started() -> bool {
 }
 
 /// Отметить объект употреблённым ≙ `sub_57A960` (insert-if-absent) в дереве 1: ЕДИНСТВЕННЫЙ писатель, клик-употребление ([`crate::logic::doors::Doors::toggle`] из `GameScene::apply_object_use`). Скриптовые `open()` (`GameScene::door`) и взрыв (`force_open`) память НЕ пишут.
-/// Имя глобальное, без карты: «used door_02» с china_town действует на любом уровне с тем же именем объекта, как дерево оригинала.
+/// Имя ключуется картой ([`enter_level_map`]): «used door_02» с china_town не действует на другой карте с тем же именем объекта.
 pub fn record_used(name: &str) {
+    let key = key_for(name);
     with(|memory| {
-        memory.used.insert(name.to_ascii_lowercase());
+        memory.used.insert(key);
     });
 }
 
@@ -84,13 +104,28 @@ pub fn record_used(name: &str) {
 #[must_use]
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn was_used(name: &str) -> bool {
-    with(|memory| memory.used.contains(&name.to_ascii_lowercase()))
+    let key = key_for(name);
+    with(|memory| memory.used.contains(&key))
 }
 
 /// Снимок множества употреблённых имён: то, что читает вход на карту (восстановление «already used» у реестра дверей сцены, `sub_50FD80(0)`).
 #[must_use]
 pub fn used_names() -> BTreeSet<String> {
-    with(|memory| memory.used.clone())
+    let prefix = key_for("");
+    with(|memory| {
+        memory
+            .used
+            .iter()
+            .filter_map(|key| {
+                if prefix.is_empty() {
+                    (!key.contains(':')).then_some(key.as_str())
+                } else {
+                    key.strip_prefix(&prefix)
+                }
+            })
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 /// Вход в уровень (в том числе со сменой эпизода) память НЕ трогает: дерево 1 чистит только новая игра (`sub_579D50`). Смена эпизода у оригинала пересоздаёт пустым лишь ФАЙЛ `levels.dat` (`sub_5106E0`): этим занимается [`crate::logic::levels_dat::erase`]. Сигнатура хранит аргумент места: документирует шину, код в нём не нуждается.
@@ -111,6 +146,7 @@ pub fn reset_for_tests() {
     DOOR_MEMORY.with(|cell| {
         *cell.borrow_mut() = None;
     });
+    CURRENT_LEVEL.with(|cell| cell.borrow_mut().clear());
 }
 
 #[cfg(test)]
@@ -140,18 +176,24 @@ mod tests {
         assert!(!was_used("poster_05"), "чужого имени нет");
     }
 
-    /// «used door_02» с china_town действует на любом уровне с тем же именем объекта: у дерева 1 нет деления по картам (`sub_57A760`), единственный ключ — имя.
+    /// «used door_02» с china_town НЕ действует на другой карте с тем же именем объекта: ключ записи несёт карту, иначе ключ с одной карты открывал чужую дверь.
     #[test]
-    fn used_memo_is_global_by_name() {
+    fn used_memo_is_keyed_by_map() {
         reset_for_tests();
-        // Употребление «на china_town»...
+        enter_level_map("china_town");
         record_used("door_02");
-        // ...видно «на sewer» и «на h_house»: имя то же, партия та же.
         assert!(was_used("door_02"));
+        enter_level_map("sewer");
+        assert!(
+            !was_used("door_02"),
+            "на другой карте та же дверь не использована"
+        );
+        assert!(used_names().is_empty());
+        enter_level_map("china_town");
         assert_eq!(
             used_names(),
             ["door_02"].into_iter().map(str::to_owned).collect(),
-            "снимок несёт ровно глобальное множество"
+            "вернулись -- память на месте"
         );
     }
 

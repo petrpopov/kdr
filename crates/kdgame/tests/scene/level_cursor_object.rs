@@ -101,7 +101,7 @@ fn the_cursor_over_plain_ground_still_offers_move() {
 /// toggle), не в курсоре (вторая половина теста); курсор над ОТКРЫТЫМ контейнером не должен падать
 /// до «земли» (клик = ходьба сквозь сейф).
 #[test]
-fn an_open_registered_object_keeps_the_use_cursor_and_the_open_passage_stays_walkable() {
+fn an_open_door_leaf_keeps_the_use_cursor_and_its_doorway_is_a_walk() {
     let base = game_dir();
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -131,12 +131,18 @@ fn an_open_registered_object_keeps_the_use_cursor_and_the_open_passage_stays_wal
         scene.debug_open_object("door05"),
         "дверь обязана открыться -- это тот же `Doors::toggle`, что и по щелчку"
     );
+    // Оригинал выбирает по мешу: луч сквозь проём (гекс двери) попадает в пол — «идти»; луч в саму створку называет объект — «использовать» (`sub_5663A0` принимает имя из реестра `sub_578040`, `IsClosed` гейтит только подпись).
     scene.debug_set_cursor_hex(Some(door_hex));
     assert_eq!(
         scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
+        CursorManager::Move,
+        "гекс проёма открытой двери — ходьба, не «использовать»"
+    );
+    assert!(scene.debug_set_cursor_named("door05"));
+    assert_eq!(
+        scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
         CursorManager::Use,
-        "открытый зарегистрированный объект остаётся под курсором «использовать»: \
-         sub_5663A0 принимает имя из реестра sub_578040, IsClosed гейтит только подпись"
+        "створка открытой двери остаётся под курсором «использовать»"
     );
     // И та же открытость держит ПРОЁМ проходимым: ребро клетки двери в соседа, который существует
     // на сетке, открыто (`Entity::Toggle` уже переписал рёбра).
@@ -192,8 +198,9 @@ fn a_repeat_click_on_an_open_door_shuts_it() {
     let (open, _) = scene.debug_door_state("door05").expect("дверь в реестре");
     assert!(open, "первый клик открывает дверь");
 
-    // Повторный клик -- по-прежнему менеджер «использовать», и он ЗАКРЫВАЕТ.
-    scene.debug_set_cursor_hex(Some(door_hex));
+    // Створка доехала (UseActivity держала ввод), повторный клик ПО СТВОРКЕ -- по-прежнему «использовать», и он ЗАКРЫВАЕТ.
+    scene.set_clock_seconds(scene.clock_seconds() + 30.0);
+    assert!(scene.debug_set_cursor_named("door05"));
     assert_eq!(
         scene.debug_cursor_over_pick(FRAME.0, FRAME.1).0,
         CursorManager::Use,

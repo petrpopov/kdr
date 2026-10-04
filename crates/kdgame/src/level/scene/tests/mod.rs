@@ -22,6 +22,7 @@ mod bodies;
 mod camera;
 mod containers;
 mod death;
+mod doors;
 mod grid_overlay;
 mod input;
 mod items_and_stance;

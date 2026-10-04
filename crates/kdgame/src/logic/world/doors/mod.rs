@@ -488,6 +488,8 @@ pub struct Doors {
     doors: BTreeMap<String, Door>,
     /// `std::set<string>` за `sub_57A760` (`dword_710EE8`): имена уже открывавшихся объектов ([`Doors::was_used`]).
     used: BTreeSet<String>,
+    /// Имена размещений, зарегистрированные поверх клеток grid-имени ([`Doors::alias_cells`]): один физический объект под двумя именами, состояние у них одно ([`Doors::sync_twins`]).
+    aliases: BTreeSet<String>,
 }
 
 impl Doors {
@@ -530,6 +532,7 @@ impl Doors {
             cells,
             doors,
             used: BTreeSet::new(),
+            aliases: BTreeSet::new(),
         }
     }
 
@@ -547,6 +550,7 @@ impl Doors {
             return false;
         }
         let key = name.to_ascii_lowercase();
+        self.aliases.insert(key.clone());
         self.doors.insert(
             key.clone(),
             Door {
@@ -612,7 +616,6 @@ impl Doors {
     /// «Дверь едет»: часы ещё не дошли до дедлайна; предикат `UseActivity::Update` (`sub_5BB470`):
     /// занят, пока `deadline > game_time`.
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn moving(&self, name: &str, now: f32) -> bool {
         self.doors
             .get(&name.to_ascii_lowercase())
@@ -639,6 +642,7 @@ impl Doors {
         door.open = true;
         door.forced = true;
         write_edges(grid, self.cells.cells(&key), true);
+        self.sync_twins(&key, grid);
         true
     }
 
@@ -665,8 +669,10 @@ impl Doors {
         // `sub_426B50`: `SetAnim(1.0 - round(фаза), t)`; флаг состояния на фазу не влияет.
         let target = 1.0 - door.phase_at(now).round();
         door.start_move(target, now);
-        write_edges(grid, self.cells.cells(&key), door.open);
-        Some(door.open)
+        let open = door.open;
+        write_edges(grid, self.cells.cells(&key), open);
+        self.sync_twins(&key, grid);
+        Some(open)
     }
 
     /// `DoorProperty::SetOpen` (`sub_426670`, слот 4): состояние ставится явно; возврат — `|Δфазы|
@@ -682,7 +688,55 @@ impl Doors {
         door.open = open;
         let seconds = door.start_move(f32::from(open), now) + MOVE_TAIL_SECONDS;
         write_edges(grid, self.cells.cells(&key), open);
+        self.sync_twins(&key, grid);
         Some(seconds)
+    }
+
+    /// Имена-близнецы `key`: другой реестровый объект на тех же клетках, один из пары — псевдоним ([`Self::alias_cells`]). Оригинал держит ОДИН объект на дверь, порт — две записи (grid-имя и имя размещения), и без общего состояния разрушение одного оставляло второй «закрытым».
+    fn twins_of(&self, key: &str) -> Vec<String> {
+        let mine = self.cells.cells(key);
+        let key_is_alias = self.aliases.contains(key);
+        self.doors
+            .keys()
+            .filter(|other| other.as_str() != key)
+            .filter(|other| key_is_alias || self.aliases.contains(*other))
+            .filter(|other| {
+                self.cells
+                    .cells(other)
+                    .iter()
+                    .any(|cell| mine.contains(cell))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Переносит состояние `key` (открытость, разрушение, движение) на близнецов и пишет рёбра их клеток, чтобы две записи одной двери никогда не расходились.
+    fn sync_twins(&mut self, key: &str, grid: &mut Grid) {
+        let twins = self.twins_of(key);
+        let Some(source) = self.doors.get(key).cloned() else {
+            return;
+        };
+        for twin in twins {
+            if let Some(door) = self.doors.get_mut(&twin) {
+                door.open = source.open;
+                door.forced = source.forced;
+                door.moving_until = source.moving_until;
+                door.phase_from = source.phase_from;
+                door.target = source.target;
+                door.move_started = source.move_started;
+                door.move_seconds = source.move_seconds;
+                door.clip_seconds = door.clip_seconds.max(source.clip_seconds);
+                write_edges(grid, self.cells.cells(&twin), source.open);
+            }
+        }
+    }
+
+    /// Дверь пройдена насквозь: открыта рукой/скриптом или выбита. Курсор и выбор мышью такой объект не предлагают для `use` ({ДИЗ `sub_567540`: подпись только у закрытого, `sub_436BC0` = `use && IsClosed`}) — клик по проёму идёт ходьбой, а не закрывает дверь.
+    #[must_use]
+    pub fn is_passed_through(&self, name: &str) -> bool {
+        self.doors
+            .get(&name.to_ascii_lowercase())
+            .is_some_and(|door| door.open || door.forced)
     }
 
     /// Фаза двери `0..1` на момент `now`, которой `sub_427EE0` двигает дорожку (`время в дорожке = фаза × длительность`,
