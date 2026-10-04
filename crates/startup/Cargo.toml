@@ -15,6 +15,7 @@ skin_ui = { path = "../skin_ui" }
 mll_core = { path = "../mll_core" }
 open.workspace = true
 fs2.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 png.workspace = true

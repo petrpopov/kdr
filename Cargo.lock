@@ -2153,6 +2153,7 @@ dependencies = [
  "open",
  "png",
  "skin_ui",
+ "thiserror 2.0.19",
 ]
 
 [[package]]
