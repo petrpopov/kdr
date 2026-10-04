@@ -12,13 +12,14 @@
 //!   PNG, как `examples/hud.rs`); Canvas-сцены отдают холст без GPU.
 //! * Звук — `skin_ui::audio::SilentPlayer`; `InstanceGuard` пропускается `KDR_NO_INSTANCE_LOCK=1`,
 //!   который хост ставит сам.
+use crate::error::HarnessError;
 use kdgame::core::boot::{BootPlan, GameRoute, Route};
 use kdgame::core::cli::LaunchOptions;
 use kdgame::core::config::SystemConfig;
+use kdgame::data::Assets;
 use kdgame::level::scene::{DebugOptions, GameScene, TraceEvent};
 use kdgame::shell::loading_screen::LoadingScene;
 use kdgame::shell::scenes::{FilmScene, MenuScene};
-use kdgame::data::Assets;
 use skin_ui::audio::SilentPlayer;
 use skin_ui::scene::{GpuFrame, SceneCmd, SceneCtx, SceneDriver, SceneNode, UiEvent};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
@@ -100,9 +101,8 @@ pub struct Host {
 impl Host {
     /// Загрузить игру без окна — весь boot `shell::app::run`, кроме окна и звука.
     ///
-    /// # Errors
-    /// Строка-диагностика, если корень игры не похож на установку.
-    pub fn boot(options: &LaunchOptions, game_dir: PathBuf) -> Result<Self, String> {
+    #[must_use]
+    pub fn boot(options: &LaunchOptions, game_dir: PathBuf) -> Self {
         // Хост-прогонщик живёт без lock-файла одного экземпляра: гонять сценарий рядом с
         // живой игрой — нормальный сценарий работы, а не конфликт.
         std::env::set_var("KDR_NO_INSTANCE_LOCK", "1");
@@ -154,7 +154,7 @@ impl Host {
                         let assets = assets.clone();
                         let level = level.clone();
                         let debug_options = DebugOptions::from_launch_options(options);
-                        let system_config = config.clone();
+                        let system_config = config;
                         SceneNode::Canvas(Box::new(FilmScene::from_clips_deferred(
                             sources,
                             move || {
@@ -169,7 +169,7 @@ impl Host {
                 }
             }
         };
-        Ok(Self {
+        Self {
             driver: SceneDriver::new(initial),
             text: TextRenderer::from_bytes(BUNDLED_FONT),
             sound: SilentPlayer,
@@ -181,7 +181,7 @@ impl Host {
             watch: Watch::default(),
             gpu: None,
             finished: false,
-        })
+        }
     }
 
     /// Корень игры, с которым хост загрузился.
@@ -576,8 +576,8 @@ impl Host {
     /// нужен лениво поднятый wgpu (как в `examples/hud.rs`), Canvas-сцены отдают холст CPU.
     ///
     /// # Errors
-    /// Строка-диагностика, если wgpu не поднялся или PNG не записался.
-    pub fn screenshot(&mut self, path: &Path) -> Result<(), String> {
+    /// [`HarnessError`], если wgpu не поднялся или PNG не записался.
+    pub fn screenshot(&mut self, path: &Path) -> Result<(), HarnessError> {
         match self.driver.scene() {
             SceneNode::Canvas(_) => {
                 let canvas = self.render_canvas();
@@ -606,7 +606,7 @@ impl Host {
         })
     }
 
-    fn ensure_gpu(&mut self) -> Result<(), String> {
+    fn ensure_gpu(&mut self) -> Result<(), HarnessError> {
         if self.gpu.is_some() {
             return Ok(());
         }
@@ -615,18 +615,19 @@ impl Host {
             let adapter = instance
                 .request_adapter(&wgpu::RequestAdapterOptions::default())
                 .await
-                .ok_or("wgpu-адаптер не поднялся".to_owned())?;
-            adapter
-                .request_device(&wgpu::DeviceDescriptor::default(), None)
-                .await
-                .map_err(|error| format!("wgpu-устройство не поднялось: {error}"))
+                .ok_or(HarnessError::NoGpuAdapter)?;
+            Ok::<_, HarnessError>(
+                adapter
+                    .request_device(&wgpu::DeviceDescriptor::default(), None)
+                    .await?,
+            )
         });
         let (device, queue) = instance_result?;
         self.gpu = Some(OffscreenGpu { device, queue });
         Ok(())
     }
 
-    fn render_game_png(&mut self, path: &Path) -> Result<(), String> {
+    fn render_game_png(&mut self, path: &Path) -> Result<(), HarnessError> {
         self.ensure_gpu()?;
         let (width, height) = SURFACE;
         // Кадр игры обязан знать размер ДО отрисовки — в окне его ставит `render`,
@@ -677,7 +678,7 @@ impl Host {
             match driver.scene_mut() {
                 SceneNode::Gpu(scene) => scene.render(&mut ctx, &mut frame),
                 SceneNode::Canvas(_) => {
-                    return Err("кадр игры ждали, а сцена — Canvas".to_owned());
+                    return Err(HarnessError::ExpectedGameFrame);
                 }
             }
         }
@@ -755,21 +756,26 @@ fn route_scene(
 /// RGBA-байты → PNG.
 ///
 /// # Errors
-/// Строка-диагностика, если файл не создался или кодек отказал.
-pub fn write_png_rgba(path: &Path, rgba: &[u8], width: u32, height: u32) -> Result<(), String> {
+/// [`HarnessError`], если файл не создался или кодек отказал.
+pub fn write_png_rgba(
+    path: &Path,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(), HarnessError> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("не создать каталог {}: {error}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|source| HarnessError::CreateDir {
+            path: parent.to_path_buf(),
+            source,
+        })?;
     }
-    let file = std::fs::File::create(path)
-        .map_err(|error| format!("не создать {}: {error}", path.display()))?;
+    let file = std::fs::File::create(path).map_err(|source| HarnessError::CreateFile {
+        path: path.to_path_buf(),
+        source,
+    })?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder
-        .write_header()
-        .map_err(|error| format!("PNG-заголовок не записался: {error}"))?;
-    writer
-        .write_image_data(rgba)
-        .map_err(|error| format!("PNG-данные не записались: {error}"))
+    let mut writer = encoder.write_header().map_err(HarnessError::PngHeader)?;
+    writer.write_image_data(rgba).map_err(HarnessError::PngData)
 }

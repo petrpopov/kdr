@@ -4,7 +4,8 @@
 //!
 //! Полная спека команд — в `crates/harness/README.md`; парсер и исполнитель согласованы
 //! юнит-тестами внизу этого модуля.
-use std::fmt;
+use crate::parse_cmd::parse_line;
+use crate::syntax::SyntaxError;
 
 /// Один шаг сценария — разобранная команда.
 #[derive(Debug, Clone, PartialEq)]
@@ -395,7 +396,7 @@ pub enum Cmp {
 }
 
 impl Cmp {
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "<" => Some(Self::Lt),
             "<=" => Some(Self::Le),
@@ -404,6 +405,19 @@ impl Cmp {
             "==" | "=" => Some(Self::Eq),
             "!=" => Some(Self::Ne),
             _ => None,
+        }
+    }
+
+    /// Запись оператора в сценарии и отчётах.
+    #[must_use]
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+            Self::Eq => "==",
+            Self::Ne => "!=",
         }
     }
 
@@ -425,23 +439,13 @@ impl Cmp {
 pub const DEFAULT_TIMEOUT_TICKS: u32 = 600;
 
 /// Ошибка разбора строки сценария.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("строка {line_no}: {why}: {}", .line.trim())]
 pub struct ParseError {
     pub line_no: usize,
     pub line: String,
-    pub why: String,
-}
-
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "строка {}: {}: {}",
-            self.line_no,
-            self.why,
-            self.line.trim()
-        )
-    }
+    #[source]
+    pub why: SyntaxError,
 }
 
 /// Разобранный сценарий.
@@ -509,940 +513,63 @@ fn tokenize(line: &str) -> Vec<String> {
     tokens
 }
 
-fn parse_line(tokens: &[String]) -> Result<Cmd, String> {
-    let head = tokens.first().ok_or("пустая команда")?;
-    let rest = &tokens[1..];
-    match head.as_str() {
-        "launch" => Ok(Cmd::Launch(rest.to_vec())),
-        "click" => {
-            let (kind, args) = rest.split_first().ok_or("click жду вид и адрес")?;
-            match kind.as_str() {
-                "ui" => Ok(Cmd::ClickUi(args.join(" "))),
-                "world" => Ok(Cmd::ClickWorld(parse_u32(args.first())?)),
-                "icon" => Ok(Cmd::ClickIcon(parse_u32(args.first())?)),
-                "screen" => Ok(Cmd::ClickScreen(
-                    parse_i32(args.first())?,
-                    parse_i32(args.get(1))?,
-                )),
-                "body" => Ok(Cmd::ClickBody {
-                    name: args.first().cloned().ok_or("click body жду имя тела")?,
-                    alt: args.get(1).map(String::as_str) == Some("alt"),
-                }),
-                "object" => Ok(Cmd::ClickObject(
-                    args.first()
-                        .cloned()
-                        .ok_or("click object жду имя объекта")?,
-                )),
-                other => Err(format!(
-                    "неизвестный вид клика `{other}` (ui|world|body|object|icon|screen)"
-                )),
-            }
-        }
-        "press" => {
-            let code = parse_key(rest.first().ok_or("press жду клавишу")?)?;
-            match rest.get(1).map(String::as_str) {
-                None => Ok(Cmd::Press(code)),
-                Some("down") => Ok(Cmd::KeyHold {
-                    code,
-                    pressed: true,
-                }),
-                Some("up") => Ok(Cmd::KeyHold {
-                    code,
-                    pressed: false,
-                }),
-                Some(other) => Err(format!(
-                    "после `press {code:?}` жду `down`/`up` или ничего, а не `{other}`"
-                )),
-            }
-        }
-        "wheel" => Ok(Cmd::Wheel(parse_f32(rest.first())?)),
-        "hover" => {
-            let (kind, args) = rest.split_first().ok_or("hover жду вид и адрес")?;
-            match kind.as_str() {
-                "world" => Ok(Cmd::HoverWorld(parse_u32(args.first())?)),
-                other => Err(format!("hover жду `world <hex>`, а не `{other}`")),
-            }
-        }
-        "wait" => {
-            // `wait <n> ticks` -- число идёт ПЕРВЫМ (постфиксная форма спеки).
-            if rest
-                .first()
-                .map(String::as_str)
-                .is_some_and(|t| t.parse::<u32>().is_ok())
-                && rest.get(1).map(String::as_str) == Some("ticks")
-            {
-                let n = parse_u32(rest.first())?;
-                return Ok(Cmd::WaitTicks(n));
-            }
-            let (kind, args) = rest.split_first().ok_or("wait жду вид ожидания")?;
-            match kind.as_str() {
-                "ticks" => Ok(Cmd::WaitTicks(parse_u32(args.first())?)),
-                "screen" => {
-                    let timeout = parse_timeout_flag(args.get(1..))?;
-                    Ok(Cmd::WaitScreen {
-                        name: args.first().cloned().ok_or("wait screen жду имя")?,
-                        timeout,
-                    })
-                }
-                "until" => {
-                    let (cond, used) = parse_cond(args)?;
-                    let timeout = parse_timeout_flag(args.get(used..))?;
-                    Ok(Cmd::WaitUntil { cond, timeout })
-                }
-                other => Err(format!(
-                    "неизвестный вид ожидания `{other}` (ticks|screen|until)"
-                )),
-            }
-        }
-        "expect" => {
-            let (cond, _used) = parse_cond(rest)?;
-            Ok(Cmd::Expect(cond))
-        }
-        "set_speed" => {
-            let n = parse_u32(rest.first())?;
-            if n == 0 {
-                return Err("скорость — целое >= 1 (1 = проверять каждый тик)".to_owned());
-            }
-            Ok(Cmd::SetSpeed(n))
-        }
-        "sandbox" => {
-            let (kind, args) = rest.split_first().ok_or("sandbox жду команду")?;
-            match kind.as_str() {
-                "god" => Ok(Cmd::Sandbox(SandboxCmd::God {
-                    who: args.first().cloned().ok_or("god жду имя|team")?,
-                    on: parse_on_off(args.get(1))?,
-                })),
-                "teleport" => Ok(Cmd::Sandbox(SandboxCmd::Teleport {
-                    name: args.first().cloned().ok_or("teleport жду имя")?,
-                    hex: parse_u32(args.get(1))?,
-                })),
-                "teleport_near" => Ok(Cmd::Sandbox(SandboxCmd::TeleportNear {
-                    name: args.first().cloned().ok_or("teleport_near жду имя")?,
-                    other: args
-                        .get(1)
-                        .cloned()
-                        .ok_or("teleport_near жду `рядом с кем`")?,
-                })),
-                "spawn" => Ok(Cmd::Sandbox(SandboxCmd::Spawn {
-                    sys: args.first().cloned().ok_or("spawn жду sys_name")?,
-                    hex: parse_u32(args.get(1))?,
-                })),
-                "relation" => Ok(Cmd::Sandbox(SandboxCmd::Relation {
-                    a: args.first().cloned().ok_or("relation жду a")?,
-                    b: args.get(1).cloned().ok_or("relation жду b")?,
-                    relation: args
-                        .get(2)
-                        .cloned()
-                        .ok_or("relation жду friend|enemy|neutral")?,
-                })),
-                "mp" => {
-                    // `sandbox mp <n> [имя]`: без имени -- всему отряду (как раньше),
-                    // с именем -- конкретному телу.
-                    let mp = parse_i32(args.first())?;
-                    let name = args.get(1).cloned();
-                    Ok(Cmd::Sandbox(SandboxCmd::Mp { mp, name }))
-                }
-                "freeze_ai" => Ok(Cmd::Sandbox(SandboxCmd::FreezeAi(parse_on_off(
-                    args.first(),
-                )?))),
-                "select" => Ok(Cmd::Sandbox(SandboxCmd::Select(
-                    args.first().cloned().ok_or("select жду имя")?,
-                ))),
-                "arm" => Ok(Cmd::Sandbox(SandboxCmd::Arm {
-                    name: args.first().cloned().ok_or("arm жду <имя> <граната>")?,
-                    grenade: args.get(1).cloned().ok_or("arm жду <имя> <граната>")?,
-                })),
-                "camera_to" => Ok(Cmd::Sandbox(SandboxCmd::CameraTo(parse_u32(args.first())?))),
-                "use_body" => Ok(Cmd::Sandbox(SandboxCmd::UseBody(
-                    args.first().cloned().ok_or("use_body жду имя")?,
-                ))),
-                "hack" => Ok(Cmd::Sandbox(SandboxCmd::Hack {
-                    target: args.first().cloned().ok_or("hack жду <цель>")?,
-                })),
-                "give_set" => Ok(Cmd::Sandbox(SandboxCmd::GiveSet {
-                    name: args.first().cloned().ok_or("give_set жду <набор>")?,
-                    to: args.get(1).cloned(),
-                })),
-                "wisdom" => Ok(Cmd::Sandbox(SandboxCmd::Wisdom {
-                    name: args.first().cloned().ok_or("wisdom жду <имя>")?,
-                    value: parse_i32(args.get(1))?,
-                })),
-                "use_object" => Ok(Cmd::Sandbox(SandboxCmd::UseObject(
-                    args.first()
-                        .cloned()
-                        .ok_or("use_object жду <имя объекта>")?,
-                ))),
-                "take_from_box" => Ok(Cmd::Sandbox(SandboxCmd::TakeFromBox(
-                    args.first()
-                        .cloned()
-                        .ok_or("take_from_box жду <имя тела: кто забирает>")?,
-                ))),
-                // `sandbox take_shelf <имя> <подстрока>` — взять со полки трупа.
-                "take_shelf" => Ok(Cmd::Sandbox(SandboxCmd::TakeShelf {
-                    name: args.first().cloned().ok_or("take_shelf жду <имя тела>")?,
-                    what: args
-                        .get(1)
-                        .cloned()
-                        .ok_or("take_shelf жду <подстрока описания предмета>")?,
-                })),
-                // `sandbox put_backpack <имя> money<N>` — деньги в рюкзак тела.
-                "put_backpack" => {
-                    let name = args.first().cloned().ok_or("put_backpack жду <имя тела>")?;
-                    let money = args
-                        .get(1)
-                        .and_then(|token| token.strip_prefix("money"))
-                        .and_then(|digits| digits.parse::<i32>().ok())
-                        .ok_or("put_backpack жду вторым токеном `money<N>`")?;
-                    Ok(Cmd::Sandbox(SandboxCmd::PutBackpack { name, money }))
-                }
-                // `sandbox pick_ground <имя>` — клавиша `Z`, подъём с пола гекса.
-                "pick_ground" => Ok(Cmd::Sandbox(SandboxCmd::PickGround(
-                    args.first().cloned().ok_or("pick_ground жду <имя>")?,
-                ))),
-                "open_trade" => Ok(Cmd::Sandbox(SandboxCmd::OpenTrade)),
-                "open_trade_with" => Ok(Cmd::Sandbox(SandboxCmd::OpenTradeWith(
-                    args.first().cloned().ok_or("open_trade_with жду имя")?,
-                ))),
-                "seam_click" => Ok(Cmd::Sandbox(SandboxCmd::SeamClick(
-                    parse_i32(args.first())?,
-                    parse_i32(args.get(1))?,
-                ))),
-                "board" => Ok(Cmd::Sandbox(SandboxCmd::Board {
-                    passenger: args.first().cloned().ok_or("board жду <пассажир>")?,
-                    carrier: args.get(1).cloned().ok_or("board жду <носитель>")?,
-                })),
-                "unboard" => Ok(Cmd::Sandbox(SandboxCmd::Unboard {
-                    passenger: args.first().cloned().ok_or("unboard жду <пассажир>")?,
-                })),
-                "teleport_exit" => Ok(Cmd::Sandbox(SandboxCmd::TeleportExit {
-                    name: args.first().cloned().ok_or("teleport_exit жду <имя>")?,
-                    slot: match args.get(1) {
-                        Some(slot) => Some(parse_u32(Some(slot))?),
-                        None => None,
-                    },
-                })),
-                "team" => Ok(Cmd::Sandbox(SandboxCmd::Team {
-                    name: args.first().cloned().ok_or("team жду <имя>")?,
-                    team: args
-                        .get(1)
-                        .cloned()
-                        .ok_or("team жду <player|enemy|civilian>")?,
-                })),
-                "hp" => Ok(Cmd::Sandbox(SandboxCmd::Hp {
-                    name: args.first().cloned().ok_or("hp жду <имя>")?,
-                    hp: parse_i32(args.get(1))?,
-                })),
-                // `sandbox rounds <имя> <n>` — счётчик магазина активного ствола
-                // (`debug_set_rounds` ≙ `sub_5BA990`: меняется счётчик, «обойма — предмет»
-                // жива). Воспроизводит «кончились патроны» (n.log:745-752).
-                "rounds" => Ok(Cmd::Sandbox(SandboxCmd::Rounds {
-                    name: args.first().cloned().ok_or("rounds жду <имя>")?,
-                    value: parse_i32(args.get(1))?,
-                })),
-                "face" => {
-                    if args.len() != 3 || args[1].as_str() != "toward" {
-                        return Err("face жду <имя> toward <цель>".to_owned());
-                    }
-                    Ok(Cmd::Sandbox(SandboxCmd::Face {
-                        name: args[0].clone(),
-                        toward: args[2].clone(),
-                    }))
-                }
-                "kill" => Ok(Cmd::Sandbox(SandboxCmd::Kill {
-                    victim: args.first().cloned().ok_or("kill жду <жертва>")?,
-                    killer: args.get(1).cloned(),
-                })),
-                // Диагностика п.2 аудита 28.09: покадровый смотритель ОЗ + занавеса.
-                "watch" => {
-                    if args.len() == 1 && args[0] == "off" {
-                        return Ok(Cmd::Sandbox(SandboxCmd::Watch { names: Vec::new() }));
-                    }
-                    if args.is_empty() {
-                        return Err("watch жду <имя> [имя>…] или `off`".to_owned());
-                    }
-                    Ok(Cmd::Sandbox(SandboxCmd::Watch {
-                        names: args.to_vec(),
-                    }))
-                }
-                other => Err(format!(
-                    "неизвестная sandbox-команда `{other}` \
-                     (god|teleport|teleport_near|teleport_exit|spawn|relation|mp|hp|kill|wisdom|\
-                     use_object|take_from_box|take_shelf|put_backpack|freeze_ai|select|board|\
-                     team|hack|use_body|open_trade|open_trade_with|seam_click|rounds|watch)"
-                )),
-            }
-        }
-        "end_turn" => Ok(Cmd::EndTurn),
-        "dump" => {
-            let (kind, args) = rest.split_first().ok_or("dump жду что печатать")?;
-            match kind.as_str() {
-                "bodies" => Ok(Cmd::DumpBodies),
-                "cursor" => Ok(Cmd::DumpCursor),
-                "objects" => Ok(Cmd::DumpObjects),
-                "trade" => Ok(Cmd::DumpTrade),
-                // Зоны выхода текущей карты — слот 1..=8 и его гексы.
-                "exits" => Ok(Cmd::DumpExits),
-                // п.4 аудита 28.09: слои тактических меток текущего кадра — сколько
-                // гексов несёт каждый (path/front/joint/land), до GPU.
-                "layers" => Ok(Cmd::DumpLayers),
-                "trace" => {
-                    if args.first().map(String::as_str) != Some("tail") {
-                        return Err("dump trace ожидает `tail <n>`".to_owned());
-                    }
-                    Ok(Cmd::DumpTrace(parse_usize(args.get(1))?))
-                }
-                other => Err(format!(
-                    "неизвестный dump `{other}` (bodies|trade|exits|trace tail <n>)"
-                )),
-            }
-        }
-        "screenshot" => Ok(Cmd::Screenshot(rest.join(" "))),
-        "skip_film" => Ok(Cmd::SkipFilm),
-        other => Err(format!("неизвестная команда `{other}`")),
-    }
-}
-
-fn parse_u32(text: Option<&String>) -> Result<u32, String> {
-    let text = text.ok_or("жду число")?;
-    text.parse::<u32>()
-        .map_err(|_| format!("`{text}` — не число"))
-}
-
-fn parse_i32(text: Option<&String>) -> Result<i32, String> {
-    let text = text.ok_or("жду число")?;
-    text.parse::<i32>()
-        .map_err(|_| format!("`{text}` — не число"))
-}
-
-fn parse_f32(text: Option<&String>) -> Result<f32, String> {
-    let text = text.ok_or("жду число")?;
-    text.parse::<f32>()
-        .map_err(|_| format!("`{text}` — не число"))
-}
-
-fn parse_usize(text: Option<&String>) -> Result<usize, String> {
-    let text = text.ok_or("жду число")?;
-    text.parse::<usize>()
-        .map_err(|_| format!("`{text}` — не число"))
-}
-
-fn parse_on_off(text: Option<&String>) -> Result<bool, String> {
-    match text.map(String::as_str) {
-        Some("on") => Ok(true),
-        Some("off") => Ok(false),
-        _ => Err("жду on|off".to_owned()),
-    }
-}
-
-/// `timeout <n>` в хвосте или умолчание.
-fn parse_timeout_flag(tail: Option<&[String]>) -> Result<u32, String> {
-    match tail {
-        None | Some([]) => Ok(DEFAULT_TIMEOUT_TICKS),
-        Some([flag, value]) if flag == "timeout" => value
-            .parse::<u32>()
-            .map_err(|_| format!("`{value}` — не число")),
-        Some(other) => Err(format!("лишние токены `{other:?}` — жду `timeout <n>`")),
-    }
-}
-
-/// Разобрать условие; вернуть его и сколько токенов съедено.
-fn parse_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
-    let head = tokens.first().ok_or("пустое условие")?;
-    match head.as_str() {
-        "screen" => {
-            let Some(name) = tokens.get(1) else {
-                return Err("screen жду с именем".to_owned());
-            };
-            // `screen <имя> no` — экран ЗАКРЫТ (отрицательная форма).
-            let present = tokens.get(2).map(String::as_str) != Some("no");
-            let used = if present { 2 } else { 3 };
-            Ok((
-                Cond::Screen {
-                    name: name.clone(),
-                    present,
-                },
-                used,
-            ))
-        }
-        "bodies" => parse_bodies_cond(tokens),
-        "trace" => {
-            if tokens.get(1).map(String::as_str) != Some("has") {
-                return Err("жду `trace has <вид> …`".to_owned());
-            }
-            let Some(kind) = tokens.get(2) else {
-                return Err("не назван вид события".to_owned());
-            };
-            let mut used = 3;
-            let mut within = None;
-            let mut actor = None;
-            let mut target = None;
-            let mut distinct = None;
-            // `no` сразу за видом — отрицательная форма («события нет»).
-            let mut present = true;
-            if tokens.get(used).map(String::as_str) == Some("no") {
-                present = false;
-                used += 1;
-            }
-            while used < tokens.len() {
-                if tokens[used] == "timeout" {
-                    break;
-                }
-                if let Some(rest) = tokens[used].strip_prefix("distinct") {
-                    distinct = Some(parse_cmp_value(rest)?);
-                    used += 1;
-                    continue;
-                }
-                match tokens[used].as_str() {
-                    "within" => {
-                        let Some(value) = tokens.get(used + 1) else {
-                            return Err("within жду с числом".to_owned());
-                        };
-                        let ticks: u32 =
-                            value.parse().map_err(|_| format!("`{value}` — не число"))?;
-                        within = Some(ticks);
-                        used += 2;
-                        // необязательное слово `ticks`
-                        if tokens.get(used).map(String::as_str) == Some("ticks") {
-                            used += 1;
-                        }
-                    }
-                    other if let Some(value) = other.strip_prefix("actor~") => {
-                        actor = Some(value.to_owned());
-                        used += 1;
-                    }
-                    // Диагностика п.2 аудита 28.09: фильтр по второй стороне события
-                    // (у `death` — жертва), зеркалом `actor~`.
-                    other if let Some(value) = other.strip_prefix("target~") => {
-                        target = Some(value.to_owned());
-                        used += 1;
-                    }
-                    other => return Err(format!("лишний токен условия `{other}`")),
-                }
-            }
-            Ok((
-                Cond::TraceHas {
-                    kind: kind.clone(),
-                    within,
-                    actor,
-                    target,
-                    distinct,
-                    present,
-                },
-                used,
-            ))
-        }
-        "hp" => {
-            if tokens.len() < 4 {
-                return Err("жду `hp <имя|side> <cmp> <n>`".to_owned());
-            }
-            let cmp = Cmp::parse(&tokens[2]).ok_or("жду оператор >=|<=|>|<|==|!=")?;
-            let value: i32 = tokens[3]
-                .parse()
-                .map_err(|_| format!("`{}` — не число", tokens[3]))?;
-            Ok((
-                Cond::Hp {
-                    who: tokens[1].clone(),
-                    cmp,
-                    value,
-                },
-                4,
-            ))
-        }
-        "camera" => {
-            // `camera pivot <hex>` — точка наведения, `camera at body <имя>` —
-            // навелась ли камера на тело; классика — `camera at <hex>` (проекция глаза).
-            if tokens.get(1).map(String::as_str) == Some("flying") {
-                if tokens.get(2).map(String::as_str) == Some("to")
-                    && tokens.get(3).map(String::as_str) == Some("body")
-                {
-                    let name = tokens
-                        .get(4)
-                        .cloned()
-                        .ok_or("жду `camera flying to body <имя>`")?;
-                    return Ok((Cond::CameraFliesTo { name: Some(name) }, 5));
-                }
-                return Ok((Cond::CameraFliesTo { name: None }, 2));
-            }
-            if tokens.get(1).map(String::as_str) == Some("pivot") {
-                let hex = parse_u32(tokens.get(2))?;
-                return Ok((Cond::CameraPivot(hex), 3));
-            }
-            if tokens.get(1).map(String::as_str) != Some("at") || tokens.len() < 3 {
-                return Err("жду `camera at <hex>`, `camera pivot <hex>` или `camera at body <имя>`"
-                    .to_owned());
-            }
-            if tokens[2] == "body" {
-                let name = tokens.get(3).cloned().ok_or("жду `camera at body <имя>`")?;
-                return Ok((Cond::CameraAtBody { name }, 4));
-            }
-            Ok((Cond::CameraAt(parse_u32(Some(&tokens[2]))?), 3))
-        }
-        "selected" => {
-            let name = tokens.get(1).cloned().ok_or("жду `selected <имя>`")?;
-            Ok((Cond::Selected { name }, 2))
-        }
-        "trade" => {
-            // `trade` или `trade partner~<подстрока>` — тем же стилем, что `trace has actor~X`.
-            let partner = match tokens.get(1) {
-                None => None,
-                Some(tok) => {
-                    let Some(name) = tok.strip_prefix("partner~") else {
-                        return Err("жду `trade` или `trade partner~<подстрока>`".to_owned());
-                    };
-                    Some(name.to_owned())
-                }
-            };
-            let consumed = 1 + usize::from(partner.is_some());
-            Ok((Cond::Trade { partner }, consumed))
-        }
-        "say" => {
-            // `say` или `say line~<префикс>` — тем же стилем, что `trade partner~<подстрока>`.
-            let line = match tokens.get(1) {
-                None => None,
-                Some(tok) => {
-                    let Some(prefix) = tok.strip_prefix("line~") else {
-                        return Err("жду `say` или `say line~<префикс>`".to_owned());
-                    };
-                    Some(prefix.to_owned())
-                }
-            };
-            let consumed = 1 + usize::from(line.is_some());
-            Ok((Cond::Say { line }, consumed))
-        }
-        // `ground <подстрока> count<CMP><n>`.
-        "ground" => {
-            let Some(substring) = tokens.get(1) else {
-                return Err("ground жду подстроку описания предмета".to_owned());
-            };
-            let Some(count) = tokens.get(2) else {
-                return Err("жду `ground <подстрока> count<CMP><n>`".to_owned());
-            };
-            let Some(rest) = count.strip_prefix("count") else {
-                return Err(format!("второй токен ground жду `count<CMP><n>`, а не `{count}`"));
-            };
-            let (cmp, value) = parse_cmp_value(rest)?;
-            Ok((
-                Cond::Ground {
-                    substring: substring.clone(),
-                    cmp,
-                    value,
-                },
-                3,
-            ))
-        }
-        "box" => {
-            let Some(substring) = tokens.get(1) else {
-                return Err("box жду подстроку описания предмета полки".to_owned());
-            };
-            let Some(count) = tokens.get(2) else {
-                return Err("жду `box <подстрока> count<CMP><n>`".to_owned());
-            };
-            let Some(rest) = count.strip_prefix("count") else {
-                return Err(format!("второй токен box жду `count<CMP><n>`, а не `{count}`"));
-            };
-            let (cmp, value) = parse_cmp_value(rest)?;
-            Ok((
-                Cond::Box {
-                    substring: substring.clone(),
-                    cmp,
-                    value,
-                },
-                3,
-            ))
-        }
-        // `shelf <подстрока> count<CMP><n>` — полка АКТИВНОГО окна трупа.
-        "shelf" => {
-            let Some(substring) = tokens.get(1) else {
-                return Err("shelf жду подстроку описания предмета полки трупа".to_owned());
-            };
-            let Some(count) = tokens.get(2) else {
-                return Err("жду `shelf <подстрока> count<CMP><n>`".to_owned());
-            };
-            let Some(rest) = count.strip_prefix("count") else {
-                return Err(format!(
-                    "второй токен shelf жду `count<CMP><n>`, а не `{count}`"
-                ));
-            };
-            let (cmp, value) = parse_cmp_value(rest)?;
-            Ok((
-                Cond::CorpseShelf {
-                    substring: substring.clone(),
-                    cmp,
-                    value,
-                },
-                3,
-            ))
-        }
-        // `picture <подстрока> count<CMP><n>` — картинки нарисованного кадра.
-        "picture" => {
-            let Some(substring) = tokens.get(1) else {
-                return Err("picture жду подстроку ключа картинки".to_owned());
-            };
-            let Some(count) = tokens.get(2) else {
-                return Err("жду `picture <подстрока> count<CMP><n>`".to_owned());
-            };
-            let Some(rest) = count.strip_prefix("count") else {
-                return Err(format!("второй токен picture жду `count<CMP><n>`, а не `{count}`"));
-            };
-            let (cmp, value) = parse_cmp_value(rest)?;
-            Ok((
-                Cond::Picture {
-                    substring: substring.clone(),
-                    cmp,
-                    value,
-                },
-                3,
-            ))
-        }
-        // `scatter <подстрока> count<CMP><n>` — модели лежащих предметов в мире.
-        "scatter" => {
-            let Some(substring) = tokens.get(1) else {
-                return Err("scatter жду подстроку ключа скина".to_owned());
-            };
-            let Some(count) = tokens.get(2) else {
-                return Err("жду `scatter <подстрока> count<CMP><n>`".to_owned());
-            };
-            let Some(rest) = count.strip_prefix("count") else {
-                return Err(format!(
-                    "второй токен scatter жду `count<CMP><n>`, а не `{count}`"
-                ));
-            };
-            let (cmp, value) = parse_cmp_value(rest)?;
-            Ok((
-                Cond::Scatter {
-                    substring: substring.clone(),
-                    cmp,
-                    value,
-                },
-                3,
-            ))
-        }
-        "message" => {
-            let Some(value) = tokens.get(1) else {
-                return Err("message жду подстроку".to_owned());
-            };
-            Ok((Cond::Message(value.clone()), 2))
-        }
-        // `rounds <имя> <cmp> <n>` — счётчик магазина активного ствола.
-        "rounds" => {
-            let (Some(name), Some(cmp_token), Some(value_token)) =
-                (tokens.get(1), tokens.get(2), tokens.get(3))
-            else {
-                return Err("жду `rounds <имя> <cmp> <n>`".to_owned());
-            };
-            let cmp = Cmp::parse(cmp_token).ok_or("жду оператор >=|<=|>|<|==|!=")?;
-            let value: i32 = value_token
-                .parse()
-                .map_err(|_| format!("`{value_token}` — не число"))?;
-            Ok((Cond::Rounds { name: name.clone(), cmp, value }, 4))
-        }
-        // `grid on|off` — слой-замена конусов обзора клавиши L.
-        "grid" => match tokens.get(1).map(String::as_str) {
-            Some("on") => Ok((Cond::Grid(true), 2)),
-            Some("off") => Ok((Cond::Grid(false), 2)),
-            _ => Err("жду `grid on` или `grid off`".to_owned()),
-        },
-        // `held` / `held no` / `held <подстрока>` — курсор drag&drop.
-        "held" => match tokens.get(1).map(String::as_str) {
-            None => Ok((Cond::Held(HeldWant::Something), 1)),
-            Some("no") => Ok((Cond::Held(HeldWant::Empty), 2)),
-            Some(substring) => Ok((
-                Cond::Held(HeldWant::Contains(substring.to_owned())),
-                2,
-            )),
-        },
-        "turn" => {
-            let Some(side) = tokens.get(1) else {
-                return Err("turn жду со стороной".to_owned());
-            };
-            Ok((Cond::Turn(side.clone()), 2))
-        }
-        "level" => {
-            let Some(name) = tokens.get(1) else {
-                return Err("level жду с именем карты".to_owned());
-            };
-            Ok((Cond::Level(name.clone()), 2))
-        }
-        "exit_question" => match tokens.get(1).map(String::as_str) {
-            None => Ok((Cond::ExitQuestion { raised: true }, 1)),
-            Some("no") => Ok((Cond::ExitQuestion { raised: false }, 2)),
-            Some(other) => Err(format!(
-                "после exit_question жду `no` или ничего, а не `{other}`"
-            )),
-        },
-        // `door <имя> <open|shut|moving> [no]`.
-        "door" => {
-            let name = tokens
-                .get(1)
-                .cloned()
-                .ok_or("door жду с именем двери и состоянием (open|shut|moving)")?;
-            // review съеденное — точное число токенов условия, а не
-            // `tokens.len().min(4)`: на `door X open timeout 600` то выражение
-            // проглатывало `timeout` и оставляло `parse_timeout_flag` голый `600`.
-            let (open, moving, phase, used) = match tokens.get(2).map(String::as_str) {
-                Some("open") => (Some(true), None, None, 3),
-                Some("shut") => (Some(false), None, None, 3),
-                Some("moving") => match tokens.get(3).map(String::as_str) {
-                    None => (None, Some(true), None, 3),
-                    Some("no") => (None, Some(false), None, 4),
-                    Some(other) => {
-                        return Err(format!(
-                            "после `door … moving` жду `no` или ничего, а не `{other}`"
-                        ))
-                    }
-                },
-                // `door <имя> phase<CMP><n>` — фаза створки в процентах.
-                Some(state) if state.starts_with("phase") => {
-                    let (cmp, value) = parse_cmp_value(state.strip_prefix("phase").expect("phase"))?;
-                    (None, None, Some((cmp, value)), 3)
-                }
-                Some(other) => {
-                    return Err(format!(
-                        "после door <имя> жду open|shut|moving|phase<CMP><n>, а не `{other}`"
-                    ))
-                }
-                None => return Err("door жду с состоянием (open|shut|moving|phase…)".to_owned()),
-            };
-            Ok((
-                Cond::Door {
-                    name,
-                    open,
-                    moving,
-                    phase,
-                },
-                used,
-            ))
-        }
-        "game_ended" => match tokens.get(1).map(String::as_str) {
-            None => Ok((
-                Cond::GameEnded {
-                    raised: true,
-                    win: None,
-                },
-                1,
-            )),
-            Some("win") => Ok((
-                Cond::GameEnded {
-                    raised: true,
-                    win: Some(true),
-                },
-                2,
-            )),
-            Some("lose") => Ok((
-                Cond::GameEnded {
-                    raised: true,
-                    win: Some(false),
-                },
-                2,
-            )),
-            Some("no") => Ok((
-                Cond::GameEnded {
-                    raised: false,
-                    win: None,
-                },
-                2,
-            )),
-            Some(other) => Err(format!(
-                "после game_ended жду `win`, `lose`, `no` или ничего, а не `{other}`"
-            )),
-        },
-        "bring_question" => match tokens.get(1).map(String::as_str) {
-            // `timeout 300` не наш: его съедает parse_timeout_flag по числу потреблённых.
-            None | Some("timeout") => Ok((Cond::BringQuestion { raised: true }, 1)),
-            Some("no") => Ok((Cond::BringQuestion { raised: false }, 2)),
-            Some(other) => Err(format!(
-                "после bring_question жду `no` или ничего, а не `{other}`"
-            )),
-        },
-        "recruit_question" => match tokens.get(1).map(String::as_str) {
-            None | Some("timeout") => Ok((Cond::RecruitQuestion { raised: true }, 1)),
-            Some("no") => Ok((Cond::RecruitQuestion { raised: false }, 2)),
-            Some(other) => Err(format!(
-                "после recruit_question жду `no` или ничего, а не `{other}`"
-            )),
-        },
-        "quest" => {
-            let Some(name) = tokens.get(1) else {
-                return Err("quest жду с именем квеста".to_owned());
-            };
-            let Some(state) = tokens.get(2) else {
-                return Err("quest жду с состоянием (Started|Completed|...)".to_owned());
-            };
-            Ok((Cond::Quest { name: name.clone(), state: state.clone() }, 3))
-        }
-        "money" => {
-            let cmp = tokens
-                .get(1)
-                .and_then(|token| Cmp::parse(token))
-                .ok_or("money жду оператор >= <= > < == !=")?;
-            let value = parse_i32(tokens.get(2))?;
-            Ok((Cond::Money { cmp, value }, 3))
-        }
-        "icons" => {
-            let cmp = tokens
-                .get(1)
-                .and_then(|token| Cmp::parse(token))
-                .ok_or("icons жду оператор >= <= > < == !=")?;
-            let value = parse_i32(tokens.get(2))?;
-            Ok((Cond::Icons { cmp, value }, 3))
-        }
-        "consistent" => Ok((Cond::Consistent, 1)),
-        other => Err(format!(
-            "неизвестное условие `{other}` \
-             (screen|bodies|trace|hp|camera|trade|say|turn|level|exit_question|bring_question|quest|money|icons|game_ended|consistent)"
-        )),
-    }
-}
-
-/// `bodies [where ф=з …] предикат…` — фильтры до предикатов; предикат опознаётся по
-/// `count`/`target`/`hp`/`alive`.
-fn parse_bodies_cond(tokens: &[String]) -> Result<(Cond, usize), String> {
-    let mut used = 1;
-    let mut filters = Vec::new();
-    if tokens.get(used).map(String::as_str) == Some("where") {
-        used += 1;
-        while used < tokens.len() {
-            let token = &tokens[used];
-            let is_filter =
-                token.contains('=') && !starts_with_predicate(token) && !token.starts_with("count");
-            if !is_filter {
-                break;
-            }
-            filters.push(parse_filter(token)?);
-            used += 1;
-        }
-        if filters.is_empty() {
-            return Err("`where` есть, а фильтров нет".to_owned());
-        }
-    }
-    let mut preds = Vec::new();
-    while used < tokens.len() {
-        let token = &tokens[used];
-        if token == "timeout" {
-            break;
-        }
-        if let Some(rest) = token.strip_prefix("count") {
-            let (cmp, value) = parse_cmp_value(rest)?;
-            preds.push(BodyPred::Count(cmp, value));
-        } else if token == "target!=none" {
-            preds.push(BodyPred::TargetIsNone(false));
-        } else if token == "target=none" {
-            preds.push(BodyPred::TargetIsNone(true));
-        } else if let Some(rest) = token.strip_prefix("hp") {
-            let (cmp, value) = parse_cmp_value(rest)?;
-            preds.push(BodyPred::Hp(cmp, value));
-        } else if let Some(rest) = token.strip_prefix("mp") {
-            let (cmp, value) = parse_cmp_value(rest)?;
-            preds.push(BodyPred::Mp(cmp, value));
-        } else if token == "alive" {
-            preds.push(BodyPred::Count(Cmp::Ge, 1));
-        } else {
-            return Err(format!("неизвестный предикат `{token}`"));
-        }
-        used += 1;
-    }
-    if preds.is_empty() {
-        return Err("не назван ни один предикат (count|target|hp|alive)".to_owned());
-    }
-    Ok((Cond::Bodies { filters, preds }, used))
-}
-
-fn starts_with_predicate(token: &str) -> bool {
-    token.starts_with("count")
-        || token.starts_with("hp")
-        || token.starts_with("mp")
-        || token.starts_with("target")
-        || token == "alive"
-}
-
-/// `subteam=police` / `sys_name~=police` — точное и подстрочное сравнение.
-fn parse_filter(token: &str) -> Result<BodyFilter, String> {
-    if let Some((field, value)) = token.split_once("~=") {
-        return Ok(BodyFilter {
-            field: field.to_owned(),
-            substring: true,
-            value: value.to_owned(),
-        });
-    }
-    let (field, value) = token
-        .split_once('=')
-        .ok_or_else(|| format!("фильтр `{token}` без `=` или `~=`"))?;
-    Ok(BodyFilter {
-        field: field.to_owned(),
-        substring: false,
-        value: value.to_owned(),
-    })
-}
-
-fn parse_cmp_value(rest: &str) -> Result<(Cmp, i32), String> {
-    // rest — например `>=3`; операторы по убыванию длины
-    for op in [">=", "<=", "==", "!=", ">", "<"] {
-        if let Some(value) = rest.strip_prefix(op) {
-            let cmp = Cmp::parse(op).expect("перечисленные операторы разбираются");
-            let value: i32 = value.parse().map_err(|_| format!("`{value}` — не число"))?;
-            return Ok((cmp, value));
-        }
-    }
-    Err(format!("`{rest}` — не `оператор+число`"))
-}
-
 /// Имя клавиши → [`winit::keyboard::KeyCode`]: однобуквенные — буквы, цифры — верхний ряд,
 /// остальное по имени (`Enter`, `Tab`, `Escape`, `Space`, `Alt`, `F5`, …).
 ///
 /// # Errors
 ///
 /// Неизвестное имя.
-pub fn parse_key(name: &str) -> Result<winit::keyboard::KeyCode, String> {
+pub fn parse_key(name: &str) -> Result<winit::keyboard::KeyCode, SyntaxError> {
     use winit::keyboard::KeyCode as K;
-    if name.len() == 1 {
-        let ch = name.chars().next().expect("длина 1");
+    const LETTERS: [K; 26] = [
+        K::KeyA,
+        K::KeyB,
+        K::KeyC,
+        K::KeyD,
+        K::KeyE,
+        K::KeyF,
+        K::KeyG,
+        K::KeyH,
+        K::KeyI,
+        K::KeyJ,
+        K::KeyK,
+        K::KeyL,
+        K::KeyM,
+        K::KeyN,
+        K::KeyO,
+        K::KeyP,
+        K::KeyQ,
+        K::KeyR,
+        K::KeyS,
+        K::KeyT,
+        K::KeyU,
+        K::KeyV,
+        K::KeyW,
+        K::KeyX,
+        K::KeyY,
+        K::KeyZ,
+    ];
+    // `1`..`9` — верхний ряд по порядку; `0` стоит отдельно.
+    const DIGITS: [K; 9] = [
+        K::Digit1,
+        K::Digit2,
+        K::Digit3,
+        K::Digit4,
+        K::Digit5,
+        K::Digit6,
+        K::Digit7,
+        K::Digit8,
+        K::Digit9,
+    ];
+    if let [ch] = name.as_bytes() {
         let letter = ch.to_ascii_uppercase();
         if letter.is_ascii_uppercase() {
-            let code = match letter {
-                'A' => K::KeyA,
-                'B' => K::KeyB,
-                'C' => K::KeyC,
-                'D' => K::KeyD,
-                'E' => K::KeyE,
-                'F' => K::KeyF,
-                'G' => K::KeyG,
-                'H' => K::KeyH,
-                'I' => K::KeyI,
-                'J' => K::KeyJ,
-                'K' => K::KeyK,
-                'L' => K::KeyL,
-                'M' => K::KeyM,
-                'N' => K::KeyN,
-                'O' => K::KeyO,
-                'P' => K::KeyP,
-                'Q' => K::KeyQ,
-                'R' => K::KeyR,
-                'S' => K::KeyS,
-                'T' => K::KeyT,
-                'U' => K::KeyU,
-                'V' => K::KeyV,
-                'W' => K::KeyW,
-                'X' => K::KeyX,
-                'Y' => K::KeyY,
-                'Z' => K::KeyZ,
-                _ => return Err(format!("неизвестная клавиша `{name}`")),
-            };
-            return Ok(code);
+            return Ok(LETTERS[usize::from(letter - b'A')]);
         }
-        if let Some(index) = "123456789".chars().position(|d| d == ch) {
-            return Ok([
-                K::Digit1,
-                K::Digit2,
-                K::Digit3,
-                K::Digit4,
-                K::Digit5,
-                K::Digit6,
-                K::Digit7,
-                K::Digit8,
-                K::Digit9,
-            ][index]);
+        if (b'1'..=b'9').contains(ch) {
+            return Ok(DIGITS[usize::from(ch - b'1')]);
         }
-        if ch == '0' {
+        if *ch == b'0' {
             return Ok(K::Digit0);
         }
     }
@@ -1463,7 +590,7 @@ pub fn parse_key(name: &str) -> Result<winit::keyboard::KeyCode, String> {
         "Down" => K::ArrowDown,
         "F5" => K::F5,
         "F9" => K::F9,
-        _ => return Err(format!("неизвестная клавиша `{name}`")),
+        _ => return Err(SyntaxError::UnknownKey(name.to_owned())),
     })
 }
 
@@ -1663,7 +790,11 @@ mod tests {
     fn broken_lines_report_line_numbers() {
         let error = parse("end_turn\nfrobnicate 1").expect_err("должна быть ошибка");
         assert_eq!(error.line_no, 2);
-        assert!(error.why.contains("неизвестная команда"), "{}", error.why);
+        assert_eq!(
+            error.why,
+            SyntaxError::UnknownCommand("frobnicate".to_owned())
+        );
+        assert!(error.to_string().contains("неизвестная команда"), "{error}");
     }
 
     #[test]

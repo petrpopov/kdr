@@ -1037,6 +1037,7 @@ dependencies = [
  "png",
  "pollster",
  "skin_ui",
+ "thiserror 2.0.19",
  "video",
  "wgpu",
  "winit",

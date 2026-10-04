@@ -2,7 +2,7 @@
 //! Ошибки условия несут КОНТЕКСТ: найденные тела, последние события, что реально на экране.
 use crate::host::{Host, SceneId};
 use crate::scenario::{BodyFilter, BodyPred, Cmp, Cond, HeldWant};
-use kdgame::level::scene::WorldSnapshot;
+use kdgame::level::scene::{BodySnapshot, GameScene, WorldSnapshot};
 
 /// Результат проверки условия.
 #[derive(Debug, Clone)]
@@ -14,42 +14,35 @@ pub enum Verdict {
 }
 
 fn cmp_value_text(cmp: Cmp, value: usize) -> String {
-    let op = match cmp {
-        Cmp::Lt => "<",
-        Cmp::Le => "<=",
-        Cmp::Gt => ">",
-        Cmp::Ge => ">=",
-        Cmp::Eq => "==",
-        Cmp::Ne => "!=",
-    };
-    format!("{op}{value}")
+    format!("{}{value}", cmp.symbol())
+}
+
+/// Вердикт «игры нет» — условие требует игровой сцены, а сейчас другая.
+fn no_game(host: &Host) -> Verdict {
+    Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id()))
+}
+
+/// Прогнать проверку над игровой сценой; без игры — вердикт «игры нет».
+fn with_game(host: &Host, check: impl FnOnce(&GameScene) -> Verdict) -> Verdict {
+    match host.game() {
+        Some(game) => check(game),
+        None => no_game(host),
+    }
+}
+
+/// То же, что [`with_game`], но сцена нужна изменяемой (отрисовочные швы).
+fn with_game_mut(host: &mut Host, check: impl FnOnce(&mut GameScene) -> Verdict) -> Verdict {
+    match host.game_mut() {
+        Some(game) => check(game),
+        None => no_game(host),
+    }
 }
 
 /// Проверить условие немедленно (без тиков).
 pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
     match cond {
-        Cond::Screen { name, present } => {
-            let verdict = evaluate_screen(host, name);
-            match (present, verdict) {
-                (true, verdict) => verdict,
-                // Отрицательная форма: экран ЗАКРЫТ. Положительный вердикт — провал с
-                // объяснением, отрицательный — успех.
-                (false, Verdict::Pass) => Verdict::Fail(format!(
-                    "экран `{name}` открыт, а сценарий ждёт его закрытия"
-                )),
-                (false, Verdict::Fail(_)) => Verdict::Pass,
-            }
-        }
-        Cond::Bodies { filters, preds } => {
-            let Some(game) = host.game() else {
-                return Verdict::Fail(format!(
-                    "условие по телам, а игры нет — сцена {:?}",
-                    host.scene_id()
-                ));
-            };
-            let snapshot = game.debug_snapshot();
-            evaluate_bodies(&snapshot, filters, preds)
-        }
+        Cond::Screen { name, present } => evaluate_screen_presence(host, name, *present),
+        Cond::Bodies { filters, preds } => evaluate_bodies_cond(host, filters, preds),
         Cond::TraceHas {
             kind,
             within,
@@ -57,565 +50,633 @@ pub fn evaluate(host: &mut Host, cond: &Cond) -> Verdict {
             target,
             distinct,
             present,
-        } => {
-            let verdict = evaluate_trace(
-                host,
-                kind,
-                *within,
-                actor.as_deref(),
-                target.as_deref(),
-                *distinct,
-            );
-            if *present {
-                verdict
-            } else {
-                match verdict {
-                    Verdict::Pass => Verdict::Fail(format!(
-                        "событие `{kind}` ПРИШЛО, а сценарий ждёт его отсутствия"
-                    )),
-                    Verdict::Fail(_) => Verdict::Pass,
-                }
-            }
-        }
+        } => evaluate_trace_presence(
+            host,
+            kind,
+            *within,
+            actor.as_deref(),
+            target.as_deref(),
+            *distinct,
+            *present,
+        ),
         Cond::Hp { who, cmp, value } => evaluate_hp(host, who, *cmp, *value),
-        Cond::CameraAt(hex) => match host.game().map(|game| game.debug_snapshot()) {
-            Some(snapshot) => match snapshot.camera_hex {
-                Some(camera_hex) if camera_hex == *hex as usize => Verdict::Pass,
-                Some(camera_hex) => Verdict::Fail(format!(
-                    "камера над гексом {camera_hex}, сценарий ждёт {hex} \
-                     (позиция {:?})",
-                    snapshot.camera_position
-                )),
-                None => Verdict::Fail("камера вне сетки карты".to_owned()),
-            },
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::CameraPivot(hex) => match host.game().map(|game| game.debug_snapshot()) {
-            Some(snapshot) => match snapshot.camera_pivot_hex {
-                Some(pivot_hex) if pivot_hex == *hex as usize => Verdict::Pass,
-                Some(pivot_hex) => Verdict::Fail(format!(
-                    "точка наведения на гексе {pivot_hex}, сценарий ждёт {hex}"
-                )),
-                None => Verdict::Fail("точка наведения вне сетки карты".to_owned()),
-            },
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::CameraFliesTo { name } => match host.game().map(|game| game.debug_snapshot()) {
-            Some(snapshot) => match snapshot.camera_flight_target {
-                // Сравнение по расстоянию до точки тела + 1 м (focus point):
-                // camera_flight_target -- это МИРОВАЯ ТОЧКА наведения, а не глаз камеры.
-                Some(target) => match name {
-                    Some(name) => {
-                        match snapshot.bodies.iter().find(|body| body.sys_name == *name) {
-                            Some(body) => {
-                                let aim = glam::Vec3::from_array([
-                                    body.position[0],
-                                    body.position[1],
-                                    body.position[2] + 1.0,
-                                ]);
-                                let gap = glam::Vec3::from_array(target).distance(aim);
-                                if gap < 1.5 {
-                                    Verdict::Pass
-                                } else {
-                                    Verdict::Fail(format!(
-                                    "полёт камеры сядет на цель {target:?}, а `{name}` стоит в {aim:?} ({gap:.2})"
-                                ))
-                                }
-                            }
-                            None => Verdict::Fail(format!("тела `{name}` на карте нет")),
-                        }
-                    }
-                    None => Verdict::Pass,
-                },
-                None => Verdict::Fail("камера не летит".to_owned()),
-            },
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::CameraAtBody { name } => match host.game().map(|game| game.debug_snapshot()) {
-            Some(snapshot) => match snapshot.bodies.iter().find(|body| body.sys_name == *name) {
-                // Сравниваем ТОЧКУ НАВЕДЕНИЯ (pivot) с позицией тела ПО РАССТОЯНИЮ:
-                // гекс-сравнение ломается на границе соседних гексов (сырой `sub_40E9F0`
-                // уводит центр на соседа), а полёт камеры сядет ровно на точку тела + 1 м.
-                Some(body) => {
-                    let pivot = glam::Vec3::from_array(snapshot.camera_pivot);
-                    let aim = glam::Vec3::from_array([
-                        body.position[0],
-                        body.position[1],
-                        body.position[2] + 1.0,
-                    ]);
-                    let gap = pivot.distance(aim);
-                    if gap < 1.5 {
-                        Verdict::Pass
-                    } else {
-                        Verdict::Fail(format!(
-                            "камера смотрит на {pivot:?}, а `{name}` стоит в {aim:?} ({gap:.2})"
-                        ))
-                    }
-                }
-                None => Verdict::Fail(format!("тела `{name}` на карте нет")),
-            },
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Selected { name } => match host.game().map(|game| game.debug_snapshot()) {
-            Some(snapshot) => match snapshot.selected {
-                Some(number) => {
-                    let chosen = snapshot
-                        .bodies
-                        .iter()
-                        .find(|body| body.number == number)
-                        .map(|body| body.sys_name.clone())
-                        .unwrap_or_default();
-                    if chosen == *name {
-                        Verdict::Pass
-                    } else {
-                        Verdict::Fail(format!(
-                            "выделено `{chosen}` (#{number}), сценарий ждёт `{name}`"
-                        ))
-                    }
-                }
-                None => Verdict::Fail(format!("никто не выделен, сценарий ждёт `{name}`")),
-            },
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Trade { partner } => match host.game().map(|game| game.debug_trade_overview()) {
-            Some(Some((trader, counter, purse))) => match partner {
-                None => Verdict::Pass,
-                Some(want) => match host.game().map(|game| game.body(trader).sys_name.clone()) {
-                    Some(name) if name.contains(want.as_str()) => Verdict::Pass,
-                    Some(name) => Verdict::Fail(format!(
-                        "торговля открыта на #{trader} `{name}`, сценарий ждёт партнёра \
-                             ~{want:?} (прилавок {counter}, кошелёк {purse})"
-                    )),
-                    None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-                },
-            },
-            partner_note => Verdict::Fail(format!(
-                "торговля не открыта (партнёр/прилавок/кошелёк: {partner_note:?})"
-            )),
-        },
-        Cond::Say { line } => match host
-            .game()
-            .map(|game| game.debug_say_line().map(str::to_owned))
-        {
-            Some(Some(say_line)) => match line {
-                // Реплика оригинала всегда «Имя: текст» — префикс сверяется с НАЧАЛА
-                // строки, а не `contains`: пустое имя проявляется ровно тем, что строка начинается
-                // с разделителя «: ».
-                None => Verdict::Pass,
-                Some(prefix) if say_line.starts_with(prefix.as_str()) => Verdict::Pass,
-                Some(prefix) => Verdict::Fail(format!(
-                    "строка реплики {say_line:?} не начинается с {prefix:?}"
-                )),
-            },
-            Some(None) => Verdict::Fail("окно реплики закрыто".to_owned()),
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Message(sub) => match host.game().map(|game| game.debug_messages().to_vec()) {
-            Some(messages) => {
-                let hit = messages.iter().rev().find(|m| m.contains(sub));
-                match hit {
-                    Some(_) => Verdict::Pass,
-                    None => Verdict::Fail(format!(
-                        "подстроки {sub:?} нет в сообщениях; последние: {messages:?}"
-                    )),
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Предметы на полу — описания [`debug_ground_descriptions`].
-        Cond::Ground {
-            substring,
-            cmp,
-            value,
-        } => match host.game().map(|game| game.debug_ground_descriptions()) {
-            Some(descriptions) => {
-                let count = descriptions
-                    .iter()
-                    .filter(|description| description.contains(substring.as_str()))
-                    .count();
-                if cmp.check(count as i64, i64::from(*value)) {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "на полу {count} предмет(ов) с {substring:?} (ждём {value:?}); весь пол: \
-                         {descriptions:?}"
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Счётчик магазина активного ствола — первый подходящий под `имя` живой
-        // тело-носитель ствола (у остальных `debug_rounds` отвечает `None`).
-        Cond::Rounds { name, cmp, value } => {
-            let Some(game) = host.game() else {
-                return Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id()));
-            };
-            let snapshot = game.debug_snapshot();
-            let candidates: Vec<_> = snapshot
-                .bodies
-                .iter()
-                .filter(|body| !body.is_gone)
-                .filter(|body| {
-                    body.sys_name.contains(name.as_str())
-                        || body.display_name.contains(name.as_str())
-                        || body.team == *name
-                        || body.subteam == *name
-                })
-                .collect();
-            if candidates.is_empty() {
-                return Verdict::Fail(format!("ни одного живого тела под `{name}`"));
-            }
-            let mut seen: Vec<(usize, &str, i32)> = Vec::new();
-            for body in &candidates {
-                if let Some(rounds) = game.debug_rounds(body.number) {
-                    seen.push((body.number, &body.sys_name, rounds));
-                }
-            }
-            let Some(&(number, sys_name, rounds)) = seen.first() else {
-                return Verdict::Fail(format!(
-                    "ни у одного тела под `{name}` активный предмет — не ствол"
-                ));
-            };
-            if cmp.check(i64::from(rounds), i64::from(*value)) {
-                Verdict::Pass
-            } else {
-                Verdict::Fail(format!(
-                    "магазин ствола тела #{number} (`{sys_name}`) = {rounds}, ждём {cmp:?}{value}"
-                ))
-            }
+        Cond::CameraAt(hex) => with_game(host, |game| camera_at(&game.debug_snapshot(), *hex)),
+        Cond::CameraPivot(hex) => {
+            with_game(host, |game| camera_pivot(&game.debug_snapshot(), *hex))
         }
-        // → слои тактических меток рисуются ВСЕГДА — шов отвечает «вкл»
-        // по устройству оригинала (выключателя и клавиши нет); команда осталась, чтобы
-        // закреплять, что ввод (L) сетку не меняет.
-        Cond::Grid(on) => match host.game() {
-            Some(game) => {
-                let visible = game.debug_grid_overlay_visible();
-                if visible == *on {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "слой сетки {} — ждём {}",
-                        if visible {
-                            "включён"
-                        } else {
-                            "выключен"
-                        },
-                        if *on { "on" } else { "off" }
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Полка АКТИВНОГО окна-хранилища (`StoreBoxGround2`).
-        Cond::Box {
-            substring,
-            cmp,
-            value,
-        } => match host.game().map(|game| game.debug_storebox_items()) {
-            Some(descriptions) => {
-                let count = descriptions
-                    .iter()
-                    .filter(|description| description.contains(substring.as_str()))
-                    .count();
-                if cmp.check(count as i64, i64::from(*value)) {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "на полке {count} предмет(ов) с {substring:?} (ждём {value:?}); вся полка: \
-                         {descriptions:?}"
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Полка АКТИВНОГО ОКНА ТРУПА (`UsualGround` вокруг трупа).
-        Cond::CorpseShelf {
-            substring,
-            cmp,
-            value,
-        } => match host.game().map(|game| game.debug_corpse_shelf_items()) {
-            Some(descriptions) => {
-                let count = descriptions
-                    .iter()
-                    .filter(|description| description.contains(substring.as_str()))
-                    .count();
-                if cmp.check(count as i64, i64::from(*value)) {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "на полке трупа {count} предмет(ов) с {substring:?} (ждём {value:?}); вся \
-                         полка: {descriptions:?}"
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // НАРИСОВАННЫЙ кадр интерфейса — то, что игрок и видит. Состояние
-        // (`ground`/`box`) может быть зелёным при невидимой полке: банкомат china_town
-        // показывал пустое окно при лежащих в хранилище деньгах.
-        Cond::Picture {
-            substring,
-            cmp,
-            value,
-        } => match host
-            .game_mut()
-            .map(|game| game.debug_interface_picture_keys())
-        {
-            Some(keys) => {
-                let count = keys
-                    .iter()
-                    .filter(|key| key.contains(substring.as_str()))
-                    .count();
-                if cmp.check(count as i64, i64::from(*value)) {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "в нарисованном кадре {count} картинок с {substring:?} (ждём {value:?});                          весь кадр: {keys:?}"
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Модели лежащих предметов в 3D-мире — нарисованный слой, а не реестр
-        // (`ground` мерит состояние). Дроп с трупа у оригинала рисуется моделью ScatteredItem,
-        // подъём модель из кадра убирает.
-        Cond::Scatter {
-            substring,
-            cmp,
-            value,
-        } => match host.game_mut().map(|game| game.debug_scattered_items()) {
-            Some(items) => {
-                let count = items
-                    .iter()
-                    .filter(|item| item.kind.contains(substring.as_str()))
-                    .count();
-                if cmp.check(count as i64, i64::from(*value)) {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "в кадре {count} моделей с {substring:?} (ждём {value:?}); весь список: \
-                         {items:?}"
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Курсор drag&drop — разрядка обязана положить магазин под курсор.
-        Cond::Held(want) => match host.game().map(|game| game.debug_held_description()) {
-            Some(description) => match want {
-                HeldWant::Empty => match description {
-                    None => Verdict::Pass,
-                    Some(text) => {
-                        Verdict::Fail(format!("курсор несёт {text:?}, а ждём пустой курсор"))
-                    }
-                },
-                HeldWant::Something => match description {
-                    Some(_) => Verdict::Pass,
-                    None => Verdict::Fail("курсор пуст, а ждём предмет".to_owned()),
-                },
-                HeldWant::Contains(substring) => match description {
-                    Some(text) if text.contains(substring.as_str()) => Verdict::Pass,
-                    Some(text) => Verdict::Fail(format!(
-                        "на курсоре {text:?}, а ждём предмет с {substring:?}"
-                    )),
-                    None => Verdict::Fail(format!("курсор пуст, а ждём предмет с {substring:?}")),
-                },
-            },
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Turn(side) => match host.game().map(|game| game.debug_snapshot()) {
-            Some(snapshot) => match snapshot.turn_side {
-                Some(current) if current == side => Verdict::Pass,
-                Some(current) => Verdict::Fail(format!("ход у {current}, ждём {side}")),
-                None => Verdict::Fail("кольцо ходов не стартовало".to_owned()),
-            },
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Level(name) => match host.game().map(|game| game.debug_level_name().to_owned()) {
-            Some(current) if current == *name => Verdict::Pass,
-            Some(current) => {
-                Verdict::Fail(format!("текущая карта `{current}`, сценарий ждёт `{name}`"))
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // `door <имя> <open|shut|moving> [no]`; `phase<CMP><n>` —
-        // фаза створки в процентах, вместе с ней в шове едет и её мировая позиция.
+        Cond::CameraFliesTo { name } => with_game(host, |game| {
+            camera_flies_to(&game.debug_snapshot(), name.as_ref())
+        }),
+        Cond::CameraAtBody { name } => {
+            with_game(host, |game| camera_at_body(&game.debug_snapshot(), name))
+        }
+        Cond::Selected { name } => with_game(host, |game| selected(&game.debug_snapshot(), name)),
+        Cond::Trade { partner } => evaluate_trade(host, partner.as_ref()),
+        Cond::Say { line } => with_game(host, |game| say(game, line.as_ref())),
+        Cond::Message(sub) => with_game(host, |game| message(game, sub)),
+        Cond::Rounds { name, cmp, value } => {
+            with_game(host, |game| rounds(game, name, *cmp, *value))
+        }
+        Cond::Grid(on) => with_game(host, |game| grid(game, *on)),
+        Cond::Held(want) => with_game(host, |game| held(game, want)),
+        Cond::Turn(side) => with_game(host, |game| turn(&game.debug_snapshot(), side)),
+        Cond::Level(name) => with_game(host, |game| level(game, name)),
         Cond::Door {
             name,
             open,
             moving,
             phase,
-        } => match host
-            .game()
-            .map(|game| (game.debug_door_state(name), game.debug_door_part(name)))
-        {
-            Some((Some((door_open, door_moving)), part)) => {
-                if let Some(want) = open {
-                    if door_open != *want {
-                        return Verdict::Fail(format!(
-                            "дверь {name:?} {}, сценарий ждёт {}",
-                            if door_open {
-                                "открыта"
-                            } else {
-                                "закрыта"
-                            },
-                            if *want {
-                                "открытую"
-                            } else {
-                                "закрытую"
-                            }
-                        ));
+        } => with_game(host, |game| door(game, name, *open, *moving, *phase)),
+        Cond::Quest { name, state } => with_game(host, |_| quest(name, state)),
+        Cond::Money { cmp, value } => with_game(host, |game| money(game, *cmp, *value)),
+        Cond::Icons { cmp, value } => with_game(host, |game| icons(game, *cmp, *value)),
+        Cond::Consistent => with_game(host, consistent),
+        Cond::GameEnded { raised, win } => with_game(host, |game| {
+            game_ended(game.debug_game_ended(), *raised, *win)
+        }),
+        Cond::ExitQuestion { raised } => with_game(host, |game| exit_question(game, *raised)),
+        Cond::BringQuestion { raised } => with_game(host, |game| bring_question(game, *raised)),
+        Cond::RecruitQuestion { raised } => with_game(host, |game| recruit_question(game, *raised)),
+        Cond::Ground {
+            substring,
+            cmp,
+            value,
+        } => with_game(host, |game| ground(game, substring, *cmp, *value)),
+        Cond::Box {
+            substring,
+            cmp,
+            value,
+        } => with_game(host, |game| storebox(game, substring, *cmp, *value)),
+        Cond::CorpseShelf {
+            substring,
+            cmp,
+            value,
+        } => with_game(host, |game| corpse_shelf(game, substring, *cmp, *value)),
+        Cond::Picture {
+            substring,
+            cmp,
+            value,
+        } => with_game_mut(host, |game| picture(game, substring, *cmp, *value)),
+        Cond::Scatter {
+            substring,
+            cmp,
+            value,
+        } => with_game_mut(host, |game| scatter(game, substring, *cmp, *value)),
+    }
+}
+
+fn exit_question(game: &GameScene, raised: bool) -> Verdict {
+    question(
+        game.debug_exit_question_pending(),
+        raised,
+        "вопрос «выйти на уровень?» не поднят (партия не на стыке, ход не \
+         сдаётся или ответ уже ушёл)",
+        "вопрос «выйти на уровень?» всё ещё поднят",
+    )
+}
+
+fn bring_question(game: &GameScene, raised: bool) -> Verdict {
+    question(
+        game.debug_bring_question_pending(),
+        raised,
+        "вопрос «Вы желаете отдать предметы?» не поднят (отряд не несёт предмет набора или разговор не доиграл)",
+        "вопрос «Вы желаете отдать предметы?» всё ещё поднят",
+    )
+}
+
+/// Диагностика п.2 аудита 28.09: поднят ли вопрос вербовки «Взять %s в команду?»
+/// (`debug_recruit_question` — имя кандидата; акт add_hero ждёт ответа Y/N).
+fn recruit_question(game: &GameScene, raised: bool) -> Verdict {
+    question(
+        game.debug_recruit_question().is_some(),
+        raised,
+        "вопрос «Взять в команду?» не поднят (акт add_hero ещё не дошёл до \
+         вопроса или ответ уже ушёл)",
+        "вопрос «Взять в команду?» всё ещё поднят",
+    )
+}
+
+/// Предметы на полу — описания [`debug_ground_descriptions`].
+fn ground(game: &GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict {
+    let descriptions = game.debug_ground_descriptions();
+    count_descriptions(&descriptions, substring, cmp, value, "на полу", "весь пол")
+}
+
+/// Полка АКТИВНОГО окна-хранилища (`StoreBoxGround2`).
+fn storebox(game: &GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict {
+    let descriptions = game.debug_storebox_items();
+    count_descriptions(
+        &descriptions,
+        substring,
+        cmp,
+        value,
+        "на полке",
+        "вся полка",
+    )
+}
+
+/// Полка АКТИВНОГО ОКНА ТРУПА (`UsualGround` вокруг трупа).
+fn corpse_shelf(game: &GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict {
+    let descriptions = game.debug_corpse_shelf_items();
+    count_descriptions(
+        &descriptions,
+        substring,
+        cmp,
+        value,
+        "на полке трупа",
+        "вся полка",
+    )
+}
+
+fn money(game: &GameScene, cmp: Cmp, value: i32) -> Verdict {
+    let purse = game.debug_money();
+    if cmp.check(i64::from(purse), i64::from(value)) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "кошелёк отряда {purse}, сценарий ждёт {cmp:?}{value}"
+        ))
+    }
+}
+
+fn consistent(game: &GameScene) -> Verdict {
+    let violations = game.debug_consistency_violations();
+    if violations.is_empty() {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "инварианты целостности нарушены ({}): {}",
+            violations.len(),
+            violations.join("; ")
+        ))
+    }
+}
+
+/// `screen <имя>` / `screen <имя> no`.
+fn evaluate_screen_presence(host: &Host, name: &str, present: bool) -> Verdict {
+    let verdict = evaluate_screen(host, name);
+    match (present, verdict) {
+        (true, verdict) => verdict,
+        // Отрицательная форма: экран ЗАКРЫТ. Положительный вердикт — провал с
+        // объяснением, отрицательный — успех.
+        (false, Verdict::Pass) => Verdict::Fail(format!(
+            "экран `{name}` открыт, а сценарий ждёт его закрытия"
+        )),
+        (false, Verdict::Fail(_)) => Verdict::Pass,
+    }
+}
+
+/// Условие по телам карты.
+fn evaluate_bodies_cond(host: &Host, filters: &[BodyFilter], preds: &[BodyPred]) -> Verdict {
+    let Some(game) = host.game() else {
+        return Verdict::Fail(format!(
+            "условие по телам, а игры нет — сцена {:?}",
+            host.scene_id()
+        ));
+    };
+    let snapshot = game.debug_snapshot();
+    evaluate_bodies(&snapshot, filters, preds)
+}
+
+/// `trace …` с учётом отрицательной формы.
+fn evaluate_trace_presence(
+    host: &Host,
+    kind: &str,
+    within: Option<u32>,
+    actor: Option<&str>,
+    target: Option<&str>,
+    distinct: Option<(Cmp, i32)>,
+    present: bool,
+) -> Verdict {
+    let verdict = evaluate_trace(host, kind, within, actor, target, distinct);
+    if present {
+        verdict
+    } else {
+        match verdict {
+            Verdict::Pass => Verdict::Fail(format!(
+                "событие `{kind}` ПРИШЛО, а сценарий ждёт его отсутствия"
+            )),
+            Verdict::Fail(_) => Verdict::Pass,
+        }
+    }
+}
+
+fn camera_at(snapshot: &WorldSnapshot, hex: u32) -> Verdict {
+    match snapshot.camera_hex {
+        Some(camera_hex) if camera_hex == hex as usize => Verdict::Pass,
+        Some(camera_hex) => Verdict::Fail(format!(
+            "камера над гексом {camera_hex}, сценарий ждёт {hex} \
+             (позиция {:?})",
+            snapshot.camera_position
+        )),
+        None => Verdict::Fail("камера вне сетки карты".to_owned()),
+    }
+}
+
+fn camera_pivot(snapshot: &WorldSnapshot, hex: u32) -> Verdict {
+    match snapshot.camera_pivot_hex {
+        Some(pivot_hex) if pivot_hex == hex as usize => Verdict::Pass,
+        Some(pivot_hex) => Verdict::Fail(format!(
+            "точка наведения на гексе {pivot_hex}, сценарий ждёт {hex}"
+        )),
+        None => Verdict::Fail("точка наведения вне сетки карты".to_owned()),
+    }
+}
+
+/// Точка наведения тела — его позиция + 1 м по высоте.
+fn aim_point(body: &BodySnapshot) -> glam::Vec3 {
+    glam::Vec3::from_array([body.position[0], body.position[1], body.position[2] + 1.0])
+}
+
+fn camera_flies_to(snapshot: &WorldSnapshot, name: Option<&String>) -> Verdict {
+    match snapshot.camera_flight_target {
+        // Сравнение по расстоянию до точки тела + 1 м (focus point):
+        // camera_flight_target -- это МИРОВАЯ ТОЧКА наведения, а не глаз камеры.
+        Some(target) => match name {
+            Some(name) => match snapshot.bodies.iter().find(|body| body.sys_name == *name) {
+                Some(body) => {
+                    let aim = aim_point(body);
+                    let gap = glam::Vec3::from_array(target).distance(aim);
+                    if gap < 1.5 {
+                        Verdict::Pass
+                    } else {
+                        Verdict::Fail(format!(
+                            "полёт камеры сядет на цель {target:?}, а `{name}` стоит в {aim:?} ({gap:.2})"
+                        ))
                     }
                 }
-                if let Some(want) = moving {
-                    if door_moving != *want {
-                        return Verdict::Fail(if *want {
-                            format!("дверь {name:?} не едет — окно движения не открыто")
-                        } else {
-                            format!("дверь {name:?} всё ещё едет — окно движения не закрылось")
-                        });
-                    }
-                }
-                if let Some((cmp, value)) = phase {
-                    let Some((door_phase, leaf)) = part else {
-                        return Verdict::Fail(format!(
-                            "у двери {name:?} нет детали с дорожкой — створке нечего двигать"
-                        ));
-                    };
-                    let percent = (door_phase * 100.0) as i64;
-                    if !cmp.check(percent, i64::from(*value)) {
-                        return Verdict::Fail(format!(
-                            "дверь {name:?} в фазе {door_phase:.3} ({percent}% против ждём {value:?});                              створка в {leaf:?}"
-                        ));
-                    }
-                }
+                None => Verdict::Fail(format!("тела `{name}` на карте нет")),
+            },
+            None => Verdict::Pass,
+        },
+        None => Verdict::Fail("камера не летит".to_owned()),
+    }
+}
+
+fn camera_at_body(snapshot: &WorldSnapshot, name: &str) -> Verdict {
+    match snapshot.bodies.iter().find(|body| body.sys_name == name) {
+        // Сравниваем ТОЧКУ НАВЕДЕНИЯ (pivot) с позицией тела ПО РАССТОЯНИЮ:
+        // гекс-сравнение ломается на границе соседних гексов (сырой `sub_40E9F0`
+        // уводит центр на соседа), а полёт камеры сядет ровно на точку тела + 1 м.
+        Some(body) => {
+            let pivot = glam::Vec3::from_array(snapshot.camera_pivot);
+            let aim = aim_point(body);
+            let gap = pivot.distance(aim);
+            if gap < 1.5 {
                 Verdict::Pass
+            } else {
+                Verdict::Fail(format!(
+                    "камера смотрит на {pivot:?}, а `{name}` стоит в {aim:?} ({gap:.2})"
+                ))
             }
-            Some((None, _)) => {
-                Verdict::Fail(format!("двери {name:?} нет в дверном реестре этой карты"))
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::ExitQuestion { raised } => match host.game() {
-            Some(game) => {
-                let pending = game.debug_exit_question_pending();
-                if pending == *raised {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(if *raised {
-                        "вопрос «выйти на уровень?» не поднят (партия не на стыке, ход не \
-                         сдаётся или ответ уже ушёл)"
-                            .to_owned()
-                    } else {
-                        "вопрос «выйти на уровень?» всё ещё поднят".to_owned()
-                    })
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::BringQuestion { raised } => match host.game() {
-            Some(game) => {
-                let pending = game.debug_bring_question_pending();
-                if pending == *raised {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(if *raised {
-                        "вопрос «Вы желаете отдать предметы?» не поднят (отряд не несёт предмет набора или разговор не доиграл)"
-                            .to_owned()
-                    } else {
-                        "вопрос «Вы желаете отдать предметы?» всё ещё поднят".to_owned()
-                    })
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Диагностика п.2 аудита 28.09: поднят ли вопрос вербовки «Взять %s в команду?»
-        // (`debug_recruit_question` — имя кандидата; акт add_hero ждёт ответа Y/N).
-        Cond::RecruitQuestion { raised } => match host.game() {
-            Some(game) => {
-                let pending = game.debug_recruit_question().is_some();
-                if pending == *raised {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(if *raised {
-                        "вопрос «Взять в команду?» не поднят (акт add_hero ещё не дошёл до \
-                         вопроса или ответ уже ушёл)"
-                            .to_owned()
-                    } else {
-                        "вопрос «Взять в команду?» всё ещё поднят".to_owned()
-                    })
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Quest { name, state } => match host.game() {
-            Some(_) => {
-                let current = kdgame::logic::pol::runtime::peek(|campaign| {
-                    campaign.registry().quest_state(name)
-                })
-                .flatten();
-                let shown = format!("{:?}", current.unwrap_or_default());
-                if shown.eq_ignore_ascii_case(state) {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "квест `{name}` сейчас {:?}, сценарий ждёт `{state}`",
-                        current
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Money { cmp, value } => match host.game().map(|game| game.debug_money()) {
-            Some(purse) if cmp.check(i64::from(purse), i64::from(*value)) => Verdict::Pass,
-            Some(purse) => Verdict::Fail(format!(
-                "кошелёк отряда {purse}, сценарий ждёт {cmp:?}{value}"
-            )),
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        // Колонка значков замеченных врагов — список-состояние
-        // (`enemy_icon_roster`): гаснет только по смерти/смене враждебности, потеря
-        // видимости значок не снимает.
-        Cond::Icons { cmp, value } => match host.game() {
-            Some(game) => {
-                let count = game
-                    .debug_icon_frame(crate::host::SURFACE.0 as i32, crate::host::SURFACE.1 as i32)
-                    .enemies
-                    .len();
-                if cmp.check(i64::from(count as u32), i64::from(*value)) {
-                    Verdict::Pass
-                } else {
-                    Verdict::Fail(format!(
-                        "значков замеченных врагов {count}, сценарий ждёт {cmp:?}{value}"
-                    ))
-                }
-            }
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::Consistent => match host.game().map(|game| game.debug_consistency_violations()) {
-            Some(violations) if violations.is_empty() => Verdict::Pass,
-            Some(violations) => Verdict::Fail(format!(
-                "инварианты целостности нарушены ({}): {}",
-                violations.len(),
-                violations.join("; ")
-            )),
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
-        },
-        Cond::GameEnded { raised, win } => match host.game().map(|game| game.debug_game_ended()) {
-            Some(current) if current.is_some() == *raised && (win.is_none() || current == *win) => {
+        }
+        None => Verdict::Fail(format!("тела `{name}` на карте нет")),
+    }
+}
+
+fn selected(snapshot: &WorldSnapshot, name: &str) -> Verdict {
+    match snapshot.selected {
+        Some(number) => {
+            let chosen = snapshot
+                .bodies
+                .iter()
+                .find(|body| body.number == number)
+                .map(|body| body.sys_name.clone())
+                .unwrap_or_default();
+            if chosen == name {
                 Verdict::Pass
+            } else {
+                Verdict::Fail(format!(
+                    "выделено `{chosen}` (#{number}), сценарий ждёт `{name}`"
+                ))
             }
-            Some(current) => Verdict::Fail(format!(
-                "флаг конца игры сейчас {current:?} (None = игра идёт), а ждём {}",
-                match (raised, win) {
-                    (false, _) => "идущую игру (флаг опущен)",
-                    (true, None) => "поднятый флаг (любой исход)",
-                    (true, Some(true)) => "победу (`win`)",
-                    (true, Some(false)) => "поражение (`lose`)",
-                }
-            )),
-            None => Verdict::Fail(format!("игры нет — сцена {:?}", host.scene_id())),
+        }
+        None => Verdict::Fail(format!("никто не выделен, сценарий ждёт `{name}`")),
+    }
+}
+
+fn evaluate_trade(host: &Host, partner: Option<&String>) -> Verdict {
+    match host.game().map(GameScene::debug_trade_overview) {
+        Some(Some((trader, counter, purse))) => match partner {
+            None => Verdict::Pass,
+            Some(want) => match host.game().map(|game| game.body(trader).sys_name.clone()) {
+                Some(name) if name.contains(want.as_str()) => Verdict::Pass,
+                Some(name) => Verdict::Fail(format!(
+                    "торговля открыта на #{trader} `{name}`, сценарий ждёт партнёра \
+                         ~{want:?} (прилавок {counter}, кошелёк {purse})"
+                )),
+                None => no_game(host),
+            },
         },
+        partner_note => Verdict::Fail(format!(
+            "торговля не открыта (партнёр/прилавок/кошелёк: {partner_note:?})"
+        )),
+    }
+}
+
+fn say(game: &GameScene, line: Option<&String>) -> Verdict {
+    match game.debug_say_line().map(str::to_owned) {
+        Some(say_line) => match line {
+            // Реплика оригинала всегда «Имя: текст» — префикс сверяется с НАЧАЛА
+            // строки, а не `contains`: пустое имя проявляется ровно тем, что строка начинается
+            // с разделителя «: ».
+            None => Verdict::Pass,
+            Some(prefix) if say_line.starts_with(prefix.as_str()) => Verdict::Pass,
+            Some(prefix) => Verdict::Fail(format!(
+                "строка реплики {say_line:?} не начинается с {prefix:?}"
+            )),
+        },
+        None => Verdict::Fail("окно реплики закрыто".to_owned()),
+    }
+}
+
+fn message(game: &GameScene, sub: &str) -> Verdict {
+    let messages = game.debug_messages().to_vec();
+    let hit = messages.iter().rev().find(|m| m.contains(sub));
+    match hit {
+        Some(_) => Verdict::Pass,
+        None => Verdict::Fail(format!(
+            "подстроки {sub:?} нет в сообщениях; последние: {messages:?}"
+        )),
+    }
+}
+
+/// Счёт описаний с подстрокой против `cmp value`; `place`/`whole` — слова для провала.
+fn count_descriptions(
+    descriptions: &[String],
+    substring: &str,
+    cmp: Cmp,
+    value: i32,
+    place: &str,
+    whole: &str,
+) -> Verdict {
+    let count = descriptions
+        .iter()
+        .filter(|description| description.contains(substring))
+        .count();
+    if cmp.check(count as i64, i64::from(value)) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "{place} {count} предмет(ов) с {substring:?} (ждём {value:?}); {whole}: \
+             {descriptions:?}"
+        ))
+    }
+}
+
+/// Счётчик магазина активного ствола — первый подходящий под `имя` живой
+/// тело-носитель ствола (у остальных `debug_rounds` отвечает `None`).
+fn rounds(game: &GameScene, name: &str, cmp: Cmp, value: i32) -> Verdict {
+    let snapshot = game.debug_snapshot();
+    let candidates: Vec<_> = snapshot
+        .bodies
+        .iter()
+        .filter(|body| !body.is_gone)
+        .filter(|body| {
+            body.sys_name.contains(name)
+                || body.display_name.contains(name)
+                || body.team == name
+                || body.subteam == name
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Verdict::Fail(format!("ни одного живого тела под `{name}`"));
+    }
+    let mut seen: Vec<(usize, &str, i32)> = Vec::new();
+    for body in &candidates {
+        if let Some(rounds) = game.debug_rounds(body.number) {
+            seen.push((body.number, &body.sys_name, rounds));
+        }
+    }
+    let Some(&(number, sys_name, rounds)) = seen.first() else {
+        return Verdict::Fail(format!(
+            "ни у одного тела под `{name}` активный предмет — не ствол"
+        ));
+    };
+    if cmp.check(i64::from(rounds), i64::from(value)) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "магазин ствола тела #{number} (`{sys_name}`) = {rounds}, ждём {cmp:?}{value}"
+        ))
+    }
+}
+
+/// Слои тактических меток рисуются ВСЕГДА — шов отвечает «вкл»
+/// по устройству оригинала (выключателя и клавиши нет); команда осталась, чтобы
+/// закреплять, что ввод (L) сетку не меняет.
+fn grid(game: &GameScene, on: bool) -> Verdict {
+    let visible = game.debug_grid_overlay_visible();
+    if visible == on {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "слой сетки {} — ждём {}",
+            if visible {
+                "включён"
+            } else {
+                "выключен"
+            },
+            if on { "on" } else { "off" }
+        ))
+    }
+}
+
+/// НАРИСОВАННЫЙ кадр интерфейса — то, что игрок и видит. Состояние
+/// (`ground`/`box`) может быть зелёным при невидимой полке: банкомат china_town
+/// показывал пустое окно при лежащих в хранилище деньгах.
+fn picture(game: &mut GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict {
+    let keys = game.debug_interface_picture_keys();
+    let count = keys.iter().filter(|key| key.contains(substring)).count();
+    if cmp.check(count as i64, i64::from(value)) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "в нарисованном кадре {count} картинок с {substring:?} (ждём {value:?});                          весь кадр: {keys:?}"
+        ))
+    }
+}
+
+/// Модели лежащих предметов в 3D-мире — нарисованный слой, а не реестр
+/// (`ground` мерит состояние). Дроп с трупа у оригинала рисуется моделью ScatteredItem,
+/// подъём модель из кадра убирает.
+fn scatter(game: &mut GameScene, substring: &str, cmp: Cmp, value: i32) -> Verdict {
+    let items = game.debug_scattered_items();
+    let count = items
+        .iter()
+        .filter(|item| item.kind.contains(substring))
+        .count();
+    if cmp.check(count as i64, i64::from(value)) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "в кадре {count} моделей с {substring:?} (ждём {value:?}); весь список: \
+             {items:?}"
+        ))
+    }
+}
+
+/// Курсор drag&drop — разрядка обязана положить магазин под курсор.
+fn held(game: &GameScene, want: &HeldWant) -> Verdict {
+    let description = game.debug_held_description();
+    match want {
+        HeldWant::Empty => match description {
+            None => Verdict::Pass,
+            Some(text) => Verdict::Fail(format!("курсор несёт {text:?}, а ждём пустой курсор")),
+        },
+        HeldWant::Something => match description {
+            Some(_) => Verdict::Pass,
+            None => Verdict::Fail("курсор пуст, а ждём предмет".to_owned()),
+        },
+        HeldWant::Contains(substring) => match description {
+            Some(text) if text.contains(substring.as_str()) => Verdict::Pass,
+            Some(text) => Verdict::Fail(format!(
+                "на курсоре {text:?}, а ждём предмет с {substring:?}"
+            )),
+            None => Verdict::Fail(format!("курсор пуст, а ждём предмет с {substring:?}")),
+        },
+    }
+}
+
+fn turn(snapshot: &WorldSnapshot, side: &str) -> Verdict {
+    match snapshot.turn_side {
+        Some(current) if current == side => Verdict::Pass,
+        Some(current) => Verdict::Fail(format!("ход у {current}, ждём {side}")),
+        None => Verdict::Fail("кольцо ходов не стартовало".to_owned()),
+    }
+}
+
+fn level(game: &GameScene, name: &str) -> Verdict {
+    let current = game.debug_level_name().to_owned();
+    if current == name {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!("текущая карта `{current}`, сценарий ждёт `{name}`"))
+    }
+}
+
+/// `door <имя> <open|shut|moving> [no]`; `phase<CMP><n>` —
+/// фаза створки в процентах, вместе с ней в шове едет и её мировая позиция.
+fn door(
+    game: &GameScene,
+    name: &str,
+    open: Option<bool>,
+    moving: Option<bool>,
+    phase: Option<(Cmp, i32)>,
+) -> Verdict {
+    let (Some((door_open, door_moving)), part) =
+        (game.debug_door_state(name), game.debug_door_part(name))
+    else {
+        return Verdict::Fail(format!("двери {name:?} нет в дверном реестре этой карты"));
+    };
+    if let Some(want) = open {
+        if door_open != want {
+            return Verdict::Fail(format!(
+                "дверь {name:?} {}, сценарий ждёт {}",
+                if door_open {
+                    "открыта"
+                } else {
+                    "закрыта"
+                },
+                if want {
+                    "открытую"
+                } else {
+                    "закрытую"
+                }
+            ));
+        }
+    }
+    if let Some(want) = moving {
+        if door_moving != want {
+            return Verdict::Fail(if want {
+                format!("дверь {name:?} не едет — окно движения не открыто")
+            } else {
+                format!("дверь {name:?} всё ещё едет — окно движения не закрылось")
+            });
+        }
+    }
+    if let Some((cmp, value)) = phase {
+        let Some((door_phase, leaf)) = part else {
+            return Verdict::Fail(format!(
+                "у двери {name:?} нет детали с дорожкой — створке нечего двигать"
+            ));
+        };
+        let percent = (door_phase * 100.0) as i64;
+        if !cmp.check(percent, i64::from(value)) {
+            return Verdict::Fail(format!(
+                "дверь {name:?} в фазе {door_phase:.3} ({percent}% против ждём {value:?});                              створка в {leaf:?}"
+            ));
+        }
+    }
+    Verdict::Pass
+}
+
+/// Вопрос игры (выход, отдать предметы, вербовка) поднят/не поднят.
+fn question(
+    pending: bool,
+    raised: bool,
+    not_raised_text: &str,
+    still_raised_text: &str,
+) -> Verdict {
+    if pending == raised {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(
+            if raised {
+                not_raised_text
+            } else {
+                still_raised_text
+            }
+            .to_owned(),
+        )
+    }
+}
+
+fn quest(name: &str, state: &str) -> Verdict {
+    let current =
+        kdgame::logic::pol::runtime::peek(|campaign| campaign.registry().quest_state(name))
+            .flatten();
+    let shown = format!("{:?}", current.unwrap_or_default());
+    if shown.eq_ignore_ascii_case(state) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "квест `{name}` сейчас {:?}, сценарий ждёт `{state}`",
+            current
+        ))
+    }
+}
+
+/// Колонка значков замеченных врагов — список-состояние
+/// (`enemy_icon_roster`): гаснет только по смерти/смене враждебности, потеря
+/// видимости значок не снимает.
+fn icons(game: &GameScene, cmp: Cmp, value: i32) -> Verdict {
+    let count = game
+        .debug_icon_frame(crate::host::SURFACE.0 as i32, crate::host::SURFACE.1 as i32)
+        .enemies
+        .len();
+    if cmp.check(i64::from(count as u32), i64::from(value)) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "значков замеченных врагов {count}, сценарий ждёт {cmp:?}{value}"
+        ))
+    }
+}
+
+fn game_ended(current: Option<bool>, raised: bool, win: Option<bool>) -> Verdict {
+    if current.is_some() == raised && (win.is_none() || current == win) {
+        Verdict::Pass
+    } else {
+        Verdict::Fail(format!(
+            "флаг конца игры сейчас {current:?} (None = игра идёт), а ждём {}",
+            match (raised, win) {
+                (false, _) => "идущую игру (флаг опущен)",
+                (true, None) => "поднятый флаг (любой исход)",
+                (true, Some(true)) => "победу (`win`)",
+                (true, Some(false)) => "поражение (`lose`)",
+            }
+        ))
     }
 }
 
@@ -655,11 +716,11 @@ fn evaluate_screen(host: &Host, name: &str) -> Verdict {
     }
     let matches = |id: &SceneId| -> bool {
         match (id, wanted.as_str()) {
-            (SceneId::Game, "game") => true,
-            (SceneId::Film, "film") => true,
-            (SceneId::Loading, "loading") => true,
-            (SceneId::Diagnostic, "diagnostic") => true,
-            (SceneId::Menu(_), "menu") => true,
+            (SceneId::Game, "game")
+            | (SceneId::Film, "film")
+            | (SceneId::Loading, "loading")
+            | (SceneId::Diagnostic, "diagnostic")
+            | (SceneId::Menu(_), "menu") => true,
             (SceneId::Menu(form), other) => form.to_ascii_lowercase() == other,
             (SceneId::Game, other) => {
                 // Имена экранов игры: с суффиксом `Screen` и без; `none`/`hud` — plain HUD.
@@ -846,9 +907,8 @@ fn evaluate_trace(
             ));
         }
     }
-    let distinct_ok = distinct
-        .map(|(cmp, value)| cmp.check(actors.len() as i64, i64::from(value)))
-        .unwrap_or(true);
+    let distinct_ok =
+        distinct.is_none_or(|(cmp, value)| cmp.check(actors.len() as i64, i64::from(value)));
     if seen > 0 && distinct_ok {
         return Verdict::Pass;
     }

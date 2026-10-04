@@ -14,8 +14,14 @@
 //! //   cargo run -p kdr-harness -- run harness/scenarios/kdr7_group_vision.kdr
 //! ```
 pub mod dsl;
+pub mod error;
 pub mod host;
 pub mod html;
 pub mod json;
+mod parse_cmd;
+mod parse_cond;
 pub mod runner;
+mod sandbox;
 pub mod scenario;
+mod step;
+pub mod syntax;
