@@ -117,61 +117,19 @@ impl GameScene {
                 panic_table,
                 strings,
             },
-            world: World {
+            world: Self::fresh_world(
                 prepared,
-                gpu: None,
-                gpu_error: None,
-                floor_visibility: FloorVisibility::default(),
-                clock_seconds: 0.0,
-                gamma: video_config.gamma,
+                video_config.gamma,
                 grid,
                 sealed_grid,
                 squad,
                 entities,
-                // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
-                entities_lent_out: false,
-                selected: None,
-                squad_introduced: false,
-                alignment: alignment_graph,
+                alignment_graph,
                 anispeed,
-                talk_hold: false,
-                respawn_crew: Vec::new(),
-                script_kill_queue: Vec::new(),
-                // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
-                rng: engine_rng,
-                combat: CombatMode {
-                    // Пересчитывается из ПОПУЛЯЦИИ `resync_combat_mode_silently` сразу ниже (затем `refresh_combat_mode` на первом тике хода), прежде чем кто-то прочтёт: ctor `sub_5C3240` тоже стартует синглтон В бою (`+16 = 1`), первый пересчёт его успокаивает.
-                    // Условия видимости в предикате НЕТ: `sub_5C38F0` спрашивает «есть ли ЖИВОЙ враг в реестре». «Враг И виден отряду» — другой источник: список значков HUD (`sub_56C300`/`sub_56EF20`, событийный список по vismap `PlayerTeamSpectator`), не этот флаг.
-                    current: true,
-                    pin: None,
-                },
-                // Бит режима стартует вниз: `+40` `GameForm` обнуляет конструктор, поднимает только клавиша.
-                hack_mode: false,
-            },
-            rig: CameraRig {
-                trace: camera_trace,
-                camera,
-                // Тактический курсор — то, с чего стартует тактическая игра; свободная камера просится явно (док поля).
-                tactical_cursor: true,
-                free_look_enabled: false,
-                person_return: None,
-                grid_world_extent: None,
-                // Ничто пока не действует, `EntityTake` ещё нет.
-                take: None,
-            },
-            input: InputState {
-                pressed: PressedKeys::default(),
-                captured: false,
-                double_click: crate::level::double_click::DoubleClick::default(),
-                frame_size: (0, 0),
-                ui_scale: 1,
-                cursor_screen: None,
-                mouse: MouseButtons::default(),
-                cursor_delta: (0.0, 0.0),
-                mouse_sensitivity: system_config.float("system.input.sensitivity"),
-                // До первого события клавиши ничего не зажато — как `byte_70DC88` после обнуления DirectInput.
-                held_keys: cursor_manager::HeldKeys::default(),
-            },
+                engine_rng,
+            ),
+            rig: Self::fresh_rig(camera, camera_trace),
+            input: Self::fresh_input(system_config),
             shell: Self::fresh_shell(saves_dir),
             turn: Self::fresh_turn(hidden_movement_checkboxes),
             outbox: Self::fresh_outbox(),
@@ -203,6 +161,84 @@ impl GameScene {
             approaches: Self::fresh_approaches(),
             say: Self::fresh_say(phrases, random_phrases),
             messages: Self::fresh_messages(),
+        }
+    }
+
+    /// Начальное состояние мира: часы нулевые, режим боя поднят до первого пересчёта.
+    #[allow(clippy::too_many_arguments)]
+    fn fresh_world(
+        prepared: PreparedLevel,
+        gamma: f32,
+        grid: Option<Grid>,
+        sealed_grid: Option<SealedGrid>,
+        squad: Squad,
+        entities: registry::Registry<Body>,
+        alignment_graph: alignment::Alignment,
+        anispeed: f32,
+        engine_rng: Lehmer,
+    ) -> World {
+        World {
+            prepared,
+            gpu: None,
+            gpu_error: None,
+            floor_visibility: FloorVisibility::default(),
+            clock_seconds: 0.0,
+            gamma,
+            grid,
+            sealed_grid,
+            squad,
+            entities,
+            // Реестр при сцене, в держатель не сдавался ([`super::entities`]).
+            entities_lent_out: false,
+            selected: None,
+            squad_introduced: false,
+            alignment: alignment_graph,
+            anispeed,
+            talk_hold: false,
+            respawn_crew: Vec::new(),
+            script_kill_queue: Vec::new(),
+            // Тот же генератор, что отработал расстановку: один поток на весь запуск, не второй объект со своим зерном.
+            rng: engine_rng,
+            combat: CombatMode {
+                // Пересчитывается из ПОПУЛЯЦИИ `resync_combat_mode_silently` сразу ниже (затем `refresh_combat_mode` на первом тике хода), прежде чем кто-то прочтёт: ctor `sub_5C3240` тоже стартует синглтон В бою (`+16 = 1`), первый пересчёт его успокаивает.
+                // Условия видимости в предикате НЕТ: `sub_5C38F0` спрашивает «есть ли ЖИВОЙ враг в реестре». «Враг И виден отряду» — другой источник: список значков HUD (`sub_56C300`/`sub_56EF20`, событийный список по vismap `PlayerTeamSpectator`), не этот флаг.
+                current: true,
+                pin: None,
+            },
+            // Бит режима стартует вниз: `+40` `GameForm` обнуляет конструктор, поднимает только клавиша.
+            hack_mode: false,
+        }
+    }
+
+    /// Начальное состояние камеры: тактический курсор, без свободного обзора.
+    fn fresh_rig(camera: Camera, camera_trace: WorldTrace) -> CameraRig {
+        CameraRig {
+            trace: camera_trace,
+            camera,
+            // Тактический курсор — то, с чего стартует тактическая игра; свободная камера просится явно (док поля).
+            tactical_cursor: true,
+            free_look_enabled: false,
+            person_return: None,
+            grid_world_extent: None,
+            // Ничто пока не действует, `EntityTake` ещё нет.
+            take: None,
+        }
+    }
+
+    /// Начальное состояние ввода: ничего не зажато, чувствительность мыши из настроек.
+    fn fresh_input(system_config: &SystemConfig) -> InputState {
+        InputState {
+            pressed: PressedKeys::default(),
+            captured: false,
+            double_click: crate::level::double_click::DoubleClick::default(),
+            frame_size: (0, 0),
+            ui_scale: 1,
+            cursor_screen: None,
+            mouse: MouseButtons::default(),
+            cursor_delta: (0.0, 0.0),
+            mouse_sensitivity: system_config.float("system.input.sensitivity"),
+            // До первого события клавиши ничего не зажато — как `byte_70DC88` после обнуления DirectInput.
+            held_keys: cursor_manager::HeldKeys::default(),
         }
     }
 
