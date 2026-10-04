@@ -54,10 +54,47 @@ pub(crate) mod test_support {
     /// `Sound::init` («already initialized») и чужое `!is_initialized()`. Каждая точка,
     /// поднимающая звук в либ-тестах (options, scenes, sound), берёт замок на весь тест
     /// и гасит движок (`Sound::shutdown`) перед возвратом.
-    pub fn audio_singleton() -> MutexGuard<'static, ()> {
+    ///
+    /// Замок нужен и тесту, который лишь ПИШЕТ в синглтон, не поднимая его: громкость группы
+    /// (`poke_engine` в options, `apply_registry_volumes` в старте музыки уровня) или тему.
+    /// Такая запись из соседнего потока затирала бы громкость, которую проверяет чужой тест,
+    /// поднявший звук (`boot_audio_applies_the_registry_volumes_before_any_menu`). Порядок
+    /// замков во всём крейте один: сперва звук, потом реестр настроек. Повторный вызов из того же
+    /// потока не блокируется (замок не реентерабелен, а старт музыки берёт его и внутри теста,
+    /// который уже держит).
+    pub fn audio_singleton() -> AudioGuard {
         static AUDIO: Mutex<()> = Mutex::new(());
-        AUDIO
+        if HOLDS_AUDIO.with(std::cell::Cell::get) {
+            return AudioGuard { lock: None };
+        }
+        let guard = AUDIO
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        HOLDS_AUDIO.with(|held| held.set(true));
+        AudioGuard { lock: Some(guard) }
+    }
+
+    thread_local! {
+        static HOLDS_AUDIO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Замок [`audio_singleton`]; вложенный вызов того же потока даёт пустой (`lock: None`).
+    pub struct AudioGuard {
+        lock: Option<MutexGuard<'static, ()>>,
+    }
+
+    impl Drop for AudioGuard {
+        /// Владелец замка гасит движок при ЛЮБОМ выходе из теста, паникой включительно: тест,
+        /// упавший на ожидании звука до своего `Sound::shutdown`, оставлял бы синглтон поднятым, и
+        /// каждый следующий тест звука падал бы на «already initialized» либо читал чужие
+        /// громкости (один такой сбой ронял сразу четыре теста `shell::app`/`options`).
+        fn drop(&mut self) {
+            if self.lock.is_some() {
+                // Замок синглтона мог отравиться паникой внутри `Sound::with`; паника из `drop`
+                // во время раскрутки оборвала бы весь процесс тестов.
+                let _ = std::panic::catch_unwind(muffle::Sound::shutdown);
+                HOLDS_AUDIO.with(|held| held.set(false));
+            }
+        }
     }
 }
