@@ -10,3 +10,4 @@ mod level_character;
 mod level_person_camera;
 mod level_rebuild_transforms;
 mod level_shadows;
+mod perf_frame;
