@@ -8,39 +8,7 @@ impl GpuLevel {
         validate_gpu_requirements(prepared, frame.width, frame.height, &limits)?;
         let lightmapped = prepared.lightmap.is_some();
         let layouts = Layouts::new(frame.device, lightmapped);
-        let texture_shader = create_shader_module(frame.device, "base_texture.wgsl");
-        let folded_lightmap_shader =
-            lightmapped.then(|| create_shader_module(frame.device, "lightmap.wgsl"));
-        let stage_lightmap_shader =
-            lightmapped.then(|| create_shader_module(frame.device, "stage_lightmap.wgsl"));
-        // Компилируется безусловно: материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
-        let reflection_shader = create_shader_module(frame.device, "reflection.wgsl");
-        let pipeline_layout = create_pipeline_layout(frame.device, &layouts);
-        let shaders = Shaders {
-            texture: &texture_shader,
-            folded_lightmap: folded_lightmap_shader.as_ref(),
-            stage_lightmap: stage_lightmap_shader.as_ref(),
-            reflection: &reflection_shader,
-        };
-        let keys: Vec<PipelineKey> = prepared
-            .draws
-            .iter()
-            .flat_map(|draw| {
-                let cull = effective_cull(draw.state.cull, draw.floor, draw.polarity);
-                let front_face = effective_front_face(draw.floor, draw.polarity);
-                draw.stages.iter().map(move |stage| {
-                    pipeline_key_for_stage(
-                        stage,
-                        draw.folds_lightmap,
-                        lightmapped,
-                        cull,
-                        front_face,
-                        draw.floor,
-                    )
-                })
-            })
-            .collect();
-        let pipelines = build_pipelines(frame.device, &pipeline_layout, &shaders, keys);
+        let pipelines = create_level_pipelines(frame.device, prepared, &layouts, lightmapped);
         let depth = create_depth(frame.device, frame.width, frame.height, &limits)?;
         let color = create_color_target(frame.device, frame.width, frame.height, &limits)?;
         let samplers = create_level_samplers(frame.device);
@@ -64,21 +32,7 @@ impl GpuLevel {
             &limits,
             lightmap_binding.as_ref(),
         )?;
-        let camera_buffer = frame
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("level camera"),
-                contents: bytemuck::bytes_of(&CameraUniform::zeroed()),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
-        let camera_bind_group = frame.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("level camera"),
-            layout: &layouts.camera,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera_buffer.as_entire_binding(),
-            }],
-        });
+        let (camera_buffer, camera_bind_group) = create_camera_resources(frame.device, &layouts);
         let draws = prepared
             .draws
             .iter()
@@ -177,6 +131,68 @@ impl GpuLevel {
             },
         })
     }
+}
+
+/// Шейдеры, раскладка конвейера и по конвейеру на каждый ключ стадий всех дроу.
+fn create_level_pipelines(
+    device: &wgpu::Device,
+    prepared: &PreparedLevel,
+    layouts: &Layouts,
+    lightmapped: bool,
+) -> HashMap<PipelineKey, wgpu::RenderPipeline> {
+    let texture_shader = create_shader_module(device, "base_texture.wgsl");
+    let folded_lightmap_shader = lightmapped.then(|| create_shader_module(device, "lightmap.wgsl"));
+    let stage_lightmap_shader =
+        lightmapped.then(|| create_shader_module(device, "stage_lightmap.wgsl"));
+    // Компилируется безусловно: материал `tcGen reflection` не зависит от наличия у уровня атласа лайтмапа.
+    let reflection_shader = create_shader_module(device, "reflection.wgsl");
+    let pipeline_layout = create_pipeline_layout(device, layouts);
+    let shaders = Shaders {
+        texture: &texture_shader,
+        folded_lightmap: folded_lightmap_shader.as_ref(),
+        stage_lightmap: stage_lightmap_shader.as_ref(),
+        reflection: &reflection_shader,
+    };
+    let keys: Vec<PipelineKey> = prepared
+        .draws
+        .iter()
+        .flat_map(|draw| {
+            let cull = effective_cull(draw.state.cull, draw.floor, draw.polarity);
+            let front_face = effective_front_face(draw.floor, draw.polarity);
+            draw.stages.iter().map(move |stage| {
+                pipeline_key_for_stage(
+                    stage,
+                    draw.folds_lightmap,
+                    lightmapped,
+                    cull,
+                    front_face,
+                    draw.floor,
+                )
+            })
+        })
+        .collect();
+    build_pipelines(device, &pipeline_layout, &shaders, keys)
+}
+
+/// Юниформ камеры и его bind group.
+fn create_camera_resources(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+) -> (wgpu::Buffer, wgpu::BindGroup) {
+    let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("level camera"),
+        contents: bytemuck::bytes_of(&CameraUniform::zeroed()),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+    let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("level camera"),
+        layout: &layouts.camera,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: camera_buffer.as_entire_binding(),
+        }],
+    });
+    (camera_buffer, camera_bind_group)
 }
 
 /// Сэмплеры уровня.
