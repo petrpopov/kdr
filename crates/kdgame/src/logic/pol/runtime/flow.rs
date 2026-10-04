@@ -29,6 +29,9 @@ impl PolRuntime {
         self.registry
             .signal_about(SignalKind::LeaveLevel, level, destination);
         self.pump();
+        // ≙ `sub_62EAA0`: те же kind 11 роняют все `context(...)`.
+        self.registry.leave_context();
+        self.pump();
     }
 
     /// Доиграть мгновенные акты очереди (`Timing::Instant`: сбросы счётчиков, `addrec`, новости).

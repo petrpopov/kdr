@@ -188,42 +188,34 @@ fn the_recruit_phrase_travels_as_an_event_code_on_each_bodys_own_bus() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// **Уход из отряда — зеркало пополнения: `0x2C` уходящему, `0x2D` каждому остальному.** `{ПСК}
-/// sub_589E10`: `sub_5287F0(тело, 8)`, затем `sub_518BA0(тело, 0x2C, 0)` и обход `(0x100, 4,
-/// 0x3B0000)` с `0x2D`; уходящий уже НЕ в команде `4`, обход его не находит, своё оповещение он
-/// получает первым отдельным вызовом. ⛔ КРАСНЕЕТ на реализации, шлющей `0x2C` обходом: уходящий
-/// остался бы без реплики. Глагол настоящий — `remove_hero` из очереди актов.
+/// **Скриптовый `remove_hero` реплик ухода НЕ шлёт.** `{ДИЗ}` `sub_5287F0` целиком
+/// (`0x5287F0..0x528D50`) шлёт только `0x2E`/`0x2F` входящему; `0x2C`/`0x2D` стоят лишь в
+/// `sub_589E10` (`0x589FA2`, `0x589FE9`, кнопка «выгнать»), а скриптовый путь `sub_5C71A0` ведёт
+/// прямо в `sub_5287F0`. ⛔ КРАСНЕЕТ на реализации, шлющей реплику увольнения из `remove_hero`:
+/// Мору при сюжетном уходе говорил «нет, я ещё не закончил». Кнопка проверена в сцене
+/// (`the_dismiss_button_broadcasts_voices_but_the_script_verb_does_not`).
 #[test]
-fn dismissing_a_hero_sends_him_2c_by_name_and_the_rest_2d_by_the_mask() {
+fn the_script_remove_hero_sends_no_dismiss_or_leave_voices() {
     let Some(mut scene) = level_with_campaign(
         "h_house",
         "strigger n1_dismiss = context(h_house,0) : remove_hero(player).\n",
     ) else {
         return;
     };
-    let leaver = scene
-        .bodies()
-        .find(|(_, placement)| placement.sys_name == "player")
-        .map(|(number, _)| number)
-        .expect("`player` стоит на h_house при фазе 0");
-
     let log = run_frames_collecting(&mut scene, 20);
 
     assert!(
         !scene.squad().members.iter().any(|m| m.person == "player"),
         "глагол не довёл увольнение до отряда -- дальше мерили бы не то"
     );
-    assert_eq!(
-        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_DISMISS.raw()),
-        vec![(Some(leaver), vec![ObserverId::HUMAN_SOUND_STRATEGY])],
-        "уходящий не получил 0x2C по своей шине: его шлют обходом, а он из выдачи уже вышел"
+    assert!(
+        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_DISMISS.raw()).is_empty(),
+        "скриптовое увольнение послало 0x2C: оригинал шлёт его только с кнопки"
     );
-    for (sender, delivered) in
-        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_LEAVE.raw())
-    {
-        assert_ne!(sender, Some(leaver), "уходящий получил и 0x2C, и 0x2D");
-        assert_eq!(delivered, vec![ObserverId::HUMAN_SOUND_STRATEGY]);
-    }
+    assert!(
+        dispatches_of(&log, BusKind::Entity, EntityEvent::TEAMMATE_LEAVE.raw()).is_empty(),
+        "скриптовое увольнение послало 0x2D: оригинал шлёт его только с кнопки"
+    );
 
     kdgame::logic::squad::roster::reset();
 }
