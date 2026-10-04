@@ -9,3 +9,6 @@ repository.workspace = true
 [dependencies]
 storage = { path = "../storage" }
 mll_core = { path = "../mll_core" }
+
+[lints]
+workspace = true

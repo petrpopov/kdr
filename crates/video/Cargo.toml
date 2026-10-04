@@ -9,6 +9,9 @@ description = "KDR — cross-platform video playback (offline-transcoded H.264) 
 [dependencies]
 skin_ui = { path = "../skin_ui" }
 symphonia = { workspace = true }
-openh264 = "0.6"
+openh264.workspace = true
 
 [dev-dependencies]
+
+[lints]
+workspace = true

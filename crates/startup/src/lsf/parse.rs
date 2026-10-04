@@ -2,7 +2,43 @@
 use super::model::*;
 use super::token::{tokenize, Token};
 
-pub fn parse(src: &str) -> Result<Profile, String> {
+/// Ошибка разбора профиля `.lsf`.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ParseError {
+    #[error("expected {expected}, got {got:?}")]
+    Expected {
+        expected: String,
+        got: Option<Token>,
+    },
+    #[error("bad {kind} list near {near:?}")]
+    BadList {
+        kind: &'static str,
+        near: Option<Token>,
+    },
+    #[error("unterminated {0}")]
+    Unterminated(&'static str),
+    #[error("expected {expected} ints, got {got}")]
+    WrongIntCount { expected: usize, got: usize },
+    #[error("expected strres, got '{0}'")]
+    ExpectedStrres(String),
+    #[error("unknown top-level block '{0}'")]
+    UnknownBlock(String),
+    #[error("unexpected {0:?} at top level")]
+    UnexpectedTopLevel(Token),
+    #[error("unknown {block} key '{key}'")]
+    UnknownKey { block: &'static str, key: String },
+    #[error("unexpected {token:?} in {block}")]
+    Unexpected { block: &'static str, token: Token },
+    /// Не хватает обязательного поля; текст — готовое сообщение.
+    #[error("{0}")]
+    Missing(&'static str),
+    #[error("region has odd int count {0}")]
+    OddRegion(usize),
+    #[error("bad disable value {0:?}: expected always|if_installed|if_not_installed")]
+    BadDisable(Option<Token>),
+}
+
+pub fn parse(src: &str) -> Result<Profile, ParseError> {
     let toks = tokenize(src);
     let mut p = P { t: toks, i: 0 };
     p.profile()
@@ -21,35 +57,47 @@ impl P {
         self.i += 1;
         x
     }
-    fn eat(&mut self, want: &Token) -> Result<(), String> {
+    fn eat(&mut self, want: &Token) -> Result<(), ParseError> {
         match self.next() {
             Some(ref x) if x == want => Ok(()),
-            other => Err(format!("expected {want:?}, got {other:?}")),
+            other => Err(ParseError::Expected {
+                expected: format!("{want:?}"),
+                got: other,
+            }),
         }
     }
-    fn ident(&mut self) -> Result<String, String> {
+    fn ident(&mut self) -> Result<String, ParseError> {
         match self.next() {
             Some(Token::Ident(s)) => Ok(s),
-            other => Err(format!("expected ident, got {other:?}")),
+            other => Err(ParseError::Expected {
+                expected: "ident".into(),
+                got: other,
+            }),
         }
     }
     /// A value: bare ident, quoted string, or a number rendered back to text.
-    fn value_str(&mut self) -> Result<String, String> {
+    fn value_str(&mut self) -> Result<String, ParseError> {
         match self.next() {
             Some(Token::Ident(s)) => Ok(s),
             Some(Token::Str(s)) => Ok(s),
             Some(Token::Num(n)) => Ok(n.to_string()),
-            other => Err(format!("expected value, got {other:?}")),
+            other => Err(ParseError::Expected {
+                expected: "value".into(),
+                got: other,
+            }),
         }
     }
-    fn int(&mut self) -> Result<i64, String> {
+    fn int(&mut self) -> Result<i64, ParseError> {
         match self.next() {
             Some(Token::Num(n)) => Ok(n),
-            other => Err(format!("expected number, got {other:?}")),
+            other => Err(ParseError::Expected {
+                expected: "number".into(),
+                got: other,
+            }),
         }
     }
     /// `{ n, n, n, ... }` → flat ints (commas optional in the DSL).
-    fn brace_ints(&mut self) -> Result<Vec<i64>, String> {
+    fn brace_ints(&mut self) -> Result<Vec<i64>, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut v = Vec::new();
         loop {
@@ -62,13 +110,18 @@ impl P {
                     self.i += 1;
                 }
                 Some(Token::Num(_)) => v.push(self.int()?),
-                other => return Err(format!("bad int list near {other:?}")),
+                other => {
+                    return Err(ParseError::BadList {
+                        kind: "int",
+                        near: other.cloned(),
+                    })
+                }
             }
         }
         Ok(v)
     }
     /// `{ v, v, v, ... }` → flat values (bare idents / strings; commas optional).
-    fn brace_values(&mut self) -> Result<Vec<String>, String> {
+    fn brace_values(&mut self) -> Result<Vec<String>, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut v = Vec::new();
         loop {
@@ -81,29 +134,35 @@ impl P {
                     self.i += 1;
                 }
                 Some(_) => v.push(self.value_str()?),
-                None => return Err("unterminated value list".into()),
+                None => return Err(ParseError::Unterminated("value list")),
             }
         }
         Ok(v)
     }
     /// Exactly-4 int list `{a,b,c,d}` → tuple.
-    fn rect4(&mut self) -> Result<(i32, i32, i32, i32), String> {
+    fn rect4(&mut self) -> Result<(i32, i32, i32, i32), ParseError> {
         let v = self.brace_ints()?;
         if v.len() != 4 {
-            return Err(format!("expected 4 ints, got {}", v.len()));
+            return Err(ParseError::WrongIntCount {
+                expected: 4,
+                got: v.len(),
+            });
         }
         Ok((v[0] as i32, v[1] as i32, v[2] as i32, v[3] as i32))
     }
     /// Exactly-2 int list `{a,b}` → tuple.
-    fn pair(&mut self) -> Result<(i32, i32), String> {
+    fn pair(&mut self) -> Result<(i32, i32), ParseError> {
         let v = self.brace_ints()?;
         if v.len() != 2 {
-            return Err(format!("expected 2 ints, got {}", v.len()));
+            return Err(ParseError::WrongIntCount {
+                expected: 2,
+                got: v.len(),
+            });
         }
         Ok((v[0] as i32, v[1] as i32))
     }
     /// `strres { file , key }`
-    fn strref(&mut self) -> Result<StrRef, String> {
+    fn strref(&mut self) -> Result<StrRef, ParseError> {
         // caller already consumed the `strres` ident
         self.eat(&Token::LBrace)?;
         let file = self.value_str()?;
@@ -116,17 +175,17 @@ impl P {
         Ok(StrRef { file, key })
     }
     /// A value that must be `strres { file , key }`: consumes the `strres` ident then the braces.
-    fn strres_value(&mut self) -> Result<StrRef, String> {
+    fn strres_value(&mut self) -> Result<StrRef, ParseError> {
         let id = self.ident()?;
         if id != "strres" {
-            return Err(format!("expected strres, got '{id}'"));
+            return Err(ParseError::ExpectedStrres(id));
         }
         self.strref()
     }
 
     // ---- top level ----------------------------------------------------------
 
-    fn profile(&mut self) -> Result<Profile, String> {
+    fn profile(&mut self) -> Result<Profile, ParseError> {
         let mut options = None;
         let mut background = None;
         let mut hotspots = Vec::new();
@@ -142,15 +201,15 @@ impl P {
                         "hotspot" => hotspots.push(self.hotspot()?),
                         "animation" => animation = Some(self.animation()?),
                         "tips_of_the_day" => tips = Some(self.tips()?),
-                        other => return Err(format!("unknown top-level block '{other}'")),
+                        other => return Err(ParseError::UnknownBlock(other.to_string())),
                     }
                 }
-                other => return Err(format!("unexpected {other:?} at top level")),
+                other => return Err(ParseError::UnexpectedTopLevel(other)),
             }
         }
         Ok(Profile {
-            options: options.ok_or("missing options")?,
-            background: background.ok_or("missing background")?,
+            options: options.ok_or(ParseError::Missing("missing options"))?,
+            background: background.ok_or(ParseError::Missing("missing background"))?,
             hotspots,
             animation,
             tips,
@@ -159,37 +218,47 @@ impl P {
 
     // ---- block parsers ------------------------------------------------------
 
-    fn options(&mut self) -> Result<OptionsDef, String> {
+    fn options(&mut self) -> Result<OptionsDef, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut registry = None;
         let mut no_run_if_present = Vec::new();
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated options block".into());
+                return Err(ParseError::Unterminated("options block"));
             };
             match tok {
                 Token::RBrace => break,
                 Token::Ident(k) => match k.as_str() {
                     "registry" => registry = Some(self.registry()?),
                     "no_run_if_present" => no_run_if_present = self.strref_list()?,
-                    other => return Err(format!("unknown options key '{other}'")),
+                    other => {
+                        return Err(ParseError::UnknownKey {
+                            block: "options",
+                            key: other.to_string(),
+                        })
+                    }
                 },
-                other => return Err(format!("unexpected {other:?} in options")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "options",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(OptionsDef {
-            registry: registry.ok_or("options: missing registry")?,
+            registry: registry.ok_or(ParseError::Missing("options: missing registry"))?,
             no_run_if_present,
         })
     }
 
-    fn registry(&mut self) -> Result<RegistryDef, String> {
+    fn registry(&mut self) -> Result<RegistryDef, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut install = String::new();
         let mut error_message = None;
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated registry block".into());
+                return Err(ParseError::Unterminated("registry block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -202,9 +271,19 @@ impl P {
                         self.eat(&Token::Eq)?;
                         error_message = Some(self.strres_value()?);
                     }
-                    other => return Err(format!("unknown registry key '{other}'")),
+                    other => {
+                        return Err(ParseError::UnknownKey {
+                            block: "registry",
+                            key: other.to_string(),
+                        })
+                    }
                 },
-                other => return Err(format!("unexpected {other:?} in registry")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "registry",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(RegistryDef {
@@ -214,7 +293,7 @@ impl P {
     }
 
     /// `{ strres{..}, strres{..}, ... }` (commas optional).
-    fn strref_list(&mut self) -> Result<Vec<StrRef>, String> {
+    fn strref_list(&mut self) -> Result<Vec<StrRef>, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut v = Vec::new();
         loop {
@@ -227,13 +306,18 @@ impl P {
                     self.i += 1;
                 }
                 Some(Token::Ident(_)) => v.push(self.strres_value()?),
-                other => return Err(format!("bad strres list near {other:?}")),
+                other => {
+                    return Err(ParseError::BadList {
+                        kind: "strres",
+                        near: other.cloned(),
+                    })
+                }
             }
         }
         Ok(v)
     }
 
-    fn background(&mut self) -> Result<Background, String> {
+    fn background(&mut self) -> Result<Background, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut image = String::new();
         let mut sound = String::new();
@@ -241,7 +325,7 @@ impl P {
         let mut region = Vec::new();
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated background block".into());
+                return Err(ParseError::Unterminated("background block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -262,27 +346,37 @@ impl P {
                         self.eat(&Token::Eq)?;
                         let ints = self.brace_ints()?;
                         if ints.len() % 2 != 0 {
-                            return Err(format!("region has odd int count {}", ints.len()));
+                            return Err(ParseError::OddRegion(ints.len()));
                         }
                         region = ints
                             .chunks_exact(2)
                             .map(|c| (c[0] as i32, c[1] as i32))
                             .collect();
                     }
-                    other => return Err(format!("unknown background key '{other}'")),
+                    other => {
+                        return Err(ParseError::UnknownKey {
+                            block: "background",
+                            key: other.to_string(),
+                        })
+                    }
                 },
-                other => return Err(format!("unexpected {other:?} in background")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "background",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(Background {
             image,
             sound,
-            title: title.ok_or("background: missing title")?,
+            title: title.ok_or(ParseError::Missing("background: missing title"))?,
             region,
         })
     }
 
-    fn hotspot(&mut self) -> Result<HotspotDef, String> {
+    fn hotspot(&mut self) -> Result<HotspotDef, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut rect = None;
         let mut action = ActionFlags::default();
@@ -292,7 +386,7 @@ impl P {
         let mut sounds = SoundsDef::default();
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated hotspot block".into());
+                return Err(ParseError::Unterminated("hotspot block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -323,13 +417,23 @@ impl P {
                     }
                     "images" => images = self.images_block()?,
                     "sounds" => sounds = self.sounds_block()?,
-                    other => return Err(format!("unknown hotspot key '{other}'")),
+                    other => {
+                        return Err(ParseError::UnknownKey {
+                            block: "hotspot",
+                            key: other.to_string(),
+                        })
+                    }
                 },
-                other => return Err(format!("unexpected {other:?} in hotspot")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "hotspot",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(HotspotDef {
-            rect: rect.ok_or("hotspot: missing rectangle")?,
+            rect: rect.ok_or(ParseError::Missing("hotspot: missing rectangle"))?,
             action,
             exec,
             disable,
@@ -339,20 +443,18 @@ impl P {
     }
 
     /// `always | if_installed | if_not_installed` [ДИЗ sub_40B950]; any other value is an error.
-    fn disable_value(&mut self) -> Result<DisableMode, String> {
+    fn disable_value(&mut self) -> Result<DisableMode, ParseError> {
         match self.next() {
             Some(Token::Ident(s)) if s == "always" => Ok(DisableMode::Always),
             Some(Token::Ident(s)) if s == "if_installed" => Ok(DisableMode::IfInstalled),
             Some(Token::Ident(s)) if s == "if_not_installed" => Ok(DisableMode::IfNotInstalled),
-            other => Err(format!(
-                "bad disable value {other:?}: expected always|if_installed|if_not_installed"
-            )),
+            other => Err(ParseError::BadDisable(other)),
         }
     }
 
     /// `action = <flags> [ { exec } ]` where flags are `execute`/`close` joined by `|`.
     /// After reading the flags, if the next token is `{`, parse the exec block.
-    fn action_value(&mut self) -> Result<(ActionFlags, Option<Exec>), String> {
+    fn action_value(&mut self) -> Result<(ActionFlags, Option<Exec>), ParseError> {
         let mut flags = ActionFlags::default();
         loop {
             match self.peek() {
@@ -378,12 +480,12 @@ impl P {
         Ok((flags, exec))
     }
 
-    fn exec_block(&mut self) -> Result<Exec, String> {
+    fn exec_block(&mut self) -> Result<Exec, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut e = Exec::default();
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated exec block".into());
+                return Err(ParseError::Unterminated("exec block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -400,20 +502,30 @@ impl P {
                         self.eat(&Token::Eq)?;
                         e.arguments = self.value_str()?;
                     }
-                    other => return Err(format!("unknown exec key '{other}'")),
+                    other => {
+                        return Err(ParseError::UnknownKey {
+                            block: "exec",
+                            key: other.to_string(),
+                        })
+                    }
                 },
-                other => return Err(format!("unexpected {other:?} in exec")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "exec",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(e)
     }
 
-    fn images_block(&mut self) -> Result<ImagesDef, String> {
+    fn images_block(&mut self) -> Result<ImagesDef, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut d = ImagesDef::default();
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated images block".into());
+                return Err(ParseError::Unterminated("images block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -425,21 +537,31 @@ impl P {
                         "selected" => d.selected = Some(v),
                         "pressed" => d.pressed = Some(v),
                         "disabled" => d.disabled = Some(v),
-                        other => return Err(format!("unknown images key '{other}'")),
+                        other => {
+                            return Err(ParseError::UnknownKey {
+                                block: "images",
+                                key: other.to_string(),
+                            })
+                        }
                     }
                 }
-                other => return Err(format!("unexpected {other:?} in images")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "images",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(d)
     }
 
-    fn sounds_block(&mut self) -> Result<SoundsDef, String> {
+    fn sounds_block(&mut self) -> Result<SoundsDef, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut d = SoundsDef::default();
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated sounds block".into());
+                return Err(ParseError::Unterminated("sounds block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -449,23 +571,33 @@ impl P {
                     match k.as_str() {
                         "mouse_click" => d.mouse_click = Some(v),
                         "mouse_over" => d.mouse_over = Some(v),
-                        other => return Err(format!("unknown sounds key '{other}'")),
+                        other => {
+                            return Err(ParseError::UnknownKey {
+                                block: "sounds",
+                                key: other.to_string(),
+                            })
+                        }
                     }
                 }
-                other => return Err(format!("unexpected {other:?} in sounds")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "sounds",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(d)
     }
 
-    fn animation(&mut self) -> Result<AnimDef, String> {
+    fn animation(&mut self) -> Result<AnimDef, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut delay = 0u64;
         let mut origin = (0, 0);
         let mut images = Vec::new();
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated animation block".into());
+                return Err(ParseError::Unterminated("animation block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -482,9 +614,19 @@ impl P {
                         self.eat(&Token::Eq)?;
                         images = self.brace_values()?;
                     }
-                    other => return Err(format!("unknown animation key '{other}'")),
+                    other => {
+                        return Err(ParseError::UnknownKey {
+                            block: "animation",
+                            key: other.to_string(),
+                        })
+                    }
                 },
-                other => return Err(format!("unexpected {other:?} in animation")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "animation",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(AnimDef {
@@ -494,14 +636,14 @@ impl P {
         })
     }
 
-    fn tips(&mut self) -> Result<TipsDef, String> {
+    fn tips(&mut self) -> Result<TipsDef, ParseError> {
         self.eat(&Token::LBrace)?;
         let mut rect = None;
         let mut source = String::new();
         let mut font = None;
         loop {
             let Some(tok) = self.next() else {
-                return Err("unterminated tips block".into());
+                return Err(ParseError::Unterminated("tips block"));
             };
             match tok {
                 Token::RBrace => break,
@@ -518,24 +660,39 @@ impl P {
                         self.eat(&Token::Eq)?;
                         font = Some(self.font_spec()?);
                     }
-                    other => return Err(format!("unknown tips key '{other}'")),
+                    other => {
+                        return Err(ParseError::UnknownKey {
+                            block: "tips",
+                            key: other.to_string(),
+                        })
+                    }
                 },
-                other => return Err(format!("unexpected {other:?} in tips")),
+                other => {
+                    return Err(ParseError::Unexpected {
+                        block: "tips",
+                        token: other,
+                    })
+                }
             }
         }
         Ok(TipsDef {
-            rect: rect.ok_or("tips: missing rectangle")?,
+            rect: rect.ok_or(ParseError::Missing("tips: missing rectangle"))?,
             source,
-            font: font.ok_or("tips: missing font")?,
+            font: font.ok_or(ParseError::Missing("tips: missing font"))?,
         })
     }
 
     /// `font = "Arial", 90, 0x0c9e4` → name, size, rgb (commas optional).
-    fn font_spec(&mut self) -> Result<FontSpec, String> {
+    fn font_spec(&mut self) -> Result<FontSpec, ParseError> {
         let name = match self.next() {
             Some(Token::Str(s)) => s,
             Some(Token::Ident(s)) => s,
-            other => return Err(format!("expected font name, got {other:?}")),
+            other => {
+                return Err(ParseError::Expected {
+                    expected: "font name".into(),
+                    got: other,
+                })
+            }
         };
         if self.peek() == Some(&Token::Comma) {
             self.i += 1;

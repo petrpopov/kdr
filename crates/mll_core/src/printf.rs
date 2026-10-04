@@ -98,7 +98,10 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
         // Decode the specifier as a full Unicode scalar, not `b[i] as char`: `i` is on a char
         // boundary here, and a multi-byte specifier (a stray `%` before Cyrillic) must not be
         // Latin-1-mangled when the unknown-specifier arm echoes it back.
-        let conv = fmt[i..].chars().next().unwrap();
+        let conv = fmt[i..]
+            .chars()
+            .next()
+            .expect("i < fmt.len(): checked just above");
         i += conv.len_utf8();
         let body = format_one(conv, args, &mut ai, plus, space, alt, prec);
         // The `0` flag is ignored when a precision is given ONLY for integer conversions
@@ -132,6 +135,29 @@ fn apply_int_prec(digits: String, prec: Option<usize>) -> String {
     }
 }
 
+/// Флаги и точность одной спецификации `%…`.
+#[derive(Clone, Copy)]
+struct Spec {
+    plus: bool,
+    space: bool,
+    alt: bool,
+    prec: Option<usize>,
+}
+
+impl Spec {
+    fn sign(self, neg: bool) -> &'static str {
+        if neg {
+            "-"
+        } else if self.plus {
+            "+"
+        } else if self.space {
+            " "
+        } else {
+            ""
+        }
+    }
+}
+
 fn format_one(
     conv: char,
     args: &[Arg],
@@ -141,133 +167,35 @@ fn format_one(
     alt: bool,
     prec: Option<usize>,
 ) -> String {
-    let sign = |neg: bool| {
-        if neg {
-            "-"
-        } else if plus {
-            "+"
-        } else if space {
-            " "
-        } else {
-            ""
-        }
+    let spec = Spec {
+        plus,
+        space,
+        alt,
+        prec,
     };
     match conv {
-        'd' | 'i' => {
-            let v = take_int(args, ai);
-            let digits = apply_int_prec(v.unsigned_abs().to_string(), prec);
-            format!("{}{}", sign(v < 0), digits)
-        }
-        'u' => {
-            let v = match args.get(*ai) {
-                Some(Arg::U64(v)) => *v,
-                Some(Arg::I64(v)) => *v as u64,
-                _ => 0,
-            };
-            *ai += 1;
-            apply_int_prec(v.to_string(), prec)
-        }
-        'x' | 'X' | 'o' => {
-            let v = match args.get(*ai) {
-                Some(Arg::U64(v)) => *v,
-                Some(Arg::I64(v)) => *v as u32 as u64,
-                _ => 0,
-            };
-            *ai += 1;
-            let s = match conv {
-                'x' => format!("{v:x}"),
-                'X' => format!("{v:X}"),
-                _ => format!("{v:o}"),
-            };
-            let s = apply_int_prec(s, prec);
-            let pfx = if alt && v != 0 {
-                match conv {
-                    'x' => "0x",
-                    'X' => "0X",
-                    _ => "0",
-                }
-            } else {
-                ""
-            };
-            format!("{pfx}{s}")
-        }
+        'd' | 'i' => fmt_signed(args, ai, spec),
+        'u' => fmt_unsigned(args, ai, spec),
+        'x' | 'X' | 'o' => fmt_hex_oct(conv, args, ai, spec),
         'f' | 'F' => {
             let v = take_f64(args, ai);
-            let p = prec.unwrap_or(6);
+            let p = spec.prec.unwrap_or(6);
             format!(
                 "{}{:.*}",
-                sign(v.is_sign_negative() && v != 0.0),
+                spec.sign(v.is_sign_negative() && v != 0.0),
                 p,
                 v.abs()
             )
         }
         'e' | 'E' => {
             let v = take_f64(args, ai);
-            let p = prec.unwrap_or(6);
+            let p = spec.prec.unwrap_or(6);
             let s = format!("{:.*e}", p, v.abs());
             let s = fixup_exp(&s, conv == 'E');
-            format!("{}{}", sign(v.is_sign_negative() && v != 0.0), s)
+            format!("{}{}", spec.sign(v.is_sign_negative() && v != 0.0), s)
         }
-        'g' | 'G' => {
-            // C99 %g/%G с семантикой MSVCR110 (снято с ОРИГИНАЛЬНОГО mll_core.dll под wine,
-            // oracle/harness/direct_call): P — точность (по умолчанию 6; 0 берётся как 1), X —
-            // порядок значения, ОКРУГЛЁННОГО до P значащих цифр; при P > X >= -4 — стиль %f с
-            // точностью P-1-X, иначе %e с P-1; без `#` хвостовые нули дроби (затем голая '.')
-            // убираются; округление может поднять порядок (999999.9 → `1e+006` у оригинала).
-            // ОТСТУПЛЕНИЕ: порт печатает экспоненту минимум в 2 цифры, оригинал — в 3
-            // (`1.23457e+006`).
-            let v = take_f64(args, ai);
-            let a = v.abs();
-            if !a.is_finite() {
-                // Not reachable from engine format strings and not golden-covered; match the
-                // other float arms' fallback (Rust's `inf`/`NaN` repr) instead of panicking in
-                // the exponent parse below.
-                return format!("{}{}", sign(v.is_sign_negative() && v != 0.0), a);
-            }
-            let p: i64 = match prec {
-                None => 6,
-                Some(0) => 1,
-                Some(p) => p as i64,
-            };
-            // Scientific with P significant digits (p-1 fraction digits). This single rounding both
-            // yields X (exponent AFTER rounding to P digits — the decision C makes) and is reused
-            // verbatim as the e-style body.
-            let sci = format!("{:.*e}", (p - 1) as usize, a);
-            let x: i32 = sci[sci.find('e').expect("e-notation") + 1..]
-                .parse()
-                .expect("exponent digits");
-            let x = x as i64;
-            let raw = if p > x && x >= -4 {
-                format!("{:.*}", (p - 1 - x) as usize, a)
-            } else {
-                fixup_exp(&sci, conv == 'G')
-            };
-            format!(
-                "{}{}",
-                sign(v.is_sign_negative() && v != 0.0),
-                strip_g_zeros(&raw, alt)
-            )
-        }
-        's' => {
-            let s = match args.get(*ai) {
-                Some(Arg::Str(s)) => s.clone(),
-                _ => String::new(),
-            };
-            *ai += 1;
-            match prec {
-                // Precision truncates to at most `p` BYTES (C counts bytes), but we must never slice
-                // through a UTF-8 char: back off to the largest char-boundary offset ≤ p so a
-                // multi-byte (e.g. Cyrillic) string can't crash the formatter.
-                Some(p) if p < s.len() => {
-                    let mut end = p;
-                    while end > 0 && !s.is_char_boundary(end) {
-                        end -= 1;
-                    }
-                    s[..end].to_string()
-                }
-                _ => s,
-            }
-        }
+        'g' | 'G' => fmt_general(conv, args, ai, spec),
+        's' => fmt_str(args, ai, spec),
         'c' => {
             let v = take_int(args, ai);
             ((v as u8) as char).to_string()
@@ -276,6 +204,109 @@ fn format_one(
             // unknown specifier: emit literally
             format!("%{other}")
         }
+    }
+}
+
+fn fmt_signed(args: &[Arg], ai: &mut usize, spec: Spec) -> String {
+    let v = take_int(args, ai);
+    let digits = apply_int_prec(v.unsigned_abs().to_string(), spec.prec);
+    format!("{}{}", spec.sign(v < 0), digits)
+}
+
+fn fmt_unsigned(args: &[Arg], ai: &mut usize, spec: Spec) -> String {
+    let v = match args.get(*ai) {
+        Some(Arg::U64(v)) => *v,
+        Some(Arg::I64(v)) => *v as u64,
+        _ => 0,
+    };
+    *ai += 1;
+    apply_int_prec(v.to_string(), spec.prec)
+}
+
+fn fmt_hex_oct(conv: char, args: &[Arg], ai: &mut usize, spec: Spec) -> String {
+    let v = match args.get(*ai) {
+        Some(Arg::U64(v)) => *v,
+        Some(Arg::I64(v)) => *v as u32 as u64,
+        _ => 0,
+    };
+    *ai += 1;
+    let s = match conv {
+        'x' => format!("{v:x}"),
+        'X' => format!("{v:X}"),
+        _ => format!("{v:o}"),
+    };
+    let s = apply_int_prec(s, spec.prec);
+    let pfx = if spec.alt && v != 0 {
+        match conv {
+            'x' => "0x",
+            'X' => "0X",
+            _ => "0",
+        }
+    } else {
+        ""
+    };
+    format!("{pfx}{s}")
+}
+
+fn fmt_general(conv: char, args: &[Arg], ai: &mut usize, spec: Spec) -> String {
+    // C99 %g/%G с семантикой MSVCR110 (снято с ОРИГИНАЛЬНОГО mll_core.dll под wine,
+    // oracle/harness/direct_call): P — точность (по умолчанию 6; 0 берётся как 1), X —
+    // порядок значения, ОКРУГЛЁННОГО до P значащих цифр; при P > X >= -4 — стиль %f с
+    // точностью P-1-X, иначе %e с P-1; без `#` хвостовые нули дроби (затем голая '.')
+    // убираются; округление может поднять порядок (999999.9 → `1e+006` у оригинала).
+    // ОТСТУПЛЕНИЕ: порт печатает экспоненту минимум в 2 цифры, оригинал — в 3
+    // (`1.23457e+006`).
+    let v = take_f64(args, ai);
+    let a = v.abs();
+    if !a.is_finite() {
+        // Not reachable from engine format strings and not golden-covered; match the
+        // other float arms' fallback (Rust's `inf`/`NaN` repr) instead of panicking in
+        // the exponent parse below.
+        return format!("{}{}", spec.sign(v.is_sign_negative() && v != 0.0), a);
+    }
+    let p: i64 = match spec.prec {
+        None => 6,
+        Some(0) => 1,
+        Some(p) => p as i64,
+    };
+    // Scientific with P significant digits (p-1 fraction digits). This single rounding both
+    // yields X (exponent AFTER rounding to P digits — the decision C makes) and is reused
+    // verbatim as the e-style body.
+    let sci = format!("{:.*e}", (p - 1) as usize, a);
+    let x: i32 = sci[sci.find('e').expect("e-notation") + 1..]
+        .parse()
+        .expect("exponent digits");
+    let x = x as i64;
+    let raw = if p > x && x >= -4 {
+        format!("{:.*}", (p - 1 - x) as usize, a)
+    } else {
+        fixup_exp(&sci, conv == 'G')
+    };
+    format!(
+        "{}{}",
+        spec.sign(v.is_sign_negative() && v != 0.0),
+        strip_g_zeros(&raw, spec.alt)
+    )
+}
+
+fn fmt_str(args: &[Arg], ai: &mut usize, spec: Spec) -> String {
+    let s = match args.get(*ai) {
+        Some(Arg::Str(s)) => s.clone(),
+        _ => String::new(),
+    };
+    *ai += 1;
+    match spec.prec {
+        // Precision truncates to at most `p` BYTES (C counts bytes), but we must never slice
+        // through a UTF-8 char: back off to the largest char-boundary offset ≤ p so a
+        // multi-byte (e.g. Cyrillic) string can't crash the formatter.
+        Some(p) if p < s.len() => {
+            let mut end = p;
+            while end > 0 && !s.is_char_boundary(end) {
+                end -= 1;
+            }
+            s[..end].to_string()
+        }
+        _ => s,
     }
 }
 

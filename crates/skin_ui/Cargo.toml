@@ -14,6 +14,7 @@ cpal-audio = ["dep:cpal", "dep:symphonia"]
 winit.workspace = true
 wgpu.workspace = true
 pollster.workspace = true
+thiserror.workspace = true
 fontdue.workspace = true
 png.workspace = true
 cpal = { workspace = true, optional = true }
@@ -25,3 +26,6 @@ symphonia = { workspace = true, optional = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }
 objc2-foundation = { workspace = true }
+
+[lints]
+workspace = true

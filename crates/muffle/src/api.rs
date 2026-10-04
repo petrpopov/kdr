@@ -33,7 +33,7 @@ impl Sound {
         mut backend: Box<dyn Backend>,
         files: Arc<dyn FileSource>,
     ) -> Result<(), BackendError> {
-        let mut g = INSTANCE.lock().unwrap();
+        let mut g = INSTANCE.lock().expect("mutex poisoned: a holder panicked");
         if g.is_some() {
             return Err(BackendError("muffle already initialized".into()));
         }
@@ -53,12 +53,19 @@ impl Sound {
 
     /// ≙ ISound::isInitialized().
     pub fn is_initialized() -> bool {
-        INSTANCE.lock().unwrap().is_some()
+        INSTANCE
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .is_some()
     }
 
     /// ≙ ISound::shutInstance().
     pub fn shutdown() {
-        if let Some(mut s) = INSTANCE.lock().unwrap().take() {
+        if let Some(mut s) = INSTANCE
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .take()
+        {
             s.themes.stop();
             s.backend.stop();
         }
@@ -68,7 +75,11 @@ impl Sound {
     /// (A `&'static` accessor can't be borrowed out of a Mutex — idiomatic
     /// replacement, noted in portmap.json.)
     pub fn with<R>(f: impl FnOnce(&mut Sound) -> R) -> Option<R> {
-        INSTANCE.lock().unwrap().as_mut().map(f)
+        INSTANCE
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .as_mut()
+            .map(f)
     }
 
     // ---- instance methods (the ISound methods + unexported virtuals) ----

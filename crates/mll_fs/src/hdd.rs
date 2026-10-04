@@ -1,6 +1,7 @@
 //! `hdd_sub_fs` — a plain disk filesystem mounted at a root directory. Reproduces the
 //! original: the root is lowercased + `\`->`/` + trailing `/`; a virtual `fs_path` is
 //! `translate`d to `root + path` on the real disk, then standard file ops run on it.
+use crate::error::{FsError, FsResult};
 use crate::fs_path::FsPath;
 use crate::sub_fs::SubFs;
 use std::fs;
@@ -69,11 +70,10 @@ impl SubFs for HddSubFs {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0)
     }
-    fn read(&self, path: &FsPath) -> Result<Vec<u8>, String> {
-        fs::read(self.translate(path))
-            .map_err(|e| format!("fs: can't create input file stream: {e}"))
+    fn read(&self, path: &FsPath) -> FsResult<Vec<u8>> {
+        fs::read(self.translate(path)).map_err(FsError::OpenInput)
     }
-    fn write(&self, path: &FsPath, append: bool) -> Result<Box<dyn Write>, String> {
+    fn write(&self, path: &FsPath, append: bool) -> FsResult<Box<dyn Write>> {
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create(true);
         if append {
@@ -83,13 +83,13 @@ impl SubFs for HddSubFs {
         }
         opts.open(self.translate(path))
             .map(|f| Box::new(f) as Box<dyn Write>)
-            .map_err(|e| format!("fs: can't create output file stream: {e}"))
+            .map_err(FsError::OpenOutput)
     }
-    fn make_dir(&self, path: &FsPath) -> Result<(), String> {
-        fs::create_dir_all(self.translate(path)).map_err(|e| e.to_string())
+    fn make_dir(&self, path: &FsPath) -> FsResult<()> {
+        fs::create_dir_all(self.translate(path)).map_err(FsError::Io)
     }
-    fn delete_file(&self, path: &FsPath) -> Result<(), String> {
-        fs::remove_file(self.translate(path)).map_err(|e| e.to_string())
+    fn delete_file(&self, path: &FsPath) -> FsResult<()> {
+        fs::remove_file(self.translate(path)).map_err(FsError::Io)
     }
     fn list(&self, dir: &FsPath) -> Vec<String> {
         let mut out = Vec::new();

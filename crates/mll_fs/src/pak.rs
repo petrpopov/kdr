@@ -1,5 +1,6 @@
 //! `zip_sub_fs` read path: open a `.pak`, and read entries (decrypt + inflate + CRC verify).
 use crate::crc32::crc32;
+use crate::error::{FsError, FsResult};
 use crate::inflate::inflate_raw;
 use crate::zip_archive::{parse_central_directory, parse_central_directory_slice, ZipEntry};
 use crate::zipcrypto::ZipCrypto;
@@ -41,7 +42,7 @@ pub struct PakReader {
 
 impl PakReader {
     /// Parse the central directory of an in-memory archive.
-    pub fn new(image: Vec<u8>, password: impl Into<String>) -> Result<Self, String> {
+    pub fn new(image: Vec<u8>, password: impl Into<String>) -> FsResult<Self> {
         let entries = parse_central_directory(&image)?;
         let index = entries
             .iter()
@@ -66,8 +67,8 @@ impl PakReader {
     }
 
     /// Load a `.pak` from disk.
-    pub fn open_file(path: &str, password: &str) -> Result<Self, String> {
-        let image = std::fs::read(path).map_err(|e| format!("pak: cannot read {path}: {e}"))?;
+    pub fn open_file(path: &str, password: &str) -> FsResult<Self> {
+        let image = std::fs::read(path).map_err(|e| pak_io("read", path, e))?;
         let mut pak = Self::new(image, password)?;
         pak.source = path.to_string();
         Ok(pak)
@@ -77,24 +78,22 @@ impl PakReader {
     /// end-of-central-directory record and the central directory, then serves entry data from
     /// the kept-open file handle. Entry bytes are identical to [`Self::open_file`]; only the
     /// storage differs (the mounted game VFS cannot hold every pak image in memory).
-    pub fn open_lazy(path: &str, password: &str) -> Result<Self, String> {
-        let mut file =
-            std::fs::File::open(path).map_err(|e| format!("pak: cannot open {path}: {e}"))?;
-        let len = file
-            .metadata()
-            .map_err(|e| format!("pak: cannot stat {path}: {e}"))?
-            .len();
+    pub fn open_lazy(path: &str, password: &str) -> FsResult<Self> {
+        let mut file = std::fs::File::open(path).map_err(|e| pak_io("open", path, e))?;
+        let len = file.metadata().map_err(|e| pak_io("stat", path, e))?.len();
         if len < 22 {
-            return Err(format!("pak: too small to be an archive: {path}"));
+            return Err(FsError::PakTooSmall {
+                path: path.to_string(),
+            });
         }
         // EOCD lives in the last 22 + 65535 bytes at most (fixed record + comment). Read the
         // whole legal window once; the shipped paks carry no comment at all.
         let window = (len as usize).min(22 + 65_535);
         file.seek(SeekFrom::End(-(window as i64)))
-            .map_err(|e| format!("pak: cannot seek {path}: {e}"))?;
+            .map_err(|e| pak_io("seek", path, e))?;
         let mut tail = vec![0u8; window];
         file.read_exact(&mut tail)
-            .map_err(|e| format!("pak: cannot read tail of {path}: {e}"))?;
+            .map_err(|e| pak_io("read tail of", path, e))?;
         // Same backwards EOCD scan + comment-length disambiguation as the in-memory parse
         // (the recorded comment must reach exactly the end of the file).
         let eocd = tail
@@ -103,20 +102,28 @@ impl PakReader {
             .filter(|&pos| {
                 pos + 22 <= window && pos + 22 + rd16(&tail, pos + 20) as usize == window
             })
-            .ok_or_else(|| format!("pak: no end-of-central-directory in {path}"))?;
+            .ok_or_else(|| FsError::PakNoEocd {
+                path: path.to_string(),
+            })?;
         let total = rd16(&tail, eocd + 10) as usize;
         let cd_size = rd32(&tail, eocd + 12) as usize;
         let cd_off = rd32(&tail, eocd + 16) as usize;
         if cd_off + cd_size > len as usize {
-            return Err(format!("pak: central directory out of bounds: {path}"));
+            return Err(FsError::PakCentralOutOfBounds {
+                path: path.to_string(),
+            });
         }
         file.seek(SeekFrom::Start(cd_off as u64))
-            .map_err(|e| format!("pak: cannot seek {path}: {e}"))?;
+            .map_err(|e| pak_io("seek", path, e))?;
         let mut cd = vec![0u8; cd_size];
         file.read_exact(&mut cd)
-            .map_err(|e| format!("pak: cannot read central directory of {path}: {e}"))?;
-        let entries = parse_central_directory_slice(&cd, 0, cd_size, total)
-            .map_err(|e| format!("pak: {path}: {e}"))?;
+            .map_err(|e| pak_io("read central directory of", path, e))?;
+        let entries = parse_central_directory_slice(&cd, 0, cd_size, total).map_err(|e| {
+            FsError::PakCentral {
+                path: path.to_string(),
+                source: Box::new(e),
+            }
+        })?;
         let index = entries
             .iter()
             .enumerate()
@@ -141,30 +148,25 @@ impl PakReader {
     }
 
     /// Bytes `[offset, offset+len)` of the archive image, from whichever backing holds it.
-    fn bytes_at(&self, offset: usize, len: usize) -> Result<Vec<u8>, String> {
+    fn bytes_at(&self, offset: usize, len: usize) -> FsResult<Vec<u8>> {
         match &self.backing {
             Backing::Image(image) => {
-                let end = offset
-                    .checked_add(len)
-                    .ok_or_else(|| "pak: offset overflow".to_string())?;
+                let end = offset.checked_add(len).ok_or(FsError::PakOffsetOverflow)?;
                 if end > image.len() {
-                    return Err("pak: file data out of bounds".into());
+                    return Err(FsError::PakBytesOutOfBounds);
                 }
                 Ok(image[offset..end].to_vec())
             }
             Backing::File { file, len: flen } => {
-                let end = offset
-                    .checked_add(len)
-                    .ok_or_else(|| "pak: offset overflow".to_string())?;
+                let end = offset.checked_add(len).ok_or(FsError::PakOffsetOverflow)?;
                 if end > *flen as usize {
-                    return Err("pak: file data out of bounds".into());
+                    return Err(FsError::PakBytesOutOfBounds);
                 }
-                let mut file = file.lock().map_err(|_| "pak: file lock poisoned")?;
+                let mut file = file.lock().map_err(|_| FsError::PakLockPoisoned)?;
                 file.seek(SeekFrom::Start(offset as u64))
-                    .map_err(|e| format!("pak: seek failed: {e}"))?;
+                    .map_err(FsError::PakSeekFailed)?;
                 let mut out = vec![0u8; len];
-                file.read_exact(&mut out)
-                    .map_err(|e| format!("pak: read failed: {e}"))?;
+                file.read_exact(&mut out).map_err(FsError::PakReadFailed)?;
                 Ok(out)
             }
         }
@@ -189,27 +191,33 @@ impl PakReader {
     }
 
     /// Read one entry: decrypt (if encrypted) + inflate (if method 8) + CRC-32 verify.
-    pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
-        let e = self
-            .find(name)
-            .ok_or_else(|| format!("pak: entry not found: {name}"))?;
+    pub fn read(&self, name: &str) -> FsResult<Vec<u8>> {
+        let e = self.find(name).ok_or_else(|| FsError::PakNotFound {
+            name: name.to_string(),
+        })?;
         if e.is_dir() {
-            return Err(format!("pak: is a directory: {name}"));
+            return Err(FsError::PakIsDirectory {
+                name: name.to_string(),
+            });
         }
         let lh = e.local_header_offset as usize;
         if lh + 30 > self.len() {
-            return Err("pak: local header out of bounds".into());
+            return Err(FsError::PakLocalHeaderOutOfBounds);
         }
         let header = self.bytes_at(lh, 30)?;
         if rd32(&header, 0) != LOCAL_SIG {
-            return Err(format!("pak: bad local header signature: {name}"));
+            return Err(FsError::PakBadLocalSignature {
+                name: name.to_string(),
+            });
         }
         let l_name = rd16(&header, 26) as usize;
         let l_extra = rd16(&header, 28) as usize;
         let data_off = lh + 30 + l_name + l_extra;
         let data_len = e.comp_size as usize;
         if data_off + data_len > self.len() {
-            return Err(format!("pak: file data out of bounds: {name}"));
+            return Err(FsError::PakDataOutOfBounds {
+                name: name.to_string(),
+            });
         }
         let src = self.bytes_at(data_off, data_len)?;
 
@@ -218,7 +226,9 @@ impl PakReader {
         let plain_storage;
         let comp: &[u8] = if e.encrypted() {
             if data_len < ENC_HEADER {
-                return Err(format!("pak: encrypted data too short: {name}"));
+                return Err(FsError::PakEncryptedTooShort {
+                    name: name.to_string(),
+                });
             }
             let mut zc = ZipCrypto::new(self.password.as_bytes());
             let mut hdr = [0u8; ENC_HEADER];
@@ -231,7 +241,9 @@ impl PakReader {
                 (e.crc32 >> 24) as u8
             };
             if hdr[ENC_HEADER - 1] != check {
-                return Err(format!("pak: wrong password / bad header for: {name}"));
+                return Err(FsError::PakWrongPassword {
+                    name: name.to_string(),
+                });
             }
             let mut out = Vec::with_capacity(data_len - ENC_HEADER);
             for &b in &src[ENC_HEADER..] {
@@ -246,13 +258,22 @@ impl PakReader {
         let out = match e.method {
             0 => comp.to_vec(),
             8 => inflate_raw(comp, e.uncomp_size as usize)?,
-            m => return Err(format!("pak: unknown compression method {m} for: {name}")),
+            method => {
+                return Err(FsError::PakUnknownMethod {
+                    method,
+                    name: name.to_string(),
+                })
+            }
         };
         if out.len() != e.uncomp_size as usize {
-            return Err(format!("pak: size mismatch for: {name}"));
+            return Err(FsError::PakSizeMismatch {
+                name: name.to_string(),
+            });
         }
         if crc32(&out) != e.crc32 {
-            return Err(format!("pak: CRC-32 mismatch for: {name}"));
+            return Err(FsError::PakCrcMismatch {
+                name: name.to_string(),
+            });
         }
         Ok(out)
     }
@@ -338,10 +359,12 @@ impl crate::sub_fs::SubFs for PakReader {
             .or_else(|| self.dir_entry(path))
             .map_or(0, |e| dos_to_unix(e.dos_date, e.dos_time))
     }
-    fn read(&self, path: &crate::fs_path::FsPath) -> Result<Vec<u8>, String> {
+    fn read(&self, path: &crate::fs_path::FsPath) -> FsResult<Vec<u8>> {
         let name = self
             .file_entry(path)
-            .ok_or_else(|| format!("pak: entry not found: {}", path.to_str()))?
+            .ok_or_else(|| FsError::PakNotFound {
+                name: path.to_str(),
+            })?
             .name
             .clone();
         self.read(&name)
@@ -350,14 +373,14 @@ impl crate::sub_fs::SubFs for PakReader {
         &self,
         _path: &crate::fs_path::FsPath,
         _append: bool,
-    ) -> Result<Box<dyn std::io::Write>, String> {
-        Err("fs: can't write into archive".into())
+    ) -> FsResult<Box<dyn std::io::Write>> {
+        Err(FsError::ArchiveWrite)
     }
-    fn make_dir(&self, _path: &crate::fs_path::FsPath) -> Result<(), String> {
-        Err("fs: can't create dir in archive".into())
+    fn make_dir(&self, _path: &crate::fs_path::FsPath) -> FsResult<()> {
+        Err(FsError::ArchiveMakeDir)
     }
-    fn delete_file(&self, _path: &crate::fs_path::FsPath) -> Result<(), String> {
-        Err("fs: can't delete file in archive".into())
+    fn delete_file(&self, _path: &crate::fs_path::FsPath) -> FsResult<()> {
+        Err(FsError::ArchiveDelete)
     }
     fn list(&self, dir: &crate::fs_path::FsPath) -> Vec<String> {
         let prefix = if dir.is_empty() {
@@ -384,5 +407,14 @@ impl crate::sub_fs::SubFs for PakReader {
     }
     fn system_readonly(&self) -> bool {
         true
+    }
+}
+
+/// Ошибка ввода-вывода при работе с pak-файлом `path`.
+fn pak_io(action: &'static str, path: &str, source: std::io::Error) -> FsError {
+    FsError::PakIo {
+        action,
+        path: path.to_string(),
+        source,
     }
 }

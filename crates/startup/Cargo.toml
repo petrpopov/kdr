@@ -14,7 +14,11 @@ path = "src/main.rs"
 skin_ui = { path = "../skin_ui" }
 mll_core = { path = "../mll_core" }
 open.workspace = true
-fs2 = "0.4"
+fs2.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
-png = "0.17"
+png.workspace = true
+
+[lints]
+workspace = true

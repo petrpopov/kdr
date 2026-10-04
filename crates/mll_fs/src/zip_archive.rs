@@ -1,5 +1,7 @@
 //! Parse a ZIP central directory into an entry table (EOCD scan + central-dir walk).
 
+use crate::error::{FsError, FsResult};
+
 #[derive(Debug, Clone)]
 pub struct ZipEntry {
     pub name: String, // as stored (forward slashes; dirs end with '/')
@@ -37,10 +39,10 @@ const CEN_SIG: u32 = 0x0201_4b50;
 
 /// Parse the central directory of an in-memory ZIP image. Returns an error if the EOCD is
 /// missing or a central-directory record is malformed / out of bounds.
-pub fn parse_central_directory(zip: &[u8]) -> Result<Vec<ZipEntry>, String> {
+pub fn parse_central_directory(zip: &[u8]) -> FsResult<Vec<ZipEntry>> {
     let size = zip.len();
     if size < 22 {
-        return Err("zip: too small for EOCD".into());
+        return Err(FsError::ZipTooSmall);
     }
     // Scan backwards for the EOCD signature; require the recorded comment length to reach
     // exactly the end (disambiguates a signature that appears inside a comment).
@@ -58,14 +60,14 @@ pub fn parse_central_directory(zip: &[u8]) -> Result<Vec<ZipEntry>, String> {
         }
         back += 1;
     }
-    let eocd = eocd.ok_or("zip: End-Of-Central-Directory not found")?;
+    let eocd = eocd.ok_or(FsError::ZipNoEocd)?;
 
     let total = rd16(zip, eocd + 10) as usize;
     let cd_size = rd32(zip, eocd + 12) as usize;
     let cd_start = rd32(zip, eocd + 16) as usize;
-    let cd_end = cd_start.checked_add(cd_size).ok_or("zip: bad cd size")?;
+    let cd_end = cd_start.checked_add(cd_size).ok_or(FsError::ZipBadCdSize)?;
     if cd_end > size {
-        return Err("zip: central directory out of bounds".into());
+        return Err(FsError::ZipCentralOutOfBounds);
     }
     parse_central_directory_slice(zip, cd_start, cd_end, total)
 }
@@ -78,15 +80,15 @@ pub fn parse_central_directory_slice(
     cd_start: usize,
     cd_end: usize,
     total: usize,
-) -> Result<Vec<ZipEntry>, String> {
+) -> FsResult<Vec<ZipEntry>> {
     let mut entries = Vec::with_capacity(total);
     let mut p = cd_start;
     for _ in 0..total {
         if p + 46 > cd_end {
-            return Err("zip: truncated central header".into());
+            return Err(FsError::ZipTruncatedHeader);
         }
         if rd32(bytes, p) != CEN_SIG {
-            return Err("zip: bad central signature".into());
+            return Err(FsError::ZipBadSignature);
         }
         let flags = rd16(bytes, p + 8);
         let method = rd16(bytes, p + 10);
@@ -101,7 +103,7 @@ pub fn parse_central_directory_slice(
         let local_header_offset = rd32(bytes, p + 42);
         let name_off = p + 46;
         if name_off + name_len > cd_end {
-            return Err("zip: name out of bounds".into());
+            return Err(FsError::ZipNameOutOfBounds);
         }
         let name = String::from_utf8_lossy(&bytes[name_off..name_off + name_len]).into_owned();
         entries.push(ZipEntry {

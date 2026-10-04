@@ -10,3 +10,6 @@ repository.workspace = true
 vis = { path = "../vis" }
 storage = { path = "../storage" }
 mll_core = { path = "../mll_core" }
+
+[lints]
+workspace = true

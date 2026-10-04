@@ -80,7 +80,12 @@ impl Repository {
 
         // Class-index table, run-length-encoded over the object sequence. `class_index` = position
         // in `order`.
-        let index_of = |cid: ClassId| order.iter().position(|&c| c == cid).unwrap() as u32;
+        let index_of = |cid: ClassId| {
+            order
+                .iter()
+                .position(|&c| c == cid)
+                .expect("every object class is in `order`") as u32
+        };
         let mut i = 0;
         while i < self.objects.len() {
             let cid = self.objects[i].class();
