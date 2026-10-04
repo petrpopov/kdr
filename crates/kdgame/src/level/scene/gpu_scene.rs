@@ -418,9 +418,9 @@ impl GameScene {
             .camera
             .attached_body()
             .and_then(|index| self.drawn_body(index));
-        // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         // Пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала, `sub_46BCE0`). Снимается до займа `&mut self` ниже, из поля оверлея.
         let film_frame = self.shell.movie.as_mut().map(|film| film.render(ctx));
+        // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
         let interface_overlay = match film_frame {
             // HiDPI: оба слоя в логическом холсте; умножение квадов — в ui_pass.
             Some(canvas) => movie_frame_ui(&canvas, ui_w, ui_h),

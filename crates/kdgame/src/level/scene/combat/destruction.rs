@@ -49,21 +49,6 @@ impl GameScene {
     /// остаётся открытой (постоянный флаг `+400`). Досягаемость — радиус взрыва от гексов двери
     /// ([`explosion::Reach`], [`explosion::reaches`]; оригинал обходит дерево объектов, радиус — из
     /// `grenades.txt`).
-    /// Стратегия смерти (`retire_dead_body`, `HumanDeathStrategy` слот 3 = `sub_582180`): гейты
-    /// [`Self::is_dead`] отказывают действиям трупа, здесь снимается то, что на него указывало:
-    /// выбор (иначе клик посылал труп ходить), остаток очков хода, идущая ходьба. Порядок
-    /// оригинала: `sub_582180` гонит два прохода по инвентарю ([`crate::logic::death`]), потом
-    /// ветвление: группа 6 (импланты) уничтожается, группа 8 (слот 1, содержит 6) выпадает в
-    /// [`WorldObjects::drops`] ([`crate::logic::death::die_over_hex`] — оба прохода + разброс из
-    /// четырёх бросков на предмет).
-    /// `torn_apart` — бит `0x200000` (ставит конвейер урона,
-    /// [`crate::logic::damage::tears_the_body_apart`]) решает только
-    /// [`crate::logic::death::corpse_fate`]: `0x582180` ставит `sub_53DD60` ДО ветвления — лут
-    /// выпадает, ветка убирает лишь ТЕЛО (док `death` «ни трупа, ни лута» неточен). ОТСТУПЛЕНИЕ:
-    /// [`crate::logic::death::CorpseFate::RemovedFromScene`] записывается, но не рисуется (в
-    /// `level/skin_pass.rs` нет скрытия): модель и тень остаются, логика считает тело ушедшим
-    /// ([`Self::is_dead`], [`Self::occupancy_by_hex`]) — долг рендера. Номер сущности не убирается
-    /// ([`PopulationPlacement::corpse`]).
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
         let Self {
             overlay:
@@ -134,30 +119,7 @@ impl GameScene {
         }
     }
 
-    /// ≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —
-    /// для трассы. Возврат — центр AABB разрушенной записи (кормит `sub_4A0790`); `None` — имени
-    /// нет, не разрушаемо или уже разрушено (гейт `+400`, как у `sub_4368E0`,
-    /// [`objects::LevelObjects::smash`]). Порядок оригинала:
-    /// 1. Пометить ([`objects::LevelObjects::smash`]) — единственный писатель флага, как
-    ///    `sub_4368E0`. 2. Скрыть меш (у оригинала `sub_4368E0` снимает ви-узел): опустошить
-    ///    индексы дроу размещений имени в [`World::prepared`] ([`WorldObjects::object_draws`]; индекс
-    ///    размещения == индекс [`WorldObjects::level`], оба из одного `document.object_placements`)
-    ///    и [`World::gpu`]`= None` — как скриптовый спавн; трассы построены на загрузке, пуля ходит
-    ///    по [`Destruction::object_traces`] (для разрушенного имени не строится). 3. Освободить гексы —
-    ///    [`doors::Doors::force_open`], если объект в [`doors::DoorCells`] (разрушаемая мебель там
-    ///    — «дверь» движка), и [`GridOverlay::dirty`].
-    /// 4. Звук + визуал по материалу (`crushtype` ↔ `obj+88`: Glass→1, Metal→2, Wood→3, Stone→4;
-    ///    [ДИЗ] switch в `sub_4A03B0`, `default` не даёт ничего): стекло — система
-    ///    `"wood_destruct"` ([ДАН] `glass_destruct` в бинаре нет), звук слоя ([ДАН]
-    ///    `crush/glass_crash_04`), осколки [`Self::spawn_glass_shards`] ≙ `sub_4D0430`, тик
-    ///    [`Self::advance_destruction`] ≙ `sub_4D1570`; дерево/металл/камень — `"model_destruct"`:
-    ///    спрайты [`effects::EffectManager::play_destruct`] (`sub_4A0790`), звук первого слоя с
-    ///    `Sound File` ([ДАН] `crush/wood_crash_01`), обломки-СКИНЫ [`Self::spawn_debris_flight`] ≙
-    ///    `sub_4EE760`/`sub_4EF230`, рисуются [`Self::scattered_item_frame`]; взрыв (`blast`) —
-    ///    материал не определяется, только `hit_medium_g_explosion` в центре AABB (хвост
-    ///    `sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`, маршрут Ground). Нет звукового слоя — без
-    ///    звука; `box_size` несут все destructible-записи ([ДАН] h_house 89/89, china_town 85/85).
-    /// `restore_destroyed_objects` (док оказался здесь): разрушения ПРОШЛЫХ заходов на свежую
+    /// Разрушения ПРОШЛЫХ заходов на свежую
     /// сборку — класс `sub_436BF0` (оригинал читает секции `levels.dat` при входе; память —
     /// [`crate::logic::destroyed_memory`], с диска [`crate::logic::levels_dat::restore_if_fresh`]).
     /// На имя — шаги 1–4 БЕЗ эффектов (никто не видел взрыва): флаг `+400`
@@ -227,6 +189,29 @@ impl GameScene {
         }
     }
 
+    /// ≙ фаза 2 `sub_430BD0` — разрушить именованный объект. `cause` (`blast`/`bullet`/`script`) —
+    /// для трассы. Возврат — центр AABB разрушенной записи (кормит `sub_4A0790`); `None` — имени
+    /// нет, не разрушаемо или уже разрушено (гейт `+400`, как у `sub_4368E0`,
+    /// [`objects::LevelObjects::smash`]). Порядок оригинала:
+    /// 1. Пометить ([`objects::LevelObjects::smash`]) — единственный писатель флага, как
+    ///    `sub_4368E0`. 2. Скрыть меш (у оригинала `sub_4368E0` снимает ви-узел): опустошить
+    ///    индексы дроу размещений имени в [`World::prepared`] ([`WorldObjects::object_draws`]; индекс
+    ///    размещения == индекс [`WorldObjects::level`], оба из одного `document.object_placements`)
+    ///    и [`World::gpu`]`= None` — как скриптовый спавн; трассы построены на загрузке, пуля ходит
+    ///    по [`Destruction::object_traces`] (для разрушенного имени не строится). 3. Освободить гексы —
+    ///    [`doors::Doors::force_open`], если объект в [`doors::DoorCells`] (разрушаемая мебель там
+    ///    — «дверь» движка), и [`GridOverlay::dirty`].
+    /// 4. Звук + визуал по материалу (`crushtype` ↔ `obj+88`: Glass→1, Metal→2, Wood→3, Stone→4;
+    ///    [ДИЗ] switch в `sub_4A03B0`, `default` не даёт ничего): стекло — система
+    ///    `"wood_destruct"` ([ДАН] `glass_destruct` в бинаре нет), звук слоя ([ДАН]
+    ///    `crush/glass_crash_04`), осколки [`Self::spawn_glass_shards`] ≙ `sub_4D0430`, тик
+    ///    [`Self::advance_destruction`] ≙ `sub_4D1570`; дерево/металл/камень — `"model_destruct"`:
+    ///    спрайты [`effects::EffectManager::play_destruct`] (`sub_4A0790`), звук первого слоя с
+    ///    `Sound File` ([ДАН] `crush/wood_crash_01`), обломки-СКИНЫ [`Self::spawn_debris_flight`] ≙
+    ///    `sub_4EE760`/`sub_4EF230`, рисуются [`Self::scattered_item_frame`]; взрыв (`blast`) —
+    ///    материал не определяется, только `hit_medium_g_explosion` в центре AABB (хвост
+    ///    `sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`, маршрут Ground). Нет звукового слоя — без
+    ///    звука; `box_size` несут все destructible-записи ([ДАН] h_house 89/89, china_town 85/85).
     /// `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`): взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем, скрипт — `None` (разлёт вертикальный, dir = `0,0,1`).
     pub(in crate::level::scene) fn destroy_object(
         &mut self,

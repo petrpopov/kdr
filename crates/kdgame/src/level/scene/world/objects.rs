@@ -359,6 +359,7 @@ impl GameScene {
         self.apply_object_use(&pending.name, pending.actor, object_hex)
     }
 
+    /// Слот 2 `ObjectUseManager` (`sub_567E20`) целиком: проверка (`sub_566F50`), ветка контейнера (`sub_56CD00` -> событие 7 -> окно `sub_5729A0`), дверь (`Entity::Toggle`), опыт, звук, `on_use`. Объект резолвится ПО ИМЕНИ: за время подхода курсор мог уехать, а менеджер оригинала держит имя в `+92`. Ответ: (клик состоялся, открылось ли окно-хранилище); отказ проверки даёт `false`, всё прочее `true`. Экран ставит вызывающий, которому нужен весь `&mut self`.
     pub(in crate::level::scene) fn apply_object_use(
         &mut self,
         name: &str,
