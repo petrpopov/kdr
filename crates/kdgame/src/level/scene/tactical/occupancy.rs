@@ -226,7 +226,7 @@ impl GameScene {
             return;
         }
         let resistances = placement.resistances;
-        // Flame доходит до пула здоровья после сопротивления; другой исход на этом пути недостижим (заметка «UnmodelledPool» у `blast::deliver`).
+        // Flame доходит до пула здоровья после сопротивления; другой исход на этом пути недостижим (заметка про Shock/Electric у `blast::deliver`).
         let crate::logic::damage::DamageOutcome::Health(points) =
             damage::route(amount, crate::logic::items::DamageType::Flame, resistances)
         else {

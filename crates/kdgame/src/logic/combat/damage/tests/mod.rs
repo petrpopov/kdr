@@ -285,14 +285,8 @@ fn a_three_flavour_block_splits_between_the_pools() {
     // Слот 1: 6 + 15 = 21 strike, прямо из пула.
     assert_eq!(out.slots[0].outcome, DamageOutcome::Health(21));
     assert_eq!(out.slots[0].counted, 21);
-    // Слот 2: 10 shock при сопротивлении 50 уходит в пул, которого порт не моделирует.
-    assert_eq!(
-        out.slots[1].outcome,
-        DamageOutcome::UnmodelledPool {
-            damage_type: DamageType::Shock,
-            amount: 5
-        }
-    );
+    // Слот 2: 10 shock при сопротивлении 50 уходит в очки хода цели, не в HP.
+    assert_eq!(out.slots[1].outcome, DamageOutcome::Shock(5));
     assert_eq!(out.slots[1].counted, 0);
     // Слот 3: 20 flame при сопротивлении 25 доходит до HP.
     assert_eq!(out.slots[2].outcome, DamageOutcome::Health(15));
@@ -743,27 +737,18 @@ fn flame_reaches_health_but_is_resisted() {
     );
 }
 
-/// Shock и electric сообщаются как немоделируемые, а не сливаются в здоровье: пула для них у порта нет.
+/// Shock и electric идут в свои пулы (очки хода, точность), а не сливаются в здоровье.
 #[test]
-fn shock_and_electric_are_reported_as_unmodelled_not_applied_to_health() {
+fn shock_and_electric_go_to_their_own_pools_not_to_health() {
     let r = Resistances {
         shock: 50,
         electric: 20,
         flame: 0,
     };
-    assert_eq!(
-        route(100.0, DamageType::Shock, r),
-        DamageOutcome::UnmodelledPool {
-            damage_type: DamageType::Shock,
-            amount: 50
-        }
-    );
+    assert_eq!(route(100.0, DamageType::Shock, r), DamageOutcome::Shock(50));
     assert_eq!(
         route(100.0, DamageType::Electric, r),
-        DamageOutcome::UnmodelledPool {
-            damage_type: DamageType::Electric,
-            amount: 80
-        }
+        DamageOutcome::Electric(80)
     );
 }
 
@@ -918,4 +903,81 @@ fn a_bare_body_takes_amplified_damage_in_the_head_and_from_behind() {
         Resistances::default(),
     );
     assert_eq!(rear.health_lost, 30, "10 * 1.5 * 2.0 from behind");
+}
+
+/// Шок и электричество слотов 2 и 3 уходят в свои суммы после сопротивления, HP не трогают.
+#[test]
+fn shock_and_electric_are_summed_per_pool_and_skip_health() {
+    let out = block(
+        [
+            DamageSlot {
+                amount: 7,
+                damage_type: DamageType::Strike,
+            },
+            DamageSlot {
+                amount: 40,
+                damage_type: DamageType::Shock,
+            },
+            DamageSlot {
+                amount: 20,
+                damage_type: DamageType::Electric,
+            },
+        ],
+        Resistances {
+            shock: 50,
+            electric: 25,
+            flame: 0,
+        },
+    );
+    assert_eq!(out.health_lost, 7);
+    assert_eq!(out.shock(), 20);
+    assert_eq!(out.electric(), 15);
+}
+
+/// Строка ленты «Повреждение»: пары по слотам, одинаковые типы складываются, нули и пустые слоты отсеяны; слот 1 без сопротивления, шок и огонь с ним.
+#[test]
+fn the_reported_pairs_merge_kinds_and_drop_zeros() {
+    let out = block(
+        [
+            DamageSlot {
+                amount: 10,
+                damage_type: DamageType::Strike,
+            },
+            DamageSlot {
+                amount: 8,
+                damage_type: DamageType::Strike,
+            },
+            DamageSlot {
+                amount: 30,
+                damage_type: DamageType::Shock,
+            },
+        ],
+        Resistances {
+            shock: 50,
+            ..Resistances::default()
+        },
+    );
+    assert_eq!(
+        out.reported(),
+        vec![(18, DamageType::Strike), (15, DamageType::Shock)]
+    );
+    let empty = block(
+        [DamageSlot {
+            amount: 0,
+            damage_type: DamageType::None,
+        }; 3],
+        Resistances::default(),
+    );
+    assert!(empty.reported().is_empty());
+}
+
+/// Короткие названия видов в `str_res.txt`: `dt_st`, `dt_sh`, `dt_en`, `dt_el`, `dt_fl`, `dt_ex`.
+#[test]
+fn short_kind_names_are_the_dt_keys() {
+    assert_eq!(short_name_key(DamageType::Strike), "dt_st");
+    assert_eq!(short_name_key(DamageType::Shock), "dt_sh");
+    assert_eq!(short_name_key(DamageType::Energy), "dt_en");
+    assert_eq!(short_name_key(DamageType::Electric), "dt_el");
+    assert_eq!(short_name_key(DamageType::Flame), "dt_fl");
+    assert_eq!(short_name_key(DamageType::Explosive), "dt_ex");
 }

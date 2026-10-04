@@ -156,7 +156,7 @@ impl GameScene {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_action_clip_count(&self, body: usize, action: Action) -> usize {
         let Some(pools) = self.body_pools(body) else {
-            return 0;
+            return self.machine_cell(body, action).len();
         };
         let stance = self
             .try_body(body)

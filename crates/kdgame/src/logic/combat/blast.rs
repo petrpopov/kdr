@@ -113,12 +113,12 @@ pub struct BlastHit {
     pub torn_apart: bool,
 }
 
-// Поля «немоделируемые пулы» здесь нет намеренно. Взрыв доставляет только виды из `explosion::DELIVERED_KINDS`: `1`, `5`, `6` (strike, explosive, flame), и `damage::route` отправляет ВСЕ ТРИ в пул здоровья (flame после сопротивления, остальные прямо). `DamageOutcome::UnmodelledPool`
+// Поля «немоделируемые пулы» здесь нет намеренно. Взрыв доставляет только виды из `explosion::DELIVERED_KINDS`: `1`, `5`, `6` (strike, explosive, flame), и `damage::route` отправляет ВСЕ ТРИ в пул здоровья (flame после сопротивления, остальные прямо). `DamageOutcome::Shock`/`Electric`
 // по этому пути недостижим, и поле под него всегда было бы пустым. Shock и electric доходят до тела другим путём, если вообще; когда он найдётся, место ему там, а не пустой вектор здесь.
 
 /// Числовой код вида урона в его [`DamageType`].
 ///
-/// Коды из задокументированного переключателя `damage::route`: 1, 3, 5 идут в здоровье без сопротивления, 6 в здоровье с сопротивлением, 2 и 4 в немоделируемые пулы. Всё остальное, включая 0, даёт [`DamageType::None`] или [`DamageType::Unknown`].
+/// Коды из задокументированного переключателя `damage::route`: 1, 3, 5 идут в здоровье без сопротивления, 6 в здоровье с сопротивлением, 2 и 4 мимо здоровья. Всё остальное, включая 0, даёт [`DamageType::None`] или [`DamageType::Unknown`].
 fn damage_type_of_kind(kind: i32) -> DamageType {
     match kind {
         0 => DamageType::None,
@@ -163,7 +163,7 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
             match outcome {
                 DamageOutcome::Health(points) => health_lost += points,
                 // Недостижимо на этом пути (заметка у `BlastHit`). Сопоставлено явно, а не подстановкой: расширение `DELIVERED_KINDS` или смена того, что `route` делает с доставленным видом, сделает эту ветку видимой, вместо того чтобы молча глотать урон.
-                DamageOutcome::UnmodelledPool { .. } | DamageOutcome::Nothing => {}
+                DamageOutcome::Shock(_) | DamageOutcome::Electric(_) | DamageOutcome::Nothing => {}
             }
         }
 

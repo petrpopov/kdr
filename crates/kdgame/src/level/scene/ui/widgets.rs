@@ -79,7 +79,9 @@ pub fn hero_trait_values(placement: &PopulationPlacement) -> [Option<i32>; 8] {
             .map(|value| value + placement.reaction_bonus),
         // Точность: канал `A[10] + A[20]`; колонка `people.txt` целая, снимок хранится как `f32` ради формулы точности ([`Self::effective_accuracy`]), на экран уходит целая часть, как печатает `itoa`. Минус долг за бег `H[68]`: лист читает ТЕМ ЖЕ каналом, что выстрел, — штраф виден в обоих.
         placement.accuracy.map(|value| {
-            (value + placement.accuracy_bonus as f32 - placement.run_accuracy_debt as f32) as i32
+            (value + placement.accuracy_bonus as f32
+                - placement.run_accuracy_debt as f32
+                - placement.stun.accuracy_loss as f32) as i32
         }),
         // Интеллект: `sub_516C50` = `A[8] + A[18]`, база ПЛЮС модификатор снаряжения — ровно та пара, что порт держит двумя полями.
         Some(placement.wisdom + placement.wisdom_bonus),

@@ -181,7 +181,7 @@ impl GameScene {
     }
 
     /// Урон пули: пул ОЗ, штраф характеристик, режим «бога», раны. Возвращает (стало, умер).
-    fn apply_bullet_damage(
+    pub(in crate::level::scene) fn apply_bullet_damage(
         &mut self,
         target_index: usize,
         health: crate::logic::health::Health,
@@ -200,6 +200,10 @@ impl GameScene {
             after.current = 1;
         }
         let died = after.is_dead();
+        if let Some(block) = bullet.damage {
+            self.apply_shock_and_electric(target_index, &block, died);
+            self.announce_damage(target_index, &block);
+        }
         if let Some(body) = self.try_body_mut(target_index) {
             // Штраф характеристик двигается с КАЖДЫМ изменением здоровья (`sub_526B50`).
             body.stat_penalties
@@ -213,6 +217,71 @@ impl GameScene {
             after,
         );
         (after, died)
+    }
+
+    /// Шок и электричество блока бьют не по HP: очки хода и канал точности тела ({ПСК sub_5844B0}); у убитого тела пулы не трогаются.
+    fn apply_shock_and_electric(
+        &mut self,
+        target: usize,
+        block: &damage::BlockOutcome,
+        died: bool,
+    ) {
+        let (shock, electric) = (block.shock(), block.electric());
+        if died || (shock == 0 && electric == 0) {
+            return;
+        }
+        let in_combat = self.world.combat.current;
+        let Some(body) = self.try_body_mut(target) else {
+            return;
+        };
+        let (mp_before, accuracy_before) = (body.current_mp, body.effective_accuracy());
+        if shock != 0 {
+            body.take_shock(shock, in_combat);
+        }
+        if electric != 0 {
+            body.take_electric(electric, in_combat);
+        }
+        let (mp_after, accuracy_after) = (body.current_mp, body.effective_accuracy());
+        self.note_trace(
+            "stun",
+            None,
+            Some(target),
+            format!(
+                "shock={shock} electric={electric} mp {mp_before:?} -> {mp_after:?} accuracy {accuracy_before:.0} -> {accuracy_after:.0}"
+            ),
+        );
+    }
+
+    /// Строка ленты `aiu_entity_damaged` («%s: Повреждение %s») {ПСК sub_5299B0}: имя тела и список « N(тип)» по слотам блока, пары одного типа сложены; пустой список строки не даёт.
+    /// Для ВСЕХ тел, не только техники. Печатается при бите `4` флагов damager, писатель которого не найден: порт считает бит взведённым для пуль {ВЫВ}.
+    fn announce_damage(&mut self, target: usize, block: &damage::BlockOutcome) {
+        let pairs = block.reported();
+        if pairs.is_empty() {
+            return;
+        }
+        let Some(placement) = self.try_body(target) else {
+            return;
+        };
+        let name = if placement.display_name.trim().is_empty() {
+            placement.sys_name.clone()
+        } else {
+            placement.display_name.clone()
+        };
+        let list: String = pairs
+            .iter()
+            .map(|&(amount, kind)| {
+                format!(
+                    " {amount}({})",
+                    self.level.strings.get(damage::short_name_key(kind))
+                )
+            })
+            .collect();
+        let line = crate::data::str_res::format2(
+            self.level.strings.get("aiu_entity_damaged"),
+            &name,
+            &list,
+        );
+        self.post_message(line);
     }
 
     /// Телеметрия и лог прилёта пули; возвращает, разорвано ли тело на части.
@@ -407,6 +476,33 @@ impl GameScene {
         self.note_civilian_hit(shooter, target_index);
     }
 
+    /// Ячейка действия у ТЕХНИКИ: у машины нет блоков стоек ([`Self::body_pools`] пуст), её семь ячеек `vehicle.txt` лежат только в слепке загрузки рисуемого тела. Без этого длина клипа машины была нулём, и вся очередь выстрела (поднять ствол, отдача, возврат) проигрывалась за один кадр — виден был только последний заказ.
+    /// {ВЫВ} Пустой срез — тело не рисуется или ячейка пуста; действия без своей ячейки отдают `Stay`, как `StancePools::cell`.
+    pub(in crate::level::scene) fn machine_cell(
+        &self,
+        body: usize,
+        action: Action,
+    ) -> &[Arc<Clip>] {
+        let Some(character) = self
+            .drawn_body(body)
+            .and_then(|drawn| self.world.prepared.characters.get(drawn))
+        else {
+            return &[];
+        };
+        match action {
+            Action::Shoot => &character.shoot_clip_pool,
+            Action::ShootRecoil => &character.shoot_recoil_clip_pool,
+            Action::Walk => &character.walk_clip_pool,
+            Action::Run => &character.run_clip_pool,
+            Action::Turn => &character.turn_clip_pool,
+            Action::Lazy => &character.lazy_clip_pool,
+            Action::Hurt => &character.hurt_clip_pool,
+            Action::Fall => &character.fall_clip_pool,
+            Action::Death => &character.death_clip_pool,
+            _ => &character.clip_pool,
+        }
+    }
+
     /// Ячейка `(стойка, класс, действие)` с тем же пустым фолбэком в `Stay`, каким играет инстанс (`crate::level::skin_pass::Instance::pool_for`). Пустой срез — у тела нет пулов вовсе; иначе всегда непуст.
     pub(in crate::level::scene) fn anim_action_pool(
         &self,
@@ -414,7 +510,12 @@ impl GameScene {
         action: Action,
     ) -> &[Arc<Clip>] {
         let Some(pools) = self.body_pools(body) else {
-            return &[];
+            let own = self.machine_cell(body, action);
+            return if own.is_empty() {
+                self.machine_cell(body, Action::Stay)
+            } else {
+                own
+            };
         };
         let stance = self
             .try_body(body)

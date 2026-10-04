@@ -44,7 +44,7 @@ impl GameScene {
     }
 
     /// Один кадр живого состояния игры в форме, которую читает [`crate::level::hud::Hud::sync`]: входы `sub_571B50`, `sub_571D00`, `sub_466B30`, `sub_4668F0` и `sub_4669B0` в одном месте. Без этого `GameScreen.txt` рисовался картинками на авторском состоянии, и ничто в живой игре не касалось ни одного виджета.
-    /// ⚠️ Маска статусов всегда нулевая: `sub_516DF0(person, {2,4,6})` читает три таймера эффектов с типами урона `shock`, `electric` и `flame`, а порт именно эти типы направляет в [`crate::logic::damage::DamageOutcome::UnmodelledPool`] — такого пула у него нет. Лампы `electric`/`shock`/`flame` остаются тёмными: подключены к верному вопросу, ответа у порта пока нет.
+    /// ⚠️ Маска статусов всегда нулевая: `sub_516DF0(person, {2,4,6})` читает три таймера эффектов с типами урона `shock`, `electric` и `flame`, а порт ведёт для них очки хода и канал точности ([`crate::logic::damage::DamageOutcome::Shock`]), но не таймеры эффектов. Лампы `electric`/`shock`/`flame` остаются тёмными: подключены к верному вопросу, ответа у порта пока нет.
     #[must_use]
     pub(in crate::level::scene) fn hud_state(&self) -> crate::level::hud::HudState {
         use crate::level::hud::{HudState, MonitorRow, SelectedBody, MONITORS};

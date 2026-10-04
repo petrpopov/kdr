@@ -1086,11 +1086,13 @@ fn a_repair_bot_fires_at_a_point_inside_a_real_civilian_turn() {
     let mut side =
         ai_turn::AiSide::new(i32::try_from(turn::Side::Civilian.code()).expect("a side code fits"));
     let mut point_shots = 0_u32;
-    // `sub_5C3800` — тот же форсируемый гейт, что открывает `a_real_civilian_turn_on_china_town_...`, по той же причине. ЗАКРЕПЛЁН, а не дёргается раз: `refresh_combat_mode` несёт пополнение `sub_5C39D0`, и голое `scene.world.combat.current = true`, которое `GameScene::tick` перевыводит каждый кадр, — боевой FLIP на каждом кадре, каждый flip выдаёт всем телам новый ход и затёр бы `500`, выданные ботам ниже.
+    // Выстрел машины идёт ровно столько, сколько играют её клипы `Shoot`/`Shoot Recoil` (около трёх секунд игры: `sub_5BBFA0` ставит срок длиной клипа), а бот стреляет, пока хватает очков. 500 очков — тридцать выстрелов на бота и тысячи кадров на ход; три выстрела доказывают то же.
+    const BOT_TURN_MP: i32 = 45;
+    // `sub_5C3800` — тот же форсируемый гейт, что открывает `a_real_civilian_turn_on_china_town_...`, по той же причине. ЗАКРЕПЛЁН, а не дёргается раз: `refresh_combat_mode` несёт пополнение `sub_5C39D0`, и голое `scene.world.combat.current = true`, которое `GameScene::tick` перевыводит каждый кадр, — боевой FLIP на каждом кадре, каждый flip выдаёт всем телам новый ход и затёр бы очки, выданные ботам ниже.
     scene.debug_pin_combat_mode(Some(true));
     for _ in 0..2 {
         for &body in &bots {
-            scene.body_mut(body).current_mp = Some(500);
+            scene.body_mut(body).current_mp = Some(BOT_TURN_MP);
         }
         side.begin_turn();
         let mut frames = 0;

@@ -257,8 +257,8 @@ mod tests {
 
         // 50 очков electric-урона при множителе (1 - 1.90) = -0.90.
         match route(50.0, DamageType::Electric, resistances) {
-            DamageOutcome::UnmodelledPool { amount, .. } => assert_eq!(amount, -45),
-            other => panic!("electric must route to an unmodelled pool, got {other:?}"),
+            DamageOutcome::Electric(amount) => assert_eq!(amount, -45),
+            other => panic!("electric must route to the electric pool, got {other:?}"),
         }
     }
 
@@ -267,7 +267,7 @@ mod tests {
     fn full_base_resistance_alone_is_exact_immunity() {
         let resistances = Bonuses::default().resistances(0, 100, 0);
         match route(50.0, DamageType::Electric, resistances) {
-            DamageOutcome::UnmodelledPool { amount, .. } => assert_eq!(amount, 0),
+            DamageOutcome::Electric(amount) => assert_eq!(amount, 0),
             other => panic!("got {other:?}"),
         }
     }
