@@ -221,6 +221,39 @@ fn the_frame_budget_ends_a_turn_that_never_plays_out() {
     assert!(last.exhausted, "the budget must announce itself");
 }
 
+/// Страховка считает ЗАСТОЙ, а не возраст хода: ходьба, игравшая дольше `MAX_FRAMES_PER_TURN` кадров (длинный маршрут на живой скорости), не должна оставлять сторону на краю малого потолка. Живой прогон (бот на 29 гексах, 902 кадра): в кадр, когда ходьба кончилась, накопленные «кадры ожидания» уже были выше 900, первый же кадр без прогресса резал ход как «баг», и остальные тела стороны не ходили вовсе.
+#[test]
+fn a_long_walk_does_not_eat_the_stall_budget() {
+    let mut world = civilian_world(
+        &[1],
+        CivilianBehaviour::Bot {
+            kind: BotKind::Advertising,
+        },
+    );
+    // Бот видит прохожего: первый кадр после ходьбы переводит его в атаку, а действия и завершения в этом кадре нет (чистый кадр без прогресса).
+    world.bot_visible = vec![9];
+    world
+        .sensed
+        .entry(1)
+        .and_modify(|s| s.previous_action_busy = true);
+    let mut side = AiSide::new(8);
+    side.begin_turn();
+    for frame in 0..=MAX_FRAMES_PER_TURN + 100 {
+        let tick = side.tick(&mut world);
+        assert!(!tick.done, "walk frame {frame} must not end the turn");
+    }
+    world
+        .sensed
+        .entry(1)
+        .and_modify(|s| s.previous_action_busy = false);
+    let after = side.tick(&mut world);
+    assert!(
+        !after.exhausted,
+        "the first idle frame after a long walk was cut by the stall budget"
+    );
+    assert!(!after.done);
+}
+
 /// Разделение потолков как самостоятельный факт: потолки — разные числа, и больший получает ожидающая сторона. Обратный случай (застой, когда НИЧЕГО не играет, режется на [`MAX_FRAMES_PER_TURN`]) теста не имеет, потому что недостижим: каждое состояние, чей обработчик отказывается действовать,
 /// либо сразу сообщает ход доигранным (ветка повтора `Base`, счётчик шага `LookRound`), либо объявляется доигравшим [`AiSide::act`]. Малый потолок — страховка от будущего состояния, не делающего ни того ни другого; сказать это честнее, чем тест, строящий невозможный мир.
 #[test]

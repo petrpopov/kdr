@@ -76,22 +76,23 @@ impl AiSide {
             }
         }
 
-        // Страховка считает кадры БЕЗ ПРОГРЕССА, а не кадры: сторона из двадцати патрулирующих тел законно берёт по ходьбе кадров на каждое, и бюджет по времени обрубил бы ход посреди патруля. Прогресс — всё, что движется: доигрывающее тело или выполняемое действие.
+        // Страховка считает ЗАСТОЙ: кадры, где ничего не движется и ничего не играет. Кадры ожидания видимо играющей активности — не застой и в малый счёт не идут (у них свой, куда больший потолок): иначе ходьба дольше `MAX_FRAMES_PER_TURN` кадров оставляла сторону на краю малого потолка, и первый же кадр без прогресса после неё резал ход как «баг».
+        // Прогресс — всё, что движется: доигрывающее тело или выполняемое действие; сторона из двадцати патрулирующих тел законно берёт по ходьбе кадров на каждое, и бюджет по времени обрубил бы ход посреди патруля.
         if self.spent.len() != spent_before
             || self.completed_weight != weight_before
             || acted.is_some()
         {
             self.frames = 0;
+            self.frames_playing = 0;
+        } else if frame.any_action_playing {
+            self.frames = 0;
+            self.frames_playing += 1;
         } else {
             self.frames += 1;
+            self.frames_playing = 0;
         }
-        // Ожидание видимо играющей активности — не тот застой, что ловит страховка: у неё свой, куда больший потолок (`MAX_FRAMES_WHILE_ACTION_PLAYS`).
-        let budget = if frame.any_action_playing {
-            MAX_FRAMES_WHILE_ACTION_PLAYS
-        } else {
-            MAX_FRAMES_PER_TURN
-        };
-        let exhausted = self.frames >= budget;
+        let exhausted = self.frames >= MAX_FRAMES_PER_TURN
+            || self.frames_playing >= MAX_FRAMES_WHILE_ACTION_PLAYS;
         // Ход доигран, когда курсор == хвост (`*done = 1` в `sub_596870`).
         let done = self.cursor >= self.order.len() || exhausted;
         SideTick {

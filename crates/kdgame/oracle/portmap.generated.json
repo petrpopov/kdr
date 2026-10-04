@@ -36675,7 +36675,7 @@
   {
    "rva_fn": "sub_515A20",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -39737,7 +39737,7 @@
   {
    "rva_fn": "sub_516EB7",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -39902,7 +39902,7 @@
   {
    "rva_fn": "sub_516ECC",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -42247,7 +42247,7 @@
   {
    "rva_fn": "sub_51F5C2",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -42357,7 +42357,7 @@
   {
    "rva_fn": "sub_51F5CD",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -60665,7 +60665,7 @@
   {
    "rva_fn": "sub_557040",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:320",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:324",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -79692,7 +79692,7 @@
   {
    "rva_fn": "sub_596870",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
@@ -79703,7 +79703,7 @@
   {
    "rva_fn": "sub_596870",
    "ours": "logic::ai_turn::side::AiSide::forget_from_order",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:242",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:245",
    "role": "Вычеркнуть тело из списка детей с фиксапом курсора: учёт `sub_596870`, общий для [`Self::forget_body`] и reep'а [`Self::service`].",
    "verified": "none",
    "wired": true,
@@ -79725,7 +79725,7 @@
   {
    "rva_fn": "sub_596930",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:320",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:324",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -81626,7 +81626,7 @@
   {
    "rva_fn": "sub_59AE10",
    "ours": "logic::ai_turn::side::AiSide::fraction_of",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:320",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:324",
    "role": "Частное `sub_557040`: `this+12` (накопитель завершённых детей) плюс доля курсорного ребёнка, делённые на вес корня. У листа вес = 1.0 (`sub_59AE10`), доля бинарная; курсорное тело, уже отмеченное «отходившим», весит полн",
    "verified": "none",
    "wired": true,
@@ -84269,7 +84269,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "logic::ai_turn::side::AiSide::forget_body",
-   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:228",
+   "at": "crates/kdgame/src/logic/ai/ai_turn/side.rs:231",
    "role": "Тело с этим номером УНИЧТОЖЕНО: вся память о нём стирается.",
    "verified": "none",
    "wired": true,
