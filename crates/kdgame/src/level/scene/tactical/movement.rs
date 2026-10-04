@@ -479,7 +479,7 @@ impl GameScene {
                 .map_or("?", |placement| placement.sys_name.as_str());
             eprintln!(
                 "kdr level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}) -- \
-                 unwatched walk, played in full (sub_52AB50)",
+                 unwatched walk, caught up under the curtain (sub_52AB50)",
                 self.level.name, final_hex, final_position.x, final_position.y,
             );
         }

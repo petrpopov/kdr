@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10346,
+  "entries": 10347,
   "distinct_addresses": 4481,
-  "distinct_symbols": 3004,
+  "distinct_symbols": 3005,
   "wired_false": 168,
   "verified_gold": 526,
   "verified_test": 4876,
-  "verified_none": 4944,
+  "verified_none": 4945,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -49019,6 +49019,17 @@
    "ours": "level::scene::camera::GameScene::look_at_shown_activity",
    "at": "crates/kdgame/src/level/scene/camera.rs:180",
    "role": "ПЕРВЫЙ кадр езды камеры на наблюдаемой активности — `LookAt` в момент построения плюс [`EntityTake`], что его перевыдаёт ([`Self::advance_camera_take`]). ≙ слот 3 `CameramanImp` (`sub_52AB50`): камеру он не двигает, а СТ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_52AB50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52AB50",
+   "ours": "level::scene::gpu_scene::GameScene::catch_up_hidden_turn",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:270",
+   "role": "Ход ИИ под занавесом: пока камере показывать нечего, доигрываем его мелкими шагами в том же кадре (активности и кадр узлов ИИ), а не в реальном времени.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_52AB50",
