@@ -238,6 +238,19 @@ impl GameScene {
                 })?
         };
         let (slot, _weapon, ammo, rounds) = magazine;
+        // Журнал без патронов не существует: оригинал уничтожает его на последнем патроне ({ПСК sub_5BA920}), а стопки из нуля в игре нет; нулевой журнал, доживший до сюда (спавн с нулём), просто убирается.
+        if rounds == Some(0) {
+            let placement = self.try_body_mut(index)?;
+            if let Some(carried::Carried::Weapon { ammo, .. }) = placement.inventory.slot_mut(slot)
+            {
+                *ammo = None;
+            }
+            eprintln!(
+                "kdr level {}: body #{index}'s magazine is empty -- nothing to unload",
+                self.level.name
+            );
+            return None;
+        }
         // Шов честности порта: журнал без счётчика курсору не выдаётся.
         let Some(rounds) = rounds else {
             eprintln!(
@@ -262,7 +275,8 @@ impl GameScene {
             placement.inventory.slot_mut(slot)
         {
             *ammo = None;
-            *rounds = None;
+            // `Some(0)`: журнала нет, ствол пуст (`None` значило бы «счёт не ведётся» и стреляло бы без патронов).
+            *rounds = Some(0);
         } else {
             return None;
         }

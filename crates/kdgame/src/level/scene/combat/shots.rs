@@ -1047,10 +1047,12 @@ impl GameScene {
         }
     }
 
-    /// Общая половина обеих пуль: звук выстрела ствола в точке дула (3-D группа одноразовых) и списание патрона. Один звук на пулю и до исхода — для точечного выстрела тоже (это делает робота-ремонтника слышимым).
-    fn release_round(&mut self, shot: &ActiveShot, shooter_index: usize, muzzle: [f32; 3]) {
-        // `sub_5BA440` — вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает на ПЕРВОМ проходе; `ShootManagerDetails::AmmoDec` — раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль, по построению.
-        if !shot.shot_sound.is_empty() {
+    /// Общая половина обеих пуль: звук выстрела ствола в точке дула (3-D группа одноразовых) и списание патрона. Звук один на спуск, до исхода — для точечного выстрела тоже (это делает робота-ремонтника слышимым).
+    fn release_round(&mut self, shot: &mut ActiveShot, shooter_index: usize, muzzle: [f32; 3]) {
+        // `sub_5BA440` — вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает только при `++rec[14] == 1`, на ПЕРВОМ проходе: звук очереди целиком идёт один раз {ПСК sub_5BA230}; `ShootManagerDetails::AmmoDec` — раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль, по построению.
+        let first_pass = !shot.sound_started;
+        shot.sound_started = true;
+        if first_pass && !shot.shot_sound.is_empty() {
             let variant = sound::variant_path(&shot.shot_sound);
             self.audio
                 .sound
@@ -1164,6 +1166,8 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) trace_effect: String,
     /// `shot_sound`/`autoshot_sound` из `weapons.txt` по [`Self::fire_mode`] на фабрике.
     pub(in crate::level::scene) shot_sound: String,
+    /// Звук спуска уже запущен: он играется на первой пуле, не на каждой.
+    pub(in crate::level::scene) sound_started: bool,
     /// Кого смотрит камера, пока идёт выстрел — ответ слота 7 `CameramanImp` (`sub_52AD60`, `Self::shot_camera_watched`). Обычно ЦЕЛЬ; `None` — слот ответил `nullptr` (гейт маски либо shoot-чекбоксы), выстрел играется за кадром.
     pub(in crate::level::scene) watched: Option<usize>,
 }
@@ -1184,6 +1188,7 @@ impl ActiveShot {
             hit_effect: loadout.hit_effect.clone(),
             trace_effect: loadout.trace_effect.clone(),
             shot_sound: loadout.shot_sound.clone(),
+            sound_started: false,
             watched,
         }
     }
