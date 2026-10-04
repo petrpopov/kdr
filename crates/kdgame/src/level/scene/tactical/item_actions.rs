@@ -3,16 +3,20 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Единая проверка лечения: те же шаги в том же порядке, что у [`Self::use_medikit`] (⟲ `sub_569350` → `sub_52E540`): АКТИВНАЯ аптечка ([`carried::active_medikit_slot`] ≙ `sub_516A10(info, 32)`: активный предмет — слот рук, аптечка в рюкзаке лечению не подлежит; прежний [`carried::medikit_slot`] сканировал весь инвентарь, это опровергнуто), её строка в `equipment.txt`, эффект, заряд (свой экземпляра поверх строкового), цена МП активации — и гейт «в бою МП меньше цены» с отказом `aiu_no_mps_for_treat` ДО списания заряда ([`TreatmentVerdict::OutOfMovePoints`]). Клик и вторая строка подсказки курсора ([`Self::cursor_hint_lines`]) читают ОДИН этот вердикт — вторых копий гейтов нет.
+    /// Единая проверка лечения: те же шаги в том же порядке, что у [`Self::use_medikit`] (⟲ `sub_569350` → `sub_52E540`): АКТИВНАЯ аптечка ([`Self::active_item_slot_of`] с маской 32 ≙ `sub_516A10(info, 32)`: руки или выбор быстрого доступа; аптечка, которая просто лежит в кармане, лечению не подлежит; прежний [`carried::medikit_slot`] сканировал весь инвентарь, это опровергнуто), её строка в `equipment.txt`, эффект, заряд (свой экземпляра поверх строкового), цена МП активации — и гейт «в бою МП меньше цены» с отказом `aiu_no_mps_for_treat` ДО списания заряда ([`TreatmentVerdict::OutOfMovePoints`]). Клик и вторая строка подсказки курсора ([`Self::cursor_hint_lines`]) читают ОДИН этот вердикт — вторых копий гейтов нет.
     #[must_use]
     pub(in crate::level::scene) fn treatment_verdict(&self, index: usize) -> TreatmentVerdict {
         let no_medikit = TreatmentVerdict::NoMedikit;
         let Some(placement) = self.try_body(index) else {
             return no_medikit;
         };
-        let Some((slot, carried_charge)) = carried::active_medikit_slot(&placement.inventory)
-        else {
+        // `sub_516A10(info, 32)`: активный предмет — руки или выбор быстрого доступа, ТОТ ЖЕ ответ, что у иконки HUD и описания.
+        let Some(slot) = Self::active_item_slot_of(placement, carried::class::MEDIKIT) else {
             return no_medikit;
+        };
+        let carried_charge = match placement.inventory.slot(slot) {
+            Some(carried::Carried::Medikit { charge, .. }) => *charge,
+            _ => return no_medikit,
         };
         let Some(record) = placement
             .inventory

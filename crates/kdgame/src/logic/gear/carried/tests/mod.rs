@@ -1299,37 +1299,3 @@ fn carry_keeps_what_lies_past_the_fixed_slots() {
     let _ = &tables;
 }
 
-/// ⛔ Регресс-тест дефекта: `Ctrl`+клик лечил вместо выстрела, потому что признак «в руке аптечка» искали по ВСЕМУ инвентарю. Боец песочницы носит `standart_medikit` на левом колене: ровно этот случай.
-#[test]
-fn a_medikit_on_the_knee_is_not_a_medikit_in_hand() {
-    let mut inv: Inventory<Carried> = Inventory::new();
-    let medikit = Carried::Medikit {
-        equipment: "standart_medikit".to_owned(),
-        charge: Some(3),
-    };
-    inv.insert(Group::KneeLeft, medikit.clone())
-        .expect("колено свободно");
-    inv.insert(
-        Group::Hands,
-        Carried::Weapon {
-            weapon: "amc4".to_owned(),
-            ammo: None,
-            rounds: None,
-        },
-    )
-    .expect("руки свободны");
-
-    assert!(!holds_treatment_item(&inv), "в руке ствол, а не аптечка");
-    // Отвергнутая гипотеза: старый предикат на тех же данных отвечал «да».
-    assert!(
-        medikit_slot(&inv).is_some(),
-        "medikit_slot по-прежнему видит аптечку -- он отвечает на ДРУГОЙ вопрос"
-    );
-
-    // А с аптечкой в руках да.
-    let mut in_hand: Inventory<Carried> = Inventory::new();
-    in_hand
-        .insert(Group::Hands, medikit)
-        .expect("руки свободны");
-    assert!(holds_treatment_item(&in_hand));
-}

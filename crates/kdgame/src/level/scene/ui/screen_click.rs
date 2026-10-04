@@ -88,6 +88,22 @@ impl GameScene {
     /// уровню.
     pub(in crate::level::scene) fn handle_hud_right_click(&mut self, pressed: bool) -> SceneCmd {
         use crate::level::hud::{HudAction, HudHit, WidgetEvent};
+        // Открытый экран ПКМ не глотает: `SESlotView` слот 33 читает `dword_70DA60` НАПРЯМУЮ и переводит наведение в режим 4 (`0x4859EE cmp [edi+0x20],0` / `cmovne eax,4`) — описание предмета под курсором (`sub_5B2720` → `sub_550410`), без ввода-гейта игрока.
+        if matches!(
+            self.ui.screens.current(),
+            crate::logic::screens::GameScreenState::Inventory
+                | crate::logic::screens::GameScreenState::Trade
+        ) {
+            if pressed {
+                if let Some((x, y)) = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32)) {
+                    let (width, height) = self.ui_canvas_i32();
+                    if self.describe_slot_item_at(x, y, width, height) {
+                        return SceneCmd::Redraw;
+                    }
+                }
+            }
+            return SceneCmd::Continue;
+        }
         if self.player_input_locked() || self.ui.screens.current().screen_name().is_some() {
             return SceneCmd::Continue;
         }
@@ -125,6 +141,70 @@ impl GameScene {
             // Не потреблено: ПКМ остаётся невидимой для мира (политика ветки «not bound to anything» ниже) и НЕ хватает камеру.
             None => SceneCmd::Continue,
         }
+    }
+
+    /// Режим 4 `SESlotView` (`sub_485990`) над экраном инвентаря или торговли: предмет под точкой `(x, y)` — в карточку описания. `false` — под точкой нет предмета (земля/прилавок включены: у них тот же вид слотов).
+    pub(in crate::level::scene) fn describe_slot_item_at(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> bool {
+        use crate::logic::slot_view::SlotHit;
+        let Some(name) = self.ui.screens.current_name() else {
+            return false;
+        };
+        self.layout_in_game_screens(width, height);
+        let (origin_x, origin_y) = self
+            .ui
+            .in_game_screens
+            .get(name)
+            .map_or((0, 0), crate::logic::interface::Screen::origin);
+        let layout = if name == "TradeScreen" {
+            self.trade_layout()
+        } else {
+            self.inventory_layout()
+        };
+        let Some(layout) = layout else {
+            return false;
+        };
+        let Some(SlotHit::Item { group, item }) = layout.hit(x - origin_x, y - origin_y) else {
+            return false;
+        };
+        let Some(slot) = layout
+            .groups
+            .get(group)
+            .and_then(|view| view.items.get(item))
+            .map(|slot_item| slot_item.inventory_slot)
+        else {
+            return false;
+        };
+        let Some(found) = self.item_at(&layout, group, slot) else {
+            return false;
+        };
+        self.open_description_of(found);
+        true
+    }
+
+    /// ≙ `sub_56E1A0` ветка `0x70DA60`: `sub_516A10(sub_538050(выбранный), 2047)` — АКТИВНЫЙ предмет любого класса, не «оружие в руках»; нет предмета (`nullptr`) — экран не открывается.
+    pub(in crate::level::scene) fn describe_active_item(&mut self) {
+        let Some(index) = self.world.selected else {
+            return;
+        };
+        let Some(item) = self
+            .active_item_slot(index, carried::class::ANY)
+            .and_then(|slot| self.body(index).inventory.slot(slot).cloned())
+        else {
+            return;
+        };
+        self.open_description_of(item);
+    }
+
+    /// ≙ `sub_550410(item)` → `sub_54F8F0` (`DescDlg`): показать карточку предмета; предмет запоминается для [`Self::sync_description_screen`].
+    pub(in crate::level::scene) fn open_description_of(&mut self, item: carried::Carried) {
+        self.ui.description_item = Some(item);
+        self.open_screen(crate::logic::screens::GameScreenState::Description);
     }
 
     /// ≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): что каждое действие HUD запускает в ЭТОМ порте. Каждая ветка либо зовёт метод, который у порта уже был (кнопки проводятся к механикам, а не к новым копиям), либо одной строкой говорит, чего ждёт.
@@ -174,10 +254,7 @@ impl GameScene {
             HudAction::OpenJournal => self.open_screen(GameScreenState::Journal),
             // F5: кнопка `13` — `sub_56B780`, переключатель ИСТОЧНИКА активного предмета, ничего не открывает ([`Self::toggle_fast_access`]); кнопки инвентаря на панели нет, `I` — единственный вход в `InventoryScreen`.
             HudAction::ToggleFastAccess => self.toggle_fast_access(),
-            HudAction::DescribeWeapon => {
-                // `sub_56E1A0` — описание предмета в руке.
-                self.open_screen(GameScreenState::Description);
-            }
+            HudAction::DescribeWeapon => self.describe_active_item(),
             // ≙ `sub_56DEE0` case 8 → `sub_56B350`. НЕ `open_screen`: внутриигровое меню — оверлей порта ([`ShellState::options`]), у `GameScreenState::Options` нет листа в [`IN_GAME_SCREENS`].
             HudAction::OpenMenu => self.open_ingame_menu(),
             // F5 ≙ `sub_56EFF0(hero, 1)` / `sub_56EFF0(hero, 0)`, обе отвергаются `sub_56DE20`, пока флаг быстрого доступа не поднят ([`Self::cycle_fast_access`] несёт гейт).

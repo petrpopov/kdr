@@ -16,6 +16,7 @@ use vis::algebra::{Matrix3, Point2, Point3, Quaternion, Vector3};
 use vis_mesh::mesh::{Mesh, MeshNode, RawPiece};
 use vis_mesh::RenderPiece;
 
+mod active_item;
 mod ai_behaviour_a;
 mod ai_behaviour_b;
 mod bodies;

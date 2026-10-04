@@ -1214,7 +1214,7 @@ fn the_fire_mode_key_cycles_and_the_shot_is_priced_in_the_chosen_mode() {
     assert_eq!(price_of(accuracy::FireMode::Snapshot), snapshot);
 }
 
-/// «Активна не аптечка, хотя лежит в рюкзаке → лечебный курсор отказывает»: `sub_516A10(info, 32)` для порта — слот рук (быстрый доступ не моделируется). Аптечка в рюкзаке при постороннем предмете в руках даёт [`TreatmentVerdict::NoMedikit`], та же аптечка в руках — [`TreatmentVerdict::Dose`].
+/// «Активна не аптечка, хотя лежит в рюкзаке → лечебный курсор отказывает»: `sub_516A10(info, 32)` — активный предмет; при опущенном флаге быстрого доступа это руки. Аптечка в рюкзаке при постороннем предмете в руках даёт [`TreatmentVerdict::NoMedikit`], та же аптечка в руках — [`TreatmentVerdict::Dose`].
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {

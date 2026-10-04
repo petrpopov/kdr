@@ -508,6 +508,7 @@ impl GameScene {
             in_game_screens,
             screen_page: 0,
             armed_screen_button: None,
+            description_item: None,
         }
     }
 
