@@ -32,6 +32,7 @@ pollster = "0.4"
 fontdue = "0.9"
 open = "5"
 png = "0.17"
+thiserror = "2"
 # macOS Dock icon (best-effort): pinned to the SAME objc2 stack winit 0.30.13 already pulls
 # (objc2 0.5.2 / objc2-app-kit 0.2.2 / objc2-foundation 0.2.2) so no second, incompatible
 # objc2 lands in the tree. Features here mirror what our set_macos_dock_icon path needs;

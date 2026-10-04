@@ -15,6 +15,7 @@ winit.workspace = true
 wgpu.workspace = true
 pollster.workspace = true
 png.workspace = true
+thiserror.workspace = true
 
 [[bin]]
 name = "kdr-harness"

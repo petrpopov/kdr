@@ -39,11 +39,10 @@ fn main() {
         // `run файл.kdr --all` — гонять весь каталог, где файл лежит.
         let dir = target_path
             .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."));
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         scenario_files(&dir)
     } else {
-        vec![target_path.clone()]
+        vec![target_path]
     };
     if scenarios.is_empty() {
         eprintln!("в {target} нет ни одного .kdr-сценария");
