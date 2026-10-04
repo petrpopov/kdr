@@ -41,18 +41,27 @@ impl Backend for CaptureBackend {
         self.format
     }
     fn start(&mut self, render: RenderFn) -> Result<(), BackendError> {
-        self.shared.lock().unwrap().render = Some(render);
+        self.shared
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .render = Some(render);
         Ok(())
     }
     fn stop(&mut self) {
-        self.shared.lock().unwrap().render = None;
+        self.shared
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .render = None;
     }
 }
 
 impl CaptureHandle {
     /// Pull one block of `frames` stereo frames through the render fn.
     pub fn render_block(&self, frames: usize) -> Vec<f32> {
-        let mut s = self.shared.lock().unwrap();
+        let mut s = self
+            .shared
+            .lock()
+            .expect("mutex poisoned: a holder panicked");
         let mut buf = vec![0.0f32; frames * 2];
         if let Some(r) = s.render.as_mut() {
             r(&mut buf);
@@ -62,11 +71,19 @@ impl CaptureHandle {
     }
 
     pub fn captured(&self) -> Vec<f32> {
-        self.shared.lock().unwrap().captured.clone()
+        self.shared
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .captured
+            .clone()
     }
 
     pub fn started(&self) -> bool {
-        self.shared.lock().unwrap().render.is_some()
+        self.shared
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .render
+            .is_some()
     }
 }
 

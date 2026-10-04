@@ -8,6 +8,17 @@
 //! sequences (e.g. Cyrillic) by reinterpreting each UTF-8 continuation byte as its own Latin-1
 //! codepoint.
 
+/// Ошибка чтения текстового формата `mll::io`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TextError {
+    #[error("expected literal {0:?}")]
+    ExpectedLiteral(String),
+    #[error("expected opening quote")]
+    ExpectedOpeningQuote,
+    #[error("unterminated quoted string")]
+    UnterminatedQuoted,
+}
+
 /// Apply the original's escape table to a raw string.
 pub fn escape(s: &str) -> String {
     let mut out = Vec::with_capacity(s.len());
@@ -161,22 +172,22 @@ impl<'a> Reader<'a> {
         }
     }
     /// `_text_manipulator::do_it`: skip ws, then require the literal `lit`.
-    pub fn expect_literal(&mut self, lit: &str) -> Result<(), String> {
+    pub fn expect_literal(&mut self, lit: &str) -> Result<(), TextError> {
         self.skip_ws();
         if self.rest().starts_with(lit) {
             self.pos += lit.len();
             Ok(())
         } else {
-            Err(format!("expected literal {lit:?}"))
+            Err(TextError::ExpectedLiteral(lit.to_string()))
         }
     }
 }
 
 /// `_exact_string_manipulator::load`: skip ws, require `"`, read until an unescaped `"`, unescape.
-pub fn read_quoted(r: &mut Reader) -> Result<String, String> {
+pub fn read_quoted(r: &mut Reader) -> Result<String, TextError> {
     r.skip_ws();
     if r.peek() != Some(b'"') {
-        return Err("expected opening quote".into());
+        return Err(TextError::ExpectedOpeningQuote);
     }
     r.pos += 1;
     let start = r.pos;
@@ -191,7 +202,7 @@ pub fn read_quoted(r: &mut Reader) -> Result<String, String> {
             r.pos += 1;
         }
     }
-    Err("unterminated quoted string".into())
+    Err(TextError::UnterminatedQuoted)
 }
 
 #[cfg(test)]

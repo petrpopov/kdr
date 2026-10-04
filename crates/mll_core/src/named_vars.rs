@@ -1,7 +1,20 @@
 // crates/mll_core/src/named_vars.rs
 //! `mll::utils::named_vars` — an insertion-ordered string→string variable map with the engine's
 //! text and binary serialization formats. See `recon/RECON.md` for the pinned wire formats.
-use crate::text::{read_quoted, write_quoted, Reader};
+use crate::text::{read_quoted, write_quoted, Reader, TextError};
+
+/// Ошибка разбора `NamedVars` (текстовый или двоичный вид).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NamedVarsError {
+    #[error(transparent)]
+    Text(#[from] TextError),
+    #[error("Ошибка при чтении: expected quoted name")]
+    ExpectedQuotedName,
+    #[error("truncated: no count")]
+    TruncatedNoCount,
+    #[error("truncated: unterminated string")]
+    TruncatedString,
+}
 
 /// Insertion-ordered `(name, value)` string pairs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,7 +65,7 @@ impl NamedVars {
     }
 
     /// Text parse: verify `{`, read `"name" "value"` pairs until `}`.
-    pub fn from_text(s: &str) -> Result<Self, String> {
+    pub fn from_text(s: &str) -> Result<Self, NamedVarsError> {
         let mut r = Reader::new(s);
         r.expect_literal("{")?;
         let mut nv = NamedVars::new();
@@ -61,7 +74,7 @@ impl NamedVars {
             match r.peek() {
                 Some(b'}') => break,
                 Some(b'"') => {}
-                _ => return Err("Ошибка при чтении: expected quoted name".into()),
+                _ => return Err(NamedVarsError::ExpectedQuotedName),
             }
             let name = read_quoted(&mut r)?;
             let value = read_quoted(&mut r)?;
@@ -84,19 +97,19 @@ impl NamedVars {
     }
 
     /// Binary parse (inverse of `to_binary`).
-    pub fn from_binary(bytes: &[u8]) -> Result<Self, String> {
+    pub fn from_binary(bytes: &[u8]) -> Result<Self, NamedVarsError> {
         if bytes.len() < 4 {
-            return Err("truncated: no count".into());
+            return Err(NamedVarsError::TruncatedNoCount);
         }
         let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         let mut pos = 4;
-        let read_cstr = |pos: &mut usize| -> Result<String, String> {
+        let read_cstr = |pos: &mut usize| -> Result<String, NamedVarsError> {
             let start = *pos;
             while *pos < bytes.len() && bytes[*pos] != 0 {
                 *pos += 1;
             }
             if *pos >= bytes.len() {
-                return Err("truncated: unterminated string".into());
+                return Err(NamedVarsError::TruncatedString);
             }
             let s = String::from_utf8_lossy(&bytes[start..*pos]).into_owned();
             *pos += 1; // skip NUL

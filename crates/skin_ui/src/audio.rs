@@ -167,7 +167,7 @@ impl CpalSoundPlayer {
             .build_output_stream(
                 &cfg.config(),
                 move |data: &mut [f32], _| {
-                    let mut m = m2.lock().unwrap();
+                    let mut m = m2.lock().expect("mutex poisoned: a holder panicked");
                     for s in data.iter_mut() {
                         *s = m.next_sample();
                     }
@@ -187,7 +187,10 @@ impl CpalSoundPlayer {
     fn enqueue(&self, path: &Path, hover: bool) {
         if let Some((mut s, r, c)) = decode_wav(path) {
             s = resample_to(&s, r, c, self.rate, self.ch);
-            self.mixer.lock().unwrap().start(s, hover);
+            self.mixer
+                .lock()
+                .expect("mutex poisoned: a holder panicked")
+                .start(s, hover);
         }
     }
 }

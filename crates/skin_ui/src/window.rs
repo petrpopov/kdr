@@ -223,7 +223,10 @@ pub enum SurfaceErrorAction {
     Exit,
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "публичная сигнатура; SurfaceError приходит по значению из wgpu")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "публичная сигнатура; SurfaceError приходит по значению из wgpu"
+)]
 pub fn surface_error_action(error: wgpu::SurfaceError) -> SurfaceErrorAction {
     match error {
         wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated => SurfaceErrorAction::Reconfigure,
@@ -463,14 +466,15 @@ fn center_on_monitor(window: &Window, el: &ActiveEventLoop) {
 }
 
 /// Open the skinned window and run the event loop until a fired action returns `Flow::Close`
-/// (or the OS requests close). Blocks the calling thread.
+/// (or the OS requests close). Blocks the calling thread. Ошибка открытия окна/графики
+/// возвращается, а не роняет процесс.
 pub fn run<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow>(
     win: SkinnedWindow<A>,
     text: TextRenderer,
     sound: S,
     on_action: F,
-) {
-    let event_loop = EventLoop::new().expect("event loop");
+) -> Result<(), WindowError> {
+    let event_loop = EventLoop::new()?;
     let mut app = Driver {
         win,
         text,
@@ -481,8 +485,10 @@ pub fn run<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow>(
         gfx: None,
         started: false,
         anim_last: Instant::now(),
+        error: None,
     };
-    event_loop.run_app(&mut app).expect("run");
+    event_loop.run_app(&mut app)?;
+    app.error.map_or(Ok(()), Err)
 }
 
 /// All persistent wgpu state for the presentation path. The `texture` is `w×h` (the skin
@@ -521,6 +527,8 @@ struct Driver<A, S, F> {
     gfx: Option<Gfx>,
     started: bool,
     anim_last: Instant,
+    /// Ошибка, на которой `resumed` остановил цикл; `run` вернёт её вызывающему.
+    error: Option<WindowError>,
 }
 
 impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Driver<A, S, F> {
@@ -540,7 +548,14 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
             .with_title(self.win.title.clone())
             .with_window_icon(icon)
             .with_inner_size(winit::dpi::LogicalSize::new(w, h));
-        let window = Arc::new(el.create_window(attrs).expect("window"));
+        let window = match el.create_window(attrs) {
+            Ok(w) => Arc::new(w),
+            Err(e) => {
+                self.error = Some(e.into());
+                el.exit();
+                return;
+            }
+        };
         // The original centers the launcher at creation [ДИЗ sub_41CEF0]; winit otherwise
         // leaves the placement to the OS. HiDPI note: `inner_size` is PHYSICAL, matching the
         // monitor's physical size, so the arithmetic is scale-independent.
@@ -553,7 +568,14 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
         }
 
         // The legacy shaped-window path is the launcher: always transparent.
-        self.gfx = Some(create_gfx(window, w, h, true));
+        match create_gfx(window, w, h, true) {
+            Ok(gfx) => self.gfx = Some(gfx),
+            Err(e) => {
+                self.error = Some(e);
+                el.exit();
+                return;
+            }
+        }
         if !self.started {
             self.started = true;
             if let Some(p) = &self.win.start_sound {
@@ -625,80 +647,51 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
     }
 }
 
+/// Ошибка открытия окна и графики: вместо паники в `resumed`/`run`.
+#[derive(Debug, thiserror::Error)]
+pub enum WindowError {
+    #[error("event loop: {0}")]
+    EventLoop(#[from] winit::error::EventLoopError),
+    #[error("window: {0}")]
+    CreateWindow(#[from] winit::error::OsError),
+    #[error("create_surface: {0}")]
+    CreateSurface(#[from] wgpu::CreateSurfaceError),
+    #[error("no wgpu adapter")]
+    NoAdapter,
+    #[error("no wgpu device: {0}")]
+    NoDevice(#[from] wgpu::RequestDeviceError),
+    #[error("surface reports no texture formats")]
+    NoSurfaceFormat,
+}
+
+/// Поверхность, адаптер, устройство и очередь wgpu для окна.
+struct GpuContext {
+    surface: wgpu::Surface<'static>,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
 /// Build all persistent wgpu state for a window whose presentation texture is `tex_w × tex_h`.
 /// (Extracted verbatim from the original `Driver::resumed`; the only change is that the skin
 /// dimensions become the `tex_w`/`tex_h` parameters and it returns the `Gfx` instead of storing it.)
-fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) -> Gfx {
-    // ---- wgpu init (block on the async adapter/device requests) ----
-    let instance = wgpu::Instance::default();
-    let surface = instance
-        .create_surface(window.clone())
-        .expect("create_surface");
-    let (adapter, device, queue) = pollster::block_on(async {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::default(),
-                force_fallback_adapter: false,
-                compatible_surface: Some(&surface),
-            })
-            .await
-            .expect("no wgpu adapter");
-        let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("skin_ui"),
-                    required_features: wgpu::Features::empty(),
-                    // Нижний downlevel-пол ради переносимости, но реальный потолок размера текстуры
-                    // адаптера: поверхность — текстура, а downlevel-лимит 2048 меньше обычного окна
-                    // рабочего стола на HiDPI и ронял валидацию `Surface::configure` (процесс падал
-                    // при ресайзе).
-                    required_limits: wgpu::Limits::downlevel_defaults()
-                        .using_resolution(adapter.limits()),
-                    memory_hints: wgpu::MemoryHints::default(),
-                },
-                None,
-            )
-            .await
-            .expect("no wgpu device");
-        (adapter, device, queue)
-    });
-
-    // Surface config: size = actual physical inner size (matches the window on any DPI).
-    let size = window.inner_size();
-    let (sw, sh) = (size.width.max(1), size.height.max(1));
-    let caps = surface.get_capabilities(&adapter);
-    let format = caps
-        .formats
-        .iter()
-        .copied()
-        .find(|f| *f == wgpu::TextureFormat::Bgra8UnormSrgb)
-        .unwrap_or(caps.formats[0]);
-    // A transparent (shaped) window needs the compositor to honour per-pixel alpha; an opaque one
-    // must NOT be composited by alpha at all. See `choose_alpha_mode`.
-    let (alpha_mode, premultiply) = {
-        let (mode, premultiply) = choose_alpha_mode(transparent, &caps.alpha_modes);
-        (mode, u32::from(premultiply))
-    };
-    eprintln!(
-        "skin_ui/wgpu: alpha_mode={alpha_mode:?} format={format:?} premultiply={premultiply} \
-             (available alpha_modes={:?})",
-        caps.alpha_modes
-    );
-    let (sw, sh) = clamp_surface_size(&device, sw, sh);
-    let config = wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        format,
-        width: sw,
-        height: sh,
-        present_mode: wgpu::PresentMode::Fifo,
-        desired_maximum_frame_latency: 2,
-        alpha_mode,
-        view_formats: vec![],
-    };
-    surface.configure(&device, &config);
+fn create_gfx(
+    window: Arc<Window>,
+    tex_w: u32,
+    tex_h: u32,
+    transparent: bool,
+) -> Result<Gfx, WindowError> {
+    let GpuContext {
+        surface,
+        adapter,
+        device,
+        queue,
+    } = init_wgpu(&window)?;
+    let (config, premultiply) =
+        configure_surface(&window, &surface, &adapter, &device, transparent)?;
 
     // ---- Skin texture (w×h), sampler, uniform, bind group, pipeline ----
-    let tex_format = if format.is_srgb() {
+    let tex_format = if config.format.is_srgb() {
         wgpu::TextureFormat::Bgra8UnormSrgb
     } else {
         wgpu::TextureFormat::Bgra8Unorm
@@ -732,7 +725,117 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) ->
         contents: &blit_uniform(premultiply, tex_format.is_srgb()),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
+    let (pipeline, bind_group) =
+        create_blit_pipeline(&device, config.format, &tex_view, &sampler, &uniform_buffer);
 
+    Ok(Gfx {
+        window,
+        surface,
+        device,
+        queue,
+        config,
+        pipeline,
+        bind_group,
+        texture,
+        sampler,
+        uniform_buffer,
+        premultiply,
+        srgb_source: tex_format.is_srgb(),
+    })
+}
+
+/// wgpu init (block on the async adapter/device requests).
+fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError> {
+    let instance = wgpu::Instance::default();
+    let surface = instance.create_surface(window.clone())?;
+    let (adapter, device, queue) = pollster::block_on(async {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::default(),
+                force_fallback_adapter: false,
+                compatible_surface: Some(&surface),
+            })
+            .await
+            .ok_or(WindowError::NoAdapter)?;
+        let (device, queue) = adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("skin_ui"),
+                    required_features: wgpu::Features::empty(),
+                    // Нижний downlevel-пол ради переносимости, но реальный потолок размера текстуры
+                    // адаптера: поверхность — текстура, а downlevel-лимит 2048 меньше обычного окна
+                    // рабочего стола на HiDPI и ронял валидацию `Surface::configure` (процесс падал
+                    // при ресайзе).
+                    required_limits: wgpu::Limits::downlevel_defaults()
+                        .using_resolution(adapter.limits()),
+                    memory_hints: wgpu::MemoryHints::default(),
+                },
+                None,
+            )
+            .await?;
+        Ok::<_, WindowError>((adapter, device, queue))
+    })?;
+    Ok(GpuContext {
+        surface,
+        adapter,
+        device,
+        queue,
+    })
+}
+
+/// Surface config: size = actual physical inner size (matches the window on any DPI).
+/// Возвращает конфигурацию и флаг premultiply выбранного `alpha_mode`.
+fn configure_surface(
+    window: &Window,
+    surface: &wgpu::Surface<'static>,
+    adapter: &wgpu::Adapter,
+    device: &wgpu::Device,
+    transparent: bool,
+) -> Result<(wgpu::SurfaceConfiguration, u32), WindowError> {
+    let size = window.inner_size();
+    let (sw, sh) = (size.width.max(1), size.height.max(1));
+    let caps = surface.get_capabilities(adapter);
+    let format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| *f == wgpu::TextureFormat::Bgra8UnormSrgb)
+        .or_else(|| caps.formats.first().copied())
+        .ok_or(WindowError::NoSurfaceFormat)?;
+    // A transparent (shaped) window needs the compositor to honour per-pixel alpha; an opaque one
+    // must NOT be composited by alpha at all. See `choose_alpha_mode`.
+    let (alpha_mode, premultiply) = {
+        let (mode, premultiply) = choose_alpha_mode(transparent, &caps.alpha_modes);
+        (mode, u32::from(premultiply))
+    };
+    eprintln!(
+        "skin_ui/wgpu: alpha_mode={alpha_mode:?} format={format:?} premultiply={premultiply} \
+             (available alpha_modes={:?})",
+        caps.alpha_modes
+    );
+    let (sw, sh) = clamp_surface_size(device, sw, sh);
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        width: sw,
+        height: sh,
+        present_mode: wgpu::PresentMode::Fifo,
+        desired_maximum_frame_latency: 2,
+        alpha_mode,
+        view_formats: vec![],
+    };
+    surface.configure(device, &config);
+    Ok((config, premultiply))
+}
+
+/// Раскладка привязок, bind group и конвейер fullscreen-блита текстуры скина.
+fn create_blit_pipeline(
+    device: &wgpu::Device,
+    target_format: wgpu::TextureFormat,
+    tex_view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+    uniform_buffer: &wgpu::Buffer,
+) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
     let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("skin"),
         entries: &[
@@ -770,11 +873,11 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) ->
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&tex_view),
+                resource: wgpu::BindingResource::TextureView(tex_view),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
+                resource: wgpu::BindingResource::Sampler(sampler),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
@@ -805,7 +908,7 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) ->
             module: &shader,
             entry_point: "fs",
             targets: &[Some(wgpu::ColorTargetState {
-                format: config.format,
+                format: target_format,
                 blend: Some(wgpu::BlendState::REPLACE),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -817,21 +920,7 @@ fn create_gfx(window: Arc<Window>, tex_w: u32, tex_h: u32, transparent: bool) ->
         multiview: None,
         cache: None,
     });
-
-    Gfx {
-        window,
-        surface,
-        device,
-        queue,
-        config,
-        pipeline,
-        bind_group,
-        texture,
-        sampler,
-        uniform_buffer,
-        premultiply,
-        srgb_source: tex_format.is_srgb(),
-    }
+    (pipeline, bind_group)
 }
 
 impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
@@ -1059,8 +1148,8 @@ pub fn run_scenes<S: SoundPlayer>(
     sound: S,
     policy: WindowPolicy,
     on_shutdown: impl FnOnce() + 'static,
-) {
-    let event_loop = EventLoop::new().expect("event loop");
+) -> Result<(), WindowError> {
+    let event_loop = EventLoop::new()?;
     let mut app = SceneRuntime {
         driver: SceneDriver::new(initial),
         text,
@@ -1072,8 +1161,10 @@ pub fn run_scenes<S: SoundPlayer>(
         surface_state: SurfaceState::new(policy.initial_size),
         on_shutdown: Some(Box::new(on_shutdown)),
         cursor_grabbed: false,
+        error: None,
     };
-    event_loop.run_app(&mut app).expect("run");
+    event_loop.run_app(&mut app)?;
+    app.error.map_or(Ok(()), Err)
 }
 
 /// Реализация [`crate::scene::Presenter`] поверх живой поверхности — ≙ `sub_4931C0` (`jmp
@@ -1115,6 +1206,8 @@ struct SceneRuntime<S> {
     /// Whether the pointer is currently grabbed — the edge [`Self::apply_cursor`] needs to place
     /// the OS pointer inside the window exactly once, and not on every frame. See there.
     cursor_grabbed: bool,
+    /// Ошибка, на которой `resumed` остановил цикл; `run_scenes` вернёт её вызывающему.
+    error: Option<WindowError>,
 }
 
 impl<S: SoundPlayer> SceneRuntime<S> {
@@ -1337,13 +1430,27 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
             )
             .with_title("kdr")
             .with_inner_size(winit::dpi::LogicalSize::new(w, h));
-        let window = Arc::new(el.create_window(attrs).expect("window"));
-        self.gfx = Some(create_gfx(
+        let window = match el.create_window(attrs) {
+            Ok(w) => Arc::new(w),
+            Err(e) => {
+                self.error = Some(e.into());
+                el.exit();
+                return;
+            }
+        };
+        match create_gfx(
             window,
             self.policy.logical_canvas.0,
             self.policy.logical_canvas.1,
             self.policy.transparent,
-        ));
+        ) {
+            Ok(gfx) => self.gfx = Some(gfx),
+            Err(e) => {
+                self.error = Some(e);
+                el.exit();
+                return;
+            }
+        }
         self.driver.note_graphics_recreated();
         if let Some(gfx) = &self.gfx {
             let physical_size = gfx.window.inner_size();

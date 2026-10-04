@@ -51,7 +51,11 @@ impl MllFsSource {
 impl FileSource for MllFsSource {
     fn read(&self, vfs_path: &str) -> Option<Vec<u8>> {
         let path = mll_fs::FsPath::new(vfs_path);
-        self.system.lock().unwrap().read(&path).ok()
+        self.system
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .read(&path)
+            .ok()
     }
 }
 
@@ -142,7 +146,12 @@ impl Kernel {
     /// Decode-and-normalize with caching (keyed by file path; entries are
     /// already at the device rate, stereo).
     pub fn pcm(&self, file: &str) -> Option<Arc<DecodedPcm>> {
-        if let Some(hit) = self.cache.lock().unwrap().get(file) {
+        if let Some(hit) = self
+            .cache
+            .lock()
+            .expect("mutex poisoned: a holder panicked")
+            .get(file)
+        {
             return Some(hit.clone());
         }
         let bytes = self.files.read(file).or_else(|| {
@@ -160,7 +169,7 @@ impl Kernel {
         let norm = Arc::new(normalize(&decoded, self.device.rate));
         self.cache
             .lock()
-            .unwrap()
+            .expect("mutex poisoned: a holder panicked")
             .insert(file.to_string(), norm.clone());
         Some(norm)
     }
@@ -256,7 +265,11 @@ impl Kernel {
                     match pd.next_chunk() {
                         Ok(Some(raw)) => {
                             let r = rs.get_or_insert_with(|| {
-                                Resampler::new(pd.format().unwrap(), dst_rate)
+                                Resampler::new(
+                                    pd.format()
+                                        .expect("format is known once a chunk was decoded"),
+                                    dst_rate,
+                                )
                             });
                             acc.extend(r.process(&raw));
                             produced += raw.len();

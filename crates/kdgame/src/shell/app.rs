@@ -309,7 +309,7 @@ pub fn run() -> i32 {
             eprintln!("kdr: could not write system.cfg on exit ({error})");
         }
     };
-    match skin_ui::audio::CpalSoundPlayer::new() {
+    let result = match skin_ui::audio::CpalSoundPlayer::new() {
         Some(sound) => skin_ui::window::run_scenes(initial, text, sound, policy, on_shutdown),
         None => skin_ui::window::run_scenes(
             initial,
@@ -318,8 +318,14 @@ pub fn run() -> i32 {
             policy,
             on_shutdown,
         ),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("kdr: window failed: {error}");
+            1
+        }
     }
-    0
 }
 
 #[cfg(test)]

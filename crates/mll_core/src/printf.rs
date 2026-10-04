@@ -98,7 +98,10 @@ pub fn sprintf(fmt: &str, args: &[Arg]) -> String {
         // Decode the specifier as a full Unicode scalar, not `b[i] as char`: `i` is on a char
         // boundary here, and a multi-byte specifier (a stray `%` before Cyrillic) must not be
         // Latin-1-mangled when the unknown-specifier arm echoes it back.
-        let conv = fmt[i..].chars().next().unwrap();
+        let conv = fmt[i..]
+            .chars()
+            .next()
+            .expect("i < fmt.len(): checked just above");
         i += conv.len_utf8();
         let body = format_one(conv, args, &mut ai, plus, space, alt, prec);
         // The `0` flag is ignored when a precision is given ONLY for integer conversions

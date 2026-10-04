@@ -17,8 +17,9 @@
 //! (канал-перед-шейпом обратен в 1960 из 3162, прямой в 1202). Побайтовая точность — НЕ цель;
 //! проверяется, что оригинальная DLL читает наши байты с теми же ответами `traceRay`.
 
-use crate::mesh::{Mesh, MASCE_TAG};
+use crate::mesh::{Mesh, RawPiece, MASCE_TAG};
 use mll_core::io::ObinStream;
+use storage::class_info::ClassId;
 use storage::registry::Registry;
 use storage::repository::Repository;
 use storage::slot::Ref;
@@ -47,26 +48,14 @@ impl Mesh {
     pub fn to_masce(&self) -> Vec<u8> {
         let mut reg = Registry::new();
         vis::register_all(&mut reg);
-        let class = |name: &str| {
-            reg.class_by_name(name)
-                .expect("vis::register_all registers every [Vis.*] class this writer emits")
-        };
 
         // --- ordinal layout, in the shipped class order --------------------------------------
         // Channels come first and forward-reference their owning Shape, exactly as shipped data
         // does (a shipped repo's first Index16 channel points at a Shape ordinal near the end).
-        let with_indices: Vec<usize> = (0..self.raw_pieces.len())
-            .filter(|&i| !self.raw_pieces[i].indices.is_empty())
-            .collect();
-        let with_uvs: Vec<usize> = (0..self.raw_pieces.len())
-            .filter(|&i| !self.raw_pieces[i].tex_coords.is_empty())
-            .collect();
-        let with_positions: Vec<usize> = (0..self.raw_pieces.len())
-            .filter(|&i| !self.raw_pieces[i].vertices.is_empty())
-            .collect();
-        let with_normals: Vec<usize> = (0..self.raw_pieces.len())
-            .filter(|&i| !self.raw_pieces[i].normals.is_empty())
-            .collect();
+        let with_indices = self.pieces_with(|p| !p.indices.is_empty());
+        let with_uvs = self.pieces_with(|p| !p.tex_coords.is_empty());
+        let with_positions = self.pieces_with(|p| !p.vertices.is_empty());
+        let with_normals = self.pieces_with(|p| !p.normals.is_empty());
 
         let channel_count =
             with_indices.len() + with_uvs.len() + with_positions.len() + with_normals.len();
@@ -74,81 +63,136 @@ impl Mesh {
         let node_base = material_base + self.materials.len();
         let shape_base = node_base + self.nodes.len();
 
-        let node_ref = |index: usize| Ref((node_base + index) as u32);
-        let material_ref = |index: usize| Ref((material_base + index) as u32);
-        let shape_ref = |index: usize| Ref((shape_base + index) as u32);
-        // A role index of `u32::MAX` is `Mesh::from_repository`'s "unresolved" marker; it maps back
-        // to the null Ref it came from. Anything out of range is treated the same way rather than
-        // emitting a Ref that would resolve to an unrelated object on the way back in.
-        let optional_ref = |index: u32, len: usize, to_ref: &dyn Fn(usize) -> Ref| {
-            if index != u32::MAX && (index as usize) < len {
-                to_ref(index as usize)
-            } else {
-                Ref::NULL
-            }
+        let mut w = MasceWriter {
+            mesh: self,
+            reg: &reg,
+            repo: Repository::new(MASCE_TAG),
+            material_base,
+            node_base,
+            shape_base,
         };
-
-        let mut repo = Repository::new(MASCE_TAG);
-
         // --- 1..4: the four channel classes, each grouped together --------------------------
-        for &piece in &with_indices {
-            repo.add_object(Box::new(Channel {
-                class: class("[Vis.Channel<Index16>]"),
-                base: ChannelBase {
-                    name: CHANNEL_INDICES.to_owned(),
-                    piece_ref: shape_ref(piece),
-                },
-                data: ChannelData::Index16(self.raw_pieces[piece].indices.clone()),
-            }));
-        }
-        for &piece in &with_uvs {
-            repo.add_object(Box::new(Channel {
-                class: class("[Vis.Channel<TexCoord2>]"),
-                base: ChannelBase {
-                    name: CHANNEL_UV.to_owned(),
-                    piece_ref: shape_ref(piece),
-                },
-                data: ChannelData::TexCoord2(self.raw_pieces[piece].tex_coords.clone()),
-            }));
-        }
-        for &piece in &with_positions {
-            repo.add_object(Box::new(Channel {
-                class: class("[Vis.Channel<Position3>]"),
-                base: ChannelBase {
-                    name: CHANNEL_XYZ.to_owned(),
-                    piece_ref: shape_ref(piece),
-                },
-                data: ChannelData::Position3(self.raw_pieces[piece].vertices.clone()),
-            }));
-        }
-        for &piece in &with_normals {
-            repo.add_object(Box::new(Channel {
-                class: class("[Vis.Channel<Normal3>]"),
-                base: ChannelBase {
-                    name: CHANNEL_NORMAL.to_owned(),
-                    piece_ref: shape_ref(piece),
-                },
-                data: ChannelData::Normal3(self.raw_pieces[piece].normals.clone()),
-            }));
-        }
+        w.add_channels(
+            &with_indices,
+            "[Vis.Channel<Index16>]",
+            CHANNEL_INDICES,
+            |p| ChannelData::Index16(p.indices.clone()),
+        );
+        w.add_channels(&with_uvs, "[Vis.Channel<TexCoord2>]", CHANNEL_UV, |p| {
+            ChannelData::TexCoord2(p.tex_coords.clone())
+        });
+        w.add_channels(
+            &with_positions,
+            "[Vis.Channel<Position3>]",
+            CHANNEL_XYZ,
+            |p| ChannelData::Position3(p.vertices.clone()),
+        );
+        w.add_channels(
+            &with_normals,
+            "[Vis.Channel<Normal3>]",
+            CHANNEL_NORMAL,
+            |p| ChannelData::Normal3(p.normals.clone()),
+        );
+        w.add_materials();
+        w.add_nodes();
+        w.add_shapes();
+        w.add_poly_groups();
 
-        // --- 5: materials (body + options empty on all 7324 shipped materials) ---------------
-        for material in &self.materials {
-            repo.add_object(Box::new(Material {
-                class: class("[Vis.Material]"),
+        let mut out = ObinStream::new();
+        w.repo.store(&mut out, |c| reg.info(c).name.as_str());
+        out.into_bytes()
+    }
+
+    /// Индексы кусков, для которых `has` истинно (порядок возрастания).
+    fn pieces_with(&self, has: impl Fn(&RawPiece) -> bool) -> Vec<usize> {
+        (0..self.raw_pieces.len())
+            .filter(|&i| has(&self.raw_pieces[i]))
+            .collect()
+    }
+}
+
+/// Состояние записи `MASCEV04`: раскладка порядковых номеров и растущий репозиторий.
+struct MasceWriter<'a> {
+    mesh: &'a Mesh,
+    reg: &'a Registry,
+    repo: Repository,
+    material_base: usize,
+    node_base: usize,
+    shape_base: usize,
+}
+
+impl MasceWriter<'_> {
+    fn class(&self, name: &str) -> ClassId {
+        self.reg
+            .class_by_name(name)
+            .expect("vis::register_all registers every [Vis.*] class this writer emits")
+    }
+
+    fn node_ref(&self, index: usize) -> Ref {
+        Ref((self.node_base + index) as u32)
+    }
+
+    fn material_ref(&self, index: usize) -> Ref {
+        Ref((self.material_base + index) as u32)
+    }
+
+    fn shape_ref(&self, index: usize) -> Ref {
+        Ref((self.shape_base + index) as u32)
+    }
+
+    /// A role index of `u32::MAX` is `Mesh::from_repository`'s "unresolved" marker; it maps back
+    /// to the null Ref it came from. Anything out of range is treated the same way rather than
+    /// emitting a Ref that would resolve to an unrelated object on the way back in.
+    fn optional_ref(index: u32, len: usize, to_ref: &dyn Fn(usize) -> Ref) -> Ref {
+        if index != u32::MAX && (index as usize) < len {
+            to_ref(index as usize)
+        } else {
+            Ref::NULL
+        }
+    }
+
+    /// Один канал на каждый кусок из `pieces`, данные берёт `data`.
+    fn add_channels(
+        &mut self,
+        pieces: &[usize],
+        class_name: &str,
+        channel_name: &str,
+        data: impl Fn(&RawPiece) -> ChannelData,
+    ) {
+        for &piece in pieces {
+            let object = Channel {
+                class: self.class(class_name),
+                base: ChannelBase {
+                    name: channel_name.to_owned(),
+                    piece_ref: self.shape_ref(piece),
+                },
+                data: data(&self.mesh.raw_pieces[piece]),
+            };
+            self.repo.add_object(Box::new(object));
+        }
+    }
+
+    /// 5: materials (body + options empty on all 7324 shipped materials).
+    fn add_materials(&mut self) {
+        for material in &self.mesh.materials {
+            let object = Material {
+                class: self.class("[Vis.Material]"),
                 name: material.name.clone(),
                 body: String::new(),
                 options: material.options.clone(),
-            }));
+            };
+            self.repo.add_object(Box::new(object));
         }
+    }
 
-        // --- 6: nodes -------------------------------------------------------------------------
-        for node in &self.nodes {
-            repo.add_object(Box::new(Node {
-                class: class("[Vis.Node]"),
+    /// 6: nodes.
+    fn add_nodes(&mut self) {
+        for node in &self.mesh.nodes {
+            let object = Node {
+                class: self.class("[Vis.Node]"),
                 name: node.name.clone(),
                 parent_ref: match node.parent {
-                    Some(parent) if parent < self.nodes.len() => node_ref(parent),
+                    Some(parent) if parent < self.mesh.nodes.len() => self.node_ref(parent),
                     _ => Ref::NULL,
                 },
                 options: OptionSet::new(),
@@ -157,46 +201,51 @@ impl Mesh {
                 rotation: node.rest_rotation,
                 translation: node.rest_translation,
                 post_transform: node.post_transform,
-            }));
+            };
+            self.repo.add_object(Box::new(object));
         }
+    }
 
-        // --- 7: shapes ------------------------------------------------------------------------
-        for piece in &self.raw_pieces {
-            repo.add_object(Box::new(Shape {
-                class: class("[Vis.Shape]"),
+    /// 7: shapes.
+    fn add_shapes(&mut self) {
+        for piece in &self.mesh.raw_pieces {
+            let object = Shape {
+                class: self.class("[Vis.Shape]"),
                 body: PieceBody {
                     name: piece.name.clone(),
-                    node_ref: optional_ref(piece.node_index, self.nodes.len(), &node_ref),
-                    material_ref: optional_ref(
+                    node_ref: Self::optional_ref(piece.node_index, self.mesh.nodes.len(), &|i| {
+                        self.node_ref(i)
+                    }),
+                    material_ref: Self::optional_ref(
                         piece.material_index,
-                        self.materials.len(),
-                        &material_ref,
+                        self.mesh.materials.len(),
+                        &|i| self.material_ref(i),
                     ),
                     options: OptionSet::new(),
                 },
-            }));
+            };
+            self.repo.add_object(Box::new(object));
         }
+    }
 
-        // --- 8: poly-groups (0 ship inside a mesh repository; the model supports them) --------
-        for group in &self.poly_groups {
-            repo.add_object(Box::new(PolyGroup {
-                class: class("[Vis.PolyGroup]"),
+    /// 8: poly-groups (0 ship inside a mesh repository; the model supports them).
+    fn add_poly_groups(&mut self) {
+        for group in &self.mesh.poly_groups {
+            let object = PolyGroup {
+                class: self.class("[Vis.PolyGroup]"),
                 name: group.name.clone(),
                 polys: group
                     .polys
                     .iter()
-                    .filter(|&&(piece, _)| piece < self.raw_pieces.len())
+                    .filter(|&&(piece, _)| piece < self.mesh.raw_pieces.len())
                     .map(|&(piece, poly_id)| PolyId {
-                        piece_ref: shape_ref(piece),
+                        piece_ref: self.shape_ref(piece),
                         poly_id,
                     })
                     .collect(),
-            }));
+            };
+            self.repo.add_object(Box::new(object));
         }
-
-        let mut out = ObinStream::new();
-        repo.store(&mut out, |c| reg.info(c).name.as_str());
-        out.into_bytes()
     }
 }
 

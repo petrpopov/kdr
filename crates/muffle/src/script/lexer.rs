@@ -62,7 +62,7 @@ pub fn tokenize(src: &str) -> Result<Vec<(Token, u32)>, ParseError> {
                 while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
                     i += 1;
                 }
-                let s = std::str::from_utf8(&b[start..i]).unwrap();
+                let s = std::str::from_utf8(&b[start..i]).expect("ASCII digits are valid UTF-8");
                 let n: f64 = s
                     .parse()
                     .map_err(|_| ParseError::new(line, format!("bad number `{s}`")))?;

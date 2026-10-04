@@ -57,5 +57,6 @@ fn main() {
             println!("action {a}");
             Flow::Close
         },
-    );
+    )
+    .expect("demo window");
 }
