@@ -204,7 +204,7 @@ impl P {
                         other => return Err(ParseError::UnknownBlock(other.to_string())),
                     }
                 }
-                other => return Err(ParseError::UnexpectedTopLevel(other.clone())),
+                other => return Err(ParseError::UnexpectedTopLevel(other)),
             }
         }
         Ok(Profile {
@@ -241,7 +241,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "options",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -281,7 +281,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "registry",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -363,7 +363,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "background",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -427,7 +427,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "hotspot",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -512,7 +512,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "exec",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -548,7 +548,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "images",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -582,7 +582,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "sounds",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -624,7 +624,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "animation",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }
@@ -670,7 +670,7 @@ impl P {
                 other => {
                     return Err(ParseError::Unexpected {
                         block: "tips",
-                        token: other.clone(),
+                        token: other,
                     })
                 }
             }

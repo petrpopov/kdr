@@ -363,7 +363,7 @@ impl crate::sub_fs::SubFs for PakReader {
         let name = self
             .file_entry(path)
             .ok_or_else(|| FsError::PakNotFound {
-                name: path.to_str().to_string(),
+                name: path.to_str(),
             })?
             .name
             .clone();

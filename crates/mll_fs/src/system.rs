@@ -35,7 +35,7 @@ impl System {
             }
         }
         Err(FsError::SystemNotFound {
-            path: path.to_str().to_string(),
+            path: path.to_str(),
         })
     }
 
