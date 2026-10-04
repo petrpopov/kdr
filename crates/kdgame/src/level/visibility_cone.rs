@@ -19,9 +19,9 @@
 //! (`shaders.sys/shaders.shader`: `map textures.sys/white.tga`, без `blendfunc`).
 //!
 //! Грубая геометрия — чистая математика без GPU; заливка — слоем меток ([`super::grid_pass`], пятый
-//! слот `purewhite`): отрезок — тонкий квад на [`super::grid_pass::ZLIFT`] над полом. Ширина —
-//! ВЫБОР ПОРТА (`CONTOUR_WIDTH`): примитив оригинала (`sub_496860`) не восстановлен, у D3D-линий
-//! ширины в мировых единицах нет.
+//! слот `purewhite`): отрезок — линия на [`super::grid_pass::ZLIFT`] над полом:
+//! линия `LineList` в 1 пиксель кадра: оригинал рисует
+//! контур D3D7 `DrawPrimitive(D3DPT_LINESTRIP)` ({ПСК sub_443FA0 -> sub_496830 -> sub_496860 -> sub_4B3900}), ширины нет.
 
 use crate::logic::facing;
 
