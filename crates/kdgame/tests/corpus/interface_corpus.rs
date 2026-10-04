@@ -1103,22 +1103,24 @@ fn the_shipped_hidden_movement_curtain_is_a_backdrop_set_and_a_clipping_bar() {
 #[test]
 fn screen_file_resolves_both_interface_overlays_including_the_datavz_only_ones() {
     let base = game_dir();
-    if !base.join("Data_unpacked").is_dir() {
-        eprintln!("interface_corpus: no game data, skipping");
-        return;
-    }
-    let assets = kdgame::data::vfs::Assets::new(base.clone());
+    // Разрешение идёт через VFS (паки), а не через `Data_unpacked`: путь записи пака — в кэше
+    // материализации под корнем игры, имя в нижнем регистре (индекс VFS регистронезависим).
+    let assets = kdgame::data::vfs::Assets::with_mod(base.clone(), "");
+    let cache = base.join(".kdr_vfs_cache");
 
-    // A `kdr_scripts` name still comes from `kdr_scripts` -- the primary overlay keeps winning.
-    assert_eq!(
-        assets.screen_file("GameScreen"),
-        base.join("Data_unpacked/kdr_scripts/Scripts/interface/GameScreen.txt")
-    );
-    // ...and a `datavz`-only name resolves, case-folded across the directory's own spelling.
+    // Имя из `kdr_scripts.pak` ...
+    let game_screen = assets.screen_file("GameScreen");
+    assert_eq!(game_screen, cache.join("scripts/interface/gamescreen.txt"));
+    assert!(game_screen.is_file(), "{game_screen:?}");
+    // ... и имя, которое есть только в `datavz.pak`, разрешается так же, в любом написании.
     let panic = assets.screen_file("PanicScreen");
+    assert_eq!(panic, cache.join("scripts/interface/panicscreen.txt"));
+    // Файл кэша — ровно байты записи пака.
     assert_eq!(
-        panic,
-        base.join("Data_unpacked/datavz/Scripts/Interface/PanicScreen.txt")
+        std::fs::read(&panic).expect("readable"),
+        assets
+            .read_bytes("Scripts/Interface/PanicScreen.txt")
+            .expect("PanicScreen.txt is in the VFS")
     );
     assert!(panic.is_file(), "{panic:?}");
 

@@ -25,15 +25,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const OVERLAY_ROOTS: [&str; 8] = [
-    "Data_unpacked/kdr_scripts",
-    "Data_unpacked/kdr_maps",
-    "Data_unpacked/kdr_textures",
-    "Data_unpacked/kdr_pictures",
-    "Data_unpacked/kdr_sounds_new",
-    "Data_unpacked/kdr_sounds",
-    "Data_unpacked/datavz",
-    "",
+/// Каталоги шейдеров в логическом пространстве VFS (регистр не важен). `Assets::list_directory`
+/// читает один уровень, поэтому подкаталоги `shaders.sys` названы явно.
+const SHADER_DIRECTORIES: [&str; 4] = [
+    "shaders",
+    "shaders.sys",
+    "shaders.sys/environment",
+    "shaders.sys/environment_new",
 ];
 
 #[derive(Debug)]
@@ -47,77 +45,36 @@ struct ShaderCorpus {
     effective: BTreeMap<String, PathBuf>,
 }
 
-fn normalize_logical(path: &Path) -> Option<String> {
-    path.to_str().map(|path| {
-        path.replace('\\', "/")
-            .trim_start_matches('/')
-            .trim_start_matches("./")
-            .split('/')
-            .filter(|part| !part.is_empty() && *part != ".")
-            .collect::<Vec<_>>()
-            .join("/")
-            .to_ascii_lowercase()
-    })
-}
-
-fn collect_shader_files(
-    root: &Path,
-    directory: &Path,
-    root_rank: usize,
-    corpus: &mut ShaderCorpus,
-) {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return;
-    };
-    let mut entries = entries.filter_map(Result::ok).collect::<Vec<_>>();
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_symlink() {
-            continue;
-        }
-        let path = entry.path();
-        if file_type.is_dir() {
-            collect_shader_files(root, &path, root_rank, corpus);
-        } else if file_type.is_file()
-            && path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("shader"))
-            // Шейдер уровня называется по уровню: `Shaders/h_sandbox.shader` — файл ПЕСОЧНИЦЫ,
-            // `._*.shader` — метаданные macOS; числа файла (45 шейдеров, гистограммы на 3603
-            // материала) меряют ШИПНУТЫЙ корпус, их в него не включать.
-            && shipped_corpus::is_shipped_path(&path)
-        {
-            let relative = path.strip_prefix(root).expect("descendant of overlay root");
-            let logical = normalize_logical(relative).expect("UTF-8 logical shader path");
-            let physical = fs::canonicalize(&path)
-                .unwrap_or_else(|error| panic!("cannot canonicalize {}: {error}", path.display()));
-            // The final game-root overlay contains the unpacked roots beneath it.
-            corpus
-                .physical
-                .entry(physical.clone())
-                .or_insert(ShaderPath {
-                    canonical_label: format!("overlay-{root_rank}:{logical}"),
-                    path: physical.clone(),
-                });
-            // The documented VFS rule is first overlay root wins.  `entry` is
-            // deliberately not replaced, so a lower root cannot silently win.
-            corpus.effective.entry(logical).or_insert(physical);
-        }
-    }
-}
-
+/// Шейдеры так, как их разрешает игра: логическое имя -> ЭФФЕКТИВНЫЙ файл по приоритету VFS
+/// (диск > мод > polmis > Data), а не обход каталогов. `Data_unpacked` и `.kdr_vfs_cache` —
+/// не источники (кэш лишь материализует записи паков), поэтому на диск тест смотрит только через
+/// `Assets`. Логическое имя уникально, значит эффективных файлов столько же, сколько физических.
 fn shipped_shader_files(base: &Path) -> ShaderCorpus {
+    let assets = kdgame::data::Assets::with_mod(base.to_path_buf(), "");
     let mut corpus = ShaderCorpus {
         physical: BTreeMap::new(),
         effective: BTreeMap::new(),
     };
-    for (root_rank, root) in OVERLAY_ROOTS.into_iter().enumerate() {
-        let root = base.join(root);
-        if root.is_dir() {
-            collect_shader_files(&root, &root, root_rank, &mut corpus);
+    for directory in SHADER_DIRECTORIES {
+        for logical in assets.list_directory(directory) {
+            // Шейдер уровня называется по уровню: `shaders/h_sandbox.shader` — файл ПЕСОЧНИЦЫ
+            // (диск, не пак); числа файла (45 шейдеров, гистограммы на 3603 материала) меряют
+            // ШИПНУТЫЙ корпус, её в него не включать.
+            if !logical.ends_with(".shader")
+                || !shipped_corpus::is_shipped_path(Path::new(&logical))
+            {
+                continue;
+            }
+            let path = assets.asset(&logical);
+            assert!(path.is_file(), "{logical}: VFS did not resolve to a file");
+            corpus.physical.insert(
+                path.clone(),
+                ShaderPath {
+                    canonical_label: format!("vfs:{logical}"),
+                    path: path.clone(),
+                },
+            );
+            corpus.effective.insert(logical, path);
         }
     }
     corpus
