@@ -2,43 +2,43 @@
 
 use super::*;
 
-// Амбиент главного меню ≙ External+0x0C/+0x28 (noise.txt / thunder.txt). Все адреса — [ДИЗ],
+// Амбиент главного меню ≙ External+0x0C/+0x28 (noise.txt / thunder.txt). Все адреса — {ДИЗ},
 // перечитаны сырым дизассемблером.
 //
 // * Ctor оболочки `External` (`sub_477860`) после vtable строит ДВА амбиент-члена: `ecx =
 //   this+0x0C` с `scripts/interface/noise.txt`, затем `ecx = this+0x28` с
-//   `scripts/interface/thunder.txt` [ДИЗ 0x477893..0x4778b9]. Владелец — `CutInRelay`
+//   `scripts/interface/thunder.txt` {ДИЗ 0x477893..0x4778b9}. Владелец — `CutInRelay`
 //   (`sub_477610`: `new(0x44)` → External на `+0x0C`).
-// * Читатель `sub_478110` [ДИЗ, вся функция]: `this+0` — имя файла; `this+4..0xC` —
+// * Читатель `sub_478110` {ДИЗ, вся функция}: `this+0` — имя файла; `this+4..0xC` —
 //   `vector<Sample*>`; `this+0x10 = 10.0f` (`0x41200000`); `this+0x14 = 0`; `this+0x18 = 40`.
 //   Строки `i = 1..row_count`: без колонок — пропуск, ПУСТАЯ `cell(i,0)` обрывает чтение (`jz
 //   loc_47827E`), иначе `sub_48CAC0(mgr, cell(i,0), "COMMON", 1.0f)` и push_back. После цикла
-//   `columns(row 0) > 1` → `this+0x18 = atoi(cell(0,1))` [ДИЗ 0x478284..0x4782b4]: период из
+//   `columns(row 0) > 1` → `this+0x18 = atoi(cell(0,1))` {ДИЗ 0x478284..0x4782b4}: период из
 //   ЗАГОЛОВКА (`Sample Description<TAB>30`).
-// * Тикер — слот 2 `External` (`sub_47A7A0`): каждый кадр `sub_47B430` на ОБОИХ [ДИЗ
-//   0x47a7c8..0x47a7d3]; `sub_47B430` [ДИЗ, вся функция]: ```text пул пуст                    ->
+// * Тикер — слот 2 `External` (`sub_47A7A0`): каждый кадр `sub_47B430` на ОБОИХ {ДИЗ
+//   0x47a7c8..0x47a7d3}; `sub_47B430` {ДИЗ, вся функция}: ```text пул пуст                    ->
 //   ничего next_fire == 0.0            -> next_fire = now           ; первый кадр now - next_fire
 //   <= delay    -> ничего                    ; comiss + jbe иначе:
 //   WidgetSoundMgr::Player->play(pool[rand() % n])   ; равномерный выбор next_fire = now delay =
 //   (float)(rand() % period + 10)            ; idiv + add 0Ah ``` Часы `now` — `dword_70D960` (как
 //   у титров); плеер — тот же синглтон `dword_70D8D8`/`sub_45B7D0`, что играет кнопки.
-// * [ДАН] `Noise.txt` — 13 сэмплов, период 30; `Thunder.txt` — 3, период 15. Интервал: шум `[10,
+// * {ДАН} `Noise.txt` — 13 сэмплов, период 30; `Thunder.txt` — 3, период 15. Интервал: шум `[10,
 //   39]` с, гром `[10, 24]` с, по умолчанию (без числа в заголовке) `[10, 49]` с.
 //
-// [ВЫВ] Две несводимости: (1) `rand()` — CRT MSVCR110, глобальный: бит в бит не воспроизвести, порт
+// {ВЫВ} Две несводимости: (1) `rand()` — CRT MSVCR110, глобальный: бит в бит не воспроизвести, порт
 // держит СВОЙ сидируемый генератор (равномерный `value % n`, как `div`/`idiv`); (2) часы —
 // накопленный `dt` тика сцены, не `dword_70D960` (у `MenuScene` других часов нет).
 
-/// Блок `interface.seng`, поверх которого амбиент играет свои файлы, — литерал `"COMMON"` из `sub_48CAC0`/`sub_48C5C0` [ДИЗ 0x47822d]. В шипнутом `interface.seng` это `effect COMMON { no3D; file "bad.wav"; }` — файл блока перекрывается вариантом.
+/// Блок `interface.seng`, поверх которого амбиент играет свои файлы, — литерал `"COMMON"` из `sub_48CAC0`/`sub_48C5C0` {ДИЗ 0x47822d}. В шипнутом `interface.seng` это `effect COMMON { no3D; file "bad.wav"; }` — файл блока перекрывается вариантом.
 pub(crate) const AMBIENT_BLOCK: &str = "COMMON";
 
-/// Период по умолчанию — литерал `mov dword ptr [ebx+18h], 28h` [ДИЗ 0x478173].
+/// Период по умолчанию — литерал `mov dword ptr [ebx+18h], 28h` {ДИЗ 0x478173}.
 pub(crate) const AMBIENT_PERIOD_DEFAULT: u32 = 40;
 
-/// Первый интервал — литерал `mov dword ptr [ebx+10h], 41200000h` (= 10.0f) [ДИЗ 0x478165].
+/// Первый интервал — литерал `mov dword ptr [ebx+10h], 41200000h` (= 10.0f) {ДИЗ 0x478165}.
 pub(crate) const AMBIENT_DELAY_FIRST: f32 = 10.0;
 
-/// Прибавка к остатку `rand() % period` — `add edx, 0Ah` [ДИЗ 0x47b4bf].
+/// Прибавка к остатку `rand() % period` — `add edx, 0Ah` {ДИЗ 0x47b4bf}.
 pub(crate) const AMBIENT_DELAY_FLOOR: u32 = 10;
 
 /// Один амбиентный пул ≙ объект `sub_478110` (поля `+4..+0xC` пул, `+0x10` интервал, `+0x14` следующий удар, `+0x18` период).
@@ -66,7 +66,7 @@ impl Default for AmbientPool {
 }
 
 impl AmbientPool {
-    /// ≙ `sub_478110` минус построение сэмплов (порт строит их в момент игры): CP1251, записи кончаются CRLF, поля — TAB. Три правила читателя [ДИЗ, вся функция]: строка 0 — заголовок (`columns > 1` → период = `atoi(cell(0,1))`); строка БЕЗ колонок — пропуск (`jz 0x478259`); строка с ПУСТОЙ `cell(i,0)` — обрыв чтения (`jz 0x47827E`). Через [`crate::data::table::Table`] писать нельзя: тот ВЫБРАСЫВАЕТ строки-разделители, а здесь пустая строка — управление потоком чтения.
+    /// ≙ `sub_478110` минус построение сэмплов (порт строит их в момент игры): CP1251, записи кончаются CRLF, поля — TAB. Три правила читателя {ДИЗ, вся функция}: строка 0 — заголовок (`columns > 1` → период = `atoi(cell(0,1))`); строка БЕЗ колонок — пропуск (`jz 0x478259`); строка с ПУСТОЙ `cell(i,0)` — обрыв чтения (`jz 0x47827E`). Через [`crate::data::table::Table`] писать нельзя: тот ВЫБРАСЫВАЕТ строки-разделители, а здесь пустая строка — управление потоком чтения.
     pub(crate) fn parse(bytes: &[u8]) -> Self {
         let mut pool = Self::default();
         let text = mll_core::text::decode_cp1251(bytes);
@@ -100,7 +100,7 @@ pub(super) fn ambient_atoi(cell: &str) -> u32 {
     digits.parse().unwrap_or(0)
 }
 
-/// Сидируемый генератор ≙ CRT `rand()` [ВЫВ]: равномерность та же (`value % n`), поток свой (xorshift32), чтобы тесты и реплеи были детерминированы.
+/// Сидируемый генератор ≙ CRT `rand()` {ВЫВ}: равномерность та же (`value % n`), поток свой (xorshift32), чтобы тесты и реплеи были детерминированы.
 #[derive(Clone, Debug)]
 pub(crate) struct AmbientRng {
     pub(super) state: u32,
@@ -129,7 +129,7 @@ impl AmbientRng {
     }
 }
 
-/// Один шаг амбиента ≙ `sub_47B430` [ДИЗ, вся функция]: решил ли тик ударить, и если да — какой сэмпл играть. Часы (`now`, секунды) подаёт владелец: у оригинала это глобальные `dword_70D960`, у сцены — накопленный `dt`.
+/// Один шаг амбиента ≙ `sub_47B430` {ДИЗ, вся функция}: решил ли тик ударить, и если да — какой сэмпл играть. Часы (`now`, секунды) подаёт владелец: у оригинала это глобальные `dword_70D960`, у сцены — накопленный `dt`.
 pub(crate) fn ambient_tick(
     pool: &mut AmbientPool,
     now: f32,
@@ -168,7 +168,7 @@ pub(crate) struct MenuAmbient {
 }
 
 impl MenuAmbient {
-    /// Сид — время запуска: оригинал сеет CRT `rand` где-то при старте процесса [ВЫВ].
+    /// Сид — время запуска: оригинал сеет CRT `rand` где-то при старте процесса {ВЫВ}.
     pub(crate) fn new(noise: AmbientPool, thunder: AmbientPool, seed: u32) -> Self {
         Self {
             noise,
@@ -183,7 +183,7 @@ impl MenuAmbient {
         Self::new(AmbientPool::default(), AmbientPool::default(), 0)
     }
 
-    /// Слот 2 `External` (`sub_47A7A0`): прогнать часы и тикнуть оба пула. Порядок оригинала: сначала noise, потом thunder [ДИЗ 0x47a7c8..0x47a7d3].
+    /// Слот 2 `External` (`sub_47A7A0`): прогнать часы и тикнуть оба пула. Порядок оригинала: сначала noise, потом thunder {ДИЗ 0x47a7c8..0x47a7d3}.
     pub(crate) fn tick(&mut self, dt: Duration, player: &mut WidgetSoundPlayer) {
         self.clock_secs += dt.as_secs_f32();
         let now = self.clock_secs;
@@ -196,7 +196,7 @@ impl MenuAmbient {
     }
 }
 
-/// Читает один амбиентный пул из `Scripts/interface/<имя>.txt` — тот же путь, по которому лежат и листы экранов (у оригинала — литералы `scripts/interface/noise.txt` и `scripts/interface/thunder.txt` [ДИЗ 0x477893/0x4778ad]).
+/// Читает один амбиентный пул из `Scripts/interface/<имя>.txt` — тот же путь, по которому лежат и листы экранов (у оригинала — литералы `scripts/interface/noise.txt` и `scripts/interface/thunder.txt` {ДИЗ 0x477893/0x4778ad}).
 pub(super) fn read_ambient_pool(assets: &Assets, name: &str) -> AmbientPool {
     let path = assets.screen_file(name);
     match std::fs::read(&path) {

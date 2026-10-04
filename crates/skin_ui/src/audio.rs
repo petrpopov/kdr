@@ -62,7 +62,7 @@ pub fn decode_wav(path: &Path) -> Option<(Vec<f32>, u32, u16)> {
 }
 
 /// Open a WAV honouring Windows' case-insensitive filenames. The shipped profile.lsf spells
-/// `sounds/autorun.wav` while the disk carries `sounds/Autorun.wav` [ДАН]; on POSIX the exact
+/// `sounds/autorun.wav` while the disk carries `sounds/Autorun.wav` {ДАН}; on POSIX the exact
 /// open fails and the intro music would silently disappear, so a missed exact open falls back
 /// to a case-insensitive match among the directory's entries.
 fn open_wav(path: &Path) -> Option<std::fs::File> {
@@ -92,7 +92,7 @@ use std::sync::{Arc, Mutex};
 /// - [`CpalSoundPlayer::new`] MIXES concurrent voices (overlapping UI sounds);
 /// - [`CpalSoundPlayer::new_single_voice`] is the original launcher's `PlaySoundA`: exactly
 ///   one voice — starting any sound STOPS the current one, so the intro melody is cut by the
-///   first hover/click. [ВЫВ по семантике Win32; SND_*-флаги в бинаре не сняты]
+///   first hover/click. {ВЫВ по семантике Win32; SND_*-флаги в бинаре не сняты}
 pub struct CpalSoundPlayer {
     mixer: Arc<Mutex<Mixer>>,
     _stream: cpal::Stream,
@@ -244,7 +244,7 @@ mod tests {
         use super::super::Mixer;
         /// PlaySoundA semantics: the ONE sound call the original launcher has — starting any
         /// new sound stops the current one, so the intro melody is cut by the first hover/click.
-        /// [ВЫВ по семантике Win32; SND_*-флаги в бинаре не сняты]
+        /// {ВЫВ по семантике Win32; SND_*-флаги в бинаре не сняты}
         #[test]
         fn new_sound_stops_previous() {
             let mut m = Mixer::new(true);
@@ -316,7 +316,7 @@ mod tests {
         }
 
         /// Shipped data: profile.lsf says `sounds/autorun.wav`, the disk has `sounds/Autorun.wav`
-        /// [ДАН]. Windows opens it case-insensitively; on POSIX the directory match must find it.
+        /// {ДАН}. Windows opens it case-insensitively; on POSIX the directory match must find it.
         #[test]
         fn finds_case_mismatched_sibling_in_listing() {
             let dir = std::env::temp_dir().join(format!("kdr_wav_case_{}", std::process::id()));

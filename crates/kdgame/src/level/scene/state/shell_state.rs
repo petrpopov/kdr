@@ -23,7 +23,7 @@ pub(in crate::level::scene) struct ShellState {
         Option<crate::shell::options_screen::OptionsScreenView>,
     /// ≙ байт `+18` синглтона `dword_7112EC` — «игра кончена» (читает `sub_5C37F0`). `None` — идёт; `Some(win)` — флаг поднят (`true` — `wingame`, `false` — `loosegame`).
     /// Пишут только акты конца игры; четыре места записи по побайтовому скану оригинала: `0x5C32B1` (ctor, 0), `0x5C3AC3` (0 — сброс новой игры), `0x630BCB` (`WinGameAct`, 1), `0x63331C` (`LooseGameAct`, 1).
-    /// ОТСТУПЛЕНИЕ: лежит на сцене, а не в `PolRuntime`: читатель — кадровый цикл УРОВНЯ ([`GpuScene::tick`] ≙ ветка флага `sub_46B900`, `[ДИЗ 0x46bb21: test al,al; jne 0x46bb2c]`);
+    /// ОТСТУПЛЕНИЕ: лежит на сцене, а не в `PolRuntime`: читатель — кадровый цикл УРОВНЯ ([`GpuScene::tick`] ≙ ветка флага `sub_46B900`, `{ДИЗ 0x46bb21: test al,al; jne 0x46bb2c}`);
     /// оригинал держит флаг до сброса новой игры (`sub_5C3AC0`), порт сносит сцену сменой сцены, новая игра строит её с флагом вниз.
     pub(in crate::level::scene) game_ended: Option<bool>,
     /// Отложенная смена сцены на ФОРМУ МЕНЮ — победный путь `wingame` (`sub_47B240(sub_403D20(), off_6F28AC)`, `off_6F28AC` = `CreditsMenu`).

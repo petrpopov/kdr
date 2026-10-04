@@ -870,7 +870,7 @@ fn the_reaction_codes_are_the_originals() {
     assert_ne!(HitReaction::Heavy.code(), 3);
 }
 
-/// Запасной вариант голого тела — строка `base` из `armors.txt` поле в поле (`[ДАН]`: strike 1.0/0.9/0.8/1.5, rear 2.0). Порт, «упрощающий» его до отсутствия брони, стирает штраф оригинала за голую голову.
+/// Запасной вариант голого тела — строка `base` из `armors.txt` поле в поле (`{ДАН}`: strike 1.0/0.9/0.8/1.5, rear 2.0). Порт, «упрощающий» его до отсутствия брони, стирает штраф оригинала за голую голову.
 #[test]
 fn the_bare_body_row_is_the_shipped_base_line() {
     let bare = bare_body_armor();

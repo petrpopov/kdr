@@ -33,7 +33,7 @@ fn build_wires_shipped_launcher() {
 }
 
 /// Hotspot exes must resolve against the SHIPPED layout: `options.exe`/`kdgame.exe` are game
-/// ROOT files, `Launcher/` only holds the skin [ДАН]. (The alias target `kdr` is a deployment
+/// ROOT files, `Launcher/` only holds the skin {ДАН}. (The alias target `kdr` is a deployment
 /// concern — its absence is reported as a launch error, not substituted here.)
 #[test]
 fn shipped_layout_resolves_targets_from_game_root() {

@@ -5,13 +5,13 @@
 //!
 //! # Флага «уровень доступен» нет, есть список ЗАПРЕЩЁННЫХ
 //!
-//! `[ПСК+ДИЗ]` `sub_549CF0` (слот 10, `SetLevelEnabled(name, enabled)`) стирает `name` из
+//! `{ПСК+ДИЗ}` `sub_549CF0` (слот 10, `SetLevelEnabled(name, enabled)`) стирает `name` из
 //! глобального `std::vector<std::string>` (`dword_70FD80`/`70FD84`/`70FD88`) и при `enabled == 0`
 //! кладёт обратно: уровень запрещён, пока ПРИСУТСТВУЕТ в списке. `sub_548F90` вектор не трогает
 //! (BSS), строит восемь строк `exit[]` (`+4…+99`) и строку «откуда пришли» `+100` (`[ДИЗ
 //! 0x548FED]`, [`Campaign::current_level`]); в новой игре список ПУСТ.
 //!
-//! `[ДАН]` Рано срабатывает один `disable_level`: `__sys.act:591` `strigger start_skycity =
+//! `{ДАН}` Рано срабатывает один `disable_level`: `__sys.act:591` `strigger start_skycity =
 //! context(hall,0) : … & disable_level(spaceport)`, плюс шлюзы монорельса/аэробуса
 //! (`_monorail.act`, `_airbus.act`) счётчиком хода.
 //!
@@ -34,7 +34,7 @@ use crate::logic::alignment::Relation;
 use crate::logic::levels::{LevelTable, SLOTS};
 use std::cell::RefCell;
 
-/// Литерал, который `levels.txt` пишет в пустой слот. `[ПСК]` `sub_5498A0` сравнивает с ним явно, рядом с проверкой пустой строки: оба написания значат «выхода нет».
+/// Литерал, который `levels.txt` пишет в пустой слот. `{ПСК}` `sub_5498A0` сравнивает с ним явно, рядом с проверкой пустой строки: оба написания значат «выхода нет».
 pub const NO_EXIT: &str = "none";
 
 /// Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.
@@ -48,7 +48,7 @@ pub struct Campaign {
     phase: i32,
     /// Имя уровня, на котором кампания.
     ///
-    /// Подпись «`spawner+100`» неверна: `[ДИЗ 0x548FE0…0x549009]` ctor: `lea ecx,[ebx+0x64]` (=
+    /// Подпись «`spawner+100`» неверна: `{ДИЗ 0x548FE0…0x549009}` ctor: `lea ecx,[ebx+0x64]` (=
     /// `this+100`), `push 0x70FD8C`, `call [0x681778]`: `+100` **присваивается из `unk_70FD8C`**
     /// (пишут слоты 7/8 при уходе) и очищается `mov ecx,0x70FD8C` / `call [0x681AD0]`. `[ДИЗ
     /// 0x54DF89 lea edi,[ebx+0x64]` → `0x54E106 push 0x692AF4` (`"> с уровня <"`) → `0x54E113 push
@@ -85,8 +85,8 @@ impl Campaign {
 
     /// Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.
     ///
-    /// Присваивание, не приращение. `[ПСК]` `sub_630210` (`PoL::PhaseAct::Do`) передаёт литерал
-    /// скрипта `*(int*)(this + 12)`. `[ДАН]` 16 вызовов, значения 1..5. Событие
+    /// Присваивание, не приращение. `{ПСК}` `sub_630210` (`PoL::PhaseAct::Do`) передаёт литерал
+    /// скрипта `*(int*)(this + 12)`. `{ДАН}` 16 вызовов, значения 1..5. Событие
     /// (`sub_50F660(&dword_70FD78, spawner, 2, 0)`) — подписка `ContextCondition` по виду 13; в
     /// порте граф условий перевычисляет [`crate::logic::pol::runtime::PolRuntime`] на следующем
     /// факте. На нём же забываются обиды: событие 2 доходит до `EnemyDetectionObserver`, чьё
@@ -102,7 +102,7 @@ impl Campaign {
         self.episode
     }
 
-    /// Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `[ДИЗ 0x522B02…0x522B2B]` `sub_522AE0` спавнера не касается:
+    /// Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касается:
     /// `call 0x403F60` (мир) → слот `+0x20` → слот `+0x5C`, строку отдаёт мир.
     #[must_use]
     pub fn current_level(&self) -> &str {
@@ -117,7 +117,7 @@ impl Campaign {
     }
 
     /// Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**.
-    /// `[ПСК+ДИЗ]`:
+    /// `{ПСК+ДИЗ}`:
     ///
     /// ```text
     /// erase every occurrence of `name` from the vector   (sub_548920 = find, then an erase loop)
@@ -130,7 +130,7 @@ impl Campaign {
     /// Три последние строки — вторая половина, её делает вызывающий (`logic::pol::act_campaign`) в
     /// том же акте через
     /// [`ScriptWorld::refresh_exit_mask`](crate::logic::pol::world::ScriptWorld::refresh_exit_mask).
-    /// Имена сравниваются побайтно (`operator==` на `std::string`). `[ДАН]` все аргументы
+    /// Имена сравниваются побайтно (`operator==` на `std::string`). `{ДАН}` все аргументы
     /// `enable_level`/`disable_level` и ячейки `level` в `levels.txt` в нижнем регистре.
     pub fn set_level_enabled(&mut self, name: &str, on: bool) {
         self.blocked.retain(|blocked| blocked != name);
@@ -154,7 +154,7 @@ impl Campaign {
 
     /// Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».
     ///
-    /// `[ПСК]` Для ПЕРВОГО взведённого бита `i`: 1) бит есть в `*(dword_70FC4C + 16)` (маска
+    /// `{ПСК}` Для ПЕРВОГО взведённого бита `i`: 1) бит есть в `*(dword_70FC4C + 16)` (маска
     /// активных зон карты); 2) `exit[i]` не пуст и не [`NO_EXIT`]; 3) `sub_548C40(begin, end,
     /// exit[i]) == 0`, назначение НЕ запрещено; ответ — имя НАЗНАЧЕНИЯ. Проверка 1 — дело
     /// вызывающего (маска живёт на уровне, `dword_70FC4C` — мир из `.grid`):
@@ -175,7 +175,7 @@ impl Campaign {
         Some(destination.clone())
     }
 
-    /// Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `[ПСК]` слот
+    /// Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот
     /// 8 (`level(X)`):
     ///
     /// ```text
@@ -184,7 +184,7 @@ impl Campaign {
     /// sub_523B10(newLevel);                 // the departure itself
     /// ```
     ///
-    /// `[ПСК]` слот 7 (`movie(X, level)`): `unk_70FD8C = from; sub_523B10(to);`: то же с названной
+    /// `{ПСК}` слот 7 (`movie(X, level)`): `unk_70FD8C = from; sub_523B10(to);`: то же с названной
     /// точкой входа; `from` — `None` для слота 8, `Some(...)` для 7. Сам уход: `sub_523B10`
     /// передаёт имя менеджеру экранов (`sub_46AD10` → `dword_70D3F4` → `sub_479C70`), у порта
     /// [`ScriptWorld::request_level`](crate::logic::pol::world::ScriptWorld::request_level).
@@ -204,7 +204,7 @@ impl Campaign {
     }
 
     /// Часть слота 11, `Spawn(...)` `0x54DD60`: прочитать строку уровня из `levels.txt`, сохранить
-    /// или сбросить фазу, записать новый эпизод. `[ПСК]` те же строки, что цитирует разведка:
+    /// или сбросить фазу, записать новый эпизод. `{ПСК}` те же строки, что цитирует разведка:
     ///
     /// ```text
     /// v54 = sub_54B930(level, &episode, this+4 /*exit[8]*/, entry);
@@ -216,7 +216,7 @@ impl Campaign {
     /// dword_70FD6C = episode;                               // the only writer of the episode
     /// ```
     ///
-    /// Фаза живёт внутри эпизода: переживает смену уровня и обнуляется в другом эпизоде. `[ДАН]`
+    /// Фаза живёт внутри эпизода: переживает смену уровня и обнуляется в другом эпизоде. `{ДАН}`
     /// четыре эпизода: 0 (нижний город), 1 (гигамаркет/верхний), 2 (небесный город), 3 (станция);
     /// между ними через `*_temp` и `movie(episodeN, level)`. `v18 != v19` — итераторы, читаются как
     /// «записи есть»; порт: «строка найдена». Без строки выходы пусты и фаза сбрасывается, как
@@ -235,7 +235,7 @@ impl Campaign {
             row.and_then(|entry| entry.exits[slot].clone())
                 .unwrap_or_else(|| NO_EXIT.to_owned())
         });
-        // Обиды забываются на построении уровня: слот 11 (`sub_54DD60`) рассылает событие 4 (`[ДИЗ 0x54E25B]`, ДО события 1 `UsualLevelEnter` `0x54E274`), его уведомление `sub_5752B0` стирает контейнеры обид (`sub_575CD0`,
+        // Обиды забываются на построении уровня: слот 11 (`sub_54DD60`) рассылает событие 4 (`{ДИЗ 0x54E25B}`, ДО события 1 `UsualLevelEnter` `0x54E274`), его уведомление `sub_5752B0` стирает контейнеры обид (`sub_575CD0`,
         // ≙ [`RuntimeEnemies::clear`]). Хвост ЛОАДА СЕЙВА возвращает кусок `logic_enemy_detector` поверх стёрки ([`Self::apply_saved_enemy_detector`], зовёт `GameScene::open`):
         // у оригинала `sub_5744A0` (Load) идёт ПОСЛЕ построения и побеждает его.
         self.enemy_detector.clear();

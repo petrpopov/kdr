@@ -276,7 +276,7 @@ fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     );
 }
 
-/// Отображение переходов на слоты звука [ДИЗ 0x4BD3E0/0x4BD5F0] на чистой функции.
+/// Отображение переходов на слоты звука {ДИЗ 0x4BD3E0/0x4BD5F0} на чистой функции.
 #[test]
 fn widget_sound_mapping_follows_the_original_branches() {
     use HotspotState::{Disabled, Hover, Normal, Pressed};
@@ -310,7 +310,7 @@ fn widget_sound_mapping_follows_the_original_branches() {
         widget_mouse_sounds(&sounds, Hover, true, false),
         Vec::<&str>::new()
     );
-    // Уход из Selected — молча; уход из Pushed — normal [ДИЗ 0x4BD5F0].
+    // Уход из Selected — молча; уход из Pushed — normal {ДИЗ 0x4BD5F0}.
     assert_eq!(
         widget_mouse_sounds(&sounds, Hover, false, false),
         Vec::<&str>::new()
@@ -402,7 +402,7 @@ fn a_default_hotspot_stays_silent() {
     assert!(menu.widget_sounds.played_log().is_empty());
 }
 
-/// Уход с нажатой кнопки играет normal [ДИЗ 0x4BD5F0], а возврат с ещё зажатой кнопкой — снова selected и pushed (ветка A кнопку мыши не проверяет).
+/// Уход с нажатой кнопки играет normal {ДИЗ 0x4BD5F0}, а возврат с ещё зажатой кнопкой — снова selected и pushed (ветка A кнопку мыши не проверяет).
 #[test]
 fn leaving_pressed_plays_normal_and_dragging_back_in_replays_both() {
     let mut menu = menu_with_one_options_button();
@@ -697,7 +697,7 @@ fn the_options_dialog_on_the_menu_switches_tabs_after_a_tremor() {
     );
 }
 
-/// Корневая форма клавиши глотает, как и любая форма, кроме `CreditsMenu`: их тик — пустой `sub_630B80` у `Dialog` [ДИЗ].
+/// Корневая форма клавиши глотает, как и любая форма, кроме `CreditsMenu`: их тик — пустой `sub_630B80` у `Dialog` {ДИЗ}.
 #[test]
 fn a_key_on_the_root_form_changes_nothing() {
     let _audio = crate::test_support::audio_singleton();
@@ -718,7 +718,7 @@ fn a_key_on_the_root_form_changes_nothing() {
     assert_eq!(menu.active, "MainMenu");
 }
 
-/// Обратная сторона той же охраны и единственная форма, которая реально читает клавиатуру: `sub_477230` (`CreditsMenu`, vtable `0x687A14`, слот 37) берёт ESCAPE, RETURN, NUMPAD ENTER и SPACE одинаково [ДИЗ `0x477242..0x47727D`]. В её таблице НЕТ кнопок, поэтому оригинал и дал ей четыре клавиши.
+/// Обратная сторона той же охраны и единственная форма, которая реально читает клавиатуру: `sub_477230` (`CreditsMenu`, vtable `0x687A14`, слот 37) берёт ESCAPE, RETURN, NUMPAD ENTER и SPACE одинаково {ДИЗ `0x477242..0x47727D`}. В её таблице НЕТ кнопок, поэтому оригинал и дал ей четыре клавиши.
 #[test]
 fn the_four_credits_keys_return_to_the_main_menu() {
     let _audio = crate::test_support::audio_singleton();
@@ -752,7 +752,7 @@ fn the_four_credits_keys_return_to_the_main_menu() {
     }
 }
 
-/// Дефект живого прогона: ЛЮБАЯ клавиша закрывала ЛЮБУЮ подформу, и нажатие `Cmd` или `Shift` выбрасывало игрока из настроек. Движок нигде не опрашивает «какую-нибудь клавишу» — каждый читатель `byte_70DB88` индексирует именованный код DIK [ДИЗ], а тик `OptionsMenu` — `sub_630B80` у `Dialog` = `mov al,1 / ret`, так что здесь не работает даже ESCAPE.
+/// Дефект живого прогона: ЛЮБАЯ клавиша закрывала ЛЮБУЮ подформу, и нажатие `Cmd` или `Shift` выбрасывало игрока из настроек. Движок нигде не опрашивает «какую-нибудь клавишу» — каждый читатель `byte_70DB88` индексирует именованный код DIK {ДИЗ}, а тик `OptionsMenu` — `sub_630B80` у `Dialog` = `mov al,1 / ret`, так что здесь не работает даже ESCAPE.
 #[test]
 fn no_key_at_all_closes_the_settings_form() {
     let _audio = crate::test_support::audio_singleton();
@@ -790,7 +790,7 @@ fn no_key_at_all_closes_the_settings_form() {
     }
 }
 
-/// Тот же замер на НАСТОЯЩИХ данных, где дочерний диалог существует: диалог настроек обязан пережить любой модификатор. Тик самого `OptionsScreen` — тот же пустой `sub_630B80` (vtable `0x688344`, слот 37) [ДИЗ], так что клавиши до него не доходят — каскада «ESC сперва закрывает диалог, потом форму» воспроизводить не нужно.
+/// Тот же замер на НАСТОЯЩИХ данных, где дочерний диалог существует: диалог настроек обязан пережить любой модификатор. Тик самого `OptionsScreen` — тот же пустой `sub_630B80` (vtable `0x688344`, слот 37) {ДИЗ}, так что клавиши до него не доходят — каскада «ESC сперва закрывает диалог, потом форму» воспроизводить не нужно.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn modifiers_leave_the_open_settings_dialog_alone() {

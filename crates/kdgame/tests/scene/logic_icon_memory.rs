@@ -1,6 +1,6 @@
 //! Значки замеченных врагов — список-СОСТОЯНИЕ, не пересборка кадра.
 //!
-//! Устройство снято с оригинала ([ДИЗ]): гейт
+//! Устройство снято с оригинала ({ДИЗ}): гейт
 //! список значков на форме
 //! (+148) живёт событиями — дописывание в конец при первом появлении цели (`sub_56C300`),
 //! удаление узла при смерти/исчезновении (`sub_466260`) или потере враждебности
@@ -27,7 +27,7 @@ const MID_HEX: usize = 4191;
 const ENEMY_HEX: usize = 4284;
 /// Старт маршрута.
 const START_HEX: usize = 4938;
-/// «Домой» — заведомо дальше радиуса зрения 20 ([ДАН people.txt]) от коридора.
+/// «Домой» — заведомо дальше радиуса зрения 20 ({ДАН people.txt}) от коридора.
 const HOME_HEX: usize = 475;
 
 fn load_china_town() -> GameScene {
@@ -84,7 +84,7 @@ fn enemy_bodies(frame: &kdgame::level::enemy_icons::IconFrame) -> Vec<usize> {
 /// Подготовить сцену и СДЕЛАТЬ ход с прерыванием: маршрут 4938 -> дальний гекс, враг
 /// (`controller`) на 4284, полиция враждебна — ход останавливается на виде нового врага
 /// враг считается замеченным. Прочие полицейские (`controller_n`, `controller_w`)
-/// снимаются до старта: враждебность ставится ВСЕЙ подкоманде ([ДАН alignment.txt]),
+/// снимаются до старта: враждебность ставится ВСЕЙ подкоманде ({ДАН alignment.txt}),
 /// и лишние взгляды ломают детерминизм («на ком именно прервалось»).
 fn spot_enemy_by_walk(scene: &mut GameScene) -> (usize, usize) {
     let walker = body_by_name(scene, "street_trader");
@@ -138,7 +138,7 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
         "the spotted enemy must be the single icon right after the interrupt"
     );
 
-    // 2. Враг ПОКИДАЕТ поле зрения (уведён «домой», жив и враждебен) — по [ДИЗ sub_585720]
+    // 2. Враг ПОКИДАЕТ поле зрения (уведён «домой», жив и враждебен) — по {ДИЗ sub_585720}
     //    значение ячейки «виден сейчас» не спрашивает, значок гаснуть не должен.
     assert!(scene.debug_teleport_body(enemy, HOME_HEX));
     scene.debug_observe_squad_sight();
@@ -151,8 +151,8 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
 
     // 3. ТРЕТИЙ враг (свежий, никогда не виденный) подходит вплотную — счёт растёт, прежний значок
     //    держит место. `cyber_spider_2` — единственный spawnz-способный на china_town враг: строка
-    //    с ПУСТОЙ фазой ([ДАН china_town.txt]) и подкомандой `police` (секция ИИ `pt_a` → `police`,
-    //    [ДАН ai.txt]); у контролёров фаза `0.1.2.3`, spawnz их не сажает.
+    //    с ПУСТОЙ фазой ({ДАН china_town.txt}) и подкомандой `police` (секция ИИ `pt_a` → `police`,
+    //    {ДАН ai.txt}); у контролёров фаза `0.1.2.3`, spawnz их не сажает.
     let third = scene.debug_spawn_at("cyber_spider_2", scene.body(walker).hex);
     assert!(
         scene.debug_teleport_body_beside(third, walker),
@@ -167,7 +167,7 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     );
 
     // 4. Честное гашение N1: смерть замеченного врага снимает его значок
-    //    ([ДИЗ sub_5C6960/sub_582180] — ключи умершего снимаются с матрицы).
+    //    ({ДИЗ sub_5C6960/sub_582180} — ключи умершего снимаются с матрицы).
     scene.debug_kill_body(third, None);
     scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
@@ -178,7 +178,7 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     );
 
     // 5. Честное гашение N2: потеря враждебности снимает значок
-    //    ([ДИЗ sub_5738A0]: sub_576130(entity) != 1 -> sub_56E6F0) — СОСТОЯНИЕМ списка
+    //    ({ДИЗ sub_5738A0}: sub_576130(entity) != 1 -> sub_56E6F0) — СОСТОЯНИЕМ списка
     //    (один проход наблюдателя), а не пересборкой кадра.
     scene.debug_set_relation("player", "police", Relation::Neutral);
     scene.debug_observe_squad_sight();
@@ -189,9 +189,9 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
     );
 
     // 6. Враждебность вернулась, пока враг НЕ в поле зрения — значок ВОЗВРАЩАЕТСЯ: добавление
-    //    `sub_56C300` спрашивает «ещё нет в списке» ([ДИЗ 0x56C3CA..0x56C3D1]) и «враждебна» ([ДИЗ
-    //    0x56C3DB..0x56C3E3]), видимость не спрашивает; обработчик отношений добавляет событием
-    //    ([ДИЗ sub_5738A0: 0x5738FA -> 0x57390C]); восстановление из ключей `sub_55DD70` — тоже.
+    //    `sub_56C300` спрашивает «ещё нет в списке» ({ДИЗ 0x56C3CA..0x56C3D1}) и «враждебна» ({ДИЗ
+    //    0x56C3DB..0x56C3E3}), видимость не спрашивает; обработчик отношений добавляет событием
+    //    ({ДИЗ sub_5738A0: 0x5738FA -> 0x57390C}); восстановление из ключей `sub_55DD70` — тоже.
     //    Значок — в конец списка (он один).
     scene.debug_set_relation("player", "police", Relation::Enemy);
     scene.debug_observe_squad_sight();

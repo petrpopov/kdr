@@ -103,7 +103,7 @@ fn parse_info(path: &Path, m: &mut ModInfo) {
 pub fn scan_mods(base_dir: &str) -> Vec<ModInfo> {
     let mut mods = vec![ModInfo {
         dir: String::new(),
-        // [ДИЗ] label string `<нет>` @0x40d758, xref @0x408449 inside the mod scan (sub_408380).
+        // {ДИЗ} label string `<нет>` @0x40d758, xref @0x408449 inside the mod scan (sub_408380).
         name: "<нет>".to_string(),
         author: String::new(),
         desc: String::new(),
@@ -153,7 +153,7 @@ mod tests {
         let mods = scan_mods("/nonexistent/kdr-options-test-path");
         assert_eq!(mods.len(), 1);
         assert!(mods[0].dir.is_empty());
-        // [ДИЗ] the original's leading label is `<нет>` (@0x40d758, xref @0x408449).
+        // {ДИЗ} the original's leading label is `<нет>` (@0x40d758, xref @0x408449).
         assert_eq!(mods[0].name, "<нет>");
     }
 }

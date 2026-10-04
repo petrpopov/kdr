@@ -673,8 +673,8 @@ fn the_two_shipped_legacy_text_files_are_rejected_by_path() {
 }
 
 // Legacy бинарный `"SKIN\0"` (72 шипнутых файла; 8 `item_model` drop-скинов + `What_is`): раскладка
-// закреплена `recon/annotations/kdgame-kdr102.jsonl` ([ДИЗ 0x456280/0x456190/0x456070], транскод
-// [ПСК 0x454B60] + [ДИЗ 0x452450..0x452CD0]) и побайтно провалидирована проходчиком по всем 72
+// закреплена `recon/annotations/kdgame-kdr102.jsonl` ({ДИЗ 0x456280/0x456190/0x456070}, транскод
+// {ПСК 0x454B60} + {ДИЗ 0x452450..0x452CD0}) и побайтно провалидирована проходчиком по всем 72
 // файлам до точного EOF.
 
 struct LegacyEntrySpec {
@@ -736,7 +736,7 @@ fn simple_vertex(position: [f32; 3]) -> VertexSpec {
 /// SKN2 reader produces (that is the whole point — every existing consumer keeps working), with
 /// the skinning section transcoded: one influence per 28-byte entry, grouped per (piece, vertex)
 /// into one bind, each influence's weight entry `[x, y, z, weight, 0.0]` (the fifth float is the
-/// bit-exact zero the original's own transcode writes, [ДИЗ 0x452450]).
+/// bit-exact zero the original's own transcode writes, {ДИЗ 0x452450}).
 #[test]
 fn parses_the_legacy_binary_magic_into_the_skin_shape() {
     let piece = PieceSpec {
@@ -798,9 +798,9 @@ fn parses_the_legacy_binary_magic_into_the_skin_shape() {
 }
 
 /// The transcode groups entries ACROSS records onto one bind when they target the same vertex:
-/// a vertex weighted between two bones has one entry in each bone's record ([ДАН] soldier.skin:
+/// a vertex weighted between two bones has one entry in each bone's record ({ДАН} soldier.skin:
 /// Σ весов каждой вершины = 1.0, у вершины до 5 влияний). Entries land in bind slots in file
-/// order — what the original's bucket builders do too ([ДИЗ 0x452450..0x452CD0] walk the
+/// order — what the original's bucket builders do too ({ДИЗ 0x452450..0x452CD0} walk the
 /// records in file order and append to the first free slot).
 #[test]
 fn legacy_entries_from_different_records_group_onto_one_multi_influence_bind() {
@@ -864,12 +864,12 @@ fn legacy_entries_from_different_records_group_onto_one_multi_influence_bind() {
         [0.4, 0.5, 0.6, 0.75]
     );
     // blockB is the original transcode's per-bucket OFFSET table: exclusive prefix sums of the
-    // bucket counts ([ПСК 0x454B60] writes the running totals next to bucketCounts).
+    // bucket counts ({ПСК 0x454B60} writes the running totals next to bucketCounts).
     assert_eq!(skin.skinning.block_b, [0, 1, 2, 2, 2]);
 }
 
 /// A vertex with MORE than five influences gets no bind at all and renders at the origin — the
-/// original has bucket builders only for k = 1..5 ([ДИЗ 0x452450..0x452CD0] each gate on `count ==
+/// original has bucket builders only for k = 1..5 ({ДИЗ 0x452450..0x452CD0} each gate on `count ==
 /// k`), so its transcode leaves such a vertex unbound.
 #[test]
 fn a_legacy_vertex_with_more_than_five_influences_is_left_unbound() {
@@ -904,7 +904,7 @@ fn a_legacy_vertex_with_more_than_five_influences_is_left_unbound() {
 }
 
 /// Mutation coverage for the legacy reader's bounds: an entry whose (piece, vertex) target does
-/// not exist is a corrupt file. The original throws `std::out_of_range` here ([ДИЗ 0x452450]'s
+/// not exist is a corrupt file. The original throws `std::out_of_range` here ({ДИЗ 0x452450}'s
 /// `__stl_throw_out_of_range("vector")`); the port refuses the file with a distinguishable error.
 #[test]
 fn rejects_a_legacy_entry_targeting_a_vertex_that_does_not_exist() {

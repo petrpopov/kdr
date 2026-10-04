@@ -65,7 +65,7 @@ impl GameScene {
     /// Окно реплики: строка и число уже набранных знаков.
     fn sync_dialog_screen(&mut self) {
         // DialogScreen. ≙ `sub_45EBF0` (`0x45EBF0`), первая половина: `content->vt[164](строка)`; вторая (портрет) рисуется в [`Self::interface_overlay`]: виджет `portrait` в `DialogScreen.txt` объявлен типом `widget`, картинки у него НЕТ — ставит код.
-        // В текстбокс уходит ВСЯ строка плюс сколько знаков уже набрано: текстбокс `mode=console` (`[ДАН]` `DialogScreen.txt`) = `TextBox::ConsoleStrategy`, набор у неё — ДИАПАЗОН по готовой раскладке (`[ДИЗ]` `sub_4BE3E0`), а не обрезанная строка: иначе раскладка пересчитывается каждый кадр и при `align=wide` текст едет влево ([`crate::logic::say::SayWindow::reveal`]).
+        // В текстбокс уходит ВСЯ строка плюс сколько знаков уже набрано: текстбокс `mode=console` (`{ДАН}` `DialogScreen.txt`) = `TextBox::ConsoleStrategy`, набор у неё — ДИАПАЗОН по готовой раскладке (`{ДИЗ}` `sub_4BE3E0`), а не обрезанная строка: иначе раскладка пересчитывается каждый кадр и при `align=wide` текст едет влево ([`crate::logic::say::SayWindow::reveal`]).
         if let Some((line, reveal)) = self
             .say
             .window
@@ -181,7 +181,7 @@ impl GameScene {
             if let Some((current_mp, max_mp)) = hero_move {
                 set_hero_move(screen, current_mp, max_mp, in_combat);
             }
-            // ≙ `sub_46E0B0` (`0x46E0B0`), первая половина: `findWidget("hero_name")->setText` получает `sub_52B5B0(данные персонажа)` — поле `+16`, ОТОБРАЖАЕМОЕ имя, а не `sys_name` (`+4`, он уходит в путь портрета второй половиной той же функции). [ДИЗ]
+            // ≙ `sub_46E0B0` (`0x46E0B0`), первая половина: `findWidget("hero_name")->setText` получает `sub_52B5B0(данные персонажа)` — поле `+16`, ОТОБРАЖАЕМОЕ имя, а не `sys_name` (`+4`, он уходит в путь портрета второй половиной той же функции). {ДИЗ}
             if let Some(name) = hero_name {
                 set_widget_text(screen, "hero_name", name);
             }
@@ -383,7 +383,7 @@ impl GameScene {
             }
         }
 
-        // Показ темы/записи ГАСИТ бит 0 «непрочитано» — [ДИЗ] `0x593250` (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы): `and dword ptr [..], 0FFFFFFFEh`. Им жив индикатор `journal_update` (`sub_58D960` — «есть запись с flag & 1»).
+        // Показ темы/записи ГАСИТ бит 0 «непрочитано» — {ДИЗ} `0x593250` (`sub_591CE0`, показ записи) и `0x591DA3` (`sub_593180`, показ темы): `and dword ptr [..], 0FFFFFFFEh`. Им жив индикатор `journal_update` (`sub_58D960` — «есть запись с flag & 1»).
         // Гасится ровно то, что на экране, и только пока вкладка journal открыта: у оригинала гашение в показывателях листа, а не в общем тике.
         if self.ui.screens.current_name() == Some("JournalScreen") && self.ui.screen_page == 1 {
             if let Some((theme_id, entry_id)) = journal_line.shown {
@@ -422,7 +422,7 @@ impl GameScene {
 
     /// Лист навигации: локальная карта, карта эпизода и точки флагов.
     fn sync_navigation_screen(&mut self) {
-        // NavigationSheet: локальная карта уровня + точки Flags.txt ≙ `sub_472980` (ветка localmap: картинка `Levels/<уровень>.tga` в `level_map`, подпись в `name`) + маркеры `Levels/Flags/<цвет>_n.tga` по [ДАН] Flags.txt.
+        // NavigationSheet: локальная карта уровня + точки Flags.txt ≙ `sub_472980` (ветка localmap: картинка `Levels/<уровень>.tga` в `level_map`, подпись в `name`) + маркеры `Levels/Flags/<цвет>_n.tga` по {ДАН} Flags.txt.
         let navigation_map = self.navigation.refresh_local_map(&self.level);
         let navigation_name = self.navigation.sheet_name(&self.level);
         if let Some(screen) = self.ui.in_game_screens.get_mut("NavigationSheet") {
@@ -506,7 +506,7 @@ impl GameScene {
         }
         // `open`, не `show`: гейты — половина работы открывателя сессии ([`crate::logic::screens::Screens::open`]), и это то, чем модальность в этом движке ЯВЛЯЕТСЯ.
         self.ui.screens.open(state);
-        // Таблицы слотов грузятся при ОТКРЫТИИ экрана, не позже. У оригинала загрузчик `InventorySlots.txt`/`TradeSlots.txt` одноразовый, флаг `dword_71120C` (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]` в глобал `dword_7111F0`), форму листа открыватель создаёт в момент открытия (`[ДИЗ 0x550850 -> 0x589A80 -> ctor 0x5892F0]`);
+        // Таблицы слотов грузятся при ОТКРЫТИИ экрана, не позже. У оригинала загрузчик `InventorySlots.txt`/`TradeSlots.txt` одноразовый, флаг `dword_71120C` (`{ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0}` в глобал `dword_7111F0`), форму листа открыватель создаёт в момент открытия (`{ДИЗ 0x550850 -> 0x589A80 -> ctor 0x5892F0}`);
         // что загрузка сидит на жизни формы, а не в кадровом цикле рисования — ВЫВ (аннотация `0x589DE0` в `kdgame-kdr98.jsonl`: у слота 6 прямых вызывающих нет). Порт наполнял таблицу только в кадровом сборщике, клик раньше первого кадра находил `inventory_layout` пустым и сетка слотов молча не отвечала; загрузка при открытии — не позже оригинала в любом достижимом состоянии.
         match state {
             GameScreenState::Inventory => self.ensure_inventory_slot_table(),
@@ -589,7 +589,7 @@ pub(in crate::level::scene) const HUD_SCREEN: &str = "GameScreen";
 /// Монитор персоны: `sub_461C70` создаёт шесть (`this+88 .. this+135`).
 pub(in crate::level::scene) const MONITOR_SCREEN: &str = "PersonMonitor";
 
-/// `Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` [ДИЗ 0x461E06..0x461E4F]). Ширина панели известна раскладке иконок константой [`crate::level::enemy_icons::VEHICLE_MONITOR_WIDTH`].
+/// `Scripts/interface/VehicleMonitor.txt` — панель взломанной техники (154×66, `right_top`), из которой `sub_461C70` строит ПУЛ `vm0..vm5` (`new(0x6C)` → `sub_4637F0`, раскладка — литерал `off_6F20FC` {ДИЗ 0x461E06..0x461E4F}). Ширина панели известна раскладке иконок константой [`crate::level::enemy_icons::VEHICLE_MONITOR_WIDTH`].
 pub(in crate::level::scene) const VEHICLE_MONITOR_SCREEN: &str = "VehicleMonitor";
 
 /// ≙ `GameScreen::MessageWindow` (`this+84`, `sub_463200`): настоящая панель сообщений — вложенный `Dialog` с `textbox` и двумя стрелками скролла. Окно оригинала — справа-снизу (`230,215,630,480`, `link=right_bottom`); слева-снизу `GameScreen/metal`, поэтому прежняя заглушка в левом верхнем углу заменена.

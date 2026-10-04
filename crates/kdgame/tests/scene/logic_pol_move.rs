@@ -69,7 +69,7 @@ fn body_of(scene: &GameScene, sys_id: &str) -> usize {
 
 /// **`runz(player,hacker_leave)` — строка `_bartolomiu.act:7`, на карте, где эта зона есть.**
 ///
-/// `[ДАН]` `hacker_leave` подписывает ровно две клетки `h_house.grid`; `sub_633720` берёт ПЕРВУЮ в
+/// `{ДАН}` `hacker_leave` подписывает ровно две клетки `h_house.grid`; `sub_633720` берёт ПЕРВУЮ в
 /// порядке хранения оригинала, то есть `(11, 12)`.
 #[test]
 fn the_verb_runz_walks_a_real_body_to_a_cell_found_by_name() {
@@ -116,7 +116,7 @@ fn the_verb_runz_walks_a_real_body_to_a_cell_found_by_name() {
     );
 }
 
-/// `[ДАН]` строка таблицы `0x70AAD8` для `run` — стойка `2`, походка `1`; `0x633AB0` кладёт обратно
+/// `{ДАН}` строка таблицы `0x70AAD8` для `run` — стойка `2`, походка `1`; `0x633AB0` кладёт обратно
 /// сохранённые `+52/+56/+60`.
 #[test]
 fn a_scripted_run_sets_the_running_gait_and_puts_the_old_one_back() {
@@ -150,7 +150,7 @@ fn a_scripted_run_sets_the_running_gait_and_puts_the_old_one_back() {
     );
 }
 
-/// **Движение по скрипту не тратит очки хода.** `[ДИЗ]` `sub_5AD870`: списание навешивает
+/// **Движение по скрипту не тратит очки хода.** `{ДИЗ}` `sub_5AD870`: списание навешивает
 /// `UpdateMPDrv`, гейт `0x5AD9D1 test bl, 1`; маска скрипта `0x80020` этого бита не несёт. Боевой
 /// режим включается принудительно — вне боя не тратит НИКТО (`sub_518DF0` спрашивает `sub_5C3800`),
 /// и тест не отличил бы одно от другого.
@@ -224,7 +224,7 @@ fn a_zone_name_no_cell_carries_finishes_the_act_at_once() {
 }
 
 /// Координата вне карты ⇒ акт готов. Разведка §Q5, шаг 3: `0 <= x < ширина`, `0 <= y < высота`.
-/// `[ДАН]` `h_house` — 57×77, так что `(999,999)` заведомо снаружи.
+/// `{ДАН}` `h_house` — 57×77, так что `(999,999)` заведомо снаружи.
 #[test]
 fn a_cell_outside_the_map_finishes_the_act_at_once() {
     let (before, after, frames) = a_refusal(

@@ -136,7 +136,7 @@ pub(super) fn is_static_object_path(path: &str) -> bool {
     )
 }
 
-/// Узел источника звука: `root/general/floors/<этаж>/sound/<имя>`. Брат [`is_effect_path`] — `[ПСК 0x41FED0]` ищет в дереве узел `general` -> `floors`, затем у каждого этажа `sound`.
+/// Узел источника звука: `root/general/floors/<этаж>/sound/<имя>`. Брат [`is_effect_path`] — `{ПСК 0x41FED0}` ищет в дереве узел `general` -> `floors`, затем у каждого этажа `sound`.
 pub(super) fn is_sound_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("root/general/floors/") else {
         return false;
@@ -254,7 +254,7 @@ pub(super) fn read_object_u32(
 }
 
 /// Инлайновая `KeyAnimation` записи объекта — ПОЛНЫЕ дорожки ключей; формат снят с поставляемых
-/// `.mllev` ([ДАН]), СНАЧАЛА перемещение, у каждой дорожки свой счётчик:
+/// `.mllev` ({ДАН}), СНАЧАЛА перемещение, у каждой дорожки свой счётчик:
 ///
 /// ```text
 /// u32 nTrans;   nTrans × { f32 t; f32 x, y, z; }      // TransKey, 16 байт

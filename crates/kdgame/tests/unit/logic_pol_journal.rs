@@ -47,7 +47,7 @@ const LIVE_ADD_NEWS_PROFILES: usize = 6;
 
 /// `addrec` on a key that is already in the log does **nothing**.
 ///
-/// `[ДИЗ]` `0x5cb7f2 call 0x5cb3b0` / `0x5cb7f9 jne 0x5cb9a4`: the lookup is the first thing
+/// `{ДИЗ}` `0x5cb7f2 call 0x5cb3b0` / `0x5cb7f9 jne 0x5cb9a4`: the lookup is the first thing
 /// `sub_5CB7C0` does and a hit jumps past both `Add`s and past the map insert.
 #[test]
 fn a_repeated_addrec_with_the_same_key_changes_nothing() {
@@ -79,7 +79,7 @@ fn a_repeated_addrec_with_the_same_key_changes_nothing() {
 }
 
 /// `eraserec` берёт запись И тему — и, поскольку `Remove(theme_id)` роняет и детей темы, тему
-/// ЦЕЛИКОМ. `[ДИЗ]` `0x5cbcbf` кладёт `[esi + 0x14]` (запись) в слот 1, `0x5cbcce` — `[esi + 0x10]`
+/// ЦЕЛИКОМ. `{ДИЗ}` `0x5cbcbf` кладёт `[esi + 0x14]` (запись) в слот 1, `0x5cbcce` — `[esi + 0x10]`
 /// (тему), второй цикл `sub_529770` (`0x529811 cmp dword ptr [esi + 0xc], edi`) удаляет каждую
 /// запись, чей `parent` — только что удалённый id.
 #[test]
@@ -116,7 +116,7 @@ fn removing_a_theme_takes_every_entry_hanging_under_it() {
     assert!(diary.is_empty(), "three records went with one Remove");
 }
 
-/// `eraserec` on a key nobody added is silent: `[ДИЗ]` `0x5cbcb6 je 0x5cbce7` returns without a
+/// `eraserec` on a key nobody added is silent: `{ДИЗ}` `0x5cbcb6 je 0x5cbce7` returns without a
 /// diagnostic and without touching the diary. The campaign relies on it — 203 `eraserec` calls
 /// name only 97 distinct keys, so most of them fire on a key that is already gone.
 #[test]
@@ -178,7 +178,7 @@ fn clear_erases_every_key_one_by_one() {
 /// The hash both this index and the locale tables use, pinned to values computed by hand from the
 /// instructions.
 ///
-/// These values close that: `[ДИЗ]` `0x5cb3d8 movsx ecx, byte ptr [edx + ebx]` sign-extends, and
+/// These values close that: `{ДИЗ}` `0x5cb3d8 movsx ecx, byte ptr [edx + ebx]` sign-extends, and
 /// `0x5cb3f8 div ecx` consumes the result unsigned.
 #[test]
 fn the_key_hash_follows_the_instruction_sequence() {
@@ -320,7 +320,7 @@ fn the_live_campaign_writes_the_journal_this_many_times() {
 
 /// Every locale key the campaign's `addrec` calls name resolves to real text.
 ///
-/// A miss would be visible to the player as `No such string: <key>` (`[ДИЗ]` `sub_5C5A20`,
+/// A miss would be visible to the player as `No such string: <key>` (`{ДИЗ}` `sub_5C5A20`,
 /// `0x5c5a3d push 0x6982f4`), so this is a gate on the shipped DATA as much as on the port.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -419,7 +419,7 @@ fn replaying_every_shipped_journal_write_leaves_no_diagnostic_text() {
 /// Every `add_news(...)` of the campaign names a row of the shipped `news.txt`, and every one of
 /// those rows has body text in `locale2.txt`.
 ///
-/// A miss here is louder than a journal miss: `[ДИЗ]` `sub_52EA50` throws `CasusImprovisus` rather
+/// A miss here is louder than a journal miss: `{ДИЗ}` `sub_52EA50` throws `CasusImprovisus` rather
 /// than showing a diagnostic. Measured: **8 calls, 6 distinct profiles, 6 of 6 resolve.**
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -490,7 +490,7 @@ fn stamp_campaign() -> PolRuntime {
     )])
 }
 
-/// Счётчик изменений за «В журнал добавлена запись» ленты: `[ДИЗ]` инкремент (`sub_57CBF0`,
+/// Счётчик изменений за «В журнал добавлена запись» ленты: `{ДИЗ}` инкремент (`sub_57CBF0`,
 /// `++dword_710F24`) — в конце `Diary::Add` (`sub_52C780`); один `addrec` делает ровно ДВА `Add`
 /// (`sub_5CB7C0`), штамп двигается на 2. Повторный `addrec` не делает ни одного
 /// (`0x5cb7f2`/`0x5cb7f9`), `eraserec` — только `Remove` (`sub_529770`, без инкремента). Читатель —

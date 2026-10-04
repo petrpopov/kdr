@@ -706,11 +706,11 @@ fn malformed(row: &Row<'_>, column: &str, value: &str) -> TableError {
     }
 }
 
-/// Код столбца `suit` из `armors.txt` — `[ДИЗ sub_535750]`: цепочка точных сравнений `norm`→1,
+/// Код столбца `suit` из `armors.txt` — `{ДИЗ sub_535750}`: цепочка точных сравнений `norm`→1,
 /// `suit1`→2, `suit2`→3, `suit3`→4, `suit4`→5, `scuba`→6; прочее у оригинала бросает
 /// `CasusImprovisus`, порт даёт [`SuitCode::Norm`] с диагностикой вызывающего
 /// (падать на гнилой строке данных хуже, чем рисовать базовый скин). Поле записи брони —
-/// `ArmorInfo+0x64` (`[ДИЗ sub_53E580 @0x53EC52]`).
+/// `ArmorInfo+0x64` (`{ДИЗ sub_53E580 @0x53EC52}`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SuitCode {
     /// `norm` — базовый скин.
@@ -768,7 +768,7 @@ impl SuitCode {
 
 #[cfg(test)]
 mod tests {
-    /// Таблица suit-кодов — [ДИЗ sub_535750] байт в байт.
+    /// Таблица suit-кодов — {ДИЗ sub_535750} байт в байт.
     #[test]
     fn the_suit_column_parses_into_the_originals_six_codes() {
         assert_eq!(SuitCode::parse("norm"), SuitCode::Norm);
@@ -784,7 +784,7 @@ mod tests {
         );
     }
 
-    /// Выбор скина: [ДАН people.txt hacker_*] x [ДАН armors.txt suit]: nohomoto -> suit1 ->
+    /// Выбор скина: {ДАН people.txt hacker_*} x {ДАН armors.txt suit}: nohomoto -> suit1 ->
     /// hacker_commando; mars_dril_m2 -> scuba -> hacker_space; без брони и в шлеме (все energy =
     /// norm) — hacker_base.
     #[test]

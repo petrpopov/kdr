@@ -64,7 +64,7 @@ pub enum Setting {
 /// |---|---|
 /// | `system.sound.type` | registered (`0`), never read, never written |
 /// | `system.sound.update_freq` | registered (`1.0`), dead |
-/// | `system.sound.themes` | registered (`1`), **READ**: загрузчик тем `sub_558480` зовёт `sub_522910(7)`, слот 7 `off_7035F8` — `system.sound.themes` (`[ДАН]`); 0 гасит музыку; ключ берётся ПО ИНДЕКСУ (xref строки не видит) |
+/// | `system.sound.themes` | registered (`1`), **READ**: загрузчик тем `sub_558480` зовёт `sub_522910(7)`, слот 7 `off_7035F8` — `system.sound.themes` (`{ДАН}`); 0 гасит музыку; ключ берётся ПО ИНДЕКСУ (xref строки не видит) |
 /// | `game.cursor_refreshtime` | registered (`0.15`), dead |
 /// | `game.show_fos` | registered (`0`), dead |
 /// | `game.show_banner` | registered (`0`), dead |

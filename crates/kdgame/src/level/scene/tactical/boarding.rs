@@ -139,7 +139,7 @@ impl GameScene {
             self.finish_shipment_approach(pending);
             return;
         }
-        // Подход несёт ТОТ ЖЕ `0x8FBB` [ДИЗ 0x5686D6], что приказ идти и подход к собеседнику.
+        // Подход несёт ТОТ ЖЕ `0x8FBB` {ДИЗ 0x5686D6}, что приказ идти и подход к собеседнику.
         if !self.start_move_along(passenger, &route, activity::MASK_MOVE_PLAYER) {
             // Мувер отказался — клик съеден (как у use-подхода).
             return;
@@ -208,7 +208,7 @@ impl GameScene {
             return;
         };
         let (carrier_hex, rings) = (placement.hex, placement.footprint_rings);
-        // ⛔ «Занята», а не «пуста» — тот же разворот смысла, что в [`Self::drop_all_passengers`] (`[ДИЗ 0x55C5E9]`: годится клетка с нулевым полем занятости).
+        // ⛔ «Занята», а не «пуста» — тот же разворот смысла, что в [`Self::drop_all_passengers`] (`{ДИЗ 0x55C5E9}`: годится клетка с нулевым полем занятости).
         let occupied: Vec<bool> = self
             .occupancy_by_hex()
             .iter()
@@ -246,7 +246,7 @@ impl GameScene {
         // Активность высадки `sub_5AD740` → слот 5 стратегии (`sub_5814D0`) + постановка на клетку (`sub_547930` + `sub_55CD10`); у порта обе двери уже есть.
         self.unboard_passenger(carrier, passenger);
         self.place_body_on_hex(passenger, cell);
-        // Фигура возвращается на карту — финал Landing-активности `sub_582180` показывает её ([ДИЗ 0x582391]).
+        // Фигура возвращается на карту — финал Landing-активности `sub_582180` показывает её ({ДИЗ 0x582391}).
         self.unpark_figure(passenger);
         eprintln!(
             "kdr level {}: body #{passenger} alights from #{carrier} onto hex {cell} \

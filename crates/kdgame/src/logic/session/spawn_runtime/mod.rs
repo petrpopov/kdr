@@ -176,14 +176,14 @@ pub struct Population {
     /// получает.
     pub trader_stock: BTreeMap<usize, Vec<StockEntry>>,
     /// Общий список сущностей прохода — каждое тело записью реестра.
-    /// `[ДАН, граф вызовов]` `sub_516E90` (регистрация) зовут ровно три функции, и это их последний
+    /// `{ДАН, граф вызовов}` `sub_516E90` (регистрация) зовут ровно три функции, и это их последний
     /// вызов: `sub_514E90` (человек), `sub_5156A0` (торговец), `sub_5157D0` (техника). Номер слота
     /// выдаёт реестр, нагрузка — индекс тела; он не обязан совпасть с номером у вызывающего
     /// (`level::scene::load_population` приставляет отряд в голову и собирает реестр заново).
     pub registry: Registry<usize>,
 }
 
-/// СТОРОНА тела при расстановке — младший байт слова записи. `[ДИЗ]` единственный писатель —
+/// СТОРОНА тела при расстановке — младший байт слова записи. `{ДИЗ}` единственный писатель —
 /// `sub_51FDF0` ([`registry::EntityWord::with_team`]), его зовёт **слот 5 `EntityBuilder`** из трёх
 /// мест:
 ///
@@ -195,16 +195,16 @@ pub struct Population {
 /// 0x54dae6  call [eax + 0x14]
 /// ```
 ///
-/// Таблица `sub_549160` `[ДИЗ]`: `mov [eax],4 @0x549219` (`player|p`), `2 @0x54932F` (`enemy|e`),
+/// Таблица `sub_549160` `{ДИЗ}`: `mov [eax],4 @0x549219` (`player|p`), `2 @0x54932F` (`enemy|e`),
 /// `8 @0x549324` (`civilian|c`), `1 @0x549319` (`none|n`); прочее — исключение в `spawnerr.log`. ⇒
-/// литералом `2` не подаёт никто: `ENEMY` только из данных (`[ДАН]` `enemy` 438 строк, `civilian`
+/// литералом `2` не подаёт никто: `ENEMY` только из данных (`{ДАН}` `enemy` 438 строк, `civilian`
 /// 240, `none` 35, `player` 8; пусто на 15 строках торговцев, [`crate::logic::spawn`]). ОТСТУПЛЕНИЕ:
 /// пустая и неизвестная ячейка → [`registry::TEAM_CREATED`] (оригинал бросает исключение; порт
 /// «продолжает и пишет проблему»; на данных недостижимо).
 #[must_use]
 pub fn team_byte_for(section: Section, team: &str) -> u8 {
     if section == Section::Traders {
-        // `[ДИЗ 0x54DAE1: push 8]` — торговец рождается ГРАЖДАНСКИМ, что бы ни стояло в колонке.
+        // `{ДИЗ 0x54DAE1: push 8}` — торговец рождается ГРАЖДАНСКИМ, что бы ни стояло в колонке.
         return registry::TEAM_CIVILIAN;
     }
     match team.trim() {
@@ -233,7 +233,7 @@ pub fn entity_word_for(section: Section, team: &str) -> EntityWord {
 
 /// Стратегия гибели тела секции `section`; та же развилка, что у [`entity_word_for`]: `[ДИЗ
 /// 0x514F03: push 0; 0x514F08: call 0x5806C0; 0x514F22: mov [esi+0x2c], ebx]` — `sub_514E90` кладёт
-/// стратегию последним действием создания; `sub_5806C0` зовут четверо `[ДАН, граф вызовов]`, три —
+/// стратегию последним действием создания; `sub_5806C0` зовут четверо `{ДАН, граф вызовов}`, три —
 /// фабрики `EntityBuilder`. Почему четвёртую ([`death::DeathStrategy::FeralCar`]) порт не раздаёт —
 /// в доке [`death::DeathStrategy`].
 #[must_use]
@@ -245,13 +245,13 @@ pub fn death_strategy_for(section: Section) -> death::DeathStrategy {
     }
 }
 
-/// Принимает ли [`SpawnEntry::phase`] запрошенную `phase` (`sub_54AA10`). [ДИЗ] `0x54AAB7 test
+/// Принимает ли [`SpawnEntry::phase`] запрошенную `phase` (`sub_54AA10`). {ДИЗ} `0x54AAB7 test
 /// al,al; 0x54AABB cmp dword ptr [ebp+8], -1; 0x54AABF je 0x54AC8E` (→ `0x54AC9E mov al,1`): ПУСТАЯ
-/// ячейка принимается только для `-1`. Непустая режется по `.,;:`, токены сверяются точно ([ДИЗ]
+/// ячейка принимается только для `-1`. Непустая режется по `.,;:`, токены сверяются точно ({ДИЗ}
 /// `0x54AC0D call 0x4060B0` — `boost::lexical_cast<int>`; `0x54AC15 cmp eax, dword ptr [ebp+8];
 /// 0x54AC18 jne`). ⚠️ **`-1` — не «загрузить уровень»**, а литерал ОДНОГО вызывающего: `sub_54B490`
 /// = слот 12 = `PoL::SpawnAct::execute` (`sub_630730`), скриптовое `spawnz(X)`; загрузка уровня —
-/// слот 11 (`sub_54DD60`) с фазой кампании `dword_70FD68`. Множества не пересекаются; [ДАН] все 94
+/// слот 11 (`sub_54DD60`) с фазой кампании `dword_70FD68`. Множества не пересекаются; {ДАН} все 94
 /// строки с пустой фазой в 33 таблицах — цели живого `spawnz()` в `.act`.
 #[must_use]
 pub fn phase_matches(entry_phase: &[u32], phase: i32) -> bool {
@@ -382,13 +382,13 @@ impl Occupancy {
 /// `tools/gen_gold_spawn_cell.py`. Не воспроизведено: в первом цикле оригинал кладёт кандидата в
 /// приёмник ДО проверки (`0x515BB0`), читателем не используется. **Ширину проверки «клетка
 /// свободна» задаёт СЕКЦИЯ**: **третий** аргумент слота 8 — код размера (на стеке `{вектор клеток
-/// зоны, приёмник, код размера}`, объект в `ecx`; [`crate::logic::squad::land`], `[ДИЗ
-/// 0x510977…0x51097F]`):
+/// зоны, приёмник, код размера}`, объект в `ecx`; [`crate::logic::squad::land`], `{ДИЗ
+/// 0x510977…0x51097F}`):
 ///
 /// | секция | загрузчик | что передаёт |
 /// |---|---|---|
 /// | `people` | `sub_54C000` | литерал `4` |
-/// | `traders` | `sub_54D270` | литерал `4` ([ДИЗ] `0x54D270`) |
+/// | `traders` | `sub_54D270` | литерал `4` ({ДИЗ} `0x54D270`) |
 /// | `vehicles` | `sub_54E3B0` | **`[запись tech + 0x30]`** |
 ///
 /// Вызов у техники, `0x54EA6E`–`0x54EAE1`:
@@ -400,13 +400,13 @@ impl Occupancy {
 /// 0x0054eae1  call eax                              ; слот 8 = sub_515B80
 /// ```
 ///
-/// `sub_55CB70(клетка, размер)`: при `4` отвечает по ОДНОЙ центральной клетке ([ДИЗ] `0x55CB70`,
+/// `sub_55CB70(клетка, размер)`: при `4` отвечает по ОДНОЙ центральной клетке ({ДИЗ} `0x55CB70`,
 /// `cmp a2, 4; je`), иначе `sub_55B250` требует пустоты у ВСЕГО следа (первое кольцо при `!= 0`,
 /// второе при `!= 2`); коды как у штампа `sub_55B580` и
 /// [`crate::logic::people::TechSize::occupied_rings`]. ⇒ **Два бронеавтобуса рядом не встанут**
 /// (второму нужно 19 свободных клеток; проверка одного центра сажала оба в один куст зоны
 /// `cyberspider`). Каждая попытка тратит жребий [`Lehmer::next_below`]. ⚠️ `pub(crate)` ради
-/// [`crate::logic::squad::land`] (`[ДИЗ 0x51096F]` зовёт ТОТ ЖЕ слот 8).
+/// [`crate::logic::squad::land`] (`{ДИЗ 0x51096F}` зовёт ТОТ ЖЕ слот 8).
 pub(crate) fn draw_free_hex(
     zone_hexes: &[usize],
     occupied: &Occupancy,
@@ -555,7 +555,7 @@ impl Difficulty {
 /// (`the_multiply_rounds_to_f32_before_the_ceiling`). `killed` — счёт `RespawnerDeadList`
 /// (`sub_578FA0`, `[eax+0x10]` на `0x50DA6E`): синглтон [`crate::logic::kills`], пополняет смерть
 /// ([`crate::logic::kills::KillCounters::on_death`], слот 2 `sub_57A1A0`), читает
-/// `SpawnRules::quantity_for` (find-or-create `[ДИЗ 0x579199]`). Персистентность
+/// `SpawnRules::quantity_for` (find-or-create `{ДИЗ 0x579199}`). Персистентность
 /// (`saves\levels.dat`) не перенесена.
 #[must_use]
 pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity: u32) -> u32 {
@@ -571,18 +571,18 @@ pub fn difficulty_respawner_adjust(difficulty: Difficulty, killed: u32, quantity
 
 /// Список правил одного прохода ≙ `std::list<Spawner::Rule*>`, который строят оба публичных входа
 /// `SpawnDetail::UsualSpawner` и отдают `sub_549BC0` (списков в бинарнике два, общего нет). Цикл:
-/// `[ДИЗ]` `0x54C4D4` в `sub_54C000` зовёт слот 2 каждого правила (`mov ecx,[esi+8]; mov eax,[ecx];
+/// `{ДИЗ}` `0x54C4D4` в `sub_54C000` зовёт слот 2 каждого правила (`mov ecx,[esi+8]; mov eax,[ecx];
 /// mov eax,[eax+8]; call eax`); побеждает ПЕРВОЕ с ненулевым ответом (`test al,al; jne 0x54C600`),
 /// только его слот 1 на `0x54C600` даёт новое `quantity`; не взятая запись сохраняет колонку.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SpawnRules<'a> {
     /// ≙ пять правил `sub_50C4C0` (конструктор `GameLogicDetail::UsualLogicFrame`) до слота 11
-    /// `sub_54DD60` (загрузка уровня). `[ПСК]` `DoNotSpawnTeammateRule`, два
+    /// `sub_54DD60` (загрузка уровня). `{ПСК}` `DoNotSpawnTeammateRule`, два
     /// `DoNotSpawnKilledEntityRule` (герои, торговцы), `DoNotSpawnKilledVehiclesRule` и последним
     /// `DifficultyRespawnerRule` (`Applies` `sub_4DC160` = `return 1`); цепочка в порядке
     /// оригинала, по ветке [`Self::quantity_for`] на правило. **`teammates`** —
-    /// `DoNotSpawnTeammateRule`: `[ДИЗ 0x50C4C0:127]` `sub_50BC40(rule, 256, 4)` — маска «люди
-    /// (`0x100`) стороны `4`»; `[ПСК 0x50BC40]` собирает ИМЕНА найденных. Слот 2 (`sub_50E720`):
+    /// `DoNotSpawnTeammateRule`: `{ДИЗ 0x50C4C0:127}` `sub_50BC40(rule, 256, 4)` — маска «люди
+    /// (`0x100`) стороны `4`»; `{ПСК 0x50BC40}` собирает ИМЕНА найденных. Слот 2 (`sub_50E720`):
     ///
     /// ```c
     /// if (*record == this[5])                       // вид записи == сохранённые 256 (люди)
@@ -596,7 +596,7 @@ enum SpawnRules<'a> {
     /// — `DoNotSpawnKilledEntityRule`: слот 2 (`sub_50E6C0`) сверяет kind с маской и ищет имя в
     /// поимённом списке: герои — 256 и [`crate::logic::kills::DeadHeroes`], торговцы — 1024 и
     /// [`crate::logic::trade::DeadTraders`] (хранилище — синглтон [`crate::logic::kills`]).
-    /// Четвёртого (`DoNotSpawnKilledVehicles`, kind 512, `[ДИЗ 0x50E6F6]`) у порта нет: убитая
+    /// Четвёртого (`DoNotSpawnKilledVehicles`, kind 512, `{ДИЗ 0x50E6F6}`) у порта нет: убитая
     /// техника поимённо не запоминается.
     LevelLoad {
         difficulty: Difficulty,
@@ -608,7 +608,7 @@ enum SpawnRules<'a> {
         dead_heroes: &'a crate::logic::kills::DeadHeroes,
     },
     /// ≙ ЕДИНСТВЕННОЕ правило, которое `PoL::SpawnAct::execute` (`sub_630730`) кладёт в список
-    /// перед слотом 12 `sub_54B490` (`spawnz(X)`). `[ДИЗ]` `sub_630710`, слот 2 — `operator!=` на
+    /// перед слотом 12 `sub_54B490` (`spawnz(X)`). `{ДИЗ}` `sub_630710`, слот 2 — `operator!=` на
     /// двух `std::string`: `0x630713 lea eax,[ecx+4]` (имя скрипта) против `0x63071A add eax, 4`
     /// (`sys_id` кандидата) через `0x63071E call 0x403FE0`. БЕРЁТ запись с НЕсовпавшим `sys_id`,
     /// слот 1 — `sub_52AD50` = `return 0`; совпавшая сохраняет `quantity`. ⚠️ Пяти постоянных
@@ -622,7 +622,7 @@ impl SpawnRules<'_> {
     /// `None` и `Some(0)` различаются намеренно: `None` не доходит до посадки и не поднимает
     /// [`SpawnProblem`] о неиспользуемой зоне. `counters` —
     /// [`RespawnerDeadList`][crate::logic::kills] (`dword_710E74`), которую формула читает слотом 4
-    /// Count (`[ДИЗ 0x50DA6E: call [eax+0x10]]`) и ДОПОЛНЯЕТ при промахе (`[ДИЗ 0x579199]`);
+    /// Count (`[ДИЗ 0x50DA6E: call [eax+0x10]]`) и ДОПОЛНЯЕТ при промахе (`{ДИЗ 0x579199}`);
     /// загрузка идёт с живым счётчиком, `spawnz` — с пустой заглушкой. Ключ — `(kind, people,
     /// label, zone)` без имени карты и поколений: список глобален на процесс.
     fn quantity_for(
@@ -649,11 +649,11 @@ impl SpawnRules<'_> {
                 }
                 // Второе правило `DoNotSpawnKilledEntityRule` с маской 256 (`sub_50C4C0` строит для
                 // героев): имя в списке героев — строка никого не ставит (`sub_52AD50`). `[ДИЗ
-                // 0x50E6C8: cmp eax, [ecx+8]]` — kind, `[ДИЗ 0x50E6D3]` — Contains.
+                // 0x50E6C8: cmp eax, [ecx+8]]` — kind, `{ДИЗ 0x50E6D3}` — Contains.
                 if entry.section == Section::People && dead_heroes.contains(&entry.people) {
                     return None;
                 }
-                // Третье правило: то же с маской 1024 — торговцы (`[ДИЗ 0x50E6C0]`, та же функция с
+                // Третье правило: то же с маской 1024 — торговцы (`{ДИЗ 0x50E6C0}`, та же функция с
                 // другим полем маски); [`DeadTraders::blocks`] несёт оба сравнения.
                 if dead_traders.blocks(entry) {
                     return None;
@@ -693,16 +693,16 @@ impl SpawnRules<'_> {
 /// Скрипт на карту — `spawnz(X)` ≙ слот 12 `sub_54B490` `SpawnDetail::UsualSpawner`, единственный
 /// вызов — `PoL::SpawnAct::execute` (`sub_630730`). Ставится каждая строка ВСЕХ ТРЁХ секций с
 /// ПУСТОЙ `phase` и `sys_id == sys_id`, с `quantity` таблицы.
-/// * **Пустая фаза**: `[ПСК]` `sub_54B490` отдаёт `sub_549BC0` фазу литералом `-1`, не
+/// * **Пустая фаза**: `{ПСК}` `sub_54B490` отдаёт `sub_549BC0` фазу литералом `-1`, не
 ///   `dword_70FD68`; `-1` — селектор [`phase_matches`] «ставит только скрипт».
 /// * **`sys_id`**: правило из одного элемента `SpawnRules::OnlyWithSysId`. Без сложности, убитых
 ///   и пропуска тиммейтов — те пять правил принадлежат списку загрузки. Следствия данных: один
-///   `sys_id` может называть НЕСКОЛЬКО строк, акт ставит все (`[ДАН]` `h_house.txt`: `specops`
+///   `sys_id` может называть НЕСКОЛЬКО строк, акт ставит все (`{ДАН}` `h_house.txt`: `specops`
 ///   дважды, зоны `mercenaries` 4 и `cyberspider` 3 — **7** тел); `sys_id` со строкой с фазой на
 ///   ЭТОЙ карте молча не ставит ничего (`spawnz(job)` написан для `prison`, на `china_town` у `job`
 ///   `0.1.2.3`) — оригинал ошибки не сообщает. `occupied` — ЖИВАЯ занятость карты: оригинал идёт по
 ///   реестру сущностей, тело не встанет туда, где кто-то стоит.
-/// Адреса: [ДАН] sub_54DD60
+/// Адреса: {ДАН} sub_54DD60
 #[must_use]
 pub fn spawn_by_sys_id(
     table: &SpawnTable,
@@ -833,9 +833,9 @@ pub fn populate_into_with_difficulty(
     )
 }
 
-/// Порядок обхода секций — **техника, люди, торговцы**. `[ДИЗ]` хвост `sub_549BC0`: `0x549C89 call
+/// Порядок обхода секций — **техника, люди, торговцы**. `{ДИЗ}` хвост `sub_549BC0`: `0x549C89 call
 /// 0x54E3B0` (техника), `0x549C93 call 0x54C000` (люди), `0x549C9D call 0x54D270` (торговцы);
-/// держится ИСПОЛНЕНИЕМ (`crates/kdgame/oracle/gold/spawn_section_order.tsv`). `[ДАН]` в файлах
+/// держится ИСПОЛНЕНИЕМ (`crates/kdgame/oracle/gold/spawn_section_order.tsv`). `{ДАН}` в файлах
 /// порядок СТРОК — люди, техника, торговцы, и порт шёл по файлу. Разница видна, где машина и
 /// человек делят зону: техника проверяет весь след, севшая первой забирает чужие клетки.
 pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Section::Traders];
@@ -843,7 +843,7 @@ pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Sec
 /// `sub_549BC0` и три загрузчика секций: один проход с ОДНОЙ фазой и ОДНИМ списком правил. Два
 /// публичных входа спавнера различаются этими аргументами: [`populate_into_with_difficulty`] (слот
 /// 11) и [`spawn_by_sys_id`] (`spawnz`, слот 12). **Проход один, обходов таблицы три** — по секции
-/// в порядке [`SECTION_ORDER`]. `[ДИЗ]` во все три вызова уходят одни и те же ЧЕТЫРЕ значения
+/// в порядке [`SECTION_ORDER`]. `{ДИЗ}` во все три вызова уходят одни и те же ЧЕТЫРЕ значения
 /// (смысл НЕ установлен): `[ebp+0x14]` → `ebx` (`0x549C39`) пишется в три объекта (`0x549C4C`,
 /// `0x549C5F`, `0x549C72`); `[ebp+0x10]` → `edi` (`0x549C3C`) — туда же (`0x549C4F`, `0x549C62`,
 /// `0x549C75`); `[ebp+8]` → `esi` и `[ebp+0xC]` → `edi` (`0x549C7D`/`0x549C7A`) — `push edi; push
@@ -851,7 +851,7 @@ pub const SECTION_ORDER: [Section; 3] = [Section::Vehicles, Section::People, Sec
 /// ⚠️ У трёх обходов общее состояние есть, КАКОЕ — открыто; приписывать им занятость, жребий и
 /// накопитель товара НЕЛЬЗЯ (про жребий почти наверняка неверно: генератор глобальный
 /// `dword_702B44`, [`crate::logic::rng`]). У ПОРТА общие `occupied`, `rng`, `trader_stock` —
-/// утверждение о нашем коде. `[ДИЗ]` **порядок строк внутри секции прямой, от нуля.** Индекс строки
+/// утверждение о нашем коде. `{ДИЗ}` **порядок строк внутри секции прямой, от нуля.** Индекс строки
 /// уходит в `sub_4B77C0`: `sub_54C000` (люди) `edi` в `[ebp-0x3BC]`, `0x54C39D push edi` →
 /// `0x54C3A4 call 0x4B77C0`, `0x54D023 inc edi`, дуга `0x54D02E jl 0x54C394`; `sub_54D270`
 /// (торговцы) `edi` в `[ebp-0x1EC]`, `0x54D5C9 push edi` → `0x54D5D0 call 0x4B77C0`, `0x54DB8F inc
@@ -955,9 +955,9 @@ fn populate_with_rules(
                 // СТОРОНА разом: слот 5 фабрики переписывает младший байт по `team`
                 // ([`entity_word_for`]). Скриптовый проход (`spawnz`, phase `-1`) идёт слотом
                 // спавнера БЕЗ чтения `team`: техника остаётся «ничьей» (байт `1` от `sub_511710`),
-                // поэтому скриптовый трамвай `city_bus_02` (`team=enemy`, [ДАН] `_bus_turn.act`)
+                // поэтому скриптовый трамвай `city_bus_02` (`team=enemy`, {ДАН} `_bus_turn.act`)
                 // сажается пассажиром: маска курсора `0x0D` пускает `1` и не `2`. Табличная
-                // загрузка применяет team (`sub_549160`, [ДИЗ 0x54ECE0..0x54ECF3]). Скриптовые ЛЮДИ
+                // загрузка применяет team (`sub_549160`, {ДИЗ 0x54ECE0..0x54ECF3}). Скриптовые ЛЮДИ
                 // не трогаются: их сторона не разведана.
                 let word = if phase == -1 && entry.section == Section::Vehicles {
                     entity_word_for(entry.section, "none")

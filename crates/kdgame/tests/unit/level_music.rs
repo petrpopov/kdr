@@ -56,7 +56,7 @@ fn scene() -> Option<GameScene> {
 
 /// `EnemyMusicChanger` и сразу `sub_558C60(индекс, 1)`), ещё до всякого тика: на входе
 /// spectator пуст, сумма опасности нулевая, индекс 1. Имя `h_house` в таблице отсутствует —
-/// работает запасной ключ «эпизод 0» (`[ДАН]` Themes.txt).
+/// работает запасной ключ «эпизод 0» (`{ДАН}` Themes.txt).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn entering_a_level_starts_its_calm_theme() {
@@ -161,7 +161,7 @@ fn frame_ms(scene: &mut GameScene, ms: u64) {
     scene.tick(Duration::from_millis(ms), &mut ctx);
 }
 
-// Числа опасности по ДАННЫМ — ответ на «не было перехода даже при 6 врагах»: [ДАН] people.txt
+// Числа опасности по ДАННЫМ — ответ на «не было перехода даже при 6 врагах»: {ДАН} people.txt
 // колонка 30 (`danger_points`): soldier = 15, soldier_b = 15, specops = 30, loris = 110, lor = 20,
 // player = 0; tech.txt колонка 44: patrol_drone = 5, advert_bot = 0.
 

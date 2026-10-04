@@ -209,7 +209,7 @@ fn placement_payload(
     for value in world {
         writer.write_bytes(&value.to_le_bytes());
     }
-    // Сразу за матрицей в записи лежит инлайновая `KeyAnimation` ([ДАН]);
+    // Сразу за матрицей в записи лежит инлайновая `KeyAnimation` ({ДАН});
     // минимальный хвост (44 байта) -- это она пустая (по
     // одному нулевому ключу на дорожку).
     let anim = [
@@ -1507,7 +1507,7 @@ fn the_projective_column_of_a_record_divides_the_effect_position() {
 // Источники звука уровня, `general/floors/*/sound/*` (`sub_41FED0`).
 
 /// Тело записи источника звука: свойства, затем ровно 64 байта матрицы.
-/// `[ДИЗ 0x41FED0]` — `operator>>` вынимает свойства, потом `read(поток, буфер, 64)`.
+/// `{ДИЗ 0x41FED0}` — `operator>>` вынимает свойства, потом `read(поток, буфер, 64)`.
 fn sound_payload(properties: &[(&str, &str)], world: [f32; 16]) -> Vec<u8> {
     let mut writer = ObinStream::new();
     writer.write_u32(properties.len() as u32);
@@ -1624,8 +1624,8 @@ fn a_level_sound_source_carries_its_name_type_and_period() {
     assert!(placement.is_random() && placement.is_flat() && !placement.is_cycled());
 }
 
-/// `[ДИЗ 0x438C3F]` `movss xmm0, [0x68210c]` — байты `00 00 80 3F`, то есть `1.0`.
-/// `[ДАН]` без `Frequency` в поставке идут 33 записи из 233.
+/// `{ДИЗ 0x438C3F}` `movss xmm0, [0x68210c]` — байты `00 00 80 3F`, то есть `1.0`.
+/// `{ДАН}` без `Frequency` в поставке идут 33 записи из 233.
 #[test]
 fn a_sound_source_without_a_frequency_falls_back_to_one_second() {
     let placement = only_sound(
@@ -1638,7 +1638,7 @@ fn a_sound_source_without_a_frequency_falls_back_to_one_second() {
 }
 
 /// Три кода типа — и то, что «зацикленный 3D» (`4`) получить нечем: третья проверка
-/// оригинала сравнивает `random2d` ПОВТОРНО (`[ДИЗ 0x438B7C]` и `0x438BA1` толкают один
+/// оригинала сравнивает `random2d` ПОВТОРНО (`{ДИЗ 0x438B7C}` и `0x438BA1` толкают один
 /// литерал `0x683744`).
 #[test]
 fn the_type_string_maps_to_two_three_and_five_and_never_to_four() {
@@ -1660,7 +1660,7 @@ fn the_type_string_maps_to_two_three_and_five_and_never_to_four() {
     }
 }
 
-/// `[ДИЗ 0x438CF0]` режет имя по `##`. `[ДАН]` в поставке таких записей девять, до 25 имён.
+/// `{ДИЗ 0x438CF0}` режет имя по `##`. `{ДАН}` в поставке таких записей девять, до 25 имён.
 #[test]
 fn a_sound_name_is_cut_by_the_double_hash_and_empty_pieces_are_dropped() {
     let placement = only_sound(
@@ -1675,11 +1675,11 @@ fn a_sound_name_is_cut_by_the_double_hash_and_empty_pieces_are_dropped() {
 }
 
 /// ⛔ **Обрезающий случай резки по `##` — ради него перенос сделан буквально.** `sub_438CF0`
-/// (`0x438CF0`) вычитает позицию ДВАЖДЫ: `[ДИЗ 0x438D9E]` `mov ebx, eax` + `[ДИЗ 0x438DA0]` `sub
-/// ebx, esi` кладут в `ebx` ДЛИНУ остатка, а следующая пара `[ДИЗ 0x438DA6]` `mov eax, ebx` / `[ДИЗ
-/// 0x438DA8]` `sub eax, esi` вычитает позицию ещё раз. Эта строка — единственное, что отличает
+/// (`0x438CF0`) вычитает позицию ДВАЖДЫ: `{ДИЗ 0x438D9E}` `mov ebx, eax` + `{ДИЗ 0x438DA0}` `sub
+/// ebx, esi` кладут в `ebx` ДЛИНУ остатка, а следующая пара `{ДИЗ 0x438DA6}` `mov eax, ebx` / `{ДИЗ
+/// 0x438DA8}` `sub eax, esi` вычитает позицию ещё раз. Эта строка — единственное, что отличает
 /// перенос от наивной резки: `raw.split("##").filter(|piece| !piece.is_empty())` проходит ВСЕ
-/// остальные проверки, включая корпусную (`[ДАН]` на девяти записях поставки с `##` обе резки
+/// остальные проверки, включая корпусную (`{ДАН}` на девяти записях поставки с `##` обе резки
 /// совпадают), и краснеет только здесь.
 #[test]
 fn the_double_hash_cut_truncates_the_last_name_exactly_as_the_original_does() {
@@ -1703,7 +1703,7 @@ fn the_double_hash_cut_truncates_the_last_name_exactly_as_the_original_does() {
     );
 }
 
-/// Источник сидит в ЦЕНТРЕ ящика редактора, как и эффект: `[ДИЗ 0x438C71]` толкает
+/// Источник сидит в ЦЕНТРЕ ящика редактора, как и эффект: `{ДИЗ 0x438C71}` толкает
 /// `(0.5, 0.5, 0.5)` через матрицу записи (`sub_41A4B0`).
 #[test]
 fn a_level_sound_source_sits_at_the_centre_of_its_box() {
@@ -1723,7 +1723,7 @@ fn a_level_sound_source_sits_at_the_centre_of_its_box() {
 }
 
 /// `Sounds` -> `Sound` -> `sounds` -> `sound`: порядок проверок оригинала.
-/// `[ДАН]` поставка пишет только `Sound` (217) и `sound` (16).
+/// `{ДАН}` поставка пишет только `Sound` (217) и `sound` (16).
 #[test]
 fn the_sound_name_key_is_looked_up_in_the_originals_four_spellings() {
     for key in ["Sounds", "Sound", "sounds", "sound"] {
@@ -1739,7 +1739,7 @@ fn the_sound_name_key_is_looked_up_in_the_originals_four_spellings() {
 }
 
 /// Запись без `Type` в оригинале роняет загрузку исключением `var_not_found`
-/// (`[ПСК 0x429D60]`). Порт вместо этого считает её непрочитанной — как и эффект без
+/// (`{ПСК 0x429D60}`). Порт вместо этого считает её непрочитанной — как и эффект без
 /// свойства `Effect`.
 #[test]
 fn a_sound_record_without_a_type_is_counted_as_deferred_instead_of_failing_the_load() {

@@ -14,8 +14,8 @@ use skin_ui::widget::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Действует ли режим `disable = …` в этом запуске. Оригинал [ДИЗ sub_41C8A0, хвост после создания
-/// каждого hotspot-контрола]:
+/// Действует ли режим `disable = …` в этом запуске. Оригинал {ДИЗ sub_41C8A0, хвост после создания
+/// каждого hotspot-контрола}:
 /// ```text
 /// mode==1 (if_installed)    && !broken(app+0x18==0) && regkey_open(*(app[1]+0x18)!=0) → disable
 /// mode==2 (if_not_installed)&& (broken || !regkey_open)                                → disable
@@ -109,7 +109,7 @@ pub fn build(
             );
             if disable_applies(hd.disable, installed) {
                 // Disabled stays for the whole session: the original marks the control at
-                // creation time and the control then ignores input [ДИЗ sub_415F30 → ctl+0x2C=1].
+                // creation time and the control then ignores input {ДИЗ sub_415F30 → ctl+0x2C=1}.
                 hs.state = HotspotState::Disabled;
             }
             hs
@@ -159,9 +159,9 @@ pub fn build(
         &std::fs::read(base.join(&profile.background.title.file)).unwrap_or_default(),
     ));
     // Неразрешимый strres падает на литерал "<str_res_not_found>" — это строковый синглтон по
-    // умолчанию оригинала, не запасной заголовок [ДИЗ: резолвер strres `sub_41E8E0` возвращает
+    // умолчанию оригинала, не запасной заголовок {ДИЗ: резолвер strres `sub_41E8E0` возвращает
     // `dword_46EB50` при промахе; синглтон инициализируется на 0x459F23..0x459F32 из литерала
-    // `.rdata` на 0x5C365; заголовок идёт прямо в SetWindowTextA в `sub_41CEF0`].
+    // `.rdata` на 0x5C365; заголовок идёт прямо в SetWindowTextA в `sub_41CEF0`}.
     let title = strres
         .resolve(&profile.background.title)
         .unwrap_or("<str_res_not_found>")
@@ -199,8 +199,8 @@ pub fn on_action(
             let r = launch::resolve(exec, &launch::game_root(&base), &aliases);
             if let launch::Resolved::Spawn { program, .. } = &r {
                 if let Err(e) = launch::perform(&r) {
-                    // Оригинал: ShellExecuteA <= 32 ⇒ MessageBoxA("Error", MB_ICONERROR) [ДИЗ
-                    // StartUp.json 0x1A670]. Решение порта (кроссплатформенно): без Win32 message
+                    // Оригинал: ShellExecuteA <= 32 ⇒ MessageBoxA("Error", MB_ICONERROR) {ДИЗ
+                    // StartUp.json 0x1A670}. Решение порта (кроссплатформенно): без Win32 message
                     // box — ошибка в stderr, сессия помечается проваленной (процесс выходит ненулём
                     // после закрытия окна).
                     eprintln!("Error: cannot start {}: {e}", program.display());
@@ -270,7 +270,7 @@ mod tests {
         win.hotspots.iter().map(|h| h.state).collect()
     }
 
-    /// disable = always ⇒ Disabled under every install state [ДИЗ sub_41C8A0 mode 3].
+    /// disable = always ⇒ Disabled under every install state {ДИЗ sub_41C8A0 mode 3}.
     #[test]
     fn disable_always_is_disabled_regardless_of_install() {
         for installed in [true, false] {
@@ -284,7 +284,7 @@ mod tests {
         }
     }
 
-    /// disable = if_installed ⇒ disabled only when the probe says installed [ДИЗ mode 1];
+    /// disable = if_installed ⇒ disabled only when the probe says installed {ДИЗ mode 1};
     /// the not-installed marker (the port's stand-in for a missing HKLM key) keeps it live.
     #[test]
     fn disable_if_installed_follows_the_probe() {
@@ -294,7 +294,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// disable = if_not_installed is the mirror gate [ДИЗ mode 2] — this is the exact key
+    /// disable = if_not_installed is the mirror gate {ДИЗ mode 2} — this is the exact key
     /// the shipped profile spells (commented out) over the options.exe hotspot.
     #[test]
     fn disable_if_not_installed_is_the_mirror() {
@@ -314,8 +314,8 @@ mod tests {
     }
 
     /// An unresolvable caption strres shows the literal "<str_res_not_found>" — the original's
-    /// default-string singleton [ДИЗ sub_41E8E0 → dword_46EB50 ← "<str_res_not_found>"
-    /// @0x5C365, inited 0x459F23], not an invented fallback caption.
+    /// default-string singleton {ДИЗ sub_41E8E0 → dword_46EB50 ← "<str_res_not_found>"
+    /// @0x5C365, inited 0x459F23}, not an invented fallback caption.
     #[test]
     fn missing_caption_title_is_str_res_not_found() {
         let dir = launcher_dir("title"); // fixture ships no locale/strres.txt

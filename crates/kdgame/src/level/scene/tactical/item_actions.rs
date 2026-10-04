@@ -117,7 +117,7 @@ impl GameScene {
     /// ≙ `sub_529C10` — «пациенту стало лучше»: сообщение `aiu_got_health` и эффект `hit_medikit` в точке пациента (слои 31/33 живут в наборе GROUND, точка сажается на землю под ним — `sub_547070`). Общий хвост лечения: им пользуются аптечка ([`Self::use_medikit`]) и регенерация импланта в начале хода тела (конец `sub_530710`) — у оригинала ОДНА функция.
     pub(in crate::level::scene) fn announce_healing(&mut self, at: [f32; 3]) {
         self.post_message(self.level.strings.get("aiu_got_health").to_owned());
-        // Хит-тханк (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка сажается на землю под пациентом. `sub_547070` передаёт позицию пациента и как `to`, и как `from` ([ДИЗ] `0x5470EB..0x5470ED` — три push одного адреса): направление вырождено, декаль MarkEffect живёт на посадочной z + 0.1 ([`effects::MARK_GROUND_LIFT`]).
+        // Хит-тханк (`sub_546EA0`): слои 31/33 живут в наборе GROUND, точка сажается на землю под пациентом. `sub_547070` передаёт позицию пациента и как `to`, и как `from` ({ДИЗ} `0x5470EB..0x5470ED` — три push одного адреса): направление вырождено, декаль MarkEffect живёт на посадочной z + 0.1 ([`effects::MARK_GROUND_LIFT`]).
         let ground = self.ground_z_at(at);
         let clock = self.world.clock_seconds;
         self.audio.effects.play_ground(

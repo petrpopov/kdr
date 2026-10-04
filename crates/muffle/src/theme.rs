@@ -76,7 +76,7 @@ impl ThemeManager {
         self.play_variant(kernel, name, "")
     }
 
-    /// ≙ the call shape of `ISound` slot +32 in `sub_558C60` [ПСК 0x558D80]: the GROUP
+    /// ≙ the call shape of `ISound` slot +32 in `sub_558C60` {ПСК 0x558D80}: the GROUP
     /// (`"THEME"`, whose `music.seng` block contributes `repeat; no3D` and the category)
     /// plus a VARIANT that names the concrete file — the engine never plays a theme by
     /// block name alone, `Themes.txt` supplies `sounds/themes/*.ogg` as the variant.

@@ -274,7 +274,7 @@ impl LevelObject {
         Some(([lx, ly, lz], [hx, hy, hz]))
     }
 
-    /// Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ([ДИЗ] `sub_4A0790`, фабрика
+    /// Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ({ДИЗ} `sub_4A0790`, фабрика
     /// визуала разрушения) кормит эффекты и что `GameScene::destroy_object` возвращает вызывающим.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
@@ -289,7 +289,7 @@ impl LevelObject {
 pub struct LevelObjects {
     objects: Vec<LevelObject>,
     /// Имена, уже разрушенные в этой сцене — порт-локальный эквивалент байта `+400` оригинала
-    /// (`StaticObj`/`DynObject`), который `Entity::ForceOpen`/разрушение ([ДИЗ] `sub_4368E0`)
+    /// (`StaticObj`/`DynObject`), который `Entity::ForceOpen`/разрушение ({ДИЗ} `sub_4368E0`)
     /// взводит и проверяет: `byte(base+400) == 0` — единственный гейт повторного срабатывания. Ключ
     /// — имя (в нижнем регистре, как [`LevelObject::name`]): реестр дверей и поиск «первой записи»
     /// у оригинала идут по имени, одно разрушение — на имя навсегда.

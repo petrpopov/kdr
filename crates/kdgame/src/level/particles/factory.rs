@@ -69,7 +69,7 @@ impl ParticleSystem {
 
     /// Строит систему, которую описывает определение эффекта, или `None`, когда класс не из тех, что рисует порт. Неподдерживаемый класс остаётся неразрешённым и считается, а не рисуется молча как нечто иное.
     ///
-    /// `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки, `DirectSparkles`/`ShootSmokeEffect` — нормализованную разность ([ДИЗ] `sub_49CE60` case 20). Одноточечные вызовы передают `to == from`, что даёт нулевое направление.
+    /// `to` — вторая точка для ДВУХТОЧЕЧНЫХ классов: `LineEffect` получает ОБЕ точки, `DirectSparkles`/`ShootSmokeEffect` — нормализованную разность ({ДИЗ} `sub_49CE60` case 20). Одноточечные вызовы передают `to == from`, что даёт нулевое направление.
     #[must_use]
     pub fn from_def(
         def: &EffectDef,
@@ -223,7 +223,7 @@ impl ParticleSystem {
     /// Направленные искры, фонтан, кровавый след, линия, хвост пули.
     fn from_def_tracers(def: &EffectDef, ctx: SpawnCtx) -> Option<Self> {
         match def.class.as_str() {
-            // id 20: направление — нормализованная разность точек, считает менеджер ([ДИЗ] `sub_49CE60` case 20).
+            // id 20: направление — нормализованная разность точек, считает менеджер ({ДИЗ} `sub_49CE60` case 20).
             "DirectSparkles" => Some(Self::DirectSparkles(DirectSparklesSystem::new(
                 ctx.direction,
                 def.param(0).unwrap_or(1.0).max(1.0) as u32,
@@ -334,7 +334,7 @@ impl ParticleSystem {
                 ctx.density,
                 ctx.seed,
             ))),
-            // id 38/39: модель-трассер — колонки материала несут skel/skin (`item.skel` / `what_is.skin`), параметры — `VelFactor` (+ `Gravitation` у параболы). Меш — [ВЫВ] (см. доку класса), семантика полная.
+            // id 38/39: модель-трассер — колонки материала несут skel/skin (`item.skel` / `what_is.skin`), параметры — `VelFactor` (+ `Gravitation` у параболы). Меш — {ВЫВ} (см. доку класса), семантика полная.
             "TracerLineModel" => Some(Self::ModelTracer(ModelTracerSystem::new(
                 &def.material,
                 &def.sound,
@@ -381,7 +381,7 @@ impl ParticleSystem {
                 ctx.to,
                 ctx.seed,
             ))),
-            // id 17: блик — ctor `sub_4E7180`; колонки `Size Distance VelFactor` (Distance экранного зеркала в мировую модель не входит — [ВЫВ]).
+            // id 17: блик — ctor `sub_4E7180`; колонки `Size Distance VelFactor` (Distance экранного зеркала в мировую модель не входит — {ВЫВ}).
             "LensFlareEffect" => Some(Self::LensFlare(LensFlareSystem::new(
                 def.param(0)?,
                 def.param(2)?,

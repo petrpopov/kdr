@@ -54,7 +54,7 @@ pub enum ParticleSystem {
     PlasmaBeam(PlasmaBeamSystem),
     /// id 35 — «направленный взрыв» (клуб дыма по направлению).
     DirectExplosion(DirectExplosionSystem),
-    /// id 38/39 — модель-трассер (меш — [ВЫВ], семантика полная).
+    /// id 38/39 — модель-трассер (меш — {ВЫВ}, семантика полная).
     ModelTracer(ModelTracerSystem),
     /// id 31: декаль.
     Mark(MarkSystem),

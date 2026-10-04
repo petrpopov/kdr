@@ -13,7 +13,7 @@ use vis::animtrack::AnimTrack as VisAnimTrack;
 
 /// Тег `Storage::Repository` анимации: `MAANIV01`. Конструктор `MeshAnim` (vis_mesh.dll
 /// @0x1000A710, image base 0x10000000) строит внутренний репозиторий как `Repository(this+0x10,
-/// "MAANIV01")` [ДИЗ]; это НЕ тег мешей `MASCEV04` (`MASCE_TAG`). Файлов `MAANIV01` в поставке нет
+/// "MAANIV01")` {ДИЗ}; это НЕ тег мешей `MASCEV04` (`MASCE_TAG`). Файлов `MAANIV01` в поставке нет
 /// — проверено по конструктору, не по данным.
 pub const ANIM_TAG: &str = "MAANIV01";
 
@@ -91,8 +91,8 @@ fn sample<T: Copy>(keys: &[(f32, T)], t: f32, mix: impl Fn(&T, &T, f32) -> T) ->
     Some(keys[last].1)
 }
 
-/// Spherical lerp of two quaternions — the original's orient evaluation [ДИЗ: chain
-/// `sub_10014DF0` -> `sub_10014A50` -> `sub_100152C0`, vis_mesh.dll, image base 0x10000000]:
+/// Spherical lerp of two quaternions — the original's orient evaluation {ДИЗ: chain
+/// `sub_10014DF0` -> `sub_10014A50` -> `sub_100152C0`, vis_mesh.dll, image base 0x10000000}:
 /// textbook SLERP — dot, flip `b` when `dot < 0` (short path), and when `1 - |dot| >= 0.001`
 /// weights `sin((1-t)·θ)/sin(θ)` and `sin(t·θ)/sin(θ)` with `θ = acos(|dot|)`; otherwise a plain
 /// linear fallback. No renormalization (unit inputs stay on the sphere in the SLERP branch).
@@ -148,7 +148,7 @@ impl MeshAnim {
     }
 
     /// Build from an already-restored `MAANIV01` animation repository: one runtime `AnimTrack` per
-    /// `[Vis.AnimTrack]`. `duration` [ДИЗ] is what the original's ctor stores at this+0x44 via
+    /// `[Vis.AnimTrack]`. `duration` {ДИЗ} is what the original's ctor stores at this+0x44 via
     /// `getDuration` @0x100069C0: the FIRST repository object's `originAnim` span —
     /// `last.time − first.time` (0 for an empty originAnim); it is NOT a max over all tracks.
     #[must_use]
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn duration_spans_the_first_origin_track_not_absolute_times() {
-        // [ДИЗ] getDuration @0x100069C0: first object's originAnim last − first. Keys 10..25
+        // {ДИЗ} getDuration @0x100069C0: first object's originAnim last − first. Keys 10..25
         // (and a longer orient tail of 40) must give 15 — the SPAN, not the max absolute time.
         let repo = track_repo(&[
             (
@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn anim_repo_tag_is_maaniv01() {
-        // [ДИЗ] vis_mesh.dll MeshAnim ctor @0x1000A710 (image base 0x10000000) builds its inner
+        // {ДИЗ} vis_mesh.dll MeshAnim ctor @0x1000A710 (image base 0x10000000) builds its inner
         // repository as Storage::Repository::Repository(this+0x10, "MAANIV01") — pinned by this
         // constant, distinct from the mesh repo tag MASCEV04.
         assert_eq!(ANIM_TAG, "MAANIV01");

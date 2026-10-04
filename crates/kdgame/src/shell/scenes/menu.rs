@@ -13,7 +13,7 @@ pub struct MenuScene {
     pub(super) static_images: Vec<(Canvas, i32, i32)>,
     pub(super) videos: Vec<VideoWidget>,
     pub(super) hotspots: Vec<Hotspot<MenuAction>>,
-    /// Имена живых кнопок, параллельно [`Self::hotspots`]: `[ДАН]` имя виджета из `Scripts/interface/<форма>.txt`, по которому `sub_476B40` сравнивает строку; [`Hotspot`] его не несёт, а headless-прогонщику (`kdr-harness`) нужно для клика по имени. Пополняется только в [`Self::load_active`].
+    /// Имена живых кнопок, параллельно [`Self::hotspots`]: `{ДАН}` имя виджета из `Scripts/interface/<форма>.txt`, по которому `sub_476B40` сравнивает строку; [`Hotspot`] его не несёт, а headless-прогонщику (`kdr-harness`) нужно для клика по имени. Пополняется только в [`Self::load_active`].
     pub(super) hotspot_names: Vec<String>,
     /// Звуки состояний кнопок, параллельно [`Self::hotspots`] ≙ три слота `WidgetSoundMgr` кнопки; пополняется и чистится только рядом с [`Self::hotspots`].
     pub(super) hotspot_sounds: Vec<WidgetSounds>,
@@ -24,17 +24,17 @@ pub struct MenuScene {
     pub(super) options: Option<OptionsScreenView>,
     /// Тот же диалог, пока `OptionsMenu` не активна: паркуется, а не уничтожается ([`Self::load_active`]; почему два поля, а не объект с флагом — `crate::level::scene::GameScene::parked_options`).
     pub(super) parked_options: Option<OptionsScreenView>,
-    /// Тот же узор для `VideoMenu`: подложка с дочерним диалогом. Ctor `sub_4758F0` кладёт в `+22` `sub_4759D0(operator new(0x8C))` — `VideoMenuImp` — швом `sub_45CDC0(this, child, 5)` `[ДИЗ]`; своего кода у `VideoMenu` нет (43 слота, override — только деструктор). См. [`crate::shell::video_menu`].
+    /// Тот же узор для `VideoMenu`: подложка с дочерним диалогом. Ctor `sub_4758F0` кладёт в `+22` `sub_4759D0(operator new(0x8C))` — `VideoMenuImp` — швом `sub_45CDC0(this, child, 5)` `{ДИЗ}`; своего кода у `VideoMenu` нет (43 слота, override — только деструктор). См. [`crate::shell::video_menu`].
     pub(super) video: Option<VideoMenuImpView>,
     /// Тот же диалог, пока `VideoMenu` не активна: `MenuMgr::SetActiveForm` (`sub_47B240`) ищет форму по имени и строит только отсутствующую, поэтому построенный ребёнок переживает каждый уход на `MainMenu` вместе с выбранной строкой.
     pub(super) parked_video: Option<VideoMenuImpView>,
-    /// Прокрутка титров — состояние `CreditsMenu` и никакой другой формы: слот 37 переопределяет одна она (`sub_477230`, vtable `0x687A14`), у остальных там `Dialog`'s `sub_630B80` = `mov al,1 / ret` `[ДИЗ]`.
+    /// Прокрутка титров — состояние `CreditsMenu` и никакой другой формы: слот 37 переопределяет одна она (`sub_477230`, vtable `0x687A14`), у остальных там `Dialog`'s `sub_630B80` = `mov al,1 / ret` `{ДИЗ}`.
     ///
     /// В отличие от [`Self::options`] НЕ паркуется: показ формы (`sub_477050`, слот 17) заново кладёт в `a1[35]` текущее время, обнуляет `a1[36]` и ставит подложкой `tiles[0]`
-    /// `[ВЫВ по псевдокоду sub_477050: `v6[36] = 0`, `v6[35] = dword_70D960`, `slot76(v6, *v15)`]`: титры идут с начала при каждом заходе.
+    /// {ВЫВ по псевдокоду sub_477050: `v6[36] = 0`, `v6[35] = dword_70D960`, `slot76(v6, *v15)`}: титры идут с начала при каждом заходе.
     pub(super) credits: Option<CreditsRoll>,
     /// ≙ `sub_4799F0`: кнопка `exit` НЕ завершает процесс сама — читает строку `mm_quit` и зовёт `sub_47A9C0` (QuestionBox), и только согласие ставит
-    /// флаг выхода `[ДИЗ 479A59 call 47A9C0; 479A8A test esi,esi; 479A8C je; 479A93 mov eax+0xC,1]`. Пока вопрос открыт, он модален над формой (как вопрос
+    /// флаг выхода `{ДИЗ 479A59 call 47A9C0; 479A8A test esi,esi; 479A8C je; 479A93 mov eax+0xC,1}`. Пока вопрос открыт, он модален над формой (как вопрос
     /// выхода игрового `OptionsDlg`, `GameScene::pump_ingame_menu`); нет `QuestionBox.txt` — кнопка ничего не делает.
     pub(super) question: Option<QuestionBox>,
     /// Картинки/гарнитуры вопроса — тот же атлас, что у интерфейсных листов уровня (меню — CPU-хост без GPU-квадов; [`QuestionBox::composite`] собирает кадр из них); заполняется один раз при открытии вопроса ([`Self::open_exit_question`], как `GameScene::ensure_picture`).
@@ -128,7 +128,7 @@ impl MenuScene {
             screen_notes: Vec::new(),
             ambient: MenuAmbient::silent(),
         };
-        // ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем thunder.txt [ДИЗ 0x477893..0x4778b9]. Нечитаемый файл — пустой пул (тишина). Сид — время: CRT `rand()` оригинала глобален и засеян при старте [ВЫВ], порт сводит РАСПРЕДЕЛЕНИЕ, не поток.
+        // ≙ два `sub_478110` из ctor'а оболочки (`sub_477860`): noise.txt, затем thunder.txt {ДИЗ 0x477893..0x4778b9}. Нечитаемый файл — пустой пул (тишина). Сид — время: CRT `rand()` оригинала глобален и засеян при старте {ВЫВ}, порт сводит РАСПРЕДЕЛЕНИЕ, не поток.
         scene.ambient = MenuAmbient::new(
             read_ambient_pool(&scene.assets, "Noise"),
             read_ambient_pool(&scene.assets, "Thunder"),
@@ -252,7 +252,7 @@ impl MenuScene {
         }
 
         // Список роликов — ребёнок `VideoMenu` и только её, как настройки выше.
-        // Маска `game.movies` читается ОДИН РАЗ при постройке: `sub_4759D0` зовёт `sub_40C790` первым в конструкторе, и построенный диалог живёт вместе с формой `[ДИЗ]`; только что просмотренный ролик в открытом списке не появится — поведение оригинала, не забытый сброс кэша.
+        // Маска `game.movies` читается ОДИН РАЗ при постройке: `sub_4759D0` зовёт `sub_40C790` первым в конструкторе, и построенный диалог живёт вместе с формой `{ДИЗ}`; только что просмотренный ролик в открытом списке не появится — поведение оригинала, не забытый сброс кэша.
         if name == "VideoMenu" {
             if self.video.is_none() {
                 self.video = match self.parked_video.take() {
@@ -275,7 +275,7 @@ impl MenuScene {
             .then(|| CreditsRoll::open(&self.assets, &screen.model))
             .flatten();
 
-        // ≙ слот 17 `CreditsMenu` (`sub_477050`): показ (аргумент 1) создаёт сессию и играет блок `"CREDITS"` из `interface.seng` (title01.ogg), вытесняя MAINMENU (у muffle одна тема); скрытие (0) уничтожает сессию. MAINMENU не возобновляется (`MenuMgr+0x60` не обнуляется), меню молчит до перестройки оболочки `[ВЫВ по ДИЗ]`.
+        // ≙ слот 17 `CreditsMenu` (`sub_477050`): показ (аргумент 1) создаёт сессию и играет блок `"CREDITS"` из `interface.seng` (title01.ogg), вытесняя MAINMENU (у muffle одна тема); скрытие (0) уничтожает сессию. MAINMENU не возобновляется (`MenuMgr+0x60` не обнуляется), меню молчит до перестройки оболочки `{ВЫВ по ДИЗ}`.
         if name == "CreditsMenu" {
             muffle::Sound::with(|sound| {
                 sound.play_theme(CREDITS_THEME);
@@ -287,7 +287,7 @@ impl MenuScene {
     }
 
     /// Подаёт событие диалогу настроек, если он открыт; `None` — диалог не потребляет событие. Клавиши среди таких: ВЕРНО, а не пробел — тик `OptionsScreen` это no-op `Dialog` `sub_630B80`
-    /// (vtable `0x688344` slot 37) [ДИЗ], ни одна клавиша не закрывает диалог настроек и в оригинале (см. ветку `UiEvent::Key` в [`MenuScene::on_event`]).
+    /// (vtable `0x688344` slot 37) {ДИЗ}, ни одна клавиша не закрывает диалог настроек и в оригинале (см. ветку `UiEvent::Key` в [`MenuScene::on_event`]).
     /// [`OptionsOutcome::Close`] становится `act(Back)`: у `OptionsMenu` своей логики выхода нет, `sub_479E10` безусловно ведёт на `MainMenu`.
     pub(super) fn pump_options(&mut self, event: UiEvent) -> Option<SceneCmd> {
         let outcome = match event {
@@ -572,17 +572,17 @@ impl Scene for MenuScene {
             }
             // Клавиатура меню оболочки (recon). Слот 37 — покадровый тик форм; у `MainMenu`,
             // `GameMenu`, `VideoMenu`, `OptionsMenu`, `LoadingMenu` и `OptionsScreen` это
-            // `Dialog`'s `sub_630B80` = `mov al,1 / ret` [ДИЗ, `vtables.tsv` строки
+            // `Dialog`'s `sub_630B80` = `mov al,1 / ret` {ДИЗ, `vtables.tsv` строки
             // `0x687804`/`0x6878B4`/ `0x687964`/`0x687AC4`/`0x687B74`/`0x688344` slot 37, тело
-            // `0x630B80`]: клавиатура не делает НИЧЕГО, включая `Escape`. `CreditsMenu` —
-            // единственная, переопределяющая слот 37 (`sub_477230`, vtable `0x687A14`) [ДИЗ,
-            // `0x477242..0x47727D`]: сравнивает мышь (`0x70DA58`), NUMPAD ENTER (`0x70DC24`),
+            // `0x630B80`}: клавиатура не делает НИЧЕГО, включая `Escape`. `CreditsMenu` —
+            // единственная, переопределяющая слот 37 (`sub_477230`, vtable `0x687A14`) {ДИЗ,
+            // `0x477242..0x47727D`}: сравнивает мышь (`0x70DA58`), NUMPAD ENTER (`0x70DC24`),
             // RETURN (`0x70DBA4`), ESCAPE (`0x70DB89`), SPACE (`0x70DBC1`), и ЛЮБОЙ ведёт в
             // `0x477352` = `this->slot7()->slot12(this)` («форма закончила»; `sub_479E10`
             // возвращает на `MainMenu`: потому в `CreditsMenu.txt` нет кнопок). Скана «нажата
-            // какая-то клавиша» нет: читатель 256-байтового массива берёт ИМЕНОВАННЫЙ DIK [ДИЗ,
+            // какая-то клавиша» нет: читатель 256-байтового массива берёт ИМЕНОВАННЫЙ DIK {ДИЗ,
             // перебор `byte_70DB88`: индексируют только `alternate-sit-key` у `sub_56A420` и
-            // `sub_471CC0`]. `repeat: false`: массив РЁБЕР («нажата с прошлого опроса»,
+            // `sub_471CC0`}. `repeat: false`: массив РЁБЕР («нажата с прошлого опроса»,
             // `docs/audit/recon-keyboard-bindings.md` §1).
             UiEvent::Key {
                 code,

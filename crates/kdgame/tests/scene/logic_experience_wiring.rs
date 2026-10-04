@@ -1,8 +1,8 @@
 //! **Опыт за убийство, повышение уровня и штраф морали при смерти — на НАСТОЯЩЕЙ
 //! смерти.**
 //!
-//! Правило и его `[ДИЗ]`-обоснование; карта —
-//! `h_sandbox` (`[ДАН] Spawn/h_sandbox.txt`): `player` (сторона 4, один) и `controller`
+//! Правило и его `{ДИЗ}`-обоснование; карта —
+//! `h_sandbox` (`{ДАН} Spawn/h_sandbox.txt`): `player` (сторона 4, один) и `controller`
 //! (сторона enemy), без вступительных актов. Данные строк: `controller` — `experience 32`,
 //! `fibre 0.7`, `morale 80`; `player` — `base_levelup 0`, `levelup_rise 8`.
 
@@ -65,7 +65,7 @@ fn shipped_thresholds() -> LevelThresholds {
 ///
 /// `sub_50F7F0`: опыт за жертву — её колонка `experience` (`controller`: **32**), раздача
 /// `sub_526770`; `player` — единственный живой человек стороны 4 на карте, поэтому весь опыт
-/// идёт ему (`[ДИЗ 0x5268C6..0x526905]`, ветка одного члена).
+/// идёт ему (`{ДИЗ 0x5268C6..0x526905}`, ветка одного члена).
 #[test]
 fn a_player_side_kill_pays_the_lone_killer_the_victim_price() {
     let Some(mut scene) = h_sandbox() else {
@@ -99,7 +99,7 @@ fn a_player_side_kill_pays_the_lone_killer_the_victim_price() {
 
     scene.debug_kill_body(victim, Some(killer));
 
-    // `[ДАН] controller::experience = 32`: вся цена — убийце, других членов стороны нет.
+    // `{ДАН} controller::experience = 32`: вся цена — убийце, других членов стороны нет.
     assert_eq!(
         scene.debug_body_experience(killer).map(ExperienceState::of),
         Some(ExperienceState {
@@ -121,8 +121,8 @@ fn a_player_side_kill_pays_the_lone_killer_the_victim_price() {
 }
 
 /// **Мораль жертвы падает на `trunc((1 − fibre) × 40)` — даже у убитого.** Штраф (`sub_5274C0`,
-/// `[ДАН 0x703F10 = 40]`) получает КАЖДАЯ запись с именем жертвы, включая её саму: оповещение `3`
-/// ДО стратегии гибели, запись ещё в реестре (`[ДИЗ 0x518BF9]` против `[ДИЗ 0x518C14]`). `[ДАН]
+/// `{ДАН 0x703F10 = 40}`) получает КАЖДАЯ запись с именем жертвы, включая её саму: оповещение `3`
+/// ДО стратегии гибели, запись ещё в реестре (`{ДИЗ 0x518BF9}` против `{ДИЗ 0x518C14}`). `{ДАН}
 /// controller`: `fibre 0.7`, `morale 80` → `trunc(0.3 × 40) = 12` → `68`.
 #[test]
 fn a_death_takes_morale_by_fibre_including_the_victim() {

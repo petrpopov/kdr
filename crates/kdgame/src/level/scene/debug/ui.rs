@@ -140,7 +140,7 @@ impl GameScene {
         self.screen_click(x, y, width, height, false)
     }
 
-    /// Шов: ОТПУСКАНИЕ левой кнопки в той же точке — вторая половина настоящего нажатия кнопки экрана (`Self::screen_release`, `[ДИЗ]` `sub_4BD3E0`: действие выполняет отпускание, не нажатие).
+    /// Шов: ОТПУСКАНИЕ левой кнопки в той же точке — вторая половина настоящего нажатия кнопки экрана (`Self::screen_release`, `{ДИЗ}` `sub_4BD3E0`: действие выполняет отпускание, не нажатие).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_screen_release(&mut self, x: i32, y: i32, width: i32, height: i32) {
         self.layout_in_game_screens(width, height);
@@ -454,7 +454,7 @@ impl GameScene {
     ///    сидящий в носителе (правит посадка). 3. Мёртвое/ушедшее тело не стоит в значках
     ///    ([`Self::icon_frame`]) и подписях ([`Self::banner_overlays_inner`]). 4. subteam
     ///    согласован с ai.txt: пишет только расстановка ([`PopulationPlacement::subteam`]), стирает
-    ///    только [`Self::recruit_into_player_squad`]; сторона `4` пуста ([ДАН]), `2` — значение
+    ///    только [`Self::recruit_into_player_squad`]; сторона `4` пуста ({ДАН}), `2` — значение
     ///    ai.txt, `8` — оно или пусто. 5. Значок ⇒ враждебна ([`Self::is_hostile_to_player`]). 6.
     ///    [`Body::carrier`] ↔ бит `0x20000` ([`registry::PLACE_IN_CARRIER`]); носитель существует,
     ///    жив и техника.

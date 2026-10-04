@@ -30,7 +30,7 @@ pub(super) fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, arg
 ///
 /// # Почему `AddHero` ставит бит ПО СОБЫТИЮ СТАРТА акта, а не по ответу игрока
 ///
-/// `[ДИЗ]` `PoL::HeroAct` увеличивает roster-счётчик (`sub_5CA090`) ДО вопроса `sub_5C71E0`, и
+/// `{ДИЗ}` `PoL::HeroAct` увеличивает roster-счётчик (`sub_5CA090`) ДО вопроса `sub_5C71E0`, и
 /// отказ его не откатывает: `hero(X)` читает «допущен ростером», а не «вступил» (UNRESOLVED-5 в
 /// `super::cond`). Событие появляется на первом `update` акта — когда
 /// `super::act_entity::recruit_update` делает шаг 1 (`roster_set`), так что порядок «реестр →
@@ -49,7 +49,7 @@ pub(super) fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: 
 
 /// Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и
 /// `PoL::AddNewsAct::Do` (`sub_6308C0`). Локаль спрашивается ЗДЕСЬ (дважды), журналу отдаётся ТЕКСТ
-/// — `[ДИЗ]` `sub_630A00` `0x630a31`/`0x630a47`. Возвращает, вырос ли журнал заданий (только
+/// — `{ДИЗ}` `sub_630A00` `0x630a31`/`0x630a47`. Возвращает, вырос ли журнал заданий (только
 /// `addrec` с новым ключом): от этого зависит [`PolRuntime::journal_stamp`] (≙ `Diary::Add`,
 /// `sub_57CBF0`).
 pub(super) fn apply_journal_verb(
@@ -60,7 +60,7 @@ pub(super) fn apply_journal_verb(
     args: &[Arg],
 ) -> bool {
     match verb {
-        // `[ДИЗ]` `sub_630A00`: `addrec(<key>, <header key>, <entry key>)`; уже известный ключ —
+        // `{ДИЗ}` `sub_630A00`: `addrec(<key>, <header key>, <entry key>)`; уже известный ключ —
         // вся команда no-op (`0x5cb7f2`/`0x5cb7f9`), данные на это рассчитывают.
         ActVerbKind::AddRec => {
             let (Some(key), Some(header), Some(entry)) = (
@@ -82,7 +82,7 @@ pub(super) fn apply_journal_verb(
                 false
             }
         }
-        // `[ДИЗ]` `sub_5CBCA0`: промах ничего не делает; попадание убирает записи без `Diary::Add`,
+        // `{ДИЗ}` `sub_5CBCA0`: промах ничего не делает; попадание убирает записи без `Diary::Add`,
         // штамп не меняется (в `sub_529770` нет `sub_57CBF0`).
         ActVerbKind::EraseRec => {
             let Some(key) = args.first().and_then(Arg::as_ident) else {
@@ -93,7 +93,7 @@ pub(super) fn apply_journal_verb(
             }
             false
         }
-        // `[ДИЗ]` `sub_6308C0` `0x6308c9`/`0x6308d1`: ПУСТОЕ имя отфильтровано актом до пула; пул
+        // `{ДИЗ}` `sub_6308C0` `0x6308c9`/`0x6308d1`: ПУСТОЕ имя отфильтровано актом до пула; пул
         // дублей не проверяет (`sub_52EA50`) — `add_news(x)` дважды кладёт `x` дважды.
         ActVerbKind::AddNews => {
             let Some(name) = args.first().and_then(Arg::as_ident) else {

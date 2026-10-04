@@ -17,7 +17,7 @@ use super::*;
 ///   `fmod(height, 2·Height)`); хвост — точки каждые `PartDeltat`, до `TailPartNum`; слот 4 =
 ///   `sub_43D2D0` — `return 0`.
 ///
-/// [ВЫВ] Закон хвоста упрощён: история позиций с шагом `PartDeltat`; отскоки и положение верны,
+/// {ВЫВ} Закон хвоста упрощён: история позиций с шагом `PartDeltat`; отскоки и положение верны,
 /// затухание частиц хвоста нет.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlyCylinderSystem {
@@ -199,7 +199,7 @@ impl FlyCylinderSystem {
 ///   последние 35 % жизни — серый фейд `(L−t)/(0.35·L)·255` во все каналы; слот 4 `sub_4A1FD0`:
 ///   байт +192 при `t ≥ LifeTime`.
 ///
-/// [ВЫВ] Слот 12 (`sub_4DDC10`) не декомпилируется: ветви рисуются `SpriteOrientation::Segment`
+/// {ВЫВ} Слот 12 (`sub_4DDC10`) не декомпилируется: ветви рисуются `SpriteOrientation::Segment`
 /// (полуширина = Width, как `LineEffect`); полоса/UV оригинала не сняты.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightningSystem {
@@ -366,7 +366,7 @@ impl LightningSystem {
 /// * draw `sub_4DE270` (слот 2 через `sub_4DE270(this)`): ОДНА лента from→to, поперечина
 ///   `cross(dir, ось камеры)·WidthSource` — камера-фейсинг.
 ///
-/// [ВЫВ] Камера-фейсинг не воспроизводится: `SpriteOrientation::Segment` с мировым up
+/// {ВЫВ} Камера-фейсинг не воспроизводится: `SpriteOrientation::Segment` с мировым up
 /// (`particle_pass`, как `LineEffect`); полуширины `WidthSource`/`WidthTarget` и длина верны.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlasmaBeamSystem {
@@ -466,7 +466,7 @@ impl PlasmaBeamSystem {
 /// * слот 13 `sub_4DE5C0` (голова): `from + скорость·t`, клампы по дистанции, байт конца +176; слот
 ///   4 `sub_4EDDD0`: `return +164`.
 ///
-/// [ВЫВ] Слоты 0/12 (`sub_4DBA90`/`sub_4DDB00`) не декомпилируются: разлёт по СТРУКТУРЕ КОЛОНОК:
+/// {ВЫВ} Слоты 0/12 (`sub_4DBA90`/`sub_4DDB00`) не декомпилируются: разлёт по СТРУКТУРЕ КОЛОНОК:
 /// `dir·(VelFactor·(0.4+0.6·rand01)) + VelDisp·знаковый рандом`, баллистика `pos + vel·t +
 /// accel·t²/2` (как `SparkleSystem`), жизнь — вся LifeTime, затухание линейное.
 #[derive(Clone, Debug, PartialEq)]
@@ -578,7 +578,7 @@ impl DirectExplosionSystem {
 ///   трансформация (0x40 байт, this+212) копируется в объект модели (this+196 → +28/+120),
 ///   `sub_4567C0` обновляет, `sub_4969D0` сабмитит в список рендера сцены.
 ///
-/// [ВЫВ] Меш в СПРАЙТОВОМ проходе не рисуется: `skin_pass` не принимает динамические инстансы из
+/// {ВЫВ} Меш в СПРАЙТОВОМ проходе не рисуется: `skin_pass` не принимает динамические инстансы из
 /// менеджера эффектов (решение владельца). Порт несёт семантику (скелет/скин, полёт, дуга, конец) и
 /// шов `model()`/`head_at()`; `sprites()` пуст, меш — долг.
 #[derive(Clone, Debug, PartialEq)]
@@ -671,7 +671,7 @@ impl ModelTracerSystem {
         self.started_at.get_or_insert(now);
     }
 
-    /// [ВЫВ]: меш не в спрайтовом проходе — спрайтов нет, семантика наблюдаема тестами (`model()`, `head_at()`).
+    /// {ВЫВ}: меш не в спрайтовом проходе — спрайтов нет, семантика наблюдаема тестами (`model()`, `head_at()`).
     #[must_use]
     pub fn sprites(&self, _now: f32) -> Vec<ParticleSprite> {
         Vec::new()
@@ -684,7 +684,7 @@ impl ModelTracerSystem {
     }
 }
 
-/// Подвид декали `MarkEffect` (id 31) — дискриминатор, первая СТРОКА-параметр слоя ([ДИЗ] `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
+/// Подвид декали `MarkEffect` (id 31) — дискриминатор, первая СТРОКА-параметр слоя ({ДИЗ} `sub_49CE60` case 31: цепочка `sub_4048D0(v181, "constmark"/"splash"/"dmark"/"blood")`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
     /// Декаль-рендерер оригинала (без объекта).
@@ -698,7 +698,7 @@ pub enum MarkKind {
 }
 
 impl MarkKind {
-    /// Строка-параметр слоя: `params[1]` ([ДАН] `Radius=0.5    dmark    Color=...`).
+    /// Строка-параметр слоя: `params[1]` ({ДАН} `Radius=0.5    dmark    Color=...`).
     pub(super) fn parse(value: &str) -> Option<Self> {
         match value.trim() {
             "constmark" => Some(Self::ConstMark),
@@ -710,15 +710,15 @@ impl MarkKind {
     }
 }
 
-/// `MarkEffect` (id 31) — декаль. Колонки: `Radius kind [Color(3)] [LifeTime] [SwitchTime]` ([ДАН] `hit_small_explosion`: `Radius=0.5    dmark    Color=1.0, 1.0, 1.0    LifeTime=50.0    SwitchTime=1.0`; `hit_small_sparks`: `Radius=0.05    dmark` — без цвета и жизни).
+/// `MarkEffect` (id 31) — декаль. Колонки: `Radius kind [Color(3)] [LifeTime] [SwitchTime]` ({ДАН} `hit_small_explosion`: `Radius=0.5    dmark    Color=1.0, 1.0, 1.0    LifeTime=50.0    SwitchTime=1.0`; `hit_small_sparks`: `Radius=0.05    dmark` — без цвета и жизни).
 ///
-/// [ВЫВ] Все четыре подвида рисуются одним законом: один плоский (лежащий на земле) квад радиуса `Radius` с цветом колонки (белый по умолчанию), живущий `LifeTime` (вечный без неё). `SwitchTime` не читается: UNRESOLVED, что он мигает. Материал слоя может называть список кадров через запятую (`blackmark,blackmark1,...`, `blood_spot,blood_spot2,blood_spot3` [ДАН]) — кадр выбирает жребий ([`Self::frame_material`]); `SwitchTime` остаётся долгом.
+/// {ВЫВ} Все четыре подвида рисуются одним законом: один плоский (лежащий на земле) квад радиуса `Radius` с цветом колонки (белый по умолчанию), живущий `LifeTime` (вечный без неё). `SwitchTime` не читается: UNRESOLVED, что он мигает. Материал слоя может называть список кадров через запятую (`blackmark,blackmark1,...`, `blood_spot,blood_spot2,blood_spot3` {ДАН}) — кадр выбирает жребий ([`Self::frame_material`]); `SwitchTime` остаётся долгом.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MarkSystem {
     pub(super) radius: f32,
     pub(super) kind: MarkKind,
     pub(super) color: [f32; 3],
-    /// Колонка `LifeTime`; `None` — декаль вечна ([ДАН] `hit_small_sparks`: `Radius=0.05    dmark`).
+    /// Колонка `LifeTime`; `None` — декаль вечна ({ДАН} `hit_small_sparks`: `Radius=0.05    dmark`).
     pub(super) life_time: Option<f32>,
     pub(super) origin: [f32; 3],
 }
@@ -738,14 +738,14 @@ impl MarkSystem {
             color,
             life_time,
             origin: match kind {
-                // `blood` кладёт декаль на z+0.1 над точкой ([ДИЗ] case 31 blood-ветка).
+                // `blood` кладёт декаль на z+0.1 над точкой ({ДИЗ} case 31 blood-ветка).
                 MarkKind::Blood => [origin[0], origin[1], origin[2] + 0.1],
                 _ => origin,
             },
         }
     }
 
-    /// Список кадров ячейки `материал` через запятую, в порядке файла, без пустых ([ДАН] `blackmark,blackmark1,...`; кровь — `blood_spot,blood_spot2,blood_spot3`).
+    /// Список кадров ячейки `материал` через запятую, в порядке файла, без пустых ({ДАН} `blackmark,blackmark1,...`; кровь — `blood_spot,blood_spot2,blood_spot3`).
     #[must_use]
     pub fn frames(material_cell: &str) -> Vec<&str> {
         material_cell

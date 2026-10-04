@@ -515,7 +515,7 @@ fn the_exit_button_asks_before_it_leaves_the_level() {
     assert!(scene.questions.menu.is_none());
 }
 
-/// Второе место подъёма того же вопроса — подтверждение выхода из игры — слушает `Y`/`N` так же, как переход на уровень. [ДИЗ] `sub_477370`, слот 37 vtable `0x687C24`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) — `+0x60 = 0`, и лишь затем форма просит закрыться (`0x4773A7 cmp [esi+0x60], -1`).
+/// Второе место подъёма того же вопроса — подтверждение выхода из игры — слушает `Y`/`N` так же, как переход на уровень. {ДИЗ} `sub_477370`, слот 37 vtable `0x687C24`: `Y` (DIK `0x15`) пишет `+0x60 = 1`, `N` (DIK `0x31`) — `+0x60 = 0`, и лишь затем форма просит закрыться (`0x4773A7 cmp [esi+0x60], -1`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_menu_question_answers_to_y_and_n() {
@@ -914,7 +914,7 @@ fn item_count(scene: &GameScene, index: usize) -> usize {
     scene.body(index).inventory.iter_items().count()
 }
 
-/// `give(database_organization)` кладёт ДЕВЯТЬ организаций в реестр знаний (архив сил, `0x70F5C4`) и НИ ОДНОГО предмета в инвентарь: `info(...)` вещи не создаёт (`[ДИЗ 0x53C890 case 11 → 0x53D3F0]`). Повторный give — дубль, реестр не растёт (`sub_56E5C0`: `Find` найден → `jne` мимо вставки). Записи приходят непрочитанными (бит 0 флагов = 1), свежая — в голове списка.
+/// `give(database_organization)` кладёт ДЕВЯТЬ организаций в реестр знаний (архив сил, `0x70F5C4`) и НИ ОДНОГО предмета в инвентарь: `info(...)` вещи не создаёт (`{ДИЗ 0x53C890 case 11 → 0x53D3F0}`). Повторный give — дубль, реестр не растёт (`sub_56E5C0`: `Find` найден → `jne` мимо вставки). Записи приходят непрочитанными (бит 0 флагов = 1), свежая — в голове списка.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn give_with_a_database_set_files_the_knowledge_registry() {

@@ -59,7 +59,7 @@ pub const RISE_SECONDS: f32 = 2.0;
 pub const PEAK_HOLD_TURNS: i32 = 3;
 
 /// Таблица `scripts/ThemesManager/Themes.txt` ≙ `ThemesManager` (`sub_557980`). Построчная машина
-/// загрузчика `sub_558480` `[ПСК]`: заголовок пропускается; строка с непустой колонкой 0 объявляет
+/// загрузчика `sub_558480` `{ПСК}`: заголовок пропускается; строка с непустой колонкой 0 объявляет
 /// КЛЮЧ (имя карты или номер эпизода), СЛЕДУЮЩИЕ ТРИ строки дают колонкой 1 пути тем под индексами
 /// 1,2,3 (заголовок данных врёт «четырех тем», индекс 0 не используется). Повторный ключ
 /// перезаписывает прежний (`map::insert`): в поставке `spacetrade` достаётся `orbitalstation01`
@@ -105,7 +105,7 @@ impl ThemeTable {
     }
 
     /// ≙ `sub_558B90`: сначала имя карты, при промахе — строка номера эпизода (`"0"`\[0\] += эпизод
-    /// `[ПСК 0x5589E0]`).
+    /// `{ПСК 0x5589E0}`).
     /// Пустой набор = «на этой карте не играть».
     pub fn set_for(&self, level: &str, episode: i32) -> Option<[String; 3]> {
         self.sets
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn the_table_reads_three_tracks_per_key_and_last_duplicate_wins() {
         // Реальный файл поставки: ключ `spacetrade` встречен ДВАЖДЫ, побеждает последнее вхождение
-        // (`orbitalstation01`, а не `orbitalstation02`) — `[ДАН]`.
+        // (`orbitalstation01`, а не `orbitalstation02`) — `{ДАН}`.
         let shipped = "head\ttail\r\n\
             spacetrade\t\r\n\
             \tfirst_a.ogg\r\n\tfirst_b.ogg\r\n\tfirst_c.ogg\r\n\

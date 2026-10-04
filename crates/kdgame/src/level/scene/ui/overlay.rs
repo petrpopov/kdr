@@ -109,7 +109,7 @@ impl GameScene {
             // ≙ `sub_466610(gameScreen, 8, 1)`. Повторяется ПОСЛЕ `sync`: путь снятия выделения `sub_56BEC0` гасит переключатель 8 каждый кадр без выделенного, и свет под открытым меню погас бы.
             hud.set_toggle(crate::level::hud::MENU_BUTTON, menu_open);
         }
-        // Оба ряда иконок — врагов и взламываемой техники — считаются ЗДЕСЬ, после `hud.layout`/`hud.sync`: раскладка обоих упирается в стопку мониторов (`Hud::free_panel_top`, `Hud::monitor_panel_right`), размер и число живых панелей которой известны только после этих вызовов. Кадр пуст, когда открыт любой внутриигровой экран (иконки — дети `GameScreen`, `sub_466FC0` гасит весь HUD), во время катсцены (оба менеджера создаёт `GameScreen::ctor`, их гасит вход `sub_634BD0`) и под концом игры (`LooseGameAct` гасит виджет главного экрана целиком — `off_6F20F4`/`off_6F27E4`, `[ПСК 0x6332F0]`).
+        // Оба ряда иконок — врагов и взламываемой техники — считаются ЗДЕСЬ, после `hud.layout`/`hud.sync`: раскладка обоих упирается в стопку мониторов (`Hud::free_panel_top`, `Hud::monitor_panel_right`), размер и число живых панелей которой известны только после этих вызовов. Кадр пуст, когда открыт любой внутриигровой экран (иконки — дети `GameScreen`, `sub_466FC0` гасит весь HUD), во время катсцены (оба менеджера создаёт `GameScreen::ctor`, их гасит вход `sub_634BD0`) и под концом игры (`LooseGameAct` гасит виджет главного экрана целиком — `off_6F20F4`/`off_6F27E4`, `{ПСК 0x6332F0}`).
         let icons = if self.ui.screens.current_name().is_none()
             && !self.ui.scene_mode.is_active()
             && self.shell.game_ended.is_none()
@@ -420,7 +420,7 @@ impl GameScene {
         clip: crate::level::ui::Rect,
     ) {
         let (origin_x, origin_y) = origin;
-        // Локальная карта вкладки navigation (`sub_472980`, ветка localmap): картинка `Levels/<уровень>.tga` центрируется в `level_map` (`widget` без картинок), точки Flags.txt — маркеры `Flags/<цвет>_n.tga` в координатах картинки [ДАН]. Ветка citymap — карта эпизода `MapEpisode<N>`: фон `map.tga` в `level_map`, ниже метки ИЗВЕСТНЫХ уровней (`sub_4728C0`), текущий подсвечен картинкой `_s` (второе состояние статики). После клика по активной кнопке режима (`usize::MAX`) карта не рисуется.
+        // Локальная карта вкладки navigation (`sub_472980`, ветка localmap): картинка `Levels/<уровень>.tga` центрируется в `level_map` (`widget` без картинок), точки Flags.txt — маркеры `Flags/<цвет>_n.tga` в координатах картинки {ДАН}. Ветка citymap — карта эпизода `MapEpisode<N>`: фон `map.tga` в `level_map`, ниже метки ИЗВЕСТНЫХ уровней (`sub_4728C0`), текущий подсвечен картинкой `_s` (второе состояние статики). После клика по активной кнопке режима (`usize::MAX`) карта не рисуется.
         if self.ui.screen_page == 2 && self.navigation.mode == 0 {
             let map = self.navigation.map.clone();
             let flags = self.navigation.flags.clone();

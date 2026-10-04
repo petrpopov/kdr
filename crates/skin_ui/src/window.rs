@@ -438,7 +438,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 "#;
 
 /// Левый верхний угол, центрирующий окно `window_size` на экране `monitor_size`. Оригинальный
-/// StartUp.exe центрирует лаунчер при создании [ДИЗ sub_41CEF0]: `x =
+/// StartUp.exe центрирует лаунчер при создании {ДИЗ sub_41CEF0}: `x =
 /// (GetSystemMetrics(SM_CXFULLSCREEN=16) − w) >> 1`, `y = (SM_CYFULLSCREEN=17 − h) >> 1`, прямо в
 /// `CreateWindowExA`. ОТСТУПЛЕНИЕ: окно больше экрана прижимается к (0,0), у оригинала координаты
 /// отрицательные.
@@ -556,7 +556,7 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> ApplicationHandler for Drive
                 return;
             }
         };
-        // The original centers the launcher at creation [ДИЗ sub_41CEF0]; winit otherwise
+        // The original centers the launcher at creation {ДИЗ sub_41CEF0}; winit otherwise
         // leaves the placement to the OS. HiDPI note: `inner_size` is PHYSICAL, matching the
         // monitor's physical size, so the arithmetic is scale-independent.
         center_on_monitor(&window, el);
@@ -1646,7 +1646,7 @@ fn set_macos_dock_icon(png: &[u8]) {
 mod centering_tests {
     use super::centered_position;
 
-    /// The original's arithmetic [ДИЗ sub_41CEF0]: (screen − window) >> 1 per axis.
+    /// The original's arithmetic {ДИЗ sub_41CEF0}: (screen − window) >> 1 per axis.
     #[test]
     fn centers_a_window_on_the_screen() {
         assert_eq!(centered_position((1920, 1080), (800, 600)), (560, 240));

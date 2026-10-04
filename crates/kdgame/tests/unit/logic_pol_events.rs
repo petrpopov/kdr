@@ -437,12 +437,12 @@ fn alive_and_dead_are_a_mirror_the_game_updates() {
     );
 }
 
-/// Имя с заглавной доходит до зеркала, куда записано. [ДАН] 12 шипнутых имён несут заглавные
+/// Имя с заглавной доходит до зеркала, куда записано. {ДАН} 12 шипнутых имён несут заглавные
 /// (`police_dept_FField`, `science_Door_01`, … — `act_names.tsv`), ни одно не имя персонажа,
 /// поэтому зелёная кампания этого не показывала. Нижний регистр ключа — правило таблицы имён
-/// оригинала: [ДИЗ] `0x5CA330` и тот же цикл `0x5C9840`, `movsx ecx, byte [esi]` / `call
+/// оригинала: {ДИЗ} `0x5CA330` и тот же цикл `0x5C9840`, `movsx ecx, byte [esi]` / `call
 /// [0x6812a8]` (`tolower`) / `mov [edi], al`. ⚠️ НЕ правило собственной таблицы имя → id сервера —
-/// [ДИЗ] `sub_5CAB90` (`0x5CAB90`…`0x5CAC77`) без `tolower` вовсе: порт применяет его шире
+/// {ДИЗ} `sub_5CAB90` (`0x5CAB90`…`0x5CAC77`) без `tolower` вовсе: порт применяет его шире
 /// оригинала; `crates/kdgame/oracle/gold/act_names.tsv` сторожит, что это ничего не стоит — ни одно
 /// шипнутое имя не записано двумя способами.
 #[test]
@@ -475,8 +475,8 @@ fn a_capitalised_name_reaches_the_hero_and_alive_mirrors() {
 /// One name, two declarations, in two different files — and both objects are live.
 ///
 /// The owner of a `PoL::` object is not the name table: every factory calls `sub_5CA620` right
-/// after `operator new`, and that `AddRef`s the object into the server's `+0x74` vector [ПСК
-/// 0x5CA620, 0x620130].
+/// after `operator new`, and that `AddRef`s the object into the server's `+0x74` vector {ПСК
+/// 0x5CA620, 0x620130}.
 #[test]
 fn a_name_declared_twice_leaves_both_triggers_alive() {
     let mut registry = registry(&[
@@ -510,7 +510,7 @@ fn a_name_declared_twice_leaves_both_triggers_alive() {
 /// МЕЖВИДОВАЯ коллизия: счётчик и квест под одним именем, и ничто не теряется. У оригинала одно
 /// пространство имён кампании, не по видам: ни таблица имён (отсортированный вектор `string →
 /// ptr`), ни вектор живых объектов (плотный, индекс `id & 0xFFFFFF`) не несут поля вида — вид
-/// отличает только v-table (R7 §2.4). [ДАН] три из четырёх шипнутых коллизий: `jerom_join` и
+/// отличает только v-table (R7 §2.4). {ДАН} три из четырёх шипнутых коллизий: `jerom_join` и
 /// `big_bob_join` — счётчик и квест, `oilrill_in_team` — strigger и счётчик.
 #[test]
 fn a_counter_and_a_quest_may_share_one_name_and_both_go_on_working() {
@@ -546,7 +546,7 @@ fn a_counter_and_a_quest_may_share_one_name_and_both_go_on_working() {
 /// Ids are handed out by ONE campaign-wide counter, so no two objects share a number whatever
 /// their kinds.
 ///
-/// [ДИЗ] `0x5CABC1 mov edi, [esi]` reads `server[0]`, `0x5CAC2A inc dword ptr [esi]` bumps it, and
+/// {ДИЗ} `0x5CABC1 mov edi, [esi]` reads `server[0]`, `0x5CAC2A inc dword ptr [esi]` bumps it, and
 /// `sub_5CA620` indexes the live-object vector with `id & 0xFFFFFF` — the ordinal.
 #[test]
 fn every_object_gets_its_own_number_across_all_kinds() {
@@ -711,7 +711,7 @@ fn the_shipped_campaign_builds_into_one_namespace() {
 
 /// The campaign declares a name twice FOUR times, and three of the four span two kinds.
 ///
-/// [ДАН] Measured by `tools/gen_gold_act_names.py` straight off the shipped files and frozen in
+/// {ДАН} Measured by `tools/gen_gold_act_names.py` straight off the shipped files and frozen in
 /// `crates/kdgame/oracle/gold/act_names.tsv`: 562 declarations, 558 distinct names.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

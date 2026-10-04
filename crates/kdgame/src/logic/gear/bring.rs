@@ -13,7 +13,7 @@
 //!   хранилищам игрока, имена ТОЧНО (`sub_628E90` → `sub_537F80` + `char_traits::compare`):
 //!   `k52_normal` ищет оружие `k52`, `toshi_case` — ключ `case` (`item_sets.txt:216`).
 //!
-//! Флаг ok Finder-акта — `v11`/`[ebp+var_1D8]` из `sub_629330` ([ПСК]): им гейтится вопрос «Вы
+//! Флаг ok Finder-акта — `v11`/`[ebp+var_1D8]` из `sub_629330` ({ПСК}): им гейтится вопрос «Вы
 //! желаете отдать предметы?» (`[ДИЗ 0x6293e8: cmp [var_1D8],0 … jz]`) и импульс `on pre_success`
 //! (`sub_629260`, `0x6292fb`).
 //!
@@ -45,7 +45,7 @@ pub enum CarryCheck {
 
 /// Разрешить имя набора в список проверок по порядку строки.
 ///
-/// `None`: имени в `item_sets.txt` нет, у оригинала это промах `sub_537C60`, и тогда ни импульса «нашёл», ни вопроса «отдать?» не бывает вовсе (`sub_629330`: `[ДИЗ 0x6293e0]`). `info(...)` пропускается: при владельце 0 (у bring-актов всегда 0, `0x629386: push 0`) проверка `*this != 0` в `sub_53D3F0` закрывает весь свитч:
+/// `None`: имени в `item_sets.txt` нет, у оригинала это промах `sub_537C60`, и тогда ни импульса «нашёл», ни вопроса «отдать?» не бывает вовсе (`sub_629330`: `{ДИЗ 0x6293e0}`). `info(...)` пропускается: при владельце 0 (у bring-актов всегда 0, `0x629386: push 0`) проверка `*this != 0` в `sub_53D3F0` закрывает весь свитч:
 /// ни предмета, ни записи в реестре знаний (`dword_70F5C4`, ревью KDR-103 в `KNOWN_DIVERGENCES.md`).
 #[must_use]
 pub fn resolve_set_checks(sets: &ItemSets, name: &str) -> Option<Vec<CarryCheck>> {
@@ -210,7 +210,7 @@ encyclopedia\tinfo(weapon, database_06)\t\t
     #[test]
     fn the_set_looks_for_the_key_the_call_named_not_the_set_named() {
         let sets = sets();
-        // [ДАН] item_sets.txt:216 `toshi_case	key(case)`: квест bring(toshi_case) обязан искать ключ `case`, а не «toshi_case».
+        // {ДАН} item_sets.txt:216 `toshi_case	key(case)`: квест bring(toshi_case) обязан искать ключ `case`, а не «toshi_case».
         assert_eq!(
             resolve_set_checks(&sets, "toshi_case"),
             Some(vec![CarryCheck::Thing(Carried::Key("case".to_owned()))])
@@ -233,7 +233,7 @@ encyclopedia\tinfo(weapon, database_06)\t\t
     #[test]
     fn a_multi_call_set_keeps_the_call_order_and_one_check_per_call() {
         let sets = sets();
-        // [ДАН] item_sets.txt:5 `set_backpack`: три вызова: две аптечки и граната.
+        // {ДАН} item_sets.txt:5 `set_backpack`: три вызова: две аптечки и граната.
         assert_eq!(
             resolve_set_checks(&sets, "set_backpack"),
             Some(vec![

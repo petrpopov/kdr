@@ -300,7 +300,7 @@ fn leaving_a_level_signals_the_level_being_left() {
 }
 
 /// `on_dead` and the latched `dead(X)` come off EVERY death; `on_kill` only off one the player's
-/// side did. `[ДИЗ]` `sub_5D0020`: `0x5d019c cmp eax, 4` / `0x5d019f jne` guards the kind-0
+/// side did. `{ДИЗ}` `sub_5D0020`: `0x5d019c cmp eax, 4` / `0x5d019f jne` guards the kind-0
 /// emission at `0x5d01b1`, while the kind-1 emission at `0x5d01bb` is unconditional.
 #[test]
 fn only_a_kill_by_the_players_side_raises_on_kill() {
@@ -344,7 +344,7 @@ fn death_watch(victim: &str) -> String {
 // 4a. …and the GAME picks the right one of the two, on real bodies
 
 /// Смысл всего изменения, на реальной карте: тело, убитое стороной ИГРОКА, поднимает оба сигнала.
-/// Предикат (`turn::side_of_team(killer.team) == Player`, `[ДИЗ]` `0x5d0197`/`0x5d019c`) живёт в
+/// Предикат (`turn::side_of_team(killer.team) == Player`, `{ДИЗ}` `0x5d0197`/`0x5d019c`) живёт в
 /// сцене — тест, передающий булево, не мерил бы ничего.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -396,7 +396,7 @@ fn a_kill_by_another_side_raises_only_on_dead_in_the_game() {
     assert_eq!(counter("gone"), Some(1), "...and so does `dead(X)`");
 }
 
-/// A death with no killer at all — the shape `die(X)` takes (`[ДИЗ]` `0x5d0172`: an empty killer
+/// A death with no killer at all — the shape `die(X)` takes (`{ДИЗ}` `0x5d0172`: an empty killer
 /// `sys_id` jumps straight to the kind-1 emission) and the shape every future ownerless damage
 /// source will take.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -470,7 +470,7 @@ fn a_heroes_death_drops_the_hero_condition() {
 }
 
 /// Убийство стороной игрока поднимает ОБА сигнала, `on_kill` РАНЬШЕ `on_dead`. Оригинал: одна
-/// эмиссия смерти `sub_5D0020` кладёт kind 0 до kind 1 — `[ДИЗ]` `0x5D01B1 call 0x5CFA60 (kind 0)`
+/// эмиссия смерти `sub_5D0020` кладёт kind 0 до kind 1 — `{ДИЗ}` `0x5D01B1 call 0x5CFA60 (kind 0)`
 /// перед `0x5D01BB call 0x5CFA60 (kind 1)`; ключ обеих — sys_id жертвы. Убийца в записи события
 /// вызывающим `sub_518BC0` (источник урона несёт владельца: `sub_584D60`/`sub_585070`/`sub_585100`
 /// поле `this+44`, PassDrv `sub_5BF570` — двигавшееся тело, акт `sub_631170` — первый аргумент)
@@ -531,7 +531,7 @@ fn is_an_identifier(name: &str) -> bool {
 // 4b. the end of the player's turn
 
 /// `on_end_turn` reaches the graph when the PLAYER's turn ends — the mirror of `on_start_turn` and
-/// the same filter, `[ДИЗ]` `0x5563ca cmp dword ptr [eax], 4` followed by `0x5563e1 cmp eax, 1`
+/// the same filter, `{ДИЗ}` `0x5563ca cmp dword ptr [eax], 4` followed by `0x5563e1 cmp eax, 1`
 /// routing phase 1 to `sub_5C2150` (kind 5).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -548,7 +548,7 @@ fn ending_the_players_turn_signals_on_end_turn() {
     assert_eq!(counter("ended"), Some(0), "no turn has ended yet");
 
     // Out of combat, so the ring hands the turn straight back to the player instead of spending
-    // four minutes thinking for thirty AI bodies -- the branch at `[ДИЗ]` `0x557224`, and the same
+    // four minutes thinking for thirty AI bodies -- the branch at `{ДИЗ}` `0x557224`, and the same
     // one `ending_a_turn_moves_the_shipped_nturns_counter` uses.
     scene.debug_pin_combat_mode(Some(false));
     scene.debug_end_turn();
@@ -566,7 +566,7 @@ fn ending_the_players_turn_signals_on_end_turn() {
 /// открывается гейтом `[ДИЗ 0x5563CA cmp dword ptr [eax], 4` — до скриптов доходит ТОЛЬКО сторона
 /// 4; фаза 0 → `sub_5C25D0` → эмиттер `sub_5D0400` → безключевой kind 6 = `on_start_turn`. Тест:
 /// `h_house` с триггером на каждый `on_start_turn`; вход даёт ход игрока №1; затем кольцо
-/// переводится в БОЕВОЙ режим (конец хода не вернёт его игроку сразу — ветка `[ДИЗ] 0x557224`) и
+/// переводится в БОЕВОЙ режим (конец хода не вернёт его игроку сразу — ветка `{ДИЗ} 0x557224`) и
 /// `debug_end_turn` СИНХРОННО проводит `Ended{4}` и `Started{2}` через `pump_turn_ring`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -581,7 +581,7 @@ fn an_enemy_turn_does_not_signal_on_start_turn() {
         "counter every;\ntrigger t = on_start_turn : inc(every);\n",
     ));
     // Уровень вошёл ДО установки кампании, и первый ход игрока уже прошёл мимо неё;
-    // вне боя конец хода немедленно возвращает ход игроку (ветка `[ДИЗ] 0x557224`) —
+    // вне боя конец хода немедленно возвращает ход игроку (ветка `{ДИЗ} 0x557224`) —
     // это и даёт триггеру его первый подлинный `on_start_turn`.
     scene.debug_pin_combat_mode(Some(false));
     scene.debug_end_turn();
@@ -802,7 +802,7 @@ fn a_dead_quest_runs_from_the_load_to_on_success_in_the_game() {
 
 /// `addrec` files the TEXT the locale holds, not the key the script wrote.
 ///
-/// `[ДИЗ]` `sub_630A00` resolves both keys through `sub_5C5A20` (`0x630a31`, `0x630a47`) before
+/// `{ДИЗ}` `sub_630A00` resolves both keys through `sub_5C5A20` (`0x630a31`, `0x630a47`) before
 /// `sub_5CB7C0` ever sees them.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1050,8 +1050,8 @@ fn tally(things: &[String], wanted: &str) -> usize {
 /// `give(standart_medikit)`. Все четыре — строки `Scripts/Logic/item_sets.txt`, и ровно ТАМ
 /// читатель оригинала: `PoL::GiveItemsAct` (`sub_5C6E70`) разрешает имя через `sub_537C60`,
 /// читающий `scripts/logic/item_sets.txt` (`off_7040DC`), сравнивая ПЕРВУЮ колонку. Оружие и
-/// патроны Сам Ли материализуются; «кристалл» инвентарной вещи не создаёт ([ДИЗ 0x53C890 case 11 →
-/// 0x53D3F0]: слот приёмщика вещей для info не зовётся). ОТСТУПЛЕНИЕ: у оригинала
+/// патроны Сам Ли материализуются; «кристалл» инвентарной вещи не создаёт ({ДИЗ 0x53C890 case 11 →
+/// 0x53D3F0}: слот приёмщика вещей для info не зовётся). ОТСТУПЛЕНИЕ: у оригинала
 /// `info(organization,*)` при цели-бойце ПИШЕТ в глобальный реестр знаний (`dword_70F5C4`,
 /// Acceptor-слот 2 = `sub_632830`), порт не моделирует; в ИНВЕНТАРЕ у обеих сторон пусто — это и
 /// сверяется. Триггер формы реального акта (`on success : … & give(X) & …`); считается ПРИБЫЛЬ
@@ -1099,8 +1099,8 @@ fn give_resolves_its_name_in_item_sets_and_fills_the_backpack() {
         );
     }
 
-    // `database_00` — пять `info(organization,*)` (item_sets.txt:242). [ДИЗ 0x53C890 case 11 →
-    // 0x53D3F0]: слот приёмщика вещей для info не зовётся — инвентарного «кристалла» нет НИ у
+    // `database_00` — пять `info(organization,*)` (item_sets.txt:242). {ДИЗ 0x53C890 case 11 →
+    // 0x53D3F0}: слот приёмщика вещей для info не зовётся — инвентарного «кристалла» нет НИ у
     // оригинала, НИ у порта (глобальный реестр знаний `dword_70F5C4` порт не моделирует): новых
     // info-записей в инвентаре быть не должно.
     for key in [

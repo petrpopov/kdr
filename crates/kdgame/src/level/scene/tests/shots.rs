@@ -160,7 +160,7 @@ fn the_shot_comes_from_the_active_item_and_a_non_weapon_refuses_it() {
 }
 
 /// ≙ `sub_5BDF90`: подбор отклонения ПЕРВОЙ пули при ПРОМАХЕ. Два враждебных соседа вплотную к линии С ОБЕИХ СТОРОН — любое ненулевое отклонение в конусе заденет одного, и детерминированный исход проверяет само правило: не-игрок получает задетого ВРАЖДЕБНОГО (никогда цель, никогда своего),
-/// игрок — всегда «мимо всех» (кандидат, задевший кого-то, стрелку отряда не годен, `[ДИЗ 0x5BE402 cmp eax,4]`).
+/// игрок — всегда «мимо всех» (кандидат, задевший кого-то, стрелку отряда не годен, `{ДИЗ 0x5BE402 cmp eax,4}`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_the_player() {
@@ -243,7 +243,7 @@ fn a_first_bullet_miss_scatters_into_a_hostile_for_the_ai_and_past_everyone_for_
         "за 200 подборов враждебный сосед на линии не задет ни разу"
     );
 
-    // Игрок: всегда мимо — гейт `[ДИЗ 0x5BE402]` не пускает задевающих кандидатов.
+    // Игрок: всегда мимо — гейт `{ДИЗ 0x5BE402}` не пускает задевающих кандидатов.
     let civ_enemy_side = scene
         .bodies()
         .find(|&(number, placement)| {
@@ -886,7 +886,7 @@ fn a_body_holding_a_grenade_throws_it_instead_of_firing() {
         .inventory
         .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
 
-    // Запас, которого взрыв не выберет: иначе метатель гибнет, смерть снимает его запись (`[ДИЗ 0x518C28..0x518C63]`), и здоровье после броска спросить не у кого. Меряется ветка «бросок вместо выстрела», не смертельность гранаты.
+    // Запас, которого взрыв не выберет: иначе метатель гибнет, смерть снимает его запись (`{ДИЗ 0x518C28..0x518C63}`), и здоровье после броска спросить не у кого. Меряется ветка «бросок вместо выстрела», не смертельность гранаты.
     scene.body_mut(thrower).health = Some(health::Health::full(100_000));
     let thrower_before = scene
         .body(thrower)
@@ -1274,7 +1274,7 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
 }
 
 /// Огненная граната поджигает ДИСК клиньев, а не один очаг: `fiery_grenade` (range 4 ⇒ `budget = (int)(4·0.8+1) = 3` клиньев) зажигает RiskSite'ы, каждая горящая клетка отвечает `amount` flame-пары (10.0) через `cell+0x2C` и гаснет в свои [`effects::GROUND_FLAME_TURNS`] ходов (пошаговый тик), очистив всё поле.
-/// Точка броска — ПРОБНАЯ открытая клетка: диск огня не кладётся на рёбра стоимостью от 80 ([ДИЗ] предикат `sub_55AB90`), бросок «куда попало» мог бы дать ноль клиньев в замурованном кармане.
+/// Точка броска — ПРОБНАЯ открытая клетка: диск огня не кладётся на рёбра стоимостью от 80 ({ДИЗ} предикат `sub_55AB90`), бросок «куда попало» мог бы дать ноль клиньев в замурованном кармане.
 /// «С Ctrl в оригинале можно кинуть гранату в рандомное место» (владелец): голая земля под Attack-курсором + метательный активный предмет = бросок В ТОЧКУ курсора, а не отказ «no body under the cursor».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1377,7 +1377,7 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
 /// `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·объём^¼` в double (`0x4EEF04..0x4EEF5B`), НЕ `1+rand`; скорость — X/Y
 /// величина `U[Min..Max]` с ОТДЕЛЬНЫМ знаком (`0x4EECB8`/`0x4EED02`), Z только положительная
 /// (`0x4EED33`); старт-углы `U[0..2π]` (`0x40C90FDB`); RNG — 15 бросков на обломок (позиция 3,
-/// скорость 5, спин 3, углы 3, масштаб 1); `age >= lifetime` ([ДИЗ] `0x4EF265` `comiss`+`jb`): на
+/// скорость 5, спин 3, углы 3, масштаб 1); `age >= lifetime` ({ДИЗ} `0x4EF265` `comiss`+`jb`): на
 /// равенстве исчезает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -1453,7 +1453,7 @@ fn debris_pieces_follow_the_original_ctor_formulas_and_rng_budget() {
             .all(|piece| (piece.lifetime - lifetime).abs() < 1e-5));
         low = high;
     }
-    // Граница жизни: на age == lifetime слой уже НЕ жив ([ДИЗ] 0x4EF265 `jb`).
+    // Граница жизни: на age == lifetime слой уже НЕ жив ({ДИЗ} 0x4EF265 `jb`).
     scene.debug_advance_destruction(7.0);
     assert_eq!(
         scene.destruction.debris.len(),
@@ -1851,7 +1851,7 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
     );
 }
 
-/// Попадание в ТЕХНИКУ играет hit_effect СТРОКИ техники, а НЕ патрона: [ДИЗ] `sub_5BA440` ветвь B читает имя из записи техники (`sub_537840` = tech+168; [ДАН] у 47/59 строк tech.txt колонка ПУСТА — дрон при попадании визуально молчит, у 12 — свои искры/дым).
+/// Попадание в ТЕХНИКУ играет hit_effect СТРОКИ техники, а НЕ патрона: {ДИЗ} `sub_5BA440` ветвь B читает имя из записи техники (`sub_537840` = tech+168; {ДАН} у 47/59 строк tech.txt колонка ПУСТА — дрон при попадании визуально молчит, у 12 — свои искры/дым).
 /// Кровь и мясо — слот 0 `UsualHumanDriver` (`sub_584C60`) — ЖИВОЙ цели; смерть техники — взрыв `death_effect` (`VehicleDeathStrategy`). Звуковой столбец техники (`damage_sound`, напр. `tech/patrol_drone_d`) портом не проводится — долг.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

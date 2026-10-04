@@ -86,7 +86,7 @@ pub use self::leaf::*;
 pub use self::scene_report::*;
 
 /// Сколько секунд летит `camfocus`.
-/// `[ДИЗ]` константа `.rdata` VA `0x682AB4` = `00 00 00 3F` = `0.5f` (как `f64` было бы `32.0`).
+/// `{ДИЗ}` константа `.rdata` VA `0x682AB4` = `00 00 00 3F` = `0.5f` (как `f64` было бы `32.0`).
 pub const CAMFOCUS_SECONDS: f32 = 0.5;
 
 /// Сглаживание `camfollow` в секундах — непосредственное `0x3E4CCCCD` в `PoL::CamFollowAct::update`

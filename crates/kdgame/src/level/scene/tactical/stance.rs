@@ -161,7 +161,7 @@ impl GameScene {
         gait: crate::logic::pol::world::MoveGait,
     ) -> Option<crate::logic::pol::world::ScriptMove> {
         let placement = self.try_body(body)?;
-        // Номерок прогулки ≙ указатель `act+68` `[ДИЗ 0x633A11]`, см. [`MovementState::script_tickets`].
+        // Номерок прогулки ≙ указатель `act+68` `{ДИЗ 0x633A11}`, см. [`MovementState::script_tickets`].
         let ticket = self.movement.next_script_ticket;
         let saved = crate::logic::pol::world::ScriptMove {
             body,
@@ -177,7 +177,7 @@ impl GameScene {
     }
 
     /// Зеркало [`Self::script_apply_gait`], зовётся из `update` акта в кадр остановки ходьбы.
-    /// ⛔ Выбывший из игры ходок походку больше не получает: `[ДИЗ 0x6336A0..0x6336DE]` слот 1 наблюдателя акта обнуляет `act+68` при коде 6, а `[ПСК 0x633AB0]` `update` восстанавливает параметры только при `*(this+68) != 0`. Номерок ([`MovementState::script_tickets`]) — то же условие через то, что есть у порта вместо указателя: номер слота освобождается и достаётся новому телу `[ДИЗ 0x516EB7..0x516ECC]`, и без проверки походка погибшего легла бы на нового жильца.
+    /// ⛔ Выбывший из игры ходок походку больше не получает: `{ДИЗ 0x6336A0..0x6336DE}` слот 1 наблюдателя акта обнуляет `act+68` при коде 6, а `{ПСК 0x633AB0}` `update` восстанавливает параметры только при `*(this+68) != 0`. Номерок ([`MovementState::script_tickets`]) — то же условие через то, что есть у порта вместо указателя: номер слота освобождается и достаётся новому телу `{ДИЗ 0x516EB7..0x516ECC}`, и без проверки походка погибшего легла бы на нового жильца.
     pub(in crate::level::scene) fn script_restore_gait(
         &mut self,
         saved: crate::logic::pol::world::ScriptMove,

@@ -326,7 +326,7 @@ fn the_ingame_mode_opens_on_a_tip_panel_carrying_the_first_shipped_hint() {
     };
     assert_eq!(style.font, "mila_s");
     assert_eq!(style.color, 65280);
-    // [ВЫВОД ПОРТА] ПЕРВАЯ подсказка (`TIP_INDEX`).
+    // {ВЫВОД ПОРТА} ПЕРВАЯ подсказка (`TIP_INDEX`).
     assert_eq!(TIP_INDEX, 0);
     assert!(style.text.starts_with("Если ваш персонаж"));
     assert_ne!(

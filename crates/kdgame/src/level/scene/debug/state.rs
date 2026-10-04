@@ -186,7 +186,7 @@ impl GameScene {
 
     // Для «sandbox board <пассажир> <носитель>» шов УЖЕ ЕСТЬ — [`Self::debug_board_carrier`] (порядок аргументов `(carrier, passenger)`); второй не заводится, DSL зовёт его.
 
-    /// Шов headless-прогона: гексы зон выхода текущей карты — «dump exits» и «sandbox teleport_exit». Тот же пересчёт [`CrossingPoints::from_grid`], что у [`Self::open_exit_slots`] (`[ДИЗ]` `Joint`-маски клеток); номер слота — 1..=8, тот же, что задаёт вопрос выхода.
+    /// Шов headless-прогона: гексы зон выхода текущей карты — «dump exits» и «sandbox teleport_exit». Тот же пересчёт [`CrossingPoints::from_grid`], что у [`Self::open_exit_slots`] (`{ДИЗ}` `Joint`-маски клеток); номер слота — 1..=8, тот же, что задаёт вопрос выхода.
     #[doc(hidden)]
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

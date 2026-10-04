@@ -158,7 +158,7 @@ fn the_window_opens_holds_the_queue_and_the_space_key_closes_it() {
 
 // 1б. L1: окно стоит по центру, и мышью в кнопку МОЖНО попасть
 
-/// Окно стоит по центру, и мышью в кнопку МОЖНО попасть. `[ДИЗ]` `sub_461C70` регистрирует
+/// Окно стоит по центру, и мышью в кнопку МОЖНО попасть. `{ДИЗ}` `sub_461C70` регистрирует
 /// `DialogScreen` ребёнком `GameScreen` с меткой `5` (`center`), слот 40 (`sub_45CC10`) на самом
 /// окне не вызывается. Окно `0,0,500,300` стоит ПО ЦЕНТРУ устройства, `back` — на авторском месте
 /// ВНУТРИ рамки; тест меряет то, что видит игрок: куда кадр рисует кнопку, туда попадает клик.
@@ -193,8 +193,8 @@ fn the_window_is_centred_and_the_ok_button_takes_a_mouse_click() {
         scene.debug_screen_click(cx, cy, 800, 600),
         "открытый экран забирает клик себе"
     );
-    // **«Кнопка ОК без анимации нажатия».** `[ДИЗ]` `sub_4BD3E0`: нажатие ставит `Pushed` и НЕ
-    // делает действия — окно висит, кнопка уже вдавлена. У `back` в `DialogScreen.txt` (`[ДАН]`)
+    // **«Кнопка ОК без анимации нажатия».** `{ДИЗ}` `sub_4BD3E0`: нажатие ставит `Pushed` и НЕ
+    // делает действия — окно висит, кнопка уже вдавлена. У `back` в `DialogScreen.txt` (`{ДАН}`)
     // заполнена только `button_image_pushed` — эта картинка вся анимация.
     assert_eq!(
         scene.debug_screen_button_state("DialogScreen", "back"),
@@ -217,7 +217,7 @@ fn the_window_is_centred_and_the_ok_button_takes_a_mouse_click() {
 /// **Обратная половина:** нажал на кнопку, увёл
 /// курсор, отпустил — действия НЕТ, и кнопка возвращается в `Normal`.
 ///
-/// `[ДИЗ]` `sub_4BD5F0` (`0x4BD5F0`): уход курсора роняет состояние в `Normal`, а действие (слот
+/// `{ДИЗ}` `sub_4BD5F0` (`0x4BD5F0`): уход курсора роняет состояние в `Normal`, а действие (слот
 /// 48) выполняет только ветка отпускания в `sub_4BD3E0`, до которой в этом случае не доходит.
 #[test]
 fn a_press_released_off_the_button_does_nothing_at_all() {
@@ -272,7 +272,7 @@ fn a_click_where_the_window_used_to_sit_closes_nothing() {
 /// Замер владельца по оригиналу: «звук после закрытия диалога прекращается
 /// как будто с очень коротким фейдом».
 ///
-/// `[ДИЗ]` `sub_45EBF0` кладёт дескриптор в поле окна `+0x64`, хвост `sub_45D720` после выхода из
+/// `{ДИЗ}` `sub_45EBF0` кладёт дескриптор в поле окна `+0x64`, хвост `sub_45D720` после выхода из
 /// вложенного цикла зовёт `Player::vt[2]` (`sub_48D110` — прямой `Stop`) и освобождает дескриптор.
 #[test]
 fn the_voice_is_held_while_the_window_is_up_and_dropped_when_it_closes() {
@@ -340,8 +340,8 @@ fn a_second_line_replaces_the_voice_of_the_first() {
 // 1г. L8: реплика набирается по знакам, за строкой стоит курсор
 
 /// Сверка владельца с оригиналом: «текст... в одну строку, с курсором-подчёркиванием `_` в конце».
-/// `[ДАН]` `DialogScreen.txt`: у текстбокса `content` `textbox_mode=console` —
-/// `TextBox::ConsoleStrategy`; `[ДИЗ]` `sub_487360` даёт ей скорость `0x41A00000` = 20 знаков/с и
+/// `{ДАН}` `DialogScreen.txt`: у текстбокса `content` `textbox_mode=console` —
+/// `TextBox::ConsoleStrategy`; `{ДИЗ}` `sub_487360` даёт ей скорость `0x41A00000` = 20 знаков/с и
 /// заводит виджет `caret` со строкой `"_"` (`0x68903C`); печатает `sub_4885F0`.
 #[test]
 fn the_line_is_typed_out_character_by_character_with_a_caret_behind_it() {
@@ -393,7 +393,7 @@ fn the_line_is_typed_out_character_by_character_with_a_caret_behind_it() {
 
 // 4. клик по окну реплики добивает печать, окно не закрывает
 
-/// `[ДИЗ]` `sub_45F8C0` (+ сёстры 0x45F7E0/0x45F9A0): каждый кадр при нажатой ЛКМ (`dword_70DA54`)
+/// `{ДИЗ}` `sub_45F8C0` (+ сёстры 0x45F7E0/0x45F9A0): каждый кадр при нажатой ЛКМ (`dword_70DA54`)
 /// форма спрашивает виджет под курсором (`vt+36` от `70DA40/70DA44`), и если это `content` -- или
 /// вообще не виджет -- зовёт у текстбокса слот 59 (vt+236): дописать строку до конца.
 #[test]
@@ -451,7 +451,7 @@ fn a_left_click_on_the_dialog_window_finishes_the_typing_and_keeps_it_open() {
     );
 }
 
-/// `[ПСК]` `sub_45F6F0`: `Esc` (0x01), `Enter` (0x1C), `Пробел` (0x39), `NumEnter` (0x9C).
+/// `{ПСК}` `sub_45F6F0`: `Esc` (0x01), `Enter` (0x1C), `Пробел` (0x39), `NumEnter` (0x9C).
 #[test]
 fn each_of_the_four_original_keys_closes_the_window() {
     for code in [
@@ -500,7 +500,7 @@ fn a_key_outside_the_four_neither_closes_the_window_nor_reaches_the_game() {
 
 /// **`wait(3)` сразу за репликой обнуляется, если окно висело дольше трёх секунд.**
 ///
-/// `[ДИЗ]` `sub_5C27D0` берёт `dt = now − this[+4]`, а `this[+4]` пишется ДО вызова `update` —
+/// `{ДИЗ}` `sub_5C27D0` берёт `dt = now − this[+4]`, а `this[+4]` пишется ДО вызова `update` —
 /// значит всё время показа окна попадает в `dt` следующего акта (`recon` §2.3).
 #[test]
 fn a_wait_right_after_a_line_is_eaten_by_the_time_the_player_spent_reading() {
@@ -555,7 +555,7 @@ fn a_wait_after_a_quickly_closed_line_still_waits_out_the_remainder() {
 
 // 4. Молчаливые ветки оригинала
 
-/// `[ПСК]` `sub_62FCD0`: сущность ищется по `sys_name` (`sub_5C6A50`), и если её на уровне нет —
+/// `{ПСК}` `sub_62FCD0`: сущность ищется по `sys_name` (`sub_5C6A50`), и если её на уровне нет —
 /// не показывается НИЧЕГО, а акт всё равно готов (`+9 = 1` стоит без ветки).
 #[test]
 fn a_line_from_somebody_who_is_not_on_the_map_shows_nothing_and_ends_at_once() {

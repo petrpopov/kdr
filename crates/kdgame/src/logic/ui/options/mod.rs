@@ -138,14 +138,14 @@ impl SettingSpec {
 const CHECK: Control = Control::Check;
 
 /// 25 записей по порядку. Строки — из рекона вкладок §1 и **не одинаково достоверны** (разметка
-/// рекона `[ДИЗ]`/`[ВЫВ]`; слить в «доказано» значило бы заявить больше, чем даёт корпус). Цепочка
+/// рекона `{ДИЗ}`/`{ВЫВ}`; слить в «доказано» значило бы заявить больше, чем даёт корпус). Цепочка
 /// из трёх звеньев:
 ///
 /// | link | how it was established |
 /// |---|---|
-/// | widget name → dialog field | `[ВЫВ]` — the tab constructors' `sub_48A730(this, "<name>")` order, read off Hex-Rays |
-/// | dialog field → wrapper slot | `[ВЫВ]` — the `onCommand` / slot-42 handlers, short bodies but still pseudocode |
-/// | wrapper slot → record offset `+4+12*rec` → updater slot `+4+4*rec` → key string | `[ДИЗ]` — setter bodies and the string each applier pushes before `sub_48FC80`/`sub_48FFC0` |
+/// | widget name → dialog field | `{ВЫВ}` — the tab constructors' `sub_48A730(this, "<name>")` order, read off Hex-Rays |
+/// | dialog field → wrapper slot | `{ВЫВ}` — the `onCommand` / slot-42 handlers, short bodies but still pseudocode |
+/// | wrapper slot → record offset `+4+12*rec` → updater slot `+4+4*rec` → key string | `{ДИЗ}` — setter bodies and the string each applier pushes before `sub_48FC80`/`sub_48FFC0` |
 ///
 /// Последнее звено твёрдо дизассемблерное; первые два — вывод, сверенный с обратными функциями
 /// (ресинхронизация вкладок). ⚠️ **Audio — слабая строка.** `sub_47FCD0`, обратная функция вкладки
@@ -154,8 +154,8 @@ const CHECK: Control = Control::Check;
 /// `voices`, `ambient`, `effects`, `music` на записях 8..=11 — самое подменяемое в таблице (четыре
 /// идентичны по шагу, формуле, типу), перестановку никто не заметит. Если оракул покажет не ту
 /// громкость на ползунке, начинать с `0x47FCD0`. Прямое свидетельство порядка — `sub_47F410`
-/// (`Audio::onCommand`, `[ВЫВ]`), отображающая поля `+88/+92/+96/+100` на слоты обёртки
-/// `+36/+40/+44/+48`, и то, что ⚡ только три из четырёх: `voices` — лишний `[ДИЗ]`, что независимо
+/// (`Audio::onCommand`, `{ВЫВ}`), отображающая поля `+88/+92/+96/+100` на слоты обёртки
+/// `+36/+40/+44/+48`, и то, что ⚡ только три из четырёх: `voices` — лишний `{ДИЗ}`, что независимо
 /// пригвождает запись 8.
 pub const SETTINGS: [SettingSpec; 25] = [
     SettingSpec {
@@ -698,7 +698,7 @@ fn poke_engine(rec: usize, p: f32) {
     }
 }
 
-/// Id группы `ISound +40`, которую кормит каждая запись громкости (`[ПСК, idalib]`): voices→2,
+/// Id группы `ISound +40`, которую кормит каждая запись громкости (`{ПСК, idalib}`): voices→2,
 /// ambient→5, effects→3, music→1. У `sub_4AD680` (чувствительность) аналога в muffle нет, остаётся
 /// `None`.
 pub(crate) fn volume_group(rec: usize) -> Option<usize> {

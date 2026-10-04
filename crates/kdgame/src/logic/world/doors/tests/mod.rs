@@ -344,8 +344,8 @@ fn using_a_door_opens_it_and_using_it_again_shuts_it() {
     assert_eq!(doors.toggle("no such object", &mut grid, 0.0), None);
 }
 
-/// Окно движения: Toggle заводит дедлайн `now + клип + 0.2` ([ДИЗ 0x4267CF..0x4267E8], константа
-/// [ДАН 0x6833C0]); `moving` отвечает «едет», пока часы не догнали (предикат `UseActivity`, `sub_5BB470`).
+/// Окно движения: Toggle заводит дедлайн `now + клип + 0.2` ({ДИЗ 0x4267CF..0x4267E8}, константа
+/// {ДАН 0x6833C0}); `moving` отвечает «едет», пока часы не догнали (предикат `UseActivity`, `sub_5BB470`).
 #[test]
 fn toggling_a_door_opens_a_move_window_of_clip_plus_tail() {
     let mut grid = walled_grid();
@@ -375,7 +375,7 @@ fn toggling_a_door_opens_a_move_window_of_clip_plus_tail() {
     assert!(!doors.moving("door4", NOW + 100.0), "окно не навсегда");
 }
 
-/// [ДИЗ 0x4267CA: рёбра пишутся внутри Toggle до возврата длительности]: проходимость переключается
+/// {ДИЗ 0x4267CA: рёбра пишутся внутри Toggle до возврата длительности}: проходимость переключается
 /// сразу, «открыта» и «едет» истинны одновременно.
 #[test]
 fn the_passage_is_open_while_the_door_is_still_moving() {
@@ -430,7 +430,7 @@ fn set_open_returns_the_seconds_the_script_act_counts_down() {
     assert_eq!(grid.hexes[centre].costs, [OPEN_COST; EDGES]);
 }
 
-/// Взрыв не заводит окно: форсированная дверь не анимируется ([ДИЗ 0x43712D: гейт `+400` до цикла `UpdateAnims`]).
+/// Взрыв не заводит окно: форсированная дверь не анимируется ({ДИЗ 0x43712D: гейт `+400` до цикла `UpdateAnims`}).
 #[test]
 fn forcing_a_door_does_not_start_a_move_window() {
     let mut grid = walled_grid();
@@ -468,7 +468,7 @@ fn the_phase_advances_linearly_and_a_half_open_retoggle_rides_half_the_clip() {
     assert_eq!(doors.phase("door4", half_open + clip * 0.5), Some(0.0));
 }
 
-/// [ПСК sub_426BD0, подтверждено дизассемблером]: у двери без дорожки (клип 0) движения нет, фаза сразу в ноль, окно хвостовое.
+/// {ПСК sub_426BD0, подтверждено дизассемблером}: у двери без дорожки (клип 0) движения нет, фаза сразу в ноль, окно хвостовое.
 #[test]
 fn a_door_without_a_track_never_moves_its_phase() {
     let mut grid = walled_grid();

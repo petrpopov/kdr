@@ -96,7 +96,7 @@ pub struct UnitInv {
     pub movepoints_for_use: i32,
 
     /// Цена посадки в технику — глобал `dword_703F4C`, писатель — лоадер `sub_531020` по ключу
-    /// `"movepoints_for_shipment"` (`[ДИЗ 0x532128: mov dword_703F4C, eax]`; соседи
+    /// `"movepoints_for_shipment"` (`{ДИЗ 0x532128: mov dword_703F4C, eax}`; соседи
     /// `movepoints_for_use`/`_landing`/`_swap`). **Единственный ключ пары, которого в файле НЕТ**
     /// (в 39 строках КДР нет ни его, ни `_landing`/`_swap`) — поэтому фолбэк, а не
     /// [`UnitInvError::MissingKey`]: глобал в BSS и до записи равен нулю, то есть **посадка на

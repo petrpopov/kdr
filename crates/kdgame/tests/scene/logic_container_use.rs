@@ -2,7 +2,7 @@
 //! и прочие контейнеры (`use` + `storage` объекты `.mllev`).
 //!
 //! * порог взлома объекта — то поле записи, куда `ReadVars` (`0x42B440`) пишет ключ
-//!   `usewisdom`, а парсер `storage` (`sub_42ADC0`, `[ДИЗ 0x42AE80] mov [edi+0xb0], eax`)
+//!   `usewisdom`, а парсер `storage` (`sub_42ADC0`, `{ДИЗ 0x42AE80} mov [edi+0xb0], eax`)
 //!   — свой `wisdom(N)`; гейт `sub_566F50` (порт — [`kdgame::logic::doors::use_permission`])
 //!   сравнивает с ним мудрость бойца;
 //! * успех на контейнере отдаёт содержимое (`storage items(<набор>)` через

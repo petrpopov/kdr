@@ -139,7 +139,7 @@ fn r6_bullet_run(seat_the_blocker: bool, attach_camera_to_blocker: bool) -> Opti
     Some(left < MAGAZINE)
 }
 
-/// Пассажир НЕ перехватывает пулю, а тот же пеший на том же месте — перехватывает. Пуля — `sub_5BDE90` → `sub_4993C0(…, 128)` (`[ДИЗ 0x5BDEC6: push 0x80]`) → `sub_5208F0` с третьей маской `0x10000`. Краснеет на маске `0x3B0000` у пули: сидящий в машине снова встал бы на пути, и патрон не был бы потрачен.
+/// Пассажир НЕ перехватывает пулю, а тот же пеший на том же месте — перехватывает. Пуля — `sub_5BDE90` → `sub_4993C0(…, 128)` (`{ДИЗ 0x5BDEC6: push 0x80}`) → `sub_5208F0` с третьей маской `0x10000`. Краснеет на маске `0x3B0000` у пули: сидящий в машине снова встал бы на пути, и патрон не был бы потрачен.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_seated_body_does_not_stop_a_bullet_but_the_same_body_on_foot_does() {
@@ -491,7 +491,7 @@ fn the_hidden_movement_mask_follows_the_turn_and_the_category() {
     assert!(scene.shows_move_of(enemy));
 }
 
-/// «Теперь опять можно смотреть в небо»: коридор наклона у орбиты есть и он оригинала ([ДАН] `0x6F3B34` = 35.0°, `0x6F3B38` = 89.9°), но проверялся только прямым вызовом [`Camera::orbit_pitch`]. Тест ведёт орбиту СОБЫТИЯМИ, тем путём, которым её ведёт рука, и упирается в оба конца.
+/// «Теперь опять можно смотреть в небо»: коридор наклона у орбиты есть и он оригинала ({ДАН} `0x6F3B34` = 35.0°, `0x6F3B38` = 89.9°), но проверялся только прямым вызовом [`Camera::orbit_pitch`]. Тест ведёт орбиту СОБЫТИЯМИ, тем путём, которым её ведёт рука, и упирается в оба конца.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn dragging_the_orbit_to_either_extreme_stops_inside_the_originals_corridor() {

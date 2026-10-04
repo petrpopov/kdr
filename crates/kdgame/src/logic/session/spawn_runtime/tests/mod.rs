@@ -1202,9 +1202,9 @@ fn the_dead_list_vetoes_a_trader_record_and_nothing_else() {
 }
 
 /// Смерть между двумя загрузками сокращает число поставленных: OnDeath поднял запись, созданную
-/// первой загрузкой (Count — find-or-create, `[ДИЗ 0x579199]`), и Count второй загрузки читает 1.
+/// первой загрузкой (Count — find-or-create, `{ДИЗ 0x579199}`), и Count второй загрузки читает 1.
 /// Ключи — `people`/`label`/`zone` (без имени карты и поколений: список глобален на процесс,
-/// поколение — константа спящего события 4 [ВЕЩ]) — колонки записи (смысл [`PlacedCharacter::zone`]
+/// поколение — константа спящего события 4 {ВЕЩ}) — колонки записи (смысл [`PlacedCharacter::zone`]
 /// и снимков `label`/`spawn_zone` у `PopulationPlacement`).
 #[test]
 fn a_death_between_loads_is_subtracted_by_the_formula() {

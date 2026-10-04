@@ -413,10 +413,10 @@ fn a_full_level_load_from_a_save_keeps_the_grudges() {
     );
 }
 
-/// База ([ДАН] `alignment.txt`): enemies синдиката = `police trade_coalition`, враги игрока =
+/// База ({ДАН} `alignment.txt`): enemies синдиката = `police trade_coalition`, враги игрока =
 /// `police mercenaries army s_service crusader` — пары player↔syndicate нет. `command.txt` ставит
 /// `stream` (label `s_f` → `ai.txt` → subteam `syndicate`) со словом `enemy` — СТОРОНА ХОДА, не
-/// вражда: hostility решает граф ([ДИЗ sub_5767A0]), не байт команды. Тракт: (1) чистый прогон —
+/// вражда: hostility решает граф ({ДИЗ sub_5767A0}), не байт команды. Тракт: (1) чистый прогон —
 /// Стрим НЕ враг (гипотеза аудита «акты не проведены → нет боя» — ПОВЕДЕНИЕ ОРИГИНАЛА); (2) акт
 /// дословной строкой провальной ветки на ЖИВОЙ `command` переворачивает отношение до ПАРНОГО
 /// вопроса тел (`debug_hostile_between` ≙ `sub_5767A0`); (3) свежая загрузка `command` реплеит
@@ -431,7 +431,7 @@ fn the_command_assault_stream_turns_enemy_through_the_syndicate_act() {
     let assets = Rc::new(Assets::new(base));
 
     // (1) Чистый прогон: шипнутая кампания, на command НЕТ ни одного триггера
-    // ([ДАН] grep context(command) по acts — пусто), отношение стартовое.
+    // ({ДАН} grep context(command) по acts — пусто), отношение стартовое.
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "command") else {
         return;
     };

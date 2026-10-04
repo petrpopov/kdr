@@ -356,7 +356,7 @@ fn the_four_episodes_start_where_the_recon_says() {
 
 // 2. шлюз монорельса: disable_level закрывает, enable_level открывает
 
-/// `[ДАН]` Правые части двух настоящих триггеров `Scripts/acts/_monorail.act`, дословно:
+/// `{ДАН}` Правые части двух настоящих триггеров `Scripts/acts/_monorail.act`, дословно:
 ///
 /// ```text
 /// trigger giga_close_exits = context(gigamarket) & monorail_turns = 2 :
@@ -373,7 +373,7 @@ const MONORAIL: &str = "
 /// Шлюз монорельса действительно закрывает и открывает выходы
 /// гигамаркета, и делает это на НАСТОЯЩЕЙ `levels.txt`.
 ///
-/// `[ДАН]` У `gigamarket` восемь слотов, из них `exit_4 = police_dept` и `exit_5 = suburbia` —
+/// `{ДАН}` У `gigamarket` восемь слотов, из них `exit_4 = police_dept` и `exit_5 = suburbia` —
 /// ровно те два уровня, которые гасит `giga_close_exits`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -431,7 +431,7 @@ fn the_monorail_airlock_shuts_and_reopens_the_exits_of_gigamarket() {
 /// Запрет переживает смену уровня: `__sys.act:591` гасит `spaceport` на `hall`, и с любой другой
 /// карты эпизода космопорт остаётся закрытым.
 ///
-/// `[ДАН]` `strigger start_skycity = context(hall,0) : addrec(quest_hacker_31q,…)
+/// `{ДАН}` `strigger start_skycity = context(hall,0) : addrec(quest_hacker_31q,…)
 /// & disable_level(spaceport).` — единственный `disable_level`, срабатывающий по ходу сюжета.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -501,7 +501,7 @@ fn the_phase_lives_inside_an_episode_on_the_shipped_table() {
 }
 
 /// `phase(N)` — ПРИСВАИВАНИЕ, не инкремент: две подряд дают вторую, а не сумму.
-/// `[ДАН]` В живых данных 16 вызовов, значения 1..5.
+/// `{ДАН}` В живых данных 16 вызовов, значения 1..5.
 #[test]
 fn phase_assigns_and_never_increments() {
     campaign::reset();
@@ -514,7 +514,7 @@ fn phase_assigns_and_never_increments() {
 
 /// `wingame` завершается ВТОРЫМ тактом, а не первым — единственный такой акт среди разобранных.
 ///
-/// `[ПСК]` `sub_630BA0`: `v = this[12]++;` — при `v == 0` акт делает свою первую половину и НЕ
+/// `{ПСК}` `sub_630BA0`: `v = this[12]++;` — при `v == 0` акт делает свою первую половину и НЕ
 /// помечает готовность, при `v == 1` переключает экран, поднимает флаг «игра окончена» и только
 /// тогда ставит `this[9] = 1`.
 #[test]
@@ -548,7 +548,7 @@ fn wingame_finishes_on_its_second_takt_and_not_the_first() {
 }
 
 /// Мгновенный акт рядом с двухтактным: `loosegame` кончается первым же тактом, как и все прочие.
-/// `[ДАН]` В живых данных не вызывается ни разу — проигрыш даёт движок, не скрипт.
+/// `{ДАН}` В живых данных не вызывается ни разу — проигрыш даёт движок, не скрипт.
 #[test]
 fn loosegame_is_a_single_takt_act() {
     campaign::reset();
@@ -563,7 +563,7 @@ fn loosegame_is_a_single_takt_act() {
 /// `_bartolomiu.act` кончается на `level(china_town)`, и порт обязан
 /// запросить смену уровня.
 ///
-/// `[ДАН]` Единственный `level(...)` во всех живых данных — хвост сцены Бартоломью:
+/// `{ДАН}` Единственный `level(...)` во всех живых данных — хвост сцены Бартоломью:
 /// `… & addrec(bartolomiu_1q,bartolomiu_1_header,bartolomiu_1_entry) & level(china_town).`
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
@@ -602,7 +602,7 @@ fn the_bartolomiu_scene_asks_for_china_town_through_no_check_at_all() {
 }
 
 /// `movie(X)` без второго аргумента — только ролик, имя БЕЗ пути и расширения, и акт готов сразу.
-/// `[ДАН]` `__sys.act:792` — `wait(3) & movie(add_final) & wingame`.
+/// `{ДАН}` `__sys.act:792` — `wait(3) & movie(add_final) & wingame`.
 #[test]
 fn a_movie_without_a_level_only_plays_and_finishes_at_once() {
     campaign::reset();
@@ -613,9 +613,9 @@ fn a_movie_without_a_level_only_plays_and_finishes_at_once() {
     campaign::reset();
 }
 
-/// `movie(X, уровень)` — ролик И смена уровня через слот 7 с явной точкой входа. `[ДАН]` три вызова
+/// `movie(X, уровень)` — ролик И смена уровня через слот 7 с явной точкой входа. `{ДАН}` три вызова
 /// — смена эпизода через карту-переходник: `movie(episode2,lift)`, `movie(episode3,hall)`,
-/// `movie(episode4,dock)`. `[ПСК]` Такт второй берётся из поля `+34`: ветка со сменой уровня НЕ
+/// `movie(episode4,dock)`. `{ПСК}` Такт второй берётся из поля `+34`: ветка со сменой уровня НЕ
 /// ставит `+33`, готовность проставляет повторный вызов (`if (!this[34]) { this[33] = 1; return;
 /// }`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]

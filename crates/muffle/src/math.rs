@@ -95,7 +95,7 @@ pub fn ds_volume_curve(v: f32) -> f32 {
 }
 
 /// DS3D rolloff factor the original set ONCE on the listener at Kernel init
-/// [ДИЗ 0x100154CD: `SetRolloffFactor(5.0f = 0x40A00000, DS3D_IMMEDIATE)`];
+/// {ДИЗ 0x100154CD: `SetRolloffFactor(5.0f = 0x40A00000, DS3D_IMMEDIATE)`};
 /// the distance factor was never set (default 1.0 — world units are meters).
 /// `recon/RECON-VOLUME-UNITS.md` §2.
 pub const DS3D_ROLLOFF_FACTOR: f32 = 5.0;
@@ -108,7 +108,7 @@ pub const DS3D_ROLLOFF_FACTOR: f32 = 5.0;
 /// else     : min / (min + 5.0·(d − min))     — with d clamped to max
 /// ```
 ///
-/// Буферы созданы БЕЗ `DSBCAPS_MUTE3DATMAXDISTANCE` [ДИЗ 0x1000E0C2..0x1000E0F5]: за `max`
+/// Буферы созданы БЕЗ `DSBCAPS_MUTE3DATMAXDISTANCE` {ДИЗ 0x1000E0C2..0x1000E0F5}: за `max`
 /// громкость ПЕРЕСТАЁТ убывать (замирает на уровне max), не доходит до нуля. Вырожденный `max <
 /// min` (шипнутое `distance 15.0 9.0`) НИКОГДА не ослабляет: зажатая дистанция всегда ≤ min.
 pub fn distance_atten(d: f32, min: f32, max: f32) -> f32 {

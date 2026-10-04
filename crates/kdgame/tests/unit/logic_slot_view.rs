@@ -836,7 +836,7 @@ fn the_shipped_sandbox_player_lays_his_whole_loadout_out() {
     assert_eq!((placed, dropped), (6, 0));
 }
 
-// `count_label` ≙ `sub_52C1F0` (`0x52C1F0`) — цифра на иконке предмета. [ДИЗ] `SEItemView::ctor
+// `count_label` ≙ `sub_52C1F0` (`0x52C1F0`) — цифра на иконке предмета. {ДИЗ} `SEItemView::ctor
 // sub_4834C0` создаёт ДОЧЕРНИЙ `Text`-виджет `"text"` (`+0x70`): шрифт `"oskar"`, цвет `56576`,
 // прямоугольник — нижние 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`; текст пишет
 // `DragDropManager` слотом 5 (`sub_5B2E70` → `sub_4863E0` → `Text::vt[41]`) строкой `sub_52C1F0`:

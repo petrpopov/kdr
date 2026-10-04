@@ -31,7 +31,7 @@ impl SelectionSystem {
         if count == 0 || !now.is_finite() {
             return Vec::new();
         }
-        // `4*pi/N`: точки обходят круг ДВАЖДЫ, так что индекс `i` и индекс `i + N/2` ложатся на один базовый угол и различаются только `AngDelta`. См. док типа — это [ВЫВ].
+        // `4*pi/N`: точки обходят круг ДВАЖДЫ, так что индекс `i` и индекс `i + N/2` ложатся на один базовый угол и различаются только `AngDelta`. См. док типа — это {ВЫВ}.
         let step = 2.0 * std::f32::consts::TAU / (count as f32);
         (0..count)
             .map(|index| {
@@ -55,7 +55,7 @@ impl SelectionSystem {
                     ],
                     size: self.params.small_size.max(self.params.large_size),
                     color: [level, level, level, 1.0],
-                    // Один спрайт, а не атлас 2×2: поставочные текстуры 16×16 с одной точкой ([ДАН] `ReadyEffects/Selection/selection.tga`).
+                    // Один спрайт, а не атлас 2×2: поставочные текстуры 16×16 с одной точкой ({ДАН} `ReadyEffects/Selection/selection.tga`).
                     uv: [0.0, 0.0, 1.0, 1.0],
                     orientation: SpriteOrientation::Billboard,
                 }
@@ -395,7 +395,7 @@ pub(super) struct Ballistic {
     pub(super) uv: [f32; 4],
 }
 
-/// Сколько частиц заводит класс. `SparkleEffect`/`BombSparkles` называют точное `PartNum` ([ДИЗ] `sub_4D8520`/`sub_4DA210`: `v7 = a5[17]`, массив частиц ровно `v7` штук, density НЕ множит); у `GrenadeEffect` и `ExplosionSmokeEffect` колонки `PartNum` нет, и они считают из глобального density: `a2*8.0 + 1.0` (`sub_4D8240`) и `a2*4.0 + 1.0` (`sub_4D7D00`).
+/// Сколько частиц заводит класс. `SparkleEffect`/`BombSparkles` называют точное `PartNum` ({ДИЗ} `sub_4D8520`/`sub_4DA210`: `v7 = a5[17]`, массив частиц ровно `v7` штук, density НЕ множит); у `GrenadeEffect` и `ExplosionSmokeEffect` колонки `PartNum` нет, и они считают из глобального density: `a2*8.0 + 1.0` (`sub_4D8240`) и `a2*4.0 + 1.0` (`sub_4D7D00`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SparkleCount {
     Fixed(f32),
@@ -404,7 +404,7 @@ pub enum SparkleCount {
 
 /// Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange LifeTime [PartNum] [bFull]` — один набор у `SparkleEffect` (4), `BombSparkles` (3), `GrenadeEffect` (2) и `ExplosionSmokeEffect` (12); четыре ctor'а различаются лишь тем, откуда берётся число частиц (см. [`SparkleCount`]), и z-сдвигом фабрики (+0.2 у `GrenadeEffect`, +0.8 у `ExplosionSmokeEffect` — сдвиг делает [`super::effects::EffectManager`](crate::level::effects::EffectManager)).
 ///
-/// [ВЫВ] Закон движения. Тела update'ов этих классов не прочитаны по байтам; порт следует СТРУКТУРЕ данных — векторные `Vel`/`Accel` (`Vel=60, 60, 60` при `Accel=-8, -8, -10` в `hit_huge_g_explosion` — амплитуды разлёта и торможение, а не направления) — и аналитической баллистике, общей для семейства. `bFull` не читается вовсе: не решено.
+/// {ВЫВ} Закон движения. Тела update'ов этих классов не прочитаны по байтам; порт следует СТРУКТУРЕ данных — векторные `Vel`/`Accel` (`Vel=60, 60, 60` при `Accel=-8, -8, -10` в `hit_huge_g_explosion` — амплитуды разлёта и торможение, а не направления) — и аналитической баллистике, общей для семейства. `bFull` не читается вовсе: не решено.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SparkleParams {
     pub velocity: [f32; 3],
@@ -463,7 +463,7 @@ impl SparkleSystem {
         system
     }
 
-    /// [ВЫВ] разлёт: скорость каждой оси — знаковый рандом на амплитуде колонки, ускорение — точно колонка, жизнь — доля `LifeTime` (тот же разброс `k`, что у огня/дыма).
+    /// {ВЫВ} разлёт: скорость каждой оси — знаковый рандом на амплитуде колонки, ускорение — точно колонка, жизнь — доля `LifeTime` (тот же разброс `k`, что у огня/дыма).
     pub(super) fn spawn(&mut self, now: f32, spread: f32, uv: [f32; 4]) -> Ballistic {
         let velocity = [
             self.rng.signed_unit() * self.params.velocity[0],
@@ -511,7 +511,7 @@ impl SparkleSystem {
                             + particle.acceleration[2] * half_square,
                     ],
                     size: particle.size_at_birth + self.params.size_range * age,
-                    // [ВЫВ] серое затухание, как у дыма: искровые материалы аддитивные, так что затухание читается как остывание.
+                    // {ВЫВ} серое затухание, как у дыма: искровые материалы аддитивные, так что затухание читается как остывание.
                     color: [fade, fade, fade, fade],
                     uv: particle.uv,
                     orientation: SpriteOrientation::Billboard,

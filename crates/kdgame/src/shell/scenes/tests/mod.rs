@@ -215,7 +215,7 @@ fn playing_theme() -> Option<String> {
     muffle::Sound::with(|s| s.debug_theme_name()).flatten()
 }
 
-// Звук роликов: у оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, МИМО ISound — поэтому в порту дорожка `<stem>.ogg` идёт корневой группой 0 и стопится вместе с роликом (финал или скип). `[ДАН]`: у всех 8 Video/*.bik дорожка 1 и рядом лежит .ogg; у binks-kdr/*.bik дорожек 0 — петли меню идут через WidgetKind::Video, немые.
+// Звук роликов: у оригинала дорожку `.bik` играет сам Bink своим DirectSound-буфером, МИМО ISound — поэтому в порту дорожка `<stem>.ogg` идёт корневой группой 0 и стопится вместе с роликом (финал или скип). `{ДАН}`: у всех 8 Video/*.bik дорожка 1 и рядом лежит .ogg; у binks-kdr/*.bik дорожек 0 — петли меню идут через WidgetKind::Video, немые.
 
 fn film_audio_rig() -> (std::path::PathBuf, muffle::CaptureHandle) {
     let dir = std::env::temp_dir().join(format!(

@@ -1,6 +1,6 @@
 //! HUD-панель взломанной техники (`VehicleMonitor.txt`) и событийный список `HackVehicleMgr`.
 //! `sub_461C70` строит ПУЛ `vm0..vm5` (`sub_4637F0`: фон `car.tga` 154×66 `right_top`, тексты
-//! `health`/`movepoints`, `icon`-статик с двумя состояниями) [ДИЗ 0x461E06..0x461E4F]; список
+//! `health`/`movepoints`, `icon`-статик с двумя состояниями) {ДИЗ 0x461E06..0x461E4F}; список
 //! роботов ведёт `RobotIcons::onSpawnerEvent` (`sub_570D30`) — ТОЛЬКО событие 3 (`ChangeTeam`,
 //! `sub_5287F0` @ 0x528AC9) с гейтами `AsVehicle()`, `vehicle_size == robot`, команда РОВНО
 //! `player`; удаление — события сущности 1/6 (`sub_570CE0`), очистка — событие спавнера 4; клик по

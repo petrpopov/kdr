@@ -2,7 +2,7 @@
 //!
 //! # Десять состояний
 //!
-//! `[ДАН]` Имена из образа: `sub_67D890` строит десять `std::string` по `0x7115D0` (шаг 12) из
+//! `{ДАН}` Имена из образа: `sub_67D890` строит десять `std::string` по `0x7115D0` (шаг 12) из
 //! литералов `0x69A054`+, длину подтверждает деструктор `sub_6802F0`. По порядку:
 //!
 //! ```text
@@ -15,7 +15,7 @@
 //!
 //! # Машина — ЦИКЛ, а не шаг
 //!
-//! `[ПСК]` `Quest::recalc` = `sub_625E10`:
+//! `{ПСК}` `Quest::recalc` = `sub_625E10`:
 //!
 //! ```text
 //! for (i = state; this->enabled; i = this->state) {
@@ -40,17 +40,17 @@
 //!
 //! # Почему награда не платится дважды
 //!
-//! `on complons` и `on failons` безусловно ставят `Quest+96` (`[ПСК]` `0x625A10`: запись после
-//! блока `if (act)`), а `on success` — один `if` вокруг всего тела (`[ПСК]` `0x625C00`: `if
+//! `on complons` и `on failons` безусловно ставят `Quest+96` (`{ПСК}` `0x625A10`: запись после
+//! блока `if (act)`), а `on success` — один `if` вокруг всего тела (`{ПСК}` `0x625C00`: `if
 //! (*(this+96) == 0)`). Короткий путь ЗАМЕНЯЕТ `on success`, а не дополняет: `bartolomiu_2` платит
 //! 200 опыта один раз.
 //!
 //! # Два умолчания, похожие на баги
 //!
-//! * `[ПСК]` `Quest::reset` (`sub_625F40`) даёт ОТСУТСТВУЮЩЕМУ слоту задачи `Completed`, не
+//! * `{ПСК}` `Quest::reset` (`sub_625F40`) даёт ОТСУТСТВУЮЩЕМУ слоту задачи `Completed`, не
 //!   `NotCompleted`: `*(this+11) = task ? task->published : 1` — так работает `job_join` (квест с
 //!   одним `task`).
-//! * `[ПСК]` `Quest::setEnabled` (`sub_625A50`) — `if ((state == NotStarted || v) && enabled !=
+//! * `{ПСК}` `Quest::setEnabled` (`sub_625A50`) — `if ((state == NotStarted || v) && enabled !=
 //!   v)`: начавшийся квест `depends_on` может только снова ВКЛЮЧИТЬ.
 //!
 //! # Исполнение синхронно
@@ -263,7 +263,7 @@ pub struct QuestNode {
     /// `+96` — «короткий обработчик отработал»: единственное, что не даёт двойной награды.
     pub short_circuit: bool,
     /// `+100` — номер рассылки разговора, где импульс «нашёл» прошёл последним ≙ `Quest+100`:
-    /// конструктор пишет `-1` (`[ДИЗ sub_6247C0: *(this+25) = -1]`), `sub_625B20` на каждом
+    /// конструктор пишет `-1` (`{ДИЗ sub_6247C0: *(this+25) = -1}`), `sub_625B20` на каждом
     /// импульсе перезаписывает счётчиком рассылок
     /// (`if (byte[singleton+144]) *(this+100) = dword[singleton+148]`). `None` ≙ `-1`.
     pub pre_success_talk: Option<u64>,
@@ -539,9 +539,9 @@ impl Registry {
     /// Запустить поле-обработчик с двумя гейтами оригинала.
     fn quest_run_hook(&mut self, id: QuestId, hook: QuestHook) {
         match hook {
-            // `[ПСК]` `0x625C00`: всё тело — `if (*(this+96) == 0)`.
+            // `{ПСК}` `0x625C00`: всё тело — `if (*(this+96) == 0)`.
             QuestHook::Success if self.quest(id).short_circuit => return,
-            // `[ПСК]` `0x625A10` / `0x625AC0`: флаг ставится, есть поле или нет.
+            // `{ПСК}` `0x625A10` / `0x625AC0`: флаг ставится, есть поле или нет.
             QuestHook::CompletedOnStart | QuestHook::FailedOnStart => {
                 self.quest_node_mut(id).short_circuit = true;
             }
@@ -555,7 +555,7 @@ impl Registry {
     /// `sub_5CF9E0()+144` (у порта контекстного объекта нет — как у гейта `sub_625CF0`) и ВСЕГДА в
     /// `QuestReportAct` — репортёр наград: открывает отчёт на старте, листья `exp`/`money`/`give`
     /// суммируются, на завершении акта-хука печатает строку «Команда получила: …» в панель
-    /// сообщений (`[ДИЗ 0x625870`, семь вызывающих; `0x624080 → 0x56E350]`). Заворачивание — там,
+    /// сообщений (`{ДИЗ 0x625870`, семь вызывающих; `0x624080 → 0x56E350}`). Заворачивание — там,
     /// где разбирается запись очереди: [`super::runtime::PolRuntime::pump`] узнаёт хук по `trigger:
     /// None` и оборачивает [`super::act::ReportAct`]. `token` — жетон завершения
     /// ([`super::act::PreSuccessMark`]); `None` у всех хуков, кроме `on pre_success`.
@@ -766,7 +766,7 @@ impl Registry {
     /// | `quest_end_task_failed` | 244 | 5 | `state(end) = Failed` |
     ///
     /// ⚠️ Асимметрия: «completed» НЕ перезаписывает слот, уже читающий `Failed` (`if (*(this+n) !=
-    /// 2)`), «failed» перезаписывает `Completed` безусловно. [ДАН] В кампании три из шести —
+    /// 2)`), «failed» перезаписывает `Completed` безусловно. {ДАН} В кампании три из шести —
     /// `quest_task_completed` 22, `quest_task_failed` 5, `quest_start_task_completed` 4, всего 31;
     /// остальные построены, потому что их диспетчит движок. ⚠️ Сообщение идёт ПРЯМО в зеркало
     /// квеста, не через задачу: `stub` ничего не опубликует, и шесть квестов кампании ведутся
@@ -780,14 +780,14 @@ impl Registry {
             QuestMsg::EndTaskCompleted => (QuestTaskSlot::End, TaskState::Completed),
             QuestMsg::EndTaskFailed => (QuestTaskSlot::End, TaskState::Failed),
         };
-        // `[ПСК]` только случаи 0 и 3: ни `quest_end_task_*`, ни `quest_start_task_failed` не
+        // `{ПСК}` только случаи 0 и 3: ни `quest_end_task_*`, ни `quest_start_task_failed` не
         // трогают `end_task`.
         if slot == QuestTaskSlot::Main {
             if let Some(end) = self.quest(id).tasks[QuestTaskSlot::End.index()] {
                 self.task_set_enabled(end, true);
             }
         }
-        // `[ПСК]` только случай 1.
+        // `{ПСК}` только случай 1.
         if message == QuestMsg::StartTaskCompleted {
             if let Some(cond) = self.quest(id).remind {
                 self.cond_set_enabled(cond, true);
@@ -852,7 +852,7 @@ impl Registry {
     /// `depends_on : passed(...)` зависят от разницы). ⚠️ **Какое слово несёт какой kind — рекон НЕ
     /// УСТАНОВИЛ**: формулы измерены, соответствие нет. Порт сопоставляет kind 4 с
     /// `failed(<quest>)`, а не с `notcompleted(<quest>)` (поправка к рекону по двум замерам):
-    /// `notcompleted` — токен **91**, берёт ВЫРАЖЕНИЕ ЗАДАЧИ ([ДАН] все семь живых употреблений —
+    /// `notcompleted` — токен **91**, берёт ВЫРАЖЕНИЕ ЗАДАЧИ ({ДАН} все семь живых употреблений —
     /// `notcompleted(eliminate(...))`); `failed` — токен 74, берёт имя квеста и встречается **0**
     /// раз, так что кампания два чтения не различает.
     #[must_use]

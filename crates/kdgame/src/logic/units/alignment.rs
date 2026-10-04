@@ -18,7 +18,7 @@
 //! # Коды отношений
 //!
 //! `PrintForceRelationChange` (`sub_510CB0`): `0` нейтрально, `1` враг, `2` друг. Подтверждено
-//! `[ДИЗ]` `0x631AB0` (ctor `PoL::AlignmentAct`, третий аргумент скрипта):
+//! `{ДИЗ}` `0x631AB0` (ctor `PoL::AlignmentAct`, третий аргумент скрипта):
 //!
 //! ```text
 //! "friends" | "friend" | "friendly"      -> *(this+12) = 2
@@ -28,9 +28,9 @@
 //! ```
 //!
 //! Отчёт разведки (`docs/audit/recon-script-06-campaign.md` §Вопрос 6 и §5 п.4) утверждает обратное
-//! (`1 = friends`): он перепутал контейнеры в `sub_577D30`. `[ДИЗ]` `0x577E15` ведёт `rel == 1` в
+//! (`1 = friends`): он перепутал контейнеры в `sub_577D30`. `{ДИЗ}` `0x577E15` ведёт `rel == 1` в
 //! `sub_577B90` (контейнер `this+0x28`), `0x577E18` — `rel == 2` в `sub_577C60` (`this+0x34`);
-//! `this+0x28` — ВРАГИ (читают `[ДИЗ]` `sub_5767A0` по `0x5767E4` и `sub_576A80` по `0x576AF7`,
+//! `this+0x28` — ВРАГИ (читают `{ДИЗ}` `sub_5767A0` по `0x5767E4` и `sub_576A80` по `0x576AF7`,
 //! `this + 10` dword = `0x28`). В рантайме отношение меняют акт `alignment(a,b,rel)`
 //! ([`Alignment::set_relation`]) и убийство ([`RuntimeEnemies`]).
 
@@ -38,8 +38,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::data::table::{Table, TableError};
 
-/// Единственная фракция, которую движок ищет ПО ИМЕНИ: `sub_576A80` строит ответ из `enemies[ id["player"] ]`, литерал `"player"` пушится прямо в теле ([ДИЗ] `0x576A80`, строка и в `EnemyDetector::sub_575330`).
-/// Это ПЕРВАЯ строка поставляемого `alignment.txt`, поэтому важен счётчик id: [ДИЗ] `0x576360` — `mov dword ptr [ecx+0x40], 1` до загрузчика, id начинаются с ЕДИНИЦЫ. С нуля `player` получил бы `0`, и собственная охрана `sub_576A80` `pid == 0` выключила бы боевой режим на всю игру.
+/// Единственная фракция, которую движок ищет ПО ИМЕНИ: `sub_576A80` строит ответ из `enemies[ id["player"] ]`, литерал `"player"` пушится прямо в теле ({ДИЗ} `0x576A80`, строка и в `EnemyDetector::sub_575330`).
+/// Это ПЕРВАЯ строка поставляемого `alignment.txt`, поэтому важен счётчик id: {ДИЗ} `0x576360` — `mov dword ptr [ecx+0x40], 1` до загрузчика, id начинаются с ЕДИНИЦЫ. С нуля `player` получил бы `0`, и собственная охрана `sub_576A80` `pid == 0` выключила бы боевой режим на всю игру.
 pub const PLAYER_FACTION: &str = "player";
 
 /// Коды отношений, которые оригинал называет в своей строке лога.
@@ -157,14 +157,14 @@ impl Alignment {
     /// Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет
     /// `alignment(police,player,neutral)` и `alignment(player,syndicate,neutral)` без видимой разницы: порядок имён не важен.
     ///
-    /// Имя не из этой таблицы — молчаливый no-op, тот же ответ, что даёт [`Self::is_enemy`] и что у оригинала: `[ДИЗ]` `0x577D5B test esi, esi` / `0x577D5D je` и `0x577D63 test eax, eax` / `0x577D65 je` сразу выходят из `sub_577D30`, когда любой id вернулся `0`,
+    /// Имя не из этой таблицы — молчаливый no-op, тот же ответ, что даёт [`Self::is_enemy`] и что у оригинала: `{ДИЗ}` `0x577D5B test esi, esi` / `0x577D5D je` и `0x577D63 test eax, eax` / `0x577D65 je` сразу выходят из `sub_577D30`, когда любой id вернулся `0`,
     /// а id начинаются с `1` ([`PLAYER_FACTION`]). В поставляемой кампании срабатывает часто: `alignment(...)` называет 25 разных подкоманд в `.act`, а в `alignment.txt` строка лишь у 14: `crazy_bot`, `htpd`, `freehunters`, `hostage` и ещё десять не делают ничего, как у оригинала.
     pub fn set_relation(&mut self, a: &str, b: &str, relation: Relation) {
         self.set_one_way(a, b, relation);
         self.set_one_way(b, a, relation);
     }
 
-    /// Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `[ДИЗ]` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару из ОБОИХ контейнеров субъекта
+    /// Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару из ОБОИХ контейнеров субъекта
     /// (этот вызов и есть `neutral`, у которого своего контейнера нет), и только затем `0x577E29`/`0x577E1E` добавляют её в список врагов или друзей.
     fn set_one_way(&mut self, subject: &str, other: &str, relation: Relation) {
         let (Some(&index), Some(_)) = (self.by_subteam.get(subject), self.by_subteam.get(other))
@@ -184,7 +184,7 @@ impl Alignment {
         }
     }
 
-    /// Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `[ДИЗ]` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, затем `0x577DF5 mov edx, 2` / `0x577DFA cmovne esi, edx` по контейнеру друзей.
+    /// Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, затем `0x577DF5 mov edx, 2` / `0x577DFA cmovne esi, edx` по контейнеру друзей.
     /// Пара, оказавшаяся в обоих списках, читается здесь как FRIEND, а [`Self::relation`], моделирующий вопрос враждебности `sub_5767A0` (друзей не смотрит), прочтёт ENEMY; расходятся они только на данных, которых нет, и разведены, потому что это две разные функции оригинала.
     ///
     /// Публична: слушатель строки отношения (`GameLogicDetail::PrintForceRelationChange`, `sub_510CB0`) должен спрашивать ТОГО ЖЕ читателя, по которому гейтится писатель ([ДИЗ 0x577DFD `cmp esi, [ebp+0x10]` / je]), чтобы знать, сменилось ли направление: `crate::level::scene::GameScene::set_alignment` сравнивает его до и после [`Self::set_relation`](Self::set_relation).
@@ -277,7 +277,7 @@ pub struct RuntimeEnemies {
     subteam_to_names: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// Вставить пару; отвечает, НОВО ли значение для ключа: гейт «фактической смены» ([ДИЗ `0x577DFD`] оригинала: no-op никого не уведомляет).
+/// Вставить пару; отвечает, НОВО ли значение для ключа: гейт «фактической смены» ({ДИЗ `0x577DFD`} оригинала: no-op никого не уведомляет).
 fn insert_pair(map: &mut BTreeMap<String, BTreeSet<String>>, key: &str, value: &str) -> bool {
     map.entry(key.to_owned())
         .or_default()
@@ -643,7 +643,7 @@ mod tests {
         assert!(!runtime.is_enemy_pair("police", "player"));
     }
 
-    /// Гейт «фактической смены» ([ДИЗ 0x577DFD]): повторное убийство той же фракции даёт `None`, контейнеры не меняются.
+    /// Гейт «фактической смены» ({ДИЗ 0x577DFD}): повторное убийство той же фракции даёт `None`, контейнеры не меняются.
     #[test]
     fn a_second_kill_of_the_same_subteam_reports_no_change() {
         let mut runtime = RuntimeEnemies::default();

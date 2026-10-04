@@ -95,7 +95,7 @@ fn run_until(scene: &mut GameScene, stop: impl Fn(&GameScene) -> bool) -> usize 
 }
 
 /// Вызов `sscene(...)` из `_bartolomiu.act`, квест `bartolomiu_1`, поле `on start`, вынутый из
-/// шипнутого файла по скобкам: тест гоняет текст кампании, не пересказ. `[ДАН]` строка `on start :
+/// шипнутого файла по скобкам: тест гоняет текст кампании, не пересказ. `{ДАН}` строка `on start :
 /// sscene(camfocus(bartolomiu) & wait(1) & say(...) & (walk(...) | camfollow(player)) & wait(1) &
 /// say(...) & wait(3) & runz(...) | camfollow(player)) & addrec(...) & level(china_town);` —
 /// берётся только `sscene(...)`: `level(china_town)` за ним подменил бы карту под замером.

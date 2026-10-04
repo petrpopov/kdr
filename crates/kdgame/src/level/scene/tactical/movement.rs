@@ -113,7 +113,7 @@ impl GameScene {
             speed,
             self.world.anispeed,
         ) else {
-            // [ДИЗ sub_572470] Калькулятор цены маршрута при `вес > лимита` печатает в бегущую строку `gf_weight_overload` («Слишком большой вес.», цвет 0xFF00): иначе отказ первого шага выглядит как «сломалась ходьба». Ветка MP сообщения не несёт.
+            // {ДИЗ sub_572470} Калькулятор цены маршрута при `вес > лимита` печатает в бегущую строку `gf_weight_overload` («Слишком большой вес.», цвет 0xFF00): иначе отказ первого шага выглядит как «сломалась ходьба». Ветка MP сообщения не несёт.
             if movement_snapshot.overloaded {
                 let line = self.level.strings.get("gf_weight_overload").to_owned();
                 self.post_message(line);
@@ -197,7 +197,7 @@ impl GameScene {
         // слова, как гейты `sub_5AD870`. Снимок известных враждебных — аналог «уже известно» обоих
         // драйверов: враг в поле зрения СЕЙЧАС ходьбу не прервёт, вошедший ПОЗЖЕ (по гексу) —
         // прервёт. Для ходока отряда «уже известно» несёт и память на уровень
-        // ([`Sighting::ever_seen`]) — как ctor `ReactionDrv` ([ДИЗ `sub_5BFA80`], набор из
+        // ([`Sighting::ever_seen`]) — как ctor `ReactionDrv` ({ДИЗ `sub_5BFA80`}, набор из
         // строки ходока матрицы видимости). Враги в поле зрения СЕЙЧАС пишутся В память: вход в
         // видимость вставляет ключ цели в матрицу, прервана ходьба или нет.
         let interruptible = mask & activity::DRV_SPOT_INTERRUPT != 0;
@@ -244,8 +244,8 @@ impl GameScene {
 
     /// Заказ телу с идущей ходьбой: замена своей ходьбы или отказ. `false` — заказ отброшен.
     fn resolve_own_walk_conflict(&mut self, index: usize, mask: u32) -> bool {
-        // Заказ телу с идущей ходьбой — пара слотов `RealEntity` [ДИЗ sub_449ED0 (default) /
-        // sub_448EA0 (forced)]:
+        // Заказ телу с идущей ходьбой — пара слотов `RealEntity` {ДИЗ sub_449ED0 (default) /
+        // sub_448EA0 (forced)}:
         // ```text
         // sub_448EA0 slot 7 (forced, бит 0x80000 слова): безусловно
         //   if (mover != old) delete old; this[+44] = mover; this[+596] = 1;   // лэтч ВВЕРХ
@@ -606,7 +606,7 @@ impl GameScene {
             .is_some_and(|p| p.team == squad::PLAYER_TEAM)
         {
             self.sighting.ever_seen.insert(enemy);
-            // Значок замеченного врага ставится ЭТИМ ЖЕ событием ([ДИЗ sub_570650: код 1 → sub_56C300]), а не пересборкой кадра.
+            // Значок замеченного врага ставится ЭТИМ ЖЕ событием ({ДИЗ sub_570650: код 1 → sub_56C300}), а не пересборкой кадра.
             self.memorize_sighted([enemy]);
         }
         // Подача `MarkerObserver` (`sub_5C0100`) на том же гейте: каждый вновь замеченный враг проходит вопрос готовности (`sub_528110`, [`Self::may_react_at`]); прошедшие открывают очередь реакции, насос ходьбы разряжает по выстрелу за кадр ([`Self::advance_walk_reaction`]).
@@ -645,13 +645,13 @@ impl GameScene {
     /// Вопрос готовности реактора, `sub_528110(walker, marker)`; порядок тела: 1) враждебность
     /// (`sub_5767A0(walker, marker)`) уже отвечена [`Self::hostiles_in_sight_of_walk`]; 2) оружие в
     /// руках (`sub_516A10(person, 1)` — ПРЕДМЕТ, не патроны; [`Self::body_weapon`]; у техники
-    /// `tech_weapon`, как ветка слота 28); 3) в БОЮ спрашивается ОЗ, ВНЕ боя нет: [ДИЗ
-    /// 0x5281C9..0x5281D8] `cmp eax(текущие_ОЗ), esi(цена режима sub_537EF0); jge готов; call
+    /// `tech_weapon`, как ветка слота 28); 3) в БОЮ спрашивается ОЗ, ВНЕ боя нет: {ДИЗ
+    /// 0x5281C9..0x5281D8} `cmp eax(текущие_ОЗ), esi(цена режима sub_537EF0); jge готов; call
     /// sub_5C3800; test al,al; jnz готов` — НЕ ГОТОВ ровно при `ОЗ < цены && sub_5C3800()==0`, а
-    /// `sub_5C3800()!=0` — «врагов нет», ВНЕ боя ([ДИЗ 0x5C3800..0x5C380E]: `setz` от байта `+16`,
+    /// `sub_5C3800()!=0` — «врагов нет», ВНЕ боя ({ДИЗ 0x5C3800..0x5C380E}: `setz` от байта `+16`,
     /// куда `sub_5C3D60` кладёт `sub_5C38F0`); тот же предикат у `sub_528330` (код 3 = `gf_no_mps`)
     /// и панельного `sub_568A90` (`aui_no_movepnts`); чтение «вне боя спрашивать, в бою нет»
-    /// ([СЕГ]) было перевёрнуто и противоречило [`CombatMode::current`]; 4) ролл реакции:
+    /// ({СЕГ}) было перевёрнуто и противоречило [`CombatMode::current`]; 4) ролл реакции:
     /// `(реакция_маркера − реакция_ходока) / [`REACT_PRB_FACTOR`] > rand(0..1)`
     /// (`AIUtilsDetail::EntityReactionCalcer` ≙ [`PopulationPlacement::reaction`] +
     /// [`PopulationPlacement::reaction_bonus`]; один бросок общего генератора на маркер).
@@ -831,7 +831,7 @@ impl GameScene {
             target.1.hex,
             // Линия видимости спрашивает СОБСТВЕННЫЙ трейс запроса видимости (его маска сохраняет верхние этажи, крышки и прозрачные грани, которые геймплейный трейс отбрасывает).
             Some(&self.level.vision_world_trace),
-            // Живые двери — вторая стадия того же запроса оригинала ([ДИЗ sub_427D40]): открытая створка луч пропускает.
+            // Живые двери — вторая стадия того же запроса оригинала ({ДИЗ sub_427D40}): открытая створка луч пропускает.
             &mut |from, to| self.door_vision_occluded(from, to),
         )
     }
@@ -932,7 +932,7 @@ impl GameScene {
                     .map(|placement| placement.sys_name.clone())
                     .unwrap_or_else(|| "?".to_owned())
             });
-        // [ДАН str_res.txt `enemy_spotted` = "%s: обнаружен враг!!!"], [ДИЗ sub_5C0FF0: ветка режима 2 → `sub_56E350`] — только у слова игрока (бит `0x8000`).
+        // {ДАН str_res.txt `enemy_spotted` = "%s: обнаружен враг!!!"}, {ДИЗ sub_5C0FF0: ветка режима 2 → `sub_56E350`} — только у слова игрока (бит `0x8000`).
         if active.spot_message {
             let line = str_res::format1(self.level.strings.get("enemy_spotted"), &name);
             self.post_message(line);
@@ -949,7 +949,7 @@ impl GameScene {
             Some(enemy),
             format!("hex={hex} name={enemy_name:?}"),
         );
-        // `[ДИЗ sub_5C0F20` → `sub_5AEB10(5, &enemy)]` — замечание ДОХОДИТ до узла ходока (код 5,
+        // `{ДИЗ sub_5C0F20` → `sub_5AEB10(5, &enemy)}` — замечание ДОХОДИТ до узла ходока (код 5,
         // «увидел нового врага»), его thinkAttack переснимает ход (цель → огневая позиция →
         // разворот → выстрел, в том же ходе). Здесь пишется пара (ходок, враг); доставляет её
         // [`AiWorld::take_walk_interrupt`]. Реакционный выстрел (код 4 у узла ходока +
@@ -1117,19 +1117,19 @@ pub(in crate::level::scene) struct ActiveMovement {
     /// Построен ли фокус камеры для этой ходьбы — слот 3 `CameramanImp` (`sub_52AB50`) вернул объект, а не `nullptr`. На саму ходьбу НЕ влияет: маска оригинала решает, наводится ли камера на ход, а не играется ли он.
     /// Объект слота 3 — [`EntityTake`]; порт строит его ([`GameScene::look_at_shown_activity`]) и едет с идущим телом ([`GameScene::advance_camera_take`]).
     pub(in crate::level::scene) camera_follows: bool,
-    /// Несёт ли ходьба `PathShowDrv` — было ли в слове приказа [`crate::logic::activity::DRV_PATH_SHOW`] ([ДИЗ] `test bl,0x10` @ `0x5AD99C`).
+    /// Несёт ли ходьба `PathShowDrv` — было ли в слове приказа [`crate::logic::activity::DRV_PATH_SHOW`] ({ДИЗ} `test bl,0x10` @ `0x5AD99C`).
     /// `true` только у приказов ИГРОКА ([`crate::logic::activity::MASK_MOVE_PLAYER`]): во всех словах ИИ, что читала разведка, бита нет, враг на карте серый маршрут не зажигает. Факт ходьбы, не настройка сцены: у оригинала это аргумент вызова фабрики.
     pub(in crate::level::scene) path_shown: bool,
     /// Может ли ходьбу прервать вновь замеченный враг: слово приказа несло `crate::logic::activity::DRV_SPOT_INTERRUPT` (`OpponentViewDrv` `0x100` + `ReactionDrv` `0x200`). Оба драйвера — в КАЖДОМ слове ходьбы, кроме скриптового `0x80020`: катсцена доигрывается.
     pub(in crate::level::scene) interruptible: bool,
-    /// Постится ли сообщение о замеченном враге при прерывании: слово несло `crate::logic::activity::DRV_SPOT_MESSAGE` (`0x8000`, только слово игрока). [ДИЗ `sub_5C0FF0`: режим 2 → сообщение `enemy_spotted`].
+    /// Постится ли сообщение о замеченном враге при прерывании: слово несло `crate::logic::activity::DRV_SPOT_MESSAGE` (`0x8000`, только слово игрока). {ДИЗ `sub_5C0FF0`: режим 2 → сообщение `enemy_spotted`}.
     pub(in crate::level::scene) spot_message: bool,
     /// Враждебные в поле зрения при СТАРТЕ ходьбы — аналог «уже известного» набора обоих драйверов (ctor `ReactionDrv` предзаполняет его из реестра маркеров `sub_554EF0`; набор `OpponentViewDrv` стартует пустым, а ходьба не переживает собственный первый отказ, знания в ней не растут).
-    /// Враг из набора гейт по гексу не триггерит, вне набора — триггерит. Для ходока отряда — sight-now ∪ [`Sighting::ever_seen`]: предзаполнение оригинала читает строку ходока той же матрицы, ключи которой — когда-либо замеченные враги ([ДИЗ `sub_5BFA80`]); «новый» = «ни разу не виден на уровне».
+    /// Враг из набора гейт по гексу не триггерит, вне набора — триггерит. Для ходока отряда — sight-now ∪ [`Sighting::ever_seen`]: предзаполнение оригинала читает строку ходока той же матрицы, ключи которой — когда-либо замеченные враги ({ДИЗ `sub_5BFA80`}); «новый» = «ни разу не виден на уровне».
     pub(in crate::level::scene) known_hostiles: std::collections::HashSet<usize>,
     /// На скольких гексах гейт уже спрашивали: оригинал спрашивает слот 2 цепочки раз на ВОШЕДШИЙ гекс (порядок `sub_5BBA40`: списать, затем спросить), не каждый кадр.
     pub(in crate::level::scene) gated_hexes: u32,
-    /// Несёт ли ходьба «разрешение урона опасной зоны»: слово приказа имело [`crate::logic::activity::DRV_ZONE_DAMAGE`] ([ДИЗ] `test bl, 0x20` @ `0x5AD95D` → `PassDrv` mode 6 → бит 4 флаг-слова, при котором тик `sub_5BF2B0` наносит урон). Бит несёт каждое слово ходьбы; поле нужно, чтобы поведение следовало слову, а не константе.
+    /// Несёт ли ходьба «разрешение урона опасной зоны»: слово приказа имело [`crate::logic::activity::DRV_ZONE_DAMAGE`] ({ДИЗ} `test bl, 0x20` @ `0x5AD95D` → `PassDrv` mode 6 → бит 4 флаг-слова, при котором тик `sub_5BF2B0` наносит урон). Бит несёт каждое слово ходьбы; поле нужно, чтобы поведение следовало слову, а не константе.
     pub(in crate::level::scene) zone_damage: bool,
     /// Сколько гексов уже оплатил гейт ОГНЯ: урон пламенем — раз на ВОШЕДШИЙ гекс (`sub_5BF2B0`, «на каждом шаге»), счётчик прерывающего гейта выше не годится: скриптовая ходьба ([`activity::MASK_MOVE_SCRIPT`]) не прерывается, её [`Self::gated_hexes`] не двигается,
     /// а покадровая проверка давки превратила бы шаги сквозь огонь в КАДРЫ сквозь огонь.
@@ -1137,11 +1137,11 @@ pub(in crate::level::scene) struct ActiveMovement {
     /// Создаётся ли для ходьбы `DecAccuracyDrv` — три условия фабрики `sub_5AD870` разом: бит [`activity::DRV_ACCURACY_FALL`] (только игрок), ЧЕЛОВЕК и режим бега (`GraphHuman+44 == 1` — [`crate::logic::movepoints::Gait::Run`] на построении).
     /// Счётчик слота 2 (`sub_5C0700`) отдельно не хранится: тикает раз за вошедший гекс и читается раз слотом 1 на завершении — его значение и есть [`crate::logic::movement::MovingBody::hexes_traveled`].
     pub(in crate::level::scene) run_accuracy: bool,
-    /// Слово заказа ЦЕЛИКОМ: пер-тельному слоту нужно различать принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ — защёлка `RealEntity+596` ([ДИЗ `sub_449ED0`/`sub_448EA0`]) держится ровно битом [`crate::logic::activity::DRV_FORCED_MOVER`] ([`Self::start_move_along`](crate::level::scene::tactical::movement::GameScene::start_move_along)).
+    /// Слово заказа ЦЕЛИКОМ: пер-тельному слоту нужно различать принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ — защёлка `RealEntity+596` ({ДИЗ `sub_449ED0`/`sub_448EA0`}) держится ровно битом [`crate::logic::activity::DRV_FORCED_MOVER`] ([`Self::start_move_along`](crate::level::scene::tactical::movement::GameScene::start_move_along)).
     pub(in crate::level::scene) mask: u32,
 }
 
-/// Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, [ДИЗ `sub_5AD870`]: `operator new(0x34)` + `call 0x5BFA80`);
+/// Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `operator new(0x34)` + `call 0x5BFA80`);
 /// у порта гейт закрывает активность в том же кадре, где открывает очередь, поэтому очередь здесь и доигрывается насосом ходьбы ([`Self::advance_walk_reaction`](crate::level::scene::tactical::movement::GameScene::advance_walk_reaction)). Последовательность та же: кадры съедаются выстрелами по одному, после опустошения декоратор их не ест (`sub_5BFE50` → 0).
 pub(in crate::level::scene) struct WalkReaction {
     /// Кого стреляют — владелец цепочки `sub_5BFA80` (поле `+48`).
@@ -1150,7 +1150,7 @@ pub(in crate::level::scene) struct WalkReaction {
     pub(in crate::level::scene) queue: std::collections::VecDeque<usize>,
 }
 
-/// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ([ДАН], золотая таблица в заметке `sub_5275C0`: соседи `pick_up_mps_per_kg = 1.0`, `snapshot_mps_factor = 2.5` подтверждены дизассемблером).
+/// `dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0`: соседи `pick_up_mps_per_kg = 1.0`, `snapshot_mps_factor = 2.5` подтверждены дизассемблером).
 pub(in crate::level::scene) const REACT_PRB_FACTOR: f32 = 25.0;
 
 /// Итог разбора маршрута [`GameScene::start_move_along`]: живая ходьба и числа для лога.

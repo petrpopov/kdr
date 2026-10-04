@@ -127,7 +127,7 @@ fn a_fixed_guard_sits_before_firing() {
     assert!(!world.fired.is_empty());
 }
 
-/// Осанка штурмового по здоровью (`sub_5A5B10`, `[ДИЗ]`): вопрос миру звучит на прицелившемся проходе, ПОСЛЕ доворота и до гранатной ветки/выстрела.
+/// Осанка штурмового по здоровью (`sub_5A5B10`, `{ДИЗ}`): вопрос миру звучит на прицелившемся проходе, ПОСЛЕ доворота и до гранатной ветки/выстрела.
 #[test]
 fn an_assault_picks_its_stance_by_health_before_arming() {
     let mut world = FakeWorld::armed_and_aimed(&[1], 9);

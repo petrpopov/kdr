@@ -321,7 +321,7 @@ pub fn apply_anchors(screen: &mut Screen, width: i32, height: i32) {
 ///
 /// # Почему вложенный экран не якорится как лист виджетов
 ///
-/// [ДИЗ] `sub_461C70` (конструктор `GameScreen`) регистрирует каждый внутриигровой экран ОДНИМ
+/// {ДИЗ} `sub_461C70` (конструктор `GameScreen`) регистрирует каждый внутриигровой экран ОДНИМ
 /// вызовом `sub_45CDC0(this, child, 5)`, где `5` — [`Link::Center`]: `InventoryScreen`,
 /// `TradeScreen`, `JournalScreen`, `DialogScreen`, `HeroInfoScreen`, `HelperScreen`,
 /// `FlagDescScreen`, `HiddenMovementScreen`, `PanicScreen`. Три панели HUD в том же списке — с

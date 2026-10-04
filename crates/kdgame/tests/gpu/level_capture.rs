@@ -406,7 +406,7 @@ fn animated_materials_actually_change_between_two_pinned_clock_values() {
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
     // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
-    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // `Camera::ENGINE_START_POSE`, `{ДИЗ} sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
     // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
@@ -499,7 +499,7 @@ fn gamma_sweep_on_h_house_moves_mean_luminance_the_recovered_direction() {
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
     // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
-    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // `Camera::ENGINE_START_POSE`, `{ДИЗ} sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
     // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
@@ -570,7 +570,7 @@ fn heaviest_map_render_time_is_far_under_frame_budget() {
         .unwrap_or_else(|error| panic!("{level}: load failed: {error}"));
     let prepared = scene.prepared();
     // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
-    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // `Camera::ENGINE_START_POSE`, `{ДИЗ} sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
     // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
@@ -710,7 +710,7 @@ fn halos_add_light_to_the_frame_and_never_subtract_it() {
     without_halos.halo_material = None;
 
     // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
-    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // `Camera::ENGINE_START_POSE`, `{ДИЗ} sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
     // весь уровень в кадре.
     let camera = Camera::from_bounds(&with_halos.bounds);
     // Два кадра с интервалом полсекунды: halo первый раз наблюдаются на первом и достигают полной
@@ -775,7 +775,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
     let scene = GameScene::load_from_bytes(assets, level, &bytes).expect("load level");
     let prepared = scene.prepared();
     // Рамка по габаритам уровня — ЯВНО: камера сцены игровая (заход сажает её в позу оригинала
-    // `Camera::ENGINE_START_POSE`, `[ДИЗ] sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
+    // `Camera::ENGINE_START_POSE`, `{ДИЗ} sub_4B0FD0`, и наводит на выделенного бойца); тесту нужен
     // весь уровень в кадре.
     let camera = Camera::from_bounds(&prepared.bounds);
 
@@ -848,7 +848,7 @@ fn the_occlusion_trace_hides_some_halos_without_extinguishing_them_all() {
 /// `GameScene` -> `debug_scattered_frame` -> `GpuLevel::set_scattered_items` -> `render`:
 /// `scattered_item_stats` обязан показать и построенные виды (скины по `item_model`), и
 /// нарисованные модели. Оригинал рисует лежащие вещи тем же скиновым конвейером, что и тела
-/// (`ScatteredItem`, `[ДИЗ 0x40F350]`).
+/// (`ScatteredItem`, `{ДИЗ 0x40F350}`).
 #[test]
 fn a_kill_scatters_models_that_reach_the_rendered_frame() {
     let base = game_dir();

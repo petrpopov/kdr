@@ -16,7 +16,7 @@ pub enum Resolved {
 
 /// The game ROOT a launch resolves from: the parent of the Launcher/ folder (where profile.lsf
 /// lives). StartUp.exe itself sits in the root, and its `ShellExecuteA(NULL,"open", path,
-/// params, dir@+16, …)` [ДИЗ StartUp.json 0x1A670] therefore resolves both the target exe
+/// params, dir@+16, …)` {ДИЗ StartUp.json 0x1A670} therefore resolves both the target exe
 /// ("options.exe"/"kdgame.exe" — root files) and the empty profile workdir from the root, not
 /// from the skin folder. A dir without a usable parent stays in place.
 pub fn game_root(launcher_dir: &Path) -> PathBuf {
@@ -90,7 +90,7 @@ mod tests {
     }
 
     /// Раскладка поставки в миниатюре: `StartUp.exe`/`Options.exe`/`kdgame.exe` в корне,
-    /// `profile.lsf` в `Launcher/` [ДАН: раскладка /Volumes/T7/Games/ParadiseCrackedRemaster].
+    /// `profile.lsf` в `Launcher/` {ДАН: раскладка /Volumes/T7/Games/ParadiseCrackedRemaster}.
     /// `tag` разводит каталоги тестов: cargo гонит их в одном процессе (один pid).
     fn shipped_layout(tag: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("kdr_launch_{tag}_{}", std::process::id()));
@@ -114,9 +114,9 @@ mod tests {
     }
 
     /// Original resolves both the target and the empty workdir from the game ROOT
-    /// (ShellExecuteA from a StartUp.exe that lives in the root) [ДИЗ StartUp.json 0x1A670],
+    /// (ShellExecuteA from a StartUp.exe that lives in the root) {ДИЗ StartUp.json 0x1A670},
     /// not from the Launcher/ folder profile.lsf lives in. The profile spells the exe
-    /// lowercase ("options.exe") and Windows opens it case-insensitively [ДАН profile.lsf].
+    /// lowercase ("options.exe") and Windows opens it case-insensitively {ДАН profile.lsf}.
     #[test]
     fn exes_resolve_from_game_root_not_launcher_dir() {
         let root = shipped_layout("rootresolve");

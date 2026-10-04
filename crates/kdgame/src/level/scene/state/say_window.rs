@@ -11,7 +11,7 @@ pub(in crate::level::scene) struct SayState {
     /// `Some`, пока очередь скриптовых актов заморожена ожиданием игрока ([`crate::logic::pol::act_say`]); закрывают кнопка `back` и четыре клавиши
     /// [`crate::logic::say::CLOSING_KEYS`], таймера и автозакрытия по звуку у оригинала нет.
     pub(in crate::level::scene) window: Option<crate::logic::say::SayWindow>,
-    /// Экран, открытый ДО реплики. `[ПСК]` `sub_45D720` запоминает состояние каждого брата-виджета битовой маской и восстанавливает на выходе; у порта «брат» один — текущий экран ([`crate::logic::screens::Screens`]).
+    /// Экран, открытый ДО реплики. `{ПСК}` `sub_45D720` запоминает состояние каждого брата-виджета битовой маской и восстанавливает на выходе; у порта «брат» один — текущий экран ([`crate::logic::screens::Screens`]).
     pub(in crate::level::scene) screen_before: crate::logic::screens::GameScreenState,
 }
 

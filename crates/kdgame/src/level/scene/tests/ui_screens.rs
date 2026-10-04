@@ -230,7 +230,7 @@ fn the_cursor_survives_the_hidden_movement_curtain() {
         .starts_with(crate::logic::cursors::PICTURE_PREFIX));
 }
 
-/// Портрет невыделенного бойца СЕРЫЙ: [ДИЗ] `sub_4682A0` (развилка `0x4683FB`) берёт не обесцвечивание, а ДРУГОЙ ФАЙЛ, `X_gray.tga` вместо `X.tga`. Снятие выделения идёт событием (`Esc`), а не вызовом `Self::deselect`, и проверяется, что серая картинка ЗАГРУЖЕНА (иначе вместо серого портрета было бы пустое место).
+/// Портрет невыделенного бойца СЕРЫЙ: {ДИЗ} `sub_4682A0` (развилка `0x4683FB`) берёт не обесцвечивание, а ДРУГОЙ ФАЙЛ, `X_gray.tga` вместо `X.tga`. Снятие выделения идёт событием (`Esc`), а не вызовом `Self::deselect`, и проверяется, что серая картинка ЗАГРУЖЕНА (иначе вместо серого портрета было бы пустое место).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
@@ -686,7 +686,7 @@ fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
         scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
         assert_eq!(scene.body(body).fast_access_slot, Some(expected));
     }
-    // [ВЫВОД ПОРТА] курсор «в никуда» входит в кольцо с того конца, откуда пришло нажатие.
+    // {ВЫВОД ПОРТА} курсор «в никуда» входит в кольцо с того конца, откуда пришло нажатие.
     scene.body_mut(body).fast_access_slot = None;
     scene.on_event(key_event(KeyCode::BracketLeft, true), &mut ctx);
     assert_eq!(scene.body(body).fast_access_slot, Some(27));
@@ -902,7 +902,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
     );
 }
 
-/// `Alt`+цифра выделяет ВЗЛОМАННУЮ ТЕХНИКУ, `Ctrl`+цифра выделения не трогает. ≙ `sub_56A420` (`[ДИЗ]` в [`GameScene::digit_icon_key`]): `Alt` идёт в список `GameScreen+152` (`GameScreen::HackVehicleMgr::Icon`) и выделяет, `Ctrl` — в список `GameScreen+148` и только ведёт камеру. Мутация проверена: без разбора модификаторов («любая цифра выделяет бойца») первая половина выделила бы человека вместо машины, вторая увела бы выделение с машины на человека.
+/// `Alt`+цифра выделяет ВЗЛОМАННУЮ ТЕХНИКУ, `Ctrl`+цифра выделения не трогает. ≙ `sub_56A420` (`{ДИЗ}` в [`GameScene::digit_icon_key`]): `Alt` идёт в список `GameScreen+152` (`GameScreen::HackVehicleMgr::Icon`) и выделяет, `Ctrl` — в список `GameScreen+148` и только ведёт камеру. Мутация проверена: без разбора модификаторов («любая цифра выделяет бойца») первая половина выделила бы человека вместо машины, вторая увела бы выделение с машины на человека.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone() {
@@ -960,7 +960,7 @@ fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone(
     );
 }
 
-/// Взлом стирает бывшую подкоманду — ≙ `[ДИЗ 0x528979]` `sub_5287F0 → sub_51F9E0(e, 0)`: единственная дверь смены стороны уничтожает контекст подкоманды (`sub_4FB390(e) == 0`). Дрон `h_house` стоит с `label = pt_p` → `ai.txt pt_p → subteam police` [ДАН], и после взлома имя `"police"` остаться не должно: писателя контекста, кроме данных расстановки, нет (`[ПСК 0x5526E0:130..143]`), дверь его стирает всегда.
+/// Взлом стирает бывшую подкоманду — ≙ `{ДИЗ 0x528979}` `sub_5287F0 → sub_51F9E0(e, 0)`: единственная дверь смены стороны уничтожает контекст подкоманды (`sub_4FB390(e) == 0`). Дрон `h_house` стоит с `label = pt_p` → `ai.txt pt_p → subteam police` {ДАН}, и после взлома имя `"police"` остаться не должно: писателя контекста, кроме данных расстановки, нет (`{ПСК 0x5526E0:130..143}`), дверь его стирает всегда.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn a_hacked_drone_drops_its_old_subcommand_like_the_original() {
@@ -1063,7 +1063,7 @@ fn a_hack_costs_ten_move_points_in_combat_whether_it_works_or_not() {
     }
 }
 
-/// Вещи погибшего лежат НА ЗЕМЛЕ и берутся с земли, а не из трупа: дому трупа склад не нужен, `sub_582180` опустошает склад ДО развилки по биту `0x200000` (`[ДИЗ 0x5822C6..0x58238B]` против `0x582399`).
+/// Вещи погибшего лежат НА ЗЕМЛЕ и берутся с земли, а не из трупа: дому трупа склад не нужен, `sub_582180` опустошает склад ДО развилки по биту `0x200000` (`{ДИЗ 0x5822C6..0x58238B}` против `0x582399`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
@@ -1106,7 +1106,7 @@ fn the_dead_bodys_belongings_lie_on_the_ground_and_not_on_the_corpse() {
     assert_eq!(laid.len(), 1, "труп в доме есть");
 }
 
-/// Ключ ВИДЕН на полке рюкзака (иконка `equipment/picklock` в кадре листа) и КЛИКАЕТСЯ (встаёт на курсор). У [`crate::logic::Carried::Key`] должны быть футпринт ([`crate::logic::slots::footprint`]) и иконка ([`crate::logic::slot_view::icon_path`]), иначе предмет уходил в overflow без картинки. Ключ выдаёт шов `debug_give_set("picklock")` — набор `picklock = key(picklock)` из шипнутого `item_sets.txt` [ДАН].
+/// Ключ ВИДЕН на полке рюкзака (иконка `equipment/picklock` в кадре листа) и КЛИКАЕТСЯ (встаёт на курсор). У [`crate::logic::Carried::Key`] должны быть футпринт ([`crate::logic::slots::footprint`]) и иконка ([`crate::logic::slot_view::icon_path`]), иначе предмет уходил в overflow без картинки. Ключ выдаёт шов `debug_give_set("picklock")` — набор `picklock = key(picklock)` из шипнутого `item_sets.txt` {ДАН}.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
@@ -1142,7 +1142,7 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
         .iter()
         .find(|item| item.icon.contains("picklock"))
         .expect("ключ стоит на полке рюкзака, а не в overflow");
-    // [ДАН equipment.txt: picklock 2×6] × ячейка 10 px [ДИЗ 0x486129] = 20×60.
+    // {ДАН equipment.txt: picklock 2×6} × ячейка 10 px {ДИЗ 0x486129} = 20×60.
     assert_eq!(key.footprint, (2, 6), "бокс ключа -- его строка таблицы");
     assert_eq!(
         [key.rect[2] - key.rect[0], key.rect[3] - key.rect[1]],
@@ -1168,7 +1168,7 @@ fn a_key_shows_on_the_backpack_shelf_and_clicks_onto_the_cursor() {
     );
 }
 
-/// Клик по полке работает СРАЗУ после открытия окна, без единого нарисованного кадра. У оригинала таблица слотов (`dword_7111F0`) грузится один раз (`[ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0]`, флаг `dword_71120C & 1`), а форма листа живёт с момента открытия (`[ДИЗ 0x550850` -> `sub_589A80` -> ctor `sub_5892F0]`); что загрузка сидит на жизни формы, а не на рисовании, — ВЫВ (аннотация `0x589DE0`). Порт строил таблицу только в кадровом сборщике, и клик раньше первого кадра умирал молча (`inventory_layout` отвечал `None`).
+/// Клик по полке работает СРАЗУ после открытия окна, без единого нарисованного кадра. У оригинала таблица слотов (`dword_7111F0`) грузится один раз (`{ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0}`, флаг `dword_71120C & 1`), а форма листа живёт с момента открытия (`{ДИЗ 0x550850` -> `sub_589A80` -> ctor `sub_5892F0}`); что загрузка сидит на жизни формы, а не на рисовании, — ВЫВ (аннотация `0x589DE0`). Порт строил таблицу только в кадровом сборщике, и клик раньше первого кадра умирал молча (`inventory_layout` отвечал `None`).
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_shelf_click_works_before_the_first_drawn_frame() {
@@ -1189,7 +1189,7 @@ fn the_shelf_click_works_before_the_first_drawn_frame() {
     );
 }
 
-/// Выпавшие предметы РИСУЮТСЯ в 3D-мире: запись реестра дропа (`sub_53DD60`) рождает `ScatteredItem` — модель `Animations/skins/items/<item_model>.skin` на скелете `item.skel`, посаженную на «пол + 0.1» (`[ДИЗ 0x40F350]`); подъём (`sub_545B60` -> `sub_401720`) убирает модель из кадра. Шов — нарисованный слой: [`Self::debug_scattered_items`] строит тот же список, что уходит в рендер, поэтому проверка мерит кадр, а не реестр.
+/// Выпавшие предметы РИСУЮТСЯ в 3D-мире: запись реестра дропа (`sub_53DD60`) рождает `ScatteredItem` — модель `Animations/skins/items/<item_model>.skin` на скелете `item.skel`, посаженную на «пол + 0.1» (`{ДИЗ 0x40F350}`); подъём (`sub_545B60` -> `sub_401720`) убирает модель из кадра. Шов — нарисованный слой: [`Self::debug_scattered_items`] строит тот же список, что уходит в рендер, поэтому проверка мерит кадр, а не реестр.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
@@ -1225,7 +1225,7 @@ fn a_kill_draws_scattered_models_and_a_pickup_takes_one_away() {
             .any(|item| item.kind.contains("standart_rifle_shell")),
         "модели патронов нет в кадре: {drawn:?}"
     );
-    // Позиция модели = позиция записи дропа на «пол + 0.1» (`[ДИЗ 0x40F5B5..0x40F5CA]`); x/y — разброс ±0.45.
+    // Позиция модели = позиция записи дропа на «пол + 0.1» (`{ДИЗ 0x40F5B5..0x40F5CA}`); x/y — разброс ±0.45.
     let drops = scene.debug_world_drops();
     for item in &drawn {
         let laid = drops.iter().any(|(_, ground)| {
@@ -1406,7 +1406,7 @@ fn loot_on_the_neighbor_hex_sits_on_the_shelf_and_a_click_lifts_it() {
     );
 }
 
-/// Граница радиуса — строго 2.0, без `sqrt`, как `[ДИЗ 0x546C31]` (`comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`). Дроп в кольце 2 по ДИАГОНАЛИ (центры в √3 ≈ 1.73 — два гекса, но внутри радиуса) стоит на полке; дроп ровно НА 2.0 отсеивается строгим знаком.
+/// Граница радиуса — строго 2.0, без `sqrt`, как `{ДИЗ 0x546C31}` (`comiss xmm0, xmm1; seta`: `radius² > dx²+dy²`). Дроп в кольце 2 по ДИАГОНАЛИ (центры в √3 ≈ 1.73 — два гекса, но внутри радиуса) стоит на полке; дроп ровно НА 2.0 отсеивается строгим знаком.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_ground_shelf_radius_is_two_world_units_strict() {

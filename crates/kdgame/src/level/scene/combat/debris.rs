@@ -3,10 +3,10 @@
 use crate::level::assets::LevelAssets;
 use crate::level::scene::*;
 
-/// Случайный поворот лежащего предмета, градусы — `[0x682AC4] = 100.0` (`[ДИЗ 0x40F5DC]` `mulss xmm0, [0x682ac4]` между `call sub_4FAB30` и записью `+0x14`).
+/// Случайный поворот лежащего предмета, градусы — `[0x682AC4] = 100.0` (`{ДИЗ 0x40F5DC}` `mulss xmm0, [0x682ac4]` между `call sub_4FAB30` и записью `+0x14`).
 pub(in crate::level::scene) const SCATTERED_ROTATION_DEGREES: f32 = 100.0;
 
-/// На сколько предмет посажен над землёй — `[0x682D40] = 0.1` (`[ДИЗ 0x40F5C2]` `addss xmm0, [0x682d40]` между `call sub_40E580` и записью `+0x10`).
+/// На сколько предмет посажен над землёй — `[0x682D40] = 0.1` (`{ДИЗ 0x40F5C2}` `addss xmm0, [0x682d40]` между `call sub_40E580` и записью `+0x10`).
 pub(in crate::level::scene) const SCATTERED_GROUND_LIFT: f32 = 0.1;
 
 /// Кап осколков стекла на ОДИН объект — защита от мегамешей; при переполнении остаются ПЕРВЫЕ [`SHARD_CAP`]. ОТСТУПЛЕНИЕ: у оригинала капа нет.
@@ -15,32 +15,32 @@ pub(in crate::level::scene) const SHARD_CAP: usize = 512;
 /// Кап обломков на ОДИН объект, суммарно по трём слоям `ModelDestructEffect` (Density=50/150/50 — на крупной части оригинал выдал бы сотни). ОТСТУПЛЕНИЕ: у оригинала капа нет.
 pub(in crate::level::scene) const DEBRIS_CAP: usize = 384;
 
-/// Система доп. эффекта РАЗРУШЕНИЯ blast-объекта — хвост `sub_4A03B0` (`obj+96 == 1` → `sub_49CE60`, игра «взрыв» в центре AABB). [ДАН] система есть в шипнутой `3DEffects.txt` (9 слоёв).
+/// Система доп. эффекта РАЗРУШЕНИЯ blast-объекта — хвост `sub_4A03B0` (`obj+96 == 1` → `sub_49CE60`, игра «взрыв» в центре AABB). {ДАН} система есть в шипнутой `3DEffects.txt` (9 слоёв).
 pub(in crate::level::scene) const BLAST_EFFECT_SYSTEM: &str = "hit_medium_g_explosion";
 
-/// Случайный облик одной лежащей вещи — поворот и масштаб из её `ScatteredItem` (`+0x14`/`+0x18`, `[ДИЗ 0x40F350..0x40F632]`). Бросаются один раз на запись реестра и живут, пока запись жива.
+/// Случайный облик одной лежащей вещи — поворот и масштаб из её `ScatteredItem` (`+0x14`/`+0x18`, `{ДИЗ 0x40F350..0x40F632}`). Бросаются один раз на запись реестра и живут, пока запись жива.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::level::scene) struct ScatteredLook {
     pub(in crate::level::scene) rotation_degrees: f32,
     pub(in crate::level::scene) scale: f32,
 }
 
-/// Fallback-скин лежащего предмета — `What_is.skin`: второй вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`[ДИЗ 0x40F4CE..0x40F4F9]`, префикс `unk_70BE38 = "Animations/skins/items/"` — `[ДИЗ 0x6793F0]`); файл есть в обоих деревьях поставки (`Animations/Skins/items/What_is.SKIN`, [ДАН]).
+/// Fallback-скин лежащего предмета — `What_is.skin`: второй вызов `sub_43BF40` в `ScatteredItem::ctor` при промахе первого (`{ДИЗ 0x40F4CE..0x40F4F9}`, префикс `unk_70BE38 = "Animations/skins/items/"` — `{ДИЗ 0x6793F0}`); файл есть в обоих деревьях поставки (`Animations/Skins/items/What_is.SKIN`, {ДАН}).
 pub(in crate::level::scene) const WHAT_IS_SKIN_KEY: &str = "animations/skins/items/what_is.skin";
 
-/// ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`[ДИЗ 0x40F350..0x40F632]`: случайные
+/// ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные
 /// поворот и масштаб), скин по материалу объекта (`obj+88`: 2=metal, 3=wood, 4=stone):
-/// `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН] пять на материал), round-robin `i
-/// % число скинов` ([ДИЗ `sub_4EE760`, первый цикл]). Обломок ЛЕТИТ — слой `ModelDestructEffect`
-/// (id 41) системы `model_destruct`, [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230`:
+/// `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ({ДАН} пять на материал), round-robin `i
+/// % число скинов` ({ДИЗ `sub_4EE760`, первый цикл}). Обломок ЛЕТИТ — слой `ModelDestructEffect`
+/// (id 41) системы `model_destruct`, {ДИЗ} ctor `sub_4EE760` + тик `sub_4EF230`:
 /// * позиция — случайно ВНУТРИ объёма части (`sub_4EF4A0`); скорость — `normalize(центр AABB −
 ///   hitpoint)·ExplVelFactor ± U[MinVelFactor..MaxVelFactor]` (знак z не читан, применён ко всем
-///   осям, [ВЫВ]); X/Y — величина и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` ∈ (−1,1]), Z — только
+///   осям, {ВЫВ}); X/Y — величина и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` ∈ (−1,1]), Z — только
 ///   положительная;
 /// * спин `U[0..MaxAngleVel]` без знака (три вызова `sub_4FAB00(param+24)`), старт-углы `U[0..2π]`
-///   ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` = `0x40C90FDB`; чтение как π опровергнуто); тик `vel +=
+///   ({ДИЗ} `0x4EEE45/4EEE6C/4EEE7B` = `0x40C90FDB`; чтение как π опровергнуто); тик `vel +=
 ///   Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt`;
-/// * смерть — `age >= LifeTime` СЛОЯ ([ДИЗ] `0x4EF265`; 10/7/12 с): исчезает в полёте, земли нет.
+/// * смерть — `age >= LifeTime` СЛОЯ ({ДИЗ} `0x4EF265`; 10/7/12 с): исчезает в полёте, земли нет.
 ///   Масштаб — формула ctor `sub_4EE760` (`0x4EEF04..0x4EEF5B`) в DOUBLE:
 ///   `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·(dx·dy·dz)^¼`, `cvtpd2ps` (`0x68B1F0` = 0.8, `0x682110` = 0.2).
 #[derive(Debug, Clone, PartialEq)]
@@ -64,7 +64,7 @@ pub(in crate::level::scene) struct Debris {
     pub(in crate::level::scene) lifetime: f32,
 }
 
-/// ОСКОЛОК стекла — треугольник меша разрушенного объекта, нарезанный до `MaxSquare` ([ДИЗ] ctor
+/// ОСКОЛОК стекла — треугольник меша разрушенного объекта, нарезанный до `MaxSquare` ({ДИЗ} ctor
 /// `sub_4D0430` + тик `sub_4D1570`, система `wood_destruct`, слой `GlassDestruct` id 30). Вершины
 /// ЛОКАЛЬНЫЕ (`vi = Pi − центроид`); скорость `speed·normalize(dir + ξ·VelDisp)`, `speed = MinVel +
 /// u·(MaxVel−MinVel)`, `ξ = 1 − 2·rand01` (случайный ЗНАК), `dir = normalize(центр AABB −
@@ -87,7 +87,7 @@ pub(in crate::level::scene) struct Shard {
     pub(in crate::level::scene) lifetime: f32,
 }
 
-/// Треугольник меша с атрибутами для нарезки: мировые позиции, UV, lightmap-UV и нормали вершин — все интерполируются при дроблении теми же `t`, что позиции ([ДАН] контракт `sub_4D0430`: осколок несёт текстуру исходного меша). lm_uv — полнота порта: слепок уровня светит осколок атласом, и брать его с нулевой точки атласа значило бы засветить осколок чужим углом.
+/// Треугольник меша с атрибутами для нарезки: мировые позиции, UV, lightmap-UV и нормали вершин — все интерполируются при дроблении теми же `t`, что позиции ({ДАН} контракт `sub_4D0430`: осколок несёт текстуру исходного меша). lm_uv — полнота порта: слепок уровня светит осколок атласом, и брать его с нулевой точки атласа значило бы засветить осколок чужим углом.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::level::scene) struct ShardTriangle {
     pub(in crate::level::scene) position: [[f32; 3]; 3],
@@ -117,7 +117,7 @@ impl ShardTriangle {
         0.5 * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt()
     }
 
-    /// Деление НА ТРИ: две новые точки на ДВУХ ДЛИННЕЙШИХ рёбрах (те всегда сходятся в вершине, противолежащей короткому ребру), `t = 0.5 + rand01·0.25 ∈ [0.5, 0.75]`; UV/нормали интерполируются теми же `t`. Порядок детей сохраняет обход: исходный порядок треугольников + depth-first внутри каждого ([ВЫВ] порядок оригиналу не важен — осколки случайны).
+    /// Деление НА ТРИ: две новые точки на ДВУХ ДЛИННЕЙШИХ рёбрах (те всегда сходятся в вершине, противолежащей короткому ребру), `t = 0.5 + rand01·0.25 ∈ [0.5, 0.75]`; UV/нормали интерполируются теми же `t`. Порядок детей сохраняет обход: исходный порядок треугольников + depth-first внутри каждого ({ВЫВ} порядок оригиналу не важен — осколки случайны).
     pub(in crate::level::scene) fn split_into_three(&self, t: f32) -> [Self; 3] {
         let edge = |a: usize, b: usize| {
             let length = (0..3)
@@ -288,8 +288,8 @@ pub(in crate::level::scene) fn segment_touches_aabb(
 }
 
 /// Скин ЛЕЖАЩЕГО предмета: `item_model` (`ThingInfo+0x58`, геттер `sub_537C50`) подставляется в
-/// `Animations/skins/items/<item_model>.skin` (`[ДИЗ 0x40F350..0x40F4F9]`; колонка во всех пяти
-/// таблицах, `[ДАН]`). `None` — записи нет (деньги, записки): решает fallback `What_is`. У предмета
+/// `Animations/skins/items/<item_model>.skin` (`{ДИЗ 0x40F350..0x40F4F9}`; колонка во всех пяти
+/// таблицах, `{ДАН}`). `None` — записи нет (деньги, записки): решает fallback `What_is`. У предмета
 /// В РУКЕ колонка другая — `hold_model` (`sub_449850`, `unk_70C3AC`).
 pub(in crate::level::scene) fn scattered_skin_path(
     item: &carried::Carried,
@@ -313,7 +313,7 @@ pub(in crate::level::scene) fn scattered_skin_path(
             equipment: name, ..
         } => tables.equipment.get(name).map(|e| &e.common.item_model),
         // У денег ЕСТЬ табличная запись (`equipment.txt` строка `money`, `item_model =
-        // equipment/money` [ДАН]); без неё каждый труп с деньгами рисовал бы фолбэк `What_is.skin`.
+        // equipment/money` {ДАН}); без неё каждый труп с деньгами рисовал бы фолбэк `What_is.skin`.
         // Записок в таблицах нет — для них фолбэк честен.
         carried::Carried::Money(_) => tables.equipment.get("money").map(|e| &e.common.item_model),
         carried::Carried::Info { .. } => None,

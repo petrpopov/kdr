@@ -419,7 +419,7 @@ fn one_fact_carries_a_quest_through_two_transitions_in_one_call() {
 
 /// **An ABSENT task slot resets to `Completed`, not to "not done".**
 ///
-/// `[ПСК]` `sub_625F40`: `*(this+11) = task ? task->published : 1`.
+/// `{ПСК}` `sub_625F40`: `*(this+11) = task ? task->published : 1`.
 #[test]
 fn reset_gives_an_absent_task_slot_completed() {
     let campaign = Campaign::new(&[(
@@ -459,7 +459,7 @@ fn reset_gives_an_absent_task_slot_completed() {
 
 /// **`start_task == end_task` takes TWO conversations.**
 ///
-/// `[ПСК]` `0x628340` gates the whole completion callback on `enabled`, so the conversation that
+/// `{ПСК}` `0x628340` gates the whole completion callback on `enabled`, so the conversation that
 /// hands the quest out is not banked by the `end_task` half and cannot close the quest behind the
 /// player's back.
 #[test]
@@ -501,7 +501,7 @@ fn a_quest_whose_start_and_end_are_the_same_conversation_needs_two_of_them() {
 /// **A task switched OFF still banks a failure, and publishes it the moment it is switched on.**
 ///
 /// The other half of `Task::setEnabled` (`sub_624610`), and the half the completion gate does not
-/// cover: `[ПСК]` `0x628310` writes `internal` outside the `enabled` test, so the state survives
+/// cover: `{ПСК}` `0x628310` writes `internal` outside the `enabled` test, so the state survives
 /// until `sub_624610` finds `internal != published` and notifies.
 #[test]
 fn a_disabled_task_banks_a_failure_and_publishes_it_on_enable() {
@@ -717,7 +717,7 @@ fn the_shipped_campaign_task_coverage_is_what_the_report_claims() {
 
 /// Синтетическая пара файлов — сценарий Мору на минимуме: `0_sys.act` разбирается РАНЬШЕ
 /// `a_samlee.act` (та же сортировка, что ставит `__sys.act` перед `_samlee.act`), поэтому
-/// `add_moru` подписан на `on_talk(moru)` первым. [ДИЗ] `sub_5CF650` + `sub_5CE9A0`: новый равный
+/// `add_moru` подписан на `on_talk(moru)` первым. {ДИЗ} `sub_5CF650` + `sub_5CE9A0`: новый равный
 /// ключ встаёт в дерево ПЕРЕД lower_bound ⇒ обход `sub_5CF170` идёт в обратном порядке подписки.
 #[test]
 fn on_one_talk_the_earlier_subscribed_quest_completes_last() {

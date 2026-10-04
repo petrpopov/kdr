@@ -37,7 +37,7 @@ pub const PICTURE_PREFIX: &str = "pictures/interface/Cursors/";
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const PICTURES: usize = 12;
 
-/// Цвет обычной строки подсказки курсора: `0x00FF00`. `[ДИЗ]` В `seg_00560000` (все тринадцать `test`) встречаются РОВНО два цвета: `65280` и [`HINT_REFUSAL`]. Отображаемое имя цели пишется этим всегда и у всех семи менеджеров, которые его пишут (`docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3–2.4).
+/// Цвет обычной строки подсказки курсора: `0x00FF00`. `{ДИЗ}` В `seg_00560000` (все тринадцать `test`) встречаются РОВНО два цвета: `65280` и [`HINT_REFUSAL`]. Отображаемое имя цели пишется этим всегда и у всех семи менеджеров, которые его пишут (`docs/audit/recon-voice-on-weapon-and-highlight.md` §2.3–2.4).
 /// Цвета «по фракции» тут НЕТ: он у подписи над головой, `crate::level::banners`.
 pub const HINT_TEXT: u32 = 0x0000_FF00;
 

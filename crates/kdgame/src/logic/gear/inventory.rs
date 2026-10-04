@@ -123,7 +123,7 @@ pub fn instantiate<'a>(script: &ThingScript, tables: &'a ItemTables) -> Instanti
                 if let Some(equipment) =
                     resolve(&tables.equipment, name, "medikit", &mut unresolved)
                 {
-                    // Вызов без числа (`medikit(advanced_medikit)` в `set_backpack`) садит аптечку ПОЛНОЙ: зарядом записи. [ДИЗ] сам парсер `sub_53D7B0` передаёт приёмнику 0 при отсутствии числа, а «полная» аптечка на скрине владельца — ёмкость колонки `charge`, которой недостающее число восполняется;
+                    // Вызов без числа (`medikit(advanced_medikit)` в `set_backpack`) садит аптечку ПОЛНОЙ: зарядом записи. {ДИЗ} сам парсер `sub_53D7B0` передаёт приёмнику 0 при отсутствии числа, а «полная» аптечка на скрине владельца — ёмкость колонки `charge`, которой недостающее число восполняется;
                     // явное число (`medikit(advanced_medikit, 500)`) остаётся как есть. `ammo(...)` в поставляемых скриптах всегда с числом, ей фолбэк не нужен.
                     items.push(ItemInstance::Medikit {
                         equipment,
@@ -426,7 +426,7 @@ mod tests {
 
     /// `medikit(...)` БЕЗ числа даёт полный заряд записи, С числом ровно это число.
     ///
-    /// В `item_sets.txt` рядом живут оба написания: `set_backpack`/`set_medic` дают `medikit(advanced_medikit, 500) medikit(advanced_medikit)`. [ДИЗ] парсер `sub_53D7B0` при отсутствии числа передаёт приёмнику 0, но в оригинале аптечка из второй записи садится в инвентарь ПОЛНОЙ (скрин владельца 07.09):
+    /// В `item_sets.txt` рядом живут оба написания: `set_backpack`/`set_medic` дают `medikit(advanced_medikit, 500) medikit(advanced_medikit)`. {ДИЗ} парсер `sub_53D7B0` при отсутствии числа передаёт приёмнику 0, но в оригинале аптечка из второй записи садится в инвентарь ПОЛНОЙ (скрин владельца 07.09):
     /// недостающее число восполняется колонкой `charge` (у поставляемого `advanced_medikit` 45, тот же пул, который тратит [`super::treatment::treat`]), а явное остаётся как есть (500).
     #[test]
     fn a_medikit_call_without_a_number_falls_back_to_the_records_full_charge() {

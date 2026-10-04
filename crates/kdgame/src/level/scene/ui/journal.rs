@@ -353,7 +353,7 @@ pub(in crate::level::scene) struct DatabaseCard {
     pub(in crate::level::scene) banner: String,
 }
 
-/// Таблица точек карт вкладки navigation — `Scripts/interface/Flags.txt`, колонки `level color xy hint image description` [ДАН]. ≙ `off_6F2678 = "scripts/interface/Flags.txt"` в `sub_46E790` (конструктор NavigationSheet).
+/// Таблица точек карт вкладки navigation — `Scripts/interface/Flags.txt`, колонки `level color xy hint image description` {ДАН}. ≙ `off_6F2678 = "scripts/interface/Flags.txt"` в `sub_46E790` (конструктор NavigationSheet).
 pub(in crate::level::scene) const NAVIGATION_FLAG_TABLE: &str = "Flags";
 
 /// Таблица подсказок журнала ≙ `scripts/interface/HotLine.txt` (строка `0x6869C8`, читается конструктором формы журнала). Колонки после `name` — ключи контекстов (`news`, `database`, `database.outfit`, …, `default`), строки — имена виджетов или суффиксы (`NewsSheet.channel`); ячейка — подсказка.
@@ -366,7 +366,7 @@ pub(in crate::level::scene) struct NavigationFlagRow {
     pub level: String,
     /// Цвет маркера: картинка `Levels/Flags/<color>_n.tga`.
     pub color: String,
-    /// `x` в системе картинки карты [ДАН] (`xy` = «378,254»).
+    /// `x` в системе картинки карты {ДАН} (`xy` = «378,254»).
     pub x: i32,
     /// `y` там же.
     pub y: i32,

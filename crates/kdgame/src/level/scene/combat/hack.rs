@@ -54,7 +54,7 @@ impl GameScene {
         field.blocker(u32::try_from(target).ok()?).copied()
     }
 
-    /// Слот 1 `EntityHackManager` (`sub_5683A0`): построить ходьбу к цели и отложить сам взлом до прибытия. `[ДИЗ 0x5683A0]`: `sub_55CAA0(target)` → `sub_55C2E0(actor, v3[1], v3[2], &out)` → `sub_5AD870(actor, &out, 0x8FBB)`: идти надо в клетку, ЗАПИСАННУЮ волной рядом с целью ([`crate::logic::path::Blocker::from`]), а маска маршрута та же `0x8FBB`, что у обычного приказа идти и подхода к собеседнику ([`Self::start_use_approach`]). Отвечает `true` в любом случае, кроме отказа мувера: щелчок съеден, дальше решает прибытие.
+    /// Слот 1 `EntityHackManager` (`sub_5683A0`): построить ходьбу к цели и отложить сам взлом до прибытия. `{ДИЗ 0x5683A0}`: `sub_55CAA0(target)` → `sub_55C2E0(actor, v3[1], v3[2], &out)` → `sub_5AD870(actor, &out, 0x8FBB)`: идти надо в клетку, ЗАПИСАННУЮ волной рядом с целью ([`crate::logic::path::Blocker::from`]), а маска маршрута та же `0x8FBB`, что у обычного приказа идти и подхода к собеседнику ([`Self::start_use_approach`]). Отвечает `true` в любом случае, кроме отказа мувера: щелчок съеден, дальше решает прибытие.
     pub(in crate::level::scene) fn start_hack_approach(
         &mut self,
         actor: usize,

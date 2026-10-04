@@ -11,7 +11,7 @@ pub(in crate::level::scene) struct DebugFlags {
     /// Отказ в [`GameScene::handle_tactical_click`] этим не гасится: у него свой фильтр [`Self::refused_selection_diagnostics`].
     pub(in crate::level::scene) selection_diagnostics: bool,
     /// Номера сущностей, для которых [`GameScene::handle_tactical_click`] уже печатал отказ «нельзя выбрать» (причина печатается один раз).
-    /// Номер освобождается (`disappear`) и выдаётся заново `[ДИЗ 0x516EB7..0x516ECC]`, а новый жилец может быть другой команды,
+    /// Номер освобождается (`disappear`) и выдаётся заново `{ДИЗ 0x516EB7..0x516ECC}`, а новый жилец может быть другой команды,
     /// поэтому запись чистится при освобождении ([`GameScene::forget_body_number`]).
     pub(in crate::level::scene) refused_selection_diagnostics: BTreeSet<usize>,
     /// Режим «бога» headless-прогона: команды (`team`), чьи тела не падают ниже 1 ОЗ. Пишет [`GameScene::debug_god_mode`], читает [`GameScene::apply_bullet_arrival`].

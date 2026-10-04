@@ -3,7 +3,7 @@
 //! (`tests/logic_transitions.rs`'s own 87-transition corpus, reused here by the same technique).
 //!
 //! **`squad::land` берёт генератор** и разыгрывает им клетку и угол каждому приехавшему
-//! бойцу (`[ДИЗ 0x51096F…0x5109F6]`, разбор — в её собственном доке).
+//! бойцу (`{ДИЗ 0x51096F…0x5109F6}`, разбор — в её собственном доке).
 //! Поэтому «повторяемо» здесь значит «при том же входе И той же позе генератора»: два вызова с
 //! одинаково заведённым [`Lehmer`] обязаны дать одинаковый ответ.
 
@@ -122,7 +122,7 @@ fn h_house_forms_a_one_member_squad_from_its_own_spawn_table() {
 /// End to end on real data: the one-member h_house squad lands on exactly the hex `arrival` +
 /// `CrossingPoints` independently say china_town's crossing point 3 is made of. Проверяется
 /// ПРИНАДЛЕЖНОСТЬ участку, а не конкретная клетка: клетку внутри участка выбирает жребий
-/// (`[ДИЗ 0x51096F]`).
+/// (`{ДИЗ 0x51096F}`).
 #[test]
 fn the_h_house_squad_lands_on_china_towns_own_crossing_point_3() {
     let Some((assets, table, _shipped)) = assets_and_table() else {
@@ -303,7 +303,7 @@ fn every_shipped_transition_lands_every_squad_size_on_distinct_hexes_without_los
 /// [`Occupancy`], что построило обычное население (`crate::logic::spawn_runtime::populate_into`,
 /// оба прохода), не ставит бойца на гекс, занятый обычным NPC — для каждого размера отряда, включая
 /// путь переполнения. ⚠️ Порядок — НЕ порядок загрузки уровня: загрузка садит приехавший отряд
-/// ПЕРВЫМ, население вокруг (`[ДИЗ]` `sub_54DD60`: пересадка по `0x54E267`, расстановка по
+/// ПЕРВЫМ, население вокруг (`{ДИЗ}` `sub_54DD60`: пересадка по `0x54E267`, расстановка по
 /// `0x54E294`; `level::scene::load_population`). Обратный порядок вручную нарочно: сторожится
 /// свойство [`squad::land`] «не садиться на занятое», не путь загрузки.
 #[test]

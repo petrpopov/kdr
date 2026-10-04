@@ -39,7 +39,7 @@ pub use self::film::*;
 pub use self::menu::*;
 pub(crate) use self::widget_sounds::*;
 
-/// Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `"MAINMENU"` (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`] ≙ `sub_47A8D0` (`[ДАН]` файл, `[ПСК 0x47A8D0]` вызов).
+/// Имя блока `interface.seng` с темой ГЛАВНОГО МЕНЮ — `"MAINMENU"` (`sounds/themes/nightcity.ogg`, `repeat`). Играется из [`MenuScene::open`] ≙ `sub_47A8D0` (`{ДАН}` файл, `{ПСК 0x47A8D0}` вызов).
 pub const MENU_THEME: &str = "MAINMENU";
 
 /// Имя блока `interface.seng` с темой титров — `"CREDITS"` (`sounds/themes/title01.ogg`, `repeat`). Играется на показе `CreditsMenu` ≙ `sub_477050(1)`.

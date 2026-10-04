@@ -100,7 +100,7 @@ impl PolRuntime {
             match head.stage {
                 BringStage::Found => {
                     // ≙ `sub_629260` («нашёл»): импульс конкретного `BringSignal`. Гейт — флаг
-                    // Finder-акта (`[ДИЗ 0x6292fb]`): не несём — ни импульса, ни вопроса.
+                    // Finder-акта (`{ДИЗ 0x6292fb}`): не несём — ни импульса, ни вопроса.
                     if !world.squad_carries(&head.item) {
                         eprintln!(
                             "kdr pol: bring {} -> {} -- предмета у отряда нет, импульса и \
@@ -125,7 +125,7 @@ impl PolRuntime {
                 }
                 BringStage::Ask => {
                     // Гейты `sub_629330` на позиции обхода: enabled && не решена и флаг Finder-акта
-                    // ещё раз (`[ДИЗ 0x6293e8]` — свой скан своей половины).
+                    // ещё раз (`{ДИЗ 0x6293e8}` — свой скан своей половины).
                     if !self.registry.bring_claim_alive(head.task)
                         || !world.squad_carries(&head.item)
                     {
@@ -223,7 +223,7 @@ impl PolRuntime {
                         let body = self.registry.act(id).body.clone();
                         let resolver = RegistryActs(&self.registry);
                         // Хук-акт квеста (`trigger: None`, таких в `pending` только
-                        // `quest_queue_act`) ставится ВНУТРИ репортёра награды: `[ДИЗ 0x625870]`
+                        // `quest_queue_act`) ставится ВНУТРИ репортёра награды: `{ДИЗ 0x625870}`
                         // все семь обработчиков переходов
                         // (`0x625A10`/`AC0`/`B20`/`C00`/`C40`/`CF0`/`D40`) гонят хвост через
                         // `QuestReportAct` (ctor `0x61C7C0`), и на закрытии накопленные
@@ -303,7 +303,7 @@ impl PolRuntime {
     /// отодвигает. Жетон взводит `super::act::PreSuccessMark` из тика очереди; здесь жетоны
     /// только читаются. У оригинала насос БЕЗ лимита: say-акт поля `pre_success` крутит свой
     /// модальный цикл (`sub_45D720`) до закрытия окна. У порта цикла нет, ожидание размазано по
-    /// кадрам: один шаг менеджера актов за кадр (≙ `[ДИЗ sub_46B900]: if (sub_5C2060())
+    /// кадрам: один шаг менеджера актов за кадр (≙ `{ДИЗ sub_46B900}: if (sub_5C2060())
     /// sub_5C2750();`), список ждущих стоит, пока жетон не взведён; 100000 тиков в одном кадре с
     /// очисткой снимали блок при открытом окне реплики, и вопрос «отдать?» ложился поверх него.
     pub(super) fn drain_pre_success(&mut self, dt: f32, world: &mut dyn ScriptWorld) {

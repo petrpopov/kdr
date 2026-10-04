@@ -82,7 +82,7 @@ fn lamp_visible(hud: &Hud, name: &str) -> Option<bool> {
         .map(|widget| widget.visible)
 }
 
-/// ≙ [ПСК sub_4682A0]: биты 1/2/3 слова статуса зажигают `inmovement`/`levelup`/`inpanic`; нулевые биты гасят. `levelup` проверяется отдельным миганием.
+/// ≙ {ПСК sub_4682A0}: биты 1/2/3 слова статуса зажигают `inmovement`/`levelup`/`inpanic`; нулевые биты гасят. `levelup` проверяется отдельным миганием.
 #[test]
 fn the_panic_and_movement_lamps_follow_their_status_bits() {
     let mut hud = hud();
@@ -116,7 +116,7 @@ fn the_panic_and_movement_lamps_follow_their_status_bits() {
     );
 }
 
-/// ≙ [ПСК sub_4682A0 + sub_467800]: лампа `levelup` загорается в момент бита, ставит штамп и МИГАЕТ с полупериодом 0.5 по глобальному `dword_70D960` (порт подаёт `clock_seconds`); снятый бит гасит лампу.
+/// ≙ {ПСК sub_4682A0 + sub_467800}: лампа `levelup` загорается в момент бита, ставит штамп и МИГАЕТ с полупериодом 0.5 по глобальному `dword_70D960` (порт подаёт `clock_seconds`); снятый бит гасит лампу.
 #[test]
 fn the_levelup_lamp_lights_and_blinks_on_the_half_period_stamp() {
     let mut hud = hud();

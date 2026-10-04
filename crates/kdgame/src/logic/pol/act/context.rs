@@ -79,7 +79,7 @@ pub struct ActCtx<'a> {
     pub(super) reports: &'a mut Vec<crate::logic::pol::report::QuestReport>,
     /// Находится ли только что отработавший акт ВНУТРИ блокирующего вызова оригинала — замена
     /// вложенного игрового цикла, из которого `PoL::SayAct::update`
-    /// не возвращается, пока игрок не закроет окно (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Поднимает
+    /// не возвращается, пока игрок не закроет окно (`{ДИЗ}` `0x45DB17 call 0x4AEB40`). Поднимает
     /// [`Self::hold_queue`], читает [`super::sched::ActQueue::tick`](crate::logic::pol::sched::ActQueue::tick), сбрасывается каждый кадр.
     pub(super) hold: bool,
 }
@@ -115,7 +115,7 @@ impl<'a> ActCtx<'a> {
 
     /// «Этот `update` в оригинале ещё не вернулся»: пока флаг поднят, планировщик не двигает ни
     /// очередь, ни часы — ≙ реентрантный замок `+8` синглтона
-    /// `dword_7112C0`, который `sub_5C27D0` держит на время вложенного цикла (`[ДИЗ]` `0x5C27FD`,
+    /// `dword_7112C0`, который `sub_5C27D0` держит на время вложенного цикла (`{ДИЗ}` `0x5C27FD`,
     /// `0x46BAD2`). Поднимает только `super::act_say`;
     /// арифметика `dt` — в [`super::sched::ActQueue::tick`](crate::logic::pol::sched::ActQueue::tick).
     pub fn hold_queue(&mut self) {
@@ -247,7 +247,7 @@ pub(super) enum Timing {
     },
     /// `camfocus` — готов, когда часы ушли на [`CAMFOCUS_SECONDS`] от `started_at`.
     /// `started_at` = `now`, если `start` нашёл цель, и
-    /// `now − `[`CAMFOCUS_SECONDS`] если нет (`[ДИЗ]` `0x633F02 subss xmm0, [0x682ab4]`): так
+    /// `now − `[`CAMFOCUS_SECONDS`] если нет (`{ДИЗ}` `0x633F02 subss xmm0, [0x682ab4]`): так
     /// промахнувшийся `camfocus` кончается на первом `update`.
     CamFocus {
         started_at: f32,
@@ -283,7 +283,7 @@ pub(super) enum Timing {
     /// `say` — единственный акт, ждущий ИГРОКА.
     /// `PoL::SayAct::update` (`0x62FCD0`) безусловно ставит `+9 = 1`, но вызов не возвращается,
     /// пока открыто модальное окно
-    /// (`[ДИЗ]` `0x45DB17 call 0x4AEB40`). Порт разворачивает вызов в [`super::act_say::SayState`](crate::logic::pol::act_say::SayState)
+    /// (`{ДИЗ}` `0x45DB17 call 0x4AEB40`). Порт разворачивает вызов в [`super::act_say::SayState`](crate::logic::pol::act_say::SayState)
     /// и на время показа ЗАМОРАЖИВАЕТ очередь ([`ActCtx::hold_queue`]).
     Say {
         state: crate::logic::pol::act_say::SayState,

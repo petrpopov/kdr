@@ -26,7 +26,7 @@
 //! Обычный выход с уровня (`sub_569F30` → `sub_566740` → экран перехода) требует трёх проверок — не
 //! в бою, весь отряд на одной зоне выхода, зона разрешена — а **`level(X)` не проходит ни одной**:
 //! «ни боя, ни зон, ни списка запретов, ни `levels.txt` — увозит куда сказано и откуда угодно».
-//! `[ДАН]` Кампания зовёт его один раз, в `_bartolomiu.act`: сцена кончается
+//! `{ДАН}` Кампания зовёт его один раз, в `_bartolomiu.act`: сцена кончается
 //! `addrec(bartolomiu_1q,…) & level(china_town)`.
 
 use super::act::ActCtx;
@@ -38,7 +38,7 @@ use crate::logic::campaign;
 /// (второй `wingame` во втором скрипте получит свой счётчик).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CampaignState {
-    /// ≙ `WinGameAct+12`, `[ПСК]` `v = this[12]++`: 0 на первом `update`, 1 на втором.
+    /// ≙ `WinGameAct+12`, `{ПСК}` `v = this[12]++`: 0 на первом `update`, 1 на втором.
     takt: i32,
     /// ≙ обратное `MovieAct+34` (конструктор держит 1 = «не играли»): истинно с кадра, когда фильм поднят.
     movie_started: bool,
@@ -72,7 +72,7 @@ pub fn perform(
 }
 
 /// `enable_level(X)` / `disable_level(X)` — `PoL::EnableLevelAct` `0x633D60`, слот 10 спавнера.
-/// `[ПСК]` всё тело: `(*(spawner_vt + 40))(dword_70FD74, this + 8, this[20]); this[21] = 1;` — один
+/// `{ПСК}` всё тело: `(*(spawner_vt + 40))(dword_70FD74, this + 8, this[20]); this[21] = 1;` — один
 /// вызов слота 10 с именем и флагом; сам слот — два действия из дока модуля.
 fn set_level_enabled(args: &[Arg], on: bool, ctx: &mut ActCtx<'_>) {
     let Some(name) = args.first().and_then(Arg::as_ident) else {
@@ -92,9 +92,9 @@ fn set_level_enabled(args: &[Arg], on: bool, ctx: &mut ActCtx<'_>) {
 }
 
 /// `phase(N)` — `PoL::PhaseAct` `0x630210`, слот 3 спавнера `sub_54BFD0`.
-/// `[ПСК]` `(*(spawner_vt + 12))(dword_70FD74, *(int*)(this + 12)); this[9] = 1;` — число из
+/// `{ПСК}` `(*(spawner_vt + 12))(dword_70FD74, *(int*)(this + 12)); this[9] = 1;` — число из
 /// скрипта кладётся в слот 3, который его ЗАПОМИНАЕТ (`dword_70FD68 = n`).
-/// ⚠️ Присваивание, не приращение. `[ДАН]` 16 вызовов в кампании, значения 1..5.
+/// ⚠️ Присваивание, не приращение. `{ДАН}` 16 вызовов в кампании, значения 1..5.
 fn phase(args: &[Arg]) {
     let Some(value) = args.first().and_then(Arg::as_int) else {
         return;
@@ -108,7 +108,7 @@ fn phase(args: &[Arg]) {
     eprintln!("kdr campaign: phase = {value}");
 }
 
-/// `level(X)` — `PoL::ChangeLevelAct` `0x634050`, слот 8 спавнера `sub_549ED0`. `[ПСК]` всё тело:
+/// `level(X)` — `PoL::ChangeLevelAct` `0x634050`, слот 8 спавнера `sub_549ED0`. `{ПСК}` всё тело:
 ///
 /// ```text
 /// (*(spawner_vt + 32))(dword_70FD74, this + 8);   // slot 8
@@ -124,7 +124,7 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
     ctx.world().request_level(destination);
 }
 
-/// `movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`. `[ПСК]` тело с полями, названными
+/// `movie(X)` / `movie(X, level)` — `PoL::MovieAct` `0x630350`. `{ПСК}` тело с полями, названными
 /// реконом (`+8` фильм, `+20` уровень после, `+34` «не играли»):
 ///
 /// ```text
@@ -153,7 +153,7 @@ fn level(args: &[Arg], ctx: &mut ActCtx<'_>) {
 ///   готовность на следующем вызове (слот 7 `+33` не трогает). ⚠️ СЕРЕДИНА `sub_630350` НЕ
 ///   РАЗОБРАНА: Hex-Rays показывает пару `sub_54B1B0`/`sub_523B10` до старта фильма с явно
 ///   потерянными аргументами, дизассемблером не читали; хвост (фильм, затем слот 7) однозначен —
-///   его и воспроизводим. `[ДАН]` четыре вызова: `movie(episode2,lift)`, `movie(episode3,hall)`,
+///   его и воспроизводим. `{ДАН}` четыре вызова: `movie(episode2,lift)`, `movie(episode3,hall)`,
 ///   `movie(episode4,dock)` (смены эпизодов) и `movie(add_final)` перед `wingame`.
 fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool {
     // Повторный вызов после хвоста: только помечает акт готовым (`this[33] = 1`).
@@ -189,7 +189,7 @@ fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool 
 }
 
 /// `wingame` — `PoL::WinGameAct` `0x630BA0`. **Два такта, единственный такой разобранный акт.**
-/// `[ПСК]`:
+/// `{ПСК}`:
 ///
 /// ```text
 /// v = this[12]++;
@@ -204,7 +204,7 @@ fn movie(args: &[Arg], state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool 
 /// опознаны): порт тратит такт и ничего не трогает. `off_6F28AC` — экран победы (тот же id у
 /// `sub_475270` и `sub_478FD0`); флаг и переход —
 /// [`ScriptWorld::end_game`](super::world::ScriptWorld::end_game), картинка на стороне мира.
-/// `[ДАН]` `__sys.act:792` — `context(final) & completed(eliminate(...)) : wait(3) &
+/// `{ДАН}` `__sys.act:792` — `context(final) & completed(eliminate(...)) : wait(3) &
 /// movie(add_final) & wingame`.
 fn win_game(state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool {
     let takt = state.takt;
@@ -219,10 +219,10 @@ fn win_game(state: &mut CampaignState, ctx: &mut ActCtx<'_>) -> bool {
     }
 }
 
-/// `loosegame` — `PoL::LooseGameAct` `0x6332F0`, один такт. `[ПСК]` поднимает тот же флаг
+/// `loosegame` — `PoL::LooseGameAct` `0x6332F0`, один такт. `{ПСК}` поднимает тот же флаг
 /// `*(sub_5C3960() + 18) = 1`, находит ГЛАВНЫЙ экран игры (`off_6F20F4`) и виджет в нём
 /// (`off_6F27E4`), прячет виджет и поднимает модальное окно: поражение не уходит на свой экран, как
-/// победа. Флаг — [`ScriptWorld::end_game`](super::world::ScriptWorld::end_game). `[ДАН]` Кампания
+/// победа. Флаг — [`ScriptWorld::end_game`](super::world::ScriptWorld::end_game). `{ДАН}` Кампания
 /// его не зовёт: проигрыш — дело движка, не скрипта.
 fn loose_game(ctx: &mut ActCtx<'_>) {
     ctx.world().end_game(false);

@@ -7,7 +7,7 @@ pub(in crate::level::scene) struct EventBus {
     /// генератор общий на процесс), получателей из очереди звука не восстановить. Номеров не держит — в [`GameScene::forget_body_number`] не нужен.
     pub(in crate::level::scene) teammate_broadcast: Vec<usize>,
     /// Шина оповещений МЕНЕДЖЕРА сущностей — вторая из трёх шин оригинала.
-    /// `[ДИЗ 0x518BF0: call 0x52b9d0]` — синглтон, рассылка с отправителем `0` (`[ДИЗ 0x518BFB: push 0]`); у порта менеджер сущностей и есть сцена.
+    /// `{ДИЗ 0x518BF0: call 0x52b9d0}` — синглтон, рассылка с отправителем `0` (`{ДИЗ 0x518BFB: push 0}`); у порта менеджер сущностей и есть сцена.
     /// Словарь не пересекается со словарём шины сущности (там `4` = «параметры обзора изменились», здесь «тело снято с уровня»):
     /// типы кодов разные нарочно ([`observers::ManagerEvent`], [`observers::EntityEvent`]).
     pub(in crate::level::scene) manager: observers::ObserverBus<observers::ManagerEvent>,
@@ -19,7 +19,7 @@ pub(in crate::level::scene) struct EventBus {
     /// Сколько тиков прожила сцена — номер тика в [`TraceEvent`] и [`WorldSnapshot`] (у оригинала номеров кадров нет, только часы `dword_70D960`).
     pub(in crate::level::scene) trace_tick: u64,
     /// Тестовый шов: сколько раз отработала стратегия гибели.
-    /// Считается в блоке раздевания ([`GameScene::retire_dead_body`]) — на слоте 3 стратегии (`[ДИЗ 0x518C14: call eax]`).
+    /// Считается в блоке раздевания ([`GameScene::retire_dead_body`]) — на слоте 3 стратегии (`{ДИЗ 0x518C14: call eax}`).
     pub(in crate::level::scene) death_strategies_run: usize,
     /// Тестовый шов: значение [`Self::death_strategies_run`] в миг, когда кампании сказали о смерти; `None` — смертей не было ([`GameScene::campaign_hears_a_death`]).
     pub(in crate::level::scene) death_notice_after_strategies: Option<usize>,

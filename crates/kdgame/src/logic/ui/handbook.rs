@@ -3,7 +3,7 @@
 //!
 //! # Три архива, один формат узла
 //!
-//! `[ДИЗ 0x56E5C0]` узел 24 байта `{STL::string sys_name +0, int type_mask +0xC, int flags +0x10,
+//! `{ДИЗ 0x56E5C0}` узел 24 байта `{STL::string sys_name +0, int type_mask +0xC, int flags +0x10,
 //! node* next +0x14}`; архивы: силы `0x70F5C4`, вещи `0x70F5C8`, сущности `0x70F5CC`. `Add` ищет по
 //! `(type_mask, sys_name)`: **дубль = no-op**, новый узел — ПЕРЕД головой, итератор идёт от свежих
 //! к старым. Бит 0 `flags` = «непрочитано», гасится показом (`sub_590DB0` и три брата: `*(_DWORD
@@ -14,7 +14,7 @@
 //!
 //! # Маски видов: таблица переходов `0x53D664`
 //!
-//! Второй токен `info(...)` (`[ДИЗ]` pe_disasm): вещи `weapon`=1, `ammo`=2, `grenade`=4,
+//! Второй токен `info(...)` (`{ДИЗ}` pe_disasm): вещи `weapon`=1, `ammo`=2, `grenade`=4,
 //! `implant`=8, `armor`=16, `medikit`=32, `key`=128, `camera`=256, `shield`=512, `scanner`=1024;
 //! сущности `human`=256, `vehicle`=512, `trader`=1024; силы 0 (`sub_4ED350` = `xor eax,eax; ret`).
 //!
@@ -34,10 +34,10 @@ use crate::logic::people::{PeopleTables, TechKind};
 use crate::logic::things::InfoCategory;
 use std::collections::BTreeMap;
 
-/// Бит 0 флагов узла: «непрочитано». `[ДИЗ 0x590E14]`: `and dword ptr [eax + 0x10], 0xfffffffe`: гасится показом записи; ставится при добавлении (вызывающие передают 1).
+/// Бит 0 флагов узла: «непрочитано». `{ДИЗ 0x590E14}`: `and dword ptr [eax + 0x10], 0xfffffffe`: гасится показом записи; ставится при добавлении (вызывающие передают 1).
 pub const UNREAD: u32 = 1;
 
-/// Маски вида вещи: `[ДИЗ 0x53D3F0]`, слот 4 акцептора.
+/// Маски вида вещи: `{ДИЗ 0x53D3F0}`, слот 4 акцептора.
 pub mod thing_mask {
     pub const WEAPON: u32 = 1;
     pub const AMMO: u32 = 2;
@@ -51,7 +51,7 @@ pub mod thing_mask {
     pub const SCANNER: u32 = 1024;
 }
 
-/// Маски вида сущности: `[ДИЗ 0x53D3F0]`, слот 3 акцептора.
+/// Маски вида сущности: `{ДИЗ 0x53D3F0}`, слот 3 акцептора.
 pub mod entity_mask {
     pub const HUMAN: u32 = 256;
     pub const VEHICLE: u32 = 512;

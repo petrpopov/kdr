@@ -148,7 +148,7 @@ impl Sound {
 
     /// ≙ `ISound` slot +40 (`sub_40CF50`): the stored volume of one group. The original's
     /// option sliders land here per key — `musicvol` → group 1 (music), scaled `vol*0.01`
-    /// ([ДИЗ 0x480C74] multiply by the `0.01` float at `0x6822EC`) — BEFORE this call.
+    /// ({ДИЗ 0x480C74} multiply by the `0.01` float at `0x6822EC`) — BEFORE this call.
     /// Gain 1.0 is the default; the group's voices compose it with their own volumes.
     pub fn set_group_volume(&mut self, group: usize, gain: f32) {
         if let Some(slot) = self.group_gains.get_mut(group) {

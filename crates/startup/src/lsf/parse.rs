@@ -407,8 +407,8 @@ impl P {
                             exec = e;
                         }
                     }
-                    // Оригинал [ДИЗ sub_411170]: `disable` допускается рядом с `action` в блоке
-                    // hotspot; грамматика значения [ДИЗ sub_40B950] — ровно
+                    // Оригинал {ДИЗ sub_411170}: `disable` допускается рядом с `action` в блоке
+                    // hotspot; грамматика значения {ДИЗ sub_40B950} — ровно
                     // always|if_installed|if_not_installed, иное — ошибка разбора (ANTLR
                     // NoViableAlt), поэтому плохое значение валит весь профиль и здесь.
                     "disable" => {
@@ -442,7 +442,7 @@ impl P {
         })
     }
 
-    /// `always | if_installed | if_not_installed` [ДИЗ sub_40B950]; any other value is an error.
+    /// `always | if_installed | if_not_installed` {ДИЗ sub_40B950}; any other value is an error.
     fn disable_value(&mut self) -> Result<DisableMode, ParseError> {
         match self.next() {
             Some(Token::Ident(s)) if s == "always" => Ok(DisableMode::Always),
@@ -754,7 +754,7 @@ mod tests {
         );
     }
 
-    /// `disable` accepts exactly the three original values [ДИЗ sub_40B950]; the value is
+    /// `disable` accepts exactly the three original values {ДИЗ sub_40B950}; the value is
     /// remembered per-hotspot and absent by default.
     #[test]
     fn parses_disable_modes() {
@@ -784,9 +784,9 @@ mod tests {
         assert_eq!(parse(src).unwrap().hotspots[0].disable, DisableMode::None);
     }
 
-    /// The original throws ANTLR NoViableAlt for any other disable value [ДИЗ sub_40B950] —
+    /// The original throws ANTLR NoViableAlt for any other disable value {ДИЗ sub_40B950} —
     /// the profile does not open. `error` in particular is NOT a disable value (it is an
-    /// exec-block key [ДИЗ sub_40DC90 case 25]), so it must fail here.
+    /// exec-block key {ДИЗ sub_40DC90 case 25}), so it must fail here.
     #[test]
     fn bad_disable_value_is_a_parse_error() {
         for bad in ["error", "never", "\"always\""] {

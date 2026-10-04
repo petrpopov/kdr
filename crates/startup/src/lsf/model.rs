@@ -32,7 +32,7 @@ pub struct SoundsDef {
 }
 
 /// `hotspot { disable = … }` — когда hotspot рисуется Disabled и не реагирует. Оригинал StartUp.exe
-/// [ДИЗ]: парсер hotspot `sub_411170` принимает ключ `disable` рядом с `action`; парсер значения
+/// {ДИЗ}: парсер hotspot `sub_411170` принимает ключ `disable` рядом с `action`; парсер значения
 /// `sub_40B950` берёт ТОЛЬКО `always`/`if_installed`/`if_not_installed` (иное — ANTLR NoViableAlt =
 /// ошибка разбора) и кладёт int-режим в запись hotspot: `sub_407F00` always→3, `sub_407F80`
 /// if_installed→1, `sub_408000` if_not_installed→2. `error` — НЕ значение disable: токен 25 — КЛЮЧ

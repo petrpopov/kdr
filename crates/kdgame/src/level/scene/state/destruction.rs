@@ -2,17 +2,17 @@ use crate::level::scene::*;
 
 /// Разрушение: обломки, осколки, трассы разрушаемых объектов и виды разбросанных предметов (методы — здесь; сцена в combat/destruction.rs зовёт их, подавая мир).
 pub(in crate::level::scene) struct Destruction {
-    /// Обломки разрушенных объектов — скины `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ([ДАН], все пятнадцать в поставке).
-    /// Рисуются как дроп с трупа ([`Destruction::scattered_item_frame`]); полёт — [ДИЗ] ctor `sub_4EE760` + тик `sub_4EF230` (слои `ModelDestructEffect`), двигает [`Destruction::advance_destruction`].
+    /// Обломки разрушенных объектов — скины `Animations/skins/items/{wood|metal|stone}_{1..5}.skin` ({ДАН}, все пятнадцать в поставке).
+    /// Рисуются как дроп с трупа ([`Destruction::scattered_item_frame`]); полёт — {ДИЗ} ctor `sub_4EE760` + тик `sub_4EF230` (слои `ModelDestructEffect`), двигает [`Destruction::advance_destruction`].
     pub(in crate::level::scene) debris: Vec<Debris>,
-    /// ОСКОЛКИ стекла — треугольники меша разрушенного объекта ([ДИЗ] ctor `sub_4D0430` + тик `sub_4D1570`, слой `GlassDestruct` системы `wood_destruct`).
+    /// ОСКОЛКИ стекла — треугольники меша разрушенного объекта ({ДИЗ} ctor `sub_4D0430` + тик `sub_4D1570`, слой `GlassDestruct` системы `wood_destruct`).
     /// Геометрия — отдельный дроу в [`World::prepared`] (`shard:{obj}:{i}`), матрица пушится каждый кадр ([`Destruction::shard_pushes`] → [`crate::level::gpu::GpuLevel::set_draw_model_override`]); тик — [`Destruction::advance_destruction`].
     pub(in crate::level::scene) shards: Vec<Shard>,
     /// Ленивые трейсы мешей destructible-размещений: `индекс размещения → WorldTrace` мировых треугольников его дроу.
     /// Строится по первому запросу пули ([`Destruction::destructible_mesh_hit`]) из [`crate::level::gpu::draw_raw_triangles`]; геометрия статична, кэш не инвалидируется.
     pub(in crate::level::scene) object_traces: BTreeMap<usize, WorldTrace>,
     /// Случайные угол и масштаб каждой лежащей вещи, по одному броску на предмет
-    /// (`[ДИЗ 0x40F5CF..0x40F604]`). Ключ -- номер записи реестра; записи, которых больше нет,
+    /// (`{ДИЗ 0x40F5CF..0x40F604}`). Ключ -- номер записи реестра; записи, которых больше нет,
     /// выгляд вместе с моделью (`sub_545B60` -> `sub_401720`), что и делает
     /// [`Destruction::scattered_item_frame`]'s `retain`.
     pub(in crate::level::scene) scattered_looks: BTreeMap<usize, ScatteredLook>,
@@ -32,9 +32,9 @@ pub(in crate::level::scene) struct DebrisBurst<'a> {
 
 impl Destruction {
     /// Модели лежащих предметов ЭТОГО кадра — список для [`crate::level::gpu::GpuLevel::set_scattered_items`] и источник [`GameScene::debug_scattered_items`]. Зовётся из [`GameScene::render`] каждый кадр до `&mut world.gpu` (порядок как у дверей и событийных эффектов); список пушится целиком КАЖДЫЙ кадр, пересборка уровня его не теряет.
-    /// `[ДИЗ 0x53DD60]`: запись реестра дропа и модель рождаются ОДНИМ жестом — `sub_546160` создаёт `ScatteredItem` рядом с записью, `[ДИЗ 0x545B60]`/`sub_401720`: подъём стирает модель вместе с записью; здесь то же «реестр — хозяин»: список строится обходом [`WorldObjects::drops`].
-    /// `[ДИЗ 0x40F350..0x40F632]`: ScatteredItem несёт позицию (z = земля + 0.1, `sub_40E580` + `[0x682D40]`), случайный поворот `rand01()*100` (`[0x682AC4]`) и случайный масштаб `1.0 + rand01()` (`[0x68210C]`).
-    /// Броски — ОДИН раз на предмет, при первом рисовании записи (`[ВЫВ]` решение порта; у оригинала те же формулы в конструкторе, значения случайны и не совпадают бросок в бросок).
+    /// `{ДИЗ 0x53DD60}`: запись реестра дропа и модель рождаются ОДНИМ жестом — `sub_546160` создаёт `ScatteredItem` рядом с записью, `{ДИЗ 0x545B60}`/`sub_401720`: подъём стирает модель вместе с записью; здесь то же «реестр — хозяин»: список строится обходом [`WorldObjects::drops`].
+    /// `{ДИЗ 0x40F350..0x40F632}`: ScatteredItem несёт позицию (z = земля + 0.1, `sub_40E580` + `[0x682D40]`), случайный поворот `rand01()*100` (`[0x682AC4]`) и случайный масштаб `1.0 + rand01()` (`[0x68210C]`).
+    /// Броски — ОДИН раз на предмет, при первом рисовании записи (`{ВЫВ}` решение порта; у оригинала те же формулы в конструкторе, значения случайны и не совпадают бросок в бросок).
     pub(in crate::level::scene) fn scattered_item_frame(
         &mut self,
         drops: &crate::logic::death::WorldDrops<carried::Carried>,
@@ -65,7 +65,7 @@ impl Destruction {
                 },
             );
         }
-        // 3. Ключ скина каждой записи: `item_model` её табличной строки — `ThingInfo+0x58`, которое оригинал кладёт в имя скина (`sub_537C50`, `[ДИЗ 0x40F350]` + `[ДИЗ 0x537C50]`); у записей без таблицы (деньги, записки) имени нет — сразу fallback `What_is`.
+        // 3. Ключ скина каждой записи: `item_model` её табличной строки — `ThingInfo+0x58`, которое оригинал кладёт в имя скина (`sub_537C50`, `{ДИЗ 0x40F350}` + `{ДИЗ 0x537C50}`); у записей без таблицы (деньги, записки) имени нет — сразу fallback `What_is`.
         let primaries: Vec<(usize, String)> = drops
             .iter()
             .map(|(index, ground)| {
@@ -156,8 +156,8 @@ impl Destruction {
         (kinds, items)
     }
 
-    /// ≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части, нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — [ДАН] слой `GlassDestruct` системы `wood_destruct`, читаются ИМЕННО ([`EffectDef::param_named`](crate::level::effect_table::EffectDef::param_named)): MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/FrictionFactor/MaxSquare/LifeTime; нет слоя или параметра — осколков нет («нет класса — нет слоя», как у оригинала без строки таблицы).
-    /// Скорость осколка ([ДИЗ] хвост ctor: `v44 = MinVel + rand()·(MaxVel−MinVel)·2⁻¹⁵`, `v56..40 = dir_k + ξ·VelDisp_k` с `ξ = 1 − rand()·6.1035e-5 ∈ (−1,1]` — случайный ЗНАК; `vel = speed·normalize(d)`); спин — `ξ·MaxAngleVel` по каждой оси независимо.
+    /// ≙ `sub_4D0430` — осколки СТЕКЛА: мировые треугольники меша части, нарезанные до `MaxSquare` слоя, по осколку на треугольник. Параметры — {ДАН} слой `GlassDestruct` системы `wood_destruct`, читаются ИМЕННО ([`EffectDef::param_named`](crate::level::effect_table::EffectDef::param_named)): MinVelFactor/MaxVelFactor/Accel/VelDisp/MaxAngleVel/FrictionFactor/MaxSquare/LifeTime; нет слоя или параметра — осколков нет («нет класса — нет слоя», как у оригинала без строки таблицы).
+    /// Скорость осколка ({ДИЗ} хвост ctor: `v44 = MinVel + rand()·(MaxVel−MinVel)·2⁻¹⁵`, `v56..40 = dir_k + ξ·VelDisp_k` с `ξ = 1 − rand()·6.1035e-5 ∈ (−1,1]` — случайный ЗНАК; `vel = speed·normalize(d)`); спин — `ξ·MaxAngleVel` по каждой оси независимо.
     /// Рендер: НА ОДИН осколок — один дроу в слепке уровня (клон дроу-источника: та же текстура/состояние/этаж, вершины ЛОКАЛЬНЫЕ `vi = Pi − центроид` с исходными UV и нормалями, `indices = [0,1,2]`, матрица `T(центроид)`), имя `shard:{obj}:{i}`; матрицу `T(pos)·Rz·Ry·Rx` каждый кадр даёт [`Self::shard_pushes`] оверрайдом (механизм дверей). Кап [`SHARD_CAP`] на объект. Возврат — сколько создано.
     pub(in crate::level::scene) fn spawn_glass_shards(
         &mut self,
@@ -197,7 +197,7 @@ impl Destruction {
         if collected.is_empty() {
             return 0;
         }
-        // 2. dir по центру AABB ВСЕХ собранных вершин ([ДИЗ] sub_4D0430: sub_4B1D50).
+        // 2. dir по центру AABB ВСЕХ собранных вершин ({ДИЗ} sub_4D0430: sub_4B1D50).
         let mut low = [f32::INFINITY; 3];
         let mut high = [f32::NEG_INFINITY; 3];
         for (triangle, _) in &collected {
@@ -263,7 +263,7 @@ impl Destruction {
                 folds_lightmap: template.folds_lightmap,
                 polarity: template.polarity,
             });
-            // 5. Скорость/спин осколка ([ДИЗ] хвост sub_4D0430).
+            // 5. Скорость/спин осколка ({ДИЗ} хвост sub_4D0430).
             let jitter = [0, 1, 2].map(|axis| (1.0 - 2.0 * world.rng.next_f32()) * vel_disp[axis]);
             let d = normalized3([dir[0] + jitter[0], dir[1] + jitter[1], dir[2] + jitter[2]]);
             let speed = min_vel + world.rng.next_f32() * (max_vel - min_vel);
@@ -290,10 +290,10 @@ impl Destruction {
         spawned
     }
 
-    /// ≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый цикл ctor), позиции — случайно ВНУТРИ объёма части ([ДИЗ] `sub_4EF4A0`: центр ± половина экстента по каждой оси),
-    /// скорость — `normalize(центр − hitpoint)·ExplVelFactor + разброс` ([ДИЗ] цикл скоростей `0x4EEC90..0x4EED8E`: X и Y — величина `min + random(max−min)` и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` = `1 − rand/16384 ∈ (−1,1]`, минус — менять знак; `0x4EECB8`/`0x4EED02`), Z — только положительная, знакового броска после `0x4EED33` НЕТ),
-    /// спин — `U[0..MaxAngleVel]` по оси без знака (`0x4EEE00..0x4EEE34`, три `sub_4FAB00(param+24)`), старт-углы — `U[0..2π]` ([ДИЗ] `0x4EEE45/4EEE6C/4EEE7B` передают `0x40C90FDB` = 2π, НЕ π), масштаб и срок жизни — по формуле ctor ([`Debris`]).
-    /// Масштаб — ФОРМУЛА ctor, а не `1.0 + rand01()`: [ДИЗ] `0x4EEF04..0x4EEF5B` читает `ScaleFactor` (+0x20), бросает `random(ScaleFactor)` и считает в DOUBLE `(draw·0.8 + ScaleFactor·0.2)·r` (`0x68B1F0` = 0.8, `0x682110` = 0.2, `r = (dx·dy·dz)^¼`), затем `cvtpd2ps`; промежуточные double сохранены — не только алгебраическая эквивалентность. Кап [`DEBRIS_CAP`] на объект суммарно.
+    /// ≙ `sub_4EE760` (ctor обломков) — слои `ModelDestructEffect` системы `model_destruct`: на КАЖДЫЙ слой своя волна `N = int(Density·(dx·dy·dz)^¼) + 3` скинов `{материал}_{1..5}.skin`, round-robin по индексу обломка (первый цикл ctor), позиции — случайно ВНУТРИ объёма части ({ДИЗ} `sub_4EF4A0`: центр ± половина экстента по каждой оси),
+    /// скорость — `normalize(центр − hitpoint)·ExplVelFactor + разброс` ({ДИЗ} цикл скоростей `0x4EEC90..0x4EED8E`: X и Y — величина `min + random(max−min)` и ОТДЕЛЬНЫЙ бросок знака (`0x4FABA0` = `1 − rand/16384 ∈ (−1,1]`, минус — менять знак; `0x4EECB8`/`0x4EED02`), Z — только положительная, знакового броска после `0x4EED33` НЕТ),
+    /// спин — `U[0..MaxAngleVel]` по оси без знака (`0x4EEE00..0x4EEE34`, три `sub_4FAB00(param+24)`), старт-углы — `U[0..2π]` ({ДИЗ} `0x4EEE45/4EEE6C/4EEE7B` передают `0x40C90FDB` = 2π, НЕ π), масштаб и срок жизни — по формуле ctor ([`Debris`]).
+    /// Масштаб — ФОРМУЛА ctor, а не `1.0 + rand01()`: {ДИЗ} `0x4EEF04..0x4EEF5B` читает `ScaleFactor` (+0x20), бросает `random(ScaleFactor)` и считает в DOUBLE `(draw·0.8 + ScaleFactor·0.2)·r` (`0x68B1F0` = 0.8, `0x682110` = 0.2, `r = (dx·dy·dz)^¼`), затем `cvtpd2ps`; промежуточные double сохранены — не только алгебраическая эквивалентность. Кап [`DEBRIS_CAP`] на объект суммарно.
     pub(in crate::level::scene) fn spawn_debris_flight(
         &mut self,
         world: &mut World,
@@ -325,7 +325,7 @@ impl Destruction {
         if layers.is_empty() {
             return 0;
         }
-        // Объём части — по |разностям| габарита размещения ([ДИЗ] sub_4EE760: v75 = (dx·dy·dz)^¼; sub_4EF4A0: позиции = центр ± половина экстента). Без `box_size` объёма нет — [ДАН] корпус таких destructible-записей не знает.
+        // Объём части — по |разностям| габарита размещения ({ДИЗ} sub_4EE760: v75 = (dx·dy·dz)^¼; sub_4EF4A0: позиции = центр ± половина экстента). Без `box_size` объёма нет — {ДАН} корпус таких destructible-записей не знает.
         let Some((low, high)) = aabb else {
             return 0;
         };
@@ -376,7 +376,7 @@ impl Destruction {
                     low[1] + world.rng.next_f32() * (high[1] - low[1]),
                     low[2] + world.rng.next_f32() * (high[2] - low[2]),
                 ];
-                // [ДИЗ 0x4EEC90..0x4EED5B]: X/Y — величина U[min..max] и ОТДЕЛЬНЫЙ бросок знака (`1 − rand/16384` < 0 — минус; порядок и расход те же 5 на обломок: Xmag, Xsign, Ymag, Ysign, Zmag); Z — только положительная величина.
+                // {ДИЗ 0x4EEC90..0x4EED5B}: X/Y — величина U[min..max] и ОТДЕЛЬНЫЙ бросок знака (`1 − rand/16384` < 0 — минус; порядок и расход те же 5 на обломок: Xmag, Xsign, Ymag, Ysign, Zmag); Z — только положительная величина.
                 let mut scatter = [0.0f32; 3];
                 for axis in 0..2 {
                     let magnitude = min_vel + world.rng.next_f32() * (max_vel - min_vel);
@@ -396,11 +396,11 @@ impl Destruction {
                 let angvel = [0, 1, 2]
                     .map(|_| world.rng.next_f32() * max_angle_vel)
                     .map(f32::to_degrees);
-                // [ДИЗ 0x4EEE45/4EEE6C/4EEE7B]: 0x40C90FDB = 2π, полный оборот.
+                // {ДИЗ 0x4EEE45/4EEE6C/4EEE7B}: 0x40C90FDB = 2π, полный оборот.
                 let angles = [0, 1, 2]
                     .map(|_| world.rng.next_f32() * std::f32::consts::TAU)
                     .map(f32::to_degrees);
-                // [ДИЗ 0x4EEF04..0x4EEF5B]: double-арифметика ctor — `((draw·0.8) + (SF·0.2))·r`, затем один `cvtpd2ps`.
+                // {ДИЗ 0x4EEF04..0x4EEF5B}: double-арифметика ctor — `((draw·0.8) + (SF·0.2))·r`, затем один `cvtpd2ps`.
                 let draw = world.rng.next_f32() * scale_factor;
                 let scale = ((f64::from(draw) * 0.8 + f64::from(scale_factor) * 0.2)
                     * f64::from(volume_root)) as f32;
@@ -432,8 +432,8 @@ impl Destruction {
     }
 
     /// Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:
-    /// * осколок ([ДИЗ] `sub_4D1570`): `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)` (сопротивление ВОЗДУХУ — земли/столкновений НЕТ вовсе); `pos += vel·dt`; ориентация считается в рендере как `Rz·Ry·Rx` от `спин·T`;
-    /// * обломок ([ДИЗ] `sub_4EF230`): `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`.
+    /// * осколок ({ДИЗ} `sub_4D1570`): `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)` (сопротивление ВОЗДУХУ — земли/столкновений НЕТ вовсе); `pos += vel·dt`; ориентация считается в рендере как `Rz·Ry·Rx` от `спин·T`;
+    /// * обломок ({ДИЗ} `sub_4EF230`): `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`.
     /// Смерть обоих — `T = clock − birth > LifeTime` слоя: оригинал УДАЛЯЕТ летящий осколок/обломок (не оседает). Просроченные осколки прячутся нулевой матрицей дроу (без кадровой перезаписи — рендер пересобирает уровень этим же кадром).
     pub(in crate::level::scene) fn advance_destruction(
         &mut self,
@@ -460,7 +460,7 @@ impl Destruction {
                     (piece.angles[axis] + piece.angvel[axis] * dt).rem_euclid(360.0);
             }
         }
-        // Смерть по LifeTime (у трёх слоёв обломков сроки разные — 10/7/12 с). [ДИЗ 0x4EF265]: `comiss age, lifetime` + `jb` — обломок жив, пока `age < lifetime`; на равенстве ЗАКАНЧИВАЕТСЯ (`mov byte [edi+0x9C], 1`).
+        // Смерть по LifeTime (у трёх слоёв обломков сроки разные — 10/7/12 с). {ДИЗ 0x4EF265}: `comiss age, lifetime` + `jb` — обломок жив, пока `age < lifetime`; на равенстве ЗАКАНЧИВАЕТСЯ (`mov byte [edi+0x9C], 1`).
         self.debris
             .retain(|piece| now - piece.birth < piece.lifetime);
         let expired: Vec<usize> = self
@@ -488,7 +488,7 @@ impl Destruction {
         }
     }
 
-    /// Матрицы осколков этого кадра — `(индекс дроу, модель)` для [`crate::level::gpu::GpuLevel::set_draw_model_override`], механизм дверей: `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T = clock − birth` ([ДИЗ] `sub_4D1570`: три осевых поворота домножаются в порядке x, y, z — итог `Rz·Ry·Rx`; углы НЕ интегрируются, fmod 2π).
+    /// Матрицы осколков этого кадра — `(индекс дроу, модель)` для [`crate::level::gpu::GpuLevel::set_draw_model_override`], механизм дверей: `T(pos)·Rz(γ)·Ry(β)·Rx(α)`, углы = `спин·T`, `T = clock − birth` ({ДИЗ} `sub_4D1570`: три осевых поворота домножаются в порядке x, y, z — итог `Rz·Ry·Rx`; углы НЕ интегрируются, fmod 2π).
     /// Кадровый список — [`GameScene::render`] пушит его целиком, пересборка уровня ничего не теряет.
     pub(in crate::level::scene) fn shard_pushes(&self, now: f32) -> Vec<(usize, [f32; 16])> {
         self.shards

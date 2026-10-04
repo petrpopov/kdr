@@ -115,7 +115,7 @@ impl MenuScene {
     /// `sub_4028F0` — ленивый геттер синглтона `Interface` (`operator new(8)` -> `sub_46A720`,
     /// vtable `Interface::`vftable`` `0x6862DC`, поле `{0, 1.0f}`) `[ВЫВ по псевдокоду
     /// 0x4028F0/0x46A720]`: «поднять видеоподсистему», наблюдаемого поведения нет. Дефект данных:
-    /// `ls <KDR_GAME_DIR>/Video/` `[ДАН]` — `episode1.bik` (63.7 МБ) есть, `episode1.h264` нет
+    /// `ls <KDR_GAME_DIR>/Video/` `{ДАН}` — `episode1.bik` (63.7 МБ) есть, `episode1.h264` нет
     /// (перекодированы три стартовые заставки): без файла загрузка идёт без ролика, подставлять
     /// другой ролик нельзя.
     pub(super) fn entry_film(&self, requested_level: &str, target: SceneNode) -> SceneNode {

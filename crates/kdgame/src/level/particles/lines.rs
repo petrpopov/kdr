@@ -144,7 +144,7 @@ impl LineSystem {
 ///   `dword_70EDA0` = [`SPRITE_SCALE`]); у порта [`SpriteOrientation::Billboard`]; слот 4
 ///   `sub_4A1FD0`: `return байт +192` («список пуст И полёт окончен»).
 ///
-/// [ВЫВ] Дрейф затяжек (`pos += SizeEnd/2 · noise(pos) · dt · 3/LifeTime`, `sub_4E6D10` —
+/// {ВЫВ} Дрейф затяжек (`pos += SizeEnd/2 · noise(pos) · dt · 3/LifeTime`, `sub_4E6D10` —
 /// трилинейный сэмплер решётки шумов контекста рендера) не переносится: таблицы шума в бинаре нет,
 /// затяжки висят, где родились.
 #[derive(Clone, Debug, PartialEq)]
@@ -181,7 +181,7 @@ pub struct TailSystem {
 pub(super) struct TailPuff {
     pub(super) birth: f32,
     pub(super) life: f32,
-    /// Где голова пули была в момент рождения; [ВЫВ] дрейф не переносится.
+    /// Где голова пули была в момент рождения; {ВЫВ} дрейф не переносится.
     pub(super) position: [f32; 3],
     /// Кадр 2×2 атласа, жребий при рождении (`(int)(rand01·4)` в тике).
     pub(super) uv: [f32; 4],
@@ -334,7 +334,7 @@ impl TailSystem {
                 self.emitted_until = now;
             }
         }
-        // Смерть по age ≥ life; затяжки НЕ дрейфуют ([ВЫВ]: шумовое поле sub_4E6D10).
+        // Смерть по age ≥ life; затяжки НЕ дрейфуют ({ВЫВ}: шумовое поле sub_4E6D10).
         self.puffs.retain(|puff| now - puff.birth < puff.life);
     }
 
@@ -384,7 +384,7 @@ impl TailSystem {
     }
 }
 
-/// Четыре UV-окна «свет-пятна», цикл счётчика `counter & 3` тика `sub_4E21D0` (константы 1056964608 = 0.25f, 1065353216 = 1.0f; порядок кейсов switch снят [ДИЗ]).
+/// Четыре UV-окна «свет-пятна», цикл счётчика `counter & 3` тика `sub_4E21D0` (константы 1056964608 = 0.25f, 1065353216 = 1.0f; порядок кейсов switch снят {ДИЗ}).
 pub(super) const SHINE_SPOT_WINDOWS: [[f32; 4]; 4] = [
     [0.0, 0.0, 0.25, 0.25],
     [0.25, 0.0, 1.0, 0.25],
@@ -529,10 +529,10 @@ impl ShineSpotSystem {
 ///   `sub_4EB0B0`: голова `from + скорость·elapsed`, затем +132 = 1; слот 2 `sub_4EB4F0`: Mark
 ///   ПЕРЕСТАВЛЯЕТСЯ в голову КАЖДЫМ кадром; слот 4 `sub_4E0B20`: `return +132`; dtor `sub_4EA840`
 ///   снимает Mark;
-/// * материал `dynlight` ([ДАН] `shaders.sys/effects.shader:619`): `zbias -1`, `blendfunc one one`
+/// * материал `dynlight` ({ДАН} `shaders.sys/effects.shader:619`): `zbias -1`, `blendfunc one one`
 ///   (аддитив), `clampmap blackmark.tga`, `rgbgen vertex` (упакованный 0x00RRGGBB). Затухания нет.
 ///
-/// [ВЫВ] Оригинал рисует пятно ПРОЕКЦИЕЙ на геометрию (семейство Mark/Splash/DMark, `zbias −1`;
+/// {ВЫВ} Оригинал рисует пятно ПРОЕКЦИЕЙ на геометрию (семейство Mark/Splash/DMark, `zbias −1`;
 /// внутренности не читались); порт — билборд `dynlight` в партикль-проходе:
 /// положение/радиус/цвет/время верны, проекция приближена.
 #[derive(Clone, Debug, PartialEq)]

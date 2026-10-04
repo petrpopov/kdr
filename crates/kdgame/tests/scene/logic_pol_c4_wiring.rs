@@ -98,7 +98,7 @@ fn hostile(scene: &GameScene) -> usize {
 
 // 1. the acceptance of the whole session: the opening scene of `h_house`
 
-/// **Первая сцена игры реально меняет, кто стоит на карте.** `[ДАН]` `__sys.act:44` — `strigger
+/// **Первая сцена игры реально меняет, кто стоит на карте.** `{ДАН}` `__sys.act:44` — `strigger
 /// start_game = context(h_house,0) & hero(player) : … & first_scene_act.`, и `first_scene_act`
 /// открывается:
 ///
@@ -249,7 +249,7 @@ fn a_corpse_outlives_the_reuse_of_the_number_it_had() {
 }
 
 /// **Труп, чей номер занят новым жильцом, обязан ЕХАТЬ В ПУШИ ПЕРЕСБОРКИ.** Номер освобождается
-/// сразу и достаётся следующему телу (`[ДИЗ 0x516EB7..0x516ECC]`), на первом `spawnz` слот снова
+/// сразу и достаётся следующему телу (`{ДИЗ 0x516EB7..0x516ECC}`), на первом `spawnz` слот снова
 /// занят — отбор трупов «пуст ли слот» молча выбрасывал труп из всех пушей (фигура вставала туда,
 /// где тело стояло при ЗАГРУЗКЕ; `china_town` `_bus_turn.act` делает `disappear` + `spawnz` каждый
 /// ход). Соседний тест читает дом мимо отбора; здесь — то, что реально уедет в рендер.
@@ -374,7 +374,7 @@ fn the_verb_level_really_asks_for_another_map() {
     let base = game_dir();
     runtime::reset();
     campaign::reset();
-    // `[ДАН]` the shape of the shipped call, `_bartolomiu.act`: `addrec(...) & level(china_town)`.
+    // `{ДАН}` the shape of the shipped call, `_bartolomiu.act`: `addrec(...) & level(china_town)`.
     install_campaign("strigger c4_leave = context(h_house,0) : level(china_town).\n");
     let assets = Rc::new(Assets::new(base));
     let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
@@ -465,7 +465,7 @@ fn walk_the_party_onto_a_crossing(scene: &mut GameScene) -> Option<usize> {
 
 /// **`disable_level(X)` реально закрывает выход, `enable_level(X)` открывает снова.** Третий тест
 /// `sub_5498A0` — кампанийного списка ЗАПРЕЩЁННЫХ уровней — доходит до места, откуда его
-/// спрашивают. `[ДАН]` `exit_1` у `h_house` — `china_town`.
+/// спрашивают. `{ДАН}` `exit_1` у `h_house` — `china_town`.
 #[test]
 fn disable_level_really_shuts_the_way_out_of_h_house() {
     let base = game_dir();
@@ -585,9 +585,9 @@ fn squad_bodies(scene: &GameScene) -> Vec<String> {
 /// **Приёмка правки по настоящему пути игры, без прямых вызовов `ScriptWorld`:** уровень, скрипт
 /// кадрами, состав отряда до и после. Пока порт считал, что реестр допущенных пишет только
 /// `force_add_hero`, тест краснел бы на каждом из двенадцати вербуемых героев: вступление
-/// (`sub_5C62E0`) открывается проверкой реестра и отказывало всегда. `[ДИЗ]` поле `+9` = `1` в
+/// (`sub_5C62E0`) открывается проверкой реестра и отказывало всегда. `{ДИЗ}` поле `+9` = `1` в
 /// обеих фабриках `PoL::HeroAct` — `0x62A2F5 push 1` и `0x5D1183 mov dword ptr [esi+8], 0x101`.
-/// `bartolomiu` — стоит на `h_house` на фазе 0 `[ДАН]` и не игрок; шипнутая кампания вербует его
+/// `bartolomiu` — стоит на `h_house` на фазе 0 `{ДАН}` и не игрок; шипнутая кампания вербует его
 /// другим глаголом, но глагол от кандидата не зависит.
 #[test]
 fn add_hero_alone_brings_a_body_into_the_squad() {
@@ -621,11 +621,11 @@ fn add_hero_alone_brings_a_body_into_the_squad() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Предел отряда — `sub_5C64B0`, ДВОЙНОЙ: 8 сущностей всего и **5 одной категории** (`[ДИЗ]`
+/// Предел отряда — `sub_5C64B0`, ДВОЙНОЙ: 8 сущностей всего и **5 одной категории** (`{ДИЗ}`
 /// `0x5C656D mov ecx,8` / `0x5C6572 mov edx,5` / `0x5C6577 cmovne ecx,edx`, оба сравнения `>=`).
-/// Категория — байт `+108` = отрицание `cannot_dismiss`; `[ДАН]` `yes` ровно у одной строки из 166
+/// Категория — байт `+108` = отрицание `cannot_dismiss`; `{ДАН}` `yes` ровно у одной строки из 166
 /// — `player` ⇒ **на шипнутых данных предел 6: игрок плюс пять героев**, порог «всего 8» не
-/// срабатывает никогда. Имена — гражданские строки `h_house` на фазе 0 `[ДАН]`, `cannot_dismiss`
+/// срабатывает никогда. Имена — гражданские строки `h_house` на фазе 0 `{ДАН}`, `cannot_dismiss`
 /// пуст, они делят категорию с героями.
 #[test]
 fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
@@ -667,7 +667,7 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня: `job` на `china_town` `[ДАН]`, тройка
+/// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня: `job` на `china_town` `{ДАН}`, тройка
 /// портретов есть: `Job.tga` / `Job_gray.tga` / `Job_dead.tga`. ⛔ Проверяется РАЗМЕР, не наличие
 /// записи: `ensure_picture` кладёт прозрачную заглушку `1×1` на путь, который не смог открыть,
 /// `is_some()` прошёл бы и с пропавшим файлом.
@@ -711,7 +711,7 @@ fn a_hero_who_joins_later_gets_his_portrait_loaded() {
     kdgame::logic::squad::roster::reset();
 }
 
-/// Окно «Взять %s в команду?» и оба ответа. `[ПСК]` `sub_5C62E0`: `if (info[108] == 0 || noAsk ||
+/// Окно «Взять %s в команду?» и оба ответа. `{ПСК}` `sub_5C62E0`: `if (info[108] == 0 || noAsk ||
 /// sub_5C71E0(msg)) sub_5C6780(v2, 4);` — вступление ПОД вопросом, «нет» его не выполняет; иначе
 /// следующее предложение (оригинал повторяет его на каждом разговоре, `sub_5C6BF0`) было бы
 /// невозможно.
@@ -796,7 +796,7 @@ fn a_hero_who_joins_speaks_first_and_the_squad_answers_after_him() {
         "вербовка обязана поставить в очередь хотя бы реплику самого новичка: {log:?}"
     );
     // `come: job/team_come=100%` -- у Джоба сто процентов, значит эта реплика не может не выпасть.
-    // [ДАН] строка `job` таблицы `teammate`.
+    // {ДАН} строка `job` таблицы `teammate`.
     assert!(
         log[0].contains("job/team_come"),
         "первой обязана звучать реплика новичка «я в деле», а звучит {:?}",

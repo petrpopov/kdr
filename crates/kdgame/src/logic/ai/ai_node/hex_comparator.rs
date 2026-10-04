@@ -362,7 +362,7 @@ pub enum AssaultArmament {
     Firearm {
         /// `R` = `item[+100] + cartridge[+100]`, две колонки `basic_damage` как int.
         ///
-        /// `+100` — `basic_damage` [ДИЗ]: `sub_542F90` резолвит литерал `"basic_damage"` в пару
+        /// `+100` — `basic_damage` {ДИЗ}: `sub_542F90` резолвит литерал `"basic_damage"` в пару
         /// `dword_7042AC`/`dword_7042B0` (`00542F90_sub_542F90.c:325`/`:330`), `sub_5401D0` кладёт
         /// её по `0x005406A3` в `0x005406DA lea eax, [ebx + 0x64]`. Патроны: `sub_540CE0` ->
         /// `dword_7041BC`, `sub_53DE10` -> `0x0053E081 lea eax, [esi + 0x64]`. Аксессор компаратора

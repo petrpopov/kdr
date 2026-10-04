@@ -19,7 +19,7 @@ pub(in crate::level::scene) struct Navigation {
     pub(in crate::level::scene) dirty: bool,
     /// Локальная карта вкладки navigation — `Levels/<уровень>.tga`, считает [`GameScene::sync_in_game_screens`], рисуется в `level_map` (`sub_472980`, ветка localmap).
     pub(in crate::level::scene) map: Option<String>,
-    /// Точки [`NAVIGATION_FLAG_TABLE`] текущего уровня — маркеры `Levels/Flags/<цвет>_n.tga` в координатах картинки карты [ДАН].
+    /// Точки [`NAVIGATION_FLAG_TABLE`] текущего уровня — маркеры `Levels/Flags/<цвет>_n.tga` в координатах картинки карты {ДАН}.
     pub(in crate::level::scene) flags: Vec<NavigationFlag>,
     /// Полная таблица [`NAVIGATION_FLAG_TABLE`], прочитанная лениво один раз.
     pub(in crate::level::scene) flag_rows: Option<Vec<NavigationFlagRow>>,

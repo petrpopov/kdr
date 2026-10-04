@@ -23,10 +23,10 @@ pub(in crate::level::scene) struct WorldObjects {
     pub(in crate::level::scene) object_draws: BTreeMap<usize, Vec<usize>>,
     /// Всё, что выронили мёртвые на уровне — мировой реестр `sub_53DD60` ([`crate::logic::death::WorldDrops`]), разбросанный по гексам падения.
     /// Отдельный реестр, а не предметы в инвентаре трупа: номер сущности — id тела везде, из [`GameScene::bodies`] ничего не удаляется, а добыча должна покинуть тело;
-    /// оригинал хранит так же (запись и модель рождаются одним жестом, `[ДИЗ 0x53DD60]`). Модели лежащих предметов строит [`GameScene::scattered_item_frame`].
+    /// оригинал хранит так же (запись и модель рождаются одним жестом, `{ДИЗ 0x53DD60}`). Модели лежащих предметов строит [`GameScene::scattered_item_frame`].
     pub(in crate::level::scene) drops: crate::logic::death::WorldDrops<carried::Carried>,
     /// Дом трупа: всё, что осталось от погибшего тела после того, как его запись снята из общего списка.
-    /// `[ДИЗ 0x518C5B..0x518C63]` смерть НЕ снимает узел показа (у `sub_50B960` и `sub_5C6960` здесь `sub_546430`, у смерти его нет), а `sub_51F590` сразу уничтожает сущность:
+    /// `{ДИЗ 0x518C5B..0x518C63}` смерть НЕ снимает узел показа (у `sub_50B960` и `sub_5C6960` здесь `sub_546430`, у смерти его нет), а `sub_51F590` сразу уничтожает сущность:
     /// труп у оригинала есть только на стороне отрисовки. Доказательства и выбор «список, а не таблица по номеру» — [`crate::logic::death::Corpse`]; состав показа — [`CorpseDisplay`].
     /// Заполняет [`GameScene::retire_dead_body`], сдвигает [`GameScene::undraw_bodies`], читают сборщики пересборки ([`GameScene::all_body_transforms`] и соседи).
     pub(in crate::level::scene) corpses: crate::logic::death::Corpses<CorpseDisplay>,

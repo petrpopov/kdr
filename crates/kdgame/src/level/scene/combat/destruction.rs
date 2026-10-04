@@ -3,8 +3,8 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`. ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ([ПСК `sub_427EE0`], [ДИЗ `0x428090`]): время в дорожке = `фаза × длительность`, матрица детали = выборка ([`crate::data::level::keyanim::KeyTracks::sample_matrix`] ≙ `sub_4282E0`) поверх локальной матрицы куска.
-    /// Форсированная дверь не анимируется вовсе: `sub_437120` пропускает её до цикла ([ДИЗ 0x43712D]), пушей нет, остаётся загрузочная матрица.
+    /// Матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`. ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ({ПСК `sub_427EE0`}, {ДИЗ `0x428090`}): время в дорожке = `фаза × длительность`, матрица детали = выборка ([`crate::data::level::keyanim::KeyTracks::sample_matrix`] ≙ `sub_4282E0`) поверх локальной матрицы куска.
+    /// Форсированная дверь не анимируется вовсе: `sub_437120` пропускает её до цикла ({ДИЗ 0x43712D}), пушей нет, остаётся загрузочная матрица.
     pub(in crate::level::scene) fn door_part_pushes(&self) -> Vec<(usize, [f32; 16])> {
         let mut pushes = Vec::new();
         for part in &self.objects.anim_parts {
@@ -202,16 +202,16 @@ impl GameScene {
     ///    [`doors::Doors::force_open`], если объект в [`doors::DoorCells`] (разрушаемая мебель там
     ///    — «дверь» движка), и [`GridOverlay::dirty`].
     /// 4. Звук + визуал по материалу (`crushtype` ↔ `obj+88`: Glass→1, Metal→2, Wood→3, Stone→4;
-    ///    [ДИЗ] switch в `sub_4A03B0`, `default` не даёт ничего): стекло — система
-    ///    `"wood_destruct"` ([ДАН] `glass_destruct` в бинаре нет), звук слоя ([ДАН]
+    ///    {ДИЗ} switch в `sub_4A03B0`, `default` не даёт ничего): стекло — система
+    ///    `"wood_destruct"` ({ДАН} `glass_destruct` в бинаре нет), звук слоя ({ДАН}
     ///    `crush/glass_crash_04`), осколки [`Self::spawn_glass_shards`] ≙ `sub_4D0430`, тик
     ///    [`Self::advance_destruction`] ≙ `sub_4D1570`; дерево/металл/камень — `"model_destruct"`:
     ///    спрайты [`effects::EffectManager::play_destruct`] (`sub_4A0790`), звук первого слоя с
-    ///    `Sound File` ([ДАН] `crush/wood_crash_01`), обломки-СКИНЫ [`Self::spawn_debris_flight`] ≙
+    ///    `Sound File` ({ДАН} `crush/wood_crash_01`), обломки-СКИНЫ [`Self::spawn_debris_flight`] ≙
     ///    `sub_4EE760`/`sub_4EF230`, рисуются [`Self::scattered_item_frame`]; взрыв (`blast`) —
     ///    материал не определяется, только `hit_medium_g_explosion` в центре AABB (хвост
     ///    `sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`, маршрут Ground). Нет звукового слоя — без
-    ///    звука; `box_size` несут все destructible-записи ([ДАН] h_house 89/89, china_town 85/85).
+    ///    звука; `box_size` несут все destructible-записи ({ДАН} h_house 89/89, china_town 85/85).
     /// `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`): взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем, скрипт — `None` (разлёт вертикальный, dir = `0,0,1`).
     pub(in crate::level::scene) fn destroy_object(
         &mut self,
@@ -324,7 +324,7 @@ impl GameScene {
 
     /// ≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`objects::LevelObject::box_aabb`]): предикат [`explosion::Blast::breaks_body`] — дистанция до коробки, порог `dist <= radius`, обратный куб, «сила ниже доставленного урона» — и разрушение ([`Self::destroy_object`]).
     /// ⚠️ Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`, из флага `0x100` данных уровня) порт не парсит — предикат применяется ко всем destructible; у оригинала бит стоит на каждой разрушаемой части, расхождение — только для данных, где автор его снял (в корпусе не найдено).
-    /// Записи без `box_size` пропускаются молча: [ДАН] все destructible-записи h_house (89/89) и china_town (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
+    /// Записи без `box_size` пропускаются молча: {ДАН} все destructible-записи h_house (89/89) и china_town (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
     pub(in crate::level::scene) fn smash_destructibles(&mut self, blast: &explosion::Blast) {
         let names: Vec<String> = self
             .objects

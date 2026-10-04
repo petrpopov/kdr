@@ -39,7 +39,7 @@ pub(in crate::level::scene) fn project_static_and_placed_meshes(
     renders
 }
 
-/// Только размещённые объекты, без репозиториев пола-basis. Оригинал грузит геометрию мира (`general/basis`, шаг 7) и объекты (шаг 13) из разных секций, поэтому рендер из `general/basis` обязан дорисовать и их; репозитории пола — то, что `general/basis` вытесняет. Каждый элемент несёт индекс размещения в `document.object_placements` и, для размещения с непустой дорожкой ключей (анимируемая деталь, створка двери), ЛОКАЛЬНЫЕ матрицы кусков до наложения матрицы записи: сборка кадра кладёт поверх выбранную из дорожки матрицу ([`crate::data::level::keyanim::KeyTracks::sample_matrix`]), как оригинал перезаписывает матрицу записи выборкой `phase × duration` ([ДИЗ 0x43290E `call 0x428090`]).
+/// Только размещённые объекты, без репозиториев пола-basis. Оригинал грузит геометрию мира (`general/basis`, шаг 7) и объекты (шаг 13) из разных секций, поэтому рендер из `general/basis` обязан дорисовать и их; репозитории пола — то, что `general/basis` вытесняет. Каждый элемент несёт индекс размещения в `document.object_placements` и, для размещения с непустой дорожкой ключей (анимируемая деталь, створка двери), ЛОКАЛЬНЫЕ матрицы кусков до наложения матрицы записи: сборка кадра кладёт поверх выбранную из дорожки матрицу ([`crate::data::level::keyanim::KeyTracks::sample_matrix`]), как оригинал перезаписывает матрицу записи выборкой `phase × duration` ({ДИЗ 0x43290E `call 0x428090`}).
 pub(in crate::level::scene) fn project_placed_objects(
     document: &LevelDocument,
 ) -> Vec<(usize, RenderMesh, Option<Vec<Matrix3>>)> {
@@ -49,7 +49,7 @@ pub(in crate::level::scene) fn project_placed_objects(
         let Some(mesh) = document.shared_meshes.get(placement.shared_mesh_index) else {
             continue;
         };
-        // Анимируемая деталь: ключи хранит размещение, локальные миры кусков нужны сборке кадра. Критерий оригинала тот же: объект с длительностью <= 0.001 дверью не остаётся (`sub_4364D0`, [ДИЗ]).
+        // Анимируемая деталь: ключи хранит размещение, локальные миры кусков нужны сборке кадра. Критерий оригинала тот же: объект с длительностью <= 0.001 дверью не остаётся (`sub_4364D0`, {ДИЗ}).
         let animated = !placement.anim.is_empty();
         let mut local_worlds = animated.then(Vec::new);
         let mut render = mesh.render_mesh();
@@ -171,11 +171,11 @@ pub(in crate::level::scene) fn load_string_table(
     }
 }
 
-/// Читает `Scripts/interface/Flags.txt` — таблицу точек карт вкладки navigation, ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер колонок у оригинала не разобран, порт берёт колонки по имени (`level color xy hint image description` [ДАН]), лишние/недостающие строки молча пропуская.
+/// Читает `Scripts/interface/Flags.txt` — таблицу точек карт вкладки navigation, ≙ `off_6F2678` («scripts/interface/Flags.txt») в `sub_46E790`; байндер колонок у оригинала не разобран, порт берёт колонки по имени (`level color xy hint image description` {ДАН}), лишние/недостающие строки молча пропуская.
 pub(in crate::level::scene) fn load_navigation_flag_rows(
     assets: &Assets,
 ) -> Vec<NavigationFlagRow> {
-    // Модуль [`crate::logic::flags`] парсит тот же файл той же грамматикой; колонки берутся по имени (`level color xy hint image description` [ДАН]), байндер оригинала не разобран.
+    // Модуль [`crate::logic::flags`] парсит тот же файл той же грамматикой; колонки берутся по имени (`level color xy hint image description` {ДАН}), байндер оригинала не разобран.
     match crate::logic::flags::Flags::load(assets) {
         Ok(flags) => flags
             .all()
@@ -257,7 +257,7 @@ pub(in crate::level::scene) fn load_interface(
     let mut in_game_screens: BTreeMap<String, Screen> = BTreeMap::new();
     for stem in IN_GAME_SCREENS {
         if let Some(mut screen) = sheet(stem) {
-            // ≙ хвост конструктора `sub_46F210` (`[ДИЗ 0046F210_sub:148-152]`, SetVisible(0) слотом 17): виджеты РЕДАКТОРА дневника (`theme_edit`, `content_edit`, `ok`, `cancel`) рождаются СКРЫТЫМИ, режим редактора (`sub_470CF0`) показывает их. Порт грузил их как обычные: `content_edit` (113,134,599,422 — тот же регион, что `content`) стоял позже по таблице, `Screen::hit_test` с хвоста отдавал ЕГО, и все клики по тексту квеста уходили в необрабатываемое имя; `theme_edit` так же накрывал `theme_name`.
+            // ≙ хвост конструктора `sub_46F210` (`{ДИЗ 0046F210_sub:148-152}`, SetVisible(0) слотом 17): виджеты РЕДАКТОРА дневника (`theme_edit`, `content_edit`, `ok`, `cancel`) рождаются СКРЫТЫМИ, режим редактора (`sub_470CF0`) показывает их. Порт грузил их как обычные: `content_edit` (113,134,599,422 — тот же регион, что `content`) стоял позже по таблице, `Screen::hit_test` с хвоста отдавал ЕГО, и все клики по тексту квеста уходили в необрабатываемое имя; `theme_edit` так же накрывал `theme_name`.
             if *stem == "JournalSheet" {
                 for name in ["theme_edit", "content_edit", "ok", "cancel"] {
                     if let Some(widget) = screen.widget_mut(name) {
@@ -431,7 +431,7 @@ pub(in crate::level::scene) fn load_portraits<'a>(
         if placement.team != crate::logic::squad::PLAYER_TEAM || placement.is_vehicle {
             continue;
         }
-        // Состояний ТРИ, а не два: `_gray` («жив, но не выделен») грузится наравне с остальными — [ДАН] тройка `X.tga`/`X_gray.tga`/`X_dead.tga` шипнута на каждого из 13 героев. С двумя состояниями портрет невыделенного бойца не сереет, а ИСЧЕЗАЕТ: картинки не оказалось бы в ресурсах.
+        // Состояний ТРИ, а не два: `_gray` («жив, но не выделен») грузится наравне с остальными — {ДАН} тройка `X.tga`/`X_gray.tga`/`X_dead.tga` шипнута на каждого из 13 героев. С двумя состояниями портрет невыделенного бойца не сереет, а ИСЧЕЗАЕТ: картинки не оказалось бы в ресурсах.
         for state in [
             PortraitState::Normal,
             PortraitState::Gray,

@@ -4,7 +4,7 @@
 //! оригинале идут в РАЗНЫХ кадрах**: акт с ненайденной целью кончается на ПЕРВОМ `update`, то есть
 //! во втором кадре. Сторожится: `camfocus` резолвит цель тремя способами ПОДРЯД в этом порядке;
 //! цель не нашлась ⇒ часы акта откатываются на 0.5 с назад, акт кончается сразу, камеру не трогая
-//! (`[ДИЗ]` `0x633F02`); нашлась ⇒ один `MoveTo` с `0.5f` и 0.5 с жизни; `camfollow` наводит КАЖДЫЙ
+//! (`{ДИЗ}` `0x633F02`); нашлась ⇒ один `MoveTo` с `0.5f` и 0.5 с жизни; `camfollow` наводит КАЖДЫЙ
 //! кадр с `0.2f` и не задерживает группу `|`; тело, которого не было в момент `start`, `camfollow`
 //! не найдёт никогда; на настоящей карте `camfocus(bartolomiu)` из `_bartolomiu.act` наводит камеру
 //! на него, `camfocus` по имени убитого — на место падения.
@@ -220,7 +220,7 @@ fn run_to_empty(queue: &mut ActQueue, dt: f32, world: &mut SpyWorld) -> u64 {
 
 // 1. Ветка промаха — то самое отличие, которое тест закрепляет
 
-/// **Цель не нашлась ⇒ акт кончается на ПЕРВОМ `update` и камеру не трогает.** `[ДИЗ]` `0x633E20`,
+/// **Цель не нашлась ⇒ акт кончается на ПЕРВОМ `update` и камеру не трогает.** `{ДИЗ}` `0x633E20`,
 /// второй хвост: `now − [0x682AB4]` (= `now − 0.5`) кладётся в поле часов, `MoveTo` не зовётся;
 /// `update` (`0x633F20`) сравнивает `now − startTime` с теми же 0.5 и ставит «готов». Кадр 1 —
 /// `start`, кадр 2 — первый `update`, он же последний: два кадра и ни одного наведения.
@@ -276,7 +276,7 @@ fn a_camfocus_that_finds_its_target_flies_for_half_a_second() {
 
 /// **Порядок трёх способов — тела, потом место смерти, потом объект уровня.**
 ///
-/// `[ПСК]` `0x633E20`: `sub_5C6A50` → `sub_5C6A10` → `sub_4315D0`, три ветки одного `if/else`; имя,
+/// `{ПСК}` `0x633E20`: `sub_5C6A50` → `sub_5C6A10` → `sub_4315D0`, три ветки одного `if/else`; имя,
 /// отвечающее в двух пространствах, разрешается в РАННЕЕ. Второй способ — реестр мест смерти
 /// (`PoL::TaskDatabase + 0x3C`, [`kdgame::logic::pol::death_place`]), а не файл данных.
 #[test]
@@ -338,7 +338,7 @@ fn camfocus_tries_the_body_then_the_death_place_then_the_level_object() {
 
 /// **`camfollow` наводит камеру КАЖДЫЙ кадр и группу `|` не задерживает.**
 ///
-/// `[ДИЗ]` `0x631EBE mov dword ptr [esp], 0x3e4ccccd` (= `0.2f`) + `0x631EDC call 0x494300` —
+/// `{ДИЗ}` `0x631EBE mov dword ptr [esp], 0x3e4ccccd` (= `0.2f`) + `0x631EDC call 0x494300` —
 /// в теле `update` нет ни таймера, ни проверки завершения. `isDone`/`isTerminating` оба
 /// `return 0` (`sub_43D2D0`), поэтому группу закрывает `wait(1)`, а не он.
 #[test]
@@ -377,7 +377,7 @@ fn camfollow_aims_every_frame_and_never_holds_a_parallel_group_up() {
 }
 
 /// Тела не было в момент `start` ⇒ `camfollow` не наведётся никогда, даже когда тело появится.
-/// `[ПСК]` `0x631E70` кладёт УКАЗАТЕЛЬ в `this+24`, а `0x631EA0` проверяет именно его
+/// `{ПСК}` `0x631E70` кладёт УКАЗАТЕЛЬ в `this+24`, а `0x631EA0` проверяет именно его
 /// (`if (*(this + 24) != nullptr)`), не имя; порт хранит ответ «нашли ли», что даёт то же поведение.
 #[test]
 fn a_camfollow_that_found_nobody_at_start_never_aims() {
@@ -443,7 +443,7 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 /// **`camfocus(bartolomiu)` наводит камеру на самого Бартоломью.**
 ///
-/// `[ДАН]` строка шипнутая — `_bartolomiu.act:7`, `on start` квеста `bartolomiu_1`:
+/// `{ДАН}` строка шипнутая — `_bartolomiu.act:7`, `on start` квеста `bartolomiu_1`:
 /// `sscene(camfocus(bartolomiu) & wait(1) & say(player,shturm_start_game_05) & …)`, и `bartolomiu`
 /// стоит в `Scripts/Spawn/h_house.txt`.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
@@ -482,7 +482,7 @@ fn camfocus_of_bartolomiu_really_aims_the_camera_at_him_on_h_house() {
 /// **Убитое тело остаётся целью `camfocus` — на месте падения.** Второй способ резолва: тело
 /// убивается (`GameScene::debug_kill_body`, путь смерти выстрела), `camfocus` просят по имени;
 /// живого тела нет: [`ScriptWorld::entity_position`] не отдаёт труп, как реестр оригинала не отдаёт
-/// снятую сущность. `[ДИЗ]` писатель карты — эмиттер смерти: `0x5D0143 lea ecx, [ebx + 0x3c]`,
+/// снятую сущность. `{ДИЗ}` писатель карты — эмиттер смерти: `0x5D0143 lea ecx, [ebx + 0x3c]`,
 /// `0x5D0146 call 0x5cf8d0` ([`kdgame::logic::pol::death_place`]).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

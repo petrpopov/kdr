@@ -154,8 +154,8 @@ fn talk_to(scene: &mut GameScene, target: usize) {
 /// Кампания живого примера (`crazy_mary_1` из `_mary.act`), перенос на `h_house`:
 /// `bring(k52_normal, bartolomiu)`. `give` зовётся именем НАБОРА `k52_normal` (`weapon
 /// (k52,standart_army_shell,10)`, `item_sets.txt:34`) — все give-имена живых актов суть имена
-/// наборов, одиночного имени таблицы оригинальный `give` не понимает ([ДИЗ 0x5C6E70 → 0x537C60:
-/// читатель один — item_sets.txt]).
+/// наборов, одиночного имени таблицы оригинальный `give` не понимает ({ДИЗ 0x5C6E70 → 0x537C60:
+/// читатель один — item_sets.txt}).
 const CAMPAIGN: &str = "\
 counter bring_started = 0.
 strigger hand_out = on_talk(bartolomiu) & bring_started = 0 : inc(bring_started) & give(k52_normal).
@@ -443,7 +443,7 @@ quest q2 =
 
 // Имя в bring — имя НАБОРА item_sets.txt: money(N) — КОШЕЛЁК отряда (сравнение суммы, изъятие
 // частичное, `sub_628CB0`/`sub_628CE0`), key(name) — ключ с ИМЕНЕМ-ИЗ-ВЫЗОВА (toshi_case ищет ключ
-// `case`), вопрос гейтится флагом Finder-акта ([ДИЗ 0x6293e8]).
+// `case`), вопрос гейтится флагом Finder-акта ({ДИЗ 0x6293e8}).
 
 /// Кампания живого квеста `samlee___0` (`_samlee.act:22`: `task : bring(money500,samlee)`,
 /// перенос на `h_house`): выдача квеста тем же разговором кладёт в кошелёк 500 триггером
@@ -628,7 +628,7 @@ quest bring_notebook =
     );
 }
 
-/// Имя ключа — из ВЫЗОВА скрипта, не из имени набора: [ДАН] `item_sets.txt:216`
+/// Имя ключа — из ВЫЗОВА скрипта, не из имени набора: {ДАН} `item_sets.txt:216`
 /// `item_sets.txt:216`: `toshi_case` -> `key(case)`.
 /// Квест `bring(toshi_case,…)` обязан закрыться ключом `case`.
 #[test]
@@ -771,9 +771,9 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     // Выдаём предмет набором k52_normal (item_sets.txt: weapon(k52,...) -> оружие `k52`)
     // ходоку -- на club_out отряда нет, носит местный.
     let carrier = scene.body(walker).sys_name.clone();
-    // Скан оригинала идёт по сущностям СТОРОНЫ ИГРОКА (фильтр [акт+4] = 4, [ДИЗ 0x535305]),
+    // Скан оригинала идёт по сущностям СТОРОНЫ ИГРОКА (фильтр [акт+4] = 4, {ДИЗ 0x535305}),
     // поэтому носитель обязан быть в отряде -- вербуем тем же швом, каким вербует оригинал
-    // ([ДИЗ 0x528A3C], приём сценария kdr8_exit).
+    // ({ДИЗ 0x528A3C}, приём сценария kdr8_exit).
     assert!(
         scene.debug_set_body_team(walker, kdgame::logic::registry::TEAM_PLAYER_SQUAD),
         "ходок обязан вербоваться в отряд"
@@ -836,7 +836,7 @@ fn live_mary_quest_closes_with_a_set_item_on_club_out() {
     );
 }
 
-// Установленный имплант — НЕ переносимый предмет: [ДАН] `Spawn/h_house.txt:2` — колонка `implants`
+// Установленный имплант — НЕ переносимый предмет: {ДАН} `Spawn/h_house.txt:2` — колонка `implants`
 // строки `player` несёт `database` (база знаний ВСТАВЛЕНА в хакера на старте; вынимать импланты
 // игра не даёт). Скан Finder/Taker видит только переносимые слоты: имплант в гнезде — часть тела
 // ([`Group::Implants`] — «destroyed with the body rather than dropped»); иначе по «да» порт вынимал
@@ -875,7 +875,7 @@ fn carried_in_group(scene: &GameScene, group: Group, name: &str) -> usize {
         .count()
 }
 
-/// Установленных (группа [`Group::Implants`]) `database` у отряда — [ДАН] `h_house`: одна.
+/// Установленных (группа [`Group::Implants`]) `database` у отряда — {ДАН} `h_house`: одна.
 fn implanted_count(scene: &GameScene, name: &str) -> usize {
     carried_in_group(scene, Group::Implants, name)
 }

@@ -11,7 +11,7 @@
 //! 0x4AD202  comiss / cmovbe ...        ; x = min(max(x, [+0x54]), [+0x5C])
 //! ```
 //!
-//! Границы ставит `sub_4AD600(minX, minY, maxX, maxY)` ([ДИЗ] `0x4AD614..0x4AD62B`, вызов
+//! Границы ставит `sub_4AD600(minX, minY, maxX, maxY)` ({ДИЗ} `0x4AD614..0x4AD62B`, вызов
 //! `0x46AE56`: `push -1; push -1; push width; push height`): курсор ходит по **`[-1, W] × [-1,
 //! H]`**.
 //!

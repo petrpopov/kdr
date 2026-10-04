@@ -2,7 +2,7 @@
 //! диалога OK/Cancel НЕТ: закрытие = применение; очки не списываются до выхода из окна. Лист —
 //! `InventoryScreen` (та же `InventoryFormImp3`, что несёт leveluper у оригинала): виджеты
 //! `strength..health` / `maxstrength..maxhealth`, `<имя>_flash_plus`/`<имя>_flash_minus`,
-//! `level_up_points` в шипнутом `Scripts/interface/InventoryScreen.txt` [ДАН]. Единственный шов —
+//! `level_up_points` в шипнутом `Scripts/interface/InventoryScreen.txt` {ДАН}. Единственный шов —
 //! `debug_give_experience` (настоящая `Experience::give`; поднять уровень убийством в headless
 //! дороже). Данные героя (`player` — хакер): сила 40, ловкость 75, реакция 40, точность 40,
 //! интеллект 70, механика 0, зрение 20, HP 20; `levelup_rise` 8. Потолки: D<100, S+D<180, S+A<160,

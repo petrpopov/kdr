@@ -307,7 +307,7 @@ fn disappear_asks_once_and_takes_however_many_bodies_answered() {
 }
 
 /// `destruct(X)` доходит до мира — единственное наблюдаемое следствие, пока разрушаемых объектов
-/// в порте нет. Константа урона при этом заведена и равна 10000.0 (`[ДИЗ]` `0x461C4000`).
+/// в порте нет. Константа урона при этом заведена и равна 10000.0 (`{ДИЗ}` `0x461C4000`).
 #[test]
 fn destruct_reaches_the_world_and_its_damage_constant_is_the_one_in_the_image() {
     const SOURCE: &str = "scene = destruct(barrel);";
@@ -371,7 +371,7 @@ fn a_door_is_asked_in_start_and_counted_down_in_update() {
     );
 }
 
-/// `close(X)` — та же машина с флагом `0`: `[ПСК]` `sub_4367F0(obj, {now, flag ? 1.0f : 0.0f})`.
+/// `close(X)` — та же машина с флагом `0`: `{ПСК}` `sub_4367F0(obj, {now, flag ? 1.0f : 0.0f})`.
 #[test]
 fn close_is_the_same_act_with_the_flag_down() {
     const SOURCE: &str = "scene = close(door4);";
@@ -424,7 +424,7 @@ fn force_add_hero_writes_the_roster_before_it_joins() {
 }
 
 /// `add_hero` БЕЗ `force_` тоже пишет в ростер: поле `+9` у `PoL::HeroAct` равно `1` в обеих
-/// фабриках класса (`[ДИЗ]` `0x62A2F5 push 1`, `0x5D1183 mov dword ptr [esi+8], 0x101`). Иначе ни
+/// фабриках класса (`{ДИЗ}` `0x62A2F5 push 1`, `0x5D1183 mov dword ptr [esi+8], 0x101`). Иначе ни
 /// один из двенадцати вербуемых героев не мог бы вступить: вступление (`sub_5C62E0`) открывается
 /// проверкой ростера.
 #[test]
@@ -485,7 +485,7 @@ fn the_roster_counts_rather_than_remembers_presence() {
 }
 
 /// `remove_hero` уменьшает тот же счётчик: ветка «убрать» несёт ТОТ ЖЕ гейт по полю `+9`
-/// (`[ДИЗ]` `0x5D1234 cmp byte ptr [esi + 9], al` → `0x5D1242 call 0x5CA730`).
+/// (`{ДИЗ}` `0x5D1234 cmp byte ptr [esi + 9], al` → `0x5D1242 call 0x5CA730`).
 #[test]
 fn remove_hero_decrements_the_same_counter() {
     roster::reset();

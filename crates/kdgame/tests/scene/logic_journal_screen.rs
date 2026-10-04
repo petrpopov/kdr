@@ -523,7 +523,7 @@ fn the_navigation_sheet_shows_the_current_level_map_with_flag_points() {
 
     // Проводка модуля (29.09): живой читатель Flags.txt — `crate::logic::flags`,
     // сцена берёт маркеры оттуда. Golden по шипнутым данным: у h_house РОВНО 7 точек
-    // (замер файла, [ДАН] `flags.rs`); шов пересчитывает те же маркеры, что нарисованы.
+    // (замер файла, {ДАН} `flags.rs`); шов пересчитывает те же маркеры, что нарисованы.
     let mut markers = 0usize;
     while scene.debug_navigation_flag_point(markers).is_some() {
         markers += 1;
@@ -1510,7 +1510,7 @@ fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
 
 #[test]
 fn the_update_line_is_dead_while_unread_and_navigates_the_news_when_read() {
-    // P2/K-2 `[ДИЗ 4717E0]`: клик по `*_update` действует только при погашенном байте включённости
+    // P2/K-2 `{ДИЗ 4717E0}`: клик по `*_update` действует только при погашенном байте включённости
     // (`sub_470010` взводит его ПО НЕПРОЧИТАННОСТИ) и шлёт слот 2 АКТИВНОГО листа с индексом
     // кнопки.
     let mut scene = load_h_house();

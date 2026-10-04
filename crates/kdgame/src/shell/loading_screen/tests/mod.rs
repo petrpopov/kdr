@@ -365,7 +365,7 @@ fn the_real_loader_emits_the_logic_half_after_the_first_one() {
                 .progress(&mut sink),
         );
         // Тиков «тело расставлено» — ровно по числу поставленных тел сцены: один вызов
-        // на тело ([ПСК sub_54BF60], слот 4 билдера).
+        // на тело ({ПСК sub_54BF60}, слот 4 билдера).
         let bodies = scene
             .as_ref()
             .map_or(0, |scene| scene.body_numbers().count());

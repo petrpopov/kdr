@@ -389,7 +389,7 @@ fn a_tail_parabola_tracer_answers_its_flight() {
     );
 }
 
-/// Модельные трассеры (id 38/39) — выстрельные (SHOT), полёт `dist/VelFactor` из колонки 0 за парой skel/skin; меш — [ВЫВ] (не в спрайтовом проходе), полёт/конец наблюдаемы менеджером.
+/// Модельные трассеры (id 38/39) — выстрельные (SHOT), полёт `dist/VelFactor` из колонки 0 за парой skel/skin; меш — {ВЫВ} (не в спрайтовом проходе), полёт/конец наблюдаемы менеджером.
 #[test]
 fn a_model_tracer_answers_its_flight_and_finishes() {
     assert!(OverloadIds::SHOT.contains(&38) && OverloadIds::SHOT.contains(&39));
@@ -744,7 +744,7 @@ fn a_ground_played_effect_sits_on_the_ground_not_at_the_impact_point() {
     for (material, group) in &sprites {
         for sprite in group {
             assert!((sprite.position[0] - 10.0).abs() < 1e-3);
-            // Декаль кейса 31 живёт на посадочной z + 0.1 ([ДИЗ] `0x49DC63` + `0x682D40`), остальные кейсы — на посадочной z.
+            // Декаль кейса 31 живёт на посадочной z + 0.1 ({ДИЗ} `0x49DC63` + `0x682D40`), остальные кейсы — на посадочной z.
             let expected_z = if material == "blackmark" { 4.1 } else { 4.0 };
             assert!(
                 (sprite.position[2] - expected_z).abs() < 1e-3,
@@ -755,7 +755,7 @@ fn a_ground_played_effect_sits_on_the_ground_not_at_the_impact_point() {
     }
 }
 
-/// Полный аргумент `to` наземной перегрузки — направление для кейса 20 ([ДИЗ] `0x49D533`: `normalize(to − from)`); шов `play_ground(to)` его принимает, кейс 31 получает свой +0.1 над посадочной z, кейс 20 — посадочную z.
+/// Полный аргумент `to` наземной перегрузки — направление для кейса 20 ({ДИЗ} `0x49D533`: `normalize(to − from)`); шов `play_ground(to)` его принимает, кейс 31 получает свой +0.1 над посадочной z, кейс 20 — посадочную z.
 #[test]
 fn ground_route_takes_a_direction_and_applies_the_mark_lift() {
     let table = table();
@@ -1018,7 +1018,7 @@ fn a_dead_site_clears_the_fire_field_of_all_its_three_cells() {
     );
 }
 
-/// Высотные гейты предиката диска — [ДИЗ] `0x55C08B`: клетка выше семени на 3.0 и больше не принимается, подъём за один шаг от 1.5 не принимается; вниз огонь стелется без ограничения. (Гейт ребра < 80 — [`hex::edge_passable`], свой тест в `logic_hex.rs`.)
+/// Высотные гейты предиката диска — {ДИЗ} `0x55C08B`: клетка выше семени на 3.0 и больше не принимается, подъём за один шаг от 1.5 не принимается; вниз огонь стелется без ограничения. (Гейт ребра < 80 — [`hex::edge_passable`], свой тест в `logic_hex.rs`.)
 #[test]
 fn the_disc_predicate_carries_both_height_gates() {
     // Гейт «подъём за шаг» в изоляции: единственная неровность — (5,4) в 1.6 над всеми соседями; любой подход даёт шаг 1.6 >= 1.5, «лесенки» ступенями по < 1.5 нет.
@@ -1076,7 +1076,7 @@ fn the_disc_predicate_carries_both_height_gates() {
     assert!(disc.contains_key(&inside));
 }
 
-/// Бюджет выборки — [ДИЗ] `sub_529180`: `(int)(radius*0.8 + 1.0)` клиньев, попыток `(int)(1.5 × число клиньев)`, повторов в выдаче нет.
+/// Бюджет выборки — {ДИЗ} `sub_529180`: `(int)(radius*0.8 + 1.0)` клиньев, попыток `(int)(1.5 × число клиньев)`, повторов в выдаче нет.
 #[test]
 fn the_sample_budget_is_int_of_radius_times_point_eight_plus_one() {
     let mut rng = Lehmer::new(5);

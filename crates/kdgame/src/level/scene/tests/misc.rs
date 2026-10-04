@@ -101,7 +101,7 @@ fn a_rank_refusal(scene: &GameScene) -> bool {
         .any(|message| *message == no_rank)
 }
 
-/// `sub_5882C0`: гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у выделенного. `[ДИЗ 0x5882CB]` — обход `(0x100, 4, 0x3B0000)`, `[ДИЗ 0x5882F4..0x588317]` — сравнение имени с `"player"`. Краснеет на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил бы отказ `no_rank`, хотя тело `player` в отряде с рангом `999` покупку разрешает.
+/// `sub_5882C0`: гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у выделенного. `{ДИЗ 0x5882CB}` — обход `(0x100, 4, 0x3B0000)`, `{ДИЗ 0x5882F4..0x588317}` — сравнение имени с `"player"`. Краснеет на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил бы отказ `no_rank`, хотя тело `player` в отряде с рангом `999` покупку разрешает.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
@@ -141,7 +141,7 @@ fn the_buy_rank_gate_reads_the_player_body_of_the_squad_not_the_selection() {
     );
 }
 
-/// `sub_5882C0`, хвост: в отряде НЕТ тела `player` — гейт ранга СНИМАЕТСЯ. `[ДИЗ 0x588346: if (v1 == nullptr) return v9 <= 0xFFFF]`; у порта та же семантика — [`crate::logic::trade::rank_allows`] (`unwrap_or(0xFFFF)`). Краснеет на прежней реализации: ранг выделенного (`-1000`) дал бы отказ.
+/// `sub_5882C0`, хвост: в отряде НЕТ тела `player` — гейт ранга СНИМАЕТСЯ. `{ДИЗ 0x588346: if (v1 == nullptr) return v9 <= 0xFFFF}`; у порта та же семантика — [`crate::logic::trade::rank_allows`] (`unwrap_or(0xFFFF)`). Краснеет на прежней реализации: ранг выделенного (`-1000`) дал бы отказ.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
@@ -289,7 +289,7 @@ fn the_line_question_still_sees_a_passenger_because_its_mask_is_the_wide_one() {
 #[test]
 fn a_shot_through_the_level_geometry_starts_and_the_bullet_dies_in_it() {
     let mut scene = real_h_house();
-    // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового набора записей), поэтому её роль играет настоящий patroller с настоящим стволом на её гексе 2567 — комната с ОДНОЙ дверью ([ДАН Spawn/h_house.txt: loris ss_p; tests/logic_grid.rs: hex 2567]), игрок снаружи.
+    // Лорис в тестовой посадке `real_h_house` не сажается (зона `loris1` вне тестового набора записей), поэтому её роль играет настоящий patroller с настоящим стволом на её гексе 2567 — комната с ОДНОЙ дверью ({ДАН Spawn/h_house.txt: loris ss_p; tests/logic_grid.rs: hex 2567}), игрок снаружи.
     let loris = scene
         .body_numbers()
         .find(|&n| {
@@ -513,7 +513,7 @@ fn a_player_relation_change_dispatches_the_label_repaint_to_the_whole_group() {
 #[test]
 fn a_landing_shot_raises_the_shot_at_flag_on_the_bodies_near_it() {
     let mut scene = real_level(ASSAULT_LEVEL);
-    // Номер тела — номер слота реестра, первый выдаваемый слот — `1` (`[ДИЗ 0x516EB7: mov eax, 1]`).
+    // Номер тела — номер слота реестра, первый выдаваемый слот — `1` (`{ДИЗ 0x516EB7: mov eax, 1}`).
     let shooter = 1_usize;
     let target = scene
         .bodies()

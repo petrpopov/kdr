@@ -131,7 +131,7 @@ impl Act for LeafAct {
         match &mut self.timing {
             Timing::Instant => self.done = ready,
             Timing::Wait { remaining } => {
-                // `[ДИЗ]` 0x62FEF0: `subss`, затем `comiss xmm0(0.0), remaining; jb skip` — ждём,
+                // `{ДИЗ}` 0x62FEF0: `subss`, затем `comiss xmm0(0.0), remaining; jb skip` — ждём,
                 // пока `0.0 < remaining`; `<= 0.0` ловит и NaN.
                 *remaining -= dt;
                 if *remaining <= 0.0 {

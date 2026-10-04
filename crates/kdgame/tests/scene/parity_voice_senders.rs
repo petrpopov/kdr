@@ -5,8 +5,8 @@
 //! детонация (`detonate_grenade`), смерть (`retire_dead_body`), конец стрелковой активности
 //! (`advance_active_shot`); драйвер состояния тела (`sub_448B40` бит 4) — смена движения на `Hurt`
 //! (`note_action_played`). Пары стрелок/цель — соседние по `alignment.txt` фракции china_town:
-//! `soldier` (syndicate) ↔ `guard` (trade_coalition) — враги [ДАН alignment.txt: enemies
-//! trade_coalition = `bar_guard syndicate`]; наблюдатель отряда — `player` h_house. Кубик из общего
+//! `soldier` (syndicate) ↔ `guard` (trade_coalition) — враги {ДАН alignment.txt: enemies
+//! trade_coalition = `bar_guard syndicate`}; наблюдатель отряда — `player` h_house. Кубик из общего
 //! прибитого потока `rand()` ([`kdgame::logic::rng::pin_seed`]): процентные тесты перебирают зёрна,
 //! как `parity_voice_lines.rs`.
 
@@ -115,7 +115,7 @@ fn hostile_pair(scene: &mut GameScene, shooter_name: &str, victim_name: &str) ->
 }
 
 /// Телепорт жертвы на `cells` клеток от стрелка (первое удачное направление) — за порог
-/// «в упор»: `shot_accuracy` внутри `accuracy_min_scatter` (0.3, [ДАН unit_inv.txt]) не
+/// «в упор»: `shot_accuracy` внутри `accuracy_min_scatter` (0.3, {ДАН unit_inv.txt}) не
 /// спрашивает ни стрелка, ни оружие — 100 % всегда. Промахи требуют дистанции.
 fn teleport_away(scene: &mut GameScene, shooter: usize, victim: usize, cells: usize) -> bool {
     let origin = scene.body(shooter).hex;
@@ -158,7 +158,7 @@ fn fire_once(scene: &mut GameScene, tables: &ItemTables, shooter: usize, victim:
 
 /// «Бьют по мне»: ЦЕЛЬ выстрела говорит `under fire` — `sub_5833B0` (case `6` шины игры, рассылка —
 /// хвост `sub_5BA080` через `sub_5BAF80`), и в ПРОМАХЕ тоже: груз несёт цель менеджера, а не
-/// результат. Говорит солдат (`soldier/uf_*`, [ДАН] 20 %).
+/// результат. Говорит солдат (`soldier/uf_*`, {ДАН} 20 %).
 /// ЦЕЛЬ выстрела говорит `under fire` и в ПРОМАХЕ тоже: груз несёт цель менеджера, а не результат;
 /// точность стрелка — ноль, все пули мимо.
 #[test]
@@ -185,7 +185,7 @@ fn a_shot_at_a_hostile_makes_the_target_speak_under_fire_even_on_a_miss() {
 
 /// «Ай»: НЕсмертельное попадание заказывает клип ранения (`Action::Hurt`), и той же
 /// сменой состояния драйвер `sub_448B40` (бит 4) играет строку `hurt` ЖЕРТВЕ — «когда в
-/// персонажа попадают, он говорит». Говорит солдат (`soldier/hurt_*`, [ДАН] 40 %).
+/// персонажа попадают, он говорит». Говорит солдат (`soldier/hurt_*`, {ДАН} 40 %).
 #[test]
 fn a_nonfatal_wound_makes_the_victim_speak_hurt() {
     for seed in 1..=32u32 {
@@ -224,7 +224,7 @@ fn a_nonfatal_wound_makes_the_victim_speak_hurt() {
 /// «Три промаха подряд»: автомат `sub_583B20` (код сущности `43` от `ActivityStatusSender`). ПЕРВЫЙ
 /// выстрел по цели только записывает её (поле цели у оригинала с нуля — бит «снова та же»
 /// `sub_5833B0` ставит лишь со второго выстрела по ней), счётчик растёт со ВТОРОГО промаха, и
-/// реплика `critical miss` (`soldier/cm_*`, [ДАН] 40 %) звучит на ЧЕТВЁРТОМ выстреле серии.
+/// реплика `critical miss` (`soldier/cm_*`, {ДАН} 40 %) звучит на ЧЕТВЁРТОМ выстреле серии.
 #[test]
 fn three_missed_pulls_at_one_target_speak_critical_miss() {
     for seed in 1..=32u32 {
@@ -259,7 +259,7 @@ fn three_missed_pulls_at_one_target_speak_critical_miss() {
 /// «Враг умер» (позиционная ветка, ключ `18`): убийца с ЖИВОЙ стрелковой активностью
 /// говорит `enemy died 3d:` — пуля ложится в `apply_bullet_arrival`, пока `active_shot`
 /// ещё держит кадр (`sub_633800(entity+48)` оригинала). У солдата строка стопроцентная
-/// ([ДАН] `soldier/ed_* =100 %`) — кубик не перебирается.
+/// ({ДАН} `soldier/ed_* =100 %`) — кубик не перебирается.
 #[test]
 fn killing_a_hostile_with_a_live_shot_speaks_enemy_died() {
     let Some(mut scene) = load("china_town", 1) else {
@@ -287,7 +287,7 @@ fn killing_a_hostile_with_a_live_shot_speaks_enemy_died() {
 /// «Враг умер» (плоская ветка, ключ `19`): разорванное на части ВРАЖДЕБНОЕ тело, которое
 /// наблюдатель ВИДИТ, съедает позиционную ветку (`sub_5832E0`: путь A `continue` мимо пути
 /// B). В шипнутых данных НИ ОДНА схема не несёт образцов `2d:` строки `enemy died`
-/// ([ДАН] sounds.txt: все клетки — `3d:`), поэтому наблюдаемое следствие — тишина убийцы:
+/// ({ДАН} sounds.txt: все клетки — `3d:`), поэтому наблюдаемое следствие — тишина убийцы:
 /// его стопроцентный `3d:` НЕ звучит, хотя все гейты пути B тоже открыты.
 #[test]
 fn a_torn_apart_hostile_death_eats_the_killers_enemy_died_line() {
@@ -308,7 +308,7 @@ fn a_torn_apart_hostile_death_eats_the_killers_enemy_died_line() {
 }
 
 /// «Вижу взрыв термоплазмы»: `sub_583240` (case `1` шины игры) — сравнение имени эффекта прилёта с
-/// глобалом `0x7071AC` = `"hit_large_plasma_explosion"` ([ДАН] `ammunition.txt`:
+/// глобалом `0x7071AC` = `"hit_large_plasma_explosion"` ({ДАН} `ammunition.txt`:
 /// `plasma_grenade`/`plasma_small_missile`).
 #[test]
 fn a_plasma_explosion_makes_the_shooter_say_he_saw_termoplasma() {

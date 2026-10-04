@@ -30,11 +30,11 @@
 //!
 //! # Тексты журнала разрешает АКТ, а не журнал
 //!
-//! `[ДИЗ]` `sub_630A00` (добавление в `PoL::JournalAct`) дважды зовёт `sub_6300E0` (`0x630a31`,
+//! `{ДИЗ}` `sub_630A00` (добавление в `PoL::JournalAct`) дважды зовёт `sub_6300E0` (`0x630a31`,
 //! `0x630a47`) = `sub_5C6100()` → `sub_5C5A20(out, key)` и лишь потом кладёт `key`, `header_text`,
 //! `entry_text` в `sub_5CB7C0` (`0x630a4f`–`0x630a60`). В [`super::journal::QuestLog::add_rec`]
 //! приходит уже ТЕКСТ — поэтому у [`PolRuntime`] есть [`Locale`] (иначе игрок читал бы
-//! `bartolomiu_2_header` вместо «Союз обездоленных.»). Так же `news.txt` и `locale2.txt`: `[ДИЗ]`
+//! `bartolomiu_2_header` вместо «Союз обездоленных.»). Так же `news.txt` и `locale2.txt`: `{ДИЗ}`
 //! `sub_6308C0` (`PoL::AddNewsAct::Do`) отбрасывает пустое имя (`0x6308c9 string::empty()` /
 //! `0x6308d1 jne`), иначе отдаёт имя пулу, берущему строку таблицы и текст из `locale2`
 //! (`sub_52F270`); см. [`ScriptData`].
@@ -164,7 +164,7 @@ pub struct PolRuntime {
     news: NewsPool,
     /// Три словаря глаголов; пусты до [`PolRuntime::load_data`].
     data: ScriptData,
-    /// Сколько разговоров начато ≙ `QuestServer+148` (`[ДИЗ]` `0x5D0551 inc dword ptr [ebx+0x94]`);
+    /// Сколько разговоров начато ≙ `QuestServer+148` (`{ДИЗ}` `0x5D0551 inc dword ptr [ebx+0x94]`);
     /// что оригинал делает с числом, не установлено.
     talks: u64,
     /// Выдачи `bring` по порядку очереди — вторая половина тракта разговора; пустеет только

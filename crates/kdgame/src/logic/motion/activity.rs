@@ -80,7 +80,7 @@ pub const MASK_MOVE_REMEMBERED: u32 = 0x227;
 
 /// Слово флагов, которое обработчики приказов ИГРОКА передают `sub_5AD870` для ходьбы.
 ///
-/// [ДИЗ] все 32 вызова `sub_5AD870` дизассемблированы; `0x8FBB` ровно в трёх (`0x568426`,
+/// {ДИЗ} все 32 вызова `sub_5AD870` дизассемблированы; `0x8FBB` ровно в трёх (`0x568426`,
 /// `0x5685EA`, `0x5686D6`: слот 1 `ActionManager`, `EntityMoveManager` `sub_568480`, общая
 /// `sub_5683A0`, `sub_568640`). У слов ИИ (`0x3A7`, `0x227`, `0x27`, `0x47`, `0x42`) нет
 /// [`DRV_PATH_SHOW`].
@@ -88,14 +88,14 @@ pub const MASK_MOVE_PLAYER: u32 = 0x8FBB;
 
 /// Бит декоратора `sub_5AD870` для `PathShowDrv`, владельца слоя гексов 0 (`path_grid`).
 ///
-/// Гейт [ДИЗ] `0x5AD99C`: `test bl, 0x10` / `je 0x5AD9D1`, на взятой стороне `operator new(0x18)` + `call 0x5C0190` = `PathShowDrv::ctor`.
+/// Гейт {ДИЗ} `0x5AD99C`: `test bl, 0x10` / `je 0x5AD9D1`, на взятой стороне `operator new(0x18)` + `call 0x5C0190` = `PathShowDrv::ctor`.
 /// `sub_5AD870` безусловно кончается `sub_5BB5D0` (`MoveActivity::ctor`), так что этот бит — вся разница между ходьбой,
 /// зажигающей серый маршрут, и без него; порт держит его аргументом своего конструктора движителя.
 pub const DRV_PATH_SHOW: u32 = 0x10;
 
 /// Бит декоратора `sub_5AD870` для `PassDrv` — ходьба СКВОЗЬ опасную землю.
 ///
-/// [ДИЗ] `0x5AD95D`: `test bl, 0x20` / `or eax, 6` — режим 6; `PassDrv::ctor` (`sub_5BEF60`) делает
+/// {ДИЗ} `0x5AD95D`: `test bl, 0x20` / `or eax, 6` — режим 6; `PassDrv::ctor` (`sub_5BEF60`) делает
 /// бит 4 (`test al, 4`), тик `sub_5BF2B0` бьёт пламенем каждый 5-й шаг только при нём. Несут все
 /// ходячие слова (у поворота `0x187`, `0x87` нет, маршрута нет).
 pub const DRV_ZONE_DAMAGE: u32 = 0x20;
@@ -103,7 +103,7 @@ pub const DRV_ZONE_DAMAGE: u32 = 0x20;
 /// Бит декоратора `sub_5AD870` для `UpdateMPDrv` — единственный класс, снимающий очки хода с тела;
 /// без бита ход не тратит очков.
 ///
-/// [ДИЗ] гейт `0x5AD9D1 test bl, 1` / `je 0x5ADA3E`, `operator new(0x14)` + `call 0x5BF9C0`;
+/// {ДИЗ} гейт `0x5AD9D1 test bl, 1` / `je 0x5ADA3E`, `operator new(0x14)` + `call 0x5BF9C0`;
 /// vftable `0x5BF9DC` → `0x698074`, `0x5BF9E2` → `0x698088`. Слот 1 (`sub_5BFA50`) читает `+64`
 /// движителя (`sub_5164F0`), пишет `sub_518E70`; слот 3 (`sub_5BFA20`):
 /// `sub_518DF0(sub_516680(mover), -price)` = [`crate::logic::movepoints::spend_mp`] + событие
@@ -113,7 +113,7 @@ pub const DRV_UPDATE_MP: u32 = 0x1;
 /// Бит декоратора `sub_5AD870` для `MPLimitDrv`: отказ в ходе, который тело не оплатит (причина
 /// `7`); зависит от боя (`sub_5C3800`).
 ///
-/// [ДИЗ] `0x5ADA73 test bl, 4` / `je 0x5ADAA6` гейтит `call 0x5BF7C0` (vftable `0x5BF7D6` →
+/// {ДИЗ} `0x5ADA73 test bl, 4` / `je 0x5ADAA6` гейтит `call 0x5BF7C0` (vftable `0x5BF7D6` →
 /// `0x69804C`, `0x5BF7DC` → `0x698060`). У слова игрока бита НЕТ (`0x8FBB & 4 == 0`), у ИИ есть
 /// (`0x3A7`, `0x227`, `0x47`, `0x27`; `sub_5BF8E0`): обратен [`DRV_STEP_LIMIT`].
 pub const DRV_MP_LIMIT: u32 = 0x4;
@@ -121,7 +121,7 @@ pub const DRV_MP_LIMIT: u32 = 0x4;
 /// Бит декоратора `sub_5AD870` для `StepLimitDrv`: можно ли войти в ЕЩЁ один гекс (причина `6`),
 /// без боевого гейта.
 ///
-/// [ДИЗ] `0x5ADAA6 test bl, 8` / `je 0x5ADAEF` гейтит `call 0x5C03A0` (vftable
+/// {ДИЗ} `0x5ADAA6 test bl, 8` / `je 0x5ADAEF` гейтит `call 0x5C03A0` (vftable
 /// `0x6980F8`/`0x69810C`). Гейт первого шага `sub_5BB8B0` спрашивает слот 2 (`sub_5C03E0` →
 /// `sub_581A90` = [`crate::logic::movepoints::hex_budget`]), `sub_5BBA40` — после каждого гекса.
 /// Несёт только слово ИГРОКА (`0x8FBB`); ИИ — [`DRV_MP_LIMIT`].
@@ -147,9 +147,9 @@ pub const DRV_MOVE_POINT_LIMITERS: u32 = DRV_MP_LIMIT | DRV_STEP_LIMIT;
 /// катсцены не прерывается).
 pub const DRV_SPOT_INTERRUPT: u32 = 0x100 | 0x200;
 
-/// Бит `sub_5AD870`, включающий СООБЩЕНИЕ о замеченном враге: `[ДИЗ 0x5AD870: (a3 & 0x100) != 0 && (a3 & 0x8000) != 0 → mode 2]` — режим
-/// в ctor `OpponentViewDrv`; обработчик vismap драйвера шлёт сообщение только при бите 2 режима (`[ДИЗ sub_5C0FF0: if ((mode & 2) != 0)]`
-/// строит строку `"enemy_spotted"` и зовёт `sub_56E350`). Таблица строк резолвит ключ в `"%s: обнаружен враг!!!"` ([ДАН]
+/// Бит `sub_5AD870`, включающий СООБЩЕНИЕ о замеченном враге: `{ДИЗ 0x5AD870: (a3 & 0x100) != 0 && (a3 & 0x8000) != 0 → mode 2}` — режим
+/// в ctor `OpponentViewDrv`; обработчик vismap драйвера шлёт сообщение только при бите 2 режима (`{ДИЗ sub_5C0FF0: if ((mode & 2) != 0)}`
+/// строит строку `"enemy_spotted"` и зовёт `sub_56E350`). Таблица строк резолвит ключ в `"%s: обнаружен враг!!!"` ({ДАН}
 /// `Scripts/Logic/str_res.txt`), `%s` — имя самого ХОДОКА (`+32` драйвера). Из ходячих слов бит несёт только слово ИГРОКА
 /// (`0x8FBB & 0x8000 != 0`): патруль врага останавливается молча, ходьба вашего бойца идёт с сообщением.
 pub const DRV_SPOT_MESSAGE: u32 = 0x8000;
@@ -175,7 +175,7 @@ pub const DRV_FORCED_MOVER: u32 = 0x8_0000;
 /// Слово, которое `PoL::MovePersonAct::start` (`0x633810`) передаёт `sub_5AD870` для
 /// `walk`/`run`/`crawl` и их `z`-форм.
 ///
-/// `0x80020` = [`DRV_FORCED_MOVER`] плюс `0x20` (`PassDrv` в режим `6`, [ДИЗ] `0x5AD95D test bl,
+/// `0x80020` = [`DRV_FORCED_MOVER`] плюс `0x20` (`PassDrv` в режим `6`, {ДИЗ} `0x5AD95D test bl,
 /// 0x20` / `or eax, 6`). **Ни [`DRV_UPDATE_MP`], ни [`DRV_MP_LIMIT`], ни [`DRV_STEP_LIMIT`], ни
 /// [`DRV_PATH_SHOW`]**: ничего не тратит, не получает отказа, идёт весь маршрут без серого пути.
 pub const MASK_MOVE_SCRIPT: u32 = DRV_FORCED_MOVER | 0x20;
@@ -186,7 +186,7 @@ pub const MASK_ROTATE_SWEEP: u32 = 0x187;
 /// Поворот на цель перед выстрелом: `0x80 | 0x4 | 0x2 | 0x1`.
 pub const MASK_ROTATE_AIM: u32 = 0x87;
 
-/// Слово Shift+click-поворота: слот 3 `EntityRotateManager` (`sub_568800`) передаёт `0x8187` в `sub_5ADFC0` как есть ([ДИЗ 0x568831]).
+/// Слово Shift+click-поворота: слот 3 `EntityRotateManager` (`sub_568800`) передаёт `0x8187` в `sub_5ADFC0` как есть ({ДИЗ 0x568831}).
 /// `0x187` — набор декораторов обзора ([`MASK_ROTATE_SWEEP`]) плюс бит `0x8000` неизвестного смысла (тот же бит, что отличает
 /// [`MASK_SHOOT_PLAYER`] от [`MASK_SHOOT_AI`]); бит `0` оплачивает поворот.
 pub const MASK_ROTATE_CLICK: u32 = 0x8187;
@@ -769,7 +769,7 @@ mod tests {
         assert_eq!(MASK_MOVE_SCRIPT & DRV_FORCED_MOVER, DRV_FORCED_MOVER);
         assert_eq!(MASK_MOVE_PLAYER & DRV_FORCED_MOVER, 0);
         assert_eq!(MASK_MOVE & DRV_FORCED_MOVER, 0);
-        // Оба драйвера прерывания едут на каждом ходячем слове КРОМЕ скриптового, а сообщение о замеченном враге — бит одного ИГРОКА ([ДИЗ 0x5AD870]).
+        // Оба драйвера прерывания едут на каждом ходячем слове КРОМЕ скриптового, а сообщение о замеченном враге — бит одного ИГРОКА ({ДИЗ 0x5AD870}).
         assert_eq!(MASK_MOVE_PLAYER & DRV_SPOT_INTERRUPT, DRV_SPOT_INTERRUPT);
         assert_eq!(MASK_MOVE & DRV_SPOT_INTERRUPT, DRV_SPOT_INTERRUPT);
         // Слово запомненной позиции несёт только `ReactionDrv` (в `0x227` нет `0x100`): ходьба остаётся прерываемой через другой драйвер, поэтому порт спрашивает OR.

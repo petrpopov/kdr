@@ -81,7 +81,7 @@ fn pair(scene: &GameScene, target_sys: &str) -> Option<(usize, usize)> {
 
 // 1. Главный тест
 
-/// **Клик по обычному NPC поднимает `on_talk(<sys_name>)`.** `[ДАН]` в живой кампании `on_talk` 125
+/// **Клик по обычному NPC поднимает `on_talk(<sys_name>)`.** `{ДАН}` в живой кампании `on_talk` 125
 /// раз, и вход в каждый шипнутый квест с задачей `dead(X)` — через него. Раньше эмитента в порту не
 /// было: клик по NPC проваливался в объектную ветку.
 #[test]
@@ -336,7 +336,7 @@ fn a_second_use_click_while_the_script_leads_the_game_is_refused() {
 /// **Прохожий, про которого в кампании нет ни слова, отвечает типовой фразой из
 /// `random_phrases.txt`** — `sub_5D0D00`, третье действие `QuestServer::onTalk`.
 ///
-/// `[ДАН]` `downpeople` есть и в расстановке `h_house`, и в `random_phrases.txt` (ключ
+/// `{ДАН}` `downpeople` есть и в расстановке `h_house`, и в `random_phrases.txt` (ключ
 /// `downpeople_talk`), а его текст лежит там же, где сюжетные, — в `locale.txt`.
 #[test]
 fn a_passer_by_the_script_says_nothing_about_answers_with_a_typical_line() {
@@ -428,7 +428,7 @@ fn walk_until_stopped(scene: &mut GameScene) {
 
 /// **Подход, оборванный обнаружением врага ВПЛОТНУЮ к цели, разговор НЕ теряет.**
 ///
-/// [ДИЗ 0x570460] завершение состояния 2 переспрашивает волну (`sub_56DA70`) и ведёт к Accept
+/// {ДИЗ 0x570460} завершение состояния 2 переспрашивает волну (`sub_56DA70`) и ведёт к Accept
 /// (`sub_56FD70`), когда дистанция записи цели равна 1 — на какой клетке ни остановился бы боец.
 #[test]
 fn an_approach_interrupted_adjacent_to_the_target_still_raises_on_talk() {
@@ -483,7 +483,7 @@ fn an_approach_interrupted_adjacent_to_the_target_still_raises_on_talk() {
     );
 }
 
-/// И сторож обратного: **обрыв ДАЛЕКО от цели разговора не даёт** — [ДИЗ 0x570460]: при
+/// И сторож обратного: **обрыв ДАЛЕКО от цели разговора не даёт** — {ДИЗ 0x570460}: при
 /// `slot4 != 0` (волна: цель не вплотную) состояние не продвигается и Accept не вызывается.
 #[test]
 fn an_approach_interrupted_far_from_the_target_does_not_talk() {

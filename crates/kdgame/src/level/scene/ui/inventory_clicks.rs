@@ -54,7 +54,7 @@ impl GameScene {
             return;
         };
         let outcome = slot_drag::take(layout, hit, &mut placement.inventory, (x, y));
-        // ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (из `SEController::slot2` `sub_5B26D0`, `0x48584C`): звук пары «взять» СТРАТЕГИИ ИСТОЧНИКА, только при успехе внутреннего `Take` (`slot5 == 0` → перепрыгнуть, `[ДИЗ 0x5B10C5..0x5B10CB]`).
+        // ≙ `UsualSoundDecorator::Take` `sub_5B10B0` (из `SEController::slot2` `sub_5B26D0`, `0x48584C`): звук пары «взять» СТРАТЕГИИ ИСТОЧНИКА, только при успехе внутреннего `Take` (`slot5 == 0` → перепрыгнуть, `{ДИЗ 0x5B10C5..0x5B10CB}`).
         if let Some(def) = layout.groups.get(group).map(|view| view.strategy) {
             self.play_take_cue(def, &outcome);
         }
@@ -303,7 +303,7 @@ impl GameScene {
         if kind == Some(StrategyKind::Ground) {
             let icon = held.icon.clone();
             self.objects.drops.add(held.item.clone(), position);
-            // Укладка на землю — пара (11, `drop_to_ground` → `interface/ground`); [ВЫВ] потребитель пары в образе не прочитан (см. `logic::logic_sounds`).
+            // Укладка на землю — пара (11, `drop_to_ground` → `interface/ground`); {ВЫВ} потребитель пары в образе не прочитан (см. `logic::logic_sounds`).
             if let Some(variant) = self
                 .voices
                 .logic_sounds
@@ -683,7 +683,7 @@ impl GameScene {
         let Some((entry, ground_item)) = entries.get(ground_index).cloned() else {
             return;
         };
-        // Взятие с земли (пол/ящик/полка трупа) прошло — все ветки ниже безусловны и успешны, звук пары земли `drag_from_ground` (10, `interface/pickup`) играется один раз здесь. ⚠️ Сам `GroundSoundDecorator` cue-таблицей не играет (его слоты 5/7 зовут чужой объект, `sub_5B0F80`/`sub_5B12C0`); пара зарегистрирована фабрикой, её потребитель в образе не прочитан (кандидаты `sub_56E200`/`sub_56E240`) — [ВЫВ], подробнее в доке `logic::logic_sounds`.
+        // Взятие с земли (пол/ящик/полка трупа) прошло — все ветки ниже безусловны и успешны, звук пары земли `drag_from_ground` (10, `interface/pickup`) играется один раз здесь. ⚠️ Сам `GroundSoundDecorator` cue-таблицей не играет (его слоты 5/7 зовут чужой объект, `sub_5B0F80`/`sub_5B12C0`); пара зарегистрирована фабрикой, её потребитель в образе не прочитан (кандидаты `sub_56E200`/`sub_56E240`) — {ВЫВ}, подробнее в доке `logic::logic_sounds`.
         if let Some(variant) = self
             .voices
             .logic_sounds

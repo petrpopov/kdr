@@ -382,7 +382,7 @@ mod tests {
 
     /// Раскладка групп ПРОВЕРЕНА ПОТРЕБИТЕЛЕМ — kdgame.exe зовёт ISound слот +40 с этими номерами:
     /// musicvol→1 (`sub_40CF50`), voicesvol→2 (`sub_40CF20`), effectsvol→3 (`sub_40CD60`),
-    /// ambientvol→5 (`sub_40CD30`) — `[ПСК, idalib]`, `recon/annotations/kdgame-kdr126.jsonl`.
+    /// ambientvol→5 (`sub_40CD30`) — `{ПСК, idalib}`, `recon/annotations/kdgame-kdr126.jsonl`.
     #[test]
     fn group_index_maps_the_six_categories_to_slots_one_through_six() {
         assert_eq!(group_index(Category::Theme), 1);

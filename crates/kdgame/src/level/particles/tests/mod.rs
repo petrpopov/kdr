@@ -215,7 +215,7 @@ fn the_sprite_scale_is_the_shared_engine_constant() {
     assert!((SPRITE_SCALE - 2.199_43).abs() < 1e-4, "{SPRITE_SCALE}");
 }
 
-/// Боевые классы реализованы; «не реализованным» остаётся `SpotEffect` — [ДИЗ] МЁРТВЫЙ пресет (ветки нет ни в одной фабрике оригинала).
+/// Боевые классы реализованы; «не реализованным» остаётся `SpotEffect` — {ДИЗ} МЁРТВЫЙ пресет (ветки нет ни в одной фабрике оригинала).
 #[test]
 fn an_unsupported_effect_class_resolves_to_nothing_rather_than_a_wrong_system() {
     let spot = def("SpotEffect", "smoke", &["1.0", "2.0"]);
@@ -368,7 +368,7 @@ fn a_sparkle_system_flies_ballistically_and_fades() {
     assert_eq!(system.life_time(), Some(1.4));
 }
 
-/// `GrenadeEffect` без `PartNum`: частиц `density*8 + 1` ([ДИЗ] `sub_4D8240`).
+/// `GrenadeEffect` без `PartNum`: частиц `density*8 + 1` ({ДИЗ} `sub_4D8240`).
 #[test]
 fn a_grenade_effect_scales_its_particles_with_density() {
     let grenade = def(
@@ -494,7 +494,7 @@ fn direct_sparkles_are_coned_along_the_given_direction() {
         let width = sprite.uv[2] - sprite.uv[0];
         assert!((width - 0.1).abs() < 1e-6, "кадр из 10: {sprite:?}");
     }
-    // Живёт секунду ([ВЫВ], у класса нет LifeTime).
+    // Живёт секунду ({ВЫВ}, у класса нет LifeTime).
     assert_eq!(system.life_time(), Some(1.0));
 }
 
@@ -1149,7 +1149,7 @@ fn tracer_line_model_row() -> EffectDef {
 }
 
 /// Модель-трассер несёт ПАРУ skel/skin из колонок материала (НЕ текстура) и летит `from + скорость·t`;
-/// меш — [ВЫВ] (спрайтового прохода нет), семантика видна швами `model()`/`head_at()`. Конец — слот 4 при `elapsed ≥ полёт`.
+/// меш — {ВЫВ} (спрайтового прохода нет), семантика видна швами `model()`/`head_at()`. Конец — слот 4 при `elapsed ≥ полёт`.
 #[test]
 fn a_tracer_line_model_carries_its_skeleton_and_skin_and_flies_the_line() {
     assert!(ParticleSystem::implements_class("TracerLineModel"));
@@ -1333,7 +1333,7 @@ fn a_lens_flare_row_parses_its_columns_and_computes_its_flight() {
 }
 
 /// Блик летит с головой пули и умирает прилётом (тик `sub_4E7860`: голова = from + скорость·elapsed; слот 4
-/// `sub_4E75D0`: байт +152 при elapsed ≥ полёт). Порт рисует билборд НА ГОЛОВЕ — [ВЫВ]: экранное зеркалирование
+/// `sub_4E75D0`: байт +152 при elapsed ≥ полёт). Порт рисует билборд НА ГОЛОВЕ — {ВЫВ}: экранное зеркалирование
 /// через центр (слот 2 `sub_4E7A60` + `sub_4E75E0`: `центр + (центр − голова_камеры)·Distance`) не воспроизводится.
 #[test]
 fn a_lens_flare_rides_the_bullet_head_and_finishes_at_arrival() {
@@ -1390,7 +1390,7 @@ fn a_mark_effect_reads_its_kind_lays_flat_and_lifts_blood_a_tenth() {
     assert_eq!(MarkSystem::primary_material("bullet1, bullet2"), "bullet1");
 }
 
-/// Декаль крови (`hit_blood_spot`, [ДАН]) зовёт ТРИ кадра, и у оригинала вылетает случайный
+/// Декаль крови (`hit_blood_spot`, {ДАН}) зовёт ТРИ кадра, и у оригинала вылетает случайный
 /// (`sub_546CC0`), а не первый. Жребий `frames[roll % count]`; один кадр (и `roll: None`) жребия не крутит.
 #[test]
 fn a_mark_decal_rolls_its_frame_from_the_material_list() {

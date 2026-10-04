@@ -192,7 +192,7 @@ fn the_main_menu_plays_its_theme_credits_swap_it_and_the_game_stops_it() {
         "показ титров играет CREDITS (sub_477050(1))"
     );
 
-    // Возврат из титров: сессия титров уничтожена, MAINMENU не возобновляется — меню молчит до следующей перестройки оболочки (оригинал, [ВЫВ по ДИЗ]).
+    // Возврат из титров: сессия титров уничтожена, MAINMENU не возобновляется — меню молчит до следующей перестройки оболочки (оригинал, {ВЫВ по ДИЗ}).
     assert!(matches!(menu.act(MenuAction::Back), SceneCmd::Redraw));
     assert_eq!(menu.active, "MainMenu");
     assert_eq!(
@@ -419,7 +419,7 @@ fn ambient_pool_parses_rows_until_an_empty_name() {
 
 #[test]
 fn ambient_pool_defaults_without_a_header_number() {
-    // Второго столбца в заголовке нет — период остаётся литералом 40 [ДИЗ 0x478173].
+    // Второго столбца в заголовке нет — период остаётся литералом 40 {ДИЗ 0x478173}.
     let bytes = ambient_table("Sample Description", &["a.wav\t"]);
     assert_eq!(AmbientPool::parse(&bytes).period, AMBIENT_PERIOD_DEFAULT);
     // Нечисловое поле — atoi даёт ноль, как у слотов раскладки.
@@ -436,7 +436,7 @@ fn ambient_first_tick_only_latches_the_clock() {
     let bytes = ambient_table("Sample Description\t30", &["n.wav\t"]);
     let mut pool = AmbientPool::parse(&bytes);
     let mut rng = AmbientRng::new(7);
-    // Первый кадр: next_fire == 0.0 -> запомнить now и молчать [ДИЗ 0x47b465].
+    // Первый кадр: next_fire == 0.0 -> запомнить now и молчать {ДИЗ 0x47b465}.
     assert_eq!(ambient_tick(&mut pool, 100.0, &mut rng), None);
     assert_eq!(pool.next_fire, Some(100.0));
     // Интервал ещё не вышел — тишина (comiss + jbe).
@@ -455,7 +455,7 @@ fn ambient_fires_after_the_delay_and_redraws_it() {
     let fired = ambient_tick(&mut pool, 5.001, &mut rng).expect("интервал вышел");
     assert!(fired == "a.wav" || fired == "b.wav" || fired == "c.wav");
     assert_eq!(pool.next_fire, Some(5.001), "удар переставил часы");
-    // Новый интервал — rand() % 7 + 10, то есть [10, 17) [ДИЗ 0x47b4b8..0x47b4c9].
+    // Новый интервал — rand() % 7 + 10, то есть [10, 17) {ДИЗ 0x47b4b8..0x47b4c9}.
     assert!((10.0..17.0).contains(&pool.delay_secs));
     // И сразу снова тихо: новый интервал не меньше десяти секунд.
     assert_eq!(ambient_tick(&mut pool, 20.0, &mut rng), None);
@@ -505,7 +505,7 @@ fn menu_ambient_plays_noise_then_thunder_into_the_log() {
     ambient.tick(Duration::from_secs(1), &mut player);
     assert!(player.played_log().is_empty());
     ambient.tick(Duration::from_secs(11), &mut player);
-    // Порядок оригинала: noise, затем thunder [ДИЗ 0x47a7c8..0x47a7d3]; журнал ведётся и без звуковой системы (безголовый тест меряет его, не звук).
+    // Порядок оригинала: noise, затем thunder {ДИЗ 0x47a7c8..0x47a7d3}; журнал ведётся и без звуковой системы (безголовый тест меряет его, не звук).
     assert_eq!(player.played_log(), ["n.wav", "t.wav"]);
 }
 
