@@ -21,6 +21,14 @@ impl PreparedLevel {
         for (key, texture) in self.texture_keys.iter().zip(self.textures.iter()) {
             validate_texture(key, texture)?;
         }
+        self.validate_particles()?;
+        self.validate_characters()?;
+        self.validate_draws()?;
+        Ok(())
+    }
+
+    /// Ссылки частиц на материалы.
+    fn validate_particles(&self) -> Result<(), GpuError> {
         // Проверяется здесь, а не только в `with_particles`, потому что `merge` и синтаксис struct-update оба могут дать уровень, чьи системы и список материалов пришли из разных половин, — индекс вне диапазона стал бы тогда индексом за границами в проходе.
         for placed in self.particles.iter() {
             if placed.material >= self.particle_materials.len() {
@@ -31,6 +39,11 @@ impl PreparedLevel {
                 });
             }
         }
+        Ok(())
+    }
+
+    /// Виды и экземпляры персонажей: материалы, текстуры, виды, пулы клипов.
+    fn validate_characters(&self) -> Result<(), GpuError> {
         // Проверяется здесь (не только в `with_characters`) по той же причине, что у частиц выше: `merge`/struct-update могут собрать вид, чья сетка и список материалов пришли из разных источников, или персонажа, называющего индекс вида или текстуры, за которым ничего нет.
         for (kind_index, kind) in self.character_kinds.iter().enumerate() {
             let pieces = kind.mesh.pieces().len();
@@ -75,6 +88,11 @@ impl PreparedLevel {
                 });
             }
         }
+        Ok(())
+    }
+
+    /// Каждый дроу: индексы, конечность чисел, ссылки на текстуры и стадии.
+    fn validate_draws(&self) -> Result<(), GpuError> {
         for draw in self.draws.iter() {
             if !draw.indices.len().is_multiple_of(3) {
                 return Err(GpuError::InvalidIndexCount {
