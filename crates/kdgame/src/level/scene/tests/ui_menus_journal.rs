@@ -282,7 +282,8 @@ fn the_open_menu_freezes_the_clock_and_the_turn_ring_but_not_the_frame() {
         scene.tick(Duration::from_millis(250), &mut ctx),
         SceneCmd::Redraw
     ));
-    assert_eq!(scene.world.clock_seconds, 0.25);
+    // `>=`: `autoturn` отдаёт ход компьютеру, и скрытый ход ИИ идёт под занавесом с опережением часов ([`GameScene::catch_up_hidden_turn`]).
+    assert!(scene.world.clock_seconds >= 0.25);
     assert!(
         scene.turn.counter > frozen_turns,
         "a running level with `autoturn` hands the turn on every frame"

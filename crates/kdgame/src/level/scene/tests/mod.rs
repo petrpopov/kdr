@@ -24,6 +24,7 @@ mod containers;
 mod death;
 mod doors;
 mod grid_overlay;
+mod hidden_turn;
 mod input;
 mod items_and_stance;
 mod level_exit;

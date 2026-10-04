@@ -236,7 +236,61 @@ impl GpuScene for GameScene {
     }
 }
 
+/// Шаг догоняющего прохода скрытого хода (секунды): меньше гекса за шаг, чтобы проверки по гексам не пропускали клетки.
+const HIDDEN_CATCH_UP_STEP: f32 = 0.05;
+/// Сколько догоняющих проходов за кадр (32 * 0,05 с = 1,6 с хода за кадр).
+const HIDDEN_CATCH_UP_PASSES: usize = 32;
+
 impl GameScene {
+    /// Идёт ли сейчас ход стороны ИИ, где НИ ОДНА активность не показывается камерой: ходьба, поворот, выстрел и бросок без наблюдателя.
+    fn hidden_turn_in_progress(&self) -> bool {
+        self.turn
+            .current_side()
+            .is_some_and(|side| side != turn::Side::Player)
+            && self
+                .movement
+                .active
+                .iter()
+                .all(|active| !active.camera_follows)
+            && self
+                .turn
+                .active_rotation
+                .as_ref()
+                .is_none_or(|r| !r.camera_follows)
+            && self
+                .inflight
+                .shot
+                .as_ref()
+                .is_none_or(|shot| shot.watched.is_none())
+            && self.inflight.throws.is_empty()
+    }
+
+    /// Ход ИИ под занавесом: пока камере показывать нечего, доигрываем его мелкими шагами в том же кадре (активности и кадр узлов ИИ), а не в реальном времени.
+    /// {ДВО: у оригинала такого ускорения в коде активностей нет (`sub_52AB50` лишь не строит камеру; сам ход идёт в реальном времени) — это наблюдаемое «ход ИИ за ~2 с» владельца; каждый вошедший гекс по-прежнему проходит свои проверки (давка, огонь, новый враг)}
+    fn catch_up_hidden_turn(&mut self) {
+        // Смена стороны — граница кадра: каждая сторона хоть раз видна снаружи (счётчики хода, проверки на границе).
+        let side = self.turn.current_side();
+        for _ in 0..HIDDEN_CATCH_UP_PASSES {
+            if !self.hidden_turn_in_progress() {
+                return;
+            }
+            let step = HIDDEN_CATCH_UP_STEP;
+            self.world.clock_seconds += step;
+            self.advance_active_movement(step);
+            self.advance_active_rotation(step);
+            self.advance_active_shot(step);
+            if crate::logic::pol::runtime::peek(|campaign| !campaign.queue().is_empty())
+                .unwrap_or(false)
+            {
+                return;
+            }
+            self.pump_turn_ring();
+            if self.turn.current_side() != side {
+                return;
+            }
+        }
+    }
+
     /// Кадр логики уровня без пауз и ранних выходов: часы, лифты, эффекты и звук, активности тел,
     /// драйвер ходов, кампания, окно реплики и звуковой кадр.
     fn advance_level_frame(&mut self, dt: Duration) {
@@ -287,6 +341,7 @@ impl GameScene {
                 self.play_theme_cue(&cue);
             }
         }
+        self.catch_up_hidden_turn();
         // Кадр планировщика актов кампании (`sub_5C27D0`). Ниже драйвера ходов: `strigger`, разбуженный `on_start_turn` этого кадра, должен успеть встать в очередь, иначе реакция на ход опоздает на кадр.
         // Внутри паузы, как вся логика уровня: часы оригинала (`dword_70D960`) стоят, пока поднят `byte_70D970`.
         self.pump_campaign(dt.as_secs_f32());
