@@ -20,6 +20,7 @@ mod level_sounds;
 mod level_vehicle_monitor;
 mod logic_alignment_runtime;
 mod logic_carrier_wiring;
+mod logic_computer_use;
 mod logic_container_use;
 mod logic_database_use;
 mod logic_experience_wiring;

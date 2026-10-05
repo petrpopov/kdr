@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10561,
-  "distinct_addresses": 4540,
-  "distinct_symbols": 3070,
+  "entries": 10566,
+  "distinct_addresses": 4541,
+  "distinct_symbols": 3071,
   "wired_false": 176,
   "verified_gold": 529,
   "verified_test": 4965,
-  "verified_none": 5067,
+  "verified_none": 5072,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1300,7 +1300,7 @@
   {
    "rva_fn": "sub_406E40",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:484",
+   "at": "crates/kdgame/src/logic/world/objects.rs:498",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -4597,6 +4597,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_42B440",
+   "ours": "logic::objects::bureau_caption",
+   "at": "crates/kdgame/src/logic/world/objects.rs:292",
+   "role": "Подпись объекта без `use`, который оригинал всё равно считает используемым: `sub_5225B0` обходит все объекты уровня и по флагам `0x10` (`database`) / `0x8` (`storage`) заводит записи бюро (`BureauBoxSpawner`), а `sub_567",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_42B440",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_42BDC7",
    "ours": "logic::objects::LevelObject::from_placement",
    "at": "crates/kdgame/src/logic/world/objects.rs:145",
@@ -4709,7 +4720,7 @@
   {
    "rva_fn": "sub_42D340",
    "ours": "logic::objects::LevelObjects::is_destroyed",
-   "at": "crates/kdgame/src/logic/world/objects.rs:393",
+   "at": "crates/kdgame/src/logic/world/objects.rs:407",
    "role": "≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.",
    "verified": "test",
    "wired": true,
@@ -4864,7 +4875,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "logic::objects::LevelObjects::smash",
-   "at": "crates/kdgame/src/logic/world/objects.rs:412",
+   "at": "crates/kdgame/src/logic/world/objects.rs:426",
    "role": "≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, ещё НЕ разрушенную (`+400 == 0`) и",
    "verified": "test",
    "wired": true,
@@ -5508,7 +5519,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "logic::objects::LevelObjects::mark_destroyed",
-   "at": "crates/kdgame/src/logic/world/objects.rs:400",
+   "at": "crates/kdgame/src/logic/world/objects.rs:414",
    "role": "≙ взведение `+400` (`sub_4368E0` пишет на выходе): отметить имя разрушенным.",
    "verified": "test",
    "wired": true,
@@ -5519,7 +5530,7 @@
   {
    "rva_fn": "sub_4368E0",
    "ours": "logic::objects::LevelObjects::smash",
-   "at": "crates/kdgame/src/logic/world/objects.rs:412",
+   "at": "crates/kdgame/src/logic/world/objects.rs:426",
    "role": "≙ фильтр фазы 2 `sub_430BD0`: найти запись имени, ещё НЕ разрушенную (`+400 == 0`) и",
    "verified": "test",
    "wired": true,
@@ -5655,6 +5666,17 @@
    "at": "crates/kdgame/src/logic/world/doors/mod.rs:662",
    "role": "Половина `+32 & 4` из `Entity::IsUsableAndClosed` (`sub_436BC0`): можно ли вообще кликнуть",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_436BC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_436BC0",
+   "ours": "logic::objects::bureau_caption",
+   "at": "crates/kdgame/src/logic/world/objects.rs:292",
+   "role": "Подпись объекта без `use`, который оригинал всё равно считает используемым: `sub_5225B0` обходит все объекты уровня и по флагам `0x10` (`database`) / `0x8` (`storage`) заводит записи бюро (`BureauBoxSpawner`), а `sub_567",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_436BC0",
    "kind": "fn",
@@ -24151,7 +24173,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "logic::objects::LevelObject::box_centre",
-   "at": "crates/kdgame/src/logic/world/objects.rs:282",
+   "at": "crates/kdgame/src/logic/world/objects.rs:284",
    "role": "Центр [`Self::box_aabb`] без пары углов — то, чем оригинал ({ДИЗ} `sub_4A0790`, фабрика",
    "verified": "test",
    "wired": false,
@@ -45314,6 +45336,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5225B0",
+   "ours": "logic::objects::bureau_caption",
+   "at": "crates/kdgame/src/logic/world/objects.rs:292",
+   "role": "Подпись объекта без `use`, который оригинал всё равно считает используемым: `sub_5225B0` обходит все объекты уровня и по флагам `0x10` (`database`) / `0x8` (`storage`) заводит записи бюро (`BureauBoxSpawner`), а `sub_567",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5225B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_5228E0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:1221",
@@ -52798,7 +52831,7 @@
   {
    "rva_fn": "sub_532750",
    "ours": "logic::objects::LevelObjects::opens_as_furniture",
-   "at": "crates/kdgame/src/logic/world/objects.rs:365",
+   "at": "crates/kdgame/src/logic/world/objects.rs:379",
    "role": "Объект открывается окном, а не створкой: контейнер (`storage`) либо мебель с `use`, не",
    "verified": "test",
    "wired": true,
@@ -65223,7 +65256,7 @@
   {
    "rva_fn": "sub_55E0E0",
    "ours": "logic::objects::SSCENE_OBJ_PATH",
-   "at": "crates/kdgame/src/logic/world/objects.rs:468",
+   "at": "crates/kdgame/src/logic/world/objects.rs:482",
    "role": "Логический путь, как его пишет образ (`sub_55E0E0`: `\"scripts/pol/sscene_obj.txt\"`).",
    "verified": "none",
    "wired": false,
@@ -65235,7 +65268,7 @@
   {
    "rva_fn": "sub_55E0E0",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:484",
+   "at": "crates/kdgame/src/logic/world/objects.rs:498",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -66853,6 +66886,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_567540",
+   "ours": "logic::objects::bureau_caption",
+   "at": "crates/kdgame/src/logic/world/objects.rs:292",
+   "role": "Подпись объекта без `use`, который оригинал всё равно считает используемым: `sub_5225B0` обходит все объекты уровня и по флагам `0x10` (`database`) / `0x8` (`storage`) заводит записи бюро (`BureauBoxSpawner`), а `sub_567",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_567540",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_567990",
    "ours": "level::hud",
    "at": "crates/kdgame/src/level/hud/mod.rs:1",
@@ -67065,7 +67109,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:484",
+   "at": "crates/kdgame/src/logic/world/objects.rs:498",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -67770,7 +67814,7 @@
   {
    "rva_fn": "sub_569380",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:484",
+   "at": "crates/kdgame/src/logic/world/objects.rs:498",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -69410,7 +69454,7 @@
   {
    "rva_fn": "sub_56CD00",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:484",
+   "at": "crates/kdgame/src/logic/world/objects.rs:498",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -69422,7 +69466,7 @@
   {
    "rva_fn": "sub_56CD00",
    "ours": "logic::objects::ScriptUseObjects::is_scripted_use",
-   "at": "crates/kdgame/src/logic/world/objects.rs:519",
+   "at": "crates/kdgame/src/logic/world/objects.rs:533",
    "role": "`sub_56CD00`: идёт ли use ЭТОГО объекта на ЭТОМ уровне скриптовым путём?",
    "verified": "test",
    "wired": false,
@@ -71824,7 +71868,7 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "logic::objects::LevelObject::has_storage",
-   "at": "crates/kdgame/src/logic/world/objects.rs:239",
+   "at": "crates/kdgame/src/logic/world/objects.rs:241",
    "role": "Есть ли у вещи свойство `storage` вообще, пусть и с пустым `items()` (баки и шкафы `h_house`: `storage()` без набора). Такая вещь — контейнер для `BoxVisitor` (`sub_5729A0`): окно открывается над пустой полкой.",
    "verified": "none",
    "wired": true,
@@ -73948,6 +73992,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_578040",
+   "ours": "logic::objects::bureau_caption",
+   "at": "crates/kdgame/src/logic/world/objects.rs:292",
+   "role": "Подпись объекта без `use`, который оригинал всё равно считает используемым: `sub_5225B0` обходит все объекты уровня и по флагам `0x10` (`database`) / `0x8` (`storage`) заводит записи бюро (`BureauBoxSpawner`), а `sub_567",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_578040",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_578450",
    "ours": "logic::shield::ShieldPool::place",
    "at": "crates/kdgame/src/logic/combat/shield.rs:109",
@@ -74885,7 +74940,7 @@
   {
    "rva_fn": "sub_57A7F0",
    "ours": "logic::objects::LevelObjects::database_payload",
-   "at": "crates/kdgame/src/logic/world/objects.rs:373",
+   "at": "crates/kdgame/src/logic/world/objects.rs:387",
    "role": "База данных терминала: `(имя набора, опыт)`, спека НЕ потребляется — «уже читали» держит множество использованных имён (`sub_57A7F0`, переживает уход с уровня через `levels.dat`), а не самоопустошение записи.",
    "verified": "test",
    "wired": true,
@@ -87804,7 +87859,7 @@
   {
    "rva_fn": "sub_5AE860",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:484",
+   "at": "crates/kdgame/src/logic/world/objects.rs:498",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
@@ -98743,7 +98798,7 @@
   {
    "rva_fn": "sub_5C5270",
    "ours": "logic::objects::LevelObjects::container_payload",
-   "at": "crates/kdgame/src/logic/world/objects.rs:350",
+   "at": "crates/kdgame/src/logic/world/objects.rs:364",
    "role": "Набор и опыт хранилища объекта: `(имя набора, опыт)`. Не потребляет: «один раз» держит полка",
    "verified": "test",
    "wired": true,
@@ -106691,7 +106746,7 @@
   {
    "rva_fn": "sub_630D10",
    "ours": "logic::objects::LevelObjects::smash_unconditionally",
-   "at": "crates/kdgame/src/logic/world/objects.rs:436",
+   "at": "crates/kdgame/src/logic/world/objects.rs:450",
    "role": "Скриптовая ветка `destruct(X)` (сцена спасения Томаса): радиус-0 дескриптор",
    "verified": "none",
    "wired": true,
@@ -116226,7 +116281,7 @@
   {
    "rva_fn": "sub_710C80",
    "ours": "logic::objects::ScriptUseObjects",
-   "at": "crates/kdgame/src/logic/world/objects.rs:484",
+   "at": "crates/kdgame/src/logic/world/objects.rs:498",
    "role": "`scripts/pol/sscene_obj.txt` — белый список «скриптовый use-объект уровня»: читатель",
    "verified": "test",
    "wired": false,
