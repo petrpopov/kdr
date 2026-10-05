@@ -798,6 +798,8 @@ pub(in crate::level::scene) struct RecruitQuestion {
     pub(in crate::level::scene) sys_id: String,
     /// Ответ игрока, снятый в кадре нажатия и ждущий, пока акт его заберёт; `None` — окно ещё висит.
     pub(in crate::level::scene) answer: Option<bool>,
+    /// Предложение после разговора ([`GameScene::rejoin_offer`]): акта-получателя нет, ответ забирает кадр.
+    pub(in crate::level::scene) offer: bool,
 }
 
 /// Окно «Вы действительно хотите уволить %s?» — экран героя, кнопка `dismiss` (`InventoryScreen.txt`, `is_tip_dismiss`) → команда `0` контроллера `InventoryFormImp3` (`sub_58A560` case `0` → `sub_589E10`).

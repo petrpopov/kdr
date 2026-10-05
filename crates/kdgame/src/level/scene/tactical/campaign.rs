@@ -71,6 +71,7 @@ impl GameScene {
             // Опрос дневника — в том же кадре: у оригинала это голова `GameFormImp::Do` (`sub_569F30`), форма, чей покадровый апдейт ведёт и планировщик актов (`sub_46B900`). Нужен только `&PolRuntime`, поэтому сидит внутри того же `with`.
             self.poll_journal(campaign);
         });
+        self.settle_rejoin_offer();
         // Сценарные смерти, отложенные актами этого кадра (внутри `with` гибель реентрантна). Полный путь `sub_518BC0`: оповещение `3` с виновником, реплика смерти, стратегия гибели, снятие записи.
         let pending_kills = std::mem::take(&mut self.world.script_kill_queue);
         for (target, perpetrator) in pending_kills {

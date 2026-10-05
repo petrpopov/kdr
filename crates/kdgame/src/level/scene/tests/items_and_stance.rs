@@ -786,6 +786,45 @@ fn the_dismiss_button_broadcasts_voices_but_the_script_verb_does_not() {
     crate::logic::squad::roster::reset();
 }
 
+/// Уволенного кнопкой можно взять обратно: ростер кнопка не трогает, поэтому разговор (`sub_5D04B0` → `sub_5C6BF0`) предлагает вступить; после скриптового `remove_hero` (ростер погашен — сюжетный уход Мору) предложения нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_hero_dismissed_by_the_button_can_be_taken_back_after_talking() {
+    use crate::logic::pol::world::ScriptWorld;
+
+    let mut scene = real_h_house();
+    crate::logic::squad::roster::with(|roster| {
+        roster.allow("bartolomiu");
+        roster.allow("player");
+    });
+    assert!(scene.squad_add("bartolomiu"));
+    assert!(scene.squad_leave("bartolomiu", true), "кнопка «выгнать»");
+    assert!(
+        scene.rejoin_offer("bartolomiu"),
+        "разговор не предложил вступить"
+    );
+    scene
+        .questions
+        .recruit
+        .as_mut()
+        .expect("окно вопроса")
+        .answer = Some(true);
+    scene.settle_rejoin_offer();
+    let index = scene.body_by_sys_name("bartolomiu").expect("тело");
+    assert_eq!(
+        scene.try_body(index).expect("тело").team,
+        squad::PLAYER_TEAM
+    );
+
+    scene.roster_set("bartolomiu", false);
+    assert!(scene.squad_remove("bartolomiu"), "скриптовый уход");
+    assert!(
+        !scene.rejoin_offer("bartolomiu"),
+        "после remove_hero предлагать нельзя"
+    );
+    crate::logic::squad::roster::reset();
+}
+
 /// «Снял выделение по `Esc` — серые гексы продолжают рисоваться, хотя идти некем», закрыто с обеих сторон; обе половины событиями, приказ кликом: (1) выделение снято, боец ИДЁТ — маршрут остаётся: слой принадлежит активности, а не выделению (по снятию выделения гасятся только `front` `sub_52C620` и `land` `sub_52C600`, {ДИЗ}); (2) ходьба кончилась, выделения нет — слой пуст: его гасит завершение активности ({ДИЗ} dtor `0x5C0271` / слот 1 `0x5C0379`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
