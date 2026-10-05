@@ -242,13 +242,13 @@ fn force_add_hero_inside_a_level_opens_the_hero_fact() {
     );
 }
 
-/// **`add_hero` ДАЁТ бит ДО вопроса, и отказ игрока бит НЕ откатывает.**
-///
-/// Порядок оригинала (`PoL::HeroAct` `0x5D11E0`): ростер-счётчик инкрементируется ДО вопроса
-/// `sub_5C71E0`, и отказ вопроса счётчик не откатывает — «допущен ростером» и «вступил» разные
-/// факты (UNRESOLVED-5).
+/// **Отказ игрока оставляет `hero(X)` ложным.** `PoL::HeroCondition::Update` (`sub_62D510`) не
+/// доверяет событию, а перечитывает мир: истина = сторона тела X `sub_516670 == 4` (игрок), а
+/// событие приходит только от реального изменения состава (`sub_556470`). Ростер-счётчик
+/// `sub_5D11E0` → `sub_5C9640` к условию не относится. Ловушка: ветки `prison_*_trigger`
+/// (`nohero(jerom) & nohero(tony) & hero(job)`) при отказанном Джероме запускали сразу две сцены.
 #[test]
-fn add_hero_grants_the_roster_fact_before_the_question_and_keeps_it_on_refusal() {
+fn a_refused_add_hero_does_not_raise_the_hero_condition() {
     let mut runtime = PolRuntime::from_sources(vec![(
         "ask.act".to_owned(),
         "counter c; strigger offer = on_use(offer) : add_hero(katrin)."
@@ -264,8 +264,8 @@ fn add_hero_grants_the_roster_fact_before_the_question_and_keeps_it_on_refusal()
     drain(&mut runtime, &mut world);
 
     assert!(
-        runtime.registry().is_hero("katrin"),
-        "«допущена ростером» встаёт до вопроса и отказом не снимается"
+        !runtime.registry().is_hero("katrin"),
+        "отказ игрока: тело не на стороне игрока, hero(katrin) ложно"
     );
     assert!(
         world.left.is_empty() && world.joined.is_empty(),
@@ -274,11 +274,36 @@ fn add_hero_grants_the_roster_fact_before_the_question_and_keeps_it_on_refusal()
     );
 }
 
+/// Согласие игрока и успешное вступление поднимают `hero(X)`.
+#[test]
+fn an_accepted_add_hero_raises_the_hero_condition() {
+    let mut runtime = PolRuntime::from_sources(vec![(
+        "ask.act".to_owned(),
+        "counter c; strigger offer = on_use(offer) : add_hero(katrin)."
+            .as_bytes()
+            .to_vec(),
+    )]);
+    let mut world = RefusingWorld {
+        accept: true,
+        ..RefusingWorld::default()
+    };
+
+    runtime.enter_level("freezone", 0, &["player".to_owned()]);
+    drain(&mut runtime, &mut world);
+    runtime.object_used("offer", None);
+    drain(&mut runtime, &mut world);
+
+    assert_eq!(world.joined, ["katrin"]);
+    assert!(runtime.registry().is_hero("katrin"));
+}
+
 /// Мир, в котором вопрос вербовки поднимается и игрок отвечает «Нет»
 /// (умолчание [`ScriptWorld::recruit_ask`] — «спрашивать не на чем», что
 /// ведёт себя как `force_add_hero`; здесь нужен именно вопрос).
 #[derive(Debug, Default)]
 struct RefusingWorld {
+    /// Ответ игрока на вопрос вербовки.
+    accept: bool,
     joined: Vec<String>,
     left: Vec<String>,
 }
@@ -378,6 +403,6 @@ impl ScriptWorld for RefusingWorld {
     }
 
     fn recruit_answer(&mut self) -> Option<bool> {
-        Some(false)
+        Some(self.accept)
     }
 }

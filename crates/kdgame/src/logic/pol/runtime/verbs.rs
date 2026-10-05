@@ -28,20 +28,21 @@ pub(super) fn apply_counter_verb(registry: &mut Registry, verb: ActVerbKind, arg
 /// `hero(...)`/`nohero(...)` (без них `hero(X)` оставался на значении входа на уровень, и
 /// `nohero(moru)` был ложен вечно).
 ///
-/// # Почему `AddHero` ставит бит ПО СОБЫТИЮ СТАРТА акта, а не по ответу игрока
+/// # Почему `add_hero` поднимает бит событием ВСТУПЛЕНИЯ, а не старта акта
 ///
-/// `{ДИЗ}` `PoL::HeroAct` увеличивает roster-счётчик (`sub_5CA090`) ДО вопроса `sub_5C71E0`, и
-/// отказ его не откатывает: `hero(X)` читает «допущен ростером», а не «вступил» (UNRESOLVED-5 в
-/// `super::cond`). Событие появляется на первом `update` акта — когда
-/// `super::act_entity::recruit_update` делает шаг 1 (`roster_set`), так что порядок «реестр →
-/// вопрос» получается сам. `RemoveHero` и `ForceAddHero` мгновенные. Повторное применение
-/// безопасно: [`Registry::set_hero`] пересчитывает только hero-листья.
+/// `{ДИЗ}` `PoL::HeroCondition::Update` (`sub_62D510`) перечитывает мир: истина = сторона тела X
+/// `sub_516670 == 4`; приходит оно по событию состава (`sub_556470`, kind 8/9), а ростер-счётчик
+/// `sub_5D11E0` → `sub_5C9640` к нему не относится. Поэтому отказ игрока `hero(X)` не поднимает
+/// (иначе `nohero(jerom) & hero(job)` в `prison_*_trigger` ломался): бит ставит
+/// [`ActVerbKind::HeroJoined`], который пишет `super::act_entity::recruit_update` после
+/// вступления. `RemoveHero` и `ForceAddHero` мгновенные. Повторное применение безопасно:
+/// [`Registry::set_hero`] пересчитывает только hero-листья.
 pub(super) fn apply_hero_verb(registry: &mut Registry, verb: ActVerbKind, args: &[Arg]) {
     let Some(name) = args.first().and_then(Arg::as_ident) else {
         return;
     };
     match verb {
-        ActVerbKind::AddHero | ActVerbKind::ForceAddHero => registry.set_hero(name, true),
+        ActVerbKind::HeroJoined | ActVerbKind::ForceAddHero => registry.set_hero(name, true),
         ActVerbKind::RemoveHero => registry.set_hero(name, false),
         _ => {}
     }

@@ -186,6 +186,7 @@ pub const fn verb_keyword(kind: ActVerbKind) -> &'static str {
         ActVerbKind::RemoveHero => "remove_hero",
         ActVerbKind::Phase => "phase",
         ActVerbKind::ForceAddHero => "force_add_hero",
+        ActVerbKind::HeroJoined => "hero_joined",
         ActVerbKind::EnableLevel => "enable_level",
         ActVerbKind::DisableLevel => "disable_level",
         ActVerbKind::Disappear => "disappear",

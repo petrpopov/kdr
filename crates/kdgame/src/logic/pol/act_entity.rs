@@ -188,6 +188,9 @@ pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'
             }
             let joined = ctx.world().squad_add(&name);
             eprintln!("kdr pol: add_hero({name}) -> joined={joined} (без вопроса)");
+            // Спрашивать не на чем (мир без окон): вступление считается состоявшимся, как у
+            // `force_add_hero` — иначе `hero(X)` без мира не поднять никогда.
+            record_joined(&name, ctx);
             true
         }
         RecruitState::Waiting => match ctx.world().recruit_answer() {
@@ -198,6 +201,9 @@ pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'
             Some(true) => {
                 let joined = ctx.world().squad_add(&name);
                 eprintln!("kdr pol: add_hero({name}) -> игрок согласился, joined={joined}");
+                if joined {
+                    record_joined(&name, ctx);
+                }
                 true
             }
             Some(false) => {
@@ -206,4 +212,13 @@ pub fn recruit_update(args: &[Arg], state: &mut RecruitState, ctx: &mut ActCtx<'
             }
         },
     }
+}
+
+/// Событие состава «X вступил» для условия `hero(X)` (`sub_556470` kind 9 → `sub_62D510`).
+fn record_joined(name: &str, ctx: &mut ActCtx<'_>) {
+    ctx.record_call(
+        ActVerbKind::HeroJoined,
+        format!("hero_joined({name})"),
+        vec![Arg::Ident(name.to_owned())],
+    );
 }
