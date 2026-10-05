@@ -9,7 +9,7 @@
 mod combat;
 pub use combat::{
     accuracy, attack, blast, damage, death, explosion, grenade, hack, health, hit_zone,
-    shoot_activity, shot, throw_activity, treatment,
+    shield, shoot_activity, shot, throw_activity, treatment,
 };
 mod motion;
 pub use motion::{activity, facing, hold, idle, movement, movepoints, path};

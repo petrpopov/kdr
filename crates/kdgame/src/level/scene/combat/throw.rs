@@ -21,10 +21,14 @@ impl GameScene {
             let Some((flight, started)) = throw.flight.as_ref() else {
                 continue;
             };
+            // Щит летит моделью предмета, маркёра у порта для неё нет (у гранаты — колонка `trace_effect`).
+            let ThrowPayload::Grenade(grenade) = &throw.payload else {
+                continue;
+            };
             let Some(def) = self
                 .audio
                 .effect_table
-                .effects(&throw.grenade.trace_effect)
+                .effects(&grenade.trace_effect)
                 .first()
                 .cloned()
             else {
@@ -228,14 +232,21 @@ impl GameScene {
             return false;
         };
         // Владеемая копия: взрыв доставляется, пока тела `self.world.entities` пишутся обратно, и ничто не должно держать `self.level.item_tables` через запись.
-        let Some(grenade) = thrower
-            .inventory
-            .slot(slot)
-            .and_then(|item| item.grenade(&self.level.item_tables))
-            .cloned()
-        else {
+        // Класс предмета решает менеджер (`sub_5AE600`): `4` — граната (`GrenadeThrowManager`), `& 0x300` — камера и щит (`CameraShieldThrowManager`, `sub_5BEBD0`); у порта щит есть, камеры нет.
+        let payload = match thrower.inventory.slot(slot) {
+            Some(item @ carried::Carried::Shield(_)) => item
+                .equipment(&self.level.item_tables)
+                .and_then(ShieldCharge::of)
+                .map(ThrowPayload::Shield),
+            Some(item) => item
+                .grenade(&self.level.item_tables)
+                .cloned()
+                .map(|grenade| ThrowPayload::Grenade(Box::new(grenade))),
+            None => None,
+        };
+        let Some(payload) = payload else {
             eprintln!(
-                "kdr level {}: body {thrower_index} holds a grenade no grenades.txt row backs",
+                "kdr level {}: body {thrower_index} holds a throwable no grenades.txt/equipment.txt row backs",
                 self.level.name
             );
             return false;
@@ -271,7 +282,7 @@ impl GameScene {
         // Активность вместо мгновенного взрыва: `sub_5AE600` строит `GrenadeThrowManager`+`ThrowActivity` (состояние 5); бросок, полёт и детонация — в [`Self::advance_active_throw`].
         self.inflight.throws.push(ActiveThrow {
             activity: throw_activity::ThrowActivity::new(thrower_index, aim, probability),
-            grenade,
+            payload,
             thrower: thrower_index,
             slot,
             flight: None,
@@ -395,7 +406,24 @@ impl GameScene {
                                 EventArg::None,
                             );
                         }
-                        self.release_grenade(throw.thrower, throw.slot, aim, &mut throw.flight);
+                        match throw.payload {
+                            ThrowPayload::Grenade(_) => {
+                                self.release_grenade(
+                                    throw.thrower,
+                                    throw.slot,
+                                    aim,
+                                    &mut throw.flight,
+                                );
+                            }
+                            ThrowPayload::Shield(_) => {
+                                self.release_shield(
+                                    throw.thrower,
+                                    throw.slot,
+                                    aim,
+                                    &mut throw.flight,
+                                );
+                            }
+                        }
                         if let Some((flight, started)) = throw.flight.as_ref() {
                             // Порог `manager+52`: длительность проигранного эффекта полёта.
                             throw.detonate_at = Some(started + flight.duration);
@@ -410,7 +438,15 @@ impl GameScene {
         for throw in core::mem::take(&mut self.inflight.throws) {
             match throw.detonate_at {
                 Some(due) if self.world.clock_seconds > due => {
-                    let (thrower, grenade) = (throw.thrower, throw.grenade.clone());
+                    // Щит не взрывается: `sub_5BEEE0` кладёт его в пул ТОЧНО в точке прицела (`manager+4..12`, не в конце полёта).
+                    let grenade = match &throw.payload {
+                        ThrowPayload::Grenade(grenade) => (**grenade).clone(),
+                        ThrowPayload::Shield(charge) => {
+                            self.place_shield(throw.activity.aim, charge);
+                            continue;
+                        }
+                    };
+                    let thrower = throw.thrower;
                     let landing = throw
                         .flight
                         .as_ref()
@@ -498,36 +534,7 @@ impl GameScene {
             aim[2] = aim[2].max(hit.point[2]);
         }
         let started = self.world.clock_seconds;
-        let physics = self.grenade_physics();
-        let computed = {
-            let Self {
-                level,
-                destruction,
-                objects,
-                world,
-                ..
-            } = &mut *self;
-            let trace = &level.world_trace;
-            let prepared = &world.prepared;
-            // Шаг-рейкаст оригинала `sub_40DF10` берёт ближайшее из трёх: меш уровня (слот 14 с маской 2), части объектов `sub_433E00` (все, кроме `ghost`), сущности `sub_401EE0`. Объектов-частей у порта прежде в трассе не было — граната летела сквозь стекло.
-            let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
-                let level_hit = trace.cast(origin, direction, max_distance);
-                let object_hit = solid_object_hit(
-                    destruction,
-                    objects,
-                    prepared,
-                    origin,
-                    direction,
-                    max_distance,
-                );
-                let nearest = match (level_hit, object_hit) {
-                    (Some(a), Some(b)) => Some(if b.distance < a.distance { b } else { a }),
-                    (a, b) => a.or(b),
-                };
-                nearest.map(|hit| (hit.point, hit.normal, hit.distance))
-            };
-            crate::logic::grenade::flight(from, aim, inv.grenade_max_bounce, &physics, &mut step)
-        };
+        let computed = self.throw_flight(from, aim, inv.grenade_max_bounce);
         eprintln!(
             "kdr level {}: grenade {thrower} released: scatter r {:.2}, landed {:?}, \
              flight {:.2}s, {} bounces",
@@ -543,6 +550,75 @@ impl GameScene {
             .map(|(t, p)| format!("{t:.2}:{},{},{}", p[0], p[1], p[2]))
             .collect();
         eprintln!("PROBE nodes: {}", line.join(" | "));
+        *flight = Some((computed, started));
+    }
+
+    /// Полёт брошенного предмета — парабола `sub_40DA40` с отскоками от уровня и частей объектов; общий для гранаты и щита (оба летят `_GrenadeTracer`, `sub_520FE0`).
+    fn throw_flight(
+        &mut self,
+        from: [f32; 3],
+        aim: [f32; 3],
+        max_bounce: i32,
+    ) -> crate::logic::grenade::Flight {
+        let physics = self.grenade_physics();
+        let Self {
+            level,
+            destruction,
+            objects,
+            world,
+            ..
+        } = &mut *self;
+        let trace = &level.world_trace;
+        let prepared = &world.prepared;
+        // Шаг-рейкаст оригинала `sub_40DF10` берёт ближайшее из трёх: меш уровня (слот 14 с маской 2), части объектов `sub_433E00` (все, кроме `ghost`), сущности `sub_401EE0`. Объектов-частей у порта прежде в трассе не было — граната летела сквозь стекло.
+        let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
+            let level_hit = trace.cast(origin, direction, max_distance);
+            let object_hit = solid_object_hit(
+                destruction,
+                objects,
+                prepared,
+                origin,
+                direction,
+                max_distance,
+            );
+            let nearest = match (level_hit, object_hit) {
+                (Some(a), Some(b)) => Some(if b.distance < a.distance { b } else { a }),
+                (a, b) => a.or(b),
+            };
+            nearest.map(|hit| (hit.point, hit.normal, hit.distance))
+        };
+        crate::logic::grenade::flight(from, aim, max_bounce, &physics, &mut step)
+    }
+
+    /// Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTracer`;
+    /// пока длится эффект полёта (`this+16`), щит в воздухе, потом `sub_5BEEE0` кладёт его в пул ([`Self::place_shield`]).
+    pub(in crate::level::scene) fn release_shield(
+        &mut self,
+        thrower: usize,
+        slot: usize,
+        aim: [f32; 3],
+        flight: &mut Option<(crate::logic::grenade::Flight, f32)>,
+    ) {
+        let Some(inv) = self.level.unit_inv else {
+            return;
+        };
+        let Some(placement) = self.try_body(thrower) else {
+            return;
+        };
+        let mut from = placement.position;
+        from[2] = vision::eye_height(
+            placement.position[2],
+            placement.stance == movepoints::Stance::Crouch,
+        );
+        if let Some(body) = self.try_body_mut(thrower) {
+            body.inventory.take(slot);
+        }
+        let started = self.world.clock_seconds;
+        let computed = self.throw_flight(from, aim, inv.grenade_max_bounce);
+        eprintln!(
+            "kdr level {}: shield {thrower} released: aim {aim:?}, flight {:.2}s",
+            self.level.name, computed.duration
+        );
         *flight = Some((computed, started));
     }
 
@@ -678,8 +754,8 @@ impl GameScene {
 pub(in crate::level::scene) struct ActiveThrow {
     /// Машина [`throw_activity::ThrowActivity`] — поворот, замах (12), бросок (13).
     pub(in crate::level::scene) activity: throw_activity::ThrowActivity,
-    /// Строка `grenades.txt` брошенного: урон/эффекты нужны в кадре детонации, а слот к тому моменту пуст (`sub_5BE6C0` снимает предмет с хранения, `sub_5BE9C0` уничтожает).
-    pub(in crate::level::scene) grenade: crate::logic::items::GrenadeInfo,
+    /// Что летит: строка `grenades.txt` (урон/эффекты нужны в кадре детонации, а слот к тому моменту пуст — `sub_5BE6C0` снимает предмет с хранения, `sub_5BE9C0` уничтожает) или заряд щита.
+    pub(in crate::level::scene) payload: ThrowPayload,
     /// Бросающий — владелец активности (`activity+44`) и хозяин урона взрыва.
     pub(in crate::level::scene) thrower: usize,
     /// Слот, из которого предмет снимается в кадре броска (`sub_51F670`).
@@ -688,6 +764,12 @@ pub(in crate::level::scene) struct ActiveThrow {
     pub(in crate::level::scene) flight: Option<(crate::logic::grenade::Flight, f32)>,
     /// Отложенная детонация: порог `GrenadeThrowManager+52` — длительность проигранного эффекта полёта; взрыв, когда часы сцены СТРОГО больше (`sub_5BE9C0`). `None` до кадра броска.
     pub(in crate::level::scene) detonate_at: Option<f32>,
+}
+
+/// Груз активной броска: гранату взрывает кадр детонации, щит кладёт в пул щитов.
+pub(in crate::level::scene) enum ThrowPayload {
+    Grenade(Box<crate::logic::items::GrenadeInfo>),
+    Shield(ShieldCharge),
 }
 
 /// Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440`) {ДИЗ}.

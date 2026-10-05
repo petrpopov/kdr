@@ -433,6 +433,8 @@ impl GameScene {
         CombatInFlight {
             shot: None,
             throws: Vec::new(),
+            shields: Default::default(),
+            shield_arrivals: Vec::new(),
             grenade_physics: None,
             last_blast: None,
             scatter_picks: 0,

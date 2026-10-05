@@ -1170,3 +1170,155 @@ fn the_selection_ring_of_a_seated_body_is_drawn_around_the_carrier() {
         centre[1],
     );
 }
+
+/// Щит БРОСАЮТ тем же путём, что гранату (`ThingThrowManager` `sub_5AE600`: класс `& 0x300` → `CameraShieldThrowManager`), но он не взрывается: по прилёту `sub_5BEEE0` ставит запись в пул щитов в ТОЧКЕ ПРИЦЕЛА, предмет уходит из рюкзака,
+/// живёт `charge` ходов игрока (`sub_52C4C0`) и пока стоит, держит эффект `effects_visuals`. Радиус — колонка `range`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leaves_the_pack() {
+    let mut scene = real_h_house();
+    let thrower = scene
+        .bodies()
+        .find(|(_, placement)| {
+            turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+                && placement.strength.is_some()
+                && placement.dexterity.is_some()
+        })
+        .map(|(number, _)| number)
+        .expect("h_house places a player body with people.txt stats");
+    let row = scene
+        .level
+        .item_tables
+        .equipment
+        .get("standart_shield")
+        .expect("equipment.txt carries standart_shield")
+        .clone();
+    let (charge, range) = (row.charge.expect("charge"), row.range.expect("range"));
+    let mut storage = crate::logic::death::Inventory::<carried::Carried>::new();
+    storage.grow_to(27);
+    storage.place(24, carried::Carried::Shield("standart_shield".to_owned()));
+    scene.body_mut(thrower).inventory = storage;
+    scene.body_mut(thrower).fast_access = true;
+    scene.body_mut(thrower).fast_access_slot = Some(24);
+    let aim = {
+        let at = scene.body(thrower).position;
+        [at[0] + 1.0, at[1], at[2]]
+    };
+    assert!(
+        scene.debug_throw_between(thrower, aim),
+        "a shield is a mask-772 item: the throw is accepted"
+    );
+    assert!(
+        scene.debug_shields().is_empty(),
+        "nothing stands before the shield lands"
+    );
+    scene.debug_finish_throw();
+    assert_eq!(
+        scene.body(thrower).inventory.slot(24),
+        None,
+        "the shield left the pack (`sub_51F670`) and is not coming back"
+    );
+    let shields = scene.debug_shields();
+    assert_eq!(shields.len(), 1, "one shield stands: {shields:?}");
+    let (at, turns, radius) = shields[0];
+    assert_eq!(
+        at, aim,
+        "it stands EXACTLY where it was aimed (`this+4 = *a3`)"
+    );
+    assert_eq!(turns, charge, "lifetime is the `charge` column");
+    assert!(
+        (radius - range as f32).abs() < f32::EPSILON,
+        "radius is the `range` column"
+    );
+    assert!(
+        scene.audio.effects.live_systems().contains(&"spc_shield"),
+        "the placed shield plays its effects_visuals system: {:?}",
+        scene.audio.effects.live_systems()
+    );
+    // Каждое начало хода игрока снимает единицу; на последней запись и эффект исчезают.
+    for _ in 0..charge - 1 {
+        scene.tick_shields();
+        assert_eq!(scene.debug_shields().len(), 1, "still standing");
+    }
+    scene.tick_shields();
+    assert!(
+        scene.debug_shields().is_empty(),
+        "gone after `charge` turns"
+    );
+    assert!(
+        !scene.audio.effects.live_systems().contains(&"spc_shield"),
+        "and its effect is stopped with it"
+    );
+}
+
+/// Пуля, чей луч пересекает щит, ловится им: исход `5`, урона нет, патрон потрачен, играет `hit_shield`. Контроль без щита на той же паре тел бьёт.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_bullet_through_a_shield_is_caught_and_does_no_damage() {
+    let mut scene = real_level("prison");
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let mut pair = None;
+    'search: for shooter in numbers.iter().copied() {
+        if carried::armed_slot(&scene.body(shooter).inventory, &scene.level.item_tables).is_none() {
+            continue;
+        }
+        for target in numbers.iter().copied() {
+            if shooter == target
+                || scene
+                    .try_body(target)
+                    .is_none_or(|placement| placement.health.is_none())
+                || !r6_line(&scene, shooter, target).is_clear()
+            {
+                continue;
+            }
+            pair = Some((shooter, target));
+            break 'search;
+        }
+    }
+    let (shooter, target) = pair.expect("prison offers one clear line of fire");
+    let hurt = |scene: &mut GameScene| -> bool {
+        let full = scene.body(target).health;
+        scene.body_mut(shooter).current_mp = Some(500);
+        let (shooter_pos, target_pos) = (scene.body(shooter).position, scene.body(target).position);
+        let fired = scene.fire_between(shooter, target);
+        scene.debug_finish_shot();
+        let damaged = scene
+            .try_body(target)
+            .is_none_or(|placement| placement.health != full);
+        if scene.try_body(target).is_some() {
+            scene.body_mut(target).health = full;
+        }
+        scene.body_mut(shooter).position = shooter_pos;
+        scene.body_mut(target).position = target_pos;
+        fired && damaged
+    };
+    // Контроль: без щита выстрелы по этой паре попадают хоть раз.
+    assert!(
+        (0..40).any(|_| hurt(&mut scene)),
+        "control: the unshielded pair takes damage"
+    );
+    // Щит в середине отрезка, цилиндр от ступней стрелка.
+    let (a, b) = (scene.body(shooter).position, scene.body(target).position);
+    let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, a[2].min(b[2])];
+    scene.place_shield(
+        middle,
+        &ShieldCharge {
+            turns: 3,
+            radius: 1.0,
+            effect: "spc_shield".to_owned(),
+        },
+    );
+    assert!(
+        !(0..40).any(|_| hurt(&mut scene)),
+        "every bullet through the shield is caught: no damage"
+    );
+    assert!(
+        scene.inflight.shield_arrivals.is_empty(),
+        "every caught bullet arrived and was consumed"
+    );
+    assert!(
+        scene.audio.effects.live_systems().contains(&"hit_shield"),
+        "the catch plays hit_shield at arrival: {:?}",
+        scene.audio.effects.live_systems()
+    );
+}

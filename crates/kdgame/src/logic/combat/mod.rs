@@ -10,6 +10,7 @@ pub mod hack;
 pub mod health;
 pub mod hit_zone;
 pub mod shoot_activity;
+pub mod shield;
 pub mod shot;
 pub mod throw_activity;
 pub mod treatment;
