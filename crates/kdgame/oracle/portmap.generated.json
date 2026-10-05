@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10468,
-  "distinct_addresses": 4509,
-  "distinct_symbols": 3039,
+  "entries": 10478,
+  "distinct_addresses": 4518,
+  "distinct_symbols": 3041,
   "wired_false": 176,
   "verified_gold": 529,
-  "verified_test": 4941,
-  "verified_none": 4998,
+  "verified_test": 4942,
+  "verified_none": 5007,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -7480,7 +7480,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::scene::load::effects::SYSTEM_SHADER_PATH",
-   "at": "crates/kdgame/src/level/scene/load/effects.rs:351",
+   "at": "crates/kdgame/src/level/scene/load/effects.rs:354",
    "role": "Общий `shaders.sys/shaders.shader`: `person_simple_shadow`/`person_complex_shadow` (док модуля `level/shadow_pass.rs`) и `purewhite` — белые контуры зон видимости (`sub_443FA0`). Не `.shader` уровня: у оригинала тот же ф",
    "verified": "none",
    "wired": true,
@@ -23073,7 +23073,7 @@
   {
    "rva_fn": "sub_49B820",
    "ours": "level::particles::common::particle_count",
-   "at": "crates/kdgame/src/level/particles/common.rs:94",
+   "at": "crates/kdgame/src/level/particles/common.rs:99",
    "role": "Сколько частиц получает система. Числа в таблице нет: каждый ctor считает `MaxPartNum * density + base`, где `density` — один глобальный множитель качества эффектов на все системы (поле `+24` у `sub_49B820`).",
    "verified": "test",
    "wired": true,
@@ -23260,8 +23260,8 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::bursts::DirectSparklesSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:273",
-   "role": "`DirectSparkles` (id 20) — искры-конус по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек. Колонки: `SeqNum ",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:266",
+   "role": "`DirectSparkles` (id 20) — искры с хвостом по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_49CE60",
@@ -28908,7 +28908,7 @@
   {
    "rva_fn": "sub_4D4910",
    "ours": "level::particles::common::SmokeParams",
-   "at": "crates/kdgame/src/level/particles/common.rs:183",
+   "at": "crates/kdgame/src/level/particles/common.rs:188",
    "role": "`SmokeEffect` / `HeavySmokeEffect` — `vapour_1`, `vapour_2`, `heavy_smoke_1`.",
    "verified": "test",
    "wired": true,
@@ -29007,7 +29007,7 @@
   {
    "rva_fn": "sub_4D6D30",
    "ours": "level::particles::common::FireParams",
-   "at": "crates/kdgame/src/level/particles/common.rs:106",
+   "at": "crates/kdgame/src/level/particles/common.rs:111",
    "role": "`FireEffect` — `small_flame`. Колонки (`sub_4D6D30`): `VelXY VelZ SizeBegin SizeRnd SizeRange LifeTime TurnsNum ReduceTime`. `MaxPartNum` нет; число частиц — `density * 50 + 10`.",
    "verified": "test",
    "wired": true,
@@ -29128,7 +29128,7 @@
   {
    "rva_fn": "sub_4D7860",
    "ours": "level::particle_pass::ParticlePass::update",
-   "at": "crates/kdgame/src/level/particle_pass.rs:359",
+   "at": "crates/kdgame/src/level/particle_pass.rs:364",
    "role": "Продвигает каждую систему до `now`, пересобирает её билборды под текущую камеру и загружает.",
    "verified": "test",
    "wired": true,
@@ -29216,12 +29216,23 @@
   {
    "rva_fn": "sub_4D8520",
    "ours": "level::particles::basic::SparkleParams",
-   "at": "crates/kdgame/src/level/particles/basic.rs:409",
+   "at": "crates/kdgame/src/level/particles/basic.rs:422",
    "role": "Параметры искрового класса. Колонки (`sub_4D8520`): `Vel Accel SizeBegin SizeRnd SizeRange LifeTime [PartNum] [bFull]` — один набор у `SparkleEffect` (4), `BombSparkles` (3), `GrenadeEffect` (2) и `ExplosionSmokeEffect` ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4D8520",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D8F00",
+   "ours": "level::particles::basic::SparkleKind",
+   "at": "crates/kdgame/src/level/particles/basic.rs:412",
+   "role": "Закон роста и окраски одного из классов искрового семейства — у них РАЗНЫЕ update'ы.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4D8F00",
+   "kind": "enum",
    "noisy_symbol": false
   },
   {
@@ -29236,6 +29247,39 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4D9270",
+   "ours": "level::particles::basic::SparkleKind",
+   "at": "crates/kdgame/src/level/particles/basic.rs:412",
+   "role": "Закон роста и окраски одного из классов искрового семейства — у них РАЗНЫЕ update'ы.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4D9270",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D9400",
+   "ours": "level::particles::basic::SparkleKind",
+   "at": "crates/kdgame/src/level/particles/basic.rs:412",
+   "role": "Закон роста и окраски одного из классов искрового семейства — у них РАЗНЫЕ update'ы.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4D9400",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4D9B80",
+   "ours": "level::particles::bursts::ExplosionSmokeRingSystem",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:9",
+   "role": "`ExplosionSmokeRing` (id 13) — расширяющееся кольцо взрыва. Колонки (`sub_4D7FE0`): `SizeBegin SizeRange LifeTime`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4D9B80",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4DA210",
    "ours": "level::particles::basic::SparkleCount",
    "at": "crates/kdgame/src/level/particles/basic.rs:400",
@@ -29243,6 +29287,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4DA210",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DA790",
+   "ours": "level::particles::basic::SparkleKind",
+   "at": "crates/kdgame/src/level/particles/basic.rs:412",
+   "role": "Закон роста и окраски одного из классов искрового семейства — у них РАЗНЫЕ update'ы.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4DA790",
    "kind": "enum",
    "noisy_symbol": false
   },
@@ -29260,8 +29315,8 @@
   {
    "rva_fn": "sub_4DB560",
    "ours": "level::particles::bursts::DirectSparklesSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:273",
-   "role": "`DirectSparkles` (id 20) — искры-конус по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек. Колонки: `SeqNum ",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:266",
+   "role": "`DirectSparkles` (id 20) — искры с хвостом по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4DB560",
@@ -29280,6 +29335,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4DBD20",
+   "ours": "level::particles::bursts::DirectSparklesSystem",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:266",
+   "role": "`DirectSparkles` (id 20) — искры с хвостом по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4DBD20",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DBF50",
+   "ours": "level::particles::bursts::DirectSparklesSystem",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:266",
+   "role": "`DirectSparkles` (id 20) — искры с хвостом по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4DBF50",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4DC160",
    "ours": "logic::spawn_runtime",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:1",
@@ -29288,6 +29365,17 @@
    "wired": true,
    "cited_as": "sub_4DC160",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4DC170",
+   "ours": "level::particles::bursts::DirectSparklesSystem",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:266",
+   "role": "`DirectSparkles` (id 20) — искры с хвостом по направлению. ctor `sub_4DB560(from, dir)`; направление считает ФАБРИКА (`sub_49CE60` case 20): `(to - from) / |to - from|`, нормализованная разность двух точек.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4DC170",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -29414,7 +29502,7 @@
   {
    "rva_fn": "sub_4DE0F0",
    "ours": "level::particle_pass::WORLD_UP",
-   "at": "crates/kdgame/src/level/particle_pass.rs:144",
+   "at": "crates/kdgame/src/level/particle_pass.rs:149",
    "role": "Мировой вертикальный up — опорная ось поперечины трассера (`sub_4DE0F0` читает up объекта эффекта `this+8`; объектный up не идентифицирован, принят мировой).",
    "verified": "test",
    "wired": true,
@@ -29667,7 +29755,7 @@
   {
    "rva_fn": "sub_4DF850",
    "ours": "level::particles::bursts::UpsizingSpotSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:126",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:117",
    "role": "`OneUpsizingSpot` (18) / `TwoUpsizingSpot` (19) — растущее пятно, один ctor `sub_4DF850` на оба пресета (различаются только vtable). Колонки (`this+33 = a5[7]`, `this+34 = a5[8]`, `this+32 = a5[12]`): `StartVel Accel Wid",
    "verified": "none",
    "wired": true,
@@ -29676,20 +29764,9 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_4DFAE0",
-   "ours": "level::particles::bursts::WaveSpotSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:70",
-   "role": "`WaveSpot` (6) / `WaveSpot2` (42) — расширяющееся «пятно-волна». Колонки (`sub_4DFE00`: `this+25 = a5[7]`, `this+29 = a5[9]`): `StartSize SizeVel LifeTime`.",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_4DFAE0",
-   "kind": "struct",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_4DFE00",
    "ours": "level::particles::bursts::WaveSpotSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:70",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:65",
    "role": "`WaveSpot` (6) / `WaveSpot2` (42) — расширяющееся «пятно-волна». Колонки (`sub_4DFE00`: `this+25 = a5[7]`, `this+29 = a5[9]`): `StartSize SizeVel LifeTime`.",
    "verified": "none",
    "wired": true,
@@ -29808,6 +29885,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4E17A0",
+   "ours": "level::particles::bursts::WaveSpotSystem",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:65",
+   "role": "`WaveSpot` (6) / `WaveSpot2` (42) — расширяющееся «пятно-волна». Колонки (`sub_4DFE00`: `this+25 = a5[7]`, `this+29 = a5[9]`): `StartSize SizeVel LifeTime`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E17A0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4E18A0",
    "ours": "level::particles::spots::RotateSpot2System",
    "at": "crates/kdgame/src/level/particles/spots.rs:323",
@@ -29859,6 +29947,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4E21D0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4E2680",
+   "ours": "level::particles::bursts::WaveSpotSystem",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:65",
+   "role": "`WaveSpot` (6) / `WaveSpot2` (42) — расширяющееся «пятно-волна». Колонки (`sub_4DFE00`: `this+25 = a5[7]`, `this+29 = a5[9]`): `StartSize SizeVel LifeTime`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4E2680",
    "kind": "struct",
    "noisy_symbol": false
   },
@@ -30470,7 +30569,7 @@
   {
    "rva_fn": "sub_4EA0B0",
    "ours": "level::particles::bursts::FlashSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:203",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:194",
    "role": "`FlashEffect` (29) / `MultiTexFlashEffect` (32) — вспышка взрыва. Один ctor `sub_4EA0B0` (мультитекс — перезапись vtable + байт `this+41`). Колонки (`this+25 = a3[7]`, `this+26 = a3[8]`, `this+23 = a3[9]`, `this+22 = a3[",
    "verified": "none",
    "wired": true,
@@ -30547,7 +30646,7 @@
   {
    "rva_fn": "sub_4EB700",
    "ours": "level::particles::bursts::ShootSmokeSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:387",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:386",
    "role": "`ShootSmokeEffect` (id 26) — фонтан в точке попадания (кровь = материал `hit_blood2`). ctor",
    "verified": "none",
    "wired": true,
@@ -30558,7 +30657,7 @@
   {
    "rva_fn": "sub_4EB700",
    "ours": "level::particles::bursts::ShootSmokeSystem::new",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:407",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:406",
    "role": "Восемь скаляров ctor'а `sub_4EB700` — позиционные слоты таблицы; группировать их значило бы переизобретать раскладку, снятую с присваиваний.",
    "verified": "gold",
    "wired": true,
@@ -30989,7 +31088,7 @@
   {
    "rva_fn": "sub_4EFBC0",
    "ours": "level::particles::bursts::MEAT_DROP_SPEED",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:539",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:548",
    "role": "Константы ctor `sub_4EFBC0` — разброс начальной скорости капли и гравитация.",
    "verified": "none",
    "wired": true,
@@ -31000,7 +31099,7 @@
   {
    "rva_fn": "sub_4EFBC0",
    "ours": "level::particles::bursts::MeatSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:524",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:533",
    "role": "`MeatEffect` (id 43) — кровавый след; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
    "verified": "none",
    "wired": true,
@@ -31011,7 +31110,7 @@
   {
    "rva_fn": "sub_4F0930",
    "ours": "level::particles::bursts::MeatSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:524",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:533",
    "role": "`MeatEffect` (id 43) — кровавый след; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
    "verified": "none",
    "wired": true,
@@ -31198,7 +31297,7 @@
   {
    "rva_fn": "sub_4FAB00",
    "ours": "level::particles::bursts::MeatSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:524",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:533",
    "role": "`MeatEffect` (id 43) — кровавый след; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
    "verified": "none",
    "wired": true,
@@ -60451,7 +60550,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::world::objects::GameScene::open_storebox_window",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:966",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:983",
    "role": "Экран окна — тот же открыватель листа персонажа, что клавиша `I` (`sub_550850`); полка ящика — активный [`InventoryUi::storebox`] (`StoreBoxGround2` вместо `UsualGround`), модальность — только `camera_input = 0`.",
    "verified": "none",
    "wired": true,
@@ -60782,7 +60881,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1007",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1024",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -65126,7 +65225,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::debug::combat::GameScene::debug_hack_attempt",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:386",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:392",
    "role": "Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`",
    "verified": "test",
    "wired": false,
@@ -66438,7 +66537,7 @@
   {
    "rva_fn": "sub_567E20",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:996",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1013",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -66648,7 +66747,7 @@
   {
    "rva_fn": "sub_5683A0",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1007",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1024",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -66780,7 +66879,7 @@
   {
    "rva_fn": "sub_568640",
    "ours": "level::scene::world::objects::PendingObjectUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:996",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1013",
    "role": "Отложенное «вскрыть объект» — близнец [`PendingUse`]/[`PendingHack`]: подход (`ObjectUseManager` слот 1, `sub_568640`) идёт, вскрытие (слот 2, `sub_567E20`) ждёт прибытия. Имя — то, что оригинал держит в `+92` менеджера:",
    "verified": "none",
    "wired": true,
@@ -67254,7 +67353,7 @@
   {
    "rva_fn": "sub_569660",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1017",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1034",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -70833,7 +70932,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1017",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1034",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -70866,7 +70965,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::world::objects::PendingCorpseUse",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1007",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1024",
    "role": "Отложенная «полка трупа» — близнец [`PendingObjectUse`]: use-клик по трупу (`EntityUseManager` слот 1, `sub_5683A0`) строит подход, открытие окна (`sub_572110` → `sub_550E90`) ждёт прибытия. Центр полки снимается В МОМЕН",
    "verified": "none",
    "wired": true,
@@ -71109,7 +71208,7 @@
   {
    "rva_fn": "sub_5729A0",
    "ours": "level::scene::world::objects::StoreBoxState",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1023",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1040",
    "role": "Окно-хранилище — порт синглтона `StoreBoxGround2` (`dword_710C3C`): рабочая копия полки одного контейнера. Заводится хвостом вскрытия (`sub_5729A0`); остаток возвращается в [`crate::logic::container_shelves`] при следующ",
    "verified": "none",
    "wired": true,
@@ -74179,6 +74278,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_57A7F0",
+   "ours": "logic::objects::LevelObjects::database_payload",
+   "at": "crates/kdgame/src/logic/world/objects.rs:373",
+   "role": "База данных терминала: `(имя набора, опыт)`, спека НЕ потребляется — «уже читали» держит множество использованных имён (`sub_57A7F0`, переживает уход с уровня через `levels.dat`), а не самоопустошение записи.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_57A7F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_57A960",
    "ours": "level::scene::script_world::GameScene::door",
    "at": "crates/kdgame/src/level/scene/script_world.rs:491",
@@ -74192,7 +74302,7 @@
   {
    "rva_fn": "sub_57A960",
    "ours": "level::scene::world::objects::GameScene::note_furniture_used",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:876",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:893",
    "role": "Употребление контейнера или мебели: только память «уже употреблено» — ≙ `sub_57A960` из того же клик-тракта, что у двери, без переключения створки.",
    "verified": "none",
    "wired": true,
@@ -79425,7 +79535,7 @@
   {
    "rva_fn": "sub_587FB0",
    "ours": "level::scene::world::objects::CorpseShelf",
-   "at": "crates/kdgame/src/level/scene/world/objects.rs:1017",
+   "at": "crates/kdgame/src/level/scene/world/objects.rs:1034",
    "role": "Окно полки трупа — порт-состояние того, что у оригинала живёт в subject'е формы (`ShopFormImp+16`, `sub_587FB0`): полка земли (`UsualGroundItor`, `sub_569660`) центрируется на ТРУПЕ, а не на выделенном бойце, радиусом 2.",
    "verified": "none",
    "wired": true,
@@ -107903,7 +108013,7 @@
   {
    "rva_fn": "sub_67B2C0",
    "ours": "level::particles::common::SPRITE_SCALE",
-   "at": "crates/kdgame/src/level/particles/common.rs:80",
+   "at": "crates/kdgame/src/level/particles/common.rs:82",
    "role": "`1600 / (tan(pi/3) * 420)` — множитель полуразмера, который применяет каждый спрайтовый эффект.",
    "verified": "test",
    "wired": true,
@@ -110778,7 +110888,7 @@
   {
    "rva_fn": "sub_68B898",
    "ours": "level::particles::common::SelectionParams",
-   "at": "crates/kdgame/src/level/particles/common.rs:155",
+   "at": "crates/kdgame/src/level/particles/common.rs:160",
    "role": "`SelectionEffect` — кольцо оранжевых огней вокруг ВЫБРАННОГО тела.",
    "verified": "none",
    "wired": true,

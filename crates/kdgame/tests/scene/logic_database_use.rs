@@ -258,3 +258,53 @@ fn back_key_opens_bordelbackdoor_and_is_spent() {
     );
     assert!(scene.debug_carried_keys(hero).is_empty(), "ключ потрачен");
 }
+
+/// Т5 (живая science): компьютер `s_comp_01` при первом использовании молча раскладывает записи и даёт опыт, а повторное использование говорит `no_data` («%s: новой информации не обнаружено», `sub_572780`: имя уже в множестве использованных), опыта и записей не добавляет.
+#[test]
+fn a_used_computer_says_there_is_nothing_new() {
+    let Some(assets) = assets() else { return };
+    let mut scene = GameScene::load(Rc::clone(&assets), "science").expect("science грузится");
+    let hex = adjacent_walkable_hex(&scene, "s_comp_01").expect("у s_comp_01 есть соседний гекс");
+    let reader = scene
+        .debug_body_numbers()
+        .into_iter()
+        .find(|&body| scene.debug_body_experience(body).is_some())
+        .expect("на science есть человек с опытом");
+    scene.debug_teleport_body(reader, hex);
+    assert!(scene.debug_set_body_team(reader, TEAM_PLAYER_SQUAD));
+    assert!(scene.debug_select(reader));
+    scene.debug_set_wisdom(reader, 99);
+    let name = scene.debug_body_sys_name(reader).expect("sys_name");
+    let nothing_new = format!("{name}: новой информации не обнаружено");
+
+    scene.debug_clear_messages();
+    assert!(scene.debug_use_object("s_comp_01"));
+    assert!(
+        !scene
+            .debug_messages()
+            .iter()
+            .any(|line| *line == nothing_new),
+        "первое использование не говорит «нет новой информации»: {:#?}",
+        scene.debug_messages()
+    );
+    let records = scene.debug_handbook_records();
+    assert!(!records.is_empty(), "записи database_09 в реестре");
+    let exp = scene.debug_body_experience(reader).expect("опыт").exp;
+
+    scene.debug_clear_messages();
+    assert!(scene.debug_use_object("s_comp_01"));
+    assert!(
+        scene
+            .debug_messages()
+            .iter()
+            .any(|line| *line == nothing_new),
+        "повтор: no_data с именем актёра: {:#?}",
+        scene.debug_messages()
+    );
+    assert_eq!(scene.debug_handbook_records(), records);
+    assert_eq!(
+        scene.debug_body_experience(reader).expect("опыт").exp,
+        exp,
+        "опыт повторно не даётся"
+    );
+}

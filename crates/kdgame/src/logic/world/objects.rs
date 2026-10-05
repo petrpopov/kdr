@@ -367,13 +367,13 @@ impl LevelObjects {
             .any(|object| object.has_storage() || (object.use_label.is_some() && !object.is_door()))
     }
 
-    /// Потребить базу данных терминала: вернуть `(имя набора, опыт)` и опустошить `database`, чтобы
-    /// повтор не раскладывал записи и не давал опыт дважды.
-    /// Первая запись имени побеждает, как у [`Self::take_container`].
-    pub fn take_database(&mut self, name: &str) -> Option<(String, i32)> {
+    /// База данных терминала: `(имя набора, опыт)`, спека НЕ потребляется — «уже читали» держит множество использованных имён (`sub_57A7F0`, переживает уход с уровня через `levels.dat`), а не самоопустошение записи.
+    /// Первая запись имени побеждает, как у [`Self::container_payload`].
+    #[must_use]
+    pub fn database_payload(&self, name: &str) -> Option<(String, i32)> {
         let database = self
             .objects
-            .iter_mut()
+            .iter()
             .find(|object| {
                 object.name.eq_ignore_ascii_case(name)
                     && object
@@ -382,8 +382,8 @@ impl LevelObjects {
                         .is_some_and(|database| !database.items.is_empty())
             })?
             .database
-            .take()?;
-        Some((database.items, database.experience))
+            .as_ref()?;
+        Some((database.items.clone(), database.experience))
     }
 
     /// ≙ `byte(base+400) != 0` оригинала: разрушен ли объект с этим именем.
@@ -841,11 +841,11 @@ mod tests {
     }
 
     /// Порог терминала читается из `database wisdom(N)` (тот же байт `+0xb0`, что у `storage`),
-    /// `take_database` потребляет спеку одноразово.
+    /// `database_payload` спеку не потребляет.
     #[test]
-    fn a_terminals_threshold_comes_from_its_database_and_is_consumed_once() {
+    fn a_terminals_threshold_comes_from_its_database_and_is_not_consumed() {
         // `freezone` `EmergencyBox_01` дословно.
-        let mut objects = LevelObjects {
+        let objects = LevelObjects {
             objects: vec![LevelObject::from_placement(&placement(&[
                 ("Name", "EmergencyBox_01"),
                 ("use", "uo_console"),
@@ -857,16 +857,13 @@ mod tests {
         };
         let object = &objects.objects[0];
         assert_eq!(object.use_wisdom, 50, "порог — wisdom(N) database-спеки");
-        assert_eq!(
-            objects.take_database("emergencybox_01"),
-            Some(("database_01".to_owned(), 50)),
-            "первое вскрытие отдаёт набор и опыт"
-        );
-        assert_eq!(
-            objects.take_database("emergencybox_01"),
-            None,
-            "повторное -- спека уже потреблена"
-        );
+        for _ in 0..2 {
+            assert_eq!(
+                objects.database_payload("emergencybox_01"),
+                Some(("database_01".to_owned(), 50)),
+                "спека не потребляется: «один раз» держит множество использованных"
+            );
+        }
     }
 
     /// Габарит из `box_size` + переноса матрицы: полный размер пополам вокруг переноса, знак

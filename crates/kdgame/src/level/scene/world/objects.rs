@@ -526,6 +526,8 @@ impl GameScene {
             sound,
             &self.voices.logic_sounds,
             &mut self.database,
+            doors.was_used(name),
+            &mut posted,
         );
         // Контейнер и мебель с `use` открываются ОКНОМ, створка не двигается: память «употреблено» пишется, проходимость не трогается (клетки следа остаются запечатанными, OPEN/SHUT нет).
         let toggled = if level_objects.opens_as_furniture(name) {
@@ -811,7 +813,11 @@ impl GameScene {
         (new_storebox, storebox_opened)
     }
 
-    /// Терминал с базой знаний: записи `info(...)` набора уходят в реестр знаний, опыт — один раз.
+    /// Терминал с базой знаний: записи `info(...)` набора уходят в реестр знаний, опыт — один раз; повторное использование отвечает строкой `no_data`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "тот же шов, что у `open_container`, плюс память и лента"
+    )]
     fn open_database(
         ctx: &ObjectUseCtx<'_>,
         level_objects: &mut objects::LevelObjects,
@@ -819,6 +825,8 @@ impl GameScene {
         sound: &mut sound::SoundBridge,
         logic_sounds: &crate::logic::logic_sounds::LogicSounds,
         database: &mut Database,
+        already_used: bool,
+        posted: &mut Vec<String>,
     ) {
         let ObjectUseCtx {
             name,
@@ -827,48 +835,57 @@ impl GameScene {
             use_label,
             item_sets,
             item_tables,
+            strings,
             ..
         } = *ctx;
-        // Ветка `database=`: терминал раскладывает записи `info(...)` своего набора в РЕЕСТР ЗНАНИЙ и даёт актёру опыт ОДИН РАЗ (`take_database` потребляет спеку, `mark_used` держит «уже использован»). Читатель спеки `sub_42A790` (пара к `storage` — `sub_42ADC0`), потребляют акцепторы `ThingsGiver`/`HandbookAcceptor` ([`crate::logic::handbook`]): `info(...)` выбирает архив и маску таблицей `0x53D664`, дубль гасит сам архив, счётчик изменений (`sub_57CBF0`, [`Database::stamp`]) двигается только на настоящем добавлении. Опыт — тот же узел `sub_526650`, что у контейнера.
-        let database_payload = level_objects.take_database(name);
-        if let Some((set_name, database_experience)) = database_payload {
-            match item_sets.get(&set_name) {
-                Some(set) => {
-                    let resolved = inventory::instantiate(&set.script, item_tables);
-                    let mut filed = 0usize;
-                    for instance in &resolved.items {
-                        if let inventory::ItemInstance::Info { category, key } = instance {
-                            let (side, mask) = crate::logic::handbook::info_slot(*category);
-                            if database.handbook.add_info(side, key, mask) {
-                                database.stamp += 1;
-                                filed += 1;
-                            }
+        // Ветка `database=`: терминал раскладывает записи `info(...)` своего набора в РЕЕСТР ЗНАНИЙ и даёт актёру опыт ОДИН РАЗ (`mark_used` держит «уже использован»: повтор получает `no_data`, а не записи). Читатель спеки `sub_42A790` (пара к `storage` — `sub_42ADC0`), потребляют акцепторы `ThingsGiver`/`HandbookAcceptor` ([`crate::logic::handbook`]): `info(...)` выбирает архив и маску таблицей `0x53D664`, дубль гасит сам архив, счётчик изменений (`sub_57CBF0`, [`Database::stamp`]) двигается только на настоящем добавлении. Опыт — тот же узел `sub_526650`, что у контейнера.
+        let Some((set_name, database_experience)) = level_objects.database_payload(name) else {
+            return;
+        };
+        // `sub_572780`: имя уже в множестве использованных (`sub_57A7F0`) — только `no_data` с именем актёра, ни записей, ни опыта.
+        if already_used {
+            eprintln!(
+                "kdr level {level_name}: database {name:?} already read -- no_data (sub_572780)"
+            );
+            posted.push(str_res::format1(strings.get("no_data"), actor_name));
+            return;
+        }
+        match item_sets.get(&set_name) {
+            Some(set) => {
+                let resolved = inventory::instantiate(&set.script, item_tables);
+                let mut filed = 0usize;
+                for instance in &resolved.items {
+                    if let inventory::ItemInstance::Info { category, key } = instance {
+                        let (side, mask) = crate::logic::handbook::info_slot(*category);
+                        if database.handbook.add_info(side, key, mask) {
+                            database.stamp += 1;
+                            filed += 1;
                         }
                     }
-                    eprintln!(
-                        "kdr level {level_name}: database {name:?} ({}) opened by {actor_name:?} \
+                }
+                eprintln!(
+                    "kdr level {level_name}: database {name:?} ({}) opened by {actor_name:?} \
                          -- set {set_name:?}: {filed} new of {} handbook record(s)",
-                        use_label.unwrap_or(""),
-                        resolved.items.len(),
-                    );
-                    for unresolved in &resolved.unresolved {
-                        eprintln!(
-                            "kdr level {level_name}: database {name:?} set {set_name:?} has an \
-                             unresolved item: {unresolved:?}"
-                        );
-                    }
-                }
-                None => {
+                    use_label.unwrap_or(""),
+                    resolved.items.len(),
+                );
+                for unresolved in &resolved.unresolved {
                     eprintln!(
-                        "kdr level {level_name}: database {name:?} names set {set_name:?}, which \
-                         item_sets.txt does not carry -- no records filed"
+                        "kdr level {level_name}: database {name:?} set {set_name:?} has an \
+                             unresolved item: {unresolved:?}"
                     );
                 }
             }
-            if database_experience != 0 {
-                // ≙ [0x5141EA]: тот же узел, что у контейнера.
-                Self::give_open_experience(ctx, entities, sound, logic_sounds, database_experience);
+            None => {
+                eprintln!(
+                    "kdr level {level_name}: database {name:?} names set {set_name:?}, which \
+                         item_sets.txt does not carry -- no records filed"
+                );
             }
+        }
+        if database_experience != 0 {
+            // ≙ [0x5141EA]: тот же узел, что у контейнера.
+            Self::give_open_experience(ctx, entities, sound, logic_sounds, database_experience);
         }
     }
 
