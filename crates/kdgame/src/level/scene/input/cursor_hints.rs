@@ -137,7 +137,15 @@ impl GameScene {
         use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
         let mut lines: [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] =
             Default::default();
-        if self.player_input_locked() || !self.cursor.manager.writes_target_name() {
+        if self.player_input_locked() {
+            return lines;
+        }
+        // Ходовой курсор над ГЕКСОМ: цена пути, а не имя цели.
+        if self.cursor.manager == CursorManager::Move {
+            lines[0] = self.move_price_line();
+            return lines;
+        }
+        if !self.cursor.manager.writes_target_name() {
             return lines;
         }
         if self
@@ -231,6 +239,37 @@ impl GameScene {
             _ => {}
         }
         lines
+    }
+
+    /// Единственная строка ходового курсора ≙ `MoveCursorMgr::test` (`sub_563700`) + визитор `sub_572470`: цена маршрута до гекса под курсором. {ДИЗ 0x572636..0x572690} цена = число прыжков волны проходимости до гекса × очков за гекс (целое `imul`); повороты и смена стойки в неё не входят. В бою и при цене больше остатка очков число ЗАМЕНЯЕТСЯ на `остаток − цена` (отрицательное, красное: это нехватка, а не цена); вне боя гейт `sub_5C3800` оставляет цену целиком. Цвет: `> 0` зелёный, иначе красный (`0x563700`, `v34`). Перегруз (вес больше лимита) — красная `gf_weight_overload` вместо числа. Гекс не достигнут волной (`dist == -1`), собственный гекс (цена 0) и нет выделенного — строки нет (`test` возвращает 0, курсор «нельзя»). ОТСТУПЛЕНИЕ: «нет выделенного» оригинал подписывает красной `gf_no_ent`, `gf_out_of_lvl` — вне уровня; порт не рисует ни ту, ни другую (первая недостижима: без выделенного менеджер не `Move`).
+    #[must_use]
+    fn move_price_line(&self) -> Option<(String, u32)> {
+        use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
+        let actor = self.world.selected?;
+        let target = self.cursor_target_hex()?;
+        let placement = self.try_body(actor)?;
+        // Техника (нет снимка шагов): цену берёт `sub_5726B0` из своего пула, он не прочитан.
+        let movement = placement.movement.as_ref()?;
+        if movement.overloaded {
+            return Some((
+                self.level.strings.get("gf_weight_overload").to_owned(),
+                HINT_REFUSAL,
+            ));
+        }
+        let sealed = self.world.sealed_grid.as_ref()?;
+        let occupancy = self.walker_occupancy(actor, placement);
+        let field = PassField::compute(sealed, placement.hex, occupant_lookup(&occupancy));
+        let hexes = i64::from(field.distance(target)?);
+        let mut price = hexes * i64::from(movement.mp_per_hex);
+        if price == 0 {
+            return None;
+        }
+        let balance = i64::from(placement.current_mp.unwrap_or(0));
+        if self.world.combat.current && price > balance {
+            price = balance - price;
+        }
+        let colour = if price > 0 { HINT_TEXT } else { HINT_REFUSAL };
+        Some((price.to_string(), colour))
     }
 
     /// «Цена с подходом» — форма, снятая с курсора взлома (`0x5625DD`: `cost_shown = (dword_70FFD0[3*id] − 1) * mp_per_cell + цена действия`). Волна — [`Self::blocker_toward`], та же, что у подхода взлома; целая (стояние вплотную, `cost == 1`) и недостижимая волна дают голую цену действия: подсказка не гейт и числом недостижимости врать не должна.

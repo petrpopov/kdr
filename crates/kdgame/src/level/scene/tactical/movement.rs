@@ -334,6 +334,7 @@ impl GameScene {
             fire_billed_hexes: 0,
             run_accuracy,
             mask,
+            input_mode: ActivityInput::Open,
         });
         // Старт НЕ-стрелковой активности: `ActivityStatusSender` кладёт в флаги слово `1` (`sub_583B20`), биты «снова та же цель»/«попал» и счётчик промахов гаснут ([`Self::shoot_voice_other_activity`]).
         self.shoot_voice_other_activity(index);
@@ -386,6 +387,20 @@ impl GameScene {
         }
     }
 
+    /// Нажатие ЛКМ посреди ИГРОКОВОЙ ходьбы ≙ слот 1 `ActivityInputManager` (`sub_569E80`): ввод в это время не читается, но снимок мыши смотрят. Двойной клик (`0x70DA78`) → режим `2` (ходьба доигрывается мгновенно), иначе нажатие ЛКМ → режим `0`; из режима `1` выход один раз ([`ActivityInput`]). ОТСТУПЛЕНИЕ: условие времени оригинала `GetDoubleClickTime() + *(форма+0x104) > часы` ({ДИЗ 0x569EA1..0x569EDE}) не воспроизведено — поле +0x104 никто не пишет (конструктор обнуляет объект +0xFC), смысл не установлен; считается выполненным. Зовётся ДО разбора клика: клик, ставящий новую ходьбу, ещё не видит своей активности.
+    pub(in crate::level::scene) fn activity_input_press(&mut self, was_double: bool) {
+        for active in &mut self.movement.active {
+            if active.mask == activity::MASK_MOVE_PLAYER && active.input_mode == ActivityInput::Open
+            {
+                active.input_mode = if was_double {
+                    ActivityInput::Instant
+                } else {
+                    ActivityInput::Locked
+                };
+            }
+        }
+    }
+
     /// Продвигает каждую живую ходьбу в [`MovementState::active`] на `dt` реальных секунд — зовёт [`Self::tick`] каждый кадр. Насос итерирует КАЖДУЮ пер-тельную ходьбу, как кадр оригинала тикает мувер КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0` → `sub_4501A0` по всем телам).
     /// По окончании ([`crate::logic::movement::MovingBody::is_arrived`]) [`Self::complete_walk`] обновляет СВОЙ [`PopulationPlacement`] ходока (`hex`/`position`) и снимает ходьбу; `facing_degrees` обновляется конечным курсом мувера (из радиан обратно).
     /// ЖИВОЙ баланс очков ([`crate::logic::movement::MovingBody::mp_remaining`]) пишется в [`PopulationPlacement::current_mp`] на КАЖДОМ тике, не только по прибытии: число оригинал держит живым по ходу (`sub_518DF0` шлёт событие `0x0A` на каждое списание, HUD подписан);
@@ -397,10 +412,44 @@ impl GameScene {
         }
         let mut slot = 0usize;
         while slot < self.movement.active.len() {
+            let mut keeps = self.pump_walk_slot(slot, WalkStep::Time(dt));
+            // {ДИЗ sub_4507D0 → sub_450130} «быстрый» мувер доигрывает ВЕСЬ путь за кадр, но по гексу: каждый вошедший гекс проходит те же гейты (списание, давка, огонь, враг), что и обычный шаг.
+            let mut budget = self
+                .movement
+                .active
+                .get(slot)
+                .map_or(0, |active| active.body.path().len() + 2);
+            while keeps
+                && budget > 0
+                && self
+                    .movement
+                    .active
+                    .get(slot)
+                    .is_some_and(|active| active.input_mode == ActivityInput::Instant)
+            {
+                budget -= 1;
+                keeps = self.pump_walk_slot(slot, WalkStep::NextHex);
+            }
+            if keeps {
+                slot += 1;
+            }
+        }
+    }
+
+    /// Один шаг ходьбы в слоте `slot` (прежнее тело цикла [`Self::advance_active_movement`]). `true` — та же ходьба осталась в слоте; `false` — слот освободился (прибытие, гейт, давка): следующий ходок уже съехал в тот же номер.
+    fn pump_walk_slot(&mut self, slot: usize, step: WalkStep) -> bool {
+        {
             let Some(active) = self.movement.active.get_mut(slot) else {
-                break;
+                return false;
             };
-            active.body.advance(dt);
+            match step {
+                WalkStep::Time(dt) => {
+                    active.body.advance(dt);
+                }
+                WalkStep::NextHex => {
+                    active.body.finish_next_hex();
+                }
+            }
             let index = active.index;
             let walker = index;
             let live_mp = active.body.mp_remaining();
@@ -413,7 +462,7 @@ impl GameScene {
             if !arrived {
                 // «Давить врагов» / «доехал и встал»: на каждой ВОШЕДШЕЙ клетке носитель проверяет клетки стопы ([`Self::crush_enemies_under`] ≙ PassDrv): враги гибнут, не-давимое тело (мирный/техника) под стопой останавливает машину — маршрут обрывается тем же финишем, что и обнаружение врага.
                 let Some(active) = self.movement.active.get(slot) else {
-                    break;
+                    return false;
                 };
                 let crossed = active.body.hexes_traveled();
                 if crossed != active.gated_hexes {
@@ -429,11 +478,11 @@ impl GameScene {
                     if self.crush_enemies_under(walker, live_hex) {
                         eprintln!(
                             "kdr level {}: body #{walker}: a non-crushable body is under the \
-                             hull at hex {live_hex} -- halting, \"доехал и встал\" (PassDrv)",
+                         hull at hex {live_hex} -- halting, \"доехал и встал\" (PassDrv)",
                             self.level.name
                         );
                         self.halt_walk_at_hex(walker, live_hex, position, facing);
-                        continue;
+                        return false;
                     }
                     // ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`): на каждом ВОШЕДШЕМ шаге тело смотрит клетку под собой (`cell+0x2C`) и горит, если шаг был по огню; счётчик `strategy[+88]`, КАЖДЫЙ 5-й шаг — урон.
                     // Свой счётчик спрошенных гексов: общий с давкой гейт идёт с частотой кадров, а шагам сквозь огонь нужна строгая пошаговость.
@@ -447,15 +496,15 @@ impl GameScene {
                 // Ходьба идёт дальше, но вопрос слота 2 цепочки задаётся раз на каждый ВОШЕДШИЙ гекс, где его и задаёт `sub_5BBA40` (сначала списать, потом спросить), а вновь замеченный враг закрывает активность, как отказ шага.
                 // Вопрос задаётся ЭТОЙ ходьбе (`walker`), не «единственному слоту».
                 if self.interrupt_walk_on_new_enemy(walker) {
-                    // Активность закрыта гейтом — слот освободился, не двигаем его.
-                    continue;
+                    // Активность закрыта гейтом — слот освободился.
+                    return false;
                 }
-                slot += 1;
-                continue;
+                return true;
             }
             let active = self.movement.active.remove(slot);
             self.complete_walk(active, live_mp);
-            // Следующий ходок съехал в этот же слот — не двигаем.
+            // Следующий ходок съехал в этот же слот.
+            false
         }
     }
 
@@ -1151,6 +1200,28 @@ pub(in crate::level::scene) struct ActiveMovement {
     pub(in crate::level::scene) run_accuracy: bool,
     /// Слово заказа ЦЕЛИКОМ: пер-тельному слоту нужно различать принуждённую (скриптовую) ходьбу от обычной при ЗАМЕНЕ — защёлка `RealEntity+596` ({ДИЗ `sub_449ED0`/`sub_448EA0`}) держится ровно битом [`crate::logic::activity::DRV_FORCED_MOVER`] ([`Self::start_move_along`](crate::level::scene::tactical::movement::GameScene::start_move_along)).
     pub(in crate::level::scene) mask: u32,
+    /// ≙ `MoveActivity+0x3C` ({ДИЗ sub_5BB8B0}): что ввод игрока сделал с идущей активностью.
+    pub(in crate::level::scene) input_mode: ActivityInput,
+}
+
+/// Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` выход один раз и насовсем: в `0` (одиночное нажатие ЛКМ — двойной клик после него уже не работает) или в `2` (двойной клик — мувер `sub_4507D0` видит `controller->slot1() == (mode == 2)` и зовёт `sub_450130`, доигрывающий весь путь за кадр).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::level::scene) enum ActivityInput {
+    /// `1`: ввода ещё не было.
+    Open,
+    /// `0`: было одиночное нажатие, мгновенный режим закрыт.
+    Locked,
+    /// `2`: двойной клик — ходьба доигрывается мгновенно.
+    Instant,
+}
+
+/// Чем продвинуть ходьбу в [`GameScene::pump_walk_slot`].
+#[derive(Debug, Clone, Copy)]
+enum WalkStep {
+    /// Обычный кадр: `dt` реальных секунд.
+    Time(f32),
+    /// Быстрый мувер: до следующего гекса пути (`sub_450130`, один гекс за оборот цикла).
+    NextHex,
 }
 
 /// Открытая очередь реакционного выстрела `ReactionDrv` (`sub_5BFA80`/`sub_5BFE50`), пережившая саму ходьбу. У оригинала драйвер В ЦЕПОЧКЕ декораторов активности движения (бит `0x200` слова заказа, {ДИЗ `sub_5AD870`}: `operator new(0x34)` + `call 0x5BFA80`);

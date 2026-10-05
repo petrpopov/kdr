@@ -647,6 +647,8 @@ impl GameScene {
                     x as f32,
                     y as f32,
                 );
+                // Идущая активность читает снимок мыши (`ActivityInputManager`): двойной клик доигрывает ходьбу мгновенно.
+                self.activity_input_press(was_double);
                 // Ответ `screen_click` в цепочку не подаётся: «мышь над интерфейсом» спрашивается кадрово (`Self::cursor_over_ui`), как `device->widget` в `sub_56ED30`. Вызов — ради ДЕЙСТВИЯ: нажатия виджета.
                 let _swallowed = self.screen_click(x, y, width, height, was_double);
                 self.handle_tactical_click();

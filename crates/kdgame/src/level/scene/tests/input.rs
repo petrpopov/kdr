@@ -1193,3 +1193,172 @@ fn the_cursor_stands_still_while_a_camera_button_is_held_but_the_camera_still_tu
     let after = scene.input.cursor_screen.expect("позиция на месте");
     assert_ne!(after, free, "после отпускания курсор обязан снова ехать");
 }
+
+/// Целый клик человеческой рукой: нажатие, дрожание мыши на пиксель, отпускание. Клик без движения между гранями недоступен человеку, и такие тесты пропускали «не нажимается ни одна кнопка».
+fn jittery_click(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
+    move_mouse(scene, ctx, x, y);
+    scene.on_event(mouse_event(true), ctx);
+    move_mouse(scene, ctx, x + 1, y + 1);
+    scene.on_event(mouse_event(false), ctx);
+    // Мышь возвращается на место, как у руки между двумя кликами пары.
+    move_mouse(scene, ctx, x, y);
+}
+
+/// Ходовой курсор над гексом несёт цену пути ≙ `MoveCursorMgr::test` (`sub_563700`/`sub_572470`): число прыжков волны × очков за гекс, зелёным; вне боя цена целиком. Число обязано совпасть с тем, что потом платит ходьба.
+/// Мутация: убрать ветку `Move` из `cursor_hint_lines` — краснеет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_move_cursor_shows_the_route_price_over_a_hex() {
+    let Some(mut scene) = h_house_with_a_mouse() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.debug_pin_combat_mode(Some(false));
+    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+    move_mouse(&mut scene, &mut ctx, x, y);
+    assert_eq!(scene.cursor_target_hex(), Some(target_hex));
+    assert_eq!(scene.cursor.manager, CursorManager::Move);
+
+    let selected = scene.world.selected.expect("вход на карту выделяет бойца");
+    let per_hex = scene
+        .body(selected)
+        .movement
+        .as_ref()
+        .expect("боец ходит")
+        .mp_per_hex;
+    let shown = scene.cursor_hint_lines()[0]
+        .clone()
+        .expect("над достижимым гексом цена обязана быть показана");
+    assert_eq!(shown.1, crate::logic::cursors::HINT_TEXT, "цена зелёная");
+
+    // Эталон — сама ходьба: длина маршрута, который ЭТОТ клик построит, × цена гекса.
+    jittery_click(&mut scene, &mut ctx, x, y);
+    let route = scene
+        .movement
+        .active
+        .first()
+        .expect("клик отправил бойца идти")
+        .body
+        .path()
+        .len();
+    assert_eq!(
+        shown.0,
+        (route as i32 * per_hex).to_string(),
+        "цена на курсоре = гексы маршрута × МП за гекс"
+    );
+}
+
+/// В бою цена больше остатка очков показывается КРАСНОЙ нехваткой `остаток − цена` ({ДИЗ 0x572690}), а не ценой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_move_cursor_shows_a_red_shortfall_when_the_price_exceeds_the_balance() {
+    let Some(mut scene) = h_house_with_a_mouse() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.debug_pin_combat_mode(Some(true));
+    let selected = scene.world.selected.expect("вход на карту выделяет бойца");
+    let per_hex = scene
+        .body(selected)
+        .movement
+        .as_ref()
+        .expect("боец ходит")
+        .mp_per_hex;
+    scene
+        .try_body_mut(selected)
+        .expect("боец на карте")
+        .current_mp = Some(per_hex);
+    let ((x, y), _) = H_HOUSE_HEX_POINTS[0];
+    move_mouse(&mut scene, &mut ctx, x, y);
+    let (text, colour) = scene.cursor_hint_lines()[0]
+        .clone()
+        .expect("нехватка обязана быть показана");
+    let value: i32 = text.parse().expect("число");
+    assert!(value < 0, "нехватка отрицательна: {text}");
+    assert_eq!(colour, crate::logic::cursors::HINT_REFUSAL);
+}
+
+/// Двойной клик по гексу ≙ `ActivityInputManager` (`sub_569E80` → режим `2` → `sub_4507D0`/`sub_450130`): второй клик пары, пришедший ВО ВРЕМЯ ходьбы, доигрывает путь за кадр. Одиночный клик (контроль) ходьбу не ускоряет и закрывает мгновенный режим насовсем.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_double_click_during_a_walk_finishes_it_at_once() {
+    let ((x, y), target_hex) = H_HOUSE_HEX_POINTS[0];
+    for double in [false, true] {
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.debug_pin_combat_mode(Some(false));
+        let selected = scene.world.selected.expect("вход на карту выделяет бойца");
+
+        jittery_click(&mut scene, &mut ctx, x, y);
+        assert!(scene.is_moving(), "первый клик отправил бойца идти");
+        let route = scene.movement.active[0].body.path().len();
+        assert!(route > 2, "маршрут слишком короткий для замера: {route}");
+        scene.tick(Duration::from_millis(16), &mut ctx);
+        assert!(scene.is_moving(), "за кадр такой путь не проходится");
+
+        // Пара: второй клик в пределах окна и допуска. Контроль — второй клик ДАЛЕКО (другая точка): не пара.
+        if double {
+            jittery_click(&mut scene, &mut ctx, x, y);
+        } else {
+            jittery_click(&mut scene, &mut ctx, x + 40, y + 40);
+        }
+        scene.tick(Duration::from_millis(16), &mut ctx);
+        if double {
+            assert!(
+                !scene.is_moving(),
+                "двойной клик во время ходьбы обязан доиграть её за кадр"
+            );
+            assert_eq!(scene.body(selected).hex, target_hex, "и боец стоит на цели");
+        } else {
+            assert!(
+                scene.is_moving(),
+                "одиночный клик ходьбу не ускоряет (ввод во время активности игнорируется)"
+            );
+        }
+    }
+}
+
+/// Подпись имени по `Tab` едет с бегущим телом, а не стоит на клетке старта: `placement.position` дописывается только по прибытии.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_tab_name_label_follows_a_walking_body() {
+    let Some(mut scene) = h_house_with_a_mouse() else {
+        return;
+    };
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.debug_pin_combat_mode(Some(false));
+    let selected = scene.world.selected.expect("вход на карту выделяет бойца");
+    scene.ensure_font(crate::level::banners::FONT);
+    scene.input.pressed.tab = true;
+    let label_of = |scene: &GameScene| {
+        scene
+            .banner_overlays_inner(800, 600, true)
+            .into_iter()
+            .find(|(index, ..)| *index == selected)
+            .map(|(_, _, _, x, y)| (x, y))
+    };
+    let before = label_of(&scene).expect("подпись бойца в кадре до хода");
+    let ((x, y), _) = H_HOUSE_HEX_POINTS[0];
+    jittery_click(&mut scene, &mut ctx, x, y);
+    assert!(scene.is_moving());
+    for _ in 0..30 {
+        scene.tick(Duration::from_millis(16), &mut ctx);
+    }
+    assert!(scene.is_moving(), "боец ещё в пути");
+    let during = label_of(&scene);
+    assert_ne!(
+        during,
+        Some(before),
+        "подпись обязана ехать с телом, а не стоять на клетке старта"
+    );
+}

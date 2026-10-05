@@ -492,7 +492,28 @@ impl MovingBody {
             return self.progress();
         }
 
-        let mut remaining = self.speed * dt;
+        self.advance_arc(self.speed * dt)
+    }
+
+    /// Мгновенный режим мувера ({ДИЗ sub_450130}): доходит до СЛЕДУЮЩЕГО гекса пути, не играя ни доворот, ни путь между гексами. Один гекс за вызов — вызывающий между гексами задаёт те же вопросы цепочки, что и при обычной ходьбе.
+    pub fn finish_next_hex(&mut self) -> Progress {
+        if self.arrived {
+            return self.progress();
+        }
+        if self.turning {
+            self.facing = self.turn_target;
+            self.turning = false;
+        }
+        let Some(&milestone) = self.spline.milestones().get(self.cursor) else {
+            self.arrived = true;
+            return self.progress();
+        };
+        // Нулевая длина оставила бы `while remaining > 0.0` без оборота: гекс не засчитался бы.
+        self.advance_arc((milestone - self.s).max(1e-3))
+    }
+
+    /// Общая часть шагов: проехать `remaining` длины дуги вдоль сплайна (гексы, оплата, финиш).
+    fn advance_arc(&mut self, mut remaining: f32) -> Progress {
         let mut snapped_center: Option<Vec3> = None;
         while remaining > 0.0 {
             let Some(&milestone) = self.spline.milestones().get(self.cursor) else {
