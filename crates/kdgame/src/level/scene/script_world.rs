@@ -913,6 +913,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             question,
             sys_id: sys_id.to_owned(),
             answer: None,
+            offer: false,
         });
         true
     }
@@ -1419,6 +1420,57 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 }
 
 impl GameScene {
+    /// ≙ `sub_5C6BF0` — предложение вступить, которое `sub_5D04B0` делает ПОСЛЕ сигнала `on_talk`: кто числится в ростере (счётчик `add_hero` положителен), но не в команде 4, при месте в отряде и достаточном звании получает «Взять %s в команду?»; у бойца, которого нельзя уволить (`+108 == 0`), вступление без вопроса. Именно так возвращается уволенный кнопкой: `sub_589E10` ростера не трогает, а скриптовый `remove_hero` его гасит (Мору после сюжета не предлагается). `true` — предложение сделано, болтовня молчит (`sub_5D04B0`: `sub_5C6BF0 == 0 && …`). Ответ забирает [`Self::settle_rejoin_offer`].
+    pub(in crate::level::scene) fn rejoin_offer(&mut self, sys_id: &str) -> bool {
+        use crate::logic::pol::world::ScriptWorld as _;
+        if !squad::roster::peek(|roster| roster.allows(sys_id)) || self.questions.recruit.is_some()
+        {
+            return false;
+        }
+        let Some(index) = self.body_by_sys_name(sys_id) else {
+            return false;
+        };
+        let Some(placement) = self.try_body(index) else {
+            return false;
+        };
+        if placement.section != Section::People || placement.team == squad::PLAYER_TEAM {
+            return false;
+        }
+        let (rank, cannot_dismiss) = (placement.rank, placement.cannot_dismiss);
+        if let Some(refusal) = self.join_refusal(rank, cannot_dismiss) {
+            let line = str_res::format1(self.level.strings.get(refusal), sys_id);
+            self.post_message(line);
+            return false;
+        }
+        if cannot_dismiss || !self.recruit_ask(sys_id) {
+            self.squad_add(sys_id);
+            return true;
+        }
+        if let Some(pending) = self.questions.recruit.as_mut() {
+            pending.offer = true;
+        }
+        true
+    }
+
+    /// Забрать ответ на предложение [`Self::rejoin_offer`] (у него нет акта-получателя): «да» — вступление, «нет» — предложение повторится на следующем разговоре.
+    pub(in crate::level::scene) fn settle_rejoin_offer(&mut self) {
+        let answered = self
+            .questions
+            .recruit
+            .as_ref()
+            .is_some_and(|pending| pending.offer && pending.answer.is_some());
+        if !answered {
+            return;
+        }
+        let Some(pending) = self.questions.recruit.take() else {
+            return;
+        };
+        if pending.answer == Some(true) {
+            use crate::logic::pol::world::ScriptWorld as _;
+            self.squad_add(&pending.sys_id);
+        }
+    }
+
     /// Сущностная половина ухода из отряда `4 → 8` (`sub_5287F0(тело, 8)`). `voices` — реплики
     /// `0x2C`/`0x2D`: их шлёт только кнопка «выгнать» (`{ДИЗ 0x589FA2: push 0x2c}`, `{ДИЗ
     /// 0x589FE9: push 0x2d}` в `sub_589E10`); `sub_5287F0` целиком (`0x5287F0..0x528D50`) шлёт лишь
