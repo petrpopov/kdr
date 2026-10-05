@@ -289,6 +289,36 @@ impl AiSide {
             .collect()
     }
 
+    /// Одна строка для лога зависания хода: курсор, кто держит ход и в каком состоянии узла, ждущие события и счётчики страховки.
+    #[must_use]
+    pub fn stall_report(&self) -> String {
+        let holding: Vec<String> = self
+            .still_holding()
+            .iter()
+            .map(|(body, state)| match state {
+                Some(state) => format!("#{body}:{state:?}"),
+                None => format!("#{body}:no node"),
+            })
+            .collect();
+        format!(
+            "ai side {}: cursor {}/{}, {} spent, weight {:.1}, holding {:?}, \
+             pending move_points_events {:?}, new_enemy_interrupts {:?}, \
+             guard frames {}/{} (no progress) and {}/{} (action playing)",
+            self.side,
+            self.cursor,
+            self.order.len(),
+            self.spent.len(),
+            self.completed_weight,
+            holding,
+            self.move_points_events,
+            self.new_enemy_interrupts,
+            self.frames,
+            MAX_FRAMES_PER_TURN,
+            self.frames_playing,
+            MAX_FRAMES_WHILE_ACTION_PLAYS,
+        )
+    }
+
     #[must_use]
     #[cfg(test)]
     pub fn spent_count(&self) -> usize {

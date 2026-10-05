@@ -219,6 +219,18 @@ fn the_frame_budget_ends_a_turn_that_never_plays_out() {
     let last = side.tick(&mut world);
     assert!(last.done);
     assert!(last.exhausted, "the budget must announce itself");
+    // Снимок страховки называет, кто держит ход, и счётчики, которые её сработали.
+    let report = side.stall_report();
+    assert!(
+        report.contains("holding [\"#1:"),
+        "names the holder: {report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "{MAX_FRAMES_WHILE_ACTION_PLAYS}/{MAX_FRAMES_WHILE_ACTION_PLAYS} (action playing)"
+        )),
+        "shows the counter that tripped: {report}"
+    );
 }
 
 /// Страховка считает ЗАСТОЙ, а не возраст хода: ходьба, игравшая дольше `MAX_FRAMES_PER_TURN` кадров (длинный маршрут на живой скорости), не должна оставлять сторону на краю малого потолка. Живой прогон (бот на 29 гексах, 902 кадра): в кадр, когда ходьба кончилась, накопленные «кадры ожидания» уже были выше 900, первый же кадр без прогресса резал ход как «баг», и остальные тела стороны не ходили вовсе.

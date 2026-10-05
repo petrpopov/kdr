@@ -297,6 +297,10 @@ impl GameScene {
         if let Some(command) = self.key_under_say_window(code, pressed) {
             return command;
         }
+        // Под занавесом `GameForm` не тикается: ни горячие клавиши, ни `Esc`-каскад, ни меню (`sub_56A420` не вызывается).
+        if self.world_input_dead_under_curtain() {
+            return SceneCmd::Redraw;
+        }
         if pressed && code == KeyCode::Escape {
             return self.escape_cascade();
         }
@@ -632,6 +636,12 @@ impl GameScene {
         state: UiElementState,
         button: UiMouseButton,
     ) -> SceneCmd {
+        // Под занавесом клик не доходит ни до карты, ни до панели: форма одна, `GameForm` не тикается. Отпускание левой пропускается: оно лишь снимает нажатую кнопку, поднятую до занавеса.
+        if self.world_input_dead_under_curtain()
+            && !matches!((state, button), (UiElementState::Released, UiMouseButton::Left))
+        {
+            return SceneCmd::Continue;
+        }
         match (state, button) {
             (UiElementState::Pressed, UiMouseButton::Left) if self.rig.tactical_cursor => {
                 // Тактический клик курсора: выбор, мышь не захватывается (смысл режима, `Self::tactical_cursor`).
@@ -704,6 +714,10 @@ impl GameScene {
 
     /// Колесо: зум камеры или (с `Shift`) её скорость.
     pub(in crate::level::scene) fn on_wheel(&mut self, delta: UiWheelDelta) -> SceneCmd {
+        // Колесо читает только тик ввода камеры (`dword_70DA50` в `sub_402CF0`), а он гасится воротами `byte_6F1001` ([`crate::logic::screens::Gates::camera_input`]); занавес закрывает их.
+        if !self.ui.screens.gates().camera_input {
+            return SceneCmd::Continue;
+        }
         let units = match delta {
             UiWheelDelta::Lines(_, y) => y,
             UiWheelDelta::Pixels(_, y) => (y / 120.0) as f32,

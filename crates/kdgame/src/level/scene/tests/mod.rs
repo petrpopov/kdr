@@ -38,6 +38,7 @@ mod misc;
 mod movement;
 mod selection_and_vision;
 mod shots;
+mod stall_and_curtain;
 mod stun;
 mod throw_and_destruction;
 mod turns;

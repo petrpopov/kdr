@@ -70,12 +70,14 @@ impl GameScene {
         self.world.clock_seconds < self.world.use_busy_until
     }
 
-    /// Половина [`Self::player_input_locked`]: играет ли ещё одна из трёх активностей порта? `GameForm+0x10` у игрока, собственный слот узла (`sub_5B8750`) у ИИ. ⚠️ Отделена от [`Self::player_input_locked`] нарочно: тот же вопрос задаёт и ИИ (`Sensed::previous_action_busy`), и для ИИ половина «чей ход» не просто неверна, а фатальна: в ход компьютерной стороны она `true` по построению, и склейка заставила бы каждый узел считать, что его прежнее действие не кончилось, — сторона не играла бы ничего (поймал `an_enemy_turn_shoots_the_player`, живой тест сцены, каким арифметические быть не могут).
+    /// Половина [`Self::player_input_locked`]: играет ли ещё одна из четырёх активностей порта (ходьба, поворот, выстрел, бросок)? `GameForm+0x10` у игрока, собственный слот узла (`sub_5B8750`) у ИИ. ⚠️ Отделена от [`Self::player_input_locked`] нарочно: тот же вопрос задаёт и ИИ (`Sensed::previous_action_busy`), и для ИИ половина «чей ход» не просто неверна, а фатальна: в ход компьютерной стороны она `true` по построению, и склейка заставила бы каждый узел считать, что его прежнее действие не кончилось, — сторона не играла бы ничего (поймал `an_enemy_turn_shoots_the_player`, живой тест сцены, каким арифметические быть не могут).
     #[must_use]
     pub(in crate::level::scene) fn activity_in_flight(&self) -> bool {
         !self.movement.active.is_empty()
             || self.turn.active_rotation.is_some()
             || self.inflight.shot.is_some()
+            // Летящая граната — `ThrowActivity` в том же слоте узла: живёт до детонации ({ДИЗ `sub_5BC8F0`}, [`Self::advance_active_throw`]); без неё ввод игрока и «занято» у ИИ отвечали бы «свободно» посреди броска.
+            || !self.inflight.throws.is_empty()
     }
 
     /// ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла, и `sub_5B8750` читает его per-node — BUSY-кадр у узла, чья активность играет, а не у всей стороны. Порядок трёх слотов не важен: у оригинала это один слот узла, и активности одного тела не перекрываются. Потребители: [`Self::sense`] (`owner == Some(body)`) и [`crate::logic::ai_turn::AiSide::tick`] (курсорное тело держит ход, пока играет ЕГО активность).
@@ -98,6 +100,7 @@ impl GameScene {
                     .as_ref()
                     .map(|shot| shot.activity.shooter)
             })
+            .or_else(|| self.inflight.throws.first().map(|throw| throw.thrower))
     }
 
     /// ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиночными.
@@ -117,5 +120,10 @@ impl GameScene {
                 .shot
                 .as_ref()
                 .is_some_and(|shot| shot.activity.shooter == body)
+            || self
+                .inflight
+                .throws
+                .iter()
+                .any(|throw| throw.thrower == body)
     }
 }

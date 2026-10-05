@@ -278,6 +278,7 @@ impl GameScene {
             camera_mask: hidden_movement::CameraMask::for_player_turn(),
             hidden_movement_checkboxes,
             last_progress_logged: -1.0,
+            stall: StallWatch::default(),
         }
     }
 

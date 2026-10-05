@@ -783,6 +783,10 @@ impl AiWorld for GameScene {
     fn activity_owner(&self) -> Option<usize> {
         GameScene::activity_owner(self)
     }
+
+    fn diagnostic_snapshot(&self) -> String {
+        self.stall_snapshot()
+    }
 }
 
 /// Как далеко несётся «я увидел врага!» — последний аргумент `sub_596A40`. ДОКАЗАНО ДИЗАССЕМБЛЕРОМ: `0x5a67da movss xmm0, dword ptr [0x697c3c]`, там (`0x697c3c`) `00 00 b0 41` = `22.0f`; та же константа в `thinkLookRound` и `thinkPursuit` и у `sub_5A13D0` — радиус тревоги группы, не радиусы патруля.

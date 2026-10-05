@@ -41,6 +41,16 @@ impl GameScene {
         hidden_movement::Candidate::Body(category)
     }
 
+    /// Играет ли сейчас форма скрытого движения без ничего поверх неё (реплики, диалога): тогда мир игроку не отвечает.
+    /// {ПСК sub_54F6E0} `FormMgr::pump` зовёт слот 2 только ТЕКУЩЕЙ формы (`*this`; `sub_550550` ставит ею `HMForm`): пока это она, ввод `GameForm` (`UsualInputManager`, клик по карте `sub_570DA0`, панель, клавиши, меню `Esc`) не тикается вовсе, а сама `HMForm` из ввода читает только событие стороны.
+    /// Окно реплики и диалог крутят свой вложенный цикл поверх формы и ввод получают, поэтому с ними гейт открыт.
+    #[must_use]
+    pub(in crate::level::scene) fn world_input_dead_under_curtain(&self) -> bool {
+        self.ui.forms.hidden_movement_form_active()
+            && self.ui.screens.current() == crate::logic::screens::GameScreenState::HiddenMovement
+            && self.say.window.is_none()
+    }
+
     /// Можно ли СМОТРЕТЬ ход этого тела или он идёт за кадром.
     #[must_use]
     pub(in crate::level::scene) fn shows_move_of(&self, body: usize) -> bool {
