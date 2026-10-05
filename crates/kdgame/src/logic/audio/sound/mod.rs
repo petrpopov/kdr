@@ -459,6 +459,13 @@ pub const EVENT_PRETTY_GIRL: &str = "pretty girl";
 /// Схемы, на которые реагирует «pretty girl» ([`EVENT_PRETTY_GIRL`]); VA строк — в её доке.
 pub const PRETTY_GIRL_SCHEMES: [&str; 2] = ["stripper", "high_stripper"];
 
+/// `sub_581FA0`: `sys_name` цели (`sub_52BD00(sub_5B23E0(цель))`, как в `sub_550FB0`) совпадает по длине и байтам
+/// с `"stripper"` или `"high_stripper"`; ни вид, ни флаг `people.txt` не читаются, `stripper2`/`prostitute*` молчат.
+#[must_use]
+pub fn is_pretty_girl_scheme(sys_name: &str) -> bool {
+    PRETTY_GIRL_SCHEMES.contains(&sys_name)
+}
+
 /// «Бьют по мне» — `sub_5833B0` (case `6` GameObserver'а `ShootSndPlayer`), ключ `10`: цель
 /// выстрела говорит про себя.
 pub const EVENT_UNDER_FIRE: &str = "under fire";
@@ -466,14 +473,27 @@ pub const EVENT_UNDER_FIRE: &str = "under fire";
 /// «Три промаха подряд» — `sub_583B20` (EntityObserver `ShootSndPlayer`, код `43`), ключ `9`.
 pub const EVENT_CRITICAL_MISS: &str = "critical miss";
 
-/// «Враг умер» — `sub_5832E0` (case `3` GameObserver'а), ключи `18`/`19` → записи `23`/`24`.
+/// «Враг умер» — `sub_5832E0` (case `3` GameObserver'а): `sub_547660(.., 18)` → `sub_546540` → ключ банка `23`.
 pub const EVENT_ENEMY_DIED: &str = "enemy died";
 
-/// Подключ «враг умер» плоской ветки (ключ `18`, запись `23`).
+/// Подключ плоской записи «enemy died» (ключ `23`); в данных пуста у всех схем.
 pub const ENEMY_DIED_2D: &str = "2d:";
 
-/// Подключ «враг умер» позиционной ветки (ключ `19`, запись `24`).
+/// Подключ позиционной записи «enemy died» (ключ `23`).
 pub const ENEMY_DIED_3D: &str = "3d:";
+
+/// «Враг разорван» — `sub_5832E0` зовёт `sub_547660(.., 19)`, `sub_546540(19)` = ключ банка `24` (`0x683E68`: «enemy exploded»).
+pub const EVENT_ENEMY_EXPLODED: &str = "enemy exploded";
+
+/// Реплика «enemy exploded»: позиционная запись `3d:` (плоская `2d:` ключа `24` в данных пуста у всех схем, как у «enemy died»).
+#[must_use]
+pub const fn enemy_exploded_voice() -> VoiceLine {
+    VoiceLine {
+        row: EVENT_ENEMY_EXPLODED,
+        subkey: ENEMY_DIED_3D,
+        flat: false,
+    }
+}
 
 /// «Вижу взрыв термоплазмы» — `sub_583240` (case `1` GameObserver'а), ключ `29` → запись `34`.
 pub const EVENT_SAW_TERMOPLASMA: &str = "saw termoplasma exlosion";

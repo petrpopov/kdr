@@ -1,6 +1,25 @@
 use super::*;
 use crate::core::config::SystemConfig;
 
+/// `sub_581FA0` сравнивает `sys_name` цели целиком с `stripper`/`high_stripper` {ДИЗ 0x581FA8, 0x581FF0}.
+#[test]
+fn pretty_girl_matches_only_exact_stripper_sys_names() {
+    assert!(is_pretty_girl_scheme("stripper"));
+    assert!(is_pretty_girl_scheme("high_stripper"));
+    assert!(!is_pretty_girl_scheme("stripper2"));
+    assert!(!is_pretty_girl_scheme("prostitute"));
+    assert!(!is_pretty_girl_scheme("Stripper"));
+}
+
+/// Разрыв — ключ банка `24` (`sub_546540(19)`), строка `enemy exploded`, позиционная `3d:`.
+#[test]
+fn enemy_exploded_is_the_positional_exploded_row() {
+    let line = enemy_exploded_voice();
+    assert_eq!(line.row, "enemy exploded");
+    assert_eq!(line.subkey, "3d:");
+    assert!(!line.flat);
+}
+
 /// ≙ sub_558650.
 #[test]
 fn variant_path_is_the_originals_verbatim() {

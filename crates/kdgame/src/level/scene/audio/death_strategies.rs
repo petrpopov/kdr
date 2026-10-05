@@ -280,9 +280,9 @@ impl GameScene {
                 let danger = self.visible_danger_points(observer, visible);
                 events.push((observer, self.voices.enemy_sighted_voice(observer, danger)));
             }
-            let is_pretty_girl = self.try_body(*entity).is_some_and(|placement| {
-                sound::PRETTY_GIRL_SCHEMES.contains(&placement.sys_name.as_str())
-            });
+            let is_pretty_girl = self
+                .try_body(*entity)
+                .is_some_and(|placement| sound::is_pretty_girl_scheme(&placement.sys_name));
             if is_pretty_girl {
                 events.push((observer, two_d_voice(sound::EVENT_PRETTY_GIRL)));
             }
@@ -343,8 +343,8 @@ impl GameScene {
 
     /// `StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).
     /// `{ПСК sub_5832E0}`, порядок веток важен:
-    /// * плоская (ключ `19`, «enemy died 2d:»): жертва разорвана (бит `0x200000` от `sub_584D60`, у порта `torn_apart`) ∧ враждебна наблюдателю ∧ он её видит (`sub_554F60`);
-    /// * позиционная (ключ `18`, «enemy died 3d:», только если плоская не сыграла): убийца — сам наблюдатель ∧ в состоянии стрельбы (`sub_633800(entity+48)`, у порта [`CombatInFlight::shot`]) ∧ жертва враждебна.
+    /// * разрыв (`sub_547660(.., 19)` → `sub_546540` даёт ключ банка `24` = «enemy exploded», не «enemy died»): жертва разорвана (бит `0x200000` от `sub_584D60`, у порта `torn_apart`) ∧ враждебна наблюдателю ∧ он её видит (`sub_554F60`);
+    /// * позиционная (`sub_547660(.., 18)` → ключ `23`, «enemy died 3d:», только если разрыв не сыграл): убийца — сам наблюдатель ∧ в состоянии стрельбы (`sub_633800(entity+48)`, у порта [`CombatInFlight::shot`]) ∧ жертва враждебна.
     /// Слушает каждое тело со схемой, в порядке номеров; реплики независимых банков друг друга не глушат.
     pub(in crate::level::scene) fn shoot_snd_player_hears_a_death(
         &mut self,
@@ -366,14 +366,7 @@ impl GameScene {
                 && self.hostile_between_alive_or_dead(observer, victim)
                 && self.sees_any_matching(observer, |other| other == victim)
             {
-                events.push((
-                    observer,
-                    sound::VoiceLine {
-                        row: sound::EVENT_ENEMY_DIED,
-                        subkey: sound::ENEMY_DIED_2D,
-                        flat: true,
-                    },
-                ));
+                events.push((observer, sound::enemy_exploded_voice()));
                 continue;
             }
             if killer == Some(observer)
