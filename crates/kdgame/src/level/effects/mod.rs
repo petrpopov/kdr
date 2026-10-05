@@ -557,7 +557,7 @@ impl EffectManager {
     }
 
     /// Выгрузка уровня: очищает оба механизма вместе с пер-клеточным полем.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "internals"))]
     pub fn clear(&mut self) {
         self.live.clear();
         self.ground_fires.clear();

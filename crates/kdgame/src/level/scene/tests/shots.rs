@@ -2432,6 +2432,8 @@ fn a_grenade_launcher_shell_blasts_the_body_next_to_its_target() {
         scene.body_mut(body).health = Some(health::Health::full(100_000));
     }
     scene.body_mut(shooter).current_mp = Some(500);
+    // Попадание наверняка: промах уводит снаряд по отклонённому лучу, и взрыв ляжет далеко от цели (отдельный тест).
+    scene.body_mut(shooter).accuracy_bonus = 10_000;
     assert!(scene.fire_between(shooter, target), "the launcher fires");
     scene.debug_finish_shot();
     let lost = |scene: &GameScene, body: usize| {
@@ -2523,4 +2525,94 @@ fn a_missed_shell_blasts_where_the_scattered_ray_ends_not_at_the_aim() {
         away * 2 > shots,
         "most missed shells land away from the aim point, only {away} of {shots} did"
     );
+}
+
+/// Что видно в воздухе, пока летит снаряд гранатомёта с данным патроном: по каждому материалу `tracer_*` — число кадров, максимум спрайтов, максимальный размер и цвет первого спрайта.
+fn shell_trail_report(ammo: &str) -> Vec<(String, usize, usize, f32, [f32; 4])> {
+    let mut scene = real_h_house();
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let mut pair = None;
+    'search: for shooter in numbers.iter().copied() {
+        for target in numbers.iter().copied() {
+            if shooter != target
+                && scene.try_body(target).is_some_and(|b| b.health.is_some())
+                && scene
+                    .try_body(shooter)
+                    .is_some_and(|b| b.strength.is_some())
+                && r6_line(&scene, shooter, target).is_clear()
+            {
+                pair = Some((shooter, target));
+                break 'search;
+            }
+        }
+    }
+    let (shooter, target) = pair.expect("a clear line between two bodies");
+    let hands = crate::logic::death::Group::Hands
+        .range(scene.body(shooter).inventory.slot_count())
+        .start;
+    scene.body_mut(shooter).inventory.place(
+        hands,
+        carried::Carried::Weapon {
+            weapon: "bull".to_owned(),
+            ammo: Some(ammo.to_owned()),
+            rounds: Some(5),
+        },
+    );
+    scene.body_mut(shooter).current_mp = Some(500);
+    assert!(scene.fire_between(shooter, target));
+    let mut report: Vec<(String, usize, usize, f32, [f32; 4])> = Vec::new();
+    for _ in 0..600 {
+        if scene.inflight.shot.is_none() {
+            break;
+        }
+        let deadline = scene
+            .inflight
+            .shot
+            .as_ref()
+            .map_or(0.0, |s| s.activity.deadline());
+        scene.world.clock_seconds = scene
+            .world
+            .clock_seconds
+            .max(deadline.min(scene.world.clock_seconds + 1.0 / 30.0))
+            + 1.0 / 30.0;
+        scene.advance_active_shot(1.0 / 30.0);
+        scene.take_shot_action();
+        scene.debug_tick_effects(scene.world.clock_seconds);
+        for (material, group) in scene.debug_effect_sprites(scene.world.clock_seconds) {
+            if !material.starts_with("tracer_") || group.is_empty() {
+                continue;
+            }
+            let size = group.iter().map(|s| s.size).fold(0.0, f32::max);
+            match report.iter_mut().find(|row| row.0 == material) {
+                Some(row) => {
+                    row.1 += 1;
+                    row.2 = row.2.max(group.len());
+                    row.3 = row.3.max(size);
+                }
+                None => report.push((material, 1, group.len(), size, group[0].color)),
+            }
+        }
+    }
+    report
+}
+
+/// Хвост снаряда берётся из `trace_effect` ПАТРОНА ({ДИЗ} `ShootManager::init`, `sub_5BA9C0`: `UsualEffectPlayer +16`): серый, чёрный, голубой и белый патроны гранатомёта рисуют каждый свой материал дыма (`ammunition.txt` -> `3DEffects.txt` `trace_parabola_*`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn each_launcher_ammo_flies_its_own_smoke_tail() {
+    for (ammo, material) in [
+        ("standart_grenade", "tracer_gray_rocket_smoke"),
+        ("amplified_grenade", "tracer_black_rocket_smoke"),
+        ("plasma_grenade", "tracer_cyan_parabola_smoke"),
+        ("shock_grenade", "tracer_white_parabola_smoke"),
+    ] {
+        let report = shell_trail_report(ammo);
+        let materials: Vec<&str> = report.iter().map(|row| row.0.as_str()).collect();
+        assert_eq!(
+            materials,
+            [material],
+            "{ammo}: в воздухе ровно один дым, и он этого патрона"
+        );
+        assert!(report[0].1 > 3, "{ammo}: хвост виден несколько кадров");
+    }
 }

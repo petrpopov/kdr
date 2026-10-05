@@ -597,8 +597,8 @@ impl GameScene {
         muzzle: Vec3,
         delta: Vec3,
     ) -> (Vec3, Vec3) {
-        /// `v7 = dir * 50.0 + origin` в начале `sub_5208F0`.
-        const TRACE_REACH: f32 = 50.0;
+        // {ДИЗ sub_5208F0} `v7 = dir * 50.0 + origin`: длина луча без попаданий.
+        let trace_reach = 50.0;
         let direction = delta.normalize_or_zero();
         if direction == Vec3::ZERO {
             return (muzzle, direction);
@@ -618,10 +618,10 @@ impl GameScene {
                 &world.prepared,
                 muzzle.to_array(),
                 direction.to_array(),
-                TRACE_REACH,
+                trace_reach,
             )
         };
-        let reach = geometry.as_ref().map_or(TRACE_REACH, |hit| hit.distance);
+        let reach = geometry.as_ref().map_or(trace_reach, |hit| hit.distance);
         let bodies: Vec<BodyCandidate> = self
             .bodies_on_map()
             .filter(|&(index, _)| index != shooter)

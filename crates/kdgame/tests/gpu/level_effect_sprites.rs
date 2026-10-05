@@ -13,8 +13,8 @@ use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
 use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const W: u32 = 960;
-const H: u32 = 540;
+pub(super) const W: u32 = 960;
+pub(super) const H: u32 = 540;
 
 struct SilentPlayer;
 
@@ -22,7 +22,7 @@ impl SoundPlayer for SilentPlayer {
     fn play_oneshot(&self, _path: &std::path::Path) {}
 }
 
-fn render_pixels(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+pub(super) fn render_pixels(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("effect-color"),
         size: wgpu::Extent3d {
@@ -100,7 +100,7 @@ fn render_pixels(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Que
     pixels
 }
 
-fn save(name: &str, pixels: &[u8]) {
+pub(super) fn save(name: &str, pixels: &[u8]) {
     let Some(dir) = std::env::var_os("KDR_CAPTURE_DIR") else {
         return;
     };
