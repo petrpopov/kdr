@@ -2337,3 +2337,69 @@ fn an_unloaded_weapon_is_empty_and_unloading_an_empty_one_yields_nothing() {
         "нулевой стопки быть не должно"
     );
 }
+
+/// Гранатомёт: патрон с радиусом (`standart_grenade`, `damage_radius 5`) при прилёте взрывается по площади и ранит не только цель, но и тело рядом с ней. {ДИЗ} `sub_5BA080` → `DamagerImp` → `ParadiseExpMan` → `sub_401760`: обход всех сущностей по радиусу блока.
+/// Раньше выстрел бил только цель прямым попаданием (а промах не бил никого), радиус патрона не читался нигде.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_grenade_launcher_shell_blasts_the_body_next_to_its_target() {
+    let mut scene = real_h_house();
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let mut pair = None;
+    'search: for shooter in numbers.iter().copied() {
+        for target in numbers.iter().copied() {
+            if shooter != target
+                && scene.try_body(target).is_some_and(|b| b.health.is_some())
+                && scene
+                    .try_body(shooter)
+                    .is_some_and(|b| b.strength.is_some())
+                && r6_line(&scene, shooter, target).is_clear()
+            {
+                pair = Some((shooter, target));
+                break 'search;
+            }
+        }
+    }
+    let (shooter, target) = pair.expect("h_house offers a clear line between two bodies");
+    let bystander = numbers
+        .iter()
+        .copied()
+        .find(|&n| {
+            n != shooter && n != target && scene.try_body(n).is_some_and(|b| b.health.is_some())
+        })
+        .expect("h_house has a third body");
+    let hands = crate::logic::death::Group::Hands
+        .range(scene.body(shooter).inventory.slot_count())
+        .start;
+    scene.body_mut(shooter).inventory.place(
+        hands,
+        carried::Carried::Weapon {
+            weapon: "bull".to_owned(),
+            ammo: Some("standart_grenade".to_owned()),
+            rounds: Some(5),
+        },
+    );
+    let at = scene.body(target).position;
+    scene.body_mut(bystander).position = [at[0] + 1.5, at[1], at[2]];
+    for body in [shooter, target, bystander] {
+        scene.body_mut(body).health = Some(health::Health::full(100_000));
+    }
+    scene.body_mut(shooter).current_mp = Some(500);
+    assert!(scene.fire_between(shooter, target), "the launcher fires");
+    scene.debug_finish_shot();
+    let lost = |scene: &GameScene, body: usize| {
+        scene
+            .try_body(body)
+            .and_then(|b| b.health)
+            .map_or(0, |h| h.max - h.current)
+    };
+    assert!(
+        lost(&scene, bystander) > 0,
+        "a shell blast reaches the neighbour of its target"
+    );
+    assert!(lost(&scene, target) > 0, "and the target itself");
+    assert!(
+        scene.debug_last_blast_point().is_some(),
+        "the shell went off and recorded its blast point"
+    );
+}

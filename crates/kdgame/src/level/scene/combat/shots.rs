@@ -740,6 +740,7 @@ impl GameScene {
             }
         }
         let hit_effect = shot.hit_effect.clone();
+        let shell_blast = shot.shell_blast;
         // Окно «активность ещё жива»: убийство пулей происходит здесь, а `active_shot` на это время вынут; слушатель смерти спрашивает этот маркер (гейт `sub_633800(entity+48)` оригинала).
         self.inflight.arrivals_live = Some(shooter);
         // Хвост `sub_5BA080`: рассылка `sub_5BAF80` ПОСЛЕ урона, НА ПУЛЮ: событие `6` (выстрел произведён) с целью МЕНЕДЖЕРА — у порта промах летит «мимо всех» без цели, а груз оригинала несёт цель активности и в промахе
@@ -751,7 +752,10 @@ impl GameScene {
         };
         for hit in shot.activity.take_arrivals() {
             let hit_body = hit.outcome.hit.then_some(hit.target).flatten();
-            self.apply_bullet_arrival(shooter, hit, &hit_effect);
+            match shell_blast {
+                Some(template) => self.shell_arrival(shooter, &hit, template, &hit_effect),
+                None => self.apply_bullet_arrival(shooter, hit, &hit_effect),
+            }
             if let Some(aim) = activity_target {
                 self.shoot_snd_player_under_fire(shooter, aim);
             } else {
@@ -1349,6 +1353,8 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) watched: Option<usize>,
     /// Сколько ОД списано со стрелка на спуске ([`GameScene::fire_between`]): возвращается, если очередь оборвана отказом линии стрельбы, — у оригинала ОД платит `UpdateMPDrv` на хвосте активности, и только когда пуля вылетела.
     pub(in crate::level::scene) mp_paid: i32,
+    /// Взрыв, который несёт каждая пуля этого спуска (радиус патрона от `0.2`, [`explosion::Blast::from_shell`]); точка — на прилёте. `None` — обычная пуля, прямое попадание.
+    pub(in crate::level::scene) shell_blast: Option<explosion::Blast>,
 }
 
 impl ActiveShot {
@@ -1370,6 +1376,9 @@ impl ActiveShot {
             sound_started: false,
             watched,
             mp_paid: 0,
+            shell_blast: loadout
+                .ammo
+                .and_then(|ammo| explosion::Blast::from_shell(loadout.weapon, ammo, [0.0; 3])),
         }
     }
 }
