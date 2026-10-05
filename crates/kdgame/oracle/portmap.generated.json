@@ -7591,7 +7591,7 @@
   {
    "rva_fn": "sub_444510",
    "ours": "logic::sound::SoundBridge::play_body_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:984",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:987",
    "role": "≙ общая ветка `sub_444510` — реплика банка С ПРИОРИТЕТОМ. Порядок решения оригинальный:",
    "verified": "test",
    "wired": true,
@@ -7602,7 +7602,7 @@
   {
    "rva_fn": "sub_444510",
    "ours": "logic::sound::SoundBridge::roll_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:955",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:958",
    "role": "Два броска `sub_445AD0` подряд («звучать ли» и «какой файл») под одним именем: через них",
    "verified": "none",
    "wired": true,
@@ -7912,7 +7912,7 @@
   {
    "rva_fn": "sub_445AD0",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -7923,7 +7923,7 @@
   {
    "rva_fn": "sub_445AD0",
    "ours": "logic::sound::SoundBridge::play_body_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:984",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:987",
    "role": "≙ общая ветка `sub_444510` — реплика банка С ПРИОРИТЕТОМ. Порядок решения оригинальный:",
    "verified": "test",
    "wired": true,
@@ -7934,7 +7934,7 @@
   {
    "rva_fn": "sub_445AD0",
    "ours": "logic::sound::SoundBridge::roll_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:955",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:958",
    "role": "Два броска `sub_445AD0` подряд («звучать ли» и «какой файл») под одним именем: через них",
    "verified": "none",
    "wired": true,
@@ -7990,7 +7990,7 @@
   {
    "rva_fn": "sub_445ADC",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8012,7 +8012,7 @@
   {
    "rva_fn": "sub_445AE4",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8034,7 +8034,7 @@
   {
    "rva_fn": "sub_445AE9",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8056,7 +8056,7 @@
   {
    "rva_fn": "sub_445AED",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8078,7 +8078,7 @@
   {
    "rva_fn": "sub_445B06",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8100,7 +8100,7 @@
   {
    "rva_fn": "sub_445B0E",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8265,7 +8265,7 @@
   {
    "rva_fn": "sub_445BA0",
    "ours": "logic::sound::SoundBridge::play_body_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:984",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:987",
    "role": "≙ общая ветка `sub_444510` — реплика банка С ПРИОРИТЕТОМ. Порядок решения оригинальный:",
    "verified": "test",
    "wired": true,
@@ -8585,7 +8585,7 @@
   {
    "rva_fn": "sub_448890",
    "ours": "logic::sound::SoundBridge::play_body_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:984",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:987",
    "role": "≙ общая ветка `sub_444510` — реплика банка С ПРИОРИТЕТОМ. Порядок решения оригинальный:",
    "verified": "test",
    "wired": true,
@@ -8651,7 +8651,7 @@
   {
    "rva_fn": "sub_448930",
    "ours": "logic::sound::SoundBridge::play_body_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:984",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:987",
    "role": "≙ общая ветка `sub_444510` — реплика банка С ПРИОРИТЕТОМ. Порядок решения оригинальный:",
    "verified": "test",
    "wired": true,
@@ -8684,7 +8684,7 @@
   {
    "rva_fn": "sub_4489D0",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1148",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1151",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -9456,7 +9456,7 @@
   {
    "rva_fn": "sub_449F70",
    "ours": "logic::sound::SoundBridge::play_body_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:984",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:987",
    "role": "≙ общая ветка `sub_444510` — реплика банка С ПРИОРИТЕТОМ. Порядок решения оригинальный:",
    "verified": "test",
    "wired": true,
@@ -9467,7 +9467,7 @@
   {
    "rva_fn": "sub_449F70",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1148",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1151",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -9775,7 +9775,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::CycledChatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:816",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:818",
    "role": "Состояние тикера `sub_44A570`: период `*(this+3)`, прошлый индекс `*(this+4)` (`-1` = не",
    "verified": "none",
    "wired": true,
@@ -9786,7 +9786,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1148",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1151",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -9797,7 +9797,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::set_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1121",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1124",
    "role": "Завод пула болтовни ≙ имена cue из ячейки `random sound`, период после `=`, флаг `2d:`/`3d:`",
    "verified": "test",
    "wired": false,
@@ -9809,7 +9809,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1198",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1201",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -9843,7 +9843,7 @@
   {
    "rva_fn": "sub_44A6A0",
    "ours": "logic::sound::SoundBridge::pump_voice_queue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1080",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1083",
    "role": "≙ насос `sub_44A6A0`: если очередь не пуста и предыдущая реплика доиграла — начать",
    "verified": "test",
    "wired": true,
@@ -9854,7 +9854,7 @@
   {
    "rva_fn": "sub_44A820",
    "ours": "logic::sound::SoundBridge::pump_voice_queue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1080",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1083",
    "role": "≙ насос `sub_44A6A0`: если очередь не пуста и предыдущая реплика доиграла — начать",
    "verified": "test",
    "wired": true,
@@ -9865,7 +9865,7 @@
   {
    "rva_fn": "sub_44A820",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1198",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1201",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -9965,7 +9965,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1198",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1201",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -11554,7 +11554,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "logic::sound::SoundBridge::stop_speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1369",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1374",
    "role": "≙ хвост `sub_45D720`: `Player::vt[2]` (`sub_48D110`, прямой `Stop` без длительности), затем",
    "verified": "test",
    "wired": true,
@@ -11565,7 +11565,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "logic::sound::Speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:874",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:876",
    "role": "≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос в его поле",
    "verified": "none",
    "wired": true,
@@ -11708,7 +11708,7 @@
   {
    "rva_fn": "sub_45EBF0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1342",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1347",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -20681,7 +20681,7 @@
   {
    "rva_fn": "sub_48C5C0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1342",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1347",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -20769,7 +20769,7 @@
   {
    "rva_fn": "sub_48CAC0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1342",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1347",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -20780,7 +20780,7 @@
   {
    "rva_fn": "sub_48CAC0",
    "ours": "logic::sound::Speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:874",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:876",
    "role": "≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос в его поле",
    "verified": "none",
    "wired": true,
@@ -20835,7 +20835,7 @@
   {
    "rva_fn": "sub_48CE90",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1342",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1347",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -20846,7 +20846,7 @@
   {
    "rva_fn": "sub_48CE90",
    "ours": "logic::sound::Speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:874",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:876",
    "role": "≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос в его поле",
    "verified": "none",
    "wired": true,
@@ -20879,7 +20879,7 @@
   {
    "rva_fn": "sub_48D110",
    "ours": "logic::sound::SoundBridge::stop_speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1369",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1374",
    "role": "≙ хвост `sub_45D720`: `Player::vt[2]` (`sub_48D110`, прямой `Stop` без длительности), затем",
    "verified": "test",
    "wired": true,
@@ -31528,7 +31528,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -31539,7 +31539,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1198",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1201",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -62632,7 +62632,7 @@
   {
    "rva_fn": "sub_558100",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1306",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1311",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -62775,7 +62775,7 @@
   {
    "rva_fn": "sub_558740",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1306",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1311",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -62819,7 +62819,7 @@
   {
    "rva_fn": "sub_558870",
    "ours": "logic::sound::SoundBridge::emit_at",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:914",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:917",
    "role": "≙ `SndPlayerImp::sub_558870` (`0x558870`): `createEmitter(group, variant)` →",
    "verified": "test",
    "wired": true,
@@ -62830,7 +62830,7 @@
   {
    "rva_fn": "sub_558870",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1306",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1311",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -63006,7 +63006,7 @@
   {
    "rva_fn": "sub_558BF0",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1306",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1311",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -100723,7 +100723,7 @@
   {
    "rva_fn": "sub_5CA700",
    "ours": "logic::sound::VOICE_LOG_LIMIT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:868",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:870",
    "role": "Длина диагностического хвоста [`SoundBridge::voice_log`]; шести хватает на полный отряд (игрок",
    "verified": "none",
    "wired": true,
@@ -109092,7 +109092,7 @@
   {
    "rva_fn": "sub_681248",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:945",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
