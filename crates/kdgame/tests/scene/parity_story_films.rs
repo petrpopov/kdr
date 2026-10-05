@@ -264,6 +264,7 @@ fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
     let _file = FILE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _audio = crate::common::audio_lock();
     let format = muffle::pcm::AudioFormat {
         rate: 44100,
         channels: 2,
