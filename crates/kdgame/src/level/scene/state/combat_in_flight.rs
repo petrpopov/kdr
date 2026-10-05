@@ -18,6 +18,8 @@ pub(in crate::level::scene) struct CombatInFlight {
     /// Тестовый шов: сколько раз ветка подбора отклонения первой пули (`sub_5BDF90`) бросала жребий направления.
     /// Очередь из N пуль даёт РОВНО ОДИН подбор: прилетевшие пули её не опустошают ([`ShootManager::bullets_fired`](crate::logic::shoot_activity::ShootManager::bullets_fired)).
     pub(in crate::level::scene) scatter_picks: usize,
+    /// Тестовый шов: дистанция, от которой `release_grenade` посчитал радиус разброса последнего броска (`sub_5BC750`: от позиции бросающего, не от глаз).
+    pub(in crate::level::scene) last_throw_distance: Option<f32>,
     /// Тестовый шов: полилиния последней детонации.
     pub(in crate::level::scene) last_flight: Option<crate::logic::grenade::Flight>,
     /// Чья стрелковая активность обрабатывает ПРИЛЁТЫ ПУЛЬ прямо сейчас: `advance_active_shot` вынимает `active_shot` из поля на время кадра, а слушателю смерти (`sub_5832E0`, проверка `sub_633800(entity+48)` «стреляю») нужно знать, что выстрел ещё ЖИВ — убийство пулей происходит именно в этом окне.

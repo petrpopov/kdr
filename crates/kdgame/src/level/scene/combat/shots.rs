@@ -872,8 +872,15 @@ impl GameScene {
             });
             return true;
         }
-        let (bullet, stray_target) =
+        let (bullet, stray_target, miss_offset) =
             self.pick_stray_victim(shot, shooter_index, target_index, muzzle, aim, bullet);
+        // Снаряд с радиусом взрывается там, где ОТКЛОНЁННЫЙ луч упёрся ({ДИЗ sub_5BDCA0 → sub_5BDE90}: `rec[0..2]` = конец трассы, а не точка прицела). Обычная пуля пока доходит до прицела ({ВЫВ} отступление: её трассер и эффект стены на отклонённом луче не воспроизведены).
+        let shell_end = if shot.shell_blast.is_some() {
+            miss_offset
+                .map(|offset| self.miss_ray_end(shooter_index, muzzle, aim - muzzle + offset))
+        } else {
+            None
+        };
 
         // «Исход 4»: трасса ловит меш целого destructible-объекта ДО тела ({ДИЗ} «4 = именованный
         // объект»): СТЕКЛО ломается ([`Self::destroy_object`], точка пересечения — точка удара),
@@ -883,13 +890,18 @@ impl GameScene {
         // Тем же вызовом (`sub_49F010`, §6.1) снимается АБСОЛЮТНОЕ время прилёта (поле `+0x4C`,
         // `now` не прибавляется; нет слоя — 0).
         let tracer = shot.trace_effect.clone();
-        let aim_point = [aim.x, aim.y, aim.z];
-        let glass = self.destructible_mesh_hit(muzzle.into(), aim_point);
+        let aim_point = shell_end.map_or([aim.x, aim.y, aim.z], |(end, _)| end.to_array());
+        // Конец трассы может лежать НА поверхности стекла: отрезок для перехвата чуть длиннее.
+        let glass_to = shell_end.map_or(aim_point, |(end, direction)| {
+            (end + direction * 0.05).to_array()
+        });
+        let glass = self.destructible_mesh_hit(muzzle.into(), glass_to);
         let tracer_to = glass
             .as_ref()
             .map(|(_, point)| *point)
             .or_else(|| {
                 stray_target
+                    .filter(|_| shell_end.is_none())
                     .and_then(|victim| self.try_body(victim))
                     .map(|victim| {
                         [
@@ -931,8 +943,8 @@ impl GameScene {
         shot.activity.push_bullet(shoot_activity::PendingHit {
             arrive_at,
             target: stray_target.or(Some(target_index)),
-            // Точка прилёта — прицел цели на момент спуска: пуля, промахнувшаяся мимо тела (и стреляного), у оригинала ловится объектом по исходу трассы, у порта — габаритом вокруг этой точки.
-            point: [aim.x, aim.y, aim.z],
+            // Точка прилёта — прицел цели на момент спуска: пуля, промахнувшаяся мимо тела (и стреляного), у оригинала ловится объектом по исходу трассы, у порта — габаритом вокруг этой точки. У снаряда с радиусом — конец отклонённого луча.
+            point: aim_point,
             outcome: bullet,
         });
         true
@@ -1109,7 +1121,7 @@ impl GameScene {
         muzzle: Vec3,
         aim: Vec3,
         bullet: attack::BulletResolved,
-    ) -> (attack::BulletResolved, Option<usize>) {
+    ) -> (attack::BulletResolved, Option<usize>, Option<Vec3>) {
         let first_bullet = shot.activity.manager.take_bullet_ordinal() == 1;
         if first_bullet && !bullet.hit {
             let fresh_shooter =
@@ -1130,7 +1142,7 @@ impl GameScene {
                 .map_or(10.0, |shooter| attack::cone_angle_degrees(shooter.weapon));
             // Приёмочный шов: сам факт подбора направления; очередь из N пуль с промахами обязана насчитать РОВНО ОДИН такой заход.
             self.inflight.scatter_picks += 1;
-            let stray = scatter_first_miss_in(
+            let scattered = scatter_miss_in(
                 &self.world.entities,
                 &mut self.world.rng,
                 &self.world.alignment,
@@ -1140,10 +1152,11 @@ impl GameScene {
                 aim,
                 cone_deg,
             );
+            let (stray, offset) = (scattered.victim, Some(scattered.offset));
             match (fresh_shooter, stray) {
                 (Some(shooter), Some((victim, distance))) => {
                     // Target по ЗАДЕТОМУ: его броня/тыл/сопротивления/пул — как у цели выше.
-                    let mut resolved = (bullet, None);
+                    let mut resolved = (bullet, None, offset);
                     if let (Some(victim_body), Some(victim_health)) = (
                         Self::body_of(&self.world.entities, victim),
                         Self::body_of(&self.world.entities, victim).and_then(|body| body.health),
@@ -1188,14 +1201,15 @@ impl GameScene {
                                 &mut self.world.rng,
                             ),
                             Some(victim),
+                            offset,
                         );
                     }
                     resolved
                 }
-                _ => (bullet, None),
+                _ => (bullet, None, offset),
             }
         } else {
-            (bullet, None)
+            (bullet, None, None)
         }
     }
 
@@ -1467,6 +1481,7 @@ impl<'a> ShotLoadout<'a> {
 ///    (`&entities`, `&mut rng`, `&alignment`); возвращает `(задетый, дистанция до цилиндра)` — пуля
 ///    попадает в него БЕЗ броска точности ([`attack::resolve_certain_hit`]).
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(in crate::level::scene) fn scatter_first_miss_in(
     entities: &registry::Registry<Body>,
     rng: &mut Lehmer,
@@ -1477,10 +1492,47 @@ pub(in crate::level::scene) fn scatter_first_miss_in(
     aim: Vec3,
     cone_deg: f32,
 ) -> Option<(usize, f32)> {
+    scatter_miss_in(
+        entities,
+        rng,
+        alignment,
+        shooter_index,
+        target_index,
+        muzzle,
+        aim,
+        cone_deg,
+    )
+    .victim
+}
+
+/// Итог `sub_5BDF90` для промаха: кого задел принятый кандидат и КУДА он отклонил направление.
+pub(in crate::level::scene) struct MissScatter {
+    /// Задетый враждебный и дистанция до его цилиндра; `None` — луч ушёл мимо всех.
+    pub(in crate::level::scene) victim: Option<(usize, f32)>,
+    /// Прибавка к дельте прицела (`rec` результата `sub_5BDF90` = дельта + эта прибавка): `full * frac_k` принятого кандидата, а если не принят ни один из восьми — `full * rand` (`v84 = sub_510BE0()`, ветка `LABEL_34`). Нулевая только на вырожденной оси.
+    pub(in crate::level::scene) offset: Vec3,
+}
+
+/// Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).
+#[allow(clippy::too_many_arguments)]
+pub(in crate::level::scene) fn scatter_miss_in(
+    entities: &registry::Registry<Body>,
+    rng: &mut Lehmer,
+    alignment: &alignment::Alignment,
+    shooter_index: usize,
+    target_index: usize,
+    muzzle: Vec3,
+    aim: Vec3,
+    cone_deg: f32,
+) -> MissScatter {
+    let none = MissScatter {
+        victim: None,
+        offset: Vec3::ZERO,
+    };
     let delta = aim - muzzle;
     let len = delta.length();
     if len <= f32::EPSILON {
-        return None;
+        return none;
     }
     let dir = delta / len;
     // Перевёрнутый порядок компонент — как в декомпиле (v63[0]=v35, v63[1]=v34, v63[2]=v36); на строго осевом направлении вырождается в ноль, как у оригинала.
@@ -1491,7 +1543,7 @@ pub(in crate::level::scene) fn scatter_first_miss_in(
     );
     let perp_len = perp0.length();
     if perp_len <= f32::EPSILON {
-        return None;
+        return none;
     }
     let perp = perp0 / perp_len;
     let phi = rng.next_f32() * std::f32::consts::TAU;
@@ -1504,6 +1556,8 @@ pub(in crate::level::scene) fn scatter_first_miss_in(
         let j = rng.next_below(u32::try_from(i).unwrap() + 1) as usize;
         order.swap(i, j);
     }
+    // {ДИЗ sub_5BDF90} `v84 = sub_510BE0()`: запасное отклонение `full * rand`, если ни один из восьми кандидатов не принят (`LABEL_34`).
+    let fallback = full * rng.next_f32();
     let side_is_player = entities
         .entry(shooter_index)
         .is_some_and(|entry| entry.word().team() == registry::TEAM_PLAYER_SQUAD);
@@ -1540,13 +1594,24 @@ pub(in crate::level::scene) fn scatter_first_miss_in(
                 if !hostile_between_in(entities, alignment, shooter_index, hit) {
                     continue;
                 }
-                return Some((hit, distance));
+                return MissScatter {
+                    victim: Some((hit, distance)),
+                    offset: full * frac,
+                };
             }
-            // Пустой луч — годен: пуля уходит мимо всех.
-            _ => return None,
+            // Пустой луч — годен: пуля уходит мимо всех, но по ОТКЛОНЁННОМУ направлению.
+            _ => {
+                return MissScatter {
+                    victim: None,
+                    offset: full * frac,
+                };
+            }
         }
     }
-    None
+    MissScatter {
+        victim: None,
+        offset: fallback,
+    }
 }
 
 /// Факты одного прицелившегося выстрела — что показывает курсор `Attack` и чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).

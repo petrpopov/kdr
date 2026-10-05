@@ -91,6 +91,24 @@ impl GameScene {
         played
     }
 
+    /// Шов: один кадр выстрела — часы на `dt` вперёд, шаг активности и тик эффектов. Нужен съёмке ПОЛЁТА снаряда: [`Self::debug_finish_shot`] перепрыгивает полёт целиком. Часы идут и после конца выстрела: хвост и взрыв живут дольше него. `true` — выстрел ещё идёт.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_step_shot(&mut self, dt: f32) -> bool {
+        self.world.clock_seconds += dt;
+        if self.inflight.shot.is_some() {
+            self.advance_active_shot(dt);
+            self.take_shot_action();
+        }
+        self.audio.effects.tick(self.world.clock_seconds);
+        self.inflight.shot.is_some()
+    }
+
+    /// Шов: погасить все живые событийные эффекты — эталонный кадр «то же без эффектов» для съёмки.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_clear_effects(&mut self) {
+        self.audio.effects.clear();
+    }
+
     /// Шов: довести каждый `ActiveThrow` до ДЕТОНАЦИИ, перепрыгивая часами уровня через каждый дедлайн анимации и каждую длительность полёта, как настоящий цикл кадров (близнец [`Self::debug_finish_shot`]). Возвращает каждый запрос клипа, сделанный бросками — пары `(index, action)`, которые [`Self::take_throw_action`] отдаёт рендеру. Цикл ограничен: бросок, который не может кончить, роняет тест.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_finish_throw(&mut self) -> Vec<(usize, Action)> {
@@ -135,6 +153,13 @@ impl GameScene {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_last_blast_point(&self) -> Option<[f32; 3]> {
         self.inflight.last_blast
+    }
+
+    /// Шов: дистанция, по которой посчитан разброс последнего броска гранаты.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_last_throw_distance(&self) -> Option<f32> {
+        self.inflight.last_throw_distance
     }
 
     /// Шов: сколько раз first-ветка подбора отклонения (`sub_5BDF90`) крутила жребий направления. Приёмка контракта `sub_5BA230`+0x38: очередь из N пуль с промахами насчитывает ровно один подбор, как бы много пуль ни успело прилететь к началу следующей.

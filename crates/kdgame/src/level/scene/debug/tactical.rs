@@ -26,6 +26,30 @@ impl GameScene {
             .is_some()
     }
 
+    /// Положить заряженное оружие в АКТИВНУЮ РУКУ тела (гранатомёт с патроном нужного цвета хвоста). Слот рук перезаписывается; `false` — тела нет.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_arm_weapon(&mut self, index: usize, weapon: &str, ammo: &str) -> bool {
+        let Some(body) = self.try_body_mut(index) else {
+            return false;
+        };
+        let hands = crate::logic::death::Group::Hands
+            .range(body.inventory.slot_count())
+            .start;
+        let placed = body
+            .inventory
+            .place(
+                hands,
+                crate::logic::carried::Carried::Weapon {
+                    weapon: weapon.to_owned(),
+                    ammo: Some(ammo.to_owned()),
+                    rounds: Some(5),
+                },
+            )
+            .is_some();
+        body.current_mp = Some(500);
+        placed
+    }
+
     /// Положить АПТЕЧКУ в АКТИВНУЮ РУКУ тела — зеркало [`Self::debug_arm_grenade`]. Развилка курсора `10 Treatment : 7 Attack` читает `sub_516A10(info, 32)` — предмет класса 32 В РУКЕ ([`carried::holds_treatment_item`]), без шва Treatment-курсор тестом не достижим. Слот рук ПЕРЕЗАПИСЫВАЕТСЯ (как перенос из рюкзака). `false` — тела нет.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     pub fn debug_arm_medikit(

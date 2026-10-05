@@ -9,6 +9,7 @@ mod level_capture;
 mod level_character;
 mod level_effect_sprites;
 mod level_effect_textures;
+mod level_grenade_trails;
 mod level_grid_overlay;
 mod level_muzzle;
 mod level_tracer_width;
