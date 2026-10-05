@@ -217,6 +217,66 @@ impl GameScene {
             .collect()
     }
 
+    /// ≙ `UsualFastAccessStrategy::onEntityEvent` код 28 → `sub_581BB0` {ПСК}: из хранилища ушёл предмет, на котором стоял курсор быстрого доступа (бросок гранаты, выброс). Цикл `0x581BEA`: пока кандидат НЕ равен ушедшему (`sub_536350` ни в одну сторону), запоминается первый кандидат и идём дальше; нашёлся РАВНЫЙ — курсор на него (две гранаты: бросили одну — курсор остаётся на второй); равных нет — курсор на ПЕРВЫЙ предмет кольца (следующий предмет рюкзака); кольцо пусто — курсор в никуда и флаг `+72` сбрасывается (`sub_51FC00(storage, 0)`: источник активного предмета — снова руки).
+    /// «Равный» — один `sys_name` и одна таблица ({ВЫВОД ПОРТА}: `sub_536350` сверяет класс, имя и для оружия/патронов состояние; рюкзачные кольцевые предметы порта различаются именем).
+    pub(in crate::level::scene) fn reseat_fast_access_after_removal(
+        &mut self,
+        index: usize,
+        removed: &carried::Carried,
+    ) {
+        let Some(placement) = self.try_body(index) else {
+            return;
+        };
+        if !placement.fast_access {
+            return;
+        }
+        let ring = Self::fast_access_ring(placement);
+        let same = |slot: usize| {
+            placement.inventory.slot(slot).is_some_and(|item| {
+                item.sys_name() == removed.sys_name() && item.table() == removed.table()
+            })
+        };
+        let target = ring
+            .iter()
+            .copied()
+            .find(|slot| same(*slot))
+            .or_else(|| ring.first().copied());
+        let body = self.body_mut(index);
+        body.fast_access_slot = target;
+        if target.is_none() {
+            body.fast_access = false;
+        }
+        body.fast_access_item = target.and_then(|slot| body.inventory.slot(slot).cloned());
+    }
+
+    /// Раз в кадр: курсор быстрого доступа, чей слот опустел по любой причине, переезжает так же, как при событии 28 ([`Self::reseat_fast_access_after_removal`]); занятый слот запоминает предмет под курсором для следующего раза. Оригинал реагирует на событие хранилища, у порта событий нет.
+    pub(in crate::level::scene) fn settle_fast_access_cursors(&mut self) {
+        let numbers: Vec<usize> = self.bodies().map(|(index, _)| index).collect();
+        for index in numbers {
+            let Some(placement) = self.try_body(index) else {
+                continue;
+            };
+            if !placement.fast_access {
+                continue;
+            }
+            let Some(slot) = placement.fast_access_slot else {
+                continue;
+            };
+            match placement.inventory.slot(slot).cloned() {
+                Some(item) => {
+                    if placement.fast_access_item.as_ref() != Some(&item) {
+                        self.body_mut(index).fast_access_item = Some(item);
+                    }
+                }
+                None => {
+                    if let Some(removed) = placement.fast_access_item.clone() {
+                        self.reseat_fast_access_after_removal(index, &removed);
+                    }
+                }
+            }
+        }
+    }
+
     /// F5 ≙ `sub_56EFF0(hero, 0/1)` — курсор быстрого доступа на занятый слот дальше (`[`/`]` и
     /// стрелки HUD): `next == true` = `sub_56EFF0(hero, 0)`
     /// ([`crate::level::hud::HudAction::NextItem`]) — `]` и `up_arrow` (`j = 1`); `false` =
@@ -328,6 +388,8 @@ impl GameScene {
     pub(in crate::level::scene) fn take_held_kind_changes(
         &mut self,
     ) -> Vec<(usize, Option<usize>)> {
+        // До диффа: курсор, чей предмет ушёл, должен сесть на преемника раньше, чем вид спросит активный предмет.
+        self.settle_fast_access_cursors();
         let mut changes = Vec::new();
         // Обход по РЕЕСТРУ, номера снимаются заранее — тело ниже правится, обход открытым держать нельзя.
         let numbers: Vec<usize> = self.body_numbers().collect();

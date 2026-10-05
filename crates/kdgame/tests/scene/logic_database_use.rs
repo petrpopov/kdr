@@ -274,7 +274,8 @@ fn a_used_computer_says_there_is_nothing_new() {
     assert!(scene.debug_set_body_team(reader, TEAM_PLAYER_SQUAD));
     assert!(scene.debug_select(reader));
     scene.debug_set_wisdom(reader, 99);
-    let name = scene.debug_body_sys_name(reader).expect("sys_name");
+    // Лента называет бойца отображаемым именем, не кодом расстановки.
+    let name = scene.debug_body_shown_name(reader);
     let nothing_new = format!("{name}: новой информации не обнаружено");
 
     scene.debug_clear_messages();

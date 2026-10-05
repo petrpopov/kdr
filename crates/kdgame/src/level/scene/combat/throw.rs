@@ -521,8 +521,12 @@ impl GameScene {
             }
         };
         // Граната покидает руку в кадре броска, что бы ни было дальше — `sub_5BE6C0` снимает её первым делом.
-        if let Some(body) = self.try_body_mut(thrower) {
-            body.inventory.take(slot);
+        let released = self
+            .try_body_mut(thrower)
+            .and_then(|body| body.inventory.take(slot));
+        // Событие хранилища «предмет ушёл» (код 28): курсор быстрого доступа переезжает на следующий предмет рюкзака.
+        if let Some(released) = released {
+            self.reseat_fast_access_after_removal(thrower, &released);
         }
         // Полёт: один прогон, `sub_520FE0` → `sub_40DA40`; шаг-рейкаст — только геометрия уровня, сущности не задеваются. Точка прицела поднимается ДО ТРАССИРУЕМОЙ поверхности (вниз-луч): логический z клетки бывает НИЖЕ виденного пола (0.0999 против 0.11 на china_town) — дуга «прокусывает» пол за ~0.15 до цели, первый отскок начинается у порога, а не в точке прицела.
         let mut aim = resolved.landing;
@@ -610,8 +614,11 @@ impl GameScene {
             placement.position[2],
             placement.stance == movepoints::Stance::Crouch,
         );
-        if let Some(body) = self.try_body_mut(thrower) {
-            body.inventory.take(slot);
+        let released = self
+            .try_body_mut(thrower)
+            .and_then(|body| body.inventory.take(slot));
+        if let Some(released) = released {
+            self.reseat_fast_access_after_removal(thrower, &released);
         }
         let started = self.world.clock_seconds;
         let computed = self.throw_flight(from, aim, inv.grenade_max_bounce);

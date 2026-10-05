@@ -79,6 +79,8 @@ impl OptionsScreenView {
             if let Some(index) = self.save_load.hit_row(x, y) {
                 self.save_load.selected = Some(SAVE_SLOTS[index]);
                 self.save_load.error = None;
+                // В стратегии записи выбранная строка становится полем правки с именем, что в слоте уже стоит (`sub_47E850` берёт текст строки); у загрузки правки нет.
+                self.save_load.start_edit(index);
                 return OptionsOutcome::Redraw;
             }
         }
@@ -153,6 +155,17 @@ impl OptionsScreenView {
                         OptionsOutcome::Redraw
                     }
                     Some(slot) => match self.save_load.strategy {
+                        // ≙ `sub_47E850`: пустое имя — отказ без записи (оригинал молчит, порт говорит причину на панели).
+                        SaveLoadStrategy::Save
+                            if self
+                                .save_load
+                                .edit
+                                .as_deref()
+                                .is_none_or(|name| name.trim().is_empty()) =>
+                        {
+                            self.save_load.error = Some(String::from("Введите имя слота."));
+                            OptionsOutcome::Redraw
+                        }
                         SaveLoadStrategy::Save => OptionsOutcome::SaveSlot(slot),
                         SaveLoadStrategy::Load => OptionsOutcome::LoadSlot(slot),
                     },
@@ -181,12 +194,21 @@ impl OptionsScreenView {
                 self.active = Panel::SaveLoad;
                 self.save_load.strategy = SaveLoadStrategy::Save;
                 self.save_load.error = None;
+                // Выбор пережил переключение стратегии: поле правки встаёт на ту же строку.
+                if let Some(index) = self
+                    .save_load
+                    .selected
+                    .and_then(|slot| SAVE_SLOTS.iter().position(|candidate| *candidate == slot))
+                {
+                    self.save_load.start_edit(index);
+                }
                 OptionsOutcome::SaveLoadOpened
             }
             "load" if self.mode == OptionsMode::InGame => {
                 self.active = Panel::SaveLoad;
                 self.save_load.strategy = SaveLoadStrategy::Load;
                 self.save_load.error = None;
+                self.save_load.edit = None;
                 OptionsOutcome::SaveLoadOpened
             }
             // `sub_4800C0` = Revert, затем четыре пересинхронизации вкладок. БЕЗ записи файла: возвращённые значения лежат в реестре и уедут при следующей записи.

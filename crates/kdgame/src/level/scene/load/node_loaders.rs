@@ -160,6 +160,8 @@ impl GameScene {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|elapsed| elapsed.as_secs())
                     .unwrap_or_default(),
+                // Имя слота ставит записывающий (панель сохранения, F5): снимок мира его не знает.
+                description: String::new(),
             },
             campaign: Some(campaign),
             pol: Some(pol),

@@ -119,6 +119,14 @@ impl GameScene {
             .map(|placement| placement.sys_name.clone())
     }
 
+    /// Тестовый шов: имя тела так, как его называет лента событий (отображаемое, а не код расстановки).
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_body_shown_name(&self, number: usize) -> String {
+        self.shown_body_name(number)
+    }
+
     /// Тестовый шов: клетки имени в реестре проходимости — тот же вопрос, которым живёт подход к объекту ([`Self::object_use_goal`]).
     #[doc(hidden)]
     #[must_use]

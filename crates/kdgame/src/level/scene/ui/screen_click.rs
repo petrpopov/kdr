@@ -88,6 +88,14 @@ impl GameScene {
     /// уровню.
     pub(in crate::level::scene) fn handle_hud_right_click(&mut self, pressed: bool) -> SceneCmd {
         use crate::level::hud::{HudAction, HudHit, WidgetEvent};
+        // Окно описания живёт, пока ПКМ удерживается: `DescriptionScreen` слот 37 (`sub_45C8C0`) каждый кадр спрашивает `dword_70DA68` (ПКМ УДЕРЖИВАЕТСЯ, {ДИЗ} `sub_4AD130` case 13: `*(this+56) = данные & 0x80`) и при нуле зовёт `listener->slot1()`. Отпускание закрывает окно и возвращает то, что под ним.
+        if self.ui.screens.current() == crate::logic::screens::GameScreenState::Description {
+            return if !pressed && self.close_description() {
+                SceneCmd::Redraw
+            } else {
+                SceneCmd::Continue
+            };
+        }
         // Открытый экран ПКМ не глотает: `SESlotView` слот 33 читает `dword_70DA60` НАПРЯМУЮ и переводит наведение в режим 4 (`0x4859EE cmp [edi+0x20],0` / `cmovne eax,4`) — описание предмета под курсором (`sub_5B2720` → `sub_550410`), без ввода-гейта игрока.
         if matches!(
             self.ui.screens.current(),
@@ -97,7 +105,9 @@ impl GameScene {
             if pressed {
                 if let Some((x, y)) = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32)) {
                     let (width, height) = self.ui_canvas_i32();
-                    if self.describe_slot_item_at(x, y, width, height) {
+                    if self.describe_slot_item_at(x, y, width, height)
+                        || self.describe_commodity_at(x, y, width, height)
+                    {
                         return SceneCmd::Redraw;
                     }
                 }
@@ -187,6 +197,40 @@ impl GameScene {
         true
     }
 
+    /// Товар торговца: ПКМ по картинке выделенного товара `TradeScreen` (регион виджета `commodity`) открывает карточку этого предмета. Полка торговца — не сетка слотов, а список вкладки с ОДНИМ показанным товаром ([`Self::trade_selected_item`]), поэтому [`Self::describe_slot_item_at`] его не видит.
+    pub(in crate::level::scene) fn describe_commodity_at(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> bool {
+        if self.ui.screens.current_name() != Some("TradeScreen") {
+            return false;
+        }
+        self.layout_in_game_screens(width, height);
+        let Some(screen) = self.ui.in_game_screens.get("TradeScreen") else {
+            return false;
+        };
+        let Some(widget) = screen.widget("commodity") else {
+            return false;
+        };
+        let (origin_x, origin_y) = screen.origin();
+        let (left, top, right, bottom) = widget.region.bounds();
+        let inside = x >= left + origin_x
+            && x < right + origin_x
+            && y >= top + origin_y
+            && y < bottom + origin_y;
+        if !inside {
+            return false;
+        }
+        let Some(item) = self.trade_selected_item().cloned() else {
+            return false;
+        };
+        self.open_description_of(item);
+        true
+    }
+
     /// ≙ `sub_56E1A0` ветка `0x70DA60`: `sub_516A10(sub_538050(выбранный), 2047)` — АКТИВНЫЙ предмет любого класса, не «оружие в руках»; нет предмета (`nullptr`) — экран не открывается.
     pub(in crate::level::scene) fn describe_active_item(&mut self) {
         let Some(index) = self.world.selected else {
@@ -203,8 +247,35 @@ impl GameScene {
 
     /// ≙ `sub_550410(item)` → `sub_54F8F0` (`DescDlg`): показать карточку предмета; предмет запоминается для [`Self::sync_description_screen`].
     pub(in crate::level::scene) fn open_description_of(&mut self, item: carried::Carried) {
+        use crate::logic::screens::GameScreenState;
+        let below = self.ui.screens.current();
+        // Поверх инвентаря/торговли окно ложится вторым слоем: `sub_54F8F0` ни флаги экранов (`Screens::open` для `Description` их не пишет), ни сессию торговли не трогает, поэтому и порт обходит [`Self::open_screen`] с его сносом полок, возвратом непроданного и сбросом вкладки.
+        if matches!(below, GameScreenState::Inventory | GameScreenState::Trade) {
+            self.ui.description_return = Some(below);
+            self.ui.description_item = Some(item);
+            self.ui.screens.open(GameScreenState::Description);
+            return;
+        }
+        // Окно описания, открытое из HUD (иконка оружия), закрывается в HUD; вторая карточка поверх первой возврата не перезаписывает.
+        if below != GameScreenState::Description {
+            self.ui.description_return = None;
+        }
         self.ui.description_item = Some(item);
-        self.open_screen(crate::logic::screens::GameScreenState::Description);
+        self.open_screen(GameScreenState::Description);
+    }
+
+    /// Закрыть окно описания и вернуть то, что лежало под ним. `false` — окно не было открыто.
+    /// ≙ `DescriptionScreen` слот 37 (`sub_45C8C0`: ПКМ не удерживается → `listener->slot1()` → `sub_5501B0`: `DescDlg+8 = 0`) и `DescDlg` слот 0 (`sub_54F770`: `Esc` → тот же `slot1`). Закрывается ТОЛЬКО оно: торговля и инвентарь под ним живут.
+    pub(in crate::level::scene) fn close_description(&mut self) -> bool {
+        use crate::logic::screens::GameScreenState;
+        if self.ui.screens.current() != GameScreenState::Description {
+            return false;
+        }
+        match self.ui.description_return.take() {
+            Some(below) => self.ui.screens.open(below),
+            None => self.open_screen(GameScreenState::None),
+        }
+        true
     }
 
     /// ≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): что каждое действие HUD запускает в ЭТОМ порте. Каждая ветка либо зовёт метод, который у порта уже был (кнопки проводятся к механикам, а не к новым копиям), либо одной строкой говорит, чего ждёт.

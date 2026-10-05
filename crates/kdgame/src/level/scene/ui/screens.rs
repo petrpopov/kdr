@@ -84,70 +84,50 @@ impl GameScene {
         }
     }
 
-    /// Карточка предмета для `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) читает имя, описание и пары «метка — значение» из ПРЕДМЕТА, который ей передал открыватель ([`Self::open_description_of`]).
-    /// Оружие несёт урон и патрон, остальные классы — вес и цену; какие пары оригинал печатает у не-оружия, не восстановлено {ВЫВ}, поэтому только общие поля таблицы.
+    /// Карточка предмета для `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) читает название, описание и две колонки «подпись — значение» из ПРЕДМЕТА, который ей передал открыватель ([`Self::open_description_of`]); состав колонок по классам — [`crate::logic::item_card::item_card`].
     fn sync_description_screen(&mut self) {
-        let weapon_card = self.ui.description_item.as_ref().and_then(|item| {
-            let tables = &self.level.item_tables;
-            let common = item_common(item, tables)?;
-            let name = common.name.clone();
-            let description = common.description.clone();
-            let basic_cost = common.basic_cost.to_string();
-            let weight = item
-                .weapon(tables)
-                .map(|weapon| weapon.weight)
-                .or_else(|| item.armor(tables).map(|armor| armor.weight))
-                .or_else(|| item.grenade(tables).map(|grenade| grenade.weight))
-                .or_else(|| item.equipment(tables).map(|equipment| equipment.weight))
-                .map(|weight| weight.to_string());
-            let mut pairs = Vec::new();
-            if let Some(weight) = weight {
-                pairs.push(("Вес".to_owned(), weight));
-            }
-            pairs.push(("Цена".to_owned(), basic_cost));
-            if let Some(weapon) = item.weapon(tables) {
-                let ammo = item.ammo(tables);
-                // УРОН ОГНЕСТРЕЛА НА ПАТРОНЕ, а не на стволе: по поставочному `weapons.txt` `basic_damage`/`additional_damage` у `amc4` оба `0`, ранящие числа — в строке `ammunition.txt`, с которой он заряжен. Та же ловушка однажды лишила урона весь бой порта:
-                // карточка спрашивает патрон ПЕРВЫМ и откатывается на оружие — это нужно холодному оружию без патрона.
-                // ⚠️ Пара — НЕ диапазон min-max: `basic_damage` и `additional_damage` несут СВОЙ тип, это две составляющие одного удара.
-                let (basic, additional) = ammo
-                    .filter(|ammo| ammo.basic_damage != 0 || ammo.additional_damage != 0)
-                    .map_or((weapon.basic_damage, weapon.additional_damage), |ammo| {
-                        (ammo.basic_damage, ammo.additional_damage)
-                    });
-                let damage = if additional == 0 {
-                    basic.to_string()
-                } else {
-                    format!("{basic}+{additional}")
-                };
-                pairs.push(("Урон".to_owned(), damage));
-                pairs.push((
-                    "Патрон".to_owned(),
-                    ammo.map_or_else(|| "-".to_owned(), |a| a.common.name.clone()),
-                ));
-            }
-            // TODO(str_res): подписи зашиты по-русски — ключи `str_res`/`locale2`, откуда их берёт оригинал, ещё не расшифрованы.
-            Some((name, description, pairs))
+        let card = self.ui.description_item.as_ref().and_then(|item| {
+            crate::logic::item_card::item_card(item, &self.level.item_tables, &self.level.strings)
         });
-
-        // DescriptionScreen.
         if let Some(screen) = self.ui.in_game_screens.get_mut("DescriptionScreen") {
-            match weapon_card {
-                Some((name, description, pairs)) => {
-                    set_widget_text(screen, "name", name);
-                    set_widget_text(screen, "text", description);
-                    let (left, right) = item_card_columns(&pairs);
-                    set_widget_text(screen, "left", left);
-                    set_widget_text(screen, "right", right);
+            let (name, description, left, right) = match card {
+                Some(card) => {
+                    let (left, right) = item_card_columns(&card.rows);
+                    (card.name, card.description, left, right)
                 }
-                None => {
-                    set_widget_text(screen, "name", String::new());
-                    set_widget_text(screen, "text", String::new());
-                    set_widget_text(screen, "left", String::new());
-                    set_widget_text(screen, "right", String::new());
-                }
-            }
+                None => (String::new(), String::new(), String::new(), String::new()),
+            };
+            set_widget_text(screen, "name", name);
+            set_widget_text(screen, "text", description);
+            set_widget_text(screen, "left", left);
+            set_widget_text(screen, "right", right);
         }
+    }
+
+    /// Картинка предмета и квадрат `image_place` окна описания (абсолютные пиксели): `sub_45C370` кладёт картинку `pictures/interface/inventory/<item_shader>.tga` по центру этого квадрата. `None` — окно закрыто или у предмета нет картинки.
+    #[must_use]
+    pub(in crate::level::scene) fn description_picture(
+        &self,
+    ) -> Option<(String, crate::level::ui::Rect)> {
+        if self.ui.screens.current() != crate::logic::screens::GameScreenState::Description {
+            return None;
+        }
+        let item = self.ui.description_item.as_ref()?;
+        let card =
+            crate::logic::item_card::item_card(item, &self.level.item_tables, &self.level.strings)?;
+        let picture = card.picture?;
+        let screen = self.ui.in_game_screens.get("DescriptionScreen")?;
+        let (left, top, right, bottom) = screen.widget("image_place")?.region.bounds();
+        let (origin_x, origin_y) = screen.origin();
+        Some((
+            picture,
+            [
+                left + origin_x,
+                top + origin_y,
+                right + origin_x,
+                bottom + origin_y,
+            ],
+        ))
     }
 
     /// Лист персонажа: деньги, очки хода, характеристики, сопротивления, вес.
@@ -546,6 +526,10 @@ impl GameScene {
         state: crate::logic::screens::GameScreenState,
     ) {
         use crate::logic::screens::GameScreenState;
+        // Любой другой экран отменяет «вернуться под описание»: слот хранит только то, что лежит под ОТКРЫТЫМ окном.
+        if state != GameScreenState::Description {
+            self.ui.description_return = None;
+        }
         // Уход с листа персонажа ПРИМЕНЯЕТ распределение (`58A060`/`58A030` → `58A140(None)` → `58AA00` → `589840`): и Esc, и `back`, и клавиша инвентаря у оригинала идут через `58A140(None)`, чей слот 1 коммитит и обнуляет временные — выдуманного диалога OK/Cancel нет, очки не списываются до этого момента.
         // Смена героя (`prev_hero`/`next_hero`) коммитит в своём обработчике, до [`Self::select`].
         if self.ui.screens.current() == GameScreenState::Inventory

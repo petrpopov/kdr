@@ -152,7 +152,7 @@ fn a_far_container_walks_first_and_refuses_on_arrival() {
     );
     run_out_pending_object_use(&mut scene);
 
-    let actor_name = scene.body(hacker).sys_name.clone();
+    let actor_name = scene.shown_body_name(hacker);
     let messages: Vec<String> = scene.debug_messages().to_vec();
     assert!(
         messages

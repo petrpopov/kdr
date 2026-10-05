@@ -518,6 +518,7 @@ impl GameScene {
             screen_page: 0,
             armed_screen_button: None,
             description_item: None,
+            description_return: None,
             journal_sign: None,
         }
     }

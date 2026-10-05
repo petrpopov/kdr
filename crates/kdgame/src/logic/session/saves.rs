@@ -31,8 +31,8 @@ pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
 /// — контейнеры `EnemyDetector` в куске кампании (`sub_575330`); 4 — [`Kills`] без имени уровня в
 /// ключе и с константой поколения, [`DoorMemory`] сжата до множества «уже употреблено»; 5 — кусок
 /// `hacked_vehicles` (`GameScreen::HackVehicleMgr`, ≙ `sub_56D630`); 6 — кусок `door_phases` (≙
-/// секция `logic_objects_mgr`, восстановление `sub_524280` → `SetOpen`).
-pub const SAVE_FORMAT_VERSION: u32 = 6;
+/// секция `logic_objects_mgr`, восстановление `sub_524280` → `SetOpen`); 7 — имя слота ([`SaveHeader::description`]).
+pub const SAVE_FORMAT_VERSION: u32 = 7;
 
 /// Шапка сейва.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +49,12 @@ pub struct SaveHeader {
     pub phase: i32,
     /// Момент записи, unix-время.
     pub unix_time: u64,
+    /// Имя слота: что игрок набрал в панели сохранения (`SaveLoad.txt` `edit`, `edit_length 18`), для F5 — `os_quicksave`. В оригинале это поле `description` самого файла сейва (`sub_47E750` читает его для подписи строки, `sub_47DEA0`).
+    pub description: String,
 }
+
+/// Предел имени слота — `edit_length` виджета `edit` листа `SaveLoad.txt`: набор дальше восемнадцатого знака оригинал не принимает, а строка слота (330 px) рассчитана ровно на него.
+pub const DESCRIPTION_MAX_CHARS: usize = 18;
 
 /// Одна запись о том, что скрипт выставил отношения пары фракций; код —
 /// [`crate::logic::alignment::Relation::code`] (нейтральные `0`, враг `1`, друг `2`), как пишет
@@ -514,6 +519,8 @@ pub fn capture() -> Result<SaveData, CaptureError> {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|elapsed| elapsed.as_secs())
                 .unwrap_or_default(),
+            // Имя слота ставит записывающий (панель сохранения, F5): снимок мира его не знает.
+            description: String::new(),
         },
         campaign: Some(campaign),
         pol: Some(pol),
@@ -625,9 +632,11 @@ pub struct SlotRow {
     /// Нечитаемый занятый слот — класс «Wrong save version»: панель показывает отказ вместо
     /// подписи.
     pub readable: bool,
-    /// Подпись строки: `save0 — Жилая зона — 2026-09-20 14:33` / пустой слот — пустая строка /
-    /// `… — wrong save version 999, …`.
+    /// Имя слота в левой колонке строки ([`SaveHeader::description`]; у сейва без имени — название уровня, обрезанное до [`DESCRIPTION_MAX_CHARS`]) / пустой слот — пустая строка /
+    /// `save3 — wrong save version 999, …`.
     pub caption: String,
+    /// Время записи в правой колонке: `15:02 05/10/26` — формат `sub_47DEA0` (`%0.2d:%0.2d %0.2d/%0.2d/%0.2d`: часы:минуты день/месяц/год).
+    pub stamp: String,
 }
 
 /// Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.
@@ -646,26 +655,32 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
                     readable: false,
                     // В оригинале строка пустого слота пуста.
                     caption: String::new(),
+                    stamp: String::new(),
                 };
             }
             match load_from_file(&path) {
                 Ok(data) => {
-                    let name = levels
-                        .as_ref()
-                        .and_then(|table| table.get(&data.header.level))
-                        .map(|entry| entry.display_name.clone())
-                        .filter(|name| !name.is_empty())
-                        .unwrap_or_else(|| data.header.level.clone());
+                    let named = data.header.description.trim();
+                    let caption = if named.is_empty() {
+                        // Сейв без имени (отладочный шов): название уровня, влезающее в строку.
+                        levels
+                            .as_ref()
+                            .and_then(|table| table.get(&data.header.level))
+                            .map(|entry| entry.display_name.clone())
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or_else(|| data.header.level.clone())
+                            .chars()
+                            .take(DESCRIPTION_MAX_CHARS)
+                            .collect()
+                    } else {
+                        named.to_owned()
+                    };
                     SlotRow {
                         slot,
                         occupied: true,
                         readable: true,
-                        caption: format!(
-                            "{} — {} — {}",
-                            slot.original_name(),
-                            name,
-                            format_unix(data.header.unix_time)
-                        ),
+                        caption,
+                        stamp: format_stamp(data.header.unix_time),
                     }
                 }
                 Err(error) => SlotRow {
@@ -673,17 +688,17 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
                     occupied: true,
                     readable: false,
                     caption: format!("{} — {error}", slot.original_name()),
+                    stamp: String::new(),
                 },
             }
         })
         .to_vec()
 }
 
-/// Дата записи в подписи: `YYYY-MM-DD HH:MM` по UTC (календарь «civil_from_days»).
-/// В шапке сейва часовых поясов нет: оригинал показывает время своей локалью, порт пишет UTC и не
-/// притворяется, что снял формат оригинала.
+/// Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `"%0.2d:%0.2d %0.2d/%0.2d/%0.2d"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».
+/// В шапке сейва часовых поясов нет: оригинал берёт локальное время файла, порт пишет UTC и не притворяется, что снял пояс.
 #[must_use]
-fn format_unix(secs: u64) -> String {
+pub fn format_stamp(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let rest = secs % 86_400;
     let z = days + 719_468;
@@ -697,8 +712,9 @@ fn format_unix(secs: u64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if month <= 2 { year + 1 } else { year };
     format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
+        "{:02}:{:02} {day:02}/{month:02}/{:02}",
         rest / 3_600,
-        (rest % 3_600) / 60
+        (rest % 3_600) / 60,
+        year % 100
     )
 }

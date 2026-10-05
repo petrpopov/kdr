@@ -1257,6 +1257,8 @@ mod ui {
         click(scene, x, y, ctx);
         let (x, y) = slot_row(scene, slot);
         click(scene, x, y, ctx);
+        // Имя слота набирает игрок (как в оригинале): у занятого слота поле правки уже несёт прежнее имя, у пустого оно пусто и без набора `ok` откажет.
+        let _ = scene.on_event(UiEvent::Text(String::from("t")), ctx);
         let (x, y) = button(scene, "ok");
         click(scene, x, y, ctx);
         let _ = key(scene, KeyCode::Escape, ctx);
@@ -1823,7 +1825,9 @@ fn saving_creates_the_saves_dir_and_the_slot_list_and_load_find_the_file() {
     let saves_dir = root.join("saves");
     let path = saves::slot_path(&saves_dir, SaveSlot::Three);
     assert_eq!(path, saves_dir.join("save3.kdr"));
-    saves::save_to_file(&path, &full_save_data()).expect("запись создаёт каталог");
+    let mut data = full_save_data();
+    data.header.description = String::from("Мой слот");
+    saves::save_to_file(&path, &data).expect("запись создаёт каталог");
     assert!(root.join("saves").join("save3.kdr").is_file());
     assert!(!root.join("saves").join("saves").exists());
 
@@ -1831,12 +1835,22 @@ fn saving_creates_the_saves_dir_and_the_slot_list_and_load_find_the_file() {
     for row in &rows {
         if row.slot == SaveSlot::Three {
             assert!(row.occupied && row.readable);
-            assert!(row.caption.starts_with("save3"));
+            // Левая колонка — имя слота, правая — время записи `HH:MM DD/MM/YY` (`sub_47DEA0`); номер слота в строке не пишется.
+            assert_eq!(row.caption, "Мой слот");
+            assert_eq!(row.stamp.len(), "15:02 05/10/26".len());
         } else {
             assert!(!row.occupied);
             assert_eq!(row.caption, "");
+            assert_eq!(row.stamp, "");
         }
     }
     assert!(saves::load_from_file(&path).is_ok());
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Время в правой колонке строки слота — формат `sub_47DEA0` (часы:минуты день/месяц/год).
+#[test]
+fn the_slot_stamp_follows_the_original_format() {
+    assert_eq!(saves::format_stamp(0), "00:00 01/01/70");
+    assert_eq!(saves::format_stamp(1_791_212_520), "15:02 05/10/26");
 }

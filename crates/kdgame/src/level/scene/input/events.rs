@@ -346,6 +346,10 @@ impl GameScene {
         if self.ui.forms.curtain_up(self.ui.screens) {
             return SceneCmd::Continue;
         }
+        // `Esc` под окном описания гасит только его: `DescDlg` слот 0 (`sub_54F770`) ловит `byte_70DB89` сам, форма торговли/инвентаря под ним в этот кадр не тикается.
+        if self.close_description() {
+            return SceneCmd::Redraw;
+        }
         if self.ui.screens.current().screen_name().is_some() {
             // (D22/`5B0770`) Esc закрытия торговли (`587BA0`) начинается с того же гейта, что кнопка (`587B70`): `5B0770 != 0` (активный drag) — выход запрещён, каскад отмен не идёт.
             if self.ui.screens.current() == crate::logic::screens::GameScreenState::Trade
@@ -638,7 +642,10 @@ impl GameScene {
     ) -> SceneCmd {
         // Под занавесом клик не доходит ни до карты, ни до панели: форма одна, `GameForm` не тикается. Отпускание левой пропускается: оно лишь снимает нажатую кнопку, поднятую до занавеса.
         if self.world_input_dead_under_curtain()
-            && !matches!((state, button), (UiElementState::Released, UiMouseButton::Left))
+            && !matches!(
+                (state, button),
+                (UiElementState::Released, UiMouseButton::Left)
+            )
         {
             return SceneCmd::Continue;
         }
@@ -651,6 +658,10 @@ impl GameScene {
                     .cursor_screen
                     .map_or((-1, -1), |(x, y)| (x as i32, y as i32));
                 let (width, height) = self.ui_canvas_i32();
+                // Клик по открытому окну описания закрывает его (слово владельца о поведении оригинала) и дальше не идёт: у `DescriptionScreen` кнопок нет, а мир под закрытым окном клик не получает.
+                if self.close_description() {
+                    return SceneCmd::Redraw;
+                }
                 // Детектор пары ≙ `CMouse`: флаг мыши, не виджета (`sub_4AD130` считает пары на уровне мыши); обновляется на КАЖДОЕ нажатие левой ветки до разбора.
                 let was_double = self.input.double_click.on_left_press(
                     self.world.clock_seconds,

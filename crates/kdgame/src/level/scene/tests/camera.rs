@@ -386,7 +386,13 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
     scene.world.selected = Some(actor);
     // Использование — слот 2 (`sub_567E20`) ПО ПРИБЫТИИ подхода; гейт проверяется вплотную (постановкой на соседнюю клетку), ходьбу меряют далёкие проверки контейнера.
     assert!(scene.debug_teleport_body(actor, a_hex_beside(&scene, &cells)));
-    let actor_name = scene.body(actor).sys_name.clone();
+    // Лента называет бойца ОТОБРАЖАЕМЫМ именем, не кодом расстановки.
+    let actor_name = scene.shown_body_name(actor);
+    assert_ne!(
+        actor_name,
+        scene.body(actor).sys_name,
+        "стенд: имя и код различаются"
+    );
     let hex = scene
         .world
         .sealed_grid
@@ -464,6 +470,56 @@ fn a_locked_shipped_door_wants_its_key_and_spends_it() {
     assert_eq!(
         scene.objects.doors.get(door).map(|state| state.open),
         Some(false)
+    );
+}
+
+/// Лента не показывает системный код предмета, даже когда у записи нет отображаемого имени: оригинал на промахе печатает пустое место (`sub_5230E0`), а не `picklock`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_feed_never_prints_an_item_code_for_a_spent_key() {
+    let mut scene = real_h_house();
+    scene.set_possess_any(true);
+    let door = "door2";
+    let cells = scene.objects.doors.cells().cells(door).to_vec();
+    let actor = scene
+        .bodies()
+        .find(|(_, placement)| placement.wisdom > 0 && placement.wisdom <= 60)
+        .map(|(number, _)| number)
+        .expect("h_house places a body of ordinary wisdom");
+    scene.world.selected = Some(actor);
+    assert!(scene.debug_teleport_body(actor, a_hex_beside(&scene, &cells)));
+    let hex = scene
+        .world
+        .sealed_grid
+        .as_ref()
+        .and_then(|grid| grid.index(cells[0].0, cells[0].1))
+        .expect("the door hex exists");
+    scene.debug_set_cursor_hex(Some(hex));
+    scene
+        .level
+        .item_tables
+        .equipment
+        .get_mut("picklock")
+        .expect("picklock есть в таблицах")
+        .common
+        .name
+        .clear();
+    scene
+        .body_mut(actor)
+        .inventory
+        .insert(
+            crate::logic::death::Group::Backpack,
+            carried::Carried::Key("picklock".to_owned()),
+        )
+        .expect("the backpack has room");
+    assert!(scene.debug_use_at_cursor(), "the key opens it");
+    assert!(
+        scene
+            .debug_messages()
+            .iter()
+            .all(|line| !line.contains("picklock")),
+        "код предмета в ленте: {:?}",
+        scene.debug_messages()
     );
 }
 

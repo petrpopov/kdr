@@ -142,8 +142,19 @@ impl GameScene {
 
     /// Записать сейв в слот — общий хвост кнопки `save` панели, F5 и «да» вопроса `mm_resaving`. Гейт «мир осел» СНЯТ: у оригинала тракт записи (`sub_465200` → `sub_50EC10`) не проверяет НИЧЕГО; модальность экрана держит мир стоячим (у порта — заморозка в [`Self::tick`] при открытом меню), и сохранение из меню всегда снимает консистентный мир. Отказ один — нет живой кампании.
     pub(in crate::level::scene) fn perform_ui_save(&mut self, slot: crate::logic::saves::SaveSlot) {
+        // Имя слота: то, что набрано в панели сохранения; F5 панель не открывает — тогда подпись `os_quicksave` ({ПСК sub_465200}).
+        let description = match self
+            .shell
+            .options
+            .as_ref()
+            .and_then(crate::shell::options_screen::OptionsScreenView::save_name)
+        {
+            Some(typed) => typed.trim().to_owned(),
+            None => self.level.strings.get("os_quicksave").trim().to_owned(),
+        };
         match self.snapshot() {
-            Ok(data) => {
+            Ok(mut data) => {
+                data.header.description = description;
                 let path = crate::logic::saves::slot_path(&self.shell.saves_dir, slot);
                 match crate::logic::saves::save_to_file(path, &data) {
                     Ok(()) => {
@@ -253,6 +264,36 @@ impl GameScene {
                 }
                 self.close_ingame_menu();
                 Some(SceneCmd::Redraw)
+            }
+            // Имя слота: набор знаков идёт в поле правки панели сохранения (`SaveLoad.txt` `edit`); без выбранной строки знаки глотаются.
+            UiEvent::Text(text) => {
+                let typed = self
+                    .shell
+                    .options
+                    .as_mut()
+                    .is_some_and(|view| view.type_save_name(text));
+                Some(if typed {
+                    SceneCmd::Redraw
+                } else {
+                    SceneCmd::Continue
+                })
+            }
+            // DIK `0x0E` — забой в имени слота.
+            UiEvent::Key {
+                code: KeyCode::Backspace,
+                state: UiElementState::Pressed,
+                ..
+            } => {
+                let erased = self
+                    .shell
+                    .options
+                    .as_mut()
+                    .is_some_and(|view| view.erase_save_name());
+                Some(if erased {
+                    SceneCmd::Redraw
+                } else {
+                    SceneCmd::Continue
+                })
             }
             // Всякая другая клавиша, `M` включая. У оригинала `M` не может переоткрыть меню, потому что `sub_56A420` не работает вовсе, пока оверлей поднят.
             UiEvent::Key { .. } => Some(SceneCmd::Continue),

@@ -285,6 +285,19 @@ impl GameScene {
             .map(|(index, _)| index)
     }
 
+    /// Имя тела для строк ленты: ОТОБРАЖАЕМОЕ ({ПСК sub_52B5B0}), код расстановки (`sys_name`) только когда отображаемого нет вовсе.
+    pub(in crate::level::scene) fn shown_body_name(&self, index: usize) -> String {
+        self.try_body(index)
+            .map(|placement| {
+                if placement.display_name.trim().is_empty() {
+                    placement.sys_name.clone()
+                } else {
+                    placement.display_name.clone()
+                }
+            })
+            .unwrap_or_default()
+    }
+
     /// Где тело стоит ПРЯМО СЕЙЧАС — оговорка [`ScriptWorld::entity_position`](crate::logic::pol::world::ScriptWorld::entity_position): идущее тело живёт на [`ActiveMovement::body`], а [`PopulationPlacement::position`] дописывается только по концу ходьбы.
     pub(in crate::level::scene) fn entity_world_position(&self, index: usize) -> Option<[f32; 3]> {
         if let Some(active) = self.movement.active.iter().find(|a| a.index == index) {
