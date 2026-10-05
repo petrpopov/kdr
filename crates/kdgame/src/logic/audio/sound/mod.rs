@@ -793,13 +793,17 @@ pub struct ChatterPool<'a> {
     pub position: [f32; 3],
     /// Колонка `Priority` строки (`random sound` — `1`).
     pub priority: i32,
+    /// Внешний запрет: окно реплики или сценка скрипта. `{ВЫВ}` замер владельца по оригиналу: болтовня не звучит поверх `say`/`sscene`; действует как флаг «перенести» оригинала (дедлайн уезжает вперёд).
+    pub hold: bool,
 }
 
 /// Таймер одной записи `random sound` банка схемы.
 #[derive(Default)]
 struct SchemeChatter {
-    /// `*(this+17)`: дедлайн, стартует нулём (`{ДАН}` запись создаётся нулями).
+    /// `*(this+17)`: дедлайн. Запись создаётся нулём (`{ДАН}`), но порт при первом тике ставит его как при переносе: `{ВЫВ}` замер владельца — при входе на карту болтовни нет, она возникает при простое ([`SoundBridge::tick_scheme_chatter`]).
     next_at: f32,
+    /// Дедлайн уже назначен.
+    armed: bool,
     /// `*(this+4)`: прошлый индекс, `None` = `-1`.
     last: Option<usize>,
 }
@@ -1205,6 +1209,7 @@ impl SoundBridge {
             flat,
             position,
             priority,
+            hold,
         } = *pool;
         if names.is_empty() {
             return false;
@@ -1215,9 +1220,21 @@ impl SoundBridge {
             .currents
             .get(&bank)
             .map_or(0, |current| current.priority);
-        let postpone = !drawn || (flat && !self.queue.is_empty()) || priority < current_priority;
+        // {ВЫВ} замер владельца: фразы разных героев не накладываются — пока звучит чья-то реплика банка, болтовня переносится (у оригинала то же делает сравнение приоритетов внутри ОДНОГО банка).
+        let someone_speaking = self.currents.values().any(|current| {
+            current
+                .voice
+                .as_ref()
+                .is_some_and(muffle::Emitter::is_playing)
+        });
+        let postpone = !drawn
+            || hold
+            || someone_speaking
+            || (flat && !self.queue.is_empty())
+            || priority < current_priority;
         let clock = self.scheme_chatter.entry((bank, flat)).or_default();
-        if postpone {
+        if postpone || !clock.armed {
+            clock.armed = true;
             clock.next_at = (roll() + 0.5) * period + now;
             return false;
         }

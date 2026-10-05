@@ -804,6 +804,7 @@ fn scheme_chatter_postpones_while_undrawn_and_then_speaks_once_per_period() {
             flat: true,
             position: [0.0; 3],
             priority: 1,
+            hold: false,
         };
         bridge.tick_scheme_chatter(&pool, drawn, now, &mut roll)
     };
@@ -851,6 +852,7 @@ fn scheme_chatter_stays_silent_while_the_squad_queue_is_busy() {
         flat: true,
         position: [0.0; 3],
         priority: 1,
+        hold: false,
     };
     let mut roll = || 0.5;
     for step in 0..100 {
@@ -874,8 +876,11 @@ fn scheme_chatter_becomes_the_current_voice_and_a_higher_priority_cue_replaces_i
         flat: true,
         position: [0.0; 3],
         priority: 1,
+        hold: false,
     };
     let mut roll = || 0.0;
+    // Первый тик только назначает дедлайн (болтовни при входе нет).
+    assert!(!bridge.tick_scheme_chatter(&pool, true, 90.0, &mut roll));
     assert!(bridge.tick_scheme_chatter(&pool, true, 100.0, &mut roll));
     assert_eq!(
         bridge.voice_current("player"),
@@ -890,4 +895,64 @@ fn scheme_chatter_becomes_the_current_voice_and_a_higher_priority_cue_replaces_i
         bridge.voice_current("player"),
         Some(("sounds/units/hacker/sel_01.wav", 5))
     );
+}
+
+/// {ВЫВ} замер владельца: при входе на карту болтовни нет — первый тик назначает дедлайн «не раньше полупериода», даже при самом щедром жребии; потом фраза звучит.
+#[test]
+fn scheme_chatter_is_silent_right_after_level_entry_then_speaks_at_idle() {
+    let mut bridge = SoundBridge::default();
+    let names = vec!["hacker/rs_01".to_owned(), "hacker/rs_02".to_owned()];
+    let pool = ChatterPool {
+        scheme: "hacker",
+        names: &names,
+        period: 600.0,
+        flat: true,
+        position: [0.0; 3],
+        priority: 1,
+        hold: false,
+    };
+    let mut roll = || 0.0;
+    // Часы мира уже далеко от нуля, как в живой игре.
+    let entered = 4000.0;
+    let mut spoke = Vec::new();
+    for step in 0..(1200 * 4) {
+        let now = entered + step as f32 * 0.25;
+        if bridge.tick_scheme_chatter(&pool, true, now, &mut roll) {
+            spoke.push(now - entered);
+        }
+    }
+    assert!(!spoke.is_empty(), "при долгом простое фраза звучит");
+    assert!(spoke[0] > 299.0, "первые полпериода тихо: {spoke:?}");
+    assert!(
+        spoke.windows(2).all(|pair| pair[1] - pair[0] >= 540.0),
+        "одна фраза за период: {spoke:?}"
+    );
+}
+
+/// {ВЫВ} замер владельца: поверх `say`/сценки болтовня не звучит и откладывается.
+#[test]
+fn scheme_chatter_is_held_back_by_say_window_or_scene() {
+    let mut bridge = SoundBridge::default();
+    let names = vec!["job/rs_01".to_owned()];
+    let mut pool = ChatterPool {
+        scheme: "job",
+        names: &names,
+        period: 10.0,
+        flat: true,
+        position: [0.0; 3],
+        priority: 1,
+        hold: false,
+    };
+    let mut roll = || 0.0;
+    assert!(!bridge.tick_scheme_chatter(&pool, true, 0.0, &mut roll));
+    pool.hold = true;
+    for step in 0..1000 {
+        assert!(
+            !bridge.tick_scheme_chatter(&pool, true, step as f32, &mut roll),
+            "во время сценки тихо"
+        );
+    }
+    // Сценка кончилась: дедлайн перенесён, сразу после неё тоже тихо.
+    pool.hold = false;
+    assert!(!bridge.tick_scheme_chatter(&pool, true, 1000.5, &mut roll));
 }
