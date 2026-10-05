@@ -35,6 +35,7 @@ fn corpus_available(base: &std::path::Path, level: &str) -> bool {
 
 /// Чистый уровень без вступительных актов — тот же приём, что у `parity_voice_lines`.
 fn load(level: &str, seed: u32) -> Option<GameScene> {
+    crate::common::hold_audio_for_test();
     let base = game_dir();
     if !corpus_available(&base, level) {
         return None;
