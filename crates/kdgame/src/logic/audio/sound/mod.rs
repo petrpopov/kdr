@@ -754,6 +754,8 @@ pub struct SoundBridge {
     cycled_chatter: Option<CycledChatter>,
     /// Таймеры болтовни ПО СХЕМАМ ≙ поля `+0x44` (дедлайн) и `+0x10` (прошлый индекс) записи `random sound` банка схемы: банк один на схему, запись одна на ячейку (`2d:` и `3d:` — две записи). Ключ — имя схемы в нижнем регистре и флаг плоской. Тикает [`SoundBridge::tick_scheme_chatter`].
     scheme_chatter: std::collections::BTreeMap<(String, bool), SchemeChatter>,
+    /// Строка `sounds.txt`, ради которой вызывающий сейчас просит реплику: только для строки журнала `kdr voice:` ([`SoundBridge::note_voice_event`]).
+    voice_event: String,
 }
 
 /// Запись `random sound` одной схемы: что и как часто говорить ([`SoundBridge::tick_scheme_chatter`]).
@@ -869,6 +871,7 @@ impl Default for SoundBridge {
             ui_log: Vec::new(),
             currents: std::collections::BTreeMap::new(),
             cycled_chatter: None,
+            voice_event: String::new(),
             scheme_chatter: std::collections::BTreeMap::new(),
         }
     }
@@ -993,6 +996,12 @@ impl SoundBridge {
         if !started && muffle::Sound::is_initialized() {
             return false;
         }
+        let event = if self.voice_event.is_empty() {
+            "?".to_owned()
+        } else {
+            self.voice_event.clone()
+        };
+        self.log_voice(&bank, &event, &variant);
         // Перебить текущую — `sub_449F70` гасит голос прежней записи.
         if let Some(mut old) = self.currents.remove(&bank) {
             if let Some(emitter) = old.voice.as_mut() {
@@ -1012,6 +1021,17 @@ impl SoundBridge {
             },
         );
         true
+    }
+
+    /// Называет строку `sounds.txt` (`selection`, `death`, ...) для следующего запуска реплики: она попадёт в журнал `kdr voice:`. Звук запуск не меняет.
+    pub fn note_voice_event(&mut self, event: &str) {
+        event.clone_into(&mut self.voice_event);
+    }
+
+    /// Одна строка журнала на запущенную реплику: кто, по какой строке банка, какой файл.
+    fn log_voice(&mut self, scheme: &str, event: &str, variant: &str) {
+        eprintln!("kdr voice: {scheme} event {event} -> {variant}");
+        self.voice_event.clear();
     }
 
     /// Слот «что звучит сейчас» у схемы — `*(this+7)` банка.
@@ -1061,6 +1081,7 @@ impl SoundBridge {
             }
             _ => None,
         };
+        self.log_voice("teammate queue", EVENT_TEAMMATE, &variant);
         if self.voice_log.len() == VOICE_LOG_LIMIT {
             self.voice_log.remove(0);
         }
@@ -1169,6 +1190,7 @@ impl SoundBridge {
             return false;
         }
         let bank = scheme.to_ascii_lowercase();
+        let bank_name = bank.clone();
         let current_priority = self
             .currents
             .get(&bank)
@@ -1196,8 +1218,8 @@ impl SoundBridge {
         clock.last = Some(index);
         clock.next_at += (roll() * 0.2 + 0.9) * period;
         let variant = unit_variant_path(&names[index]);
-        // `sub_448890`/`sub_448930` с флагом CYCLED (`+5`): группа `charactercycled[2d]`.
-        let group = character_bank(flat, true);
+        // {ДАН} `sub_447440` пишет в запись `random sound` байты из `0x683EAC`: `+5` (CYCLED) = 0, `+4` (плоская) = 1, поэтому `sub_448890(…, 0)` берёт группу `character2d` — ОДНОКРАТНУЮ. Группа `charactercycled2d` несёт `repeat;` и играла бы одну фразу по кругу.
+        let group = character_bank(flat, false);
         let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, &variant))
         {
             Some(Some(mut emitter)) => {
@@ -1209,13 +1231,25 @@ impl SoundBridge {
             }
             _ => None,
         };
-        if let Some(voice) = voice {
-            self.active.push(voice);
+        self.log_voice(&bank_name, "random sound", &variant);
+        // {ПСК sub_44A820} звучащая болтовня становится «текущей» репликой банка, прежняя гаснет (`sub_449F70`): следующая приказная реплика её перебьёт, а не наложится.
+        if let Some(mut old) = self.currents.remove(&bank_name.to_ascii_lowercase()) {
+            if let Some(emitter) = old.voice.as_mut() {
+                emitter.stop();
+            }
         }
         if self.voice_log.len() == VOICE_LOG_LIMIT {
             self.voice_log.remove(0);
         }
-        self.voice_log.push(variant);
+        self.voice_log.push(variant.clone());
+        self.currents.insert(
+            bank_name.to_ascii_lowercase(),
+            CurrentVoice {
+                variant,
+                priority,
+                voice,
+            },
+        );
         true
     }
 

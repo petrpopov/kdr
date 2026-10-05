@@ -252,6 +252,7 @@ impl GameScene {
             return;
         };
         let priority = self.voices.schemes.priority(line.row);
+        self.audio.sound.note_voice_event(line.row);
         self.audio
             .sound
             .play_body_cue(&scheme, &cue, priority, position, line.flat, false);

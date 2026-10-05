@@ -297,3 +297,38 @@ fn a_hero_eventually_chatters_from_the_random_sound_pool() {
         "болтовня не чаще раза в период (с разбросом): {gaps} реплик за десять периодов"
     );
 }
+
+/// Новая игра на h_house: за всю вступительную сцену хакер заговаривает болтовнёй `random sound` не больше раза (период 600 с), а сцена доигрывает до конца.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_intro_scene_runs_to_its_end_and_the_hacker_chatters_at_most_once() {
+    let mut scene = real_h_house();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let frame = Duration::from_millis(16);
+    let mut finished = false;
+    for _ in 0..4000 {
+        scene.tick(frame, &mut ctx);
+        if scene.say_line().is_some() {
+            scene.on_event(key_event(KeyCode::Space, true), &mut ctx);
+        }
+        if crate::logic::pol::runtime::peek(|c| c.queue().is_empty()).unwrap_or(true) {
+            finished = true;
+            break;
+        }
+    }
+    assert!(finished, "вступительная сцена не дошла до конца");
+    // Ещё минута кадров уже после сцены: болтовня не повторяется.
+    for _ in 0..3750 {
+        scene.tick(frame, &mut ctx);
+    }
+    let chatter = scene
+        .audio
+        .sound
+        .voice_log()
+        .iter()
+        .filter(|variant| variant.contains("/rs_"))
+        .count();
+    assert!(chatter <= 1, "болтовня хакера повторяется: {chatter} раз");
+}
