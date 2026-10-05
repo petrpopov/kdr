@@ -774,6 +774,8 @@ pub struct SoundBridge {
     cycled_chatter: Option<CycledChatter>,
     /// Таймеры болтовни ПО СХЕМАМ ≙ поля `+0x44` (дедлайн) и `+0x10` (прошлый индекс) записи `random sound` банка схемы: банк один на схему, запись одна на ячейку (`2d:` и `3d:` — две записи). Ключ — имя схемы в нижнем регистре и флаг плоской. Тикает [`SoundBridge::tick_scheme_chatter`].
     scheme_chatter: std::collections::BTreeMap<(String, bool), SchemeChatter>,
+    /// Часы тика, в котором болтовня уже запущена: второй герой с наступившим дедлайном в тот же тик откладывается (`{ВЫВ}` замер владельца: фразы героев не накладываются; не зависит от устройства звука).
+    chatter_started_at: Option<f32>,
     /// Строка `sounds.txt`, ради которой вызывающий сейчас просит реплику: только для строки журнала `kdr voice:` ([`SoundBridge::note_voice_event`]).
     voice_event: String,
 }
@@ -793,13 +795,17 @@ pub struct ChatterPool<'a> {
     pub position: [f32; 3],
     /// Колонка `Priority` строки (`random sound` — `1`).
     pub priority: i32,
+    /// Внешний запрет: окно реплики или сценка скрипта. `{ВЫВ}` замер владельца по оригиналу: болтовня не звучит поверх `say`/`sscene`; действует как флаг «перенести» оригинала (дедлайн уезжает вперёд).
+    pub hold: bool,
 }
 
 /// Таймер одной записи `random sound` банка схемы.
 #[derive(Default)]
 struct SchemeChatter {
-    /// `*(this+17)`: дедлайн, стартует нулём (`{ДАН}` запись создаётся нулями).
+    /// `*(this+17)`: дедлайн. Запись создаётся нулём (`{ДАН}`), но порт при первом тике ставит его как при переносе: `{ВЫВ}` замер владельца — при входе на карту болтовни нет, она возникает при простое ([`SoundBridge::tick_scheme_chatter`]).
     next_at: f32,
+    /// Дедлайн уже назначен.
+    armed: bool,
     /// `*(this+4)`: прошлый индекс, `None` = `-1`.
     last: Option<usize>,
 }
@@ -893,6 +899,7 @@ impl Default for SoundBridge {
             cycled_chatter: None,
             voice_event: String::new(),
             scheme_chatter: std::collections::BTreeMap::new(),
+            chatter_started_at: None,
         }
     }
 }
@@ -1205,6 +1212,7 @@ impl SoundBridge {
             flat,
             position,
             priority,
+            hold,
         } = *pool;
         if names.is_empty() {
             return false;
@@ -1215,9 +1223,22 @@ impl SoundBridge {
             .currents
             .get(&bank)
             .map_or(0, |current| current.priority);
-        let postpone = !drawn || (flat && !self.queue.is_empty()) || priority < current_priority;
+        // {ВЫВ} замер владельца: фразы разных героев не накладываются — пока звучит чья-то реплика банка, болтовня переносится (у оригинала то же делает сравнение приоритетов внутри ОДНОГО банка).
+        let someone_speaking = self.currents.values().any(|current| {
+            current
+                .voice
+                .as_ref()
+                .is_some_and(muffle::Emitter::is_playing)
+        });
+        let postpone = !drawn
+            || hold
+            || self.chatter_started_at == Some(now)
+            || someone_speaking
+            || (flat && !self.queue.is_empty())
+            || priority < current_priority;
         let clock = self.scheme_chatter.entry((bank, flat)).or_default();
-        if postpone {
+        if postpone || !clock.armed {
+            clock.armed = true;
             clock.next_at = (roll() + 0.5) * period + now;
             return false;
         }
@@ -1236,6 +1257,7 @@ impl SoundBridge {
             }
         }
         clock.last = Some(index);
+        self.chatter_started_at = Some(now);
         clock.next_at += (roll() * 0.2 + 0.9) * period;
         let variant = unit_variant_path(&names[index]);
         // {ДАН} `sub_447440` пишет в запись `random sound` байты из `0x683EAC`: `+5` (CYCLED) = 0, `+4` (плоская) = 1, поэтому `sub_448890(…, 0)` берёт группу `character2d` — ОДНОКРАТНУЮ. Группа `charactercycled2d` несёт `repeat;` и играла бы одну фразу по кругу.

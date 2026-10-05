@@ -43,8 +43,10 @@ impl GameScene {
     /// Болтовня `random sound` — тик записи банка (`sub_44A570`) каждый кадр для каждой схемы с нарисованным телом ([`sound::SoundBridge::tick_scheme_chatter`]). Пул схемы — ячейка `random sound` с подключом `2d:` (плоская запись, ключ `0`), период — число после `=`. Запись `3d:` (ключ `1`) в данных ни у одной схемы не заполнена, поэтому позиционная ветка не заводится. Нарисованность тела — `entity+585` ≙ тело есть на карте ([`PopulationPlacement::is_gone`](crate::logic::placement::PopulationPlacement::is_gone)).
     pub(in crate::level::scene) fn pump_scheme_chatter(&mut self) {
         let now = self.world.clock_seconds;
+        // {ВЫВ} замер владельца: болтают только герои отряда игрока; не вошедшие в отряд не говорят вовсе. Окно реплики и сценка скрипта болтовню откладывают.
+        let hold = self.say.window.is_some() || self.ui.scene_mode.is_active();
         let mut schemes: Vec<(String, [f32; 3])> = Vec::new();
-        for (_, placement) in self.bodies() {
+        for (_, placement) in self.player_squad_people() {
             if placement.is_gone() || placement.sys_name.is_empty() {
                 continue;
             }
@@ -80,6 +82,7 @@ impl GameScene {
                 flat: true,
                 position,
                 priority,
+                hold,
             };
             self.audio
                 .sound
