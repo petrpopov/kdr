@@ -17,12 +17,18 @@ struct CameraUniform {
     debug_base_override: f32,
 };
 
-// One `vec4` rather than a scalar plus padding: a uniform buffer binding is 16-byte aligned anyway,
-// and a `vec3<f32>` pad field would silently grow the struct to 32 bytes.
+// Mirrors `MaterialUniform` in `particle_pass.rs`.
 struct MaterialUniform {
     // `x` is `alphaFunc`'s threshold, in the same form `base_texture.wgsl` uses: discard when
-    // `alpha <= alpha_ref`, `-1.0` disables the test. Only the shipped `smoke` material has one.
+    // `alpha <= alpha_ref`, `-1.0` disables the test.
     alpha_ref: vec4<f32>,
+    // `x`: the stage has `rgbGen vertex`, `y`: it has `alphaGen vertex`. Without them the original
+    // sets COLOROP/ALPHAOP = SELECTARG1 (texture only) and ignores the vertex colour ({ПСК sub_4B4CF0}).
+    vertex_flags: vec4<f32>,
+    // Constant factors from `rgbGen wave` / `alphaGen wave`; ones otherwise.
+    color_multiplier: vec4<f32>,
+    // `tcMod` chain.
+    tex_transform: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -56,8 +62,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // Gamma space throughout, like every other pipeline in this renderer: the original is a D3D7
     // fixed-function device blending 8-bit gamma bytes, and the material's `blendfunc` happens in
     // the hardware blender afterwards.
-    let texel = textureSample(particle_texture, particle_sampler, input.uv);
-    let color = vec4<f32>(texel.rgb * input.color.rgb, texel.a * input.color.a);
+    let uv = (material.tex_transform * vec4<f32>(input.uv, 0.0, 1.0)).xy;
+    let texel = textureSample(particle_texture, particle_sampler, uv);
+    let vertex_rgb = mix(vec3<f32>(1.0), input.color.rgb, material.vertex_flags.x);
+    let vertex_alpha = mix(1.0, input.color.a, material.vertex_flags.y);
+    let color = vec4<f32>(
+        texel.rgb * vertex_rgb * material.color_multiplier.rgb,
+        texel.a * vertex_alpha * material.color_multiplier.a,
+    );
     if (color.a <= material.alpha_ref.x) {
         discard;
     }

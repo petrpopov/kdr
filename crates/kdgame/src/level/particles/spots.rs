@@ -422,6 +422,9 @@ impl RotateSpot2System {
     }
 }
 
+/// Полуразмер билборда ячейки `ShieldEffect`: ctor `sub_4ED8A0` кладёт в `this+104` литерал `0x3CA3D70A` = 0.02; `sub_4EDDE0` множит им оси камеры (и общий масштаб спрайта). {ПСК sub_4ED8A0}
+const SHIELD_CELL_HALF_SIZE: f32 = 0.02;
+
 /// `ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor
 /// `sub_4ED8A0`, объект 0xB4; vtable `0x68BA58`; фабрики GROUND `sub_49CE60` и DESTRUCT
 /// `sub_4A0790`, case 0x28):
@@ -435,8 +438,8 @@ impl RotateSpot2System {
 /// * слот 1 `sub_4EE070`: серый кольца k = `255 − 240·k/CirclesNum`; вспышка: 20 % жизни `·(5t/L)`,
 ///   затем `·(1.25·(L−t)/L)`; слот 4 `sub_4EDDD0`: `return +164` при `elapsed ≥ LifeTime`.
 ///
-/// {ВЫВ} Оригинал рисует СЕТКУ (шесть вершин на ячейку, 44-байтовые вершины с UV); порт — билборд в
-/// каждой вершине: положение/цвет/время верны, сплошной купол не воспроизводится.
+/// Отрисовка (слот 2 `sub_4EE670` → `sub_4EDDE0`): по билборду на точку сетки, полуразмер `0.02 ·
+/// SPRITE_SCALE` (`this+104`), UV на всю текстуру. Купол мелкий: кольца `DX·(k+1)`, до ~0.12 м.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShieldSystem {
     /// `PointsNum` — точек на кольце (ctor +54).
@@ -568,7 +571,7 @@ impl ShieldSystem {
                             + self.w[2] * (sin * radius)
                             + self.axis[2] * lift,
                     ],
-                    size: 1.0,
+                    size: SHIELD_CELL_HALF_SIZE,
                     color,
                     uv: [0.0, 0.0, 1.0, 1.0],
                     orientation: SpriteOrientation::Billboard,

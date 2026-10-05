@@ -66,6 +66,7 @@ use self::pipelines::*;
 )]
 pub use self::render::*;
 use self::resources::*;
+pub(in crate::level) use self::resources::texture_extra_mips;
 pub use self::state::*;
 pub use self::types::*;
 pub use self::uniforms::*;

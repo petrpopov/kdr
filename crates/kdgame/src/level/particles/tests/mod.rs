@@ -1629,6 +1629,26 @@ fn a_shield_flashes_its_paraboloid_dome_along_the_axis() {
     assert!(system.is_exhausted(1.0));
     assert!(system.sprites(1.0).is_empty());
 }
+/// Ячейка щита — крошечный билборд: ctor `sub_4ED8A0` кладёт в `this+104` 0.02, `sub_4EDDE0` множит им оси камеры. С размером 1.0 двести сорок ячеек сливались в сплошной белый купол метров в пять.
+#[test]
+fn a_shield_cell_is_a_tiny_billboard_not_a_metre_wide_blob() {
+    let row = def(
+        "ShieldEffect",
+        "hit_flash",
+        &["20", "12", "0.01", "6.4", "0.6"],
+    );
+    let mut system = ParticleSystem::from_def(&row, [0.0; 3], [3.0, 0.0, 0.0], 1.0, 3, 0.0)
+        .expect("shipped shield row parses");
+    system.update(0.0);
+    system.update(0.1);
+    let sprites = system.sprites(0.1);
+    assert_eq!(sprites.len(), 20 * 12);
+    for sprite in &sprites {
+        let width = sprite.size * SPRITE_SCALE * 2.0;
+        assert!(width < 0.2, "ячейка щита шире 20 см: {width}");
+    }
+}
+
 /// Шипнутая строка `trace_small_electric`, слой `LineBallEffect`.
 fn line_ball_row() -> EffectDef {
     def(

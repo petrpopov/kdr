@@ -162,6 +162,7 @@ pub(in crate::level::scene) fn resolve_event_particle_materials(
                     texture,
                     blend: state.blend,
                     alpha_test: state.alpha_test,
+                    stage: effect_stage(&shader, name),
                 }
             })
         })
@@ -200,6 +201,7 @@ pub(in crate::level::scene) fn resolve_particle_materials(
                             texture,
                             blend: state.blend,
                             alpha_test: state.alpha_test,
+                            stage: effect_stage(shader, &material_name),
                         });
                         loaded.particle_materials.len() - 1
                     });
@@ -242,6 +244,18 @@ pub(in crate::level::scene) fn load_effect_shader(
             None
         }
     }
+}
+
+/// Сочетание цвета и `tcMod` первой рисуемой стадии материала эффекта. Нет определения или стадии — стадия без директив (цвет вершины не читается).
+fn effect_stage(shader: &ShaderFile, material_name: &str) -> ParticleStage {
+    shader
+        .definition(material_name)
+        .and_then(|definition| definition.stage_list().stages.into_iter().next())
+        .map_or_else(ParticleStage::default, |stage| ParticleStage {
+            rgb_gen: stage.rgb_gen,
+            alpha_gen: stage.alpha_gen,
+            tcmod: stage.tcmod,
+        })
 }
 
 /// Разрешает один материал эффекта в текстуру спрайта и состояние рендера. `None` (с диагностикой) для материала, которого файл шейдеров не определяет, без пригодного прохода или с недекодируемой текстурой.

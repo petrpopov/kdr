@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10611,
-  "distinct_addresses": 4558,
-  "distinct_symbols": 3089,
+  "entries": 10619,
+  "distinct_addresses": 4563,
+  "distinct_symbols": 3092,
   "wired_false": 177,
   "verified_gold": 529,
-  "verified_test": 4997,
-  "verified_none": 5085,
+  "verified_test": 4999,
+  "verified_none": 5091,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -314,6 +314,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_402650",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_402790",
+   "ours": "level::gpu::resources::texture_extra_mips",
+   "at": "crates/kdgame/src/level/gpu/resources.rs:126",
+   "role": "Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_402790",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -2413,7 +2424,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::gpu::materials::ScatteredItemDraw",
-   "at": "crates/kdgame/src/level/gpu/materials.rs:143",
+   "at": "crates/kdgame/src/level/gpu/materials.rs:206",
    "role": "ОДНА нарисованная модель лежащего предмета этого кадра — копия оригинального `ScatteredItem` (`+0x08..+0x18`, `{ДИЗ 0x40F350..0x40F632}`): позиция (z посажен на «пол + 0.1»), случайный поворот `rand01()*100` и случайный ",
    "verified": "none",
    "wired": true,
@@ -2424,7 +2435,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::gpu::materials::ScatteredItemKind",
-   "at": "crates/kdgame/src/level/gpu/materials.rs:117",
+   "at": "crates/kdgame/src/level/gpu/materials.rs:180",
    "role": "Один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin` (`{ДИЗ 0x40F350}`: ScatteredItem::ctor грузит его тем же загрузчиком `sub_43BF40`, что проп в руке; скелет `Animations/anims/items/item.skel` о",
    "verified": "none",
    "wired": true,
@@ -2578,7 +2589,7 @@
   {
    "rva_fn": "sub_40F632",
    "ours": "level::gpu::materials::ScatteredItemDraw",
-   "at": "crates/kdgame/src/level/gpu/materials.rs:143",
+   "at": "crates/kdgame/src/level/gpu/materials.rs:206",
    "role": "ОДНА нарисованная модель лежащего предмета этого кадра — копия оригинального `ScatteredItem` (`+0x08..+0x18`, `{ДИЗ 0x40F350..0x40F632}`): позиция (z посажен на «пол + 0.1»), случайный поворот `rand01()*100` и случайный ",
    "verified": "none",
    "wired": true,
@@ -6665,7 +6676,7 @@
   {
    "rva_fn": "sub_43BF40",
    "ours": "level::gpu::materials::ScatteredItemKind",
-   "at": "crates/kdgame/src/level/gpu/materials.rs:117",
+   "at": "crates/kdgame/src/level/gpu/materials.rs:180",
    "role": "Один вид лежащего предмета — скин `Animations/skins/items/<item_model>.skin` (`{ДИЗ 0x40F350}`: ScatteredItem::ctor грузит его тем же загрузчиком `sub_43BF40`, что проп в руке; скелет `Animations/anims/items/item.skel` о",
    "verified": "none",
    "wired": true,
@@ -7579,7 +7590,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::scene::load::effects::SYSTEM_SHADER_PATH",
-   "at": "crates/kdgame/src/level/scene/load/effects.rs:354",
+   "at": "crates/kdgame/src/level/scene/load/effects.rs:368",
    "role": "Общий `shaders.sys/shaders.shader`: `person_simple_shadow`/`person_complex_shadow` (док модуля `level/shadow_pass.rs`) и `purewhite` — белые контуры зон видимости (`sub_443FA0`). Не `.shader` уровня: у оригинала тот же ф",
    "verified": "none",
    "wired": true,
@@ -23535,7 +23546,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -23557,7 +23568,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -24096,7 +24107,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -24107,7 +24118,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LineBallSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/spots.rs:696",
+   "at": "crates/kdgame/src/level/particles/spots.rs:699",
    "role": "Полёт `dist/VelFactor` (ctor +A8) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x1B: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -24294,7 +24305,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -26120,6 +26131,17 @@
   },
   {
    "rva_fn": "sub_4B3C80",
+   "ours": "level::gpu::materials::ParticleStage",
+   "at": "crates/kdgame/src/level/gpu/materials.rs:91",
+   "role": "Текстурная стадия материала частицы: что оригинал ставит в D3D-стадию 0 (`sub_4B4CF0`, `sub_4B3C80`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B3C80",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B3C80",
    "ours": "level::gpu::state::tex_transform_matrix",
    "at": "crates/kdgame/src/level/gpu/state.rs:130",
    "role": "Складывает динамическую цепочку `tcMod rotate`/`scroll` стадии в одну матрицу преобразования текстуры, вычисленную на `clock_seconds`. Применяется к UV ПОСЛЕ статического умножения [`PreparedStage::uv_scale`] («динамичес",
@@ -26196,6 +26218,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4B4560",
+   "ours": "level::gpu::resources::texture_extra_mips",
+   "at": "crates/kdgame/src/level/gpu/resources.rs:126",
+   "role": "Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap`",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B4560",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4B4980",
    "ours": "level::shader::types::StageList::folds_to_lightmap_pair",
    "at": "crates/kdgame/src/level/shader/types.rs:165",
@@ -26204,6 +26237,17 @@
    "wired": true,
    "cited_as": "sub_4B4980",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B4CF0",
+   "ours": "level::gpu::materials::ParticleStage",
+   "at": "crates/kdgame/src/level/gpu/materials.rs:91",
+   "role": "Текстурная стадия материала частицы: что оригинал ставит в D3D-стадию 0 (`sub_4B4CF0`, `sub_4B3C80`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B4CF0",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
@@ -28885,7 +28929,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -28907,7 +28951,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -29227,7 +29271,7 @@
   {
    "rva_fn": "sub_4D5F40",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29238,7 +29282,7 @@
   {
    "rva_fn": "sub_4D6240",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29249,7 +29293,7 @@
   {
    "rva_fn": "sub_4D6690",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29381,7 +29425,7 @@
   {
    "rva_fn": "sub_4D7860",
    "ours": "level::particle_pass::ParticlePass::update",
-   "at": "crates/kdgame/src/level/particle_pass.rs:358",
+   "at": "crates/kdgame/src/level/particle_pass.rs:384",
    "role": "Продвигает каждую систему до `now`, пересобирает её билборды под текущую камеру и загружает.",
    "verified": "test",
    "wired": true,
@@ -29392,7 +29436,7 @@
   {
    "rva_fn": "sub_4D7860",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29645,7 +29689,7 @@
   {
    "rva_fn": "sub_4DCBD0",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29755,7 +29799,7 @@
   {
    "rva_fn": "sub_4DE0F0",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29920,7 +29964,7 @@
   {
    "rva_fn": "sub_4DEB20",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -30283,7 +30327,7 @@
   {
    "rva_fn": "sub_4E3060",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -30305,7 +30349,7 @@
   {
    "rva_fn": "sub_4E3A20",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -30316,7 +30360,7 @@
   {
    "rva_fn": "sub_4E3A20",
    "ours": "level::particles::spots::LineBallSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/spots.rs:702",
+   "at": "crates/kdgame/src/level/particles/spots.rs:705",
    "role": "Слот 4 (`sub_4E3A20`, байт +188): взводится тиком при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -30360,7 +30404,7 @@
   {
    "rva_fn": "sub_4E3CE0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -30371,7 +30415,7 @@
   {
    "rva_fn": "sub_4E3CE0",
    "ours": "level::particles::spots::LineBallSystem::update",
-   "at": "crates/kdgame/src/level/particles/spots.rs:708",
+   "at": "crates/kdgame/src/level/particles/spots.rs:711",
    "role": "Тик `sub_4E3CE0`: голова, сегмент-старт и рефорн состарившихся частиц.",
    "verified": "test",
    "wired": true,
@@ -30393,7 +30437,7 @@
   {
    "rva_fn": "sub_4E41D0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -30942,8 +30986,19 @@
   },
   {
    "rva_fn": "sub_4ED8A0",
+   "ours": "level::particles::spots::SHIELD_CELL_HALF_SIZE",
+   "at": "crates/kdgame/src/level/particles/spots.rs:426",
+   "role": "Полуразмер билборда ячейки `ShieldEffect`: ctor `sub_4ED8A0` кладёт в `this+104` литерал `0x3CA3D70A` = 0.02; `sub_4EDDE0` множит им оси камеры (и общий масштаб спрайта). {ПСК sub_4ED8A0}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4ED8A0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4ED8A0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30965,7 +31020,7 @@
   {
    "rva_fn": "sub_4EDDD0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30976,7 +31031,7 @@
   {
    "rva_fn": "sub_4EDDD0",
    "ours": "level::particles::spots::ShieldSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/spots.rs:515",
+   "at": "crates/kdgame/src/level/particles/spots.rs:518",
    "role": "Слот 4 (`sub_4EDDD0`, байт +164): взводится тиком при `elapsed ≥ LifeTime`.",
    "verified": "test",
    "wired": true,
@@ -30985,9 +31040,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4EDDE0",
+   "ours": "level::particles::spots::SHIELD_CELL_HALF_SIZE",
+   "at": "crates/kdgame/src/level/particles/spots.rs:426",
+   "role": "Полуразмер билборда ячейки `ShieldEffect`: ctor `sub_4ED8A0` кладёт в `this+104` литерал `0x3CA3D70A` = 0.02; `sub_4EDDE0` множит им оси камеры (и общий масштаб спрайта). {ПСК sub_4ED8A0}",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4EDDE0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EDDE0",
+   "ours": "level::particles::spots::ShieldSystem",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
+   "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4EDDE0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4EE070",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30998,7 +31075,7 @@
   {
    "rva_fn": "sub_4EE070",
    "ours": "level::particles::spots::ShieldSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/spots.rs:538",
+   "at": "crates/kdgame/src/level/particles/spots.rs:541",
    "role": "Сетка `PointsNum×CirclesNum` билбордов параболоида вдоль оси выстрела (слот 10 `sub_4EE260`), серые с вспышкой слота 1 `sub_4EE070`.",
    "verified": "test",
    "wired": true,
@@ -31009,7 +31086,7 @@
   {
    "rva_fn": "sub_4EE260",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -31020,18 +31097,29 @@
   {
    "rva_fn": "sub_4EE260",
    "ours": "level::particles::spots::ShieldSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/spots.rs:538",
+   "at": "crates/kdgame/src/level/particles/spots.rs:541",
    "role": "Сетка `PointsNum×CirclesNum` билбордов параболоида вдоль оси выстрела (слот 10 `sub_4EE260`), серые с вспышкой слота 1 `sub_4EE070`.",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4EE260",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EE670",
+   "ours": "level::particles::spots::ShieldSystem",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
+   "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4EE670",
+   "kind": "struct",
    "noisy_symbol": false
   },
   {
    "rva_fn": "sub_4EE6B0",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -112187,7 +112275,7 @@
   {
    "rva_fn": "sub_68B41C",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:48",
+   "at": "crates/kdgame/src/level/particle_pass.rs:67",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -112264,7 +112352,7 @@
   {
    "rva_fn": "sub_68B6A8",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:602",
+   "at": "crates/kdgame/src/level/particles/spots.rs:605",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -112363,7 +112451,7 @@
   {
    "rva_fn": "sub_68BA58",
    "ours": "level::particles::spots::ShieldSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:441",
+   "at": "crates/kdgame/src/level/particles/spots.rs:444",
    "role": "`ShieldEffect` (id 40) — «щит-вспышка» попадания по щиту (`hit_shield`). Разведка (ctor",
    "verified": "none",
    "wired": true,

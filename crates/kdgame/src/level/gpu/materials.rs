@@ -80,6 +80,69 @@ pub struct ParticleMaterial {
     pub blend: BlendMode,
     /// Порог отбрасывания `alphaFunc` в той же форме «оставить при `alpha > threshold`», что [`MaterialState::alpha_test`]; шипнут только у `smoke`.
     pub alpha_test: Option<f32>,
+    /// Как текстурная стадия сочетает цвет текстуры с цветом вершины и во что преобразует UV.
+    pub stage: ParticleStage,
+}
+
+/// Текстурная стадия материала частицы: что оригинал ставит в D3D-стадию 0 (`sub_4B4CF0`, `sub_4B3C80`).
+///
+/// `COLOROP` = MODULATE (текстура × DIFFUSE вершины) только при `rgbGen`, иначе SELECTARG1 (один цвет текстуры, цвет вершины ИГНОРИРУЕТСЯ); `ALPHAOP` — так же от `alphaGen`. {ПСК sub_4B4CF0}
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParticleStage {
+    pub rgb_gen: RgbGen,
+    pub alpha_gen: AlphaGen,
+    /// Динамические `tcMod rotate`/`scroll` по порядку источника.
+    pub tcmod: Vec<TcModEntry>,
+}
+
+/// Что стадия частицы отдаёт шейдеру на кадре `clock_seconds`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParticleStageFrame {
+    /// `[использовать цвет вершины в RGB, ... в альфе, 0, 0]`.
+    pub vertex_flags: [f32; 4],
+    /// Постоянный множитель цвета: серый `rgbGen wave` и альфа `alphaGen wave`.
+    pub color_multiplier: [f32; 4],
+    /// Матрица преобразования UV (`tcMod`).
+    pub tex_transform: [f32; 16],
+}
+
+impl ParticleStage {
+    /// Зависит ли результат [`Self::frame`] от времени.
+    #[must_use]
+    pub fn is_animated(&self) -> bool {
+        matches!(self.rgb_gen, RgbGen::Wave(_))
+            || matches!(self.alpha_gen, AlphaGen::Wave(_))
+            || !self.tcmod.is_empty()
+    }
+
+    /// Вычисляет покадровые величины стадии.
+    #[must_use]
+    pub fn frame(&self, clock_seconds: f32) -> ParticleStageFrame {
+        let mut color_multiplier = [1.0_f32; 4];
+        let mut vertex_flags = [0.0_f32; 4];
+        match self.rgb_gen {
+            RgbGen::Vertex => vertex_flags[0] = 1.0,
+            RgbGen::Wave(spec) => {
+                let grey =
+                    quantize_wave_byte(wave::evaluate(spec.func, spec.params, clock_seconds));
+                color_multiplier[..3].fill(grey);
+            }
+            RgbGen::None => {}
+        }
+        match self.alpha_gen {
+            AlphaGen::Vertex => vertex_flags[1] = 1.0,
+            AlphaGen::Wave(spec) => {
+                color_multiplier[3] =
+                    quantize_wave_byte(wave::evaluate(spec.func, spec.params, clock_seconds));
+            }
+            AlphaGen::None => {}
+        }
+        ParticleStageFrame {
+            vertex_flags,
+            color_multiplier,
+            tex_transform: tex_transform_matrix(&self.tcmod, clock_seconds),
+        }
+    }
 }
 
 /// Материал одного куска `.SKIN`, сведённый к нужному `super::skin_pass::SkinPass`: только базовая стадия (`ShaderDef::base_material`/`material_state`, разрешается по `Shaders.sys/units.shader`); этап намеренно не рисует стадию `$lightmap` для персонажа (UV лайтмапа нет, и атлас уровня был бы не тем светом) и стадию `tcGen reflection` (стеклянная панель `hacker_glass_shad`).
