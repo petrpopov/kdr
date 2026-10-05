@@ -1078,6 +1078,7 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         // Объект хранилища оригинала обнулён: `+72` = `0` (источник предметов — руки), курсора у стратегии ещё нет.
         fast_access: false,
         fast_access_slot: None,
+        fast_access_item: None,
         // Заполняется ниже, в том же цикле людей, что разрешает вид тела: списка видов здесь ещё нет. Тело, не дошедшее до записи (техника, торговец, провал skin), остаётся без пропа — его оно и рисует.
         drawn_prop_kind: None,
         drawn_body_kind: None,

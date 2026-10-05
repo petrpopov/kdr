@@ -210,7 +210,7 @@ impl AmmoInfo {
 }
 
 /// Строка `armors.txt`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ArmorInfo {
     pub common: ItemCommon,
     pub weight: f32,
@@ -255,7 +255,7 @@ pub struct EquipmentInfo {
 }
 
 /// Строка `grenades.txt`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct GrenadeInfo {
     pub common: ItemCommon,
     pub weight: f32,
@@ -364,6 +364,13 @@ impl ItemTables {
         } else {
             None
         }
+    }
+
+    /// Отображаемое имя предмета для строк ленты: `name` записи из `locale2` ({ПСК sub_52B5B0}-путь `prototype+40`). Нет записи или пустое имя — пустая строка, как у оригинала (`sub_5230E0` на промахе): системный код (`picklock`) игроку не показывается никогда.
+    #[must_use]
+    pub fn display_name(&self, sys_name: &str) -> &str {
+        self.common(sys_name)
+            .map_or("", |common| common.name.as_str())
     }
 
     /// Общие колонки той записи, что несёт это имя.

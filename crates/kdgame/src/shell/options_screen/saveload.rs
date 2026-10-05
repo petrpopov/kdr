@@ -1,6 +1,7 @@
 //! Панель сохранения и загрузки внутри экрана настроек: слоты, стратегия, отрисовка рядов.
 
 use super::*;
+use crate::logic::saves::DESCRIPTION_MAX_CHARS;
 
 /// `SaveLoad::setStrategy` (`sub_4809B0`): к какому краю панель готовит выбранный слот — ЗАПИСЬ (кнопка `save`, код 1) или ЗАГРУЗКА (кнопка `load`, код 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub(super) struct SaveLoadPanel {
     pub(super) selected: Option<SaveSlot>,
     /// Отказ последней операции (нечитаемый файл, слот не выбран). Снимается выбором строки.
     pub(super) error: Option<String>,
+    /// Имя слота, которое игрок правит на выбранной строке в стратегии ЗАПИСИ (виджет `edit` листа `SaveLoad.txt`, `edit_length 18`). `None` — править нечего: нет выбора или панель загружает.
+    pub(super) edit: Option<String>,
     /// Прямоугольники строк в координатах ДИАЛОГА (лист `OptionsScreen.txt` 471×420) — те же координаты, в которых живут кнопки и вкладки.
     pub(super) row_rects: Vec<Rect>,
 }
@@ -40,8 +43,20 @@ impl SaveLoadPanel {
             rows: Vec::new(),
             selected: None,
             error: None,
+            edit: None,
             row_rects,
         }
+    }
+
+    /// Выбранная строка становится полем правки (стратегия записи) с именем, что в слоте уже стоит: `sub_47E850` берёт текст строки как `description`; у загрузки правки нет.
+    pub(super) fn start_edit(&mut self, index: usize) {
+        self.edit = (self.strategy == SaveLoadStrategy::Save).then(|| {
+            self.rows
+                .get(index)
+                .filter(|row| row.occupied && row.readable)
+                .map(|row| row.caption.clone())
+                .unwrap_or_default()
+        });
     }
 
     /// Строка под точкой, если она попадает в список.
@@ -74,6 +89,43 @@ impl OptionsScreenView {
         self.save_load.error = Some(error.into());
     }
 
+    /// Имя слота, набранное на выбранной строке ({ПСК sub_47E850}: `ok` берёт текст строки как `description` сейва). `None` — панель не в стратегии записи или строка не выбрана.
+    #[must_use]
+    pub fn save_name(&self) -> Option<&str> {
+        self.save_load.edit.as_deref()
+    }
+
+    /// Набор знаков в имя слота (`UiEvent::Text`): управляющие знаки отбрасываются, длина — не больше [`DESCRIPTION_MAX_CHARS`] (`edit_length` виджета `edit`). `true` — текст изменился.
+    pub fn type_save_name(&mut self, text: &str) -> bool {
+        let Some(edit) = self.save_load.edit.as_mut() else {
+            return false;
+        };
+        let mut changed = false;
+        for symbol in text.chars().filter(|symbol| !symbol.is_control()) {
+            if edit.chars().count() >= DESCRIPTION_MAX_CHARS {
+                break;
+            }
+            edit.push(symbol);
+            changed = true;
+        }
+        if changed {
+            self.save_load.error = None;
+        }
+        changed
+    }
+
+    /// Забой последнего знака имени слота (DIK `0x0E`). `true` — текст изменился.
+    pub fn erase_save_name(&mut self) -> bool {
+        let Some(edit) = self.save_load.edit.as_mut() else {
+            return false;
+        };
+        let changed = edit.pop().is_some();
+        if changed {
+            self.save_load.error = None;
+        }
+        changed
+    }
+
     /// Шов headless-прогона: абсолютный прямоугольник строки слота при окне `width × height` — куда рисуется `selection` и куда кликает игрок.
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -98,20 +150,40 @@ impl OptionsScreenView {
             let Some(rect) = self.save_load.row_rects.get(index) else {
                 continue;
             };
-            // Подпись — одной строкой гарнитурой поля правки (`msg_b`), по вертикали по центру строки. Нечитаемый занятый слот — цветом отказа (`sub_47DEA0`: у такого файла имя уровня рисуется `0xC6F6DE`, читаемый — своим цветом).
+            // Подпись — гарнитурой поля правки (`msg_b`): имя слота слева, время записи справа (две колонки `sub_47DEA0`: строка `i` — имя, строка `100+i` — штамп). Нечитаемый занятый слот — цветом отказа (`sub_47DEA0`: `0xC6F6DE`, читаемый — своим)
             let color = if row.occupied && !row.readable {
                 text_color(SAVE_LOAD_ERROR_COLOR)
             } else {
                 self.save_load_color
             };
-            builder.line(
+            let editing =
+                self.save_load.selected == Some(row.slot) && self.save_load.edit.is_some();
+            let name = match (&self.save_load.edit, editing) {
+                // Правка: набранное имя и каретка (`edit_caret`) в конце.
+                (Some(edit), true) => format!("{edit}_"),
+                _ => row.caption.clone(),
+            };
+            let (left, top, right, bottom) = (rect.l + 6, rect.t, rect.r - 6, rect.b);
+            builder.text_in_box(
                 &self.save_load_face,
-                &row.caption,
-                rect.l + 6,
-                rect.t + (rect.h() - 12) / 2,
+                &name,
+                [left, top, right, bottom],
+                crate::model::text::HAlign::Left,
+                crate::model::text::VAlign::VCenter,
                 color,
                 clip,
             );
+            if !row.stamp.is_empty() {
+                builder.text_in_box(
+                    &self.save_load_face,
+                    &row.stamp,
+                    [left, top, right, bottom],
+                    crate::model::text::HAlign::Right,
+                    crate::model::text::VAlign::VCenter,
+                    color,
+                    clip,
+                );
+            }
         }
         // Отказ последней операции — под списком. У оригинала отказ `sub_47E850` молчит (**{ВЫВ ПОРТА}** — сообщение порт своё), цвет — оригинальный `sub_47DEA0` (`0xC6F6DE`, см. [`SAVE_LOAD_ERROR_COLOR`]).
         if let Some(error) = &self.save_load.error {

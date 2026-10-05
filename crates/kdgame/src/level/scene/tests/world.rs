@@ -993,7 +993,7 @@ fn a_far_container_is_walked_up_to_before_it_opens() {
         scene.debug_messages().iter().any(|line| *line
             == str_res::format1(
                 scene.level.strings.get("open_success"),
-                scene.body(hacker).sys_name.as_str()
+                scene.shown_body_name(hacker).as_str()
             )),
         "по прибытии гейт прошёл: «вскрыто» (open_success), есть {:?}",
         scene.debug_messages()

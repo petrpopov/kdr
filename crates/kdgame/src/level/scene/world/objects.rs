@@ -471,10 +471,16 @@ impl GameScene {
         };
         // Строки `str_res` гейта теперь на ЭКРАНЕ: `sub_566F50` постит их через `sub_56E350` с именем актёра первым `%s`; порт постит те же ключи с тем же аргументом, после конца заёма `self`.
         let actor_name = actor.sys_name.clone();
+        // {ПСК sub_566F50} первым `%s` идёт ОТОБРАЖАЕМОЕ имя бойца (`sub_52B5B0`), а не `sys_name`: лента не должна называть героя кодом (`player`). Кампании ниже по-прежнему отдаётся код.
+        let actor_shown = if actor.display_name.trim().is_empty() {
+            actor_name.clone()
+        } else {
+            actor.display_name.clone()
+        };
         let ctx = ObjectUseCtx {
             name,
             actor_number,
-            actor_name: &actor_name,
+            actor_name: &actor_shown,
             level_name,
             use_label: use_label.as_deref(),
             strings,
@@ -676,11 +682,7 @@ impl GameScene {
             }
             // `gf_key_used` = `%s: использовали: %s` — актёр, затем ключ. Оригинал кладёт ОТОБРАЖАЕМОЕ имя предмета (`prototype+40`); имя берётся из таблиц предметов (локализованное), а ключ без записи показывается своим системным именем.
             let key = use_key.unwrap_or("");
-            let shown = item_tables
-                .common(key)
-                .map(|common| common.name.as_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or(key);
+            let shown = item_tables.display_name(key);
             posted.push(str_res::format2(
                 strings.get("gf_key_used"),
                 actor_name,

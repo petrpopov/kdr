@@ -93,9 +93,15 @@ fn the_hud_icon_describes_the_active_item_not_the_weapon_in_the_hands() {
         scene.on_event(at(x, y), &mut ctx);
         scene.on_event(down, &mut ctx);
         scene.on_event(at(x + 1, y), &mut ctx);
+        // ПКМ ещё удержана: окно, открытое ею, живёт до отпускания.
+        if button_is_right {
+            assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+        }
         scene.on_event(up, &mut ctx);
 
-        assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+        if !button_is_right {
+            assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+        }
         assert!(
             matches!(
                 scene.ui.description_item,
@@ -138,7 +144,6 @@ fn a_right_click_in_the_open_inventory_describes_the_item_under_the_cursor() {
     scene.on_event(at(x, y), &mut ctx);
     scene.on_event(right_mouse_event(true), &mut ctx);
     scene.on_event(at(x + 1, y), &mut ctx);
-    scene.on_event(right_mouse_event(false), &mut ctx);
 
     assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
     assert_eq!(
@@ -162,4 +167,236 @@ fn cycling_quick_access_never_moves_the_item_out_of_the_hands() {
         Some(3),
         "активным стал выбранный в кольце предмет"
     );
+}
+
+/// Боец с гранатой на слоте 24, курсором быстрого доступа на ней; возвращает номер тела и точку броска рядом.
+fn body_aiming_the_quick_access_grenade(scene: &mut GameScene) -> (usize, [f32; 3]) {
+    let body = a_body_with_a_gappy_storage(scene);
+    scene.body_mut(body).fast_access = true;
+    scene.body_mut(body).fast_access_slot = Some(24);
+    // Кадр, в который курсор уже стоял на гранате: так предмет запоминается до броска.
+    scene.settle_fast_access_cursors();
+    let at = scene.body(body).position;
+    (body, [at[0] + 3.0, at[1], at[2]])
+}
+
+/// {ПСК sub_581BB0} Брошена одна из двух одинаковых гранат — курсор остаётся на оставшейся такой же, а не уходит в руки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn throwing_one_of_two_grenades_keeps_the_cursor_on_the_other() {
+    let mut scene = real_h_house();
+    let (body, aim) = body_aiming_the_quick_access_grenade(&mut scene);
+    scene
+        .body_mut(body)
+        .inventory
+        .place(23, carried::Carried::Grenade("handy_grenade".to_owned()));
+    scene.release_grenade(body, 24, aim, &mut None);
+    assert!(
+        scene.body(body).fast_access,
+        "значок рюкзака остаётся поднятым"
+    );
+    assert_eq!(scene.body(body).fast_access_slot, Some(23));
+    assert_eq!(
+        scene.active_item_slot(body, carried::class::ANY),
+        Some(23),
+        "активна вторая граната, а не оружие в руках"
+    );
+}
+
+/// {ПСК sub_581BB0} Брошена единственная такая граната — курсор переезжает на следующий предмет рюкзака.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn throwing_the_only_grenade_moves_the_cursor_to_the_next_backpack_item() {
+    let mut scene = real_h_house();
+    let (body, aim) = body_aiming_the_quick_access_grenade(&mut scene);
+    scene.release_grenade(body, 24, aim, &mut None);
+    assert!(scene.body(body).fast_access);
+    let slot = scene
+        .active_item_slot(body, carried::class::ANY)
+        .expect("у бойца есть активный предмет");
+    assert_eq!(slot, 26, "следующий в кольце — аптечка");
+    assert_eq!(scene.body(body).fast_access_slot, Some(26));
+}
+
+/// {ПСК sub_581BB0} В рюкзаке ничего не осталось — флаг `+72` сбрасывается, активны руки, значок рюкзака гаснет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn throwing_the_last_backpack_item_returns_to_the_hands() {
+    let mut scene = real_h_house();
+    let (body, aim) = body_aiming_the_quick_access_grenade(&mut scene);
+    for slot in [26, 27] {
+        scene.body_mut(body).inventory.take(slot);
+    }
+    scene.release_grenade(body, 24, aim, &mut None);
+    assert!(!scene.body(body).fast_access, "флаг быстрого доступа снят");
+    assert_eq!(scene.body(body).fast_access_slot, None);
+    assert_eq!(scene.active_item_slot(body, carried::class::ANY), Some(3));
+}
+
+/// Предмет под курсором ушёл не броском (выброс, перекладка) — кадровая сверка делает то же самое.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_cursor_item_removed_any_other_way_is_reseated_by_the_frame_check() {
+    let mut scene = real_h_house();
+    let (body, _aim) = body_aiming_the_quick_access_grenade(&mut scene);
+    scene.body_mut(body).inventory.take(24);
+    scene.settle_fast_access_cursors();
+    assert!(scene.body(body).fast_access);
+    assert_eq!(scene.body(body).fast_access_slot, Some(26));
+}
+
+/// Открыть прилавок `doshi` на china_town (у него есть товар) и выбрать бойца; возвращает точку в середине картинки товара.
+fn open_doshis_counter(scene: &mut GameScene) -> (i32, i32) {
+    let doshi = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "doshi")
+        .map(|(number, _)| number)
+        .expect("на china_town стоит doshi с товаром");
+    let buyer = scene
+        .bodies()
+        .find(|(_, placement)| placement.section == Section::People)
+        .map(|(number, _)| number)
+        .expect("на china_town стоят люди");
+    scene.world.selected = Some(buyer);
+    scene.debug_open_trade_with(doshi);
+    scene.input.frame_size = (800, 600);
+    scene.rig.tactical_cursor = true;
+    scene.layout_in_game_screens(800, 600);
+    let screen = scene
+        .ui
+        .in_game_screens
+        .get("TradeScreen")
+        .expect("лист торговли загружен");
+    let (left, top, right, bottom) = screen
+        .widget("commodity")
+        .expect("в листе есть commodity")
+        .region
+        .bounds();
+    let (origin_x, origin_y) = screen.origin();
+    ((left + right) / 2 + origin_x, (top + bottom) / 2 + origin_y)
+}
+
+/// ПКМ над товаром торговца открывает карточку ВЫДЕЛЕННОГО товара; с дрожью мыши между нажатием и отпусканием. До правки правая кнопка работала только над предметами бойца (сетка слотов), а у торговца не было слотов вовсе.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_right_click_on_the_traders_commodity_describes_it() {
+    let mut scene = real_level("china_town");
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = open_doshis_counter(&mut scene);
+    let wanted = scene
+        .trade_selected_item()
+        .cloned()
+        .expect("на открытой вкладке есть выделенный товар");
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(right_mouse_event(true), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+    scene.on_event(at(x + 1, y), &mut ctx);
+    assert_eq!(scene.ui.description_item, Some(wanted));
+}
+
+/// Окно описания живёт, пока ПКМ удержана (`DescriptionScreen` слот 37, `dword_70DA68`); отпускание закрывает ТОЛЬКО его — торговля под ним остаётся.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn releasing_the_right_button_closes_only_the_description() {
+    let mut scene = real_level("china_town");
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = open_doshis_counter(&mut scene);
+    let trader = scene.trade_partner();
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(right_mouse_event(true), &mut ctx);
+    scene.on_event(at(x + 1, y), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+    scene.on_event(right_mouse_event(false), &mut ctx);
+    assert_eq!(
+        scene.ui.screens.current(),
+        GameScreenState::Trade,
+        "под окном описания была торговля"
+    );
+    assert_eq!(scene.trade_partner(), trader, "сессия торговли жива");
+}
+
+/// `Esc` под окном описания закрывает только его, второй `Esc` — уже торговлю.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn escape_closes_the_description_and_leaves_the_trade_open() {
+    let mut scene = real_level("china_town");
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = open_doshis_counter(&mut scene);
+    let trader = scene.trade_partner();
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(right_mouse_event(true), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Trade);
+    assert_eq!(scene.trade_partner(), trader);
+    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::None);
+}
+
+/// Левый клик по открытому окну закрывает его (слово владельца), с дрожью мыши между нажатием и отпусканием, и не уходит в мир под ним.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_left_click_closes_the_description_and_returns_to_the_trade() {
+    let mut scene = real_level("china_town");
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let (x, y) = open_doshis_counter(&mut scene);
+    let selected = scene.world.selected;
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(right_mouse_event(true), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+    scene.on_event(at(5, 5), &mut ctx);
+    scene.on_event(mouse_event(true), &mut ctx);
+    scene.on_event(at(6, 5), &mut ctx);
+    scene.on_event(mouse_event(false), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Trade);
+    assert_eq!(scene.world.selected, selected, "клик не дошёл до мира");
+}
+
+/// Текст виджета `text`/`textbox` листа — парный к [`set_widget_text`].
+fn screen_text(screen: &crate::logic::interface::Screen, widget: &str) -> String {
+    use crate::logic::interface::Body;
+    match screen.widget(widget).map(|w| &w.body) {
+        Some(Body::Text(style)) => style.text.clone(),
+        Some(Body::TextBox(tb)) => tb.style.text.clone(),
+        _ => String::new(),
+    }
+}
+
+/// Карточка несёт требования, а картинка предмета встаёт в квадрат `image_place` окна: раньше окно показывало вес, цену и урон, а квадрат слева пустовал.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_description_shows_the_requirements_and_the_item_picture() {
+    let mut scene = real_h_house();
+    let _body = a_body_with_a_gappy_storage(&mut scene);
+    scene.open_description_of(carried::Carried::Weapon {
+        weapon: "du".to_owned(),
+        ammo: None,
+        rounds: None,
+    });
+    scene.layout_in_game_screens(800, 600);
+    scene.sync_in_game_screens();
+    let strings = &scene.level.strings;
+    let screen = scene
+        .ui
+        .in_game_screens
+        .get("DescriptionScreen")
+        .expect("лист описания загружен");
+    let left = screen_text(screen, "left");
+    assert!(
+        left.contains(strings.get("tp_strength")) && left.contains(strings.get("tp_wisdom")),
+        "в левой колонке требования силы и интеллекта: {left:?}"
+    );
+    let (picture, region) = scene
+        .description_picture()
+        .expect("у оружия есть картинка в квадрате image_place");
+    assert!(picture.starts_with("pictures/interface/inventory/"));
+    assert!(region[2] > region[0] && region[3] > region[1]);
 }

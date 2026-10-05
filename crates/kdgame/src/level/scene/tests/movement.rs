@@ -544,10 +544,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
         "курсор предлагает использование"
     );
     scene.handle_tactical_click();
-    let actor_name = scene
-        .body(scene.world.selected.expect("выделен"))
-        .sys_name
-        .clone();
+    let actor_name = scene.shown_body_name(scene.world.selected.expect("выделен"));
     let messages: Vec<String> = scene.debug_messages().to_vec();
     assert!(
         messages
@@ -585,7 +582,7 @@ fn a_plain_click_on_the_atm_opens_it_and_the_gate_reads_wisdom() {
         scene.debug_messages().iter().any(|line| *line
             == str_res::format1(
                 scene.level.strings.get("open_success"),
-                scene.body(hacker).sys_name.as_str()
+                scene.shown_body_name(hacker).as_str()
             )),
         "успех гейта печатает «вскрыто» (open_success), есть {:?}",
         scene.debug_messages()

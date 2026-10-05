@@ -975,6 +975,7 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
             episode: 0,
             phase: 0,
             unix_time: 0,
+            description: String::new(),
         },
         campaign: None,
         pol: None,
@@ -1300,4 +1301,123 @@ fn leaving_a_peaceful_map_does_not_heal_the_arriving_squad() {
         Some(wounded),
         "флаг боя позади был опущен: перехода 1 -> 0 нет, лечить нечего"
     );
+}
+
+// Имя слота: игрок называет сейв сам (`SaveLoad.txt` `edit`, `edit_length 18`).
+
+/// Кнопка `save` внутриигрового меню: регион `433,323,454,400` листа `OptionsScreen.txt` плюс смещение диалога `(164, 90)`.
+const SAVE_PANEL_BUTTON: (i32, i32) = (164 + 443, 90 + 361);
+
+/// Открыть меню, панель записи и выбрать строку `row` (с дрожью мыши между нажатием и отпусканием).
+fn open_the_save_panel_on_row(
+    scene: &mut GameScene,
+    ctx: &mut SceneCtx<'_>,
+    saves: &std::path::Path,
+    row: usize,
+) {
+    scene.debug_set_saves_dir(saves.to_path_buf());
+    scene.open_ingame_menu();
+    click_interface(scene, ctx, SAVE_PANEL_BUTTON.0, SAVE_PANEL_BUTTON.1);
+    let [l, t, r, b] = scene
+        .shell
+        .options
+        .as_mut()
+        .expect("меню открыто")
+        .slot_row_rect(row, 800, 600)
+        .expect("строка слота");
+    let (x, y) = ((l + r) / 2, (t + b) / 2);
+    scene.input.frame_size = (800, 600);
+    scene.on_event(cursor_event(x, y), ctx);
+    scene.on_event(mouse_event(true), ctx);
+    scene.on_event(cursor_event(x + 1, y), ctx);
+    scene.on_event(mouse_event(false), ctx);
+}
+
+fn cursor_event(x: i32, y: i32) -> UiEvent {
+    UiEvent::CursorPosition {
+        physical: (f64::from(x), f64::from(y)),
+    }
+}
+
+fn type_into_the_slot_name(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, text: &str) {
+    scene.on_event(UiEvent::Text(text.to_owned()), ctx);
+}
+
+/// Игрок набирает имя слота и жмёт `ok`: сейв ложится в выбранный слот с ЭТИМ именем, строка списка показывает его, а не авто-подпись «save0 — уровень — дата», что не влезала в строку.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_player_names_the_slot_and_the_name_is_stored_and_listed() {
+    let mut scene = real_h_house();
+    install_triggerless_campaign();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let dir = std::env::temp_dir().join(format!("kdr-slot-name-{}", std::process::id()));
+    let saves = dir.join("saves");
+    open_the_save_panel_on_row(&mut scene, &mut ctx, &saves, 3);
+    type_into_the_slot_name(&mut scene, &mut ctx, "Мой слот");
+    assert_eq!(
+        scene
+            .shell
+            .options
+            .as_ref()
+            .and_then(crate::shell::options_screen::OptionsScreenView::save_name),
+        Some("Мой слот")
+    );
+    click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+
+    let path = crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Three);
+    let data = crate::logic::saves::load_from_file(&path).expect("сейв записан в слот 3");
+    assert_eq!(data.header.description, "Мой слот");
+    let rows = crate::logic::saves::slot_rows(&saves, &scene.level.assets);
+    assert_eq!(rows[3].caption, "Мой слот");
+    assert!(
+        rows[3].stamp.len() == "15:02 05/10/26".len(),
+        "время записи в формате оригинала: {:?}",
+        rows[3].stamp
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Имя длиннее строки обрезается набором на восемнадцатом знаке (`edit_length 18`), пустое имя — отказ без записи.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_slot_name_is_capped_at_the_edit_length_and_an_empty_name_is_refused() {
+    let mut scene = real_h_house();
+    install_triggerless_campaign();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let dir = std::env::temp_dir().join(format!("kdr-slot-cap-{}", std::process::id()));
+    let saves = dir.join("saves");
+    open_the_save_panel_on_row(&mut scene, &mut ctx, &saves, 2);
+    let path = crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Two);
+
+    click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    assert!(!path.is_file(), "пустое имя — записи нет");
+    assert_eq!(
+        scene
+            .shell
+            .options
+            .as_ref()
+            .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error),
+        Some("Введите имя слота.")
+    );
+
+    type_into_the_slot_name(
+        &mut scene,
+        &mut ctx,
+        "Очень длинное название слота, не влезающее",
+    );
+    scene.on_event(key_event(KeyCode::Backspace, true), &mut ctx);
+    click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    let data = crate::logic::saves::load_from_file(&path).expect("сейв записан");
+    assert_eq!(
+        data.header.description.chars().count(),
+        17,
+        "восемнадцать знаков набора минус забой: {:?}",
+        data.header.description
+    );
+    assert_eq!(data.header.description, "Очень длинное наз");
+    let _ = std::fs::remove_dir_all(&dir);
 }

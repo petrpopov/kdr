@@ -2,6 +2,7 @@
 pub mod bring;
 pub mod carried;
 pub mod inventory;
+pub mod item_card;
 pub mod item_sets;
 pub mod items;
 pub mod loadout;

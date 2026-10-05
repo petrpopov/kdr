@@ -35,6 +35,8 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) armed_screen_button: Option<(String, String)>,
     /// Предмет, чью карточку показывает `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) получает предмет аргументом и читает карточку из него, а не из «оружия в руках»; ставит открыватель ([`GameScene::open_description_of`]).
     pub(in crate::level::scene) description_item: Option<crate::logic::carried::Carried>,
+    /// Какой экран лежал ПОД окном описания (инвентарь или торговля), чтобы закрытие описания вернуло его, а не сбросило всё в HUD. {ВЫВОД ПОРТА}: `Screens::show` стека не имеет; открыватель `sub_550410` кладёт `DescDlg` вторым слоем формы поверх, и Esc `DescDlg` (`sub_54F770`) гасит только его.
+    pub(in crate::level::scene) description_return: Option<crate::logic::screens::GameScreenState>,
     /// Кадры `binks-kdr/sign.bik` — ключи картинок в [`Self::resources`] по порядку, плюс период кадра в секундах; грузятся при первом мигании значка журнала ([`GameScene::ensure_journal_sign`]).
     pub(in crate::level::scene) journal_sign: Option<(Vec<String>, f32)>,
 }

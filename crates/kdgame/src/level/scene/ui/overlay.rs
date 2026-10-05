@@ -14,6 +14,7 @@ struct OverlayFrame {
     inventory_layout: Option<crate::logic::slot_view::SlotLayout>,
     trade_layout: Option<crate::logic::slot_view::SlotLayout>,
     trade_commodity_icon: Option<(String, crate::level::ui::Rect)>,
+    description_picture: Option<(String, crate::level::ui::Rect)>,
     inventory_variants: Vec<Vec<crate::logic::slot_view::IconVariant>>,
     trade_variants: Vec<Vec<crate::logic::slot_view::IconVariant>>,
     cursor_point: Option<(i32, i32)>,
@@ -158,6 +159,12 @@ impl GameScene {
             let icon = icon.clone();
             self.ensure_picture(&icon);
         }
+        // Картинка окна описания: ни один виджет `DescriptionScreen.txt` её не называет (`image_place` — пустой `widget`), грузится лениво, как иконка товара.
+        let description_picture = self.description_picture();
+        if let Some((picture, _)) = &description_picture {
+            let picture = picture.clone();
+            self.ensure_picture(&picture);
+        }
         // Иконки предметов не упомянуты НИ ОДНИМ виджетом `InventoryScreen.txt`: предзагрузка по `ui::screen_assets` их не видит, и `UiBuilder::picture` молча рисовал бы пустоту. Догружаем лениво, как `Self::load_hud_icons` иконку ствола в руке: один раз на путь, промах закрывается прозрачной заглушкой 1×1. Иконки `trade_layout` — то же и по той же причине (виджеты `TradeScreen.txt` иконок тоже не называют); собираются вместе, оба цикла делают одно и то же с разными `SlotLayout`.
         for layout in [&inventory_layout, &trade_layout].into_iter().flatten() {
             let pictures: Vec<String> = layout
@@ -200,6 +207,7 @@ impl GameScene {
             inventory_layout,
             trade_layout,
             trade_commodity_icon,
+            description_picture,
             inventory_variants,
             trade_variants,
             cursor_point,
@@ -257,6 +265,12 @@ impl GameScene {
         self.draw_screen_portraits(builder, name, screen, (origin_x, origin_y), clip);
         self.draw_journal_sheet(builder, name, (origin_x, origin_y), clip);
         self.draw_slot_layers(builder, frame, name, (origin_x, origin_y), clip);
+        // ≙ вторая половина `sub_45C370`: картинка предмета по центру `image_place`, поверх фона окна.
+        if name == "DescriptionScreen" {
+            if let Some((picture, region)) = &frame.description_picture {
+                builder.picture_centered(picture, *region, clip);
+            }
+        }
     }
 
     /// Портреты поверх фона окон реплики, инвентаря, биографии и торговли.
