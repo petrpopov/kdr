@@ -44,6 +44,8 @@ pub(in crate::level::scene) struct TurnState {
     pub(in crate::level::scene) hidden_movement_checkboxes: u32,
     /// Последний залогированный прогресс хода ИИ (печать только при изменении). Частное `sub_557040` оригинал рисует прогресс-баром `HMForm`; у порта номер идёт в лог ([`GameScene::pump_turn_ring`]).
     pub(in crate::level::scene) last_progress_logged: f32,
+    /// Сторожок застоя хода не-игрока ([`StallWatch`]): только диагностика, на ход не влияет.
+    pub(in crate::level::scene) stall: StallWatch,
 }
 
 impl TurnState {

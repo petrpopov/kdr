@@ -95,6 +95,11 @@ pub trait SidePlayer: std::fmt::Debug {
     /// держит.
     fn forget_body(&mut self, _body: usize) {}
 
+    /// Состояние стороны для строки `STALL`/«бюджет кадров»: кто держит ход и в каком состоянии узел. У человеческой пусто.
+    fn stall_report(&self) -> String {
+        String::new()
+    }
+
     /// Шов проверки: номера тел, за которыми сторона ещё держит лист дерева. У человеческой пусто.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn bodies_with_nodes(&self) -> Vec<usize> {
@@ -207,6 +212,12 @@ impl SidePlayer for ComputerPlayer {
                     .map(|(body, state)| format!("#{body}:{state:?}"))
                     .collect::<Vec<_>>(),
             );
+            // Полный снимок в момент срабатывания страховки: сторона, потом мир (активности, очередь актов, окна, занавес).
+            eprintln!(
+                "kdr STALL (frame budget) {} | {}",
+                self.ai.stall_report(),
+                world.diagnostic_snapshot(),
+            );
         }
         *flag = ticked.done;
     }
@@ -228,6 +239,10 @@ impl SidePlayer for ComputerPlayer {
 
     fn bodies_with_nodes(&self) -> Vec<usize> {
         self.ai.bodies_with_nodes()
+    }
+
+    fn stall_report(&self) -> String {
+        self.ai.stall_report()
     }
 }
 
@@ -339,6 +354,18 @@ impl TurnRing {
     /// инвариант несёт тип, а не `unwrap`.
     fn side_code_at(&self, slot: usize) -> Option<i32> {
         self.slots[slot].as_ref().map(|player| player.side_code())
+    }
+
+    /// Снимок стороны, чей ход ([`SidePlayer::stall_report`]); пусто до первого хода.
+    #[must_use]
+    pub fn current_stall_report(&self) -> String {
+        if self.current == NO_TURN {
+            return String::new();
+        }
+        self.slots[self.current]
+            .as_ref()
+            .map(|player| player.stall_report())
+            .unwrap_or_default()
     }
 
     /// Прогресс стороны, чей ход, — [`SidePlayer::progress`]; `None` до первого хода.

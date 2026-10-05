@@ -233,7 +233,6 @@ pub trait Act: std::fmt::Debug {
     fn stop(&mut self, ctx: &mut ActCtx<'_>);
 
     /// Имя для диагностики (не слот оригинала).
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn name(&self) -> &'static str;
 }
 

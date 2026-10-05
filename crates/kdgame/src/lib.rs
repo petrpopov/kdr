@@ -3,6 +3,18 @@
 //! docs/superpowers/specs/2026-07-24-kdgame-boot-menu-milestone-design.md.
 #![forbid(unsafe_code)]
 
+/// Перекрывает `std::eprintln!` во всём крейте: каждая строка лога начинается с метки секунд
+/// от запуска (`core::log::stamp`). Объявлен ДО модулей: текстовая область `macro_rules!`
+/// затеняет макрос прелюдии только для кода ниже по файлу.
+macro_rules! eprintln {
+    () => {
+        ::std::eprintln!("{}", $crate::core::log::stamp())
+    };
+    ($($arg:tt)*) => {
+        ::std::eprintln!("{} {}", $crate::core::log::stamp(), ::std::format_args!($($arg)*))
+    };
+}
+
 #[cfg(feature = "internals")]
 pub mod core;
 #[cfg(not(feature = "internals"))]
@@ -31,6 +43,8 @@ mod shell;
 /// Process entry: parse argv, load config, guard single-instance, run the boot→menu flow.
 /// Returns a process exit code.
 pub fn run() -> i32 {
+    // Отсчёт меток лога идёт от этого места.
+    let _ = core::log::seconds_since_start();
     shell::app::run()
 }
 

@@ -345,6 +345,8 @@ impl GameScene {
         // Кадр планировщика актов кампании (`sub_5C27D0`). Ниже драйвера ходов: `strigger`, разбуженный `on_start_turn` этого кадра, должен успеть встать в очередь, иначе реакция на ход опоздает на кадр.
         // Внутри паузы, как вся логика уровня: часы оригинала (`dword_70D960`) стоят, пока поднят `byte_70D970`.
         self.pump_campaign(dt.as_secs_f32());
+        // Сторожок: ход не-игрока стоит дольше пяти секунд реального времени — строка `STALL` со снимком причины.
+        self.watch_non_player_turn(crate::core::log::seconds_since_start());
         // ≙ `sub_4885F0`, слот 5 стратегии `console`: набор текста и мигание курсора — ход ВРЕМЕНИ, поэтому в тике, а не в отрисовке ([`crate::logic::say::SayWindow::advance_typing`]).
         let now = self.world.clock_seconds;
         if let Some(window) = self.say.window.as_mut() {

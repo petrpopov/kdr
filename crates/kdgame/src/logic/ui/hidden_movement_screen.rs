@@ -324,6 +324,25 @@ impl FormMgr {
         self.current
     }
 
+    /// Занавес глазами лога зависания: форма, поднят ли он, состояние `HMForm` (флаг подтверждения и таймер) и ворота экрана.
+    #[must_use]
+    pub fn describe(&self, now: f32, screens: Screens) -> String {
+        format!(
+            "form={:?} curtain_up={} hm_flag={} hm_next_confirm_in={:.1}s gates={:?}",
+            self.current,
+            self.curtain_up(screens),
+            self.hm.flag,
+            (self.hm.next_time - now).max(0.0),
+            screens.gates(),
+        )
+    }
+
+    /// Стоит ли форма скрытого движения вместо игровой. Пока она стоит, ввод игровой формы (`GameForm`: клик по карте, клавиши, меню) оригинал не тикает вовсе: форма менеджера одна.
+    #[must_use]
+    pub fn hidden_movement_form_active(&self) -> bool {
+        self.current == Form::HiddenMovement
+    }
+
     #[must_use]
     pub fn screen(&self) -> Option<&HiddenMovementScreen> {
         self.screen.as_ref()

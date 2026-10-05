@@ -127,6 +127,40 @@ impl ActQueue {
         self.ticking = false;
     }
 
+    /// Одна строка для лога зависания: длина очереди, держит ли её окно реплики, имена первых актов
+    /// (у головы ещё и стартовала ли она). Без `Debug` актов целиком: он бывает огромным.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        let names: Vec<String> = self
+            .queue
+            .iter()
+            .take(4)
+            .enumerate()
+            .map(|(place, act)| {
+                if place == 0 {
+                    format!(
+                        "{}({})",
+                        act.name(),
+                        if act.is_started() {
+                            "running"
+                        } else {
+                            "not started"
+                        }
+                    )
+                } else {
+                    act.name().to_owned()
+                }
+            })
+            .collect();
+        format!(
+            "{} act(s) queued, held_by_modal_window={}, head first: [{}]{}",
+            self.queue.len(),
+            self.held,
+            names.join(", "),
+            if self.queue.len() > 4 { ", ..." } else { "" },
+        )
+    }
+
     /// Стоит ли очередь на модальном окне прямо сейчас («скрипт сидит внутри одного `update`»).
     #[must_use]
     pub fn is_held(&self) -> bool {

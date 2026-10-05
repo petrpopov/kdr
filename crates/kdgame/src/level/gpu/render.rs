@@ -41,8 +41,11 @@ impl GpuLevel {
         self.upload_camera(frame, camera);
         self.upload_draw_uniforms(frame, prepared, camera, clock_seconds);
         self.upload_blit_uniform(frame, gamma);
-        self.update_world_passes(frame, camera, clock_seconds);
-        self.encode_main_pass(frame, prepared, camera, floors)?;
+        // {ПСК sub_4034F0} 3D-блок кадра гасит `byte_70BC94` (его пишет `sub_522560` из `HMForm`): под занавесом мир не рисуется вовсе, а не рисуется и затирается чёрным. Занавес и ролик этот кадр всё равно закрывают целиком.
+        if !self.pending_curtain {
+            self.update_world_passes(frame, camera, clock_seconds);
+            self.encode_main_pass(frame, prepared, camera, floors)?;
+        }
         self.encode_present_pass(frame);
         self.draw_interface(frame);
         Ok(())
