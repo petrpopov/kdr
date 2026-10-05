@@ -13,5 +13,6 @@ mod level_grid_overlay;
 mod level_muzzle;
 mod level_person_camera;
 mod level_rebuild_transforms;
+mod level_scene_dump;
 mod level_shadows;
 mod perf_frame;

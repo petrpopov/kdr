@@ -29,11 +29,11 @@ bytemuck.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 pollster.workspace = true
+# Снимок сцены (`F11`) пишет PNG кадра в обычном запуске.
+png.workspace = true
 
 [dev-dependencies]
 # (real-data golden tests read from the game dir)
-# level_capture renders shipped levels offscreen and can dump PNGs for visual inspection.
-png.workspace = true
 
 [features]
 # internals -- слои (core/data/model/logic/level/shell) публичны: нужны тестам, примерам и harness.

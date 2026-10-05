@@ -2347,7 +2347,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::gpu::level::GpuLevel::set_scattered_items",
-   "at": "crates/kdgame/src/level/gpu/level.rs:297",
+   "at": "crates/kdgame/src/level/gpu/level.rs:326",
    "role": "Модели лежащих предметов ЭТОГО кадра (вызывающий кладёт, [`Self::render`] заливает); сцена зовёт КАЖДЫЙ кадр (`[GameScene::world_drops]` — живое состояние), пересборка ничего не теряет. `kinds` — виды, на которые ссылают",
    "verified": "test",
    "wired": true,
@@ -4797,7 +4797,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::scene::world::death::GameScene::deliver_vehicle_death_blast",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:389",
    "role": "§5.4 ≙ `sub_585100` (слот 1 `EntityDamagerImp`) при бите `0x20`: урон по площади при гибели техники — «настоящий взрыв» `sub_430BD0`, проведённый blast-механикой порта ([`crate::logic::blast::deliver`], как у гранаты в [",
    "verified": "none",
    "wired": true,
@@ -6886,7 +6886,7 @@
   {
    "rva_fn": "sub_43EA80",
    "ours": "level::skin_pass::controls::SkinPass::character_world_triangles",
-   "at": "crates/kdgame/src/level/skin_pass/controls.rs:230",
+   "at": "crates/kdgame/src/level/skin_pass/controls.rs:261",
    "role": "Мировые ТРЕУГОЛЬНИКИ текущей позы тела `index`: те же позиции, что",
    "verified": "none",
    "wired": true,
@@ -7458,7 +7458,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::gpu::level::GpuLevel::set_visibility_contours",
-   "at": "crates/kdgame/src/level/gpu/level.rs:270",
+   "at": "crates/kdgame/src/level/gpu/level.rs:299",
    "role": "Штрихи белых контуров зон видимости (`sub_443FA0`, материал `purewhite`) для пятого слота пасса меток при следующем [`Self::render`]. Пустой список (конусы выключены) — легально: слот перестаёт рисоваться, повторная зали",
    "verified": "test",
    "wired": true,
@@ -8144,7 +8144,7 @@
   {
    "rva_fn": "sub_445B70",
    "ours": "level::gpu::level::GpuLevel::set_hidden_character",
-   "at": "crates/kdgame/src/level/gpu/level.rs:381",
+   "at": "crates/kdgame/src/level/gpu/level.rs:410",
    "role": "Тело, которое рендер не рисует, потому что из его глаз смотрят ([`Self::hidden_character`], `sub_445B70`). Индекс — РИСУЕМОГО тела; переводит вызывающий (`GameScene::drawn_body`).",
    "verified": "none",
    "wired": true,
@@ -8706,7 +8706,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "level::gpu::level::GpuLevel::set_character_action_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:316",
+   "at": "crates/kdgame/src/level/gpu/level.rs:345",
    "role": "Запрос телу `index` переключиться на `action` сейчас (`SkinPass::set_character_action`: внешнее переключение `sub_448B40`); применяет следующий [`Self::render`], GPU не трогается; `index` как у [`Self::set_character_tran",
    "verified": "none",
    "wired": false,
@@ -9038,7 +9038,7 @@
   {
    "rva_fn": "sub_449430",
    "ours": "level::gpu::level::GpuLevel::set_character_kind_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:364",
+   "at": "crates/kdgame/src/level/gpu/level.rs:393",
    "role": "Меняет ОБЛИК тела `index` на вид `kind` (`SkinPass::set_character_kind`: `sub_449430`, смена брони); применяет следующий [`Self::render`] ДО обновления населения; `kind` индексирует [`PreparedLevel::character_kinds`]. Ра",
    "verified": "none",
    "wired": true,
@@ -9159,7 +9159,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::gpu::level::GpuLevel::set_character_stance_pools_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:359",
+   "at": "crates/kdgame/src/level/gpu/level.rs:388",
    "role": "Запрос телу `index` переключиться на пулы клипов другого блока стойки сейчас (`SkinPass::set_character_stance_pools`: `sub_449800`, вся анимационная сторона смены стойки оригинала); применяет следующий [`Self::render`]; ",
    "verified": "none",
    "wired": true,
@@ -9214,7 +9214,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -9324,7 +9324,7 @@
   {
    "rva_fn": "sub_449850",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -9489,7 +9489,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -9599,7 +9599,7 @@
   {
    "rva_fn": "sub_44A107",
    "ours": "level::gpu::level::GpuLevel::set_character_action_clip_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:322",
+   "at": "crates/kdgame/src/level/gpu/level.rs:351",
    "role": "Заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала (`{ДИЗ 0x44A107..0x44A10E}`), который порт держит на стороне логики. Живой писатель один — смерть (`GameScene::lay_corpse`): вариант клипа смерти выби",
    "verified": "none",
    "wired": true,
@@ -9621,7 +9621,7 @@
   {
    "rva_fn": "sub_44A107",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -9676,7 +9676,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::gpu::level::GpuLevel::set_character_action_clip_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:322",
+   "at": "crates/kdgame/src/level/gpu/level.rs:351",
    "role": "Заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала (`{ДИЗ 0x44A107..0x44A10E}`), который порт держит на стороне логики. Живой писатель один — смерть (`GameScene::lay_corpse`): вариант клипа смерти выби",
    "verified": "none",
    "wired": true,
@@ -9698,7 +9698,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -15487,7 +15487,7 @@
   {
    "rva_fn": "sub_474CC0",
    "ours": "level::gpu::level::GpuLevel::set_curtain",
-   "at": "crates/kdgame/src/level/gpu/level.rs:217",
+   "at": "crates/kdgame/src/level/gpu/level.rs:246",
    "role": "≙ `Clear`, открывающий слот рендера `HiddenMovementScreen` (`sub_474CC0`, `0x474CC0`): при поднятой шторе готовый мир выбрасывается, кадр чёрный до интерфейса. Контракт как у [`Self::set_ui`]; пушится оттуда же (`GameSce",
    "verified": "test",
    "wired": true,
@@ -21011,7 +21011,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:217",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -21034,7 +21034,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:217",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -21045,7 +21045,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:217",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -21068,7 +21068,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:217",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -21091,7 +21091,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:217",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -37772,7 +37772,7 @@
   {
    "rva_fn": "sub_515EE0",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -41287,7 +41287,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -41881,7 +41881,7 @@
   {
    "rva_fn": "sub_518C5B",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -41914,7 +41914,7 @@
   {
    "rva_fn": "sub_518C63",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -49795,7 +49795,7 @@
   {
    "rva_fn": "sub_52AB50",
    "ours": "level::scene::gpu_scene::GameScene::catch_up_hidden_turn",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:270",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:282",
    "role": "Ход ИИ под занавесом: пока камере показывать нечего, доигрываем его мелкими шагами в том же кадре (активности и кадр узлов ИИ), а не в реальном времени.",
    "verified": "none",
    "wired": true,
@@ -56254,7 +56254,7 @@
   {
    "rva_fn": "sub_546430",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -57324,7 +57324,7 @@
   {
    "rva_fn": "sub_547A50",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -57544,7 +57544,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -57555,7 +57555,7 @@
   {
    "rva_fn": "sub_548020",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -77713,7 +77713,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -77868,7 +77868,7 @@
   {
    "rva_fn": "sub_5822C6",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -77879,7 +77879,7 @@
   {
    "rva_fn": "sub_5822C6",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -77890,7 +77890,7 @@
   {
    "rva_fn": "sub_58238B",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -77901,7 +77901,7 @@
   {
    "rva_fn": "sub_58238B",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -77923,7 +77923,7 @@
   {
    "rva_fn": "sub_582399",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -77956,7 +77956,7 @@
   {
    "rva_fn": "sub_5823B0",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -77967,7 +77967,7 @@
   {
    "rva_fn": "sub_5823B0",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -78033,7 +78033,7 @@
   {
    "rva_fn": "sub_5823B9",
    "ours": "level::scene::world::death::CorpseDisplay",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:570",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:582",
    "role": "Показ трупа — то, что порт обязан помнить о погибшем после снятия записи; у оригинала один",
    "verified": "none",
    "wired": true,
@@ -78044,7 +78044,7 @@
   {
    "rva_fn": "sub_5823B9",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -78099,7 +78099,7 @@
   {
    "rva_fn": "sub_5823CE",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -78243,7 +78243,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::world::death::GameScene::lay_corpse",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:471",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:482",
    "role": "Труп в его дом — вторая половина `sub_582180`, следом за выпадением вещей. ⛔ Судьба «ни",
    "verified": "none",
    "wired": true,
@@ -78254,7 +78254,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -78320,7 +78320,7 @@
   {
    "rva_fn": "sub_5825C3",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -78331,7 +78331,7 @@
   {
    "rva_fn": "sub_582614",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -78342,7 +78342,7 @@
   {
    "rva_fn": "sub_58262D",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -78353,7 +78353,7 @@
   {
    "rva_fn": "sub_58263B",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -78364,7 +78364,7 @@
   {
    "rva_fn": "sub_58264C",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
@@ -79687,7 +79687,7 @@
   {
    "rva_fn": "sub_585100",
    "ours": "level::scene::world::death::GameScene::deliver_vehicle_death_blast",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:378",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:389",
    "role": "§5.4 ≙ `sub_585100` (слот 1 `EntityDamagerImp`) при бите `0x20`: урон по площади при гибели техники — «настоящий взрыв» `sub_430BD0`, проведённый blast-механикой порта ([`crate::logic::blast::deliver`], как у гранаты в [",
    "verified": "none",
    "wired": true,
@@ -83760,7 +83760,7 @@
   {
    "rva_fn": "sub_59C750",
    "ours": "level::scene::world::death::GameScene::retire_crew_of",
-   "at": "crates/kdgame/src/level/scene/world/death.rs:355",
+   "at": "crates/kdgame/src/level/scene/world/death.rs:366",
    "role": "≙ `sub_5824F0`: погибла машина — выбывает весь экипаж:",
    "verified": "none",
    "wired": true,
