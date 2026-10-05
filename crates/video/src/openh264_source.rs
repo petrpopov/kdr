@@ -77,6 +77,11 @@ impl Openh264Source {
         self
     }
 
+    /// Период кадра по `<clip>.fps`.
+    pub fn frame_period(&self) -> Duration {
+        self.period
+    }
+
     /// Decode NAL units until one produces a frame; fill `self.rgba`/`self.dims`.
     fn decode_next(&mut self) -> bool {
         // At most one wrap-around per call, so an undecodable stream can't spin forever.

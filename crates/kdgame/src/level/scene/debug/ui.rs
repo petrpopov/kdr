@@ -167,6 +167,29 @@ impl GameScene {
         }
     }
 
+    /// Шов: страница журнала (0 database, 1 journal, 2 navigation, 3 новости) — какой лист сейчас активен.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_journal_page(&self) -> usize {
+        self.ui.screen_page
+    }
+
+    /// Шов: поставить страницу журнала без клика (вкладки не перекрашиваются) — чтобы тест начал с известного листа.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_set_journal_page(&mut self, page: usize) {
+        self.ui.screen_page = page;
+    }
+
+    /// Шов: состояние статика `journal` HUD (0 — не рисуется, 2 — мигающий значок `sign.bik`); `None` без HUD.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_hud_journal_state(&self) -> Option<usize> {
+        match &self.ui.hud.as_ref()?.screen.widget("journal")?.body {
+            crate::logic::interface::Body::Static(art) => Some(art.state),
+            _ => None,
+        }
+    }
+
     /// Шов: какое состояние статики открытого экрана нарисовано СЕЙЧАС — зеркало [`Self::debug_screen_button_state`] для [`crate::logic::screens::set_static_state`] (та же функция, что у кнопок). Вкладки журнала и индикаторы `*_update` — статики, их поведение видно только через выбранную картинку.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

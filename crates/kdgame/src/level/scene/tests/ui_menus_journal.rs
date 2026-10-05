@@ -1160,3 +1160,65 @@ fn a_thing_give_writes_nothing_into_the_knowledge_registry() {
         .archive(crate::logic::handbook::Side::Entities)
         .is_empty());
 }
+
+/// ≙ `sub_569F30` → `sub_4667B0(2)`: значок `journal` HUD играет `binks-kdr/sign.bik`, пока что-то непрочитано, и пропадает, когда всё прочитано. Кадр ролика — отдельная картинка в нарисованном кадре (виджет сам рисует только `.tga`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_hud_journal_sign_draws_sign_bik_frames_while_unread() {
+    let mut scene = real_h_house();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    for _ in 0..60 {
+        scene.tick(Duration::from_millis(16), &mut ctx);
+    }
+    // Вступительная сцена скрывает HUD целиком — ей здесь делать нечего.
+    scene.ui.scene_mode = crate::logic::script_scene::ScriptSceneMode::new();
+    // Катсцена погасила строки HUD по именам; выход из неё вернул бы их — здесь возвращается значок.
+    if let Some(widget) = scene
+        .ui
+        .hud
+        .as_mut()
+        .and_then(|hud| hud.screen.widget_mut("journal"))
+    {
+        widget.visible = true;
+    }
+    scene.input.frame_size = (800, 600);
+    let is_sign = |key: &String| key.starts_with("binks-kdr/sign.bik/");
+    let keys = scene.debug_interface_picture_keys();
+    assert!(
+        keys.iter().any(is_sign),
+        "непрочитанное есть — кадр значка нарисован: {keys:?}"
+    );
+    // Анимация идёт: часы уровня уходят вперёд, кадр меняется.
+    let first = keys.iter().find(|key| is_sign(key)).cloned();
+    scene.set_clock_seconds(scene.clock_seconds() + 0.35);
+    let later = scene
+        .debug_interface_picture_keys()
+        .into_iter()
+        .find(is_sign);
+    assert_ne!(first, later, "ролик играет, а не стоит на одном кадре");
+
+    // Всё прочитано — значка нет.
+    let ids: Vec<(i32, i32)> = crate::logic::pol::runtime::peek(|runtime| {
+        runtime
+            .journal()
+            .diary()
+            .records()
+            .iter()
+            .map(|record| (record.id, record.parent))
+            .collect()
+    })
+    .unwrap_or_default();
+    crate::logic::pol::runtime::with(&scene.level.assets, |campaign| {
+        for (id, _) in &ids {
+            campaign.journal_mark_shown(*id, *id);
+        }
+    });
+    scene.navigation.dirty = false;
+    let keys = scene.debug_interface_picture_keys();
+    assert!(
+        !keys.iter().any(is_sign),
+        "ничего непрочитанного — значок погас: {keys:?}"
+    );
+}

@@ -56,6 +56,9 @@ use super::ui::{Rect, UiBuilder};
 use crate::logic::interface::{Body, Link, Screen};
 use crate::logic::screens::{set_static_state, set_visible};
 
+/// Состояние виджета `journal`, в котором он играет `binks-kdr/sign.bik` (третья картинка строки).
+pub const JOURNAL_SIGN_STATE: usize = 2;
+
 mod actions;
 mod state;
 #[cfg(test)]
@@ -248,6 +251,24 @@ impl Hud {
             return;
         }
         self.set_state(base, usize::from(on));
+    }
+
+    /// ≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние 1 ставит только `sub_56B2B0` (возврат из экрана) и перекрывается следующим тиком, порт его не держит.
+    pub fn set_journal_sign(&mut self, unread: bool) {
+        self.set_state("journal", if unread { JOURNAL_SIGN_STATE } else { 0 });
+    }
+
+    /// Левый верхний угол и размер НАРИСОВАННОГО значка журнала, пока он мигает (состояние [`JOURNAL_SIGN_STATE`]); `None` — не мигает или виден не весь HUD.
+    #[must_use]
+    pub fn journal_sign_region(&self) -> Option<super::ui::Rect> {
+        let widget = self.screen.widget("journal")?;
+        match &widget.body {
+            Body::Static(art) if art.state == JOURNAL_SIGN_STATE && widget.visible => {
+                let (left, top, right, bottom) = widget.region.bounds();
+                Some([left, top, right, bottom])
+            }
+            _ => None,
+        }
     }
 
     /// ≙ `GameScreen::getToggle` (`sub_4649D0`, `0x4649D0`): текущий индекс картинки `base[k]` прямо из `+76` `Static`.
