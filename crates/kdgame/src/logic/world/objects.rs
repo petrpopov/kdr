@@ -182,7 +182,9 @@ impl LevelObject {
             name: property("Name").unwrap_or_default().to_ascii_lowercase(),
             mesh_name: property("name").unwrap_or_default().to_owned(),
             floor: property("floor").and_then(|value| value.parse().ok()),
-            use_label: property("use").map(str::to_owned),
+            use_label: property("use")
+                .map(str::to_owned)
+                .or_else(|| bureau_caption(database.is_some(), storage.is_some())),
             use_wisdom: if threshold == 0 && locked_by_key {
                 KEY_ONLY_WISDOM
             } else {
@@ -206,7 +208,7 @@ impl LevelObject {
         }
     }
 
-    /// Может ли игрок вообще взаимодействовать.
+    /// Может ли игрок вообще взаимодействовать: есть `use` либо объект числится в бюро (`database`/`storage`, [`bureau_caption`]).
     #[must_use]
     pub fn is_usable(&self) -> bool {
         self.use_label.is_some()
@@ -282,6 +284,18 @@ impl LevelObject {
     pub fn box_centre(&self) -> Option<[f32; 3]> {
         self.box_size
             .map(|_| [self.world.0[12], self.world.0[13], self.world.0[14]])
+    }
+}
+
+/// Подпись объекта без `use`, который оригинал всё равно считает используемым: `sub_5225B0` обходит все объекты уровня и по флагам `0x10` (`database`) / `0x8` (`storage`) заводит записи бюро (`BureauBoxSpawner`), а `sub_567540` при провале проверки `use` (`sub_436BC0`) ищет имя в бюро (`sub_578040`) и для консоли/ящика отвечает «можно» с подписью `gf_console`/`gf_store`.
+/// {ПСК sub_567540, sub_5225B0, sub_42B440}: `use` для кликабельности не обязателен — терминал `cityhall` `WorkPlace_01` несёт только `database`.
+fn bureau_caption(has_database: bool, has_storage: bool) -> Option<String> {
+    if has_database {
+        Some("gf_console".to_owned())
+    } else if has_storage {
+        Some("gf_store".to_owned())
+    } else {
+        None
     }
 }
 
@@ -655,8 +669,9 @@ mod tests {
         assert_eq!(storage.items, "army_box_2");
         assert_eq!(storage.weight, 90);
         assert!(object.is_container());
-        // Контейнер не обязательно используем: для этого нужна подпись `use`.
-        assert!(!object.is_usable());
+        // Без `use` контейнер всё равно используем: оригинал числит его в бюро ({ПСК sub_567540}).
+        assert!(object.is_usable());
+        assert_eq!(object.use_label.as_deref(), Some("gf_store"));
     }
 
     #[test]

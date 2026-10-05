@@ -184,7 +184,8 @@ fn every_use_caption_resolves_to_a_str_res_key() {
             }
         }
     }
-    assert_eq!(usable, 544, "usable objects corpus-wide");
+    // 544 объектов с `use` + 7 из бюро без `use` (`database`/`storage`, подписи `gf_console`/`gf_store`, {ПСК sub_567540}).
+    assert_eq!(usable, 551, "usable objects corpus-wide");
     missing.sort();
     missing.dedup();
     assert!(
