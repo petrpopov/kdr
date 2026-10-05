@@ -826,6 +826,31 @@ impl GameScene {
             Err(Untraced::NotFired) => return false,
         };
         self.release_round(shot, shooter_index, muzzle.into());
+        // Щит ловит пулю ДО всех остальных исходов: хвост `sub_5208F0` перезаписывает результат трассы исходом `5`, что бы она нашла раньше ([`GameScene::shield_catching`]).
+        if let Some(catch) = self.shield_catching(muzzle.into(), aim.into()) {
+            let tracer = shot.trace_effect.clone();
+            let arrive_at = self.shield_stops_bullet(&tracer, muzzle.into(), &catch);
+            eprintln!(
+                "kdr level {}: bullet {shooter_index} -> {target_index} caught by a shield at \
+                 [{:.1}, {:.1}, {:.1}] (исход 5) -- без урона, патрон израсходован",
+                self.level.name, catch.point[0], catch.point[1], catch.point[2],
+            );
+            shot.activity.push_bullet(shoot_activity::PendingHit {
+                arrive_at,
+                target: None,
+                point: catch.point,
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: bullet.accuracy_percent,
+                    distance: bullet.distance,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            });
+            return true;
+        }
         // «Пуля в стену» ПОСЛЕ первой пули: линию спрашивает только первая пуля очереди ([`Self::trace_first_bullet`], `sub_5BDCA0`), и дальше она чиста; остаток — стена, которая встала между пулями (тело сдвинулось внутри очереди). Пуля такой очереди гибнет в стене: трасса до точки удара, звук, патрон израсходован, урона нет.
         if let shot::LineOfFire::BlockedByGeometry { point, .. } = line {
             let tracer = shot.trace_effect.clone();
@@ -1204,6 +1229,26 @@ impl GameScene {
             return false;
         };
         self.release_round(shot, shooter_index, muzzle);
+        // Тот же перехват щитом, что у выстрела по телу.
+        if let Some(catch) = self.shield_catching(muzzle, point) {
+            let tracer = shot.trace_effect.clone();
+            let arrive_at = self.shield_stops_bullet(&tracer, muzzle, &catch);
+            shot.activity.push_bullet(shoot_activity::PendingHit {
+                arrive_at,
+                target: None,
+                point: catch.point,
+                outcome: attack::BulletResolved {
+                    roll: None,
+                    accuracy_percent: 0,
+                    distance: 0.0,
+                    hit: false,
+                    zone: None,
+                    damage: None,
+                    reaction: None,
+                },
+            });
+            return true;
+        }
         eprintln!(
             "kdr level {}: bullet {shooter_index} -> point [{:.1}, {:.1}, {:.1}] (no target \
              entity: sub_5B71F0's descriptor names the shooter)",

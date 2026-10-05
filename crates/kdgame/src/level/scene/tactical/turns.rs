@@ -92,6 +92,8 @@ impl GameScene {
                         // `on_start_turn`: ходом считается только ход ИГРОКА — фильтр оригинала: скриптовый наблюдатель `sub_556210` отбрасывает все стороны кроме 4 до рождения сигнала (`{ДИЗ}` `0x5563ca cmp dword ptr [eax], 4`, `crate::logic::pol::runtime::PolRuntime::start_turn`).
                         // ПОСЛЕ `begin_side_turn`: скрипт, читающий мир, видит ход уже начатым.
                         if started == turn::Side::Player {
+                            // `HumanPlayer` слот 1 (`sub_557510`, событие `{своя сторона, 0}`): `sub_52C460` (камеры) и `sub_52C4C0` (щиты) снимают счётчик на каждом начале хода игрока.
+                            self.tick_shields();
                             crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
                                 campaign.start_turn();
                             });

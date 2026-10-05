@@ -129,6 +129,10 @@ impl GameScene {
         effect: &str,
     ) {
         if hit.target.is_none() {
+            // Пуля, пойманная щитом (исход `5`), стекло не ломает.
+            if self.shield_hit_arrived(hit.point) {
+                return;
+            }
             self.break_destructible_at_arrival(hit.point);
             return;
         }
