@@ -9,6 +9,7 @@ pub mod double_click;
 pub mod effect_table;
 pub mod effects;
 pub mod enemy_icons;
+pub mod frame_capture;
 pub mod gpu;
 pub mod grid_pass;
 pub mod halo;

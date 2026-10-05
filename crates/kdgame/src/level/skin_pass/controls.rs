@@ -209,6 +209,37 @@ impl SkinPass {
         attachment::bone_attachment(instance.object_world, pose, bone)
     }
 
+    /// Сводка одного тела для снимка сцены (`GameScene::scene_dump`): что играет, на каком времени клипа и где лежит в мире ПОСЛЕ последнего [`Self::update`]. Чистое чтение; `None` — тела `index` нет.
+    #[must_use]
+    pub fn character_snapshot(&self, index: usize, clock_seconds: f32) -> Option<CharacterSnapshot> {
+        let instance = self.instances.get(index)?;
+        let clip = instance
+            .pool_for(instance.current_action)
+            .get(instance.current_clip);
+        let mut low = Vec3::splat(f32::INFINITY);
+        let mut high = Vec3::splat(f32::NEG_INFINITY);
+        let mut any = false;
+        for piece in &instance.pieces {
+            for vertex in &piece.vertices {
+                let point = Vec3::from(vertex.position);
+                low = low.min(point);
+                high = high.max(point);
+                any = true;
+            }
+        }
+        Some(CharacterSnapshot {
+            kind: instance.kind,
+            action: instance.current_action,
+            clip: instance.current_clip,
+            clip_time: (clock_seconds - instance.clip_start_clock) * self.anispeed,
+            clip_duration: clip.map(|clip| clip.duration()),
+            position: instance.position,
+            facing_degrees: instance.rotation.to_euler(glam::EulerRot::ZYX).0.to_degrees(),
+            aabb: any.then_some((low, high)),
+            held_visible: instance.held.as_ref().is_some_and(|held| held.visible),
+        })
+    }
+
     pub fn character_world_vertices(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
         self.instances[index].pieces.iter().flat_map(|piece| {
             piece

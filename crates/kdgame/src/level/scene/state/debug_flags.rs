@@ -20,6 +20,10 @@ pub(in crate::level::scene) struct DebugFlags {
     pub(in crate::level::scene) god_bodies: HashSet<usize>,
     /// Последние значения реестра, виденные [`GameScene::refresh_live_settings`]: правка из экрана опций доходит до уровня, а закреплённое тестом не затирается.
     pub(in crate::level::scene) live_settings: LiveSettings,
+    /// Запрошенный снимок сцены ([`GameScene::request_scene_dump`]): `Some(весь уровень?)`; исполняет следующий кадр.
+    pub(in crate::level::scene) scene_dump_requested: Option<bool>,
+    /// Номер последнего снимка: общий для строк журнала и имени PNG.
+    pub(in crate::level::scene) scene_dump_serial: u32,
 }
 
 impl DebugFlags {

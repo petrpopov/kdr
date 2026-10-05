@@ -139,3 +139,22 @@ pub(super) struct SkinResources {
     pub(super) color_format: wgpu::TextureFormat,
     pub(super) depth_format: wgpu::TextureFormat,
 }
+
+/// Сводка одного тела прохода для снимка сцены ([`SkinPass::character_snapshot`]).
+#[derive(Clone, Debug)]
+pub struct CharacterSnapshot {
+    /// Индекс вида в [`SkinPass::kinds`] (облик).
+    pub kind: usize,
+    pub action: Action,
+    /// Номер клипа внутри строки действия.
+    pub clip: usize,
+    /// Время играющего клипа в его собственном домене (уже умножено на `anispeed`).
+    pub clip_time: f32,
+    /// Длина клипа в том же домене; `None` — клипа нет.
+    pub clip_duration: Option<f32>,
+    pub position: Vec3,
+    pub facing_degrees: f32,
+    /// Мировой ящик деформированной позы; `None` до первого `update`.
+    pub aabb: Option<(Vec3, Vec3)>,
+    pub held_visible: bool,
+}

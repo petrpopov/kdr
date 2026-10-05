@@ -131,6 +131,7 @@ mod grid_overlay;
 mod input;
 mod level_exit;
 mod load;
+mod scene_dump;
 mod script_world;
 mod settings;
 mod snapshot;

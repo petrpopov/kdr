@@ -142,6 +142,16 @@ impl GpuScene for GameScene {
             return film.on_event(event, ctx);
         }
         self.latch_input(&event);
+        // Снимок сцены для отладки: `F11` или `\` (на macOS `F11` перехватывает система без `Fn`), с `Shift` — весь уровень. Выше модальных слоёв: нужен и под меню, и под вопросом. Клавиши у оригинала нет.
+        if let UiEvent::Key {
+            code: KeyCode::F11 | KeyCode::Backslash,
+            state: UiElementState::Pressed,
+            repeat: false,
+        } = event
+        {
+            self.request_scene_dump(self.input.held_keys.shift);
+            return SceneCmd::Redraw;
+        }
         // Собственный курсор порта ≙ `CMouse::poll`, выше оверлеев: оригинал опрашивает устройство ниже формы, курсор ходит и под диалогом (иначе «да/нет» недостижимы).
         // Два потребителя произведения `счётчик * чувствительность` ({ДИЗ} `0x4AD1B7`, `xmm1`): дельта КАМЕРЫ (`CMouse+0x18`, `0x4AD1BF`) и позиция курсора (`CMouse+0x10`, `0x4AD1F3`).
         // Дельта камеры под оверлеем не копится: пока форма PENDING, `sub_54F6E0` игровую форму не тикает; её съедает `Self::pump_ingame_menu`.
@@ -191,6 +201,8 @@ impl GpuScene for GameScene {
         if let Some(gpu) = self.world.gpu.as_mut() {
             gpu.set_anispeed(anispeed);
         }
+        // Снимок сцены (`F11`) — до обычного кадра: рисует внеэкранно и пишет блок в журнал.
+        self.run_scene_dump(ctx, frame, (ui_w, ui_h));
         let inputs = self.prepare_frame(ctx, ui_w, ui_h);
         self.encode_passes(frame, inputs);
     }
@@ -369,7 +381,7 @@ impl GameScene {
 }
 
 /// Всё, что кадр собирает у сцены до займа `GpuLevel` (снимок под борроу-чекер): пуши тел, оверлей, спрайты, контуры.
-struct FrameInputs {
+pub(in crate::level::scene) struct FrameInputs {
     character_pushes: CharacterPushes,
     hidden_character: Option<usize>,
     interface_overlay: crate::level::ui::UiFrame,
@@ -449,7 +461,7 @@ impl GameScene {
     }
 
     /// Сборка кадра на стороне сцены: выбор под курсором, оверлей сетки, пуши тел, интерфейс, спрайты.
-    fn prepare_frame(&mut self, ctx: &mut SceneCtx, ui_w: u32, ui_h: u32) -> FrameInputs {
+    pub(in crate::level::scene) fn prepare_frame(&mut self, ctx: &mut SceneCtx, ui_w: u32, ui_h: u32) -> FrameInputs {
         self.refresh_cursor_pick_if_dirty();
         // ≙ `sub_4B84E0`: пока камера едет на кости, её поза пересобирается здесь по позе, которую обновление популяции оставило на теле.
         // ОТСТУПЛЕНИЕ: поза на кадр старше — `SkinPass::update` идёт внутри `GpuLevel::render` ниже; второй выбор клипа здесь поставил бы глаз на позу, в которой тело не рисуется (та же ловушка, что у `Instance::update_held` для оружия в руке).
@@ -531,7 +543,7 @@ impl GameScene {
     }
 
     /// Пуши собранного кадра в `GpuLevel` и его отрисовка.
-    fn encode_passes(&mut self, frame: &mut GpuFrame<'_>, inputs: FrameInputs) {
+    pub(in crate::level::scene) fn encode_passes(&mut self, frame: &mut GpuFrame<'_>, inputs: FrameInputs) {
         let FrameInputs {
             character_pushes,
             hidden_character,

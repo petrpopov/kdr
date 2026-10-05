@@ -62,6 +62,14 @@ impl GameScene {
     ) {
         self.announce_death(index, killer, torn_apart);
         self.stop_walk_on_death(index);
+        // Для строки журнала о гибели техники: имя, слот и число инстансов ДО снятия (после записи уже нет).
+        let log_name = self
+            .try_body(index)
+            .map(|placement| placement.sys_name.clone())
+            .unwrap_or_default();
+        let log_drawn = self.drawn_body(index);
+        let log_figures = self.world.prepared.characters.len();
+        let log_position = self.try_body(index).map(|placement| placement.position);
         // Заимствование по частям: `die_over_hex` нужны инвентарь тела, реестр сцены и генератор,
         // методом на весь `self` их не получить. Кампании блок не касается — ей сказали ВЫШЕ
         // оповещением `3` шины менеджера, где его шлёт `sub_518BC0` (`{ДИЗ 0x518BF9}`). Судьба
@@ -99,6 +107,9 @@ impl GameScene {
         // Оповещение `5` — «выбывание завершено», `{ДИЗ 0x518C1D: push 5}`: ПОСЛЕ стратегии и ПЕРЕД снятием записи (между ними у оригинала ровно `test bl,bl`).
         self.dispatch_entity_event(index, EntityEvent::RETIRED, EventArg::None);
         self.remove_dead_entry(index, entry_erased_by_the_strategy, keeps_a_figure);
+        if let (true, Some(position)) = (ran_vehicle_strategy, log_position) {
+            self.log_vehicle_removed(index, &log_name, log_drawn, log_figures, position);
+        }
         self.overlay.invalidate();
     }
 
@@ -520,6 +531,7 @@ impl GameScene {
                 clip: death_clip,
             },
         ));
+        self.log_death_floor(index, position);
         let display = CorpseDisplay {
             drawn,
             position,

@@ -179,6 +179,35 @@ impl GpuLevel {
         self.character_pass.as_ref().map(SkinPass::stats)
     }
 
+    /// Сколько тел сейчас в проходе населения (0 без прохода).
+    #[must_use]
+    pub fn character_instance_count(&self) -> usize {
+        self.character_pass
+            .as_ref()
+            .map_or(0, |pass| pass.stats().0)
+    }
+
+    /// Сводка тела `index` для снимка сцены ([`SkinPass::character_snapshot`]); `None` — тела нет.
+    #[must_use]
+    pub fn character_snapshot(
+        &self,
+        index: usize,
+        clock_seconds: f32,
+    ) -> Option<crate::level::skin_pass::CharacterSnapshot> {
+        self.character_pass
+            .as_ref()?
+            .character_snapshot(index, clock_seconds)
+    }
+
+    /// Мировые вершины деформированной позы тела `index` (после последнего `render`); пусто, если тела нет.
+    #[must_use]
+    pub fn character_world_points(&self, index: usize) -> Vec<glam::Vec3> {
+        self.character_pass
+            .as_ref()
+            .filter(|pass| index < pass.stats().0)
+            .map_or_else(Vec::new, |pass| pass.character_world_vertices(index).collect())
+    }
+
     /// Передаёт проходу населения живой `game.anispeed` ([`SkinPass::set_anispeed`]). Зовёт `crate::level::scene::GameScene` сразу после создания: сцена читает `system.cfg`, а этот проход обязан масштабировать время клипа тем же значением, иначе ноги бежали бы одной скоростью, а путь — другой (скорость корневого движения — `movement::walking_speed`). Без населения — no-op.
     pub fn set_anispeed(&mut self, anispeed: f32) {
         if let Some(pass) = self.character_pass.as_mut() {

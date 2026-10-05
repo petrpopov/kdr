@@ -343,6 +343,8 @@ impl GameScene {
             god_teams: HashSet::new(),
             god_bodies: HashSet::new(),
             cheats_path: None,
+            scene_dump_requested: None,
+            scene_dump_serial: 0,
         }
     }
 
