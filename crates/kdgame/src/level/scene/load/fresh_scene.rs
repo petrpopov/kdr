@@ -344,7 +344,6 @@ impl GameScene {
             god_bodies: HashSet::new(),
             cheats_path: None,
             scene_dump_requested: None,
-            scene_dump_serial: 0,
         }
     }
 

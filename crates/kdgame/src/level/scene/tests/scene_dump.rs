@@ -39,3 +39,16 @@ fn a_vertex_below_the_floor_is_counted_as_buried_and_one_above_is_not() {
         "глубина врезания ~0,3 м, а не {deepest}"
     );
 }
+
+/// Номер снимка сквозной: другая карта (новая сцена) не начинает счёт с единицы, а старые файлы в каталоге не затираются.
+#[test]
+fn snapshot_serial_survives_a_map_change_and_skips_existing_files() {
+    let dir = std::env::temp_dir().join(format!("kdr_serial_test_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kdr_snapshot_005_prison.png"), b"").unwrap();
+    let state = std::sync::Mutex::new(None);
+    let first = crate::level::scene::scene_dump::next_serial(&state, &dir);
+    let after_map_change = crate::level::scene::scene_dump::next_serial(&state, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!((first, after_map_change), (6, 7));
+}

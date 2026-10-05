@@ -34,6 +34,49 @@ fn snapshot_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(".")
 }
 
+/// Следующий номер снимка на весь запуск: первый берётся после наибольшего `kdr_snapshot_NNN*` в каталоге, дальше счёт сквозной (смена карты и загрузка сейва его не сбрасывают).
+pub(in crate::level::scene) fn next_serial(
+    state: &std::sync::Mutex<Option<u32>>,
+    dir: &std::path::Path,
+) -> u32 {
+    let mut last = state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let base = last.unwrap_or_else(|| {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                name.strip_prefix("kdr_snapshot_")?
+                    .get(..3)?
+                    .parse::<u32>()
+                    .ok()
+            })
+            .max()
+            .unwrap_or(0)
+    });
+    *last = Some(base + 1);
+    base + 1
+}
+
+/// Счётчик снимков процесса.
+static SNAPSHOT_SERIAL: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+
+/// Имя карты для имени файла: только буквы, цифры и `_-`.
+fn file_safe(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 fn fmt3(v: [f32; 3]) -> String {
     format!("({:.2},{:.2},{:.2})", v[0], v[1], v[2])
 }
@@ -501,8 +544,7 @@ impl GameScene {
         let Some(whole_level) = self.debug.scene_dump_requested.take() else {
             return;
         };
-        self.debug.scene_dump_serial += 1;
-        let serial = self.debug.scene_dump_serial;
+        let serial = next_serial(&SNAPSHOT_SERIAL, &snapshot_dir());
         let radius = if whole_level {
             None
         } else {
@@ -512,7 +554,10 @@ impl GameScene {
                 .unwrap_or(DEFAULT_RADIUS);
             (value > 0.0).then_some(value)
         };
-        let path = snapshot_dir().join(format!("kdr_snapshot_{serial:03}.png"));
+        let path = snapshot_dir().join(format!(
+            "kdr_snapshot_{serial:03}_{}.png",
+            file_safe(&self.level.name)
+        ));
         // Кадр до блока: позы инстансов должны быть посчитаны тем же кадром, что на картинке.
         let capture = crate::level::frame_capture::FrameCapture::new(frame);
         let view = capture.view();

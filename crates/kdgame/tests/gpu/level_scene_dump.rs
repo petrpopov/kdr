@@ -76,7 +76,16 @@ fn a_scene_dump_writes_a_png_and_a_block_with_the_diagnostic_fields() {
     scene.debug_request_scene_dump(true);
     render_frame(&mut scene, &device, &queue);
 
-    let png_path = dir.join("kdr_snapshot_001.png");
+    let png_path = std::fs::read_dir(&dir)
+        .expect("каталог снимков")
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("kdr_snapshot_") && n.ends_with("_h_house.png"))
+        })
+        .expect("имя снимка несёт номер и имя карты");
     let bytes = std::fs::read(&png_path).expect("снимок кадра обязан лечь на диск");
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let reader = decoder.read_info().expect("PNG разбирается");
