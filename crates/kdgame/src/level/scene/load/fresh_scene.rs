@@ -440,6 +440,7 @@ impl GameScene {
             grenade_physics: None,
             last_blast: None,
             scatter_picks: 0,
+            last_throw_distance: None,
             last_flight: None,
             arrivals_live: None,
             last_shot_from_rear: None,

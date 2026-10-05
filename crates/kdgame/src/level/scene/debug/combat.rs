@@ -137,6 +137,13 @@ impl GameScene {
         self.inflight.last_blast
     }
 
+    /// Шов: дистанция, по которой посчитан разброс последнего броска гранаты.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_last_throw_distance(&self) -> Option<f32> {
+        self.inflight.last_throw_distance
+    }
+
     /// Шов: сколько раз first-ветка подбора отклонения (`sub_5BDF90`) крутила жребий направления. Приёмка контракта `sub_5BA230`+0x38: очередь из N пуль с промахами насчитывает ровно один подбор, как бы много пуль ни успело прилететь к началу следующей.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]

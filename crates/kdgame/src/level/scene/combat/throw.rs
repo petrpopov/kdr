@@ -499,10 +499,13 @@ impl GameScene {
         let (Some(strength), Some(dexterity)) = (placement.strength, placement.dexterity) else {
             return;
         };
+        // {ДИЗ sub_5BC750 case 0xD} расстояние меряется от `sub_546990` бросающего (позиция тела), не от точки вылета над полом.
         let distance = {
-            let (dx, dy, dz) = (aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]);
+            let at = placement.position;
+            let (dx, dy, dz) = (aim[0] - at[0], aim[1] - at[1], aim[2] - at[2]);
             (dx * dx + dy * dy + dz * dz).sqrt()
         };
+        self.inflight.last_throw_distance = Some(distance);
         let resolved = match blast::resolve_throw(
             &inv,
             dexterity,
@@ -572,22 +575,66 @@ impl GameScene {
         let prepared = &world.prepared;
         // Шаг-рейкаст оригинала `sub_40DF10` берёт ближайшее из трёх: меш уровня (слот 14 с маской 2), части объектов `sub_433E00` (все, кроме `ghost`), сущности `sub_401EE0`. Объектов-частей у порта прежде в трассе не было — граната летела сквозь стекло.
         let mut step = |origin: [f32; 3], direction: [f32; 3], max_distance: f32| {
-            let level_hit = trace.cast(origin, direction, max_distance);
-            let object_hit = solid_object_hit(
+            nearest_world_hit(
+                trace,
                 destruction,
                 objects,
                 prepared,
                 origin,
                 direction,
                 max_distance,
-            );
-            let nearest = match (level_hit, object_hit) {
-                (Some(a), Some(b)) => Some(if b.distance < a.distance { b } else { a }),
-                (a, b) => a.or(b),
-            };
-            nearest.map(|hit| (hit.point, hit.normal, hit.distance))
+            )
+            .map(|hit| (hit.point, hit.normal, hit.distance))
         };
         crate::logic::grenade::flight(from, aim, max_bounce, &physics, &mut step)
+    }
+
+    /// Конец трассы пули по направлению `delta` от дула: `sub_5208F0` берёт ближайшее из уровня (исход 2), объекта (4) и тела (3), иначе точка на `50` вдоль луча (`this+40 = origin + dir * 50`, исход 1).
+    /// Возвращает точку конца и единичное направление. Тела — все на карте, кроме стрелка (цель не исключена: отклонённый луч может зацепить и её).
+    pub(in crate::level::scene) fn miss_ray_end(
+        &mut self,
+        shooter: usize,
+        muzzle: Vec3,
+        delta: Vec3,
+    ) -> (Vec3, Vec3) {
+        /// `v7 = dir * 50.0 + origin` в начале `sub_5208F0`.
+        const TRACE_REACH: f32 = 50.0;
+        let direction = delta.normalize_or_zero();
+        if direction == Vec3::ZERO {
+            return (muzzle, direction);
+        }
+        let geometry = {
+            let Self {
+                level,
+                destruction,
+                objects,
+                world,
+                ..
+            } = &mut *self;
+            nearest_world_hit(
+                &level.world_trace,
+                destruction,
+                objects,
+                &world.prepared,
+                muzzle.to_array(),
+                direction.to_array(),
+                TRACE_REACH,
+            )
+        };
+        let reach = geometry.as_ref().map_or(TRACE_REACH, |hit| hit.distance);
+        let bodies: Vec<BodyCandidate> = self
+            .bodies_on_map()
+            .filter(|&(index, _)| index != shooter)
+            .map(|(index, placement)| BodyCandidate {
+                id: index as u32,
+                base: placement.position,
+            })
+            .collect();
+        let end = match shot::line_of_fire(muzzle, muzzle + direction * reach, None, &bodies) {
+            shot::LineOfFire::BlockedByBody { point, .. } => point,
+            _ => muzzle + direction * reach,
+        };
+        (end, direction)
     }
 
     /// Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTracer`;
@@ -786,6 +833,31 @@ pub(in crate::level::scene) struct ActiveThrow {
 pub(in crate::level::scene) enum ThrowPayload {
     Grenade(Box<crate::logic::items::GrenadeInfo>),
     Shield(ShieldCharge),
+}
+
+/// Ближайшее из двух, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): меш уровня и части объектов.
+pub(in crate::level::scene) fn nearest_world_hit(
+    trace: &crate::logic::world_trace::WorldTrace,
+    destruction: &mut Destruction,
+    objects: &WorldObjects,
+    prepared: &PreparedLevel,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    max_distance: f32,
+) -> Option<crate::logic::world_trace::Hit> {
+    let level_hit = trace.cast(origin, direction, max_distance);
+    let object_hit = solid_object_hit(
+        destruction,
+        objects,
+        prepared,
+        origin,
+        direction,
+        max_distance,
+    );
+    match (level_hit, object_hit) {
+        (Some(a), Some(b)) => Some(if b.distance < a.distance { b } else { a }),
+        (a, b) => a.or(b),
+    }
 }
 
 /// Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440`) {ДИЗ}.

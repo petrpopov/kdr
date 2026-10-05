@@ -1470,6 +1470,53 @@ fn the_grenade_arc_touches_the_floor_at_the_aim_point() {
     );
 }
 
+/// Радиус разброса броска меряется от ПОЗИЦИИ бросающего: {ДИЗ} `sub_5BC750` (случай `0xD`) берёт `sub_546990` тела, а не точку вылета на высоте глаз. Раньше `release_grenade` мерил от глаз и завышал дистанцию (радиус растёт с ней линейно).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_throw_scatter_distance_is_measured_from_the_thrower_position() {
+    let base = game_dir();
+    if !base.is_dir() {
+        return;
+    }
+    let assets = Rc::new(Assets::new(base));
+    let mut scene = GameScene::load(assets, "china_town").expect("load");
+    let thrower = scene
+        .bodies()
+        .find(|(_, placement)| placement.strength.is_some())
+        .map(|(number, _)| number)
+        .expect("a body with stats");
+    {
+        let body = scene.body_mut(thrower);
+        body.strength = Some(90);
+        body.dexterity = Some(90);
+    }
+    let hands = crate::logic::death::Group::Hands
+        .range(scene.body(thrower).inventory.slot_count())
+        .start;
+    scene
+        .body_mut(thrower)
+        .inventory
+        .place(hands, carried::Carried::Grenade("handy_grenade".to_owned()));
+    let aim = [30.5_f32, 44.167, 0.100];
+    let spot = scene
+        .debug_grid()
+        .and_then(|grid| grid.world_to_hex(35.5, 45.9))
+        .expect("his thrower hex");
+    assert!(scene.debug_teleport_body(thrower, spot), "teleport");
+    assert!(scene.debug_throw_between(thrower, aim), "бросок");
+    scene.debug_finish_throw();
+    let at = scene.body(thrower).position;
+    let expected =
+        ((aim[0] - at[0]).powi(2) + (aim[1] - at[1]).powi(2) + (aim[2] - at[2]).powi(2)).sqrt();
+    let measured = scene
+        .debug_last_throw_distance()
+        .expect("release_grenade записал дистанцию разброса");
+    assert!(
+        (measured - expected).abs() < 1e-3,
+        "дистанция разброса {measured} против позиции бросающего {expected}"
+    );
+}
+
 /// Параметры обломков — формулы ctor `sub_4EE760` до инструкций: масштаб
 /// `(random(ScaleFactor)·0.8 + ScaleFactor·0.2)·объём^¼` в double (`0x4EEF04..0x4EEF5B`), НЕ `1+rand`; скорость — X/Y
 /// величина `U[Min..Max]` с ОТДЕЛЬНЫМ знаком (`0x4EECB8`/`0x4EED02`), Z только положительная
@@ -2401,5 +2448,79 @@ fn a_grenade_launcher_shell_blasts_the_body_next_to_its_target() {
     assert!(
         scene.debug_last_blast_point().is_some(),
         "the shell went off and recorded its blast point"
+    );
+}
+
+/// Промах гранатомёта уводит точку взрыва: {ДИЗ} `sub_5BDCA0` гонит луч по направлению `sub_5BDF90` (прицел плюс отклонение в конусе `max_scatter`), а точка конца пути — куда луч упёрся (`sub_5208F0`, `sub_5BDE90`: `rec[0..2]`).
+/// Раньше снаряд при промахе взрывался ровно в точке прицела. Здесь точность стрелка в минус (все снаряды мимо), серия выстрелов с фиксированным генератором сцены: взрыв обязан лежать на луче в пределах конуса и в большинстве выстрелов не в точке прицела.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_missed_shell_blasts_where_the_scattered_ray_ends_not_at_the_aim() {
+    let mut scene = real_h_house();
+    let numbers: Vec<usize> = scene.body_numbers().collect();
+    let mut pair = None;
+    'search: for shooter in numbers.iter().copied() {
+        for target in numbers.iter().copied() {
+            if shooter != target
+                && scene.try_body(target).is_some_and(|b| b.health.is_some())
+                && scene
+                    .try_body(shooter)
+                    .is_some_and(|b| b.strength.is_some())
+                && r6_line(&scene, shooter, target).is_clear()
+            {
+                pair = Some((shooter, target));
+                break 'search;
+            }
+        }
+    }
+    let (shooter, target) = pair.expect("h_house offers a clear line between two bodies");
+    let hands = crate::logic::death::Group::Hands
+        .range(scene.body(shooter).inventory.slot_count())
+        .start;
+    scene.body_mut(shooter).accuracy_bonus = -10_000;
+    let mut away = 0;
+    let shots = 24;
+    for _ in 0..shots {
+        scene.body_mut(shooter).inventory.place(
+            hands,
+            carried::Carried::Weapon {
+                weapon: "bull".to_owned(),
+                ammo: Some("standart_grenade".to_owned()),
+                rounds: Some(5),
+            },
+        );
+        for body in numbers.iter().copied() {
+            if scene.try_body(body).is_some_and(|b| b.health.is_some()) {
+                scene.body_mut(body).health = Some(health::Health::full(100_000));
+            }
+        }
+        scene.body_mut(shooter).current_mp = Some(500);
+        scene.inflight.last_blast = None;
+        assert!(scene.fire_between(shooter, target), "the launcher fires");
+        let barrel = GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables)
+            .expect("the shooter holds the launcher")
+            .0
+            .barrel;
+        let muzzle = scene.bullet_muzzle(shooter, barrel);
+        let aims = scene.aim_candidates(target);
+        scene.debug_finish_shot();
+        let blast = Vec3::from_array(scene.debug_last_blast_point().expect("the shell went off"));
+        let nearest = aims
+            .iter()
+            .map(|aim| (blast - *aim).length())
+            .fold(f32::MAX, f32::min);
+        let best_angle = aims
+            .iter()
+            .map(|aim| (blast - muzzle).angle_between(*aim - muzzle).to_degrees())
+            .fold(f32::MAX, f32::min);
+        assert!(
+            best_angle <= 10.5,
+            "a missed shell stays inside the 10 degree cone of the aim, got {best_angle}"
+        );
+        away += i32::from(nearest > 0.05);
+    }
+    assert!(
+        away * 2 > shots,
+        "most missed shells land away from the aim point, only {away} of {shots} did"
     );
 }
