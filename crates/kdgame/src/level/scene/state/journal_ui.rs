@@ -178,6 +178,27 @@ impl JournalUi {
         typed
     }
 
+    /// ≙ `sub_594C80` (дневник, `a2 == 1`): первая по порядку записи ЗАПИСЬ (родитель не ноль) с битом «непрочитано» — её тема и сама запись выходят на экран; записей нет — первая непрочитанная тема. Непрочитанного нет — позиция не меняется. Гасит бит показ ([`GameScene::sync_journal_screens`]), не этот шаг.
+    pub(in crate::level::scene) fn jump_to_unread(&mut self) {
+        let target = crate::logic::pol::runtime::peek(|runtime| {
+            let records = runtime.journal().diary().records();
+            let unread = |record: &&crate::logic::pol::journal::Record| record.flag & 1 != 0;
+            records
+                .iter()
+                .find(|record| record.parent != 0 && unread(record))
+                .map(|entry| (entry.parent, Some(entry.id)))
+                .or_else(|| records.iter().find(unread).map(|theme| (theme.id, None)))
+        })
+        .flatten();
+        let Some((theme, entry)) = target else {
+            return;
+        };
+        self.select_theme_by_id(theme);
+        if let Some(entry) = entry {
+            self.select_entry_by_id(entry);
+        }
+    }
+
     /// Выбрать тему по id (команда 5: `sub_5910A0` — тема и её первая запись).
     pub(in crate::level::scene) fn select_theme_by_id(&mut self, id: i32) {
         let found = crate::logic::pol::runtime::peek(|runtime| {

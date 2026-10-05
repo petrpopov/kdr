@@ -35,4 +35,6 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) armed_screen_button: Option<(String, String)>,
     /// Предмет, чью карточку показывает `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) получает предмет аргументом и читает карточку из него, а не из «оружия в руках»; ставит открыватель ([`GameScene::open_description_of`]).
     pub(in crate::level::scene) description_item: Option<crate::logic::carried::Carried>,
+    /// Кадры `binks-kdr/sign.bik` — ключи картинок в [`Self::resources`] по порядку, плюс период кадра в секундах; грузятся при первом мигании значка журнала ([`GameScene::ensure_journal_sign`]).
+    pub(in crate::level::scene) journal_sign: Option<(Vec<String>, f32)>,
 }

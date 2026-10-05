@@ -171,6 +171,42 @@ impl Database {
         self.mark_current_read(level);
     }
 
+    /// ≙ `sub_5913A0` с `a2 == 1` из клика по строчке `database_update`: активным становится ПЕРВЫЙ непустой юнит с непрочитанной записью (`slot2 == 0 && slot3 != 0`), в нём курсор встаёт на первую непрочитанную запись (`sub_594870`: темы по порядку, записи в теме по порядку) и показ гасит её бит. Непрочитанного нет — прежний выбор (`LABEL_26`).
+    pub(in crate::level::scene) fn activate_unread(&mut self, level: &LevelData) {
+        self.ensure_catalog(level);
+        let unread_page = (0..crate::logic::handbook::UNITS.len()).find(|page| {
+            let unit = &crate::logic::handbook::UNITS[*page];
+            !self.unit_is_empty(*page)
+                && self
+                    .handbook
+                    .archive(unit.side)
+                    .iter(unit.filter, crate::logic::handbook::UNREAD)
+                    .next()
+                    .is_some()
+        });
+        let Some(page) = unread_page else {
+            self.refresh_page(level);
+            return;
+        };
+        self.page = page;
+        if let Some(view) = self.view(page, level) {
+            let first_unread = view
+                .topics
+                .iter()
+                .enumerate()
+                .find_map(|(topic, (_, records))| {
+                    records
+                        .iter()
+                        .position(|node| node.flags & crate::logic::handbook::UNREAD != 0)
+                        .map(|record| (topic, record))
+                });
+            if let Some(cursor) = first_unread {
+                self.cursor[page] = cursor;
+            }
+        }
+        self.mark_current_read(level);
+    }
+
     /// ≙ `sub_5913A0`, ветка `a2 == 0` (повторный показ без перезапуска выбора): активный юнит опустел — сдвиг к первому непустому (`LABEL_26`); затем показ текущей записи.
     pub(in crate::level::scene) fn refresh_page(&mut self, level: &LevelData) {
         if self.unit_is_empty(self.page) {

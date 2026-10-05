@@ -109,6 +109,14 @@ impl GameScene {
             // ≙ `sub_466610(gameScreen, 8, 1)`. Повторяется ПОСЛЕ `sync`: путь снятия выделения `sub_56BEC0` гасит переключатель 8 каждый кадр без выделенного, и свет под открытым меню погас бы.
             hud.set_toggle(crate::level::hud::MENU_BUTTON, menu_open);
         }
+        // ≙ тик игровой формы `sub_569F30`: `sub_4667B0(sub_58D9F0() ? 2 : 0)` — значок журнала мигает, пока хоть один раздел непрочитан. Новости (`sub_43D2D0` = всегда «нет») в предикат не входят.
+        let journal_unread = self.journal_unread_sections().contains(&true);
+        if let Some(hud) = self.ui.hud.as_mut() {
+            hud.set_journal_sign(journal_unread);
+        }
+        if journal_unread {
+            self.ensure_journal_sign();
+        }
         // Оба ряда иконок — врагов и взламываемой техники — считаются ЗДЕСЬ, после `hud.layout`/`hud.sync`: раскладка обоих упирается в стопку мониторов (`Hud::free_panel_top`, `Hud::monitor_panel_right`), размер и число живых панелей которой известны только после этих вызовов. Кадр пуст, когда открыт любой внутриигровой экран (иконки — дети `GameScreen`, `sub_466FC0` гасит весь HUD), во время катсцены (оба менеджера создаёт `GameScreen::ctor`, их гасит вход `sub_634BD0`) и под концом игры (`LooseGameAct` гасит виджет главного экрана целиком — `off_6F20F4`/`off_6F27E4`, `{ПСК 0x6332F0}`).
         let icons = if self.ui.screens.current_name().is_none()
             && !self.ui.scene_mode.is_active()
@@ -219,6 +227,12 @@ impl GameScene {
                     self.ui.hud.as_ref(),
                 ) {
                     hud.draw(builder, clip);
+                    // Значок `journal` в состоянии 2 — ролик `sign.bik`: виджет сам рисует только `.tga`-картинки (см. `PICTURE_EXTENSIONS`), кадр ролика кладётся сюда, поверх строки.
+                    if let (Some([left, top, _, _]), Some(frame_key)) =
+                        (hud.journal_sign_region(), self.journal_sign_frame())
+                    {
+                        builder.picture(frame_key, left, top, clip);
+                    }
                 }
                 // ПОВЕРХ HUD и ДО курсора: оба менеджера иконок создаёт `GameScreen::ctor` (`sub_461C70`) после строк таблицы — они позже в списке детей и рисуются сверху; курсор всё равно последний (`sub_47AB80` живёт в `MenuMgr`).
                 if self.shell.game_ended.is_none() {

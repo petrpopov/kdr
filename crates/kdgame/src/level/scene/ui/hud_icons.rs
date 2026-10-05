@@ -211,6 +211,47 @@ impl GameScene {
         self.center_camera_on_body_over(position, CAMERA_SECONDS);
     }
 
+    /// Кадры значка журнала: `binks-kdr/sign.bik` оригинала играет Bink поверх виджета, у порта ролик — соседний `.h264`; декодируется ОДИН раз в картинки `binks-kdr/sign.bik/<n>`. Нет ролика — значок молчит (кадров нет), как незагруженный `WidgetImage`.
+    pub(in crate::level::scene) fn ensure_journal_sign(&mut self) {
+        use skin_ui::scene::FrameSource;
+        if self.ui.journal_sign.is_some() {
+            return;
+        }
+        let path = self.level.assets.clip(JOURNAL_SIGN_CLIP);
+        let mut keys = Vec::new();
+        let mut period = 0.1_f32;
+        if let Some(mut source) = video::Openh264Source::open(&path) {
+            period = source.frame_period().as_secs_f32();
+            // Первый кадр отдаётся сразу, остальные — по одному на период; ролик в десять кадров, потолок защищает от немого зацикливания.
+            while keys.len() < 600 {
+                let Some((rgba, width, height)) = source.next_rgba(source.frame_period()) else {
+                    break;
+                };
+                let Ok(image) =
+                    crate::level::assets::DecodedTexture::new(width, height, rgba.to_vec())
+                else {
+                    break;
+                };
+                let key = format!("{JOURNAL_SIGN_CLIP}/{}", keys.len());
+                self.ui.resources.insert_picture(&key, image);
+                keys.push(key);
+            }
+        } else {
+            eprintln!("kdr interface: нет ролика {}", path.display());
+        }
+        self.ui.journal_sign = Some((keys, period));
+    }
+
+    /// Ключ кадра значка журнала на этот момент часов уровня; `None`, пока кадры не загружены.
+    pub(in crate::level::scene) fn journal_sign_frame(&self) -> Option<&str> {
+        let (keys, period) = self.ui.journal_sign.as_ref()?;
+        if keys.is_empty() {
+            return None;
+        }
+        let index = (self.world.clock_seconds / period.max(0.001)) as usize % keys.len();
+        keys.get(index).map(String::as_str)
+    }
+
     /// Догрузить одну картинку в [`UiRoot::resources`], если её там ещё нет. Нужна всему, что рисуется НЕ по виджету: предзагрузка ходит по `ui::screen_assets` и видит только пути, названные в `Scripts/interface/*.txt`; иконки предметов и подсветки слотов названы в `InventorySlots.txt`, которого она не касается.
     pub(in crate::level::scene) fn ensure_picture(&mut self, logical: &str) {
         if logical.is_empty() || self.ui.resources.picture(logical).is_some() {
@@ -407,3 +448,6 @@ impl GameScene {
         self.ground_under(placement).get(slot).cloned()
     }
 }
+
+/// Ролик значка журнала — третья картинка виджета `journal` в `GameScreen.txt`.
+const JOURNAL_SIGN_CLIP: &str = "binks-kdr/sign.bik";

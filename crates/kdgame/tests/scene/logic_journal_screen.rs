@@ -1506,32 +1506,113 @@ fn the_hot_line_shows_the_hint_of_the_widget_under_the_cursor() {
     );
 }
 
-// (и) P2 (K-2/K-3): строчки `*_update` — мертвы при непрочитанном, кликабельны после
+// (и) строчки `*_update`: кликабельны ТОЛЬКО при непрочитанном, клик ведёт в раздел к последним обновлениям
+
+/// Настоящий клик мышью с дрожью: курсор приходит, кнопка вниз, курсор сдвигается на пиксель, кнопка вверх.
+fn jittery_click(scene: &mut GameScene, x: i32, y: i32) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    let at = |x: i32, y: i32| UiEvent::CursorPosition {
+        physical: (f64::from(x), f64::from(y)),
+    };
+    let button = |state| UiEvent::MouseButton {
+        button: skin_ui::scene::UiMouseButton::Left,
+        state,
+    };
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(button(UiElementState::Pressed), &mut ctx);
+    scene.on_event(at(x + 1, y), &mut ctx);
+    scene.on_event(button(UiElementState::Released), &mut ctx);
+}
 
 #[test]
-fn the_update_line_is_dead_while_unread_and_navigates_the_news_when_read() {
-    // P2/K-2 `{ДИЗ 4717E0}`: клик по `*_update` действует только при погашенном байте включённости
-    // (`sub_470010` взводит его ПО НЕПРОЧИТАННОСТИ) и шлёт слот 2 АКТИВНОГО листа с индексом
-    // кнопки.
+fn the_unread_update_line_opens_its_section_at_the_first_unread_record() {
+    // `{ДИЗ 4717E0}`: клик действует, когда байт включённости строчки == 0, а `sub_58CF40`/`sub_470010` держат его нулём именно у НЕПРОЧИТАННОГО раздела (state 0, картинка `_n` — светлая).
+    // Слот 2 контроллера (`sub_58F260`) показывает лист с `a2 = 1` («к непрочитанному», `sub_594C80`) и включает вкладку раздела (`sub_4712B0`).
     let mut scene = load_h_house();
     open_journal(&mut scene);
     run_frame(&mut scene);
     assert_eq!(
         static_state(&scene, "journal_update"),
         0,
-        "дневник непрочитан — строчка тёмная"
+        "дневник непрочитан"
     );
 
-    // Клик по мёртвой строчке: ничего (канал не меняется).
-    let (x, y) = screen_widget_center(&mut scene, "journal_update");
+    // Открыть вкладку дневника и показать первую тему: показ гасит её бит (`sub_593180`/`sub_591CE0`).
+    let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
-    assert!(
-        journal_text(&scene, "NewsSheet", "channel").contains("RT16"),
-        "непрочитанный раздел: строчка не кликается"
+    assert_eq!(
+        journal_text(&scene, "JournalSheet", "entry_number"),
+        "01/01"
+    );
+    let first_theme = journal_text(&scene, "JournalSheet", "theme_name");
+    // Уйти на новости повторным кликом активной вкладки.
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(scene.debug_journal_page(), 3, "лист новостей");
+    assert_eq!(
+        static_state(&scene, "journal_update"),
+        0,
+        "дальше темы ещё не читаны"
     );
 
-    // Прочитать дневник целиком (гашение бита — в ПОКАЗЕ, см. тест индикатора выше).
+    let (ux, uy) = screen_widget_center(&mut scene, "journal_update");
+    jittery_click(&mut scene, ux, uy);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_journal_page(),
+        1,
+        "клик по светлой строчке journal_update переводит на вкладку дневника"
+    );
+    assert_ne!(
+        journal_text(&scene, "JournalSheet", "theme_name"),
+        first_theme,
+        "и показывает первую НЕпрочитанную запись, а не прежнюю тему"
+    );
+    assert_eq!(
+        scene.debug_screen_static_state("JournalScreen", "journal"),
+        Some(1)
+    );
+    assert_eq!(
+        scene.debug_screen_static_state("JournalScreen", "database"),
+        Some(0)
+    );
+}
+
+#[test]
+fn the_database_update_line_opens_the_first_unread_unit() {
+    let mut scene = load_h_house();
+    give(&mut scene, "database_organization");
+    give(&mut scene, "database_06");
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+    assert_eq!(
+        static_state(&scene, "database_update"),
+        0,
+        "есть непрочитанные info-записи"
+    );
+    assert_eq!(scene.debug_journal_page(), 3);
+    let (x, y) = screen_widget_center(&mut scene, "database_update");
+    jittery_click(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(scene.debug_journal_page(), 0, "вкладка database");
+    assert_eq!(
+        scene.debug_screen_static_state("JournalScreen", "database"),
+        Some(1)
+    );
+}
+
+#[test]
+fn the_read_update_line_is_dead() {
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    // Прочитать дневник целиком (гашение бита — в ПОКАЗЕ).
     let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
     for _ in 0..6 {
@@ -1544,21 +1625,80 @@ fn the_update_line_is_dead_while_unread_and_navigates_the_news_when_read() {
         click_button(&mut scene, x, y);
         run_frame(&mut scene);
     }
-    assert_eq!(static_state(&scene, "journal_update"), 2);
+    assert_eq!(
+        static_state(&scene, "journal_update"),
+        2,
+        "всё прочитано: строчка тёмная (state 2, картинка `_p`)"
+    );
+    // Вернуться на новости и кликнуть по тёмной строчке: ничего не происходит.
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    scene.debug_set_journal_page(0);
+    run_frame(&mut scene);
+    let (jx, jy) = screen_widget_center(&mut scene, "journal_update");
+    jittery_click(&mut scene, jx, jy);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_journal_page(),
+        0,
+        "прочитанный раздел: строчка не кликается"
+    );
+}
 
-    // Вернуться к новостям повторным кликом активной вкладки и кликнуть строчку:
-    // канал сменился (код 1 = предыдущий канал, RT16 -> хвост пула).
+#[test]
+fn the_navigation_update_line_opens_the_map_tab_and_goes_dark() {
+    let mut scene = load_h_house();
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+    assert_eq!(static_state(&scene, "navigation_update"), 0, "новая карта");
+    let (x, y) = screen_widget_center(&mut scene, "navigation_update");
+    jittery_click(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(scene.debug_journal_page(), 2, "вкладка navigation");
+    assert_eq!(
+        static_state(&scene, "navigation_update"),
+        2,
+        "открытие вкладки гасит «новую карту»"
+    );
+}
+
+#[test]
+fn the_hud_journal_sign_blinks_while_something_is_unread_and_stops_after() {
+    // `sub_569F30` → `sub_4667B0(unread ? 2 : 0)`: состояние 2 виджета `journal` HUD — `binks-kdr/sign.bik`, состояние 0 — ничего.
+    let mut scene = load_h_house();
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_hud_journal_state(),
+        Some(2),
+        "свежие addrec-ы h_house и новая карта непрочитаны — значок мигает"
+    );
+    open_journal(&mut scene);
+    // Дневник целиком.
     let (x, y) = screen_widget_center(&mut scene, "journal");
     click_static(&mut scene, x, y);
+    for _ in 0..6 {
+        for _ in 0..8 {
+            let (x, y) = screen_widget_center(&mut scene, "up");
+            click_button(&mut scene, x, y);
+            run_frame(&mut scene);
+        }
+        let (x, y) = screen_widget_center(&mut scene, "right");
+        click_button(&mut scene, x, y);
+        run_frame(&mut scene);
+    }
     run_frame(&mut scene);
-    let (x, y) = screen_widget_center(&mut scene, "journal_update");
+    assert_eq!(
+        scene.debug_hud_journal_state(),
+        Some(2),
+        "новая карта ещё не открыта — мигание продолжается"
+    );
+    // Карта.
+    let (x, y) = screen_widget_center(&mut scene, "navigation");
     click_static(&mut scene, x, y);
     run_frame(&mut scene);
-    assert_ne!(
-        journal_text(&scene, "NewsSheet", "channel")
-            .split(':')
-            .next(),
-        Some("Канал: RT16").map(|_| "RT16"),
-        "прочитанный раздел: строчка листает канал (слот 2 NewsSheet)"
+    assert_eq!(
+        scene.debug_hud_journal_state(),
+        Some(0),
+        "всё прочитано — значок погас"
     );
 }

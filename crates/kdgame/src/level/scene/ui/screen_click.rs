@@ -624,8 +624,8 @@ impl GameScene {
         }
         match widget {
             "up" | "down" | "left" | "right" => self.journal_arrow_navigate(widget),
-            // Три строчки `*_update` кликабельны: клик шлёт слот 2 АКТИВНОГО листа с индексом кнопки 0/1/2 (`{ДИЗ 4717E0}`, вторая половина: `(*(owner+8))(owner, v5)`), НО только при погашенном флаге включённости (`*((this+164)+8*v5) == 0`):
-            // байтом заведует `sub_470010`, взводящий его ПО НЕПРОЧИТАННОСТИ — строчка «есть непрочитанное» мертва для клика, прочитав раздел, игрок получает кликабельную строчку. Порт спрашивает то же у нарисованного состояния: state 2 (зелёный, прочитано) — клик идёт, state 0 (тёмный) — молчит.
+            // Три строчки `*_update` кликабельны: клик шлёт слот 2 контроллера формы (`sub_58F260`) с индексом кнопки 0/1/2 (`{ДИЗ 4717E0}`, фаза 3: `(*(owner+8))(owner, v5)`), НО только при погашенном байте включённости (`*((this+164)+8*v5) == 0`).
+            // Байтом заведует `sub_470010` (тик `sub_58CF40`): он нулевой у НЕПРОЧИТАННОГО раздела (state 0, светлая `_n`) и взведён у прочитанного (state 2, тёмная `_p`) — светлая строчка кликается, тёмная мертва.
             name @ ("database_update" | "journal_update" | "navigation_update") => {
                 self.journal_update_line(name);
             }
@@ -640,6 +640,11 @@ impl GameScene {
             self.ui.screen_page = JOURNAL_NEWS_PAGE;
             return;
         }
+        self.activate_journal_tab(screen, page);
+    }
+
+    /// ≙ `sub_4712B0`: вкладка `page` становится активной (зажата), остальные отпущены; лист показан.
+    fn activate_journal_tab(&mut self, screen: &str, page: usize) {
         self.ui.screen_page = page;
         // Активация листа navigation гасит «появилась новая карта» (`sub_591650`: byte_70FC20 и байт листа — в 0).
         if page == 2 {
@@ -695,36 +700,34 @@ impl GameScene {
         }
     }
 
-    /// Клик по строчке `*_update` экрана журнала: только если раздел прочитан (state 2), и только у листа новостей.
+    /// Клик по строчке `*_update` экрана журнала ≙ слот 2 контроллера формы `sub_58F260`: лист раздела показывается «к непрочитанному» (`slot2(sheet, 1)`), затем включается вкладка раздела (`sub_4712B0`). Тёмная строчка (раздел прочитан) мертва.
     fn journal_update_line(&mut self, name: &str) {
         let index = match name {
             "database_update" => 0usize,
             "journal_update" => 1,
             _ => 2,
         };
-        let read = self
+        let unread = self
             .ui
             .in_game_screens
             .get("JournalScreen")
             .and_then(|screen| screen.widget(name))
             .is_some_and(|widget| match &widget.body {
-                crate::logic::interface::Body::Static(art) => art.state == 2,
+                crate::logic::interface::Body::Static(art) => art.state == 0,
                 _ => false,
             });
-        if !read {
+        if !unread {
             return;
         }
-        match journal_active_sheet(self.ui.screen_page) {
-            // NewsSheet: слот 2 = `58EAF0` — навигация каналами/записями.
-            Some("NewsSheet") => match index {
-                0 => self.journal.news_navigate(0),
-                1 => self.journal.news_navigate(1),
-                // 58EAF0 код 2: предыдущая запись (прыжок по имени — `403F70`; порт сводит его к обходу канала).
-                _ => self.journal.news_navigate(2),
-            },
-            // JournalSheet/DatabaseSheet/NavigationSheet: чья функция стоит за «слотом 2 контроллера» их листов — вопрос того же мультинаследования JF_*, что K-4 (vtable 0x694F70 называет `58ED90` — операции редактора, для строчки «Посмотреть последнее обновление в Дневнике» бессмысленно; ABI дочитан не до конца) — не выдумывать: журнал отвечает только там, где контракт прочитан.
+        match index {
+            // `sub_5913A0` (`a2 == 1`): первый юнит с непрочитанным, в нём первая непрочитанная запись (`sub_594870`).
+            0 => self.database.activate_unread(&self.level),
+            // `sub_591210` (`a2 == 1`): `sub_594C80` — первая непрочитанная запись дневника, тема и запись на экран.
+            1 => self.journal.jump_to_unread(),
+            // `sub_591650` от `a2` не зависит: показ листа гасит «новую карту» (в [`Self::activate_journal_tab`]).
             _ => {}
         }
+        self.activate_journal_tab("JournalScreen", index);
     }
 
     /// Виджеты листа navigation: кнопки режима карты.

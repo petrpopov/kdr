@@ -446,12 +446,28 @@ impl GameScene {
             }
         }
 
-        // JournalScreen: индикаторы «прочитанности» разделов ≙ `sub_58CF40` (тик формы, раз в 0.3с) + `sub_470010`: ЗЕЛЁНЫЙ (state 2, образ _p) — раздел прочитан целиком, тёмный (state 0, _n) — есть непрочитанное; перекраска только на смене внутри `set_static_state`.
-        // Предикаты — slot1 листов формы: database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal `sub_58D960` (запись дневника с flag & 1), navigation `sub_58D9E0` (байт «появилась новая карта»).
-        let journal_unread =
+        // JournalScreen: индикаторы разделов ≙ `sub_58CF40` (тик формы, раз в 0.3с) + `sub_470010`: непрочитанный раздел — state 0 (картинка `_n`, СВЕТЛО-зелёная, строчка кликабельна), прочитанный — state 2 (`_p`, тёмно-зелёная, строчка мертва); перекраска только на смене внутри `set_static_state`.
+        let [database_unread, journal_unread, navigation_unread] = self.journal_unread_sections();
+        let indicators = [
+            ("database_update", database_unread),
+            ("journal_update", journal_unread),
+            ("navigation_update", navigation_unread),
+        ];
+        if let Some(screen) = self.ui.in_game_screens.get_mut("JournalScreen") {
+            for (name, unread) in indicators {
+                if let Some(widget) = screen.widget_mut(name) {
+                    crate::logic::screens::set_static_state(widget, if unread { 0 } else { 2 });
+                }
+            }
+        }
+    }
+
+    /// «Есть непрочитанное» по разделам журнала `[database, journal, navigation]` — slot1 листов формы: database `sub_58D9B0` (какой-то юнит имеет непрочитанную запись), journal `sub_58D960` (запись дневника с flag & 1), navigation `sub_58D9E0` (байт «появилась новая карта»). Общий предикат индикаторов `*_update` и значка журнала HUD (`sub_58D9F0` — «любой из листов»).
+    pub(in crate::level::scene) fn journal_unread_sections(&self) -> [bool; 3] {
+        let journal =
             crate::logic::pol::runtime::peek(|runtime| runtime.journal().diary().has_unread())
                 .unwrap_or(false);
-        let database_unread = crate::logic::handbook::UNITS.iter().any(|unit| {
+        let database = crate::logic::handbook::UNITS.iter().any(|unit| {
             self.database
                 .handbook
                 .archive(unit.side)
@@ -459,18 +475,7 @@ impl GameScene {
                 .next()
                 .is_some()
         });
-        let indicators = [
-            ("database_update", !database_unread),
-            ("journal_update", !journal_unread),
-            ("navigation_update", !self.navigation.dirty),
-        ];
-        if let Some(screen) = self.ui.in_game_screens.get_mut("JournalScreen") {
-            for (name, lit) in indicators {
-                if let Some(widget) = screen.widget_mut(name) {
-                    crate::logic::screens::set_static_state(widget, if lit { 2 } else { 0 });
-                }
-            }
-        }
+        [database, journal, self.navigation.dirty]
     }
 
     /// Лист навигации: локальная карта, карта эпизода и точки флагов.
