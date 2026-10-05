@@ -650,10 +650,14 @@ impl GameScene {
             if self.fog_hides_body(index) {
                 continue;
             }
+            // Подпись едет с ТЕЛОМ: идущее живёт на ходоке, а `placement.position` дописывается лишь по прибытии ({ВЫВ} оригинал вешает баннер на сущность, у неё одно место).
+            let position = self
+                .entity_world_position(index)
+                .unwrap_or(placement.position);
             let point = Vec3::new(
-                placement.position[0],
-                placement.position[1],
-                placement.position[2] + banners::HEIGHT_METRES,
+                position[0],
+                position[1],
+                position[2] + banners::HEIGHT_METRES,
             );
             let Some((x, y)) = banners::project(&view_projection, point, width, height) else {
                 continue;
