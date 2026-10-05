@@ -349,3 +349,38 @@ fn nobody_chatters_right_after_entering_the_level() {
         .count();
     assert_eq!(said, 0, "болтовня сразу после входа на карту");
 }
+
+/// {ВЫВ} замер владельца, china_town (вход с h_house): Джоб и Мору вне отряда не болтают вовсе, хакер — не раньше полупериода.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn on_china_town_only_the_squad_chatters_and_not_at_entry() {
+    let mut scene = real_level("china_town");
+    install_triggerless_campaign();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let before = scene.audio.sound.voice_log().len();
+    let start = scene.world.clock_seconds;
+    let mut first_hacker = None;
+    for step in 1..=1300 {
+        scene.set_clock_seconds(start + step as f32);
+        scene.tick(Duration::from_millis(1), &mut ctx);
+        if first_hacker.is_none()
+            && scene.audio.sound.voice_log()[before..]
+                .iter()
+                .any(|variant| variant.contains("hacker/rs_"))
+        {
+            first_hacker = Some(step);
+        }
+    }
+    let said = &scene.audio.sound.voice_log()[before..];
+    assert!(
+        !said
+            .iter()
+            .any(|v| v.contains("job/rs_") || v.contains("moru/rs_")),
+        "не члены отряда болтают: {said:?}"
+    );
+    if let Some(step) = first_hacker {
+        assert!(step >= 299, "хакер заговорил сразу: шаг {step}");
+    }
+}

@@ -956,3 +956,30 @@ fn scheme_chatter_is_held_back_by_say_window_or_scene() {
     pool.hold = false;
     assert!(!bridge.tick_scheme_chatter(&pool, true, 1000.5, &mut roll));
 }
+
+/// {ВЫВ} замер владельца: фразы разных героев не накладываются — два героя с наступившим дедлайном в один тик: говорит один, второй откладывается.
+#[test]
+fn two_due_heroes_in_one_tick_speak_one_at_a_time() {
+    let mut bridge = SoundBridge::default();
+    let names_a = vec!["hacker/rs_01".to_owned()];
+    let names_b = vec!["job/rs_01".to_owned()];
+    let make = |scheme, names| ChatterPool {
+        scheme,
+        names,
+        period: 10.0,
+        flat: true,
+        position: [0.0; 3],
+        priority: 1,
+        hold: false,
+    };
+    let (a, b) = (make("hacker", &names_a), make("job", &names_b));
+    let mut roll = || 0.0;
+    assert!(!bridge.tick_scheme_chatter(&a, true, 0.0, &mut roll));
+    assert!(!bridge.tick_scheme_chatter(&b, true, 0.0, &mut roll));
+    let spoke = [
+        bridge.tick_scheme_chatter(&a, true, 100.0, &mut roll),
+        bridge.tick_scheme_chatter(&b, true, 100.0, &mut roll),
+    ];
+    assert_eq!(spoke, [true, false], "второй в тот же тик откладывается");
+    assert_eq!(bridge.voice_log().len(), 1);
+}
