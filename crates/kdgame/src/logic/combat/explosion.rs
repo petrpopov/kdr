@@ -48,6 +48,9 @@ pub const DAMAGE_ENTRIES: usize = 3;
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub const MAX_CHAIN_DEPTH: u32 = 3;
 
+/// Наименьший радиус блока, при котором `sub_401760` НЕ пропускает стрелка (`a4[6] >= 0.2`): с него выстрел — взрыв по площади, а не прямая пуля.
+pub const SHELL_BLAST_MIN_RADIUS: f32 = 0.2;
+
 /// Расстояние, на котором и ниже взрыв не слабеет, и числитель затухания: одна константа с `0x68210C` для обеих ролей.
 pub const FALLOFF_UNIT: f32 = 1.0;
 
@@ -177,6 +180,31 @@ impl Blast {
                 (0, 0.0),
             ],
         }
+    }
+
+    /// Взрыв, который несёт ОДИН снаряд с радиусом (`damage_radius` патрона: взрывные патроны, гранаты и ракеты `ammunition.txt`) в точке конца пути `point`.
+    ///
+    /// {ДИЗ} Все пять исходов `sub_5BA080` (`DamagerImp` слоты 1..5) идут в `ParadiseExpMan` и сходятся в `sub_401760`: обход ВСЕХ сущностей по радиусу блока (`a4[6]`), затухание тела [`body_falloff`], три записи урона блока (`sub_5BA9C0`: [`crate::logic::damage::shot_slots`]).
+    /// Условие `i != a3 || a4[6] >= 0.2` пропускает стрелка только у снаряда с радиусом меньше `0.2`: обычная пуля (`0.1`) бьёт прямым путём, а снаряд с радиусом бьёт и стрелка, и цель, и всех вокруг, как граната ([`SHELL_BLAST_MIN_RADIUS`]). Меньше порога — `None`: взрыва нет, остаётся прямое попадание.
+    /// {ВЫВ} Радиус блока — `damage_radius` патрона: поле читает `sub_537A90` (`info+0x84`) при построении записи выстрела `sub_5BA9C0`; куда оно попадает в записи (`rec+24` блока), прямо не прослежено.
+    #[must_use]
+    pub fn from_shell(
+        weapon: &crate::logic::items::WeaponInfo,
+        ammo: &crate::logic::items::AmmoInfo,
+        point: [f32; 3],
+    ) -> Option<Blast> {
+        if ammo.damage_radius < SHELL_BLAST_MIN_RADIUS {
+            return None;
+        }
+        let slots = crate::logic::damage::shot_slots(weapon, Some(ammo));
+        let entry = |slot: crate::logic::damage::DamageSlot| {
+            (slot.damage_type.code().unwrap_or(0), slot.amount as f32)
+        };
+        Some(Blast {
+            point,
+            radius: ammo.damage_radius,
+            damage: [entry(slots[0]), entry(slots[1]), entry(slots[2])],
+        })
     }
 
     /// Ломает ли этот взрыв тело с боксом `low..high` и прочностью `strength`. Повторяет весь гейт `sub_430BD0`: расстояние до бокса, тест радиуса, затухание и затем любая одна доставленная запись, побеждающая прочность.

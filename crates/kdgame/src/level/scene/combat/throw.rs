@@ -629,11 +629,28 @@ impl GameScene {
         grenade: &crate::logic::items::GrenadeInfo,
         landing: [f32; 3],
     ) {
+        let blast = explosion::Blast::from_grenade(grenade, landing);
+        // Детонация — второй рассыльщик `sub_5BAF80` (`sub_5BE9C0`): событие `1` (взрыв) с именем эффекта grenades.txt. Плазменная граната несёт `hit_large_plasma_explosion` — строку, с которой `sub_583240` играет «saw termoplasma exlosion» бросившему.
+        // Цели у груза нет (`0`): бита «попал» детонация не ставит; порядок против урона как у пуль (рассылка — хвост `sub_5BA080`/`sub_5BE9C0`, после применения).
+        self.shoot_snd_player_explosion(thrower_index, None, grenade.hit_effect.as_str());
+        self.detonate_blast(thrower_index, &blast, &grenade.hit_effect, "grenade");
+    }
+
+    /// Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — только слово для журнала.
+    pub(in crate::level::scene) fn detonate_blast(
+        &mut self,
+        thrower_index: usize,
+        blast: &explosion::Blast,
+        hit_effect: &str,
+        source: &str,
+    ) {
+        let landing = blast.point;
+        let blast = *blast;
+        let hit_effect = hit_effect.to_owned();
         self.inflight.last_blast = Some(landing);
         let Some(inv) = self.level.unit_inv.as_ref() else {
             return;
         };
-        let blast = explosion::Blast::from_grenade(grenade, landing);
         // Каждое живое тело с пулом ОЗ — кандидат; `blast::deliver` сам отбрасывает вне радиуса. Метатель в списке намеренно (док метода).
         let targets: Vec<blast::BlastTarget> = self
             .bodies()
@@ -646,24 +663,23 @@ impl GameScene {
             })
             .collect();
         let hits = blast::deliver(&blast, inv, &targets);
-        // Детонация — второй рассыльщик `sub_5BAF80` (`sub_5BE9C0`): событие `1` (взрыв) с именем эффекта grenades.txt. Плазменная граната несёт `hit_large_plasma_explosion` — строку, с которой `sub_583240` играет «saw termoplasma exlosion» бросившему.
-        // Цели у груза нет (`0`): бита «попал» детонация не ставит; порядок против урона как у пуль (рассылка — хвост `sub_5BA080`/`sub_5BE9C0`, после применения).
-        self.shoot_snd_player_explosion(thrower_index, None, grenade.hit_effect.as_str());
         // Звук взрыва — где он реально произошёл. Именуется данными насквозь: колонка `hit_effect` `grenades.txt` для системы, ячейка `Sound File` этой системы для файла. `hit_shine_explosion1` и родня звуковой ячейки не несут — граната с таким эффектом тиха: ответ поставочной таблицы, не пробел.
-        self.play_effect_sound(&grenade.hit_effect.clone(), landing);
+        self.play_effect_sound(&hit_effect, landing);
         // ВИДЕН сам взрыв. `sub_5BE9C0` читает `info + 0x84` = `GrenadeInfo::hit_effect` и отдаёт строку в `sub_546EA0` — перегрузку `play`, которая САЖАЕТ ЭФФЕКТ НА ЗЕМЛЮ (`call 0x40E580` → `fstp [ebp-4]`), а не оставляет на высоте удара. Маршрут Ground ([`effects::PlayRoute::Ground`]) — набор `sub_49CE60`, из которого порождаются вспышки/искры/дым взрыва;
         // путь попадания (`sub_49F010`) эти id молча съел бы.
-        self.play_explosion_effect(&grenade.hit_effect.clone(), landing);
+        self.play_explosion_effect(&hit_effect, landing);
         // Взрыв с типом урона `flame` вдобавок ПОДЖИГАЕТ ЗЕМЛЮ — `ParadiseExpMan` (`sub_430BD0`) → `DSBridge` слот 3 → `FireMan` слот 3 (`sub_52CA00`). `"ground_flame"` — одна из ровно двух строк, зашитых во всё семейство эффектов ([`effects::GROUND_FLAME`], VA `0x69135C`).
         // Тип урона — из колонок урона гранаты: `sub_430BD0` идёт по слотам урона и шлёт в `FireMan` слот с типом `6`, поэтому загорается от ЛЮБОГО огненного слота, не только дополнительного; `DamageType::Flame` и есть 6 (`logic::items::DamageType::code`, золотая таблица).
         // ⚠️ Что `type == 6` — именно `flame`, разведка помечает выводом из данных (`sub_52FB70` не прочитан); порт полагается на собственное сопоставление колонок, проверенное тестом таблиц.
-        if grenade.basic_damage_type == crate::logic::items::DamageType::Flame
-            || grenade.additional_damage_type == crate::logic::items::DamageType::Flame
+        let flame_kind = crate::logic::items::DamageType::Flame.code();
+        if blast
+            .damage
+            .iter()
+            .any(|&(kind, _)| Some(kind) == flame_kind)
         {
             let ground = self.ground_z_at(landing);
             let clock = self.world.clock_seconds;
             // Радиус диска = радиус взрыва (`+0x18` блока параметров, `sub_52CA00` считает от него `(int)(radius*0.8+1)` клиньев), amount = СЫРАЯ сумма flame-пары БЕЗ затухания: `sub_430BD0` (строка 199) отдаёт слоту с kind == 6 ровно `a3+28+8i+4` — то, что ляжет в RiskSiteImp+4 и станет уроном КАЖДОГО 5-го шага ({ДИЗ} `sub_584A50`: величина из слота 1 источника, тип 6 захардкожен).
-            let flame_kind = crate::logic::items::DamageType::Flame.code();
             let flame_amount = blast
                 .damage
                 .iter()
@@ -700,7 +716,7 @@ impl GameScene {
         self.smash_destructibles(&blast);
 
         eprintln!(
-            "kdr level {}: BOOM: grenade of {thrower_index} went off at {landing:?}: \
+            "kdr level {}: BOOM: {source} of {thrower_index} went off at {landing:?}: \
              blast r {:.1}, dmg {:?}, {} bodies caught",
             self.level.name,
             blast.radius,

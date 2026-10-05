@@ -119,9 +119,10 @@ fn save(name: &str, pixels: &[u8]) {
 /// Сцена и позиция выбранного тела.
 fn setup(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<(GameScene, [f32; 3])> {
     let assets = Rc::new(Assets::new(game_dir()));
-    let mut scene = GameScene::load(assets, "h_house").ok()?;
+    let map = std::env::var("KDR_MAP").unwrap_or_else(|_| "h_house".into());
+    let mut scene = GameScene::load(assets, &map).ok()?;
     render_pixels(&mut scene, device, queue);
-    let body = scene.selected()?;
+    let body = scene.selected().or_else(|| scene.body_numbers().next())?;
     let at = scene.body(body).position;
     Some((scene, at))
 }
@@ -138,7 +139,14 @@ fn capture_wound_and_explosion_sprites() {
         eprintln!("skip: no scene");
         return;
     };
-    let hex = scene.body(scene.selected().unwrap()).hex;
+    let hex = scene
+        .body(
+            scene
+                .selected()
+                .or_else(|| scene.body_numbers().next())
+                .unwrap(),
+        )
+        .hex;
     assert!(scene.debug_camera_to(hex));
     let shot = [at[0], at[1] - 0.3, at[2] + 1.2];
     let victim = [at[0] + 1.0, at[1], at[2]];
@@ -203,12 +211,22 @@ fn capture_explosion_sprites() {
         eprintln!("skip: no scene");
         return;
     };
-    let hex = scene.body(scene.selected().unwrap()).hex;
+    let hex = scene
+        .body(
+            scene
+                .selected()
+                .or_else(|| scene.body_numbers().next())
+                .unwrap(),
+        )
+        .hex;
     assert!(scene.debug_camera_to(hex));
     let point = [at[0] + 1.0, at[1], at[2]];
     let system = std::env::var("KDR_EFFECT").unwrap_or_else(|_| "hit_small_g_explosion".into());
     scene.debug_play_effect(&system, point);
-    for (i, dt) in [0.15_f32, 0.3, 0.6].into_iter().enumerate() {
+    let dts: Vec<f32> = std::env::var("KDR_DTS")
+        .map(|v| v.split(',').map(|x| x.parse().unwrap()).collect())
+        .unwrap_or_else(|_| vec![0.15, 0.3, 0.6]);
+    for (i, dt) in dts.into_iter().enumerate() {
         advance(&mut scene, dt);
         let pixels = render_pixels(&mut scene, &device, &queue);
         save(&format!("explosion{i}.png"), &pixels);
