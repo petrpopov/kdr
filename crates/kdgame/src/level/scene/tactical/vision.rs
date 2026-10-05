@@ -142,9 +142,8 @@ impl GameScene {
             self.vis_snd_player_notices(observer, &visible, &visible);
             let strippers: Vec<usize> = self
                 .visible_bodies_matching(observer, |other| {
-                    self.try_body(other).is_some_and(|placement| {
-                        sound::PRETTY_GIRL_SCHEMES.contains(&placement.sys_name.as_str())
-                    })
+                    self.try_body(other)
+                        .is_some_and(|placement| sound::is_pretty_girl_scheme(&placement.sys_name))
                 })
                 .unwrap_or_default();
             if !strippers.is_empty() {
