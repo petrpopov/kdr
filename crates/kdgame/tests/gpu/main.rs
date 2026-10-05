@@ -11,6 +11,7 @@ mod level_effect_sprites;
 mod level_effect_textures;
 mod level_grid_overlay;
 mod level_muzzle;
+mod level_tracer_width;
 mod level_person_camera;
 mod level_rebuild_transforms;
 mod level_scene_dump;

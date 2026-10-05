@@ -333,6 +333,12 @@ impl GameScene {
         self.play_body_hit_effect(system, from, to);
     }
 
+    /// Сыграть трассер выстрела между двумя точками — тем же путём, что пуля ([`Self::play_tracer_effect`], `sub_5BA690`); возвращает абсолютное время прилёта. Нужен капчуру ширины трассера.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_play_tracer_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) -> f32 {
+        self.play_tracer_effect(system, from, to)
+    }
+
     /// Снимок спрайтов живых эффектов на момент `now` — вход [`GpuLevel::set_event_effect_sprites`] для капчура, рисующего мимо [`GpuScene::render`].
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

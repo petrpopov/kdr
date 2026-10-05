@@ -18,7 +18,7 @@
   "entries": 10579,
   "distinct_addresses": 4544,
   "distinct_symbols": 3075,
-  "wired_false": 176,
+  "wired_false": 177,
   "verified_gold": 529,
   "verified_test": 4965,
   "verified_none": 5085,
@@ -29161,7 +29161,7 @@
   {
    "rva_fn": "sub_4D5F40",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29172,7 +29172,7 @@
   {
    "rva_fn": "sub_4D6240",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29183,7 +29183,7 @@
   {
    "rva_fn": "sub_4D6690",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29315,7 +29315,7 @@
   {
    "rva_fn": "sub_4D7860",
    "ours": "level::particle_pass::ParticlePass::update",
-   "at": "crates/kdgame/src/level/particle_pass.rs:364",
+   "at": "crates/kdgame/src/level/particle_pass.rs:358",
    "role": "Продвигает каждую систему до `now`, пересобирает её билборды под текущую камеру и загружает.",
    "verified": "test",
    "wired": true,
@@ -29326,7 +29326,7 @@
   {
    "rva_fn": "sub_4D7860",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29579,7 +29579,7 @@
   {
    "rva_fn": "sub_4DCBD0",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29688,19 +29688,8 @@
   },
   {
    "rva_fn": "sub_4DE0F0",
-   "ours": "level::particle_pass::WORLD_UP",
-   "at": "crates/kdgame/src/level/particle_pass.rs:149",
-   "role": "Мировой вертикальный up — опорная ось поперечины трассера (`sub_4DE0F0` читает up объекта эффекта `this+8`; объектный up не идентифицирован, принят мировой).",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "sub_4DE0F0",
-   "kind": "const",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_4DE0F0",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -29865,7 +29854,7 @@
   {
    "rva_fn": "sub_4DEB20",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,
@@ -65797,7 +65786,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::debug::combat::GameScene::debug_hack_attempt",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:392",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:398",
    "role": "Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`",
    "verified": "test",
    "wired": false,
@@ -93902,6 +93891,18 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5BA690",
+   "ours": "level::scene::debug::combat::GameScene::debug_play_tracer_effect",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:338",
+   "role": "Сыграть трассер выстрела между двумя точками — тем же путём, что пуля ([`Self::play_tracer_effect`], `sub_5BA690`); возвращает абсолютное время прилёта. Нужен капчуру ширины трассера.",
+   "verified": "test",
+   "wired": false,
+   "cited_as": "sub_5BA690",
+   "kind": "fn",
+   "noisy_symbol": false,
+   "unwired_reason": "no-callers"
+  },
+  {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::effects::EffectManager::play_shot",
    "at": "crates/kdgame/src/level/effects/mod.rs:598",
@@ -111834,7 +111835,7 @@
   {
    "rva_fn": "sub_68B41C",
    "ours": "level::particle_pass::sprite_vertices",
-   "at": "crates/kdgame/src/level/particle_pass.rs:49",
+   "at": "crates/kdgame/src/level/particle_pass.rs:48",
    "role": "Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`",
    "verified": "test",
    "wired": true,

@@ -40,7 +40,7 @@ impl Rng {
 ///
 /// У всего, что рисовали четыре старых класса, квад билбордный — right/up камеры (`0x4D7860` и соседи). `MarkEffect` (id 31) — декаль, лежащая НА ЗЕМЛЕ: квад строится из базиса плоскости земли (`right = +X`, `up = +Y`), а не из камеры.
 ///
-/// Тело рендера `LineEffect` прочитано (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад трассера — НЕ билборд: поперечина = `cross(направление, up)` при up ≈ мировой вертикали строго горизонтальна, лента стоит ВЕРТИКАЛЬНО вдоль трассы. Колонки `LineEffect` — `Length WidthFirst WidthSecond VelFactor` (`sub_4DCBD0`), все ширины — ПОЛУширины концов. См. [`SpriteOrientation::Segment`].
+/// Тело рендера `LineEffect` прочитано (`sub_4DE0F0`, слот 2 vtable `0x68B41C`): квад трассера — цилиндрический билборд: поперечина = `cross(направление, взгляд камеры)` без нормировки, UV: U поперёк, V вдоль. Колонки `LineEffect` — `Length WidthFirst WidthSecond VelFactor` (`sub_4DCBD0`), все ширины — ПОЛУширины концов. См. [`SpriteOrientation::Segment`].
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum SpriteOrientation {
     /// Квад к камере — единственная ориентация, которая есть у проходов частиц оригинала.
@@ -50,7 +50,7 @@ pub enum SpriteOrientation {
     GroundFlat,
     /// Плашмя на земле, повёрнутый на 45°: четыре вершины стоят в сторонах света `(+R,0) (0,+R) (-R,0) (0,-R)` от центра, `size` = `R` (полудиагональ), БЕЗ камерного множителя. Так строит кольцо `ExplosionSmokeRing` ({ПСК sub_4D90A0}: вершины пишутся прямо в мировые `x±R`, `y±R`).
     GroundDiamond,
-    /// Вытянутый вдоль линии летящий штрих (`LineEffect`): `axis` — нормированный `to − from`, `length` — ТЕКУЩАЯ длина штриха вдоль линии, `width_first`/`width_second` — ПОЛУширины концов (колонки `WidthFirst`/`WidthSecond`: полная ширина = 2W; `WidthFirst` у ГОЛОВЫ штриха, `WidthSecond` у хвоста — трапеция `sub_4DE0F0`). Поперечина строится по МИРОВОМУ up (`particle_pass::sprite_vertices`), поэтому рендер `ParticleSprite::size` у таких спрайтов не читает.
+    /// Вытянутый вдоль линии летящий штрих (`LineEffect`): `axis` — нормированный `to − from`, `length` — ТЕКУЩАЯ длина штриха вдоль линии, `width_first`/`width_second` — ПОЛУширины концов (колонки `WidthFirst`/`WidthSecond`: полная ширина = 2W; `WidthFirst` у ГОЛОВЫ штриха, `WidthSecond` у хвоста — трапеция `sub_4DE0F0`). Поперечина строится по взгляду камеры (`particle_pass::sprite_vertices`), поэтому рендер `ParticleSprite::size` у таких спрайтов не читает.
     Segment {
         axis: [f32; 3],
         length: f32,
