@@ -842,3 +842,33 @@ fn scheme_chatter_stays_silent_while_the_squad_queue_is_busy() {
         );
     }
 }
+
+/// Звучащая болтовня становится «текущей» репликой банка схемы (`sub_44A820`): приказная реплика приоритета выше перебивает её, а не накладывается.
+#[test]
+fn scheme_chatter_becomes_the_current_voice_and_a_higher_priority_cue_replaces_it() {
+    let mut bridge = SoundBridge::default();
+    let names = vec!["hacker/rs_01".to_owned()];
+    let pool = ChatterPool {
+        scheme: "Player",
+        names: &names,
+        period: 10.0,
+        flat: true,
+        position: [0.0; 3],
+        priority: 1,
+    };
+    let mut roll = || 0.0;
+    assert!(bridge.tick_scheme_chatter(&pool, true, 100.0, &mut roll));
+    assert_eq!(
+        bridge.voice_current("player"),
+        Some(("sounds/units/hacker/rs_01.wav", 1))
+    );
+    let cue = SoundCue {
+        names: vec!["hacker/sel_01".to_owned()],
+        percent: 100,
+    };
+    assert!(bridge.play_body_cue("player", &cue, 5, [0.0; 3], true, false));
+    assert_eq!(
+        bridge.voice_current("player"),
+        Some(("sounds/units/hacker/sel_01.wav", 5))
+    );
+}

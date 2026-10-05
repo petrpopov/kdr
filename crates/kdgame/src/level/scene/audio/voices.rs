@@ -16,6 +16,7 @@ impl GameScene {
             return;
         };
         let priority = self.voices.schemes.priority(event);
+        self.audio.sound.note_voice_event(event);
         self.audio
             .sound
             .play_body_cue(&scheme, &cue, priority, position, false, false);
@@ -148,6 +149,7 @@ impl GameScene {
             };
             // «Взял оружие» ходит через ОБЩУЮ ветку приоритета `sub_444510` (ключи 29–32 — не из набора «сразу» 3/4/35/37), поэтому здесь тоже арбитраж: строка плоская (`+0x45 = 1`), приоритет — колонка `Priority` (у всех четырёх — 30).
             let priority = self.voices.schemes.priority(event);
+            self.audio.sound.note_voice_event(event);
             self.audio
                 .sound
                 .play_body_cue(&scheme, &cue, priority, [0.0; 3], true, false);
