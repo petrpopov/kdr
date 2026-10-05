@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10557,
-  "distinct_addresses": 4538,
-  "distinct_symbols": 3069,
+  "entries": 10561,
+  "distinct_addresses": 4540,
+  "distinct_symbols": 3070,
   "wired_false": 176,
   "verified_gold": 529,
   "verified_test": 4965,
-  "verified_none": 5063,
+  "verified_none": 5067,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -38995,6 +38995,17 @@
   },
   {
    "rva_fn": "sub_516670",
+   "ours": "logic::pol::runtime::verbs::apply_hero_verb",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:40",
+   "role": "Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516670",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516670",
    "ours": "logic::registry",
    "at": "crates/kdgame/src/logic/units/registry.rs:1",
    "role": "Общий список всего живого на карте — реестр сущностей.",
@@ -61848,6 +61859,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_556470",
+   "ours": "logic::pol::act_entity::record_joined",
+   "at": "crates/kdgame/src/logic/pol/act_entity.rs:218",
+   "role": "Событие состава «X вступил» для условия `hero(X)` (`sub_556470` kind 9 → `sub_62D510`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_556470",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_556470",
+   "ours": "logic::pol::runtime::verbs::apply_hero_verb",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:40",
+   "role": "Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_556470",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_556CA0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
    "at": "crates/kdgame/src/level/scene/tactical/turns.rs:630",
@@ -74984,7 +75017,7 @@
   {
    "rva_fn": "sub_57CBF0",
    "ours": "logic::pol::runtime::verbs::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:55",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:56",
    "role": "Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и",
    "verified": "none",
    "wired": true,
@@ -100106,17 +100139,6 @@
   },
   {
    "rva_fn": "sub_5C71E0",
-   "ours": "logic::pol::runtime::verbs::apply_hero_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:39",
-   "role": "Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_5C71E0",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5C71E0",
    "ours": "logic::pol::world::recruit_answer",
    "at": "crates/kdgame/src/logic/pol/world.rs:311",
    "role": "Ответ игрока на окно вербовки: `None` — думает (окно висит, очередь стоит); `Some(true)` —",
@@ -100162,7 +100184,7 @@
   {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol::ast::Decl",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:414",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:417",
    "role": "Объявление верхнего уровня.",
    "verified": "test",
    "wired": true,
@@ -100249,6 +100271,17 @@
   },
   {
    "rva_fn": "sub_5C9640",
+   "ours": "logic::pol::runtime::verbs::apply_hero_verb",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:40",
+   "role": "Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5C9640",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C9640",
    "ours": "logic::pol::world::roster_set",
    "at": "crates/kdgame/src/logic/pol/world.rs:128",
    "role": "≙ `sub_5C9640`/`sub_5CA730` над составом `sub_5CA090()`; `force_` и только `force_`.",
@@ -100305,7 +100338,7 @@
   {
    "rva_fn": "sub_5C97D0",
    "ours": "logic::pol::ast::Decl::name",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:433",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:436",
    "role": "Объявленное имя. При разрешении имена сравниваются без учёта регистра (`sub_5C97D0` приводит",
    "verified": "gold",
    "wired": true,
@@ -100388,17 +100421,6 @@
    "wired": true,
    "cited_as": "sub_5CA090",
    "kind": "module",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5CA090",
-   "ours": "logic::pol::runtime::verbs::apply_hero_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:39",
-   "role": "Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_5CA090",
-   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -102576,7 +102598,7 @@
   {
    "rva_fn": "sub_5D11E0",
    "ours": "logic::pol::runtime::verbs::apply_hero_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:39",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:40",
    "role": "Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра",
    "verified": "none",
    "wired": true,
@@ -102917,7 +102939,7 @@
   {
    "rva_fn": "sub_5FE5C0",
    "ours": "logic::pol::ast::ActDef",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:518",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:521",
    "role": "`NAME = <act> ;` ≙ `sub_5FE5C0` — a named act, referenced from triggers and other acts.",
    "verified": "none",
    "wired": true,
@@ -102994,7 +103016,7 @@
   {
    "rva_fn": "sub_6008C0",
    "ours": "logic::pol::ast::CondExpr",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:255",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:258",
    "role": "Выражение условия (или сигнала): левая часть триггера, поля `remind`/`depends_on` квеста или",
    "verified": "test",
    "wired": true,
@@ -103060,7 +103082,7 @@
   {
    "rva_fn": "sub_603840",
    "ours": "logic::pol::ast::CondVerb",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:294",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:297",
    "role": "Встроенный глагол условия/сигнала с проверенной арностью; строки — [`super::parse::COND_VERBS`]",
    "verified": "test",
    "wired": true,
@@ -103093,7 +103115,7 @@
   {
    "rva_fn": "sub_603F90",
    "ours": "logic::pol::ast::TaskVerb",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:380",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:383",
    "role": "A built-in task verb. Rows: [`super::parse::TASK_VERBS`], dispatcher `sub_603F90`.",
    "verified": "test",
    "wired": true,
@@ -103126,7 +103148,7 @@
   {
    "rva_fn": "sub_6042C0",
    "ours": "logic::pol::ast::ConditionDef",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:494",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:497",
    "role": "`condition NAME = <cond> ;` ≙ `sub_6042C0`.",
    "verified": "none",
    "wired": true,
@@ -103148,7 +103170,7 @@
   {
    "rva_fn": "sub_604680",
    "ours": "logic::pol::ast::CondExpr",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:255",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:258",
    "role": "Выражение условия (или сигнала): левая часть триггера, поля `remind`/`depends_on` квеста или",
    "verified": "test",
    "wired": true,
@@ -103159,7 +103181,7 @@
   {
    "rva_fn": "sub_604F30",
    "ours": "logic::pol::ast::CounterDef",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:473",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:476",
    "role": "`counter [disabled] NAME [= INTEGER] { (inc|dec) : <cond> ; } ;` ≙ `sub_604F30`.",
    "verified": "none",
    "wired": true,
@@ -103236,7 +103258,7 @@
   {
    "rva_fn": "sub_60EEF0",
    "ours": "logic::pol::ast::CondExpr",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:255",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:258",
    "role": "Выражение условия (или сигнала): левая часть триггера, поля `remind`/`depends_on` квеста или",
    "verified": "test",
    "wired": true,
@@ -103324,7 +103346,7 @@
   {
    "rva_fn": "sub_60FF70",
    "ours": "logic::pol::ast::CondExpr",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:255",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:258",
    "role": "Выражение условия (или сигнала): левая часть триггера, поля `remind`/`depends_on` квеста или",
    "verified": "test",
    "wired": true,
@@ -103401,7 +103423,7 @@
   {
    "rva_fn": "sub_611300",
    "ours": "logic::pol::ast::QuestDef",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:525",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:528",
    "role": "`quest NAME [disabled] = <fields> .` ≙ `sub_611300`.",
    "verified": "test",
    "wired": true,
@@ -103434,7 +103456,7 @@
   {
    "rva_fn": "sub_614470",
    "ours": "logic::pol::ast::QuestField",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:535",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:538",
    "role": "One field of a quest body. ≙ the 13-way dispatcher `sub_614470`.",
    "verified": "test",
    "wired": true,
@@ -103522,7 +103544,7 @@
   {
    "rva_fn": "sub_619AF0",
    "ours": "logic::pol::ast::TaskDef",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:501",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:504",
    "role": "`task [NAME] = <task> ;` ≙ `sub_619AF0`. The name is optional in the grammar.",
    "verified": "none",
    "wired": true,
@@ -103544,7 +103566,7 @@
   {
    "rva_fn": "sub_61A400",
    "ours": "logic::pol::ast::TaskExpr",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:367",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:370",
    "role": "Выражение задачи ≙ `sub_61A400` → `sub_61AFF0`. ⚠️ Это НЕ операторное выражение, а голый СПИСОК",
    "verified": "test",
    "wired": true,
@@ -103555,7 +103577,7 @@
   {
    "rva_fn": "sub_61AFF0",
    "ours": "logic::pol::ast::TaskExpr",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:367",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:370",
    "role": "Выражение задачи ≙ `sub_61A400` → `sub_61AFF0`. ⚠️ Это НЕ операторное выражение, а голый СПИСОК",
    "verified": "test",
    "wired": true,
@@ -103588,7 +103610,7 @@
   {
    "rva_fn": "sub_61B200",
    "ours": "logic::pol::ast::TriggerDef",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:508",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:511",
    "role": "`trigger`/`strigger NAME = <cond> : <act> ;` ≙ `sub_61B200`.",
    "verified": "none",
    "wired": true,
@@ -105721,6 +105743,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_62D510",
+   "ours": "logic::pol::act_entity::record_joined",
+   "at": "crates/kdgame/src/logic/pol/act_entity.rs:218",
+   "role": "Событие состава «X вступил» для условия `hero(X)` (`sub_556470` kind 9 → `sub_62D510`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_62D510",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_62D510",
+   "ours": "logic::pol::runtime::verbs::apply_hero_verb",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:40",
+   "role": "Три глагола отряда из `PoL::HeroAct` (`0x5D11E0`), пишущие hero-состояние реестра",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_62D510",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_62DFA0",
    "ours": "logic::pol::quest::Registry::quest_predicate",
    "at": "crates/kdgame/src/logic/pol/quest.rs:859",
@@ -105734,7 +105778,7 @@
   {
    "rva_fn": "sub_62E2A0",
    "ours": "logic::pol::ast::CondVerbKind",
-   "at": "crates/kdgame/src/logic/pol/ast.rs:315",
+   "at": "crates/kdgame/src/logic/pol/ast.rs:318",
    "role": "Какой глагол условия.",
    "verified": "test",
    "wired": true,
@@ -106273,7 +106317,7 @@
   {
    "rva_fn": "sub_6308C0",
    "ours": "logic::pol::runtime::verbs::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:55",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:56",
    "role": "Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и",
    "verified": "none",
    "wired": true,
@@ -106361,7 +106405,7 @@
   {
    "rva_fn": "sub_630A00",
    "ours": "logic::pol::runtime::verbs::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:55",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:56",
    "role": "Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и",
    "verified": "none",
    "wired": true,
@@ -106405,7 +106449,7 @@
   {
    "rva_fn": "sub_630A31",
    "ours": "logic::pol::runtime::verbs::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:55",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:56",
    "role": "Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и",
    "verified": "none",
    "wired": true,
@@ -106449,7 +106493,7 @@
   {
    "rva_fn": "sub_630A47",
    "ours": "logic::pol::runtime::verbs::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:55",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:56",
    "role": "Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и",
    "verified": "none",
    "wired": true,
@@ -106515,7 +106559,7 @@
   {
    "rva_fn": "sub_630AD0",
    "ours": "logic::pol::runtime::verbs::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:55",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:56",
    "role": "Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и",
    "verified": "none",
    "wired": true,
@@ -113607,7 +113651,7 @@
   {
    "rva_fn": "sub_69A860",
    "ours": "logic::pol::runtime::verbs::apply_journal_verb",
-   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:55",
+   "at": "crates/kdgame/src/logic/pol/runtime/verbs.rs:56",
    "role": "Три глагола журнала и новостей ≙ `PoL::JournalAct::Do` (`sub_630AD0`, vtable `0x69A860`) и",
    "verified": "none",
    "wired": true,

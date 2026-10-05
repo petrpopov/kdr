@@ -199,6 +199,9 @@ pub enum ActVerbKind {
     Phase,
     /// `force_add_hero` → `FORCEADDHERO_ACT` (37)
     ForceAddHero,
+    /// Не глагол скрипта: событие журнала «тело X вступило в отряд» (≙ событие состава kind 9,
+    /// `sub_556470`), которым `add_hero` поднимает `hero(X)` только по реальному вступлению.
+    HeroJoined,
     /// `enable_level` → `ENABLELEVEL_ACT` (38)
     EnableLevel,
     /// `disable_level` → `DISABLELEVEL_ACT` (39)

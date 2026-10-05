@@ -217,3 +217,27 @@ fn a_later_campaign_phase_places_a_different_and_typically_larger_population() {
         "phase -1 and phase 0 must not resolve to the identical entry set on h_house"
     );
 }
+
+/// Зона `driver` на `prison` держит ОДНО тело за раз: Джером/Тони/Джоб делят её, и вторая ветка
+/// штурма (`prison_*_act`) не находит места, если первая уже поставила своего водителя.
+/// Поэтому сработавшие два триггера (ложный `hero(jerom)`) стоили Джобу места на карте.
+#[test]
+fn prison_driver_zone_seats_one_driver_alone_and_refuses_a_second() {
+    use kdgame::logic::spawn_runtime::{spawn_by_sys_id, Occupancy};
+    let Some(base) = game_dir() else {
+        return;
+    };
+    let assets = Assets::new(base);
+    let people = PeopleTables::load(&assets).expect("people.txt/tech.txt must load");
+    let table = load_spawn_table(&assets, "prison").expect("prison spawn table");
+    let grid_bytes = assets.grid_bytes("prison").expect("prison.grid");
+    let grid = Grid::parse("prison", &grid_bytes).expect("prison.grid parses");
+    let mut rng = Lehmer::new(1);
+    let mut occupied = Occupancy::new(grid.hexes.len());
+
+    let first = spawn_by_sys_id(&table, &grid, &people, "job", &mut rng, &mut occupied);
+    assert_eq!(first.placed.len(), 1, "{:?}", first.problems);
+    let second = spawn_by_sys_id(&table, &grid, &people, "jerom", &mut rng, &mut occupied);
+    eprintln!("driver zone: second driver placed {}", second.placed.len());
+    assert_eq!(second.placed.len(), 0, "{:?}", second.problems);
+}
