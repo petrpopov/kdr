@@ -234,6 +234,7 @@ fn merge_carries_particles_and_validate_rejects_a_dangling_material() {
                 texture: DecodedTexture::checkerboard(),
                 blend: BlendMode::Opaque,
                 alpha_test: None,
+                stage: ParticleStage::default(),
             }],
         )
         .expect("a system pointing at a present material is valid");

@@ -7,6 +7,7 @@ use crate::common::gpu::test_device;
 use std::rc::Rc;
 
 use kdgame::data::Assets;
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::scene::GameScene;
 use skin_ui::audio::SoundPlayer;
 use skin_ui::scene::{GpuFrame, GpuScene, SceneCtx};
@@ -240,4 +241,175 @@ fn capture_explosion_sprites() {
         }
     }
     eprintln!("live: {:?}", scene.debug_effect_systems());
+}
+
+/// Доля почти белых пикселей кадра (все каналы >= 245).
+fn white_fraction(pixels: &[u8]) -> f32 {
+    let white = pixels
+        .chunks_exact(4)
+        .filter(|p| p[0] >= 245 && p[1] >= 245 && p[2] >= 245)
+        .count();
+    white as f32 / (pixels.len() / 4) as f32
+}
+
+/// Попадание в щит (`hit_shield`) — мелкая вспышка из сотни крошечных ячеек (`ShieldEffect`: полуразмер ячейки 0.02, `sub_4ED8A0`), а не сплошной белый купол: с размером 1.0 двести сорок билбордов по метру заливали экран белым.
+#[test]
+fn shield_hit_is_small_cells_not_a_solid_white_dome() {
+    let (device, queue) = test_device();
+    let Some((mut scene, at)) = setup(&device, &queue) else {
+        eprintln!("skip: no scene");
+        return;
+    };
+    let hex = scene
+        .body(
+            scene
+                .selected()
+                .or_else(|| scene.body_numbers().next())
+                .unwrap(),
+        )
+        .hex;
+    assert!(scene.debug_camera_to(hex));
+    let baseline = white_fraction(&render_pixels(&mut scene, &device, &queue));
+    let point = [at[0] + 1.0, at[1], at[2]];
+    scene.debug_play_effect("hit_shield", point);
+    let scale = kdgame::level::particles::SPRITE_SCALE;
+    let mut cells_seen = 0;
+    for dt in [0.05, 0.1, 0.2] {
+        advance(&mut scene, dt);
+        scene.debug_tick_effects(scene.clock_seconds());
+        let pixels = render_pixels(&mut scene, &device, &queue);
+        save("shield.png", &pixels);
+        for (material, sprites) in scene.debug_effect_sprites(scene.clock_seconds()) {
+            if material != "hit_flash" {
+                continue;
+            }
+            cells_seen += sprites.len();
+            for sprite in &sprites {
+                assert!(
+                    sprite.size * scale * 2.0 < 0.2,
+                    "ячейка щита шире 20 см: {}",
+                    sprite.size * scale * 2.0
+                );
+            }
+        }
+        let extra = white_fraction(&pixels) - baseline;
+        assert!(
+            extra < 0.003,
+            "щит залил кадр белым: +{:.2}% пикселей",
+            extra * 100.0
+        );
+    }
+    assert!(cells_seen > 0, "ячейки щита рисуются (материал hit_flash)");
+}
+
+#[derive(Clone, Copy)]
+enum BorderMode {
+    Alpha,
+    AlphaAdditive,
+    Additive,
+}
+
+/// Видимость края текстуры под её смешиванием: ненулевой край — ровная рамка на всю сторону спрайта. Меряется по видимому вкладу: для `blend`/`src_alpha one` — альфа края, для `add`/`inv_dst_color one` — яркость края.
+fn border_visibility(rgba: &[u8], width: usize, height: usize, mode: BorderMode) -> f32 {
+    let mut worst = 0.0_f32;
+    let mut probe = |x: usize, y: usize| {
+        let p = &rgba[(y * width + x) * 4..][..4];
+        let luma = f32::from(p[0].max(p[1]).max(p[2])) / 255.0;
+        let alpha = f32::from(p[3]) / 255.0;
+        let visible = match mode {
+            // `blend`: край заливает фон цветом текстуры с весом альфы.
+            BorderMode::Alpha => alpha,
+            // `src_alpha one`: прибавляется цвет × альфа.
+            BorderMode::AlphaAdditive => alpha * luma,
+            // `add` / `inv_dst_color one`: прибавляется цвет.
+            BorderMode::Additive => luma,
+        };
+        worst = worst.max(visible);
+    };
+    for x in 0..width {
+        probe(x, 0);
+        probe(x, height - 1);
+    }
+    for y in 0..height {
+        probe(0, y);
+        probe(width - 1, y);
+    }
+    worst
+}
+
+/// Взрыв гранаты: у каждого материала его спрайтов край текстуры (после правил `rgbGen`/`alphaGen`/`blendfunc`) почти невидим, а UV остаются внутри кадра атласа — то есть квад не рисует рамку прямыми резкими краями. Прямые края ОТ ГЛУБИНЫ (спрайт режется землёй и стеной, как у оригинала: ZENABLE, ZFUNC = LESSEQUAL, ZWRITE выключен) сюда не входят.
+#[test]
+fn grenade_explosion_sprites_have_no_visible_quad_border() {
+    let (device, queue) = test_device();
+    let Some((mut scene, at)) = setup(&device, &queue) else {
+        eprintln!("skip: no scene");
+        return;
+    };
+    let hex = scene
+        .body(
+            scene
+                .selected()
+                .or_else(|| scene.body_numbers().next())
+                .unwrap(),
+        )
+        .hex;
+    assert!(scene.debug_camera_to(hex));
+    scene.debug_play_effect("hit_small_g_explosion", [at[0] + 1.0, at[1], at[2]]);
+    advance(&mut scene, 0.3);
+    scene.debug_tick_effects(scene.clock_seconds());
+    let pixels = render_pixels(&mut scene, &device, &queue);
+    save("grenade.png", &pixels);
+
+    let assets = Assets::new(game_dir());
+    let shader_bytes = assets
+        .environment_shader_bytes("shaders.sys/effects.shader")
+        .expect("effects.shader");
+    let shader = kdgame::level::shader::ShaderFile::parse_bytes(&shader_bytes).expect("parse");
+    let sprites = scene.debug_effect_sprites(scene.clock_seconds());
+    assert!(!sprites.is_empty(), "взрыв породил спрайты");
+    for (material, group) in &sprites {
+        for sprite in group {
+            if matches!(
+                sprite.orientation,
+                kdgame::level::particles::SpriteOrientation::Billboard
+            ) {
+                let [u0, v0, u1, v1] = sprite.uv;
+                assert!(
+                    (0.0..=1.0).contains(&u0) && (0.0..=1.0).contains(&v0),
+                    "{material}: UV вне кадра"
+                );
+                assert!(u1 <= 1.0 && v1 <= 1.0, "{material}: UV вне кадра");
+            }
+        }
+        let Some(definition) = shader.definition(material) else {
+            continue;
+        };
+        let Some(base) = definition.base_material() else {
+            continue;
+        };
+        let texture = assets.texture_rgba(&base.texture).expect("texture");
+        let state = definition.material_state();
+        let mode = match state.blend {
+            kdgame::level::shader::BlendMode::Blend {
+                source: kdgame::level::shader::BlendFactor::SrcAlpha,
+                destination: kdgame::level::shader::BlendFactor::One,
+            } => BorderMode::AlphaAdditive,
+            kdgame::level::shader::BlendMode::Blend {
+                source: kdgame::level::shader::BlendFactor::SrcAlpha,
+                ..
+            } => BorderMode::Alpha,
+            _ => BorderMode::Additive,
+        };
+        let border = border_visibility(
+            &texture.rgba,
+            texture.width as usize,
+            texture.height as usize,
+            mode,
+        );
+        assert!(
+            border < 0.08,
+            "{material}: край текстуры виден на {:.0}% — прямая рамка у квада",
+            border * 100.0
+        );
+    }
 }

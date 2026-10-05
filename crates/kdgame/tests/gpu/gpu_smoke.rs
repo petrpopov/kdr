@@ -1889,6 +1889,7 @@ fn fixture_with_fire(alpha_test: Option<f32>) -> PreparedLevel {
                     destination: BlendFactor::One,
                 },
                 alpha_test,
+                stage: kdgame::level::gpu::ParticleStage::default(),
             }],
         )
         .unwrap()

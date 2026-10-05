@@ -401,6 +401,7 @@ fn create_particle_pass(
                 texture: &material.texture,
                 blend: blend_state(pipeline_blend(material.blend)),
                 alpha_test: material.alpha_test,
+                stage: &material.stage,
             })
             .collect();
         ParticlePass::create(
@@ -442,6 +443,7 @@ fn create_event_particle_pass(
                 texture: &material.texture,
                 blend: blend_state(pipeline_blend(material.blend)),
                 alpha_test: material.alpha_test,
+                stage: &material.stage,
             })
             .collect();
         ParticlePass::create(

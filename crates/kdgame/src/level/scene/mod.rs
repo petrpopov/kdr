@@ -7,7 +7,7 @@ use super::effects;
 use super::gpu::{
     camera_clearance_geometry, draw_raw_triangles, gameplay_trace_geometry, vision_trace_geometry,
     CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility, GpuError, GpuLevel,
-    GpuVertex, GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial,
+    GpuVertex, GridLayerMaterial, GridMaterials, HaloMaterial, ParticleMaterial, ParticleStage,
     PlacedCharacterInstance, PlacedParticles, PreparedDraw, PreparedLevel, ShadowMaterial,
     StageInput, StageTextureInput,
 };

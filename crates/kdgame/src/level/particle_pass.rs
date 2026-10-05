@@ -9,6 +9,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use super::assets::DecodedTexture;
+use super::gpu::ParticleStage;
 use super::particles::{ParticleSprite, ParticleSystem, SpriteOrientation, SPRITE_SCALE};
 
 /// Вершин на частицу: два неиндексированных треугольника, как строит оригинал.
@@ -23,11 +24,29 @@ pub struct ParticleVertex {
     pub color: [f32; 4],
 }
 
-/// Соответствует `MaterialUniform` из `particles.wgsl`: `x` — порог alpha-test, остальное — добивка до минимума uniform в 16 байт.
+/// Соответствует `MaterialUniform` из `particles.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 struct MaterialUniform {
+    /// `x` — порог alpha-test.
     alpha_ref: [f32; 4],
+    /// `x`/`y` — брать цвет вершины в RGB / в альфу (`rgbGen`/`alphaGen vertex`).
+    vertex_flags: [f32; 4],
+    color_multiplier: [f32; 4],
+    tex_transform: [f32; 16],
+}
+
+impl MaterialUniform {
+    fn new(alpha_test: Option<f32>, stage: &ParticleStage, clock_seconds: f32) -> Self {
+        let frame = stage.frame(clock_seconds);
+        Self {
+            // `-1.0` выключает тест (как в `base_texture.wgsl`).
+            alpha_ref: [alpha_test.unwrap_or(-1.0), 0.0, 0.0, 0.0],
+            vertex_flags: frame.vertex_flags,
+            color_multiplier: frame.color_multiplier,
+            tex_transform: frame.tex_transform,
+        }
+    }
 }
 
 /// Шесть вершин квада одного спрайта в порядке оригинала: все четыре класса (`0x4D7860`
@@ -188,6 +207,8 @@ pub struct ParticleMaterialSetup<'a> {
     pub blend: Option<wgpu::BlendState>,
     /// Порог `alphaFunc` в форме «оставить при `alpha > threshold`»; шипнут только у `smoke`.
     pub alpha_test: Option<f32>,
+    /// Сочетание цвета текстуры с цветом вершины и `tcMod`.
+    pub stage: &'a ParticleStage,
 }
 
 /// GPU-настройки, с которыми строится [`ParticlePass`].
@@ -203,6 +224,10 @@ pub struct ParticlePassSetup<'a> {
 /// Всё, что нужно для рисования систем одного материала.
 struct MaterialGroup {
     pipeline: wgpu::RenderPipeline,
+    /// Uniform материала: перезаписывается каждый кадр, если стадия анимирована.
+    uniform: wgpu::Buffer,
+    alpha_test: Option<f32>,
+    stage: ParticleStage,
     bind_group: wgpu::BindGroup,
     vertex: wgpu::Buffer,
     /// Буфер на CPU, переиспользуется между кадрами (кадр ничего не аллоцирует).
@@ -282,7 +307,8 @@ impl ParticlePass {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            // Трилинейный: стадия 0 оригинала ставит MIPFILTER = LINEAR ({ПСК sub_402790}).
+            mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -396,6 +422,14 @@ impl ParticlePass {
             }
         }
         for group in &mut self.groups {
+            // Анимированная стадия (`tcMod`, `rgbGen wave`) пересчитывается от часов каждый кадр; статическую не трогаем.
+            if group.stage.is_animated() {
+                queue.write_buffer(
+                    &group.uniform,
+                    0,
+                    bytemuck::bytes_of(&MaterialUniform::new(group.alpha_test, &group.stage, now)),
+                );
+            }
             group.live_vertices = group.vertices.len();
             if group.live_vertices > 0 {
                 queue.write_buffer(&group.vertex, 0, bytemuck::cast_slice(&group.vertices));
@@ -449,6 +483,7 @@ impl MaterialGroup {
             capacity,
         } = setup;
         let texture = material.texture;
+        let extra_mips = super::gpu::texture_extra_mips(texture);
         let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(&format!("particle sprite {}", material.name)),
             size: wgpu::Extent3d {
@@ -456,7 +491,7 @@ impl MaterialGroup {
                 height: texture.height,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: 1,
+            mip_level_count: 1 + extra_mips.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
@@ -482,13 +517,35 @@ impl MaterialGroup {
                 depth_or_array_layers: 1,
             },
         );
+        for (index, (width, height, rgba)) in extra_mips.iter().enumerate() {
+            queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &gpu_texture,
+                    mip_level: index as u32 + 1,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                rgba,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(*height),
+                },
+                wgpu::Extent3d {
+                    width: *width,
+                    height: *height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("particle material {}", material.name)),
-            contents: bytemuck::bytes_of(&MaterialUniform {
-                // `-1.0` выключает тест (как в `base_texture.wgsl`).
-                alpha_ref: [material.alpha_test.unwrap_or(-1.0), 0.0, 0.0, 0.0],
-            }),
+            contents: bytemuck::bytes_of(&MaterialUniform::new(
+                material.alpha_test,
+                material.stage,
+                0.0,
+            )),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -560,6 +617,9 @@ impl MaterialGroup {
         });
         Self {
             pipeline,
+            uniform,
+            alpha_test: material.alpha_test,
+            stage: material.stage.clone(),
             bind_group,
             vertex,
             vertices: Vec::with_capacity(capacity),
@@ -763,6 +823,6 @@ mod tests {
     #[test]
     fn the_vertex_layout_is_tightly_packed() {
         assert_eq!(std::mem::size_of::<ParticleVertex>(), 9 * 4);
-        assert_eq!(std::mem::size_of::<MaterialUniform>(), 16);
+        assert_eq!(std::mem::size_of::<MaterialUniform>(), 3 * 16 + 64);
     }
 }

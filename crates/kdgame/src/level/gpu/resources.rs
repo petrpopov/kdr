@@ -122,6 +122,18 @@ pub(super) fn mip_upload_levels(decoded: &DecodedTexture, no_mipmap: bool) -> Ve
         .collect()
 }
 
+/// Уровни mip ПОСЛЕ нулевого для прохода вне `gpu` (частицы): та же цепочка и то же ограничение, что у текстур уровня, как кортежи `(ширина, высота, RGBA8)`. Оригинал строит цепочку для любой текстуры (`system.video.mipmap` = -1, {ПСК sub_4B4560}), а фильтры стадии 0 — трилинейные ({ПСК sub_402790}).
+pub(in crate::level) fn texture_extra_mips(decoded: &DecodedTexture) -> Vec<(u32, u32, Vec<u8>)> {
+    let mut levels = mip_upload_levels(decoded, false);
+    let keep = bounded_mip_level_count(decoded.width, decoded.height, levels.len())
+        .map_or(1, |(count, _)| count);
+    levels.truncate((keep - 1) as usize);
+    levels
+        .into_iter()
+        .map(|level| (level.width, level.height, level.rgba))
+        .collect()
+}
+
 /// Ограничивает полное число mip-уровней текстуры (1 базовый + `extra_levels`) тем, что wgpu реально примет для базового уровня `width`×`height`: `floor(log2(max(width, height))) + 1` — точка, где повторное деление достигает 1×1 и мельче делить нечего (совпадает с собственной проверкой `wgpu::TextureDescriptor::mip_level_count`).
 ///
 /// Раньше `1 + extra_levels.len()` ничем не ограничивалось: битый или враждебный `dwMipMapCount` поставочного DDS (например, `15` над базой 512×512, чья допустимая цепочка — только 10 уровней; `dds.rs` зажимает заявленное число в `[1, 32]`, а не по тому, что поддерживают эти размеры) мог запросить больше уровней, чем разрешает wgpu. Тогда wgpu отдаёт `CreateTextureError::InvalidMipLevelCount` обработчику неперехваченных ошибок, а поскольку боевой путь рендера (`GameScene::render` -> `GpuLevel::create`) не ставит error scope вокруг создания текстур, это **роняет процесс** на недоверенных поставочных данных — чего этот крейт делать не должен. Возвращает ограниченное число и, при усечении, диагностику «запрошено против использовано» (конвенция крейта: диагностики вместо молчаливых откатов и паник).
