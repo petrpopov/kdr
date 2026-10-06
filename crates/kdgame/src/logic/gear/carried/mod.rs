@@ -207,6 +207,18 @@ impl Carried {
         }
     }
 
+    /// Отображаемое имя предмета для экрана и ленты ({ПСК sub_52B5B0}, `prototype+40`). Ключ ищется в таблице снаряжения по своему имени (`picklock`), деньги и записи энциклопедии имени не несут. Нет записи — пустая строка, как у оригинала.
+    #[must_use]
+    pub fn shown_name<'a>(&'a self, tables: &'a ItemTables) -> &'a str {
+        match self {
+            Carried::Key(name) => tables.display_name(name),
+            Carried::Money(_) | Carried::Info { .. } => "",
+            other => other
+                .sys_name()
+                .map_or("", |sys_name| tables.display_name(sys_name)),
+        }
+    }
+
     /// Запись оружия, которое называет предмет (`None` для не оружия и имени, которого нет в таблице).
     #[must_use]
     pub fn weapon<'a>(&self, tables: &'a ItemTables) -> Option<&'a WeaponInfo> {

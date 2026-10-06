@@ -683,6 +683,8 @@ impl GameScene {
         let Some((entry, ground_item)) = entries.get(ground_index).cloned() else {
             return;
         };
+        // В журнал — имя предмета, а не путь картинки.
+        let shown = ground_item.shown_name(&self.level.item_tables).to_owned();
         // Взятие с земли (пол/ящик/полка трупа) прошло — все ветки ниже безусловны и успешны, звук пары земли `drag_from_ground` (10, `interface/pickup`) играется один раз здесь. ⚠️ Сам `GroundSoundDecorator` cue-таблицей не играет (его слоты 5/7 зовут чужой объект, `sub_5B0F80`/`sub_5B12C0`); пара зарегистрирована фабрикой, её потребитель в образе не прочитан (кандидаты `sub_56E200`/`sub_56E240`) — {ВЫВ}, подробнее в доке `logic::logic_sounds`.
         if let Some(variant) = self
             .voices
@@ -708,7 +710,10 @@ impl GameScene {
                 let icon = self
                     .inventory
                     .lift(taken, group, ground_index, slot_item, cursor);
-                self.tech_note(format!("взято из ящика: {icon}"));
+                self.tech_note(format!(
+                    "взято из ящика: {}",
+                    if shown.is_empty() { &icon } else { &shown }
+                ));
             }
             return;
         }
@@ -728,7 +733,10 @@ impl GameScene {
         let icon = self
             .inventory
             .lift(ground_item, group, ground_index, slot_item, cursor);
-        self.tech_note(format!("поднято с земли: {icon}"));
+        self.tech_note(format!(
+            "поднято с земли: {}",
+            if shown.is_empty() { &icon } else { &shown }
+        ));
     }
 
     /// Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что у денег со слотов и полки ящика); вещь — на курсор (у мирового взятия нет раскладки-источника, `from_group`/`from_slot` = 0 — прецедент `WeaponLoad` в `Self::handle_drop`).
@@ -744,6 +752,7 @@ impl GameScene {
             return;
         }
         let item_tables = self.level.item_tables.clone();
+        let shown = ground_item.shown_name(&item_tables).to_owned();
         let held = crate::logic::slot_drag::Held {
             footprint: crate::logic::slots::footprint(&ground_item, &item_tables).unwrap_or((1, 1)),
             icon: crate::logic::slot_view::icon_path(&ground_item, &item_tables)
@@ -756,7 +765,10 @@ impl GameScene {
         self.objects.drops.take(entry);
         let icon = held.icon.clone();
         self.inventory.held = Some(held);
-        self.tech_note(format!("поднято с земли: {icon}"));
+        self.tech_note(format!(
+            "поднято с земли: {}",
+            if shown.is_empty() { &icon } else { &shown }
+        ));
     }
 
     /// Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая цепочка [`Self::pick_up_from_ground`] (`facts_for` → `can_take` → `mp_cost` → `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`). Клик по полке в окне ведёт предмет на курсор (тот же тракт, что у пола — [`Self::take_from_ground`]); этот вход — однобаночный подъём, смысл как у `KeyZ` для пола.

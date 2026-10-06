@@ -349,6 +349,73 @@ fn aliased_cells_equal_grid_cells() {
     );
 }
 
+/// {ДИЗ sub_566F50} ключ ищется ТОЛЬКО в инвентаре действующего бойца (`sub_538050(this+30)` → `sub_520630`), общего склада отряда нет: отмычка товарища замок не открывает и при открытии умением (мудрость выше порога) не расходуется. Боец с ключом тратит свой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_squad_mates_picklock_is_neither_used_nor_spent() {
+    let mut scene = real_h_house();
+    scene.set_possess_any(true);
+    let door = "door2";
+    let cells = scene.objects.doors.cells().cells(door).to_vec();
+    let actor = scene
+        .bodies()
+        .find(|(_, placement)| placement.wisdom > 0 && placement.wisdom <= 60)
+        .map(|(number, _)| number)
+        .expect("h_house places a body of ordinary wisdom");
+    let mate = scene
+        .bodies()
+        .map(|(number, _)| number)
+        .find(|number| *number != actor)
+        .expect("a second body");
+    let mate_slot = scene
+        .body_mut(mate)
+        .inventory
+        .insert(
+            crate::logic::death::Group::Backpack,
+            carried::Carried::Key("picklock".to_owned()),
+        )
+        .expect("the backpack has room");
+    scene.world.selected = Some(actor);
+    assert!(scene.debug_teleport_body(actor, a_hex_beside(&scene, &cells)));
+    let hex = scene
+        .world
+        .sealed_grid
+        .as_ref()
+        .and_then(|grid| grid.index(cells[0].0, cells[0].1))
+        .expect("the door hex exists");
+    scene.debug_set_cursor_hex(Some(hex));
+    assert!(
+        !scene.debug_use_at_cursor(),
+        "ключ товарища не открывает дверь"
+    );
+    assert_eq!(
+        scene.objects.doors.get(door).map(|state| state.open),
+        Some(false)
+    );
+    assert!(
+        scene.body(mate).inventory.slot(mate_slot).is_some(),
+        "чужой ключ на месте"
+    );
+    // Умение выше порога открывает без ключа: чужой ключ по-прежнему цел, строки «использовали» нет.
+    scene.body_mut(actor).wisdom = 500;
+    assert!(
+        scene.debug_use_at_cursor(),
+        "мудрость выше порога открывает"
+    );
+    assert!(
+        scene.body(mate).inventory.slot(mate_slot).is_some(),
+        "умением открыл актёр — ключ товарища не тронут"
+    );
+    assert!(
+        !scene
+            .debug_messages()
+            .iter()
+            .any(|line| line.contains(": использовали:")),
+        "ключ не использовался: {:?}",
+        scene.debug_messages()
+    );
+}
+
 /// Сквозной тест на шипнутых данных: `door2` `h_house` — `usekey=picklock usewisdom=60`, и её судьбу решает `sub_566F50`. Три состояния одной двери в порядке проверок оригинала ([`crate::logic::doors::use_permission`]): (1) нет ключа, мудрость не выше порога → отказ, таблица проходимости не двигается; (2) `key(picklock)` в рюкзаке → открывает, И КЛЮЧА БОЛЬШЕ НЕТ (`0x567213` отвязывает, `0x567226` уничтожает); (3) закрыть снова → всё равно открывает, по одному мемо «уже использовано», без ключа. Шаг 3 доказывает, что мемо обязано быть: иначе тело открыло бы дверь и не смогло бы закрыть то, что открыло.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

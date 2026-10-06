@@ -478,6 +478,35 @@ fn a_civilian_with_an_empty_magazine_reloads_and_can_be_told_to_run() {
     );
 }
 
+/// Строка взлома называет актёра и робота ОТОБРАЖАЕМЫМИ именами ({ПСК sub_567AD0}: `sub_52B5B0` от обоих), а не кодами расстановки (`player`, `advert_bot`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_hack_line_names_both_bodies_by_their_shown_names() {
+    let mut scene = real_h_house();
+    let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
+        panic!("h_house ships patrol_drone/cyber_spider rows");
+    };
+    scene.debug_pin_combat_mode(Some(false));
+    scene.select(hacker);
+    scene.body_mut(hacker).wisdom = 500;
+    stand_next_to(&mut scene, hacker, robot);
+    assert!(scene.debug_hack(robot), "the hack must land");
+    let expected = crate::data::str_res::format2(
+        scene.level.strings.get("gf_hack_succeed"),
+        &scene.shown_body_name(hacker),
+        &scene.shown_body_name(robot),
+    );
+    assert_ne!(
+        scene.shown_body_name(hacker),
+        scene.body(hacker).sys_name,
+        "стенд: имя бойца и его код различаются"
+    );
+    assert_eq!(
+        scene.debug_messages().last().map(String::as_str),
+        Some(expected.as_str())
+    );
+}
+
 /// Клавиша `H` взводит режим, следующий клик проходит гейты `sub_562040` и бросок `sub_56FBF0`, а взятый робот остаётся игроку НАВСЕГДА. `h_house` несёт три робота (два `patrol_drone`, один `cyber_spider`) против тела игрока `wisdom 70`, цепочка идёт на настоящих числах `tech.txt`/`people.txt`. Мудрость актёра поднята только для броска: при шипнутом `70 vs 60` шанс ровно `0.5`, исход — монетка по зерну уровня, и тест на половине запусков ничего бы не говорил.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10839,
+  "entries": 10840,
   "distinct_addresses": 4638,
-  "distinct_symbols": 3170,
+  "distinct_symbols": 3171,
   "wired_false": 172,
   "verified_gold": 533,
-  "verified_test": 5112,
+  "verified_test": 5113,
   "verified_none": 5194,
   "unwired_logic_modules": [
    "ai_car"
@@ -32713,7 +32713,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "logic::carried::Carried::class_bit",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:287",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:299",
    "role": "Класс предмета: то, что вернул бы `sub_4FB390` для его `ThingInfo`. Отображение прямое: варианты порта и подклассы `*Info` — один список (одиннадцать",
    "verified": "test",
    "wired": true,
@@ -39199,7 +39199,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -40313,7 +40313,7 @@
   {
    "rva_fn": "sub_516680",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -40842,7 +40842,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "logic::carried::Carried::matches_class",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:307",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:319",
    "role": "≙ последние две инструкции `sub_516A10`: `test [ebp+8], eax` / `je`: проходит ли класс предмета через маску. Ноль ([`Carried::Info`]) не проходит",
    "verified": "test",
    "wired": true,
@@ -40853,7 +40853,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:546",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:558",
    "role": "ENABLE-предикат `GameFormDetail::ReloadButtonSelector`, `sub_566AD0`: может ли тело",
    "verified": "test",
    "wired": true,
@@ -43319,7 +43319,7 @@
   {
    "rva_fn": "sub_518DF0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -44309,7 +44309,7 @@
   {
    "rva_fn": "sub_51F670",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:568",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:580",
    "role": "ДЕЙСТВИЕ перезарядки, `sub_568A90`: перенести патроны из инвентаря в оружие. Очки хода",
    "verified": "test",
    "wired": true,
@@ -44452,7 +44452,7 @@
   {
    "rva_fn": "sub_51FA60",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:546",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:558",
    "role": "ENABLE-предикат `GameFormDetail::ReloadButtonSelector`, `sub_566AD0`: может ли тело",
    "verified": "test",
    "wired": true,
@@ -44463,7 +44463,7 @@
   {
    "rva_fn": "sub_51FA60",
    "ours": "logic::carried::spend_rounds",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:388",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:400",
    "role": "`ShootManagerDetails::AmmoDec` (`sub_5BA990`): счётчик обоймы = `current - count`. Пол оригинальный: сеттер `sub_51FA60` это",
    "verified": "test",
    "wired": true,
@@ -49945,7 +49945,7 @@
   {
    "rva_fn": "sub_528780",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:447",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:459",
    "role": "Все стопки патронов, которые оружие может принять, по порядку слотов: `sub_52D030`, фильтр",
    "verified": "none",
    "wired": true,
@@ -51858,6 +51858,17 @@
   },
   {
    "rva_fn": "sub_52B5B0",
+   "ours": "logic::carried::Carried::shown_name",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:212",
+   "role": "Отображаемое имя предмета для экрана и ленты ({ПСК sub_52B5B0}, `prototype+40`). Ключ ищется в таблице снаряжения по своему имени (`picklock`), деньги и записи энциклопедии имени не несут. Нет записи — пустая строка, как",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_52B5B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_52B5B0",
    "ours": "logic::cursor_manager::CursorManager::writes_target_name",
    "at": "crates/kdgame/src/logic/ui/cursor_manager.rs:192",
    "role": "Пишет ли `test` менеджера ПЕРВОЙ строкой подсказки имя цели: перебор `sub_52B5B0` (имя,",
@@ -52409,7 +52420,7 @@
   {
    "rva_fn": "sub_52C360",
    "ours": "level::scene::ui::inventory_clicks::GameScene::take_corpse_shelf_item",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:735",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:743",
    "role": "Хвост взятия с полки трупа — общий для клика по слоту `S_GROUND` ([`Self::take_from_ground`]) и шва харнесса ([`Self::debug_take_from_corpse_shelf`]). Деньги (kind 64) — в кошелёк отряда (`sub_52C360`, тот же исход, что ",
    "verified": "none",
    "wired": true,
@@ -52420,7 +52431,7 @@
   {
    "rva_fn": "sub_52C360",
    "ours": "level::scene::ui::inventory_clicks::GameScene::take_from_box",
-   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:764",
+   "at": "crates/kdgame/src/level/scene/ui/inventory_clicks.rs:776",
    "role": "Забрать из активного окна-хранилища ПРЯМО В РЮКЗАК бойца — общая цепочка [`Self::pick_up_from_ground`] (`facts_for` → `can_take` → `mp_cost` → `insert`, группа «рюкзак»); деньги — в кошелёк отряда (`sub_52C360`). Клик по",
    "verified": "none",
    "wired": true,
@@ -52618,7 +52629,7 @@
   {
    "rva_fn": "sub_52CBC0",
    "ours": "level::scene::combat::hack::GameScene::hack_reachable",
-   "at": "crates/kdgame/src/level/scene/combat/hack.rs:273",
+   "at": "crates/kdgame/src/level/scene/combat/hack.rs:274",
    "role": "Проверка 4 из `sub_562040` — `sub_52CBC0` (`AIUtilsDetail::AccessibilityCalcer`), которую порт уже несёт как [`PassField::accessible`] (`sub_530530`).",
    "verified": "none",
    "wired": true,
@@ -52849,7 +52860,7 @@
   {
    "rva_fn": "sub_52D030",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:447",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:459",
    "role": "Все стопки патронов, которые оружие может принять, по порядку слотов: `sub_52D030`, фильтр",
    "verified": "none",
    "wired": true,
@@ -52992,7 +53003,7 @@
   {
    "rva_fn": "sub_52D0E0",
    "ours": "logic::carried::fits_in_hands",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:318",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:330",
    "role": "≙ `sub_52D0E0(вещь, 3)`: «эту вещь можно ДЕРЖАТЬ В РУКАХ», предикат перебора быстрого доступа.",
    "verified": "test",
    "wired": true,
@@ -53058,7 +53069,7 @@
   {
    "rva_fn": "sub_52D12D",
    "ours": "logic::carried::fits_in_hands",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:318",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:330",
    "role": "≙ `sub_52D0E0(вещь, 3)`: «эту вещь можно ДЕРЖАТЬ В РУКАХ», предикат перебора быстрого доступа.",
    "verified": "test",
    "wired": true,
@@ -54114,7 +54125,7 @@
   {
    "rva_fn": "sub_530530",
    "ours": "level::scene::combat::hack::GameScene::hack_reachable",
-   "at": "crates/kdgame/src/level/scene/combat/hack.rs:273",
+   "at": "crates/kdgame/src/level/scene/combat/hack.rs:274",
    "role": "Проверка 4 из `sub_562040` — `sub_52CBC0` (`AIUtilsDetail::AccessibilityCalcer`), которую порт уже несёт как [`PassField::accessible`] (`sub_530530`).",
    "verified": "none",
    "wired": true,
@@ -55533,7 +55544,7 @@
   {
    "rva_fn": "sub_537850",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:447",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:459",
    "role": "Все стопки патронов, которые оружие может принять, по порядку слотов: `sub_52D030`, фильтр",
    "verified": "none",
    "wired": true,
@@ -55599,7 +55610,7 @@
   {
    "rva_fn": "sub_537860",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:447",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:459",
    "role": "Все стопки патронов, которые оружие может принять, по порядку слотов: `sub_52D030`, фильтр",
    "verified": "none",
    "wired": true,
@@ -55775,7 +55786,7 @@
   {
    "rva_fn": "sub_537C20",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:568",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:580",
    "role": "ДЕЙСТВИЕ перезарядки, `sub_568A90`: перенести патроны из инвентаря в оружие. Очки хода",
    "verified": "test",
    "wired": true,
@@ -56017,7 +56028,7 @@
   {
    "rva_fn": "sub_537F50",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -56094,7 +56105,7 @@
   {
    "rva_fn": "sub_537F80",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:546",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:558",
    "role": "ENABLE-предикат `GameFormDetail::ReloadButtonSelector`, `sub_566AD0`: может ли тело",
    "verified": "test",
    "wired": true,
@@ -56623,7 +56634,7 @@
   {
    "rva_fn": "sub_53AFE0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -57394,7 +57405,7 @@
   {
    "rva_fn": "sub_5401D0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -57515,7 +57526,7 @@
   {
    "rva_fn": "sub_544DC0",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:568",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:580",
    "role": "ДЕЙСТВИЕ перезарядки, `sub_568A90`: перенести патроны из инвентаря в оружие. Очки хода",
    "verified": "test",
    "wired": true,
@@ -68169,7 +68180,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::combat::hack::GameScene::hack_attempt",
-   "at": "crates/kdgame/src/level/scene/combat/hack.rs:240",
+   "at": "crates/kdgame/src/level/scene/combat/hack.rs:241",
    "role": "Шесть входов, по которым ветвится `HackCursorMgr::test` (`sub_562040`), собранные со сцены; что каждый из них у оригинала — в [`crate::logic::hack::HackAttempt`].",
    "verified": "none",
    "wired": true,
@@ -68191,7 +68202,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::combat::hack::GameScene::hack_reachable",
-   "at": "crates/kdgame/src/level/scene/combat/hack.rs:273",
+   "at": "crates/kdgame/src/level/scene/combat/hack.rs:274",
    "role": "Проверка 4 из `sub_562040` — `sub_52CBC0` (`AIUtilsDetail::AccessibilityCalcer`), которую порт уже несёт как [`PassField::accessible`] (`sub_530530`).",
    "verified": "none",
    "wired": true,
@@ -69028,7 +69039,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::carried::ReloadBlocker",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:466",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:478",
    "role": "Чем именно `sub_566AD0` отказал слоту: каждая причина [`can_reload`] своим вариантом в его порядке вопросов. У оригинала отказ «E» молчит (вопрос лишь гасит кнопку),",
    "verified": "test",
    "wired": true,
@@ -69039,7 +69050,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::carried::can_reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:546",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:558",
    "role": "ENABLE-предикат `GameFormDetail::ReloadButtonSelector`, `sub_566AD0`: может ли тело",
    "verified": "test",
    "wired": true,
@@ -69050,7 +69061,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:447",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:459",
    "role": "Все стопки патронов, которые оружие может принять, по порядку слотов: `sub_52D030`, фильтр",
    "verified": "none",
    "wired": true,
@@ -69061,7 +69072,7 @@
   {
    "rva_fn": "sub_566AD0",
    "ours": "logic::carried::reload_blocker",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:481",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:493",
    "role": "ENABLE-предикат `GameFormDetail::ReloadButtonSelector`, `sub_566AD0`, с названной причиной отказа: `None` — можно, `Some(blocker)` — что держит. [`can_reload`] — обёртка.",
    "verified": "test",
    "wired": true,
@@ -70065,7 +70076,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::compatible_stacks",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:447",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:459",
    "role": "Все стопки патронов, которые оружие может принять, по порядку слотов: `sub_52D030`, фильтр",
    "verified": "none",
    "wired": true,
@@ -70076,7 +70087,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::reload",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:568",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:580",
    "role": "ДЕЙСТВИЕ перезарядки, `sub_568A90`: перенести патроны из инвентаря в оружие. Очки хода",
    "verified": "test",
    "wired": true,
@@ -70087,7 +70098,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -70098,7 +70109,7 @@
   {
    "rva_fn": "sub_568A90",
    "ours": "logic::carried::set_rounds",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:406",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:418",
    "role": "Загрузить обойму напрямую, без правил ([`spend_rounds`], [`reload`]): нужно тесту и восстановлению из сейва; в игре этого нет, загрузчик оригинала `sub_568A90` воспроизведён [`reload`].",
    "verified": "test",
    "wired": true,
@@ -70957,7 +70968,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::combat::hack::PendingHack",
-   "at": "crates/kdgame/src/level/scene/combat/hack.rs:303",
+   "at": "crates/kdgame/src/level/scene/combat/hack.rs:304",
    "role": "Отложенный ВЗЛОМ: кто к кому идёт, чтобы взломать. Тот же приём, что [`PendingUse`], и по той",
    "verified": "none",
    "wired": true,
@@ -80547,7 +80558,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "logic::carried::medikit_slot",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:720",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:732",
    "role": "Первая аптечка тела как `(слот, заряд)`, обход как у `sub_582180`: [`Group::Everything`], слот 1 до конца по порядку.",
    "verified": "test",
    "wired": false,
@@ -91387,7 +91398,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,
@@ -92454,7 +92465,7 @@
   {
    "rva_fn": "sub_5B4490",
    "ours": "logic::carried::medikit_slot",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:720",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:732",
    "role": "Первая аптечка тела как `(слот, заряд)`, обход как у `sub_582180`: [`Group::Everything`], слот 1 до конца по порядку.",
    "verified": "test",
    "wired": false,
@@ -96991,7 +97002,7 @@
   {
    "rva_fn": "sub_5BA990",
    "ours": "logic::carried::spend_rounds",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:388",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:400",
    "role": "`ShootManagerDetails::AmmoDec` (`sub_5BA990`): счётчик обоймы = `current - count`. Пол оригинальный: сеттер `sub_51FA60` это",
    "verified": "test",
    "wired": true,
@@ -100618,7 +100629,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::carried::reload_affordable",
-   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:699",
+   "at": "crates/kdgame/src/logic/gear/carried/mod.rs:711",
    "role": "Гейт очков хода `sub_568A90`, отдельно: чтобы вызывающий с балансом тела мог спросить.",
    "verified": "test",
    "wired": true,

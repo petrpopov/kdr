@@ -1299,3 +1299,26 @@ fn carry_keeps_what_lies_past_the_fixed_slots() {
     let _ = &tables;
 }
 
+#[test]
+fn shown_name_is_the_display_name_never_the_code_or_a_path() {
+    let mut tables = ItemTables::default();
+    tables
+        .equipment
+        .insert("picklock".to_owned(), equipment_info("picklock"));
+    tables
+        .weapons
+        .insert("rifle".to_owned(), weapon_info("rifle", 5));
+    assert_eq!(
+        Carried::Key("picklock".to_owned()).shown_name(&tables),
+        "display of picklock",
+        "ключ называется по записи таблицы снаряжения, не кодом"
+    );
+    let rifle = Carried::Weapon {
+        weapon: "rifle".to_owned(),
+        ammo: None,
+        rounds: None,
+    };
+    assert_eq!(rifle.shown_name(&tables), "display of rifle");
+    assert_eq!(Carried::Key("no_such".to_owned()).shown_name(&tables), "");
+    assert_eq!(Carried::Money(Some(5)).shown_name(&tables), "");
+}

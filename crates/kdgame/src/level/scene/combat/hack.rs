@@ -206,10 +206,11 @@ impl GameScene {
                 }
             }
         }
+        // {ПСК sub_567AD0} оба `%s` — отображаемые имена (`sub_52B5B0`), коды расстановки остаются только в логе.
         let line = str_res::format2(
             self.level.strings.get(outcome.message_key),
-            &actor_name,
-            &target_name,
+            &self.shown_body_name(actor_index),
+            &self.shown_body_name(target_index),
         );
         eprintln!(
             "kdr level {}: HACK body #{actor_index} {actor_name:?} -> #{target_index} \
