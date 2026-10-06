@@ -10,7 +10,7 @@ impl GameScene {
     /// порт ставит тот же вопрос на выстрельных дверях ФИЛЬТРОМ: тело, которому выстрел «не мешает», в кандидаты-блокеры не попадает.
     /// * сторона стрелка `4` (отряд игрока) — `{ДИЗ 0x5B9642 cmp eax,4; 0x5B9645 je 0x5B9714}`: проверка тел пропускается ЦЕЛИКОМ, «можно» ⇒ кандидатов нет;
     /// * прочий стрелок — широкий луч `sub_51FFD0` (маска `0x3B0000`): никого не задел — можно; задел ВРАЖДЕБНОГО (`sub_5767A0` ≙ [`Self::hostile_between`]) — можно (враждебные не блокируют); задел не-враждебного — нельзя (свои и нейтралы блокируют).
-    /// Геометрия уровня здесь не трогается: шаг 1 оригинала — отдельный запрос (`sub_521180`), его делает [`Self::trace_first_bullet`] на первой пуле очереди (перебор костей цели, отказ без трат — [`Self::refuse_line_of_fire`]).
+    /// Геометрия уровня здесь не трогается: шаг 1 оригинала — отдельный запрос (`sub_521180`), его делает [`Self::trace_first_bullet`] на КАЖДОЙ пуле очереди (перебор костей цели, отказ без трат — [`Self::refuse_line_of_fire`]).
     pub(in crate::level::scene) fn line_bodies_for_shot(
         &self,
         shooter: usize,
@@ -861,7 +861,7 @@ impl GameScene {
             });
             return true;
         }
-        // «Пуля в стену» ПОСЛЕ первой пули: линию спрашивает только первая пуля очереди ([`Self::trace_first_bullet`], `sub_5BDCA0`), и дальше она чиста; остаток — стена, которая встала между пулями (тело сдвинулось внутри очереди). Пуля такой очереди гибнет в стене: трасса до точки удара, звук, патрон израсходован, урона нет.
+        // «Пуля в стену» при чистой линии кости: остаток — стена, которую линия кости не видит, но трасса резолвера видит. Такая пуля гибнет в стене: трасса до точки удара, звук, патрон израсходован, урона нет.
         if let shot::LineOfFire::BlockedByGeometry { point, .. } = line {
             let tracer = shot.trace_effect.clone();
             let arrive_at = self.play_tracer_effect(&tracer, muzzle.into(), point.to_array());
@@ -980,18 +980,14 @@ impl GameScene {
         let Some(health) = target_body.health else {
             return Err(Untraced::NotFired);
         };
-        // Дуло и прицел — ТОЧКИ ПУЛИ, а не глаз: [`Self::bullet_muzzle`], [`Self::aim_candidates`]. Линию спрашивает ТОЛЬКО первая пуля очереди (`++rec[14] == 1` в `sub_5BA230`): перебор костей цели, первая с чистой линией геометрии (`sub_5B9540` → `sub_521180`) — прицел; ни одной — отказ.
-        // Остальные пули берут тот же выбор без отказа: линия уже признана чистой, а отказать посреди очереди нечем (`sub_5BA230` второй пули линии не спрашивает).
+        // Дуло и прицел — ТОЧКИ ПУЛИ, а не глаз: [`Self::bullet_muzzle`], [`Self::aim_candidates`]. Линию спрашивает КАЖДАЯ пуля очереди: `sub_5BA800` строит запись заново (`sub_5B9AA0` обнуляет `rec[14]`), так что `++rec[14] == 1` в `sub_5BA230` верно всегда. Перебор костей цели, первая с чистой линией геометрии (`sub_5B9540` → `sub_521180`) — прицел; ни одной — отказ и остановка очереди (`mgr+76`).
         let muzzle = self.bullet_muzzle(shooter_index, weapon.barrel);
         let candidates = self.aim_candidates(target_index);
         let clear_aim = candidates.iter().copied().find(|&candidate| {
             shot::line_of_fire(muzzle, candidate, Some(&self.level.world_trace), &[]).is_clear()
         });
-        let first_bullet = shot.activity.manager.bullets_fired == 0;
-        let aim = match clear_aim {
-            Some(aim) => aim,
-            None if first_bullet => return Err(Untraced::NoLineOfFire),
-            None => candidates.first().copied().unwrap_or(muzzle),
+        let Some(aim) = clear_aim else {
+            return Err(Untraced::NoLineOfFire);
         };
         let shooter = attack::Shooter {
             muzzle,
@@ -1072,13 +1068,17 @@ impl GameScene {
         })
     }
 
-    /// Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `AmmoDec` — патрон цел.
-    /// ОД оригинал платит на хвосте активности и только за вылетевшую пулю (`UpdateMPDrv`, бит `4` в `sub_5BBE30`): здесь возвращаются списанные на спуске ([`ActiveShot::mp_paid`]).
+    /// Отказ линии стрельбы на ЛЮБОЙ пуле очереди: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `AmmoDec` — патрон отказанной пули цел, уже вылетевшие остаются.
+    /// ОД оригинал платит на хвосте активности и только если вылетела хоть одна пуля (`UpdateMPDrv`, бит `4` в `sub_5BBE30`): списанные на спуске ([`ActiveShot::mp_paid`]) возвращаются, лишь когда не вылетело ничего.
     /// Стороне игрока (`sub_516670 == 4`, `{ДИЗ sub_5BDCA0}`) `sub_5B9760` шлёт событие `19` (реплика `no line of fire`, свой гейт — `human_sound_strategy`) и строку `str_res["no_lof"]` с именем стрелка (`sub_52B5B0`) в ленту (`sub_56E350`); прочим — тишина.
     /// ИИ запоминает отказ ([`CombatInFlight::line_refusals`]): ветка узла «нет линии огня» ([`Self::ai_can_fire`]).
     fn refuse_line_of_fire(&mut self, shot: &mut ActiveShot, shooter: usize, target: usize) {
         shot.activity.interrupt();
-        let refund = core::mem::take(&mut shot.mp_paid);
+        let refund = if shot.activity.has_fired() {
+            0
+        } else {
+            core::mem::take(&mut shot.mp_paid)
+        };
         if refund != 0 {
             if let Some(body) = self.try_body_mut(shooter) {
                 body.current_mp = body.current_mp.map(|mp| mp + refund);
@@ -1130,7 +1130,7 @@ impl GameScene {
         aim: Vec3,
         bullet: attack::BulletResolved,
     ) -> (attack::BulletResolved, Option<usize>, Option<Vec3>) {
-        // Счёт пуль нужен `trace_first_bullet` (запрос линии огня только у первой); на подбор отклонения он не влияет.
+        // Счёт пуль очереди справочный: ни запрос линии, ни подбор отклонения от номера пули не зависят.
         shot.activity.manager.take_bullet_ordinal();
         if !bullet.hit {
             let fresh_shooter =

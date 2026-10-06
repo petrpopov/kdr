@@ -246,6 +246,93 @@ fn a_burst_plays_no_recoil_for_bullets_that_cannot_leave_after_the_target_droppe
     );
 }
 
+/// Очередь, у которой цель ушла за стену посреди очереди: `sub_5BA800` строит запись заново (`sub_5B9AA0` обнуляет `rec[14]`), поэтому `++rec[14] == 1` верно на КАЖДОЙ пуле, и КАЖДАЯ идёт через `sub_5BDCA0` → `sub_5BDB10` (линия огня). Помеха ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди: дальше патроны не списываются.
+/// Краснеет на прежнем поведении: линию спрашивала только первая пуля, остальные «гибли в стене» с израсходованным патроном.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_burst_stops_when_the_target_steps_behind_a_wall_mid_queue() {
+    let (mut scene, shooter, target) = lof_walled_stand(true);
+    // Сначала цель вплотную (линия чиста), потом уйдёт обратно в комнату.
+    assert!(scene.debug_teleport_body_beside(target, shooter));
+    assert!(r6_line(&scene, shooter, target).is_clear());
+    let burst_weapon = scene
+        .level
+        .item_tables
+        .weapons
+        .values()
+        .filter(|weapon| weapon.qty_in_auto_shot >= 3)
+        .map(|weapon| weapon.common.sys_name.clone())
+        .min()
+        .expect("в weapons.txt есть ствол с очередью");
+    let hands = crate::logic::death::Group::Hands.range(scene.body(shooter).inventory.slot_count());
+    scene.body_mut(shooter).inventory.place(
+        hands.start,
+        carried::Carried::Weapon {
+            weapon: burst_weapon,
+            ammo: Some("standart_shell".to_owned()),
+            rounds: Some(100),
+        },
+    );
+    scene.body_mut(shooter).fast_access = false;
+    lof_arm(&mut scene, shooter);
+    scene.body_mut(shooter).current_mp = Some(500);
+    scene.body_mut(shooter).fire_mode = accuracy::FireMode::Autoshot;
+    let (weapon, _) =
+        GameScene::body_weapon(scene.body(shooter), &scene.level.item_tables).expect("ствол есть");
+    let rounds = shot::rounds_per_pull(weapon, accuracy::FireMode::Autoshot, Some(100));
+    assert!(
+        rounds >= 3,
+        "очередь короче трёх нечего обрывать ({rounds})"
+    );
+    let lines_before = scene.messages.lines.len();
+
+    assert!(scene.debug_fire_between(shooter, target));
+    let dt = 1.0 / 30.0;
+    let mut recoils = 0;
+    let mut stepped_away = false;
+    for _ in 0..4096 {
+        let Some(shot) = scene.inflight.shot.as_ref() else {
+            break;
+        };
+        let deadline = shot.activity.deadline();
+        scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + dt;
+        scene.advance_active_shot(dt);
+        while let Some((_, action, _)) = scene.take_shot_action() {
+            if action == Action::ShootRecoil {
+                recoils += 1;
+            }
+        }
+        if !stepped_away && recoils >= 1 {
+            assert!(scene.debug_teleport_body(target, 2567));
+            assert!(matches!(
+                r6_line(&scene, shooter, target),
+                shot::LineOfFire::BlockedByGeometry { .. }
+            ));
+            stepped_away = true;
+        }
+    }
+    assert!(stepped_away, "первая отдача так и не сыграла");
+    let spent = 100 - r6_rounds_left(&scene, shooter).expect("магазин");
+    assert!(
+        spent < rounds as i32,
+        "после закрытия линии очередь обрывается: потрачено {spent} из {rounds}"
+    );
+    assert_eq!(
+        spent, recoils,
+        "патрон списан ровно за каждую вылетевшую пулю"
+    );
+    assert!(
+        scene.messages.lines[lines_before..]
+            .iter()
+            .any(|line| line.contains("Помеха на линии стрельбы")),
+        "помеха посреди очереди так же говорит `no_lof`"
+    );
+    assert!(
+        scene.body(shooter).current_mp.is_some_and(|mp| mp < 500),
+        "ОД платятся за вылетевшую пулю: возврат только когда не вылетело ничего"
+    );
+}
+
 /// 6, безоконная половина: без позы тела (кости нет) пуля стартует с высоты глаз и целится в одну точку глаз цели — запасной путь явный, а не нулевой вектор оригинала (`sub_444CB0` обнуляет выход, когда кость не найдена).
 /// Живая половина — `tests/gpu/level_muzzle.rs`: там кость есть, и дуло уходит из головы в руку.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
