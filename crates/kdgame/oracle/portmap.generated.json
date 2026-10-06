@@ -20,8 +20,8 @@
   "distinct_symbols": 3133,
   "wired_false": 176,
   "verified_gold": 533,
-  "verified_test": 5072,
-  "verified_none": 5162,
+  "verified_test": 5074,
+  "verified_none": 5160,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -265,7 +265,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:429",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -7722,7 +7722,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:429",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -8860,7 +8860,7 @@
   {
    "rva_fn": "sub_4489D0",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1158",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1168",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -9764,7 +9764,7 @@
   {
    "rva_fn": "sub_449F70",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1158",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1168",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -10083,7 +10083,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1158",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1168",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -10106,7 +10106,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1208",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -10162,7 +10162,7 @@
   {
    "rva_fn": "sub_44A820",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1208",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -10306,7 +10306,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1208",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -10351,7 +10351,7 @@
   {
    "rva_fn": "sub_44B02F",
    "ours": "level::scene::tactical::vision::GameScene::unthrottled_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:294",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:292",
    "role": "Рисуемые тела, у которых дроссель анимации `Person::update` не действует: `+0x249` («нарисовано», не спрятано туманом) И `+0x248` («в кадре», [`Self::body_in_frame`]) {ДИЗ 0x44B02F..0x44B040}. Остальные проверяют конец к",
    "verified": "none",
    "wired": true,
@@ -10362,7 +10362,7 @@
   {
    "rva_fn": "sub_44B040",
    "ours": "level::scene::tactical::vision::GameScene::unthrottled_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:294",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:292",
    "role": "Рисуемые тела, у которых дроссель анимации `Person::update` не действует: `+0x249` («нарисовано», не спрятано туманом) И `+0x248` («в кадре», [`Self::body_in_frame`]) {ДИЗ 0x44B02F..0x44B040}. Остальные проверяют конец к",
    "verified": "none",
    "wired": true,
@@ -12214,7 +12214,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "logic::sound::SoundBridge::stop_speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1381",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1391",
    "role": "≙ хвост `sub_45D720`: `Player::vt[2]` (`sub_48D110`, прямой `Stop` без длительности), затем",
    "verified": "test",
    "wired": true,
@@ -12368,7 +12368,7 @@
   {
    "rva_fn": "sub_45EBF0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1354",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -21385,7 +21385,7 @@
   {
    "rva_fn": "sub_48C5C0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1354",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -21473,7 +21473,7 @@
   {
    "rva_fn": "sub_48CAC0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1354",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -21539,7 +21539,7 @@
   {
    "rva_fn": "sub_48CE90",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1354",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -21583,7 +21583,7 @@
   {
    "rva_fn": "sub_48D110",
    "ours": "logic::sound::SoundBridge::stop_speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1381",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1391",
    "role": "≙ хвост `sub_45D720`: `Player::vt[2]` (`sub_48D110`, прямой `Stop` без длительности), затем",
    "verified": "test",
    "wired": true,
@@ -32331,7 +32331,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1208",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -35877,7 +35877,7 @@
   {
    "rva_fn": "sub_510CB0",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -39524,7 +39524,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:428",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -39535,7 +39535,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -39546,7 +39546,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:494",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:510",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -39568,7 +39568,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:320",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -40944,7 +40944,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:429",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -41562,7 +41562,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:429",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -42134,7 +42134,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:370",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -42431,7 +42431,7 @@
   {
    "rva_fn": "sub_518BF9",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:428",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -42442,7 +42442,7 @@
   {
    "rva_fn": "sub_518BF9",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -42640,7 +42640,7 @@
   {
    "rva_fn": "sub_518C14",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:428",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -42651,7 +42651,7 @@
   {
    "rva_fn": "sub_518C14",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -42728,7 +42728,7 @@
   {
    "rva_fn": "sub_518C28",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:518",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:534",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "none",
    "wired": true,
@@ -45082,7 +45082,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:518",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:534",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "none",
    "wired": true,
@@ -47275,7 +47275,7 @@
   {
    "rva_fn": "sub_526A20",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:518",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:534",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "none",
    "wired": true,
@@ -58168,7 +58168,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:370",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -58973,7 +58973,7 @@
   {
    "rva_fn": "sub_547660",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:370",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -59304,7 +59304,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_zones_on",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:414",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:412",
    "role": "≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 (`Sighting::zones_sticky`, `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, `PressedKeys::l`). Оригинал пересчитывает его КАЖДЫЙ кадр",
    "verified": "none",
    "wired": true,
@@ -59646,7 +59646,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -61660,7 +61660,7 @@
   {
    "rva_fn": "sub_54DAE1",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:494",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:510",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -63500,7 +63500,7 @@
   {
    "rva_fn": "sub_554EF0",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:320",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -63511,7 +63511,7 @@
   {
    "rva_fn": "sub_554F60",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:370",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -63599,7 +63599,7 @@
   {
    "rva_fn": "sub_555370",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:320",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -63654,7 +63654,7 @@
   {
    "rva_fn": "sub_5556A0",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:320",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -64105,7 +64105,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -64568,7 +64568,7 @@
   {
    "rva_fn": "sub_558100",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1318",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -64711,7 +64711,7 @@
   {
    "rva_fn": "sub_558740",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1318",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -64766,7 +64766,7 @@
   {
    "rva_fn": "sub_558870",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1318",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -64942,7 +64942,7 @@
   {
    "rva_fn": "sub_558BF0",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1318",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -70158,7 +70158,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::tactical::vision::GameScene::visibility_zones_on",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:414",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:412",
    "role": "≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 (`Sighting::zones_sticky`, `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, `PressedKeys::l`). Оригинал пересчитывает его КАЖДЫЙ кадр",
    "verified": "none",
    "wired": true,
@@ -74387,7 +74387,7 @@
   {
    "rva_fn": "sub_573B50",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -74497,7 +74497,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -74619,7 +74619,7 @@
   {
    "rva_fn": "sub_575CD0",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -74949,7 +74949,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:494",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:510",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -75456,7 +75456,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:465",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -77549,7 +77549,7 @@
    "ours": "logic::sound::EVENT_ENEMY_SIGHTED",
    "at": "crates/kdgame/src/logic/audio/sound/mod.rs:452",
    "role": "Строки, чьи отправители подключены: наблюдатели `StrategyDetail::ShootSndPlayer`/`VisSndPlayer`",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_57EBA0",
    "kind": "const",
@@ -77954,7 +77954,7 @@
   {
    "rva_fn": "sub_57FF60",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:320",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -77976,7 +77976,7 @@
   {
    "rva_fn": "sub_5800B0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:429",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -78923,7 +78923,7 @@
   {
    "rva_fn": "sub_581620",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -80630,7 +80630,7 @@
   {
    "rva_fn": "sub_583240",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_explosion",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:336",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:352",
    "role": "`StrategyDetail::ShootSndPlayer`, case `1` шины игры (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.",
    "verified": "none",
    "wired": true,
@@ -80674,7 +80674,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:370",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -80730,7 +80730,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:341",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -80752,7 +80752,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "level::scene::state::voices::Voices::record_shot_at_point",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:68",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:69",
    "role": "Выстрел в ТОЧКУ: груз события `6` несёт цель `0` (`sub_5B71F0` имени цели не даёт) — ветка «иная цель» `sub_5833B0`: биты гаснут, счётчик промахов обнуляется, записанная цель `0`.",
    "verified": "test",
    "wired": true,
@@ -81017,7 +81017,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:398",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:414",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -81028,7 +81028,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_voice_other_activity",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:405",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:421",
    "role": "Хвост того же `sub_583B20` для не-стрелковых активностей: старт ходьбы кладёт в флаги слово `1` (`*(this+1) = 1` затирает биты «снова»/«попал»), завершение без этих битов сбрасывает счётчик промахов. Между стартом и заве",
    "verified": "none",
    "wired": true,
@@ -81050,7 +81050,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::state::voices::Voices::begin_shot",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:61",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:62",
    "role": "Старт активности СТРЕЛЬБЫ: `ActivityStatusSender` (`sub_5C1130`) шлёт код `43` с грузом `{0}`, и `sub_583B20` кладёт в флаги слово `1` — биты «снова та же цель» и «попал» гаснут ДО выстрела. Без этого бит «попал» прошлой",
    "verified": "test",
    "wired": true,
@@ -81096,7 +81096,7 @@
    "ours": "logic::sound::EVENT_ENEMY_SIGHTED",
    "at": "crates/kdgame/src/logic/audio/sound/mod.rs:452",
    "role": "Строки, чьи отправители подключены: наблюдатели `StrategyDetail::ShootSndPlayer`/`VisSndPlayer`",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_583BF0",
    "kind": "const",
@@ -81567,7 +81567,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:370",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -81887,7 +81887,7 @@
   {
    "rva_fn": "sub_585A10",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -88116,7 +88116,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -93858,7 +93858,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::state::voices::Voices::record_shot_at_point",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:68",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:69",
    "role": "Выстрел в ТОЧКУ: груз события `6` несёт цель `0` (`sub_5B71F0` имени цели не даёт) — ветка «иная цель» `sub_5833B0`: биты гаснут, счётчик промахов обнуляется, записанная цель `0`.",
    "verified": "test",
    "wired": true,
@@ -95443,7 +95443,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:341",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -96401,7 +96401,7 @@
   {
    "rva_fn": "sub_5BAF80",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:341",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -98110,7 +98110,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:341",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -98968,7 +98968,7 @@
   {
    "rva_fn": "sub_5C1130",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:398",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:414",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -98979,7 +98979,7 @@
   {
    "rva_fn": "sub_5C1130",
    "ours": "level::scene::state::voices::Voices::begin_shot",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:61",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:62",
    "role": "Старт активности СТРЕЛЬБЫ: `ActivityStatusSender` (`sub_5C1130`) шлёт код `43` с грузом `{0}`, и `sub_583B20` кладёт в флаги слово `1` — биты «снова та же цель» и «попал» гаснут ДО выстрела. Без этого бит «попал» прошлой",
    "verified": "test",
    "wired": true,
@@ -98990,7 +98990,7 @@
   {
    "rva_fn": "sub_5C11D0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:398",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:414",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -104446,7 +104446,7 @@
   {
    "rva_fn": "sub_5D0172",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:428",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -104479,7 +104479,7 @@
   {
    "rva_fn": "sub_5D0191",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:428",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -104512,7 +104512,7 @@
   {
    "rva_fn": "sub_5D0197",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:428",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -104545,7 +104545,7 @@
   {
    "rva_fn": "sub_5D019C",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:428",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -109596,7 +109596,7 @@
   {
    "rva_fn": "sub_633800",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:370",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -117028,7 +117028,7 @@
   {
    "rva_fn": "sub_7071AC",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_explosion",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:336",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:352",
    "role": "`StrategyDetail::ShootSndPlayer`, case `1` шины игры (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.",
    "verified": "none",
    "wired": true,
