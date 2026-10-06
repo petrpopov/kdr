@@ -846,6 +846,7 @@ impl GameScene {
         // Шов, не скриптовый `give`: адресат — выбранный боец, иначе `player`/первый боец (как чит).
         let to = self
             .selected()
+            .filter(|index| self.experience_recipients().contains(index))
             .or_else(|| self.cheat_target())
             .and_then(|index| Some(self.try_body(index)?.sys_name.clone()));
         self.debug_give_set_to(item, to.as_deref())
