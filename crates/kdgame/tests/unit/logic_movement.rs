@@ -250,6 +250,8 @@ fn out_of_combat_a_real_body_walks_the_whole_route_without_spending_a_point() {
         return;
     };
     scene.debug_pin_combat_mode(Some(false));
+    // Обзор нейтрален: без обхода лифта самый длинный маршрут идёт мимо патруля, а тест про очки, не про обзор.
+    neutralize_enemy_review(&mut scene);
     let Some((index, start_hex, target_hex, route_hexes)) = pick_a_long_route(&scene) else {
         eprintln!("skip: {level} has no eligible body/route");
         return;
@@ -1383,7 +1385,7 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
 
     // Числа сняты на текущей рассадке: тело №1 — первый патрульный дрон на гексе `2975` зоны
     // `patroldrone` (рассадка тремя проходами в порядке оригинала, техника первой). Достижимое из
-    // комнаты старта в СЦЕНЕ — 1786 гекса: реестр — правило оригинала (только флагированные блоки,
+    // комнаты старта в СЦЕНЕ — 1686 гексов (было 1786: сто клеток верхнего этажа лифта достижимы только поездкой, `sub_437A10` при создании): реестр — правило оригинала (только флагированные блоки,
     // `sub_532750`), запечатывают владельцы-размещения (`sub_436100`), нефлагированные метки
     // (`GarbageSack01`) и дверные проёмы (`edoor`) остаются такими, как их оставил редактор {ДИЗ}.
     // Цель `2791` — за ЗАКРЫТОЙ флагированной `door05`.
@@ -1411,7 +1413,7 @@ fn the_target_a_test_picks_must_come_from_the_scenes_own_grid_not_a_re_seal() {
     );
     assert_eq!(
         count(scene_grid),
-        (1786, None),
+        (1686, None),
         "the scene's own grid has the doors shut, and the target is on the other side of one \
          (doorway placements like `edoor` stay open)"
     );
@@ -2155,6 +2157,8 @@ fn the_same_route_takes_fewer_ticks_running_than_walking() {
         // Out of combat: `spend_mp` is a no-op, so neither route is cut short by its own price and
         // the two walks cover exactly the same hexes.
         scene.debug_pin_combat_mode(Some(false));
+        // Обзор нейтрален: тест про такты бега и шага, патруль на пути обрывал ходьбу.
+        neutralize_enemy_review(&mut scene);
         let Some((index, start_hex, target_hex, _)) = pick_a_long_route(&scene) else {
             eprintln!("skip: {level} has no eligible body/route");
             return;

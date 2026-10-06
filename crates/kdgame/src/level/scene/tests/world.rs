@@ -1475,3 +1475,145 @@ fn a_landing_click_lands_within_the_carriers_drop_ring_only() {
         "вышел на ({mx},{my}) — вне круга высадки вокруг машины ({jx},{jy})"
     );
 }
+
+// Лифт freezone: постройка со вторым этажом. Авторские рёбра платформы в `.grid` открыты к верхнему этажу и закрыты к земле; конструктор лифта (`sub_437550` → `sub_437A10`) переписывает их по высотам при создании уровня.
+
+/// Верхний этаж постройки freezone (клетка Z 3.2, дальний край от лифта) и клетка платформы.
+const FREEZONE_UPPER_HEX: usize = 4083;
+const FREEZONE_PLATFORM_HEX: usize = 4029;
+/// Клетка нижнего этажа далеко от лифта (то, откуда Джоб шёл в логе).
+const FREEZONE_GROUND_HEX: usize = 967;
+
+fn freezone_field(scene: &GameScene, from: usize) -> crate::logic::path::PassField {
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка freezone");
+    crate::logic::path::PassField::compute(sealed, from, |_| None)
+}
+
+fn freezone_player() -> (GameScene, usize) {
+    let mut scene = kdr112_reach_freezone().expect("freezone с отрядом");
+    let player = kdr112_body(&scene, "player");
+    assert!(scene.debug_select(player));
+    (scene, player)
+}
+
+fn tick_for(scene: &mut GameScene, frames: usize) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    for _ in 0..frames {
+        scene.tick(Duration::from_millis(16), &mut ctx);
+    }
+}
+
+/// Дефект: путь на второй этаж находился в обход лифта (рёбра платформы авторские: закрыты к земле, открыты к верхним клеткам; земля заходила на платформу односторонне и выходила наверх). Без поездки верхний этаж недостижим ни с земли, ни с платформы, а платформа соединена с землёй в обе стороны.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn freezone_upper_floor_is_unreachable_without_the_lift() {
+    let (scene, _) = freezone_player();
+    let ground = freezone_field(&scene, FREEZONE_GROUND_HEX);
+    assert!(
+        ground.distance(FREEZONE_PLATFORM_HEX).is_some(),
+        "опущенная платформа достижима с земли"
+    );
+    assert!(
+        ground.distance(FREEZONE_UPPER_HEX).is_none(),
+        "верхний этаж достижим с земли в обход лифта"
+    );
+    let platform = freezone_field(&scene, FREEZONE_PLATFORM_HEX);
+    assert!(
+        platform.distance(FREEZONE_UPPER_HEX).is_none(),
+        "с опущенной платформы верхний этаж открыт без поездки"
+    );
+    assert!(
+        platform.distance(FREEZONE_GROUND_HEX).is_some(),
+        "с опущенной платформы на землю выхода нет (платформа закрыта к земле)"
+    );
+}
+
+/// Поездка вверх и вниз: наверху достижим этаж и платформа, земли нет; с верхнего этажа видна зона хода (много гексов) и лифт юзается оттуда же — рёбра и высоты возвращаются.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn freezone_lift_rides_up_and_down_and_the_upper_floor_has_hexes() {
+    let (mut scene, player) = freezone_player();
+    assert!(scene.debug_teleport_body(player, FREEZONE_PLATFORM_HEX));
+    assert!(scene.debug_use_object("lift1"), "юз с платформы");
+    tick_for(&mut scene, 260);
+    let z_top = scene.try_body(player).expect("игрок").position[2];
+    assert!(z_top > 3.0, "пассажир наверху (z {z_top:.2})");
+
+    let top = freezone_field(&scene, FREEZONE_PLATFORM_HEX);
+    assert!(
+        top.distance(FREEZONE_UPPER_HEX).is_some(),
+        "наверху этаж достижим"
+    );
+    assert!(
+        top.distance(FREEZONE_GROUND_HEX).is_none(),
+        "поднятая платформа закрыта к земле"
+    );
+    assert!(
+        top.reachable(40).count() > 20,
+        "с верхнего этажа обязана быть зона хода"
+    );
+
+    // Спуск лифтом с верхнего этажа: боец стоит на платформе (наверху), юз возвращает вниз.
+    assert!(scene.debug_use_object("lift1"), "обратный юз наверху");
+    let (up, _) = scene.debug_lift_state("lift1").expect("лифт");
+    assert!(!up, "байт лифта вернулся");
+    tick_for(&mut scene, 260);
+    let z_down = scene.try_body(player).expect("игрок").position[2];
+    assert!(z_down < 1.0, "пассажир внизу (z {z_down:.2})");
+    let down = freezone_field(&scene, FREEZONE_PLATFORM_HEX);
+    assert!(
+        down.distance(FREEZONE_GROUND_HEX).is_some(),
+        "внизу земля достижима"
+    );
+    assert!(
+        down.distance(FREEZONE_UPPER_HEX).is_none(),
+        "внизу этаж снова закрыт"
+    );
+}
+
+/// Спуск с ВЕРХНЕГО этажа пешком к лифту: боец стоит на верхней клетке рядом с платформой, юз издалека ведёт к платформе и опускает её (клик по лифту с верхнего этажа не отказывает).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn freezone_lift_can_be_used_from_the_upper_floor_by_walking() {
+    let (mut scene, player) = freezone_player();
+    // Подняться на лифте, затем отойти вглубь верхнего этажа.
+    assert!(scene.debug_teleport_body(player, FREEZONE_PLATFORM_HEX));
+    assert!(scene.debug_use_object("lift1"));
+    tick_for(&mut scene, 260);
+    // Клетка верхнего этажа в нескольких шагах от платформы: очков хода отряду хватает на путь.
+    let near = {
+        let field = freezone_field(&scene, FREEZONE_PLATFORM_HEX);
+        let sealed = scene.world.sealed_grid.as_ref().expect("сетка");
+        (0..sealed.hexes.len())
+            .find(|&hex| field.distance(hex) == Some(6) && sealed.hexes[hex].center[2] > 3.0)
+            .expect("наверху есть клетка в шести шагах от платформы")
+    };
+    assert!(
+        scene.debug_teleport_body(player, near),
+        "боец на верхнем этаже"
+    );
+    let up = freezone_field(&scene, near);
+    assert!(
+        up.distance(FREEZONE_PLATFORM_HEX).is_some(),
+        "платформа достижима с верхнего этажа"
+    );
+    assert!(scene.debug_use_object("lift1"), "юз издалека принят");
+    tick_for(&mut scene, 600);
+    let (up_state, moving) = scene.debug_lift_state("lift1").expect("лифт");
+    assert!(!up_state && !moving, "лифт опущен после прихода бойца");
+}
+
+/// h_house: второй этаж (Z 5.0, сто клеток) достижим со старта только поездкой; авторские рёбра платформы вели на него в обход лифта.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn h_house_upper_floor_is_unreachable_from_the_start_without_the_lift() {
+    let scene = real_h_house();
+    let sealed = scene.world.sealed_grid.as_ref().expect("сетка h_house");
+    let field = crate::logic::path::PassField::compute(sealed, 2975, |_| None);
+    let upper = (0..sealed.hexes.len())
+        .filter(|&hex| sealed.hexes[hex].center[2] > 4.0 && field.distance(hex).is_some())
+        .count();
+    assert_eq!(upper, 0, "клеток верхнего этажа, достижимых без лифта");
+}
