@@ -587,6 +587,9 @@ impl ShieldSystem {
     }
 }
 
+/// Полуразмер спрайта-шара `LineBallEffect`: искра в 1–2 пикселя, см. [`LineBallSystem::sprites`].
+const LINE_BALL_SIZE: f32 = 0.012;
+
 /// `LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).
 /// Разведка (ctor `sub_4E3060`; vtable `0x68B6A8`; фабрики SHOT `sub_49F010` case 0x1B, GROUND
 /// `sub_49CE60` case 0x21-семейства):
@@ -773,8 +776,8 @@ impl LineBallSystem {
                         ball.birth_pos[1] + ball.velocity[1] * age,
                         ball.birth_pos[2] + ball.velocity[2] * age,
                     ],
-                    // Размер шара в оригинале живёт в ТОЧЕЧНОМ конвейере рендера (draw пишет только позиции), константа не снята; 1.0 давал четырёхметровые шары. {ВЫВ}: 0.1 ≈ двойная полуширина соседнего слоя LineEffect (WidthFirst 0.03-0.05).
-                    size: 0.1,
+                    // Шар — точка конвейера: слот 2 `sub_4E47E0` пишет в 44-байтную вершину только позицию, а слот 11 (квады с размером, как у `SpangleEffect`) — пустышка; D3D7 рисует такие точки в пиксель. {ВЫВ} Размер ~1.5 px: при 0.1 44 шара склеивались в сплошную голубую «колбасу» шириной ~20 px вместо искр вдоль линии.
+                    size: LINE_BALL_SIZE,
                     color: [1.0; 4],
                     uv: [0.0, 0.0, 1.0, 1.0],
                     orientation: SpriteOrientation::Billboard,
