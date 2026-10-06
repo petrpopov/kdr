@@ -9,7 +9,8 @@
 //! `prison_storm_started` ещё 1 (`inc` стоит ПОСЛЕ акта), поэтому условие ветки Джоба получает
 //! фронт и её акт встаёт в очередь за актом Джерома; ни сцена, ни `strigger` другие триггеры не
 //! блокируют (планировщик `sub_5C27D0` гоняет лишь голову очереди, постановку не фильтрует).
-//! Тест фиксирует это поведение, а не защищает «одну ветку».
+//! Тест `unpatched_*` фиксирует это поведение оригинала. Данные КДР исправлены
+//! (`kdgame::data::patches`: `inc` ПЕРЕД актом), на исправленных играет ровно одна сцена.
 
 use kdgame::logic::pol::runtime::PolRuntime;
 use kdgame::logic::pol::world::NoWorld;
@@ -30,9 +31,12 @@ prison_job_act_a = sscene(remove_hero(job) & wait(3) & force_add_hero(job) & wai
 ";
 
 /// Какие `prison_*_trigger_a` сыграли при отряде `squad` (кроме героя игрока).
-fn played(squad: &[&str]) -> Vec<String> {
-    let mut runtime =
-        PolRuntime::from_sources(vec![("prison.act".to_owned(), PRISON.as_bytes().to_vec())]);
+fn played(squad: &[&str], patched: bool) -> Vec<String> {
+    let mut bytes = PRISON.as_bytes().to_vec();
+    if patched {
+        bytes = kdgame::data::patches::apply("__sys.act", bytes);
+    }
+    let mut runtime = PolRuntime::from_sources(vec![("__sys.act".to_owned(), bytes)]);
     let mut world = NoWorld;
     let mut heroes: Vec<String> = vec!["player".to_owned()];
     heroes.extend(squad.iter().map(|s| (*s).to_owned()));
@@ -54,22 +58,36 @@ fn played(squad: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_lone_squad_member_plays_only_his_own_branch() {
-    assert_eq!(played(&["job"]), ["prison_job_trigger_a"]);
-    assert_eq!(played(&["jerom"]), ["prison_jerom_trigger_a"]);
+    for patched in [false, true] {
+        assert_eq!(played(&["job"], patched), ["prison_job_trigger_a"]);
+        assert_eq!(played(&["tony"], patched), ["prison_tony_trigger_a"]);
+        assert_eq!(played(&["jerom"], patched), ["prison_jerom_trigger_a"]);
+    }
 }
 
 #[test]
-fn jerom_and_job_play_two_branches_in_a_row() {
+fn unpatched_jerom_and_job_play_two_branches_in_a_row() {
     assert_eq!(
-        played(&["jerom", "job"]),
+        played(&["jerom", "job"], false),
         ["prison_jerom_trigger_a", "prison_job_trigger_a"]
     );
 }
 
 #[test]
-fn jerom_and_tony_play_two_branches_in_a_row() {
+fn unpatched_jerom_and_tony_play_two_branches_in_a_row() {
     assert_eq!(
-        played(&["jerom", "tony"]),
+        played(&["jerom", "tony"], false),
         ["prison_jerom_trigger_a", "prison_tony_trigger_a"]
+    );
+}
+
+#[test]
+fn patched_every_combination_plays_one_scene_for_the_first_hero() {
+    assert_eq!(played(&["jerom", "job"], true), ["prison_jerom_trigger_a"]);
+    assert_eq!(played(&["jerom", "tony"], true), ["prison_jerom_trigger_a"]);
+    assert_eq!(played(&["tony", "job"], true), ["prison_tony_trigger_a"]);
+    assert_eq!(
+        played(&["jerom", "tony", "job"], true),
+        ["prison_jerom_trigger_a"]
     );
 }

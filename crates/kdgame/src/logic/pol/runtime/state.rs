@@ -16,7 +16,12 @@ impl PolRuntime {
             files_found += 1;
             let path = assets.asset(&logical);
             match std::fs::read(&path) {
-                Ok(bytes) => sources.push((file_name(&logical), bytes)),
+                Ok(bytes) => {
+                    let name = file_name(&logical);
+                    // Исправления данных КДР (`data::patches`) ложатся на текст до разбора.
+                    let bytes = crate::data::patches::apply(&name, bytes);
+                    sources.push((name, bytes));
+                }
                 Err(error) => eprintln!("kdr pol: {logical} could not be read ({error})"),
             }
         }
