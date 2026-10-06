@@ -171,6 +171,46 @@ fn a_squad_without_a_player_body_never_refuses_the_rank_gate() {
     );
 }
 
+/// `give(item)` без второго аргумента ≙ `PoL::GiveItemsAct` `0x6331D0`: цель всегда `sub_5C6B40()` = сущность с `sys_id` `"player"`. {ДИЗ 0x633213..0x633246} Ветка «собеседник» (`sub_6349C0`) на деле тоже ведёт на `0x633246`: найден — `jne 0x633246`, не найден — `test eax; jne` не берётся, но второй `sub_5C6A50` вернул 0 и тот же переход. Краснеет на прежней реализации (первый боец отряда по номеру): Лайка с меньшим номером забирала все предметы.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_bare_give_goes_to_the_player_body_not_the_first_squad_member() {
+    let mut scene = real_level("china_town");
+    let people: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, placement)| placement.section == Section::People)
+        .map(|(number, _)| number)
+        .take(2)
+        .collect();
+    assert_eq!(people.len(), 2, "на china_town стоят люди");
+    let (husky, player) = (people[0], people[1]);
+    for &index in &people {
+        scene
+            .world
+            .entities
+            .set_team(index, registry::TEAM_PLAYER_SQUAD);
+    }
+    scene.body_mut(husky).sys_name = "husky".to_owned();
+    scene.body_mut(player).sys_name = "player".to_owned();
+    let count = |scene: &GameScene, index: usize| {
+        scene
+            .body(index)
+            .inventory
+            .iter_items_outside(crate::logic::death::Group::Implants)
+            .count()
+    };
+    let (before_husky, before_player) = (count(&scene, husky), count(&scene, player));
+
+    scene.give("mac15c_normal", None);
+
+    assert_eq!(
+        count(&scene, husky),
+        before_husky,
+        "Лайка ничего не получила"
+    );
+    assert!(count(&scene, player) > before_player, "предмет у `player`");
+}
+
 /// ≙ `sub_5888C0`: отказ покупки по деньгам играет cue 26 (`logic_denied` → `interface/j_update`) вместе с сообщением `no_money`.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]

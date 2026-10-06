@@ -3,6 +3,12 @@
 use crate::level::scene::*;
 
 impl GameScene {
+    /// Адресат чита: `player` ([`Self::player_body`]), иначе первый живой боец отряда — чит-порт-онли, на карте без `player` он всё равно должен работать.
+    fn cheat_target(&self) -> Option<usize> {
+        self.player_body()
+            .or_else(|| self.experience_recipients().first().copied())
+    }
+
     /// Что искать и создавать: путь [`DebugFlags::cheats_path`] или `cheats.txt` рабочего каталога. Абсолютную форму печатает отладочный вывод.
     pub(in crate::level::scene) fn cheats_file_path(&self) -> std::path::PathBuf {
         self.debug
@@ -11,7 +17,7 @@ impl GameScene {
             .unwrap_or_else(|| std::path::PathBuf::from(CHEATS_FILE_NAME))
     }
 
-    /// Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак первого живого бойца отряда ([`Self::player_body`] ≙ `sub_5C6B40`, адресат скриптового `give` без цели).
+    /// Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]).
     /// Имя разрешается по порядку (один словарь имён): 1) НАБОР `item_sets.txt` — дверь спавна рюкзаков; приоритет по данным: bring-имена владельца (`notebook`, `money500`) — имена наборов, в пяти предметных таблицах их нет, и оригинальный `ThingsFinder` разрешает bring-имя именно по `item_sets.txt`; 2) одиночное имя пяти таблиц — удобство чита, порт-онли.
     /// ⚠️ Скриптовый `give` (`Self::give` ≙ `sub_5C6E70`) одиночных имён НЕ понимает: резолвер оригинала `sub_537C60` читает только `item_sets.txt`, поэтому чит резолвит одиночное имя сам ([`ItemTables::kind_of`] + [`carried::Carried::from_kind`]).
     /// Файла нет — создаётся шаблон с двумя закомментированными примерами, абсолютный путь печатается; мусорное имя — диагноз и пропуск; пустые строки и `#`-комментарии пропускаются; паники нет.
@@ -103,7 +109,7 @@ impl GameScene {
                 );
                 return;
             };
-            let Some(target) = self.player_body() else {
+            let Some(target) = self.cheat_target() else {
                 eprintln!(
                     "kdr level {}: cheats: живого бойца отряда нет, {name} не выдан",
                     level
@@ -167,7 +173,7 @@ impl GameScene {
                 );
             self.give_money(money_sum);
         }
-        let Some(target) = self.player_body() else {
+        let Some(target) = self.cheat_target() else {
             eprintln!(
                 "kdr level {}: cheats: живого бойца отряда нет, набор {name} не выдан",
                 level
