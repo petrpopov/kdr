@@ -42,7 +42,7 @@ pub enum GameScreenState {
     /// Also `sub_465160(gameScreen)`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
     Options = 7,
-    /// Ещё `sub_47B860(0)`. Входит `HMForm::on_enter` (`sub_5502B0`) в начале хода компьютерной стороны.
+    /// Ещё `sub_47B860(0)` — гасит рисование курсора игры (`GameScene::game_mouse_cursor_drawn`). Входит `HMForm::on_enter` (`sub_5502B0`) в начале хода компьютерной стороны.
     HiddenMovement = 8,
     /// Also `sub_47B860(0)`.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
