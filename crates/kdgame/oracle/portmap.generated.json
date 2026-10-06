@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10852,
-  "distinct_addresses": 4643,
-  "distinct_symbols": 3174,
+  "entries": 10860,
+  "distinct_addresses": 4648,
+  "distinct_symbols": 3175,
   "wired_false": 172,
   "verified_gold": 533,
   "verified_test": 5120,
-  "verified_none": 5199,
+  "verified_none": 5207,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -331,7 +331,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -7807,7 +7807,7 @@
   {
    "rva_fn": "sub_443F20",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -18750,6 +18750,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_47AD91",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47AD91",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47AD9B",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x47AD9B",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_47ADE4",
    "ours": "level::scene::ui::widgets::draw_cursor",
    "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
@@ -18779,6 +18801,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_47AF90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47B230",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_47B230",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -18889,6 +18922,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_47B760",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_47B860",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_47B860",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -19969,6 +20013,28 @@
    "wired": true,
    "cited_as": "sub_4816D0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4817DE",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4817DE",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4817F0",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4817F0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -23939,7 +24005,7 @@
   {
    "rva_fn": "sub_4979C0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -26151,7 +26217,7 @@
   {
    "rva_fn": "sub_4AF970",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -57658,7 +57724,7 @@
   {
    "rva_fn": "sub_545650",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -60357,7 +60423,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -62821,6 +62887,17 @@
   },
   {
    "rva_fn": "sub_54F490",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_54F490",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54F490",
    "ours": "logic::hidden_movement_screen::FormMgr::hm_tick",
    "at": "crates/kdgame/src/logic/ui/hidden_movement_screen.rs:468",
    "role": "≙ `HMForm::tick`, слот 2 (`sub_54F740`, `0x54F740`):",
@@ -63396,6 +63473,17 @@
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
    "at": "crates/kdgame/src/level/scene/tactical/turns.rs:694",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_550490",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_550490",
+   "ours": "level::scene::ui::overlay::GameScene::game_mouse_cursor_drawn",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:73",
+   "role": "Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_550490",
@@ -80569,7 +80657,7 @@
   {
    "rva_fn": "sub_582180",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -80988,7 +81076,7 @@
   {
    "rva_fn": "sub_5823E0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -81077,7 +81165,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -84790,7 +84878,7 @@
   {
    "rva_fn": "sub_597C10",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
@@ -84834,7 +84922,7 @@
   {
    "rva_fn": "sub_597C80",
    "ours": "level::scene::ui::overlay::GameScene::banner_overlays",
-   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:638",
+   "at": "crates/kdgame/src/level/scene/ui/overlay.rs:642",
    "role": "Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —",
    "verified": "test",
    "wired": true,
