@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10860,
-  "distinct_addresses": 4648,
-  "distinct_symbols": 3175,
+  "entries": 10898,
+  "distinct_addresses": 4661,
+  "distinct_symbols": 3193,
   "wired_false": 172,
-  "verified_gold": 533,
-  "verified_test": 5120,
-  "verified_none": 5207,
+  "verified_gold": 534,
+  "verified_test": 5127,
+  "verified_none": 5237,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -573,7 +573,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:371",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:377",
    "role": "Левый клик, предложенный интерфейсу: сначала открытый внутриигровой экран, затем HUD; `true` — поглощён, до мира не доходит. Открытый экран поглощает ВСЁ внутри своего листа, а он после [`crate::logic::screens::apply_anc",
    "verified": "none",
    "wired": true,
@@ -11991,7 +11991,7 @@
   {
    "rva_fn": "sub_45C8C0",
    "ours": "level::scene::ui::screen_click::GameScene::close_description",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:269",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:275",
    "role": "Закрыть окно описания и вернуть то, что лежало под ним. `false` — окно не было открыто.",
    "verified": "none",
    "wired": true,
@@ -12255,7 +12255,7 @@
   {
    "rva_fn": "sub_45CDC0",
    "ours": "logic::interface::Screen::add_child",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:759",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:761",
    "role": "≙ `Dialog::AddChild` слот 39 (`sub_45CDC0`), обёртка `Widget::AddChild` (`sub_4BAB00`). Якорь — параметр, не колонка: конструкторы экранов регистрируют его и из кода (`sub_45CDC0(this, ctrl, 5)` в `sub_475660`); нулевой ",
    "verified": "none",
    "wired": true,
@@ -12462,6 +12462,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_45E4C0",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45E4C0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_45E870",
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
    "at": "crates/kdgame/src/level/scene/ui/say_window.rs:143",
@@ -12627,6 +12638,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_45F500",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45F500",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_45F6F0",
    "ours": "level::scene::ui::say_window::GameScene::close_say_window",
    "at": "crates/kdgame/src/level/scene/ui/say_window.rs:143",
@@ -12651,12 +12673,23 @@
   {
    "rva_fn": "sub_45F6F0",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_45F6F0",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45F6F0",
+   "ours": "level::scene::ui::textbox_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:1",
+   "role": "Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45F6F0",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -12722,6 +12755,28 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_45F8C0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45F9A0",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45F9A0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_45F9A0",
+   "ours": "level::scene::ui::hero_info::GameScene::key_under_hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:57",
+   "role": "Четыре клавиши закрытия (`{ДИЗ}` `sub_45F9A0`): Esc, Enter, Space, NumEnter. `Some` — клавиша съедена.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_45F9A0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -12861,7 +12916,7 @@
   {
    "rva_fn": "sub_4618F0",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:308",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -12883,7 +12938,7 @@
   {
    "rva_fn": "sub_461A70",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:308",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -12905,7 +12960,7 @@
   {
    "rva_fn": "sub_461B83",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:308",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -13225,7 +13280,7 @@
   {
    "rva_fn": "sub_4647A0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -13368,7 +13423,7 @@
   {
    "rva_fn": "sub_464BA0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -13577,7 +13632,7 @@
   {
    "rva_fn": "sub_4654D0",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -13731,7 +13786,7 @@
   {
    "rva_fn": "sub_4657B0",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -14226,7 +14281,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::scene::ui::widgets::draw_inventory_slots",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:327",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:333",
    "role": "Два слоя `InventoryScreen` поверх собственной подложки, каждый кадр, пока экран поднят: `selected_image` наведённой группы (со СВОИМИ `si_x, si_y`, не прямоугольник группы: [`crate::logic::slots::SlotDef`] несёт их отдел",
    "verified": "none",
    "wired": true,
@@ -14259,7 +14314,7 @@
   {
    "rva_fn": "sub_466FC0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:371",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:377",
    "role": "Левый клик, предложенный интерфейсу: сначала открытый внутриигровой экран, затем HUD; `true` — поглощён, до мира не доходит. Открытый экран поглощает ВСЁ внутри своего листа, а он после [`crate::logic::screens::apply_anc",
    "verified": "none",
    "wired": true,
@@ -15418,7 +15473,7 @@
   {
    "rva_fn": "sub_46C4E0",
    "ours": "level::scene::ui::widgets::printf_0_2d",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:130",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:136",
    "role": "`\"%0.2d\"` — два знакоместа с ведущим нулём, как печатает `sub_46C4E0` в `sub_46D580`. Родственник `%0.3d` [`crate::level::hud::hero_move_text`]; повторяется именно printf, а не `{:02}`, чтобы правка формата не поехала мо",
    "verified": "test",
    "wired": true,
@@ -15462,7 +15517,7 @@
   {
    "rva_fn": "sub_46D580",
    "ours": "level::scene::ui::widgets::HERO_TRAIT_WIDGETS",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:40",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:46",
    "role": "Восемь виджетов ЛЕВОЙ колонки листа персонажа в порядке индексов менеджера повышения. {ДИЗ} `sub_58AD60` (`0x58AD60`) читает у слота 3 менеджера восемь чисел в поля `a2[6]`..`a2[12]` и `a2[18]`, `sub_46D580` (`0x46D580`)",
    "verified": "test",
    "wired": true,
@@ -15473,7 +15528,7 @@
   {
    "rva_fn": "sub_46D580",
    "ours": "level::scene::ui::widgets::printf_0_2d",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:130",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:136",
    "role": "`\"%0.2d\"` — два знакоместа с ведущим нулём, как печатает `sub_46C4E0` в `sub_46D580`. Родственник `%0.3d` [`crate::level::hud::hero_move_text`]; повторяется именно printf, а не `{:02}`, чтобы правка формата не поехала мо",
    "verified": "test",
    "wired": true,
@@ -15484,7 +15539,7 @@
   {
    "rva_fn": "sub_46D580",
    "ours": "level::scene::ui::widgets::set_hero_move",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:22",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:28",
    "role": "≙ блок виджета `move` в `sub_46D580` (`0x46D580`) — очки действия на ЭКРАНЕ ГЕРОЯ (`InventoryScreen.txt`, лист персонажа). Вне боя `---/NNN` (маскируются только ТЕКУЩИЕ), в бою `NNN/NNN`, оба числа `%0.3d`; формат и огов",
    "verified": "test",
    "wired": true,
@@ -15715,7 +15770,7 @@
   {
    "rva_fn": "sub_4712B0",
    "ours": "level::scene::ui::screen_click::GameScene::activate_journal_tab",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:718",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:740",
    "role": "≙ `sub_4712B0`: вкладка `page` становится активной (зажата), остальные отпущены; лист показан.",
    "verified": "none",
    "wired": true,
@@ -15726,7 +15781,7 @@
   {
    "rva_fn": "sub_4712B0",
    "ours": "level::scene::ui::screen_click::GameScene::journal_update_line",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:775",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:797",
    "role": "Клик по строчке `*_update` экрана журнала ≙ слот 2 контроллера формы `sub_58F260`: лист раздела показывается «к непрочитанному» (`slot2(sheet, 1)`), затем включается вкладка раздела (`sub_4712B0`). Тёмная строчка (раздел",
    "verified": "none",
    "wired": true,
@@ -15814,7 +15869,7 @@
   {
    "rva_fn": "sub_4717E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:489",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:499",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -15825,7 +15880,7 @@
   {
    "rva_fn": "sub_4717E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_widget_is_static",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:526",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:536",
    "role": "Статик ли виджет открытого экрана — второй кандидат на «нажатие-отпускание» ([`Self::screen_click`]): вкладки журнала, под-вкладки базы, `ok`/`cancel` редактора, кнопки режима карты — все `static` в таблицах, и у оригина",
    "verified": "none",
    "wired": true,
@@ -15847,7 +15902,7 @@
   {
    "rva_fn": "sub_471BB0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:489",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:499",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -15858,7 +15913,7 @@
   {
    "rva_fn": "sub_471BB0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_widget_is_static",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:526",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:536",
    "role": "Статик ли виджет открытого экрана — второй кандидат на «нажатие-отпускание» ([`Self::screen_click`]): вкладки журнала, под-вкладки базы, `ok`/`cancel` редактора, кнопки режима карты — все `static` в таблицах, и у оригина",
    "verified": "none",
    "wired": true,
@@ -17024,7 +17079,7 @@
   {
    "rva_fn": "sub_475660",
    "ours": "logic::interface::Screen::add_child",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:759",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:761",
    "role": "≙ `Dialog::AddChild` слот 39 (`sub_45CDC0`), обёртка `Widget::AddChild` (`sub_4BAB00`). Якорь — параметр, не колонка: конструкторы экранов регистрируют его и из кода (`sub_45CDC0(this, ctrl, 5)` в `sub_475660`); нулевой ",
    "verified": "none",
    "wired": true,
@@ -17508,7 +17563,7 @@
   {
    "rva_fn": "sub_477230",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -18664,7 +18719,7 @@
   {
    "rva_fn": "sub_47AB80",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:284",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -18741,7 +18796,7 @@
   {
    "rva_fn": "sub_47AD1F",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:284",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -18774,7 +18829,7 @@
   {
    "rva_fn": "sub_47ADE4",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:284",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -18785,7 +18840,7 @@
   {
    "rva_fn": "sub_47AE20",
    "ours": "level::scene::ui::widgets::draw_cursor",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:278",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:284",
    "role": "Блит `sub_47AB80`: картинка курсора последним квадом кадра. Прямоугольник уже обрезан [`crate::level::cursor_draw::cursor_blit`] по правилу оригинала (`min(screen - mouse, size)`) и подаётся как `clip`: [`crate::level::u",
    "verified": "none",
    "wired": true,
@@ -20095,7 +20150,7 @@
   {
    "rva_fn": "sub_4834C0",
    "ours": "level::scene::ui::widgets::draw_item_count",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:401",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:407",
    "role": "Цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет `SEItemView::ctor sub_4834C0`: шрифт `\"oskar\"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::log",
    "verified": "none",
    "wired": true,
@@ -20634,7 +20689,7 @@
   {
    "rva_fn": "sub_485990",
    "ours": "level::scene::ui::screen_click::GameScene::describe_slot_item_at",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:157",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:163",
    "role": "Режим 4 `SESlotView` (`sub_485990`) над экраном инвентаря или торговли: предмет под точкой `(x, y)` — в карточку описания. `false` — под точкой нет предмета (земля/прилавок включены: у них тот же вид слотов).",
    "verified": "none",
    "wired": true,
@@ -20876,7 +20931,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "level::scene::ui::widgets::draw_inventory_slots",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:327",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:333",
    "role": "Два слоя `InventoryScreen` поверх собственной подложки, каждый кадр, пока экран поднят: `selected_image` наведённой группы (со СВОИМИ `si_x, si_y`, не прямоугольник группы: [`crate::logic::slots::SlotDef`] несёт их отдел",
    "verified": "none",
    "wired": true,
@@ -21105,6 +21160,182 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_487920",
+   "ours": "level::scene::state::ui_root::ScrollHold",
+   "at": "crates/kdgame/src/level/scene/state/ui_root.rs:50",
+   "role": "Стрелка `up`/`down` текстбокса, зажатая мышью: `{ДИЗ}` `sub_487920` шлёт шаг на нажатие (событие 2) и на удержание (событие 4), частота — [`crate::logic::text_scroll::REPEAT_SECONDS`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487920",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487920",
+   "ours": "level::scene::ui::textbox_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:1",
+   "role": "Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487920",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487920",
+   "ours": "logic::text_scroll::Arrow::mode",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:120",
+   "role": "Режим шага, который шлёт стрелка (`{ДИЗ}` `sub_487920`: `up` → `+220(0, 1)`, `down` → `+220(1, 1)`).",
+   "verified": "gold",
+   "wired": true,
+   "cited_as": "sub_487920",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4879E0",
+   "ours": "level::scene::ui::textbox_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:1",
+   "role": "Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4879E0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4879E0",
+   "ours": "level::scene::ui::textbox_scroll::GameScene::wheel_over_textbox",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:194",
+   "role": "Колесо над прокручиваемым текстбоксом: `{ДИЗ}` `sub_4879E0` — `высота строки × (колесо ÷ 40)`. `true` — колесо съедено текстбоксом (камера его не получает).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4879E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4879E0",
+   "ours": "logic::text_scroll::WHEEL_DIVISOR",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:11",
+   "role": "`{ДИЗ}` `sub_4879E0` (слот 33, колесо): сдвиг = высота строки × (колесо ÷ 40); колесо оригинала — сырые 120 на щелчок.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4879E0",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4879E0",
+   "ours": "logic::text_scroll::wheel_pixels",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:105",
+   "role": "Колесо: `{ДИЗ}` `sub_4879E0` — `высота строки × (колесо ÷ 40)`, положительное колесо (от себя) листает к началу. `wheel_notches` — щелчки порта (знак как у `WM_MOUSEWHEEL`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4879E0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487A90",
+   "ours": "level::scene::ui::textbox_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:1",
+   "role": "Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487A90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487A90",
+   "ours": "logic::text_scroll",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:1",
+   "role": "Прокрутка `textbox`: сдвиг текста, шаги, раскладка рамки.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487A90",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487A90",
+   "ours": "logic::text_scroll::scroll_by",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:80",
+   "role": "`{ДИЗ}` `sub_487A90` (слот 54): сдвинуть текст на `delta` пикселей. `delta > 0` — к началу (сдвиг тянется к нулю), `delta <= 0` — вниз, но не дальше конца (`сдвиг + спрятанное`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_487A90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487B60",
+   "ours": "level::scene::ui::textbox_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:1",
+   "role": "Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487B60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487B60",
+   "ours": "level::scene::ui::textbox_scroll::GameScene::tick_scroll_hold",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:237",
+   "role": "Удержание стрелки: шаг не чаще `0.09` с (`{ДИЗ}` `sub_487B60`), пока курсор над той же стрелкой (`{ДИЗ}` `sub_4BD5F0`: ушёл курсор — события нет).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487B60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487B60",
+   "ours": "logic::text_scroll",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:1",
+   "role": "Прокрутка `textbox`: сдвиг текста, шаги, раскладка рамки.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487B60",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487B60",
+   "ours": "logic::text_scroll::REPEAT_SECONDS",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:17",
+   "role": "`{ДИЗ}` `sub_487B60` (`0x487B60`): повтор при удержании стрелки не чаще чем раз в `0.09` с (`fcomp 0.090000004`).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_487B60",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487B60",
+   "ours": "logic::text_scroll::ScrollMode",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:21",
+   "role": "Режимы слота 55 (`+220`): `switch (a2)` в `sub_487B60`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_487B60",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_487B60",
+   "ours": "logic::text_scroll::scroll_mode",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:91",
+   "role": "`{ДИЗ}` `sub_487B60` (слот 55): шаг по режиму; `line` — высота строки (`+148`, из шрифта `sub_4B8E80`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_487B60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_487CE0",
    "ours": "shell::credits_roll",
    "at": "crates/kdgame/src/shell/credits_roll.rs:1",
@@ -21135,6 +21366,39 @@
    "wired": true,
    "cited_as": "0x487D44",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_488040",
+   "ours": "logic::text_scroll",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:1",
+   "role": "Прокрутка `textbox`: сдвиг текста, шаги, раскладка рамки.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_488040",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_488040",
+   "ours": "logic::text_scroll::arrow_rect",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:130",
+   "role": "Квадраты стрелок ВНУТРИ рамки текстбокса `width × height` (`{ДИЗ}` `sub_488040`): `up` — правый верхний угол, `down` — правый нижний, размер `scrollwidth × scrollheight`. Порядок: `[left, top, right, bottom]`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_488040",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4883B0",
+   "ours": "logic::text_scroll::layout_width",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:34",
+   "role": "Ширина, в которую укладывается текст: рамка минус ширина стрелок (`{ДИЗ}` `sub_4883B0`: `v26 = v8 - v5`, `v5` — ширина виджета `+140`). Без полосы прокрутки — вся рамка.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4883B0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -21371,7 +21635,7 @@
   {
    "rva_fn": "sub_48B0E0",
    "ours": "logic::interface::Edit",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:600",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:602",
    "role": "`edit` / `multiedit` (`sub_48B0E0` / `sub_48B340`, не дизассемблированы: поля из колонок).",
    "verified": "test",
    "wired": true,
@@ -21382,7 +21646,7 @@
   {
    "rva_fn": "sub_48B340",
    "ours": "logic::interface::Edit",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:600",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:602",
    "role": "`edit` / `multiedit` (`sub_48B0E0` / `sub_48B340`, не дизассемблированы: поля из колонок).",
    "verified": "test",
    "wired": true,
@@ -21415,7 +21679,7 @@
   {
    "rva_fn": "sub_48B4D0",
    "ours": "logic::interface::Screen::parse",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:691",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:693",
    "role": "≙ `WidgetFactory::Load` (`sub_48B4D0`). # Errors: [`InterfaceError::NotAScreen`] для вспомогательных таблиц того же каталога, [`InterfaceError::UnknownType`] для неизвестного движку `type` и две ошибки уникальности `Widg",
    "verified": "gold",
    "wired": true,
@@ -21437,7 +21701,7 @@
   {
    "rva_fn": "sub_48B910",
    "ours": "logic::interface::Slider",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:611",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:613",
    "role": "`slider` (`sub_48B910`, не дизассемблирован: единственная колонка `slide_step`).",
    "verified": "test",
    "wired": true,
@@ -21567,9 +21831,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_48BE00",
+   "ours": "logic::text_scroll",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:1",
+   "role": "Прокрутка `textbox`: сдвиг текста, шаги, раскладка рамки.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_48BE00",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48C012",
+   "ours": "logic::text_scroll",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:1",
+   "role": "Прокрутка `textbox`: сдвиг текста, шаги, раскладка рамки.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x48C012",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_48C1E0",
    "ours": "logic::interface::Widget",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:630",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:632",
    "role": "Один виджет: 64-байтный объект `sub_48C1E0` без рантайм-указателей (фокус, менеджер звука, обрезка), которые значат что-то лишь на экране.",
    "verified": "test",
    "wired": true,
@@ -21602,7 +21888,7 @@
   {
    "rva_fn": "sub_48C2B0",
    "ours": "logic::interface::Screen::resolve_tips",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:814",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:816",
    "role": "≙ `sub_48C2B0` (`0x48C2B0`): заменить каждый КЛЮЧ `tip` строкой из `str_res.txt`. `sub_5230E0` отвечает на неизвестный ключ `byte_6820FC`, нулевым байтом, **пустой строкой**; это не выбор порта, и оно несущее: 28 из 71 р",
    "verified": "test",
    "wired": true,
@@ -21987,7 +22273,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:230",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -22010,7 +22296,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:230",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -22021,7 +22307,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:230",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -22044,7 +22330,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:230",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -22067,7 +22353,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:229",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:230",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -25568,7 +25854,7 @@
   {
    "rva_fn": "sub_4AD020",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -25601,7 +25887,7 @@
   {
    "rva_fn": "sub_4AD130",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -25614,6 +25900,17 @@
    "ours": "logic::say::CLOSING_KEYS",
    "at": "crates/kdgame/src/logic/ui/say.rs:94",
    "role": "Четыре скан-кода, закрывающие окно с клавиатуры — `{ПСК}` `sub_45F6F0` (слот 37): цепочка `if /",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AD130",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AD130",
+   "ours": "logic::text_scroll::WHEEL_UNITS_PER_NOTCH",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:14",
+   "role": "Сырые единицы колеса на один щелчок (`WM_MOUSEWHEEL`, `{ДИЗ}` `sub_4AD130` case 14).",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4AD130",
@@ -26157,6 +26454,17 @@
    "wired": true,
    "cited_as": "sub_4AE740",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AEB40",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4AEB40",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -27557,6 +27865,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4B8E80",
+   "ours": "logic::text_scroll::scroll_mode",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:91",
+   "role": "`{ДИЗ}` `sub_487B60` (слот 55): шаг по режиму; `line` — высота строки (`+148`, из шрифта `sub_4B8E80`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4B8E80",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4B9130",
    "ours": "data::vfs::Assets::font",
    "at": "crates/kdgame/src/data/vfs.rs:150",
@@ -27966,7 +28285,7 @@
   {
    "rva_fn": "sub_4BA780",
    "ours": "logic::interface::Screen::widget",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:788",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:790",
    "role": "≙ слот 4 `sub_4BA780` на экране.",
    "verified": "test",
    "wired": true,
@@ -27977,7 +28296,7 @@
   {
    "rva_fn": "sub_4BA780",
    "ours": "logic::interface::Widget::child",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:653",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:655",
    "role": "≙ слот 4 `sub_4BA780`: прямой ребёнок по имени.",
    "verified": "test",
    "wired": true,
@@ -28065,7 +28384,7 @@
   {
    "rva_fn": "sub_4BAA50",
    "ours": "logic::interface::Screen::hit_test",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:799",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:801",
    "role": "≙ слот 8 `sub_4BAA50` на экране: самый верхний виджет под АБСОЛЮТНОЙ точкой экрана; дети проверяются в обратном порядке, а начало экрана вычитается сперва, потому что их регионы сдвинуты им при загрузке.",
    "verified": "test",
    "wired": true,
@@ -28076,7 +28395,7 @@
   {
    "rva_fn": "sub_4BAA50",
    "ours": "logic::interface::Widget::hit_test",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:659",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:661",
    "role": "≙ слот 8 `sub_4BAA50`: самый верхний виджет под точкой: дети обходятся с ХВОСТА (хвост рисуется последним и лежит сверху) с рекурсией; точка в координатах родителя.",
    "verified": "test",
    "wired": true,
@@ -28087,7 +28406,7 @@
   {
    "rva_fn": "sub_4BAB00",
    "ours": "logic::interface::Screen::add_child",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:759",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:761",
    "role": "≙ `Dialog::AddChild` слот 39 (`sub_45CDC0`), обёртка `Widget::AddChild` (`sub_4BAB00`). Якорь — параметр, не колонка: конструкторы экранов регистрируют его и из кода (`sub_45CDC0(this, ctrl, 5)` в `sub_475660`); нулевой ",
    "verified": "none",
    "wired": true,
@@ -28098,7 +28417,7 @@
   {
    "rva_fn": "sub_4BABC0",
    "ours": "level::scene::ui::widgets::draw_inventory_slots",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:327",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:333",
    "role": "Два слоя `InventoryScreen` поверх собственной подложки, каждый кадр, пока экран поднят: `selected_image` наведённой группы (со СВОИМИ `si_x, si_y`, не прямоугольник группы: [`crate::logic::slots::SlotDef`] несёт их отдел",
    "verified": "none",
    "wired": true,
@@ -28351,7 +28670,7 @@
   {
    "rva_fn": "sub_4BC060",
    "ours": "level::scene::ui::widgets::draw_icons",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:302",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:308",
    "role": "≙ `sub_4618F0` (`0x4618F0`): один виджет иконки — картинка, поверх неё номер. {ДИЗ} `0x461A70–0x461B83`: у иконки ровно ДВА ребёнка: картинка — рект `(0, 0, W, H)` с двумя текстурами, индекс кадра равен `selected` (`sub_",
    "verified": "none",
    "wired": true,
@@ -28539,7 +28858,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::refresh_screen_button_states",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:542",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:552",
    "role": "Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор» (`{ДИЗ}` `sub_4BD3E0` + `sub_4BD5F0`): вдавленная — `Pushed`, под курсором — `Selected`, остальные — `Normal`. У оригинала это события `Mouse",
    "verified": "none",
    "wired": true,
@@ -28550,7 +28869,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:489",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:499",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
    "verified": "none",
    "wired": true,
@@ -28594,7 +28913,7 @@
   {
    "rva_fn": "sub_4BD5F0",
    "ours": "level::scene::ui::screen_click::GameScene::refresh_screen_button_states",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:542",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:552",
    "role": "Три состояния кнопки открытого экрана по одному кадровому вопросу «где курсор» (`{ДИЗ}` `sub_4BD3E0` + `sub_4BD5F0`): вдавленная — `Pushed`, под курсором — `Selected`, остальные — `Normal`. У оригинала это события `Mouse",
    "verified": "none",
    "wired": true,
@@ -28605,8 +28924,19 @@
   {
    "rva_fn": "sub_4BD5F0",
    "ours": "level::scene::ui::screen_click::GameScene::screen_release",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:489",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:499",
    "role": "Отпускание левой кнопки над открытым экраном ≙ ветка `a2[284] || a2[412]` в `{ДИЗ}` `sub_4BD3E0` (`0x4BD3E0`) и фаза 3 статика в `sub_4717E0`/`sub_471BB0`: кнопка возвращается в `Selected`, и ЗДЕСЬ выполняется действие —",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4BD5F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4BD5F0",
+   "ours": "level::scene::ui::textbox_scroll::GameScene::tick_scroll_hold",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:237",
+   "role": "Удержание стрелки: шаг не чаще `0.09` с (`{ДИЗ}` `sub_487B60`), пока курсор над той же стрелкой (`{ДИЗ}` `sub_4BD5F0`: ушёл курсор — события нет).",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4BD5F0",
@@ -28836,7 +29166,7 @@
   {
    "rva_fn": "sub_4BE3E0",
    "ours": "logic::interface::ConsoleReveal",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:591",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:593",
    "role": "Живое состояние `TextBox::ConsoleStrategy`: сколько знаков уже показано и виден ли сейчас курсор.",
    "verified": "test",
    "wired": true,
@@ -28858,7 +29188,7 @@
   {
    "rva_fn": "sub_4BE487",
    "ours": "logic::interface::ConsoleReveal",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:591",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:593",
    "role": "Живое состояние `TextBox::ConsoleStrategy`: сколько знаков уже показано и виден ли сейчас курсор.",
    "verified": "test",
    "wired": true,
@@ -28880,7 +29210,7 @@
   {
    "rva_fn": "sub_4BE4C5",
    "ours": "logic::interface::ConsoleReveal",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:591",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:593",
    "role": "Живое состояние `TextBox::ConsoleStrategy`: сколько знаков уже показано и виден ли сейчас курсор.",
    "verified": "test",
    "wired": true,
@@ -28891,7 +29221,7 @@
   {
    "rva_fn": "sub_4BE4EC",
    "ours": "logic::interface::ConsoleReveal",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:591",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:593",
    "role": "Живое состояние `TextBox::ConsoleStrategy`: сколько знаков уже показано и виден ли сейчас курсор.",
    "verified": "test",
    "wired": true,
@@ -38814,7 +39144,7 @@
   {
    "rva_fn": "sub_515D10",
    "ours": "level::scene::ui::widgets::hero_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:66",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:72",
    "role": "Значения под `HERO_TRAIT_WIDGETS` в том же порядке; `None` там, где у порта числа нет вовсе (машина, торговец, нерасшифрованный ряд): виджет остаётся с авторским плейсхолдером, а не получает выдуманный ноль. Правая колон",
    "verified": "test",
    "wired": true,
@@ -39232,7 +39562,7 @@
   {
    "rva_fn": "sub_5164C0",
    "ours": "level::scene::ui::widgets::HERO_TRAIT_WIDGETS",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:40",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:46",
    "role": "Восемь виджетов ЛЕВОЙ колонки листа персонажа в порядке индексов менеджера повышения. {ДИЗ} `sub_58AD60` (`0x58AD60`) читает у слота 3 менеджера восемь чисел в поля `a2[6]`..`a2[12]` и `a2[18]`, `sub_46D580` (`0x46D580`)",
    "verified": "test",
    "wired": true,
@@ -40588,7 +40918,7 @@
   {
    "rva_fn": "sub_516760",
    "ours": "level::scene::ui::widgets::hero_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:66",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:72",
    "role": "Значения под `HERO_TRAIT_WIDGETS` в том же порядке; `None` там, где у порта числа нет вовсе (машина, торговец, нерасшифрованный ряд): виджет остаётся с авторским плейсхолдером, а не получает выдуманный ноль. Правая колон",
    "verified": "test",
    "wired": true,
@@ -40853,7 +41183,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::ui::screen_click::GameScene::describe_active_item",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:235",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:241",
    "role": "≙ `sub_56E1A0` ветка `0x70DA60`: `sub_516A10(sub_538050(выбранный), 2047)` — АКТИВНЫЙ предмет любого класса, не «оружие в руках»; нет предмета (`nullptr`) — экран не открывается.",
    "verified": "none",
    "wired": true,
@@ -41326,7 +41656,7 @@
   {
    "rva_fn": "sub_516C50",
    "ours": "level::scene::ui::widgets::hero_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:66",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:72",
    "role": "Значения под `HERO_TRAIT_WIDGETS` в том же порядке; `None` там, где у порта числа нет вовсе (машина, торговец, нерасшифрованный ряд): виджет остаётся с авторским плейсхолдером, а не получает выдуманный ноль. Правая колон",
    "verified": "test",
    "wired": true,
@@ -41392,7 +41722,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "level::scene::ui::widgets::hero_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:66",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:72",
    "role": "Значения под `HERO_TRAIT_WIDGETS` в том же порядке; `None` там, где у порта числа нет вовсе (машина, торговец, нерасшифрованный ряд): виджет остаётся с авторским плейсхолдером, а не получает выдуманный ноль. Правая колон",
    "verified": "test",
    "wired": true,
@@ -42010,7 +42340,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::ui::widgets::hero_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:66",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:72",
    "role": "Значения под `HERO_TRAIT_WIDGETS` в том же порядке; `None` там, где у порта числа нет вовсе (машина, торговец, нерасшифрованный ряд): виджет остаётся с авторским плейсхолдером, а не получает выдуманный ноль. Правая колон",
    "verified": "test",
    "wired": true,
@@ -45167,7 +45497,7 @@
   {
    "rva_fn": "sub_51FC30",
    "ours": "level::scene::ui::widgets::hero_max_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:102",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:108",
    "role": "Значения ПРАВОЙ колонки листа персонажа (`maxstrength..maxhealth`) в порядке `HERO_TRAIT_WIDGETS` — блок B оригинала плюс временная прибавка менеджера повышения (`sub_589BE0`), которую при показе добавляет кадровый синк ",
    "verified": "test",
    "wired": true,
@@ -46500,7 +46830,7 @@
   {
    "rva_fn": "sub_522510",
    "ours": "level::scene::ui::screen_click::GameScene::screen_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:371",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:377",
    "role": "Левый клик, предложенный интерфейсу: сначала открытый внутриигровой экран, затем HUD; `true` — поглощён, до мира не доходит. Открытый экран поглощает ВСЁ внутри своего листа, а он после [`crate::logic::screens::apply_anc",
    "verified": "none",
    "wired": true,
@@ -46962,7 +47292,7 @@
   {
    "rva_fn": "sub_5230E0",
    "ours": "logic::interface::Screen::resolve_tips",
-   "at": "crates/kdgame/src/logic/ui/interface.rs:814",
+   "at": "crates/kdgame/src/logic/ui/interface.rs:816",
    "role": "≙ `sub_48C2B0` (`0x48C2B0`): заменить каждый КЛЮЧ `tip` строкой из `str_res.txt`. `sub_5230E0` отвечает на неизвестный ключ `byte_6820FC`, нулевым байтом, **пустой строкой**; это не выбор порта, и оно несущее: 28 из 71 р",
    "verified": "test",
    "wired": true,
@@ -52519,7 +52849,7 @@
   {
    "rva_fn": "sub_52C1F0",
    "ours": "level::scene::ui::widgets::draw_item_count",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:401",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:407",
    "role": "Цифра-подпись количества на иконке предмета ≙ дочерний `text`-виджет `SEItemView::ctor sub_4834C0`: шрифт `\"oskar\"`, цвет `56576`, бокс — НИЖНИЕ 20 пикселей иконки, `align = 3` = `BOTTOM|RIGHT`. Содержимое — [`crate::log",
    "verified": "none",
    "wired": true,
@@ -56513,7 +56843,7 @@
   {
    "rva_fn": "sub_538050",
    "ours": "level::scene::ui::screen_click::GameScene::describe_active_item",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:235",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:241",
    "role": "≙ `sub_56E1A0` ветка `0x70DA60`: `sub_516A10(sub_538050(выбранный), 2047)` — АКТИВНЫЙ предмет любого класса, не «оружие в руках»; нет предмета (`nullptr`) — экран не открывается.",
    "verified": "none",
    "wired": true,
@@ -60048,7 +60378,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -63141,7 +63471,7 @@
   {
    "rva_fn": "sub_54F770",
    "ours": "level::scene::ui::screen_click::GameScene::close_description",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:269",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:275",
    "role": "Закрыть окно описания и вернуть то, что лежало под ним. `false` — окно не было открыто.",
    "verified": "none",
    "wired": true,
@@ -63196,7 +63526,7 @@
   {
    "rva_fn": "sub_54F8F0",
    "ours": "level::scene::ui::screen_click::GameScene::open_description_of",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:249",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:255",
    "role": "≙ `sub_550410(item)` → `sub_54F8F0` (`DescDlg`): показать карточку предмета; предмет запоминается для [`Self::sync_description_screen`].",
    "verified": "test",
    "wired": true,
@@ -63350,7 +63680,7 @@
   {
    "rva_fn": "sub_5501B0",
    "ours": "level::scene::ui::screen_click::GameScene::close_description",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:269",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:275",
    "role": "Закрыть окно описания и вернуть то, что лежало под ним. `false` — окно не было открыто.",
    "verified": "none",
    "wired": true,
@@ -63427,7 +63757,7 @@
   {
    "rva_fn": "sub_550410",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -63438,7 +63768,7 @@
   {
    "rva_fn": "sub_550410",
    "ours": "level::scene::ui::screen_click::GameScene::open_description_of",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:249",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:255",
    "role": "≙ `sub_550410(item)` → `sub_54F8F0` (`DescDlg`): показать карточку предмета; предмет запоминается для [`Self::sync_description_screen`].",
    "verified": "test",
    "wired": true,
@@ -63591,9 +63921,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_550760",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_550760",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_550760",
+   "ours": "level::scene::ui::hero_info::GameScene::open_hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:15",
+   "role": "≙ `sub_550760`: показать биографию выделенного героя поверх открытого листа персонажа. Нет выделенного тела или лист не загружен — ничего.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_550760",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_550850",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -63615,7 +63967,7 @@
   {
    "rva_fn": "sub_550850",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -67782,7 +68134,7 @@
   {
    "rva_fn": "sub_55D7B0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -70946,7 +71298,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -71133,7 +71485,7 @@
   {
    "rva_fn": "sub_56AE20",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -71397,7 +71749,7 @@
   {
    "rva_fn": "sub_56B270",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -71474,7 +71826,7 @@
   {
    "rva_fn": "sub_56B5D0",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -71540,7 +71892,7 @@
   {
    "rva_fn": "sub_56B780",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -71562,7 +71914,7 @@
   {
    "rva_fn": "sub_56B830",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -71595,7 +71947,7 @@
   {
    "rva_fn": "sub_56B990",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -72598,7 +72950,7 @@
   {
    "rva_fn": "sub_56DE20",
    "ours": "level::scene::ui::screen_click::GameScene::run_hud_action",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:282",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:288",
    "role": "≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): что каждое действие HUD запускает в ЭТОМ порте. Каждая ветка либо зовёт метод, который у порта уже был (кнопки проводятся к механикам,",
    "verified": "test",
    "wired": true,
@@ -72664,7 +73016,7 @@
   {
    "rva_fn": "sub_56DEE0",
    "ours": "level::scene::ui::screen_click::GameScene::run_hud_action",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:282",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:288",
    "role": "≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): что каждое действие HUD запускает в ЭТОМ порте. Каждая ветка либо зовёт метод, который у порта уже был (кнопки проводятся к механикам,",
    "verified": "test",
    "wired": true,
@@ -72730,7 +73082,7 @@
   {
    "rva_fn": "sub_56E0A0",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -72752,7 +73104,7 @@
   {
    "rva_fn": "sub_56E140",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -72763,7 +73115,7 @@
   {
    "rva_fn": "sub_56E140",
    "ours": "level::scene::ui::screen_click::GameScene::run_hud_action",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:282",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:288",
    "role": "≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): что каждое действие HUD запускает в ЭТОМ порте. Каждая ветка либо зовёт метод, который у порта уже был (кнопки проводятся к механикам,",
    "verified": "test",
    "wired": true,
@@ -72785,7 +73137,7 @@
   {
    "rva_fn": "sub_56E1A0",
    "ours": "level::scene::ui::screen_click::GameScene::describe_active_item",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:235",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:241",
    "role": "≙ `sub_56E1A0` ветка `0x70DA60`: `sub_516A10(sub_538050(выбранный), 2047)` — АКТИВНЫЙ предмет любого класса, не «оружие в руках»; нет предмета (`nullptr`) — экран не открывается.",
    "verified": "none",
    "wired": true,
@@ -72796,7 +73148,7 @@
   {
    "rva_fn": "sub_56E1A0",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -72807,7 +73159,7 @@
   {
    "rva_fn": "sub_56E1A0",
    "ours": "level::scene::ui::screen_click::GameScene::run_hud_action",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:282",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:288",
    "role": "≙ `GameScreenController` (`sub_56DEE0` / `sub_56DE20` / `sub_56E1A0` / `sub_56E140`): что каждое действие HUD запускает в ЭТОМ порте. Каждая ветка либо зовёт метод, который у порта уже был (кнопки проводятся к механикам,",
    "verified": "test",
    "wired": true,
@@ -73358,7 +73710,7 @@
   {
    "rva_fn": "sub_56EFF0",
    "ours": "level::scene::gpu_scene::GameScene::on_event",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:139",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:140",
    "role": "Событие ввода сцены; клавиатура оригинала восстановлена по",
    "verified": "test",
    "wired": true,
@@ -74261,7 +74613,7 @@
   {
    "rva_fn": "sub_572110",
    "ours": "level::scene::ui::screen_click::GameScene::handle_screen_widget",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:569",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:579",
    "role": "Действия рамки, которые порт честно умеет: закрыться, переключить вкладки (три листа `JournalScreen`, пять фильтров `TradeScreen`) и `buy`/`sell`/`up_buy`/`down_buy` `TradeScreen`. Остальное на этих пяти экранах — данные",
    "verified": "test",
    "wired": true,
@@ -83293,7 +83645,7 @@
   {
    "rva_fn": "sub_589840",
    "ours": "level::scene::ui::widgets::hero_max_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:102",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:108",
    "role": "Значения ПРАВОЙ колонки листа персонажа (`maxstrength..maxhealth`) в порядке `HERO_TRAIT_WIDGETS` — блок B оригинала плюс временная прибавка менеджера повышения (`sub_589BE0`), которую при показе добавляет кадровый синк ",
    "verified": "test",
    "wired": true,
@@ -83403,7 +83755,7 @@
   {
    "rva_fn": "sub_589BE0",
    "ours": "level::scene::ui::widgets::HERO_MAX_TRAIT_WIDGETS",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:52",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:58",
    "role": "Виджеты ПРАВОЙ колонки листа (`max` + имя левой) — блок B плюс временная прибавка (`sub_589BE0`); имена из шипнутого `InventoryScreen.txt` {ДАН}. Кнопки leveluper'а — `<имя левой колонки>_flash_plus`/`_flash_minus`, разб",
    "verified": "none",
    "wired": true,
@@ -83414,7 +83766,7 @@
   {
    "rva_fn": "sub_589BE0",
    "ours": "level::scene::ui::widgets::hero_max_trait_values",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:102",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:108",
    "role": "Значения ПРАВОЙ колонки листа персонажа (`maxstrength..maxhealth`) в порядке `HERO_TRAIT_WIDGETS` — блок B оригинала плюс временная прибавка менеджера повышения (`sub_589BE0`), которую при показе добавляет кадровый синк ",
    "verified": "test",
    "wired": true,
@@ -83742,6 +84094,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_58A560",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_58A560",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_58A6B0",
    "ours": "data::locale2",
    "at": "crates/kdgame/src/data/locale2.rs:1",
@@ -83810,7 +84173,7 @@
   {
    "rva_fn": "sub_58AD60",
    "ours": "level::scene::ui::widgets::HERO_TRAIT_WIDGETS",
-   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:40",
+   "at": "crates/kdgame/src/level/scene/ui/widgets.rs:46",
    "role": "Восемь виджетов ЛЕВОЙ колонки листа персонажа в порядке индексов менеджера повышения. {ДИЗ} `sub_58AD60` (`0x58AD60`) читает у слота 3 менеджера восемь чисел в поля `a2[6]`..`a2[12]` и `a2[18]`, `sub_46D580` (`0x46D580`)",
    "verified": "test",
    "wired": true,
@@ -84162,7 +84525,7 @@
   {
    "rva_fn": "sub_58F260",
    "ours": "level::scene::ui::screen_click::GameScene::journal_update_line",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:775",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:797",
    "role": "Клик по строчке `*_update` экрана журнала ≙ слот 2 контроллера формы `sub_58F260`: лист раздела показывается «к непрочитанному» (`slot2(sheet, 1)`), затем включается вкладка раздела (`sub_4712B0`). Тёмная строчка (раздел",
    "verified": "none",
    "wired": true,
@@ -114513,7 +114876,7 @@
   {
    "rva_fn": "sub_687A14",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -114640,6 +115003,28 @@
    "wired": true,
    "cited_as": "0x688a40",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_688DF4",
+   "ours": "level::scene::ui::textbox_scroll",
+   "at": "crates/kdgame/src/level/scene/ui/textbox_scroll.rs:1",
+   "role": "Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x688DF4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_688DF4",
+   "ours": "logic::text_scroll",
+   "at": "crates/kdgame/src/logic/ui/text_scroll.rs:1",
+   "role": "Прокрутка `textbox`: сдвиг текста, шаги, раскладка рамки.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x688DF4",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -118586,7 +118971,7 @@
   {
    "rva_fn": "sub_70DA40",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -118663,7 +119048,7 @@
   {
    "rva_fn": "sub_70DA54",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -118707,7 +119092,7 @@
   {
    "rva_fn": "sub_70DA58",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -118762,7 +119147,7 @@
   {
    "rva_fn": "sub_70DA60",
    "ours": "level::scene::ui::screen_click::GameScene::describe_active_item",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:235",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:241",
    "role": "≙ `sub_56E1A0` ветка `0x70DA60`: `sub_516A10(sub_538050(выбранный), 2047)` — АКТИВНЫЙ предмет любого класса, не «оружие в руках»; нет предмета (`nullptr`) — экран не открывается.",
    "verified": "none",
    "wired": true,
@@ -118773,7 +119158,7 @@
   {
    "rva_fn": "sub_70DA60",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -118795,7 +119180,7 @@
   {
    "rva_fn": "sub_70DA64",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -118817,7 +119202,7 @@
   {
    "rva_fn": "sub_70DA68",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -118939,7 +119324,7 @@
   {
    "rva_fn": "sub_70DA78",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -118994,7 +119379,7 @@
   {
    "rva_fn": "sub_70DA7C",
    "ours": "level::scene::ui::screen_click::GameScene::handle_hud_right_click",
-   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:89",
+   "at": "crates/kdgame/src/level/scene/ui/screen_click.rs:95",
    "role": "Маршрутизация ПРАВОЙ кнопки в интерфейс. ⛔ Предпосылка («`dword_70DA58` = ПКМ», `sub_477230`",
    "verified": "none",
    "wired": true,
@@ -119114,12 +119499,34 @@
   },
   {
    "rva_fn": "sub_70DBA4",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DBA4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DBA4",
    "ours": "shell::video_menu",
    "at": "crates/kdgame/src/shell/video_menu.rs:1",
    "role": "`VideoMenuImp` — список просмотренных роликов внутри формы `VideoMenu`. Таблица и фильтр по",
    "verified": "none",
    "wired": true,
    "cited_as": "0x70DBA4",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DBC1",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DBC1",
    "kind": "module",
    "noisy_symbol": false
   },
@@ -119143,6 +119550,17 @@
    "wired": true,
    "cited_as": "0x70DBCB",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_70DC24",
+   "ours": "level::scene::ui::hero_info",
+   "at": "crates/kdgame/src/level/scene/ui/hero_info.rs:1",
+   "role": "Интерфейс: биография героя (`HeroInfoScreen`) — кнопка `info` листа персонажа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x70DC24",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
