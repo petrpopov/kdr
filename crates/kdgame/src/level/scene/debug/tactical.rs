@@ -843,8 +843,10 @@ impl GameScene {
 
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_give_set(&mut self, item: &str) -> bool {
+        // Шов, не скриптовый `give`: адресат — выбранный боец, иначе `player`/первый боец (как чит).
         let to = self
-            .player_body()
+            .selected()
+            .or_else(|| self.cheat_target())
             .and_then(|index| Some(self.try_body(index)?.sys_name.clone()));
         self.debug_give_set_to(item, to.as_deref())
     }

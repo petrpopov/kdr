@@ -4,7 +4,7 @@ use crate::level::scene::*;
 
 impl GameScene {
     /// Адресат чита: `player` ([`Self::player_body`]), иначе первый живой боец отряда — чит-порт-онли, на карте без `player` он всё равно должен работать.
-    fn cheat_target(&self) -> Option<usize> {
+    pub(in crate::level::scene) fn cheat_target(&self) -> Option<usize> {
         self.player_body()
             .or_else(|| self.experience_recipients().first().copied())
     }
