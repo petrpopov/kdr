@@ -20,6 +20,10 @@ impl GameScene {
         let Some(placement) = self.try_body(body) else {
             return hidden_movement::Candidate::Body(Category::Other(-1));
         };
+        // Голова обоих матчеров (`sub_5284D0`/`sub_5285A0`, {ДИЗ 0x5284D0..0x528508}): паникующий боец отряда показывается безусловно.
+        if self.armed4(body) {
+            return hidden_movement::Candidate::AlwaysShown;
+        }
         let word_team = self
             .world
             .entities
@@ -82,22 +86,38 @@ impl GameScene {
         }
     }
 
+    /// `armed4(e)` у `CameramanImp` (слоты 3, 4, 7, 8, матчеры): `{ДИЗ 0x52AB84..0x52ABA9}` — `side(e) == 4` (`sub_516670`) И человек (`e.vt[5]`, `AsHuman`) И `sub_516650(sub_538050(h)) != 0`.
+    /// `sub_516650(P)` = `(*(P+0x120))->vt[4](*(P+0x114))` или `0` без объекта {ДИЗ 0x516650..0x51666A}: это ТЕКУЩЕЕ СОСТОЯНИЕ ПАНИКИ бойца. Выведено по трём читателям: `sub_5ACFE0`/`sub_5AD010` индексируют им одиночку `PanicPlayerImp` (`dword_7111B8`: слоты `+8..+0x14` — обычная паника, шок, берсерк, слот 0 пуст), `sub_5AD080` скармливает его `sub_5AD0F0`, чей `switch` печатает `aiu_usual_panic`/`aiu_shock_panic`/`aiu_berserk_panic`;
+    /// слот 4 селектора — геттер: `sub_5834E0` читает его до и после слота 5 (запись). Не «вооружён»: прежнее чтение `armed4` как «оружие с патронами» было гипотезой `[ПСК]` и неверно. Значит `armed4` — «паникующий боец отряда» (его ход ведёт компьютер, камера показывает его без маски).
+    #[must_use]
+    pub(in crate::level::scene) fn armed4(&self, body: usize) -> bool {
+        self.in_squad_word(body)
+            && self.try_body(body).is_some_and(|placement| {
+                placement.section == Section::People
+                    && placement.panic.state() != crate::logic::panic::PanicState::Normal
+            })
+    }
+
     /// Можно ли СМОТРЕТЬ ход этого тела или он идёт за кадром: слот 3 `CameramanImp` (`sub_52AB50`), гейт маски `0x2`. Решает лишь, строится ли объект слежения; показывает ли он (наводит ли камеру) — решает его кадр по видимости ([`Self::advance_camera_take`]).
     #[must_use]
     pub(in crate::level::scene) fn shows_move_of(&self, body: usize) -> bool {
-        self.turn.camera_mask.shows(
-            hidden_movement::Slot::Move,
-            self.hidden_movement_candidate(body),
-        )
+        // {ДИЗ 0x52AB7C} `(mask & 2) || armed4(e)`, затем матчер.
+        self.armed4(body)
+            || self.turn.camera_mask.shows(
+                hidden_movement::Slot::Move,
+                self.hidden_movement_candidate(body),
+            )
     }
 
     /// То же для ПОВОРОТА: слот 4 `CameramanImp` (`sub_52AC50`), гейт маски `0x10` — не ходовой `0x2` ({ДИЗ 0x52AC7C}).
     #[must_use]
     pub(in crate::level::scene) fn shows_rotate_of(&self, body: usize) -> bool {
-        self.turn.camera_mask.shows(
-            hidden_movement::Slot::Rotate,
-            self.hidden_movement_candidate(body),
-        )
+        // {ДИЗ 0x52AC7C} `(mask & 0x10) || armed4(e)`, затем матчер.
+        self.armed4(body)
+            || self.turn.camera_mask.shows(
+                hidden_movement::Slot::Rotate,
+                self.hidden_movement_candidate(body),
+            )
     }
 
     /// Тело стоит в стороне 4 (отряд) по СЛОВУ записи — `sub_516670 == 4` в слотах 7/8.
@@ -157,6 +177,10 @@ impl GameScene {
         shooter: usize,
         target: Option<usize>,
     ) -> Option<usize> {
+        // {ДИЗ 0x52ADC7..0x52AE15}: паникующий боец отряда за спуском — take на САМОГО стрелка, маски не спрашиваем.
+        if self.armed4(shooter) {
+            return Some(shooter);
+        }
         let watched = self.camera_watched_body(shooter, target);
         if self.turn.camera_mask.0 & hidden_movement::SHOT_GATE == 0 {
             return None;
@@ -174,7 +198,9 @@ impl GameScene {
         target: Option<usize>,
     ) -> Option<usize> {
         let watched = self.camera_watched_body(thrower, target);
-        if self.turn.camera_mask.0 & hidden_movement::THROW_SLOT_GATE == 0 {
+        // {ДИЗ 0x52AF3D..0x52AF72}: `(mask & 8) || armed4(thrower)` — паника заменяет только гейт, take остаётся на `watched`.
+        if self.turn.camera_mask.0 & hidden_movement::THROW_SLOT_GATE == 0 && !self.armed4(thrower)
+        {
             return None;
         }
         let watched = watched?;

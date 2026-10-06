@@ -811,3 +811,61 @@ fn the_visible_death_of_the_followed_body_holds_the_activity_for_three_seconds()
         "на границе 3 с take возвращает занавес"
     );
 }
+
+/// `armed4` — {ДИЗ 0x52AB84..0x52ABA9}: сторона 4, человек и `sub_516650(...) != 0`, а `sub_516650` — текущее состояние ПАНИКИ бойца (его читают `PanicPlayerImp` и `sub_5AD0F0` с ключами `aiu_*_panic`). Паникующий боец отряда показывается камерой БЕЗ маски: на ходу игрока (маска `0`) его ходьба, поворот и выстрел получают take; спокойный боец и любой враг (хоть в шоке) — нет.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_panicking_squad_body_is_shown_without_the_mask_and_a_calm_or_hostile_one_is_not() {
+    use crate::logic::ai_turn::AiWorld;
+    let mut scene = police_dept_with_squad();
+    // Ход игрока: маска пуста.
+    scene.debug_set_camera_mask(hidden_movement::CameraMask::for_player_turn());
+    let member = scene
+        .bodies()
+        .find(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+        .map(|(index, _)| index)
+        .expect("the squad arrived");
+    let enemy = scene
+        .bodies()
+        .find(|(index, placement)| {
+            turn::side_of_team(&placement.team) == Some(turn::Side::Enemy) && !scene.is_gone(*index)
+        })
+        .map(|(index, _)| index)
+        .expect("police_dept has enemies");
+    scene.sighting.drawn_marks.insert(enemy);
+
+    // Спокойный: ничего не показывается.
+    assert!(!scene.armed4(member));
+    assert!(!scene.shows_move_of(member));
+    assert!(!scene.shows_rotate_of(member));
+    assert_eq!(scene.shot_camera_watched(member, Some(enemy)), None);
+    assert_eq!(scene.throw_camera_watched(member, Some(enemy)), None);
+
+    // Паника (шок по флагу, без броска) — боец «вооружён»: показ без маски.
+    AiWorld::force_shock(&mut scene, member);
+    assert_ne!(scene.body(member).panic.state(), panic::PanicState::Normal);
+    assert!(scene.armed4(member));
+    assert!(
+        scene.shows_move_of(member),
+        "слот 3: armed4 заменяет гейт `0x2`"
+    );
+    assert!(
+        scene.shows_rotate_of(member),
+        "слот 4: armed4 заменяет гейт `0x10`"
+    );
+    assert_eq!(
+        scene.shot_camera_watched(member, Some(enemy)),
+        Some(member),
+        "слот 7: take на САМОГО стрелка, маска не спрашивается"
+    );
+    assert_eq!(
+        scene.throw_camera_watched(member, Some(enemy)),
+        Some(enemy),
+        "слот 8: armed4 заменяет только гейт `0x8`, take остаётся на цели"
+    );
+
+    // Враг в шоке — не сторона 4.
+    AiWorld::force_shock(&mut scene, enemy);
+    assert!(!scene.armed4(enemy));
+    assert!(!scene.shows_move_of(enemy), "маска ходa игрока пуста");
+}
