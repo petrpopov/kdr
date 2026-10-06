@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10810,
-  "distinct_addresses": 4631,
-  "distinct_symbols": 3156,
+  "entries": 10836,
+  "distinct_addresses": 4637,
+  "distinct_symbols": 3168,
   "wired_false": 172,
   "verified_gold": 533,
-  "verified_test": 5106,
-  "verified_none": 5171,
+  "verified_test": 5114,
+  "verified_none": 5189,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -133,7 +133,7 @@
   {
    "rva_fn": "sub_401760",
    "ours": "level::scene::combat::hits::GameScene::shell_arrival",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:173",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:225",
    "role": "Прилёт снаряда с радиусом: взрыв по площади в точке конца пути вместо прямого попадания ([`explosion::Blast::from_shell`]).",
    "verified": "none",
    "wired": true,
@@ -144,7 +144,7 @@
   {
    "rva_fn": "sub_401760",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:719",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:730",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -2037,6 +2037,28 @@
   },
   {
    "rva_fn": "sub_40DA40",
+   "ours": "level::particles::bursts::MeatTrack",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:532",
+   "role": "Путь одного из кусков `MeatEffect`: полилиния «время → позиция», которую оригинал считает",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_40DA40",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40DA40",
+   "ours": "level::scene::combat::hits::GameScene::play_gibs",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:580",
+   "role": "≙ `sub_584C60` → `sub_547130` → `sub_49E780`: пятнадцать кусков `fresh_meat`, каждый летит гранатной параболой `sub_40DA40` (потолок времени `2.0`) от жертвы вдоль случайного луча ({ДИЗ 0x4EFBC0}); путь считает сцена, по",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_40DA40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40DA40",
    "ours": "level::scene::combat::throw::GameScene::grenade_physics",
    "at": "crates/kdgame/src/level/scene/combat/throw.rs:492",
    "role": "≙ флаг `dword_70BE18` (`sub_40DA40`): физика гранаты инициализируется при ПЕРВОМ использовании, не при загрузке сцены. Читатель — [`crate::logic::grenade::load_physics`] (≙ `sub_40D840`: дефолты кода + перечитание `Scrip",
@@ -2049,7 +2071,7 @@
   {
    "rva_fn": "sub_40DA40",
    "ours": "level::scene::combat::throw::GameScene::throw_flight",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:589",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:594",
    "role": "Полёт брошенного предмета — парабола `sub_40DA40` с отскоками от уровня и частей объектов; общий для гранаты и щита (оба летят `_GrenadeTracer`, `sub_520FE0`).",
    "verified": "none",
    "wired": true,
@@ -2136,6 +2158,17 @@
   },
   {
    "rva_fn": "sub_40DA40",
+   "ours": "logic::grenade::flight_limited",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:264",
+   "role": "[`flight`] со СВОИМ потолком времени: пятый аргумент `sub_40DA40` (`tracer+140`). Гранатный трейсер кладёт `10.0`, трейсер кусков `MeatEffect` перезаписывает слово на `2.0` {ДИЗ 0x4EFBC0: `v59[4] = 0x40000000` сразу за `",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_40DA40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40DA40",
    "ours": "logic::grenade::load_physics",
    "at": "crates/kdgame/src/logic/combat/grenade.rs:195",
    "role": "`sub_40D840` целиком: проверка «файл существует И размер != 0» (`if (v29 != 0 && *(v29 + 28) != 0)`, иначе дефолты вообще без парсинга) + [`parse_physics`]. Читает через оверлеи [`crate::data::Assets`], как [`crate::logi",
@@ -2148,7 +2181,7 @@
   {
    "rva_fn": "sub_40DF10",
    "ours": "level::scene::combat::throw::nearest_world_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:873",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:884",
    "role": "Ближайшее из двух, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): меш уровня и части объектов.",
    "verified": "none",
    "wired": true,
@@ -2192,7 +2225,7 @@
   {
    "rva_fn": "sub_40E580",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:663",
+   "at": "crates/kdgame/src/level/effects/mod.rs:668",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -2247,7 +2280,7 @@
   {
    "rva_fn": "sub_40E9F0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -2905,6 +2938,28 @@
    "wired": true,
    "cited_as": "sub_414AE0",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_416BB0",
+   "ours": "level::gpu::state::draw_is_transparent",
+   "at": "crates/kdgame/src/level/gpu/state.rs:217",
+   "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x416BB0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_418000",
+   "ours": "level::gpu::state::draw_is_transparent",
+   "at": "crates/kdgame/src/level/gpu/state.rs:217",
+   "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x418000",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -4685,7 +4740,7 @@
   {
    "rva_fn": "sub_42B440",
    "ours": "level::scene::combat::throw::solid_object_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:899",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:910",
    "role": "Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440",
    "verified": "test",
    "wired": true,
@@ -4861,7 +4916,7 @@
   {
    "rva_fn": "sub_430B70",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:719",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:730",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -4872,7 +4927,7 @@
   {
    "rva_fn": "sub_430BD0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -5324,7 +5379,7 @@
   {
    "rva_fn": "sub_433E00",
    "ours": "level::scene::combat::throw::solid_object_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:899",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:910",
    "role": "Ближайшее пересечение отрезка `origin + direction * max_distance` с мешем объекта уровня, который ещё стоит: `sub_433E00` обходит части объектов и пропускает только `ghost` (флаг `+84 & 1`, ключ `ghost yes` в `sub_42B440",
    "verified": "test",
    "wired": true,
@@ -7123,6 +7178,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_43FF30",
+   "ours": "logic::grenade::flight_limited",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:264",
+   "role": "[`flight`] со СВОИМ потолком времени: пятый аргумент `sub_40DA40` (`tracer+140`). Гранатный трейсер кладёт `10.0`, трейсер кусков `MeatEffect` перезаписывает слово на `2.0` {ДИЗ 0x4EFBC0: `v59[4] = 0x40000000` сразу за `",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_43FF30",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_440010",
    "ours": "data::level::keyanim",
    "at": "crates/kdgame/src/data/level/keyanim.rs:1",
@@ -7183,6 +7249,17 @@
    "at": "crates/kdgame/src/data/level/keyanim.rs:64",
    "role": "≙ `sub_440100`: линейная интерполяция по дорожке переноса, зажатая по первому/последнему ключу вне её.",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_440100",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_440100",
+   "ours": "level::particles::bursts::MeatTrack::position_at",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:546",
+   "role": "`sub_440100`: линейная выборка полилинии; за концом — последний узел.",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_440100",
    "kind": "fn",
@@ -23917,7 +23994,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects::EffectManager",
-   "at": "crates/kdgame/src/level/effects/mod.rs:498",
+   "at": "crates/kdgame/src/level/effects/mod.rs:500",
    "role": "Владелец живых эффектов (`0x4A2490` и соседи). RTTI-скан менеджера не видит: ни `sub_49BF30`, ни",
    "verified": "test",
    "wired": true,
@@ -23928,7 +24005,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:587",
+   "at": "crates/kdgame/src/level/effects/mod.rs:592",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -23939,7 +24016,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:627",
+   "at": "crates/kdgame/src/level/effects/mod.rs:632",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -23950,7 +24027,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::effects::OverloadIds::TWO_POINT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:269",
+   "at": "crates/kdgame/src/level/effects/mod.rs:271",
    "role": "`sub_49BF30` — двухточечная `play(name, from, to)`: эффект ПО КОСТИ живой цели (`sub_546DD0` ←",
    "verified": "test",
    "wired": true,
@@ -23983,7 +24060,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:587",
+   "at": "crates/kdgame/src/level/effects/mod.rs:592",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -23994,7 +24071,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:663",
+   "at": "crates/kdgame/src/level/effects/mod.rs:668",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -24005,7 +24082,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:627",
+   "at": "crates/kdgame/src/level/effects/mod.rs:632",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -24016,7 +24093,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -24026,8 +24103,19 @@
   },
   {
    "rva_fn": "sub_49CE60",
+   "ours": "level::effects::HIT_BLOOD",
+   "at": "crates/kdgame/src/level/effects/mod.rs:50",
+   "role": "Фонтан драйвера живой цели: имя зашито в `sub_546F10` (два вызова `sub_49CE60`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_49CE60",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_49CE60",
    "ours": "level::effects::OverloadIds",
-   "at": "crates/kdgame/src/level/effects/mod.rs:253",
+   "at": "crates/kdgame/src/level/effects/mod.rs:255",
    "role": "Наборы type id фабрик-перегрузок со switch'ей {ДИЗ}; `SHOT` и `GROUND` по jump-таблицам",
    "verified": "test",
    "wired": true,
@@ -24038,7 +24126,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::effects::OverloadIds::GROUND",
-   "at": "crates/kdgame/src/level/effects/mod.rs:263",
+   "at": "crates/kdgame/src/level/effects/mod.rs:265",
    "role": "`sub_49CE60` через тханк `sub_546EA0` — «посадка на землю»: взрыв гранаты (`sub_5BE9C0`), смерть",
    "verified": "test",
    "wired": true,
@@ -24179,9 +24267,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_49CE60",
+   "ours": "level::scene::combat::hits::GameScene::play_blood_fountains",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:560",
+   "role": "≙ `sub_584C10` → `sub_546F10`: ДВА фонтана `hit_blood` через `sub_49CE60` без посадки на землю. Начало обоих — жертва (`z + 1.0`); направление первого — на точку начала луча выстрела, второго — зеркально за жертву (`2*to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_49CE60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_49D380",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -24192,7 +24291,7 @@
   {
    "rva_fn": "sub_49D42A",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -24203,7 +24302,7 @@
   {
    "rva_fn": "sub_49D533",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:663",
+   "at": "crates/kdgame/src/level/effects/mod.rs:668",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -24214,7 +24313,7 @@
   {
    "rva_fn": "sub_49DC63",
    "ours": "level::effects::MARK_GROUND_LIFT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:93",
+   "at": "crates/kdgame/src/level/effects/mod.rs:95",
    "role": "z-сдвиг посадочной точки кейса 31 `MarkEffect` — {ДИЗ} `0x49DC63`: декаль на `grounded.z + 0.1`",
    "verified": "none",
    "wired": true,
@@ -24225,7 +24324,7 @@
   {
    "rva_fn": "sub_49E09C",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -24236,7 +24335,7 @@
   {
    "rva_fn": "sub_49E0BC",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -24247,7 +24346,7 @@
   {
    "rva_fn": "sub_49E1C9",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -24258,7 +24357,7 @@
   {
    "rva_fn": "sub_49E1D4",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -24269,7 +24368,7 @@
   {
    "rva_fn": "sub_49E700",
    "ours": "level::effects::OverloadIds",
-   "at": "crates/kdgame/src/level/effects/mod.rs:253",
+   "at": "crates/kdgame/src/level/effects/mod.rs:255",
    "role": "Наборы type id фабрик-перегрузок со switch'ей {ДИЗ}; `SHOT` и `GROUND` по jump-таблицам",
    "verified": "test",
    "wired": true,
@@ -24280,7 +24379,7 @@
   {
    "rva_fn": "sub_49E750",
    "ours": "level::effects::OverloadIds",
-   "at": "crates/kdgame/src/level/effects/mod.rs:253",
+   "at": "crates/kdgame/src/level/effects/mod.rs:255",
    "role": "Наборы type id фабрик-перегрузок со switch'ей {ДИЗ}; `SHOT` и `GROUND` по jump-таблицам",
    "verified": "test",
    "wired": true,
@@ -24291,7 +24390,7 @@
   {
    "rva_fn": "sub_49E780",
    "ours": "level::effects::EffectManager::play_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:700",
+   "at": "crates/kdgame/src/level/effects/mod.rs:705",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с выключателем (набор `sub_49EA10`). Ключ возвращается",
    "verified": "test",
    "wired": true,
@@ -24302,8 +24401,8 @@
   {
    "rva_fn": "sub_49E780",
    "ours": "level::effects::EffectManager::play_fresh_meat",
-   "at": "crates/kdgame/src/level/effects/mod.rs:719",
-   "role": "`sub_49E780` — кровавый след. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
+   "at": "crates/kdgame/src/level/effects/mod.rs:767",
+   "role": "`sub_49E780` — летящие куски с кровавым следом. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_49E780",
@@ -24323,19 +24422,8 @@
   },
   {
    "rva_fn": "sub_49E780",
-   "ours": "level::effects::HIT_LARGE_BLOOD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:48",
-   "role": "Системы `ShootSmokeEffect` (id 26, фонтан) из `3DEffects.txt`: `hit_large_blood` играет хвост",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "sub_49E780",
-   "kind": "const",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_49E780",
    "ours": "level::effects::PlayRoute",
-   "at": "crates/kdgame/src/level/effects/mod.rs:286",
+   "at": "crates/kdgame/src/level/effects/mod.rs:288",
    "role": "Какой перегрузке `play` оригинала соответствует вызов порта; решает, какие слои порождаются.",
    "verified": "test",
    "wired": true,
@@ -24346,8 +24434,19 @@
   {
    "rva_fn": "sub_49E780",
    "ours": "level::effects::fixed_layers",
-   "at": "crates/kdgame/src/level/effects/mod.rs:109",
+   "at": "crates/kdgame/src/level/effects/mod.rs:111",
    "role": "`sub_4CA8F0` — имя пресета из колонки 3 `3DEffects.txt` в type id `1..44`; неизвестное → `0`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_49E780",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_49E780",
+   "ours": "level::scene::combat::hits::GameScene::play_gibs",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:580",
+   "role": "≙ `sub_584C60` → `sub_547130` → `sub_49E780`: пятнадцать кусков `fresh_meat`, каждый летит гранатной параболой `sub_40DA40` (потолок времени `2.0`) от жертвы вдоль случайного луча ({ДИЗ 0x4EFBC0}); путь считает сцена, по",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_49E780",
@@ -24368,7 +24467,7 @@
   {
    "rva_fn": "sub_49EA10",
    "ours": "level::effects::EffectManager::play_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:700",
+   "at": "crates/kdgame/src/level/effects/mod.rs:705",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с выключателем (набор `sub_49EA10`). Ключ возвращается",
    "verified": "test",
    "wired": true,
@@ -24379,7 +24478,7 @@
   {
    "rva_fn": "sub_49EA10",
    "ours": "level::effects::OverloadIds::LONG_LIVED",
-   "at": "crates/kdgame/src/level/effects/mod.rs:272",
+   "at": "crates/kdgame/src/level/effects/mod.rs:274",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с handle: куст `0x52` (огонь/взрывы земли).",
    "verified": "test",
    "wired": true,
@@ -24434,7 +24533,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:587",
+   "at": "crates/kdgame/src/level/effects/mod.rs:592",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -24445,7 +24544,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:608",
+   "at": "crates/kdgame/src/level/effects/mod.rs:613",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -24456,7 +24555,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:627",
+   "at": "crates/kdgame/src/level/effects/mod.rs:632",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -24467,7 +24566,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::OverloadIds",
-   "at": "crates/kdgame/src/level/effects/mod.rs:253",
+   "at": "crates/kdgame/src/level/effects/mod.rs:255",
    "role": "Наборы type id фабрик-перегрузок со switch'ей {ДИЗ}; `SHOT` и `GROUND` по jump-таблицам",
    "verified": "test",
    "wired": true,
@@ -24478,7 +24577,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::OverloadIds::SHOT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:259",
+   "at": "crates/kdgame/src/level/effects/mod.rs:261",
    "role": "`sub_49F010` — `play → float` (длительность полёта): попадание (`sub_5BA3B0` через",
    "verified": "test",
    "wired": true,
@@ -24489,7 +24588,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::effects::shot_flight_time",
-   "at": "crates/kdgame/src/level/effects/mod.rs:177",
+   "at": "crates/kdgame/src/level/effects/mod.rs:179",
    "role": "≙ ответ `sub_49F010` без порождения слоёв: абсолютное время прилёта; скорость полётного слоя —",
    "verified": "none",
    "wired": true,
@@ -24731,7 +24830,7 @@
   {
    "rva_fn": "sub_4A020C",
    "ours": "level::effects::OverloadIds",
-   "at": "crates/kdgame/src/level/effects/mod.rs:253",
+   "at": "crates/kdgame/src/level/effects/mod.rs:255",
    "role": "Наборы type id фабрик-перегрузок со switch'ей {ДИЗ}; `SHOT` и `GROUND` по jump-таблицам",
    "verified": "test",
    "wired": true,
@@ -24742,7 +24841,7 @@
   {
    "rva_fn": "sub_4A0248",
    "ours": "level::effects::OverloadIds",
-   "at": "crates/kdgame/src/level/effects/mod.rs:253",
+   "at": "crates/kdgame/src/level/effects/mod.rs:255",
    "role": "Наборы type id фабрик-перегрузок со switch'ей {ДИЗ}; `SHOT` и `GROUND` по jump-таблицам",
    "verified": "test",
    "wired": true,
@@ -24764,7 +24863,7 @@
   {
    "rva_fn": "sub_4A0270",
    "ours": "level::effects::EffectHandle",
-   "at": "crates/kdgame/src/level/effects/mod.rs:475",
+   "at": "crates/kdgame/src/level/effects/mod.rs:477",
    "role": "Ключ вставки в живой список — `mgr+16`, монотонный счётчик. Все слои ОДНОЙ системы получают один",
    "verified": "test",
    "wired": true,
@@ -24775,7 +24874,7 @@
   {
    "rva_fn": "sub_4A0270",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:795",
+   "at": "crates/kdgame/src/level/effects/mod.rs:847",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -24786,7 +24885,7 @@
   {
    "rva_fn": "sub_4A0270",
    "ours": "level::effects::EffectManager::stop",
-   "at": "crates/kdgame/src/level/effects/mod.rs:734",
+   "at": "crates/kdgame/src/level/effects/mod.rs:786",
    "role": "`sub_4A0270` — мгновенное удаление по ключу без затухания: `equal_range` → `vtable[0](1)` =",
    "verified": "test",
    "wired": true,
@@ -24830,7 +24929,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::effects::EffectManager::play_destruct",
-   "at": "crates/kdgame/src/level/effects/mod.rs:686",
+   "at": "crates/kdgame/src/level/effects/mod.rs:691",
    "role": "`sub_4A0790` — визуал разрушения объекта. От «посадки на землю» отличается:",
    "verified": "test",
    "wired": true,
@@ -24841,7 +24940,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::effects::OverloadIds::DESTRUCT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:277",
+   "at": "crates/kdgame/src/level/effects/mod.rs:279",
    "role": "`sub_4A0790` — фабрика разрушения объекта. Набор: тот же, что у «посадки на землю», минус",
    "verified": "test",
    "wired": true,
@@ -24974,7 +25073,7 @@
   {
    "rva_fn": "sub_4A2490",
    "ours": "level::effects::EffectManager",
-   "at": "crates/kdgame/src/level/effects/mod.rs:498",
+   "at": "crates/kdgame/src/level/effects/mod.rs:500",
    "role": "Владелец живых эффектов (`0x4A2490` и соседи). RTTI-скан менеджера не видит: ни `sub_49BF30`, ни",
    "verified": "test",
    "wired": true,
@@ -24985,7 +25084,7 @@
   {
    "rva_fn": "sub_4A2490",
    "ours": "level::effects::EffectManager::push",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1069",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1124",
    "role": "Вставка без вытеснения: живой список оригинала (`0x4A2490`, RB-дерево) верхней границы не имеет;",
    "verified": "gold",
    "wired": true,
@@ -24996,7 +25095,7 @@
   {
    "rva_fn": "sub_4A2490",
    "ours": "level::effects::EffectManager::tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:747",
+   "at": "crates/kdgame/src/level/effects/mod.rs:799",
    "role": "`0x4A2490` — кадровый тик, два прохода как в дизассемблере:",
    "verified": "test",
    "wired": true,
@@ -26030,7 +26129,7 @@
   {
    "rva_fn": "sub_4B07C0",
    "ours": "logic::grenade::rotate_by_quaternion",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:411",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:424",
    "role": "`sub_4B0950` + `sub_4B07C0`: поворот `v` кватернионом `(w, x, y, z)`.",
    "verified": "none",
    "wired": true,
@@ -26041,7 +26140,7 @@
   {
    "rva_fn": "sub_4B0948",
    "ours": "logic::grenade::rotate_by_quaternion",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:411",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:424",
    "role": "`sub_4B0950` + `sub_4B07C0`: поворот `v` кватернионом `(w, x, y, z)`.",
    "verified": "none",
    "wired": true,
@@ -26074,7 +26173,7 @@
   {
    "rva_fn": "sub_4B0950",
    "ours": "logic::grenade::rotate_by_quaternion",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:411",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:424",
    "role": "`sub_4B0950` + `sub_4B07C0`: поворот `v` кватернионом `(w, x, y, z)`.",
    "verified": "none",
    "wired": true,
@@ -26703,6 +26802,17 @@
    "ours": "level::gpu::geometry::vision_trace_geometry",
    "at": "crates/kdgame/src/level/gpu/geometry.rs:100",
    "role": "Твёрдая геометрия уровня для трассировки луча `logic::vision::body_visible`: СВОЯ трасса,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4B2E00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4B2E00",
+   "ours": "level::gpu::state::draw_is_transparent",
+   "at": "crates/kdgame/src/level/gpu/state.rs:217",
+   "role": "Прозрачная корзина (от дальнего к ближнему) — draw, у которого ПЕРВАЯ стадия — настоящее смешивание, или явный `surfaceparam trans`. {ДИЗ 0x418000 + 0x4B2E00 + 0x416BB0} Оригинал делит материалы на два прохода уровня по ",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4B2E00",
@@ -29432,7 +29542,7 @@
   {
    "rva_fn": "sub_4CA8F0",
    "ours": "level::effects::fixed_layers",
-   "at": "crates/kdgame/src/level/effects/mod.rs:109",
+   "at": "crates/kdgame/src/level/effects/mod.rs:111",
    "role": "`sub_4CA8F0` — имя пресета из колонки 3 `3DEffects.txt` в type id `1..44`; неизвестное → `0`.",
    "verified": "none",
    "wired": true,
@@ -29818,7 +29928,7 @@
   {
    "rva_fn": "sub_4D4AA0",
    "ours": "level::effects::ParticleEffect",
-   "at": "crates/kdgame/src/level/effects/mod.rs:362",
+   "at": "crates/kdgame/src/level/effects/mod.rs:364",
    "role": "Событийный эффект поверх одной из четырёх партикль-систем порта.",
    "verified": "none",
    "wired": true,
@@ -29928,7 +30038,7 @@
   {
    "rva_fn": "sub_4D71D0",
    "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:758",
+   "at": "crates/kdgame/src/level/effects/mod.rs:810",
    "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
    "verified": "test",
    "wired": true,
@@ -29939,7 +30049,7 @@
   {
    "rva_fn": "sub_4D71D0",
    "ours": "level::effects::turn_passed",
-   "at": "crates/kdgame/src/level/effects/mod.rs:330",
+   "at": "crates/kdgame/src/level/effects/mod.rs:332",
    "role": "Слот 6 (`0x4D71D0`) — прошёл ход: `r = this[21]; if (r != 0) this[21] = --r`. `TurnsNum == -1`",
    "verified": "none",
    "wired": true,
@@ -29950,7 +30060,7 @@
   {
    "rva_fn": "sub_4D71D0",
    "ours": "level::particles::system::ParticleSystem::turns_num",
-   "at": "crates/kdgame/src/level/particles/system.rs:251",
+   "at": "crates/kdgame/src/level/particles/system.rs:252",
    "role": "`TurnsNum` строки, поле `this[21]` — счётчик, который убавляет тик хода (`sub_4D71D0`, слот 6) и чьё достижение НУЛЯ взводит затухание эффекта.",
    "verified": "none",
    "wired": true,
@@ -29961,7 +30071,7 @@
   {
    "rva_fn": "sub_4D71E0",
    "ours": "level::effects::ParticleEffect",
-   "at": "crates/kdgame/src/level/effects/mod.rs:362",
+   "at": "crates/kdgame/src/level/effects/mod.rs:364",
    "role": "Событийный эффект поверх одной из четырёх партикль-систем порта.",
    "verified": "none",
    "wired": true,
@@ -29972,7 +30082,7 @@
   {
    "rva_fn": "sub_4D71E0",
    "ours": "level::effects::tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:322",
+   "at": "crates/kdgame/src/level/effects/mod.rs:324",
    "role": "Слот 1 (`0x4D71E0` у `FireEffect`) — подвинуть эффект к абсолютному времени уровня; возврат",
    "verified": "test",
    "wired": true,
@@ -30478,7 +30588,7 @@
   {
    "rva_fn": "sub_4DE5C0",
    "ours": "level::effects::shot_flight_time",
-   "at": "crates/kdgame/src/level/effects/mod.rs:177",
+   "at": "crates/kdgame/src/level/effects/mod.rs:179",
    "role": "≙ ответ `sub_49F010` без порождения слоёв: абсолютное время прилёта; скорость полётного слоя —",
    "verified": "none",
    "wired": true,
@@ -31259,7 +31369,7 @@
   {
    "rva_fn": "sub_4E75D0",
    "ours": "level::effects::is_finished",
-   "at": "crates/kdgame/src/level/effects/mod.rs:326",
+   "at": "crates/kdgame/src/level/effects/mod.rs:328",
    "role": "Слот 4 (`0x4E75D0` у `FireEffect`: `return *(this + 152)`) — закончил ли; владелец удаляет эффект",
    "verified": "none",
    "wired": true,
@@ -31552,6 +31662,28 @@
    "cited_as": "sub_4EB700",
    "kind": "fn",
    "noisy_symbol": true
+  },
+  {
+   "rva_fn": "sub_4EB700",
+   "ours": "level::scene::combat::hits::GameScene::play_blood_fountains",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:560",
+   "role": "≙ `sub_584C10` → `sub_546F10`: ДВА фонтана `hit_blood` через `sub_49CE60` без посадки на землю. Начало обоих — жертва (`z + 1.0`); направление первого — на точку начала луча выстрела, второго — зеркально за жертву (`2*to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4EB700",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4ECE50",
+   "ours": "level::particles::bursts::MeatTrack",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:532",
+   "role": "Путь одного из кусков `MeatEffect`: полилиния «время → позиция», которую оригинал считает",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4ECE50",
+   "kind": "struct",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_4ECE50",
@@ -32008,9 +32140,42 @@
   },
   {
    "rva_fn": "sub_4EFBC0",
-   "ours": "level::effects::EffectManager::play_fresh_meat",
+   "ours": "level::effects::EffectManager::meat_aims",
    "at": "crates/kdgame/src/level/effects/mod.rs:719",
-   "role": "`sub_49E780` — кровавый след. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
+   "role": "Точки прицела пятнадцати кусков `MeatEffect`: от жертвы `to` вдоль `(to - from)`, каждая ось умножена на `rand01`, вектор перенормирован, длина `(rand01 + 0.5) * 6.0` {ДИЗ 0x4EFBC0: `sub_4FAB30` ×3 на направление, ещё од",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4EFBC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EFBC0",
+   "ours": "level::particles::bursts::MeatSystem",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:590",
+   "role": "`MeatEffect` (id 43) — летящие куски тела с кровавым следом; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4EFBC0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EFBC0",
+   "ours": "level::particles::bursts::MeatTrack",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:532",
+   "role": "Путь одного из кусков `MeatEffect`: полилиния «время → позиция», которую оригинал считает",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x4EFBC0",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EFBC0",
+   "ours": "level::particles::bursts::MeatTrack::duration",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:540",
+   "role": "Время последнего узла — то, что `sub_4EFBC0` кладёт в `+60` пути ({ДИЗ}: больший из последних времён двух списков узлов).",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4EFBC0",
@@ -32019,9 +32184,20 @@
   },
   {
    "rva_fn": "sub_4EFBC0",
-   "ours": "level::particles::bursts::MEAT_DROP_SPEED",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:548",
-   "role": "Константы ctor `sub_4EFBC0` — разброс начальной скорости капли и гравитация.",
+   "ours": "level::scene::combat::hits::GameScene::play_gibs",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:580",
+   "role": "≙ `sub_584C60` → `sub_547130` → `sub_49E780`: пятнадцать кусков `fresh_meat`, каждый летит гранатной параболой `sub_40DA40` (потолок времени `2.0`) от жертвы вдоль случайного луча ({ДИЗ 0x4EFBC0}); путь считает сцена, по",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4EFBC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4EFBC0",
+   "ours": "level::scene::combat::hits::MEAT_FLIGHT_TIME",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:6",
+   "role": "Потолок времени полёта куска: `tracer+140 = 2.0f`, перекрытое `sub_4EFBC0` после гранатного `10.0`.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4EFBC0",
@@ -32030,24 +32206,46 @@
   },
   {
    "rva_fn": "sub_4EFBC0",
-   "ours": "level::particles::bursts::MeatSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:533",
-   "role": "`MeatEffect` (id 43) — кровавый след; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
+   "ours": "logic::grenade::flight_limited",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:264",
+   "role": "[`flight`] со СВОИМ потолком времени: пятый аргумент `sub_40DA40` (`tracer+140`). Гранатный трейсер кладёт `10.0`, трейсер кусков `MeatEffect` перезаписывает слово на `2.0` {ДИЗ 0x4EFBC0: `v59[4] = 0x40000000` сразу за `",
    "verified": "none",
    "wired": true,
-   "cited_as": "sub_4EFBC0",
-   "kind": "struct",
+   "cited_as": "0x4EFBC0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4F0930",
+   "ours": "level::particles::bursts::MEAT_DROP_FALL_SPEED",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:571",
+   "role": "Скорость падения капли `MeatEffect`: вектор `(0, 0, -1.5)` у каждой частицы ({ДИЗ 0x4F0930}: `v44 = -1077936128` = `-1.5f`, остальное нули). Ни разброса, ни ускорения у капли нет — разлёт даёт путь куска.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4F0930",
+   "kind": "const",
    "noisy_symbol": false
   },
   {
    "rva_fn": "sub_4F0930",
    "ours": "level::particles::bursts::MeatSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:533",
-   "role": "`MeatEffect` (id 43) — кровавый след; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:590",
+   "role": "`MeatEffect` (id 43) — летящие куски тела с кровавым следом; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4F0930",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4F0D00",
+   "ours": "level::particles::bursts::meat_frame_uv",
+   "at": "crates/kdgame/src/level/particles/bursts.rs:574",
+   "role": "Раскладка кадра `fresh_meat.tga` 2x2 ({ДИЗ 0x4F0D00}: `switch (частица+64)` пишет углы `0/0.5/1`): кадр 0 — верхняя левая четверть, 1 — верхняя правая, 2 — нижняя левая, 3 — нижняя правая.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4F0D00",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -32250,17 +32448,6 @@
   },
   {
    "rva_fn": "sub_4FAB00",
-   "ours": "level::particles::bursts::MeatSystem",
-   "at": "crates/kdgame/src/level/particles/bursts.rs:533",
-   "role": "`MeatEffect` (id 43) — кровавый след; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_4FAB00",
-   "kind": "struct",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_4FAB00",
    "ours": "level::scene::combat::debris::Debris",
    "at": "crates/kdgame/src/level/scene/combat/debris.rs:47",
    "role": "ОБЛОМОК разрушенного объекта — `ScatteredItem` оригинала (`{ДИЗ 0x40F350..0x40F632}`: случайные",
@@ -32278,6 +32465,17 @@
    "verified": "none",
    "wired": true,
    "cited_as": "sub_4FAB00",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4FAB30",
+   "ours": "level::effects::EffectManager::meat_aims",
+   "at": "crates/kdgame/src/level/effects/mod.rs:719",
+   "role": "Точки прицела пятнадцати кусков `MeatEffect`: от жертвы `to` вдоль `(to - from)`, каждая ось умножена на `rand01`, вектор перенормирован, длина `(rand01 + 0.5) * 6.0` {ДИЗ 0x4EFBC0: `sub_4FAB30` ×3 на направление, ещё од",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4FAB30",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -35665,7 +35863,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -35676,7 +35874,7 @@
   {
    "rva_fn": "sub_510C20",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1199",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1254",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -36820,7 +37018,7 @@
   {
    "rva_fn": "sub_5140D0",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -36842,7 +37040,7 @@
   {
    "rva_fn": "sub_5140E8",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -36853,7 +37051,7 @@
   {
    "rva_fn": "sub_5140F5",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -36864,7 +37062,7 @@
   {
    "rva_fn": "sub_514103",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -36897,7 +37095,7 @@
   {
    "rva_fn": "sub_514140",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -40886,7 +41084,7 @@
   {
    "rva_fn": "sub_516B20",
    "ours": "level::scene::combat::hits::GameScene::refresh_movement_of",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:70",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:115",
    "role": "Живой пересчёт движения — вес, перевес, цена шага и стартовые ОЗ хода из ТЕКУЩЕГО инвентаря и ТЕКУЩИХ каналов, теми же формулами, что строили снимок при загрузке ([`movepoints::character_movement`]). У оригинала читатели",
    "verified": "none",
    "wired": true,
@@ -44045,7 +44243,7 @@
   {
    "rva_fn": "sub_51F670",
    "ours": "level::scene::combat::throw::GameScene::release_shield",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:671",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:677",
    "role": "Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTrace",
    "verified": "none",
    "wired": true,
@@ -45585,7 +45783,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::effects::OUTCOME_HIT_SHIELD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1268",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1323",
    "role": "Код исхода «пуля упёрлась в силовой экран»: `sub_5208F0` пишет `5` в `rec+80`, `sub_5B9D60` отвечает зашитым `\"hit_shield\"`.",
    "verified": "none",
    "wired": true,
@@ -45629,7 +45827,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::scene::combat::throw::GameScene::miss_ray_end",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:623",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:629",
    "role": "Конец трассы пули по направлению `delta` от дула: `sub_5208F0` берёт ближайшее из уровня (исход 2), объекта (4) и тела (3), иначе точка на `50` вдоль луча (`this+40 = origin + dir * 50`, исход 1).",
    "verified": "none",
    "wired": true,
@@ -45640,7 +45838,7 @@
   {
    "rva_fn": "sub_5208F0",
    "ours": "level::scene::combat::throw::nearest_world_hit",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:873",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:884",
    "role": "Ближайшее из двух, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): меш уровня и части объектов.",
    "verified": "none",
    "wired": true,
@@ -45872,7 +46070,7 @@
   {
    "rva_fn": "sub_520FE0",
    "ours": "level::scene::combat::throw::GameScene::throw_flight",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:589",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:594",
    "role": "Полёт брошенного предмета — парабола `sub_40DA40` с отскоками от уровня и частей объектов; общий для гранаты и щита (оба летят `_GrenadeTracer`, `sub_520FE0`).",
    "verified": "none",
    "wired": true,
@@ -46324,7 +46522,7 @@
   {
    "rva_fn": "sub_5229B0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -46335,7 +46533,7 @@
   {
    "rva_fn": "sub_5229B0",
    "ours": "level::effects::wedge_centroid",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1224",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1279",
    "role": "≙ `sub_52D1A0`: точка эффекта клина. x/y — центроид `(A + B + C) * `[`CENTROID_THIRD`] (сумма,",
    "verified": "test",
    "wired": true,
@@ -47117,7 +47315,7 @@
   {
    "rva_fn": "sub_526480",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:795",
+   "at": "crates/kdgame/src/level/effects/mod.rs:847",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -47128,7 +47326,7 @@
   {
    "rva_fn": "sub_526480",
    "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:758",
+   "at": "crates/kdgame/src/level/effects/mod.rs:810",
    "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
    "verified": "test",
    "wired": true,
@@ -47568,7 +47766,7 @@
   {
    "rva_fn": "sub_526B50",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47645,7 +47843,7 @@
   {
    "rva_fn": "sub_526BE0",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47667,7 +47865,7 @@
   {
    "rva_fn": "sub_526C0D",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47678,7 +47876,7 @@
   {
    "rva_fn": "sub_526C16",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47689,7 +47887,7 @@
   {
    "rva_fn": "sub_526C27",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47700,7 +47898,7 @@
   {
    "rva_fn": "sub_526C30",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47711,7 +47909,7 @@
   {
    "rva_fn": "sub_526C3E",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47722,7 +47920,7 @@
   {
    "rva_fn": "sub_526C67",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47733,7 +47931,7 @@
   {
    "rva_fn": "sub_526C73",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47744,7 +47942,7 @@
   {
    "rva_fn": "sub_526C8A",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -47997,7 +48195,7 @@
   {
    "rva_fn": "sub_527310",
    "ours": "logic::grenade::RADIUS_CEILING",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:339",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:352",
    "role": "Верхнее плечо зажима радиуса разброса в `sub_5273C0` и `sub_527310`: `1e10`, из VA `0x683360`, а также непосредственное `0x501502F9`, которое возвращает ранний выход.",
    "verified": "test",
    "wired": true,
@@ -48008,7 +48206,7 @@
   {
    "rva_fn": "sub_527310",
    "ours": "logic::grenade::throw_accuracy_percent",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:366",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:379",
    "role": "`sub_527310`: шанс, что бросок ляжет куда целились, целые проценты `0..=`[`ACCURACY_MAX`].",
    "verified": "gold",
    "wired": true,
@@ -48030,7 +48228,7 @@
   {
    "rva_fn": "sub_5273C0",
    "ours": "logic::grenade::RADIUS_CEILING",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:339",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:352",
    "role": "Верхнее плечо зажима радиуса разброса в `sub_5273C0` и `sub_527310`: `1e10`, из VA `0x683360`, а также непосредственное `0x501502F9`, которое возвращает ранний выход.",
    "verified": "test",
    "wired": true,
@@ -48041,7 +48239,7 @@
   {
    "rva_fn": "sub_5273C0",
    "ours": "logic::grenade::scatter_radius",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:348",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:361",
    "role": "`sub_5273C0`: на сколько мимо точки прицела может лечь брошенная граната.",
    "verified": "gold",
    "wired": true,
@@ -49032,7 +49230,7 @@
   {
    "rva_fn": "sub_527CC0",
    "ours": "logic::grenade::max_throw_distance",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:380",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:393",
    "role": "`sub_527CC0`: самый дальний бросок этого тела, `strength / GDF`. Без зажима.",
    "verified": "gold",
    "wired": true,
@@ -50363,7 +50561,7 @@
   {
    "rva_fn": "sub_528E70",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -50374,7 +50572,7 @@
   {
    "rva_fn": "sub_528E70",
    "ours": "level::effects::fire_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1144",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1199",
    "role": "≙ `sub_528E70`: обход ГОТОВОГО поля диска, для каждой клетки — клинья. Слот `dir` кандидата",
    "verified": "none",
    "wired": true,
@@ -50385,7 +50583,7 @@
   {
    "rva_fn": "sub_529180",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -50396,7 +50594,7 @@
   {
    "rva_fn": "sub_529180",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1199",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1254",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -50440,7 +50638,7 @@
   {
    "rva_fn": "sub_529760",
    "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:758",
+   "at": "crates/kdgame/src/level/effects/mod.rs:810",
    "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
    "verified": "test",
    "wired": true,
@@ -50561,7 +50759,7 @@
   {
    "rva_fn": "sub_5299B0",
    "ours": "level::scene::combat::hits::GameScene::announce_damage",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:289",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:341",
    "role": "Строка ленты `aiu_entity_damaged` («%s: Повреждение %s») {ПСК sub_5299B0}: имя тела и список « N(тип)» по слотам блока, пары одного типа сложены; пустой список строки не даёт.",
    "verified": "none",
    "wired": true,
@@ -50649,7 +50847,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -50660,7 +50858,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::fire_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1144",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1199",
    "role": "≙ `sub_528E70`: обход ГОТОВОГО поля диска, для каждой клетки — клинья. Слот `dir` кандидата",
    "verified": "none",
    "wired": true,
@@ -50671,7 +50869,7 @@
   {
    "rva_fn": "sub_52A8B0",
    "ours": "level::effects::sample_wedges",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1199",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1254",
    "role": "≙ `sub_529180`: выбрать из пула `budget = (int)(radius·0.8 + 1.0)` случайных клиньев без повторов.",
    "verified": "test",
    "wired": true,
@@ -52376,7 +52574,7 @@
   {
    "rva_fn": "sub_52CA00",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -52871,7 +53069,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::CENTROID_THIRD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:77",
+   "at": "crates/kdgame/src/level/effects/mod.rs:79",
    "role": "Множитель центроида тройки — {ДИЗ} байты `ab aa aa 3e` @ `0x682108` = 0.33333334f: `sub_52D1A0`",
    "verified": "test",
    "wired": true,
@@ -52882,7 +53080,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -52893,7 +53091,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::EffectManager::restore_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:879",
+   "at": "crates/kdgame/src/level/effects/mod.rs:931",
    "role": "Загрузка куска `logic_risk_area`: прежняя горящая земля гаснет, записанная зажигается заново (`sub_52DF70` → `sub_52D1A0`: эффект `ground_flame` и поле `cell+0x2C` трёх клеток).",
    "verified": "test",
    "wired": true,
@@ -52904,7 +53102,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::GROUND_FLAME",
-   "at": "crates/kdgame/src/level/effects/mod.rs:56",
+   "at": "crates/kdgame/src/level/effects/mod.rs:58",
    "role": "Имя системы «горящая земля», зашитое в оригинале: {ДИЗ} VA `0x69135C`, `push` @ `0x52D1D2` в",
    "verified": "test",
    "wired": true,
@@ -52915,7 +53113,7 @@
   {
    "rva_fn": "sub_52D1A0",
    "ours": "level::effects::wedge_centroid",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1224",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1279",
    "role": "≙ `sub_52D1A0`: точка эффекта клина. x/y — центроид `(A + B + C) * `[`CENTROID_THIRD`] (сумма,",
    "verified": "test",
    "wired": true,
@@ -52926,7 +53124,7 @@
   {
    "rva_fn": "sub_52D1D2",
    "ours": "level::effects::GROUND_FLAME",
-   "at": "crates/kdgame/src/level/effects/mod.rs:56",
+   "at": "crates/kdgame/src/level/effects/mod.rs:58",
    "role": "Имя системы «горящая земля», зашитое в оригинале: {ДИЗ} VA `0x69135C`, `push` @ `0x52D1D2` в",
    "verified": "test",
    "wired": true,
@@ -53025,7 +53223,7 @@
   {
    "rva_fn": "sub_52DDE0",
    "ours": "level::effects::EffectManager::saved_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:866",
+   "at": "crates/kdgame/src/level/effects/mod.rs:918",
    "role": "Горящая земля для сейва (`logic_risk_area`, `sub_52DDE0`): по записи на клин, в порядке заведения.",
    "verified": "test",
    "wired": true,
@@ -53036,7 +53234,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "level::effects::EffectManager::restore_ground_fires",
-   "at": "crates/kdgame/src/level/effects/mod.rs:879",
+   "at": "crates/kdgame/src/level/effects/mod.rs:931",
    "role": "Загрузка куска `logic_risk_area`: прежняя горящая земля гаснет, записанная зажигается заново (`sub_52DF70` → `sub_52D1A0`: эффект `ground_flame` и поле `cell+0x2C` трёх клеток).",
    "verified": "test",
    "wired": true,
@@ -53080,7 +53278,7 @@
   {
    "rva_fn": "sub_52E540",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -53289,7 +53487,7 @@
   {
    "rva_fn": "sub_52E7A0",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -53300,7 +53498,7 @@
   {
    "rva_fn": "sub_52E7A0",
    "ours": "level::effects::GROUND_FLAME_TURNS",
-   "at": "crates/kdgame/src/level/effects/mod.rs:64",
+   "at": "crates/kdgame/src/level/effects/mod.rs:66",
    "role": "Сколько ХОДОВ горит земля после взрыва — {ДИЗ} `0x52E81C`: `sub_52E7A0` кладёт в `+8` литерал `3`.",
    "verified": "test",
    "wired": true,
@@ -53311,7 +53509,7 @@
   {
    "rva_fn": "sub_52E7A0",
    "ours": "level::effects::GroundFire",
-   "at": "crates/kdgame/src/level/effects/mod.rs:519",
+   "at": "crates/kdgame/src/level/effects/mod.rs:523",
    "role": "Клин горящей земли ≙ `AIUtilsDetail::RiskSiteImp` ({ДИЗ} `sub_52E7A0`: `operator new(0x1C)`, vtable `0x691344`).",
    "verified": "none",
    "wired": true,
@@ -53322,7 +53520,7 @@
   {
    "rva_fn": "sub_52E81C",
    "ours": "level::effects::GROUND_FLAME_TURNS",
-   "at": "crates/kdgame/src/level/effects/mod.rs:64",
+   "at": "crates/kdgame/src/level/effects/mod.rs:66",
    "role": "Сколько ХОДОВ горит земля после взрыва — {ДИЗ} `0x52E81C`: `sub_52E7A0` кладёт в `+8` литерал `3`.",
    "verified": "test",
    "wired": true,
@@ -54114,7 +54312,7 @@
   {
    "rva_fn": "sub_530710",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -56954,7 +57152,7 @@
   {
    "rva_fn": "sub_53DE10",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1247",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1302",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -57031,7 +57229,7 @@
   {
    "rva_fn": "sub_53E1EC",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1247",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1302",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -57042,7 +57240,7 @@
   {
    "rva_fn": "sub_53E20E",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1247",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1302",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -58417,7 +58615,7 @@
   {
    "rva_fn": "sub_546470",
    "ours": "level::effects::EffectManager::extinguish",
-   "at": "crates/kdgame/src/level/effects/mod.rs:795",
+   "at": "crates/kdgame/src/level/effects/mod.rs:847",
    "role": "Смерть RiskSite ≙ слот 0 `sub_526480`: снять эффект группы мгновенно (`sub_546470` → `sub_4A0270`)",
    "verified": "none",
    "wired": true,
@@ -58957,7 +59155,7 @@
   {
    "rva_fn": "sub_546CC0",
    "ours": "level::effects::HIT_BLOOD_SPOT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:52",
+   "at": "crates/kdgame/src/level/effects/mod.rs:54",
    "role": "Декаль смерти ({ДИЗ} `sub_546CC0`, «большое пятно крови»): стратегия гибели играет её на теле;",
    "verified": "test",
    "wired": true,
@@ -58990,7 +59188,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "level::effects::EffectManager::play_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:700",
+   "at": "crates/kdgame/src/level/effects/mod.rs:705",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с выключателем (набор `sub_49EA10`). Ключ возвращается",
    "verified": "test",
    "wired": true,
@@ -59001,7 +59199,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "level::effects::OverloadIds::LONG_LIVED",
-   "at": "crates/kdgame/src/level/effects/mod.rs:272",
+   "at": "crates/kdgame/src/level/effects/mod.rs:274",
    "role": "`sub_49EA10` через тханк `sub_546DA0` — долгоживущий эффект с handle: куст `0x52` (огонь/взрывы земли).",
    "verified": "test",
    "wired": true,
@@ -59067,7 +59265,7 @@
   {
    "rva_fn": "sub_546DD0",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:627",
+   "at": "crates/kdgame/src/level/effects/mod.rs:632",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -59078,7 +59276,7 @@
   {
    "rva_fn": "sub_546DD0",
    "ours": "level::effects::OverloadIds::TWO_POINT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:269",
+   "at": "crates/kdgame/src/level/effects/mod.rs:271",
    "role": "`sub_49BF30` — двухточечная `play(name, from, to)`: эффект ПО КОСТИ живой цели (`sub_546DD0` ←",
    "verified": "test",
    "wired": true,
@@ -59100,7 +59298,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:663",
+   "at": "crates/kdgame/src/level/effects/mod.rs:668",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -59111,7 +59309,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -59122,7 +59320,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::effects::OverloadIds::GROUND",
-   "at": "crates/kdgame/src/level/effects/mod.rs:263",
+   "at": "crates/kdgame/src/level/effects/mod.rs:265",
    "role": "`sub_49CE60` через тханк `sub_546EA0` — «посадка на землю»: взрыв гранаты (`sub_5BE9C0`), смерть",
    "verified": "test",
    "wired": true,
@@ -59133,7 +59331,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::effects::VEHICLE_DEATH_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:89",
+   "at": "crates/kdgame/src/level/effects/mod.rs:91",
    "role": "Тот же аргумент у смерти техники — {ДИЗ} `sub_5824F0`: `1071225242 = 1.8f` перед `sub_546EA0`;",
    "verified": "none",
    "wired": false,
@@ -59167,7 +59365,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::scene::combat::hits::GameScene::shell_arrival",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:173",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:225",
    "role": "Прилёт снаряда с радиусом: взрыв по площади в точке конца пути вместо прямого попадания ([`explosion::Blast::from_shell`]).",
    "verified": "none",
    "wired": true,
@@ -59176,9 +59374,31 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_546F10",
+   "ours": "level::effects::HIT_BLOOD",
+   "at": "crates/kdgame/src/level/effects/mod.rs:50",
+   "role": "Фонтан драйвера живой цели: имя зашито в `sub_546F10` (два вызова `sub_49CE60`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_546F10",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_546F10",
+   "ours": "level::scene::combat::hits::GameScene::play_blood_fountains",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:560",
+   "role": "≙ `sub_584C10` → `sub_546F10`: ДВА фонтана `hit_blood` через `sub_49CE60` без посадки на землю. Начало обоих — жертва (`z + 1.0`); направление первого — на точку начала луча выстрела, второго — зеркально за жертву (`2*to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_546F10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_547070",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:663",
+   "at": "crates/kdgame/src/level/effects/mod.rs:668",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -59189,7 +59409,7 @@
   {
    "rva_fn": "sub_547070",
    "ours": "level::effects::GROUND_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:84",
+   "at": "crates/kdgame/src/level/effects/mod.rs:86",
    "role": "Пятый аргумент наземной перегрузки `play` — {ДИЗ} `sub_546EA0`: `mov dword [esp], 0x3FD9999A` =",
    "verified": "none",
    "wired": true,
@@ -59211,9 +59431,20 @@
   {
    "rva_fn": "sub_547130",
    "ours": "level::effects::EffectManager::play_fresh_meat",
-   "at": "crates/kdgame/src/level/effects/mod.rs:719",
-   "role": "`sub_49E780` — кровавый след. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
+   "at": "crates/kdgame/src/level/effects/mod.rs:767",
+   "role": "`sub_49E780` — летящие куски с кровавым следом. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_547130",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_547130",
+   "ours": "level::scene::combat::hits::GameScene::play_gibs",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:580",
+   "role": "≙ `sub_584C60` → `sub_547130` → `sub_49E780`: пятнадцать кусков `fresh_meat`, каждый летит гранатной параболой `sub_40DA40` (потолок времени `2.0`) от жертвы вдоль случайного луча ({ДИЗ 0x4EFBC0}); путь считает сцена, по",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_547130",
    "kind": "fn",
@@ -59233,7 +59464,7 @@
   {
    "rva_fn": "sub_5474F0",
    "ours": "level::effects::OverloadIds::SHOT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:259",
+   "at": "crates/kdgame/src/level/effects/mod.rs:261",
    "role": "`sub_49F010` — `play → float` (длительность полёта): попадание (`sub_5BA3B0` через",
    "verified": "test",
    "wired": true,
@@ -59255,7 +59486,7 @@
   {
    "rva_fn": "sub_547520",
    "ours": "level::effects::OverloadIds::SHOT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:259",
+   "at": "crates/kdgame/src/level/effects/mod.rs:261",
    "role": "`sub_49F010` — `play → float` (длительность полёта): попадание (`sub_5BA3B0` через",
    "verified": "test",
    "wired": true,
@@ -64707,7 +64938,7 @@
   {
    "rva_fn": "sub_557510",
    "ours": "level::effects::EffectManager::turn_tick",
-   "at": "crates/kdgame/src/level/effects/mod.rs:758",
+   "at": "crates/kdgame/src/level/effects/mod.rs:810",
    "role": "Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли",
    "verified": "test",
    "wired": true,
@@ -65367,7 +65598,7 @@
   {
    "rva_fn": "sub_559D30",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1080",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1135",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -65764,7 +65995,7 @@
   {
    "rva_fn": "sub_55AB90",
    "ours": "level::effects::DISC_HEIGHT_OVER_SEED",
-   "at": "crates/kdgame/src/level/effects/mod.rs:69",
+   "at": "crates/kdgame/src/level/effects/mod.rs:71",
    "role": "Высотный гейт диска огня «относительно семени» — {ДИЗ} `0x55C08B` (`sub_55C020` строит блок",
    "verified": "none",
    "wired": true,
@@ -65775,7 +66006,7 @@
   {
    "rva_fn": "sub_55AB90",
    "ours": "level::effects::EffectManager::ignite_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:828",
+   "at": "crates/kdgame/src/level/effects/mod.rs:880",
    "role": "`FireMan` слот 3 (`sub_52CA00` → `sub_52E7A0` → `sub_52D1A0`): земля загорается после взрыва",
    "verified": "test",
    "wired": true,
@@ -65786,7 +66017,7 @@
   {
    "rva_fn": "sub_55AB90",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1080",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1135",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -65797,7 +66028,7 @@
   {
    "rva_fn": "sub_55AC74",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1080",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1135",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -66094,7 +66325,7 @@
   {
    "rva_fn": "sub_55C020",
    "ours": "level::effects::DISC_HEIGHT_OVER_SEED",
-   "at": "crates/kdgame/src/level/effects/mod.rs:69",
+   "at": "crates/kdgame/src/level/effects/mod.rs:71",
    "role": "Высотный гейт диска огня «относительно семени» — {ДИЗ} `0x55C08B` (`sub_55C020` строит блок",
    "verified": "none",
    "wired": true,
@@ -66105,7 +66336,7 @@
   {
    "rva_fn": "sub_55C020",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1080",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1135",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -66116,7 +66347,7 @@
   {
    "rva_fn": "sub_55C08B",
    "ours": "level::effects::DISC_HEIGHT_OVER_SEED",
-   "at": "crates/kdgame/src/level/effects/mod.rs:69",
+   "at": "crates/kdgame/src/level/effects/mod.rs:71",
    "role": "Высотный гейт диска огня «относительно семени» — {ДИЗ} `0x55C08B` (`sub_55C020` строит блок",
    "verified": "none",
    "wired": true,
@@ -66226,7 +66457,7 @@
   {
    "rva_fn": "sub_55C1F0",
    "ours": "level::effects::fire_disc",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1080",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1135",
    "role": "≙ `sub_55C1F0` → `sub_559D30`: BFS от семени с предикатом `sub_55AB90`, пишущая расстояние от",
    "verified": "test",
    "wired": true,
@@ -67938,7 +68169,7 @@
   {
    "rva_fn": "sub_562040",
    "ours": "level::scene::debug::combat::GameScene::debug_hack_attempt",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:457",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:481",
    "role": "Шов чтения только для порта: шесть входов гейта взлома ([`Self::hack_attempt`]) наружу — parity-тест писателя имплантов сравнивает `wisdom_eff` гейта с тем, что показывает лист персонажа, НАСТОЯЩИМ чтением потребителя (`",
    "verified": "test",
    "wired": false,
@@ -79579,7 +79810,7 @@
   {
    "rva_fn": "sub_581A90",
    "ours": "level::scene::combat::hits::GameScene::refresh_movement_of",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:70",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:115",
    "role": "Живой пересчёт движения — вес, перевес, цена шага и стартовые ОЗ хода из ТЕКУЩЕГО инвентаря и ТЕКУЩИХ каналов, теми же формулами, что строили снимок при загрузке ([`movepoints::character_movement`]). У оригинала читатели",
    "verified": "none",
    "wired": true,
@@ -80702,7 +80933,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::effects::OverloadIds::GROUND",
-   "at": "crates/kdgame/src/level/effects/mod.rs:263",
+   "at": "crates/kdgame/src/level/effects/mod.rs:265",
    "role": "`sub_49CE60` через тханк `sub_546EA0` — «посадка на землю»: взрыв гранаты (`sub_5BE9C0`), смерть",
    "verified": "test",
    "wired": true,
@@ -80713,7 +80944,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::effects::VEHICLE_DEATH_PLAY_ARG",
-   "at": "crates/kdgame/src/level/effects/mod.rs:89",
+   "at": "crates/kdgame/src/level/effects/mod.rs:91",
    "role": "Тот же аргумент у смерти техники — {ДИЗ} `sub_5824F0`: `1071225242 = 1.8f` перед `sub_546EA0`;",
    "verified": "none",
    "wired": false,
@@ -81585,7 +81816,7 @@
   {
    "rva_fn": "sub_5844B0",
    "ours": "level::scene::combat::hits::GameScene::apply_shock_and_electric",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:255",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:307",
    "role": "Шок и электричество блока бьют не по HP: очки хода и канал точности тела ({ПСК sub_5844B0}); у убитого тела пулы не трогаются.",
    "verified": "none",
    "wired": true,
@@ -81859,6 +82090,17 @@
   },
   {
    "rva_fn": "sub_584980",
+   "ours": "level::scene::combat::hits::GameScene::play_blood_fountains",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:560",
+   "role": "≙ `sub_584C10` → `sub_546F10`: ДВА фонтана `hit_blood` через `sub_49CE60` без посадки на землю. Начало обоих — жертва (`z + 1.0`); направление первого — на точку начала луча выстрела, второго — зеркально за жертву (`2*to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_584980",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_584980",
    "ours": "logic::attack::damage_falloff",
    "at": "crates/kdgame/src/logic/combat/attack.rs:110",
    "role": "Коэффициент затухания урона формулы выстрела: у оригинала это код ТИПА дополнительного урона патрона, едущий как float: пара `sub_537780(info) = info+0x6C` — `(ammo.additional_damage, ammo.additional_type)` (загрузчик `s",
@@ -82012,11 +82254,33 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_584C10",
+   "ours": "level::scene::combat::hits::GameScene::play_blood_fountains",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:560",
+   "role": "≙ `sub_584C10` → `sub_546F10`: ДВА фонтана `hit_blood` через `sub_49CE60` без посадки на землю. Начало обоих — жертва (`z + 1.0`); направление первого — на точку начала луча выстрела, второго — зеркально за жертву (`2*to",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_584C10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_584C60",
    "ours": "level::effects::EffectManager::play_fresh_meat",
-   "at": "crates/kdgame/src/level/effects/mod.rs:719",
-   "role": "`sub_49E780` — кровавый след. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
+   "at": "crates/kdgame/src/level/effects/mod.rs:767",
+   "role": "`sub_49E780` — летящие куски с кровавым следом. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_584C60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_584C60",
+   "ours": "level::scene::combat::hits::GameScene::play_gibs",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:580",
+   "role": "≙ `sub_584C60` → `sub_547130` → `sub_49E780`: пятнадцать кусков `fresh_meat`, каждый летит гранатной параболой `sub_40DA40` (потолок времени `2.0`) от жертвы вдоль случайного луча ({ДИЗ 0x4EFBC0}); путь считает сцена, по",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_584C60",
    "kind": "fn",
@@ -82035,8 +82299,30 @@
   },
   {
    "rva_fn": "sub_584D60",
+   "ours": "level::scene::combat::hits::Bleeding",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:10",
+   "role": "Какую кровь даёт попадание: решает повреждатель `sub_584D60`, а не сам факт попадания.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_584D60",
+   "kind": "enum",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_584D60",
+   "ours": "level::scene::combat::hits::Bleeding::of_hit",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:21",
+   "role": "{ДИЗ 0x584D60} живая цель: драйвер зовётся, если у какой-то из трёх строк урона тип `1` (удар) или `3` (энергия) и очки после брони больше `10` (`(type == 1 || type == 3) && amount > 10`); смерть: разрыв — слот 0, иначе ",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x584D60",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_584D60",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -82202,7 +82488,7 @@
   {
    "rva_fn": "sub_584F23",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -90969,7 +91255,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -95813,7 +96099,7 @@
   {
    "rva_fn": "sub_5B9D60",
    "ours": "level::effects::OUTCOME_HIT_SHIELD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1268",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1323",
    "role": "Код исхода «пуля упёрлась в силовой экран»: `sub_5208F0` пишет `5` в `rec+80`, `sub_5B9D60` отвечает зашитым `\"hit_shield\"`.",
    "verified": "none",
    "wired": true,
@@ -95824,7 +96110,7 @@
   {
    "rva_fn": "sub_5B9D60",
    "ours": "level::effects::ShotEffects::name_for",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1253",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1308",
    "role": "`sub_5B9D60` — слот 1: код исхода `rec+80` в имя системы. `2/3/4` → эффект попадания",
    "verified": "test",
    "wired": true,
@@ -95912,7 +96198,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::hits::GameScene::shell_arrival",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:173",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:225",
    "role": "Прилёт снаряда с радиусом: взрыв по площади в точке конца пути вместо прямого попадания ([`explosion::Blast::from_shell`]).",
    "verified": "none",
    "wired": true,
@@ -95923,7 +96209,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -95956,7 +96242,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:719",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:730",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -96011,7 +96297,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:608",
+   "at": "crates/kdgame/src/level/effects/mod.rs:613",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -96132,7 +96418,7 @@
   {
    "rva_fn": "sub_5BA33D",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:608",
+   "at": "crates/kdgame/src/level/effects/mod.rs:613",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -96143,7 +96429,7 @@
   {
    "rva_fn": "sub_5BA33F",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:608",
+   "at": "crates/kdgame/src/level/effects/mod.rs:613",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -96165,7 +96451,7 @@
   {
    "rva_fn": "sub_5BA3B0",
    "ours": "level::effects::OverloadIds::SHOT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:259",
+   "at": "crates/kdgame/src/level/effects/mod.rs:261",
    "role": "`sub_49F010` — `play → float` (длительность полёта): попадание (`sub_5BA3B0` через",
    "verified": "test",
    "wired": true,
@@ -96176,7 +96462,7 @@
   {
    "rva_fn": "sub_5BA3B0",
    "ours": "level::effects::playable",
-   "at": "crates/kdgame/src/level/effects/mod.rs:168",
+   "at": "crates/kdgame/src/level/effects/mod.rs:170",
    "role": "Играется ли колонка — {ДИЗ} `sub_5BA3B0`: пустое имя или `\"-\"` — не играть. Прочерк штатен в `Scripts/Logic/*.txt`.",
    "verified": "test",
    "wired": true,
@@ -96198,7 +96484,7 @@
   {
    "rva_fn": "sub_5BA440",
    "ours": "level::effects::EffectManager::play_two_point",
-   "at": "crates/kdgame/src/level/effects/mod.rs:627",
+   "at": "crates/kdgame/src/level/effects/mod.rs:632",
    "role": "≙ `sub_49BF30` — двухточечная `play(name, from, to)`: эффект патрона ПО КОСТИ живой цели",
    "verified": "test",
    "wired": true,
@@ -96209,7 +96495,7 @@
   {
    "rva_fn": "sub_5BA440",
    "ours": "level::effects::OverloadIds::TWO_POINT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:269",
+   "at": "crates/kdgame/src/level/effects/mod.rs:271",
    "role": "`sub_49BF30` — двухточечная `play(name, from, to)`: эффект ПО КОСТИ живой цели (`sub_546DD0` ←",
    "verified": "test",
    "wired": true,
@@ -96242,7 +96528,7 @@
   {
    "rva_fn": "sub_5BA5E0",
    "ours": "level::scene::combat::hits::GameScene::shell_arrival",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:173",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:225",
    "role": "Прилёт снаряда с радиусом: взрыв по площади в точке конца пути вместо прямого попадания ([`explosion::Blast::from_shell`]).",
    "verified": "none",
    "wired": true,
@@ -96253,7 +96539,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::effects::EffectManager::play",
-   "at": "crates/kdgame/src/level/effects/mod.rs:587",
+   "at": "crates/kdgame/src/level/effects/mod.rs:592",
    "role": "`sub_49BF30` — `play(name, from[3], to[3])`: породить все слои системы между двумя точками.",
    "verified": "test",
    "wired": true,
@@ -96264,7 +96550,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::effects::OverloadIds::SHOT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:259",
+   "at": "crates/kdgame/src/level/effects/mod.rs:261",
    "role": "`sub_49F010` — `play → float` (длительность полёта): попадание (`sub_5BA3B0` через",
    "verified": "test",
    "wired": true,
@@ -96286,7 +96572,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::scene::debug::combat::GameScene::debug_play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:397",
+   "at": "crates/kdgame/src/level/scene/debug/combat.rs:421",
    "role": "Сыграть трассер выстрела между двумя точками — тем же путём, что пуля ([`Self::play_tracer_effect`], `sub_5BA690`); возвращает абсолютное время прилёта. Нужен капчуру ширины трассера.",
    "verified": "test",
    "wired": false,
@@ -96298,7 +96584,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::effects::EffectManager::play_shot",
-   "at": "crates/kdgame/src/level/effects/mod.rs:608",
+   "at": "crates/kdgame/src/level/effects/mod.rs:613",
    "role": "≙ `sub_49F010` в месте приёма `sub_5BA230` (`0x5BA33D` слот 3, `0x5BA33F fstp [edi+0x4C]`):",
    "verified": "test",
    "wired": true,
@@ -96309,7 +96595,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::effects::OUTCOME_HIT_ENTITY",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1265",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1320",
    "role": "Код исхода «пуля дошла до СУЩНОСТИ». У порта поля `rec+80` нет ([`crate::logic::attack`] отдаёт",
    "verified": "test",
    "wired": true,
@@ -96331,7 +96617,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:29",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
    "verified": "none",
    "wired": true,
@@ -96705,7 +96991,7 @@
   {
    "rva_fn": "sub_5BA9C0",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1247",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1302",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -97686,7 +97972,7 @@
   {
    "rva_fn": "sub_5BC4A0",
    "ours": "level::scene::combat::throw::ActiveThrow",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:849",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:860",
    "role": "Одна летящая граната — `GrenadeThrowManager` (`sub_5BE4D0`) + `ThrowActivity` (`sub_5BC4A0`) этой сцены.",
    "verified": "none",
    "wired": true,
@@ -97763,7 +98049,7 @@
   {
    "rva_fn": "sub_5BC640",
    "ours": "logic::grenade::SCATTER_AXIS",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:388",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:401",
    "role": "Ось, вокруг которой `sub_5BC640` вращает смещение: VA `0x708B94..0x708B9F`, `0.0, 0.0, 1.0`. Вертикаль, так что разбросанная граната ложится на высоте точки прицела.",
    "verified": "test",
    "wired": true,
@@ -97774,7 +98060,7 @@
   {
    "rva_fn": "sub_5BC640",
    "ours": "logic::grenade::SCATTER_BASE",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:385",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:398",
    "role": "Направление смещения, которое `sub_5BC640` масштабирует радиусом перед поворотом: VA `0x708B88..0x708B93`, три слова `1.0, 0.0, 0.0`. Это единичный `+X`, смещение начинается вдоль `+X` длиной радиуса, а направление выбир",
    "verified": "test",
    "wired": true,
@@ -97785,7 +98071,7 @@
   {
    "rva_fn": "sub_5BC640",
    "ours": "logic::grenade::SCATTER_FULL_TURN",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:391",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:404",
    "role": "`[0x684A04]` = `0x40C90FDB`, одинарной точности `2*pi`, на которую `sub_5BC640` умножает второй розыгрыш (`tools/pe_disasm.py` в `0x5BC6D6`: `mulss xmm0, dword ptr [0x684a04]`).",
    "verified": "test",
    "wired": true,
@@ -97796,7 +98082,7 @@
   {
    "rva_fn": "sub_5BC640",
    "ours": "logic::grenade::scatter_landing",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:437",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:450",
    "role": "`sub_5BC640`: куда граната реально ляжет при данной точке прицела и эффективном радиусе.",
    "verified": "test",
    "wired": true,
@@ -97807,7 +98093,7 @@
   {
    "rva_fn": "sub_5BC6D6",
    "ours": "logic::grenade::SCATTER_FULL_TURN",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:391",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:404",
    "role": "`[0x684A04]` = `0x40C90FDB`, одинарной точности `2*pi`, на которую `sub_5BC640` умножает второй розыгрыш (`tools/pe_disasm.py` в `0x5BC6D6`: `mulss xmm0, dword ptr [0x684a04]`).",
    "verified": "test",
    "wired": true,
@@ -97829,7 +98115,7 @@
   {
    "rva_fn": "sub_5BC750",
    "ours": "level::scene::combat::hits::GameScene::take_throw_action",
-   "at": "crates/kdgame/src/level/scene/combat/hits.rs:600",
+   "at": "crates/kdgame/src/level/scene/combat/hits.rs:684",
    "role": "Поглощает `CharacterOutbox::throw` — близнец [`Self::take_shot_action`] для клипов `ThrowActivity` (коды 12/13 `sub_5BC750`).",
    "verified": "none",
    "wired": true,
@@ -97862,7 +98148,7 @@
   {
    "rva_fn": "sub_5BC750",
    "ours": "logic::grenade::effective_scatter_radius",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:399",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:412",
    "role": "`sub_5BC750` в `0x5BC872`: на что реально умножается радиус разброса до розыгрыша точки: сырой [`scatter_radius`], сжатый точностью броска.",
    "verified": "test",
    "wired": true,
@@ -97961,7 +98247,7 @@
   {
    "rva_fn": "sub_5BC872",
    "ours": "logic::grenade::effective_scatter_radius",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:399",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:412",
    "role": "`sub_5BC750` в `0x5BC872`: на что реально умножается радиус разброса до розыгрыша точки: сырой [`scatter_radius`], сжатый точностью броска.",
    "verified": "test",
    "wired": true,
@@ -98403,7 +98689,7 @@
   {
    "rva_fn": "sub_5BE4D0",
    "ours": "level::scene::combat::throw::ActiveThrow",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:849",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:860",
    "role": "Одна летящая граната — `GrenadeThrowManager` (`sub_5BE4D0`) + `ThrowActivity` (`sub_5BC4A0`) этой сцены.",
    "verified": "none",
    "wired": true,
@@ -98546,7 +98832,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::effects::EffectManager::play_ground",
-   "at": "crates/kdgame/src/level/effects/mod.rs:663",
+   "at": "crates/kdgame/src/level/effects/mod.rs:668",
    "role": "`sub_49CE60` (перегрузка `play` с посадкой на землю) через тханк `sub_546EA0` — взрыв и",
    "verified": "test",
    "wired": true,
@@ -98557,7 +98843,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::effects::OverloadIds::GROUND",
-   "at": "crates/kdgame/src/level/effects/mod.rs:263",
+   "at": "crates/kdgame/src/level/effects/mod.rs:265",
    "role": "`sub_49CE60` через тханк `sub_546EA0` — «посадка на землю»: взрыв гранаты (`sub_5BE9C0`), смерть",
    "verified": "test",
    "wired": true,
@@ -98601,7 +98887,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::combat::throw::GameScene::detonate_blast",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:719",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:730",
    "role": "Взрыв по площади в точке `blast.point`: общий для гранаты (`sub_5BE9C0`) и снаряда с радиусом (`sub_5BA080` → слоты `DamagerImp` → `ParadiseExpMan`, все пять входов сходятся в `sub_401760` + `sub_430B70`). `source` — тол",
    "verified": "none",
    "wired": true,
@@ -98612,7 +98898,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::combat::throw::GameScene::detonate_grenade",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:705",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:716",
    "role": "Детонация — `sub_5BE9C0`: эффект/звук/урон/двери/поджиг в КОНЕЧНОЙ точке полилинии, когда часы догнали порог. Механика взрыва перенесена из [`Self::throw_between`] без изменений (только точка и момент).",
    "verified": "none",
    "wired": true,
@@ -98667,7 +98953,7 @@
   {
    "rva_fn": "sub_5BEC50",
    "ours": "level::scene::combat::throw::GameScene::release_shield",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:671",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:677",
    "role": "Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTrace",
    "verified": "none",
    "wired": true,
@@ -98700,7 +98986,7 @@
   {
    "rva_fn": "sub_5BEEE0",
    "ours": "level::scene::combat::throw::GameScene::release_shield",
-   "at": "crates/kdgame/src/level/scene/combat/throw.rs:671",
+   "at": "crates/kdgame/src/level/scene/combat/throw.rs:677",
    "role": "Кадр раскрытия руки для щита — `sub_5BEC50`, слот 2 `CameraShieldThrowManager`: предмет снимается с хранения (`sub_51F670`), точка падения — ровно точка прицела (разброса нет: `this+4 = *a3`), полёт тот же `_GrenadeTrace",
    "verified": "none",
    "wired": true,
@@ -98733,7 +99019,7 @@
   {
    "rva_fn": "sub_5BF2B0",
    "ours": "level::effects::EffectManager::fire_amount_at",
-   "at": "crates/kdgame/src/level/effects/mod.rs:778",
+   "at": "crates/kdgame/src/level/effects/mod.rs:830",
    "role": "Урон, который ждёт тело на этой клетке, — чтение `cell+0x2C` ≙ {ДИЗ} `sub_5BF2B0`",
    "verified": "test",
    "wired": true,
@@ -112025,7 +112311,7 @@
   {
    "rva_fn": "sub_682108",
    "ours": "level::effects::CENTROID_THIRD",
-   "at": "crates/kdgame/src/level/effects/mod.rs:77",
+   "at": "crates/kdgame/src/level/effects/mod.rs:79",
    "role": "Множитель центроида тройки — {ДИЗ} байты `ab aa aa 3e` @ `0x682108` = 0.33333334f: `sub_52D1A0`",
    "verified": "test",
    "wired": true,
@@ -112190,7 +112476,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "logic::grenade::effective_scatter_radius",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:399",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:412",
    "role": "`sub_5BC750` в `0x5BC872`: на что реально умножается радиус разброса до розыгрыша точки: сырой [`scatter_radius`], сжатый точностью броска.",
    "verified": "test",
    "wired": true,
@@ -112322,7 +112608,7 @@
   {
    "rva_fn": "sub_6822EC",
    "ours": "logic::grenade::effective_scatter_radius",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:399",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:412",
    "role": "`sub_5BC750` в `0x5BC872`: на что реально умножается радиус разброса до розыгрыша точки: сырой [`scatter_radius`], сжатый точностью броска.",
    "verified": "test",
    "wired": true,
@@ -112840,7 +113126,7 @@
   {
    "rva_fn": "sub_682D40",
    "ours": "level::effects::MARK_GROUND_LIFT",
-   "at": "crates/kdgame/src/level/effects/mod.rs:93",
+   "at": "crates/kdgame/src/level/effects/mod.rs:95",
    "role": "z-сдвиг посадочной точки кейса 31 `MarkEffect` — {ДИЗ} `0x49DC63`: декаль на `grounded.z + 0.1`",
    "verified": "none",
    "wired": true,
@@ -113093,7 +113379,7 @@
   {
    "rva_fn": "sub_683360",
    "ours": "logic::grenade::RADIUS_CEILING",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:339",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:352",
    "role": "Верхнее плечо зажима радиуса разброса в `sub_5273C0` и `sub_527310`: `1e10`, из VA `0x683360`, а также непосредственное `0x501502F9`, которое возвращает ранний выход.",
    "verified": "test",
    "wired": true,
@@ -113523,7 +113809,7 @@
   {
    "rva_fn": "sub_684A04",
    "ours": "logic::grenade::SCATTER_FULL_TURN",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:391",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:404",
    "role": "`[0x684A04]` = `0x40C90FDB`, одинарной точности `2*pi`, на которую `sub_5BC640` умножает второй розыгрыш (`tools/pe_disasm.py` в `0x5BC6D6`: `mulss xmm0, dword ptr [0x684a04]`).",
    "verified": "test",
    "wired": true,
@@ -114811,7 +115097,7 @@
   {
    "rva_fn": "sub_691344",
    "ours": "level::effects::GroundFire",
-   "at": "crates/kdgame/src/level/effects/mod.rs:519",
+   "at": "crates/kdgame/src/level/effects/mod.rs:523",
    "role": "Клин горящей земли ≙ `AIUtilsDetail::RiskSiteImp` ({ДИЗ} `sub_52E7A0`: `operator new(0x1C)`, vtable `0x691344`).",
    "verified": "none",
    "wired": true,
@@ -114822,7 +115108,7 @@
   {
    "rva_fn": "sub_69135C",
    "ours": "level::effects::GROUND_FLAME",
-   "at": "crates/kdgame/src/level/effects/mod.rs:56",
+   "at": "crates/kdgame/src/level/effects/mod.rs:58",
    "role": "Имя системы «горящая земля», зашитое в оригинале: {ДИЗ} VA `0x69135C`, `push` @ `0x52D1D2` в",
    "verified": "test",
    "wired": true,
@@ -115957,7 +116243,7 @@
   {
    "rva_fn": "sub_697DB8",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1247",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1302",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -117398,7 +117684,7 @@
   {
    "rva_fn": "sub_704204",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1247",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1302",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -117409,7 +117695,7 @@
   {
    "rva_fn": "sub_70420C",
    "ours": "level::effects::ShotEffects",
-   "at": "crates/kdgame/src/level/effects/mod.rs:1247",
+   "at": "crates/kdgame/src/level/effects/mod.rs:1302",
    "role": "`ShootManagerDetails::UsualEffectPlayer` — политика «какой эффект играть» у `ShootManager`.",
    "verified": "test",
    "wired": true,
@@ -117585,7 +117871,7 @@
   {
    "rva_fn": "sub_708B88",
    "ours": "logic::grenade::SCATTER_BASE",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:385",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:398",
    "role": "Направление смещения, которое `sub_5BC640` масштабирует радиусом перед поворотом: VA `0x708B88..0x708B93`, три слова `1.0, 0.0, 0.0`. Это единичный `+X`, смещение начинается вдоль `+X` длиной радиуса, а направление выбир",
    "verified": "test",
    "wired": true,
@@ -117596,7 +117882,7 @@
   {
    "rva_fn": "sub_708B93",
    "ours": "logic::grenade::SCATTER_BASE",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:385",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:398",
    "role": "Направление смещения, которое `sub_5BC640` масштабирует радиусом перед поворотом: VA `0x708B88..0x708B93`, три слова `1.0, 0.0, 0.0`. Это единичный `+X`, смещение начинается вдоль `+X` длиной радиуса, а направление выбир",
    "verified": "test",
    "wired": true,
@@ -117618,7 +117904,7 @@
   {
    "rva_fn": "sub_708B94",
    "ours": "logic::grenade::SCATTER_AXIS",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:388",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:401",
    "role": "Ось, вокруг которой `sub_5BC640` вращает смещение: VA `0x708B94..0x708B9F`, `0.0, 0.0, 1.0`. Вертикаль, так что разбросанная граната ложится на высоте точки прицела.",
    "verified": "test",
    "wired": true,
@@ -117629,7 +117915,7 @@
   {
    "rva_fn": "sub_708B9F",
    "ours": "logic::grenade::SCATTER_AXIS",
-   "at": "crates/kdgame/src/logic/combat/grenade.rs:388",
+   "at": "crates/kdgame/src/logic/combat/grenade.rs:401",
    "role": "Ось, вокруг которой `sub_5BC640` вращает смещение: VA `0x708B94..0x708B9F`, `0.0, 0.0, 1.0`. Вертикаль, так что разбросанная граната ложится на высоте точки прицела.",
    "verified": "test",
    "wired": true,

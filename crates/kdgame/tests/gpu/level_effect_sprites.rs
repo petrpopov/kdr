@@ -23,7 +23,11 @@ impl SoundPlayer for SilentPlayer {
     fn play_oneshot(&self, _path: &std::path::Path) {}
 }
 
-pub(super) fn render_pixels(scene: &mut GameScene, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+pub(super) fn render_pixels(
+    scene: &mut GameScene,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> Vec<u8> {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("effect-color"),
         size: wgpu::Extent3d {
@@ -411,5 +415,99 @@ fn grenade_explosion_sprites_have_no_visible_quad_border() {
             "{material}: край текстуры виден на {:.0}% — прямая рамка у квада",
             border * 100.0
         );
+    }
+}
+
+/// Сыграть попадание в тело (`blood`: 0 — без крови повреждателя, 1 — фонтаны, 2 — куски), прогнать часы и вернуть спрайты по материалам.
+fn play_wound(
+    blood: u8,
+    steps: &[f32],
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    capture: &str,
+) -> Option<Vec<(String, Vec<kdgame::level::particles::ParticleSprite>)>> {
+    let (mut scene, at) = setup(device, queue)?;
+    let body = scene.selected().or_else(|| scene.body_numbers().next())?;
+    let hex = scene.body(body).hex;
+    assert!(scene.debug_camera_to(hex));
+    scene.debug_zoom_camera(6.0);
+    let hit = [at[0] + 0.3, at[1] - 0.4, at[2] + 1.2];
+    scene.debug_bullet_impact_effects(body, hit, "hit_small_sparks", blood);
+    for (i, dt) in steps.iter().enumerate() {
+        advance(&mut scene, *dt);
+        scene.debug_tick_effects(scene.clock_seconds());
+        let pixels = render_pixels(&mut scene, device, queue);
+        save(&format!("{capture}{i}.png"), &pixels);
+    }
+    Some(scene.debug_effect_sprites(scene.clock_seconds()))
+}
+
+/// Обычное попадание: только искры патрона и декаль, ни мяса, ни крови повреждателя; искра тоньше 5 см. Кадры пишутся в `wound_plain*.png`.
+#[test]
+fn an_ordinary_bullet_hit_throws_sparks_and_no_meat() {
+    let (device, queue) = test_device();
+    let Some(sprites) = play_wound(0, &[0.05, 0.1], &device, &queue, "wound_plain") else {
+        eprintln!("skip: no scene");
+        return;
+    };
+    let materials: Vec<&str> = sprites.iter().map(|(m, _)| m.as_str()).collect();
+    assert!(materials.contains(&"hit_spark"), "{materials:?}");
+    assert!(
+        !materials.contains(&"fresh_meat") && !materials.contains(&"hit_blood2"),
+        "кровь повреждателя не зовётся без урона: {materials:?}"
+    );
+    let scale = kdgame::level::particles::SPRITE_SCALE;
+    for sprite in &sprites.iter().find(|(m, _)| m == "hit_spark").unwrap().1 {
+        assert!(sprite.size * scale * 2.0 < 0.05, "{sprite:?}");
+    }
+}
+
+/// Тяжёлое попадание: два фонтана `hit_blood` (24 капли), кадр на всю текстуру, ни одна капля не крупнее человека; мяса нет.
+#[test]
+fn a_heavy_bullet_hit_sprays_blood_fountains_and_no_meat() {
+    let (device, queue) = test_device();
+    let Some(sprites) = play_wound(1, &[0.1], &device, &queue, "wound_blood") else {
+        eprintln!("skip: no scene");
+        return;
+    };
+    assert!(!sprites.iter().any(|(m, _)| m == "fresh_meat"));
+    let blood = &sprites
+        .iter()
+        .find(|(m, _)| m == "hit_blood2")
+        .expect("фонтаны рисуются")
+        .1;
+    assert_eq!(blood.len(), 24, "два фонтана по 12 капель");
+    let scale = kdgame::level::particles::SPRITE_SCALE;
+    for sprite in blood {
+        assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0]);
+        assert!(sprite.size * scale * 2.0 < 1.8, "{sprite:?}");
+    }
+}
+
+/// Смерть с разрывом: куски разлетаются по путям, капли берут четверть текстуры 2x2 и мелки (до 0.1 в единицах размера); фонтанов нет. Кадры — `wound_gibs*.png`.
+#[test]
+fn a_torn_apart_body_throws_gibs_with_a_blood_trail() {
+    let (device, queue) = test_device();
+    let Some(sprites) = play_wound(2, &[0.2, 0.2, 0.2, 0.2], &device, &queue, "wound_gibs") else {
+        eprintln!("skip: no scene");
+        return;
+    };
+    assert!(!sprites.iter().any(|(m, _)| m == "hit_blood2"));
+    let meat = &sprites
+        .iter()
+        .find(|(m, _)| m == "fresh_meat")
+        .expect("след рисуется")
+        .1;
+    assert!(!meat.is_empty());
+    for sprite in meat {
+        assert!(
+            (sprite.uv[2] - sprite.uv[0] - 0.5).abs() < 1e-6,
+            "{sprite:?}"
+        );
+        assert!(
+            (sprite.uv[3] - sprite.uv[1] - 0.5).abs() < 1e-6,
+            "{sprite:?}"
+        );
+        assert!(sprite.size <= 0.1 + 1e-6, "{sprite:?}");
     }
 }

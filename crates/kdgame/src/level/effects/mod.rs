@@ -29,7 +29,7 @@
 //! видны частично.
 
 use super::effect_table::EffectTable;
-use super::particles::{MarkSystem, ParticleSprite, ParticleSystem};
+use super::particles::{MarkSystem, MeatTrack, ParticleSprite, ParticleSystem};
 use crate::logic::grid::{Grid, EDGES};
 use crate::logic::hex;
 use crate::logic::rng::Lehmer;
@@ -42,10 +42,12 @@ mod tests;
 /// семейства. Первый слой обязан иметь type id `43` (`MeatEffect`), иначе `sub_49E780` выходит.
 pub const FRESH_MEAT: &str = "fresh_meat";
 
-/// Системы `ShootSmokeEffect` (id 26, фонтан) из `3DEffects.txt`: `hit_large_blood` играет хвост
-/// `sub_49E780` ([`EffectManager::play_fresh_meat`]'s caller), `hit_small_blood`/`hit_medium_blood` —
-/// колонка `hit_effect` патрона через [`PlayRoute::TwoPoint`].
+/// Системы `ShootSmokeEffect` (id 26, фонтан) из `3DEffects.txt`: `hit_small_blood`/`hit_medium_blood`/`hit_large_blood` —
+/// колонка `hit_effect` патрона через [`PlayRoute::TwoPoint`]; драйвер живой цели играет отдельный [`HIT_BLOOD`].
 pub const HIT_LARGE_BLOOD: &str = "hit_large_blood";
+
+/// Фонтан драйвера живой цели: имя зашито в `sub_546F10` (два вызова `sub_49CE60`).
+pub const HIT_BLOOD: &str = "hit_blood";
 
 /// Декаль смерти ({ДИЗ} `sub_546CC0`, «большое пятно крови»): стратегия гибели играет её на теле;
 /// гейт — ключ `blood` из `unit_inv.txt` ([`crate::logic::unit_inv::UnitInv::blood`]).
@@ -506,6 +508,8 @@ pub struct EffectManager {
     /// Отдельный счётчик жребия кадров много-кадровых декалей ([`MarkSystem::frame_material`]). Не общий
     /// `seed` нарочно: шаг по нему сдвигал бы семена всех последующих слоёв, меняя случайность взрывов.
     frame_seed: u32,
+    /// Пути кусков для ближайшего `MeatEffect` ([`Self::play_fresh_meat`] кладёт, фабрика слоя забирает).
+    pending_meat_tracks: Vec<MeatTrack>,
     /// Горящая земля: по клину на RiskSite (`sub_52E7A0`), см. [`GroundFire`].
     ground_fires: Vec<GroundFire>,
     /// Поле горящей земли ≙ `cell+0x2C` оригинала (`sub_52E7A0` пишет туда указатель RiskSite трёх клеток
@@ -543,6 +547,7 @@ impl EffectManager {
             density,
             seed: 0x9E37_79B9,
             frame_seed: 0x1234_5678,
+            pending_meat_tracks: Vec::new(),
             ground_fires: Vec::new(),
             fire_by_cell: BTreeMap::new(),
         }
@@ -710,23 +715,70 @@ impl EffectManager {
         key
     }
 
-    /// `sub_49E780` — кровавый след. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:
+    /// Точки прицела пятнадцати кусков `MeatEffect`: от жертвы `to` вдоль `(to - from)`, каждая ось умножена на `rand01`, вектор перенормирован, длина `(rand01 + 0.5) * 6.0` {ДИЗ 0x4EFBC0: `sub_4FAB30` ×3 на направление, ещё один на длину; `a7 = 6.0f`}. Нулевая разность (у оригинала деление на ноль) даёт луч вверх.
+    pub fn meat_aims(&mut self, from: [f32; 3], to: [f32; 3]) -> Vec<[f32; 3]> {
+        const PIECES: usize = 15;
+        const REACH: f32 = 6.0;
+        let mut delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        if length > 1e-6 {
+            for axis in &mut delta {
+                *axis /= length;
+            }
+        } else {
+            delta = [0.0, 0.0, 1.0];
+        }
+        let mut rand01 = || {
+            self.seed = self
+                .seed
+                .wrapping_mul(1_664_525)
+                .wrapping_add(1_013_904_223);
+            (self.seed >> 17) as f32 * 0.000_030_517_578
+        };
+        (0..PIECES)
+            .map(|_| {
+                let mut dir = [
+                    delta[0] * rand01(),
+                    delta[1] * rand01(),
+                    delta[2] * rand01(),
+                ];
+                let norm = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+                if norm > 1e-9 {
+                    for axis in &mut dir {
+                        *axis /= norm;
+                    }
+                } else {
+                    dir = [0.0, 0.0, 1.0];
+                }
+                let reach = (rand01() + 0.5) * REACH;
+                [
+                    dir[0].mul_add(reach, to[0]),
+                    dir[1].mul_add(reach, to[1]),
+                    dir[2].mul_add(reach, to[2]),
+                ]
+            })
+            .collect()
+    }
+
+    /// `sub_49E780` — летящие куски с кровавым следом. Имя зашито ([`FRESH_MEAT`]); перегрузок и наборов id нет:
     /// берётся ПЕРВЫЙ слой системы, он обязан иметь type id 43 (`MeatEffect`), иначе тихий выход.
-    /// Вызов двухточечный (`sub_584C60` слот 0 → `sub_547130` → `sub_49E780`): `from` — попадание,
-    /// `to` — жертва с `z = земля + 1.0` (строит вызывающий). У `MeatEffect` оба ctor-аргумента
-    /// есть и у оригинала (`sub_4EFBC0(ent, from, to, params, 10.0, 6.0)`), порт держит один
-    /// источник.
+    /// Вызов двухточечный (`sub_584C60` слот 0 → `sub_547130` → `sub_49E780`): `from` — начало луча выстрела (`driver+20`), `to` — жертва с `z = земля + 1.0` (строит вызывающий).
+    /// `tracks` — пути кусков, посчитанные сценой от точек [`Self::meat_aims`].
     pub fn play_fresh_meat(
         &mut self,
         table: &EffectTable,
         from: [f32; 3],
         to: [f32; 3],
+        tracks: Vec<MeatTrack>,
         now: f32,
     ) -> Option<EffectHandle> {
         let key = EffectHandle(self.next_key);
         self.next_key += 1;
-        self.spawn_with_key(PlayRoute::FreshMeat, table, FRESH_MEAT, from, to, now, key)
-            .then_some(key)
+        self.pending_meat_tracks = tracks;
+        let played =
+            self.spawn_with_key(PlayRoute::FreshMeat, table, FRESH_MEAT, from, to, now, key);
+        self.pending_meat_tracks.clear();
+        played.then_some(key)
     }
 
     /// `sub_4A0270` — мгновенное удаление по ключу без затухания: `equal_range` → `vtable[0](1)` =
@@ -1029,11 +1081,14 @@ impl EffectManager {
                 .wrapping_mul(1_664_525)
                 .wrapping_add(1_013_904_223);
             // birth-шов трассера: `now` — момент рождения в `LineSystem`; штрих оригинала стартует первым апдейтом после спавна (`sub_4DEB20`).
-            let Some(system) =
+            let Some(mut system) =
                 ParticleSystem::from_def(def, shifted_origin, to, self.density, self.seed, now)
             else {
                 continue;
             };
+            if let ParticleSystem::Meat(meat) = &mut system {
+                meat.set_tracks(std::mem::take(&mut self.pending_meat_tracks));
+            }
             // Материал слоя: у много-кадровых декалей (`blackmark,blackmark1,...`,
             // `blood_spot,...`) кадр выбирается жребием ([`MarkSystem::frame_material`]; у
             // оригинала свой на пятно), бросок только когда кадров больше одного (иначе поток не

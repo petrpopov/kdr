@@ -3,7 +3,7 @@
 mod debris;
 mod destruction;
 mod hack;
-mod hits;
+pub(in crate::level::scene) mod hits;
 mod shield;
 mod shots;
 mod throw;

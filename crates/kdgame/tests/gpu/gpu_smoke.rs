@@ -2412,3 +2412,106 @@ fn a_cyan_texel_is_not_drawn_at_all() {
         "a wholly keyed picture must leave the frame untouched"
     );
 }
+
+/// Плоский квад `2*half` на `2*half` в плоскости `z` (отсечение выключено, обход не важен).
+fn horizontal_quad(name: &str, z: f32, half: f32) -> RenderPiece {
+    RenderPiece {
+        name: name.into(),
+        positions: vec![
+            Point3([-half, -half, z]),
+            Point3([half, -half, z]),
+            Point3([half, half, z]),
+            Point3([-half, half, z]),
+        ],
+        normals: vec![],
+        tex_coords: vec![Point2([0.0, 0.0]); 4],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2, 0, 2, 3],
+        material_name: Some(name.into()),
+        world: identity(),
+    }
+}
+
+/// Пол, на нём гекс, над гексом полупрозрачное стекло (вид сверху): средний пиксель кадра.
+/// `glass == false` — то же без стекла. Гекс синий (непрозрачная текстура, смешивание `blend`), пол красный, стекло зелёное с альфой 0.5.
+fn hex_under_glass_pixel(glass: bool) -> [u8; 4] {
+    let (device, queue) = test_device();
+    let floor_texture = DecodedTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap();
+    let glass_texture = DecodedTexture::new(1, 1, vec![0, 255, 0, 128]).unwrap();
+    let blend = BlendMode::Blend {
+        source: BlendFactor::SrcAlpha,
+        destination: BlendFactor::InvSrcAlpha,
+    };
+    let mut items = vec![(
+        horizontal_quad("floor", 0.0, 4.0),
+        "floor.tga",
+        floor_texture,
+        [1.0, 1.0],
+        opaque_state(),
+        Floor::Unassigned,
+    )];
+    if glass {
+        items.push((
+            horizontal_quad("glass", 2.0, 4.0),
+            "glass.tga",
+            glass_texture,
+            [1.0, 1.0],
+            MaterialState {
+                blend,
+                depth_write: false,
+                ..opaque_state()
+            },
+            Floor::Unassigned,
+        ));
+    }
+    let prepared = PreparedLevel::from_pieces(items, Obb3::aabb([0.0, 0.0, 1.0], [4.0, 4.0, 2.0]))
+        .unwrap()
+        .with_grid_materials(GridMaterials {
+            path: Some(GridLayerMaterial {
+                texture: DecodedTexture::new(1, 1, vec![0, 0, 255, 255]).unwrap(),
+                blend,
+            }),
+            front: None,
+            joint: None,
+            land: None,
+            contour: None,
+        })
+        .unwrap();
+    let camera = Camera::from_pose(
+        &prepared.bounds,
+        CameraPose {
+            position: glam::Vec3::new(0.0, 0.0, 6.0),
+            yaw_radians: 0.0,
+            pitch_radians: -89f32.to_radians(),
+        },
+    );
+    let target = (64, 64, wgpu::TextureFormat::Rgba8Unorm);
+    let mut gpu = create_gpu(&device, &queue, &prepared, 64, 64, target.2);
+    gpu.set_grid_overlay(GridOverlayLayers {
+        path: vec![[0.0, 0.0, 0.0]],
+        front: Vec::new(),
+        joint: Vec::new(),
+        land: Vec::new(),
+    });
+    let image = render(&device, &queue, &prepared, &camera, target, &mut gpu);
+    image[32 * 64 + 32]
+}
+
+/// Порядок кадра оригинала {ДИЗ 0x4034F0}: гексы рисуются ДО прозрачного прохода, поэтому стекло над гексом ложится поверх него. Раньше накладка шла последней, и гекс просвечивал сквозь стекло чистым синим.
+#[test]
+fn glass_drawn_after_the_hex_overlay_covers_it_and_without_glass_the_hex_shows() {
+    let bare = hex_under_glass_pixel(false);
+    assert!(
+        bare[2] > 200 && bare[0] < 60,
+        "без стекла гекс виден синим над красным полом: {bare:?}"
+    );
+    let covered = hex_under_glass_pixel(true);
+    assert!(
+        covered[1] > 60,
+        "стекло (зелёное, альфа 0.5) лежит поверх гекса: {covered:?}"
+    );
+    assert!(
+        covered[2] < bare[2],
+        "синий гекс стеклом приглушён: {covered:?} против {bare:?}"
+    );
+}

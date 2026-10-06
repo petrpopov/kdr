@@ -650,14 +650,14 @@ fn validate_rejects_a_character_with_an_empty_clip_pool() {
 
 /// Покрытие мутаций: `render` раньше отправлял непрозрачные → население → прозрачные тремя отдельными встроенными блоками, и мутация, двигающая блок населения после прозрачного (возвращающая ошибку «тело всегда выигрывает у оконного стекла»), оставляла все тесты зелёными: ПОРЯДОК не проверял никто, только выходы отдельных проходов. Теперь `render` идёт по этому литеральному массиву, так что это прямая проверка настоящего порядка отправки без GPU, а не на уровне пикселей захвата.
 #[test]
-fn submission_order_draws_the_population_between_the_opaque_and_transparent_buckets_and_the_grid_last() {
+fn submission_order_draws_the_population_then_the_grid_then_the_transparent_bucket() {
     assert_eq!(
         SUBMISSION_ORDER,
         [
             SubmissionGroup::Opaque,
             SubmissionGroup::Population,
-            SubmissionGroup::Transparent,
             SubmissionGroup::GridOverlay,
+            SubmissionGroup::Transparent,
         ]
     );
 }

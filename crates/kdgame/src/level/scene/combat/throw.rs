@@ -566,7 +566,12 @@ impl GameScene {
             aim[2] = aim[2].max(hit.point[2]);
         }
         let started = self.world.clock_seconds;
-        let computed = self.throw_flight(from, aim, inv.grenade_max_bounce);
+        let computed = self.throw_flight(
+            from,
+            aim,
+            inv.grenade_max_bounce,
+            crate::logic::grenade::MAX_FLIGHT_TIME,
+        );
         eprintln!(
             "kdr level {}: grenade {thrower} released: scatter r {:.2}, landed {:?}, \
              flight {:.2}s, {} bounces",
@@ -586,11 +591,12 @@ impl GameScene {
     }
 
     /// Полёт брошенного предмета — парабола `sub_40DA40` с отскоками от уровня и частей объектов; общий для гранаты и щита (оба летят `_GrenadeTracer`, `sub_520FE0`).
-    fn throw_flight(
+    pub(in crate::level::scene) fn throw_flight(
         &mut self,
         from: [f32; 3],
         aim: [f32; 3],
         max_bounce: i32,
+        max_time: f32,
     ) -> crate::logic::grenade::Flight {
         let physics = self.grenade_physics();
         let Self {
@@ -615,7 +621,7 @@ impl GameScene {
             )
             .map(|hit| (hit.point, hit.normal, hit.distance))
         };
-        crate::logic::grenade::flight(from, aim, max_bounce, &physics, &mut step)
+        crate::logic::grenade::flight_limited(from, aim, max_bounce, max_time, &physics, &mut step)
     }
 
     /// Конец трассы пули по направлению `delta` от дула: `sub_5208F0` берёт ближайшее из уровня (исход 2), объекта (4) и тела (3), иначе точка на `50` вдоль луча (`this+40 = origin + dir * 50`, исход 1).
@@ -693,7 +699,12 @@ impl GameScene {
             self.reseat_fast_access_after_removal(thrower, &released);
         }
         let started = self.world.clock_seconds;
-        let computed = self.throw_flight(from, aim, inv.grenade_max_bounce);
+        let computed = self.throw_flight(
+            from,
+            aim,
+            inv.grenade_max_bounce,
+            crate::logic::grenade::MAX_FLIGHT_TIME,
+        );
         eprintln!(
             "kdr level {}: shield {thrower} released: aim {aim:?}, flight {:.2}s",
             self.level.name, computed.duration

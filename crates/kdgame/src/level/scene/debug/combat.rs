@@ -392,6 +392,30 @@ impl GameScene {
         self.play_body_hit_effect(system, from, to);
     }
 
+    /// Шов: весь набор эффектов прилёта пули в живое тело (эффект патрона и кровь повреждателя) — [`Self::bullet_impact_effects`] без урона и анимации. `blood`: `0` — крови нет, `1` — два фонтана, `2` — куски.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_bullet_impact_effects(
+        &mut self,
+        target: usize,
+        hit_point: [f32; 3],
+        effect: &str,
+        blood: u8,
+    ) {
+        let bleeding = match blood {
+            0 => crate::level::scene::combat::hits::Bleeding::None,
+            1 => crate::level::scene::combat::hits::Bleeding::Fountains,
+            _ => crate::level::scene::combat::hits::Bleeding::Gibs,
+        };
+        // Стрелок — любое другое тело: у самого себя глаза оказались бы над жертвой, и луч выстрела встал бы вертикально.
+        let shooter = self
+            .body_numbers()
+            .find(|&number| number != target)
+            .unwrap_or(target);
+        if let Some(impact) = self.try_body(target).map(|placement| placement.position) {
+            self.bullet_impact_effects(shooter, target, hit_point, effect, impact, bleeding);
+        }
+    }
+
     /// Сыграть трассер выстрела между двумя точками — тем же путём, что пуля ([`Self::play_tracer_effect`], `sub_5BA690`); возвращает абсолютное время прилёта. Нужен капчуру ширины трассера.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_play_tracer_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) -> f32 {
