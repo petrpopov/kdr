@@ -297,6 +297,9 @@ impl GameScene {
         if let Some(command) = self.key_under_say_window(code, pressed) {
             return command;
         }
+        if let Some(command) = self.key_under_hero_info(code, pressed) {
+            return command;
+        }
         // Под занавесом `GameForm` не тикается: ни горячие клавиши, ни `Esc`-каскад, ни меню (`sub_56A420` не вызывается).
         if self.world_input_dead_under_curtain() {
             return SceneCmd::Redraw;

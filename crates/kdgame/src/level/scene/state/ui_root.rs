@@ -23,7 +23,7 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) scene_mode_size: (i32, i32),
     /// Остальные пять экранов: каждый разобран из своего `Scripts/interface/*.txt`, ключ — [`GameScreenState::screen_name`](crate::logic::screens::GameScreenState::screen_name).
     /// Не загрузился — отсутствует, HUD рисуется как без открытого. Большинство пока КАРКАСЫ (построены, якорены, кликаются, рисуются);
-    /// вкладки журнала и биография `HeroInfoScreen` — отдельная работа ([`crate::logic::trade`]); `InventoryScreen` — исключение, см. [`GameScene::inventory_layout`].
+    /// вкладки журнала — отдельная работа ([`crate::logic::trade`]); `InventoryScreen` — исключение, см. [`GameScene::inventory_layout`].
     pub(in crate::level::scene) in_game_screens: BTreeMap<String, crate::logic::interface::Screen>,
     /// Какой из [`Self::in_game_screens`] игрок открыл последним, чтобы `Esc` его закрыл: [`crate::logic::screens::Screens`] хранит ОДИН текущий экран без стека
     /// (получатель события `0xE` оригинала не читался).
@@ -37,6 +37,8 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) description_item: Option<crate::logic::carried::Carried>,
     /// Какой экран лежал ПОД окном описания (инвентарь или торговля), чтобы закрытие описания вернуло его, а не сбросило всё в HUD. {ВЫВОД ПОРТА}: `Screens::show` стека не имеет; открыватель `sub_550410` кладёт `DescDlg` вторым слоем формы поверх, и Esc `DescDlg` (`sub_54F770`) гасит только его.
     pub(in crate::level::scene) description_return: Option<crate::logic::screens::GameScreenState>,
+    /// Какой экран лежал ПОД биографией героя (`HeroInfoScreen`), чтобы закрытие вернуло его. {ДИЗ} `sub_45E4C0`: биография — не `Screens::show`, а вложенный цикл `ModalLoop`: прячет братьев (лист персонажа), показывает себя, крутит ввод, по выходу возвращает братьям прежнюю видимость.
+    pub(in crate::level::scene) hero_info_return: Option<crate::logic::screens::GameScreenState>,
     /// Зажатая стрелка прокрутки текстбокса: пока левая кнопка держится, шаг повторяется ([`GameScene::tick_scroll_hold`]).
     pub(in crate::level::scene) scroll_hold: Option<ScrollHold>,
     /// Кадры `binks-kdr/sign.bik` — ключи картинок в [`Self::resources`] по порядку, плюс период кадра в секундах; грузятся при первом мигании значка журнала ([`GameScene::ensure_journal_sign`]).
