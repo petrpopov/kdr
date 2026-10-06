@@ -39,6 +39,7 @@ mod movement;
 mod pools;
 mod selection_and_vision;
 mod shots;
+mod burst_timing;
 mod stall_and_curtain;
 mod treatment_approach;
 mod blast_objects;

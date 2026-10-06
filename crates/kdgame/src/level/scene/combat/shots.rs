@@ -509,6 +509,7 @@ impl GameScene {
             shoot_activity::ShootActivity::new(shooter_index, target_index, rounds_spent),
             &loadout,
             watched,
+            self.burst_interval(&loadout),
         );
         Some(PricedShot {
             pull,
@@ -602,6 +603,7 @@ impl GameScene {
             shoot_activity::ShootActivity::new_at_point(shooter_index, aim, rounds_spent),
             &loadout,
             watched,
+            self.burst_interval(&loadout),
         );
         if let Some(body) = self.try_body_mut(shooter_index) {
             body.current_mp = body.current_mp.map(|mp| mp - needed);
@@ -736,6 +738,13 @@ impl GameScene {
                             )
                         } else {
                             0.0
+                        };
+                        // {ВЫВ} Темп очереди — длина записи на пулю, клип отдачи обрезается следующей пулёй (отдача — разрез в `0.01` с, повтор разрешён `0x1C052`). Дизассемблер даёт срок = конец клипа (`sub_4566E0`), но так очередь из 12 пуль идёт втрое дольше своего звука — факт владельца: в оригинале звук, отдача и трассеры совпадают.
+                        let seconds = match shot.burst_interval {
+                            Some(interval) if code == shoot_activity::ANIM_FIRE => {
+                                seconds.min(interval)
+                            }
+                            _ => seconds,
                         };
                         shot.activity.set_deadline(clock + seconds);
                     }
@@ -1223,10 +1232,24 @@ impl GameScene {
         }
     }
 
+    /// Интервал между пулями очереди: длина записи `autoshot_sound` на число пуль ({ВЫВ}; `*_as.wav` записан на всю очередь — Mark8_as: 12 пуль за 1.17 с, Penta2_as: 7 за 0.74 с). `None` — не очередь, одна пуля или записи нет в паках.
+    fn burst_interval(&self, loadout: &ShotLoadout<'_>) -> Option<f32> {
+        if loadout.fire_mode != accuracy::FireMode::Autoshot || loadout.rounds_spent < 2 {
+            return None;
+        }
+        let bytes = self
+            .level
+            .assets
+            .read_bytes(&sound::variant_path(&loadout.shot_sound))?;
+        let seconds = sound::wav_seconds(&bytes)?;
+        (seconds > 0.0).then(|| seconds / loadout.rounds_spent as f32)
+    }
+
     /// Общая половина обеих пуль: звук выстрела ствола в точке дула (3-D группа одноразовых) и списание патрона. Звук один на спуск, до исхода — для точечного выстрела тоже (это делает робота-ремонтника слышимым).
     fn release_round(&mut self, shot: &mut ActiveShot, shooter_index: usize, muzzle: [f32; 3]) {
-        // `sub_5BA440` — вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает только при `++rec[14] == 1`, на ПЕРВОМ проходе: звук очереди целиком идёт один раз {ПСК sub_5BA230}; `ShootManagerDetails::AmmoDec` — раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль, по построению.
-        let first_pass = !shot.sound_started;
+        // `sub_5BA440` — слот 2 `EffectPlayer`; `sub_5BA230` зовёт его на КАЖДОЙ пуле (`rec[14]` свежей записи `sub_5B9AA0` всегда `0`, `++` даёт `1`), а звук внутри слота 5. {ДИЗ sub_5BA9C0} режим `2` (очередь) строит `SingleShotEffectPlayer`, чей слот 5 `sub_5BA650` пускает звук только при `this[7]++ == 0` — раз на очередь; любой другой режим — `UsualEffectPlayer`, слот 5 `sub_5BA680` без счётчика: звук `shot_sound` на каждой пуле.
+        // `ShootManagerDetails::AmmoDec` — раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль, по построению.
+        let first_pass = !shot.sound_started || shot.fire_mode != accuracy::FireMode::Autoshot;
         shot.sound_started = true;
         // {ДИЗ 0x5BA230} слот 2 игрока эффектов (звук и вспышка первой пули) живёт в той же ветке `sub_4037C0() != 0`, что трассер: под занавесом выстрел беззвучен.
         if first_pass && !shot.shot_sound.is_empty() && self.world_is_drawn() {
@@ -1372,8 +1395,10 @@ pub(in crate::level::scene) struct ActiveShot {
     pub(in crate::level::scene) trace_effect: String,
     /// `shot_sound`/`autoshot_sound` из `weapons.txt` по [`Self::fire_mode`] на фабрике.
     pub(in crate::level::scene) shot_sound: String,
-    /// Звук спуска уже запущен: он играется на первой пуле, не на каждой.
+    /// Звук спуска уже запущен. Очередь (`Autoshot`) играет его один раз на первой пуле; остальные режимы — на каждой пуле ([`GameScene::release_round`]).
     pub(in crate::level::scene) sound_started: bool,
+    /// Интервал между пулями очереди, секунды: длина записи `autoshot_sound`, делённая на число пуль ({ВЫВ}, [`GameScene::burst_interval`]). `None` — не очередь или записи нет: темп задаёт клип отдачи.
+    pub(in crate::level::scene) burst_interval: Option<f32>,
     /// Кого смотрит камера, пока идёт выстрел — ответ слота 7 `CameramanImp` (`sub_52AD60`, `Self::shot_camera_watched`). Обычно ЦЕЛЬ; `None` — слот ответил `nullptr` (гейт маски либо shoot-чекбоксы), выстрел играется за кадром.
     pub(in crate::level::scene) watched: Option<usize>,
     /// Сколько ОД списано со стрелка на спуске ([`GameScene::fire_between`]): возвращается, если очередь оборвана отказом линии стрельбы, — у оригинала ОД платит `UpdateMPDrv` на хвосте активности, и только когда пуля вылетела.
@@ -1388,6 +1413,7 @@ impl ActiveShot {
         activity: shoot_activity::ShootActivity,
         loadout: &ShotLoadout<'_>,
         watched: Option<usize>,
+        burst_interval: Option<f32>,
     ) -> Self {
         Self {
             activity,
@@ -1399,6 +1425,7 @@ impl ActiveShot {
             trace_effect: loadout.trace_effect.clone(),
             shot_sound: loadout.shot_sound.clone(),
             sound_started: false,
+            burst_interval,
             watched,
             mp_paid: 0,
             shell_blast: loadout

@@ -906,6 +906,28 @@ fn two_due_heroes_in_one_tick_speak_one_at_a_time() {
     assert_eq!(bridge.voice_log().len(), 1);
 }
 
+/// Длина WAV по заголовку: 16-битное моно на 22050 Гц, 11025 отсчётов — полсекунды. Чужой файл и обрубок без `data` — `None`.
+#[test]
+fn wav_seconds_reads_the_header_length() {
+    let mut wav = Vec::new();
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&0u32.to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&22_050u32.to_le_bytes());
+    wav.extend_from_slice(&44_100u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    assert_eq!(wav_seconds(&wav), None, "нет блока data");
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&22_050u32.to_le_bytes());
+    wav.extend_from_slice(&[0; 22_050]);
+    assert_eq!(wav_seconds(&wav), Some(0.5));
+    assert_eq!(wav_seconds(b"not a wav at all"), None);
+}
+
 /// Голосовой банк у каждого ТЕЛА свой (`Person+48`, `sub_445BF0`): два тела одной схемы говорят независимо, реплика одного не блокирует и не перебивает другого.
 #[test]
 fn two_bodies_of_one_scheme_speak_independently() {
