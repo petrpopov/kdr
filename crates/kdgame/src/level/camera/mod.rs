@@ -1045,6 +1045,24 @@ impl Camera {
         self.projection_matrix(aspect_ratio) * self.view_matrix()
     }
 
+    /// Не лежит ли ящик `low..high` ЦЕЛИКОМ вне пирамиды видимости кадра с `aspect_ratio`: `sub_4AF970` (флаг тела `+0x248`, пишет `sub_44AF50`) — шесть плоскостей, ящик отброшен, если его самая дальняя по нормали вершина лежит за какой-нибудь из них (`return 1`); касание и пересечение — «в кадре» (`0`/`2`) {ДИЗ 0x4AF970}.
+    /// Плоскости берутся из матрицы вида-проекции порта (лево/право/низ/верх/ближняя/дальняя), а не из пирамиды оригинала `+0x15C` мира: та пересчитывается в DLL `vis`, её поле зрения и запас порт воспроизвести не может {ВЫВ}.
+    #[must_use]
+    pub fn box_outside_view(&self, aspect_ratio: f32, low: Vec3, high: Vec3) -> bool {
+        let clip = self.view_projection_matrix(aspect_ratio);
+        let (x, y, z, w) = (clip.row(0), clip.row(1), clip.row(2), clip.row(3));
+        // Глубина wgpu: `0 <= z <= w`.
+        let planes = [w + x, w - x, w + y, w - y, z, w - z];
+        planes.iter().any(|plane| {
+            let farthest = Vec3::new(
+                if plane.x >= 0.0 { high.x } else { low.x },
+                if plane.y >= 0.0 { high.y } else { low.y },
+                if plane.z >= 0.0 { high.z } else { low.z },
+            );
+            plane.truncate().dot(farthest) + plane.w < 0.0
+        })
+    }
+
     /// Нормализованное направление луча под курсором в физических пикселях `(screen_x, screen_y)` на
     /// кадре `width`x`height` — `sub_494840` на базисе и проекции этой камеры; `(0, 0)` — верхний левый.
     /// Вырожденные `width`/`height` дают [`Self::forward`], а не NaN.

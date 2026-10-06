@@ -667,6 +667,27 @@ fn a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check() {
     );
 }
 
+/// У нарисованного тела в кадре дросселя нет: `sub_44AF50` при `+0x248 && +0x249` пропускает сравнение времени и проверяет конец клипа каждый кадр. Тот же кадр `0.28`, на котором тело БЕЗ флага ещё заморожено на последней позе ([`a_finished_clip_freezes_until_the_throttle_allows_a_dispatch_check`]), у такого тела уже перезапустил клип.
+#[test]
+fn a_drawn_body_in_frame_is_not_throttled_and_restarts_a_finished_clip_at_once() {
+    let stay_pool = vec![Arc::new(moving_clip_of_duration(100.0, 0.137))];
+    let Some((_device, queue, mut pass)) = build_test_pass(stay_pool, [0.0, 0.0, 0.0], 0.0, 1)
+    else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    pass.set_unthrottled(&[0]);
+    pass.update(&queue, 0.28);
+    let vertex = pass
+        .character_world_vertices(0)
+        .next()
+        .expect("one instance, one vertex");
+    assert!(
+        (vertex.x - 101.0).abs() > 1.0,
+        "a drawn in-frame body must not freeze at the clip end (101) while waiting for the throttle: got {vertex:?}"
+    );
+}
+
 /// Проводка между [`Instance`] и `crate::logic::idle` (вероятность и невозможность `Lazy -> Lazy` покрыты статистически в `crate::logic::idle`): тело, чей `Stay`-клип кончился и жребий удался, обязано начать играть ОТДЕЛЬНЫЙ `Lazy`-пул. Подмена `Action::Lazy`/`Action::Stay` в [`Instance::pool_for`] или устаревший `current_action` в `idle::dispatch` дали бы позицию `Stay` (`0`) вместо `Lazy` (`500`).
 #[test]
 fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {

@@ -651,6 +651,34 @@ fn a_turn_in_place_is_instant_for_an_unseen_body_and_under_the_curtain_but_anima
     );
 }
 
+/// Видимое (нарисованное), но внеэкранное тело поворачивается мгновенно, как невидимое: `+0x248` (`sub_4AF970`, ящик тела против пирамиды камеры) обнулён, а `sub_4492B0` читает его вместе с `+0x249` и `byte_70BC94`. Тот же поворот при камере НАД телом идёт по `step_turn`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_turn_of_a_drawn_body_outside_the_camera_frustum_is_instant() {
+    for (pitch, instant) in [(-89.0, false), (80.0, true)] {
+        let Some(mut scene) = china_town_for_vehicles() else {
+            return;
+        };
+        let (body, _) = queue_a_big_ai_turn(&mut scene);
+        scene.sighting.drawn_marks.insert(body);
+        scene.input.frame_size = (1280, 720);
+        let at = scene.body(body).position;
+        scene.set_camera_pose([at[0], at[1], at[2] + 20.0, 0.0, pitch]);
+        assert_eq!(scene.body_in_frame(body), !instant, "pitch {pitch}");
+        scene.advance_active_rotation(1.0 / 60.0);
+        assert_eq!(
+            scene.turn.active_rotation.is_none(),
+            instant,
+            "камера под углом {pitch}: поворот видимого тела {}",
+            if instant {
+                "мгновенен"
+            } else {
+                "идёт по кадрам"
+            }
+        );
+    }
+}
+
 /// Опускает занавес предыдущим take и возвращает кадровый контекст сцены: мир рисуется.
 fn lower_the_curtain(scene: &mut GameScene, ctx: &mut SceneCtx<'_>) {
     scene.ui.forms.enter_hm(2, &mut scene.ui.screens);

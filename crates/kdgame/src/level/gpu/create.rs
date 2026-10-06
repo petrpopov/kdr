@@ -123,6 +123,7 @@ impl GpuLevel {
             pending_character_kinds: Vec::new(),
             hidden_character: None,
             unseen_characters: std::collections::HashSet::new(),
+            unthrottled_characters: Vec::new(),
             stats: GpuStats {
                 buffers_generation: 1,
                 textures_generation: 1,

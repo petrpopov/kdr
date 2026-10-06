@@ -98,6 +98,8 @@ pub struct GpuLevel {
     pub(super) hidden_character: Option<usize>,
     /// РИСУЕМЫЕ тела, которых сторона игрока ещё не видела на карте (туман войны): кадр не рисует их ни в проходе тел, ни в тенях. Сцена ставит КАЖДЫЙ кадр ([`Self::set_unseen_characters`]); читается в [`Self::render`] на месте, pending не нужен.
     pub(super) unseen_characters: std::collections::HashSet<usize>,
+    /// РИСУЕМЫЕ тела, которым дроссель анимации `Person::update` не действует: нарисованные и в кадре камеры. Ставится каждый кадр ([`Self::set_unthrottled_characters`]), применяется в [`Self::render`] перед обновлением населения.
+    pub(super) unthrottled_characters: Vec<usize>,
 }
 
 /// Один ли снимок [`PreparedLevel::shadow_material`] — по тождеству (`Arc::ptr_eq`), как все защиты снимка в [`GpuLevel::render`]: ловит подмену всего [`PreparedLevel`] без пересоздания [`GpuLevel`], а не структурно равные материалы.
@@ -421,6 +423,11 @@ impl GpuLevel {
     /// РИСУЕМЫЕ тела, которых кадр НЕ рисует (туман войны): враги, ещё не замеченные игроком. Ставится КАЖДЫЙ кадр, применяется в [`Self::render`]: проход тел ([`SkinPass::draw_with_hidden`]) и тени ([`ShadowPass::set_unseen`]) читают одно множество. «Чёрных клеток» тумана нет — гейт только сущностей, как у оригинала.
     pub fn set_unseen_characters(&mut self, drawn: &[usize]) {
         self.unseen_characters = drawn.iter().copied().collect();
+    }
+
+    /// РИСУЕМЫЕ тела, у которых дроссель `0.333` с в `sub_44AF50` не действует: флаги `+0x249` («нарисовано») и `+0x248` («в кадре») оба подняты. Ставится КАЖДЫЙ кадр.
+    pub fn set_unthrottled_characters(&mut self, drawn: Vec<usize>) {
+        self.unthrottled_characters = drawn;
     }
 
     /// Какую строку матрицы клипов тело `index` играет сейчас — тот же шов, что `Self::character_held_kind`, с той же оговоркой про применённое состояние ([`Self::set_character_stance_pools_override`]).

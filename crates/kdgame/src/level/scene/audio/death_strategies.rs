@@ -288,6 +288,10 @@ impl GameScene {
                 events.push((observer, two_d_voice(sound::EVENT_PRETTY_GIRL)));
             }
         }
+        // Заглушённая загрузка: память и максимум опасности уже обновлены выше, звука нет ([`Voices::load_mute`]).
+        if self.voices.load_mute {
+            return;
+        }
         for (body, line) in events {
             self.play_bank_voice(body, line);
         }

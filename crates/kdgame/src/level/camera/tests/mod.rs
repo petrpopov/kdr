@@ -154,3 +154,30 @@ fn degenerate_frame_size_falls_back_to_forward_rather_than_nan() {
         assert_eq!(ray, camera.forward());
     }
 }
+
+// Camera::box_outside_view (≙ `sub_4AF970`: ящик целиком за одной из шести плоскостей)
+
+#[test]
+fn a_box_in_front_of_the_camera_is_in_view_and_one_behind_or_far_aside_is_not() {
+    // Смотрит вдоль +Y (yaw 0), горизонтально.
+    let camera = posed_camera(Vec3::ZERO, 0.0, 0.0);
+    let half = Vec3::splat(0.5);
+    let aspect = 16.0 / 9.0;
+    let at = |centre: Vec3| camera.box_outside_view(aspect, centre - half, centre + half);
+    assert!(!at(Vec3::new(0.0, 10.0, 0.0)), "прямо по курсу");
+    assert!(at(Vec3::new(0.0, -10.0, 0.0)), "за спиной");
+    assert!(at(Vec3::new(200.0, 10.0, 0.0)), "далеко вбок");
+    assert!(at(Vec3::new(0.0, 10.0, 100.0)), "далеко вверх");
+    assert!(at(Vec3::new(0.0, 10_000.0, 0.0)), "за дальней плоскостью");
+}
+
+#[test]
+fn a_box_straddling_the_frustum_edge_still_counts_as_in_view() {
+    let camera = posed_camera(Vec3::ZERO, 0.0, 0.0);
+    let aspect = 4.0 / 3.0;
+    // Правый край на дистанции 10: x = 10 * tan(полуугол по горизонтали); ящик шириной 4 накрывает его.
+    let edge = 10.0 * ((Camera::vertical_fov_for_aspect(aspect) * 0.5).tan() * aspect);
+    let low = Vec3::new(edge - 2.0, 10.0, -0.5);
+    let high = Vec3::new(edge + 2.0, 10.5, 0.5);
+    assert!(!camera.box_outside_view(aspect, low, high));
+}

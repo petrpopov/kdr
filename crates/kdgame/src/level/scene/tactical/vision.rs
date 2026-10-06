@@ -197,6 +197,8 @@ impl GameScene {
                 self.vis_snd_player_notices(observer, &strippers, &visible);
             }
         }
+        // Загрузка кончилась: следующие переходы видимости звучат ([`Voices::load_mute`]).
+        self.voices.load_mute = false;
         // Память наблюдателей умирает вместе с телом (наблюдатель висит на сущности, `sub_57F3B0` строится на неё): записи исчезнувших тел вычищаются.
         let gone: Vec<usize> = self
             .voices
@@ -283,6 +285,15 @@ impl GameScene {
         }
         self.bodies()
             .filter(|(index, _)| self.fog_hides_body(*index))
+            .filter_map(|(index, _)| self.drawn_body(index))
+            .collect()
+    }
+
+    /// Рисуемые тела, у которых дроссель анимации `Person::update` не действует: `+0x249` («нарисовано», не спрятано туманом) И `+0x248` («в кадре», [`Self::body_in_frame`]) {ДИЗ 0x44B02F..0x44B040}. Остальные проверяют конец клипа раз в `0.333` с.
+    #[must_use]
+    pub(in crate::level::scene) fn unthrottled_characters(&self) -> Vec<usize> {
+        self.bodies()
+            .filter(|(index, _)| !self.fog_hides_body(*index) && self.body_in_frame(*index))
             .filter_map(|(index, _)| self.drawn_body(index))
             .collect()
     }

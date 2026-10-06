@@ -280,6 +280,7 @@ impl GpuLevel {
         }
         // Население идёт на тех же уровневых часах: капчур с зафиксированными часами даёт те же позы каждый запуск (как ореолы и частицы).
         if let Some(characters) = self.character_pass.as_mut() {
+            characters.set_unthrottled(&self.unthrottled_characters);
             characters.update(frame.queue, clock_seconds);
         }
         // Тени читают ТОЛЬКО ЧТО обновлённые деформированные вершины населения (`ShadowPass::update`), поэтому идут после обновления населения на тех же часах. `shadow_pass` существует только вместе с `character_pass` (`Self::create`), так что этот паттерн защитный. Сет невидимых (туман войны) приходит теням ЗДЕСЬ, до их `update`: вырожденные квады строятся в нём же, отдельного места «применить» у теней нет.

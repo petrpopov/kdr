@@ -24,6 +24,8 @@ pub struct SkinPass {
     ///
     /// Стартует с [`DEFAULT_ANISPEED`] (умолчание реестра для фикстуры без конфига) и перезаписывается [`Self::set_anispeed`] — `crate::level::gpu::GpuLevel::set_anispeed`, по собственному чтению конфига `crate::level::scene::GameScene`.
     pub(super) anispeed: f32,
+    /// Тела, которым дроссель `Person::update` (`0.333` с) не действует: нарисованные И в кадре камеры (`+0x249 && +0x248`, `sub_44AF50` `0x44B035..0x44B040`: `je`/`jne` минуют сравнение времени). Ставится каждый кадр ([`Self::set_unthrottled`]), по номерам рисуемых тел.
+    pub(super) unthrottled: std::collections::HashSet<usize>,
 }
 
 impl SkinPass {
@@ -195,6 +197,7 @@ impl SkinPass {
             scatter_signature: Vec::new(),
             resources,
             anispeed: DEFAULT_ANISPEED,
+            unthrottled: std::collections::HashSet::new(),
         }
     }
 
@@ -207,12 +210,25 @@ impl SkinPass {
         }
     }
 
+    /// Какие тела дроссель `Person::update` не держит ([`Self::unthrottled`]): нарисованные и в кадре. Остальные проверяют конец клипа раз в `0.333` с (идущие по маршруту — каждый кадр).
+    pub fn set_unthrottled(&mut self, drawn: &[usize]) {
+        self.unthrottled = drawn.iter().copied().collect();
+    }
+
     /// Продвигает состояние смены клипа/перекрёстного затухания каждого тела до `clock_seconds`, заново деформирует его и загружает результат.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
-        for instance in &mut self.instances {
+        for (index, instance) in self.instances.iter_mut().enumerate() {
             let kind = &self.kinds[instance.kind];
             let held_kind = instance.held.as_ref().map(|held| &self.kinds[held.kind]);
-            instance.update(queue, kind, held_kind, clock_seconds, self.anispeed);
+            let unthrottled = self.unthrottled.contains(&index);
+            instance.update(
+                queue,
+                kind,
+                held_kind,
+                clock_seconds,
+                self.anispeed,
+                unthrottled,
+            );
         }
     }
 

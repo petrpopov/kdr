@@ -201,6 +201,7 @@ fn bare_voices() -> Voices {
         logic_sounds: crate::logic::logic_sounds::LogicSounds::default(),
         chatter_rng: 1,
         chatter_pools: std::collections::BTreeMap::new(),
+        load_mute: false,
     }
 }
 
@@ -383,4 +384,54 @@ fn on_china_town_only_the_squad_chatters_and_not_at_entry() {
     if let Some(step) = first_hacker {
         assert!(step >= 299, "хакер заговорил сразу: шаг {step}");
     }
+}
+
+/// Сколько реплик банка попросили `vis_snd_player_notices` по всем парам «боец отряда видит бойца не отряда» на уровне; `(просьб, записей памяти наблюдателей)`.
+fn sighting_voices_asked(scene: &mut GameScene) -> (usize, usize) {
+    let squad: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)
+        .map(|(index, _)| index)
+        .collect();
+    let others: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, placement)| placement.team != squad::PLAYER_TEAM)
+        .map(|(index, _)| index)
+        .collect();
+    let before = scene.audio.sound.voice_log().len();
+    for observer in &squad {
+        for entity in &others {
+            scene.vis_snd_player_notices(*observer, &[*entity], &[*entity]);
+        }
+    }
+    (
+        scene.audio.sound.voice_log().len() - before,
+        scene.voices.vis_memory.len(),
+    )
+}
+
+/// Загрузка уровня заглушает голоса (`sub_50EC10`: событие `17` в начале, `15` в конце; `sub_547660` без состояния `2` молчит): переходы видимости при входе на карту не звучат, но память «уже отреагированных» заводят — позже их повтора нет. Без заглушки те же пары озвучиваются (контрольный прогон).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn sightings_on_level_entry_are_silent_but_remembered() {
+    let mut muted = real_h_house();
+    assert!(muted.voices.load_mute, "свежая загрузка заглушена");
+    let (asked, remembered) = sighting_voices_asked(&mut muted);
+    assert_eq!(asked, 0, "при загрузке реплики видимости не звучат");
+    assert!(remembered > 0, "память наблюдателей заведена и в тишине");
+
+    let mut control = real_h_house();
+    control.voices.load_mute = false;
+    let (asked, _) = sighting_voices_asked(&mut control);
+    assert!(asked > 0, "контроль: без заглушки реплики видимости звучат");
+}
+
+/// Заглушка снимается первым проходом видимости отряда: следующие переходы озвучиваются.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_first_squad_sight_pass_ends_the_load_mute() {
+    let mut scene = real_h_house();
+    assert!(scene.voices.load_mute);
+    scene.debug_observe_squad_sight();
+    assert!(!scene.voices.load_mute);
 }
