@@ -37,11 +37,17 @@ impl GameScene {
         };
         let action = match hit {
             HudHit::MessageWindow => None,
-            HudHit::Monitor(index) => self
-                .hud_state()
-                .monitors
-                .get(index)
-                .map(|row| HudAction::SelectSquadMember(row.body)),
+            // {ДИЗ} `sub_4654D0` → `sub_56E0A0`: двойной ЛКМ (`0x70DA78`) = код 3 — камера к бойцу за `0.2f` (`sub_52B850` слот 2, `0x3E4CCCCD`), БЕЗ выделения (оно прошло на первом клике пары); одинарный ЛКМ (`0x70DA58`) = код 1 — выделить (`sub_56B0E0`); ПКМ (`0x70DA64`) = код 2 — инвентарь ([`Self::handle_hud_right_click`]).
+            HudHit::Monitor(index) => {
+                let body = self.hud_state().monitors.get(index).map(|row| row.body);
+                if was_double {
+                    if let Some(body) = body {
+                        self.center_camera_on_icon_body(body);
+                    }
+                    return true;
+                }
+                body.map(HudAction::SelectSquadMember)
+            }
             // ≙ слот 12 `HackVehicleMgr::IconAsWidget` (`sub_465730`): клик по строке панели идёт тем же словарём, что клик по 22×15 значку (код 2 → выделить `sub_56B0E0`, код 8 → камера 0.2f). Индекс панели = индекс строки списка (`hack_vehicle_roster`), по нему резолвится тело.
             HudHit::VehicleMonitor(index) => {
                 if let Some(&body) = self.sighting.hack_vehicle_roster.get(index) {
