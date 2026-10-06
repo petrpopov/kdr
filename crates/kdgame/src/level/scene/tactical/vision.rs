@@ -287,6 +287,15 @@ impl GameScene {
             .collect()
     }
 
+    /// Рисуемые тела, у которых дроссель анимации `Person::update` не действует: `+0x249` («нарисовано», не спрятано туманом) И `+0x248` («в кадре», [`Self::body_in_frame`]) {ДИЗ 0x44B02F..0x44B040}. Остальные проверяют конец клипа раз в `0.333` с.
+    #[must_use]
+    pub(in crate::level::scene) fn unthrottled_characters(&self) -> Vec<usize> {
+        self.bodies()
+            .filter(|(index, _)| !self.fog_hides_body(*index) && self.body_in_frame(*index))
+            .filter_map(|(index, _)| self.drawn_body(index))
+            .collect()
+    }
+
     /// Тот же вопрос по индексу РАЗМЕЩЕНИЯ (не рисуемого) — для пика и подписей, ходящих номерами сущностей; двойной перевод ([`Self::drawn_body`]) не нужен: тезка без рисуемого тела в кадр не попадёт.
     #[must_use]
     pub(in crate::level::scene) fn fog_hides_body(&self, index: usize) -> bool {

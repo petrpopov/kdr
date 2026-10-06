@@ -339,6 +339,8 @@ pub(in crate::level::scene) struct FrameInputs {
     scattered_items: Vec<crate::level::gpu::ScatteredItemDraw>,
     visibility_contours: Vec<ContourStroke>,
     fog_hidden: Vec<usize>,
+    /// Рисуемые тела без дросселя анимации ([`GameScene::unthrottled_characters`]).
+    unthrottled: Vec<usize>,
 }
 
 impl GameScene {
@@ -478,6 +480,7 @@ impl GameScene {
             .collect();
         // Туман войны: враги, которых отряд ещё не видел, считаются ДО мутабельного займа GPU; проход тел и теней читает одно множество ([`GpuLevel::set_unseen_characters`]).
         let fog_hidden = self.fog_hidden_characters();
+        let unthrottled = self.unthrottled_characters();
         FrameInputs {
             character_pushes,
             hidden_character,
@@ -490,6 +493,7 @@ impl GameScene {
             scattered_items,
             visibility_contours,
             fog_hidden,
+            unthrottled,
         }
     }
 
@@ -511,6 +515,7 @@ impl GameScene {
             scattered_items,
             visibility_contours,
             fog_hidden,
+            unthrottled,
         } = inputs;
         if let Some(gpu) = &mut self.world.gpu {
             // Пушится только при `Self::grid_overlay_dirty`; `GpuLevel::set_grid_overlay` лишь записывает содержимое, заливает и рисует следующий `GpuLevel::render`.
@@ -552,6 +557,7 @@ impl GameScene {
             gpu.set_hidden_character(hidden_character);
             // Туман войны: враги, которых отряд ещё не видел; КАЖДЫЙ кадр, как весь «телесный» пуш.
             gpu.set_unseen_characters(&fog_hidden);
+            gpu.set_unthrottled_characters(unthrottled);
             // Контракт «вызывающий кладёт, `render` заливает»; детали пушатся КАЖДЫЙ кадр: пересборка уровня роняет `GpuLevel`, и следующий кадр сам восстанавливает оверрайды.
             for (draw_index, model) in door_part_pushes {
                 gpu.set_draw_model_override(draw_index, model);
