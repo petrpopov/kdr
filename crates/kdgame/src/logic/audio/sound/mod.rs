@@ -1147,6 +1147,16 @@ impl SoundBridge {
         });
     }
 
+    /// Говорит ли сейчас хоть одно тело или очередь отряда (по живым эмиттерам; без звуковой системы — никогда).
+    #[must_use]
+    pub fn voice_busy(&self) -> bool {
+        self.currents
+            .values()
+            .filter_map(|current| current.voice.as_ref())
+            .chain(self.current.iter().filter_map(|speech| speech.voice.as_ref()))
+            .any(muffle::Emitter::is_playing)
+    }
+
     /// Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,
     /// пока выпала прошлая запись (пул из одного имени не перебрасывают: `if (v4 == 1) break`),
     /// сыграть в банке [`character_bank`] с флагом пула и назначить следующий дедлайн с джиттером

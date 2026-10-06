@@ -462,7 +462,7 @@ impl GameScene {
             logic_sounds,
             chatter_rng: 1,
             chatter_pools: std::collections::BTreeMap::new(),
-            load_mute: true,
+            pending_sightings: std::collections::VecDeque::new(),
         }
     }
 

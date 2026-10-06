@@ -288,12 +288,28 @@ impl GameScene {
                 events.push((observer, two_d_voice(sound::EVENT_PRETTY_GIRL)));
             }
         }
-        // Заглушённая загрузка: память и максимум опасности уже обновлены выше, звука нет ([`Voices::load_mute`]).
-        if self.voices.load_mute {
-            return;
-        }
-        for (body, line) in events {
+        // Реплики разных героев не звучат разом: в очередь, играет по одной ([`Self::pump_sighting_voices`]).
+        self.voices.pending_sightings.extend(events);
+    }
+
+    /// Раз в кадр: пока кто-то из тел говорит, реплики видимости ждут; освободилось — из очереди берётся СЛУЧАЙНАЯ (бросок общего `rand()`, как у оригинала; одна реплика не бросает) и играется через [`Self::play_bank_voice`]. {ВЫВ} факт владельца: «замечен враг» нескольких героев звучит по очереди в случайном порядке; шансы и выбор фраз внутри `play_body_cue` не тронуты.
+    pub(in crate::level::scene) fn pump_sighting_voices(&mut self) {
+        while !self.voices.pending_sightings.is_empty() && !self.audio.sound.voice_busy() {
+            let len = self.voices.pending_sightings.len();
+            let pick = if len > 1 {
+                crate::logic::rng::crt_rand() as usize % len
+            } else {
+                0
+            };
+            let Some((body, line)) = self.voices.pending_sightings.remove(pick) else {
+                return;
+            };
+            let before = self.audio.sound.voice_log().len();
             self.play_bank_voice(body, line);
+            // Не заиграло (кубик, нет файла) — очередь идёт дальше в том же кадре; заиграло — ждём конца.
+            if self.audio.sound.voice_log().len() != before {
+                return;
+            }
         }
     }
 

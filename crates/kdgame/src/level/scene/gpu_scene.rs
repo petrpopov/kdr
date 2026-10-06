@@ -317,6 +317,7 @@ impl GameScene {
         self.audio.sound.reap();
         // ≙ насос `sub_44A6A0`: очередь реплик отряда — единственная, где следующая ждёт предыдущую.
         self.audio.sound.pump_voice_queue();
+        self.pump_sighting_voices();
         // ≙ тикер пула болтовни `sub_44A570`: ПЕРИОДИЧЕСКИЙ (дедлайн `*(this+17)`), не последовательный. Пока живой наполнятор не снят (UNRESOLVED-3), без пула — тихий no-op (`SoundBridge::set_cycled_chatter`).
         self.audio.sound.pump_cycled_chatter(now);
         // Болтовня героев `random sound`: периодический тик записи банка схемы.
