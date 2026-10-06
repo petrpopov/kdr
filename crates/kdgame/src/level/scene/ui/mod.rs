@@ -11,6 +11,7 @@ mod overlay;
 mod say_window;
 mod screen_click;
 mod screens;
+mod textbox_scroll;
 mod trade;
 mod widgets;
 

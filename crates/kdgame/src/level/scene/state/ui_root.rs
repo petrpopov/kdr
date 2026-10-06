@@ -37,6 +37,18 @@ pub(in crate::level::scene) struct UiRoot {
     pub(in crate::level::scene) description_item: Option<crate::logic::carried::Carried>,
     /// Какой экран лежал ПОД окном описания (инвентарь или торговля), чтобы закрытие описания вернуло его, а не сбросило всё в HUD. {ВЫВОД ПОРТА}: `Screens::show` стека не имеет; открыватель `sub_550410` кладёт `DescDlg` вторым слоем формы поверх, и Esc `DescDlg` (`sub_54F770`) гасит только его.
     pub(in crate::level::scene) description_return: Option<crate::logic::screens::GameScreenState>,
+    /// Зажатая стрелка прокрутки текстбокса: пока левая кнопка держится, шаг повторяется ([`GameScene::tick_scroll_hold`]).
+    pub(in crate::level::scene) scroll_hold: Option<ScrollHold>,
     /// Кадры `binks-kdr/sign.bik` — ключи картинок в [`Self::resources`] по порядку, плюс период кадра в секундах; грузятся при первом мигании значка журнала ([`GameScene::ensure_journal_sign`]).
     pub(in crate::level::scene) journal_sign: Option<(Vec<String>, f32)>,
+}
+
+/// Стрелка `up`/`down` текстбокса, зажатая мышью: `{ДИЗ}` `sub_487920` шлёт шаг на нажатие (событие 2) и на удержание (событие 4), частота — [`crate::logic::text_scroll::REPEAT_SECONDS`].
+#[derive(Debug, Clone)]
+pub(in crate::level::scene) struct ScrollHold {
+    pub(in crate::level::scene) screen: String,
+    pub(in crate::level::scene) widget: String,
+    pub(in crate::level::scene) arrow: crate::logic::text_scroll::Arrow,
+    /// Секунд с последнего шага.
+    pub(in crate::level::scene) since_step: f32,
 }

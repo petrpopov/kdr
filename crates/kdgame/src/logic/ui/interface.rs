@@ -579,6 +579,8 @@ pub struct TextBox {
     /// `textbox_mode`: последние две строки таблицы `0x689280` — этот словарь, а не выравнивание: `normal = 0`, `console = 1`.
     pub console_mode: bool,
     pub scroll: Option<Scroll>,
+    /// ≙ `TextBox+156` (`{ДИЗ}` `sub_487A90`): сдвиг текста по вертикали, пикселей, `<= 0`; меняют стрелки, колесо и клавиши ([`crate::logic::text_scroll`]). Новый текст начинается сверху.
+    pub scroll_offset: i32,
     /// Сколько знаков уже НАБРАНО и где курсор: то, что `mode=console` держит в своей стратегии (`TextBox::ConsoleStrategy+0x8` и виджет `caret`), а не в тексте. `None` — обычный текстбокс: рисуется вся строка, курсора нет.
     pub reveal: Option<ConsoleReveal>,
 }
@@ -875,6 +877,7 @@ fn body_of(table: &Table, row: usize, kind: WidgetKind) -> Body {
                 style: style("textbox"),
                 console_mode: table.cell(row, "textbox_mode") == "console",
                 scroll,
+                scroll_offset: 0,
                 // Живое состояние набора приходит от того, кто показывает текст, а не из таблицы.
                 reveal: None,
             })

@@ -51,6 +51,7 @@ impl GpuScene for GameScene {
         // Полёт выдвижения ленты (`sub_467620`, 144.96 px/s) и hover-скролл левых стрелок (код `4` в `sub_465BD0`); сразу за вводом камеры.
         self.message_drawer_tick(dt.as_secs_f32());
         self.message_arrow_tick(dt.as_secs_f32());
+        self.tick_scroll_hold(dt.as_secs_f32());
         // Один кадр полёта фокуса — 0.2 с `Cameraman::MoveTo`. После `Camera::update`: нажатая `WASDQE` уже отменила полёт, а отменённый не должен получить кадр.
         self.rig.camera.advance_flight(dt.as_secs_f32());
         // Начальный ход камеры, один раз, на первом кадре с отрядом (гипотеза — см. `Self::squad_introduced`).

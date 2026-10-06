@@ -53,7 +53,7 @@ pub(in crate::level::scene) use self::debug_flags::DebugFlags;
 mod audio_out;
 pub(in crate::level::scene) use self::audio_out::AudioOut;
 mod ui_root;
-pub(in crate::level::scene) use self::ui_root::UiRoot;
+pub(in crate::level::scene) use self::ui_root::{ScrollHold, UiRoot};
 mod level_data;
 pub(in crate::level::scene) use self::level_data::LevelData;
 mod world;

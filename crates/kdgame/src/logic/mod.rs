@@ -44,7 +44,7 @@ pub use session::{
 mod ui;
 pub use ui::{
     credits, cursor, cursor_manager, cursors, flags, handbook, hidden_movement_screen, hotline,
-    interface, movies, options, random_phrases, say, screens, script_scene, tips,
+    interface, movies, options, random_phrases, say, screens, script_scene, text_scroll, tips,
 };
 mod world;
 pub use world::{
