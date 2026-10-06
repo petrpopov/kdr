@@ -23,6 +23,7 @@ mod logic_pol_events;
 mod logic_pol_hero_sync;
 mod logic_pol_journal;
 mod logic_pol_parse;
+mod logic_pol_prison_branches;
 mod logic_pol_quest;
 mod logic_pol_sched;
 mod logic_pol_wiring;
