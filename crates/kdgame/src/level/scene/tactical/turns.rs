@@ -144,8 +144,10 @@ impl GameScene {
                     }
                 }
                 TurnEvent::Message(message) => {
-                    // ⚠️ `game_new_*_turn` по-прежнему никуда не идёт, намеренно: эти три сообщения шлются в порт сообщений QUEST-сервера (`qsend`), не в шину сигналов, и драйвер не шлёт их на ветке вне боя — потому `on_start_turn` висит на `TurnEvent::Started` (`crate::logic::pol::runtime::PolRuntime::start_turn`).
-                    eprintln!("kdr level {}: script message {message}", self.level.name);
+                    // {ДИЗ 0x557261..0x557295} `sub_5230E0` (строка `str_res` по ключу) → `sub_56E350` (лента событий): скобки лежат в самой строке данных. Драйвер шлёт баннер только на настоящей смене стороны (ветка «игрок вне боя» его не шлёт); пустая сторона баннера не лишает.
+                    // `on_start_turn` по-прежнему висит на `TurnEvent::Started` (`crate::logic::pol::runtime::PolRuntime::start_turn`).
+                    let line = self.level.strings.get(message).to_owned();
+                    self.post_message(line);
                 }
             }
         }

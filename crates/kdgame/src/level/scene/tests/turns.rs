@@ -626,6 +626,48 @@ fn a_repeat_enter_event_does_not_advance_the_turn() {
     );
 }
 
+/// Смена стороны пишет в ленту строку `str_res` по коду НОВОЙ стороны (`sub_557150`: `sub_5230E0` по `game_new_enemy_turn`/`game_new_turn`/`game_new_neutral_turn` → `sub_56E350`); скобки — часть строки данных. Порядок кольца 4 → 2 → 8 → 4.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_change_of_side_writes_its_banner_into_the_message_feed() {
+    let mut scene = real_level("china_town");
+    // Вступительная реплика china_town держит кольцо (гейт `sub_510260`): кампания без триггеров.
+    install_triggerless_campaign();
+    scene.debug_pin_combat_mode(Some(true));
+    let before = scene.messages.lines.len();
+    scene.debug_end_turn();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    for _ in 0..30000 {
+        scene.tick(std::time::Duration::from_millis(16), &mut ctx);
+        if scene.messages.lines[before..]
+            .iter()
+            .filter(|line| line.starts_with('['))
+            .count()
+            >= 3
+        {
+            break;
+        }
+    }
+    let banners: Vec<String> = scene.messages.lines[before..]
+        .iter()
+        .filter(|line| line.starts_with('['))
+        .cloned()
+        .collect();
+    let strings = &scene.level.strings;
+    let want: Vec<String> = [
+        "game_new_enemy_turn",
+        "game_new_neutral_turn",
+        "game_new_turn",
+    ]
+    .iter()
+    .map(|key| strings.get(key).to_owned())
+    .collect();
+    assert!(want.iter().all(|line| line.starts_with('[')), "{want:?}");
+    assert_eq!(banners, want);
+}
+
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn debug_end_turn_matches_the_enter_key() {
