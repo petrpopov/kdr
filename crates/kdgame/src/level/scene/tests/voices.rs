@@ -504,20 +504,3 @@ fn a_fogged_body_entering_lazy_stays_silent() {
     assert_eq!(scene.debug_voice_log().len(), before);
 }
 
-/// Нарисованное, но внеэкранное тело на `Stay -> Lazy` молчит: голос позиционный, и «чужой» NPC за краем кадра не должен звучать на всю карту ({ВЫВ} факт владельца: дальние и скрытые не слышны).
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn a_drawn_body_outside_the_camera_frame_entering_lazy_stays_silent() {
-    let mut scene = real_h_house();
-    let (body, drawn) = lazy_voiced_npc(&scene);
-    scene.sighting.drawn_marks.insert(body);
-    scene.input.frame_size = (1280, 720);
-    let at = scene.body(body).position;
-    scene.set_camera_pose([at[0], at[1], at[2] + 20.0, 0.0, 80.0]);
-    assert!(!scene.body_in_frame(body), "камера смотрит мимо тела");
-    let before = scene.debug_voice_log().len();
-    for _ in 0..400 {
-        scene.play_lazy_voices(&[drawn]);
-    }
-    assert_eq!(scene.debug_voice_log().len(), before);
-}

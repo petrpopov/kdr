@@ -3,7 +3,7 @@
 - Отвечать по-русски. Крейт `crates/kdgame`, пути в задачах — от `crates/kdgame/src/`.
 - git только как `/usr/bin/git` (обычный `git` перехватывает хук).
 - **Шаг 0:** `/usr/bin/git merge main` в своём worktree (worktree создан от старого коммита; в main уже есть
-  волна 0, HEAD main = 008a8202 или новее). Проверить `/usr/bin/git log --oneline -1`. Не слилось — остановиться и сообщить.
+  волна 0, HEAD main = 1558a6a8 или новее). Проверить `/usr/bin/git log --oneline -1`. Не слилось — остановиться и сообщить.
 - Запрещено: `git checkout --`, `git stash`, `git add -A`, `cargo fmt --all` (только `rustfmt <свой файл>`),
   `cargo test --workspace`, `--all-features`, удалять чужие файлы, задавать `CARGO_TARGET_DIR`, release-профиль для тестов.
 - Опора — код оригинала: корпус и дизассемблер (`tools/recon_query.py`, `tools/ida_disasm.py`, `tools/pe_disasm.py`,
