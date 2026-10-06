@@ -17,27 +17,28 @@
 //! * остальное берёт класс стороны и один бит: враг `0x100`, друг `0x400`, нейтральный `0x1000`
 //!   (сторона 1 «никто» → k=0; 4 → друг k=2; 2 → класс AI-группы, порт прибивает к врагу k=1).
 //!
-//! Это биты `move`; МАТЧЕР ХОДЬБЫ не читает `0x200`, `0x800`, `0x2000` (`shoot`). Слот → фабрика: 3
-//! (`sub_52AB50`) ← ход `sub_5AD870`; 4 (`sub_52AC50`) ← ПОВОРОТ `sub_5ADFC0`; 7 (`sub_52AD60`) ←
-//! ВЫСТРЕЛ `sub_5AE2E0`; 8 (`sub_52AEC0`) ← БРОСОК `sub_5AE600`. Выстрел/бросок спрашивают СВОЙ
+//! Это биты `move`; МАТЧЕР ХОДЬБЫ не читает `0x200`, `0x800`, `0x2000` (`shoot`). Слот → фабрика (гейт маски): 3
+//! (`sub_52AB50`, `0x2`) ← ход `sub_5AD870`; 4 (`sub_52AC50`, `0x10`) ← ПОВОРОТ `sub_5ADFC0`; 7 (`sub_52AD60`, `0x4`) ←
+//! ВЫСТРЕЛ `sub_5AE2E0`; 8 (`sub_52AEC0`, `0x8`) ← БРОСОК `sub_5AE600`. Выстрел/бросок спрашивают СВОЙ
 //! матчер ([`CameraMask::matches_shoot`], `sub_5285A0`, биты shoot); поставляемый дублированный
 //! указатель зажигает `0x200` от ключа хода врага: дефект про КЛЮЧ, не про мёртвый бит.
 //!
 //! # Как показ происходит
 //!
-//! Не прерыванием тика: совпадение строит `AIUtilsDetail::EntityFocus` и передаёт в ctor активности
-//! (`sub_5AD870` -> `sub_5BB5D0`): камера — ДЕКОРАТОР активности. Пока она не кончилась, обработчик
-//! отвечает «не готово», игрок это видит. Без фокуса активность играется тем же шагом в реальном времени (`sub_52AB50` не строит лишь камеру); ускорение скрытого хода — решение порта (`GameScene::catch_up_hidden_turn`).
+//! Совпадение строит `AIUtilsDetail::EntityTake` и передаёт в ctor активности (`sub_5AD870` -> `sub_5BB5D0`): объект слежения — часть активности. Он НЕ показывает всё подряд: его кадр (`sub_52AA30`, `crate::logic::camera_take`) наводит камеру и опускает занавес, только если тело НАРИСОВАНО (замечено отрядом).
+//! Невидимое тело камеру не трогает вовсе. Ходьба же ускоряется не камерой, а мувером: `sub_4507D0` проходит весь путь за кадр, если тело не нарисовано ИЛИ мир не рисуется (занавес поднят) — см. `GameScene::advance_active_movement`. Ускорение «догоняющими шагами» порта, которого у оригинала нет, снято.
 //! Модуль воспроизводит МАСКУ, МАТЧЕР и скан ключей конфигуратора ([`checkboxes`],
-//! [`CHECKBOX_TABLE`]) с дублированным указателем; цепочки декораторов для камеры у порта нет.
+//! [`CHECKBOX_TABLE`]) с дублированным указателем.
 
 /// База, которую оригинал всегда добавляет ИЛИ к маске хода компьютерной стороны.
 pub const BASE_MASK: u32 = 255;
 
 /// Бит гейта, который слот хода проверяет до обращения к матчеру.
 pub const MOVE_SLOT_GATE: u32 = 0x2;
-/// Бит гейта слота выстрела.
-pub const SHOOT_SLOT_GATE: u32 = 0x10;
+/// Бит гейта слота ПОВОРОТА (слот 4 `CameramanImp`, `sub_52AC50`: `{ДИЗ 0x52AC7C} test byte ptr [ebx+4], 0x10`). Прежнее имя «гейт выстрела» было ошибкой: выстрел спрашивает `0x4` ([`SHOT_GATE`]).
+pub const ROTATE_SLOT_GATE: u32 = 0x10;
+/// Бит гейта слота БРОСКА (слот 8 `CameramanImp`, `sub_52AEC0`: `{ДИЗ 0x52AF3D} test byte ptr [eax+4], 8`).
+pub const THROW_SLOT_GATE: u32 = 0x8;
 /// Бит гейта камеры ВЫСТРЕЛА (слот 7 `CameramanImp`, `sub_52AD60`). Часть [`BASE_MASK`], поэтому ход компьютера всегда пропускает вопрос; флажки решают лишь ветку «та же команда» ([`CameraMask::matches_shoot`]).
 pub const SHOT_GATE: u32 = 0x4;
 
@@ -164,8 +165,8 @@ pub enum Candidate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
     Move,
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    Shoot,
+    Rotate,
+    Throw,
 }
 
 impl Slot {
@@ -174,7 +175,8 @@ impl Slot {
     pub const fn gate_bit(self) -> u32 {
         match self {
             Slot::Move => MOVE_SLOT_GATE,
-            Slot::Shoot => SHOOT_SLOT_GATE,
+            Slot::Rotate => ROTATE_SLOT_GATE,
+            Slot::Throw => THROW_SLOT_GATE,
         }
     }
 }
@@ -243,7 +245,7 @@ mod tests {
         );
         let mask = CameraMask::for_computer_turn(word);
         assert!(mask.shows(Slot::Move, Candidate::Body(Category::Enemy)));
-        assert!(mask.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
+        assert!(mask.shows(Slot::Rotate, Candidate::Body(Category::Enemy)));
     }
 
     /// Поставляемый дефект закреплён, чтобы никто его не «починил»: снятие ключа SHOOT врага ничего не меняет, потому что `off_7035F8[10]` повторяет указатель хода врага; снятие ключа хода врага снимает ОБА бита.
@@ -288,13 +290,13 @@ mod tests {
     fn the_two_slot_gates_are_not_interchangeable() {
         let move_only = CameraMask(MOVE_SLOT_GATE | ENEMY_MOVE);
         assert!(move_only.shows(Slot::Move, Candidate::Body(Category::Enemy)));
-        assert!(!move_only.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
+        assert!(!move_only.shows(Slot::Rotate, Candidate::Body(Category::Enemy)));
 
-        let shoot_only = CameraMask(SHOOT_SLOT_GATE | ENEMY_MOVE);
+        let shoot_only = CameraMask(ROTATE_SLOT_GATE | ENEMY_MOVE);
         assert!(!shoot_only.shows(Slot::Move, Candidate::Body(Category::Enemy)));
-        assert!(shoot_only.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
+        assert!(shoot_only.shows(Slot::Rotate, Candidate::Body(Category::Enemy)));
 
-        assert_ne!(Slot::Move.gate_bit(), Slot::Shoot.gate_bit());
+        assert_ne!(Slot::Move.gate_bit(), Slot::Rotate.gate_bit());
     }
 
     // Тип 4 показывается безусловно, даже с пустой маской.
@@ -396,18 +398,18 @@ mod tests {
         assert!(mask.matches(Candidate::Body(Category::Neutral)));
     }
 
-    // `Slot::Shoot` идёт через тот же матчер.
+    // `Slot::Rotate` идёт через тот же матчер.
 
     #[test]
     fn shoot_slot_uses_enemy_move_bit() {
         let mask = CameraMask(BASE_MASK | ENEMY_MOVE);
         assert!(
-            mask.shows(Slot::Shoot, Candidate::Body(Category::Enemy)),
+            mask.shows(Slot::Rotate, Candidate::Body(Category::Enemy)),
             "shoot slot reads move bits -- this is the original's bug"
         );
         let mask_only_shoot = CameraMask(BASE_MASK | ENEMY_SHOOT);
         assert!(
-            !mask_only_shoot.shows(Slot::Shoot, Candidate::Body(Category::Enemy)),
+            !mask_only_shoot.shows(Slot::Rotate, Candidate::Body(Category::Enemy)),
             "shoot slot does NOT read shoot bits -- this is the original's bug"
         );
     }
@@ -428,11 +430,11 @@ mod tests {
     #[test]
     fn shoot_slot_requires_shoot_gate_bit() {
         let mask_with_base = CameraMask(BASE_MASK | ENEMY_MOVE);
-        assert!(mask_with_base.shows(Slot::Shoot, Candidate::Body(Category::Enemy)));
+        assert!(mask_with_base.shows(Slot::Rotate, Candidate::Body(Category::Enemy)));
         let mask_no_base = CameraMask(ENEMY_MOVE);
         assert!(
-            !mask_no_base.shows(Slot::Shoot, Candidate::Body(Category::Enemy)),
-            "shoot slot requires SHOOT_SLOT_GATE (0x10), which is in BASE_MASK"
+            !mask_no_base.shows(Slot::Rotate, Candidate::Body(Category::Enemy)),
+            "shoot slot requires ROTATE_SLOT_GATE (0x10), which is in BASE_MASK"
         );
     }
 
@@ -453,7 +455,7 @@ mod tests {
             "player turn gate blocks everything, including AlwaysShown"
         );
         assert!(
-            !mask.shows(Slot::Shoot, Candidate::AlwaysShown),
+            !mask.shows(Slot::Rotate, Candidate::AlwaysShown),
             "player turn gate blocks everything, including AlwaysShown"
         );
     }

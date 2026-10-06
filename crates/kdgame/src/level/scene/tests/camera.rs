@@ -653,13 +653,18 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
         eprintln!("skip: h_house offered no walkable body/route");
         return;
     };
-    let armed = scene.rig.take.map(EntityTake::next_at);
+    let armed = scene.rig.takes.first().copied().map(EntityTake::next_at);
 
     // Стрелка `Left`/`Down` — собственный пан `sub_402CF0` через настоящий путь ввода.
     scene.input.frame_size = (800, 600);
     scene.input.pressed.set(KeyCode::ArrowLeft, true);
     scene.drive_camera_input(0.016);
-    assert!(scene.rig.take.is_some_and(EntityTake::is_suspended));
+    assert!(scene
+        .rig
+        .takes
+        .first()
+        .copied()
+        .is_some_and(EntityTake::is_suspended));
 
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -674,7 +679,7 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
             break;
         }
         assert_eq!(
-            scene.rig.take.map(EntityTake::next_at),
+            scene.rig.takes.first().copied().map(EntityTake::next_at),
             armed,
             "a suspended take re-armed itself -- the follow took the camera back"
         );

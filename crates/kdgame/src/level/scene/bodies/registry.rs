@@ -216,6 +216,9 @@ impl GameScene {
             }
         }
         self.trade.forget(number);
+        self.rig
+            .takes
+            .retain(|take| take.owner() != number && take.target() != number);
         self.inflight.forget(number);
         self.approaches.forget(number);
         // Кэш наведения; иначе подсказка над свежим трупом висела бы до первого движения мыши.

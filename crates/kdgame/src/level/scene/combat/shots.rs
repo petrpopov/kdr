@@ -372,12 +372,16 @@ impl GameScene {
             let Some(aim) = self.body_aim_point(target_index) else {
                 return ControlFlow::Break(false);
             };
-            return ControlFlow::Break(self.throw_between(shooter_index, aim));
+            return ControlFlow::Break(self.throw_between_at(
+                shooter_index,
+                aim,
+                Some(target_index),
+            ));
         }
         // Вопрос камеры выстрела — слот 7 `sub_52AD60` ([`Self::shot_camera_watched`]), НЕ ходовый `shows_move_of` (слот 3): фабрика `sub_5AE2E0` зовёт слот 7 с ПАРОЙ (стрелок, цель). До заимствований полей: читает `&self` целиком.
         let watched = self.shot_camera_watched(shooter_index, Some(target_index));
         if let Some(watched) = watched {
-            self.look_at_shown_activity(watched);
+            self.build_camera_take(watched, shooter_index);
         }
         ControlFlow::Continue((inv, watched))
     }
@@ -539,7 +543,7 @@ impl GameScene {
         // Тот же слот 7, что у [`Self::fire_between`], но цели-тела нет (`sub_5B71F0` строит дескриптор из своего id): watched = стрелок.
         let watched = self.shot_camera_watched(shooter_index, None);
         if let Some(watched) = watched {
-            self.look_at_shown_activity(watched);
+            self.build_camera_take(watched, shooter_index);
         }
         let Some(shooter_body) = self.try_body(shooter_index) else {
             // `"bad entity"` (`0x697B94`).
@@ -687,8 +691,7 @@ impl GameScene {
                 ShootOrder::Turn { facing } => {
                     if let Some(placement) = self.try_body(shooter) {
                         let current = placement.facing_degrees.to_radians();
-                        let (next, _) =
-                            movement::step_turn(current, facing, dt, self.world.anispeed);
+                        let (next, _) = self.turn_step(shooter, current, facing, dt);
                         // ⛔ Через шов ([`Self::set_body_facing`]): через этого писателя поворачивался дрон, стрелявший, будучи нарисован лицом в другую сторону.
                         self.set_body_facing(shooter, next);
                     }
@@ -724,7 +727,8 @@ impl GameScene {
                         clip,
                     });
                     if sets_deadline {
-                        let seconds = if switches {
+                        // {ДИЗ 0x448B40} `sub_448B40`: невидимое тело и мир под занавесом отвечают сроком `now`.
+                        let seconds = if switches && !self.body_acts_instantly(shooter) {
                             clip.map_or(
                                 // Пустая ячейка: вариант выбирает сам инстанс (записанное расхождение) — прежняя оценка пула.
                                 self.anim_seconds(shooter, action),

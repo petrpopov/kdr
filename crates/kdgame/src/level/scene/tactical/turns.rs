@@ -60,6 +60,11 @@ impl GameScene {
             self.turn.ring.end_turn_current();
         }
         self.refresh_combat_mode();
+        // Насос форм `sub_54F6E0` — хвост `HumanPlayer::tick` (`sub_557090`), а человек стоит в кольце РАНЬШЕ текущего компьютерного места ({ДИЗ 0x5571B0..0x5571DD}: «не твой ход» всем, затем текущему): занавес применяет флаг, принесённый кадром РАНЬШЕ, до решений ИИ этого кадра.
+        // `FormMgr::pump` — раз-в-кадр тик форм; его единственный вызывающий — `HumanPlayer::tick`.
+        self.ui
+            .forms
+            .pump(self.world.clock_seconds, &mut self.ui.screens);
         // Кольцо вынимается из сцены на кадр: сторона компьютера думает С сценой (`SidePlayer::tick` берёт `&mut dyn AiWorld`, мир — `GameScene`). Драйвер `turn_ring` не трогает, подмена невидима — цена borrow checker за устройство оригинала (дерево достаёт мир через глобалы).
         let mut ring = std::mem::take(&mut self.turn.ring);
         let out_of_combat = !self.world.combat.current;
@@ -146,9 +151,6 @@ impl GameScene {
         // Прямо перед [`UiRoot::forms`]`.pump`; основание только порядковое: `{ДИЗ 0x557138..0x557142}` `sub_54F6E0` — хвост того же `sub_557090`, за выходом из цикла. Что она делает, разведка не читала ([`Self::advance_player_turn_walk`]);
         // отождествление с насосом форм пришло из вехи `M8` и на месте вызова не держится.
         self.advance_player_turn_walk();
-        self.ui
-            .forms
-            .pump(self.world.clock_seconds, &mut self.ui.screens);
         self.turn.log_progress(&self.level.name);
     }
 
@@ -196,9 +198,9 @@ impl GameScene {
             ),
             None => (0, 0.0),
         };
-        let camera_follows = self.shows_move_of(body);
+        let camera_follows = self.shows_rotate_of(body);
         if camera_follows {
-            self.look_at_shown_activity(body);
+            self.build_camera_take(body, body);
         }
         self.turn.active_rotation = Some(ActiveRotation {
             index: body,
@@ -282,7 +284,8 @@ impl GameScene {
             return;
         };
         let current = placement.facing_degrees.to_radians();
-        let (next, reached) = movement::step_turn(current, target_facing, dt, self.world.anispeed);
+        // {ДИЗ 0x4492B9..0x4492DA} `sub_4492B0`: у ненарисованного тела и под занавесом курс ставится сразу, конец = `now`.
+        let (next, reached) = self.turn_step(index, current, target_facing, dt);
         // ⛔ Через шов, не руками ([`Self::set_body_facing`]): голое присваивание оставило дрона стрелять боком на целую веху.
         self.set_body_facing(index, next);
         // `sub_5BCBC0` читает курс тела обратно из сущности и платит по нему: платится угол, которого тело РЕАЛЬНО достигло на этом тике, не цель.

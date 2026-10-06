@@ -224,7 +224,7 @@ impl GameScene {
             person_return: None,
             grid_world_extent: None,
             // Ничто пока не действует, `EntityTake` ещё нет.
-            take: None,
+            takes: Vec::new(),
         }
     }
 

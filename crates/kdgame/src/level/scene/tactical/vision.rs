@@ -66,6 +66,53 @@ impl GameScene {
         false
     }
 
+    /// Где тело ПО-НАСТОЯЩЕМУ: идущее тело живёт на [`ActiveMovement::body`], а [`PopulationPlacement`](crate::logic::placement::PopulationPlacement) дописывается лишь по концу ходьбы ([`Self::entity_world_position`]). Оригинал считает видимость по живой позиции (маркер идущего тела сидит на нём, `UpdateVisMapDrv` пересчитывает на каждом гексе).
+    /// Возвращает позицию, гекс и курс в градусах; `None`, если тела нет.
+    pub(in crate::level::scene) fn live_pose(&self, index: usize) -> Option<LivePose> {
+        let placement = self.try_body(index)?;
+        if let Some(active) = self.movement.active.iter().find(|a| a.index == index) {
+            return Some(LivePose {
+                position: active.body.position().to_array(),
+                hex: active.body.reached_hex().unwrap_or(placement.hex),
+                facing_degrees: active.body.facing().to_degrees(),
+            });
+        }
+        Some(LivePose {
+            position: placement.position,
+            hex: placement.hex,
+            facing_degrees: placement.facing_degrees,
+        })
+    }
+
+    /// Видит ли хоть один боец отряда тело `target` СЕЙЧАС (по живым позам) — вопрос ячейки матрицы видимости `sub_5853B0`, ленивый: трассируется только эта цель.
+    pub(in crate::level::scene) fn squad_sees_body(&self, target: usize) -> bool {
+        self.bodies()
+            .filter(|(index, placement)| {
+                placement.team == squad::PLAYER_TEAM && !self.is_gone(*index) && *index != target
+            })
+            .any(|(member, _)| self.sees_any_matching(member, |other| other == target))
+    }
+
+    /// ≙ `UpdateVisMapDrv` (бит `2` слова ходьбы, `sub_5C0C30`/`sub_5C0C80` → `sub_555740`/`sub_5557C0`): на КАЖДОМ гексе пересчитать, видит ли отряд ходока — флаг «нарисован» (`graph+8`, `sub_548450`) ставится на том гексе, где ходок вошёл в обзор, даже посреди мгновенного прохода.
+    /// На чужом ходу флаг следует за текущей видимостью (`PlayerTeamSpectator` слот 6 `sub_585720`: пересчёт `sub_5ACED0`), на ходу игрока увиденное остаётся ([`Self::observe_squad_sight`]). Первая встреча враждебного — то же событие «ячейка стала 1» (значок, память «уже видели»); остальное кадровое наблюдение доделает в конце кадра.
+    /// Дешёвый вариант полного наблюдения: одно тело, одна трасса на бойца отряда (цена O(отряд) на гекс).
+    pub(in crate::level::scene) fn refresh_walker_sight(&mut self, walker: usize) {
+        if self
+            .try_body(walker)
+            .is_none_or(|placement| placement.team == squad::PLAYER_TEAM)
+        {
+            return;
+        }
+        if self.squad_sees_body(walker) {
+            self.sighting.drawn_marks.insert(walker);
+            if self.is_hostile_to_player(walker) && self.sighting.ever_seen.insert(walker) {
+                self.memorize_sighted([walker]);
+            }
+        } else if !self.player_side_has_the_turn() {
+            self.sighting.drawn_marks.remove(&walker);
+        }
+    }
+
     /// Замеченных врагов в [`Sighting::enemy_icon_roster`] — порт события «цель
     /// появилась» спектатора ({ДИЗ sub_570650: код 1 → sub_56C300}): «ещё нет в списке»
     /// (`sub_465100`) и «враждебна» (`sub_576130`; гарантирована входом); порядок = порядок
@@ -311,27 +358,36 @@ impl GameScene {
     ) -> Option<impl Iterator<Item = usize> + 'a> {
         let grid = self.world.sealed_grid.as_ref()?;
         let observer = self.try_body(index)?;
-        let spectator = self.spectator_of(index)?;
-        let from_hex = observer.hex;
+        // ЖИВАЯ поза наблюдателя: идущий боец смотрит из своего текущего места, а не из точки старта маршрута ([`Self::live_pose`]).
+        let pose = self.live_pose(index)?;
+        let spectator =
+            self.live_spectator(index, Vec3::from_array(pose.position), pose.facing_degrees)?;
+        let from_hex = pose.hex;
         // ЖИВАЯ стойка наблюдателя (`PopulationPlacement::stance`, пишется через [`Self::set_stance`]): литерал `false` стоил приседающему телу падения глаза `1.8 → 1.2` (`vision::eye_height`, дизассемблировано). Путь выстрела ([`Self::fire_between`]) уже читал настоящую стойку для дула и прицела — иначе рост приседшего тела зависел бы от того, смотрит оно или стреляет.
         let observer_eye = [
-            observer.position[0],
-            observer.position[1],
-            vision::eye_height(observer.position[2], observer.stance.is_crouching()),
+            pose.position[0],
+            pose.position[1],
+            vision::eye_height(pose.position[2], observer.stance.is_crouching()),
         ];
         Some(
             self.bodies()
                 .filter(move |&(other_index, _)| other_index != index && keep(other_index))
-                .filter(move |&(_, target)| {
+                .filter(move |&(other_index, target)| {
+                    // ЖИВАЯ поза цели: идущая цель видна там, где она сейчас.
+                    let target_pose = self.live_pose(other_index).unwrap_or(LivePose {
+                        position: target.position,
+                        hex: target.hex,
+                        facing_degrees: target.facing_degrees,
+                    });
                     vision::body_visible_occluders(
                         &spectator,
                         observer_eye,
-                        target.position,
+                        target_pose.position,
                         // ЖИВАЯ стойка ЦЕЛИ: верхняя точка выборки `vision::sample_points` стоит на высоте глаз приседа, приседшее тело труднее увидеть над низкой стеной — для того присед и нужен.
                         target.stance.is_crouching(),
                         grid,
                         from_hex,
-                        target.hex,
+                        target_pose.hex,
                         // Собственная трасса запроса видимости: её маска оставляет грани, которые игровая трасса отбрасывает (см. [`LevelData::vision_world_trace`]).
                         Some(&self.level.vision_world_trace),
                         // Живые двери, как у `walk_eye_sees`.
@@ -402,4 +458,12 @@ impl GameScene {
             })
             .collect()
     }
+}
+
+/// Живая поза тела ([`GameScene::live_pose`]): позиция, гекс и курс в градусах.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::level::scene) struct LivePose {
+    pub(in crate::level::scene) position: [f32; 3],
+    pub(in crate::level::scene) hex: usize,
+    pub(in crate::level::scene) facing_degrees: f32,
 }
