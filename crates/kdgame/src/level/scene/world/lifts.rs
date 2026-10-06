@@ -5,7 +5,7 @@ use crate::level::scene::*;
 impl GameScene {
     /// Юз ЛИФТА — `Entity::Toggle` → `ElevatorProperty::Toggle` (`sub_437920`, слот 3 того же интерфейса, что у двери) + слот 6 (`sub_4379C0` → `sub_437A10`, «перестановка клеток между этажами»). Ветка [`Self::apply_object_use`] для имени из [`WorldObjects::lifts`]; двери, контейнеры и терминалы идут мимо.
     /// * флип состояния + фаза: `Toggle` лифта инвертирует байт и ведёт фазу тем же `SetAnim` (`sub_426BD0`): цель `1 − round(фаза)`, окно `|Δ|·клип + 0.2` — та же арифметика, что у [`Doors::toggle`](crate::logic::doors::Doors::toggle) ([`doors::Door::start_move`]);
-    /// * перестановка клеток: платформа ([`doors::LiftGroup::platform`]) получает высоту целевого этажа, рёбра переписываются правилом 0.6 ([`doors::write_lift_edges`]): соединены с соседями разницы высот не больше [`doors::LIFT_STEP_TOLERANCE`]. Высоты этажей — из дорожек ключей размещения (`t=0` низ, `t=длительность` верх; `sub_440100`), надбавка = `верх − низ`; визуально платформа едет дорожкой ([`Self::door_part_pushes`] пушит матрицу на фазе, как у створок).
+    /// * перестановка клеток: платформа ([`doors::LiftGroup::platform`]) получает высоту целевого этажа, рёбра по записям [`doors::LiftEdge`] переписываются правилом 0.6 ([`doors::write_lift_edges`]): соединены с соседями другого блока свойств разницы высот не больше [`doors::LIFT_STEP_TOLERANCE`]. Высоты этажей — из дорожек ключей размещения (`t=0` низ, `t=длительность` верх; `sub_440100`), надбавка = `верх − низ`; визуально платформа едет дорожкой ([`Self::door_part_pushes`] пушит матрицу на фазе, как у створок).
     /// ⚠️ «Зажатие» не подтверждено дизассемблером: повторный юз до конца окна движения ПРОДОЛЖАЕТ текущее движение, а не инвертирует его (так ответил бы и занятый до дедлайна `UseActivity` оригинала).
     pub(in crate::level::scene) fn use_lift(
         &mut self,
@@ -28,7 +28,7 @@ impl GameScene {
             );
             return (true, false);
         }
-        let (ride, platform, phase_from) = match self.objects.lifts.get_mut(&key) {
+        let (ride, platform, edges, phase_from) = match self.objects.lifts.get_mut(&key) {
             Some(lift) => {
                 // ≙ sub_437920: флип флага, затем фаза к цели (1 − round(фаза)).
                 lift.open = !lift.open;
@@ -36,13 +36,13 @@ impl GameScene {
                 let phase_from = lift.phase_at(now);
                 let target = 1.0 - lift.phase_at(now).round();
                 let ride = lift.start_move(target, now);
-                let platform = self
+                let (platform, edges) = self
                     .objects
                     .lift_cells
                     .group(&key)
-                    .map(|group| group.platform.clone())
+                    .map(|group| (group.platform.clone(), group.edges.clone()))
                     .unwrap_or_default();
-                (ride, platform, phase_from)
+                (ride, platform, edges, phase_from)
             }
             None => return (false, false),
         };
@@ -73,7 +73,7 @@ impl GameScene {
             }
         }
         if let Some(sealed) = self.world.sealed_grid.as_mut() {
-            doors::write_lift_edges(sealed.door_edges_mut(), &platform);
+            doors::write_lift_edges(sealed.door_edges_mut(), &edges);
             self.overlay.dirty = true;
         }
         // Якорный кеш оверлея ([`GridOverlay::anchored`]) держит волну и слой гексов от СТАРОЙ геометрии: после перестановки клеток он обязан умереть сразу, а не при смене якоря, иначе игрок видит над платформой пустоту и кликает в клетки за её краем.

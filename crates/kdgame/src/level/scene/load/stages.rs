@@ -401,7 +401,7 @@ impl LoadStages<'_> {
     ) -> Result<PassStage, GameLoadError> {
         let (grid, grid_diagnostic, mut sealed_grid) = self.load_pass_grid()?;
         let mut level_doors = self.build_door_registry(document, &mut sealed_grid);
-        let (lift_cells, lifts) = self.register_lifts(document, &sealed_grid);
+        let (lift_cells, lifts) = self.register_lifts(document, &mut sealed_grid);
         self.finish_door_registry(document, &mut level_doors);
         Ok(PassStage {
             grid,
@@ -468,7 +468,7 @@ impl LoadStages<'_> {
     fn register_lifts(
         &mut self,
         document: &LevelDocument,
-        sealed_grid: &Option<SealedGrid>,
+        sealed_grid: &mut Option<SealedGrid>,
     ) -> (doors::LiftCells, BTreeMap<String, doors::Door>) {
         let level_name = self.level_name;
         // Длительности клипов дверей — из дорожек ключей записей объектов ({ДАН}). Детали одной двери — placements с одним `Name`; оригинал берёт максимум по деталям (`sub_426740`, `cmovbe` в цикле) — `max_clip_seconds` то же.
@@ -505,8 +505,15 @@ impl LoadStages<'_> {
                     }
                 }
             }
-            // ⛔ Начальную перестановку (ctor `sub_437550` зовёт `sub_437A10` раз при создании) порт НЕ повторяет: нужен индекс ЭТАЖА (`owner+108+2436`), которым авторская карта задаёт начальное положение лифта, он не разведан.
-            // Рёбра переписываются первым юзом (правило 0.6, надбавка от авторских высот). ОТСТУПЛЕНИЕ: начальное состояние лифта.
+            // Начальная перестановка ctor `sub_437550` → `sub_437A10`: рёбра платформы переписываются по высотам клеток ДО первого хода (нижнее положение, клетки на авторской высоте). Авторские рёбра `.grid` платформы открыты к верхнему этажу и закрыты к земле: без этого шага на второй этаж идут в обход лифта, а обратно пути нет.
+            // Высота клеток здесь — авторская (`.grid`), а у оригинала `a4` = Z дорожки на текущей фазе ({ДИЗ sub_4275D0/sub_4282E0 пишут +2436}): расхождение сотые доли метра, внутри допуска 0.6.
+            if let Some(sealed) = sealed_grid.as_mut() {
+                for name in lift_cells.names() {
+                    if let Some(group) = lift_cells.group(name) {
+                        doors::write_lift_edges(sealed.door_edges_mut(), &group.edges);
+                    }
+                }
+            }
             eprintln!(
                 "kdr level {level_name}: {} lift(s) registered: {} (ElevatorProperty, \
                  sub_437550/sub_437A10)",

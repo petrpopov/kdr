@@ -185,8 +185,8 @@ pub fn write_edges(grid: &mut Grid, cells: &[(usize, usize)], open: bool) {
 ///
 /// Владелец — `ElevatorProperty` (vtable `0x6836F0`, ctor `sub_437550`; slot 3 `Toggle`
 /// `sub_437920`, слот 6 `sub_4379C0` → `sub_437A10` «перестановка клеток между этажами»).
-/// Перестановка (SSE-тело) не разобрана: переносится правило владельца (высота клетки становится
-/// целевой, ребро соединяет клетки с разницей высот не больше допуска). Лифты на 6 картах; на
+/// Перестановка `sub_437A10`: высота клеток платформы становится целевой (`a4` = Z дорожки, `owner+108 → +2436`, не «индекс этажа»),
+/// затем по [`LiftEdge`] пишутся рёбра: открыто при разнице высот не больше допуска. Конструктор `sub_437550` зовёт её ОДИН РАЗ при создании: авторские рёбра платформы в `.grid` не годятся (у `freezone` платформа закрыта к земле и открыта к верхнему этажу). Лифты на 6 картах; на
 /// `h_house` два блока `lift1`: `DynHeight:1` (платформа) и `0` (шахта).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiftGroup {
@@ -194,6 +194,16 @@ pub struct LiftGroup {
     pub platform: Vec<(usize, usize)>,
     /// `DynHeight:0` при непустом `HeightObjName`: шахта/этажные блоки, высоту не меняют.
     pub shaft: Vec<(usize, usize)>,
+    /// Рёбра между клеткой платформы и соседом ДРУГОГО блока свойств, в порядке загрузчика (`sub_532750`: на каждую клетку платформы шесть направлений, прямое и встречное ребро подряд).
+    pub edges: Vec<LiftEdge>,
+}
+
+/// Одно направленное ребро записи лифта (`sub_437670`, тройка `{клетка, сосед, направление}`): индексы клеток сетки и направление от `from`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiftEdge {
+    pub from: usize,
+    pub to: usize,
+    pub dir: usize,
 }
 
 /// Реестр лифтов карты: имя (нижний регистр, как ключ [`Doors`]) → [`LiftGroup`].
@@ -224,6 +234,26 @@ impl LiftCells {
                 let group = lifts.entry(name).or_default();
                 if dynamic {
                     group.platform.push((x, y));
+                    // Сосед из другого блока свойств даёт два ребра подряд ({ДИЗ sub_532750: `v88 != v129[4]`}).
+                    let Some(from) = grid.index(x, y) else {
+                        continue;
+                    };
+                    for dir in 0..EDGES {
+                        let Some(to) =
+                            hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny))
+                        else {
+                            continue;
+                        };
+                        if grid.hexes[to].property == grid.hexes[from].property {
+                            continue;
+                        }
+                        group.edges.push(LiftEdge { from, to, dir });
+                        group.edges.push(LiftEdge {
+                            from: to,
+                            to: from,
+                            dir: hex::opposite(dir),
+                        });
+                    }
                 } else {
                     group.shaft.push((x, y));
                 }
@@ -258,37 +288,28 @@ pub fn move_lift_cells(grid: &mut Grid, cells: &[(usize, usize)], delta: f32) {
     }
 }
 
-/// Переписать рёбра клеток лифта под текущую высоту (`sub_437A10`): [`OPEN_COST`], когда разница высот
-/// не больше [`LIFT_STEP_TOLERANCE`], иначе [`SHUT_COST`]. Запись двусторонняя, как у [`write_edges`]:
-/// проход проверяет ребро клетки, с которой уходит ход, и односторонняя запись сделала бы лифт односторонним.
+/// Переписать рёбра лифта под текущие высоты клеток (`sub_437A10`, вторая половина): для каждой записи [`LiftEdge`] оба конца должны быть «живыми» ({ДИЗ 0x437A10: флаг `+17` свойства ИЛИ `sub_43A950` ≠ 0}, т. е. клетка платформенная или не сплошная), иначе ребро остаётся авторским. Живая пара: [`OPEN_COST`], когда разница высот не больше [`LIFT_STEP_TOLERANCE`], иначе [`SHUT_COST`]; запись двусторонняя (своё ребро и встречное соседа).
 ///
-/// Высоты не читаются со смещением: клетки к этому моменту обязана переставить [`move_lift_cells`].
-pub fn write_lift_edges(grid: &mut Grid, cells: &[(usize, usize)]) {
-    for &(x, y) in cells {
-        let Some(index) = grid.index(x, y) else {
+/// Высоты не читаются со смещением: клетки к этому моменту обязана переставить [`move_lift_cells`]. Рёбра внутри платформы (один блок свойств) записей не имеют и остаются авторскими.
+pub fn write_lift_edges(grid: &mut Grid, edges: &[LiftEdge]) {
+    let alive = |grid: &Grid, index: usize| {
+        let hex = &grid.hexes[index];
+        grid.property_of(hex)
+            .is_some_and(|property| property.dynamic_height)
+            || !hex::hex_is_solid(hex)
+    };
+    for edge in edges {
+        if !alive(grid, edge.from) || !alive(grid, edge.to) {
             continue;
-        };
-        let floor = grid.hexes[index].center[2];
-        for dir in 0..EDGES {
-            let cost = match hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny)) {
-                Some(neighbour) => {
-                    let neighbour_floor = grid.hexes[neighbour].center[2];
-                    if (floor - neighbour_floor).abs() <= LIFT_STEP_TOLERANCE {
-                        OPEN_COST
-                    } else {
-                        SHUT_COST
-                    }
-                }
-                // Края сетки нет и у лифта: стена, как у [`write_edges`].
-                None => SHUT_COST,
-            };
-            grid.hexes[index].costs[dir] = cost;
-            if let Some(neighbour) =
-                hex::neighbour(x, y, dir).and_then(|(nx, ny)| grid.index(nx, ny))
-            {
-                grid.hexes[neighbour].costs[hex::opposite(dir)] = cost;
-            }
         }
+        let gap = (grid.hexes[edge.from].center[2] - grid.hexes[edge.to].center[2]).abs();
+        let cost = if gap <= LIFT_STEP_TOLERANCE {
+            OPEN_COST
+        } else {
+            SHUT_COST
+        };
+        grid.hexes[edge.from].costs[edge.dir] = cost;
+        grid.hexes[edge.to].costs[hex::opposite(edge.dir)] = cost;
     }
 }
 
