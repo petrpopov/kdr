@@ -1622,3 +1622,25 @@ fn a_walking_body_keeps_animating_through_clip_ends_without_a_freeze() {
         previous = Some(x);
     }
 }
+
+/// Труп, обновлённый через долгую паузу (пересборка, снимок сцены), держит ПОСЛЕДНЮЮ позу смерти: замирающий клип не перезапускается защитой от пропущенного времени — иначе падение крутилось по кругу (run.log 2026-10-07: `клип=Death#7 t=2.60/1.60`, затем `t=1.57`, `t=0.96`).
+#[test]
+fn a_corpse_updated_after_a_long_pause_holds_its_last_death_pose() {
+    let Some((_device, queue, mut pass)) =
+        build_pass_with_death_pool(vec![Arc::new(moving_clip_of_duration(100.0, 1.0))], 1)
+    else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    pass.set_character_action_clip(0, Action::Death, 0.0, Some(0));
+    pass.update(&queue, 0.5);
+    pass.update(&queue, 30.0);
+    let vertex = pass
+        .character_world_vertices(0)
+        .next()
+        .expect("one instance, one vertex");
+    assert!(
+        (vertex.x - 101.0).abs() < 1.0,
+        "труп обязан лежать в конце клипа смерти (x≈101), а не начинать падение заново: {vertex:?}"
+    );
+}

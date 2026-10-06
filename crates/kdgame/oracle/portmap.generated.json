@@ -8106,7 +8106,7 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "level::skin_pass::instance::Instance::update_held",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:575",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:579",
    "role": "Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, кото",
    "verified": "none",
    "wired": true,
@@ -11649,7 +11649,7 @@
   {
    "rva_fn": "sub_4566E0",
    "ours": "level::skin_pass::instance::real_blend_seconds",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:609",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:613",
    "role": "Длина смешивания в реальных секундах: `min(запрошенное, 0.9 * (end - start))`, где `end - start = длина клипа / anispeed` {ПСК sub_4566E0}: `a3 = (v7 - v6) * 0.9`, `v7 = start + clip[+76] / anispeed`. Домен ключей клипа ",
    "verified": "none",
    "wired": true,

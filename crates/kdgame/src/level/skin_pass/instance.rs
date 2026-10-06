@@ -479,7 +479,11 @@ impl Instance {
         // {ДИЗ sub_44AF50/sub_443880} оригинал зовёт диспетчер ОДИН раз за проверку и ставит клип «от сейчас», долга времени у него нет. Пропущенное время (пересборка уровня рождает инстанс с началом клипа `0` посреди хода, зависание кадра) нельзя догонять жребиями: каждый пропущенный конец клипа бросал бы `Stay -> Lazy`, и всё население разом говорило бы `lazy`.
         let current = &self.pool_for(self.current_action)[self.current_clip];
         let clip_end_clock = self.clip_start_clock + current.duration() / anispeed;
-        if current.duration() > 0.0 && clock_seconds - clip_end_clock > MAX_DISPATCH_LAG_SECONDS {
+        // Замирающие клипы (смерть, `Group::Freezing`) держат последнюю позу — перезапуск крутил бы падение трупа по кругу.
+        if current.duration() > 0.0
+            && clock_seconds - clip_end_clock > MAX_DISPATCH_LAG_SECONDS
+            && idle::dispatch_group(self.current_action) != idle::Group::Freezing
+        {
             self.clip_start_clock = clock_seconds;
             self.last_dispatch_clock = clock_seconds;
             self.previous_pose = None;
