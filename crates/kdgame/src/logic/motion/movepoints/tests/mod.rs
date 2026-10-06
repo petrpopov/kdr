@@ -42,6 +42,11 @@ fn shipped() -> UnitInv {
         explosion_damage_base: 70.0,
         damage_fall_off_factor: 10.0,
         blood: 1.0,
+        dexterity_max: 100,
+        strength_dexterity_max: 190,
+        strength_wisdom_max: 220,
+        strength_accuracy_max: 190,
+        accuracy_drive_max: 250,
     }
 }
 
@@ -180,6 +185,11 @@ fn hex_cost_order_is_literally_crouch_then_run_for_factors_where_it_is_observabl
         explosion_damage_base: 70.0,
         damage_fall_off_factor: 10.0,
         blood: 1.0,
+        dexterity_max: 100,
+        strength_dexterity_max: 190,
+        strength_wisdom_max: 220,
+        strength_accuracy_max: 190,
+        accuracy_drive_max: 250,
     };
     // Присед затем бег (порядок спецификации и функции): trunc(10.0) = 10.
     assert_eq!(mp_per_hex(0, Stance::Crouch, Gait::Run, &inv), 10);

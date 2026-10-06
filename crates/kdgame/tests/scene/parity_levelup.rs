@@ -5,9 +5,9 @@
 //! `level_up_points` в шипнутом `Scripts/interface/InventoryScreen.txt` {ДАН}. Единственный шов —
 //! `debug_give_experience` (настоящая `Experience::give`; поднять уровень убийством в headless
 //! дороже). Данные героя (`player` — хакер): сила 40, ловкость 75, реакция 40, точность 40,
-//! интеллект 70, механика 0, зрение 20, HP 20; `levelup_rise` 8. Потолки: D<100, S+D<180, S+A<160,
-//! S+W<200, A+M<200, V<120; границы: точность блокируется на 80-м «+» (S+A = 160), сила — на 65-м
-//! (S+D = 180); реакция и HP предела не имеют. CPU-only, без корпуса пропускается.
+//! интеллект 70, механика 0, зрение 20, HP 20; `levelup_rise` 8. Потолки файла КДР: D<100, S+D<190, S+A<190,
+//! S+W<220, A+M<250, V<120; границы: точность блокируется на 110-м «+» (S+A = 190), сила — на 75-м
+//! (S+D = 190); реакция и HP предела не имеют. CPU-only, без корпуса пропускается.
 
 use crate::common::{game_dir, maps_dir};
 use std::rc::Rc;
@@ -225,7 +225,7 @@ fn plus_raises_the_shown_values_and_spends_the_pool() {
 
 // Приёмка 3: пределы 5899B0
 
-/// Точность: плюс блокируется на границе S+A < 160 — 80 «+» принимаются, 81-й нет.
+/// Точность: плюс блокируется на границе S+A < 190 (файл КДР) — 110 «+» принимаются, 111-й нет.
 #[test]
 fn accuracy_plus_stops_at_the_strength_plus_accuracy_ceiling() {
     let Some(mut scene) = load() else {
@@ -235,34 +235,34 @@ fn accuracy_plus_stops_at_the_strength_plus_accuracy_ceiling() {
     let free = award_levels(&mut scene, hero, 18);
     open_sheet(&mut scene, hero);
 
-    // S+A = 80; ровно 80 очков в точность доводят сумму до 160.
-    for _ in 0..80 {
+    // S+A = 80; ровно 110 очков в точность доводят сумму до 190.
+    for _ in 0..110 {
         click_button(&mut scene, "accuracy_flash_plus");
     }
     assert_eq!(
         sheet_text(&mut scene, "accuracy"),
-        (BASE_ACCURACY + 80).to_string(),
-        "восемьдесят «+» приняты"
+        (BASE_ACCURACY + 110).to_string(),
+        "сто десять «+» приняты"
     );
     assert_eq!(
         sheet_text(&mut scene, "level_up_points"),
-        (free - 80).to_string()
+        (free - 110).to_string()
     );
-    // 81-й: S+A = 160, «< 160» ложно — временная не растёт.
+    // 111-й: S+A = 190, «< 190» ложно — временная не растёт.
     click_button(&mut scene, "accuracy_flash_plus");
     assert_eq!(
         sheet_text(&mut scene, "accuracy"),
-        (BASE_ACCURACY + 80).to_string(),
-        "плюс на границе S+A<160 заблокирован"
+        (BASE_ACCURACY + 110).to_string(),
+        "плюс на границе S+A<190 заблокирован"
     );
     assert_eq!(
         sheet_text(&mut scene, "level_up_points"),
-        (free - 80).to_string(),
+        (free - 110).to_string(),
         "заблокированный плюс очко не тратит"
     );
 }
 
-/// Сила: плюс блокируется на границе S+D < 180 — 65 «+» принимаются, 66-й нет.
+/// Сила: плюс блокируется на границе S+D < 190 (файл КДР) — 75 «+» принимаются, 76-й нет.
 #[test]
 fn strength_plus_stops_at_the_strength_plus_dexterity_ceiling() {
     let Some(mut scene) = load() else {
@@ -273,27 +273,27 @@ fn strength_plus_stops_at_the_strength_plus_dexterity_ceiling() {
     assert_eq!(
         scene.body(hero).dexterity,
         Some(BASE_DEXTERITY),
-        "граница S+D<180 считается от базы ловкости строки player"
+        "граница S+D<190 считается от базы ловкости строки player"
     );
     open_sheet(&mut scene, hero);
 
-    // S+D = 40+75 = 115; 65 очков в силу доводят сумму до 180.
-    for _ in 0..65 {
+    // S+D = 40+75 = 115; 75 очков в силу доводят сумму до 190.
+    for _ in 0..75 {
         click_button(&mut scene, "strength_flash_plus");
     }
     assert_eq!(
         sheet_text(&mut scene, "strength"),
-        (BASE_STRENGTH + 65).to_string()
+        (BASE_STRENGTH + 75).to_string()
     );
     click_button(&mut scene, "strength_flash_plus");
     assert_eq!(
         sheet_text(&mut scene, "strength"),
-        (BASE_STRENGTH + 65).to_string(),
-        "плюс на границе S+D<180 заблокирован"
+        (BASE_STRENGTH + 75).to_string(),
+        "плюс на границе S+D<190 заблокирован"
     );
     assert_eq!(
         sheet_text(&mut scene, "level_up_points"),
-        (free - 65).to_string()
+        (free - 75).to_string()
     );
 }
 

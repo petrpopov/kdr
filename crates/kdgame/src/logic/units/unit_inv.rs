@@ -4,16 +4,14 @@
 //! другая форма (три колонки БЕЗ заголовка: `name<TAB>value<TAB>comment`) и свой загрузчик —
 //! поэтому свой читатель, а не [`crate::data::table::Table`].
 //!
-//! # Охват: 33 из 39 строк
+//! # Охват: 38 из 39 строк
 //!
 //! В файле 39 непустых строк (`tests/logic_movepoints.rs`) четырёх подсистем: движение (первые 11
 //! ключей), точность стрельбы (`accuracy_*`, 15), метание гранат (`grenade_*` и
-//! `explosion_damage_base`, 8) и пределы характеристик создания персонажа, которых порт не
-//! моделирует (`dexterity_max`, `strength+dexterity_max`, `strength+wisdom_max`,
-//! `strength+accuracy_max`, `accuracy+drive_max`), плюс флаг крови
-//! `all_visible_when_moves_unlimited`: эти 6 нераспознаны. Второй флаг крови, `blood`, типизирован
-//! ради гейта декали смерти (`hit_blood_spot` у `sub_546CC0`). [`UnitInv`] типизирует 33 из 39;
-//! остальные ЧИТАЮТСЯ (кривая СТРОКА роняет загрузку громко), но не хранятся.
+//! `explosion_damage_base`, 8) и пределы прокачки (5 ключей `*_max`, читает `sub_5899B0`), плюс флаг
+//! крови `all_visible_when_moves_unlimited`: этот один нераспознан. Второй флаг крови, `blood`,
+//! типизирован ради гейта декали смерти (`hit_blood_spot` у `sub_546CC0`). [`UnitInv`] типизирует
+//! 38 из 39; остальная строка ЧИТАЕТСЯ (кривая строка роняет загрузку громко), но не хранится.
 //!
 //! # `accuracy_*`/`grenade_*`/`explosion_damage_base`: сырые, доказано дизассемблированием
 //!
@@ -33,7 +31,7 @@
 //!
 //! Загрузчик оригинала — цепочка `if (name == "dexterity_max") ... else if (...)`: подошедшая ни к
 //! одной ветке строка нигде не пишется, без лога. Этот читатель не роняет загрузку для строки,
-//! которая [`UnitInv`] (пока) не нужна (5 пределов `*_max` и `all_visible_when_moves_unlimited`),
+//! которая [`UnitInv`] (пока) не нужна (`all_visible_when_moves_unlimited`),
 //! но не выбрасывает её молча: нераспознанное имя попадает в [`UnitInvLoad::unrecognized`] по
 //! конвенции крейта «диагностировать, а не терять» ([`crate::logic::inventory::Instantiated::unresolved`],
 //! [`crate::logic::spawn_runtime::SpawnProblem`]). Нужная строка, ОТСУТСТВУЮЩАЯ в файле, — жёсткий отказ:
@@ -75,7 +73,22 @@ pub const MOVEPOINTS_FOR_SHIPMENT_DEFAULT: i32 = 0;
 /// ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]), глобал `dword_703F50`.
 pub const MOVEPOINTS_FOR_LANDING_DEFAULT: i32 = 0;
 
-/// 33 из 39 строк `Scripts/pol/unit_inv.txt` (почему 33 и правила для неизвестных/отсутствующих
+/// Запасное значение [`UnitInv::dexterity_max`]: байты образа `dword_703E90` (файл КДР переопределяет).
+pub const DEXTERITY_MAX_DEFAULT: i32 = 100;
+
+/// Запасное значение [`UnitInv::strength_dexterity_max`]: байты образа `dword_703E94` (файл КДР переопределяет).
+pub const STRENGTH_DEXTERITY_MAX_DEFAULT: i32 = 180;
+
+/// Запасное значение [`UnitInv::strength_wisdom_max`]: байты образа `dword_703E98` (файл КДР переопределяет).
+pub const STRENGTH_WISDOM_MAX_DEFAULT: i32 = 200;
+
+/// Запасное значение [`UnitInv::strength_accuracy_max`]: байты образа `dword_703E9C` (файл КДР переопределяет).
+pub const STRENGTH_ACCURACY_MAX_DEFAULT: i32 = 160;
+
+/// Запасное значение [`UnitInv::accuracy_drive_max`]: байты образа `dword_703EA0` (файл КДР переопределяет).
+pub const ACCURACY_DRIVE_MAX_DEFAULT: i32 = 200;
+
+/// 38 из 39 строк `Scripts/pol/unit_inv.txt` (почему 33 и правила для неизвестных/отсутствующих
 /// ключей — модульный док).
 /// Имена полей совпадают с колонкой `name` дословно (`hex_cost_factor1`, а не переименование),
 /// чтобы сверять структуру с файлом без перевода.
@@ -173,6 +186,18 @@ pub struct UnitInv {
     /// (`crate::level::scene::GameScene::lay_corpse`). Файл несёт `1` (строка 38 из 39); тип как у
     /// остальных ключей группы (`sub_41B580`, прецедент `accuracy_fall_factor`).
     pub blood: f32,
+
+    // Потолки прокачки листа персонажа (`sub_5899B0`), `sub_531020` пишет их в `0x703E90..A0`; строгое `<`.
+    /// Ключ `dexterity_max`; нет в файле — значение образа.
+    pub dexterity_max: i32,
+    /// Ключ `strength+dexterity_max`; нет в файле — значение образа.
+    pub strength_dexterity_max: i32,
+    /// Ключ `strength+wisdom_max`; нет в файле — значение образа.
+    pub strength_wisdom_max: i32,
+    /// Ключ `strength+accuracy_max`; нет в файле — значение образа.
+    pub strength_accuracy_max: i32,
+    /// Ключ `accuracy+drive_max`; нет в файле — значение образа.
+    pub accuracy_drive_max: i32,
 }
 
 impl UnitInv {
@@ -193,7 +218,7 @@ impl UnitInv {
 pub struct UnitInvLoad {
     pub inv: UnitInv,
     /// Имена строк вне полей [`UnitInv`], в порядке файла.
-    /// На поставляемом файле непусто (6 строк: 5 пределов `*_max` и
+    /// На поставляемом файле непусто (1 строка:
     /// `all_visible_when_moves_unlimited`, точный список — корпусная проверка
     /// `tests/logic_movepoints.rs`); ПУСТОЙ список значил бы, что файл сжался до охвата модуля, а
     /// не что что-то сломалось.
@@ -328,6 +353,11 @@ struct RawUnitInv {
     explosion_damage_base: Option<f32>,
     damage_fall_off_factor: Option<f32>,
     blood: Option<f32>,
+    dexterity_max: Option<i32>,
+    strength_dexterity_max: Option<i32>,
+    strength_wisdom_max: Option<i32>,
+    strength_accuracy_max: Option<i32>,
+    accuracy_drive_max: Option<i32>,
 }
 
 /// Типизирует вывод [`parse_rows`] в [`UnitInvLoad`]; вынесено из [`load`], чтобы тест проверял
@@ -453,6 +483,19 @@ fn scan_rows(rows: &[(String, String)]) -> Result<(RawUnitInv, Vec<String>), Uni
             }
             // Кровь: гейт декали смерти (`sub_546CC0`); шипнутая строка `blood 1`.
             "blood" => raw.blood = Some(number("blood", value)?),
+            "dexterity_max" => raw.dexterity_max = Some(integer("dexterity_max", value)?),
+            "strength+dexterity_max" => {
+                raw.strength_dexterity_max = Some(integer("strength+dexterity_max", value)?)
+            }
+            "strength+wisdom_max" => {
+                raw.strength_wisdom_max = Some(integer("strength+wisdom_max", value)?)
+            }
+            "strength+accuracy_max" => {
+                raw.strength_accuracy_max = Some(integer("strength+accuracy_max", value)?)
+            }
+            "accuracy+drive_max" => {
+                raw.accuracy_drive_max = Some(integer("accuracy+drive_max", value)?)
+            }
             _ => unrecognized.push(name.clone()),
         }
     }
@@ -532,6 +575,17 @@ impl RawUnitInv {
                 .damage_fall_off_factor
                 .unwrap_or(DAMAGE_FALL_OFF_FACTOR_DEFAULT),
             blood: require(raw.blood, "blood")?,
+            dexterity_max: raw.dexterity_max.unwrap_or(DEXTERITY_MAX_DEFAULT),
+            strength_dexterity_max: raw
+                .strength_dexterity_max
+                .unwrap_or(STRENGTH_DEXTERITY_MAX_DEFAULT),
+            strength_wisdom_max: raw
+                .strength_wisdom_max
+                .unwrap_or(STRENGTH_WISDOM_MAX_DEFAULT),
+            strength_accuracy_max: raw
+                .strength_accuracy_max
+                .unwrap_or(STRENGTH_ACCURACY_MAX_DEFAULT),
+            accuracy_drive_max: raw.accuracy_drive_max.unwrap_or(ACCURACY_DRIVE_MAX_DEFAULT),
         };
         Ok(inv)
     }
@@ -690,6 +744,30 @@ all_visible_when_moves_unlimited\t1\r\n\
     /// ⛔ КРАСНЕЕТ на реализации, где отсутствие ключа — `MissingKey`: оба глобала оригинала в BSS,
     /// лоадер на шипнутых данных их не пишет — игра работает с нулями, посадка/высадка бесплатны.
     #[test]
+    fn the_trait_ceilings_read_the_file_and_fall_back_to_the_image() {
+        let load = fixture_load();
+        let inv = load.inv;
+        assert_eq!(
+            [
+                inv.dexterity_max,
+                inv.strength_dexterity_max,
+                inv.strength_wisdom_max,
+                inv.strength_accuracy_max,
+                inv.accuracy_drive_max
+            ],
+            [100, 190, 220, 190, 250]
+        );
+        let rows: Vec<_> = parse_rows(FIXTURE.as_bytes())
+            .expect("parse")
+            .into_iter()
+            .filter(|(name, _)| !name.ends_with("_max"))
+            .collect();
+        let inv = build(&rows).expect("build").inv;
+        assert_eq!(inv.strength_dexterity_max, STRENGTH_DEXTERITY_MAX_DEFAULT);
+        assert_eq!(inv.accuracy_drive_max, 200);
+    }
+
+    #[test]
     fn the_shipment_and_landing_prices_default_to_zero_when_the_rows_are_absent() {
         // Фикстура — точная копия шипнутого файла: обоих ключей в нём нет.
         let load = fixture_load();
@@ -721,17 +799,7 @@ all_visible_when_moves_unlimited\t1\r\n\
     #[test]
     fn a_row_outside_the_known_thirty_two_is_diagnosed_not_dropped_silently() {
         let load = fixture_load();
-        assert_eq!(
-            load.unrecognized,
-            [
-                "dexterity_max",
-                "strength+dexterity_max",
-                "strength+wisdom_max",
-                "strength+accuracy_max",
-                "accuracy+drive_max",
-                "all_visible_when_moves_unlimited",
-            ]
-        );
+        assert_eq!(load.unrecognized, ["all_visible_when_moves_unlimited"]);
     }
 
     /// Кровь: ключ `blood` ТИПИЗОВАН (гейт декали смерти `sub_546CC0`), шипнутое `1` доезжает до
