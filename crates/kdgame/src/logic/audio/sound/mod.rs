@@ -114,6 +114,29 @@ pub fn variant_path(name: &str) -> String {
     out
 }
 
+/// Длина WAV в секундах по заголовку (`fmt ` + `data`), `None` для файла без них. Данные не декодируются: очереди нужна только длина записи.
+#[must_use]
+pub fn wav_seconds(bytes: &[u8]) -> Option<f32> {
+    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    if bytes.get(0..4)? != b"RIFF" || bytes.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let (mut at, mut byte_rate, mut data) = (12usize, 0u32, None);
+    while at + 8 <= bytes.len() {
+        let size = u32_at(at + 4)? as usize;
+        match bytes.get(at..at + 4)? {
+            b"fmt " => byte_rate = u32_at(at + 16)?,
+            b"data" => data = Some(size.min(bytes.len().saturating_sub(at + 8))),
+            _ => {}
+        }
+        at += 8 + size + (size & 1);
+    }
+    if byte_rate == 0 {
+        return None;
+    }
+    data.map(|size| size as f32 / byte_rate as f32)
+}
+
 /// `"sounds/" + name + ".wav"` безусловно и без понижения регистра — строитель всех вызовов ВНЕ
 /// `SndPlayerImp`:
 /// * плеер размещённого объекта `sub_410060` (`0x410060`), склеивающий статические строки
