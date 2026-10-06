@@ -451,3 +451,55 @@ fn simultaneous_enemy_sightings_sound_one_after_another() {
     assert!(scene.voices.pending_sightings.is_empty(), "очередь выбрана");
     assert!(spoke > 0, "реплики при входе на карту звучат");
 }
+
+/// Нарисованное тело не из отряда со строкой `lazy` в своей схеме и номер его рисуемого тела.
+fn lazy_voiced_npc(scene: &GameScene) -> (usize, usize) {
+    scene
+        .body_numbers()
+        .filter(|&index| scene.body(index).team != squad::PLAYER_TEAM)
+        .find_map(|index| {
+            let drawn = scene.drawn_body(index)?;
+            scene
+                .voices
+                .schemes
+                .cue(&scene.body(index).sys_name, sound::EVENT_LAZY)
+                .map(|_| (index, drawn))
+        })
+        .expect("на h_house стоит нарисованный не наш с репликой `lazy`")
+}
+
+/// `{ПСК sub_448B40}` бит `1`: переход тела `Stay -> Lazy` играет строку `lazy` его схемы; кубик ведёт процент клетки, поэтому перебор повторов.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_visible_body_entering_lazy_speaks_its_lazy_line() {
+    let mut scene = real_h_house();
+    let (body, drawn) = lazy_voiced_npc(&scene);
+    scene.sighting.drawn_marks.insert(body);
+    let before = scene.debug_voice_log().len();
+    for _ in 0..400 {
+        scene.play_lazy_voices(&[drawn]);
+        if scene.debug_voice_log().len() > before {
+            break;
+        }
+    }
+    assert!(
+        scene.debug_voice_log().len() > before,
+        "тело, ушедшее в `Lazy` на глазах, должно сказать строку `lazy`: {:?}",
+        scene.debug_voice_log()
+    );
+}
+
+/// Спрятанное туманом тело (`+585 == 0`) на `Stay -> Lazy` молчит: `sub_448B40` зовёт `sub_444510` только при `+585 != 0`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_fogged_body_entering_lazy_stays_silent() {
+    let mut scene = real_h_house();
+    let (body, drawn) = lazy_voiced_npc(&scene);
+    scene.sighting.drawn_marks.remove(&body);
+    assert!(scene.fog_hides_body(body), "тест берёт скрытое тело");
+    let before = scene.debug_voice_log().len();
+    for _ in 0..400 {
+        scene.play_lazy_voices(&[drawn]);
+    }
+    assert_eq!(scene.debug_voice_log().len(), before);
+}

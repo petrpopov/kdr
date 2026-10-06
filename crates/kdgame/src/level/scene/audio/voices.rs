@@ -22,6 +22,29 @@ impl GameScene {
             .play_body_cue(body, &scheme, &cue, priority, position, false, false);
     }
 
+    /// Реплика «скучает»: тело, чей рендер-инстанс перешёл `Stay -> Lazy`, играет строку `lazy` схемы (ключ банка `2`, {ПСК sub_448B40} бит `1`). `drawn` — номера РИСУЕМЫХ тел ([`GpuLevel::take_lazy_entries`](crate::level::gpu::GpuLevel::take_lazy_entries)). Драйвер зовёт `sub_444510` только при `+585 != 0` (тело нарисовано): спрятанное туманом и убранное молчат, свои и чужие, мирные и враги — без разбора, процент и арбитраж ведёт клетка строки.
+    pub(in crate::level::scene) fn play_lazy_voices(&mut self, drawn: &[usize]) {
+        for &drawn_index in drawn {
+            let Some(body) = self
+                .body_numbers()
+                .find(|&number| self.drawn_body(number) == Some(drawn_index))
+            else {
+                continue;
+            };
+            if self.try_body(body).is_none_or(|p| p.is_gone()) || self.fog_hides_body(body) {
+                continue;
+            }
+            self.play_bank_voice(
+                body,
+                sound::VoiceLine {
+                    row: sound::EVENT_LAZY,
+                    subkey: "",
+                    flat: false,
+                },
+            );
+        }
+    }
+
     /// Одна из четырёх реплик о составе отряда — событие строки `teammate` ([`sound::EVENT_TEAMMATE`]), `key` — подключ (`come:`, `new:`, `leave:`, `dismiss:`). Кубик и выбор файла — [`sound::SoundBridge::enqueue_teammate_cue`]; здесь только «кому» и «какой подключ». Схема ищется по `sys_name` тела, как у [`Self::play_voice`]. Реплика НЕ играется сразу: встаёт в очередь, и насос ([`sound::SoundBridge::pump_voice_queue`]) начинает следующую, когда предыдущая доиграла — единственная последовательная очередь звука в игре.
     pub(in crate::level::scene) fn play_teammate_voice(&mut self, body: usize, key: &str) {
         let Some(scheme) = self

@@ -730,6 +730,35 @@ fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
     );
 }
 
+/// Переход `Stay -> Lazy` отдаётся сцене РОВНО один раз ({ПСК sub_448B40} бит `1` играет реплику на смене состояния): повторный вызов без нового перехода пуст.
+#[test]
+fn a_stay_to_lazy_switch_is_reported_exactly_once() {
+    let seed = (1u32..10_000)
+        .find(|&seed| {
+            let mut rng = Lehmer::new(seed);
+            let _ = rng.next_below(1);
+            let _ = idle::throttle_jitter_seconds(&mut rng);
+            matches!(
+                idle::dispatch(Action::Stay, &mut rng),
+                DispatchOutcome::Switch {
+                    action: Action::Lazy
+                }
+            )
+        })
+        .expect("~6.1% of seeds succeed; 10_000 seeds must contain at least one");
+    let stay_pool = vec![Arc::new(finishing_clip(0.0, 0.1))];
+    let lazy_pool = vec![Arc::new(finishing_clip(500.0, 2.0))];
+    let Some((_device, queue, mut pass)) =
+        build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, seed)
+    else {
+        eprintln!("skip: no wgpu adapter");
+        return;
+    };
+    pass.update(&queue, 0.4);
+    assert_eq!(pass.take_lazy_entries(), vec![0], "переход замечен");
+    assert!(pass.take_lazy_entries().is_empty(), "и отдан один раз");
+}
+
 // `set_character_action`/`request_action` (`sub_448B40`).
 
 /// Свежее тело по умолчанию `Stay` ([`a_fresh_body_defaults_to_the_stay_pool_not_lazy`]); один `set_character_action(Walk)` обязан переключить на ОТДЕЛЬНЫЙ пул `Walk` без ожидания конца клипа (автодиспетчеризация `Instance::update` этого не делает: `Action::Walk` недостижим через `ONE_SHOT_MASK` в `crate::logic::idle::dispatch`). Подмена действия в `pool_for`/`resolved_next_action` или no-op `request_action` независимо от `should_restart` дали бы позицию `Stay` (`0`) вместо `Walk` (`500`).

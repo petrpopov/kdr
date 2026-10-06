@@ -404,6 +404,9 @@ pub const EVENT_GOT_SHOTGUN: &str = "got shotgun";
 /// См. [`EVENT_GOT_ROCKET_LAUNCHER`]; запись `32`, ключ банка `32`.
 pub const EVENT_GOT_ENERGY_GUN: &str = "got energy gun";
 
+/// Строка `lazy` (ключ банка `2`): реплика «скучает» на переходе тела `Stay -> Lazy`; позиционная ({ПСК sub_448B40} бит `1`).
+pub const EVENT_LAZY: &str = "lazy";
+
 /// Строка `random sound` (ключи банка `0`/`1`): периодическая болтовня, период — число после `=`.
 pub const EVENT_RANDOM_SOUND: &str = "random sound";
 
@@ -683,13 +686,12 @@ pub fn event_voice(code: u16) -> Option<VoiceLine> {
 /// дизассемблирования и декомпиляции:
 ///
 /// * `sub_448B40` (`0x448B40`) — драйвер СОСТОЯНИЯ ТЕЛА: зовёт `sub_444510` СЫРЫМИ ключами по битам
-///   состояния (`this+86`): бит `1` → ключ `2` (ленивка), `8` → `3` и `0x100` → `4` (шаг/бег —
+///   состояния (`this+86`): бит `1` → ключ `2` (ленивка, ПОДКЛЮЧЁН: `GameScene::play_lazy_voices`), `8` → `3` и `0x100` → `4` (шаг/бег —
 ///   зацикленные termoscanner-записи, старт/стоп парой `0x8000|3`/`0x8000|4`), `4` → `5` (`hurt`,
 ///   ПОДКЛЮЧЁН через `note_action_played`), `0x80` → `8` (`death`, `GameScene::play_voice`), `0x20`
 ///   → `35` (`using plasma grenade`, стоп `0x8000|35`). Прочие состояния шлют стоп-пары `0x8000|3`/
-///   `0x8000|4` и `0x8000|37`. ⛔ `lazy` (бит 1) без отправителя: переход `Stay → Lazy` живёт в
-///   РЕНДЕР-ИНСТАНЦИИ (`level::skin_pass`, `logic::idle::dispatch`) мимо `note_action_played` — шва
-///   к банку нет; заводить его ради одной строки — вопрос владельцу.
+///   `0x8000|4` и `0x8000|37`. Переход `Stay → Lazy` живёт в РЕНДЕР-ИНСТАНЦИИ (`level::skin_pass`,
+///   `logic::idle::dispatch`); шов к банку — `SkinPass::take_lazy_entries`.
 /// * `random sound` (ключи `0`/`1`) — ни один `switch` не входит: болтовня живёт на периодическом
 ///   таймере (после `=` ИНТЕРВАЛ — у `player` `600`, не процент). ТИКЕР НАЙДЕН: `sub_44AF50`
 ///   (обновление сущности) на каждом кадре зовёт `sub_44A820(банк, время, байт +585)`, а та —
@@ -701,15 +703,8 @@ pub fn event_voice(code: u16) -> Option<VoiceLine> {
 ///   приоритета и слота текущей). Ключ `37` — ещё и цель СТОП-вызова `0x8000|37` (`32805`), которым
 ///   `sub_583630` гасит «no line of fire» при смене предмета на не-оружие.
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
-pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 3] = [
+pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 2] = [
     // (строка, подключ, плоская, ключ банка, отправитель оригинала)
-    (
-        "lazy",
-        "",
-        false,
-        2,
-        "sub_448B40 бит 1 (покой); у порта переход живёт в рендер-инстансе — шва нет",
-    ),
     (
         "random sound",
         "3d:",
