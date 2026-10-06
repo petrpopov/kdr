@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10749,
-  "distinct_addresses": 4617,
-  "distinct_symbols": 3127,
+  "entries": 10764,
+  "distinct_addresses": 4621,
+  "distinct_symbols": 3131,
   "wired_false": 177,
   "verified_gold": 533,
-  "verified_test": 5057,
-  "verified_none": 5159,
+  "verified_test": 5077,
+  "verified_none": 5154,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -265,7 +265,7 @@
   {
    "rva_fn": "sub_401950",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:420",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -452,7 +452,7 @@
   {
    "rva_fn": "sub_402CF0",
    "ours": "level::scene::camera::GameScene::drive_camera_input",
-   "at": "crates/kdgame/src/level/scene/camera.rs:409",
+   "at": "crates/kdgame/src/level/scene/camera.rs:435",
    "role": "Один кадр `kdgame.exe:sub_402CF0` — ВСЕГО ввода камеры оригинала: стрелки панорамируют, `PageUp`/`PageDown` наклоняют, `Shift` меняет оба на поворот и зум, курсор у края экрана скроллит, средняя кнопка тянет сцену, права",
    "verified": "test",
    "wired": true,
@@ -1488,7 +1488,7 @@
   {
    "rva_fn": "sub_409D70",
    "ours": "level::skin_pass::pass::SkinPass::set_anispeed",
-   "at": "crates/kdgame/src/level/skin_pass/pass.rs:204",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:207",
    "role": "Задаёт живой `game.anispeed`, на который масштабируется время каждого клипа в проходе (`Self::anispeed`: почему одно значение покрывает всё население).",
    "verified": "test",
    "wired": true,
@@ -2468,7 +2468,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::gpu::level::GpuLevel::set_scattered_items",
-   "at": "crates/kdgame/src/level/gpu/level.rs:326",
+   "at": "crates/kdgame/src/level/gpu/level.rs:328",
    "role": "Модели лежащих предметов ЭТОГО кадра (вызывающий кладёт, [`Self::render`] заливает); сцена зовёт КАЖДЫЙ кадр (`[GameScene::world_drops]` — живое состояние), пересборка ничего не теряет. `kinds` — виды, на которые ссылают",
    "verified": "test",
    "wired": true,
@@ -7346,6 +7346,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_44219B",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x44219B",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_442200",
    "ours": "logic::facing",
    "at": "crates/kdgame/src/logic/motion/facing.rs:1",
@@ -7578,8 +7589,19 @@
   },
   {
    "rva_fn": "sub_443EA0",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_443EA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_443EA0",
    "ours": "level::skin_pass::pass::SkinPass::draw",
-   "at": "crates/kdgame/src/level/skin_pass/pass.rs:225",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:241",
    "role": "Рисует каждый кусок каждого тела одним индексированным draw-вызовом.",
    "verified": "gold",
    "wired": true,
@@ -7656,7 +7678,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::gpu::level::GpuLevel::set_visibility_contours",
-   "at": "crates/kdgame/src/level/gpu/level.rs:299",
+   "at": "crates/kdgame/src/level/gpu/level.rs:301",
    "role": "Штрихи белых контуров зон видимости (`sub_443FA0`, материал `purewhite`) для пятого слота пасса меток при следующем [`Self::render`]. Пустой список (конусы выключены) — легально: слот перестаёт рисоваться, повторная зали",
    "verified": "test",
    "wired": true,
@@ -7700,7 +7722,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:420",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -7933,7 +7955,7 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "level::skin_pass::instance::Instance::update_held",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:553",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:557",
    "role": "Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, кото",
    "verified": "none",
    "wired": true,
@@ -8055,7 +8077,7 @@
   {
    "rva_fn": "sub_444E70",
    "ours": "level::scene::camera::GameScene::drive_person_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:99",
+   "at": "crates/kdgame/src/level/scene/camera.rs:104",
    "role": "≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).",
    "verified": "none",
    "wired": true,
@@ -8353,7 +8375,7 @@
   {
    "rva_fn": "sub_445B70",
    "ours": "level::gpu::level::GpuLevel::set_hidden_character",
-   "at": "crates/kdgame/src/level/gpu/level.rs:410",
+   "at": "crates/kdgame/src/level/gpu/level.rs:412",
    "role": "Тело, которое рендер не рисует, потому что из его глаз смотрят ([`Self::hidden_character`], `sub_445B70`). Индекс — РИСУЕМОГО тела; переводит вызывающий (`GameScene::drawn_body`).",
    "verified": "none",
    "wired": true,
@@ -8375,7 +8397,7 @@
   {
    "rva_fn": "sub_445B70",
    "ours": "level::skin_pass::pass::SkinPass::draw",
-   "at": "crates/kdgame/src/level/skin_pass/pass.rs:225",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:241",
    "role": "Рисует каждый кусок каждого тела одним индексированным draw-вызовом.",
    "verified": "gold",
    "wired": true,
@@ -8915,7 +8937,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "level::gpu::level::GpuLevel::set_character_action_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:345",
+   "at": "crates/kdgame/src/level/gpu/level.rs:347",
    "role": "Запрос телу `index` переключиться на `action` сейчас (`SkinPass::set_character_action`: внешнее переключение `sub_448B40`); применяет следующий [`Self::render`], GPU не трогается; `index` как у [`Self::set_character_tran",
    "verified": "none",
    "wired": false,
@@ -8923,6 +8945,17 @@
    "kind": "fn",
    "noisy_symbol": false,
    "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_448B40",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_448B40",
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_448B40",
@@ -9257,6 +9290,17 @@
   },
   {
    "rva_fn": "sub_4492B0",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4492B0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4492B0",
    "ours": "level::scene::tactical::hidden_movement::GameScene::body_acts_instantly",
    "at": "crates/kdgame/src/level/scene/tactical/hidden_movement.rs:67",
    "role": "Заканчиваются ли действия тела сразу, без проигрыша клипа: `sub_448B40` (`Person::SetAction`) при `!+0x249 || !+0x248 || !byte_70BC94` ставит клип без смешивания и срок = переданное `now`, а при опущенном мире `if (!byte",
@@ -9357,7 +9401,7 @@
   {
    "rva_fn": "sub_449430",
    "ours": "level::gpu::level::GpuLevel::set_character_kind_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:393",
+   "at": "crates/kdgame/src/level/gpu/level.rs:395",
    "role": "Меняет ОБЛИК тела `index` на вид `kind` (`SkinPass::set_character_kind`: `sub_449430`, смена брони); применяет следующий [`Self::render`] ДО обновления населения; `kind` индексирует [`PreparedLevel::character_kinds`]. Ра",
    "verified": "none",
    "wired": true,
@@ -9478,7 +9522,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::gpu::level::GpuLevel::set_character_stance_pools_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:388",
+   "at": "crates/kdgame/src/level/gpu/level.rs:390",
    "role": "Запрос телу `index` переключиться на пулы клипов другого блока стойки сейчас (`SkinPass::set_character_stance_pools`: `sub_449800`, вся анимационная сторона смены стойки оригинала); применяет следующий [`Self::render`]; ",
    "verified": "none",
    "wired": true,
@@ -9918,7 +9962,7 @@
   {
    "rva_fn": "sub_44A107",
    "ours": "level::gpu::level::GpuLevel::set_character_action_clip_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:351",
+   "at": "crates/kdgame/src/level/gpu/level.rs:353",
    "role": "Заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала (`{ДИЗ 0x44A107..0x44A10E}`), который порт держит на стороне логики. Живой писатель один — смерть (`GameScene::lay_corpse`): вариант клипа смерти выби",
    "verified": "none",
    "wired": true,
@@ -9995,7 +10039,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::gpu::level::GpuLevel::set_character_action_clip_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:351",
+   "at": "crates/kdgame/src/level/gpu/level.rs:353",
    "role": "Заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала (`{ДИЗ 0x44A107..0x44A10E}`), который порт держит на стороне логики. Живой писатель один — смерть (`GameScene::lay_corpse`): вариант клипа смерти выби",
    "verified": "none",
    "wired": true,
@@ -10206,6 +10250,39 @@
   },
   {
    "rva_fn": "sub_44AF50",
+   "ours": "level::camera::Camera::box_outside_view",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1051",
+   "role": "Не лежит ли ящик `low..high` ЦЕЛИКОМ вне пирамиды видимости кадра с `aspect_ratio`: `sub_4AF970` (флаг тела `+0x248`, пишет `sub_44AF50`) — шесть плоскостей, ящик отброшен, если его самая дальняя по нормали вершина лежит",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_44AF50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44AF50",
+   "ours": "level::gpu::level::GpuLevel::set_unthrottled_characters",
+   "at": "crates/kdgame/src/level/gpu/level.rs:429",
+   "role": "РИСУЕМЫЕ тела, у которых дроссель `0.333` с в `sub_44AF50` не действует: флаги `+0x249` («нарисовано») и `+0x248` («в кадре») оба подняты. Ставится КАЖДЫЙ кадр.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_44AF50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44AF50",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_44AF50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44AF50",
    "ours": "level::scene::tactical::movement::GameScene::advance_active_movement",
    "at": "crates/kdgame/src/level/scene/tactical/movement.rs:411",
    "role": "Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.",
@@ -10314,6 +10391,50 @@
    "kind": "const",
    "noisy_symbol": false,
    "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_44B017",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x44B017",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44B02F",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x44B02F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44B02F",
+   "ours": "level::scene::tactical::vision::GameScene::unthrottled_characters",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:294",
+   "role": "Рисуемые тела, у которых дроссель анимации `Person::update` не действует: `+0x249` («нарисовано», не спрятано туманом) И `+0x248` («в кадре», [`Self::body_in_frame`]) {ДИЗ 0x44B02F..0x44B040}. Остальные проверяют конец к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x44B02F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_44B040",
+   "ours": "level::scene::tactical::vision::GameScene::unthrottled_characters",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:294",
+   "role": "Рисуемые тела, у которых дроссель анимации `Person::update` не действует: `+0x249` («нарисовано», не спрятано туманом) И `+0x248` («в кадре», [`Self::body_in_frame`]) {ДИЗ 0x44B02F..0x44B040}. Остальные проверяют конец к",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x44B040",
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_44E1C0",
@@ -10493,6 +10614,17 @@
   },
   {
    "rva_fn": "sub_450130",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_450130",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_450130",
    "ours": "level::scene::tactical::movement::ActivityInput",
    "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1230",
    "role": "Режим ввода идущей активности ≙ аргумент слота 1 `ActivityInputManager` (`sub_569E80` → `sub_56EBC0` → `MoveActivity::step`, {ДИЗ 0x5BB8B0}: `if (mode != 0 && a2 != 1 && mode != 2) mode = a2`, стартует с `1`). Из `1` вых",
@@ -10648,6 +10780,17 @@
   },
   {
    "rva_fn": "sub_4504F0",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4504F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4504F0",
    "ours": "logic::hidden_movement_screen::FormMgr::curtain_sound",
    "at": "crates/kdgame/src/logic/ui/hidden_movement_screen.rs:489",
    "role": "Пара `sub_522560(v == 0)` / `sub_522520(v == 0)`, общая у трёх мест вызова. `sub_522520(x)` пересылает `vt[13](id, x == 0)` для трёх id [`crate::logic::screens::CURTAIN_SOUND_GROUPS`], так что поднятый занавес глушит все",
@@ -10677,6 +10820,17 @@
    "wired": true,
    "cited_as": "sub_4506D0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4507D0",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4507D0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -11355,7 +11509,7 @@
   {
    "rva_fn": "sub_4566E0",
    "ours": "level::skin_pass::instance::real_blend_seconds",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:587",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:591",
    "role": "Длина смешивания в реальных секундах: `min(запрошенное, 0.9 * (end - start))`, где `end - start = длина клипа / anispeed` {ПСК sub_4566E0}: `a3 = (v7 - v6) * 0.9`, `v7 = start + clip[+76] / anispeed`. Домен ключей клипа ",
    "verified": "none",
    "wired": true,
@@ -16070,7 +16224,7 @@
   {
    "rva_fn": "sub_474CC0",
    "ours": "level::gpu::level::GpuLevel::set_curtain",
-   "at": "crates/kdgame/src/level/gpu/level.rs:246",
+   "at": "crates/kdgame/src/level/gpu/level.rs:248",
    "role": "≙ `Clear`, открывающий слот рендера `HiddenMovementScreen` (`sub_474CC0`, `0x474CC0`): при поднятой шторе готовый мир выбрасывается, кадр чёрный до интерфейса. Контракт как у [`Self::set_ui`]; пушится оттуда же (`GameSce",
    "verified": "test",
    "wired": true,
@@ -22995,7 +23149,7 @@
   {
    "rva_fn": "sub_4939E0",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -23480,7 +23634,7 @@
   {
    "rva_fn": "sub_494840",
    "ours": "level::camera::Camera::cursor_ray",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1052",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1070",
    "role": "Нормализованное направление луча под курсором в физических пикселях `(screen_x, screen_y)` на",
    "verified": "test",
    "wired": true,
@@ -23502,7 +23656,7 @@
   {
    "rva_fn": "sub_494840",
    "ours": "level::camera::unproject_direction",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1095",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1113",
    "role": "Чистая математика unproject за [`Camera::cursor_ray`], отдельно, чтобы тест менял",
    "verified": "test",
    "wired": true,
@@ -25812,10 +25966,21 @@
   },
   {
    "rva_fn": "sub_4AF970",
-   "ours": "level::scene::tactical::hidden_movement::GameScene::body_acts_instantly",
-   "at": "crates/kdgame/src/level/scene/tactical/hidden_movement.rs:67",
-   "role": "Заканчиваются ли действия тела сразу, без проигрыша клипа: `sub_448B40` (`Person::SetAction`) при `!+0x249 || !+0x248 || !byte_70BC94` ставит клип без смешивания и срок = переданное `now`, а при опущенном мире `if (!byte",
-   "verified": "none",
+   "ours": "level::camera::Camera::box_outside_view",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1051",
+   "role": "Не лежит ли ящик `low..high` ЦЕЛИКОМ вне пирамиды видимости кадра с `aspect_ratio`: `sub_4AF970` (флаг тела `+0x248`, пишет `sub_44AF50`) — шесть плоскостей, ящик отброшен, если его самая дальняя по нормали вершина лежит",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_4AF970",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4AF970",
+   "ours": "level::scene::camera::GameScene::body_in_frame",
+   "at": "crates/kdgame/src/level/scene/camera.rs:227",
+   "role": "«В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), р",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_4AF970",
    "kind": "fn",
@@ -25835,7 +26000,7 @@
   {
    "rva_fn": "sub_4B0030",
    "ours": "level::scene::camera::GameScene::point_in_camera_view",
-   "at": "crates/kdgame/src/level/scene/camera.rs:214",
+   "at": "crates/kdgame/src/level/scene/camera.rs:245",
    "role": "Лежит ли точка в пирамиде камеры (`CameraDevice` слот 1 → `sub_523AB0` → `sub_4B0030`, отсечение по плоскостям). Точка за камерой или вне экрана — нет; кадр без размера берётся как 4:3.",
    "verified": "none",
    "wired": true,
@@ -26891,7 +27056,7 @@
   {
    "rva_fn": "sub_4B7C10",
    "ours": "level::scene::camera::GameScene::drive_person_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:99",
+   "at": "crates/kdgame/src/level/scene/camera.rs:104",
    "role": "≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).",
    "verified": "none",
    "wired": true,
@@ -26935,7 +27100,7 @@
   {
    "rva_fn": "sub_4B7C10",
    "ours": "level::skin_pass::pass::SkinPass::draw",
-   "at": "crates/kdgame/src/level/skin_pass/pass.rs:225",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:241",
    "role": "Рисует каждый кусок каждого тела одним индексированным draw-вызовом.",
    "verified": "gold",
    "wired": true,
@@ -27100,7 +27265,7 @@
   {
    "rva_fn": "sub_4B84E0",
    "ours": "level::scene::camera::GameScene::drive_person_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:99",
+   "at": "crates/kdgame/src/level/scene/camera.rs:104",
    "role": "≙ `sub_4B84E0`, покадровый слот стратегии: вернуть камеру на кость после того, как популяция позирована в этом кадре. `true`, если поза записана (вызывающий инвалидирует то, что инвалидирует смена позы).",
    "verified": "none",
    "wired": true,
@@ -29026,7 +29191,7 @@
   {
    "rva_fn": "sub_4C5A90",
    "ours": "level::camera::flatten_to_ground",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1074",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1092",
    "role": "Вектор, сплющенный на землю и нормализованный: первый шаг `sub_4C5A90` (обнуляет `Z` у right и",
    "verified": "none",
    "wired": true,
@@ -35778,7 +35943,7 @@
   {
    "rva_fn": "sub_510CB0",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -39425,7 +39590,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:408",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -39436,7 +39601,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -39447,7 +39612,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:490",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:494",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -39469,7 +39634,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:300",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -40845,7 +41010,7 @@
   {
    "rva_fn": "sub_516CD0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:420",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -41463,7 +41628,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:420",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -42035,7 +42200,7 @@
   {
    "rva_fn": "sub_518BC0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:350",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -42332,7 +42497,7 @@
   {
    "rva_fn": "sub_518BF9",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:408",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -42343,7 +42508,7 @@
   {
    "rva_fn": "sub_518BF9",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -42541,7 +42706,7 @@
   {
    "rva_fn": "sub_518C14",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:408",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -42552,7 +42717,7 @@
   {
    "rva_fn": "sub_518C14",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -42629,7 +42794,7 @@
   {
    "rva_fn": "sub_518C28",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:514",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:518",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "none",
    "wired": true,
@@ -44983,7 +45148,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:514",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:518",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "none",
    "wired": true,
@@ -46581,7 +46746,7 @@
   {
    "rva_fn": "sub_523AB0",
    "ours": "level::scene::camera::GameScene::point_in_camera_view",
-   "at": "crates/kdgame/src/level/scene/camera.rs:214",
+   "at": "crates/kdgame/src/level/scene/camera.rs:245",
    "role": "Лежит ли точка в пирамиде камеры (`CameraDevice` слот 1 → `sub_523AB0` → `sub_4B0030`, отсечение по плоскостям). Точка за камерой или вне экрана — нет; кадр без размера берётся как 4:3.",
    "verified": "none",
    "wired": true,
@@ -46802,7 +46967,7 @@
   {
    "rva_fn": "sub_524C86",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:178",
+   "at": "crates/kdgame/src/level/scene/camera.rs:183",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -47176,7 +47341,7 @@
   {
    "rva_fn": "sub_526A20",
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:514",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:518",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
    "verified": "none",
    "wired": true,
@@ -50477,7 +50642,7 @@
   {
    "rva_fn": "sub_52A970",
    "ours": "level::scene::camera::GameScene::update_damage_takes",
-   "at": "crates/kdgame/src/level/scene/camera.rs:295",
+   "at": "crates/kdgame/src/level/scene/camera.rs:321",
    "role": "`DamageTake::Update` (`sub_52A970`) каждой обёртки: единственное наведение, удержание, отпускание занавеса.",
    "verified": "none",
    "wired": true,
@@ -50521,7 +50686,7 @@
   {
    "rva_fn": "sub_52AA30",
    "ours": "level::scene::camera::GameScene::advance_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:285",
+   "at": "crates/kdgame/src/level/scene/camera.rs:311",
    "role": "Кадр `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) каждого объекта слежения — слот 1 `Cameraman`, зовётся в конце тика активности. Всё решает [`EntityTake::update`]: нарисованное тело — наведение `LookAt(body + z 1.",
    "verified": "none",
    "wired": true,
@@ -50609,7 +50774,7 @@
   {
    "rva_fn": "sub_52AA72",
    "ours": "level::scene::camera::GameScene::advance_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:285",
+   "at": "crates/kdgame/src/level/scene/camera.rs:311",
    "role": "Кадр `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) каждого объекта слежения — слот 1 `Cameraman`, зовётся в конце тика активности. Всё решает [`EntityTake::update`]: нарисованное тело — наведение `LookAt(body + z 1.",
    "verified": "none",
    "wired": true,
@@ -50840,7 +51005,7 @@
   {
    "rva_fn": "sub_52AB50",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:178",
+   "at": "crates/kdgame/src/level/scene/camera.rs:183",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -50950,7 +51115,7 @@
   {
    "rva_fn": "sub_52ABE6",
    "ours": "level::scene::camera::GameScene::build_damage_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:191",
+   "at": "crates/kdgame/src/level/scene/camera.rs:196",
    "role": "Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет",
    "verified": "test",
    "wired": true,
@@ -50961,7 +51126,7 @@
   {
    "rva_fn": "sub_52AC50",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:178",
+   "at": "crates/kdgame/src/level/scene/camera.rs:183",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -51038,7 +51203,7 @@
   {
    "rva_fn": "sub_52ACE6",
    "ours": "level::scene::camera::GameScene::build_damage_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:191",
+   "at": "crates/kdgame/src/level/scene/camera.rs:196",
    "role": "Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет",
    "verified": "test",
    "wired": true,
@@ -51049,7 +51214,7 @@
   {
    "rva_fn": "sub_52AD60",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:178",
+   "at": "crates/kdgame/src/level/scene/camera.rs:183",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -51159,7 +51324,7 @@
   {
    "rva_fn": "sub_52AEC0",
    "ours": "level::scene::camera::GameScene::build_camera_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:178",
+   "at": "crates/kdgame/src/level/scene/camera.rs:183",
    "role": "Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только",
    "verified": "none",
    "wired": true,
@@ -51258,7 +51423,7 @@
   {
    "rva_fn": "sub_52AFF1",
    "ours": "level::scene::camera::GameScene::build_damage_take",
-   "at": "crates/kdgame/src/level/scene/camera.rs:191",
+   "at": "crates/kdgame/src/level/scene/camera.rs:196",
    "role": "Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет",
    "verified": "test",
    "wired": true,
@@ -51467,7 +51632,7 @@
   {
    "rva_fn": "sub_52B850",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -53304,7 +53469,7 @@
   {
    "rva_fn": "sub_52FE20",
    "ours": "level::scene::camera::GameScene::note_damage_for_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:231",
+   "at": "crates/kdgame/src/level/scene/camera.rs:257",
    "role": "Событие `5` шины игры («урон», `{жертва, источник}`) глазами обёрток `DamageTake` (`sub_52FE20`): жертва нарисована И точка в пирамиде камеры — запомнить, держать 0.2 с.",
    "verified": "none",
    "wired": true,
@@ -53326,7 +53491,7 @@
   {
    "rva_fn": "sub_52FE4B",
    "ours": "level::scene::camera::GameScene::drawn_focus_point",
-   "at": "crates/kdgame/src/level/scene/camera.rs:205",
+   "at": "crates/kdgame/src/level/scene/camera.rs:210",
    "role": "Точка `тело + 1 м` и «нарисовано» ли оно: общий вопрос обработчика `DamageTake` ({ДИЗ 0x52FE4B..0x52FE88}: `graph+8`, затем `sub_546990` и `+1.0` по `z`).",
    "verified": "none",
    "wired": true,
@@ -53348,7 +53513,7 @@
   {
    "rva_fn": "sub_52FE88",
    "ours": "level::scene::camera::GameScene::drawn_focus_point",
-   "at": "crates/kdgame/src/level/scene/camera.rs:205",
+   "at": "crates/kdgame/src/level/scene/camera.rs:210",
    "role": "Точка `тело + 1 м` и «нарисовано» ли оно: общий вопрос обработчика `DamageTake` ({ДИЗ 0x52FE4B..0x52FE88}: `graph+8`, затем `sub_546990` и `+1.0` по `z`).",
    "verified": "none",
    "wired": true,
@@ -53414,7 +53579,7 @@
   {
    "rva_fn": "sub_52FF50",
    "ours": "level::scene::camera::GameScene::note_body_death_for_camera",
-   "at": "crates/kdgame/src/level/scene/camera.rs:245",
+   "at": "crates/kdgame/src/level/scene/camera.rs:271",
    "role": "Смерть тела — событие `3` шины игры (обёртки `DamageTake`: нарисованная жертва, 0.3 с, кадр не проверяется) и наблюдатель смерти каждого `EntityTake`, следившего за этим телом (`sub_52FF50`): видимая смерть держит активн",
    "verified": "none",
    "wired": true,
@@ -53579,7 +53744,7 @@
   {
    "rva_fn": "sub_530660",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -53634,7 +53799,7 @@
   {
    "rva_fn": "sub_53067F",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -53645,7 +53810,7 @@
   {
    "rva_fn": "sub_530684",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -53667,7 +53832,7 @@
   {
    "rva_fn": "sub_530689",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -58047,7 +58212,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:350",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -58268,7 +58433,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -58279,7 +58444,7 @@
   {
    "rva_fn": "sub_546990",
    "ours": "level::scene::camera::GameScene::drawn_focus_point",
-   "at": "crates/kdgame/src/level/scene/camera.rs:205",
+   "at": "crates/kdgame/src/level/scene/camera.rs:210",
    "role": "Точка `тело + 1 м` и «нарисовано» ли оно: общий вопрос обработчика `DamageTake` ({ДИЗ 0x52FE4B..0x52FE88}: `graph+8`, затем `sub_546990` и `+1.0` по `z`).",
    "verified": "none",
    "wired": true,
@@ -58852,7 +59017,7 @@
   {
    "rva_fn": "sub_547660",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:350",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -59183,7 +59348,7 @@
   {
    "rva_fn": "sub_547CC0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_zones_on",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:403",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:414",
    "role": "≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 (`Sighting::zones_sticky`, `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, `PressedKeys::l`). Оригинал пересчитывает его КАЖДЫЙ кадр",
    "verified": "none",
    "wired": true,
@@ -59525,7 +59690,7 @@
   {
    "rva_fn": "sub_548450",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -61539,7 +61704,7 @@
   {
    "rva_fn": "sub_54DAE1",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:490",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:494",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -62067,7 +62232,7 @@
   {
    "rva_fn": "sub_54F580",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -63379,7 +63544,7 @@
   {
    "rva_fn": "sub_554EF0",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:300",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -63390,7 +63555,7 @@
   {
    "rva_fn": "sub_554F60",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:350",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -63478,7 +63643,7 @@
   {
    "rva_fn": "sub_555370",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:300",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -63533,7 +63698,7 @@
   {
    "rva_fn": "sub_5556A0",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:300",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -63984,7 +64149,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -70037,7 +70202,7 @@
   {
    "rva_fn": "sub_56A420",
    "ours": "level::scene::tactical::vision::GameScene::visibility_zones_on",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:403",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:414",
    "role": "≙ пролог `sub_56A420`: итоговый флаг конусов — ИЛИ липкого бита кнопки 9 (`Sighting::zones_sticky`, `GameForm+40` бит 2) и удержания `L` (`byte_70DC88[DIK 0x26]`, `PressedKeys::l`). Оригинал пересчитывает его КАЖДЫЙ кадр",
    "verified": "none",
    "wired": true,
@@ -72603,7 +72768,7 @@
   {
    "rva_fn": "sub_570080",
    "ours": "level::scene::camera::GameScene::toggle_roofs",
-   "at": "crates/kdgame/src/level/scene/camera.rs:130",
+   "at": "crates/kdgame/src/level/scene/camera.rs:135",
    "role": "Цикл этажей под именем кнопки HUD — `sub_570080`, код, который запускают и виджет `roof`, и клавиша `Home`.",
    "verified": "none",
    "wired": true,
@@ -72846,7 +73011,7 @@
   {
    "rva_fn": "sub_570DA0",
    "ours": "level::camera::unproject_direction",
-   "at": "crates/kdgame/src/level/camera/mod.rs:1095",
+   "at": "crates/kdgame/src/level/camera/mod.rs:1113",
    "role": "Чистая математика unproject за [`Camera::cursor_ray`], отдельно, чтобы тест менял",
    "verified": "test",
    "wired": true,
@@ -74266,7 +74431,7 @@
   {
    "rva_fn": "sub_573B50",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -74376,7 +74541,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -74498,7 +74663,7 @@
   {
    "rva_fn": "sub_575CD0",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -74828,7 +74993,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::audio::death_strategies::GameScene::engine_kill_side",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:490",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:494",
    "role": "Резолв стороны смерти для [`Self::enemy_detector_hears_a_death`]: типы `sub_516670` (`*(e+8)`), имя — ИМЯ ФРАКЦИИ из слота 3 контекста подкоманды.",
    "verified": "none",
    "wired": true,
@@ -74852,7 +75017,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:269",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5767A0",
    "kind": "fn",
@@ -75335,7 +75500,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "level::scene::audio::death_strategies::GameScene::enemy_detector_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:445",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:449",
    "role": "`EnemyDetector` слышит оповещение `3` шины менеджера — слот 1 `sub_575330` (`[ДИЗ 0x518BF9:",
    "verified": "none",
    "wired": true,
@@ -77802,7 +77967,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:269",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_57FE40",
    "kind": "fn",
@@ -77824,7 +77989,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:269",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_57FF60",
    "kind": "fn",
@@ -77833,7 +77998,7 @@
   {
    "rva_fn": "sub_57FF60",
    "ours": "level::scene::audio::death_strategies::GameScene::visible_danger_points",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:300",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:304",
    "role": "`sub_57FF60` ≙: сумма `danger_points` ВИДИМЫХ врагов наблюдателя (питает «enemy sighted» →",
    "verified": "none",
    "wired": true,
@@ -77855,7 +78020,7 @@
   {
    "rva_fn": "sub_5800B0",
    "ours": "level::scene::tactical::vision::GameScene::visibility_cone_contours",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:420",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:431",
    "role": "≙ слот 22 сущности `sub_443FA0` (`0x443FA0`) — контур зоны зрения адресата, тот же вызов,",
    "verified": "test",
    "wired": true,
@@ -78802,7 +78967,7 @@
   {
    "rva_fn": "sub_581620",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -78892,7 +79057,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:269",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5816F0",
    "kind": "fn",
@@ -79541,7 +79706,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:269",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_581FA0",
    "kind": "fn",
@@ -80509,7 +80674,7 @@
   {
    "rva_fn": "sub_583240",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_explosion",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:332",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:336",
    "role": "`StrategyDetail::ShootSndPlayer`, case `1` шины игры (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.",
    "verified": "none",
    "wired": true,
@@ -80553,7 +80718,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:350",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -80609,7 +80774,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:321",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -80631,7 +80796,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "level::scene::state::voices::Voices::record_shot_at_point",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:66",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:68",
    "role": "Выстрел в ТОЧКУ: груз события `6` несёт цель `0` (`sub_5B71F0` имени цели не даёт) — ветка «иная цель» `sub_5833B0`: биты гаснут, счётчик промахов обнуляется, записанная цель `0`.",
    "verified": "test",
    "wired": true,
@@ -80896,7 +81061,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:394",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:398",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -80907,7 +81072,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_voice_other_activity",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:401",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:405",
    "role": "Хвост того же `sub_583B20` для не-стрелковых активностей: старт ходьбы кладёт в флаги слово `1` (`*(this+1) = 1` затирает биты «снова»/«попал»), завершение без этих битов сбрасывает счётчик промахов. Между стартом и заве",
    "verified": "none",
    "wired": true,
@@ -80929,7 +81094,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::state::voices::Voices::begin_shot",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:59",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:61",
    "role": "Старт активности СТРЕЛЬБЫ: `ActivityStatusSender` (`sub_5C1130`) шлёт код `43` с грузом `{0}`, и `sub_583B20` кладёт в флаги слово `1` — биты «снова та же цель» и «попал» гаснут ДО выстрела. Без этого бит «попал» прошлой",
    "verified": "test",
    "wired": true,
@@ -80953,7 +81118,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:269",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_583BF0",
    "kind": "fn",
@@ -81446,7 +81611,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:350",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -81766,7 +81931,7 @@
   {
    "rva_fn": "sub_585A10",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -87984,7 +88149,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "level::scene::tactical::vision::GameScene::fog_hidden_characters",
-   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:279",
+   "at": "crates/kdgame/src/level/scene/tactical/vision.rs:281",
    "role": "Туман войны — РЕНДЕР-ГЕЙТ чужих тел: не рисуется (ни в проходе тел, ни тенью, ни подписью, ни курсорным пиком) любое тело не из команды игрока, у которого нет флага маркера [`Sighting::drawn_marks`] — ни враждебное, ни м",
    "verified": "test",
    "wired": true,
@@ -93726,7 +93891,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "level::scene::state::voices::Voices::record_shot_at_point",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:66",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:68",
    "role": "Выстрел в ТОЧКУ: груз события `6` несёт цель `0` (`sub_5B71F0` имени цели не даёт) — ветка «иная цель» `sub_5833B0`: биты гаснут, счётчик промахов обнуляется, записанная цель `0`.",
    "verified": "test",
    "wired": true,
@@ -95289,7 +95454,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:321",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -96248,7 +96413,7 @@
   {
    "rva_fn": "sub_5BAF80",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:321",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -97935,7 +98100,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_under_fire",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:321",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:325",
    "role": "`StrategyDetail::ShootSndPlayer`, case `6` шины игры (`sub_5833B0`, рассылка — хвост `sub_5BA080`/`sub_5BE9C0` через `sub_5BAF80`): выстрел произведён, груз `{стрелявший, цель}`.",
    "verified": "none",
    "wired": true,
@@ -98793,7 +98958,7 @@
   {
    "rva_fn": "sub_5C1130",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:394",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:398",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -98804,7 +98969,7 @@
   {
    "rva_fn": "sub_5C1130",
    "ours": "level::scene::state::voices::Voices::begin_shot",
-   "at": "crates/kdgame/src/level/scene/state/voices.rs:59",
+   "at": "crates/kdgame/src/level/scene/state/voices.rs:61",
    "role": "Старт активности СТРЕЛЬБЫ: `ActivityStatusSender` (`sub_5C1130`) шлёт код `43` с грузом `{0}`, и `sub_583B20` кладёт в флаги слово `1` — биты «снова та же цель» и «попал» гаснут ДО выстрела. Без этого бит «попал» прошлой",
    "verified": "test",
    "wired": true,
@@ -98815,7 +98980,7 @@
   {
    "rva_fn": "sub_5C11D0",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_activity_finished",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:394",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:398",
    "role": "`ActivityStatusSender` (`sub_5C1130`/`sub_5C11D0`) — код сущности `43` с грузом `{1}`: активность СТРЕЛЬБЫ закончилась. У оригинала это любая активность; здесь звонит только выстрел, прочие идут в [`Self::shoot_voice_oth",
    "verified": "none",
    "wired": true,
@@ -104271,7 +104436,7 @@
   {
    "rva_fn": "sub_5D0172",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:408",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -104304,7 +104469,7 @@
   {
    "rva_fn": "sub_5D0191",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:408",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -104337,7 +104502,7 @@
   {
    "rva_fn": "sub_5D0197",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:408",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -104370,7 +104535,7 @@
   {
    "rva_fn": "sub_5D019C",
    "ours": "level::scene::audio::death_strategies::GameScene::campaign_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:408",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:412",
    "role": "Наблюдатель `ObserverId::CAMPAIGN_DEATHS`: кампании узнают о смерти по шине в тот же момент, что у оригинала.",
    "verified": "none",
    "wired": true,
@@ -109421,7 +109586,7 @@
   {
    "rva_fn": "sub_633800",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_hears_a_death",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:350",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:354",
    "role": "`StrategyDetail::ShootSndPlayer`, case `3` шины игры (`sub_5832E0`): кто-то умер, груз `{жертва, убийца, 0}` (рассылка `sub_518BC0`).",
    "verified": "none",
    "wired": true,
@@ -109828,7 +109993,7 @@
   {
    "rva_fn": "sub_633E20",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -111436,7 +111601,7 @@
   {
    "rva_fn": "sub_68210C",
    "ours": "level::scene::camera::GameScene::center_camera_on_body",
-   "at": "crates/kdgame/src/level/scene/camera.rs:142",
+   "at": "crates/kdgame/src/level/scene/camera.rs:147",
    "role": "Наведение камеры на ТЕЛО, а не точку — единственное место порта, знающее про метр подъёма ([`EntityTake::focus_point`]). У оригинала два РАЗНЫХ обращения, дающих разную точку:",
    "verified": "none",
    "wired": true,
@@ -116811,7 +116976,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::vis_snd_player_notices",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:269",
    "role": "`StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x7071A4",
    "kind": "fn",
@@ -116842,7 +117007,7 @@
   {
    "rva_fn": "sub_7071AC",
    "ours": "level::scene::audio::death_strategies::GameScene::shoot_snd_player_explosion",
-   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:332",
+   "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:336",
    "role": "`StrategyDetail::ShootSndPlayer`, case `1` шины игры (`sub_583240`): взрыв выстрела, груз `{стрелявший, кого догнал, точка, имя эффекта}`.",
    "verified": "none",
    "wired": true,

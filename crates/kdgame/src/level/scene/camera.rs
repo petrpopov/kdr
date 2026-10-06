@@ -2,6 +2,11 @@
 
 use crate::level::scene::*;
 
+/// Полуширина ящика тела для «в кадре» ([`GameScene::body_in_frame`]), метры; ящик оригинала — габарит меша, порту недоступный {ВЫВ}.
+const BODY_BOX_HALF_WIDTH: f32 = 0.6;
+/// Высота того же ящика от ног, метры.
+const BODY_BOX_HEIGHT: f32 = 2.2;
+
 impl GameScene {
     /// Ставит камеру в точную позу вместо габаритов уровня. Углы в ГРАДУСАХ, как у `-pose` и `KDR_CAPTURE_POSE`.
     pub fn set_camera_pose(&mut self, pose: [f32; 5]) {
@@ -210,14 +215,35 @@ impl GameScene {
             .map(EntityTake::focus_point)
     }
 
+    /// Соотношение сторон кадра; `None`, пока кадра не было (до первого `render`, без окна).
+    fn frame_aspect(&self) -> Option<f32> {
+        let (width, height) = self.input.frame_size;
+        (width > 0 && height > 0).then(|| width as f32 / height as f32)
+    }
+
+    /// «В кадре камеры» — байт `+0x248` тела: `sub_44AF50` пишет `sub_4AF970(ящик тела) != 1`, то есть тело НЕ целиком вне пирамиды камеры {ДИЗ 0x44B017..0x44B02F}. Читают поворот (`sub_4492B0`), фазы действий (`sub_448B40`), рисование (`sub_443EA0`), анимацию, тень, дроссель `sub_44AF50`; мувер (`sub_4507D0`, `sub_450130`, `sub_4504F0`) НЕ читает {ДИЗ}.
+    /// ОТСТУПЛЕНИЯ {ВЫВ}: ящик тела оригинала — габарит меша (`+372`), перенесённый матрицей тела, порту он не доступен: берётся ящик `BODY_BOX_*` вокруг живой позы (ноги в нуле); без кадра (`frame_size == (0, 0)`: тесты без окна) ящик «в кадре», как у конструктора оригинала (`+0x248 = 1`, `0x44219B`).
+    #[must_use]
+    pub(in crate::level::scene) fn body_in_frame(&self, body: usize) -> bool {
+        let Some(aspect) = self.frame_aspect() else {
+            return true;
+        };
+        let Some(pose) = self.live_pose(body) else {
+            return true;
+        };
+        let [x, y, z] = pose.position;
+        let low = glam::Vec3::new(x - BODY_BOX_HALF_WIDTH, y - BODY_BOX_HALF_WIDTH, z);
+        let high = glam::Vec3::new(
+            x + BODY_BOX_HALF_WIDTH,
+            y + BODY_BOX_HALF_WIDTH,
+            z + BODY_BOX_HEIGHT,
+        );
+        !self.rig.camera.box_outside_view(aspect, low, high)
+    }
+
     /// Лежит ли точка в пирамиде камеры (`CameraDevice` слот 1 → `sub_523AB0` → `sub_4B0030`, отсечение по плоскостям). Точка за камерой или вне экрана — нет; кадр без размера берётся как 4:3.
     fn point_in_camera_view(&self, point: [f32; 3]) -> bool {
-        let (width, height) = self.input.frame_size;
-        let aspect = if width > 0 && height > 0 {
-            width as f32 / height as f32
-        } else {
-            4.0 / 3.0
-        };
+        let aspect = self.frame_aspect().unwrap_or(4.0 / 3.0);
         let clip = self.rig.camera.view_projection_matrix(aspect)
             * glam::Vec4::new(point[0], point[1], point[2], 1.0);
         clip.w > 0.0
