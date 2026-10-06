@@ -96,6 +96,9 @@ pub(super) struct Instance {
 /// Максимум переключений клипа тела за один [`SkinPass::update`], после чего оно сдаётся и рисует, как есть: защита от вырожденного (модового, в поставке нет) клипа нулевой длительности, превращающего update в бесконечный цикл; все шипнутые клипы идут больше секунды.
 pub(super) const MAX_CLIP_SWITCHES_PER_UPDATE: u32 = 64;
 
+/// Насколько клип может «просрочить» конец, прежде чем `update` сочтёт это пропущенным временем, а не обычным запаздыванием дросселя (`0.333` с + джиттер): с такой просрочкой клип перезапускается от «сейчас» без жребия.
+pub(super) const MAX_DISPATCH_LAG_SECONDS: f32 = 1.0;
+
 impl KindPiece {
     pub(super) fn create(
         device: &wgpu::Device,
@@ -473,6 +476,15 @@ impl Instance {
         anispeed: f32,
         unthrottled: bool,
     ) {
+        // {ДИЗ sub_44AF50/sub_443880} оригинал зовёт диспетчер ОДИН раз за проверку и ставит клип «от сейчас», долга времени у него нет. Пропущенное время (пересборка уровня рождает инстанс с началом клипа `0` посреди хода, зависание кадра) нельзя догонять жребиями: каждый пропущенный конец клипа бросал бы `Stay -> Lazy`, и всё население разом говорило бы `lazy`.
+        let current = &self.pool_for(self.current_action)[self.current_clip];
+        let clip_end_clock = self.clip_start_clock + current.duration() / anispeed;
+        if current.duration() > 0.0 && clock_seconds - clip_end_clock > MAX_DISPATCH_LAG_SECONDS {
+            self.clip_start_clock = clock_seconds;
+            self.last_dispatch_clock = clock_seconds;
+            self.previous_pose = None;
+            self.blend_duration = 0.0;
+        }
         // {ДИЗ 0x44B02F..0x44B06A} `sub_44AF50`: тело нарисовано (`+0x249`) и в кадре (`+0x248`) — дроссель не действует вовсе; иначе порог `0.333` с ставится только когда у тела нет маршрута (`this+44 == 0`), идущее по маршруту (Walk/Run/Turn) проверяет конец клипа на каждом кадре, иначе поза замирает на последнем кадре, а тело едет («коньки»).
         let on_route = idle::dispatch_group(self.current_action) == idle::Group::Looping;
         if unthrottled
