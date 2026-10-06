@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10619,
+  "entries": 10620,
   "distinct_addresses": 4563,
-  "distinct_symbols": 3092,
+  "distinct_symbols": 3093,
   "wired_false": 177,
   "verified_gold": 529,
   "verified_test": 4999,
-  "verified_none": 5091,
+  "verified_none": 5092,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -7823,7 +7823,7 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "level::skin_pass::instance::Instance::update_held",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:543",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:553",
    "role": "Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, кото",
    "verified": "none",
    "wired": true,
@@ -9335,7 +9335,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::skin_pass::instance::Instance::set_stance_pools",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:338",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:341",
    "role": "`sub_449800`: меняет всю СТРОКУ матрицы клипов тела (блок стойки) и перевыбирает играемое",
    "verified": "none",
    "wired": true,
@@ -9643,7 +9643,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::skin_pass::instance::Instance::restore_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:298",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:301",
    "role": "Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: восстановление",
    "verified": "none",
    "wired": true,
@@ -9654,7 +9654,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::skin_pass::instance::Instance::set_stance_pools",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:338",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:341",
    "role": "`sub_449800`: меняет всю СТРОКУ матрицы клипов тела (блок стойки) и перевыбирает играемое",
    "verified": "none",
    "wired": true,
@@ -9753,7 +9753,7 @@
   {
    "rva_fn": "sub_44A107",
    "ours": "level::skin_pass::instance::Instance::restore_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:298",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:301",
    "role": "Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: восстановление",
    "verified": "none",
    "wired": true,
@@ -9830,7 +9830,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::skin_pass::instance::Instance::restore_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:298",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:301",
    "role": "Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: восстановление",
    "verified": "none",
    "wired": true,
@@ -10932,6 +10932,17 @@
    "wired": true,
    "cited_as": "sub_4566E0",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4566E0",
+   "ours": "level::skin_pass::instance::real_blend_seconds",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:587",
+   "role": "Длина смешивания в реальных секундах: `min(запрошенное, 0.9 * (end - start))`, где `end - start = длина клипа / anispeed` {ПСК sub_4566E0}: `a3 = (v7 - v6) * 0.9`, `v7 = start + clip[+76] / anispeed`. Домен ключей клипа ",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4566E0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
