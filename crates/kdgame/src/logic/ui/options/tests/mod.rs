@@ -852,6 +852,20 @@ fn ok_applies_the_voices_slider_to_the_speech_group() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Изоляция звукового синглтона: поток БЕЗ замка (соседний тест, на ходу ИИ под занавесом глушащий группы звука) не достаёт до движка, поднятого тестом под замком, иначе его голос пропадал бы посреди замера.
+#[test]
+fn an_unlocked_neighbour_cannot_mute_the_engine_a_locked_test_holds() {
+    let _lock = crate::test_support::audio_singleton();
+    let (dir, capture) = audio_rig("speech guy { repeat; no3D; file \"sounds/tone.wav\"; }");
+    muffle::Sound::with(|s| s.emit_sound("guy", 1.0));
+    std::thread::spawn(|| crate::logic::screens::apply_sound_groups(false))
+        .join()
+        .unwrap();
+    wait_audible(&capture);
+    muffle::Sound::shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Свежая обёртка полностью чиста, а `Default` — это `new`.
 #[test]
 fn a_fresh_wrapper_is_clean() {

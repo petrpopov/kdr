@@ -19,7 +19,7 @@ impl GameScene {
         self.audio.sound.note_voice_event(event);
         self.audio
             .sound
-            .play_body_cue(&scheme, &cue, priority, position, false, false);
+            .play_body_cue(body, &scheme, &cue, priority, position, false, false);
     }
 
     /// Одна из четырёх реплик о составе отряда — событие строки `teammate` ([`sound::EVENT_TEAMMATE`]), `key` — подключ (`come:`, `new:`, `leave:`, `dismiss:`). Кубик и выбор файла — [`sound::SoundBridge::enqueue_teammate_cue`]; здесь только «кому» и «какой подключ». Схема ищется по `sys_name` тела, как у [`Self::play_voice`]. Реплика НЕ играется сразу: встаёт в очередь, и насос ([`sound::SoundBridge::pump_voice_queue`]) начинает следующую, когда предыдущая доиграла — единственная последовательная очередь звука в игре.
@@ -45,17 +45,15 @@ impl GameScene {
         let now = self.world.clock_seconds;
         // {ВЫВ} замер владельца: болтают только герои отряда игрока; не вошедшие в отряд не говорят вовсе. Окно реплики и сценка скрипта болтовню откладывают.
         let hold = self.say.window.is_some() || self.ui.scene_mode.is_active();
-        let mut schemes: Vec<(String, [f32; 3])> = Vec::new();
-        for (_, placement) in self.player_squad_people() {
+        let mut schemes: Vec<(usize, String, [f32; 3])> = Vec::new();
+        for (body, placement) in self.player_squad_people() {
             if placement.is_gone() || placement.sys_name.is_empty() {
                 continue;
             }
             let key = placement.sys_name.to_ascii_lowercase();
-            if !schemes.iter().any(|(known, _)| *known == key) {
-                schemes.push((key, placement.position));
-            }
+            schemes.push((body, key, placement.position));
         }
-        for (scheme, position) in schemes {
+        for (body, scheme, position) in schemes {
             if !self.voices.chatter_pools.contains_key(&scheme) {
                 let pool = self
                     .voices
@@ -76,6 +74,7 @@ impl GameScene {
                 ((*state >> 16) & 0x7FFF) as f32 * 0.000_030_517_578
             };
             let pool = sound::ChatterPool {
+                body,
                 scheme: &scheme,
                 names: &names,
                 period,
@@ -155,7 +154,7 @@ impl GameScene {
             self.audio.sound.note_voice_event(event);
             self.audio
                 .sound
-                .play_body_cue(&scheme, &cue, priority, [0.0; 3], true, false);
+                .play_body_cue(index, &scheme, &cue, priority, [0.0; 3], true, false);
         }
     }
 

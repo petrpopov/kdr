@@ -8,7 +8,7 @@ impl GameScene {
     pub(in crate::level::scene) fn update_listener(&self) {
         let position = self.rig.camera.pose().position;
         let front = self.rig.camera.forward();
-        muffle::Sound::with(|engine| {
+        crate::sound_with(|engine| {
             engine.set_listener(muffle::Listener {
                 position: muffle::Vec3::new(position.x, position.y, position.z),
                 front: muffle::Vec3::new(front.x, front.y, front.z),

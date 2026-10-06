@@ -371,7 +371,7 @@ pub fn set_static_state(widget: &mut Widget, state: usize) -> bool {
 /// Без поднятого звука ничего не делает (`Sound::with` отвечает `None`) — в этом состоянии идут все
 /// тесты.
 pub fn apply_sound_groups(on: bool) {
-    let _ = muffle::Sound::with(|sound| {
+    let _ = crate::sound_with(|sound| {
         for group in CURTAIN_SOUND_GROUPS {
             sound.set_group_muted(usize::from(group), !on);
         }

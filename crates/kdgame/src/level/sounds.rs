@@ -191,7 +191,7 @@ impl LevelSounds {
             &source.source,
             &mut source.last_index,
         ));
-        let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, &variant))
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant))
         {
             Some(Some(mut emitter)) => {
                 if !flat {

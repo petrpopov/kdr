@@ -352,7 +352,7 @@ impl SayWindow {
 /// `crate::logic::options`); переделать, когда дойдут. Молчит без звука в процессе (`Sound::with` =
 /// `None`) — в тестах и на машине без вывода.
 pub fn set_master_volume(gain: f32) {
-    let _ = muffle::Sound::with(|sound| sound.set_master_volume(gain));
+    let _ = crate::sound_with(|sound| sound.set_master_volume(gain));
 }
 
 #[cfg(test)]

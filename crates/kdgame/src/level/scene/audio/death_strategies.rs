@@ -255,7 +255,7 @@ impl GameScene {
         self.audio.sound.note_voice_event(line.row);
         self.audio
             .sound
-            .play_body_cue(&scheme, &cue, priority, position, line.flat, false);
+            .play_body_cue(body, &scheme, &cue, priority, position, line.flat, false);
     }
 
     /// `StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):

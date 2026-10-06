@@ -119,7 +119,7 @@ impl WidgetSoundPlayer {
         spawn: impl FnOnce(&mut muffle::Sound) -> Option<muffle::Emitter>,
     ) {
         self.parked.retain(muffle::Emitter::is_playing);
-        if let Some(emitter) = muffle::Sound::with(spawn).flatten() {
+        if let Some(emitter) = crate::sound_with(spawn).flatten() {
             self.parked.push(emitter);
         }
     }

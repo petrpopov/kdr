@@ -57,7 +57,7 @@ impl GameScene {
             self.world.combat.current,
             self.effective_seen_danger()
         );
-        muffle::Sound::with(|sound| {
+        crate::sound_with(|sound| {
             sound.play_theme_variant(crate::logic::music::THEME_GROUP, &cue.file);
         });
     }
