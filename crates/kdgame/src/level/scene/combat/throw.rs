@@ -206,6 +206,16 @@ impl GameScene {
         thrower_index: usize,
         aim: [f32; 3],
     ) -> bool {
+        self.throw_between_at(thrower_index, aim, None)
+    }
+
+    /// [`Self::throw_between`] с целью-телом: её спрашивает слот 8 `CameramanImp` (`sub_52AEC0`), чтобы выбрать, на кого смотреть ([`Self::throw_camera_watched`]). Бросок в точку цели не несёт.
+    pub(in crate::level::scene) fn throw_between_at(
+        &mut self,
+        thrower_index: usize,
+        aim: [f32; 3],
+        target: Option<usize>,
+    ) -> bool {
         if self.is_gone(thrower_index) {
             eprintln!(
                 "kdr level {}: body {thrower_index} is dead and cannot throw",
@@ -290,6 +300,12 @@ impl GameScene {
         });
         // Бросок — тоже активность (`ActivityStatusSender`): флаги автомата промахов гаснут, как на старте ходьбы.
         self.shoot_voice_other_activity(thrower_index);
+        // Слот 8 `CameramanImp` (`sub_52AEC0`, гейт маски `0x8`): объект слежения строит фабрика броска `sub_5AE600` — как у выстрела, но со СВОИМ битом; раньше бросок камеры не имел вовсе.
+        if let Some(watched) = self.throw_camera_watched(thrower_index, target) {
+            self.build_camera_take(watched, thrower_index);
+        }
+        // Слот 8: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52AFF1}) — ПОСЛЕ выбора take, как у оригинала.
+        self.build_damage_take(thrower_index);
 
         eprintln!(
             "kdr level {}: THROW {thrower_index} ({thrower_name}) -> {aim:?}: \
@@ -343,8 +359,7 @@ impl GameScene {
                     ThrowOrder::Turn { facing } => {
                         if let Some(placement) = self.try_body(throw.thrower) {
                             let current = placement.facing_degrees.to_radians();
-                            let (next, _) =
-                                movement::step_turn(current, facing, dt, self.world.anispeed);
+                            let (next, _) = self.turn_step(throw.thrower, current, facing, dt);
                             self.set_body_facing(throw.thrower, next);
                         }
                     }
@@ -378,7 +393,8 @@ impl GameScene {
                             clip,
                         });
                         if sets_deadline {
-                            let seconds = if switches {
+                            // {ДИЗ 0x448B40} `sub_448B40`: невидимое тело и мир под занавесом отвечают сроком `now`.
+                            let seconds = if switches && !self.body_acts_instantly(throw.thrower) {
                                 clip.map_or(self.anim_seconds(throw.thrower, action), |clip| {
                                     self.anim_seconds_for_clip(throw.thrower, action, clip)
                                 })

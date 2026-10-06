@@ -878,14 +878,14 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         return;
     };
     assert!(
-        scene.rig.take.is_some_and(|take| take.target() == index),
+        scene.rig.takes.iter().any(|take| take.target() == index),
         "`sub_52AB50` must have built an EntityTake for the watched walk"
     );
 
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut aims: Vec<(f32, glam::Vec3, glam::Vec3)> = Vec::new();
-    let mut previous_arm = scene.rig.take.map(EntityTake::next_at);
+    let mut previous_arm = scene.rig.takes.first().copied().map(EntityTake::next_at);
     // Две секунды кадрами по 16 мс. Полсекунды дали бы два повтора, но ходьба открывается поворотом НА МЕСТЕ (`movement::step_turn`), а тело, ещё не сдвинувшееся, ничего не доказывает про слежение — окно должно пережить поворот.
     for _ in 0..125 {
         let mut ctx = SceneCtx {
@@ -897,7 +897,7 @@ fn the_camera_take_rides_a_walking_body_instead_of_looking_at_it_once() {
         if !scene.is_moving() {
             break;
         }
-        let armed = scene.rig.take.map(EntityTake::next_at);
+        let armed = scene.rig.takes.first().copied().map(EntityTake::next_at);
         if armed != previous_arm {
             previous_arm = armed;
             let body = scene

@@ -216,6 +216,11 @@ impl GameScene {
             }
         }
         self.trade.forget(number);
+        // Объекты слежения за ЭТИМ телом остаются: смерть цели держит их 3 с ([`Self::note_body_death_for_camera`], в том числе у активности самого погибшего); умерла активность тела, следившая за другим, — умирает и её объект.
+        self.rig
+            .takes
+            .retain(|take| take.owner() != number || take.target() == number);
+        self.rig.damage_takes.retain(|take| take.owner() != number);
         self.inflight.forget(number);
         self.approaches.forget(number);
         // Кэш наведения; иначе подсказка над свежим трупом висела бы до первого движения мыши.

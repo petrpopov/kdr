@@ -70,9 +70,16 @@ impl GameScene {
         self.world.clock_seconds < self.world.use_busy_until
     }
 
-    /// Половина [`Self::player_input_locked`]: играет ли ещё одна из четырёх активностей порта (ходьба, поворот, выстрел, бросок)? `GameForm+0x10` у игрока, собственный слот узла (`sub_5B8750`) у ИИ. ⚠️ Отделена от [`Self::player_input_locked`] нарочно: тот же вопрос задаёт и ИИ (`Sensed::previous_action_busy`), и для ИИ половина «чей ход» не просто неверна, а фатальна: в ход компьютерной стороны она `true` по построению, и склейка заставила бы каждый узел считать, что его прежнее действие не кончилось, — сторона не играла бы ничего (поймал `an_enemy_turn_shoots_the_player`, живой тест сцены, каким арифметические быть не могут).
+    /// Половина [`Self::player_input_locked`]: играет ли ещё одна из четырёх активностей порта (ходьба, поворот, выстрел, бросок) или держит её объект слежения камеры? `GameForm+0x10` у игрока, собственный слот узла (`sub_5B8750`) у ИИ. ⚠️ Отделена от [`Self::player_input_locked`] нарочно: тот же вопрос задаёт и ИИ (`Sensed::previous_action_busy`), и для ИИ половина «чей ход» не просто неверна, а фатальна: в ход компьютерной стороны она `true` по построению, и склейка заставила бы каждый узел считать, что его прежнее действие не кончилось, — сторона не играла бы ничего (поймал `an_enemy_turn_shoots_the_player`, живой тест сцены, каким арифметические быть не могут).
+    /// Объект слежения — часть активности: `{ДИЗ 0x52AB05}` пока `next_at > now`, `EntityTake::Update` отвечает «жива», и узел ждёт ещё 0.2 с после последнего наведения.
     #[must_use]
     pub(in crate::level::scene) fn activity_in_flight(&self) -> bool {
+        self.activity_running() || !self.rig.takes.is_empty() || !self.rig.damage_takes.is_empty()
+    }
+
+    /// Играет ли хоть одна из четырёх активностей (без объекта слежения): сам объект спрашивает именно это, чтобы узнать «конец».
+    #[must_use]
+    pub(in crate::level::scene) fn activity_running(&self) -> bool {
         !self.movement.active.is_empty()
             || self.turn.active_rotation.is_some()
             || self.inflight.shot.is_some()
@@ -81,6 +88,7 @@ impl GameScene {
     }
 
     /// ЧЬЁ тело сейчас играет активностью: `MoveActivity`/`RotateActivity`/`ShootActivity` сидят в слоте `+0x10` КОНКРЕТНОГО узла, и `sub_5B8750` читает его per-node — BUSY-кадр у узла, чья активность играет, а не у всей стороны. Порядок трёх слотов не важен: у оригинала это один слот узла, и активности одного тела не перекрываются. Потребители: [`Self::sense`] (`owner == Some(body)`) и [`crate::logic::ai_turn::AiSide::tick`] (курсорное тело держит ход, пока играет ЕГО активность).
+    /// Хвост слежения после конца активности держит её владельца так же ([`Self::activity_in_flight`]).
     #[must_use]
     pub(in crate::level::scene) fn activity_owner(&self) -> Option<usize> {
         // Ходьб несколько (пер-тельные слоты): ОДИН ответ берёт ПЕРВУЮ (самую раннюю по старту) — потребитель спрашивает «кто держит кадр», а не «кто все». Полный пер-тельный ответ — [`Self::activity_of_body`].
@@ -101,11 +109,25 @@ impl GameScene {
                     .map(|shot| shot.activity.shooter)
             })
             .or_else(|| self.inflight.throws.first().map(|throw| throw.thrower))
+            .or_else(|| self.rig.takes.first().map(|take| take.owner()))
+            .or_else(|| self.rig.damage_takes.first().map(|take| take.owner()))
     }
 
-    /// ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиночными.
+    /// ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиночными. Хвост слежения держит владельца так же.
     #[must_use]
     pub(in crate::level::scene) fn activity_of_body(&self, body: usize) -> bool {
+        self.activity_running_of_body(body)
+            || self.rig.takes.iter().any(|take| take.owner() == body)
+            || self
+                .rig
+                .damage_takes
+                .iter()
+                .any(|take| take.owner() == body)
+    }
+
+    /// Тот же вопрос без объекта слежения: сама активность ещё идёт. Его спрашивает [`Self::advance_camera_take`] (`running` у `sub_52AA30`).
+    #[must_use]
+    pub(in crate::level::scene) fn activity_running_of_body(&self, body: usize) -> bool {
         self.movement
             .active
             .iter()

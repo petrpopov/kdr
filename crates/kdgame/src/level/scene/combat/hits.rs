@@ -32,6 +32,10 @@ impl GameScene {
         delta: i32,
         after: crate::logic::health::Health,
     ) {
+        // Урон (отрицательное Δ) — событие `5` шины игры: его слушают обёртки `DamageTake` активностей ИИ ({ДИЗ 0x585086..0x58509B}, жертва первой).
+        if delta < 0 {
+            self.note_damage_for_camera(index);
+        }
         {
             let Some(placement) = self.try_body_mut(index) else {
                 return;

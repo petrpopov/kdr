@@ -40,7 +40,7 @@ use crate::logic::attack;
 use crate::logic::blast;
 use crate::logic::camera_focus;
 use crate::logic::camera_input::{self, CameraCommand, RotationKind};
-use crate::logic::camera_take::EntityTake;
+use crate::logic::camera_take::{DamageTake, EntityTake};
 use crate::logic::carried;
 use crate::logic::carrier;
 use crate::logic::cursor_manager;

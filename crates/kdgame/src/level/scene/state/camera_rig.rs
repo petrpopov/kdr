@@ -19,8 +19,10 @@ pub(in crate::level::scene) struct CameraRig {
     /// Оригинал берёт целочисленные размеры сетки (`sub_4C5C40`, `dword_70FC4C+4`/`+8`). `None` до первого запроса и без сетки.
     pub(in crate::level::scene) grid_world_extent: Option<[f32; 4]>,
     /// ≙ таймер слота 3 `CameramanImp` из `AIUtilsDetail::EntityTake` (`sub_52AB50`): каждые 0.2 с заново выдаёт `LookAt` камеры, пока идёт наблюдаемая активность
-    /// ([`crate::logic::camera_take::EntityTake`], тик [`GameScene::advance_camera_take`]). `Some` от постройки активности ([`GameScene::look_at_shown_activity`]) до её конца.
-    pub(in crate::level::scene) take: Option<EntityTake>,
+    /// ([`crate::logic::camera_take::EntityTake`], тик [`GameScene::advance_camera_take`]). Объект живёт от постройки активности ([`GameScene::build_camera_take`]) до её конца и 0.2 с после.
+    pub(in crate::level::scene) takes: Vec<EntityTake>,
+    /// Обёртки `DamageTake` активностей ИИ (бит маски `0x80`): слушают урон и смерть, держат активность на 0.2/0.3 с ([`crate::logic::camera_take::DamageTake`]).
+    pub(in crate::level::scene) damage_takes: Vec<DamageTake>,
 }
 
 impl CameraRig {
@@ -128,7 +130,7 @@ impl CameraRig {
     /// РЕШЕНИЕ ПОРТА, не воспроизведение: игрок взял камеру, и слежение отпускает её до следующей активности. Каждое ручное управление отменяет текущий полёт ([`Camera::cancel_flight`]); без этого [`GameScene::advance_camera_take`] вернул бы камеру через 0.2 с и игрок не мог бы отвести взгляд от идущего тела.
     /// Что делает оригинал с мышью при наблюдаемой активности — не дизассемблировано, только гейт «наблюдать ли вообще» (`sub_5284D0`) (ОТСТУПЛЕНИЕ).
     pub(in crate::level::scene) fn suspend_take(&mut self) {
-        if let Some(take) = self.take.as_mut() {
+        for take in &mut self.takes {
             take.suspend();
         }
     }

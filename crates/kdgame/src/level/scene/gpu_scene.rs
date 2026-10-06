@@ -248,61 +248,7 @@ impl GpuScene for GameScene {
     }
 }
 
-/// Шаг догоняющего прохода скрытого хода (секунды): меньше гекса за шаг, чтобы проверки по гексам не пропускали клетки.
-const HIDDEN_CATCH_UP_STEP: f32 = 0.05;
-/// Сколько догоняющих проходов за кадр (32 * 0,05 с = 1,6 с хода за кадр).
-const HIDDEN_CATCH_UP_PASSES: usize = 32;
-
 impl GameScene {
-    /// Идёт ли сейчас ход стороны ИИ, где НИ ОДНА активность не показывается камерой: ходьба, поворот, выстрел и бросок без наблюдателя.
-    fn hidden_turn_in_progress(&self) -> bool {
-        self.turn
-            .current_side()
-            .is_some_and(|side| side != turn::Side::Player)
-            && self
-                .movement
-                .active
-                .iter()
-                .all(|active| !active.camera_follows)
-            && self
-                .turn
-                .active_rotation
-                .as_ref()
-                .is_none_or(|r| !r.camera_follows)
-            && self
-                .inflight
-                .shot
-                .as_ref()
-                .is_none_or(|shot| shot.watched.is_none())
-            && self.inflight.throws.is_empty()
-    }
-
-    /// Ход ИИ под занавесом: пока камере показывать нечего, доигрываем его мелкими шагами в том же кадре (активности и кадр узлов ИИ), а не в реальном времени.
-    /// {ДВО: у оригинала такого ускорения в коде активностей нет (`sub_52AB50` лишь не строит камеру; сам ход идёт в реальном времени) — это наблюдаемое «ход ИИ за ~2 с» владельца; каждый вошедший гекс по-прежнему проходит свои проверки (давка, огонь, новый враг)}
-    fn catch_up_hidden_turn(&mut self) {
-        // Смена стороны — граница кадра: каждая сторона хоть раз видна снаружи (счётчики хода, проверки на границе).
-        let side = self.turn.current_side();
-        for _ in 0..HIDDEN_CATCH_UP_PASSES {
-            if !self.hidden_turn_in_progress() {
-                return;
-            }
-            let step = HIDDEN_CATCH_UP_STEP;
-            self.world.clock_seconds += step;
-            self.advance_active_movement(step);
-            self.advance_active_rotation(step);
-            self.advance_active_shot(step);
-            if crate::logic::pol::runtime::peek(|campaign| !campaign.queue().is_empty())
-                .unwrap_or(false)
-            {
-                return;
-            }
-            self.pump_turn_ring();
-            if self.turn.current_side() != side {
-                return;
-            }
-        }
-    }
-
     /// Кадр логики уровня без пауз и ранних выходов: часы, лифты, эффекты и звук, активности тел,
     /// драйвер ходов, кампания, окно реплики и звуковой кадр.
     fn advance_level_frame(&mut self, dt: Duration) {
@@ -320,27 +266,18 @@ impl GameScene {
         self.audio.effects.tick(self.world.clock_seconds);
         // Полёт осколков стекла и обломков — {ДИЗ} тики `sub_4D1570`/`sub_4EF230` (у оригинала их зовёт тот же `EffectManager::tick`; у порта геометрия в слепке уровня).
         self.advance_destruction(dt.as_secs_f32());
-        // Единственный идущий ходок — на том же `dt`, что камера.
-        self.advance_active_movement(dt.as_secs_f32());
-        // И единственное тело, поворачивающее на месте — `RotateActivity`.
-        self.advance_active_rotation(dt.as_secs_f32());
-        // И единственное СТРЕЛЯЮЩЕЕ тело — `ShootActivity`: у оригинала все три активности в слоте узла `+0x10`, `sub_5B8750` тикает любую раз за кадр.
-        self.advance_active_shot(dt.as_secs_f32());
-        // И каждая ЛЕТЯЩАЯ граната — `sub_5BC8F0`, слот 1 `ThrowActivity`: объект сам отвечает, играет ли ещё.
-        self.advance_active_throw(dt.as_secs_f32());
-        // Список значков замеченных врагов: пополнение (враг вошёл в поле зрения сам) и вычитание (смерть, потеря враждебности). После тика активностей: замеченный — виден уже в ЭТОМ кадре.
-        self.observe_squad_sight();
-        // ≙ `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`), слот 1 `Cameraman` каждый кадр: пока идёт наблюдаемая активность, раз в 0.2 с заново `LookAt(body + z 1.0, 0.2)`.
-        // После тика активностей — целится туда, где тело оказалось в ЭТОМ кадре (`Self::advance_camera_take`).
-        self.advance_camera_take();
+        // Порядок кадра оригинала (`sub_403810`, {ДИЗ 0x403879..0x403904}): ЛОГИКА (кольцо ходов, внутри — насос форм, затем решения и тики активностей с кадром слежения камеры в конце тика), ПОТОМ мир (`world.vt[4]` → тик каждой сущности: мувер `sub_4507D0`).
+        // Мувер читает `byte_70BC94` (мир рисуется) ещё СТАРЫМ значением: просьба камеры опустить занавес исполнится насосом следующего кадра, поэтому первая видимая ходьба под поднятым занавесом проходит мгновенно {ВЫВ из {ДИЗ 0x5BB933..0x5BB988}}.
         // Кадр драйвера ходов `sub_557150`: слот 3 `UsualLogicFrame` (`sub_510280`), раз за кадр. ≙
-        // `sub_510260` — ВЫБОР, не сумма (`{ДИЗ 0x510260..0x510275} call 0x5c2060; jne 0x5c2750`):
+        // `sub_510260` — ВЫБОР, не сумма ({ДИЗ 0x510260..0x510275} `call 0x5c2060; jne 0x5c2750`):
         // непустая очередь актов тикает СКРИПТ (`sub_5C2750`), иначе кадр хода
         // (`dword_70F5B0->vt[3]` = `sub_510280`); пока играет катсцена, кольцо не тикает.
         // Sentinel-кадр загрузки (`Self::load`) зовёт `pump_turn_ring` напрямую (шов порта).
         let campaign_busy =
             crate::logic::pol::runtime::peek(|campaign| !campaign.queue().is_empty())
                 .unwrap_or(false);
+        // Узел ИИ тикает свою активность В ТОМ ЖЕ вызове, который отвечает «готово» (`sub_5B8750`), а кадр слежения — конец этого тика: активность, кончившаяся мувером прошлого кадра, и её хвост (0.2 с) закрываются ДО того, как кольцо спросит «занято» — иначе каждое действие стоило бы лишний кадр.
+        self.settle_camera_takes();
         if !campaign_busy {
             self.pump_turn_ring();
             // ≙ хвост `sub_510280`: плеер музыки тикает в том же вызове, что драйвер кольца (`sub_557150`), и не тикает, пока играет катсцена (гейт `sub_510260` выше).
@@ -353,7 +290,16 @@ impl GameScene {
                 self.play_theme_cue(&cue);
             }
         }
-        self.catch_up_hidden_turn();
+        // ≙ `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`), слот 1 `Cameraman` — конец тика активности: после решений ИИ этого кадра (активность построена — take её первым `Update` наводит камеру и просит занавес), до мувера ({ДИЗ 0x5BB977..0x5BB988}: `slot2(running)` в первом же тике).
+        self.advance_camera_take();
+        // Активности тел: ходьба (мувер `sub_4507D0` каждой сущности), поворот на месте — `RotateActivity`, выстрел — `ShootActivity`: у оригинала все в слоте узла `+0x10`, `sub_5B8750` тикает любую раз за кадр.
+        self.advance_active_movement(dt.as_secs_f32());
+        self.advance_active_rotation(dt.as_secs_f32());
+        self.advance_active_shot(dt.as_secs_f32());
+        // И каждая ЛЕТЯЩАЯ граната — `sub_5BC8F0`, слот 1 `ThrowActivity`: объект сам отвечает, играет ли ещё.
+        self.advance_active_throw(dt.as_secs_f32());
+        // Список значков замеченных врагов: пополнение (враг вошёл в поле зрения сам) и вычитание (смерть, потеря враждебности). После тика активностей: замеченный — виден уже в ЭТОМ кадре.
+        self.observe_squad_sight();
         // Кадр планировщика актов кампании (`sub_5C27D0`). Ниже драйвера ходов: `strigger`, разбуженный `on_start_turn` этого кадра, должен успеть встать в очередь, иначе реакция на ход опоздает на кадр.
         // Внутри паузы, как вся логика уровня: часы оригинала (`dword_70D960`) стоят, пока поднят `byte_70D970`.
         self.pump_campaign(dt.as_secs_f32());
@@ -461,7 +407,12 @@ impl GameScene {
     }
 
     /// Сборка кадра на стороне сцены: выбор под курсором, оверлей сетки, пуши тел, интерфейс, спрайты.
-    pub(in crate::level::scene) fn prepare_frame(&mut self, ctx: &mut SceneCtx, ui_w: u32, ui_h: u32) -> FrameInputs {
+    pub(in crate::level::scene) fn prepare_frame(
+        &mut self,
+        ctx: &mut SceneCtx,
+        ui_w: u32,
+        ui_h: u32,
+    ) -> FrameInputs {
         self.refresh_cursor_pick_if_dirty();
         // ≙ `sub_4B84E0`: пока камера едет на кости, её поза пересобирается здесь по позе, которую обновление популяции оставило на теле.
         // ОТСТУПЛЕНИЕ: поза на кадр старше — `SkinPass::update` идёт внутри `GpuLevel::render` ниже; второй выбор клипа здесь поставил бы глаз на позу, в которой тело не рисуется (та же ловушка, что у `Instance::update_held` для оружия в руке).
@@ -543,7 +494,11 @@ impl GameScene {
     }
 
     /// Пуши собранного кадра в `GpuLevel` и его отрисовка.
-    pub(in crate::level::scene) fn encode_passes(&mut self, frame: &mut GpuFrame<'_>, inputs: FrameInputs) {
+    pub(in crate::level::scene) fn encode_passes(
+        &mut self,
+        frame: &mut GpuFrame<'_>,
+        inputs: FrameInputs,
+    ) {
         let FrameInputs {
             character_pushes,
             hidden_character,

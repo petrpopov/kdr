@@ -17,7 +17,11 @@ impl GameScene {
     }
 
     /// Сыграть звук именованной системы эффекта в точке мира — замена `FixedSound`/`ActiveSound`, которые строит конструктор эффекта (`sub_4D2A50` и соседи). Имя целиком из данных: СИСТЕМА — из `hit_effect` патрона или гранаты, ФАЙЛ — из колонки `Sound File` системы.
+    /// Под занавесом (`byte_70BC94 == 0`) звук не создаётся вовсе: `FixedSound::ctor` (`sub_4FA810`, {ДИЗ 0x4FA810}) строит голос только при `sub_4037C0() != 0`.
     pub(in crate::level::scene) fn play_effect_sound(&mut self, system: &str, at: [f32; 3]) {
+        if !self.world_is_drawn() {
+            return;
+        }
         let Some((group, variant)) = self.audio.effect_table.system_sound(system) else {
             return;
         };
@@ -49,6 +53,10 @@ impl GameScene {
         from: [f32; 3],
         to: [f32; 3],
     ) {
+        // {ДИЗ 0x5BA080} `sub_5BA080`: эффект попадания (слот 4 игрока эффектов) создаётся только когда мир рисуется (`sub_4037C0() != 0`); урон от этого не зависит.
+        if !self.world_is_drawn() {
+            return;
+        }
         let clock = self.world.clock_seconds;
         self.audio
             .effects
@@ -74,6 +82,10 @@ impl GameScene {
         to: [f32; 3],
     ) -> f32 {
         let clock = self.world.clock_seconds;
+        // {ДИЗ 0x5BA230} `sub_5BA230`: под занавесом (`sub_4037C0() == 0`) время полёта пули 0 (`*(rec+0x4C) = dword_70D960`, «сейчас») и трассер не создаётся.
+        if !self.world_is_drawn() {
+            return clock;
+        }
         self.audio
             .effects
             .play_shot(&self.audio.effect_table, system, from, to, clock)

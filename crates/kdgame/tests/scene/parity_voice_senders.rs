@@ -202,6 +202,8 @@ fn a_nonfatal_wound_makes_the_victim_speak_hurt() {
             max: 1_000_000,
         });
         scene.body_mut(shooter).accuracy = Some(999.0);
+        // Звук состояния тела играется только у НАРИСОВАННОГО (`+585`, {ПСК sub_448B40}): жертва «видна».
+        scene.debug_mark_ever_seen(victim);
         let mut spoke_hurt = false;
         for _ in 0..120 {
             if !fire_once(&mut scene, &tables, shooter, victim) {

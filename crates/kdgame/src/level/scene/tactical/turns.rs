@@ -60,6 +60,11 @@ impl GameScene {
             self.turn.ring.end_turn_current();
         }
         self.refresh_combat_mode();
+        // Насос форм `sub_54F6E0` — хвост `HumanPlayer::tick` (`sub_557090`), а человек стоит в кольце РАНЬШЕ текущего компьютерного места ({ДИЗ 0x5571B0..0x5571DD}: «не твой ход» всем, затем текущему): занавес применяет флаг, принесённый кадром РАНЬШЕ, до решений ИИ этого кадра.
+        // `FormMgr::pump` — раз-в-кадр тик форм; его единственный вызывающий — `HumanPlayer::tick`.
+        self.ui
+            .forms
+            .pump(self.world.clock_seconds, &mut self.ui.screens);
         // Кольцо вынимается из сцены на кадр: сторона компьютера думает С сценой (`SidePlayer::tick` берёт `&mut dyn AiWorld`, мир — `GameScene`). Драйвер `turn_ring` не трогает, подмена невидима — цена borrow checker за устройство оригинала (дерево достаёт мир через глобалы).
         let mut ring = std::mem::take(&mut self.turn.ring);
         let out_of_combat = !self.world.combat.current;
@@ -124,6 +129,8 @@ impl GameScene {
                     // `on_end_turn` — зеркало `on_start_turn` под тем же гейтом: скриптовый наблюдатель `sub_556210` берёт сообщение `2` и отвергает всё, кроме стороны 4 (`{ДИЗ}` `0x5563ca cmp dword ptr [eax], 4`), затем фазу `1` ведёт в `sub_5C2150` → вид 5 (`{ДИЗ}` `0x5563e1`/`0x5563ea`).
                     // Ни один поставочный `.act` не подписан; подключено всё равно (`crate::logic::pol::runtime::PolRuntime::end_turn`).
                     if turn::Side::from_code(side) == Some(turn::Side::Player) {
+                        // ≙ `PlayerTeamSpectator` событие `{4, 1}` (`sub_585A10`): ход игрока кончился — флаг тумана пересчитывается у ВСЕХ тел сразу (`sub_555620(vis, 4)`), а не к концу первого кадра хода ИИ: иначе тела, увиденные за ход игрока, первым кадром ИИ считались бы нарисованными, и камера наводилась бы на невидимых.
+                        self.observe_squad_sight();
                         // ≙ событие `{2, 4, 1}` (`sub_5102B0`: конец хода игрока) — закрывает окно пересчёта опасности музыки.
                         self.audio.music.on_player_turn_end();
                         crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
@@ -146,16 +153,11 @@ impl GameScene {
         // Прямо перед [`UiRoot::forms`]`.pump`; основание только порядковое: `{ДИЗ 0x557138..0x557142}` `sub_54F6E0` — хвост того же `sub_557090`, за выходом из цикла. Что она делает, разведка не читала ([`Self::advance_player_turn_walk`]);
         // отождествление с насосом форм пришло из вехи `M8` и на месте вызова не держится.
         self.advance_player_turn_walk();
-        self.ui
-            .forms
-            .pump(self.world.clock_seconds, &mut self.ui.screens);
         self.turn.log_progress(&self.level.name);
     }
 
-    /// ИИ-тело идёт по маршруту. Ходит с НОРМАЛЬНОЙ СКОРОСТЬЮ, показывает ли маска ход или нет: маска решает лишь, следует ли камера.
-    /// Мгновенный путь при скрытом ходе был выдумкой («`EntityFocus` не строится, активность не отвечает занятой, ход крутится в один кадр»). Заметка `0x52AB50` опровергает каждый шаг:
-    /// слот 3 `CameramanImp` возвращает `nullptr`, когда сопоставитель маски отказывает; активность тогда строится с `a5 == 0` (recon `0x5BB5D0`, порядок аргументов по дизассемблеру), и единственное следствие — слот 2 объекта фокуса не зовётся.
-    /// Активность ставится в очередь, тикается и отвечает «занята» как раньше: оригинал отыгрывает скрытый ход целиком, просто не смотрит. Выдумка же была причиной того, что в живом прогоне шестнадцать патрулей ходили в логе, а на экране ничего не двигалось.
+    /// ИИ-тело идёт по маршруту. Мгновенность решает не маска камеры, а мувер `sub_4507D0` ({ДИЗ 0x450841..0x450872}): тело не нарисовано (не замечено отрядом) ИЛИ мир не рисуется (занавес поднят) — весь остаток пути проходится за кадр, гекс за гексом, с полным набором проверок на каждом ([`Self::advance_active_movement`]); нарисованное тело под опущенным занавесом идёт в реальном времени.
+    /// Маска решает лишь, строится ли объект слежения (`sub_52AB50`); показывает ли он, решает его кадр по видимости ({ДИЗ 0x52AA30}, [`Self::advance_camera_take`]). Прежняя запись «мгновенный путь — выдумка» ошибалась: выдумкой была фраза про «не строится фокус», а `sub_450130` в мувере — настоящий (17 читателей `byte_70BC94`, `docs/spec-ai-turn-fog.md`).
     pub(in crate::level::scene) fn start_ai_move(&mut self, body: usize, path: &[usize]) -> bool {
         // ⛔ `MASK_MOVE`, а не `MASK_MOVE_PLAYER` — видно на экране: у `0x3A7` нет `0x10`, ходьба ИИ не строит `PathShowDrv` и не рисует серый маршрут. Все слова ИИ, что читала разведка (`0x3A7`/`0x227`/`0x27`/`0x47`/`0x42`), этого бита не имеют ({ДИЗ}).
         self.start_move_along(body, path, activity::MASK_MOVE)
@@ -196,10 +198,12 @@ impl GameScene {
             ),
             None => (0, 0.0),
         };
-        let camera_follows = self.shows_move_of(body);
+        let camera_follows = self.shows_rotate_of(body);
         if camera_follows {
-            self.look_at_shown_activity(body);
+            self.build_camera_take(body, body);
         }
+        // Слот 4: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52ACE6}).
+        self.build_damage_take(body);
         self.turn.active_rotation = Some(ActiveRotation {
             index: body,
             target_facing,
@@ -282,7 +286,8 @@ impl GameScene {
             return;
         };
         let current = placement.facing_degrees.to_radians();
-        let (next, reached) = movement::step_turn(current, target_facing, dt, self.world.anispeed);
+        // {ДИЗ 0x4492B9..0x4492DA} `sub_4492B0`: у ненарисованного тела и под занавесом курс ставится сразу, конец = `now`.
+        let (next, reached) = self.turn_step(index, current, target_facing, dt);
         // ⛔ Через шов, не руками ([`Self::set_body_facing`]): голое присваивание оставило дрона стрелять боком на целую веху.
         self.set_body_facing(index, next);
         // `sub_5BCBC0` читает курс тела обратно из сущности и платит по нему: платится угол, которого тело РЕАЛЬНО достигло на этом тике, не цель.

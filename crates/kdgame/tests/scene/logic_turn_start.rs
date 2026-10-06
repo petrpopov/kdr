@@ -174,19 +174,27 @@ fn periodic_damage_bites_health_and_grows_the_wound_slots_at_the_turn_start() {
     };
     scene.body_mut(index).periodic_damage = 5;
 
-    // Вражеский ход доигрывается целиком (пули долетают), затем 250 кадров гражданского хода —
-    // любой запоздалый выстрел успевает приземлиться, и база здоровья замирает.
+    // Вражеский ход доигрывается целиком (пули долетают), затем гражданский: база здоровья снимается
+    // КАДРОМ ПЕРЕД началом хода игрока — любой запоздалый выстрел к этому месту уже приземлился.
+    // (Ход ИИ в тумане проходит за считаные кадры — `sub_4507D0`, — поэтому прежние «250 кадров
+    // гражданского хода» перекрывали сам ход и снимали базу уже после укуса.)
     scene.debug_end_turn(); // Enemy begins
     assert!(
         tick_until_side(&mut scene, Side::Civilian, 4000),
         "the ring never reached the civilian side"
     );
-    run_frames(&mut scene, 250);
-    let hp_before = scene.body(index).health.unwrap().current;
-    let slots_before = *scene.body(index).stat_penalties.slots();
+    let mut hp_before = scene.body(index).health.unwrap().current;
+    let mut slots_before = *scene.body(index).stat_penalties.slots();
+    let mut frames = 0;
+    while scene.current_turn_side() != Some(Side::Player) {
+        hp_before = scene.body(index).health.unwrap().current;
+        slots_before = *scene.body(index).stat_penalties.slots();
+        run_frames(&mut scene, 1);
+        frames += 1;
+        assert!(frames < 4000, "the ring never returned to the player side");
+    }
 
     // Ход игрока: шаг 2b отнимает ровно 5.
-    assert!(tick_until_side(&mut scene, Side::Player, 4000));
     let health = scene.body(index).health.unwrap();
     assert_eq!(
         health.current,

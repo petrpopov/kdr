@@ -172,73 +172,218 @@ impl GameScene {
         self.rig.focus_clearance(target, candidate)
     }
 
-    /// ПЕРВЫЙ кадр езды камеры на наблюдаемой активности — `LookAt` в момент построения плюс [`EntityTake`], что его перевыдаёт ([`Self::advance_camera_take`]). ≙ слот 3 `CameramanImp` (`sub_52AB50`): камеру он не двигает, а СТРОИТ `AIUtilsDetail::EntityTake{period 0.2, target = body}` и отдаёт активности;
-    /// что камера делает дальше — тик take (`sub_52AA30`, цепочка и дизассемблер в [`crate::logic::camera_take`]). Путь выстрела — слот 7 (`sub_52AD60`) строит ТОТ ЖЕ take (`sub_524C30(new, watched, 0)`) на наблюдаемом теле и отдаёт `ShootActivity` (`sub_5BBA80`, `+16`); различается только РЕШЕНИЕ ([`Self::shot_camera_watched`]), объект и езда общие.
-    /// Это заменяет док, который был неверен дважды: (1) описывал `sub_5B8B80` — слот 2 `ShockBehaviour` ({ДАН} `vtables.tsv`: `ShockBehaviour 0x697D78 slot 2`), реакцию тела на удар, где `LookAt` действительно один раз (`{ДИЗ} 0x5B8BBD mov byte [esi+9], 0`), и обобщал этот затвор на всю тактическую камеру — не обобщается: у ходьбы/поворота/выстрела `EntityTake`;
-    /// (2) читал `shows_move_of` как `sub_52AB50`: вопрос «можно ли наблюдать» — `sub_5284D0`, маска опций камеры ([`crate::logic::hidden_movement::CameraMask`]), а `sub_52AB50` его ЗАДАЁТ и возвращает take или `nullptr`.
-    /// Точка — позиция тела **плюс метр `z`** ([`EntityTake::focus_point`], `sub_530660`), та же, которую take будет держать: в одном месте, чтобы первый кадр не расходился с остальными.
-    pub(in crate::level::scene) fn look_at_shown_activity(&mut self, index: usize) {
-        let Some(position) = self.try_body(index).map(|placement| placement.position) else {
+    /// Строит объект слежения `EntityTake` для наблюдаемой активности `owner` — слоты 3/4/7/8 `CameramanImp` (`sub_52AB50`, `sub_52AC50`, `sub_52AD60`, `sub_52AEC0`): камеру он НЕ двигает и занавес НЕ трогает, это делает только кадр слежения ([`Self::advance_camera_take`]).
+    /// `{ДИЗ 0x524C86}` конструктор кладёт `next_at = 0`: первое наведение случится на первом тике активности (в том же кадре, если активность построена ходом ИИ), и только если `target` нарисован ([`Self::fog_hides_body`] ложно). Прежний ручной `LookAt` и `set_camera_take(true)` при постройке отменены: они гнали камеру к невидимым ходокам.
+    /// У оригинала объект принадлежит своей активности, у порта — список `CameraRig::takes`; тот же владелец и та же цель продолжают прежний объект: два держали бы один и тот же `LookAt` дважды.
+    pub(in crate::level::scene) fn build_camera_take(&mut self, target: usize, owner: usize) {
+        if self
+            .rig
+            .takes
+            .iter()
+            .any(|take| take.owner() == owner && take.target() == target)
+        {
             return;
-        };
-        // `sub_52AB50` строит take ДО того, как что-либо наводится; прицел ниже — первый период take, выданный руками: порт взводит таймер на `now + period`, а не на `next_at = 0` оригинала (`camera_take`).
-        self.rig.take = Some(EntityTake::new(index, self.world.clock_seconds));
-        // ≙ `CameraDeviceImp` слот 3 (`sub_54F3C0`) с ненулевым аргументом: занавес скрытого движения падает сразу, чтобы было на что смотреть при езде take.
-        self.ui.forms.set_camera_take(true);
-        self.center_camera_on_body(position);
+        }
+        self.rig.takes.push(EntityTake::new(target, owner));
     }
 
-    /// Один кадр `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) — камера ЕДЕТ за действующим телом, а не оборачивается к нему один раз. Каждые 0.2 с часов уровня, пока идёт активность, построившая take, он перевыдаёт `EntityFocus{0.2}.visit(body)` (`sub_530660`) = `CameraDevice::LookAt(body position + (0,0,1), 0.2)` = `Cameraman::MoveTo` (`sub_494300`).
-    /// Период равен длительности твина, полёты перекрываются встык и камера идёт непрерывно: [`Camera::fly_to`] ключует каждый новый полёт на позе камеры СЕЙЧАС, замена не отскакивает (тест в `tests/camera.rs`).
-    /// Зовётся из [`GpuScene::tick`] ПОСЛЕ трёх тиков активностей: позиция — этого кадра, а take закончившейся в этом кадре активности снимается, а не стреляет ещё раз по остановившемуся телу.
-    /// ⚠️ Следствие порта: живая позиция ходящего тела лежит на [`ActiveMovement::body`] и пишется в [`PopulationPlacement`](crate::logic::placement::PopulationPlacement) лишь по КОНЦУ ходьбы ([`Self::advance_active_movement`]), так что прицел посреди ходьбы берётся с мувера, не с placement (иначе камера стояла бы на стартовом гексе всю ходьбу — дефект, ради устранения которого блок).
-    pub(in crate::level::scene) fn advance_camera_take(&mut self) {
-        let Some(target) = self.rig.take.map(EntityTake::target) else {
+    /// Обёртка `DamageTake` активности `owner` — слоты 3, 4, 8 `CameramanImp` при бите маски `0x80` (`{ДИЗ 0x52ABE6}`, `{ДИЗ 0x52ACE6}`, `{ДИЗ 0x52AFF1}`): на ходу ИИ маска несёт бит всегда, на ходу игрока (маска 0) обёртки нет. Выстрел (слот 7) её не строит.
+    pub(in crate::level::scene) fn build_damage_take(&mut self, owner: usize) {
+        if self.turn.camera_mask.0 & 0x80 == 0
+            || self
+                .rig
+                .damage_takes
+                .iter()
+                .any(|take| take.owner() == owner)
+        {
             return;
+        }
+        self.rig.damage_takes.push(DamageTake::new(owner));
+    }
+
+    /// Точка `тело + 1 м` и «нарисовано» ли оно: общий вопрос обработчика `DamageTake` ({ДИЗ 0x52FE4B..0x52FE88}: `graph+8`, затем `sub_546990` и `+1.0` по `z`).
+    fn drawn_focus_point(&self, body: usize) -> Option<[f32; 3]> {
+        if self.fog_hides_body(body) {
+            return None;
+        }
+        self.entity_world_position(body)
+            .map(EntityTake::focus_point)
+    }
+
+    /// Лежит ли точка в пирамиде камеры (`CameraDevice` слот 1 → `sub_523AB0` → `sub_4B0030`, отсечение по плоскостям). Точка за камерой или вне экрана — нет; кадр без размера берётся как 4:3.
+    fn point_in_camera_view(&self, point: [f32; 3]) -> bool {
+        let (width, height) = self.input.frame_size;
+        let aspect = if width > 0 && height > 0 {
+            width as f32 / height as f32
+        } else {
+            4.0 / 3.0
         };
-        let Some(position) = self.followed_body_position(target) else {
-            // Активность кончилась: take `CameramanImp` умирает вместе с её владельцем.
-            self.rig.take = None;
-            // ≙ `sub_54F3C0` с НУЛЕВЫМ аргументом: занавес готов вернуться, но таймер намеренно НЕ перевзводится — мир остаётся виден до конца текущего трёхсекундного периода (хвостовое окно — поведение оригинала).
-            self.ui.forms.set_camera_take(false);
+        let clip = self.rig.camera.view_projection_matrix(aspect)
+            * glam::Vec4::new(point[0], point[1], point[2], 1.0);
+        clip.w > 0.0
+            && clip.x.abs() <= clip.w
+            && clip.y.abs() <= clip.w
+            && clip.z >= 0.0
+            && clip.z <= clip.w
+    }
+
+    /// Событие `5` шины игры («урон», `{жертва, источник}`) глазами обёрток `DamageTake` (`sub_52FE20`): жертва нарисована И точка в пирамиде камеры — запомнить, держать 0.2 с.
+    pub(in crate::level::scene) fn note_damage_for_camera(&mut self, victim: usize) {
+        if self.rig.damage_takes.is_empty() {
             return;
-        };
+        }
+        let point = self
+            .drawn_focus_point(victim)
+            .filter(|point| self.point_in_camera_view(*point));
         let now = self.world.clock_seconds;
-        if !self.rig.take.is_some_and(|take| take.due(now)) {
-            return;
+        for take in &mut self.rig.damage_takes {
+            take.damage(now, point);
         }
-        if let Some(take) = self.rig.take.as_mut() {
-            take.arm(now);
-        }
-        // Живой баг (катсцена без актёров): кинокамера ПОКАЗЫВАЕТ цель, значит отряд её «увидел» (у оригинала в занавесе матрицу видимости кормит и сцена). Цель take помечается увиденной, чтобы враждебные тела не гасились туманом ни под занавесом, ни сразу после.
-        if self.is_hostile_to_player(target) {
-            self.sighting.ever_seen.insert(target);
-        }
-        self.sighting.drawn_marks.insert(target);
-        self.center_camera_on_body(position);
     }
 
-    /// Где `body` СЕЙЧАС, если ещё идёт наблюдаемая активность его — позиция, на которую целится [`Self::advance_camera_take`]; `None`, когда смотреть не на что. Три активности спрашиваются в порядке тика: ходьба отвечает [`crate::logic::movement::MovingBody::position`] (живой), поворот и выстрел оставляют тело на месте — placement их живая позиция.
-    #[must_use]
-    pub(in crate::level::scene) fn followed_body_position(&self, body: usize) -> Option<[f32; 3]> {
-        let standing = || self.try_body(body).map(|placement| placement.position);
-        if let Some(active) = self.movement.active.iter().find(|a| a.index == body) {
-            if active.camera_follows {
-                return Some(active.body.position().to_array());
+    /// Смерть тела — событие `3` шины игры (обёртки `DamageTake`: нарисованная жертва, 0.3 с, кадр не проверяется) и наблюдатель смерти каждого `EntityTake`, следившего за этим телом (`sub_52FF50`): видимая смерть держит активность 3 с с камерой на месте смерти.
+    pub(in crate::level::scene) fn note_body_death_for_camera(&mut self, victim: usize) {
+        if self.rig.damage_takes.is_empty() && self.rig.takes.is_empty() {
+            return;
+        }
+        let drawn_point = self.drawn_focus_point(victim);
+        let now = self.world.clock_seconds;
+        for take in &mut self.rig.damage_takes {
+            take.death(now, drawn_point);
+        }
+        let mut takes = std::mem::take(&mut self.rig.takes);
+        for take in takes.iter_mut().filter(|take| take.target() == victim) {
+            let update = take.on_target_death(now, drawn_point.is_some());
+            if let Some(point) = drawn_point {
+                if update.focus {
+                    self.center_camera_on_over(point, Camera::LOOK_AT_SECONDS);
+                    self.note_trace(
+                        "camera_focus",
+                        Some(victim),
+                        Some(take.owner()),
+                        "death".to_owned(),
+                    );
+                }
+            }
+            if let Some(taking) = update.curtain {
+                self.ui.forms.set_camera_take(taking);
+                self.note_trace(
+                    "camera_curtain",
+                    Some(victim),
+                    Some(take.owner()),
+                    format!("taking={taking} death"),
+                );
             }
         }
-        if let Some(rotation) = self.turn.active_rotation.as_ref() {
-            if rotation.index == body && rotation.camera_follows {
-                return standing();
+        self.rig.takes = takes;
+    }
+
+    /// Кадр `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`) каждого объекта слежения — слот 1 `Cameraman`, зовётся в конце тика активности. Всё решает [`EntityTake::update`]: нарисованное тело — наведение `LookAt(body + z 1.0, 0.2)` раз в 0.2 с и «занавес вниз» (`CameraDevice` слот 3, [`FormMgr::set_camera_take`]);
+    /// ненарисованное — ничего; после конца активности — удержание 0.2 с и отпускание занавеса. Нарисовано = `!fog_hides_body` (флаг `graph+8`, `{ДИЗ 0x52AA72}`). Камера флаг тумана НЕ пишет: прежняя вставка цели в `drawn_marks` вызывала мерцание.
+    /// Зовётся из [`GpuScene::tick`] между решениями ИИ (кольцо) и тиком активностей: первое наведение приходит в кадре постройки, а позицию берёт живую ([`Self::entity_world_position`]).
+    /// ⚠️ Живая позиция ходящего тела лежит на [`ActiveMovement::body`] и пишется в [`PopulationPlacement`](crate::logic::placement::PopulationPlacement) лишь по КОНЦУ ходьбы, так что прицел посреди ходьбы берётся с мувера.
+    pub(in crate::level::scene) fn advance_camera_take(&mut self) {
+        self.update_camera_takes(false);
+    }
+
+    /// Только КОНЕЦ активностей: `Update` у объектов, чья активность уже не идёт (хвост 0.2 с, отпускание занавеса, смерть объекта). Зовётся до кольца, чтобы узел увидел «готово» в том же кадре, а не на следующем; идущие активности и первые наведения оставлены кадру слежения после кольца ([`Self::advance_camera_take`]).
+    pub(in crate::level::scene) fn settle_camera_takes(&mut self) {
+        self.update_camera_takes(true);
+    }
+
+    /// `DamageTake::Update` (`sub_52A970`) каждой обёртки: единственное наведение, удержание, отпускание занавеса.
+    fn update_damage_takes(&mut self, ended_only: bool) {
+        if self.rig.damage_takes.is_empty() {
+            return;
+        }
+        let takes = std::mem::take(&mut self.rig.damage_takes);
+        let mut kept = Vec::with_capacity(takes.len());
+        for mut take in takes {
+            let running = self.activity_running_of_body(take.owner());
+            if ended_only && running {
+                kept.push(take);
+                continue;
+            }
+            let update = take.update(self.world.clock_seconds, running);
+            if let Some(point) = update.focus {
+                self.center_camera_on_over(point, Camera::LOOK_AT_SECONDS);
+                self.note_trace(
+                    "camera_focus",
+                    None,
+                    Some(take.owner()),
+                    "damage".to_owned(),
+                );
+            }
+            if update.request_world {
+                self.ui.forms.set_camera_take(true);
+                self.note_trace(
+                    "camera_curtain",
+                    None,
+                    Some(take.owner()),
+                    "taking=true damage".to_owned(),
+                );
+            }
+            if update.release_world {
+                self.ui.forms.set_camera_take(false);
+                self.note_trace(
+                    "camera_curtain",
+                    None,
+                    Some(take.owner()),
+                    "taking=false damage".to_owned(),
+                );
+            }
+            if update.alive {
+                kept.push(take);
             }
         }
-        if let Some(shot) = self.inflight.shot.as_ref() {
-            // Выстрел едет за WATCHED (обычно цель), не за стрелком — слот 7.
-            if shot.watched == Some(body) {
-                return standing();
+        self.rig.damage_takes = kept;
+    }
+
+    fn update_camera_takes(&mut self, ended_only: bool) {
+        self.update_damage_takes(ended_only);
+        if self.rig.takes.is_empty() {
+            return;
+        }
+        let takes = std::mem::take(&mut self.rig.takes);
+        let mut kept = Vec::with_capacity(takes.len());
+        for mut take in takes {
+            let target = take.target();
+            let running = self.activity_running_of_body(take.owner());
+            if ended_only && running {
+                kept.push(take);
+                continue;
+            }
+            let body = self.try_body(target).map(|_| !self.fog_hides_body(target));
+            let update = take.update(self.world.clock_seconds, running, body);
+            if update.focus {
+                if let Some(position) = self.entity_world_position(target) {
+                    self.center_camera_on_body(position);
+                    // Телеметрия headless-прогона: камера НАВЕДЕНА на тело.
+                    self.note_trace(
+                        "camera_focus",
+                        Some(target),
+                        Some(take.owner()),
+                        String::new(),
+                    );
+                }
+            }
+            if let Some(taking) = update.curtain {
+                // ≙ `CameraDevice` слот 3 (`sub_54F3C0`): `true` — форме «занавес вниз» (следующим насосом), `false` — занавес вернётся на границе трёхсекундного периода.
+                self.ui.forms.set_camera_take(taking);
+                // Телеметрия headless-прогона: просьба камеры к занавесу.
+                self.note_trace(
+                    "camera_curtain",
+                    Some(target),
+                    Some(take.owner()),
+                    format!("taking={taking}"),
+                );
+            }
+            if update.alive {
+                kept.push(take);
             }
         }
-        None
+        // Объекты, построенные внутри этого же вызова, не бывают: наведение только двигает камеру.
+        self.rig.takes = kept;
     }
 
     /// Игрок взял камеру: слежение отпускает её — см. [`CameraRig::suspend_take`].

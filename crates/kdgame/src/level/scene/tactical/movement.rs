@@ -351,10 +351,12 @@ impl GameScene {
         // Слой только что сменил содержимое (пуст → весь маршрут): ключ кадра это покрывает, но вызывающий без рендера (съёмка, тест) заслуживает того же сигнала.
         self.overlay.dirty = true;
         if camera_follows {
-            // Take, который строит `sub_52AB50` для наблюдаемой активности, плюс первый `LookAt` (не «единственный `LookAt` `sub_5B8B80`»: тот — `ShockBehaviour`, класс с по-настоящему одноразовым фокусом, `Self::look_at_shown_activity`).
+            // Take, который строит `sub_52AB50` для наблюдаемой активности; наведение и занавес делает его первый `Update`, не постройка ({ДИЗ 0x524C86} `next_at = 0`, `Self::build_camera_take`).
             // Здесь, а не рядом с `shows_move_of` выше: там ещё жив заём `sealed_grid`.
-            self.look_at_shown_activity(index);
+            self.build_camera_take(index, index);
         }
+        // Слот 3: обёртка `DamageTake` по биту маски `0x80`, и у невидимой ходьбы тоже ({ДИЗ 0x52ABE6}).
+        self.build_damage_take(index);
     }
 
     /// Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`5BBA40` нет ни одного `sub_515EE0`):
@@ -401,9 +403,10 @@ impl GameScene {
         }
     }
 
-    /// Продвигает каждую живую ходьбу в [`MovementState::active`] на `dt` реальных секунд — зовёт [`Self::tick`] каждый кадр. Насос итерирует КАЖДУЮ пер-тельную ходьбу, как кадр оригинала тикает мувер КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0` → `sub_4501A0` по всем телам).
+    /// Продвигает каждую живую ходьбу в [`MovementState::active`] — мувер `sub_4507D0` КАЖДОЙ сущности (`Person::update` `sub_44AF50` → `sub_4507D0`), зовёт [`Self::tick`] каждый кадр.
+    /// {ДИЗ 0x450841..0x450872}: ходьба идёт в РЕАЛЬНОМ времени (`sub_4501A0`, `dt`) только если ходок нарисован (`entity+0x249`) И мир рисуется (`byte_70BC94`) И не «стоп» (двойной клик игрока) — иначе весь остаток пути проходится за этот кадр (`sub_450130`, [`Self::run_walk_instantly`]).
     /// По окончании ([`crate::logic::movement::MovingBody::is_arrived`]) [`Self::complete_walk`] обновляет СВОЙ [`PopulationPlacement`] ходока (`hex`/`position`) и снимает ходьбу; `facing_degrees` обновляется конечным курсом мувера (из радиан обратно).
-    /// ЖИВОЙ баланс очков ([`crate::logic::movement::MovingBody::mp_remaining`]) пишется в [`PopulationPlacement::current_mp`] на КАЖДОМ тике, не только по прибытии: число оригинал держит живым по ходу (`sub_518DF0` шлёт событие `0x0A` на каждое списание, HUD подписан);
+    /// ЖИВОЙ баланс очков ([`crate::logic::movement::MovingBody::mp_remaining`]) пишется в [`PopulationPlacement::current_mp`] на КАЖДОМ шаге, не только по прибытии: число оригинал держит живым по ходу (`sub_518DF0` шлёт событие `0x0A` на каждое списание, HUD подписан);
     /// подсвеченная ДАЛЬНОСТЬ — нет, она пересобирается раз, когда очередь активностей опустела ([`Self::grid_overlay_layers`], «when `front` is rebuilt»). Маршрут идёт целиком или режется кончившимся балансом (`crate::logic::movement`); `hex`/`position` — там, где тело РЕАЛЬНО остановилось ([`crate::logic::movement::MovingBody::reached_hex`]).
     pub(in crate::level::scene) fn advance_active_movement(&mut self, dt: f32) {
         // (`ReactionDrv`, тик `sub_5BFE50` ≙ слот 1 `sub_5C0030`): очередь реакции ест кадры ДО всякого продвижения — в том числе ПОСЛЕ закрытия активности гейтом (у оригинала отказ доходит до шага лишь после опустошения очереди; здесь активность закрыта раньше, а очередь доигрывает выстрелы поверх закрытой ходьбы).
@@ -412,28 +415,46 @@ impl GameScene {
         }
         let mut slot = 0usize;
         while slot < self.movement.active.len() {
-            let mut keeps = self.pump_walk_slot(slot, WalkStep::Time(dt));
-            // {ДИЗ sub_4507D0 → sub_450130} «быстрый» мувер доигрывает ВЕСЬ путь за кадр, но по гексу: каждый вошедший гекс проходит те же гейты (списание, давка, огонь, враг), что и обычный шаг.
-            let mut budget = self
-                .movement
-                .active
-                .get(slot)
-                .map_or(0, |active| active.body.path().len() + 2);
-            while keeps
-                && budget > 0
-                && self
-                    .movement
-                    .active
-                    .get(slot)
-                    .is_some_and(|active| active.input_mode == ActivityInput::Instant)
-            {
-                budget -= 1;
-                keeps = self.pump_walk_slot(slot, WalkStep::NextHex);
-            }
+            let keeps = if self.walk_runs_in_real_time(slot) {
+                self.pump_walk_slot(slot, WalkStep::Time(dt))
+            } else {
+                self.run_walk_instantly(slot)
+            };
             if keeps {
                 slot += 1;
             }
         }
+    }
+
+    /// Условие «живой» ходьбы мувера `sub_4507D0`: не `stop` (двойной клик — [`ActivityInput::Instant`]) И ходок нарисован (`entity+0x249`, [`Self::fog_hides_body`] ложно) И мир рисуется (`byte_70BC94`, [`Self::world_is_drawn`]).
+    /// Спрашивается заново на каждом гексе мгновенного прохода: ходок, ставший «живым» посреди пути, доигрывает остаток в реальном времени ({ДИЗ 0x450140..0x45015A}).
+    fn walk_runs_in_real_time(&self, slot: usize) -> bool {
+        self.movement.active.get(slot).is_some_and(|active| {
+            active.input_mode != ActivityInput::Instant
+                && !self.fog_hides_body(active.index)
+                && self.world_is_drawn()
+        })
+    }
+
+    /// Быстрый мувер `sub_450130`: гекс за гексом до конца пути, отказа гейта цепочки или момента, когда ходьба стала «живой» ({ДИЗ 0x450130..0x450199}). Каждый вошедший гекс проходит те же гейты (списание, давка, огонь, враг), что и обычный шаг — их задаёт [`Self::pump_walk_slot`];
+    /// видимость ходока пересчитывается на каждом гексе, как драйвер `UpdateVisMapDrv` ([`Self::refresh_walker_sight`]). `true` — та же ходьба осталась в слоте.
+    fn run_walk_instantly(&mut self, slot: usize) -> bool {
+        let mut budget = self
+            .movement
+            .active
+            .get(slot)
+            .map_or(0, |active| active.body.path().len() + 2);
+        let mut keeps = true;
+        while keeps && budget > 0 && !self.walk_runs_in_real_time(slot) {
+            budget -= 1;
+            keeps = self.pump_walk_slot(slot, WalkStep::NextHex);
+            if keeps {
+                if let Some(walker) = self.movement.active.get(slot).map(|active| active.index) {
+                    self.refresh_walker_sight(walker);
+                }
+            }
+        }
+        keeps
     }
 
     /// Один шаг ходьбы в слоте `slot` (прежнее тело цикла [`Self::advance_active_movement`]). `true` — та же ходьба осталась в слоте; `false` — слот освободился (прибытие, гейт, давка): следующий ходок уже съехал в тот же номер.
@@ -1176,7 +1197,7 @@ pub(in crate::level::scene) struct ActiveMovement {
     pub(in crate::level::scene) index: usize,
     pub(in crate::level::scene) body: movement::MovingBody,
     /// Построен ли фокус камеры для этой ходьбы — слот 3 `CameramanImp` (`sub_52AB50`) вернул объект, а не `nullptr`. На саму ходьбу НЕ влияет: маска оригинала решает, наводится ли камера на ход, а не играется ли он.
-    /// Объект слота 3 — [`EntityTake`]; порт строит его ([`GameScene::look_at_shown_activity`]) и едет с идущим телом ([`GameScene::advance_camera_take`]).
+    /// Объект слота 3 — [`EntityTake`]; порт строит его ([`GameScene::build_camera_take`]), а его кадр ([`GameScene::advance_camera_take`]) наводит камеру, только если тело нарисовано.
     pub(in crate::level::scene) camera_follows: bool,
     /// Несёт ли ходьба `PathShowDrv` — было ли в слове приказа [`crate::logic::activity::DRV_PATH_SHOW`] ({ДИЗ} `test bl,0x10` @ `0x5AD99C`).
     /// `true` только у приказов ИГРОКА ([`crate::logic::activity::MASK_MOVE_PLAYER`]): во всех словах ИИ, что читала разведка, бита нет, враг на карте серый маршрут не зажигает. Факт ходьбы, не настройка сцены: у оригинала это аргумент вызова фабрики.

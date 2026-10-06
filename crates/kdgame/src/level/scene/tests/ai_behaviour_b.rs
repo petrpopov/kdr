@@ -1070,6 +1070,8 @@ fn a_turn_bills_while_the_body_swings_not_only_when_it_lands() {
     scene.body_mut(body).facing_degrees = 0.0;
     scene.body_mut(body).current_mp = Some(50);
     let before = scene.body(body).current_mp.expect("just set");
+    // {ДИЗ 0x4492B9..0x4492DA} `sub_4492B0`: ненарисованное тело разворачивается мгновенно (курс сразу, конец = `now`), без качания, которое и биллится по пересечениям. Качается ЗАМЕЧЕННОЕ отрядом тело — его и отдаём тесту.
+    scene.sighting.drawn_marks.insert(body);
 
     assert!(scene.start_sweep_leg(body, 0));
     let mut billed_mid_turn = false;

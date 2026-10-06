@@ -746,6 +746,8 @@ fn the_live_balance_comes_down_hex_by_hex_while_the_body_is_still_walking() {
 
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
+    // Ходьба идёт по `dt` только у НАРИСОВАННОГО тела (`entity+0x249`): мувер `sub_4507D0` проходит путь невидимого за кадр ({ДИЗ 0x450841..0x450872}). Тест меряет ход по гексам, поэтому тело «замечено».
+    scene.debug_mark_ever_seen(index);
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
     assert_started_moving(&scene, level, start_hex, target_hex);
@@ -816,6 +818,8 @@ fn the_selection_ring_travels_with_the_walking_body() {
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
+    // Ходьба идёт по `dt` только у НАРИСОВАННОГО тела (`entity+0x249`): мувер `sub_4507D0` проходит путь невидимого за кадр ({ДИЗ 0x450841..0x450872}). Тест меряет ход по гексам, поэтому тело «замечено».
+    scene.debug_mark_ever_seen(index);
     scene.debug_set_cursor_hex(Some(target_hex));
 
     let ring_origin = |scene: &GameScene| -> Option<[f32; 3]> {
@@ -898,6 +902,8 @@ fn the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking() {
 
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
+    // Ходьба идёт по `dt` только у НАРИСОВАННОГО тела (`entity+0x249`): мувер `sub_4507D0` проходит путь невидимого за кадр ({ДИЗ 0x450841..0x450872}). Тест меряет ход по гексам, поэтому тело «замечено».
+    scene.debug_mark_ever_seen(index);
     scene.debug_set_cursor_hex(Some(target_hex));
     // The zone as published for the body STANDING STILL, before a single step is taken.
     let zone_at_rest = scene.grid_overlay_layers().front;
@@ -993,6 +999,8 @@ fn the_walking_route_lights_at_the_order_shortens_per_hex_and_goes_dark_at_the_e
 
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex));
+    // Ходьба идёт по `dt` только у НАРИСОВАННОГО тела (`entity+0x249`): мувер `sub_4507D0` проходит путь невидимого за кадр ({ДИЗ 0x450841..0x450872}). Тест меряет ход по гексам, поэтому тело «замечено».
+    scene.debug_mark_ever_seen(index);
     scene.debug_set_cursor_hex(Some(target_hex));
     // ⛔ The hover preview is the port's own option and it is OFF: a body standing still with the
     // cursor parked on a far hex lights nothing at all. This is the half the engine never had.
