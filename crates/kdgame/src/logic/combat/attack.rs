@@ -36,6 +36,9 @@ pub struct Shooter<'a> {
     pub ammo: Option<&'a AmmoInfo>,
     /// Колонка `accuracy` строки `people.txt` стрелка.
     pub unit_accuracy: f32,
+    /// Готовый процент попадания МАШИНЫ: фабрика выстрела техники `sub_5B7360` не зовёт формулу `sub_527930`, а кладёт в менеджер `sub_52E700(entity, sub_515D10(stats))` — собственную точность машины (`stats+80` ← колонка `accuracy` строки `tech.txt`, загрузчик `sub_51A610` `0x51AB03`) без дальности, конуса и стойки.
+    /// `None` — стреляет человек, точность считает формула.
+    pub fixed_accuracy: Option<i32>,
     pub sitting: bool,
     /// Живые очки хода. Модуль их НЕ списывает, а проверяет; списывает вызывающий через `ShotResolved::mp_spent`.
     pub current_mp: i32,
@@ -329,7 +332,9 @@ pub fn resolve_pull(
         sitting: shooter.sitting,
         mode,
     };
-    let accuracy_percent = accuracy::shot_accuracy(inv, inputs, cone_angle_degrees(shooter.weapon));
+    let accuracy_percent = shooter.fixed_accuracy.unwrap_or_else(|| {
+        accuracy::shot_accuracy(inv, inputs, cone_angle_degrees(shooter.weapon))
+    });
 
     let count = rounds.max(0);
     let mut bullets: Vec<BulletResolved> = Vec::with_capacity(count.max(0) as usize);
@@ -469,6 +474,7 @@ mod tests {
             weapon: &weapon(14, 72),
             ammo: None,
             unit_accuracy: 50.0,
+            fixed_accuracy: None,
             sitting: false,
             current_mp: 0, // mp_to_shot = 10 (aimed): не хватает заведомо
         };
@@ -662,6 +668,7 @@ mod tests {
                 weapon,
                 ammo: Some(ammo),
                 unit_accuracy: 50.0,
+                fixed_accuracy: None,
                 sitting: false,
                 current_mp: 10_000,
             }

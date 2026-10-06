@@ -152,6 +152,7 @@ impl GameScene {
             weapon,
             ammo,
             unit_accuracy: shooter_body.effective_accuracy(),
+            fixed_accuracy: shooter_body.vehicle_shot_accuracy(),
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: shooter_body.current_mp.unwrap_or(0),
         };
@@ -438,6 +439,7 @@ impl GameScene {
             weapon,
             ammo,
             unit_accuracy: shooter_body.effective_accuracy(),
+            fixed_accuracy: shooter_body.vehicle_shot_accuracy(),
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: mp_at_pull,
         };
@@ -992,6 +994,7 @@ impl GameScene {
             weapon,
             ammo,
             unit_accuracy: shooter_body.effective_accuracy(),
+            fixed_accuracy: shooter_body.vehicle_shot_accuracy(),
             sitting: shooter_body.stance == movepoints::Stance::Crouch,
             current_mp: shot.mp_at_pull,
         };
@@ -1132,6 +1135,7 @@ impl GameScene {
                             weapon,
                             ammo,
                             unit_accuracy: body.effective_accuracy(),
+                            fixed_accuracy: body.vehicle_shot_accuracy(),
                             sitting: body.stance == movepoints::Stance::Crouch,
                             current_mp: shot.mp_at_pull,
                         }
@@ -1446,7 +1450,11 @@ impl<'a> ShotLoadout<'a> {
             rounds_spent: shot::rounds_per_pull(weapon, fire_mode, loaded),
             hit_effect: crate::logic::items::hit_effect_at_impact(&body.tech_hit_effect, ammo)
                 .to_owned(),
-            trace_effect: ammo.map_or_else(String::new, |ammo| ammo.trace_effect.clone()),
+            // Машина без патрона берёт трассер из своей строки `tech.txt`; пустой он давал выстрел без видимого луча.
+            trace_effect: ammo.map_or_else(
+                || body.tech_trace_effect.clone(),
+                |ammo| ammo.trace_effect.clone(),
+            ),
             shot_sound,
             home: [body.position[0], body.position[1]],
             mp_at_pull: body.current_mp.unwrap_or(0),

@@ -116,7 +116,7 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
         &mut scene,
         &[
             (3, gun()),
-            (24, carried::Carried::Grenade("handy_grenade".to_owned())),
+            (24, carried::Carried::Grenade("plasma_bomb".to_owned())),
         ],
     );
     scene.body_mut(thrower).fast_access = true;
@@ -308,7 +308,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
         Some(false)
     );
 
-    // Метатель на гексе самой двери, чтобы взрыв заведомо достал, и шипнутая `handy_grenade` (`range 4`) в руки.
+    // Метатель на гексе самой двери и шипнутая `handy_grenade` (`range 4`, урон 30) в руки: её 30 меньше прочности двери 99, граната дверь НЕ пробивает ({ПСК sub_430BD0}); открывает её только сильный взрыв ниже.
     let centre = scene
         .world
         .sealed_grid
@@ -330,7 +330,17 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
     );
     // Детонация отложена до конца полёта.
     scene.debug_finish_throw();
-
+    assert!(
+        blocked(&scene) > 0,
+        "30 урона гранаты не пробивают дверь прочностью 99, как у оригинала"
+    );
+    // Достаточно сильный взрыв в центре двери открывает все её рёбра.
+    let strong = explosion::Blast {
+        point: centre,
+        radius: 4.0,
+        damage: [(1, 1000.0), (0, 0.0), (0, 0.0)],
+    };
+    scene.blow_doors_open(&strong);
     assert_eq!(
         blocked(&scene),
         0,
@@ -365,7 +375,7 @@ fn a_grenade_next_to_a_shipped_door_blows_it_open() {
             .debug_last_blast_point()
             .expect("the throw detonated and recorded its blast point"),
         radius: 4.0,
-        damage: [(0, 0.0); crate::logic::explosion::DAMAGE_ENTRIES],
+        damage: [(1, 1000.0), (0, 0.0), (0, 0.0)],
     };
     scene.blow_doors_open(&blast);
     assert_eq!(

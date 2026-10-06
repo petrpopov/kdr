@@ -2,6 +2,9 @@
 
 use crate::level::scene::*;
 
+/// Заводская «неразрушаемая» прочность части ({ДАН} `hitpoints = 10000`): бит разрушаемости у такой части не взводится.
+const UNBREAKABLE_HITPOINTS: i32 = 10_000;
+
 impl GameScene {
     /// Матрицы анимируемых деталей на этот кадр — `(индекс дроу, модель)`. ≙ `DynObject::UpdateAnim`/`RebuildMatrix` ({ПСК `sub_427EE0`}, {ДИЗ `0x428090`}): время в дорожке = `фаза × длительность`, матрица детали = выборка ([`crate::data::level::keyanim::KeyTracks::sample_matrix`] ≙ `sub_4282E0`) поверх локальной матрицы куска.
     /// Форсированная дверь не анимируется вовсе: `sub_437120` пропускает её до цикла ({ДИЗ 0x43712D}), пушей нет, остаётся загрузочная матрица.
@@ -46,10 +49,10 @@ impl GameScene {
     /// Распахивает каждую дверь, которой достаёт взрыв — ЕДИНСТВЕННЫЙ рантайм-триггер дверей:
     /// `sub_430BD0` (урон взрыва) — единственный вызывающий `Entity::ForceOpen` (`sub_4368E0`),
     /// пути «игрок кликнул» к `sub_437170` в бинаре нет ([`crate::logic::doors`]). Открытая
-    /// остаётся открытой (постоянный флаг `+400`). Досягаемость — радиус взрыва от гексов двери
-    /// (`explosion::Reach`, [`explosion::reaches`]; оригинал обходит дерево объектов, радиус — из
-    /// `grenades.txt`).
+    /// остаётся открытой (постоянный флаг `+400`). Открываются только пробитые: [`Self::blast_door_names`] (радиус до коробки, затухание, прочность `hitpoints`).
     pub(in crate::level::scene) fn blow_doors_open(&mut self, blast: &explosion::Blast) {
+        // {ПСК sub_430BD0} Дверь открывает ТОТ ЖЕ отбор, что ломает мебель: бит разрушаемости, дистанция до коробки, затухание `1/d³` и прочность ниже доставленного урона. Дверь, которую взрыв «достаёт» радиусом, но не пробивает, стоит (`ForceOpen` зовётся только для имён из этого отбора).
+        let breakable = self.blast_door_names(blast);
         let Self {
             overlay:
                 GridOverlay {
@@ -80,20 +83,14 @@ impl GameScene {
         let reached: Vec<(String, [f32; 3])> = doors
             .cells()
             .names()
+            .filter(|name| breakable.iter().any(|broken| broken == name))
             .filter_map(|name| {
+                // Центр первой клетки — только место звука; отбор по дальности и прочности сделан выше.
                 doors
                     .cells()
                     .cells(name)
                     .iter()
-                    .filter_map(|&(x, y)| grid.hex(x, y).map(|hex| hex.center))
-                    .find(|centre| {
-                        let (dx, dy, dz) = (
-                            centre[0] - blast.point[0],
-                            centre[1] - blast.point[1],
-                            centre[2] - blast.point[2],
-                        );
-                        explosion::reaches((dx * dx + dy * dy + dz * dz).sqrt(), blast.radius)
-                    })
+                    .find_map(|&(x, y)| grid.hex(x, y).map(|hex| hex.center))
                     .map(|centre| (name.to_owned(), centre))
             })
             .collect();
@@ -342,12 +339,9 @@ impl GameScene {
         Some(at)
     }
 
-    /// ≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`objects::LevelObject::box_aabb`]): предикат [`explosion::Blast::breaks_body`] — дистанция до коробки, порог `dist <= radius`, обратный куб, «сила ниже доставленного урона» — и разрушение ([`Self::destroy_object`]).
-    /// ⚠️ Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`, из флага `0x100` данных уровня) порт не парсит — предикат применяется ко всем destructible; у оригинала бит стоит на каждой разрушаемой части, расхождение — только для данных, где автор его снял (в корпусе не найдено).
-    /// Записи без `box_size` пропускаются молча: {ДАН} все destructible-записи h_house (89/89) и china_town (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
-    pub(in crate::level::scene) fn smash_destructibles(&mut self, blast: &explosion::Blast) {
-        let names: Vec<String> = self
-            .objects
+    /// Имена объектов, которые взрыв ПРОБИВАЕТ: разрушаемая запись ещё цела, взрыв достаёт её коробку, а прочность ниже доставленного (с затуханием) урона ([`explosion::Blast::breaks_body`]). Один отбор на разрушение и на открытие дверей.
+    fn blast_breakable_names(&self, blast: &explosion::Blast) -> Vec<String> {
+        self.objects
             .level
             .iter()
             .filter(|object| {
@@ -359,7 +353,34 @@ impl GameScene {
                 })
             })
             .map(|object| object.name.clone())
-            .collect();
+            .collect()
+    }
+
+    /// Имена, которые взрыв открывает как двери: бит разрушаемости части стоит, когда `hitpoints` заданы и не равны заводским `10000` ([`objects::LevelObject::is_destructible`]: бит `0x100` данных), материал разрушения при этом не нужен — стекло `police_dept` держит `800` и без него.
+    /// Дальше тот же отбор, что у разрушения: коробка, затухание, прочность ниже доставленного ([`explosion::Blast::breaks_body`]).
+    fn blast_door_names(&self, blast: &explosion::Blast) -> Vec<String> {
+        self.objects
+            .level
+            .iter()
+            .filter(|object| {
+                object
+                    .hitpoints
+                    .is_some_and(|points| points > 0 && points != UNBREAKABLE_HITPOINTS)
+            })
+            .filter(|object| {
+                object.box_aabb().is_some_and(|(low, high)| {
+                    blast.breaks_body(low, high, object.hitpoints.unwrap_or(0))
+                })
+            })
+            .map(|object| object.name.clone())
+            .collect()
+    }
+
+    /// ≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`objects::LevelObject::box_aabb`]): предикат [`explosion::Blast::breaks_body`] — дистанция до коробки, порог `dist <= radius`, обратный куб, «сила ниже доставленного урона» — и разрушение ([`Self::destroy_object`]).
+    /// ⚠️ Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`, из флага `0x100` данных уровня) порт не парсит — предикат применяется ко всем destructible; у оригинала бит стоит на каждой разрушаемой части, расхождение — только для данных, где автор его снял (в корпусе не найдено).
+    /// Записи без `box_size` пропускаются молча: {ДАН} все destructible-записи h_house (89/89) и china_town (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
+    pub(in crate::level::scene) fn smash_destructibles(&mut self, blast: &explosion::Blast) {
+        let names = self.blast_breakable_names(blast);
         let mut smashed = 0usize;
         for name in &names {
             // Точка удара для разлёта осколков/обломков — центр самого взрыва ([`explosion::Blast::point`]).

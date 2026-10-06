@@ -145,6 +145,7 @@ fn autoshot_pull_on_a_single_shot_weapon_fires_one_round() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -184,6 +185,7 @@ fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 30,
     };
@@ -240,6 +242,7 @@ fn blocked_line_of_fire_spends_no_mp() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -288,6 +291,7 @@ fn a_hit_removes_exact_damage_without_armour() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -328,6 +332,7 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -486,6 +491,7 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 0.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -539,6 +545,7 @@ fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -605,6 +612,7 @@ fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
         weapon: &w,
         ammo: None,
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -655,6 +663,7 @@ fn a_five_round_burst_deals_five_blocks_of_damage() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -711,6 +720,7 @@ fn a_burst_is_charged_once_however_many_rounds_it_sends() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -758,6 +768,7 @@ fn a_burst_spends_exactly_as_many_draws_as_it_has_bullets() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 0.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -830,6 +841,7 @@ fn a_landing_bullet_costs_two_draws_and_a_missing_one_costs_one() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -902,6 +914,7 @@ fn one_round_through_the_pull_is_the_same_event_as_a_single_shot() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -966,6 +979,7 @@ fn a_burst_that_kills_mid_way_still_resolves_every_round() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -1019,6 +1033,7 @@ fn a_zero_round_pull_resolves_nothing_and_draws_nothing() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
@@ -1065,6 +1080,7 @@ fn a_head_shot_on_a_bare_body_with_a_heavy_cartridge_tears_it_apart() {
         weapon: &w,
         ammo: Some(&a),
         unit_accuracy: 50.0,
+        fixed_accuracy: None,
         sitting: false,
         current_mp: 100,
     };
