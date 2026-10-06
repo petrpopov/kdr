@@ -2,6 +2,51 @@
 
 use crate::level::scene::*;
 
+/// Потолок времени полёта куска: `tracer+140 = 2.0f`, перекрытое `sub_4EFBC0` после гранатного `10.0`.
+const MEAT_FLIGHT_TIME: f32 = 2.0;
+
+/// Какую кровь даёт попадание: решает повреждатель `sub_584D60`, а не сам факт попадания.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::level::scene) enum Bleeding {
+    /// Ничего: у живой цели ни один слот урона типа «удар/энергия» не перешёл `10`.
+    None,
+    /// Слот 1 драйвера `sub_584C10`: два фонтана `hit_blood`.
+    Fountains,
+    /// Слот 0 драйвера `sub_584C60`: куски `fresh_meat` (смерть с разрывом `0x200000`).
+    Gibs,
+}
+
+impl Bleeding {
+    /// {ДИЗ 0x584D60} живая цель: драйвер зовётся, если у какой-то из трёх строк урона тип `1` (удар) или `3` (энергия) и очки после брони больше `10` (`(type == 1 || type == 3) && amount > 10`); смерть: разрыв — слот 0, иначе слот 1 без порога.
+    pub(in crate::level::scene) fn of_hit(
+        bullet: &attack::BulletResolved,
+        died: bool,
+        torn_apart: bool,
+    ) -> Self {
+        if died {
+            return if torn_apart {
+                Self::Gibs
+            } else {
+                Self::Fountains
+            };
+        }
+        let heavy = bullet.damage.is_some_and(|block| {
+            block.slots.iter().any(|slot| {
+                matches!(
+                    slot.damage_type,
+                    crate::logic::items::DamageType::Strike
+                        | crate::logic::items::DamageType::Energy
+                ) && slot.scaled > 10
+            })
+        });
+        if heavy {
+            Self::Fountains
+        } else {
+            Self::None
+        }
+    }
+}
+
 impl GameScene {
     /// `sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:
     /// пул ОЗ, штраф характеристик, паника, эффект попадания и звук, тревога «в меня стреляли»,
@@ -157,7 +202,14 @@ impl GameScene {
         let torn_apart =
             self.report_bullet_arrival(shooter, target_index, &bullet, (health, after, died), &inv);
         if bullet.hit {
-            self.react_to_bullet_hit(shooter, target_index, &bullet, hit.point, effect, died);
+            self.react_to_bullet_hit(
+                shooter,
+                target_index,
+                &bullet,
+                hit.point,
+                effect,
+                (died, torn_apart),
+            );
         }
         if died {
             // Бит сущности, который `sub_584D60` ставит, когда ОДНО событие берёт `explosion_damage_base` очков и больше — на пулю, потому что бит ставит одно событие урона, прошедшее порог. Убийца — тело, нажавшее спуск: `sub_518BC0(victim, killer_entity)` достигается из пути урона с id стрелка, по нему `sub_5D0020` ищет сторону.
@@ -400,7 +452,7 @@ impl GameScene {
         bullet: &attack::BulletResolved,
         hit_point: [f32; 3],
         effect: &str,
-        died: bool,
+        (died, torn_apart): (bool, bool),
     ) {
         // Ветка `v41 == 1` дамагера `sub_584D60` — выстрел В ГОЛОВУ (коды зон `sub_537790`: 1=голова, 2=корпус, 3=руки, 4=ноги; та же нумерация у порта, `hit_zone::zone_code`). Жертве уходит код `39` «critical hurt» (`{ПСК 0x584D60: sub_518BA0(a2, 0x27, 0)}`), стрелявшему — код `38` «lucky strike» с жертвой в грузе (`[0x584D6E: sub_518BA0(shooter, 0x26, &victim)]`); гейт враждебности цели — в самом обработчике ([`Self::human_sound_strategy`]). Обе рассылки ДО стратегии смерти: ветка `39`/`38` у оригинала стоит раньше хвоста с `sub_518BC0`.
         if bullet.zone == Some(damage::HitZone::Head) {
@@ -416,7 +468,14 @@ impl GameScene {
             .try_body(target_index)
             .map(|placement| placement.position)
         {
-            self.bullet_impact_effects(shooter, target_index, hit_point, effect, impact);
+            self.bullet_impact_effects(
+                shooter,
+                target_index,
+                hit_point,
+                effect,
+                impact,
+                Bleeding::of_hit(bullet, died, torn_apart),
+            );
         }
         // Ранения («когда в персонажа попадают — фигурка стоит без движения»): повреждатель `sub_584D60` пихает ЖЕРТВЕ код `4` (или `7` при сумме физ. слотов урона более 40, [`damage::hit_reaction`]) через слот 6 сущности (`[0x584E9E..0x584EB5]`) — тот же переводчик `sub_545CF0`, чью таблицу разбирает [`shoot_activity::anim_action`]: 4 → `Action::Hurt`, 7 → `Action::Fall`. Жребий варианта клипа крутится ЗДЕСЬ ([`Self::note_action_played`], как у выстрела), пуш уезжает последним в [`Self::take_character_pushes`]. Это НЕ очередь активностей — прямой заказ клипа поверх текущего движения.
         // ОТСТУПЛЕНИЕ: смертельное попадание клип ранения не заказывает: у оригинала пихаются ОБА кода (4/7 от повреждателя и 3 от стратегии гибели), в один кадр выигрывает поздний код 3 (`Death`), порт поздний не дублирует. Гейт бита `0x10` повреждателя у оригинала не дочитан — для пуль заказ безусловен.
@@ -435,14 +494,15 @@ impl GameScene {
         }
     }
 
-    /// Звук и эффекты попадания по живому телу, кровавый след, тревога соседей.
-    fn bullet_impact_effects(
+    /// Звук и эффекты попадания по живому телу, кровь повреждателя, тревога соседей.
+    pub(in crate::level::scene) fn bullet_impact_effects(
         &mut self,
         shooter: usize,
         target_index: usize,
         hit_point: [f32; 3],
         effect: &str,
         impact: [f32; 3],
+        bleeding: Bleeding,
     ) {
         self.play_effect_sound(effect, impact);
         // `sub_5BA080` играет эффект по имени `sub_5B9D60`
@@ -453,10 +513,10 @@ impl GameScene {
         // (в `{6,18,19,20,26,28,31,42}` фонтаны 26 и декали 31), не `sub_49F010`; у техники
         // имя — `hit_effect` строки (`sub_537B60`, `sub_537840` = запись+168; {ДАН} у 47/59
         // `tech.txt` пуст).
-        let system = if self
+        let target_is_tech = self
             .try_body(target_index)
-            .is_some_and(|placement| placement.is_tech || placement.is_robot)
-        {
+            .is_some_and(|placement| placement.is_tech || placement.is_robot);
+        let system = if target_is_tech {
             self.try_body(target_index)
                 .map_or_else(String::new, |placement| placement.tech_hit_effect.clone())
         } else {
@@ -467,45 +527,69 @@ impl GameScene {
             self.play_effect_sound(&system, impact);
             self.play_body_hit_effect(&system, victim, impact);
         }
-        // ≙ `sub_584C60` (`UsualHumanDriver` слот 0, драйвер ЖИВОЙ цели): кровавый след
-        // `sub_49E780` с зашитым ключом `"fresh_meat"` (`MeatEffect` id 43) — через
-        // [`effects::EffectManager::play_fresh_meat`], не `play_at`: `sub_49E780` требует у
-        // первого слоя ровно 43, фильтр `sub_49EA10` съел бы её. Контракт `sub_584C60`:
-        // вызов ДВУХТОЧЕЧНЫЙ, `from` = попадание, `to` = жертва с `z = земля + 1.0`, след
-        // по линии from→to (разброс 10.0, гравитация 6.0); хвост слота — фонтан
-        // `hit_large_blood` ([`effects::HIT_LARGE_BLOOD`], `sub_49CE60`) в точке `2*to −
-        // from` с `to = to` (контракт `sub_49E780`). Соседний `sub_584AF0` (тяжесть 1..4)
-        // НЕ перенесён: пороги — глобалы `dword_703EFC`/`703F00`/`703F04` с неизвестными
-        // значениями. У техники кровавого драйвера нет (смерть — `death_effect` в
-        // `VehicleDeathStrategy`): блок слота 0 `sub_584C60` молчит.
-        let meat_to = [impact[0], impact[1], self.ground_z_at(impact) + 1.0];
-        let clock = self.world.clock_seconds;
-        let target_is_tech = self
-            .try_body(target_index)
-            .is_some_and(|placement| placement.is_tech || placement.is_robot);
+        // Кровь — не безусловна: повреждатель `sub_584D60` зовёт драйвер цели ТОЛЬКО по двум поводам ({ДИЗ 0x584D60}: слот 1 при первой же строке урона типа 1/3 больше 10 у живой цели или при смерти без разрыва, слот 0 при смерти с разрывом `0x200000`). У техники драйвера нет (`GroundHumanDriver`: оба слота `nullsub`).
         if !target_is_tech {
-            self.audio
-                .effects
-                .play_fresh_meat(&self.audio.effect_table, victim, meat_to, clock);
-            let fountain_at = [
-                2.0 * meat_to[0] - victim[0],
-                2.0 * meat_to[1] - victim[1],
-                2.0 * meat_to[2] - victim[2],
-            ];
-            let fountain_ground = self.ground_z_at(fountain_at);
-            self.audio.effects.play_ground(
-                &self.audio.effect_table,
-                effects::HIT_LARGE_BLOOD,
-                fountain_at,
-                meat_to,
-                fountain_ground,
-                clock,
-            );
+            let eye = self
+                .entity_world_position(shooter)
+                .map_or(victim, |position| {
+                    let crouching = self
+                        .try_body(shooter)
+                        .is_some_and(|body| body.stance == movepoints::Stance::Crouch);
+                    [
+                        position[0],
+                        position[1],
+                        vision::eye_height(position[2], crouching),
+                    ]
+                });
+            let ground = self.ground_z_at(impact);
+            let meat_to = [impact[0], impact[1], ground + 1.0];
+            match bleeding {
+                Bleeding::None => {}
+                Bleeding::Fountains => self.play_blood_fountains(eye, meat_to),
+                Bleeding::Gibs => self.play_gibs(eye, meat_to),
+            }
         }
         // «В меня стреляли» — `sub_5A44A0` срабатывает на событие УРОНА, поэтому нужна долетевшая пуля. Убивающий выстрел всё равно тревожит соседей.
         self.note_shot_landed(shooter, impact, Some(target_index));
         // И событие `5` наблюдателя `CivilianNode` — ДРУГОЕ событие с другим охватом (`sub_598AB0` срабатывает только для тела, которое задело).
         self.note_civilian_hit(shooter, target_index);
+    }
+
+    /// ≙ `sub_584C10` → `sub_546F10`: ДВА фонтана `hit_blood` через `sub_49CE60` без посадки на землю. Начало обоих — жертва (`z + 1.0`); направление первого — на точку начала луча выстрела, второго — зеркально за жертву (`2*to - from`) {ДИЗ 0x546F10: первая тройка `ShootSmokeEffect` (`sub_4EB700`) — аргумент `a4` = жертва, вторая — `a3`}.
+    /// `from` — начало луча (`driver+20`, `sub_584980`: `a4 + 12`); порт знает не дуло, а глаза стрелка ({ВЫВ}).
+    fn play_blood_fountains(&mut self, from: [f32; 3], to: [f32; 3]) {
+        let clock = self.world.clock_seconds;
+        let mirrored = [
+            2.0 * to[0] - from[0],
+            2.0 * to[1] - from[1],
+            2.0 * to[2] - from[2],
+        ];
+        for aim in [from, mirrored] {
+            self.audio.effects.play_ground(
+                &self.audio.effect_table,
+                effects::HIT_BLOOD,
+                to,
+                aim,
+                to[2],
+                clock,
+            );
+        }
+    }
+
+    /// ≙ `sub_584C60` → `sub_547130` → `sub_49E780`: пятнадцать кусков `fresh_meat`, каждый летит гранатной параболой `sub_40DA40` (потолок времени `2.0`) от жертвы вдоль случайного луча ({ДИЗ 0x4EFBC0}); путь считает сцена, потому что ему нужен уровень.
+    fn play_gibs(&mut self, from: [f32; 3], to: [f32; 3]) {
+        let bounce = self.level.unit_inv.map_or(1, |inv| inv.grenade_max_bounce);
+        let aims = self.audio.effects.meat_aims(from, to);
+        let tracks: Vec<crate::level::particles::MeatTrack> = aims
+            .into_iter()
+            .map(|aim| crate::level::particles::MeatTrack {
+                nodes: self.throw_flight(to, aim, bounce, MEAT_FLIGHT_TIME).nodes,
+            })
+            .collect();
+        let clock = self.world.clock_seconds;
+        self.audio
+            .effects
+            .play_fresh_meat(&self.audio.effect_table, from, to, tracks, clock);
     }
 
     /// Ячейка действия у ТЕХНИКИ: у машины нет блоков стоек ([`Self::body_pools`] пуст), её семь ячеек `vehicle.txt` лежат только в слепке загрузки рисуемого тела. Без этого длина клипа машины была нулём, и вся очередь выстрела (поднять ствол, отдача, возврат) проигрывалась за один кадр — виден был только последний заказ.

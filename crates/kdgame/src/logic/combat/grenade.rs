@@ -256,6 +256,19 @@ pub fn flight(
     physics: &GrenadePhysics,
     trace: StepTrace<'_>,
 ) -> Flight {
+    flight_limited(from, aim, max_bounce, MAX_FLIGHT_TIME, physics, trace)
+}
+
+/// [`flight`] со СВОИМ потолком времени: пятый аргумент `sub_40DA40` (`tracer+140`). Гранатный трейсер кладёт `10.0`, трейсер кусков `MeatEffect` перезаписывает слово на `2.0` {ДИЗ 0x4EFBC0: `v59[4] = 0x40000000` сразу за `sub_43FF30`}.
+#[must_use]
+pub fn flight_limited(
+    from: [f32; 3],
+    aim: [f32; 3],
+    max_bounce: i32,
+    max_time: f32,
+    physics: &GrenadePhysics,
+    trace: StepTrace<'_>,
+) -> Flight {
     let mut nodes: Vec<(f32, [f32; 3])> = Vec::new();
     let delta = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]];
     let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
@@ -293,7 +306,7 @@ pub fn flight(
     let mut elapsed = 0.0_f32;
     let mut bounces: u32 = 0;
     nodes.push((0.0, from));
-    while MAX_FLIGHT_TIME > elapsed {
+    while max_time > elapsed {
         let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         if speed <= physics.minimal_velocity || bounces as i32 > max_bounce {
             break;

@@ -1931,9 +1931,12 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
         live.contains(&"hit_small_blood"),
         "эффект патрона идёт двухточечным маршрутом sub_49BF30: {live:?}"
     );
+    // Попадание без урона кровь повреждателя не зовёт: драйвер `sub_584D60` включается только от строки урона типа «удар/энергия» больше 10 или от смерти.
     assert!(
-        live.contains(&effects::FRESH_MEAT) && live.contains(&effects::HIT_LARGE_BLOOD),
-        "тот же слот 0 повреждателя даёт свежее мясо и фонтан: {live:?}"
+        !live.contains(&effects::FRESH_MEAT)
+            && !live.contains(&effects::HIT_BLOOD)
+            && !live.contains(&effects::HIT_LARGE_BLOOD),
+        "обычное попадание не рисует ни мяса, ни фонтанов повреждателя: {live:?}"
     );
 
     // Линия-трассер (1) из набора `sub_49BF30` выпадает: трассер — отдельный вызов.
@@ -1992,6 +1995,125 @@ fn a_landed_shot_plays_its_hit_effect_on_arrival_and_not_at_the_pull() {
         quiet.debug_effect_systems().is_empty(),
         "промах визуала не даёт"
     );
+}
+
+/// Слот драйвера по исходу попадания {ДИЗ 0x584D60}: живая цель — фонтаны только от строки урона типа «удар/энергия» больше 10; смерть без разрыва — фонтаны; смерть с разрывом — куски.
+#[test]
+fn the_damager_calls_its_blood_driver_only_for_heavy_hits_and_deaths() {
+    use crate::level::scene::combat::hits::Bleeding;
+    use crate::logic::damage::{BlockOutcome, DamageOutcome, SlotOutcome};
+    use crate::logic::items::DamageType;
+    let slot = |damage_type, scaled| SlotOutcome {
+        damage_type,
+        base: scaled,
+        scaled,
+        outcome: DamageOutcome::Nothing,
+        counted: 0,
+    };
+    let bullet = |slots: [SlotOutcome; 3]| attack::BulletResolved {
+        roll: None,
+        accuracy_percent: 100,
+        distance: 0.0,
+        hit: true,
+        zone: None,
+        damage: Some(BlockOutcome {
+            slots,
+            health_lost: 0,
+            total: 0,
+        }),
+        reaction: None,
+    };
+    let none = slot(DamageType::None, 0);
+    let light = bullet([slot(DamageType::Strike, 10), none, none]);
+    assert_eq!(
+        Bleeding::of_hit(&light, false, false),
+        Bleeding::None,
+        "10 — не больше 10"
+    );
+    let heavy = bullet([slot(DamageType::Strike, 11), none, none]);
+    assert_eq!(Bleeding::of_hit(&heavy, false, false), Bleeding::Fountains);
+    let energy_third = bullet([none, none, slot(DamageType::Energy, 30)]);
+    assert_eq!(
+        Bleeding::of_hit(&energy_third, false, false),
+        Bleeding::Fountains
+    );
+    let fire = bullet([
+        slot(DamageType::Flame, 90),
+        slot(DamageType::Shock, 90),
+        none,
+    ]);
+    assert_eq!(
+        Bleeding::of_hit(&fire, false, false),
+        Bleeding::None,
+        "огонь и шок не кровоточат"
+    );
+    assert_eq!(
+        Bleeding::of_hit(&light, true, false),
+        Bleeding::Fountains,
+        "смерть: порога нет"
+    );
+    assert_eq!(
+        Bleeding::of_hit(&light, true, true),
+        Bleeding::Gibs,
+        "разрыв — куски"
+    );
+}
+
+/// Живое тело: два фонтана `hit_blood` рождаются у ЖЕРТВЫ (не у стрелка), куски `fresh_meat` — только при разрыве и без фонтанов.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn blood_fountains_and_gibs_come_from_the_victim() {
+    let mut scene = real_level("h_sandbox");
+    let target = scene
+        .bodies()
+        .find(|(_, placement)| !placement.is_tech && !placement.is_robot)
+        .map(|(number, _)| number)
+        .expect("есть живое тело");
+    let at = scene.body(target).position;
+    scene.debug_bullet_impact_effects(target, [at[0] + 1.0, at[1], at[2] + 1.2], "", 1);
+    let live = scene.debug_effect_systems();
+    assert_eq!(
+        live.iter()
+            .filter(|name| **name == effects::HIT_BLOOD)
+            .count(),
+        2,
+        "{live:?}"
+    );
+    assert!(!live.contains(&effects::FRESH_MEAT));
+    // Спрайты фонтана рождаются в точке жертвы (z + 1.0 над землёй), а не в точке выстрела.
+    let sprites = scene.debug_effect_sprites(scene.world.clock_seconds);
+    let blood = sprites
+        .iter()
+        .find(|(m, _)| m == "hit_blood2")
+        .expect("кровь рисуется");
+    for sprite in &blood.1 {
+        assert!(
+            (sprite.position[0] - at[0]).abs() < 0.05 && (sprite.position[1] - at[1]).abs() < 0.05,
+            "{sprite:?}"
+        );
+    }
+
+    let mut gibs = real_level("h_sandbox");
+    gibs.debug_bullet_impact_effects(target, [at[0] + 1.0, at[1], at[2] + 1.2], "", 2);
+    let live = gibs.debug_effect_systems();
+    assert_eq!(live, vec![effects::FRESH_MEAT], "разрыв: только куски");
+    // Куски летят: через секунду капли разбросаны по пути, а не стоят в точке жертвы.
+    let mut now = gibs.world.clock_seconds;
+    for _ in 0..20 {
+        now += 0.05;
+        gibs.debug_tick_effects(now);
+    }
+    let sprites = gibs.debug_effect_sprites(now);
+    let meat = sprites
+        .iter()
+        .find(|(m, _)| m == "fresh_meat")
+        .expect("капли есть");
+    let spread = meat
+        .1
+        .iter()
+        .map(|s| ((s.position[0] - at[0]).powi(2) + (s.position[1] - at[1]).powi(2)).sqrt())
+        .fold(0.0_f32, f32::max);
+    assert!(spread > 0.3, "куски разлетелись: {spread}");
 }
 
 /// Попадание в ТЕХНИКУ играет hit_effect СТРОКИ техники, а НЕ патрона: {ДИЗ} `sub_5BA440` ветвь B читает имя из записи техники (`sub_537840` = tech+168; {ДАН} у 47/59 строк tech.txt колонка ПУСТА — дрон при попадании визуально молчит, у 12 — свои искры/дым).

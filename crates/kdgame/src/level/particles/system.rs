@@ -185,7 +185,8 @@ impl ParticleSystem {
             Self::Flash(system) => Some(system.life_time),
             Self::DirectSparkles(system) => Some(system.life_time),
             Self::ShootSmoke(system) => Some(system.life_time),
-            Self::Meat(system) => Some(system.life_time),
+            // Жизнь капли — колонка `LifeTime`, жизнь эффекта — самый длинный путь куска; кончается слотом 4 (`is_exhausted`).
+            Self::Meat(_) => None,
             // Жизнь ВИЗУАЛА трассера: (dist + Length)/VelFactor (`sub_4DE5C0`, поле +136).
             Self::Line(system) => Some(system.visual_life()),
             // У хвоста НЕТ своей колонки жизни эффекта: его `LifeTime` — жизнь ОТДЕЛЬНОЙ затяжки; эффект кончается слотом 4 («затяжки кончились И полёт окончен», `is_exhausted`), а не по таймеру менеджера.

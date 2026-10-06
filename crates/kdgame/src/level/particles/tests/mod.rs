@@ -598,14 +598,20 @@ fn a_shoot_smoke_fountain_rises_ballistically_from_its_point() {
     assert_eq!(system.life_time(), Some(0.4));
 }
 
-/// Кровь (`MeatEffect`): капли с гравитацией, затухающая яркость на 4 каналах, 4 кадра.
+/// Кровь (`MeatEffect`): капли падают прямо вниз `1.5 м/с` из точек пути куска, размер доходит до `SizeEnd` за жизнь капли, яркость гаснет, кадр — одна из четырёх четвертей 2x2.
 #[test]
-fn a_meat_system_drops_blood_with_gravity_and_fading_brightness() {
-    let system = ParticleSystem::from_def(&fresh_meat_row(), [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
+fn a_meat_system_drops_fall_straight_from_the_piece_paths() {
+    let mut system = ParticleSystem::from_def(&fresh_meat_row(), [0.0; 3], [0.0; 3], 1.0, 1, 0.0)
         .expect("shipped fresh_meat row parses");
+    let ParticleSystem::Meat(meat) = &mut system else {
+        panic!("fresh_meat — MeatEffect");
+    };
+    // Один кусок летит по оси X секунду.
+    meat.set_tracks(vec![MeatTrack {
+        nodes: vec![(0.0, [0.0, 0.0, 5.0]), (1.0, [4.0, 0.0, 5.0])],
+    }]);
     // Ни одна капля ещё не родилась: «start» — первый тик.
     assert!(system.sprites(0.0).is_empty());
-    let mut system = system;
     system.update(0.0);
     system.update(0.5);
     let sprites = system.sprites(0.5);
@@ -614,25 +620,39 @@ fn a_meat_system_drops_blood_with_gravity_and_fading_brightness() {
         let [r, g, b, a] = sprite.color;
         assert!((r - g).abs() < 1e-6 && (g - b).abs() < 1e-6 && (a - r).abs() < 1e-6);
         assert!((0.0..=1.0).contains(&r), "яркость 1-age/life: {r}");
-        // 4 кадра: полоса текстуры в четверть.
-        assert!((sprite.uv[2] - sprite.uv[0] - 0.25).abs() < 1e-6);
+        // Кадр 2x2: четверть по обеим осям.
+        assert!((sprite.uv[2] - sprite.uv[0] - 0.5).abs() < 1e-6);
+        assert!((sprite.uv[3] - sprite.uv[1] - 0.5).abs() < 1e-6);
+        // Капля родилась на пути куска (x от 0 до 2 к полсекунде) и держит его высоту.
+        assert!(
+            (0.0..=2.0 + 1e-3).contains(&sprite.position[0]),
+            "{sprite:?}"
+        );
+        assert!(sprite.position[2] <= 5.0 + 1e-6);
     }
-    // Гравитация: z(t) = v*t - 3t² уходит ниже нуля к концу жизни у любой капли, не летевшей строго вверх.
-    let mut fell_below_start = false;
-    for step in 1..80 {
-        let t = step as f32 * 0.01;
-        for sprite in system.sprites(t) {
-            fell_below_start |= sprite.position[2] < 0.0;
-        }
-    }
-    assert!(fell_below_start, "гравитация уносит капли вниз");
-    // Половинки SizeBegin/SizeEnd: 0.025..0.1.
+    // Чистое падение: за 0.4 с капля опускается на 0.6 м и никуда не уходит вбок.
+    let first = system.sprites(0.5)[0];
+    let later = system
+        .sprites(0.7)
+        .into_iter()
+        .find(|s| (s.position[0] - first.position[0]).abs() < 1e-6)
+        .expect("та же капля");
+    assert!((first.position[2] - later.position[2] - 1.5 * 0.2).abs() < 1e-5);
+    // Размер: половинки SizeBegin/SizeEnd, 0.025..0.1, у конца жизни капли — SizeEnd.
     for sprite in &sprites {
         assert!(
             sprite.size >= 0.025 && sprite.size <= 0.1,
             "size: {sprite:?}"
         );
     }
+    let end = system.sprites(0.5 + 0.79);
+    assert!(
+        end.iter().any(|s| s.size > 0.09),
+        "к концу жизни размер у SizeEnd"
+    );
+    // Эффект кончается, когда путь пройден и капли иссякли.
+    system.update(3.0);
+    assert!(system.is_exhausted(3.0));
 }
 
 /// Тело рендера (`sub_4DE5C0`): за выстрел летит ОДИН штрих, не цепочка. Хвост отлипает, голова

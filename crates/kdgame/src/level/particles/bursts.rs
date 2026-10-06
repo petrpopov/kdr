@@ -524,124 +524,190 @@ fn fade_of(age: f32, life: f32) -> f32 {
     }
 }
 
-/// `MeatEffect` (id 43) — кровавый след; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.
+/// Путь одного из кусков `MeatEffect`: полилиния «время → позиция», которую оригинал считает
+/// гранатным полётом `sub_40DA40` от жертвы вдоль случайного луча ({ДИЗ 0x4EFBC0}: трейсер
+/// `sub_4ECE50`, переоформленный в `_GrenadeTracer`, потолок времени `2.0`). Считает сцена
+/// (ей нужна геометрия уровня), эффект только читает.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeatTrack {
+    /// `(время, позиция)` узлов; `nodes[0]` — точка вылета.
+    pub nodes: Vec<(f32, [f32; 3])>,
+}
+
+impl MeatTrack {
+    /// Время последнего узла — то, что `sub_4EFBC0` кладёт в `+60` пути ({ДИЗ}: больший из последних времён двух списков узлов).
+    #[must_use]
+    pub fn duration(&self) -> f32 {
+        self.nodes.last().map_or(0.0, |&(time, _)| time)
+    }
+
+    /// `sub_440100`: линейная выборка полилинии; за концом — последний узел.
+    #[must_use]
+    pub fn position_at(&self, time: f32) -> [f32; 3] {
+        let Some(&(first_time, first)) = self.nodes.first() else {
+            return [0.0; 3];
+        };
+        if time <= first_time {
+            return first;
+        }
+        for pair in self.nodes.windows(2) {
+            let (t0, p0) = pair[0];
+            let (t1, p1) = pair[1];
+            if time <= t1 {
+                let span = t1 - t0;
+                let k = if span > 0.0 { (time - t0) / span } else { 1.0 };
+                return [
+                    (p1[0] - p0[0]).mul_add(k, p0[0]),
+                    (p1[1] - p0[1]).mul_add(k, p0[1]),
+                    (p1[2] - p0[2]).mul_add(k, p0[2]),
+                ];
+            }
+        }
+        self.nodes.last().map_or([0.0; 3], |&(_, point)| point)
+    }
+}
+
+/// Скорость падения капли `MeatEffect`: вектор `(0, 0, -1.5)` у каждой частицы ({ДИЗ 0x4F0930}: `v44 = -1077936128` = `-1.5f`, остальное нули). Ни разброса, ни ускорения у капли нет — разлёт даёт путь куска.
+pub(super) const MEAT_DROP_FALL_SPEED: f32 = 1.5;
+
+/// Раскладка кадра `fresh_meat.tga` 2x2 ({ДИЗ 0x4F0D00}: `switch (частица+64)` пишет углы `0/0.5/1`): кадр 0 — верхняя левая четверть, 1 — верхняя правая, 2 — нижняя левая, 3 — нижняя правая.
+fn meat_frame_uv(frame: u32) -> [f32; 4] {
+    let (u0, v0) = match frame % 4 {
+        0 => (0.0, 0.0),
+        1 => (0.5, 0.0),
+        2 => (0.0, 0.5),
+        _ => (0.5, 0.5),
+    };
+    [u0, v0, u0 + 0.5, v0 + 0.5]
+}
+
+/// `MeatEffect` (id 43) — летящие куски тела с кровавым следом; ctor `sub_4EFBC0(ent, from, to, params, 10.0f, 6.0f)`.
 ///
-/// У порта ОДИН источник в точке спавна, у оригинала ПЯТНАДЦАТЬ по костям тела: у эффектов порта нет скелета.
+/// У оригинала ПЯТНАДЦАТЬ кусков (слоты по 64 байта, `head`, `hand`, `hand`, `meat01..`): каждый летит по своему пути ([`MeatTrack`], гранатная парабола от жертвы вдоль луча, длина `(rand + 0.5) * 6`) и вращается моделью `.skin`. Порт рисует ТОЛЬКО след капель; модели кусков не нарисованы (ОТСТУПЛЕНИЕ: эффектам порта нет доступа к скин-пассу).
 ///
-/// Тик (`sub_4F0930`): пока не вышла `LifeTime`, рождает `floor((t - start) * Frequency)` капель; размер капли линейно от `SizeBegin` к `SizeEnd` (ctor берёт ПОЛОВИНЫ: `this+25 = a5[7] * 0.5`, `this+26 = a5[8] * 0.5`); позиция `p0 + v*t`; цвет — затухающая яркость `(1 - age/life)` на всех четырёх каналах; случайный кадр из ЧЕТЫРЁХ (`(int)(rand01 * 4.0)`). Константы ctor: начальный разброс скорости 10.0 (аргумент `a6`, `sub_4FAB00(a6)` по каждой оси) и гравитация 6.0 (аргумент `a7`).
+/// Тик (`sub_4F0930`): пока идёт время эффекта (`this+38` = самый длинный путь), на каждый живой путь рождается `floor((t - last) * Frequency)` капель в ТЕКУЩЕЙ точке пути, рождения размазаны равномерно между прошлым тиком и этим. Размер капли линейно от `SizeBegin` к `SizeEnd` ЗА ЖИЗНЬ (ctor берёт ПОЛОВИНЫ колонок: `this+25 = a5[7] * 0.5`), падение `(0, 0, -1.5)`, цвет — серая яркость `(1 - age/life)` на четырёх каналах, случайный кадр из четырёх (`(int)(rand01 * 4.0)`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeatSystem {
     pub(super) size_begin: f32,
     pub(super) size_end: f32,
+    /// Колонка `LifeTime` — жизнь КАПЛИ (`this+27`), а не эффекта.
     pub(super) life_time: f32,
+    /// Колонка `Frequency` — целая (`(float)*(int*)(this+28)`).
     pub(super) frequency: f32,
-    pub(super) origin: [f32; 3],
-    /// Начало отсчёта эффекта: первый тик (`this[37]`, «одноразовый `start`»).
+    pub(super) tracks: Vec<MeatTrack>,
+    /// Начало эффекта: первый тик (`this+37`).
     pub(super) started_at: Option<f32>,
-    /// Сколько капель уже рождено — `N = (t - start) * Frequency` считается накоплением.
-    pub(super) born: usize,
-    pub(super) drops: Vec<Ballistic>,
+    /// Время прошлого рождения капель (`this+29`).
+    pub(super) last_spawn: f32,
+    pub(super) drops: Vec<MeatDrop>,
     pub(super) rng: Rng,
 }
 
-/// Константы ctor `sub_4EFBC0` — разброс начальной скорости капли и гравитация.
-pub(super) const MEAT_DROP_SPEED: f32 = 10.0;
-
-pub(super) const MEAT_GRAVITY: f32 = 6.0;
+/// Капля `BloodParticle`: точка рождения, момент и кадр.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct MeatDrop {
+    pub(super) birth: f32,
+    pub(super) origin: [f32; 3],
+    pub(super) frame: u32,
+}
 
 impl MeatSystem {
     #[must_use]
-    pub fn new(
-        size_begin: f32,
-        size_end: f32,
-        life_time: f32,
-        frequency: f32,
-        origin: [f32; 3],
-    ) -> Self {
+    pub fn new(size_begin: f32, size_end: f32, life_time: f32, frequency: f32) -> Self {
         Self {
             // ctor берёт ПОЛОВИНЫ обеих колонок (`this+25 = a5[7] * 0.5`).
             size_begin: size_begin * 0.5,
             size_end: size_end * 0.5,
             life_time,
-            frequency,
-            origin,
+            frequency: frequency.trunc(),
+            tracks: Vec::new(),
             started_at: None,
-            born: 0,
+            last_spawn: 0.0,
             drops: Vec::new(),
             rng: Rng::new(0x5EED_0001),
         }
+    }
+
+    /// Пути кусков; без них эффект пуст и кончается сразу.
+    pub fn set_tracks(&mut self, tracks: Vec<MeatTrack>) {
+        self.tracks = tracks;
+    }
+
+    /// Длительность эффекта: самый длинный путь (`this+38`).
+    #[must_use]
+    pub fn duration(&self) -> f32 {
+        self.tracks
+            .iter()
+            .map(MeatTrack::duration)
+            .fold(0.0, f32::max)
     }
 
     /// Закончился, когда время вышло И список капель пуст (`this+184`).
     #[must_use]
     pub fn is_exhausted(&self, now: f32) -> bool {
         self.started_at
-            .is_some_and(|start| now - start > self.life_time)
+            .is_some_and(|start| now - start > self.duration())
             && self.drops.is_empty()
     }
 
     pub fn update(&mut self, now: f32) {
-        let start = *self.started_at.get_or_insert(now);
-        // Просроченные капли УДАЛЯЮТСЯ: иначе список не пустеет никогда, `is_exhausted` не срабатывает, и эффект висит в пуле до вытеснения.
-        self.drops.retain(|drop| now - drop.birth <= drop.life);
-        if now - start > self.life_time {
+        let start = *self.started_at.get_or_insert_with(|| {
+            self.last_spawn = now;
+            now
+        });
+        // Просроченные капли удаляются в том же тике (`sub_4F0930`, второй цикл).
+        let life = self.life_time;
+        self.drops.retain(|drop| now - drop.birth < life);
+        let elapsed = now - start;
+        if elapsed >= self.duration() {
             return;
         }
-        // N = (t - start) * Frequency, целая часть; рождаем недостающих.
-        let due = ((now - start) * self.frequency) as usize;
-        while self.born < due {
-            self.born += 1;
-            let uv = {
-                // Случайный кадр из четырёх: `(int)(rand01 * 4.0)`.
-                let frame = (self.rng.unit() * 4.0) as u32 % 4;
-                let width = 0.25;
-                let u0 = frame as f32 * width;
-                [u0, 0.0, u0 + width, 1.0]
-            };
-            self.drops.push(Ballistic {
-                birth: now,
-                life: self.life_time,
-                velocity: [
-                    self.rng.signed_unit() * MEAT_DROP_SPEED,
-                    self.rng.signed_unit() * MEAT_DROP_SPEED,
-                    self.rng.signed_unit() * MEAT_DROP_SPEED,
-                ],
-                acceleration: [0.0, 0.0, -MEAT_GRAVITY],
-                size_at_birth: self.size_begin,
-                size_vel: self.size_end - self.size_begin,
-                uv,
-            });
+        let due = ((now - self.last_spawn) * self.frequency).floor().max(0.0) as usize;
+        if due == 0 {
+            return;
         }
+        let step = (now - self.last_spawn) / due as f32;
+        for index in 0..self.tracks.len() {
+            // Путь, чьё время вышло, больше капель не даёт (`byte +56`).
+            if elapsed > self.tracks[index].duration() {
+                continue;
+            }
+            let origin = self.tracks[index].position_at(elapsed);
+            for k in 1..=due {
+                let frame = (self.rng.unit() * 4.0) as u32;
+                self.drops.push(MeatDrop {
+                    birth: (k as f32).mul_add(step, self.last_spawn),
+                    origin,
+                    frame,
+                });
+            }
+        }
+        self.last_spawn = now;
     }
 
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         self.drops
             .iter()
-            .filter(|drop| now - drop.birth <= drop.life)
+            .filter(|drop| now - drop.birth < self.life_time)
             .map(|drop| {
                 let age = (now - drop.birth).max(0.0);
-                let progress = if drop.life > 0.0 {
-                    (age / drop.life).clamp(0.0, 1.0)
+                let progress = if self.life_time > 0.0 {
+                    (age / self.life_time).clamp(0.0, 1.0)
                 } else {
                     1.0
                 };
-                // Цвет — затухающая яркость (1 - age/life) на ВСЕХ ЧЕТЫРЁХ каналах.
-                let brightness = 1.0 - progress;
-                let half_square = 0.5 * age * age;
                 ParticleSprite {
                     position: [
-                        drop.acceleration[0]
-                            .mul_add(half_square, drop.velocity[0].mul_add(age, self.origin[0])),
-                        drop.acceleration[1]
-                            .mul_add(half_square, drop.velocity[1].mul_add(age, self.origin[1])),
-                        drop.acceleration[2]
-                            .mul_add(half_square, drop.velocity[2].mul_add(age, self.origin[2])),
+                        drop.origin[0],
+                        drop.origin[1],
+                        (-MEAT_DROP_FALL_SPEED).mul_add(age, drop.origin[2]),
                     ],
-                    // Размер линейно между половинками SizeBegin и SizeEnd.
-                    size: drop.size_vel.mul_add(age, drop.size_at_birth),
-                    color: [brightness; 4],
-                    uv: drop.uv,
+                    // `(end - begin) * age / life + begin`: размер доходит до SizeEnd к концу жизни капли.
+                    size: (self.size_end - self.size_begin).mul_add(progress, self.size_begin),
+                    // Серая яркость `(1 - age/life) * 255` во все четыре канала.
+                    color: [1.0 - progress; 4],
+                    uv: meat_frame_uv(drop.frame),
                     orientation: SpriteOrientation::Billboard,
                 }
             })

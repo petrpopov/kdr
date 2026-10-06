@@ -597,8 +597,14 @@ fn fresh_meat_plays_through_its_own_route_and_draws_meat_drops() {
     manager.play_at(&table, FRESH_MEAT, [0.0; 3], 0.0);
     assert!(manager.is_empty());
     // Свой маршрут `sub_49E780` порождает, капли с гравитацией уходят вниз. Вызов двухточечный: from = точка попадания, to = позиция жертвы (z = земля + 1.0, строят вызывающие `sub_584C60`/`sub_547130`).
+    // Пути кусков приходят из сцены; здесь два прямых отрезка по секунде.
+    let tracks = (0..2)
+        .map(|k| MeatTrack {
+            nodes: vec![(0.0, [2.0, 2.5, 4.0]), (1.0, [2.0 + k as f32, 2.5, 3.0])],
+        })
+        .collect();
     assert!(manager
-        .play_fresh_meat(&table, [1.0, 2.0, 3.0], [2.0, 2.5, 4.0], 0.0)
+        .play_fresh_meat(&table, [1.0, 2.0, 3.0], [2.0, 2.5, 4.0], tracks, 0.0)
         .is_some());
     assert_eq!(manager.live_systems(), vec![FRESH_MEAT]);
     // Капли рождаются в тике (слот 1, «одноразовый start» §5 п.1): первый тик фиксирует старт, дальше частота 5/с даёт капли.
@@ -607,6 +613,8 @@ fn fresh_meat_plays_through_its_own_route_and_draws_meat_drops() {
     let sprites = manager.sprites_by_material(0.3);
     let total: usize = sprites.iter().map(|(_, group)| group.len()).sum();
     assert!(total > 0, "кровь рисуется: {sprites:?}");
+    // 15 путей по `meat_aims`, на путь по `floor(dt * 5)` капель за тик.
+    assert_eq!(manager.meat_aims([0.0; 3], [1.0, 0.0, 0.0]).len(), 15);
     // Эффект кончается, когда время вышло и капли иссякли (`this+184`).
     for step in 1..60 {
         manager.tick(step as f32 * 0.1);

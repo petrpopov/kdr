@@ -262,13 +262,12 @@ impl ParticleSystem {
                 ctx.seed,
                 ctx.now,
             ))),
-            // id 43: кровавый след. `direction` не читается: у оригинала источники привязаны к костям тела, у порта один источник в точке спавна (см. тип).
+            // id 43: летящие куски с кровавым следом. Пути кусков кладёт сцена ([`MeatSystem::set_tracks`]): им нужна геометрия уровня.
             "MeatEffect" => Some(Self::Meat(MeatSystem::new(
                 def.param(0)?,
                 def.param(1)?,
                 def.param(2)?,
                 def.param(3)?,
-                ctx.origin,
             ))),
             // id 1: трассер между двумя точками — ctor получает ОБЕ (семантика `sub_49BF30`). birth = now: у оригинала штрих стартует первым апдейтом после спавна (`sub_4DEB20` пишет время в +84); здесь спавн и есть этот момент.
             "LineEffect" => Some(Self::Line(LineSystem::new(
