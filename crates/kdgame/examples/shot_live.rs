@@ -91,6 +91,7 @@ fn main() {
             unit_accuracy: person.map_or(0.0, |person| person.accuracy as f32),
             sitting: false,
             current_mp: 10_000,
+            fixed_accuracy: None,
         };
         let target = Target {
             aim: Vec3::new(DISTANCE, 0.0, 0.0),

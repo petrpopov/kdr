@@ -3,7 +3,7 @@
 - Отвечать по-русски. Крейт `crates/kdgame`, пути в задачах — от `crates/kdgame/src/`.
 - git только как `/usr/bin/git` (обычный `git` перехватывает хук).
 - **Шаг 0:** `/usr/bin/git merge main` в своём worktree (worktree создан от старого коммита; в main уже есть
-  волна 0, HEAD main = cdd8efd1 или новее). Проверить `/usr/bin/git log --oneline -1`. Не слилось — остановиться и сообщить.
+  волна 0, HEAD main = e37481bc или новее). Проверить `/usr/bin/git log --oneline -1`. Не слилось — остановиться и сообщить.
 - Запрещено: `git checkout --`, `git stash`, `git add -A`, `cargo fmt --all` (только `rustfmt <свой файл>`),
   `cargo test --workspace`, `--all-features`, удалять чужие файлы, задавать `CARGO_TARGET_DIR`, release-профиль для тестов.
 - Опора — код оригинала: корпус и дизассемблер (`tools/recon_query.py`, `tools/ida_disasm.py`, `tools/pe_disasm.py`,
@@ -11,8 +11,9 @@
   `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster`; распакованные скрипты: `scratch/kdr_scripts_unpacked/`
   (в основном чекауте `/Users/petrpopov/Developer/projects/main/kdr/scratch/...`, если в worktree нет).
   Если поведение оригинала вывести нельзя — не угадывать, описать в отчёте.
-- Логи прогонов владельца: `/Users/petrpopov/Developer/projects/main/kdr/run1.log`, `run2.log` (большие, grep).
-  Анализ багов: `/Users/petrpopov/Developer/projects/main/kdr/bugs/plan.md`.
+- Логи прогонов владельца: `/Users/petrpopov/Developer/projects/main/kdr/run1.log`, `run2.log`, свежий — `bgrun.log`
+  (большие, grep; в `bgrun.log` блоки `kdr DUMP`). Анализ багов: `bugs/plan.md` (раунд 1), `bugs/plan-round2.md` (раунд 2)
+  — в основном чекауте `/Users/petrpopov/Developer/projects/main/kdr/bugs/`.
 - Комментарии: одна строка смысла + причина/ловушка; пометки источника `{ДИЗ}`, `{ПСК sub_X}`, `{ДАН}`, `{ВЫВ}`;
   без номеров задач и дат. `sub_XXXXXX` в doc-комментариях читает `tools/portmap_gen.py`.
 - На каждый баг — тест, который падает до правки (проверить, что падает).

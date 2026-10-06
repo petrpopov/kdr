@@ -88,6 +88,7 @@ fn main() {
                     unit_accuracy: UNIT_ACCURACY,
                     sitting: false,
                     current_mp: 10_000,
+                    fixed_accuracy: None,
                 };
                 let health = Health::full(TARGET_HP);
                 let target = Target {

@@ -104,7 +104,7 @@ impl GameScene {
     }
 
     /// Шов: погасить все живые событийные эффекты — эталонный кадр «то же без эффектов» для съёмки.
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    #[cfg(any(test, feature = "internals"))]
     pub fn debug_clear_effects(&mut self) {
         self.audio.effects.clear();
     }
