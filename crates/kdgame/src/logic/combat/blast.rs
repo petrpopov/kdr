@@ -25,6 +25,7 @@ use crate::logic::explosion::{self, Blast};
 use crate::logic::grenade;
 use crate::logic::health::Health;
 use crate::logic::items::DamageType;
+use crate::logic::pick::{BODY_PICK_HEIGHT, BODY_PICK_RADIUS};
 use crate::logic::rng::Lehmer;
 use crate::logic::unit_inv::UnitInv;
 
@@ -111,6 +112,8 @@ pub struct BlastHit {
     pub health_after: Health,
     pub died: bool,
     pub torn_apart: bool,
+    /// Строка ленты «Повреждение»: пары `(очки, вид)` по доставленным записям, одинаковые виды сложены, нули отсеяны (как [`damage::BlockOutcome::reported`] у пули).
+    pub reported: Vec<(i32, DamageType)>,
 }
 
 // Поля «немоделируемые пулы» здесь нет намеренно. Взрыв доставляет только виды из `explosion::DELIVERED_KINDS`: `1`, `5`, `6` (strike, explosive, flame), и `damage::route` отправляет ВСЕ ТРИ в пул здоровья (flame после сопротивления, остальные прямо). `DamageOutcome::Shock`/`Electric`
@@ -132,17 +135,33 @@ fn damage_type_of_kind(kind: i32) -> DamageType {
     }
 }
 
+/// Нижний и верхний угол объёма тела, до которого взрыв меряет расстояние: цилиндр наведения ([`BODY_PICK_RADIUS`], [`BODY_PICK_HEIGHT`]) от ступней, описанный осевым боксом.
+/// {ПСК sub_401760} `0x4017F0..0x401887`: оригинал меряет до мирового AABB тела (`entity+0x214..+0x22C`, его строит `sub_44B470` из локального бокса модели), а не до точки ног. {ВЫВ} Размеры бокса модели порт не читает и берёт замеренный объём наведения.
+fn body_volume(position: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    (
+        [
+            position[0] - BODY_PICK_RADIUS,
+            position[1] - BODY_PICK_RADIUS,
+            position[2],
+        ],
+        [
+            position[0] + BODY_PICK_RADIUS,
+            position[1] + BODY_PICK_RADIUS,
+            position[2] + BODY_PICK_HEIGHT,
+        ],
+    )
+}
+
 /// Доставить взрыв набору живых тел.
 ///
-/// Каждая цель обрабатывается независимо, в заданном порядке. Дистанция меряется до ТОЧКИ цели, а не до ограничивающего бокса: меряет ли оригинал до точки или до бокса, разведка не решила; `distance_to_box` зовётся с теми же `low` и `high`, чтобы сохранить порядок накопления оригинала (`y, x, z`),
-/// но вырожденный нулевой бокс даёт евклидово расстояние до точки. Это допущение порта, а не восстановленное поведение.
+/// Каждая цель обрабатывается независимо, в заданном порядке. Дистанция меряется до ОБЪЁМА тела ([`body_volume`]), как `sub_401760` меряет до бокса сущности; порядок накопления оригинала (`y, x, z`) сохраняет `distance_to_box`.
 #[must_use]
 pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<BlastHit> {
     let mut hits = Vec::new();
 
     for target in targets {
-        // ДОПУЩЕНИЕ ПОРТА: меряем до точки, не до бокса. Порядок накопления y, x, z оригинала сохранён через distance_to_box, но при low == high бокс вырожден.
-        let distance = explosion::distance_to_box(blast.point, target.position, target.position);
+        let (low, high) = body_volume(target.position);
+        let distance = explosion::distance_to_box(blast.point, low, high);
         if !explosion::reaches(distance, blast.radius) {
             continue;
         }
@@ -150,6 +169,7 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
         let factor = explosion::body_falloff(distance, blast.radius);
 
         let mut health_lost: i32 = 0;
+        let mut reported: Vec<(i32, DamageType)> = Vec::new();
 
         for &(kind, entry_amount) in &blast.damage {
             if !explosion::delivers_kind(kind) {
@@ -161,7 +181,15 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
             let outcome = damage::route(amount, damage_type, target.resistances);
 
             match outcome {
-                DamageOutcome::Health(points) => health_lost += points,
+                DamageOutcome::Health(points) => {
+                    health_lost += points;
+                    if points != 0 {
+                        match reported.iter_mut().find(|(_, seen)| *seen == damage_type) {
+                            Some((sum, _)) => *sum += points,
+                            None => reported.push((points, damage_type)),
+                        }
+                    }
+                }
                 // Недостижимо на этом пути (заметка у `BlastHit`). Сопоставлено явно, а не подстановкой: расширение `DELIVERED_KINDS` или смена того, что `route` делает с доставленным видом, сделает эту ветку видимой, вместо того чтобы молча глотать урон.
                 DamageOutcome::Shock(_) | DamageOutcome::Electric(_) | DamageOutcome::Nothing => {}
             }
@@ -180,6 +208,7 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
             health_after,
             died,
             torn_apart,
+            reported,
         });
     }
 

@@ -339,7 +339,15 @@ impl GameScene {
     /// Строка ленты `aiu_entity_damaged` («%s: Повреждение %s») {ПСК sub_5299B0}: имя тела и список « N(тип)» по слотам блока, пары одного типа сложены; пустой список строки не даёт.
     /// Для ВСЕХ тел, не только техники. Печатается при бите `4` флагов damager, писатель которого не найден: порт считает бит взведённым для пуль {ВЫВ}.
     fn announce_damage(&mut self, target: usize, block: &damage::BlockOutcome) {
-        let pairs = block.reported();
+        self.announce_damage_pairs(target, &block.reported());
+    }
+
+    /// Та же строка по готовому списку пар `(очки, вид)`: общая для пули и для взрыва (взрыв идёт тем же путём урона, `sub_401760` → слот 1 `DSBridge`).
+    pub(in crate::level::scene) fn announce_damage_pairs(
+        &mut self,
+        target: usize,
+        pairs: &[(i32, crate::logic::items::DamageType)],
+    ) {
         if pairs.is_empty() {
             return;
         }

@@ -456,6 +456,7 @@ impl GameScene {
                 hit.health_after.current,
                 if hit.died { ", DEAD" } else { "" },
             );
+            self.announce_damage_pairs(index, &hit.reported);
             if hit.died {
                 // Та же проводка, что у гранатного взрыва: убитый уходит полным путём смерти, его `death_effect`/`death_damage` (если он техника) сработают из его `retire_dead_body`.
                 self.retire_dead_body(index, hit.torn_apart, killer);

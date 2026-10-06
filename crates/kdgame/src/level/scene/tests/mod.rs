@@ -42,6 +42,7 @@ mod shots;
 mod stall_and_curtain;
 mod treatment_approach;
 mod blast_objects;
+mod blast_report;
 mod machine_fire;
 mod stun;
 mod throw_and_destruction;

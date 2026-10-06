@@ -234,7 +234,8 @@ fn a_body_exactly_at_radius_is_hit_and_just_outside_is_not() {
     };
     let just_out = BlastTarget {
         id: 2,
-        position: [100.001, 0.0, 0.0],
+        // Ноги дальше радиуса и объём тела (0.5) тоже: расстояние до объёма, не до точки.
+        position: [100.6, 0.0, 0.0],
         resistances: Resistances::default(),
         health: Health::full(100),
     };
@@ -389,7 +390,8 @@ fn multiple_targets_get_different_falloff_and_outside_radius_is_absent() {
         damage: [(1, 81.0), (0, 0.0), (0, 0.0)],
     };
     let near = target_at(1, [2.0, 0.0, 0.0], 200);
-    let far = target_at(2, [6.0, 0.0, 0.0], 200);
+    // Объём тела (радиус 0.5): ноги в 6.5, расстояние до объёма 6.0.
+    let far = target_at(2, [6.5, 0.0, 0.0], 200);
     let outside = target_at(3, [15.0, 0.0, 0.0], 200);
     let hits = deliver(&blast, &inv, &[near, far, outside]);
 

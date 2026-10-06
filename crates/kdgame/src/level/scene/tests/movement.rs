@@ -1290,3 +1290,69 @@ fn fire_route_dfs(
     }
     false
 }
+
+/// Пятый шаг по огню печатает в ленту «опасная зона» (`act_danger_zone`, `sub_5BF2B0`): бит 8 `PassDrv` взведён, когда клетка СТАРТА не горит (`sub_5BEF60`). Десять горящих шагов — два пятых шага — две строки.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_fifth_burning_step_posts_the_danger_zone_line_when_the_walk_started_off_fire() {
+    let mut scene = real_level("h_sandbox");
+    let walker = scene
+        .bodies()
+        .find(|(_, placement)| placement.team == crate::logic::squad::PLAYER_TEAM)
+        .map(|(number, _)| number)
+        .expect("h_sandbox расставляет бойца игрока");
+    scene.body_mut(walker).health = Some(crate::logic::health::Health::full(500));
+    let grid = scene.debug_grid().expect("h_sandbox ships a grid").clone();
+    let start = scene.body(walker).hex;
+    let (sx, sy) = grid.coords(start).expect("hex бойца валиден");
+    // Первый шаг пути — негорящая клетка, дальше десять горящих: ни старт, ни первый шаг не в огне.
+    let mut route = None;
+    for dir in 0..crate::logic::grid::EDGES {
+        let Some(first) = grid.neighbour(sx, sy, dir) else {
+            continue;
+        };
+        if !hex::edge_passable(&grid.hexes[start], dir)
+            || scene.debug_occupant_of_hex(first).is_some()
+        {
+            continue;
+        }
+        let mut path = Vec::new();
+        if fire_route_dfs(&mut scene, &grid, first, 10, &mut path)
+            && scene.debug_fire_amount_at(first).is_none()
+            && scene.debug_fire_amount_at(start).is_none()
+        {
+            path.insert(0, first);
+            route = Some(path);
+            break;
+        }
+    }
+    let route = route.expect("есть негорящий первый шаг и цепь из 10 горящих клеток");
+    scene.debug_clear_messages();
+    assert!(scene.start_move_along(walker, &route, activity::MASK_MOVE_SCRIPT));
+    for _ in 0..4000 {
+        scene.advance_active_movement(16.0 / 1000.0);
+        if scene.movement.active.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(scene.debug_fire_steps(walker), 10, "десять горящих шагов");
+    let placement = scene.body(walker);
+    let name = if placement.display_name.trim().is_empty() {
+        placement.sys_name.clone()
+    } else {
+        placement.display_name.clone()
+    };
+    let want = crate::data::str_res::format1(scene.level.strings.get("act_danger_zone"), &name);
+    assert!(!want.is_empty(), "act_danger_zone резолвится из str_res");
+    let posted = scene
+        .debug_messages()
+        .iter()
+        .filter(|line| **line == want)
+        .count();
+    assert_eq!(
+        posted,
+        2,
+        "две строки (5-й и 10-й горящие шаги); лента: {:?}",
+        scene.debug_messages()
+    );
+}
