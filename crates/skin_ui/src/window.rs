@@ -1157,6 +1157,9 @@ pub fn run_scenes<S: SoundPlayer>(
         policy,
         gfx: None,
         last: Instant::now(),
+        limiter: crate::frame_limiter::FrameLimiter::new(),
+        epoch: Instant::now(),
+        logic_stamp: None,
         input: InputRouter::new(policy.initial_size, policy.logical_canvas),
         surface_state: SurfaceState::new(policy.initial_size),
         on_shutdown: Some(Box::new(on_shutdown)),
@@ -1199,6 +1202,12 @@ struct SceneRuntime<S> {
     policy: WindowPolicy,
     gfx: Option<Gfx>,
     last: Instant,
+    /// Ограничитель кадров оригинала (`sub_4AF4A0`): спит в конце кадра, если частота выше 100 кадров/с.
+    limiter: crate::frame_limiter::FrameLimiter,
+    /// Начало отсчёта часов логики для `limiter`.
+    epoch: Instant,
+    /// Часы начала логики прошлого кадра (секунды от `epoch`); `None` до первого кадра.
+    logic_stamp: Option<f64>,
     input: InputRouter,
     surface_state: SurfaceState,
     /// Taken (and run) exactly once from [`ApplicationHandler::exiting`]. See [`run_scenes`].
@@ -1554,8 +1563,17 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // Конец прошлого кадра оригинала: отрисовка уже была, теперь `Sleep` ограничителя (`sub_4AF4A0`, {ДИЗ 0x4AF4F0..0x4AF57C}).
+        // Под занавесом хода компьютера кадр пуст, и без него ход (считаемый кадрами) пролетал бы за доли секунды.
+        if let Some(stamp) = self.logic_stamp {
+            let sleep = self.limiter.end_frame(stamp);
+            if !sleep.is_zero() {
+                std::thread::sleep(sleep);
+            }
+        }
         let dt = self.last.elapsed();
         self.last = Instant::now();
+        self.logic_stamp = Some(self.epoch.elapsed().as_secs_f64());
         self.tick(dt, el);
         self.request_redraw();
     }

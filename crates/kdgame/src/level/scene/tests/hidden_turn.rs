@@ -897,3 +897,27 @@ fn a_panicking_squad_body_is_shown_without_the_mask_and_a_calm_or_hostile_one_is
     assert!(!scene.armed4(enemy));
     assert!(!scene.shows_move_of(enemy), "маска ходa игрока пуста");
 }
+
+/// Длительность заставки хода ИИ на china_town в начале игры: ход считается кадрами (одно тело за кадр, ходьба и повороты мгновенны под занавесом), а кадры оригинала ограничены `sub_4AF4A0` (около 140 кадров/с при пустом кадре; при вертикальной синхронизации полноэкранного Flip — 60). Число кадров порта фиксируется диапазоном, секунды — прогоном кадров через ограничитель.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_curtain_of_an_unseen_ai_turn_lasts_as_many_seconds_as_the_original_frame_limiter_gives() {
+    let Some(mut scene) = china_town_for_vehicles() else {
+        return;
+    };
+    let frames = play_the_ai_turn(&mut scene, |_, _| {});
+    assert!(
+        (200..=300).contains(&frames),
+        "ход ИИ без видимых: {frames} кадров (ожидалось 200..300: 57 тел, ~4 кадра на тело)"
+    );
+    let mut limiter = skin_ui::frame_limiter::FrameLimiter::new();
+    let mut clock = 0.0_f64;
+    for _ in 0..frames {
+        clock += limiter.end_frame(clock).as_secs_f64();
+    }
+    eprintln!("MEASURE curtain: {frames} frames, {clock:.2} s under the original limiter");
+    assert!(
+        (1.4..=2.4).contains(&clock),
+        "заставка по ограничителю оригинала: {clock:.2} с (ожидалось 1.4..2.4 с для {frames} кадров)"
+    );
+}
