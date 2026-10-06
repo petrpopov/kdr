@@ -759,6 +759,28 @@ fn a_stay_to_lazy_switch_is_reported_exactly_once() {
     assert!(pass.take_lazy_entries().is_empty(), "и отдан один раз");
 }
 
+/// Тело, впервые обновлённое на позднем часе уровня (пересборка `GpuLevel` посреди хода рождает свежие инстансы с началом клипа `0`), НЕ догоняет пропущенные клипы жребиями: оригинал бросает `rand() < 2000` ровно по одному разу за конец клипа, а цикл догоняния давал до 64 бросков (~98% «Lazy» на каждое тело) и реплику `lazy` от всего населения разом. {ДИЗ sub_443880/sub_44AF50}: один вызов на проверку, клип перезапускается от «сейчас».
+#[test]
+fn a_fresh_body_updated_late_does_not_roll_dice_for_the_missed_clips() {
+    let mut lazy_entries = 0;
+    for seed in 1..=40 {
+        let stay_pool = vec![Arc::new(finishing_clip(0.0, 0.1))];
+        let lazy_pool = vec![Arc::new(finishing_clip(500.0, 2.0))];
+        let Some((_device, queue, mut pass)) =
+            build_test_pass_with_lazy(stay_pool, lazy_pool, [0.0, 0.0, 0.0], 0.0, seed)
+        else {
+            eprintln!("skip: no wgpu adapter");
+            return;
+        };
+        pass.update(&queue, 600.0);
+        lazy_entries += pass.take_lazy_entries().len();
+    }
+    assert_eq!(
+        lazy_entries, 0,
+        "пропущенное время не превращается в жребии Stay -> Lazy"
+    );
+}
+
 // `set_character_action`/`request_action` (`sub_448B40`).
 
 /// Свежее тело по умолчанию `Stay` ([`a_fresh_body_defaults_to_the_stay_pool_not_lazy`]); один `set_character_action(Walk)` обязан переключить на ОТДЕЛЬНЫЙ пул `Walk` без ожидания конца клипа (автодиспетчеризация `Instance::update` этого не делает: `Action::Walk` недостижим через `ONE_SHOT_MASK` в `crate::logic::idle::dispatch`). Подмена действия в `pool_for`/`resolved_next_action` или no-op `request_action` независимо от `should_restart` дали бы позицию `Stay` (`0`) вместо `Walk` (`500`).

@@ -31,7 +31,11 @@ impl GameScene {
             else {
                 continue;
             };
-            if self.try_body(body).is_none_or(|p| p.is_gone()) || self.fog_hides_body(body) {
+            // {ВЫВ} факт владельца: голос позиционный, дальние и внеэкранные NPC не слышны; сверх гейта `+0x249` оригинала (`sub_448B40`) требуется и `+0x248` («в кадре»).
+            if self.try_body(body).is_none_or(|p| p.is_gone())
+                || self.fog_hides_body(body)
+                || !self.body_in_frame(body)
+            {
                 continue;
             }
             self.play_bank_voice(
