@@ -33848,7 +33848,7 @@
   {
    "rva_fn": "sub_50E110",
    "ours": "logic::music::DangerCounter",
-   "at": "crates/kdgame/src/logic/audio/music.rs:144",
+   "at": "crates/kdgame/src/logic/audio/music.rs:146",
    "role": "Счётчик опасности ≙ `GameLogicDetail::EnemyMusicChanger` (vtable `0x68FD4C`, слот +4 = `sub_50E110`).",
    "verified": "none",
    "wired": true,
@@ -33859,7 +33859,7 @@
   {
    "rva_fn": "sub_50E110",
    "ours": "logic::music::DangerCounter::index",
-   "at": "crates/kdgame/src/logic/audio/music.rs:166",
+   "at": "crates/kdgame/src/logic/audio/music.rs:168",
    "role": "≙ тело `sub_50E110`.",
    "verified": "gold",
    "wired": true,
@@ -33870,7 +33870,7 @@
   {
    "rva_fn": "sub_50E110",
    "ours": "logic::music::RecalcNote",
-   "at": "crates/kdgame/src/logic/audio/music.rs:156",
+   "at": "crates/kdgame/src/logic/audio/music.rs:158",
    "role": "Итог одного пересчёта `sub_50E110`: что просуммировано и что стало с пиком.",
    "verified": "test",
    "wired": true,
@@ -33881,7 +33881,7 @@
   {
    "rva_fn": "sub_50E11E",
    "ours": "logic::music::DangerCounter::index",
-   "at": "crates/kdgame/src/logic/audio/music.rs:166",
+   "at": "crates/kdgame/src/logic/audio/music.rs:168",
    "role": "≙ тело `sub_50E110`.",
    "verified": "gold",
    "wired": true,
@@ -33892,7 +33892,7 @@
   {
    "rva_fn": "sub_50E13D",
    "ours": "logic::music::DangerCounter::index",
-   "at": "crates/kdgame/src/logic/audio/music.rs:166",
+   "at": "crates/kdgame/src/logic/audio/music.rs:168",
    "role": "≙ тело `sub_50E110`.",
    "verified": "gold",
    "wired": true,
@@ -33948,7 +33948,7 @@
   {
    "rva_fn": "sub_50E221",
    "ours": "logic::music::PEAK_HOLD_TURNS",
-   "at": "crates/kdgame/src/logic/audio/music.rs:67",
+   "at": "crates/kdgame/src/logic/audio/music.rs:69",
    "role": "Сколько стартов хода игрока держится пик опасности ≙ `hold = 3`",
    "verified": "none",
    "wired": true,
@@ -34982,7 +34982,7 @@
   {
    "rva_fn": "sub_510280",
    "ours": "logic::music::MusicDirector",
-   "at": "crates/kdgame/src/logic/audio/music.rs:216",
+   "at": "crates/kdgame/src/logic/audio/music.rs:222",
    "role": "Плеер ≙ `sub_557700` + тик `sub_510280`.",
    "verified": "test",
    "wired": true,
@@ -34993,7 +34993,7 @@
   {
    "rva_fn": "sub_510280",
    "ours": "logic::music::MusicDirector::tick",
-   "at": "crates/kdgame/src/logic/audio/music.rs:302",
+   "at": "crates/kdgame/src/logic/audio/music.rs:308",
    "role": "Кадр плеера ≙ `sub_510280`.",
    "verified": "test",
    "wired": true,
@@ -35038,7 +35038,7 @@
   {
    "rva_fn": "sub_5102B0",
    "ours": "logic::music::DangerCounter::on_player_turn_start",
-   "at": "crates/kdgame/src/logic/audio/music.rs:196",
+   "at": "crates/kdgame/src/logic/audio/music.rs:202",
    "role": "≙ ветка `a4[1] == 0` наблюдателя `sub_5102B0` (`[0x5102D0..0x5102F5]`): взвод пересчёта, `--hold`,",
    "verified": "test",
    "wired": true,
@@ -35049,7 +35049,7 @@
   {
    "rva_fn": "sub_5102B0",
    "ours": "logic::music::MusicDirector::notice_danger_change",
-   "at": "crates/kdgame/src/logic/audio/music.rs:272",
+   "at": "crates/kdgame/src/logic/audio/music.rs:278",
    "role": "Взвести пересчёт опасности ≙ оповещение spectator'а (`sub_510340`) или событие 23/24 смены",
    "verified": "test",
    "wired": true,
@@ -35071,7 +35071,7 @@
   {
    "rva_fn": "sub_5102D0",
    "ours": "logic::music::DangerCounter::on_player_turn_start",
-   "at": "crates/kdgame/src/logic/audio/music.rs:196",
+   "at": "crates/kdgame/src/logic/audio/music.rs:202",
    "role": "≙ ветка `a4[1] == 0` наблюдателя `sub_5102B0` (`[0x5102D0..0x5102F5]`): взвод пересчёта, `--hold`,",
    "verified": "test",
    "wired": true,
@@ -35104,7 +35104,7 @@
   {
    "rva_fn": "sub_5102F5",
    "ours": "logic::music::DangerCounter::on_player_turn_start",
-   "at": "crates/kdgame/src/logic/audio/music.rs:196",
+   "at": "crates/kdgame/src/logic/audio/music.rs:202",
    "role": "≙ ветка `a4[1] == 0` наблюдателя `sub_5102B0` (`[0x5102D0..0x5102F5]`): взвод пересчёта, `--hold`,",
    "verified": "test",
    "wired": true,
@@ -35115,7 +35115,7 @@
   {
    "rva_fn": "sub_5102F8",
    "ours": "logic::music::DangerCounter::on_player_turn_end",
-   "at": "crates/kdgame/src/logic/audio/music.rs:206",
+   "at": "crates/kdgame/src/logic/audio/music.rs:212",
    "role": "≙ ветка `a4[1] == 1` (`[0x5102F8..0x5102FE]`): взвод пересчёта, окно хода закрыто.",
    "verified": "test",
    "wired": true,
@@ -35126,7 +35126,7 @@
   {
    "rva_fn": "sub_5102FE",
    "ours": "logic::music::DangerCounter::on_player_turn_end",
-   "at": "crates/kdgame/src/logic/audio/music.rs:206",
+   "at": "crates/kdgame/src/logic/audio/music.rs:212",
    "role": "≙ ветка `a4[1] == 1` (`[0x5102F8..0x5102FE]`): взвод пересчёта, окно хода закрыто.",
    "verified": "test",
    "wired": true,
@@ -35159,7 +35159,7 @@
   {
    "rva_fn": "sub_510340",
    "ours": "logic::music::MusicDirector::notice_danger_change",
-   "at": "crates/kdgame/src/logic/audio/music.rs:272",
+   "at": "crates/kdgame/src/logic/audio/music.rs:278",
    "role": "Взвести пересчёт опасности ≙ оповещение spectator'а (`sub_510340`) или событие 23/24 смены",
    "verified": "test",
    "wired": true,
@@ -64717,7 +64717,7 @@
   {
    "rva_fn": "sub_557150",
    "ours": "logic::music::MusicDirector::on_player_turn_start",
-   "at": "crates/kdgame/src/logic/audio/music.rs:277",
+   "at": "crates/kdgame/src/logic/audio/music.rs:283",
    "role": "Старт хода игрока ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150`): спад пика и взвод пересчёта.",
    "verified": "test",
    "wired": true,
@@ -65081,7 +65081,7 @@
   {
    "rva_fn": "sub_557700",
    "ours": "logic::music::MusicDirector",
-   "at": "crates/kdgame/src/logic/audio/music.rs:216",
+   "at": "crates/kdgame/src/logic/audio/music.rs:222",
    "role": "Плеер ≙ `sub_557700` + тик `sub_510280`.",
    "verified": "test",
    "wired": true,
@@ -65092,7 +65092,7 @@
   {
    "rva_fn": "sub_557700",
    "ours": "logic::music::POLL_SECONDS",
-   "at": "crates/kdgame/src/logic/audio/music.rs:59",
+   "at": "crates/kdgame/src/logic/audio/music.rs:61",
    "role": "Период опроса смены напряжения ≙ `+8 = 0x3F000000` конструктора плеера `sub_557700`.",
    "verified": "none",
    "wired": true,
@@ -65136,7 +65136,7 @@
   {
    "rva_fn": "sub_557980",
    "ours": "logic::music::ThemeTable",
-   "at": "crates/kdgame/src/logic/audio/music.rs:76",
+   "at": "crates/kdgame/src/logic/audio/music.rs:78",
    "role": "Таблица `scripts/ThemesManager/Themes.txt` ≙ `ThemesManager` (`sub_557980`). Построчная машина",
    "verified": "test",
    "wired": true,
@@ -65213,7 +65213,7 @@
   {
    "rva_fn": "sub_558480",
    "ours": "logic::music::ThemeTable",
-   "at": "crates/kdgame/src/logic/audio/music.rs:76",
+   "at": "crates/kdgame/src/logic/audio/music.rs:78",
    "role": "Таблица `scripts/ThemesManager/Themes.txt` ≙ `ThemesManager` (`sub_557980`). Построчная машина",
    "verified": "test",
    "wired": true,
@@ -65367,7 +65367,7 @@
   {
    "rva_fn": "sub_5589E0",
    "ours": "logic::music::MusicDirector::enter_level",
-   "at": "crates/kdgame/src/logic/audio/music.rs:251",
+   "at": "crates/kdgame/src/logic/audio/music.rs:257",
    "role": "Загрузить таблицу и уровень.",
    "verified": "gold",
    "wired": true,
@@ -65378,7 +65378,7 @@
   {
    "rva_fn": "sub_5589E0",
    "ours": "logic::music::ThemeTable::set_for",
-   "at": "crates/kdgame/src/logic/audio/music.rs:118",
+   "at": "crates/kdgame/src/logic/audio/music.rs:120",
    "role": "≙ `sub_558B90`: сначала имя карты, при промахе — строка номера эпизода (`\"0\"`\\[0\\] += эпизод",
    "verified": "test",
    "wired": true,
@@ -65400,7 +65400,7 @@
   {
    "rva_fn": "sub_558AE0",
    "ours": "logic::music::MusicDirector::enter_level",
-   "at": "crates/kdgame/src/logic/audio/music.rs:251",
+   "at": "crates/kdgame/src/logic/audio/music.rs:257",
    "role": "Загрузить таблицу и уровень.",
    "verified": "gold",
    "wired": true,
@@ -65422,7 +65422,7 @@
   {
    "rva_fn": "sub_558B90",
    "ours": "logic::music::ThemeTable::set_for",
-   "at": "crates/kdgame/src/logic/audio/music.rs:118",
+   "at": "crates/kdgame/src/logic/audio/music.rs:120",
    "role": "≙ `sub_558B90`: сначала имя карты, при промахе — строка номера эпизода (`\"0\"`\\[0\\] += эпизод",
    "verified": "test",
    "wired": true,
@@ -65576,7 +65576,7 @@
   {
    "rva_fn": "sub_558C60",
    "ours": "logic::music::MusicDirector::enter_level",
-   "at": "crates/kdgame/src/logic/audio/music.rs:251",
+   "at": "crates/kdgame/src/logic/audio/music.rs:257",
    "role": "Загрузить таблицу и уровень.",
    "verified": "gold",
    "wired": true,
@@ -65587,7 +65587,7 @@
   {
    "rva_fn": "sub_558C60",
    "ours": "logic::music::MusicDirector::switch_to",
-   "at": "crates/kdgame/src/logic/audio/music.rs:328",
+   "at": "crates/kdgame/src/logic/audio/music.rs:334",
    "role": "≙ `sub_558C60`: выбрать путь индекса и, если он отличается от играющего, начать играть.",
    "verified": "none",
    "wired": true,
@@ -114877,7 +114877,7 @@
   {
    "rva_fn": "sub_68FD4C",
    "ours": "logic::music::DangerCounter",
-   "at": "crates/kdgame/src/logic/audio/music.rs:144",
+   "at": "crates/kdgame/src/logic/audio/music.rs:146",
    "role": "Счётчик опасности ≙ `GameLogicDetail::EnemyMusicChanger` (vtable `0x68FD4C`, слот +4 = `sub_50E110`).",
    "verified": "none",
    "wired": true,

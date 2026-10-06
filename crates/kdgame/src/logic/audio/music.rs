@@ -39,6 +39,8 @@
 //! взводит на оба края. `crate::level::scene::GameScene::observe_squad_sight` отдаёт сумму и
 //! сообщает смену набора.
 //!
+//! {ВЫВ} Отступление от кода: пока ход игрока идёт, пик пересчитывается на каждом опросе плеера и снижается вслед за суммой (факт владельца: музыка спадает в реальном времени). Дизассемблер такого пути не показал: писатели пика — только `sub_50E110` и `sub_5102B0`, плеер зовёт первый лишь по флагу пересчёта.
+//!
 //! # Звук
 //!
 //! Запрос директора — имя ФАЙЛА; играет его сцена через
@@ -170,17 +172,21 @@ impl DangerCounter {
             self.hold = 0;
             return 1;
         }
-        if self.recalc && self.turn_live {
+        // {ВЫВ из факта владельца} Пока ход игрока идёт, сумма пересчитывается на КАЖДОМ опросе плеера и пик следует за ней в обе стороны: в оригинале спад пика в реальном времени есть (весь бой в одном ходе игрока опускает музыку 3 -> 2 -> 1), а механизма в `sub_50E110`/`sub_5102B0` не найдено — там пик падает только на старте хода. Задержку спада (5 с) даёт плеер.
+        if self.turn_live {
+            let changed = self.recalc || danger_sum != self.peak;
             if danger_sum > self.peak {
-                self.peak = danger_sum;
                 self.hold = PEAK_HOLD_TURNS;
             }
+            self.peak = danger_sum;
             self.recalc = false;
-            self.note = Some(RecalcNote {
-                sum: danger_sum,
-                peak: self.peak,
-                hold: self.hold,
-            });
+            if changed {
+                self.note = Some(RecalcNote {
+                    sum: danger_sum,
+                    peak: self.peak,
+                    hold: self.hold,
+                });
+            }
         }
         if self.peak > 100 {
             3
@@ -564,20 +570,50 @@ mod tests {
         );
     }
 
-    /// Смерти врагов сами пик не снижают: он падает только на стартах хода игрока (`hold` 3 -> 0, `[0x5102E2]`).
-    /// Пока игрок не кончил ход, сумма может быть какой угодно, ступень держится.
+    /// Факт владельца: музыка в бою спадает в реальном времени, внутри одного хода игрока (999 ОД, весь бой без смены хода). Сумма 180 -> 60: через 5 с ступень 2; -> 0 (вне боя враги не видны, но бой ещё идёт): ступень 1.
     #[test]
-    fn deaths_alone_do_not_lower_the_peak_without_turn_starts() {
+    fn danger_falling_inside_one_player_turn_lowers_the_stage_after_five_seconds() {
         let mut director = director(table(), "h_house");
         director.on_player_turn_start();
         director.tick(1.0, true, 180);
         director.tick(3.5, true, 180);
-        for (step, sum) in [150, 60, 20, 4].into_iter().enumerate() {
-            director.notice_danger_change();
-            director.tick(10.0 + 10.0 * step as f32, true, sum);
-            director.tick(15.0 + 10.0 * step as f32, true, sum);
-            assert_eq!(director.debug_theme().unwrap().0, 3, "сумма {sum}");
-        }
+        assert_eq!(director.debug_theme().unwrap().0, 3);
+        // Смена набора не нужна: плеер пересчитывает сам на каждом опросе.
+        director.tick(10.0, true, 60);
+        assert_eq!(
+            director.debug_theme().unwrap().1,
+            "sounds/themes/h_house_c.ogg",
+            "спад ещё не сгорел"
+        );
+        assert_eq!(director.tick(14.9, true, 60), None);
+        assert_eq!(
+            director.tick(15.1, true, 60).unwrap().file,
+            "sounds/themes/h_house_b.ogg"
+        );
+        assert_eq!(director.debug_theme().unwrap().0, 2);
+        director.tick(20.0, true, 0);
+        assert_eq!(
+            director.tick(25.1, true, 0).unwrap().file,
+            "sounds/themes/h_house_a.ogg"
+        );
+        assert_eq!(director.debug_theme().unwrap().0, 1);
+        // Рост по-прежнему быстрый.
+        director.tick(30.0, true, 180);
+        assert!(director.tick(32.1, true, 180).is_some());
+        assert_eq!(director.debug_theme().unwrap().0, 3);
+    }
+
+    /// Ход врагов (окно хода игрока закрыто) пик не пересчитывает и не снижает.
+    #[test]
+    fn the_peak_is_frozen_during_the_enemy_turn() {
+        let mut director = director(table(), "h_house");
+        director.on_player_turn_start();
+        director.tick(1.0, true, 180);
+        director.tick(3.5, true, 180);
+        director.on_player_turn_end();
+        director.tick(10.0, true, 0);
+        director.tick(20.0, true, 0);
+        assert_eq!(director.debug_theme().unwrap().0, 3);
         assert_eq!(director.danger_state(), (180, 3));
     }
 
