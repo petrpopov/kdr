@@ -508,7 +508,7 @@ impl GameScene {
     }
 
     /// Шов: пометить тело «отряд уже видел» (память тумана [`Sighting::ever_seen`]) БЕЗ прохода зрения — для тестов механики, ортогональной туману (маски курсора, посадка, подписи), на врагах вне зоны видимости отряда. Живая игра пишет эту память только событием зрения ([`Self::observe_squad_sight`]); никакой другой гейт шов не обходит.
-    #[cfg(test)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_mark_ever_seen(&mut self, number: usize) {
         self.sighting.ever_seen.insert(number);
         self.sighting.drawn_marks.insert(number);

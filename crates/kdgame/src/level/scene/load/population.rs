@@ -999,6 +999,7 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
             .map(TechInfo::as_weapon),
         // Читается с той же строки `tech.txt`, что `tech_weapon`: `as_weapon` его роняет (`PopulationPlacement::tech_hit_effect`). Не фильтруется `is_armed`: ячейка безоружной строки пуста (замер: все 47).
         tech_hit_effect: tech_row.map_or_else(String::new, |tech| tech.hit_effect.clone()),
+        tech_trace_effect: tech_row.map_or_else(String::new, |tech| tech.trace_effect.clone()),
         // Три колонки смерти техники с той же строки `tech.txt`, что `tech_hit_effect` (§5.3/§5.4): таблицы закрываются.
         tech_death_effect: tech_row.map_or_else(String::new, |tech| tech.death_effect.clone()),
         tech_death_damage: tech_row.map_or_else(TechDamage::default, |tech| tech.death_damage),

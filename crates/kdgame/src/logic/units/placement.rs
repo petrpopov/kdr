@@ -30,6 +30,8 @@ pub struct PopulationPlacement {
     /// Рядом с [`Self::tech_weapon`], а не внутри: [`crate::logic::items::WeaponInfo`] зеркалит `weapons.txt`, где колонки `hit_effect` нет (поставочный заголовок несёт только `flash_effect_name`).
     /// Пусто у человека (эффект на ПАТРОНЕ, [`crate::logic::items::AmmoInfo::hit_effect`], читается вживую) и у 47 безоружных строк `tech.txt`.
     pub tech_hit_effect: String,
+    /// `trace_effect` орудия той же машины — трассер между дулом и точкой удара (`trace_lightning` у дрона, `trace_fat_orange` у паука); пара к [`Self::tech_hit_effect`] с той же строки `tech.txt`. Пусто у человека (трассер на ПАТРОНЕ) и у безоружных строк.
+    pub tech_trace_effect: String,
     /// `tech.txt`, `death_effect` — система, которую `VehicleDeathStrategy` (`sub_5824F0`) играет масштабом `1.8` в точке погибшей машины ({ДАН} `patrol_drone` → `hit_small_explosion`, `cyber_spider` → `hit_large_g_explosion`, `mini_bus` → `hit_huge_g_explosion`).
     /// Снимок при загрузке, как [`Self::tech_hit_effect`] ([`crate::logic::people::PeopleTables`] не переживает сборку населения). Пусто у человека.
     pub tech_death_effect: String,
@@ -358,6 +360,17 @@ impl PopulationPlacement {
         self.accuracy.unwrap_or(0.0) + self.accuracy_bonus as f32
             - self.run_accuracy_debt as f32
             - self.stun.accuracy_loss as f32
+    }
+
+    /// Процент попадания машины: `tech.txt accuracy` минус снятое электричеством, в `[0, 100]` {ПСК sub_5B7360: `sub_52E700(entity, sub_515D10(stats))`, `stats+80`}.
+    /// `None` у человека: его точность считает формула `sub_527930`.
+    #[must_use]
+    pub fn vehicle_shot_accuracy(&self) -> Option<i32> {
+        if !self.is_vehicle {
+            return None;
+        }
+        let base = self.tech_weapon.as_ref()?.basic_accuracy_percent;
+        Some((base - self.stun.accuracy_loss).clamp(0, 100))
     }
 
     /// Скорость корневого движения клипа, который тело РЕАЛЬНО сыграло бы, пойди оно сейчас: по

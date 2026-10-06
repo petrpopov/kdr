@@ -169,7 +169,8 @@ fn blast_at(point: [f32; 3]) -> explosion::Blast {
     explosion::Blast {
         point,
         radius: 4.0,
-        damage: [(0, 0.0); crate::logic::explosion::DAMAGE_ENTRIES],
+        // Стекло `police_dept` держит 800 ОЗ: взрыв без урона его не пробивает ({ПСК sub_430BD0}).
+        damage: [(1, 10_000.0), (0, 0.0), (0, 0.0)],
     }
 }
 

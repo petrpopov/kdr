@@ -222,10 +222,11 @@ fn a_destroyed_door_is_one_object_that_cannot_be_toggled() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_blasted_door_is_not_left_drawn_shut() {
     crate::logic::door_memory::reset_for_tests();
-    let mut scene = real_level("freezone");
+    // `door4` h_house несёт `hitpoints = 99`: только такую часть взрыв открывает ({ПСК sub_430BD0}); `bardoor01` freezone прочности не имеет и взрыву не поддаётся.
+    let mut scene = real_h_house();
     scene.set_possess_any(true);
     assert!(select_a_body_with_wisdom(&mut scene) > 0, "нужно тело");
-    let name = "bardoor01";
+    let name = "door4";
     let cell = scene.objects.doors.cells().cells(name)[0];
     let draws: Vec<usize> = scene
         .objects
@@ -246,7 +247,7 @@ fn a_blasted_door_is_not_left_drawn_shut() {
     let blast = explosion::Blast {
         point,
         radius: 4.0,
-        damage: [(0, 0.0); crate::logic::explosion::DAMAGE_ENTRIES],
+        damage: [(1, 1000.0), (0, 0.0), (0, 0.0)],
     };
     scene.blow_doors_open(&blast);
     assert!(scene
