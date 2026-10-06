@@ -38,6 +38,7 @@ mod logic_path;
 mod logic_people;
 mod logic_pick;
 mod logic_pol_bring;
+mod logic_pol_data_patches;
 mod logic_pol_c4_wiring;
 mod logic_pol_move;
 mod logic_pol_say;
