@@ -78,7 +78,7 @@ pub(super) struct Instance {
     pub(super) deformed: DeformedMesh,
     /// Поза уходящего клипа, замороженная в момент последнего переключения и смешиваемая со свежесэмплированной позой нового. `None` только у тела на самом первом клипе. НЕ сбрасывается в `None` по окончании кросс-фейда: защита `update` (`raw_time < self.blend_duration`) не даёт его читать, а поле перезаписывается при следующем переключении.
     pub(super) previous_pose: Option<Pose>,
-    /// Длина кросс-фейда этого переключения в уже масштабированном на `anispeed` домене `Clip::sample` (`Clip::blend_duration`); `0.0` у самого первого клипа (мгновенный разрез).
+    /// Длина кросс-фейда этого переключения в РЕАЛЬНЫХ секундах ([`real_blend_seconds`]); `0.0` у самого первого клипа (мгновенный разрез).
     pub(super) blend_duration: f32,
     pub(super) position: Vec3,
     pub(super) rotation: Quat,
@@ -271,8 +271,11 @@ impl Instance {
             .unwrap_or_else(|| self.rng.next_below(clip_count) as usize);
         self.clip_start_clock = clock_seconds;
         self.previous_pose = Some(outgoing_pose);
-        self.blend_duration =
-            next_pool[self.current_clip].blend_duration(idle::requested_blend_seconds(resolved));
+        self.blend_duration = real_blend_seconds(
+            &next_pool[self.current_clip],
+            idle::requested_blend_seconds(resolved),
+            anispeed,
+        );
         // Привязка верна только для клипа, против которого разрешена (как у перепривязки автодиспетчеризации `Self::update`).
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
         self.binding = kind.mesh.bind_to(&rebind_pose);
@@ -378,7 +381,11 @@ impl Instance {
         self.current_clip = self.rng.next_below(clip_count) as usize;
         self.clip_start_clock = clock_seconds;
         self.previous_pose = Some(outgoing_pose);
-        self.blend_duration = next_pool[self.current_clip].blend_duration(STANCE_BLEND_SECONDS);
+        self.blend_duration = real_blend_seconds(
+            &next_pool[self.current_clip],
+            STANCE_BLEND_SECONDS,
+            anispeed,
+        );
         // Привязка верна только для клипа, против которого разрешена.
         let rebind_pose = next_pool[self.current_clip].sample(0.0);
         self.binding = kind.mesh.bind_to(&rebind_pose);
@@ -494,7 +501,8 @@ impl Instance {
                 // Точка отсчёта сдвигается на длительность закончившегося клипа (уже масштабированную), переведённую в немасштабированные секунды часов, чтобы `raw_time` выше на следующем витке считался от старта НОВОГО клипа.
                 self.clip_start_clock += duration / anispeed;
                 self.previous_pose = Some(finished_pose);
-                self.blend_duration = next_pool[self.current_clip].blend_duration(blend_seconds);
+                self.blend_duration =
+                    real_blend_seconds(&next_pool[self.current_clip], blend_seconds, anispeed);
                 // Привязка верна только для клипа, против которого разрешена: новый клип может не делить список/порядок костей уходящего.
                 let rebind_pose = next_pool[self.current_clip].sample(0.0);
                 self.binding = kind.mesh.bind_to(&rebind_pose);
@@ -503,11 +511,13 @@ impl Instance {
         let pool = self.pool_for(self.current_action);
         let duration = pool[self.current_clip].duration();
         let raw_time = (clock_seconds - self.clip_start_clock) * anispeed;
+        let real_elapsed = (clock_seconds - self.clip_start_clock).max(0.0);
         let time = raw_time.clamp(0.0, duration.max(0.0));
         let pose = pool[self.current_clip].sample(time);
         let final_pose = match &self.previous_pose {
-            Some(previous) if self.blend_duration > 0.0 && raw_time < self.blend_duration => {
-                let weight = (raw_time / self.blend_duration).clamp(0.0, 1.0);
+            // {ПСК sub_455510} вес = РЕАЛЬНОЕ время с начала клипа / длина смешивания (`v11 = i - rec[0]`, без `anispeed`); `anispeed` умножает только время сэмпла ключей.
+            Some(previous) if self.blend_duration > 0.0 && real_elapsed < self.blend_duration => {
+                let weight = (real_elapsed / self.blend_duration).clamp(0.0, 1.0);
                 pose.blend_from(previous, weight)
             }
             _ => pose,
@@ -571,4 +581,9 @@ impl Instance {
             queue.write_buffer(&piece.vertex, 0, bytemuck::cast_slice(&piece.vertices));
         }
     }
+}
+
+/// Длина смешивания в реальных секундах: `min(запрошенное, 0.9 * (end - start))`, где `end - start = длина клипа / anispeed` {ПСК sub_4566E0}: `a3 = (v7 - v6) * 0.9`, `v7 = start + clip[+76] / anispeed`. Домен ключей клипа (`Clip::blend_duration`) тут не годится: он не делится на `anispeed`.
+fn real_blend_seconds(clip: &Clip, requested: f32, anispeed: f32) -> f32 {
+    requested.min(crate::model::pose::BLEND_DURATION_CAP_FRACTION * clip.duration() / anispeed)
 }

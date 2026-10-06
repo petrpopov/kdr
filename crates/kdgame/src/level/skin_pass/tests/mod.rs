@@ -471,11 +471,11 @@ fn update_blends_the_previous_clips_frozen_pose_into_the_new_one_after_a_switch(
         .character_world_vertices(0)
         .next()
         .expect("one instance, one vertex");
-    // Ожидание руками: один прыжок `update` от создания к `6.8` проходит дроссель покоя (`6.8 - 0.0 >= idle::UPDATE_THROTTLE_SECONDS`), переключение происходит. Закончившаяся петля заморозила кость на (20, 0, 0); пул `Stay` из одного клипа (`lazy_pool` пуст, жребий `Stay -> Lazy` падает обратно в `Stay`) — тот же клип стартует заново: новая петля с raw_time=0.2 даёт кость (0.4, 0, 0); вес смешивания 0.2 / 0.9 = 2/9, смешанная позиция `20 * (7/9) + 0.4 * (2/9) = 15.6444...`, плюс bind `(1, 0, 0)` → `16.6444...`; несмешанное чтение дало бы `0.4 + 1 = 1.4`.
+    // Ожидание руками: один прыжок `update` от создания к `6.8` проходит дроссель покоя (`6.8 - 0.0 >= idle::UPDATE_THROTTLE_SECONDS`), переключение происходит. Закончившаяся петля заморозила кость на (20, 0, 0); пул `Stay` из одного клипа (`lazy_pool` пуст, жребий `Stay -> Lazy` падает обратно в `Stay`) — тот же клип стартует заново: новая петля с raw_time=0.2 даёт кость (0.4, 0, 0); вес смешивания по РЕАЛЬНОМУ времени: прошло `0.2 / 1.5 = 2/15` с из окна `min(0.9, 0.9 * 10 / 1.5)` = `0.9` с, вес `2/13.5 = 0.148`: `20 * 0.852 + 0.4 * 0.148 = 17.096`, плюс bind `(1, 0, 0)` → `18.0963...` (смешивание по масштабированному времени дало бы `16.6444`); несмешанное чтение дало бы `0.4 + 1 = 1.4`.
     assert!(
-        (vertex.x - 16.6444).abs() < 1e-2,
+        (vertex.x - 18.0963).abs() < 1e-2,
         "the cross-fade must still be blending in the previous clip's frozen pose at this \
-             instant: got {vertex:?}, expected x near 16.6444 (an unblended `1.4` would mean the \
+             instant: got {vertex:?}, expected x near 18.0963 (an unblended `1.4` would mean the \
              cross-fade never ran)"
     );
 }
@@ -696,8 +696,8 @@ fn a_successful_stay_to_lazy_roll_actually_plays_the_distinct_lazy_pool() {
     };
     // За дросселем (0.4 >= idle::UPDATE_THROTTLE_SECONDS): `Stay` давно кончился (raw_time = 0.6 > 0.1), проверка идёт, жребий (зерно гарантирует успех) и переключение на Lazy.
     pass.update(&queue, 0.4);
-    // За собственным окном смешивания Lazy 0.9 с (`idle::requested_blend_seconds(Lazy)`, предел `Clip::blend_duration` `1.8` — применяется несрезанный `0.9`): переключение оставило `clip_start_clock` на `0.067`, raw_time с него `(0.7 - 0.067) * 1.5 = 0.95` больше `0.9`, смешивание целиком села на Lazy, а не усредняет замороженный Stay.
-    pass.update(&queue, 0.7);
+    // За собственным окном смешивания Lazy 0.9 с (`idle::requested_blend_seconds(Lazy)`, предел `Clip::blend_duration` `1.8` — применяется несрезанный `0.9`): переключение оставило `clip_start_clock` на `0.067`, РЕАЛЬНОЕ время с него `1.2 - 0.067 = 1.13` с больше `0.9` (Lazy 2.0 кончится лишь через `2.0 / 1.5 = 1.33` с), смешивание целиком села на Lazy, а не усредняет замороженный Stay.
+    pass.update(&queue, 1.2);
     let vertex = pass
         .character_world_vertices(0)
         .next()
