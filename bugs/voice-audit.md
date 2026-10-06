@@ -17,7 +17,7 @@
 | Событие (sounds.txt) | Код шины / ключ банка | Пример файлов (Job / Хакер) | Героев с фразами | Отправитель в порте | Заметки |
 |---|---|---|---|---|---|
 | random sound | таймер, ключ 0 (`2d:`) | job/rs_01…rs_07 / hacker/rs_01, rs_02 | 12 | `level/scene/audio/voices.rs:46` `pump_scheme_chatter`, вызов `gpu_scene.rs:365` | **В РАБОТЕ у другого агента** (зацикливание у Хакера). После `=` стоит период в секундах (Хакер 600, остальные 300), это не процент. Запись `3d:` пуста у всех. |
-| lazy | ключ 2 | — | 0 | НЕ ПОДКЛЮЧЕНО | У героев фраз нет (только street_trader, controller и т.п.), героев не касается. Причина указана в `UNWIRED_VOICE_LINES`. |
+| lazy | ключ 2 | — | 0 | `level/scene/audio/voices.rs` `play_lazy_voices`, вызов `gpu_scene.rs` после `gpu.render` | Подключено: реплика на переходе `Stay -> Lazy` рендер-инстанса (`SkinPass::take_lazy_entries`), только при нарисованном теле ({ПСК sub_448B40} бит 1). У героев строки нет, говорят NPC (охрана, мирные, торговцы). |
 | walk / run | ключи 3/4 (termoscanner) | — | 0 | НЕ ПОДКЛЮЧЕНО | Ячейки пусты у всех схем. Движок вместо них ставит жёсткие записи «termoscanner». |
 | hurt | ключ 5, позиционная | job/hurt_01…04 / hacker/hurt_01…03 | 12 | `level/scene/tactical/body_transforms.rs:147` | Играется только при смене клипа на `Action::Hurt` (хвост `sub_448B40`). 40%. |
 | critical hurt | код 39 → ключ 6, позиционная | job/churt_* / hacker/churt_* | 12 | `level/scene/combat/hits.rs:379` | Только попадание в голову (зона 1). 100%. |

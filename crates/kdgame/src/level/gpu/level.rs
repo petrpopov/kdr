@@ -207,7 +207,9 @@ impl GpuLevel {
         self.character_pass
             .as_ref()
             .filter(|pass| index < pass.stats().0)
-            .map_or_else(Vec::new, |pass| pass.character_world_vertices(index).collect())
+            .map_or_else(Vec::new, |pass| {
+                pass.character_world_vertices(index).collect()
+            })
     }
 
     /// Передаёт проходу населения живой `game.anispeed` ([`SkinPass::set_anispeed`]). Зовёт `crate::level::scene::GameScene` сразу после создания: сцена читает `system.cfg`, а этот проход обязан масштабировать время клипа тем же значением, иначе ноги бежали бы одной скоростью, а путь — другой (скорость корневого движения — `movement::walking_speed`). Без населения — no-op.
@@ -340,6 +342,14 @@ impl GpuLevel {
         self.character_pass
             .as_ref()
             .map(|characters| characters.scattered_item_stats())
+    }
+
+    /// Рисуемые тела, перешедшие `Stay -> Lazy` за прошедший [`Self::render`] ([`SkinPass::take_lazy_entries`]); сцена играет им реплику «скучает».
+    pub fn take_lazy_entries(&mut self) -> Vec<usize> {
+        self.character_pass
+            .as_mut()
+            .map(SkinPass::take_lazy_entries)
+            .unwrap_or_default()
     }
 
     /// Запрос телу `index` переключиться на `action` сейчас (`SkinPass::set_character_action`: внешнее переключение `sub_448B40`); применяет следующий [`Self::render`], GPU не трогается; `index` как у [`Self::set_character_transform_override`].

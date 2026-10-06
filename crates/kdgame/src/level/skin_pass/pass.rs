@@ -215,6 +215,17 @@ impl SkinPass {
         self.unthrottled = drawn.iter().copied().collect();
     }
 
+    /// Номера тел, перешедших `Stay -> Lazy` с прошлого вызова (один раз на переход): сцена играет им строку `lazy` ({ПСК sub_448B40} бит `1`).
+    pub fn take_lazy_entries(&mut self) -> Vec<usize> {
+        self.instances
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, instance)| {
+                std::mem::take(&mut instance.entered_lazy).then_some(index)
+            })
+            .collect()
+    }
+
     /// Продвигает состояние смены клипа/перекрёстного затухания каждого тела до `clock_seconds`, заново деформирует его и загружает результат.
     pub fn update(&mut self, queue: &wgpu::Queue, clock_seconds: f32) {
         for (index, instance) in self.instances.iter_mut().enumerate() {

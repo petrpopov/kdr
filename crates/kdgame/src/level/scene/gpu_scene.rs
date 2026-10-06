@@ -586,6 +586,14 @@ impl GameScene {
                 self.gpu_failure(error, frame);
             }
         }
+        // Переходы `Stay -> Lazy` случились внутри `render` (рендер-инстансы); реплика — после, уже без займа GPU.
+        let lazy = self
+            .world
+            .gpu
+            .as_mut()
+            .map(GpuLevel::take_lazy_entries)
+            .unwrap_or_default();
+        self.play_lazy_voices(&lazy);
     }
 }
 

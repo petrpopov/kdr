@@ -73,6 +73,8 @@ pub(super) struct Instance {
     pub(super) clip_start_clock: f32,
     /// `clock_seconds`, на которых проверке «клип КОНЧИЛСЯ» («Idle dispatch» в модуле) последний раз разрешили идти: `update` перепроверяет конец клипа, лишь когда `clock_seconds - last_dispatch_clock >= idle::UPDATE_THROTTLE_SECONDS`; сэмплирование ТЕКУЩЕЙ позы для рисования идёт на каждом вызове.
     pub(super) last_dispatch_clock: f32,
+    /// Тело перешло `Stay -> Lazy` с прошлого [`SkinPass::take_lazy_entries`]: драйвер состояния `sub_448B40` на этом переходе играет строку `lazy` ключа банка `2` ({ПСК sub_448B40} бит `1`), а переход живёт здесь, в рендер-инстансе.
+    pub(super) entered_lazy: bool,
     /// Разрешено против `pool_for(current_action)[current_clip]`, пересобирается при смене `current_clip`/`current_action` (привязка верна только для клипа, против которого разрешена).
     pub(super) binding: BoneBinding,
     pub(super) deformed: DeformedMesh,
@@ -447,6 +449,7 @@ impl Instance {
             current_clip,
             clip_start_clock: 0.0,
             last_dispatch_clock: 0.0,
+            entered_lazy: false,
             binding,
             deformed,
             previous_pose: None,
@@ -498,6 +501,9 @@ impl Instance {
                     // Недостижимо через таблицу диспетчера порта (действия боя никто не ставит), но оставлено настоящей веткой по `crate::logic::idle::DispatchOutcome::Freeze`, а не допущением недостижимости.
                     DispatchOutcome::Freeze => break,
                 };
+                if self.current_action == Action::Stay && next_action == Action::Lazy {
+                    self.entered_lazy = true;
+                }
                 self.current_action = next_action;
                 let next_pool = Arc::clone(self.pool_for(next_action));
                 let clip_count = u32::try_from(next_pool.len()).unwrap_or(u32::MAX);

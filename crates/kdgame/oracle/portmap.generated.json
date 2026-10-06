@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10767,
+  "entries": 10771,
   "distinct_addresses": 4620,
-  "distinct_symbols": 3133,
+  "distinct_symbols": 3136,
   "wired_false": 176,
   "verified_gold": 533,
-  "verified_test": 5074,
+  "verified_test": 5078,
   "verified_none": 5160,
   "unwired_logic_modules": [
    "ai_car"
@@ -1245,7 +1245,7 @@
   {
    "rva_fn": "sub_4048D0",
    "ours": "logic::sound::TERMOPLASMA_EXPLOSION_EFFECT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:505",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:508",
    "role": "Строка сравнения `sub_583240` (`sub_4048D0(payload+5, off_7071AC)`): `0x7071AC` указывает на",
    "verified": "none",
    "wired": true,
@@ -2468,7 +2468,7 @@
   {
    "rva_fn": "sub_40F350",
    "ours": "level::gpu::level::GpuLevel::set_scattered_items",
-   "at": "crates/kdgame/src/level/gpu/level.rs:328",
+   "at": "crates/kdgame/src/level/gpu/level.rs:330",
    "role": "Модели лежащих предметов ЭТОГО кадра (вызывающий кладёт, [`Self::render`] заливает); сцена зовёт КАЖДЫЙ кадр (`[GameScene::world_drops]` — живое состояние), пересборка ничего не теряет. `kinds` — виды, на которые ссылают",
    "verified": "test",
    "wired": true,
@@ -7403,7 +7403,7 @@
   {
    "rva_fn": "sub_443880",
    "ours": "level::skin_pass::instance::Instance::request_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:248",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:250",
    "role": "`sub_448B40`: ВНЕШНЯЯ смена действия (в отличие от диспетчеризации `sub_443880` в",
    "verified": "none",
    "wired": true,
@@ -7601,7 +7601,7 @@
   {
    "rva_fn": "sub_443EA0",
    "ours": "level::skin_pass::pass::SkinPass::draw",
-   "at": "crates/kdgame/src/level/skin_pass/pass.rs:241",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:252",
    "role": "Рисует каждый кусок каждого тела одним индексированным draw-вызовом.",
    "verified": "gold",
    "wired": true,
@@ -7678,7 +7678,7 @@
   {
    "rva_fn": "sub_443FA0",
    "ours": "level::gpu::level::GpuLevel::set_visibility_contours",
-   "at": "crates/kdgame/src/level/gpu/level.rs:301",
+   "at": "crates/kdgame/src/level/gpu/level.rs:303",
    "role": "Штрихи белых контуров зон видимости (`sub_443FA0`, материал `purewhite`) для пятого слота пасса меток при следующем [`Self::render`]. Пустой список (конусы выключены) — легально: слот перестаёт рисоваться, повторная зали",
    "verified": "test",
    "wired": true,
@@ -7798,6 +7798,17 @@
   },
   {
    "rva_fn": "sub_444510",
+   "ours": "level::scene::audio::voices::GameScene::play_lazy_voices",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:26",
+   "role": "Реплика «скучает»: тело, чей рендер-инстанс перешёл `Stay -> Lazy`, играет строку `lazy` схемы (ключ банка `2`, {ПСК sub_448B40} бит `1`). `drawn` — номера РИСУЕМЫХ тел ([`GpuLevel::take_lazy_entries`](crate::level::gpu:",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_444510",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_444510",
    "ours": "level::scene::audio::voices::GameScene::play_voice",
    "at": "crates/kdgame/src/level/scene/audio/voices.rs:8",
    "role": "Играет одну строку схемы тела из `Scripts/species/sounds.txt` на этом теле — через ПРИОРИТЕТНЫЙ арбитраж `sub_444510` ([`sound::SoundBridge::play_body_cue`]). Схема ищется по `sys_name` тела. {вывод} `sub_448F40` ключует",
@@ -7822,7 +7833,7 @@
   {
    "rva_fn": "sub_444510",
    "ours": "logic::sound::SoundBridge::roll_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:960",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:955",
    "role": "Два броска `sub_445AD0` подряд («звучать ли» и «какой файл») под одним именем: через них",
    "verified": "none",
    "wired": true,
@@ -7844,7 +7855,7 @@
   {
    "rva_fn": "sub_444510",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -7944,7 +7955,7 @@
   {
    "rva_fn": "sub_444CB0",
    "ours": "level::skin_pass::instance::Instance::update_held",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:557",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:563",
    "role": "Ставит удерживаемый предмет тела в кадр, для которого `update` его только что позировал («Held item» в модуле): `world = objWorld ∘ boneMatrix ∘ localPoint` из `sub_444CB0`, матрица кости — из ТОЙ ЖЕ смешанной позы, кото",
    "verified": "none",
    "wired": true,
@@ -8132,7 +8143,7 @@
   {
    "rva_fn": "sub_445AD0",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8143,7 +8154,7 @@
   {
    "rva_fn": "sub_445AD0",
    "ours": "logic::sound::SoundBridge::roll_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:960",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:955",
    "role": "Два броска `sub_445AD0` подряд («звучать ли» и «какой файл») под одним именем: через них",
    "verified": "none",
    "wired": true,
@@ -8154,7 +8165,7 @@
   {
    "rva_fn": "sub_445AD0",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -8166,7 +8177,7 @@
   {
    "rva_fn": "sub_445AD0",
    "ours": "logic::sound::VoiceLine",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:600",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:603",
    "role": "Одна реплика банка персонажа — строка `Scripts/species/sounds.txt` с подключом и флагом",
    "verified": "none",
    "wired": true,
@@ -8199,7 +8210,7 @@
   {
    "rva_fn": "sub_445ADC",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8221,7 +8232,7 @@
   {
    "rva_fn": "sub_445AE4",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8243,7 +8254,7 @@
   {
    "rva_fn": "sub_445AE9",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8265,7 +8276,7 @@
   {
    "rva_fn": "sub_445AED",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8287,7 +8298,7 @@
   {
    "rva_fn": "sub_445B06",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8309,7 +8320,7 @@
   {
    "rva_fn": "sub_445B0E",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -8331,7 +8342,7 @@
   {
    "rva_fn": "sub_445B40",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:107",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:130",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -8353,7 +8364,7 @@
   {
    "rva_fn": "sub_445B70",
    "ours": "level::gpu::level::GpuLevel::set_hidden_character",
-   "at": "crates/kdgame/src/level/gpu/level.rs:412",
+   "at": "crates/kdgame/src/level/gpu/level.rs:422",
    "role": "Тело, которое рендер не рисует, потому что из его глаз смотрят ([`Self::hidden_character`], `sub_445B70`). Индекс — РИСУЕМОГО тела; переводит вызывающий (`GameScene::drawn_body`).",
    "verified": "none",
    "wired": true,
@@ -8375,7 +8386,7 @@
   {
    "rva_fn": "sub_445B70",
    "ours": "level::skin_pass::pass::SkinPass::draw",
-   "at": "crates/kdgame/src/level/skin_pass/pass.rs:241",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:252",
    "role": "Рисует каждый кусок каждого тела одним индексированным draw-вызовом.",
    "verified": "gold",
    "wired": true,
@@ -8716,7 +8727,7 @@
   {
    "rva_fn": "sub_447440",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -8728,7 +8739,7 @@
   {
    "rva_fn": "sub_447440",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -8783,7 +8794,7 @@
   {
    "rva_fn": "sub_448890",
    "ours": "logic::sound::VoiceLine",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:600",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:603",
    "role": "Одна реплика банка персонажа — строка `Scripts/species/sounds.txt` с подключом и флагом",
    "verified": "none",
    "wired": true,
@@ -8838,7 +8849,7 @@
   {
    "rva_fn": "sub_448930",
    "ours": "logic::sound::VoiceLine",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:600",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:603",
    "role": "Одна реплика банка персонажа — строка `Scripts/species/sounds.txt` с подключом и флагом",
    "verified": "none",
    "wired": true,
@@ -8860,7 +8871,7 @@
   {
    "rva_fn": "sub_4489D0",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1168",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1163",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -8882,7 +8893,7 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "level::gpu::level::GpuLevel::set_character_action_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:347",
+   "at": "crates/kdgame/src/level/gpu/level.rs:357",
    "role": "Запрос телу `index` переключиться на `action` сейчас (`SkinPass::set_character_action`: внешнее переключение `sub_448B40`); применяет следующий [`Self::render`], GPU не трогается; `index` как у [`Self::set_character_tran",
    "verified": "none",
    "wired": false,
@@ -8890,6 +8901,17 @@
    "kind": "fn",
    "noisy_symbol": false,
    "unwired_reason": "no-callers"
+  },
+  {
+   "rva_fn": "sub_448B40",
+   "ours": "level::scene::audio::voices::GameScene::play_lazy_voices",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:26",
+   "role": "Реплика «скучает»: тело, чей рендер-инстанс перешёл `Stay -> Lazy`, играет строку `lazy` схемы (ключ банка `2`, {ПСК sub_448B40} бит `1`). `drawn` — номера РИСУЕМЫХ тел ([`GpuLevel::take_lazy_entries`](crate::level::gpu:",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_448B40",
+   "kind": "fn",
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_448B40",
@@ -8971,9 +8993,20 @@
   {
    "rva_fn": "sub_448B40",
    "ours": "level::skin_pass::instance::Instance::request_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:248",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:250",
    "role": "`sub_448B40`: ВНЕШНЯЯ смена действия (в отличие от диспетчеризации `sub_443880` в",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_448B40",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_448B40",
+   "ours": "level::skin_pass::pass::SkinPass::take_lazy_entries",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:219",
+   "role": "Номера тел, перешедших `Stay -> Lazy` с прошлого вызова (один раз на переход): сцена играет им строку `lazy` ({ПСК sub_448B40} бит `1`).",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_448B40",
    "kind": "fn",
@@ -9069,8 +9102,19 @@
   },
   {
    "rva_fn": "sub_448B40",
+   "ours": "logic::sound::EVENT_LAZY",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:408",
+   "role": "Строка `lazy` (ключ банка `2`): реплика «скучает» на переходе тела `Stay -> Lazy`; позиционная ({ПСК sub_448B40} бит `1`).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_448B40",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_448B40",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -9346,7 +9390,7 @@
   {
    "rva_fn": "sub_449430",
    "ours": "level::gpu::level::GpuLevel::set_character_kind_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:395",
+   "at": "crates/kdgame/src/level/gpu/level.rs:405",
    "role": "Меняет ОБЛИК тела `index` на вид `kind` (`SkinPass::set_character_kind`: `sub_449430`, смена брони); применяет следующий [`Self::render`] ДО обновления населения; `kind` индексирует [`PreparedLevel::character_kinds`]. Ра",
    "verified": "none",
    "wired": true,
@@ -9467,7 +9511,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::gpu::level::GpuLevel::set_character_stance_pools_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:390",
+   "at": "crates/kdgame/src/level/gpu/level.rs:400",
    "role": "Запрос телу `index` переключиться на пулы клипов другого блока стойки сейчас (`SkinPass::set_character_stance_pools`: `sub_449800`, вся анимационная сторона смены стойки оригинала); применяет следующий [`Self::render`]; ",
    "verified": "none",
    "wired": true,
@@ -9544,7 +9588,7 @@
   {
    "rva_fn": "sub_449800",
    "ours": "level::skin_pass::instance::Instance::set_stance_pools",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:341",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:343",
    "role": "`sub_449800`: меняет всю СТРОКУ матрицы клипов тела (блок стойки) и перевыбирает играемое",
    "verified": "none",
    "wired": true,
@@ -9764,7 +9808,7 @@
   {
    "rva_fn": "sub_449F70",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1168",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1163",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -9819,7 +9863,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::skin_pass::instance::Instance::request_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:248",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:250",
    "role": "`sub_448B40`: ВНЕШНЯЯ смена действия (в отличие от диспетчеризации `sub_443880` в",
    "verified": "none",
    "wired": true,
@@ -9830,7 +9874,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::skin_pass::instance::Instance::resolved_next_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:210",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:212",
    "role": "Применяет к вновь запрошенному/[`idle::dispatch`]ed действию запасной вариант «пустая ячейка `Lazy`» (общий с `Walk`/`Turn`): действие с пустым СВОИМ пулом становится `Stay`, чтобы `current_action`/`current_clip` разреша",
    "verified": "none",
    "wired": true,
@@ -9841,7 +9885,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::skin_pass::instance::Instance::restore_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:301",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:303",
    "role": "Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: восстановление",
    "verified": "none",
    "wired": true,
@@ -9852,7 +9896,7 @@
   {
    "rva_fn": "sub_44A000",
    "ours": "level::skin_pass::instance::Instance::set_stance_pools",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:341",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:343",
    "role": "`sub_449800`: меняет всю СТРОКУ матрицы клипов тела (блок стойки) и перевыбирает играемое",
    "verified": "none",
    "wired": true,
@@ -9896,7 +9940,7 @@
   {
    "rva_fn": "sub_44A107",
    "ours": "level::gpu::level::GpuLevel::set_character_action_clip_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:353",
+   "at": "crates/kdgame/src/level/gpu/level.rs:363",
    "role": "Заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала (`{ДИЗ 0x44A107..0x44A10E}`), который порт держит на стороне логики. Живой писатель один — смерть (`GameScene::lay_corpse`): вариант клипа смерти выби",
    "verified": "none",
    "wired": true,
@@ -9951,7 +9995,7 @@
   {
    "rva_fn": "sub_44A107",
    "ours": "level::skin_pass::instance::Instance::restore_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:301",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:303",
    "role": "Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: восстановление",
    "verified": "none",
    "wired": true,
@@ -9973,7 +10017,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::gpu::level::GpuLevel::set_character_action_clip_override",
-   "at": "crates/kdgame/src/level/gpu/level.rs:353",
+   "at": "crates/kdgame/src/level/gpu/level.rs:363",
    "role": "Заказ смены действия С ВЫБРАННЫМ вариантом клипа — `+0x160` оригинала (`{ДИЗ 0x44A107..0x44A10E}`), который порт держит на стороне логики. Живой писатель один — смерть (`GameScene::lay_corpse`): вариант клипа смерти выби",
    "verified": "none",
    "wired": true,
@@ -10028,7 +10072,7 @@
   {
    "rva_fn": "sub_44A10E",
    "ours": "level::skin_pass::instance::Instance::restore_action",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:301",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:303",
    "role": "Ставит тело на движение, которое оно УЖЕ играет, начатое `since_clock`: восстановление",
    "verified": "none",
    "wired": true,
@@ -10061,7 +10105,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "level::scene::audio::voices::GameScene::pump_scheme_chatter",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:44",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:67",
    "role": "Болтовня `random sound` — тик записи банка (`sub_44A570`) каждый кадр для каждой схемы с нарисованным телом ([`sound::SoundBridge::tick_scheme_chatter`]). Пул схемы — ячейка `random sound` с подключом `2d:` (плоская запи",
    "verified": "none",
    "wired": true,
@@ -10072,7 +10116,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::CycledChatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:820",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:815",
    "role": "Состояние тикера `sub_44A570`: период `*(this+3)`, прошлый индекс `*(this+4)` (`-1` = не",
    "verified": "none",
    "wired": true,
@@ -10083,7 +10127,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::pump_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1168",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1163",
    "role": "Тик `sub_44A570`: дедлайн `*(this+17)` истёк — бросить `rand() % размер`, перебрасывать,",
    "verified": "test",
    "wired": true,
@@ -10094,7 +10138,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::set_cycled_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1131",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1126",
    "role": "Завод пула болтовни ≙ имена cue из ячейки `random sound`, период после `=`, флаг `2d:`/`3d:`",
    "verified": "test",
    "wired": false,
@@ -10106,7 +10150,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1213",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -10117,7 +10161,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -10140,7 +10184,7 @@
   {
    "rva_fn": "sub_44A6A0",
    "ours": "logic::sound::SoundBridge::pump_voice_queue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1090",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1085",
    "role": "≙ насос `sub_44A6A0`: если очередь не пуста и предыдущая реплика доиграла — начать",
    "verified": "test",
    "wired": true,
@@ -10151,7 +10195,7 @@
   {
    "rva_fn": "sub_44A820",
    "ours": "logic::sound::SoundBridge::pump_voice_queue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1090",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1085",
    "role": "≙ насос `sub_44A6A0`: если очередь не пуста и предыдущая реплика доиграла — начать",
    "verified": "test",
    "wired": true,
@@ -10162,7 +10206,7 @@
   {
    "rva_fn": "sub_44A820",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1213",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -10173,7 +10217,7 @@
   {
    "rva_fn": "sub_44A820",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -10196,7 +10240,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "level::gpu::level::GpuLevel::set_unthrottled_characters",
-   "at": "crates/kdgame/src/level/gpu/level.rs:429",
+   "at": "crates/kdgame/src/level/gpu/level.rs:439",
    "role": "РИСУЕМЫЕ тела, у которых дроссель `0.333` с в `sub_44AF50` не действует: флаги `+0x249` («нарисовано») и `+0x248` («в кадре») оба подняты. Ставится КАЖДЫЙ кадр.",
    "verified": "none",
    "wired": true,
@@ -10306,7 +10350,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1213",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -10317,7 +10361,7 @@
   {
    "rva_fn": "sub_44AF50",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -11443,7 +11487,7 @@
   {
    "rva_fn": "sub_4566E0",
    "ours": "level::skin_pass::instance::real_blend_seconds",
-   "at": "crates/kdgame/src/level/skin_pass/instance.rs:591",
+   "at": "crates/kdgame/src/level/skin_pass/instance.rs:597",
    "role": "Длина смешивания в реальных секундах: `min(запрошенное, 0.9 * (end - start))`, где `end - start = длина клипа / anispeed` {ПСК sub_4566E0}: `a3 = (v7 - v6) * 0.9`, `v7 = start + clip[+76] / anispeed`. Домен ключей клипа ",
    "verified": "none",
    "wired": true,
@@ -12214,7 +12258,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "logic::sound::SoundBridge::stop_speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1391",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1386",
    "role": "≙ хвост `sub_45D720`: `Player::vt[2]` (`sub_48D110`, прямой `Stop` без длительности), затем",
    "verified": "test",
    "wired": true,
@@ -12225,7 +12269,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "logic::sound::Speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:878",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:873",
    "role": "≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос в его поле",
    "verified": "none",
    "wired": true,
@@ -12368,7 +12412,7 @@
   {
    "rva_fn": "sub_45EBF0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1359",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -16158,7 +16202,7 @@
   {
    "rva_fn": "sub_474CC0",
    "ours": "level::gpu::level::GpuLevel::set_curtain",
-   "at": "crates/kdgame/src/level/gpu/level.rs:248",
+   "at": "crates/kdgame/src/level/gpu/level.rs:250",
    "role": "≙ `Clear`, открывающий слот рендера `HiddenMovementScreen` (`sub_474CC0`, `0x474CC0`): при поднятой шторе готовый мир выбрасывается, кадр чёрный до интерфейса. Контракт как у [`Self::set_ui`]; пушится оттуда же (`GameSce",
    "verified": "test",
    "wired": true,
@@ -21385,7 +21429,7 @@
   {
    "rva_fn": "sub_48C5C0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1359",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -21473,7 +21517,7 @@
   {
    "rva_fn": "sub_48CAC0",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1359",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -21484,7 +21528,7 @@
   {
    "rva_fn": "sub_48CAC0",
    "ours": "logic::sound::Speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:878",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:873",
    "role": "≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос в его поле",
    "verified": "none",
    "wired": true,
@@ -21539,7 +21583,7 @@
   {
    "rva_fn": "sub_48CE90",
    "ours": "logic::sound::SoundBridge::speak",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1364",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1359",
    "role": "≙ последняя строка `sub_45EBF0` плюс `WidgetSoundMgr::Player::vt[1]` (`sub_48CE90`): начать",
    "verified": "test",
    "wired": true,
@@ -21550,7 +21594,7 @@
   {
    "rva_fn": "sub_48CE90",
    "ours": "logic::sound::Speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:878",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:873",
    "role": "≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос в его поле",
    "verified": "none",
    "wired": true,
@@ -21583,7 +21627,7 @@
   {
    "rva_fn": "sub_48D110",
    "ours": "logic::sound::SoundBridge::stop_speech",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1391",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1386",
    "role": "≙ хвост `sub_45D720`: `Player::vt[2]` (`sub_48D110`, прямой `Stop` без длительности), затем",
    "verified": "test",
    "wired": true,
@@ -27034,7 +27078,7 @@
   {
    "rva_fn": "sub_4B7C10",
    "ours": "level::skin_pass::pass::SkinPass::draw",
-   "at": "crates/kdgame/src/level/skin_pass/pass.rs:241",
+   "at": "crates/kdgame/src/level/skin_pass/pass.rs:252",
    "role": "Рисует каждый кусок каждого тела одним индексированным draw-вызовом.",
    "verified": "gold",
    "wired": true,
@@ -32320,7 +32364,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -32331,7 +32375,7 @@
   {
    "rva_fn": "sub_4FAB30",
    "ours": "logic::sound::SoundBridge::tick_scheme_chatter",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1218",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1213",
    "role": "Тик записи `random sound` банка схемы `scheme` — `sub_44A570`, зовётся `sub_44A820` на КАЖДОМ кадре каждого нарисованного тела схемы (`sub_44AF50`: `sub_44A820(банк, время, байт +585)`).",
    "verified": "test",
    "wired": true,
@@ -36978,7 +37022,7 @@
   {
    "rva_fn": "sub_514190",
    "ours": "logic::sound::EVENT_LEVELUP",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:440",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:443",
    "role": "«Новый уровень» — код `50`, отправители `sub_514190`/`sub_518D40` (опыт за навык).",
    "verified": "test",
    "wired": true,
@@ -39579,7 +39623,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:107",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:130",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -40239,7 +40283,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:107",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:130",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -40812,7 +40856,7 @@
   {
    "rva_fn": "sub_516AF0",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -42013,7 +42057,7 @@
   {
    "rva_fn": "sub_518BA0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -42112,7 +42156,7 @@
   {
    "rva_fn": "sub_518BA0",
    "ours": "logic::sound::EVENT_MOVE_COMMAND",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:420",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:423",
    "role": "«Принял приказ идти» — хвост `sub_56BB00` `{ДИЗ 0x56BC96: sub_518BA0(0x28)}`.",
    "verified": "test",
    "wired": true,
@@ -42948,7 +42992,7 @@
   {
    "rva_fn": "sub_518D40",
    "ours": "logic::sound::EVENT_LEVELUP",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:440",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:443",
    "role": "«Новый уровень» — код `50`, отправители `sub_514190`/`sub_518D40` (опыт за навык).",
    "verified": "test",
    "wired": true,
@@ -45093,7 +45137,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -49674,7 +49718,7 @@
   {
    "rva_fn": "sub_5287F0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50037,7 +50081,7 @@
   {
    "rva_fn": "sub_528BF0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50059,7 +50103,7 @@
   {
    "rva_fn": "sub_528BF4",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50070,7 +50114,7 @@
   {
    "rva_fn": "sub_528BF9",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50092,7 +50136,7 @@
   {
    "rva_fn": "sub_528BFE",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50103,7 +50147,7 @@
   {
    "rva_fn": "sub_528C00",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50114,7 +50158,7 @@
   {
    "rva_fn": "sub_528C08",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50125,7 +50169,7 @@
   {
    "rva_fn": "sub_528C09",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50136,7 +50180,7 @@
   {
    "rva_fn": "sub_528C45",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50147,7 +50191,7 @@
   {
    "rva_fn": "sub_528C4E",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50158,7 +50202,7 @@
   {
    "rva_fn": "sub_528C5E",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50180,7 +50224,7 @@
   {
    "rva_fn": "sub_528C60",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50202,7 +50246,7 @@
   {
    "rva_fn": "sub_528C65",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -51984,7 +52028,7 @@
   {
    "rva_fn": "sub_52BD00",
    "ours": "logic::sound::is_pretty_girl_scheme",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:465",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:468",
    "role": "`sub_581FA0`: `sys_name` цели (`sub_52BD00(sub_5B23E0(цель))`, как в `sub_550FB0`) совпадает по длине и байтам",
    "verified": "test",
    "wired": true,
@@ -54811,7 +54855,7 @@
   {
    "rva_fn": "sub_537790",
    "ours": "logic::sound::EVENT_CRITICAL_HURT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:417",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:420",
    "role": "«По мне попали тяжело» — код `39` шлёт `sub_584D60` ЖЕРТВЕ, когда выстрел пришёлся в голову",
    "verified": "test",
    "wired": true,
@@ -55086,7 +55130,7 @@
   {
    "rva_fn": "sub_537860",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -58190,7 +58234,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "logic::sound::EVENT_ENEMY_DIED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:477",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:480",
    "role": "«Враг умер» — `sub_5832E0` (case `3` GameObserver'а): `sub_547660(.., 18)` → `sub_546540` → ключ банка `23`.",
    "verified": "none",
    "wired": true,
@@ -58201,7 +58245,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "logic::sound::EVENT_ENEMY_EXPLODED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:486",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:489",
    "role": "«Враг разорван» — `sub_5832E0` зовёт `sub_547660(.., 19)`, `sub_546540(19)` = ключ банка `24` (`0x683E68`: «enemy exploded»).",
    "verified": "none",
    "wired": true,
@@ -58212,7 +58256,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "logic::sound::EVENT_OPEN_FAILED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:429",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:432",
    "role": "«Открыть не удалось» — код `48` (`sub_546540(21) = 26`).",
    "verified": "test",
    "wired": true,
@@ -58223,7 +58267,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "logic::sound::EVENT_OPEN_SUCCEED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:433",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:436",
    "role": "«Открыть удалось» — код `49` (`sub_546540(20) = 25`); порядок ключей open failed/succeed",
    "verified": "test",
    "wired": true,
@@ -58234,7 +58278,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "logic::sound::EVENT_USING_PLASMA_GRENADE",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:443",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:446",
    "role": "«Кидаю плазменную гранату» — код `52`, отправитель `sub_5BE6C0` (`sub_546540(28) = 33`).",
    "verified": "test",
    "wired": true,
@@ -58245,7 +58289,7 @@
   {
    "rva_fn": "sub_546540",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -58995,7 +59039,7 @@
   {
    "rva_fn": "sub_547660",
    "ours": "logic::sound::EVENT_ENEMY_DIED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:477",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:480",
    "role": "«Враг умер» — `sub_5832E0` (case `3` GameObserver'а): `sub_547660(.., 18)` → `sub_546540` → ключ банка `23`.",
    "verified": "none",
    "wired": true,
@@ -59006,7 +59050,7 @@
   {
    "rva_fn": "sub_547660",
    "ours": "logic::sound::EVENT_ENEMY_EXPLODED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:486",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:489",
    "role": "«Враг разорван» — `sub_5832E0` зовёт `sub_547660(.., 19)`, `sub_546540(19)` = ключ банка `24` (`0x683E68`: «enemy exploded»).",
    "verified": "none",
    "wired": true,
@@ -59017,7 +59061,7 @@
   {
    "rva_fn": "sub_547660",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -59028,7 +59072,7 @@
   {
    "rva_fn": "sub_547660",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -63367,7 +63411,7 @@
   {
    "rva_fn": "sub_550FB0",
    "ours": "logic::sound::is_pretty_girl_scheme",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:465",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:468",
    "role": "`sub_581FA0`: `sys_name` цели (`sub_52BD00(sub_5B23E0(цель))`, как в `sub_550FB0`) совпадает по длине и байтам",
    "verified": "test",
    "wired": true,
@@ -64568,7 +64612,7 @@
   {
    "rva_fn": "sub_558100",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1323",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -64579,7 +64623,7 @@
   {
    "rva_fn": "sub_558100",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -64711,7 +64755,7 @@
   {
    "rva_fn": "sub_558740",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1323",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -64744,7 +64788,7 @@
   {
    "rva_fn": "sub_558870",
    "ours": "logic::sound::SoundBridge",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:734",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:729",
    "role": "Играющая сторона `Muffle::ISound` для игрового слоя. Оригинал выбрасывает `IEmitter` сразу после",
    "verified": "test",
    "wired": true,
@@ -64755,7 +64799,7 @@
   {
    "rva_fn": "sub_558870",
    "ours": "logic::sound::SoundBridge::emit_at",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:919",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:914",
    "role": "≙ `SndPlayerImp::sub_558870` (`0x558870`): `createEmitter(group, variant)` →",
    "verified": "test",
    "wired": true,
@@ -64766,7 +64810,7 @@
   {
    "rva_fn": "sub_558870",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1323",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -64942,7 +64986,7 @@
   {
    "rva_fn": "sub_558BF0",
    "ours": "logic::sound::SoundBridge::play_ui_oneshot",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1328",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:1323",
    "role": "≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ",
    "verified": "test",
    "wired": true,
@@ -70499,7 +70543,7 @@
   {
    "rva_fn": "sub_56B0E0",
    "ours": "logic::sound::EVENT_SELECTION",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:423",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:426",
    "role": "«Меня выбрали» — код `41`, отправитель Selector (`sub_56B0E0`).",
    "verified": "test",
    "wired": true,
@@ -70818,7 +70862,7 @@
   {
    "rva_fn": "sub_56BB00",
    "ours": "logic::sound::EVENT_CAR_DRIVE_FAILED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:437",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:440",
    "role": "«Водителя нет» — код `51`, отправитель тот же `sub_56BB00`, что у приказа идти: клик по машине",
    "verified": "test",
    "wired": true,
@@ -70829,7 +70873,7 @@
   {
    "rva_fn": "sub_56BB00",
    "ours": "logic::sound::EVENT_MOVE_COMMAND",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:420",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:423",
    "role": "«Принял приказ идти» — хвост `sub_56BB00` `{ДИЗ 0x56BC96: sub_518BA0(0x28)}`.",
    "verified": "test",
    "wired": true,
@@ -70961,7 +71005,7 @@
   {
    "rva_fn": "sub_56BC72",
    "ours": "logic::sound::EVENT_CAR_DRIVE_FAILED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:437",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:440",
    "role": "«Водителя нет» — код `51`, отправитель тот же `sub_56BB00`, что у приказа идти: клик по машине",
    "verified": "test",
    "wired": true,
@@ -70994,7 +71038,7 @@
   {
    "rva_fn": "sub_56BC96",
    "ours": "logic::sound::EVENT_MOVE_COMMAND",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:420",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:423",
    "role": "«Принял приказ идти» — хвост `sub_56BB00` `{ДИЗ 0x56BC96: sub_518BA0(0x28)}`.",
    "verified": "test",
    "wired": true,
@@ -71038,7 +71082,7 @@
   {
    "rva_fn": "sub_56BD50",
    "ours": "logic::sound::EVENT_ATTACK_COMMAND",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:426",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:429",
    "role": "«Принял приказ атаковать» — код `42`, отправитель AttackCursorMgr (`sub_56BD50`).",
    "verified": "test",
    "wired": true,
@@ -77547,7 +77591,7 @@
   {
    "rva_fn": "sub_57EBA0",
    "ours": "logic::sound::EVENT_ENEMY_SIGHTED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:452",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:455",
    "role": "Строки, чьи отправители подключены: наблюдатели `StrategyDetail::ShootSndPlayer`/`VisSndPlayer`",
    "verified": "test",
    "wired": true,
@@ -77690,7 +77734,7 @@
   {
    "rva_fn": "sub_57F3B0",
    "ours": "level::scene::audio::voices::VisVoiceMemory",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:236",
    "role": "Живая память `StrategyDetail::VisSndPlayer` — два поля наблюдателя `sub_57F3B0`/`sub_583BF0`, по записи на тело-наблюдателя. `{ПСК sub_583BF0}`: карта «уже отреагированных» — единственный гейт повтора: тело говорит «enem",
    "verified": "none",
    "wired": true,
@@ -78252,7 +78296,7 @@
   {
    "rva_fn": "sub_5805B0",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:107",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:130",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -78274,7 +78318,7 @@
   {
    "rva_fn": "sub_5805B0",
    "ours": "logic::sound::WeaponVoice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:541",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:544",
    "role": "Одна ветка `sub_5805B0`: «бит не взведён И калибр равен константе → взвести бит и сказать».",
    "verified": "none",
    "wired": true,
@@ -78285,7 +78329,7 @@
   {
    "rva_fn": "sub_5805B0",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78296,7 +78340,7 @@
   {
    "rva_fn": "sub_5805C0",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78307,7 +78351,7 @@
   {
    "rva_fn": "sub_5805D0",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78318,7 +78362,7 @@
   {
    "rva_fn": "sub_5805D5",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78329,7 +78373,7 @@
   {
    "rva_fn": "sub_5805E5",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78340,7 +78384,7 @@
   {
    "rva_fn": "sub_5805E9",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78351,7 +78395,7 @@
   {
    "rva_fn": "sub_580602",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78362,7 +78406,7 @@
   {
    "rva_fn": "sub_58061B",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -78373,7 +78417,7 @@
   {
    "rva_fn": "sub_58063F",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -79022,7 +79066,7 @@
   {
    "rva_fn": "sub_5816F0",
    "ours": "logic::sound::treatment_subkey",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:529",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:532",
    "role": "`sub_5816F0` целиком (`0x5816F0`, 39 байт): пороги эскалации «enemy sighted» → `treatment",
    "verified": "none",
    "wired": true,
@@ -79671,7 +79715,7 @@
   {
    "rva_fn": "sub_581FA0",
    "ours": "logic::sound::EVENT_PRETTY_GIRL",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:457",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:460",
    "role": "«Девушка» — там же, ключ `5`; гейт `sub_581FA0` — ИМЯ СХЕМЫ цели, а не «пол» вообще: `{ДАН}`",
    "verified": "none",
    "wired": true,
@@ -79682,7 +79726,7 @@
   {
    "rva_fn": "sub_581FA0",
    "ours": "logic::sound::is_pretty_girl_scheme",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:465",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:468",
    "role": "`sub_581FA0`: `sys_name` цели (`sub_52BD00(sub_5B23E0(цель))`, как в `sub_550FB0`) совпадает по длине и байтам",
    "verified": "test",
    "wired": true,
@@ -80641,7 +80685,7 @@
   {
    "rva_fn": "sub_583240",
    "ours": "level::scene::audio::voices::ShootVoiceState",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:222",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:245",
    "role": "Состояние `StrategyDetail::ShootSndPlayer` — флаги `+8`, записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд). Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», став",
    "verified": "none",
    "wired": true,
@@ -80652,7 +80696,7 @@
   {
    "rva_fn": "sub_583240",
    "ours": "logic::sound::EVENT_SAW_TERMOPLASMA",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:499",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:502",
    "role": "«Вижу взрыв термоплазмы» — `sub_583240` (case `1` GameObserver'а), ключ `29` → запись `34`.",
    "verified": "none",
    "wired": true,
@@ -80663,7 +80707,7 @@
   {
    "rva_fn": "sub_583240",
    "ours": "logic::sound::TERMOPLASMA_EXPLOSION_EFFECT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:505",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:508",
    "role": "Строка сравнения `sub_583240` (`sub_4048D0(payload+5, off_7071AC)`): `0x7071AC` указывает на",
    "verified": "none",
    "wired": true,
@@ -80708,7 +80752,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "logic::sound::EVENT_ENEMY_DIED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:477",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:480",
    "role": "«Враг умер» — `sub_5832E0` (case `3` GameObserver'а): `sub_547660(.., 18)` → `sub_546540` → ключ банка `23`.",
    "verified": "none",
    "wired": true,
@@ -80719,7 +80763,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "logic::sound::EVENT_ENEMY_EXPLODED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:486",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:489",
    "role": "«Враг разорван» — `sub_5832E0` зовёт `sub_547660(.., 19)`, `sub_546540(19)` = ключ банка `24` (`0x683E68`: «enemy exploded»).",
    "verified": "none",
    "wired": true,
@@ -80741,7 +80785,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "level::scene::audio::voices::ShootVoiceState",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:222",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:245",
    "role": "Состояние `StrategyDetail::ShootSndPlayer` — флаги `+8`, записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд). Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», став",
    "verified": "none",
    "wired": true,
@@ -80763,7 +80807,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "logic::sound::EVENT_UNDER_FIRE",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:471",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:474",
    "role": "«Бьют по мне» — `sub_5833B0` (case `6` GameObserver'а `ShootSndPlayer`), ключ `10`: цель",
    "verified": "none",
    "wired": true,
@@ -80840,7 +80884,7 @@
   {
    "rva_fn": "sub_583630",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:107",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:130",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -80851,7 +80895,7 @@
   {
    "rva_fn": "sub_583630",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -80940,7 +80984,7 @@
   {
    "rva_fn": "sub_583800",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -80984,7 +81028,7 @@
   {
    "rva_fn": "sub_583800",
    "ours": "logic::sound::EVENT_LUCKY_STRIKE",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:413",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:416",
    "role": "Имена прочих строк `Scripts/species/sounds.txt`, которые переводят `sub_583800`/соседние обработчики.",
    "verified": "test",
    "wired": true,
@@ -80995,7 +81039,7 @@
   {
    "rva_fn": "sub_583800",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -81039,7 +81083,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::voices::ShootVoiceState",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:222",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:245",
    "role": "Состояние `StrategyDetail::ShootSndPlayer` — флаги `+8`, записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд). Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», став",
    "verified": "none",
    "wired": true,
@@ -81061,7 +81105,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "logic::sound::EVENT_CRITICAL_MISS",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:474",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:477",
    "role": "«Три промаха подряд» — `sub_583B20` (EntityObserver `ShootSndPlayer`, код `43`), ключ `9`.",
    "verified": "none",
    "wired": true,
@@ -81083,7 +81127,7 @@
   {
    "rva_fn": "sub_583BF0",
    "ours": "level::scene::audio::voices::VisVoiceMemory",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:236",
    "role": "Живая память `StrategyDetail::VisSndPlayer` — два поля наблюдателя `sub_57F3B0`/`sub_583BF0`, по записи на тело-наблюдателя. `{ПСК sub_583BF0}`: карта «уже отреагированных» — единственный гейт повтора: тело говорит «enem",
    "verified": "none",
    "wired": true,
@@ -81094,7 +81138,7 @@
   {
    "rva_fn": "sub_583BF0",
    "ours": "logic::sound::EVENT_ENEMY_SIGHTED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:452",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:455",
    "role": "Строки, чьи отправители подключены: наблюдатели `StrategyDetail::ShootSndPlayer`/`VisSndPlayer`",
    "verified": "test",
    "wired": true,
@@ -81711,7 +81755,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "logic::sound::EVENT_CRITICAL_HURT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:417",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:420",
    "role": "«По мне попали тяжело» — код `39` шлёт `sub_584D60` ЖЕРТВЕ, когда выстрел пришёлся в голову",
    "verified": "test",
    "wired": true,
@@ -90665,7 +90709,7 @@
   {
    "rva_fn": "sub_5B23E0",
    "ours": "logic::sound::is_pretty_girl_scheme",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:465",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:468",
    "role": "`sub_581FA0`: `sys_name` цели (`sub_52BD00(sub_5B23E0(цель))`, как в `sub_550FB0`) совпадает по длине и байтам",
    "verified": "test",
    "wired": true,
@@ -95289,7 +95333,7 @@
   {
    "rva_fn": "sub_5B9760",
    "ours": "logic::sound::EVENT_NO_LINE_OF_FIRE",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:447",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:450",
    "role": "«Нет линии огня» — код `19`; отправитель `sub_5B9760` собирает рядом сообщение из",
    "verified": "test",
    "wired": true,
@@ -95300,7 +95344,7 @@
   {
    "rva_fn": "sub_5B9760",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -98044,7 +98088,7 @@
   {
    "rva_fn": "sub_5BE6C0",
    "ours": "logic::sound::EVENT_USING_PLASMA_GRENADE",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:443",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:446",
    "role": "«Кидаю плазменную гранату» — код `52`, отправитель `sub_5BE6C0` (`sub_546540(28) = 33`).",
    "verified": "test",
    "wired": true,
@@ -102945,7 +102989,7 @@
   {
    "rva_fn": "sub_5CA700",
    "ours": "logic::sound::VOICE_LOG_LIMIT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:872",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:867",
    "role": "Длина диагностического хвоста [`SoundBridge::voice_log`]; шести хватает на полный отряд (игрок",
    "verified": "none",
    "wired": true,
@@ -111347,7 +111391,7 @@
   {
    "rva_fn": "sub_681248",
    "ours": "logic::sound::SoundBridge::enqueue_teammate_cue",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:947",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:942",
    "role": "Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}",
    "verified": "test",
    "wired": true,
@@ -111974,7 +112018,7 @@
   {
    "rva_fn": "sub_682300",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -112613,7 +112657,7 @@
   {
    "rva_fn": "sub_68335C",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -112778,7 +112822,7 @@
   {
    "rva_fn": "sub_683E68",
    "ours": "logic::sound::EVENT_ENEMY_EXPLODED",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:486",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:489",
    "role": "«Враг разорван» — `sub_5832E0` зовёт `sub_547660(.., 19)`, `sub_546540(19)` = ключ банка `24` (`0x683E68`: «enemy exploded»).",
    "verified": "none",
    "wired": true,
@@ -112800,7 +112844,7 @@
   {
    "rva_fn": "sub_683E68",
    "ours": "logic::sound::EVENT_LUCKY_STRIKE",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:413",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:416",
    "role": "Имена прочих строк `Scripts/species/sounds.txt`, которые переводят `sub_583800`/соседние обработчики.",
    "verified": "test",
    "wired": true,
@@ -112844,7 +112888,7 @@
   {
    "rva_fn": "sub_683E68",
    "ours": "logic::sound::UNWIRED_VOICE_LINES",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:704",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:706",
    "role": "Строки банка `0x683E68` без отправителя в порте: КТО шлёт их у оригинала и почему проводка",
    "verified": "test",
    "wired": false,
@@ -112856,7 +112900,7 @@
   {
    "rva_fn": "sub_683E68",
    "ours": "logic::sound::VoiceLine",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:600",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:603",
    "role": "Одна реплика банка персонажа — строка `Scripts/species/sounds.txt` с подключом и флагом",
    "verified": "none",
    "wired": true,
@@ -112867,7 +112911,7 @@
   {
    "rva_fn": "sub_683E68",
    "ours": "logic::sound::event_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:639",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:642",
    "role": "Перевод КОДА ШИНЫ СУЩНОСТИ в реплику банка — весь `switch` `sub_583800` (`0x583800`), по ветке",
    "verified": "test",
    "wired": true,
@@ -114375,7 +114419,7 @@
   {
    "rva_fn": "sub_6924E4",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -114694,7 +114738,7 @@
   {
    "rva_fn": "sub_694448",
    "ours": "logic::sound::EVENT_PRETTY_GIRL",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:457",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:460",
    "role": "«Девушка» — там же, ключ `5`; гейт `sub_581FA0` — ИМЯ СХЕМЫ цели, а не «пол» вообще: `{ДАН}`",
    "verified": "none",
    "wired": true,
@@ -114705,7 +114749,7 @@
   {
    "rva_fn": "sub_694454",
    "ours": "logic::sound::EVENT_PRETTY_GIRL",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:457",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:460",
    "role": "«Девушка» — там же, ключ `5`; гейт `sub_581FA0` — ИМЯ СХЕМЫ цели, а не «пол» вообще: `{ДАН}`",
    "verified": "none",
    "wired": true,
@@ -114716,7 +114760,7 @@
   {
    "rva_fn": "sub_694464",
    "ours": "logic::sound::TERMOPLASMA_EXPLOSION_EFFECT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:505",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:508",
    "role": "Строка сравнения `sub_583240` (`sub_4048D0(payload+5, off_7071AC)`): `0x7071AC` указывает на",
    "verified": "none",
    "wired": true,
@@ -114782,7 +114826,7 @@
   {
    "rva_fn": "sub_694A38",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:190",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:213",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -114826,7 +114870,7 @@
   {
    "rva_fn": "sub_694AF4",
    "ours": "logic::sound::weapon_voice",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:567",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:570",
    "role": "**Развилку решает КАЛИБР**, а не класс из `hold_type`. `{ДИЗ}` `sub_5805B0` (`0x5805B0`), четыре",
    "verified": "test",
    "wired": true,
@@ -117006,7 +117050,7 @@
   {
    "rva_fn": "sub_7071A4",
    "ours": "logic::sound::EVENT_PRETTY_GIRL",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:457",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:460",
    "role": "«Девушка» — там же, ключ `5`; гейт `sub_581FA0` — ИМЯ СХЕМЫ цели, а не «пол» вообще: `{ДАН}`",
    "verified": "none",
    "wired": true,
@@ -117017,7 +117061,7 @@
   {
    "rva_fn": "sub_7071A8",
    "ours": "logic::sound::EVENT_PRETTY_GIRL",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:457",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:460",
    "role": "«Девушка» — там же, ключ `5`; гейт `sub_581FA0` — ИМЯ СХЕМЫ цели, а не «пол» вообще: `{ДАН}`",
    "verified": "none",
    "wired": true,
@@ -117039,7 +117083,7 @@
   {
    "rva_fn": "sub_7071AC",
    "ours": "logic::sound::TERMOPLASMA_EXPLOSION_EFFECT",
-   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:505",
+   "at": "crates/kdgame/src/logic/audio/sound/mod.rs:508",
    "role": "Строка сравнения `sub_583240` (`sub_4048D0(payload+5, off_7071AC)`): `0x7071AC` указывает на",
    "verified": "none",
    "wired": true,
