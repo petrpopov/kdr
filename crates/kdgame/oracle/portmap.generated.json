@@ -24280,7 +24280,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -24852,7 +24852,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -24863,7 +24863,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::spots::LineBallSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/spots.rs:699",
+   "at": "crates/kdgame/src/level/particles/spots.rs:702",
    "role": "Полёт `dist/VelFactor` (ctor +A8) — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x1B: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -29718,7 +29718,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -31127,7 +31127,7 @@
   {
    "rva_fn": "sub_4E3060",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -31149,7 +31149,7 @@
   {
    "rva_fn": "sub_4E3A20",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -31160,7 +31160,7 @@
   {
    "rva_fn": "sub_4E3A20",
    "ours": "level::particles::spots::LineBallSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/spots.rs:705",
+   "at": "crates/kdgame/src/level/particles/spots.rs:708",
    "role": "Слот 4 (`sub_4E3A20`, байт +188): взводится тиком при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -31204,7 +31204,7 @@
   {
    "rva_fn": "sub_4E3CE0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -31215,7 +31215,7 @@
   {
    "rva_fn": "sub_4E3CE0",
    "ours": "level::particles::spots::LineBallSystem::update",
-   "at": "crates/kdgame/src/level/particles/spots.rs:711",
+   "at": "crates/kdgame/src/level/particles/spots.rs:714",
    "role": "Тик `sub_4E3CE0`: голова, сегмент-старт и рефорн состарившихся частиц.",
    "verified": "test",
    "wired": true,
@@ -31237,7 +31237,7 @@
   {
    "rva_fn": "sub_4E41D0",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,
@@ -114899,7 +114899,7 @@
   {
    "rva_fn": "sub_68B6A8",
    "ours": "level::particles::spots::LineBallSystem",
-   "at": "crates/kdgame/src/level/particles/spots.rs:605",
+   "at": "crates/kdgame/src/level/particles/spots.rs:608",
    "role": "`LineBallEffect` (id 27) — «шары электрической линии» (`trace_electric`/`trace_small_electric`).",
    "verified": "none",
    "wired": true,

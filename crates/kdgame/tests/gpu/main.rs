@@ -17,5 +17,6 @@ mod level_vehicle_shot;
 mod level_person_camera;
 mod level_rebuild_transforms;
 mod level_scene_dump;
+mod level_shock_shot_harness;
 mod level_shadows;
 mod perf_frame;
