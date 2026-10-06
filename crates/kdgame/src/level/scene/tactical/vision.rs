@@ -197,6 +197,8 @@ impl GameScene {
                 self.vis_snd_player_notices(observer, &strippers, &visible);
             }
         }
+        // Загрузка кончилась: следующие переходы видимости звучат ([`Voices::load_mute`]).
+        self.voices.load_mute = false;
         // Память наблюдателей умирает вместе с телом (наблюдатель висит на сущности, `sub_57F3B0` строится на неё): записи исчезнувших тел вычищаются.
         let gone: Vec<usize> = self
             .voices
