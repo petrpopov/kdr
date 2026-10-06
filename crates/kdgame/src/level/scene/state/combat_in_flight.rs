@@ -15,8 +15,7 @@ pub(in crate::level::scene) struct CombatInFlight {
     pub(in crate::level::scene) grenade_physics: Option<crate::logic::grenade::GrenadePhysics>,
     /// Тестовый шов: точка ПОСЛЕДНЕЙ детонации ([`GameScene::detonate_grenade`]); двери рвутся по 3D-дистанции, нужна точка настоящего взрыва.
     pub(in crate::level::scene) last_blast: Option<[f32; 3]>,
-    /// Тестовый шов: сколько раз ветка подбора отклонения первой пули (`sub_5BDF90`) бросала жребий направления.
-    /// Очередь из N пуль даёт РОВНО ОДИН подбор: прилетевшие пули её не опустошают ([`ShootManager::bullets_fired`](crate::logic::shoot_activity::ShootManager::bullets_fired)).
+    /// Тестовый шов: сколько раз подбор отклонения промаха (`sub_5BDF90`) бросал жребий направления: по одному разу на каждую промахнувшуюся пулю очереди.
     pub(in crate::level::scene) scatter_picks: usize,
     /// Тестовый шов: дистанция, от которой `release_grenade` посчитал радиус разброса последнего броска (`sub_5BC750`: от позиции бросающего, не от глаз).
     pub(in crate::level::scene) last_throw_distance: Option<f32>,

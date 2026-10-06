@@ -1118,8 +1118,9 @@ impl GameScene {
         self.post_message(str_res::format1(self.level.strings.get("no_lof"), &name));
     }
 
-    /// Первая пуля очереди с промахом подбирает отклонение: пуля может уйти в задетое враждебное тело.
-    /// Остальные пули и попадания приходят без изменений — `(пуля, None)`.
+    /// Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.
+    /// {ПСК sub_5BA800} запись, которой `sub_5BA230` ведёт счёт (`rec[14]`), каждый раз новая (`sub_5B9AA0` обнуляет поле), так что КАЖДАЯ пуля идёт по `sub_5BDCA0` → `sub_5BDF90`; нулевой вектор `0x711244` (никем не пишется) уходит лишь в неиспользуемую ветку.
+    /// Попадания приходят без изменений — `(пуля, None)`.
     fn pick_stray_victim(
         &mut self,
         shot: &mut ActiveShot,
@@ -1129,8 +1130,9 @@ impl GameScene {
         aim: Vec3,
         bullet: attack::BulletResolved,
     ) -> (attack::BulletResolved, Option<usize>, Option<Vec3>) {
-        let first_bullet = shot.activity.manager.take_bullet_ordinal() == 1;
-        if first_bullet && !bullet.hit {
+        // Счёт пуль нужен `trace_first_bullet` (запрос линии огня только у первой); на подбор отклонения он не влияет.
+        shot.activity.manager.take_bullet_ordinal();
+        if !bullet.hit {
             let fresh_shooter =
                 Self::body_of(&self.world.entities, shooter_index).and_then(|body| {
                     Self::body_weapon(body, &self.level.item_tables).map(|(weapon, ammo)| {
@@ -1477,7 +1479,7 @@ impl<'a> ShotLoadout<'a> {
     }
 }
 
-/// ≙ `sub_5BDF90` — подбор отклонения ПЕРВОЙ пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет
+/// ≙ `sub_5BDF90` — подбор отклонения пули очереди под УЖЕ решённый ПРОМАХ: оригинал ищет
 /// кандидата, который в цель не бьёт; задеть можно только ВРАЖДЕБНОГО и только если стреляет не
 /// игрок. Алгоритм:
 /// 1. конус = `tan(max_scatter°·π/180)`, по умолчанию `10°` (`v79 = 10.0`, `WeaponInfo+0x98`); 2.
