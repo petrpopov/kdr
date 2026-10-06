@@ -60,6 +60,8 @@ impl GameScene {
         torn_apart: bool,
         killer: Option<usize>,
     ) {
+        // Смерть — событие `3` шины игры и событие `6` сущности: обёртки `DamageTake` и наблюдатель смерти `EntityTake` (`sub_52FE20`, `sub_52FF50`) смотрят её, пока тело ещё нарисовано на месте.
+        self.note_body_death_for_camera(index);
         self.announce_death(index, killer, torn_apart);
         self.stop_walk_on_death(index);
         // Для строки журнала о гибели техники: имя, слот и число инстансов ДО снятия (после записи уже нет).
@@ -138,7 +140,10 @@ impl GameScene {
         // ```
         self.dispatch_entity_event(index, EntityEvent::DYING, EventArg::None);
         // ⚠️ Реплика смерти играется ЗДЕСЬ, а не из наблюдателя: какой код событий несёт «death» строки `sounds.txt`, разведка НЕ установила — `HumanSoundStrategy` (`sub_57FC30`) на код `6` не подписан вовсе. Придумать код значило бы выдумать устройство; подписка появится, когда разведка назовёт наблюдателя.
-        self.play_voice(index, sound::EVENT_DEATH);
+        // {ПСК sub_448B40}: звук состояния тела (`sub_444510`) играется только у НАРИСОВАННОГО (`+585`): умершего в тумане не слышно.
+        if !self.fog_hides_body(index) {
+            self.play_voice(index, sound::EVENT_DEATH);
+        }
         // Оповещение `3` — ДО стратегии (раньше кампания узнавала о смерти после раздевания тела). Сторож «ровно один раз» тот же, что у раздевания ниже (`corpse.is_none()`), снят ДО блока, потому что блок его и взводит.
         if let Some(name) = self
             .try_body(index)

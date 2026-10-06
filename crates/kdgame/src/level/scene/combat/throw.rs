@@ -304,6 +304,8 @@ impl GameScene {
         if let Some(watched) = self.throw_camera_watched(thrower_index, target) {
             self.build_camera_take(watched, thrower_index);
         }
+        // Слот 8: обёртка `DamageTake` по биту маски `0x80` ({ДИЗ 0x52AFF1}) — ПОСЛЕ выбора take, как у оригинала.
+        self.build_damage_take(thrower_index);
 
         eprintln!(
             "kdr level {}: THROW {thrower_index} ({thrower_name}) -> {aim:?}: \

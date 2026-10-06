@@ -516,6 +516,8 @@ fn a_repeated_request_for_the_same_action_does_not_move_the_clips_start() {
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
+    // Ходьба идёт по `dt` только у НАРИСОВАННОГО тела (замеченного отрядом, `entity+0x249`): мувер `sub_4507D0` проходит путь невидимого за кадр ({ДИЗ 0x450841..0x450872}). Тест меряет клип посреди ходьбы, тело «замечено».
+    scene.debug_mark_ever_seen(index);
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
 
@@ -696,6 +698,8 @@ fn a_body_killed_mid_walk_stops_playing_the_walk_clip() {
     };
     scene.set_possess_any(true);
     assert!(scene.debug_select_by_hex(start_hex), "тело выделяется");
+    // Ходьба идёт по `dt` только у НАРИСОВАННОГО тела (замеченного отрядом, `entity+0x249`): мувер `sub_4507D0` проходит путь невидимого за кадр ({ДИЗ 0x450841..0x450872}). Тест меряет клип посреди ходьбы, тело «замечено».
+    scene.debug_mark_ever_seen(index);
     scene.debug_set_cursor_hex(Some(target_hex));
     scene.debug_start_move();
     // Несколько кадров ПОСРЕДИ ходьбы: рендеру уже сказали, что тело шагает.

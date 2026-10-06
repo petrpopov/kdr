@@ -225,6 +225,7 @@ impl GameScene {
             grid_world_extent: None,
             // Ничто пока не действует, `EntityTake` ещё нет.
             takes: Vec::new(),
+            damage_takes: Vec::new(),
         }
     }
 

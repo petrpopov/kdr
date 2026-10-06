@@ -1226,7 +1226,8 @@ impl GameScene {
         // `sub_5BA440` — вызов слота 2 `EffectPlayer`, который `sub_5BA230` делает только при `++rec[14] == 1`, на ПЕРВОМ проходе: звук очереди целиком идёт один раз {ПСК sub_5BA230}; `ShootManagerDetails::AmmoDec` — раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль, по построению.
         let first_pass = !shot.sound_started;
         shot.sound_started = true;
-        if first_pass && !shot.shot_sound.is_empty() {
+        // {ДИЗ 0x5BA230} слот 2 игрока эффектов (звук и вспышка первой пули) живёт в той же ветке `sub_4037C0() != 0`, что трассер: под занавесом выстрел беззвучен.
+        if first_pass && !shot.shot_sound.is_empty() && self.world_is_drawn() {
             let variant = sound::variant_path(&shot.shot_sound);
             self.audio
                 .sound

@@ -99,6 +99,9 @@ impl EntityTake {
     /// ДОКАЗАНО ДИЗАССЕМБЛЕРОМ + PE: `0x530689 addss xmm0, dword ptr [0x68210c]`, четыре байта по `0x68210C` — `00 00 80 3f` = `1.0f`. Прибавляется ТОЛЬКО к `z`; `x`/`y` как есть.
     pub const FOCUS_HEIGHT: f32 = 1.0;
 
+    /// Сколько держит активность видимая смерть цели: `{ДИЗ 0x52FFBA}` `addss [0x682AB8]`, `3.0f`.
+    pub const DEATH_HOLD_SECONDS: f32 = 3.0;
+
     /// Завести слежение за `target` для активности тела `owner`: `next_at = 0` (`0x524C86`), первый [`Self::update`] срабатывает сразу.
     #[must_use]
     pub fn new(target: usize, owner: usize) -> Self {
@@ -198,6 +201,20 @@ impl EntityTake {
         }
     }
 
+    /// Наблюдатель смерти тела, за которым следят (вторая vtable `EntityTake`, `sub_52FF50`, `{ДИЗ 0x52FF76..0x52FFF8}`): `next_at = 0`; если тело нарисовано — наведение на место смерти и `next_at = now + 3.0` (`[0x682AB8]`): активность и ход ИИ держатся 3 с, потом `Update` отпустит занавес;
+    /// затем слот 3 `CameraDevice` с «нарисовано» — невидимая смерть возвращает занавес сразу. Подписка одноразовая у оригинала (отписка в `0x52FFDD`); повторный вызов у порта — пустой ход.
+    pub fn on_target_death(&mut self, now: f32, drawn: bool) -> TakeUpdate {
+        self.next_at = 0.0;
+        if drawn {
+            self.next_at = now + Self::DEATH_HOLD_SECONDS;
+        }
+        TakeUpdate {
+            focus: drawn,
+            curtain: Some(drawn),
+            alive: true,
+        }
+    }
+
     /// ⚠️ **РЕШЕНИЕ ПОРТА, не воспроизведение.** Погасить наведение до конца активности: то, что делает порт, когда игрок сам взялся за камеру.
     ///
     /// Почему это вопрос: любой ручной ввод камеры зовёт [`crate::level::camera::Camera::cancel_flight`], а таймер через 0.2 с выдал бы новый `LookAt` и вырвал камеру обратно: игрок не смог бы отвести взгляд, пока тело идёт. В оригинале ответа нет: показывать ли активность решает маска опций камеры (`sub_5284D0`),
@@ -217,6 +234,95 @@ impl EntityTake {
     #[must_use]
     pub fn focus_point(position: [f32; 3]) -> [f32; 3] {
         [position[0], position[1], position[2] + Self::FOCUS_HEIGHT]
+    }
+}
+
+/// Что сделал один [`DamageTake::update`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DamageUpdate {
+    /// Первое наведение (`LookAt(точка, 0.2)`, `{ДИЗ 0x52A9B5..0x52A9C3}`) — точка уже с подъёмом на метр.
+    pub focus: Option<[f32; 3]>,
+    /// Слот 3 `CameraDevice` с `1` (`{ДИЗ 0x52A9C6..0x52A9D3}`): занавес вниз.
+    pub request_world: bool,
+    /// Слот 3 с `0` (`{ДИЗ 0x52A9FB..0x52AA0F}`): занавес вернуть.
+    pub release_world: bool,
+    /// Ответ `Update`: активность жива (`{ДИЗ 0x52A9E8}` держит, дальше — `running`).
+    pub alive: bool,
+}
+
+/// `AIUtilsDetail::DamageTake` (ctor `sub_524A40`, `Update` `sub_52A970`, обработчик `sub_52FE20`): обёртка активности, которую `CameramanImp` надевает при бите маски `0x80` (на ходу ИИ — всегда; слоты 3, 4, 8, не выстрела).
+/// Слушает шину игры: урон (событие `5`) нарисованному телу в пирамиде камеры — точка `тело + 1 м`, `until = now + 0.2`; смерть (событие `3`) нарисованного — `until = now + 0.3`. Наведение ([`Self::update`]) срабатывает ОДИН раз (`handled`) и только если событие пришло до первого `Update`; позднее событие даёт лишь удержание и отпускание занавеса.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DamageTake {
+    owner: usize,
+    handled: bool,
+    point: Option<[f32; 3]>,
+    until: f32,
+}
+
+impl DamageTake {
+    /// Удержание после урона, секунды (`{ДИЗ 0x52FEC5}` `[0x6833C0] = 0.2f`).
+    pub const DAMAGE_HOLD_SECONDS: f32 = 0.2;
+    /// Удержание после смерти, секунды (`{ДИЗ 0x52FF2C}` `[0x685650] = 0.3f`).
+    pub const DEATH_HOLD_SECONDS: f32 = 0.3;
+
+    /// Обёртка активности тела `owner`: `handled = 0`, точка пуста, `until = 0` (`sub_524A40`).
+    #[must_use]
+    pub fn new(owner: usize) -> Self {
+        Self {
+            owner,
+            handled: false,
+            point: None,
+            until: 0.0,
+        }
+    }
+
+    /// Чья активность обёрнута.
+    #[must_use]
+    pub const fn owner(self) -> usize {
+        self.owner
+    }
+
+    /// Событие `5` (урон): `point` — `Some(тело + 1 м)`, если жертва нарисована И точка в пирамиде камеры (`{ДИЗ 0x52FE4B..0x52FEA1}`); иначе обработчик молчит.
+    pub fn damage(&mut self, now: f32, point: Option<[f32; 3]>) {
+        if let Some(point) = point {
+            self.point = Some(point);
+            self.until = now + Self::DAMAGE_HOLD_SECONDS;
+        }
+    }
+
+    /// Событие `3` (смерть): `point` — `Some(тело + 1 м)`, если жертва нарисована (без проверки кадра, `{ДИЗ 0x52FEE9..0x52FF3C}`).
+    pub fn death(&mut self, now: f32, point: Option<[f32; 3]>) {
+        if let Some(point) = point {
+            self.point = Some(point);
+            self.until = now + Self::DEATH_HOLD_SECONDS;
+        }
+    }
+
+    /// Один `Update` (`sub_52A970`): единственное наведение, удержание, отпускание; внутреннего take у этого объекта нет (его `Update` — у [`EntityTake`]), ответ — `running`.
+    pub fn update(&mut self, now: f32, running: bool) -> DamageUpdate {
+        let mut out = DamageUpdate {
+            focus: None,
+            request_world: false,
+            release_world: false,
+            alive: running,
+        };
+        if !self.handled {
+            if let Some(point) = self.point {
+                out.focus = Some(point);
+                out.request_world = true;
+            }
+            self.handled = true;
+        }
+        if self.until > now {
+            out.alive = true;
+            return out;
+        }
+        if self.until != 0.0 {
+            self.until = 0.0;
+            out.release_world = true;
+        }
+        out
     }
 }
 
@@ -370,5 +476,81 @@ mod tests {
         // ...и негодный период откатывается к поставляемому.
         assert_eq!(EntityTake::with_period(1, 1, -3.0).period(), 0.2);
         assert_eq!(EntityTake::with_period(1, 1, f32::NAN).period(), 0.2);
+    }
+
+    /// Видимая смерть цели держит активность 3 с и просит мир; невидимая — отпускает занавес сразу и ничего не держит (`sub_52FF50`).
+    #[test]
+    fn a_visible_death_holds_the_activity_for_three_seconds_an_invisible_one_does_not() {
+        let mut take = EntityTake::new(4, 9);
+        assert!(take.update(1.0, true, Some(true)).focus);
+        let seen = take.on_target_death(1.1, true);
+        assert_eq!(
+            seen,
+            TakeUpdate {
+                focus: true,
+                curtain: Some(true),
+                alive: true
+            }
+        );
+        // Цели больше нет, активность кончилась: take держит ещё 3 с.
+        assert!(take.update(3.0, false, None).alive, "до 1.1 + 3.0 жив");
+        let late = take.update(4.2, false, None);
+        assert_eq!(
+            late,
+            TakeUpdate {
+                focus: false,
+                curtain: Some(false),
+                alive: false
+            },
+            "на границе 3 с занавес возвращается и take умирает"
+        );
+
+        let mut take = EntityTake::new(4, 9);
+        assert!(take.update(1.0, true, Some(true)).focus);
+        let unseen = take.on_target_death(1.1, false);
+        assert_eq!(unseen.curtain, Some(false));
+        assert!(!unseen.focus);
+        assert!(
+            !take.update(1.2, false, None).alive,
+            "невидимая смерть активность не держит"
+        );
+    }
+
+    /// `DamageTake`: наведение один раз и только если событие пришло до первого `Update`; позднее — лишь удержание 0,2 / 0,3 с и отпускание.
+    #[test]
+    fn a_damage_take_focuses_once_and_only_for_an_event_before_its_first_update() {
+        let mut early = DamageTake::new(5);
+        early.damage(1.0, Some([1.0, 2.0, 1.0]));
+        let first = early.update(1.0, true);
+        assert_eq!(first.focus, Some([1.0, 2.0, 1.0]));
+        assert!(first.request_world);
+        assert!(first.alive);
+        let second = early.update(1.05, true);
+        assert_eq!(second.focus, None, "один раз (`handled`)");
+        // Удержание до 1.2, затем отпускание.
+        assert!(early.update(1.1, false).alive);
+        let released = early.update(1.21, false);
+        assert!(released.release_world);
+        assert!(!released.alive);
+
+        let mut late = DamageTake::new(5);
+        assert_eq!(late.update(1.0, true).focus, None);
+        late.death(1.5, Some([0.0, 0.0, 1.0]));
+        let after = late.update(1.6, false);
+        assert_eq!(after.focus, None, "урон после первого Update только держит");
+        assert!(after.alive, "смерть держит 0,3 с");
+        assert!(late.update(1.81, false).release_world);
+    }
+
+    /// События о невидимой жертве (или о точке вне кадра) обработчик не регистрирует.
+    #[test]
+    fn a_damage_take_ignores_events_the_handler_filters_out() {
+        let mut take = DamageTake::new(1);
+        take.damage(1.0, None);
+        take.death(1.0, None);
+        let update = take.update(1.0, false);
+        assert_eq!(update.focus, None);
+        assert!(!update.alive);
+        assert!(!update.release_world);
     }
 }

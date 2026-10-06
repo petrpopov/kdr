@@ -74,7 +74,7 @@ impl GameScene {
     /// Объект слежения — часть активности: `{ДИЗ 0x52AB05}` пока `next_at > now`, `EntityTake::Update` отвечает «жива», и узел ждёт ещё 0.2 с после последнего наведения.
     #[must_use]
     pub(in crate::level::scene) fn activity_in_flight(&self) -> bool {
-        self.activity_running() || !self.rig.takes.is_empty()
+        self.activity_running() || !self.rig.takes.is_empty() || !self.rig.damage_takes.is_empty()
     }
 
     /// Играет ли хоть одна из четырёх активностей (без объекта слежения): сам объект спрашивает именно это, чтобы узнать «конец».
@@ -110,6 +110,7 @@ impl GameScene {
             })
             .or_else(|| self.inflight.throws.first().map(|throw| throw.thrower))
             .or_else(|| self.rig.takes.first().map(|take| take.owner()))
+            .or_else(|| self.rig.damage_takes.first().map(|take| take.owner()))
     }
 
     /// ПЕР-ТЕЛЬНЫЙ вопрос «играет ли активность У ЭТОГО тела» — эквивалент чтения слота `+0x10` КОНКРЕТНОГО узла (`sub_5B8750` читает `this+16` своего узла и никого чужого). Ходьбы пер-тельные; поворот и выстрел остались одиночными. Хвост слежения держит владельца так же.
@@ -117,6 +118,11 @@ impl GameScene {
     pub(in crate::level::scene) fn activity_of_body(&self, body: usize) -> bool {
         self.activity_running_of_body(body)
             || self.rig.takes.iter().any(|take| take.owner() == body)
+            || self
+                .rig
+                .damage_takes
+                .iter()
+                .any(|take| take.owner() == body)
     }
 
     /// Тот же вопрос без объекта слежения: сама активность ещё идёт. Его спрашивает [`Self::advance_camera_take`] (`running` у `sub_52AA30`).

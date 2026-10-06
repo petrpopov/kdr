@@ -76,6 +76,10 @@ fn two_overlapping_script_walks_run_in_parallel_and_both_arrive() {
     };
     let start1 = scene.body(first).position;
     let start2 = scene.body(second).position;
+    // Ходьба идёт по `dt`, только если тело НАРИСОВАНО (замечено отрядом, `entity+0x249`): мувер `sub_4507D0`
+    // проходит путь невидимого тела за кадр ({ДИЗ 0x450841..0x450872}). Тест меряет параллельность живых ходьб.
+    scene.debug_mark_ever_seen(first);
+    scene.debug_mark_ever_seen(second);
 
     // Первый заказ — тем же трактом, каким идёт глагол `walk`.
     let handle1 = scene.script_move(

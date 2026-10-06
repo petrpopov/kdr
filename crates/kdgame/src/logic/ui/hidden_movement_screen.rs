@@ -662,6 +662,24 @@ background\tstatic\t0,0,640,480\t{states}{columns}\r\n"
         assert!(!screens.gates().world_render);
     }
 
+    /// `HMForm` создаётся один раз и переживает ходы ({ДИЗ 0x55055A..0x55059C}: `operator new(0x10)` только при `mgr[2] == 0`): флаг `+0xC`, оставленный камерой («мир показан», take не успел отпустить), на следующем ходу первым же насосом опускает занавес — `on_enter` обнуляет только `next_time`.
+    #[test]
+    fn the_hm_form_flag_survives_into_the_next_computer_turn() {
+        let (mut forms, mut screens) = manager();
+        forms.enter_hm(SIDE_ENEMY, &mut screens);
+        // Take попросил мир, ход закончился, отпускания не было (особенность `sub_52AA30`).
+        forms.set_camera_take(true);
+        forms.enter_game(&mut screens);
+        forms.enter_hm(SIDE_CIVILIAN, &mut screens);
+        assert!(forms.curtain_up(screens), "ход начался за занавесом");
+        forms.pump(10.0, &mut screens);
+        assert!(
+            !forms.curtain_up(screens),
+            "флаг прошлого хода жив: первый насос нового хода опускает занавес сам"
+        );
+        assert!(screens.gates().world_render);
+    }
+
     #[test]
     fn entering_the_hidden_movement_form_raises_the_curtain_and_shows_state_eight() {
         let (mut forms, mut screens) = manager();

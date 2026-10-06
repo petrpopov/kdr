@@ -355,6 +355,8 @@ impl GameScene {
             // Здесь, а не рядом с `shows_move_of` выше: там ещё жив заём `sealed_grid`.
             self.build_camera_take(index, index);
         }
+        // Слот 3: обёртка `DamageTake` по биту маски `0x80`, и у невидимой ходьбы тоже ({ДИЗ 0x52ABE6}).
+        self.build_damage_take(index);
     }
 
     /// Финал ходьбы НОСИТЕЛЯ перевозит и его пассажиров. У оригинала клетки у сидящего нет — он снят с сетки при посадке (`sub_55D000`), и ни один писатель поля клетки при езде носителя его не трогает (в `sub_5BB5D0`/`5BB8B0`/`5BBA40` нет ни одного `sub_515EE0`):
@@ -1195,7 +1197,7 @@ pub(in crate::level::scene) struct ActiveMovement {
     pub(in crate::level::scene) index: usize,
     pub(in crate::level::scene) body: movement::MovingBody,
     /// Построен ли фокус камеры для этой ходьбы — слот 3 `CameramanImp` (`sub_52AB50`) вернул объект, а не `nullptr`. На саму ходьбу НЕ влияет: маска оригинала решает, наводится ли камера на ход, а не играется ли он.
-    /// Объект слота 3 — [`EntityTake`]; порт строит его ([`GameScene::look_at_shown_activity`]) и едет с идущим телом ([`GameScene::advance_camera_take`]).
+    /// Объект слота 3 — [`EntityTake`]; порт строит его ([`GameScene::build_camera_take`]), а его кадр ([`GameScene::advance_camera_take`]) наводит камеру, только если тело нарисовано.
     pub(in crate::level::scene) camera_follows: bool,
     /// Несёт ли ходьба `PathShowDrv` — было ли в слове приказа [`crate::logic::activity::DRV_PATH_SHOW`] ({ДИЗ} `test bl,0x10` @ `0x5AD99C`).
     /// `true` только у приказов ИГРОКА ([`crate::logic::activity::MASK_MOVE_PLAYER`]): во всех словах ИИ, что читала разведка, бита нет, враг на карте серый маршрут не зажигает. Факт ходьбы, не настройка сцены: у оригинала это аргумент вызова фабрики.

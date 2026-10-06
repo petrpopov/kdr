@@ -142,6 +142,9 @@ fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_he
         game_mut(&mut node).debug_select(walker),
         "possess-any select of street_trader must succeed"
     );
+    // Ходьба идёт по `dt`, только если тело НАРИСОВАНО (замечено отрядом): мувер `sub_4507D0` проходит
+    // путь невидимого тела за кадр ({ДИЗ 0x450841..0x450872}); отряда на карте нет, ходок «виден» швом.
+    game_mut(&mut node).debug_mark_ever_seen(walker);
 
     // Стартовый скриптовый диалог: ждём DialogScreen и закрываем Esc-ом — как
     // `wait screen DialogScreen` + `press Escape` сценария. Без этого клики мира мертвы.

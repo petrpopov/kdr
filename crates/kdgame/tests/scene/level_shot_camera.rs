@@ -12,7 +12,23 @@ use crate::common::game_dir;
 use kdgame::data::Assets;
 use kdgame::level::scene::GameScene;
 use kdgame::logic::hidden_movement;
+use skin_ui::audio::SilentPlayer;
+use skin_ui::scene::{GpuScene, SceneCtx};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
 use std::rc::Rc;
+use std::time::Duration;
+
+/// Один кадр сцены: первый `EntityTake::Update` (`sub_52AA30`) наводит камеру — при постройке take её не двигает.
+fn one_frame(scene: &mut GameScene) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.tick(Duration::from_millis(16), &mut ctx);
+}
 
 fn scene() -> Option<GameScene> {
     if !game_dir()
@@ -122,11 +138,18 @@ fn a_shot_at_another_team_moves_the_camera_onto_the_target_even_without_checkbox
     // Точка, в которую обязан смотреть полёт: позиция цели плюс метр (`sub_530660`).
     let aim_at = [target_at[0], target_at[1], target_at[2] + 1.0];
 
+    // Камера берёт только НАРИСОВАННУЮ цель (`sub_52AD60`: `graph(цель)+8`, `{ДИЗ 0x52AD91}`): отряд нарисован всегда, а тело другой карты — когда отряд его видит; тест отдаёт цель «увиденной».
+    scene.debug_mark_ever_seen(target);
     scene.body_mut(shooter).current_mp = Some(500);
     assert!(
         scene.debug_fire_between(shooter, target),
         "пара, найденная перебором, обязана выстрелить"
     );
+    assert!(
+        flight_target(&scene).is_none(),
+        "постройка take камеру не двигает: наведение приходит с первым `Update`"
+    );
+    one_frame(&mut scene);
 
     let aimed = flight_target(&scene).expect("камера не полетела к выстрелу по отряду");
     assert!(
