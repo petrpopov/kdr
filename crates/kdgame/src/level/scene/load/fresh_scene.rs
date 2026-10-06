@@ -645,6 +645,7 @@ impl GameScene {
         PendingApproaches {
             use_: None,
             hack: None,
+            treatment: None,
             shipment: None,
             object: None,
             // Полки трупа и подхода к нему до первого клика нет — то же состояние «открывать не о чем», что у `trade_with`.

@@ -1141,6 +1141,10 @@ impl GameScene {
         if let Some(pending) = self.approaches.take_hack_for(actor) {
             self.finish_hack_approach(pending);
         }
+        // Лечение: `sub_56AE20` состояние `2` → слот 2 `TreatmentManager` (`sub_568050`).
+        if let Some(pending) = self.approaches.take_treatment_for(actor) {
+            self.finish_treat_approach(pending);
+        }
         // Посадка: `sub_56AE20` состояние `2` → слот 3 (поворот) и слот 2 (`ShipmentActivity`).
         if let Some(pending) = self.approaches.take_shipment_for(actor) {
             self.finish_shipment_approach(pending);

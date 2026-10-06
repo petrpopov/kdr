@@ -57,13 +57,8 @@ impl GameScene {
                     let patient = id as usize;
                     // Лекарь — выделенное тело (заряд/МП его), пациент — под курсором (ОЗ его). Без выделения — самолечение пациента.
                     let healer = self.world.selected.unwrap_or(patient);
-                    match self.treat(healer, patient) {
-                        // Итог лечения в ленту несёт САМ `use_medikit` — оригинальный `aiu_got_health` (`sub_529C10`, [`Self::announce_healing`]); эта строка — порт-дубликат без ключа str_res, диагностика в stderr.
-                        Some(treatment) => {
-                            self.tech_note(format!("лечение: +{} ОЗ", treatment.restored))
-                        }
-                        None => self.tech_note("лечить нечем"),
-                    }
+                    // Подход к пациенту, гейты и лечение — [`Self::treat_order`] (`TreatmentManager`, `sub_56AE20`).
+                    self.treat_order(healer, patient);
                 }
             }
             CursorManager::Move => {

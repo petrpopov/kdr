@@ -39,6 +39,7 @@ mod movement;
 mod selection_and_vision;
 mod shots;
 mod stall_and_curtain;
+mod treatment_approach;
 mod blast_objects;
 mod machine_fire;
 mod stun;

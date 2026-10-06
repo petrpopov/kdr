@@ -73,6 +73,15 @@ impl GameScene {
         if self.player_input_locked() {
             return None;
         }
+        self.apply_treatment(healer, patient)
+    }
+
+    /// Слот 2 `TreatmentManager` (`sub_568050` → `sub_52E540`) без гейта ввода: по прибытии подхода активность ходьбы ещё не снята, а слот 2 у оригинала гейтов не спрашивает.
+    pub(in crate::level::scene) fn apply_treatment(
+        &mut self,
+        healer: usize,
+        patient: usize,
+    ) -> Option<crate::logic::treatment::Treatment> {
         let (slot, effect, charge, price) = match self.treatment_verdict(healer) {
             TreatmentVerdict::Dose {
                 slot,

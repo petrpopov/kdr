@@ -8,6 +8,8 @@ pub(in crate::level::scene) struct PendingApproaches {
     pub(in crate::level::scene) use_: Option<PendingUse>,
     /// То же для ВЗЛОМА: `EntityHackManager` слот 1 строит подход, слот 6 ждёт прибытия ([`GameScene::start_hack_approach`]).
     pub(in crate::level::scene) hack: Option<PendingHack>,
+    /// То же для ЛЕЧЕНИЯ другого бойца: `TreatmentManager` слот 1 (`sub_5683A0`) строит подход, слот 2 (`sub_568050` → `sub_52E540`) ждёт прибытия ([`GameScene::treat_order`]).
+    pub(in crate::level::scene) treatment: Option<PendingTreatment>,
     /// То же для ПОСАДКИ: `HumanShipmentManager` слот 1 (`sub_5683A0`) строит подход, слот 2 (`sub_567DF0` → `ShipmentActivity`) ждёт прибытия ([`GameScene::board_at_cursor`]).
     pub(in crate::level::scene) shipment: Option<PendingShipment>,
     /// То же для ОБЪЕКТА карты: `ObjectUseManager` слот 1 (`sub_568640`) строит подход, слот 2 (`sub_567E20`) ждёт прибытия ([`GameScene::finish_object_use`]).
@@ -32,6 +34,12 @@ impl PendingApproaches {
             self.hack = None;
         }
         if self
+            .treatment
+            .is_some_and(|pending| pending.healer == number || pending.patient == number)
+        {
+            self.treatment = None;
+        }
+        if self
             .shipment
             .is_some_and(|pending| pending.passenger == number || pending.carrier == number)
         {
@@ -52,6 +60,18 @@ impl PendingApproaches {
     pub(in crate::level::scene) fn take_hack_for(&mut self, actor: usize) -> Option<PendingHack> {
         if self.hack.is_some_and(|pending| pending.actor == actor) {
             self.hack.take()
+        } else {
+            None
+        }
+    }
+
+    /// То же для лечения (исполнитель — лекарь).
+    pub(in crate::level::scene) fn take_treatment_for(
+        &mut self,
+        healer: usize,
+    ) -> Option<PendingTreatment> {
+        if self.treatment.is_some_and(|pending| pending.healer == healer) {
+            self.treatment.take()
         } else {
             None
         }

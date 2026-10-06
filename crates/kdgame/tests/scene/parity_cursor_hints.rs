@@ -197,7 +197,12 @@ fn a_patient_out_of_move_points_shows_the_refusal_and_the_click_refuses_the_same
         "имя остаётся зелёным рядом с отказом"
     );
 
-    // КЛИК — тот же предикат: `handle_tactical_click` → `use_medikit` → `treatment_verdict`.
+    // Цена проверяется ПОСЛЕ «не ранен» (`aiu_not_ill`, `sub_5658F0`): здоровому отказ по МП на клике не дойдёт — пациент ранен.
+    if let Some(mut health) = scene.body(patient).health {
+        health.current = (health.max / 2).max(1);
+        scene.body_mut(patient).health = Some(health);
+    }
+    // КЛИК — тот же предикат: `handle_tactical_click` → `treat_order` → `treatment_verdict`.
     let health_before = scene.body(patient).health;
     scene.debug_tactical_click();
     assert_eq!(
