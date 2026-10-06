@@ -32,12 +32,9 @@ pub(in crate::level::scene) struct ShieldCatch {
 
 impl GameScene {
     /// `sub_5BEEE0` → `sub_52C8B0`: щит упал — запись в пул и живой эффект на точке (`sub_546DA0` = `sub_49EA10`, ключ — в записи).
+    /// Зацикленный звук эффекта (`SndMov`, колонка `Sound File`) заводится вместе с ним и живёт, пока стоит запись ([`Self::tick_shields`]).
     pub(in crate::level::scene) fn place_shield(&mut self, at: [f32; 3], charge: &ShieldCharge) {
-        let clock = self.world.clock_seconds;
-        let visual =
-            self.audio
-                .effects
-                .play_at(&self.audio.effect_table, &charge.effect, at, clock);
+        let visual = self.start_pool_effect(&charge.effect, at);
         self.inflight
             .shields
             .place(crate::logic::shield::PlacedShield {
@@ -53,11 +50,169 @@ impl GameScene {
         );
     }
 
-    /// Начало хода игрока — `HumanPlayer` слот 1 (`sub_557510`, событие `{своя сторона, 0}`) зовёт `sub_52C4C0`: счётчик каждого щита `-1`, нулевой уходит вместе с эффектом (`sub_546470`).
-    pub(in crate::level::scene) fn tick_shields(&mut self) {
-        for visual in self.inflight.shields.tick_turn() {
-            self.audio.effects.stop(visual);
+    /// `sub_5BEEE0` → `sub_52C680`: камера упала — запись в пул (`CameraSpectator`, `sub_524950`) и живой эффект на точке.
+    pub(in crate::level::scene) fn place_camera(
+        &mut self,
+        at: [f32; 3],
+        charge: &ShieldCharge,
+        team: &str,
+    ) {
+        let visual = self.start_pool_effect(&charge.effect, at);
+        self.inflight
+            .cameras
+            .place(crate::logic::shield::ThrownCamera {
+                position: at,
+                turns_left: charge.turns,
+                range: charge.radius,
+                effect: charge.effect.clone(),
+                team: team.to_owned(),
+                visual,
+            });
+        eprintln!(
+            "kdr level {}: CAMERA placed at {at:?}: range {:.1}, {} turn(s), effect {:?}, side {team:?}",
+            self.level.name, charge.radius, charge.turns, charge.effect
+        );
+    }
+
+    /// Эффект записи пула (`sub_546DA0`) и его зацикленный звук: слой эффекта строит `ActiveSound` сам и держит, пока жив {ПСК sub_4D2A50}.
+    fn start_pool_effect(&mut self, effect: &str, at: [f32; 3]) -> effects::EffectHandle {
+        let clock = self.world.clock_seconds;
+        let visual = self
+            .audio
+            .effects
+            .play_at(&self.audio.effect_table, effect, at, clock);
+        if self.world_is_drawn() {
+            if let Some((group, variant)) = self.audio.effect_table.system_sound(effect) {
+                if group == crate::logic::sound::GROUP_LOOPING {
+                    self.audio
+                        .sound
+                        .start_loop(visual.key(), group, &variant, at);
+                } else {
+                    self.audio.sound.emit_at(group, &variant, at);
+                }
+            }
         }
+        visual
+    }
+
+    /// Остановить эффект ушедшей записи пула вместе с его звуком (`sub_546470`).
+    fn stop_pool_effect(&mut self, visual: effects::EffectHandle) {
+        self.audio.sound.stop_loop(visual.key());
+        self.audio.effects.stop(visual);
+    }
+
+    /// Начало хода игрока — `HumanPlayer` слот 1 (`sub_557510`, событие `{своя сторона, 0}`) зовёт `sub_52C460` (камеры) и `sub_52C4C0` (щиты): счётчик каждой записи `-1`, нулевая уходит вместе с эффектом (`sub_546470`).
+    pub(in crate::level::scene) fn tick_shields(&mut self) {
+        let gone_cameras = self.inflight.cameras.tick_turn();
+        let gone_shields = self.inflight.shields.tick_turn();
+        for visual in gone_cameras.into_iter().chain(gone_shields) {
+            self.stop_pool_effect(visual);
+        }
+    }
+
+    /// Сейв: пулы щитов и камер (`logic_shield_pool`, `logic_camera_pool`), по порядку гнёзд.
+    pub(in crate::level::scene) fn saved_shield_pools(
+        &self,
+    ) -> (
+        Vec<crate::logic::saves::SaveShield>,
+        Vec<crate::logic::saves::SaveThrownCamera>,
+    ) {
+        let shields = self
+            .inflight
+            .shields
+            .iter()
+            .map(|shield| crate::logic::saves::SaveShield {
+                position: shield.position,
+                turns_left: shield.turns_left,
+                radius: shield.radius,
+                effect: shield.effect.clone(),
+            })
+            .collect();
+        let cameras = self
+            .inflight
+            .cameras
+            .iter()
+            .map(|camera| crate::logic::saves::SaveThrownCamera {
+                position: camera.position,
+                turns_left: camera.turns_left,
+                range: camera.range,
+                effect: camera.effect.clone(),
+                team: camera.team.clone(),
+            })
+            .collect();
+        (shields, cameras)
+    }
+
+    /// Загрузка пулов (`sub_52E0C0`/`sub_52D280`, чтение): прежние записи уходят с эффектами, записанные ставятся заново; эффект и звук заводятся от имени и точки (`sub_546DA0`).
+    pub(in crate::level::scene) fn restore_shield_pools(
+        &mut self,
+        shields: Option<&[crate::logic::saves::SaveShield]>,
+        cameras: Option<&[crate::logic::saves::SaveThrownCamera]>,
+    ) {
+        if let Some(saved) = shields {
+            for visual in self.inflight.shields.clear() {
+                self.stop_pool_effect(visual);
+            }
+            for shield in saved {
+                self.place_shield(
+                    shield.position,
+                    &ShieldCharge {
+                        turns: shield.turns_left,
+                        radius: shield.radius,
+                        effect: shield.effect.clone(),
+                    },
+                );
+            }
+        }
+        if let Some(saved) = cameras {
+            for visual in self.inflight.cameras.clear() {
+                self.stop_pool_effect(visual);
+            }
+            for camera in saved {
+                self.place_camera(
+                    camera.position,
+                    &ShieldCharge {
+                        turns: camera.turns_left,
+                        radius: camera.range,
+                        effect: camera.effect.clone(),
+                    },
+                    &camera.team,
+                );
+            }
+        }
+    }
+
+    /// Какие тела другой стороны видят брошенные камеры команды `team`: в радиусе камеры по горизонтали и на открытой линии от камеры до точки тела ({ПСК sub_527D20}: `range² > dx² + dy²`, затем `sub_521180` от позиции камеры).
+    /// Точки тела — те же две выборки, что у зрения бойцов ([`vision::sample_points`]).
+    #[must_use]
+    pub(in crate::level::scene) fn camera_seen_bodies(&self, team: &str) -> Vec<usize> {
+        let cameras: Vec<_> = self
+            .inflight
+            .cameras
+            .iter()
+            .filter(|camera| camera.team == team)
+            .collect();
+        if cameras.is_empty() {
+            return Vec::new();
+        }
+        self.bodies()
+            .filter(|&(index, placement)| {
+                placement.team != team
+                    && !self.is_gone(index)
+                    && cameras.iter().any(|camera| {
+                        let position = self
+                            .live_pose(index)
+                            .map_or(placement.position, |pose| pose.position);
+                        vision::sample_points(position, placement.stance.is_crouching())
+                            .into_iter()
+                            .any(|point| {
+                                camera.reaches(point)
+                                    && !self.vision_occluded(camera.position, point)
+                            })
+                    })
+            })
+            .map(|(index, _)| index)
+            .collect()
     }
 
     /// Хвост `sub_5208F0`: упирается ли пуля `дуло → точка` в какой-либо щит. Луч не ограничен по длине и перекрывает всё остальное, что трасса нашла (побеждает последний щит пула).
@@ -115,9 +270,27 @@ impl GameScene {
         true
     }
 
+    /// Брошенные камеры: точка, ходы, радиус, команда — шов тестов.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_cameras(&self) -> Vec<([f32; 3], i32, f32, String)> {
+        self.inflight
+            .cameras
+            .iter()
+            .map(|camera| {
+                (
+                    camera.position,
+                    camera.turns_left,
+                    camera.range,
+                    camera.team.clone(),
+                )
+            })
+            .collect()
+    }
+
     /// Номера и точки поставленных щитов — шов тестов и диагностики.
     #[must_use]
-    #[cfg(test)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_shields(&self) -> Vec<([f32; 3], i32, f32)> {
         self.inflight
             .shields

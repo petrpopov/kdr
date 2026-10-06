@@ -242,12 +242,17 @@ impl GameScene {
             return false;
         };
         // Владеемая копия: взрыв доставляется, пока тела `self.world.entities` пишутся обратно, и ничто не должно держать `self.level.item_tables` через запись.
-        // Класс предмета решает менеджер (`sub_5AE600`): `4` — граната (`GrenadeThrowManager`), `& 0x300` — камера и щит (`CameraShieldThrowManager`, `sub_5BEBD0`); у порта щит есть, камеры нет.
+        // Класс предмета решает менеджер (`sub_5AE600`): `4` — граната (`GrenadeThrowManager`), `& 0x300` — камера и щит (`CameraShieldThrowManager`, `sub_5BEBD0`); у порта обе ветки есть ([`ThrowPayload::Shield`], [`ThrowPayload::Camera`]).
         let payload = match thrower.inventory.slot(slot) {
             Some(item @ carried::Carried::Shield(_)) => item
                 .equipment(&self.level.item_tables)
                 .and_then(ShieldCharge::of)
                 .map(ThrowPayload::Shield),
+            // Камера — та же ветка менеджера (`sub_5BEBD0`), сторона бросившего запоминается на старте (`sub_5BEC50`: `this+24 = sub_516670(thrower)`).
+            Some(item @ carried::Carried::Camera(_)) => item
+                .equipment(&self.level.item_tables)
+                .and_then(ShieldCharge::of)
+                .map(|charge| ThrowPayload::Camera(charge, thrower.team.clone())),
             Some(item) => item
                 .grenade(&self.level.item_tables)
                 .cloned()
@@ -431,7 +436,7 @@ impl GameScene {
                                     &mut throw.flight,
                                 );
                             }
-                            ThrowPayload::Shield(_) => {
+                            ThrowPayload::Shield(_) | ThrowPayload::Camera(..) => {
                                 self.release_shield(
                                     throw.thrower,
                                     throw.slot,
@@ -459,6 +464,10 @@ impl GameScene {
                         ThrowPayload::Grenade(grenade) => (**grenade).clone(),
                         ThrowPayload::Shield(charge) => {
                             self.place_shield(throw.activity.aim, charge);
+                            continue;
+                        }
+                        ThrowPayload::Camera(charge, team) => {
+                            self.place_camera(throw.activity.aim, charge, team);
                             continue;
                         }
                     };
@@ -856,6 +865,8 @@ pub(in crate::level::scene) struct ActiveThrow {
 pub(in crate::level::scene) enum ThrowPayload {
     Grenade(Box<crate::logic::items::GrenadeInfo>),
     Shield(ShieldCharge),
+    /// Камера: колонки те же (`charge`/`range`/`effects_visuals`), плюс команда бросившего.
+    Camera(ShieldCharge, String),
 }
 
 /// Ближайшее из двух, что видит шаг-рейкаст `sub_40DF10` и трасса `sub_5208F0` (исходы 2 и 4): меш уровня и части объектов.

@@ -437,6 +437,7 @@ impl GameScene {
             shot: None,
             throws: Vec::new(),
             shields: Default::default(),
+            cameras: Default::default(),
             shield_arrivals: Vec::new(),
             grenade_physics: None,
             last_blast: None,

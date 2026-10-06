@@ -31,8 +31,9 @@ pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
 /// — контейнеры `EnemyDetector` в куске кампании (`sub_575330`); 4 — [`Kills`] без имени уровня в
 /// ключе и с константой поколения, [`DoorMemory`] сжата до множества «уже употреблено»; 5 — кусок
 /// `hacked_vehicles` (`GameScreen::HackVehicleMgr`, ≙ `sub_56D630`); 6 — кусок `door_phases` (≙
-/// секция `logic_objects_mgr`, восстановление `sub_524280` → `SetOpen`); 7 — имя слота ([`SaveHeader::description`]).
-pub const SAVE_FORMAT_VERSION: u32 = 7;
+/// секция `logic_objects_mgr`, восстановление `sub_524280` → `SetOpen`); 7 — имя слота ([`SaveHeader::description`]);
+/// 8 — пулы щитов, брошенных камер и горящей земли ([`SaveShield`], [`SaveThrownCamera`], [`SaveGroundFire`]).
+pub const SAVE_FORMAT_VERSION: u32 = 8;
 
 /// Шапка сейва.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,7 +218,7 @@ pub struct SaveCameraPose {
     pub pitch_radians: f32,
 }
 
-/// Кусок `logic_camera_pool` (8): поза камеры и возвратная поза вида «из глаз»
+/// Кусок порта: поза камеры игрока и возвратная поза вида «из глаз»
 /// (`GameScene::person_camera_return`).
 /// Полёт/фокус — переходное состояние кадра, не едет.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -226,6 +227,49 @@ pub struct SaveCamera {
     pub pose: SaveCameraPose,
     /// Откуда вылететь, когда вид из глаз закроется; `None` — камера не верхом на кости.
     pub person_return: Option<SaveCameraPose>,
+}
+
+/// Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.
+/// Живой эффект и его звук на загрузке заводятся заново от имени и точки (`sub_546DA0`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SaveShield {
+    /// Основание цилиндра (`+0..8`).
+    pub position: [f32; 3],
+    /// Сколько ходов игрока осталось (`+12`).
+    pub turns_left: i32,
+    /// Радиус цилиндра (`+16`).
+    pub radius: f32,
+    /// Имя системы эффекта (`+24`).
+    pub effect: String,
+}
+
+/// Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).
+/// Сторона у порта — имя команды тела-бросавшего: у оригинала это число `sub_516670`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SaveThrownCamera {
+    /// Где камера лежит.
+    pub position: [f32; 3],
+    /// Сколько ходов игрока осталось.
+    pub turns_left: i32,
+    /// Радиус обзора (колонка `range`).
+    pub range: f32,
+    /// Имя системы эффекта (`effects_visuals`).
+    pub effect: String,
+    /// Команда бросавшего: камера не видит своих.
+    pub team: String,
+}
+
+/// Запись горящей земли (`AIUtilsDetail::RiskSiteImp`, секция `logic_risk_area`, `sub_52DF70`): сколько ходов горит (`+8`), урон за пятый шаг (`+4`), три клетки клина и центроид эффекта `ground_flame`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SaveGroundFire {
+    /// Центроид клина, где играет эффект.
+    pub position: [f32; 3],
+    /// Ходов до погасания.
+    pub turns: u32,
+    /// Урон огня.
+    pub amount: f32,
+    /// Клетки клина `[A, B, центр]`.
+    pub cells: [usize; 3],
 }
 
 /// Кусок `logic_depot` (13): активное окно-хранилище (`StoreBoxGround2`).
@@ -269,7 +313,7 @@ pub struct SaveData {
     /// ОТСТУПЛЕНИЕ — один файл).
     /// В файле живой [`DoorMemory`].
     pub doors: Option<DoorMemory>,
-    /// `logic_camera_pool` (8): камера.
+    /// Поза камеры игрока: кусок ПОРТА (оригинальный `logic_camera_pool` хранит брошенные камеры, см. [`SaveData::thrown_cameras`]).
     pub camera: Option<SaveCamera>,
     /// `logic_depot` (13): активное окно-хранилище.
     pub depot: Option<SaveDepot>,
@@ -296,6 +340,12 @@ pub struct SaveData {
     /// ≤ 5.
     #[serde(default)]
     pub door_phases: Option<Vec<(String, u8)>>,
+    /// `logic_shield_pool`: стоящие силовые щиты, по порядку гнёзд пула. `None` — файл без куска.
+    pub shields: Option<Vec<SaveShield>>,
+    /// `logic_camera_pool`: брошенные камеры.
+    pub thrown_cameras: Option<Vec<SaveThrownCamera>>,
+    /// `logic_risk_area`: горящая земля.
+    pub ground_fires: Option<Vec<SaveGroundFire>>,
 }
 
 /// Чем не удалось прочитать сейв.
@@ -540,6 +590,9 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         hacked_vehicles: None,
         // Фазы дверей — тоже кусок сцены.
         door_phases: None,
+        shields: None,
+        thrown_cameras: None,
+        ground_fires: None,
     })
 }
 

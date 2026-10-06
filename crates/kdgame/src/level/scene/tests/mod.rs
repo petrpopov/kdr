@@ -36,6 +36,7 @@ mod level_exit;
 mod loading;
 mod misc;
 mod movement;
+mod pools;
 mod selection_and_vision;
 mod shots;
 mod stall_and_curtain;

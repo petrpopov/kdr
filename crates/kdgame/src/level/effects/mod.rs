@@ -474,6 +474,14 @@ impl EventEffect for ParticleEffect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EffectHandle(u64);
 
+impl EffectHandle {
+    /// Числовой ключ эффекта: им же называется его зацикленный звук.
+    #[must_use]
+    pub fn key(self) -> u64 {
+        self.0
+    }
+}
+
 struct LiveEffect {
     handle: EffectHandle,
     /// Имя системы (`System Name`) — для диагностики и тестов; оригинал его не хранит.
@@ -512,6 +520,8 @@ pub struct GroundFire {
     /// Ключ эффекта `ground_flame` в центроиде тройки — RiskSiteImp+0xC ({ДИЗ} `sub_52D1A0` →
     /// `sub_546DA0`); смерть сайта снимает мгновенно (`sub_526480` → `sub_546470` → `sub_4A0270`).
     handle: EffectHandle,
+    /// Центроид клина, где играет эффект: нужен записи в сейв (на загрузке эффект заводится заново).
+    at: [f32; 3],
     /// Сколько ХОДОВ осталось — RiskSiteImp+8, литерал `3` ({ДИЗ} `0x52E81C`).
     turns: u32,
     /// Клетки клина `[A, B, центр]` — RiskSiteImp+0x10..+0x18; каждая держит `cell+0x2C = сайт`,
@@ -842,12 +852,53 @@ impl EffectManager {
             }
             self.ground_fires.push(GroundFire {
                 handle,
+                at: [x, y, z],
                 turns: GROUND_FLAME_TURNS,
                 cells: wedge,
                 amount,
             });
         }
         chosen.len()
+    }
+
+    /// Горящая земля для сейва (`logic_risk_area`, `sub_52DDE0`): по записи на клин, в порядке заведения.
+    #[must_use]
+    pub fn saved_ground_fires(&self) -> Vec<crate::logic::saves::SaveGroundFire> {
+        self.ground_fires
+            .iter()
+            .map(|fire| crate::logic::saves::SaveGroundFire {
+                position: fire.at,
+                turns: fire.turns,
+                amount: fire.amount,
+                cells: fire.cells,
+            })
+            .collect()
+    }
+
+    /// Загрузка куска `logic_risk_area`: прежняя горящая земля гаснет, записанная зажигается заново (`sub_52DF70` → `sub_52D1A0`: эффект `ground_flame` и поле `cell+0x2C` трёх клеток).
+    pub fn restore_ground_fires(
+        &mut self,
+        table: &EffectTable,
+        saved: &[crate::logic::saves::SaveGroundFire],
+        now: f32,
+    ) {
+        let old: Vec<EffectHandle> = self.ground_fires.iter().map(|fire| fire.handle).collect();
+        for handle in old {
+            self.extinguish(handle);
+        }
+        for fire in saved {
+            let handle = self.play_at(table, GROUND_FLAME, fire.position, now);
+            for &cell in &fire.cells {
+                self.fire_by_cell.insert(cell, handle);
+            }
+            self.ground_fires.push(GroundFire {
+                handle,
+                at: fire.position,
+                turns: fire.turns,
+                cells: fire.cells,
+                amount: fire.amount,
+            });
+        }
     }
 
     #[must_use]

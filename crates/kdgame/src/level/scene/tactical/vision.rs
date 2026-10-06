@@ -91,6 +91,11 @@ impl GameScene {
                 placement.team == squad::PLAYER_TEAM && !self.is_gone(*index) && *index != target
             })
             .any(|(member, _)| self.sees_any_matching(member, |other| other == target))
+            // Брошенные камеры команды видят наравне с бойцами: `CameraSpectator` слот 6 (`sub_527D20`) отвечает в той же матрице видимости, что `EntitySpectator` бойца.
+            || (!self.inflight.cameras.is_empty()
+                && self
+                    .camera_seen_bodies(squad::PLAYER_TEAM)
+                    .contains(&target))
     }
 
     /// ≙ `UpdateVisMapDrv` (бит `2` слова ходьбы, `sub_5C0C30`/`sub_5C0C80` → `sub_555740`/`sub_5557C0`): на КАЖДОМ гексе пересчитать, видит ли отряд ходока — флаг «нарисован» (`graph+8`, `sub_548450`) ставится на том гексе, где ходок вошёл в обзор, даже посреди мгновенного прохода.
@@ -164,6 +169,13 @@ impl GameScene {
                     seen_now.extend(targets.iter().copied());
                     observers.push((index, targets));
                 }
+            }
+        }
+        // Брошенные камеры команды: каждое чужое тело в их обзоре видно команде так же, как увиденное бойцом ({ПСК sub_527D20}, слот 6 `CameraSpectator`). Голосов наблюдателя у камеры нет (`observers` не пополняется).
+        for index in self.camera_seen_bodies(squad::PLAYER_TEAM) {
+            seen_all.insert(index);
+            if hostile.contains(&index) {
+                seen_now.insert(index);
             }
         }
         // Флаг маркера: на ходу игрока увиденное остаётся, на чужом — пересчёт по живому зрению.
