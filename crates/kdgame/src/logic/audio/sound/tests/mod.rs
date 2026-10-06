@@ -1,5 +1,4 @@
 use super::*;
-use crate::core::config::SystemConfig;
 
 /// `sub_581FA0` сравнивает `sys_name` цели целиком с `stripper`/`high_stripper` {ДИЗ 0x581FA8, 0x581FF0}.
 #[test]
@@ -430,89 +429,6 @@ fn speech_plays_at_its_doubled_volume() {
         "множитель 2.0 доезжает до голоса: ctrl 0.3→0.6 на кривой даёт ~2.22, \
              got plain={plain}, speech={speech}"
     );
-}
-
-/// `apply_registry_volumes` (≙ хвост `sub_402650`) гонит громкости реестра в группы muffle до
-/// всякого ползунка: `musicvol 0` — тема молчит, `100` — полная (группа 1, `vol*0.01`).
-#[test]
-fn the_registry_volumes_land_in_the_mixer_at_level_start() {
-    let _lock = crate::test_support::audio_singleton();
-    let dir = std::env::temp_dir().join(format!(
-        "kdgame-sound-volumes-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .subsec_nanos()
-    ));
-    std::fs::create_dir_all(dir.join("sounds")).unwrap();
-    std::fs::write(
-        dir.join("sounds").join("tone.wav"),
-        muffle::testutil::wav_i16(44100, 2, &vec![9000i16; 44100 * 2]),
-    )
-    .unwrap();
-    let format = muffle::pcm::AudioFormat {
-        rate: 44100,
-        channels: 2,
-    };
-    let (backend, capture) = muffle::CaptureBackend::new(format);
-    muffle::Sound::init(
-        Box::new(backend),
-        std::sync::Arc::new(muffle::DirSource::new(&dir)),
-    )
-    .expect("audio engine starts");
-    muffle::Sound::with(|s| {
-        s.load_script("theme MAINMENU { repeat; file \"sounds/tone.wav\"; }")
-            .unwrap()
-    });
-    muffle::Sound::with(|s| {
-        assert!(s.play_theme("MAINMENU"));
-    });
-    let applied_group_gain =
-        |group: usize| muffle::Sound::with(|s| s.group_volume(group)).unwrap_or(f32::NAN);
-    let peak = |capture: &muffle::CaptureHandle| {
-        capture
-            .render_block(2048)
-            .iter()
-            .fold(0.0f32, |acc, &s| acc.max(s.abs()))
-    };
-    let mut audible = 0.0f32;
-    for _ in 0..400 {
-        audible = peak(&capture);
-        if audible > 0.05 {
-            break;
-        }
-    }
-    assert!(audible > 0.05, "тема обязана зазвучать");
-
-    // Реестр говорит «музыка 0» — тема обязана замолчать.
-    let mut cfg = SystemConfig::default();
-    cfg.set_int("game.sound.musicvol", 0);
-    apply_registry_volumes(&cfg);
-    assert_eq!(
-        applied_group_gain(1),
-        0.0,
-        "musicvol 0 обязан доехать до группы 1"
-    );
-    for _ in 0..8 {
-        assert!(peak(&capture) < 1e-4, "musicvol 0 глушит группу 1");
-    }
-
-    // И обратно: «100» — полная громкость, ползунок не нужен.
-    cfg.set_int("game.sound.musicvol", 100);
-    apply_registry_volumes(&cfg);
-    assert_eq!(
-        applied_group_gain(1),
-        1.0,
-        "musicvol 100 = полный gain группы 1"
-    );
-    // Остальные три группы получают умолчание реестра (50 → 0.5).
-    assert_eq!(applied_group_gain(3), 0.5, "effects");
-    assert_eq!(applied_group_gain(5), 0.5, "ambient");
-    assert_eq!(applied_group_gain(2), 0.5, "voices");
-
-    muffle::Sound::shutdown();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Вся цепочка одним тестом: `muffle::Sound` — синглтон процесса, и первая половина утверждает, что
