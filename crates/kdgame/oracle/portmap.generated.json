@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10839,
-  "distinct_addresses": 4638,
+  "entries": 10845,
+  "distinct_addresses": 4640,
   "distinct_symbols": 3170,
   "wired_false": 172,
   "verified_gold": 533,
-  "verified_test": 5112,
+  "verified_test": 5118,
   "verified_none": 5194,
   "unwired_logic_modules": [
    "ai_car"
@@ -36754,7 +36754,7 @@
   {
    "rva_fn": "sub_513AF0",
    "ours": "level::scene::bodies::registry::GameScene::body_by_sys_name",
-   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:287",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:288",
    "role": "Тело с этим `sys_name` или `None` ≙ `sub_5C6A50(name)`, поиск в реестре, с которого начинается каждый сущностный глагол скрипта. Выбывшие тела пропускаются: реестр оригинала их не держит.",
    "verified": "test",
    "wired": true,
@@ -51804,7 +51804,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "level::scene::bodies::registry::GameScene::shown_body_name",
-   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:294",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:295",
    "role": "Имя тела для строк ленты: ОТОБРАЖАЕМОЕ ({ПСК sub_52B5B0}), код расстановки (`sys_name`) только когда отображаемого нет вовсе.",
    "verified": "test",
    "wired": true,
@@ -52442,7 +52442,7 @@
   {
    "rva_fn": "sub_52C360",
    "ours": "logic::pol::act_world::perform_money",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:141",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
    "role": "`money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` прибавляет `n` к общему кошельку",
    "verified": "none",
    "wired": true,
@@ -55819,8 +55819,8 @@
   {
    "rva_fn": "sub_537C60",
    "ours": "level::scene::cheats::GameScene::cheat_give_items",
-   "at": "crates/kdgame/src/level/scene/cheats.rs:18",
-   "role": "Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак первого живого бойца отряда ([`Self::player_body`] ≙ `sub_5C6B40`, адресат скриптового `give` без цели).",
+   "at": "crates/kdgame/src/level/scene/cheats.rs:24",
+   "role": "Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]).",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_537C60",
@@ -55874,7 +55874,7 @@
   {
    "rva_fn": "sub_537C60",
    "ours": "logic::pol::act_world::perform_give",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:126",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
    "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
    "verified": "none",
    "wired": true,
@@ -56987,7 +56987,7 @@
   {
    "rva_fn": "sub_53C890",
    "ours": "logic::pol::act_world::perform_give",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:126",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
    "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
    "verified": "none",
    "wired": true,
@@ -75451,7 +75451,7 @@
   {
    "rva_fn": "sub_576080",
    "ours": "logic::pol::act_world::perform_alignment",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:154",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:155",
    "role": "`alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`: берёт менеджер фракций",
    "verified": "none",
    "wired": true,
@@ -76299,7 +76299,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "logic::pol::act_world::perform_alignment",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:154",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:155",
    "role": "`alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`: берёт менеджер фракций",
    "verified": "none",
    "wired": true,
@@ -82935,6 +82935,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_588200",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5882C0",
+   "ours": "level::scene::bodies::registry::GameScene::player_body",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
+   "role": "Тело `player` — `sub_5C6B40()`: `sub_5C6A50(\"player\")` (поиск по `sys_id`, любая сторона), затем слот 20 сущности (у бойца — он сам). Адресат скриптового `give` без цели и тело, чей ранг читает гейт покупки (`sub_5882C0`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5882C0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -102567,8 +102578,19 @@
   {
    "rva_fn": "sub_5C6A50",
    "ours": "level::scene::bodies::registry::GameScene::body_by_sys_name",
-   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:287",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:288",
    "role": "Тело с этим `sys_name` или `None` ≙ `sub_5C6A50(name)`, поиск в реестре, с которого начинается каждый сущностный глагол скрипта. Выбывшие тела пропускаются: реестр оригинала их не держит.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_5C6A50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5C6A50",
+   "ours": "level::scene::bodies::registry::GameScene::player_body",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
+   "role": "Тело `player` — `sub_5C6B40()`: `sub_5C6A50(\"player\")` (поиск по `sys_id`, любая сторона), затем слот 20 сущности (у бойца — он сам). Адресат скриптового `give` без цели и тело, чей ранг читает гейт покупки (`sub_5882C0`",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C6A50",
@@ -102688,7 +102710,7 @@
   {
    "rva_fn": "sub_5C6A50",
    "ours": "logic::pol::act_world::perform_give",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:126",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
    "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
    "verified": "none",
    "wired": true,
@@ -102765,8 +102787,8 @@
   {
    "rva_fn": "sub_5C6B40",
    "ours": "level::scene::bodies::registry::GameScene::player_body",
-   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:281",
-   "role": "Тело, которому `give(item)` без второго аргумента отдаёт предмет, — ПЕРВОЕ тело команды игрока в порядке обхода ≙ `sub_5C6B40()`, третий и последний из поисков цели `PoL::GiveItemsAct` («игрок»).",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
+   "role": "Тело `player` — `sub_5C6B40()`: `sub_5C6A50(\"player\")` (поиск по `sys_id`, любая сторона), затем слот 20 сущности (у бойца — он сам). Адресат скриптового `give` без цели и тело, чей ранг читает гейт покупки (`sub_5882C0`",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5C6B40",
@@ -102775,19 +102797,8 @@
   },
   {
    "rva_fn": "sub_5C6B40",
-   "ours": "level::scene::cheats::GameScene::cheat_give_items",
-   "at": "crates/kdgame/src/level/scene/cheats.rs:18",
-   "role": "Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак первого живого бойца отряда ([`Self::player_body`] ≙ `sub_5C6B40`, адресат скриптового `give` без цели).",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_5C6B40",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5C6B40",
    "ours": "logic::pol::act_world::perform_give",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:126",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
    "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
    "verified": "none",
    "wired": true,
@@ -102831,8 +102842,8 @@
   {
    "rva_fn": "sub_5C6E70",
    "ours": "level::scene::cheats::GameScene::cheat_give_items",
-   "at": "crates/kdgame/src/level/scene/cheats.rs:18",
-   "role": "Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак первого живого бойца отряда ([`Self::player_body`] ≙ `sub_5C6B40`, адресат скриптового `give` без цели).",
+   "at": "crates/kdgame/src/level/scene/cheats.rs:24",
+   "role": "Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]).",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5C6E70",
@@ -102875,7 +102886,7 @@
   {
    "rva_fn": "sub_5C6E70",
    "ours": "logic::pol::act_world::perform_give",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:126",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
    "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
    "verified": "none",
    "wired": true,
@@ -107016,7 +107027,7 @@
   {
    "rva_fn": "sub_624520",
    "ours": "logic::pol::act_world::perform_money",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:141",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
    "role": "`money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` прибавляет `n` к общему кошельку",
    "verified": "none",
    "wired": true,
@@ -107909,7 +107920,7 @@
    "ours": "logic::death::Inventory::iter_items_outside",
    "at": "crates/kdgame/src/logic/combat/death.rs:355",
    "role": "Занятые слоты ВНЕ `group` по порядку: то, что читает скан Finder/Taker тракта доставки. Предмет в гнезде — часть тела, а не",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_628D50",
    "kind": "fn",
@@ -109922,7 +109933,7 @@
   {
    "rva_fn": "sub_631A90",
    "ours": "logic::pol::act_world::perform_money",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:141",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:142",
    "role": "`money(N)` — ≙ `PoL::GiveMoneyAct` `0x631A90`: `sub_52C360(n)` прибавляет `n` к общему кошельку",
    "verified": "none",
    "wired": true,
@@ -109966,7 +109977,7 @@
   {
    "rva_fn": "sub_631AB0",
    "ours": "logic::pol::act_world::relation_from_keyword",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:184",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:185",
    "role": "Третий аргумент `alignment(...)` так, как его разбирает конструктор оригинала. `{ДИЗ}`",
    "verified": "test",
    "wired": true,
@@ -109999,7 +110010,7 @@
   {
    "rva_fn": "sub_631CD0",
    "ours": "logic::pol::act_world::perform_alignment",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:154",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:155",
    "role": "`alignment(a, b, relation)` — ≙ `PoL::AlignmentAct` `0x631CD0`: берёт менеджер фракций",
    "verified": "none",
    "wired": true,
@@ -110174,6 +110185,17 @@
   },
   {
    "rva_fn": "sub_6331D0",
+   "ours": "level::scene::bodies::registry::GameScene::player_body",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
+   "role": "Тело `player` — `sub_5C6B40()`: `sub_5C6A50(\"player\")` (поиск по `sys_id`, любая сторона), затем слот 20 сущности (у бойца — он сам). Адресат скриптового `give` без цели и тело, чей ранг читает гейт покупки (`sub_5882C0`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_6331D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_6331D0",
    "ours": "level::scene::script_world::GameScene::give",
    "at": "crates/kdgame/src/level/scene/script_world.rs:595",
    "role": "≙ `PoL::GiveItemsAct` `0x6331D0` → `sub_5C6E70`: разрешить имя и применить найденную запись",
@@ -110186,7 +110208,7 @@
   {
    "rva_fn": "sub_6331D0",
    "ours": "logic::pol::act_world::perform_give",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:126",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
    "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
    "verified": "none",
    "wired": true,
@@ -110202,6 +110224,50 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x6331D0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_633213",
+   "ours": "level::scene::bodies::registry::GameScene::player_body",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
+   "role": "Тело `player` — `sub_5C6B40()`: `sub_5C6A50(\"player\")` (поиск по `sys_id`, любая сторона), затем слот 20 сущности (у бойца — он сам). Адресат скриптового `give` без цели и тело, чей ранг читает гейт покупки (`sub_5882C0`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x633213",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_633213",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x633213",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_633246",
+   "ours": "level::scene::bodies::registry::GameScene::player_body",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
+   "role": "Тело `player` — `sub_5C6B40()`: `sub_5C6A50(\"player\")` (поиск по `sys_id`, любая сторона), затем слот 20 сущности (у бойца — он сам). Адресат скриптового `give` без цели и тело, чей ранг читает гейт покупки (`sub_5882C0`",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x633246",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_633246",
+   "ours": "logic::pol::act_world::perform_give",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
+   "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x633246",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -111198,8 +111264,8 @@
   {
    "rva_fn": "sub_6349C0",
    "ours": "level::scene::bodies::registry::GameScene::player_body",
-   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:281",
-   "role": "Тело, которому `give(item)` без второго аргумента отдаёт предмет, — ПЕРВОЕ тело команды игрока в порядке обхода ≙ `sub_5C6B40()`, третий и последний из поисков цели `PoL::GiveItemsAct` («игрок»).",
+   "at": "crates/kdgame/src/level/scene/bodies/registry.rs:282",
+   "role": "Тело `player` — `sub_5C6B40()`: `sub_5C6A50(\"player\")` (поиск по `sys_id`, любая сторона), затем слот 20 сущности (у бойца — он сам). Адресат скриптового `give` без цели и тело, чей ранг читает гейт покупки (`sub_5882C0`",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_6349C0",
@@ -111209,7 +111275,7 @@
   {
    "rva_fn": "sub_6349C0",
    "ours": "logic::pol::act_world::perform_give",
-   "at": "crates/kdgame/src/logic/pol/act_world.rs:126",
+   "at": "crates/kdgame/src/logic/pol/act_world.rs:127",
    "role": "`give(item[, whom])` — ≙ `PoL::GiveItemsAct` `0x6331D0`: два строковых поля, `+12` — что дать,",
    "verified": "none",
    "wired": true,
