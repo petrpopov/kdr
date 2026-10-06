@@ -211,9 +211,11 @@ pub struct LightningSystem {
     pub(super) from: [f32; 3],
     /// `dir = normalize(to − from)` (слот 10 → +A8).
     pub(super) dir: [f32; 3],
-    /// `SegmentLength` — шаг точек вдоль прямой (слот 10).
+    /// Шаг точек вдоль прямой = `dist / счёт` (слот 10: `dir·dist·(j+1)/счёт`), последняя точка ложится на цель.
     pub(super) step: f32,
-    /// Текущие точки ветвей (джиттер тика поверх прямой базы слота 10).
+    /// Прямая база ветвей (буфер `+58` оригинала, слот 10): тик её не меняет.
+    pub(super) base: Vec<[f32; 3]>,
+    /// Текущие точки ветвей = база + джиттер этого тика (буфер `+54`, из него строится лента).
     pub(super) points: Vec<[f32; 3]>,
     /// Старт-часы (слот 10, первым тиком); `None` — ветви не построены.
     pub(super) started_at: Option<f32>,
@@ -247,7 +249,8 @@ impl LightningSystem {
             life_time,
             from,
             dir,
-            step: segment_length,
+            step: distance / segments.max(1) as f32,
+            base: Vec::new(),
             points: Vec::new(),
             started_at: None,
             rng: Rng::new(seed),
@@ -280,26 +283,26 @@ impl LightningSystem {
         if now - start >= self.life_time {
             return;
         }
-        if self.points.is_empty() {
-            // Слот 10: точка(i, j) = from + dir·dist·(j+1)/счёт — прямая база; соседние точки на расстоянии SegmentLength (счёт = dist/SegmentLength).
-            self.points.reserve(self.branches * self.segments);
+        if self.base.is_empty() {
+            // Слот 10: точка(i, j) = from + dir·dist·(j+1)/счёт — прямая база; последняя точка = цель.
+            self.base.reserve(self.branches * self.segments);
             for _ in 0..self.branches {
                 for j in 0..self.segments {
                     let along = (j + 1) as f32 * self.step;
-                    self.points.push([
+                    self.base.push([
                         self.from[0] + self.dir[0] * along,
                         self.from[1] + self.dir[1] * along,
                         self.from[2] + self.dir[2] * along,
                     ]);
                 }
             }
-            return;
+            self.points.clone_from(&self.base);
         }
-        // Тик: три жребия (1−2·rand01)·0.3 на каждую точку.
-        for point in &mut self.points {
-            point[0] += self.rng.signed_unit() * 0.3;
-            point[1] += self.rng.signed_unit() * 0.3;
-            point[2] += self.rng.signed_unit() * 0.3;
+        // Тик `sub_4DE3F0`: ПЕРЕЗАПИСЬ `точка = база + (1−2·rand01)·0.3` по трём осям (читает `+58`, пишет `+54`): шум не копится, ломаная остаётся вокруг прямой.
+        for (point, base) in self.points.iter_mut().zip(&self.base) {
+            point[0] = base[0] + self.rng.signed_unit() * 0.3;
+            point[1] = base[1] + self.rng.signed_unit() * 0.3;
+            point[2] = base[2] + self.rng.signed_unit() * 0.3;
         }
     }
 
@@ -332,14 +335,21 @@ impl LightningSystem {
                 let dx = point[0] - previous[0];
                 let dy = point[1] - previous[1];
                 let dz = point[2] - previous[2];
+                let chord = (dx * dx + dy * dy + dz * dz).sqrt();
+                // Лента идёт ВДОЛЬ своего звена, а не вдоль общей прямой: иначе излом рассыпается на параллельные обрубки.
+                let axis = if chord > f32::EPSILON {
+                    [dx / chord, dy / chord, dz / chord]
+                } else {
+                    self.dir
+                };
                 sprites.push(ParticleSprite {
                     position: mid,
                     size: (dx * dx + dy * dy + dz * dz).sqrt(),
                     color,
                     uv: [0.0, 0.0, 1.0, 1.0],
                     orientation: SpriteOrientation::Segment {
-                        axis: self.dir,
-                        length: (dx * dx + dy * dy + dz * dz).sqrt(),
+                        axis,
+                        length: chord,
                         width_first: self.width,
                         width_second: self.width,
                     },

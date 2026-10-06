@@ -1278,7 +1278,7 @@
   {
    "rva_fn": "sub_4048D0",
    "ours": "level::particles::beams::MarkKind",
-   "at": "crates/kdgame/src/level/particles/beams.rs:689",
+   "at": "crates/kdgame/src/level/particles/beams.rs:699",
    "role": "Подвид декали `MarkEffect` (id 31) — дискриминатор, первая СТРОКА-параметр слоя ({ДИЗ} `sub_49CE60` case 31: цепочка `sub_4048D0(v181, \"constmark\"/\"splash\"/\"dmark\"/\"blood\")`).",
    "verified": "none",
    "wired": true,
@@ -11726,7 +11726,7 @@
   {
    "rva_fn": "sub_4567C0",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -23961,7 +23961,7 @@
   {
    "rva_fn": "sub_4969D0",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -24038,7 +24038,7 @@
   {
    "rva_fn": "sub_4993C0",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -24291,7 +24291,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -24302,7 +24302,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::particles::beams::MarkKind",
-   "at": "crates/kdgame/src/level/particles/beams.rs:689",
+   "at": "crates/kdgame/src/level/particles/beams.rs:699",
    "role": "Подвид декали `MarkEffect` (id 31) — дискриминатор, первая СТРОКА-параметр слоя ({ДИЗ} `sub_49CE60` case 31: цепочка `sub_4048D0(v181, \"constmark\"/\"splash\"/\"dmark\"/\"blood\")`).",
    "verified": "none",
    "wired": true,
@@ -24764,7 +24764,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -24775,7 +24775,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::beams::ModelTracerSystem::flight_time",
-   "at": "crates/kdgame/src/level/particles/beams.rs:647",
+   "at": "crates/kdgame/src/level/particles/beams.rs:657",
    "role": "Полёт `dist/VelFactor` — шов тестов; прилёт УРОНА — из той же колонки (`sub_49F010` case 0x26/0x27: `dist/VelFactor + eps`).",
    "verified": "test",
    "wired": true,
@@ -24786,7 +24786,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -25105,7 +25105,7 @@
   {
    "rva_fn": "sub_4A0790",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -25183,7 +25183,7 @@
   {
    "rva_fn": "sub_4A1FD0",
    "ours": "level::particles::beams::LightningSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/beams.rs:266",
+   "at": "crates/kdgame/src/level/particles/beams.rs:269",
    "role": "Слот 4 (`sub_4A1FD0`, байт +192): взводится тиком при `t ≥ LifeTime`.",
    "verified": "test",
    "wired": true,
@@ -29707,7 +29707,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -29740,7 +29740,7 @@
   {
    "rva_fn": "sub_4CAFC0",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -29961,7 +29961,7 @@
   {
    "rva_fn": "sub_4D2690",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -30467,7 +30467,7 @@
   {
    "rva_fn": "sub_4DB510",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -30489,7 +30489,7 @@
   {
    "rva_fn": "sub_4DBA90",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -30588,7 +30588,7 @@
   {
    "rva_fn": "sub_4DCEE0",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30599,7 +30599,7 @@
   {
    "rva_fn": "sub_4DD260",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -30610,7 +30610,7 @@
   {
    "rva_fn": "sub_4DDB00",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -30632,7 +30632,7 @@
   {
    "rva_fn": "sub_4DDD90",
    "ours": "level::particles::beams::ModelTracerSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/beams.rs:665",
+   "at": "crates/kdgame/src/level/particles/beams.rs:675",
    "role": "Слот 4 (`sub_4DDD90`/`sub_4E58C0`): байт конца при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -30643,7 +30643,7 @@
   {
    "rva_fn": "sub_4DDD90",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30654,7 +30654,7 @@
   {
    "rva_fn": "sub_4DDD90",
    "ours": "level::particles::beams::PlasmaBeamSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/beams.rs:410",
+   "at": "crates/kdgame/src/level/particles/beams.rs:420",
    "role": "Слот 4 (`sub_4DDD90`, байт +176): взводится тиком при `t ≥ LifeTime`.",
    "verified": "test",
    "wired": true,
@@ -30698,7 +30698,7 @@
   {
    "rva_fn": "sub_4DE270",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30709,7 +30709,7 @@
   {
    "rva_fn": "sub_4DE270",
    "ours": "level::particles::beams::PlasmaBeamSystem::sprites",
-   "at": "crates/kdgame/src/level/particles/beams.rs:423",
+   "at": "crates/kdgame/src/level/particles/beams.rs:433",
    "role": "ОДНА лента from→to (draw `sub_4DE270`): полуширины `WidthSource` у стрелка и `WidthTarget` у цели, длина — дистанция выстрела.",
    "verified": "test",
    "wired": true,
@@ -30731,7 +30731,7 @@
   {
    "rva_fn": "sub_4DE3F0",
    "ours": "level::particles::beams::LightningSystem::update",
-   "at": "crates/kdgame/src/level/particles/beams.rs:272",
+   "at": "crates/kdgame/src/level/particles/beams.rs:275",
    "role": "Тик `sub_4DE3F0`: прямая база при старте, затем ежетиковый джиттер ±0.3.",
    "verified": "test",
    "wired": true,
@@ -30753,7 +30753,7 @@
   {
    "rva_fn": "sub_4DE5C0",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -30797,7 +30797,7 @@
   {
    "rva_fn": "sub_4DE750",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30808,7 +30808,7 @@
   {
    "rva_fn": "sub_4DE790",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -30852,7 +30852,7 @@
   {
    "rva_fn": "sub_4DEC70",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,
@@ -30863,7 +30863,7 @@
   {
    "rva_fn": "sub_4DEE10",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -31391,7 +31391,7 @@
   {
    "rva_fn": "sub_4E4F60",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -31402,7 +31402,7 @@
   {
    "rva_fn": "sub_4E58C0",
    "ours": "level::particles::beams::ModelTracerSystem::is_exhausted",
-   "at": "crates/kdgame/src/level/particles/beams.rs:665",
+   "at": "crates/kdgame/src/level/particles/beams.rs:675",
    "role": "Слот 4 (`sub_4DDD90`/`sub_4E58C0`): байт конца при `elapsed ≥ полёт`.",
    "verified": "test",
    "wired": true,
@@ -31446,7 +31446,7 @@
   {
    "rva_fn": "sub_4E66D0",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -31490,7 +31490,7 @@
   {
    "rva_fn": "sub_4E6C60",
    "ours": "level::particles::beams::ModelTracerSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:585",
+   "at": "crates/kdgame/src/level/particles/beams.rs:595",
    "role": "`TracerLineModel` (id 38) / `TracerParabolaModel` (id 39) — модель-трассер: по линии выстрела",
    "verified": "none",
    "wired": true,
@@ -31897,7 +31897,7 @@
   {
    "rva_fn": "sub_4EDDD0",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -59342,7 +59342,7 @@
   {
    "rva_fn": "sub_546CC0",
    "ours": "level::particles::beams::MarkSystem::frame_material",
-   "at": "crates/kdgame/src/level/particles/beams.rs:767",
+   "at": "crates/kdgame/src/level/particles/beams.rs:777",
    "role": "Кадр под жребий: `frames[roll % count]`. Декаль крови называет три кадра (`blood_spot,blood_spot2,blood_spot3`), и у оригинала вылетает каждый свой (`sub_546CC0` играет `hit_blood_spot` со случайным кадром списка), а не ",
    "verified": "test",
    "wired": true,
@@ -114899,7 +114899,7 @@
   {
    "rva_fn": "sub_68B3EC",
    "ours": "level::particles::beams::DirectExplosionSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:473",
+   "at": "crates/kdgame/src/level/particles/beams.rs:483",
    "role": "`DirectExplosion` (id 35) — «направленный взрыв» (`hit_small_direct_explosion`; материал",
    "verified": "none",
    "wired": true,
@@ -114932,7 +114932,7 @@
   {
    "rva_fn": "sub_68B44C",
    "ours": "level::particles::beams::PlasmaBeamSystem",
-   "at": "crates/kdgame/src/level/particles/beams.rs:372",
+   "at": "crates/kdgame/src/level/particles/beams.rs:382",
    "role": "`PlasmaBeamEffect` (id 36) — «плазменный луч» (`trace_plasma_beam`). Разведка (ctor",
    "verified": "none",
    "wired": true,

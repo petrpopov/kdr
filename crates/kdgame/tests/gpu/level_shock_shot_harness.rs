@@ -390,3 +390,208 @@ fn the_shock_tracers_are_thin_with_sparks() {
         assert!(thickest <= 8.0, "{tag}: заряд шириной {thickest:.1} px");
     }
 }
+
+/// Кадры выстрела патрульного дрона по живой цели в 6–10 м; в журнал идёт состав эффектов каждого кадра.
+/// По кадру: пиксели и отрезки молнии (начало, конец).
+/// Отрезок молнии: начало и конец в мире.
+type Chord = ([f32; 3], [f32; 3]);
+
+pub(crate) struct DroneShot {
+    pub frames: Vec<(Vec<u8>, Vec<Chord>)>,
+    pub drone: [f32; 3],
+    pub target: [f32; 3],
+}
+
+/// Пары «дрон, цель» на redhot в 6–10 м друг от друга; цель не телепортируется: кости цели следуют за телом только при настоящем ходе. `KDR_DRONE_PAIR=дрон,цель` — одна пара.
+fn drone_pairs() -> Vec<(usize, usize)> {
+    if let Ok(text) = std::env::var("KDR_DRONE_PAIR") {
+        let (a, b) = text.split_once(',').expect("KDR_DRONE_PAIR=дрон,цель");
+        return vec![(a.parse().expect("number"), b.parse().expect("number"))];
+    }
+    vec![
+        (4, 25),
+        (4, 43),
+        (5, 19),
+        (5, 60),
+        (5, 2),
+        (6, 56),
+        (6, 11),
+        (5, 52),
+        (4, 28),
+    ]
+}
+
+/// Выстрел первой пары, у которой пуля вылетела и нарисовалась молния.
+pub(crate) fn drone_shot(dir: &str) -> Option<DroneShot> {
+    drone_pairs().into_iter().find_map(|pair| {
+        drone_shot_pair(dir, pair).filter(|shot| shot.frames.iter().any(|f| !f.1.is_empty()))
+    })
+}
+
+fn drone_shot_pair(dir: &str, (drone, target): (usize, usize)) -> Option<DroneShot> {
+    let map = "redhot";
+    let (device, queue) = test_device();
+    let assets = Rc::new(Assets::new(game_dir()));
+    let mut scene = GameScene::load(assets, map).ok()?;
+    render_pixels(&mut scene, &device, &queue);
+    scene.debug_mark_ever_seen(drone);
+    scene.debug_mark_ever_seen(target);
+    scene.body_mut(drone).current_mp = Some(500);
+    let hex = scene.body(drone).hex;
+    assert!(scene.debug_camera_to(hex));
+    scene.debug_zoom_camera(2.0);
+    // Поза тел обновляется тиком.
+    for _ in 0..3 {
+        assert!(scene.debug_camera_to(hex));
+        tick(&mut scene);
+        render_pixels(&mut scene, &device, &queue);
+    }
+    let (a, b) = (scene.body(drone).position, scene.body(target).position);
+    if !scene.debug_fire_between(drone, target) {
+        return None;
+    }
+    eprintln!("== drone {drone} {a:?} -> target {target} {b:?}");
+    let mut frames = Vec::new();
+    let mut quiet = 0;
+    for frame in 0..90 {
+        assert!(scene.debug_camera_to(hex));
+        tick(&mut scene);
+        let now = scene.clock_seconds();
+        let systems: Vec<String> = scene
+            .debug_effect_systems()
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let mut chords = Vec::new();
+        let mut line = String::new();
+        for (material, sprites) in scene.debug_effect_sprites(now) {
+            if sprites.is_empty() {
+                continue;
+            }
+            let mut segments = 0;
+            for s in &sprites {
+                if let kdgame::level::particles::SpriteOrientation::Segment {
+                    axis, length, ..
+                } = s.orientation
+                {
+                    segments += 1;
+                    let n = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])
+                        .sqrt()
+                        .max(1e-6);
+                    let h = 0.5 * length / n;
+                    chords.push((
+                        [
+                            s.position[0] - axis[0] * h,
+                            s.position[1] - axis[1] * h,
+                            s.position[2] - axis[2] * h,
+                        ],
+                        [
+                            s.position[0] + axis[0] * h,
+                            s.position[1] + axis[1] * h,
+                            s.position[2] + axis[2] * h,
+                        ],
+                    ));
+                }
+            }
+            if material.starts_with("tracer") {
+                line += &format!(" [{material} n={} segments={segments}]", sprites.len());
+            }
+        }
+        let live = systems
+            .iter()
+            .filter(|name| name.starts_with("trace_"))
+            .count();
+        eprintln!(
+            "frame {frame:03} t={now:.2} shot={} trace-systems={live}{line}",
+            scene.debug_shot_playing()
+        );
+        let pixels = render_pixels(&mut scene, &device, &queue);
+        std::fs::create_dir_all(dir).expect("mkdir");
+        save_to(&format!("{dir}/drone_{frame:03}.png"), &pixels);
+        frames.push((pixels, chords));
+        if !scene.debug_shot_playing() && systems.is_empty() {
+            quiet += 1;
+            if quiet > 3 {
+                break;
+            }
+        }
+    }
+    Some(DroneShot {
+        frames,
+        drone: a,
+        target: b,
+    })
+}
+
+fn save_to(path: &str, pixels: &[u8]) {
+    let file = std::fs::File::create(path).expect("png");
+    let mut encoder = png::Encoder::new(file, W, H);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .expect("header")
+        .write_image_data(pixels)
+        .expect("data");
+}
+
+/// Служебная съёмка выстрела дрона (`KDR_DRONE_DIR`, по умолчанию `/tmp/kdr_drone_shot`).
+#[test]
+#[ignore = "служебная съёмка"]
+fn drone_shot_capture() {
+    if !game_dir().is_dir() {
+        return;
+    }
+    let dir = std::env::var("KDR_DRONE_DIR").unwrap_or_else(|_| "/tmp/kdr_drone_shot".into());
+    assert!(drone_shot(&dir).is_some(), "дрон и цель в 6-10 м найдены");
+}
+
+fn dist3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Шоковая атака патрульного дрона — ОДИН связный проток от дула к цели: начало видимой линии у дрона, звенья идут встык, конец у цели.
+#[test]
+fn the_drone_shock_attack_is_one_connected_bolt_from_the_muzzle() {
+    if !game_dir().is_dir() {
+        return;
+    }
+    let dir = std::env::var("KDR_DRONE_DIR").unwrap_or_else(|_| "/tmp/kdr_drone_shot".into());
+    let shot = drone_shot(&dir).expect("дрон выстрелил, молния нарисована");
+    let mut checked = 0;
+    for (frame, (_, chords)) in shot.frames.iter().enumerate() {
+        if chords.is_empty() {
+            continue;
+        }
+        checked += 1;
+        // Дуло — кость дрона: не дальше 2 м от его места.
+        let starts: Vec<_> = chords
+            .iter()
+            .filter(|(start, _)| dist3(*start, shot.drone) < 2.0)
+            .collect();
+        assert!(
+            !starts.is_empty() && starts.len() <= 3,
+            "кадр {frame}: линия начинается не у дула дрона {:?}",
+            shot.drone
+        );
+        // Каждое звено либо выходит из дула, либо начинается там, где кончается другое: нет обрубков «из ниоткуда».
+        for (start, _) in chords {
+            let joined = dist3(*start, shot.drone) < 2.0
+                || chords.iter().any(|(_, end)| dist3(*end, *start) < 1e-2);
+            assert!(joined, "кадр {frame}: звено {start:?} оторвано от протока");
+        }
+        // Дальний конец протока — у цели (в пределах джиттера).
+        let reach = chords
+            .iter()
+            .map(|(_, end)| dist3(*end, shot.target))
+            .fold(f32::MAX, f32::min);
+        assert!(
+            reach < 1.6,
+            "кадр {frame}: проток не доходит до цели ({reach:.2} м)"
+        );
+    }
+    assert!(
+        checked >= 10,
+        "молния живёт не меньше десяти кадров: {checked}"
+    );
+}

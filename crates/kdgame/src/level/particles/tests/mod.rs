@@ -1907,7 +1907,10 @@ fn a_lightning_jitters_its_branches_and_fades_at_the_tail_of_its_life() {
         else {
             panic!("молния -- сегменты: {:?}", sprite.orientation);
         };
-        assert!((axis[0] - 1.0).abs() < 1e-5, "ось вдоль выстрела: {axis:?}");
+        assert!(
+            axis[0] > 0.9,
+            "ось звена смотрит вперёд по выстрелу: {axis:?}"
+        );
         // База сегмента 2.0, джиттер ±0.3 по трём осям с обеих точек качает длину до ~±1.04.
         assert!(
             (length - 2.0).abs() <= 0.6 * 3.0f32.sqrt() + 1e-3,
@@ -1929,6 +1932,64 @@ fn a_lightning_jitters_its_branches_and_fades_at_the_tail_of_its_life() {
     assert!(system.is_exhausted(1.0));
     assert!(system.sprites(1.0).is_empty());
 }
+/// Концы звена-ленты: `позиция ∓ ось·длина/2`.
+fn lightning_ends(sprite: &ParticleSprite) -> ([f32; 3], [f32; 3]) {
+    let SpriteOrientation::Segment { axis, length, .. } = sprite.orientation else {
+        panic!("молния -- сегменты: {:?}", sprite.orientation);
+    };
+    let half = 0.5 * length;
+    let at = |sign: f32| {
+        [
+            sprite.position[0] + sign * axis[0] * half,
+            sprite.position[1] + sign * axis[1] * half,
+            sprite.position[2] + sign * axis[2] * half,
+        ]
+    };
+    (at(-1.0), at(1.0))
+}
+
+/// Молния — ОДИН связный проток: звенья каждой ветви идут встык (лента лежит вдоль своего звена, а не вдоль общей прямой), первое начинается в дуле, последнее кончается в цели, а шум тика не копится (слот `sub_4DE3F0` пишет `база + шум`, а не `точка + шум`).
+#[test]
+fn a_lightning_is_one_connected_bolt_from_the_muzzle_to_the_target() {
+    let (from, to) = ([1.0, 2.0, 3.0], [8.0, 2.0, 3.0]);
+    let mut system = ParticleSystem::from_def(&lightning_row(), from, to, 1.0, 3, 0.0)
+        .expect("shipped lightning row parses");
+    system.update(0.0);
+    // 7 м при SegmentLength = 2 -- три звена; сто тиков подряд не уводят точки от прямой дальше ±0.3 по оси.
+    for tick in 1..=100 {
+        system.update(tick as f32 * 0.005);
+    }
+    let sprites = system.sprites(0.5);
+    assert_eq!(sprites.len(), 3 * 3);
+    for branch in sprites.chunks(3) {
+        let (start, _) = lightning_ends(&branch[0]);
+        for axis in 0..3 {
+            assert!(
+                (start[axis] - from[axis]).abs() < 1e-3,
+                "ветвь выходит из дула: {start:?}"
+            );
+        }
+        for pair in branch.windows(2) {
+            let (_, end) = lightning_ends(&pair[0]);
+            let (next_start, _) = lightning_ends(&pair[1]);
+            for axis in 0..3 {
+                assert!(
+                    (end[axis] - next_start[axis]).abs() < 1e-3,
+                    "звенья встык: {end:?} / {next_start:?}"
+                );
+            }
+        }
+        let (_, last) = lightning_ends(&branch[2]);
+        // Последняя точка = цель ± джиттер ±0.3 (а не недолёт на остаток дистанции).
+        for axis in 0..3 {
+            assert!(
+                (last[axis] - to[axis]).abs() <= 0.3 + 1e-3,
+                "конец у цели: {last:?}"
+            );
+        }
+    }
+}
+
 /// Шипнутая строка `trace_plasma_beam`, слой `PlasmaBeamEffect`.
 fn plasma_beam_row() -> EffectDef {
     def(
