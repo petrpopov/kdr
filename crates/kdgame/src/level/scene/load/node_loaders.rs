@@ -148,6 +148,7 @@ impl GameScene {
             })
             .collect();
         let (integer_state, real_state) = self.world.rng.states();
+        let (shields, thrown_cameras) = self.saved_shield_pools();
         Ok(SaveData {
             header: SaveHeader {
                 magic: SAVE_MAGIC,
@@ -190,6 +191,9 @@ impl GameScene {
             hacked_vehicles: Some(self.sighting.hack_vehicle_roster.clone()),
             // Открытые DynObject-наборы байтом фазы (см. сборку куска выше).
             door_phases: (!door_phases.is_empty()).then_some(door_phases),
+            shields: Some(shields),
+            thrown_cameras: Some(thrown_cameras),
+            ground_fires: Some(self.audio.effects.saved_ground_fires()),
         })
     }
 
@@ -276,6 +280,15 @@ impl GameScene {
         if let Some(camera) = &save.camera {
             self.rig.camera.place_at(live_camera_pose(camera.pose));
             self.rig.person_return = camera.person_return.map(live_camera_pose);
+        }
+        // ≙ `logic_shield_pool`/`logic_camera_pool` (чтение `sub_52E0C0`/`sub_52D280`): записи пулов ставятся заново вместе с эффектами.
+        self.restore_shield_pools(save.shields.as_deref(), save.thrown_cameras.as_deref());
+        // ≙ `logic_risk_area` (`sub_52DDE0`, чтение): горящая земля зажигается заново, счётчики ходов — как были.
+        if let Some(fires) = &save.ground_fires {
+            let now = self.world.clock_seconds;
+            self.audio
+                .effects
+                .restore_ground_fires(&self.audio.effect_table, fires, now);
         }
         // Открытость окна — состояние кадра: полка восстанавливается закрытой.
         if let Some(depot) = &save.depot {

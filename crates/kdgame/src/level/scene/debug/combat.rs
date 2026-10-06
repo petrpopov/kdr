@@ -288,7 +288,7 @@ impl GameScene {
     }
 
     /// Шов: поджечь землю в точке — тот же вызов, что делает [`Self::detonate_grenade`] для огненного слота взрыва. Возвращает, сколько клиньев зажглось (0 — точка мимо сетки или диск без клиньев).
-    #[cfg(test)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_ignite_ground(&mut self, at: [f32; 3], radius: f32, amount: f32) -> usize {
         let ground = self.ground_z_at(at);
         let clock = self.world.clock_seconds;
@@ -308,6 +308,40 @@ impl GameScene {
             return 0;
         };
         effects.ignite_ground(effect_table, grid, at, ground, clock, radius, amount, rng)
+    }
+
+    /// Шов: поставить щит без броска — запись пула и эффект, как после прилёта ([`Self::place_shield`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_place_shield(&mut self, at: [f32; 3], turns: i32, radius: f32, effect: &str) {
+        self.place_shield(
+            at,
+            &ShieldCharge {
+                turns,
+                radius,
+                effect: effect.to_owned(),
+            },
+        );
+    }
+
+    /// Шов: положить камеру без броска ([`Self::place_camera`]).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_place_camera(
+        &mut self,
+        at: [f32; 3],
+        turns: i32,
+        range: f32,
+        effect: &str,
+        team: &str,
+    ) {
+        self.place_camera(
+            at,
+            &ShieldCharge {
+                turns,
+                radius: range,
+                effect: effect.to_owned(),
+            },
+            team,
+        );
     }
 
     /// Шов: клетки, горящие прямо сейчас — [`EffectManager::burning_cells`] (поле `cell+0x2C` оригинала).

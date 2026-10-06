@@ -647,6 +647,50 @@ mod world {
         .expect("лоад из сейва — обычный вход + перезапись")
     }
 
+    /// Щиты, брошенные камеры и горящая земля едут в сейве (`logic_shield_pool`, `logic_camera_pool`, `logic_risk_area`) и встают в свежей сцене с теми же ходами, радиусом и командой; новая запись версии формата читается, старая — нет.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    #[test]
+    fn pools_of_shields_cameras_and_fire_survive_save_load_into_a_fresh_scene() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+        scene.debug_place_shield([10.0, 10.0, 1.0], 3, 2.0, "spc_shield");
+        scene.debug_place_camera([5.0, 5.0, 1.0], 7, 4.0, "spc_camera", "player");
+        let soldier = scene.debug_snapshot().selected.expect("вход выделил бойца");
+        let centre = scene
+            .debug_body_world_position(soldier)
+            .expect("у бойца есть позиция");
+        assert!(scene.debug_ignite_ground(centre, 4.0, 10.0) > 0);
+        settle_scene(&mut scene);
+
+        let before = scene.snapshot().expect("мир осел");
+        assert_eq!(before.shields.as_ref().map(Vec::len), Some(1));
+        assert_eq!(before.thrown_cameras.as_ref().map(Vec::len), Some(1));
+        assert!(before.ground_fires.as_ref().is_some_and(|f| !f.is_empty()));
+        let path = temp_dir().join("pools.kdr");
+        saves::save_to_file(&path, &before).expect("write");
+
+        reset_process();
+        runtime::install(probe_runtime());
+        let loaded_file = saves::load_from_file(&path).expect("read back");
+        let loaded = load_saved(&assets, &loaded_file);
+        let after = loaded.snapshot().expect("осел");
+        assert_eq!(after.shields, before.shields, "щиты равны");
+        assert_eq!(after.thrown_cameras, before.thrown_cameras, "камеры равны");
+        assert_eq!(after.ground_fires, before.ground_fires, "огонь равен");
+        assert_eq!(loaded.debug_shields().len(), 1, "щит стоит в свежей сцене");
+
+        // Сейв прошлой версии формата не читается (решение владельца: старые не нужны).
+        let mut old = before.clone();
+        old.header.format_version = saves::SAVE_FORMAT_VERSION - 1;
+        let old_path = temp_dir().join("pools-old.kdr");
+        saves::save_to_file(&old_path, &old).expect("write old");
+        assert!(matches!(
+            saves::load_from_file(&old_path),
+            Err(saves::SaveError::WrongVersion { .. })
+        ));
+    }
+
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
     #[test]
     fn p1_full_world_survives_save_load_into_a_fresh_scene() {

@@ -131,6 +131,15 @@ impl<V> ShieldPool<V> {
         gone
     }
 
+    /// Убрать все записи (загрузка перезаписывает пул): ключи эффектов — наружу.
+    pub fn clear(&mut self) -> Vec<V> {
+        self.slots
+            .drain(..)
+            .flatten()
+            .map(|shield| shield.visual)
+            .collect()
+    }
+
     /// Поставленные щиты в порядке гнёзд.
     pub fn iter(&self) -> impl Iterator<Item = &PlacedShield<V>> {
         self.slots.iter().flatten()
@@ -170,6 +179,105 @@ impl<V> ShieldPool<V> {
             }
         }
         found
+    }
+}
+
+/// Запись пула брошенных камер — `AIUtilsDetail::CameraSpectator` (`sub_524950`, `0x34` байта): точка (`+12..20`), ходы жизни (`+24`, колонка `charge`),
+/// радиус обзора (`+28`, колонка `range`), ключ живого эффекта (`+32`), имя эффекта (`+36`), сторона бросившего (`+48`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThrownCamera<V> {
+    /// Куда камера упала.
+    pub position: [f32; 3],
+    /// Сколько ходов игрока осталось жить.
+    pub turns_left: i32,
+    /// Радиус обзора по горизонтали.
+    pub range: f32,
+    /// Имя системы эффекта (`effects_visuals`).
+    pub effect: String,
+    /// Команда бросившего: камера не видит своих ({ПСК sub_527D20} слот 6: сторона цели равна `+48` — «не вижу»).
+    pub team: String,
+    /// Ключ живого эффекта (`+32`).
+    pub visual: V,
+}
+
+impl<V> ThrownCamera<V> {
+    /// Горизонтальная часть проверки `sub_527D20`: точка видна, пока `range² > dx² + dy²` (равенство — уже мимо).
+    #[must_use]
+    pub fn reaches(&self, point: [f32; 3]) -> bool {
+        let (dx, dy) = (point[0] - self.position[0], point[1] - self.position[1]);
+        self.range * self.range > dy * dy + dx * dx
+    }
+
+    /// Камера не смотрит на тело своей стороны.
+    #[must_use]
+    pub fn watches(&self, team: &str) -> bool {
+        self.team != team
+    }
+}
+
+/// Пул брошенных камер — `sub_52B800` (`logic_camera_pool`): гнёзда как у пула щитов, новая запись садится в первое пустое (`sub_52C680`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CameraPool<V> {
+    slots: Vec<Option<ThrownCamera<V>>>,
+}
+
+impl<V> Default for CameraPool<V> {
+    fn default() -> Self {
+        Self { slots: Vec::new() }
+    }
+}
+
+impl<V> CameraPool<V> {
+    /// Поставить камеру: первое пустое гнездо, иначе вектор растёт (`sub_52C680`).
+    pub fn place(&mut self, camera: ThrownCamera<V>) {
+        if let Some(free) = self.slots.iter_mut().find(|slot| slot.is_none()) {
+            *free = Some(camera);
+        } else {
+            self.slots.push(Some(camera));
+        }
+    }
+
+    /// Ход игрока (`sub_52C460`): счётчик каждой записи `-1`, дошедшая до нуля уходит; ключи ушедших — наружу (эффект надо остановить).
+    pub fn tick_turn(&mut self) -> Vec<V> {
+        let mut gone = Vec::new();
+        for slot in &mut self.slots {
+            let Some(camera) = slot.as_mut() else {
+                continue;
+            };
+            camera.turns_left -= 1;
+            if camera.turns_left <= 0 {
+                if let Some(camera) = slot.take() {
+                    gone.push(camera.visual);
+                }
+            }
+        }
+        gone
+    }
+
+    /// Поставленные камеры в порядке гнёзд.
+    pub fn iter(&self) -> impl Iterator<Item = &ThrownCamera<V>> {
+        self.slots.iter().flatten()
+    }
+
+    /// Сколько камер лежит.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.iter().count()
+    }
+
+    /// Нет ни одной камеры.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
+    }
+
+    /// Убрать все записи (загрузка перезаписывает пул): ключи эффектов — наружу.
+    pub fn clear(&mut self) -> Vec<V> {
+        self.slots
+            .drain(..)
+            .flatten()
+            .map(|camera| camera.visual)
+            .collect()
     }
 }
 

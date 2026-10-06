@@ -993,6 +993,9 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         ground: None,
         hacked_vehicles: None,
         door_phases: None,
+        shields: None,
+        thrown_cameras: None,
+        ground_fires: None,
     };
     let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
     // Каталога `saves` намеренно нет заранее: запись обязана создать его сама.

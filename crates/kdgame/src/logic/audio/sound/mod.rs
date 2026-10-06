@@ -728,6 +728,8 @@ pub const UNWIRED_VOICE_LINES: [(&str, &str, bool, u16, &str); 2] = [
 /// трогает.
 pub struct SoundBridge {
     active: Vec<muffle::Emitter>,
+    /// Зацикленные звуки живых эффектов (`SndMov`: `ActiveSound` стоит, пока стоит эффект, {ПСК sub_4D2A50}): ключ — ключ эффекта; `None` — запрос был, голоса нет (нет устройства или файла).
+    loops: std::collections::BTreeMap<u64, Option<muffle::Emitter>>,
     /// Сколько раз просили запустить позиционный голос ([`Self::emit_at`]), даже когда звуковой системы нет: шов теста.
     emit_requests: u32,
     /// ≙ `DialogScreen+0x64`: ОДИН голос, чей дескриптор хранят, чтобы оборвать.
@@ -886,6 +888,7 @@ impl Default for SoundBridge {
     fn default() -> Self {
         SoundBridge {
             active: Vec::new(),
+            loops: std::collections::BTreeMap::new(),
             emit_requests: 0,
             speech: None,
             queue: std::collections::VecDeque::new(),
@@ -922,6 +925,35 @@ impl SoundBridge {
         emitter.play();
         self.active.push(emitter);
         true
+    }
+
+    /// Зацикленный звук эффекта под ключом `key`: звучит, пока его не снимет [`Self::stop_loop`] (эффект щита). Запрос с занятым ключом заменяет прежний.
+    /// Отвечает, начат ли голос; запрос помнится и без устройства ([`Self::loop_count`]).
+    pub fn start_loop(&mut self, key: u64, group: &str, variant: &str, position: [f32; 3]) -> bool {
+        self.emit_requests = self.emit_requests.wrapping_add(1);
+        let emitter = crate::sound_with(|sound| sound.create_emitter_variant(group, variant))
+            .flatten()
+            .map(|mut emitter| {
+                emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
+                emitter.play();
+                emitter
+            });
+        let started = emitter.is_some();
+        self.loops.insert(key, emitter);
+        started
+    }
+
+    /// Снять зацикленный звук эффекта `key` (эффект ушёл — `sub_546470`); неизвестный ключ — тихо.
+    pub fn stop_loop(&mut self, key: u64) {
+        if let Some(Some(mut emitter)) = self.loops.remove(&key) {
+            emitter.stop();
+        }
+    }
+
+    /// Сколько зацикленных звуков заведено (шов тестов).
+    #[must_use]
+    pub fn loop_count(&self) -> usize {
+        self.loops.len()
     }
 
     /// Событие строки `teammate`: бросить кубик и, если лёг, поставить реплику В ОЧЕРЕДЬ. {ДИЗ}
@@ -1009,9 +1041,8 @@ impl SoundBridge {
         // (3) запуск.
         let group = character_bank(flat, cycled);
         let mut voice = None;
-        let started = match crate::sound_with(|sound| {
-            sound.create_emitter_variant(group, &variant)
-        }) {
+        let started = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant))
+        {
             Some(Some(mut emitter)) => {
                 if !flat {
                     emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
@@ -1148,7 +1179,11 @@ impl SoundBridge {
         self.currents
             .values()
             .filter_map(|current| current.voice.as_ref())
-            .chain(self.current.iter().filter_map(|speech| speech.voice.as_ref()))
+            .chain(
+                self.current
+                    .iter()
+                    .filter_map(|speech| speech.voice.as_ref()),
+            )
             .any(muffle::Emitter::is_playing)
     }
 
@@ -1187,8 +1222,7 @@ impl SoundBridge {
         // sub_4489D0: прежний голос этого банка гасится, новый занимает место; голос паркуется как
         // у любой реплики порта (эмиттер muffle обязан пережить звук).
         let group = character_bank(flat, true);
-        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant))
-        {
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant)) {
             Some(Some(mut emitter)) => {
                 if !flat {
                     emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
@@ -1274,8 +1308,7 @@ impl SoundBridge {
         let variant = unit_variant_path(&names[index]);
         // {ДАН} `sub_447440` пишет в запись `random sound` байты из `0x683EAC`: `+5` (CYCLED) = 0, `+4` (плоская) = 1, поэтому `sub_448890(…, 0)` берёт группу `character2d` — ОДНОКРАТНУЮ. Группа `charactercycled2d` несёт `repeat;` и играла бы одну фразу по кругу.
         let group = character_bank(flat, false);
-        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant))
-        {
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant)) {
             Some(Some(mut emitter)) => {
                 if !flat {
                     emitter.set_position(muffle::Vec3::new(position[0], position[1], position[2]));
@@ -1321,15 +1354,15 @@ impl SoundBridge {
     /// голосом. Запись в [`Self::ui_log`] делается ВСЕГДА, и без звуковой системы: журнал «какой
     /// cue эмитирован», не «что слышно» (как [`Self::speech_held`]).
     pub fn play_ui_oneshot(&mut self, group: &str, variant: &str) -> bool {
-        let started =
-            match crate::sound_with(|sound| sound.create_emitter_variant(group, variant)) {
-                Some(Some(mut emitter)) => {
-                    emitter.play();
-                    self.active.push(emitter);
-                    true
-                }
-                _ => false,
-            };
+        let started = match crate::sound_with(|sound| sound.create_emitter_variant(group, variant))
+        {
+            Some(Some(mut emitter)) => {
+                emitter.play();
+                self.active.push(emitter);
+                true
+            }
+            _ => false,
+        };
         if self.ui_log.len() == VOICE_LOG_LIMIT {
             self.ui_log.remove(0);
         }
@@ -1358,8 +1391,7 @@ impl SoundBridge {
     /// упирается в потолок, как живой буфер DS.
     pub fn speak(&mut self, group: &str, variant: &str) -> bool {
         self.stop_speech();
-        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, variant))
-        {
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, variant)) {
             Some(Some(mut emitter)) => {
                 emitter.set_volume(crate::logic::say::SPEECH_VOLUME);
                 emitter.play();
