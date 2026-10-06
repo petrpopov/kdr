@@ -798,6 +798,7 @@ fn scheme_chatter_postpones_while_undrawn_and_then_speaks_once_per_period() {
     };
     let mut tick = |bridge: &mut SoundBridge, drawn: bool, now: f32| {
         let pool = ChatterPool {
+            body: 1,
             scheme: "Hero",
             names: &names,
             period: 10.0,
@@ -846,6 +847,7 @@ fn scheme_chatter_stays_silent_while_the_squad_queue_is_busy() {
     });
     let names = vec!["a/x_01".to_owned()];
     let pool = ChatterPool {
+        body: 1,
         scheme: "hero",
         names: &names,
         period: 10.0,
@@ -870,6 +872,7 @@ fn scheme_chatter_becomes_the_current_voice_and_a_higher_priority_cue_replaces_i
     let mut bridge = SoundBridge::default();
     let names = vec!["hacker/rs_01".to_owned()];
     let pool = ChatterPool {
+        body: 1,
         scheme: "Player",
         names: &names,
         period: 10.0,
@@ -883,16 +886,16 @@ fn scheme_chatter_becomes_the_current_voice_and_a_higher_priority_cue_replaces_i
     assert!(!bridge.tick_scheme_chatter(&pool, true, 90.0, &mut roll));
     assert!(bridge.tick_scheme_chatter(&pool, true, 100.0, &mut roll));
     assert_eq!(
-        bridge.voice_current("player"),
+        bridge.voice_current(1),
         Some(("sounds/units/hacker/rs_01.wav", 1))
     );
     let cue = SoundCue {
         names: vec!["hacker/sel_01".to_owned()],
         percent: 100,
     };
-    assert!(bridge.play_body_cue("player", &cue, 5, [0.0; 3], true, false));
+    assert!(bridge.play_body_cue(1, "player", &cue, 5, [0.0; 3], true, false));
     assert_eq!(
-        bridge.voice_current("player"),
+        bridge.voice_current(1),
         Some(("sounds/units/hacker/sel_01.wav", 5))
     );
 }
@@ -903,6 +906,7 @@ fn scheme_chatter_is_silent_right_after_level_entry_then_speaks_at_idle() {
     let mut bridge = SoundBridge::default();
     let names = vec!["hacker/rs_01".to_owned(), "hacker/rs_02".to_owned()];
     let pool = ChatterPool {
+        body: 1,
         scheme: "hacker",
         names: &names,
         period: 600.0,
@@ -935,6 +939,7 @@ fn scheme_chatter_is_held_back_by_say_window_or_scene() {
     let mut bridge = SoundBridge::default();
     let names = vec!["job/rs_01".to_owned()];
     let mut pool = ChatterPool {
+        body: 1,
         scheme: "job",
         names: &names,
         period: 10.0,
@@ -963,7 +968,8 @@ fn two_due_heroes_in_one_tick_speak_one_at_a_time() {
     let mut bridge = SoundBridge::default();
     let names_a = vec!["hacker/rs_01".to_owned()];
     let names_b = vec!["job/rs_01".to_owned()];
-    let make = |scheme, names| ChatterPool {
+    let make = |body, scheme, names| ChatterPool {
+        body,
         scheme,
         names,
         period: 10.0,
@@ -972,7 +978,7 @@ fn two_due_heroes_in_one_tick_speak_one_at_a_time() {
         priority: 1,
         hold: false,
     };
-    let (a, b) = (make("hacker", &names_a), make("job", &names_b));
+    let (a, b) = (make(1, "hacker", &names_a), make(2, "job", &names_b));
     let mut roll = || 0.0;
     assert!(!bridge.tick_scheme_chatter(&a, true, 0.0, &mut roll));
     assert!(!bridge.tick_scheme_chatter(&b, true, 0.0, &mut roll));
@@ -982,4 +988,22 @@ fn two_due_heroes_in_one_tick_speak_one_at_a_time() {
     ];
     assert_eq!(spoke, [true, false], "второй в тот же тик откладывается");
     assert_eq!(bridge.voice_log().len(), 1);
+}
+
+/// Голосовой банк у каждого ТЕЛА свой (`Person+48`, `sub_445BF0`): два тела одной схемы говорят независимо, реплика одного не блокирует и не перебивает другого.
+#[test]
+fn two_bodies_of_one_scheme_speak_independently() {
+    let cue = parse_cue("merc/hurt_01=100%", "").unwrap();
+    let mut bridge = SoundBridge::default();
+    assert!(bridge.play_body_cue(10, "mercenary", &cue, 90, [0.0; 3], false, false));
+    assert!(
+        bridge.play_body_cue(11, "mercenary", &cue, 90, [0.0; 3], false, false),
+        "равный приоритет у ДРУГОГО тела не заблокирован"
+    );
+    assert_eq!(bridge.voice_current(10).map(|(_, p)| p), Some(90));
+    assert_eq!(bridge.voice_current(11).map(|(_, p)| p), Some(90));
+    assert!(
+        !bridge.play_body_cue(10, "mercenary", &cue, 90, [0.0; 3], false, false),
+        "у того же тела равный по-прежнему молчит"
+    );
 }

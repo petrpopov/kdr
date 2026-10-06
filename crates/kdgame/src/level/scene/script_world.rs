@@ -1117,7 +1117,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             return;
         };
         // Тема уровня глохнет на время плёнки (`stop_theme`) + знание плеера о перерыве, чтобы после фильма она вернулась.
-        muffle::Sound::with(|sound| sound.stop_theme());
+        crate::sound_with(|sound| sound.stop_theme());
         self.audio.music.film_cut_theme();
         let audio = self.level.assets.film_audio(name);
         self.shell.movie = Some(FilmScene::overlay(vec![FilmClip::playing(

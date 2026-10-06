@@ -694,7 +694,7 @@ fn poke_engine(rec: usize, p: f32) {
         crate::core::config::set_engine_gamma(p * GAMMA_SLIDER_SCALE);
     }
     if let Some(group) = volume_group(rec) {
-        muffle::Sound::with(|sound| sound.set_group_volume(group, p));
+        crate::sound_with(|sound| sound.set_group_volume(group, p));
     }
 }
 

@@ -48,6 +48,24 @@ pub fn run() -> i32 {
     shell::app::run()
 }
 
+/// Доступ игрового кода к звуковому синглтону `muffle` — вместо прямого `Sound::with`. Обычная сборка: то же самое. В либ-тестах (`cfg(test)`) синглтон процессный, а тесты идут параллельно: поднимает его тест под замком [`test_support::audio_singleton`], и запись из соседнего теста без замка (занавес глушит группы, окно реплики режет громкость, сцена двигает слушателя) ломала бы ему замеры. Поэтому без замка в потоке теста звука «нет» (`None`), как в процессе без вывода — в этом состоянии такие тесты и писались.
+pub(crate) fn sound_with<R>(f: impl FnOnce(&mut muffle::Sound) -> R) -> Option<R> {
+    #[cfg(test)]
+    if !test_support::holds_audio() {
+        return None;
+    }
+    muffle::Sound::with(f)
+}
+
+/// Поднят ли звук — для игрового кода; в либ-тестах без замка всегда `false` (см. [`sound_with`]).
+pub(crate) fn sound_is_up() -> bool {
+    #[cfg(test)]
+    if !test_support::holds_audio() {
+        return false;
+    }
+    muffle::Sound::is_initialized()
+}
+
 /// Один и тот же файл путей у либ-тестов и интеграционных (`tests/common/paths.rs`): подключён
 /// по `#[path]`, чтобы существовать в одном экземпляре.
 #[cfg(test)]
@@ -76,6 +94,11 @@ pub(crate) mod test_support {
     /// замков во всём крейте один: сперва звук, потом реестр настроек. Повторный вызов из того же
     /// потока не блокируется (замок не реентерабелен, а старт музыки берёт его и внутри теста,
     /// который уже держит).
+    /// Держит ли ЭТОТ поток замок [`audio_singleton`].
+    pub(crate) fn holds_audio() -> bool {
+        HOLDS_AUDIO.with(std::cell::Cell::get)
+    }
+
     pub fn audio_singleton() -> AudioGuard {
         static AUDIO: Mutex<()> = Mutex::new(());
         if HOLDS_AUDIO.with(std::cell::Cell::get) {

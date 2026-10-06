@@ -200,12 +200,12 @@ fn a_move_order_makes_the_fighter_speak_his_move_command_line() {
         // Реплика прошла ОБЩУЮ ветку приоритета: она в слоте «звучит сейчас» с приоритетом
         // строки `move command` из колонки `Priority` {ДАН: 5}, а не в очереди отряда.
         assert_eq!(
-            scene.debug_voice_current("player"),
+            scene.debug_voice_current(hacker),
             Some((line.as_str(), 5)),
             "реплика приказа идёт через арбитраж sub_444510"
         );
         assert!(
-            scene.debug_voice_current("player").is_some(),
+            scene.debug_voice_current(hacker).is_some(),
             "слот банка жив до ближайшего насоса"
         );
         return;
@@ -226,42 +226,42 @@ fn a_higher_priority_voice_interrupts_the_playing_one() {
 
     // Ничего не звучит — первая заявка любого приоритета играется.
     assert!(
-        bridge.play_body_cue("player", &move_cue, 5, [1.0, 2.0, 3.0], true, false),
+        bridge.play_body_cue(1, "player", &move_cue, 5, [1.0, 2.0, 3.0], true, false),
         "свободный банк молча не бывает"
     );
     assert_eq!(
-        bridge.voice_current("player"),
+        bridge.voice_current(1),
         Some(("sounds/units/hacker/mc_01.wav", 5)),
         "реплика приказа встала в слот текущей со своим приоритетом"
     );
 
     // Выше приоритетом — перебивает: слот переезжает на новую реплику.
     assert!(
-        bridge.play_body_cue("player", &hurt_cue, 90, [1.0, 2.0, 3.0], false, false),
+        bridge.play_body_cue(1, "player", &hurt_cue, 90, [1.0, 2.0, 3.0], false, false),
         "critical hurt (90) перебивает move command (5)"
     );
     assert_eq!(
-        bridge.voice_current("player"),
+        bridge.voice_current(1),
         Some(("sounds/units/hacker/churt_01.wav", 90)),
         "в слоте теперь тяжёлое ранение"
     );
 
     // Доиграла — слот освободился (насос кадра, голова `sub_44A820`).
     bridge.pump_voice_queue();
-    assert_eq!(bridge.voice_current("player"), None);
+    assert_eq!(bridge.voice_current(1), None);
 
     // И другая схема — ДРУГОЙ банк: реплика охранника не знает про хакера.
-    assert!(bridge.play_body_cue("player", &move_cue, 5, [0.0; 3], true, false));
+    assert!(bridge.play_body_cue(1, "player", &move_cue, 5, [0.0; 3], true, false));
     assert!(
-        bridge.play_body_cue("guard", &move_cue, 5, [0.0; 3], true, false),
+        bridge.play_body_cue(2, "guard", &move_cue, 5, [0.0; 3], true, false),
         "банки разных схем независимы"
     );
     assert_eq!(
-        bridge.voice_current("player").map(|(_, priority)| priority),
+        bridge.voice_current(1).map(|(_, priority)| priority),
         Some(5)
     );
     assert_eq!(
-        bridge.voice_current("guard").map(|(_, priority)| priority),
+        bridge.voice_current(2).map(|(_, priority)| priority),
         Some(5)
     );
 }
@@ -278,7 +278,7 @@ fn a_lower_or_equal_priority_voice_is_silent_and_spends_no_dice() {
     let mut bridge = SoundBridge::default();
 
     // Текущая — тяжёлое ранение (90).
-    assert!(bridge.play_body_cue("player", &hurt_cue, 90, [0.0; 3], false, false));
+    assert!(bridge.play_body_cue(1, "player", &hurt_cue, 90, [0.0; 3], false, false));
 
     // Эталонная тройка бросков потока с зерном 7.
     crt_srand(7);
@@ -287,17 +287,17 @@ fn a_lower_or_equal_priority_voice_is_silent_and_spends_no_dice() {
     // РАВНЫЙ приоритет: молчит и НЕ тратит ни одного броска.
     crt_srand(7);
     assert!(
-        !bridge.play_body_cue("player", &hurt_cue, 90, [0.0; 3], false, false),
+        !bridge.play_body_cue(1, "player", &hurt_cue, 90, [0.0; 3], false, false),
         "равный не перебивает"
     );
     assert_eq!(crt_rand(), first, "гейт до кубика: ни одного броска");
     bridge.pump_voice_queue();
 
     // НИЖНИЙ: то же.
-    assert!(bridge.play_body_cue("player", &hurt_cue, 90, [0.0; 3], false, false));
+    assert!(bridge.play_body_cue(1, "player", &hurt_cue, 90, [0.0; 3], false, false));
     crt_srand(7);
     assert!(
-        !bridge.play_body_cue("player", &move_cue, 5, [0.0; 3], true, false),
+        !bridge.play_body_cue(1, "player", &move_cue, 5, [0.0; 3], true, false),
         "нижний не перебивает"
     );
     assert_eq!(crt_rand(), first, "и здесь ни одного броска");
@@ -305,14 +305,14 @@ fn a_lower_or_equal_priority_voice_is_silent_and_spends_no_dice() {
     // Для контраста: прошедшая заявка тратит РОВНО два броска — «звучать ли» и «какой файл».
     bridge.pump_voice_queue();
     crt_srand(7);
-    assert!(bridge.play_body_cue("player", &hurt_cue, 90, [0.0; 3], false, false));
+    assert!(bridge.play_body_cue(1, "player", &hurt_cue, 90, [0.0; 3], false, false));
     assert_eq!(
         crt_rand(),
         third,
         "кубик съел first (звучать ли) и second (какой файл)"
     );
     assert_eq!(
-        bridge.voice_current("player"),
+        bridge.voice_current(1),
         Some(("sounds/units/hacker/churt_01.wav", 90))
     );
 }

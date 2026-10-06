@@ -195,7 +195,7 @@ pub fn apply_registry_volumes(cfg: &crate::core::config::SystemConfig) {
         ("game.sound.voicesvol", 2),
     ] {
         let volume = cfg.int(key) as f32 * 0.01;
-        muffle::Sound::with(|sound| sound.set_group_volume(group, volume));
+        crate::sound_with(|sound| sound.set_group_volume(group, volume));
     }
 }
 
@@ -758,13 +758,13 @@ pub struct SoundBridge {
     /// Хвост последних UI-cue (`logic_sounds.txt`) в порядке эмитирования — шов
     /// [`SoundBridge::play_ui_oneshot`].
     ui_log: Vec<String>,
-    /// ≙ поле `+0x1C` банка (`*(this+7)`): что у этой схемы звучит ПРЯМО СЕЙЧАС. Ключ — имя схемы в
-    /// нижнем регистре: у оригинала банк один на схему (`sub_547660` берёт по `*(this+1)`
-    /// наблюдателя), «текущая реплика» общая для всех тел схемы. Слот по `sub_444510` +
+    /// ≙ поле `+0x1C` банка (`*(this+7)`): что у этого ТЕЛА звучит ПРЯМО СЕЙЧАС. Ключ — номер тела:
+    /// у оригинала голосовой банк свой у каждого тела (`Person+48`, создаёт `sub_445BF0` через
+    /// `sub_447440`), одинаковые враги одной схемы не глушат друг друга. Слот по `sub_444510` +
     /// `sub_44A820`: заполняется только РЕАЛЬНО заигравшей репликой (`sub_445BA0`), гасится
     /// перебиванием более важной (`sub_449F70`), очищается насосом. Без звуковой системы реплика
     /// «доигравшая мгновенно», как у очереди отряда.
-    currents: std::collections::BTreeMap<String, CurrentVoice>,
+    currents: std::collections::BTreeMap<usize, CurrentVoice>,
     /// Пул случайной болтовни ≙ `sub_44A570` (запись `random sound`, интервал после `=` — ПЕРИОД,
     /// не процент). Очередь отряда ПОСЛЕДОВАТЕЛЬНАЯ (`sub_44A6A0`), пул ПЕРИОДИЧЕСКИЙ: тик по
     /// дедлайну бросает `rand() % размер`, перебрасывает, пока не сменится прошлая запись (кроме
@@ -772,8 +772,8 @@ pub struct SoundBridge {
     /// [`SoundBridge::set_cycled_chatter`]; кто наполняет его в живой игре — UNRESOLVED-3
     /// (`recon-recruit-phrases.md`), проводка не выдумана.
     cycled_chatter: Option<CycledChatter>,
-    /// Таймеры болтовни ПО СХЕМАМ ≙ поля `+0x44` (дедлайн) и `+0x10` (прошлый индекс) записи `random sound` банка схемы: банк один на схему, запись одна на ячейку (`2d:` и `3d:` — две записи). Ключ — имя схемы в нижнем регистре и флаг плоской. Тикает [`SoundBridge::tick_scheme_chatter`].
-    scheme_chatter: std::collections::BTreeMap<(String, bool), SchemeChatter>,
+    /// Таймеры болтовни ПО ТЕЛАМ ≙ поля `+0x44` (дедлайн) и `+0x10` (прошлый индекс) записи `random sound` банка тела: запись одна на ячейку (`2d:` и `3d:` — две записи). Ключ — номер тела и флаг плоской. Тикает [`SoundBridge::tick_scheme_chatter`].
+    scheme_chatter: std::collections::BTreeMap<(usize, bool), SchemeChatter>,
     /// Часы тика, в котором болтовня уже запущена: второй герой с наступившим дедлайном в тот же тик откладывается (`{ВЫВ}` замер владельца: фразы героев не накладываются; не зависит от устройства звука).
     chatter_started_at: Option<f32>,
     /// Строка `sounds.txt`, ради которой вызывающий сейчас просит реплику: только для строки журнала `kdr voice:` ([`SoundBridge::note_voice_event`]).
@@ -783,7 +783,9 @@ pub struct SoundBridge {
 /// Запись `random sound` одной схемы: что и как часто говорить ([`SoundBridge::tick_scheme_chatter`]).
 #[derive(Clone, Copy)]
 pub struct ChatterPool<'a> {
-    /// Имя схемы (банк один на схему).
+    /// Номер тела: голосовой банк свой у каждого тела.
+    pub body: usize,
+    /// Имя схемы тела (для журнала `kdr voice:`).
     pub scheme: &'a str,
     /// Имена cue ячейки в порядке файла.
     pub names: &'a [String],
@@ -917,7 +919,7 @@ impl SoundBridge {
     pub fn emit_at(&mut self, group: &str, variant: &str, position: [f32; 3]) -> bool {
         self.emit_requests = self.emit_requests.wrapping_add(1);
         let Some(Some(mut emitter)) =
-            muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant))
+            crate::sound_with(|sound| sound.create_emitter_variant(group, variant))
         else {
             return false;
         };
@@ -984,8 +986,13 @@ impl SoundBridge {
     /// `flat`/`cycled` выбирают группу байтами записи: плоская — ветка `sub_448890`, позиционная —
     /// `sub_448930`, `cycled` — `charactercycled[2d]` против `character[2d]` ([`character_bank`]).
     /// Возвращает, заиграла ли реплика.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "аргументы sub_444510: тело, схема, реплика, приоритет, позиция, два флага группы"
+    )]
     pub fn play_body_cue(
         &mut self,
+        body: usize,
         scheme: &str,
         cue: &SoundCue,
         priority: i32,
@@ -995,7 +1002,7 @@ impl SoundBridge {
     ) -> bool {
         let bank = scheme.to_ascii_lowercase();
         // (1) гейт приоритета — до всякого жребия, сравнение строгое, как у оригинала.
-        if let Some(current) = self.currents.get(&bank) {
+        if let Some(current) = self.currents.get(&body) {
             if current.priority >= priority {
                 return false;
             }
@@ -1007,7 +1014,7 @@ impl SoundBridge {
         // (3) запуск.
         let group = character_bank(flat, cycled);
         let mut voice = None;
-        let started = match muffle::Sound::with(|sound| {
+        let started = match crate::sound_with(|sound| {
             sound.create_emitter_variant(group, &variant)
         }) {
             Some(Some(mut emitter)) => {
@@ -1020,7 +1027,7 @@ impl SoundBridge {
             }
             _ => false,
         };
-        if !started && muffle::Sound::is_initialized() {
+        if !started && crate::sound_is_up() {
             return false;
         }
         let event = if self.voice_event.is_empty() {
@@ -1030,7 +1037,7 @@ impl SoundBridge {
         };
         self.log_voice(&bank, &event, &variant);
         // Перебить текущую — `sub_449F70` гасит голос прежней записи.
-        if let Some(mut old) = self.currents.remove(&bank) {
+        if let Some(mut old) = self.currents.remove(&body) {
             if let Some(emitter) = old.voice.as_mut() {
                 emitter.stop();
             }
@@ -1040,7 +1047,7 @@ impl SoundBridge {
         }
         self.voice_log.push(variant.clone());
         self.currents.insert(
-            bank,
+            body,
             CurrentVoice {
                 variant,
                 priority,
@@ -1061,13 +1068,13 @@ impl SoundBridge {
         self.voice_event.clear();
     }
 
-    /// Слот «что звучит сейчас» у схемы — `*(this+7)` банка.
+    /// Слот «что звучит сейчас» у тела — `*(this+7)` его банка.
     /// Диагностика и тестовый шов: `(образец, приоритет)`.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn voice_current(&self, scheme: &str) -> Option<(&str, i32)> {
+    pub fn voice_current(&self, body: usize) -> Option<(&str, i32)> {
         self.currents
-            .get(&scheme.to_ascii_lowercase())
+            .get(&body)
             .map(|voice| (voice.variant.as_str(), voice.priority))
     }
 
@@ -1099,7 +1106,7 @@ impl SoundBridge {
         let Some(variant) = self.queue.pop_front() else {
             return;
         };
-        let voice = match muffle::Sound::with(|sound| {
+        let voice = match crate::sound_with(|sound| {
             sound.create_emitter_variant(GROUP_CHARACTER_2D, &variant)
         }) {
             Some(Some(mut emitter)) => {
@@ -1175,7 +1182,7 @@ impl SoundBridge {
         // sub_4489D0: прежний голос этого банка гасится, новый занимает место; голос паркуется как
         // у любой реплики порта (эмиттер muffle обязан пережить звук).
         let group = character_bank(flat, true);
-        let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, &variant))
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant))
         {
             Some(Some(mut emitter)) => {
                 if !flat {
@@ -1206,6 +1213,7 @@ impl SoundBridge {
         roll: &mut dyn FnMut() -> f32,
     ) -> bool {
         let ChatterPool {
+            body,
             scheme,
             names,
             period,
@@ -1217,11 +1225,10 @@ impl SoundBridge {
         if names.is_empty() {
             return false;
         }
-        let bank = scheme.to_ascii_lowercase();
-        let bank_name = bank.clone();
+        let bank_name = scheme.to_ascii_lowercase();
         let current_priority = self
             .currents
-            .get(&bank)
+            .get(&body)
             .map_or(0, |current| current.priority);
         // {ВЫВ} замер владельца: фразы разных героев не накладываются — пока звучит чья-то реплика банка, болтовня переносится (у оригинала то же делает сравнение приоритетов внутри ОДНОГО банка).
         let someone_speaking = self.currents.values().any(|current| {
@@ -1236,7 +1243,7 @@ impl SoundBridge {
             || someone_speaking
             || (flat && !self.queue.is_empty())
             || priority < current_priority;
-        let clock = self.scheme_chatter.entry((bank, flat)).or_default();
+        let clock = self.scheme_chatter.entry((body, flat)).or_default();
         if postpone || !clock.armed {
             clock.armed = true;
             clock.next_at = (roll() + 0.5) * period + now;
@@ -1262,7 +1269,7 @@ impl SoundBridge {
         let variant = unit_variant_path(&names[index]);
         // {ДАН} `sub_447440` пишет в запись `random sound` байты из `0x683EAC`: `+5` (CYCLED) = 0, `+4` (плоская) = 1, поэтому `sub_448890(…, 0)` берёт группу `character2d` — ОДНОКРАТНУЮ. Группа `charactercycled2d` несёт `repeat;` и играла бы одну фразу по кругу.
         let group = character_bank(flat, false);
-        let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, &variant))
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant))
         {
             Some(Some(mut emitter)) => {
                 if !flat {
@@ -1275,7 +1282,7 @@ impl SoundBridge {
         };
         self.log_voice(&bank_name, "random sound", &variant);
         // {ПСК sub_44A820} звучащая болтовня становится «текущей» репликой банка, прежняя гаснет (`sub_449F70`): следующая приказная реплика её перебьёт, а не наложится.
-        if let Some(mut old) = self.currents.remove(&bank_name.to_ascii_lowercase()) {
+        if let Some(mut old) = self.currents.remove(&body) {
             if let Some(emitter) = old.voice.as_mut() {
                 emitter.stop();
             }
@@ -1285,7 +1292,7 @@ impl SoundBridge {
         }
         self.voice_log.push(variant.clone());
         self.currents.insert(
-            bank_name.to_ascii_lowercase(),
+            body,
             CurrentVoice {
                 variant,
                 priority,
@@ -1310,7 +1317,7 @@ impl SoundBridge {
     /// cue эмитирован», не «что слышно» (как [`Self::speech_held`]).
     pub fn play_ui_oneshot(&mut self, group: &str, variant: &str) -> bool {
         let started =
-            match muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant)) {
+            match crate::sound_with(|sound| sound.create_emitter_variant(group, variant)) {
                 Some(Some(mut emitter)) => {
                     emitter.play();
                     self.active.push(emitter);
@@ -1346,7 +1353,7 @@ impl SoundBridge {
     /// упирается в потолок, как живой буфер DS.
     pub fn speak(&mut self, group: &str, variant: &str) -> bool {
         self.stop_speech();
-        let voice = match muffle::Sound::with(|sound| sound.create_emitter_variant(group, variant))
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, variant))
         {
             Some(Some(mut emitter)) => {
                 emitter.set_volume(crate::logic::say::SPEECH_VOLUME);

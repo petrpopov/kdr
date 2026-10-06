@@ -75,7 +75,7 @@ pub(super) enum FilmNext {
 
 /// На время ЛЮБОГО плейлиста роликов оригинал глушит весь ISound. {ДИЗ} `sub_46BCE0`: на входе в цикл проигрывателя `ISound::vt[13](0, 1)`, на выходе — `vt[13](0, 0)`; слот 13 = `muffle.dll:0x10016F10` берёт из массива групп (`mgr+0x10`: корень + 6 категорий) объект по id и ставит его контроллеру (`Muffle2::BufferCtrlImpl`, vtable-слот 3 `0x10019380`) собственное усиление 0.0f (мьют) / 1.0f (снять); применение (`0x100190A0` → `0x10019110` → `0x1001A620`) обходит ВСЕХ подчинённых контроллеров и пересчитывает их усиление от родителя — мьют КОРНЯ (id 0) каскадом глушит все шесть категорий. Дорожка самого ролика мимо ISound (у оригинала её играл Bink своим DirectSound-буфером); в порту она в корневой группе 0 и мьюта не слышит. Порт выражает каскад корня через готовый контракт [`muffle::Sound::set_group_muted`] по шести категориям 1..6.
 pub(super) fn set_playlist_sound_cut(on: bool) {
-    muffle::Sound::with(|sound| {
+    crate::sound_with(|sound| {
         for group in 1..muffle::mixer::GROUP_SLOTS {
             sound.set_group_muted(group, on);
         }
@@ -188,7 +188,7 @@ impl FilmScene {
 
 /// Завести дорожку клипа; файла нет — клип немой (`.ogg` нет и у немых петель оригинала).
 pub(super) fn start_film_audio(audio: Option<String>) -> Option<muffle::StreamHandle> {
-    muffle::Sound::with(|sound| sound.play_stream_once(&audio?)).flatten()
+    crate::sound_with(|sound| sound.play_stream_once(&audio?)).flatten()
 }
 
 impl Scene for FilmScene {

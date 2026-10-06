@@ -138,7 +138,7 @@ impl MenuScene {
         // ≙ `sub_47A8D0` из конструктора оболочки (`sub_477860`): блок `"MAINMENU"` из `interface.seng` (`sounds/themes/nightcity.ogg`, `repeat`).
         // Оригинал строит оболочку ЗАНОВО при каждом возврате (`sub_47A690` → `operator new` + `sub_477860`), а `MenuScene::open("MainMenu")` зовётся на тех же краях — boot (`app.rs::route_scene`) и выход с уровня (`level/scene.rs`). Подформы тему не трогают: `MenuMgr+0x60` внутри жизни меню не обнуляется. Без звука — тихий пропуск (`Sound::with` = None).
         if scene.active == "MainMenu" {
-            muffle::Sound::with(|sound| {
+            crate::sound_with(|sound| {
                 sound.play_theme(MENU_THEME);
             });
         }
@@ -277,11 +277,11 @@ impl MenuScene {
 
         // ≙ слот 17 `CreditsMenu` (`sub_477050`): показ (аргумент 1) создаёт сессию и играет блок `"CREDITS"` из `interface.seng` (title01.ogg), вытесняя MAINMENU (у muffle одна тема); скрытие (0) уничтожает сессию. MAINMENU не возобновляется (`MenuMgr+0x60` не обнуляется), меню молчит до перестройки оболочки `{ВЫВ по ДИЗ}`.
         if name == "CreditsMenu" {
-            muffle::Sound::with(|sound| {
+            crate::sound_with(|sound| {
                 sound.play_theme(CREDITS_THEME);
             });
         } else if leaving_credits {
-            muffle::Sound::with(|sound| sound.stop_theme());
+            crate::sound_with(|sound| sound.stop_theme());
         }
         self.previous_active = name;
     }
@@ -382,7 +382,7 @@ impl MenuScene {
             }
             Transition::IntoGame => {
                 // ≙ состояние «меню -> игра» (`sub_630350`): пара «создать `IThemeSession` … уничтожить» (`sub_557690`/`sub_59C900`) — остановить тему перед entry-роликом; level-тема заводится отдельно (`GameScene::start_level_music`). Без звука — тихий пропуск.
-                muffle::Sound::with(|sound| sound.stop_theme());
+                crate::sound_with(|sound| sound.stop_theme());
                 let system_config = self.level_settings();
                 match GameScene::start_level(&self.assets) {
                     // Уровень грузит не эта ветка, а [`LoadingScene`]: мы внутри `on_event`, загрузка должна идти там, где есть поверхность для ручного Present'а (`skin_ui::scene::Presenter`), то есть на ближайшем тике переключённой сцены. ПЕРЕД ней может встать ролик `episode1` ([`Self::entry_film`]).
