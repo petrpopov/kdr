@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10749,
+  "entries": 10753,
   "distinct_addresses": 4617,
-  "distinct_symbols": 3127,
+  "distinct_symbols": 3129,
   "wired_false": 177,
   "verified_gold": 533,
-  "verified_test": 5057,
-  "verified_none": 5159,
+  "verified_test": 5058,
+  "verified_none": 5162,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -36945,7 +36945,7 @@
   {
    "rva_fn": "sub_5142C0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -37022,7 +37022,7 @@
   {
    "rva_fn": "sub_514310",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -54029,6 +54029,17 @@
   },
   {
    "rva_fn": "sub_531020",
+   "ours": "level::scene::tactical::level_up::GameScene::leveluper_ceilings",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:30",
+   "role": "Потолки прокачки: из `unit_inv.txt` уровня (`sub_531020` → `0x703E90..A0`), без файла — значения образа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_531020",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_531020",
    "ours": "level::scene::tactical::movement::REACT_PRB_FACTOR",
    "at": "crates/kdgame/src/level/scene/tactical/movement.rs:1258",
    "role": "`dword_703F18` `react_prb_factor = 25.0` — знаменатель ролла реакции `sub_528110`: `(реакция_реактора − реакция_ходока) / 25.0 > rand(0..1)`. Значение из парсера `sub_531020` ({ДАН}, золотая таблица в заметке `sub_5275C0",
@@ -54084,6 +54095,17 @@
   },
   {
    "rva_fn": "sub_531020",
+   "ours": "logic::levelup::Ceilings",
+   "at": "crates/kdgame/src/logic/units/levelup.rs:59",
+   "role": "Пять потолков `dword_703E90..A0`: читает `sub_531020` из `unit_inv.txt` ([`crate::logic::unit_inv::UnitInv`]).",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_531020",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_531020",
    "ours": "logic::shot::SNAPSHOT_MP_FACTOR",
    "at": "crates/kdgame/src/logic/combat/shot.rs:62",
    "role": "Во сколько раз СНАП дешевле прицельного: делитель `mp_to_shot` ([`mp_cost`]).",
@@ -54118,7 +54140,7 @@
   {
    "rva_fn": "sub_531020",
    "ours": "logic::unit_inv::MOVEPOINTS_FOR_SHIPMENT_DEFAULT",
-   "at": "crates/kdgame/src/logic/units/unit_inv.rs:72",
+   "at": "crates/kdgame/src/logic/units/unit_inv.rs:70",
    "role": "Встроенное значение [`UnitInv::movepoints_for_shipment`]: строки `movepoints_for_shipment` в",
    "verified": "test",
    "wired": true,
@@ -82186,7 +82208,7 @@
   {
    "rva_fn": "sub_5897B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -82208,7 +82230,7 @@
   {
    "rva_fn": "sub_589840",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -82263,7 +82285,7 @@
   {
    "rva_fn": "sub_5899B0",
    "ours": "logic::levelup::can_raise",
-   "at": "crates/kdgame/src/logic/units/levelup.rs:77",
+   "at": "crates/kdgame/src/logic/units/levelup.rs:102",
    "role": "≙ `sub_5899B0`: «можно ли поднять характеристику `index` ещё на единицу».",
    "verified": "test",
    "wired": true,
@@ -82272,9 +82294,20 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_5899B0",
+   "ours": "logic::unit_inv",
+   "at": "crates/kdgame/src/logic/units/unit_inv.rs:1",
+   "role": "`Scripts/pol/unit_inv.txt` — таблица констант движения/хода/точности/гранат, которую",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5899B0",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_589AF0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_minus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:79",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:88",
    "role": "≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.",
    "verified": "none",
    "wired": true,
@@ -82307,7 +82340,7 @@
   {
    "rva_fn": "sub_589BE0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_channel_b",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:29",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:38",
    "role": "≙ слот 4, `sub_589BE0`: блок B тела **плюс временная прибавка** индекса.",
    "verified": "none",
    "wired": true,
@@ -82351,7 +82384,7 @@
   {
    "rva_fn": "sub_589BE0",
    "ours": "logic::levelup::can_raise",
-   "at": "crates/kdgame/src/logic/units/levelup.rs:77",
+   "at": "crates/kdgame/src/logic/units/levelup.rs:102",
    "role": "≙ `sub_5899B0`: «можно ли поднять характеристику `index` ещё на единицу».",
    "verified": "test",
    "wired": true,
@@ -82373,7 +82406,7 @@
   {
    "rva_fn": "sub_589CC0",
    "ours": "logic::levelup::free_points",
-   "at": "crates/kdgame/src/logic/units/levelup.rs:109",
+   "at": "crates/kdgame/src/logic/units/levelup.rs:134",
    "role": "≙ `sub_589CC0`: остаток очков: `free_points` минус сумма восьми временных прибавок.",
    "verified": "test",
    "wired": true,
@@ -82615,7 +82648,7 @@
   {
    "rva_fn": "sub_58A310",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_plus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:51",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:60",
    "role": "≙ `sub_58A310` под проверкой `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении пределов; сам mutator оригинала проверок не несёт, они в обработчике событий, поэтому и здесь стоят в обработчике клика. Событие `9`",
    "verified": "none",
    "wired": true,
@@ -82692,7 +82725,7 @@
   {
    "rva_fn": "sub_58AA00",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_commit",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:93",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:102",
    "role": "≙ `sub_589840` (зовётся только через привязку героя `sub_58AA00`, как у оригинала): прибавить временные к каналам A и блоку B, списать их сумму из `free_points` (`sub_514310`), обнулить временные. Покупка HP поднимает ТЕ",
    "verified": "none",
    "wired": true,
@@ -82758,7 +82791,7 @@
   {
    "rva_fn": "sub_58B1B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_minus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:79",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:88",
    "role": "≙ `sub_589AF0` под проверкой `sub_58B1B0`: «минус» — только при ненулевой временной.",
    "verified": "none",
    "wired": true,
@@ -82769,7 +82802,7 @@
   {
    "rva_fn": "sub_58B1B0",
    "ours": "level::scene::tactical::level_up::GameScene::leveluper_plus",
-   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:51",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:60",
    "role": "≙ `sub_58A310` под проверкой `sub_58B1B0`: «плюс» — только при остатке > 0 и разрешении пределов; сам mutator оригинала проверок не несёт, они в обработчике событий, поэтому и здесь стоят в обработчике клика. Событие `9`",
    "verified": "none",
    "wired": true,
@@ -82791,7 +82824,7 @@
   {
    "rva_fn": "sub_58B1B0",
    "ours": "logic::levelup::free_points",
-   "at": "crates/kdgame/src/logic/units/levelup.rs:109",
+   "at": "crates/kdgame/src/logic/units/levelup.rs:134",
    "role": "≙ `sub_589CC0`: остаток очков: `free_points` минус сумма восьми временных прибавок.",
    "verified": "test",
    "wired": true,
@@ -116258,6 +116291,17 @@
   },
   {
    "rva_fn": "sub_703E90",
+   "ours": "level::scene::tactical::level_up::GameScene::leveluper_ceilings",
+   "at": "crates/kdgame/src/level/scene/tactical/level_up.rs:30",
+   "role": "Потолки прокачки: из `unit_inv.txt` уровня (`sub_531020` → `0x703E90..A0`), без файла — значения образа.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x703E90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_703E90",
    "ours": "logic::levelup",
    "at": "crates/kdgame/src/logic/units/levelup.rs:1",
    "role": "`StandartLeveluper`: распределение очков характеристик в окне персонажа.",
@@ -116457,7 +116501,7 @@
   {
    "rva_fn": "sub_703F0C",
    "ours": "logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT",
-   "at": "crates/kdgame/src/logic/units/unit_inv.rs:66",
+   "at": "crates/kdgame/src/logic/units/unit_inv.rs:64",
    "role": "Встроенное значение [`UnitInv::damage_fall_off_factor`]: поставляемый файл строки не несёт и не",
    "verified": "test",
    "wired": true,
@@ -116600,7 +116644,7 @@
   {
    "rva_fn": "sub_703F3C",
    "ours": "logic::unit_inv::DAMAGE_FALL_OFF_FACTOR_DEFAULT",
-   "at": "crates/kdgame/src/logic/units/unit_inv.rs:66",
+   "at": "crates/kdgame/src/logic/units/unit_inv.rs:64",
    "role": "Встроенное значение [`UnitInv::damage_fall_off_factor`]: поставляемый файл строки не несёт и не",
    "verified": "test",
    "wired": true,

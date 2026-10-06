@@ -16,13 +16,22 @@ impl GameScene {
         let free = placement.experience?.free_points;
         let remaining = levelup::free_points(free, &self.inventory.leveluper_temps);
         let b_plus_temps = self.leveluper_b_plus_temps(placement);
+        let ceilings = self.leveluper_ceilings();
         let mut plus = [false; 8];
         let mut minus = [false; 8];
         for index in 0..levelup::TRAIT_COUNT {
-            plus[index] = remaining > 0 && levelup::can_raise(&b_plus_temps, index);
+            plus[index] = remaining > 0 && levelup::can_raise(&b_plus_temps, index, &ceilings);
             minus[index] = self.inventory.leveluper_temps[index] != 0;
         }
         Some((plus, minus))
+    }
+
+    /// Потолки прокачки: из `unit_inv.txt` уровня (`sub_531020` → `0x703E90..A0`), без файла — значения образа.
+    pub(in crate::level::scene) fn leveluper_ceilings(&self) -> crate::logic::levelup::Ceilings {
+        self.level.unit_inv.as_ref().map_or(
+            crate::logic::levelup::Ceilings::IMAGE,
+            crate::logic::levelup::Ceilings::from_inv,
+        )
     }
 
     /// ≙ слот 4, `sub_589BE0`: блок B тела **плюс временная прибавка** индекса.
@@ -63,7 +72,7 @@ impl GameScene {
         if levelup::free_points(free, &self.inventory.leveluper_temps) <= 0 {
             return;
         }
-        if !levelup::can_raise(&b_plus_temps, index) {
+        if !levelup::can_raise(&b_plus_temps, index, &self.leveluper_ceilings()) {
             return;
         }
         self.inventory.leveluper_temps[index] += 1;

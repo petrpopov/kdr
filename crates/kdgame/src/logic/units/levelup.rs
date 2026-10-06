@@ -30,11 +30,8 @@
 //! `0x703E94`=180, `0x703E98`=200, `0x703E9C`=160, `0x703EA0`=200;
 //! `docs/audit/2026-09-11-recon-evidence.json`, constants[0..4]).
 //!
-//! ⚠️ **Поставляемый `unit_inv.txt` КДР переопределяет четыре из пяти** (190/220/190/250;
-//! `dexterity_max` = 100 совпадает), но [`crate::logic::unit_inv`] эти ключи не типизирует
-//! (`unrecognized`): порог берётся из образа (таблица §3). Перенос в
-//! [`crate::logic::unit_inv::UnitInv`] — отдельная правка (цепляет пин `logic_movepoints` и
-//! фикстуры). Все сравнения СТРОГИЕ `<`, «до увеличения» (на B + текущие временные, до прибавления
+//! Пять потолков берутся из `unit_inv.txt` ([`Ceilings::from_inv`]); значения образа — запасные.
+//! Все сравнения СТРОГИЕ `<`, «до увеличения» (на B + текущие временные, до прибавления
 //! единицы).
 
 /// Индекс временной прибавки «сила».
@@ -57,16 +54,44 @@ pub const HEALTH: usize = 7;
 /// Восемь повышаемых характеристик: размер массива временных прибавок.
 pub const TRAIT_COUNT: usize = 8;
 
-/// `dword_703E90`: одиночный потолок ловкости.
-pub const DEXTERITY_CEILING: i32 = 100;
-/// `dword_703E94`: потолок пары сила+ловкость.
-pub const STRENGTH_DEXTERITY_CEILING: i32 = 180;
-/// `dword_703E98`: потолок пары сила+интеллект.
-pub const STRENGTH_WISDOM_CEILING: i32 = 200;
-/// `dword_703E9C`: потолок пары сила+точность.
-pub const STRENGTH_ACCURACY_CEILING: i32 = 160;
-/// `dword_703EA0`: потолок пары точность+механика.
-pub const ACCURACY_MECHANICS_CEILING: i32 = 200;
+/// Пять потолков `dword_703E90..A0`: читает `sub_531020` из `unit_inv.txt` ([`crate::logic::unit_inv::UnitInv`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ceilings {
+    /// `dword_703E90`: одиночный потолок ловкости.
+    pub dexterity: i32,
+    /// `dword_703E94`: потолок пары сила+ловкость.
+    pub strength_dexterity: i32,
+    /// `dword_703E98`: потолок пары сила+интеллект.
+    pub strength_wisdom: i32,
+    /// `dword_703E9C`: потолок пары сила+точность.
+    pub strength_accuracy: i32,
+    /// `dword_703EA0`: потолок пары точность+механика.
+    pub accuracy_mechanics: i32,
+}
+
+impl Ceilings {
+    /// Значения образа exe: запасные, если файла `unit_inv` нет.
+    pub const IMAGE: Ceilings = Ceilings {
+        dexterity: crate::logic::unit_inv::DEXTERITY_MAX_DEFAULT,
+        strength_dexterity: crate::logic::unit_inv::STRENGTH_DEXTERITY_MAX_DEFAULT,
+        strength_wisdom: crate::logic::unit_inv::STRENGTH_WISDOM_MAX_DEFAULT,
+        strength_accuracy: crate::logic::unit_inv::STRENGTH_ACCURACY_MAX_DEFAULT,
+        accuracy_mechanics: crate::logic::unit_inv::ACCURACY_DRIVE_MAX_DEFAULT,
+    };
+
+    /// Потолки из загруженного `unit_inv.txt`.
+    #[must_use]
+    pub fn from_inv(inv: &crate::logic::unit_inv::UnitInv) -> Ceilings {
+        Ceilings {
+            dexterity: inv.dexterity_max,
+            strength_dexterity: inv.strength_dexterity_max,
+            strength_wisdom: inv.strength_wisdom_max,
+            strength_accuracy: inv.strength_accuracy_max,
+            accuracy_mechanics: inv.accuracy_drive_max,
+        }
+    }
+}
+
 /// Жёсткая константа `5899B0` case 6: потолок зрения (в данных ключа нет).
 pub const SIGHT_CEILING: i32 = 120;
 
@@ -74,28 +99,28 @@ pub const SIGHT_CEILING: i32 = 120;
 ///
 /// `b_plus_temps` — восемь ЗНАЧЕНИЙ БЛОКА B ПЛЮС текущие временные прибавки (`sub_589BE0` + `this[12+4i]`): предикат оригинала читает слот 4 менеджера (B + временные), не действующие каналы A. Таблица условий — контракт §3; ветка `default:` возвращает 0.
 #[must_use]
-pub fn can_raise(b_plus_temps: &[i32; TRAIT_COUNT], index: usize) -> bool {
+pub fn can_raise(b_plus_temps: &[i32; TRAIT_COUNT], index: usize, ceilings: &Ceilings) -> bool {
     let b = b_plus_temps;
     match index {
         // `sub_58A410` && `sub_58A3B0` && `sub_58A3E0`: все пары со силой.
         STRENGTH => {
-            b[STRENGTH] + b[WISDOM] < STRENGTH_WISDOM_CEILING
-                && b[STRENGTH] + b[ACCURACY] < STRENGTH_ACCURACY_CEILING
-                && b[STRENGTH] + b[DEXTERITY] < STRENGTH_DEXTERITY_CEILING
+            b[STRENGTH] + b[WISDOM] < ceilings.strength_wisdom
+                && b[STRENGTH] + b[ACCURACY] < ceilings.strength_accuracy
+                && b[STRENGTH] + b[DEXTERITY] < ceilings.strength_dexterity
         }
         // Одиночный потолок ловкости && пара с силой.
         DEXTERITY => {
-            b[DEXTERITY] < DEXTERITY_CEILING
-                && b[STRENGTH] + b[DEXTERITY] < STRENGTH_DEXTERITY_CEILING
+            b[DEXTERITY] < ceilings.dexterity
+                && b[STRENGTH] + b[DEXTERITY] < ceilings.strength_dexterity
         }
         REACTION => true,
         // `sub_58A3B0` && `sub_58A380`.
         ACCURACY => {
-            b[STRENGTH] + b[ACCURACY] < STRENGTH_ACCURACY_CEILING
-                && b[ACCURACY] + b[MECHANICS] < ACCURACY_MECHANICS_CEILING
+            b[STRENGTH] + b[ACCURACY] < ceilings.strength_accuracy
+                && b[ACCURACY] + b[MECHANICS] < ceilings.accuracy_mechanics
         }
-        WISDOM => b[STRENGTH] + b[WISDOM] < STRENGTH_WISDOM_CEILING,
-        MECHANICS => b[ACCURACY] + b[MECHANICS] < ACCURACY_MECHANICS_CEILING,
+        WISDOM => b[STRENGTH] + b[WISDOM] < ceilings.strength_wisdom,
+        MECHANICS => b[ACCURACY] + b[MECHANICS] < ceilings.accuracy_mechanics,
         SIGHT => b[SIGHT] < SIGHT_CEILING,
         HEALTH => true,
         _ => false,
@@ -114,65 +139,104 @@ pub fn free_points(free: i32, temps: &[i32; TRAIT_COUNT]) -> i32 {
 mod tests {
     use super::*;
 
+    const KDR: Ceilings = Ceilings {
+        dexterity: 100,
+        strength_dexterity: 180,
+        strength_wisdom: 200,
+        strength_accuracy: 160,
+        accuracy_mechanics: 200,
+    };
+
     /// Таблица контракта §3 дословно: каждый потолок срабатывает ровно на границе, реакция и HP не ограничены никогда.
     #[test]
     fn the_contract_limit_table_holds_exact() {
         // Сила: все три пары. База 100/100/100: S+W=200 блокирует первым.
-        assert!(can_raise(&[159, 20, 0, 0, 40, 0, 0, 0], STRENGTH));
+        assert!(can_raise(&[159, 20, 0, 0, 40, 0, 0, 0], STRENGTH, &KDR));
         assert!(
-            !can_raise(&[160, 20, 0, 0, 40, 0, 0, 0], STRENGTH),
+            !can_raise(&[160, 20, 0, 0, 40, 0, 0, 0], STRENGTH, &KDR),
             "S+A=160"
         );
         assert!(
-            !can_raise(&[100, 20, 0, 0, 100, 0, 0, 0], STRENGTH),
+            !can_raise(&[100, 20, 0, 0, 100, 0, 0, 0], STRENGTH, &KDR),
             "S+W=200"
         );
         assert!(
-            !can_raise(&[100, 80, 0, 0, 40, 0, 0, 0], STRENGTH),
+            !can_raise(&[100, 80, 0, 0, 40, 0, 0, 0], STRENGTH, &KDR),
             "S+D=180"
         );
 
         // Ловкость: одиночный потолок и пара с силой.
-        assert!(can_raise(&[40, 99, 0, 0, 0, 0, 0, 0], DEXTERITY));
-        assert!(!can_raise(&[40, 100, 0, 0, 0, 0, 0, 0], DEXTERITY), "D=100");
+        assert!(can_raise(&[40, 99, 0, 0, 0, 0, 0, 0], DEXTERITY, &KDR));
         assert!(
-            !can_raise(&[110, 70, 0, 0, 0, 0, 0, 0], DEXTERITY),
+            !can_raise(&[40, 100, 0, 0, 0, 0, 0, 0], DEXTERITY, &KDR),
+            "D=100"
+        );
+        assert!(
+            !can_raise(&[110, 70, 0, 0, 0, 0, 0, 0], DEXTERITY, &KDR),
             "S+D=180"
         );
 
         // Реакция и HP: предела нет вовсе.
-        assert!(can_raise(&[199, 199, 0, 199, 199, 199, 199, 199], REACTION));
-        assert!(can_raise(&[199, 199, 0, 199, 199, 199, 199, 199], HEALTH));
+        assert!(can_raise(
+            &[199, 199, 0, 199, 199, 199, 199, 199],
+            REACTION,
+            &KDR
+        ));
+        assert!(can_raise(
+            &[199, 199, 0, 199, 199, 199, 199, 199],
+            HEALTH,
+            &KDR
+        ));
 
         // Точность: пара с силой и пара с механикой.
-        assert!(can_raise(&[40, 0, 0, 119, 0, 40, 0, 0], ACCURACY));
+        assert!(can_raise(&[40, 0, 0, 119, 0, 40, 0, 0], ACCURACY, &KDR));
         assert!(
-            !can_raise(&[40, 0, 0, 120, 0, 40, 0, 0], ACCURACY),
+            !can_raise(&[40, 0, 0, 120, 0, 40, 0, 0], ACCURACY, &KDR),
             "S+A=160"
         );
         assert!(
-            !can_raise(&[40, 0, 0, 150, 0, 50, 0, 0], ACCURACY),
+            !can_raise(&[40, 0, 0, 150, 0, 50, 0, 0], ACCURACY, &KDR),
             "A+M=200"
         );
 
         // Интеллект: пара с силой.
-        assert!(can_raise(&[100, 0, 0, 0, 99, 0, 0, 0], WISDOM));
-        assert!(!can_raise(&[100, 0, 0, 0, 100, 0, 0, 0], WISDOM), "S+W=200");
+        assert!(can_raise(&[100, 0, 0, 0, 99, 0, 0, 0], WISDOM, &KDR));
+        assert!(
+            !can_raise(&[100, 0, 0, 0, 100, 0, 0, 0], WISDOM, &KDR),
+            "S+W=200"
+        );
 
         // Механика: пара с точностью.
-        assert!(can_raise(&[0, 0, 0, 100, 0, 99, 0, 0], MECHANICS));
+        assert!(can_raise(&[0, 0, 0, 100, 0, 99, 0, 0], MECHANICS, &KDR));
         assert!(
-            !can_raise(&[0, 0, 0, 100, 0, 100, 0, 0], MECHANICS),
+            !can_raise(&[0, 0, 0, 100, 0, 100, 0, 0], MECHANICS, &KDR),
             "A+M=200"
         );
 
         // Зрение: жёсткие 120.
-        assert!(can_raise(&[0, 0, 0, 0, 0, 0, 119, 0], SIGHT));
-        assert!(!can_raise(&[0, 0, 0, 0, 0, 0, 120, 0], SIGHT), "V=120");
+        assert!(can_raise(&[0, 0, 0, 0, 0, 0, 119, 0], SIGHT, &KDR));
+        assert!(
+            !can_raise(&[0, 0, 0, 0, 0, 0, 120, 0], SIGHT, &KDR),
+            "V=120"
+        );
 
         // Мусорный индекс: default: return 0.
-        assert!(!can_raise(&[0; TRAIT_COUNT], 8));
-        assert!(!can_raise(&[0; TRAIT_COUNT], TRAIT_COUNT + 100));
+        assert!(!can_raise(&[0; TRAIT_COUNT], 8, &KDR));
+        assert!(!can_raise(&[0; TRAIT_COUNT], TRAIT_COUNT + 100, &KDR));
+    }
+
+    /// Потолки читаются из переданной таблицы, не из образа: на значениях КДР (190) сила+ловкость 185 поднимается, на значениях образа (180) нет.
+    #[test]
+    fn the_ceilings_come_from_the_table_not_the_image() {
+        let kdr = Ceilings {
+            strength_dexterity: 190,
+            ..Ceilings::IMAGE
+        };
+        let b = [100, 85, 0, 0, 0, 0, 0, 0];
+        assert!(can_raise(&b, STRENGTH, &kdr));
+        assert!(can_raise(&b, DEXTERITY, &kdr));
+        assert!(!can_raise(&b, STRENGTH, &Ceilings::IMAGE));
+        assert!(!can_raise(&b, DEXTERITY, &Ceilings::IMAGE));
     }
 
     /// Порядок индексов — контракт §3: сила, ловкость, реакция, точность, интеллект, механика, зрение, HP. Закреплён через условия, различающие пары.
@@ -180,9 +244,12 @@ mod tests {
     fn the_trait_order_is_the_contract_order() {
         let b = [10, 20, 0, 30, 40, 0, 0, 0];
         // S+A = 40 < 160: точность можно; поменяй местами ACCURACY/WISDOM, и S+W сломается.
-        assert!(can_raise(&b, ACCURACY));
-        assert!(can_raise(&b, WISDOM), "S+W = 50 < 200");
-        assert!(can_raise(&b, DEXTERITY), "D = 20 < 100, S+D = 30 < 180");
+        assert!(can_raise(&b, ACCURACY, &KDR));
+        assert!(can_raise(&b, WISDOM, &KDR), "S+W = 50 < 200");
+        assert!(
+            can_raise(&b, DEXTERITY, &KDR),
+            "D = 20 < 100, S+D = 30 < 180"
+        );
     }
 
     /// `sub_589CC0`: остаток = free − сумма временных, по одному на каждый слот.

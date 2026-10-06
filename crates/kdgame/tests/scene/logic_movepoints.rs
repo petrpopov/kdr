@@ -53,28 +53,27 @@ fn the_eleven_known_keys_match_the_shipped_file_exactly() {
     assert_eq!(inv.movepoints_for_use, 3);
 }
 
-/// ДРУГИЕ 6 строк файла (5 потолков создания персонажа, не моделируемых крейтом, и gore-флаг
-/// `all_visible_when_moves_unlimited`) — по имени и числу, чтобы рост `UnitInv` показал, что уходит
-/// из списка, а смена данных не растворилась тихо. Сжалось до 6, когда типизирован `blood` (гейт
-/// декалей смерти, `sub_546CC0`, док `unit_inv.rs`).
+/// Единственная строка файла вне `UnitInv`: gore-флаг `all_visible_when_moves_unlimited` — по имени,
+/// чтобы смена данных не растворилась тихо.
 #[test]
 fn the_remaining_rows_are_diagnosed_as_unrecognized_not_silently_dropped() {
     let Some(assets) = assets() else { return };
     let load = unit_inv::load(&assets).expect("unit_inv.txt must parse");
-    assert_eq!(
-        load.unrecognized,
-        [
-            "dexterity_max",
-            "strength+dexterity_max",
-            "strength+wisdom_max",
-            "strength+accuracy_max",
-            "accuracy+drive_max",
-            "all_visible_when_moves_unlimited",
-        ],
-        "unit_inv.txt's non-combat rows changed shape -- update UnitInv's scope or this pin"
-    );
-    // 33 known + 6 unrecognized = 39 non-blank rows total (the file's own 40th line is blank).
-    assert_eq!(load.unrecognized.len(), 6);
+    assert_eq!(load.unrecognized, ["all_visible_when_moves_unlimited"]);
+}
+
+/// Пять потолков прокачки читаются из файла КДР, а не из образа (100/180/200/160/200).
+#[test]
+fn the_trait_ceilings_match_the_shipped_file() {
+    let Some(assets) = assets() else { return };
+    let inv = unit_inv::load(&assets)
+        .expect("unit_inv.txt must parse")
+        .inv;
+    assert_eq!(inv.dexterity_max, 100);
+    assert_eq!(inv.strength_dexterity_max, 190);
+    assert_eq!(inv.strength_wisdom_max, 220);
+    assert_eq!(inv.strength_accuracy_max, 190);
+    assert_eq!(inv.accuracy_drive_max, 250);
 }
 
 /// The 21 `accuracy_*`/`grenade_*`/`explosion_damage_base` combat-math keys of `UnitInv`,

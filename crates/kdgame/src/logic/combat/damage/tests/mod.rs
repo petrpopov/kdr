@@ -799,6 +799,11 @@ fn shipped() -> UnitInv {
         explosion_damage_base: 70.0,
         damage_fall_off_factor: 10.0,
         blood: 1.0,
+        dexterity_max: 100,
+        strength_dexterity_max: 190,
+        strength_wisdom_max: 220,
+        strength_accuracy_max: 190,
+        accuracy_drive_max: 250,
     }
 }
 
