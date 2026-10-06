@@ -24,6 +24,13 @@ impl PolRuntime {
         self.bring_pending.is_empty()
     }
 
+    /// Висит ли вопрос «отдать?» (голова выдач на стадии ответа): очередь актов стоит.
+    fn bring_question_is_up(&self) -> bool {
+        self.bring_pending
+            .first()
+            .is_some_and(|head| head.stage == BringStage::Ask)
+    }
+
     /// Один логический кадр; `dt` — секунды с прошлого. Шесть шагов, порядок важен: поставить в
     /// очередь сработавшее с прошлого кадра; прогнать кадр головного акта; применить записи этого
     /// кадра (могут запустить новые триггеры и сдвинуть квесты) и поставить и их; выдержать квест,
@@ -33,7 +40,11 @@ impl PolRuntime {
     /// применяет глаголы счётчиков, журнала и `qsend`, адресованные реестру, а не уровню.
     pub fn tick(&mut self, dt: f32, world: &mut dyn ScriptWorld) {
         self.pump();
-        self.queue.tick(dt, world);
+        // Вопрос «отдать?» модален внутри обхода `on_talk` (`sub_629330` → `sub_550A90`): акты
+        // хвоста (реплика-напоминание) играют ПОСЛЕ ответа, не поверх окна вопроса.
+        if !self.bring_question_is_up() {
+            self.queue.tick(dt, world);
+        }
         self.apply_new_effects();
         self.pump();
         self.drain_pre_success(dt, world);
@@ -91,7 +102,10 @@ impl PolRuntime {
             // Вопрос не ждёт очереди целиком: у оригинала он задаётся на позиции обхода, а хвост
             // (условия после bring — при обратном обходе стартовые сцены) играет ПОСЛЕ ответа.
             // Ждать надо только открытое окно реплики: два модальных окна друг на друге не бывают.
-            if self.queue.is_held() {
+            // Исключение — стадия ответа: вопрос уже поднят, а ответ читается всегда (иначе окно
+            // реплики, открывшееся над вопросом, навсегда запирало бы ответ).
+            let head_asking = self.bring_question_is_up();
+            if self.queue.is_held() && !head_asking {
                 return;
             }
             let Some(head) = self.bring_pending.first().cloned() else {

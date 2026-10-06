@@ -12376,7 +12376,7 @@
   {
    "rva_fn": "sub_45D720",
    "ours": "logic::pol::runtime::bring::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:309",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:323",
    "role": "Выдержать `on pre_success`: квест, ждущий акт-обработчик, БЛОКИРУЕТ, пока тот не закончится.",
    "verified": "none",
    "wired": true,
@@ -15185,7 +15185,7 @@
   {
    "rva_fn": "sub_46B900",
    "ours": "logic::pol::runtime::bring::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:309",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:323",
    "role": "Выдержать `on pre_success`: квест, ждущий акт-обработчик, БЛОКИРУЕТ, пока тот не закончится.",
    "verified": "none",
    "wired": true,
@@ -100010,7 +100010,7 @@
   {
    "rva_fn": "sub_5C2060",
    "ours": "logic::pol::runtime::bring::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:309",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:323",
    "role": "Выдержать `on pre_success`: квест, ждущий акт-обработчик, БЛОКИРУЕТ, пока тот не закончится.",
    "verified": "none",
    "wired": true,
@@ -100098,7 +100098,7 @@
   {
    "rva_fn": "sub_5C2750",
    "ours": "logic::pol::runtime::bring::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:309",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:323",
    "role": "Выдержать `on pre_success`: квест, ждущий акт-обработчик, БЛОКИРУЕТ, пока тот не закончится.",
    "verified": "none",
    "wired": true,
@@ -107390,7 +107390,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::runtime::bring::PolRuntime::drain_pre_success",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:309",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:323",
    "role": "Выдержать `on pre_success`: квест, ждущий акт-обработчик, БЛОКИРУЕТ, пока тот не закончится.",
    "verified": "none",
    "wired": true,
@@ -107401,7 +107401,7 @@
   {
    "rva_fn": "sub_625B20",
    "ours": "logic::pol::runtime::bring::PolRuntime::pump_bring_deliveries",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:82",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:93",
    "role": "Довести выдачи «принеси предмет» до конца. ≙ два обработчика одного импульса",
    "verified": "none",
    "wired": true,
@@ -107709,7 +107709,7 @@
   {
    "rva_fn": "sub_626060",
    "ours": "logic::pol::runtime::bring::PolRuntime::apply_new_effects",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:264",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:278",
    "role": "Применить эффекты всех событий журнала актов с прошлого прохода (заглушка пишет журнал,",
    "verified": "none",
    "wired": true,
@@ -108193,7 +108193,7 @@
   {
    "rva_fn": "sub_629260",
    "ours": "logic::pol::runtime::bring::PolRuntime::pump_bring_deliveries",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:82",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:93",
    "role": "Довести выдачи «принеси предмет» до конца. ≙ два обработчика одного импульса",
    "verified": "none",
    "wired": true,
@@ -108347,7 +108347,7 @@
   {
    "rva_fn": "sub_629330",
    "ours": "logic::pol::runtime::bring::PolRuntime::pump_bring_deliveries",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:82",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:93",
    "role": "Довести выдачи «принеси предмет» до конца. ≙ два обработчика одного импульса",
    "verified": "none",
    "wired": true,
@@ -111330,7 +111330,7 @@
   {
    "rva_fn": "sub_634770",
    "ours": "logic::pol::runtime::bring::PolRuntime::apply_new_effects",
-   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:264",
+   "at": "crates/kdgame/src/logic/pol/runtime/bring.rs:278",
    "role": "Применить эффекты всех событий журнала актов с прошлого прохода (заглушка пишет журнал,",
    "verified": "none",
    "wired": true,

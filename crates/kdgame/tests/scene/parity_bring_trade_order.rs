@@ -578,3 +578,124 @@ fn the_form_b_handout_line_is_not_swallowed_by_the_chatter() {
         "показанная реплика закрыта игроком — акт доиграл, а не отказал: {handout:?}"
     );
 }
+
+/// Живая структура, но remind срабатывает на КАЖДЫЙ разговор (счётчик ходов в тесте не накрутить):
+/// в одном разговоре встают и вопрос сдачи, и реплика-напоминание.
+fn remind_every_talk() -> String {
+    SAMLEE_LIVE_CAMPAIGN.replace(" & samlee___remind_counter > 5", "")
+}
+
+/// Подвести игрока к samlee, отыграть выдачу квеста и закрыть прилавок; вернуть сцену и торговца.
+fn scene_after_handout(source: &str) -> Option<(GameScene, usize)> {
+    let mut scene = level(source)?;
+    let trader = scene
+        .bodies()
+        .find(|(_, body)| body.sys_name == "samlee")
+        .map(|(index, _)| index)
+        .expect("china_town обязан сажать samlee");
+    let walker = nearest_walker(&scene, trader).expect("ходячее тело рядом с samlee");
+    assert!(scene.debug_select(walker));
+    assert!(scene.debug_teleport_body(walker, 5010));
+    settle_script(&mut scene);
+    let _ = talk_recording(&mut scene, trader, 400);
+    settle_script(&mut scene);
+    if scene.current_screen() == Some("TradeScreen") {
+        press(&mut scene, KeyCode::Escape);
+        frames(&mut scene, 2);
+    }
+    assert_eq!(quest_state("samlee___0"), Some(QuestState::Started));
+    Some((scene, trader))
+}
+
+/// Вопрос «отдать?» и реплика-напоминание одного разговора: вопрос модален и идёт ПЕРВЫМ, реплика
+/// не открывается поверх него, «да» закрывает вопрос и отдаёт деньги, реплика играет после.
+#[test]
+fn the_give_question_is_not_covered_by_the_remind_line_and_yes_closes_it() {
+    let Some((mut scene, trader)) = scene_after_handout(&remind_every_talk()) else {
+        return;
+    };
+    scene.debug_set_money(500);
+    assert!(scene.debug_use_body(trader));
+    let (mut asked, mut answered, mut line_after_answer) = (false, false, false);
+    for _ in 0..600 {
+        scene.debug_advance_movement(Duration::from_millis(50));
+        scene.debug_pump_campaign(Duration::from_millis(50));
+        let pending = scene.debug_bring_question_pending();
+        let line = scene.debug_say_line().is_some();
+        assert!(!(pending && line), "два модальных окна друг на друге");
+        asked |= pending;
+        if pending && !answered {
+            press(&mut scene, KeyCode::KeyY);
+            answered = true;
+        } else if line {
+            line_after_answer |= answered;
+            press(&mut scene, KeyCode::Space);
+        }
+        if answered && !pending && !line && !scene.script_leads_the_game() {
+            break;
+        }
+    }
+    assert!(asked, "денег хватает -- вопрос обязан подняться");
+    assert!(
+        !scene.debug_bring_question_pending(),
+        "«да» обязано закрыть окно"
+    );
+    assert!(
+        line_after_answer,
+        "реплика-напоминание играет после вопроса"
+    );
+    assert_eq!(quest_state("samlee___0"), Some(QuestState::Completed));
+}
+
+/// «Нет» закрывает вопрос, задача остаётся.
+#[test]
+fn no_closes_the_give_question_and_keeps_the_task() {
+    let Some((mut scene, trader)) = scene_after_handout(&remind_every_talk()) else {
+        return;
+    };
+    scene.debug_set_money(500);
+    assert!(scene.debug_use_body(trader));
+    let mut answered = false;
+    for _ in 0..600 {
+        scene.debug_advance_movement(Duration::from_millis(50));
+        scene.debug_pump_campaign(Duration::from_millis(50));
+        let pending = scene.debug_bring_question_pending();
+        let line = scene.debug_say_line().is_some();
+        if pending && !answered {
+            press(&mut scene, KeyCode::KeyN);
+            answered = true;
+        } else if line {
+            press(&mut scene, KeyCode::Space);
+        }
+        if answered && !pending && !line && !scene.script_leads_the_game() {
+            break;
+        }
+    }
+    assert!(answered);
+    assert!(!scene.debug_bring_question_pending());
+    assert_eq!(quest_state("samlee___0"), Some(QuestState::Started));
+}
+
+/// Денег не хватает: вопроса нет, только реплика-напоминание.
+#[test]
+fn without_enough_money_only_the_remind_line_plays() {
+    let Some((mut scene, trader)) = scene_after_handout(&remind_every_talk()) else {
+        return;
+    };
+    scene.debug_set_money(499);
+    assert!(scene.debug_use_body(trader));
+    let mut line_seen = false;
+    for _ in 0..600 {
+        scene.debug_advance_movement(Duration::from_millis(50));
+        scene.debug_pump_campaign(Duration::from_millis(50));
+        assert!(
+            !scene.debug_bring_question_pending(),
+            "вопроса быть не должно"
+        );
+        if scene.debug_say_line().is_some() {
+            line_seen = true;
+            press(&mut scene, KeyCode::Space);
+        }
+    }
+    assert!(line_seen);
+}
