@@ -8416,7 +8416,7 @@
   {
    "rva_fn": "sub_445B40",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:134",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:131",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -10179,7 +10179,7 @@
   {
    "rva_fn": "sub_44A570",
    "ours": "level::scene::audio::voices::GameScene::pump_scheme_chatter",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:71",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:68",
    "role": "Болтовня `random sound` — тик записи банка (`sub_44A570`) каждый кадр для каждой схемы с нарисованным телом ([`sound::SoundBridge::tick_scheme_chatter`]). Пул схемы — ячейка `random sound` с подключом `2d:` (плоская запи",
    "verified": "none",
    "wired": true,
@@ -39840,7 +39840,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:134",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:131",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -40511,7 +40511,7 @@
   {
    "rva_fn": "sub_516A10",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:134",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:131",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -42285,7 +42285,7 @@
   {
    "rva_fn": "sub_518BA0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -45365,7 +45365,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50000,7 +50000,7 @@
   {
    "rva_fn": "sub_5287F0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50363,7 +50363,7 @@
   {
    "rva_fn": "sub_528BF0",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50385,7 +50385,7 @@
   {
    "rva_fn": "sub_528BF4",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50396,7 +50396,7 @@
   {
    "rva_fn": "sub_528BF9",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50418,7 +50418,7 @@
   {
    "rva_fn": "sub_528BFE",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50429,7 +50429,7 @@
   {
    "rva_fn": "sub_528C00",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50440,7 +50440,7 @@
   {
    "rva_fn": "sub_528C08",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50451,7 +50451,7 @@
   {
    "rva_fn": "sub_528C09",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50462,7 +50462,7 @@
   {
    "rva_fn": "sub_528C45",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50473,7 +50473,7 @@
   {
    "rva_fn": "sub_528C4E",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50484,7 +50484,7 @@
   {
    "rva_fn": "sub_528C5E",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50506,7 +50506,7 @@
   {
    "rva_fn": "sub_528C60",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -50528,7 +50528,7 @@
   {
    "rva_fn": "sub_528C65",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -78390,7 +78390,7 @@
   {
    "rva_fn": "sub_57F3B0",
    "ours": "level::scene::audio::voices::VisVoiceMemory",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:240",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:237",
    "role": "Живая память `StrategyDetail::VisSndPlayer` — два поля наблюдателя `sub_57F3B0`/`sub_583BF0`, по записи на тело-наблюдателя. `{ПСК sub_583BF0}`: карта «уже отреагированных» — единственный гейт повтора: тело говорит «enem",
    "verified": "none",
    "wired": true,
@@ -78952,7 +78952,7 @@
   {
    "rva_fn": "sub_5805B0",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:134",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:131",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -81341,7 +81341,7 @@
   {
    "rva_fn": "sub_583240",
    "ours": "level::scene::audio::voices::ShootVoiceState",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:249",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:246",
    "role": "Состояние `StrategyDetail::ShootSndPlayer` — флаги `+8`, записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд). Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», став",
    "verified": "none",
    "wired": true,
@@ -81441,7 +81441,7 @@
   {
    "rva_fn": "sub_5833B0",
    "ours": "level::scene::audio::voices::ShootVoiceState",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:249",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:246",
    "role": "Состояние `StrategyDetail::ShootSndPlayer` — флаги `+8`, записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд). Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», став",
    "verified": "none",
    "wired": true,
@@ -81540,7 +81540,7 @@
   {
    "rva_fn": "sub_583630",
    "ours": "level::scene::audio::voices::GameScene::check_weapon_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:134",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:131",
    "role": "«Джоб один раз говорит фразу, когда даёшь ему дробовик» ≙ `sub_583630` + `sub_5805B0`.",
    "verified": "none",
    "wired": true,
@@ -81640,7 +81640,7 @@
   {
    "rva_fn": "sub_583800",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
@@ -81739,7 +81739,7 @@
   {
    "rva_fn": "sub_583B20",
    "ours": "level::scene::audio::voices::ShootVoiceState",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:249",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:246",
    "role": "Состояние `StrategyDetail::ShootSndPlayer` — флаги `+8`, записанная цель `+16` и счётчик `+12` автомата `sub_583B20` (три промаха подряд). Биты флагов: `SAME_TARGET` ≙ бит `3` («стреляю повторно по записанной цели», став",
    "verified": "none",
    "wired": true,
@@ -81783,7 +81783,7 @@
   {
    "rva_fn": "sub_583BF0",
    "ours": "level::scene::audio::voices::VisVoiceMemory",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:240",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:237",
    "role": "Живая память `StrategyDetail::VisSndPlayer` — два поля наблюдателя `sub_57F3B0`/`sub_583BF0`, по записи на тело-наблюдателя. `{ПСК sub_583BF0}`: карта «уже отреагированных» — единственный гейт повтора: тело говорит «enem",
    "verified": "none",
    "wired": true,
@@ -115548,7 +115548,7 @@
   {
    "rva_fn": "sub_694A38",
    "ours": "level::scene::audio::voices::GameScene::broadcast_teammate_voices",
-   "at": "crates/kdgame/src/level/scene/audio/voices.rs:217",
+   "at": "crates/kdgame/src/level/scene/audio/voices.rs:214",
    "role": "≙ `sub_5287F0` (`0x5287F0`), смена команды: `key_self` — виновнику, `key_others` — КАЖДОМУ",
    "verified": "none",
    "wired": true,
