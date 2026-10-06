@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10749,
+  "entries": 10754,
   "distinct_addresses": 4617,
-  "distinct_symbols": 3127,
-  "wired_false": 177,
+  "distinct_symbols": 3128,
+  "wired_false": 176,
   "verified_gold": 533,
-  "verified_test": 5057,
-  "verified_none": 5159,
+  "verified_test": 5056,
+  "verified_none": 5165,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -46119,7 +46119,7 @@
   {
    "rva_fn": "sub_5228E0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1248",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1250",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -55626,7 +55626,7 @@
   {
    "rva_fn": "sub_537FF0",
    "ours": "logic::shoot_activity::ShootActivity::new",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:422",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:421",
    "role": "`sub_5BBA80`: свежая активность в состоянии `5` с нулевым сроком и `rounds` пулями в менеджере.",
    "verified": "gold",
    "wired": true,
@@ -89487,7 +89487,7 @@
   {
    "rva_fn": "sub_5AE2E0",
    "ours": "logic::shoot_activity::ShootActivity::new_at_point",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:432",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:431",
    "role": "`sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: та же активность,",
    "verified": "test",
    "wired": true,
@@ -89741,7 +89741,7 @@
   {
    "rva_fn": "sub_5AEB10",
    "ours": "logic::shoot_activity::ShootActivity::interrupt",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:487",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:486",
    "role": "Остановить очередь на следующем проходе состояния 13: `sub_5BA230` ставит `mgr+76` при отказе линии стрельбы, `sub_5BA040` обнуляет остаток (и один раз шлёт `sub_5AEB10(activity, 1, 0)`). Оригинал не обрывает очередь нич",
    "verified": "test",
    "wired": true,
@@ -93803,7 +93803,7 @@
   {
    "rva_fn": "sub_5B71F0",
    "ours": "logic::shoot_activity::ShootActivity::new_at_point",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:432",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:431",
    "role": "`sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: та же активность,",
    "verified": "test",
    "wired": true,
@@ -93902,7 +93902,7 @@
   {
    "rva_fn": "sub_5B7360",
    "ours": "level::scene::combat::shots::ShotProbe",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1631",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1633",
    "role": "Факты одного прицелившегося выстрела — что показывает курсор `Attack` и чем гейтится клик ([`GameScene::fire_between`] ≙ `sub_5B7360`).",
    "verified": "none",
    "wired": true,
@@ -95190,9 +95190,31 @@
   {
    "rva_fn": "sub_5B9AA0",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1248",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1250",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9AA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9AA0",
+   "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1124",
+   "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5B9AA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5B9AA0",
+   "ours": "logic::shoot_activity::ShootManager::take_bullet_ordinal",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:318",
+   "role": "Порядковый номер пули очереди, `1` для первой: на нём держится запрос линии огня первой пули (`trace_first_bullet`). Это НЕ `rec[14]` из `sub_5BA230`: тот в оригинале всегда `1` ({ПСК sub_5B9AA0} обнуляет его на каждой в",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5B9AA0",
    "kind": "fn",
@@ -95267,7 +95289,7 @@
   {
    "rva_fn": "sub_5BA040",
    "ours": "logic::shoot_activity::ShootActivity::interrupt",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:487",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:486",
    "role": "Остановить очередь на следующем проходе состояния 13: `sub_5BA230` ставит `mgr+76` при отказе линии стрельбы, `sub_5BA040` обнуляет остаток (и один раз шлёт `sub_5AEB10(activity, 1, 0)`). Оригинал не обрывает очередь нич",
    "verified": "test",
    "wired": true,
@@ -95333,7 +95355,7 @@
   {
    "rva_fn": "sub_5BA080",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1248",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1250",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -95421,7 +95443,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1248",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1250",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -95442,9 +95464,9 @@
   },
   {
    "rva_fn": "sub_5BA230",
-   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1079",
-   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1124",
+   "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA230",
@@ -95453,15 +95475,14 @@
   },
   {
    "rva_fn": "sub_5BA230",
-   "ours": "level::scene::debug::combat::GameScene::debug_scatter_picks",
-   "at": "crates/kdgame/src/level/scene/debug/combat.rs:168",
-   "role": "Шов: сколько раз first-ветка подбора отклонения (`sub_5BDF90`) крутила жребий направления. Приёмка контракта `sub_5BA230`+0x38: очередь из N пуль с промахами насчитывает ровно один подбор, как бы много пуль ни успело при",
-   "verified": "test",
-   "wired": false,
+   "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1079",
+   "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
+   "verified": "none",
+   "wired": true,
    "cited_as": "sub_5BA230",
    "kind": "fn",
-   "noisy_symbol": false,
-   "unwired_reason": "no-callers"
+   "noisy_symbol": false
   },
   {
    "rva_fn": "sub_5BA230",
@@ -95488,7 +95509,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "logic::shoot_activity::ShootActivity::interrupt",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:487",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:486",
    "role": "Остановить очередь на следующем проходе состояния 13: `sub_5BA230` ставит `mgr+76` при отказе линии стрельбы, `sub_5BA040` обнуляет остаток (и один раз шлёт `sub_5AEB10(activity, 1, 0)`). Оригинал не обрывает очередь нич",
    "verified": "test",
    "wired": true,
@@ -95499,7 +95520,7 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "logic::shoot_activity::ShootActivity::push_bullet",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:471",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:470",
    "role": "Хвост `sub_5BA230`: разрешённая запись входит в список в полёте.",
    "verified": "test",
    "wired": true,
@@ -95510,8 +95531,8 @@
   {
    "rva_fn": "sub_5BA230",
    "ours": "logic::shoot_activity::ShootManager::take_bullet_ordinal",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:319",
-   "role": "Увеличение счётчика в `sub_5BA230` — порядковый номер записываемой пули, `1` для первой в очереди.",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:318",
+   "role": "Порядковый номер пули очереди, `1` для первой: на нём держится запрос линии огня первой пули (`trace_first_bullet`). Это НЕ `rec[14]` из `sub_5BA230`: тот в оригинале всегда `1` ({ПСК sub_5B9AA0} обнуляет его на каждой в",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5BA230",
@@ -95548,17 +95569,6 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x5BA33F",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_5BA342",
-   "ours": "logic::shoot_activity::ShootManager::take_bullet_ordinal",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:319",
-   "role": "Увеличение счётчика в `sub_5BA230` — порядковый номер записываемой пули, `1` для первой в очереди.",
-   "verified": "test",
-   "wired": true,
-   "cited_as": "0x5BA342",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -95775,7 +95785,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:590",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:589",
    "role": "`sub_5BBE30`, слот 1 vtable `0x697ED4`: машина визитора, затем насос пуль, затем ответ.",
    "verified": "test",
    "wired": true,
@@ -95786,7 +95796,7 @@
   {
    "rva_fn": "sub_5BA6B0",
    "ours": "logic::shoot_activity::ShootManager::pump",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:328",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:327",
    "role": "`sub_5BA6B0`: обойти список в полёте, вернуть всё, что часы догнали, и сообщить, летит ли",
    "verified": "test",
    "wired": true,
@@ -95874,8 +95884,19 @@
   {
    "rva_fn": "sub_5BA800",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1248",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1250",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BA800",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BA800",
+   "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1124",
+   "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
    "verified": "none",
    "wired": true,
    "cited_as": "sub_5BA800",
@@ -96678,7 +96699,7 @@
   {
    "rva_fn": "sub_5BBA80",
    "ours": "logic::shoot_activity::ShootActivity",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:386",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:385",
    "role": "Сама активность: объект `sub_5BBA80` с полями, которые читает машина.",
    "verified": "test",
    "wired": true,
@@ -96689,7 +96710,7 @@
   {
    "rva_fn": "sub_5BBA80",
    "ours": "logic::shoot_activity::ShootActivity::at",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:438",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:437",
    "role": "Сам `sub_5BBA80` — общий конструктор обоих путей.",
    "verified": "test",
    "wired": true,
@@ -96700,7 +96721,7 @@
   {
    "rva_fn": "sub_5BBA80",
    "ours": "logic::shoot_activity::ShootActivity::new",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:422",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:421",
    "role": "`sub_5BBA80`: свежая активность в состоянии `5` с нулевым сроком и `rounds` пулями в менеджере.",
    "verified": "gold",
    "wired": true,
@@ -96711,7 +96732,7 @@
   {
    "rva_fn": "sub_5BBA80",
    "ours": "logic::shoot_activity::ShootActivity::new_at_point",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:432",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:431",
    "role": "`sub_5B71F0` -> `sub_5AE2E0(shooter, accuracy, 0x10085, descriptor)`: та же активность,",
    "verified": "test",
    "wired": true,
@@ -96722,7 +96743,7 @@
   {
    "rva_fn": "sub_5BBDF0",
    "ours": "logic::shoot_activity::FLAG_FIRED",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:415",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:414",
    "role": "`+108` бит `4`: хотя бы одна пуля реально покинула ствол.",
    "verified": "none",
    "wired": false,
@@ -96778,7 +96799,7 @@
   {
    "rva_fn": "sub_5BBE30",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:590",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:589",
    "role": "`sub_5BBE30`, слот 1 vtable `0x697ED4`: машина визитора, затем насос пуль, затем ответ.",
    "verified": "test",
    "wired": true,
@@ -96811,7 +96832,7 @@
   {
    "rva_fn": "sub_5BC260",
    "ours": "logic::shoot_activity::ShootActivity::step",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:516",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:515",
    "role": "`switch` `sub_5BC260` с гейтом срока перед ним.",
    "verified": "gold",
    "wired": true,
@@ -96822,7 +96843,7 @@
   {
    "rva_fn": "sub_5BC260",
    "ours": "logic::shoot_activity::ShootOrder",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:368",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:367",
    "role": "Одно решение тика, которое мир обязан выполнить в этот кадр — вызовы `sub_5BC260` через",
    "verified": "test",
    "wired": true,
@@ -97020,7 +97041,7 @@
   {
    "rva_fn": "sub_5BC45A",
    "ours": "logic::shoot_activity::ShootActivity::set_deadline",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:466",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:465",
    "role": "`fstp dword ptr [esi+0x58]` на `0x5BC45A`: только что запрошенная анимация кончается в `clock`.",
    "verified": "test",
    "wired": true,
@@ -97580,6 +97601,17 @@
   },
   {
    "rva_fn": "sub_5BDCA0",
+   "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1124",
+   "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BDCA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::GameScene::refuse_line_of_fire",
    "at": "crates/kdgame/src/level/scene/combat/shots.rs:1079",
    "role": "Отказ линии стрельбы на первой пуле: `sub_5BA230` ставит `mgr+76`, `sub_5BA040` обнуляет остаток очереди и активность уходит домой без отдачи ([`shoot_activity::ShootActivity::interrupt`]); `sub_5BA800` вернул `0` до `Am",
@@ -97592,7 +97624,7 @@
   {
    "rva_fn": "sub_5BDCA0",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1531",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1533",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -97614,7 +97646,7 @@
   {
    "rva_fn": "sub_5BDE90",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1531",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1533",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -97659,7 +97691,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::GameScene::fire_one_bullet_at_point",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1248",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1250",
    "role": "`sub_5BA800` для выстрела в ТОЧКУ — тот же вызов на записи без цели. `sub_5BA800` на дескрипторе не ветвится: уменьшает `mgr+68`, копирует структуру прицела (`sub_5B9AA0`), отдаёт `sub_5BA230` (трассирует, заполняет 92-б",
    "verified": "none",
    "wired": true,
@@ -97669,8 +97701,19 @@
   },
   {
    "rva_fn": "sub_5BDF90",
+   "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1124",
+   "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5BDF90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::MissScatter",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1522",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1524",
    "role": "Итог `sub_5BDF90` для промаха: кого задел принятый кандидат и КУДА он отклонил направление.",
    "verified": "none",
    "wired": true,
@@ -97681,7 +97724,7 @@
   {
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::combat::shots::scatter_miss_in",
-   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1531",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1533",
    "role": "Полный разбор `sub_5BDF90` для промаха: [`scatter_first_miss_in`] плюс само отклонение направления, по которому `sub_5BDCA0` гонит луч (`sub_5BDE90`).",
    "verified": "test",
    "wired": true,
@@ -97693,7 +97736,7 @@
    "rva_fn": "sub_5BDF90",
    "ours": "level::scene::debug::combat::GameScene::debug_scatter_picks",
    "at": "crates/kdgame/src/level/scene/debug/combat.rs:168",
-   "role": "Шов: сколько раз first-ветка подбора отклонения (`sub_5BDF90`) крутила жребий направления. Приёмка контракта `sub_5BA230`+0x38: очередь из N пуль с промахами насчитывает ровно один подбор, как бы много пуль ни успело при",
+   "role": "Шов: сколько раз подбор отклонения промаха (`sub_5BDF90`) крутил жребий направления: очередь из N промахов насчитывает N подборов.",
    "verified": "test",
    "wired": false,
    "cited_as": "sub_5BDF90",
@@ -115401,7 +115444,7 @@
   {
    "rva_fn": "sub_697ED4",
    "ours": "logic::shoot_activity::ShootActivity::tick",
-   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:590",
+   "at": "crates/kdgame/src/logic/combat/shoot_activity.rs:589",
    "role": "`sub_5BBE30`, слот 1 vtable `0x697ED4`: машина визитора, затем насос пуль, затем ответ.",
    "verified": "test",
    "wired": true,
@@ -118467,6 +118510,17 @@
    "wired": true,
    "cited_as": "0x7111B8",
    "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_711244",
+   "ours": "level::scene::combat::shots::GameScene::pick_stray_victim",
+   "at": "crates/kdgame/src/level/scene/combat/shots.rs:1124",
+   "role": "Каждая пуля с промахом подбирает своё отклонение: пуля может уйти в задетое враждебное тело.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x711244",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
