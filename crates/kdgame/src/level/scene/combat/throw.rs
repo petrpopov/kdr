@@ -75,7 +75,7 @@ impl GameScene {
         groups
     }
 
-    /// Мировая точка, в которую целится бросок или выстрел, когда цель — ТЕЛО: его собственная позиция, как читает `sub_5B6E20` (`sub_546990` на сущности цели) перед `sub_5AE600`. НЕ точка глаз, которую строит [`Self::fire_between`] для линии огня: взрыв меряется от лежащей гранаты до того, где стоит каждое тело ([`crate::logic::blast::deliver`] меряет до `BlastTarget::position`), подъём прицела сдвинул бы каждое тело дальше от каждого взрыва на константу.
+    /// Мировая точка, в которую целится бросок или выстрел, когда цель — ТЕЛО: его собственная позиция, как читает `sub_5B6E20` (`sub_546990` на сущности цели) перед `sub_5AE600`. НЕ точка глаз, которую строит [`Self::fire_between`] для линии огня: взрыв меряется от лежащей гранаты до объёма каждого тела ([`crate::logic::blast::deliver`] строит объём от `BlastTarget::position`), подъём прицела сдвинул бы каждое тело дальше от каждого взрыва на константу.
     pub(in crate::level::scene) fn body_aim_point(&self, index: usize) -> Option<[f32; 3]> {
         self.try_body(index).map(|placement| placement.position)
     }
@@ -840,6 +840,8 @@ impl GameScene {
                 if hit.died { ", DEAD" } else { "" },
                 if hit.torn_apart { ", TORN APART" } else { "" },
             );
+            // Строка ленты «Повреждение» — как у пули ({ПСК sub_5299B0}), до сообщения о смерти.
+            self.announce_damage_pairs(index, &hit.reported);
             if hit.died {
                 // У взрыва тоже есть хозяин: `ParadiseExpMan` несёт бросившего в тот же `sub_518BC0`, убийство гранатой засчитывается как убийство пулей.
                 self.retire_dead_body(index, hit.torn_apart, Some(thrower_index));

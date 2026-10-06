@@ -332,6 +332,8 @@ impl GameScene {
             gated_hexes: 0,
             zone_damage,
             fire_billed_hexes: 0,
+            // Конструктор `PassDrv` (`sub_5BEF60`): бит 8 взводится, когда клетка старта НЕ горит.
+            danger_armed: self.audio.effects.fire_amount_at(from_hex).is_none(),
             run_accuracy,
             mask,
             input_mode: ActivityInput::Open,
@@ -496,6 +498,7 @@ impl GameScene {
                     let facing = active.body.facing();
                     let zone_damage = active.zone_damage;
                     let fire_asked = active.fire_billed_hexes;
+                    let mut armed = active.danger_armed;
                     if self.crush_enemies_under(walker, live_hex) {
                         eprintln!(
                             "kdr level {}: body #{walker}: a non-crushable body is under the \
@@ -508,9 +511,10 @@ impl GameScene {
                     // ≙ тик опасной зоны `PassDrv` (слот 3 `sub_5BF2B0`): на каждом ВОШЕДШЕМ шаге тело смотрит клетку под собой (`cell+0x2C`) и горит, если шаг был по огню; счётчик `strategy[+88]`, КАЖДЫЙ 5-й шаг — урон.
                     // Свой счётчик спрошенных гексов: общий с давкой гейт идёт с частотой кадров, а шагам сквозь огонь нужна строгая пошаговость.
                     if crossed != fire_asked {
-                        self.scorch_walker_on_fire(walker, live_hex, zone_damage);
+                        self.scorch_walker_on_fire(walker, live_hex, zone_damage, &mut armed);
                         if let Some(active) = self.movement.active.get_mut(slot) {
                             active.fire_billed_hexes = crossed;
+                            active.danger_armed = armed;
                         }
                     }
                 }
@@ -542,6 +546,7 @@ impl GameScene {
         // Финальный шаг маршрута — тоже шаг: гейт огня живёт в `!arrived`-ветке, кадр прибытия туда не доходит, счётчики снимаем ДО сброса активности.
         let fire_crossed = active.body.hexes_traveled();
         let fire_asked = active.fire_billed_hexes;
+        let mut danger_armed = active.danger_armed;
         let zone_damage = active.zone_damage;
         let run_accuracy = active.run_accuracy;
         // Ходьба, за которой камера НЕ следила, шла гекс за гексом столько же кадров — строка в логе это показывает (раньше такие ходьбы пропускались целиком и лог молчал).
@@ -568,7 +573,7 @@ impl GameScene {
         // Сразу гейт огня по ФИНАЛЬНОМУ гексу: тело вошло на него в том же кадре, где маршрут объявил себя дошедшим.
         if fire_crossed != fire_asked {
             if let Some(hex) = final_hex {
-                self.scorch_walker_on_fire(index, hex, zone_damage);
+                self.scorch_walker_on_fire(index, hex, zone_damage, &mut danger_armed);
             }
         }
         // Штатный финиш — тоже завершение активности, слот 1 `DecAccuracyDrv` (`sub_5C0720`, `a3 == 0`). Счётчик слота 2 к этому моменту = все вошедшие гексы (финальный тоже, тот же порядок биллинга, что у гейта огня);
@@ -1220,6 +1225,8 @@ pub(in crate::level::scene) struct ActiveMovement {
     /// Сколько гексов уже оплатил гейт ОГНЯ: урон пламенем — раз на ВОШЕДШИЙ гекс (`sub_5BF2B0`, «на каждом шаге»), счётчик прерывающего гейта выше не годится: скриптовая ходьба ([`activity::MASK_MOVE_SCRIPT`]) не прерывается, её [`Self::gated_hexes`] не двигается,
     /// а покадровая проверка давки превратила бы шаги сквозь огонь в КАДРЫ сквозь огонь.
     pub(in crate::level::scene) fire_billed_hexes: u32,
+    /// Бит 8 флаг-слова `PassDrv` (`this+28`): взводится конструктором, если клетка старта не горит ({ДИЗ} `sub_5BEF60`), и любым шагом по негорящей клетке (`sub_5BF2B0`, ветка `else`); не гаснет. Пока взведён, пятый горящий шаг печатает `act_danger_zone`.
+    pub(in crate::level::scene) danger_armed: bool,
     /// Создаётся ли для ходьбы `DecAccuracyDrv` — три условия фабрики `sub_5AD870` разом: бит [`activity::DRV_ACCURACY_FALL`] (только игрок), ЧЕЛОВЕК и режим бега (`GraphHuman+44 == 1` — [`crate::logic::movepoints::Gait::Run`] на построении).
     /// Счётчик слота 2 (`sub_5C0700`) отдельно не хранится: тикает раз за вошедший гекс и читается раз слотом 1 на завершении — его значение и есть [`crate::logic::movement::MovingBody::hexes_traveled`].
     pub(in crate::level::scene) run_accuracy: bool,

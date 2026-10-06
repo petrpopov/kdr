@@ -310,6 +310,23 @@ impl GameScene {
         effects.ignite_ground(effect_table, grid, at, ground, clock, radius, amount, rng)
     }
 
+    /// Шов: взрыв в точке без броска — тот же `detonate_blast`, что у гранаты и снаряда; три записи `(вид, очки)` задаёт тест.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_detonate_blast(
+        &mut self,
+        thrower: usize,
+        point: [f32; 3],
+        radius: f32,
+        damage: [(i32, f32); 3],
+    ) {
+        let blast = crate::logic::explosion::Blast {
+            point,
+            radius,
+            damage,
+        };
+        self.detonate_blast(thrower, &blast, "", "test");
+    }
+
     /// Шов: поставить щит без броска — запись пула и эффект, как после прилёта ([`Self::place_shield`]).
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_place_shield(&mut self, at: [f32; 3], turns: i32, radius: f32, effect: &str) {

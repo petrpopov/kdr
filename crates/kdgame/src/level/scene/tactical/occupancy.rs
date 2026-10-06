@@ -208,13 +208,16 @@ impl GameScene {
         walker: usize,
         hex: usize,
         zone_damage: bool,
+        danger_armed: &mut bool,
     ) {
+        let Some(amount) = self.audio.effects.fire_amount_at(hex) else {
+            // Ветка `else` `sub_5BF2B0`: шаг по негорящей клетке взводит бит 8 (строка «опасная зона» ждёт пятого горящего шага).
+            *danger_armed = true;
+            return;
+        };
         if !zone_damage {
             return;
         }
-        let Some(amount) = self.audio.effects.fire_amount_at(hex) else {
-            return;
-        };
         let Some(placement) = self.try_body_mut(walker) else {
             return;
         };
@@ -222,10 +225,27 @@ impl GameScene {
             return;
         };
         placement.fire_steps = placement.fire_steps.wrapping_add(1);
-        if placement.fire_steps % 5 != 0 {
+        let steps_on_fire = placement.fire_steps;
+        let resistances = placement.resistances;
+        let name = if placement.display_name.trim().is_empty() {
+            placement.sys_name.clone()
+        } else {
+            placement.display_name.clone()
+        };
+        // Счёт шагов виден в логе: урон только на каждом пятом, и без этой строки «прошёл по огню без урона» не отличить от «шагов по огню было меньше пяти».
+        eprintln!(
+            "kdr level {}: body #{walker} stepped on burning hex {hex} -- fire step {steps_on_fire} (damage every 5th), fire {amount}",
+            self.level.name
+        );
+        if steps_on_fire % 5 != 0 {
             return;
         }
-        let resistances = placement.resistances;
+        // `sub_5BF2B0`: перед уроном, если бит 8 взведён, в ленту идёт `act_danger_zone` («%s: опасная зона!») с именем ходока.
+        if *danger_armed {
+            let line =
+                crate::data::str_res::format1(self.level.strings.get("act_danger_zone"), &name);
+            self.post_message(line);
+        }
         // Flame доходит до пула здоровья после сопротивления; другой исход на этом пути недостижим (заметка про Shock/Electric у `blast::deliver`).
         let crate::logic::damage::DamageOutcome::Health(points) =
             damage::route(amount, crate::logic::items::DamageType::Flame, resistances)
