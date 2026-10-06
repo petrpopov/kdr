@@ -104,6 +104,11 @@ impl GameScene {
                             });
                             // ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150` вещает перед баннером `game_new_turn`): наблюдатель музыки `sub_5102B0`: hold--, hold <= 0 → peak = 0, и тут же взводит пересчёт опасности.
                             self.audio.music.on_player_turn_start();
+                            let (peak, hold) = self.audio.music.danger_state();
+                            eprintln!(
+                                "kdr music: старт хода игрока -- пик={peak}, hold={hold}, опасность видимых={}",
+                                self.effective_seen_danger()
+                            );
                         }
                     }
                     None => eprintln!(

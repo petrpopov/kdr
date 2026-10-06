@@ -289,6 +289,12 @@ impl GameScene {
             ) {
                 self.play_theme_cue(&cue);
             }
+            if let Some(note) = self.audio.music.take_recalc_note() {
+                eprintln!(
+                    "kdr music: пересчёт -- сумма={}, пик={}, hold={}",
+                    note.sum, note.peak, note.hold
+                );
+            }
         }
         // ≙ `AIUtilsDetail::EntityTake::Update` (`sub_52AA30`), слот 1 `Cameraman` — конец тика активности: после решений ИИ этого кадра (активность построена — take её первым `Update` наводит камеру и просит занавес), до мувера ({ДИЗ 0x5BB977..0x5BB988}: `slot2(running)` в первом же тике).
         self.advance_camera_take();

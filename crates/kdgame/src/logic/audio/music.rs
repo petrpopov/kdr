@@ -147,6 +147,16 @@ struct DangerCounter {
     recalc: bool,
     /// Бит 2 флагов: ход игрока идёт, пересчёту разрешено считать `[0x50E141]`.
     turn_live: bool,
+    /// Последний фактический пересчёт для диагностики сцены (`take_recalc_note`).
+    note: Option<RecalcNote>,
+}
+
+/// Итог одного пересчёта `sub_50E110`: что просуммировано и что стало с пиком.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecalcNote {
+    pub sum: i32,
+    pub peak: i32,
+    pub hold: i32,
 }
 
 impl DangerCounter {
@@ -166,6 +176,11 @@ impl DangerCounter {
                 self.hold = PEAK_HOLD_TURNS;
             }
             self.recalc = false;
+            self.note = Some(RecalcNote {
+                sum: danger_sum,
+                peak: self.peak,
+                hold: self.hold,
+            });
         }
         if self.peak > 100 {
             3
@@ -261,6 +276,17 @@ impl MusicDirector {
     /// Старт хода игрока ≙ событие `{2, 4, 0}` драйвера кольца (`sub_557150`): спад пика и взвод пересчёта.
     pub fn on_player_turn_start(&mut self) {
         self.danger.on_player_turn_start();
+    }
+
+    /// Пик и удержание сейчас — для строки диагностики старта хода.
+    #[must_use]
+    pub fn danger_state(&self) -> (i32, i32) {
+        (self.danger.peak, self.danger.hold)
+    }
+
+    /// Забрать итог последнего пересчёта (один раз): сцена печатает его в лог `kdr music`.
+    pub fn take_recalc_note(&mut self) -> Option<RecalcNote> {
+        self.danger.note.take()
     }
 
     /// Конец хода игрока ≙ событие `{2, 4, 1}`: пересчёт взведён, но считать до следующего старта нельзя.
@@ -536,6 +562,41 @@ mod tests {
             3,
             "ход врагов не пересчитывает"
         );
+    }
+
+    /// Смерти врагов сами пик не снижают: он падает только на стартах хода игрока (`hold` 3 -> 0, `[0x5102E2]`).
+    /// Пока игрок не кончил ход, сумма может быть какой угодно, ступень держится.
+    #[test]
+    fn deaths_alone_do_not_lower_the_peak_without_turn_starts() {
+        let mut director = director(table(), "h_house");
+        director.on_player_turn_start();
+        director.tick(1.0, true, 180);
+        director.tick(3.5, true, 180);
+        for (step, sum) in [150, 60, 20, 4].into_iter().enumerate() {
+            director.notice_danger_change();
+            director.tick(10.0 + 10.0 * step as f32, true, sum);
+            director.tick(15.0 + 10.0 * step as f32, true, sum);
+            assert_eq!(director.debug_theme().unwrap().0, 3, "сумма {sum}");
+        }
+        assert_eq!(director.danger_state(), (180, 3));
+    }
+
+    /// Диагностика: пересчёт отдаёт сумму, пик и `hold`; без пересчёта записки нет.
+    #[test]
+    fn a_recalculation_leaves_a_note_with_sum_peak_and_hold() {
+        let mut director = director(table(), "h_house");
+        assert_eq!(director.take_recalc_note(), None);
+        director.on_player_turn_start();
+        director.tick(1.0, true, 60);
+        assert_eq!(
+            director.take_recalc_note(),
+            Some(RecalcNote {
+                sum: 60,
+                peak: 60,
+                hold: 3
+            })
+        );
+        assert_eq!(director.take_recalc_note(), None);
     }
 
     #[test]
