@@ -208,26 +208,59 @@ fn holding_tab_puts_a_faction_coloured_name_over_each_visible_body() {
     assert!(scene.banner_overlays(800, 600).is_empty());
 }
 
-/// Курсор рисуется и поверх занавеса скрытого движения: тот забирает кадр у мира и HUD, но не у мыши.
+/// Свой курсор игры не рисуется на ходу компьютера — ни под поднятым занавесом, ни при опущенном (мир виден), и возвращается с началом хода игрока: `Screens::show(8)` гасит флаг `+0x300` у `ic_MouseCursor` (`sub_47B860(0)`, {ДИЗ 0x4817DE}), `sub_47AB80` рисует картинку только при нём ({ДИЗ 0x47AD91..0x47AD9B}), `show(0)` в `enter_game` его возвращает.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_cursor_survives_the_hidden_movement_curtain() {
+fn the_mouse_cursor_is_not_drawn_during_the_computer_turn() {
     let mut scene = real_h_house();
     scene.input.frame_size = (800, 600);
     scene.input.cursor_screen = Some((10.0, 20.0));
+    let cursor_textures = |scene: &mut GameScene| {
+        let frame = scene.interface_overlay(800, 600);
+        frame
+            .textures
+            .iter()
+            .filter(|texture| {
+                texture
+                    .key
+                    .starts_with(crate::logic::cursors::PICTURE_PREFIX)
+            })
+            .count()
+    };
+    assert!(
+        cursor_textures(&mut scene) > 0,
+        "на ходу игрока курсор рисуется"
+    );
+
     scene.ui.forms.enter_hm(
         crate::logic::hidden_movement_screen::SIDE_ENEMY,
         &mut scene.ui.screens,
     );
-    assert!(
-        scene.ui.forms.curtain_up(scene.ui.screens),
-        "the curtain has to be actually up for this test to test anything"
+    assert!(scene.ui.forms.curtain_up(scene.ui.screens));
+    assert_eq!(
+        cursor_textures(&mut scene),
+        0,
+        "под поднятым занавесом курсора нет"
     );
-    let frame = scene.interface_overlay(800, 600);
-    let quad = frame.quads.last().expect("the frame is not empty");
-    assert!(frame.textures[quad.texture]
-        .key
-        .starts_with(crate::logic::cursors::PICTURE_PREFIX));
+
+    // Камера взяла тело: занавес опущен, мир виден, но экран хода компьютера всё ещё активен.
+    scene.ui.forms.set_camera_take(true);
+    scene.ui.forms.pump(0.0, &mut scene.ui.screens);
+    assert!(
+        !scene.ui.forms.curtain_up(scene.ui.screens),
+        "занавес опущен"
+    );
+    assert_eq!(
+        cursor_textures(&mut scene),
+        0,
+        "при опущенном занавесе курсора тоже нет"
+    );
+
+    scene.ui.forms.enter_game(&mut scene.ui.screens);
+    assert!(
+        cursor_textures(&mut scene) > 0,
+        "ход вернулся игроку: курсор снова есть"
+    );
 }
 
 /// Портрет невыделенного бойца СЕРЫЙ: {ДИЗ} `sub_4682A0` (развилка `0x4683FB`) берёт не обесцвечивание, а ДРУГОЙ ФАЙЛ, `X_gray.tga` вместо `X.tga`. Снятие выделения идёт событием (`Esc`), а не вызовом `Self::deselect`, и проверяется, что серая картинка ЗАГРУЖЕНА (иначе вместо серого портрета было бы пустое место).
