@@ -149,6 +149,48 @@ fn seeing_a_dangerous_enemy_lifts_the_theme_and_it_falls_back() {
     assert_eq!(scene.debug_theme().unwrap().index, 1);
 }
 
+/// Первый ход игрока начинается на загрузке (sentinel-кадр драйвера), а плеер музыки подписывается
+/// на входе в уровень: старт этого хода обязан дойти до счётчика опасности, иначе весь бой первого
+/// хода (на `freezone` — весь бой с Лорис, 999 ОД «до конца хода») идёт при ступени 1.
+/// Опасность 110 закреплена флагом; ручной старт хода НЕ зовётся — окно открывает сама загрузка.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_first_player_turn_of_a_level_opens_the_danger_window() {
+    if !game_dir()
+        .join("Data_unpacked/kdr_maps/Maps/freezone.mllev")
+        .exists()
+    {
+        eprintln!(
+            "skip: KDR level corpus unavailable ({})",
+            game_dir().display()
+        );
+        return;
+    }
+    let assets = Rc::new(Assets::new(game_dir()));
+    let options = DebugOptions {
+        seen_danger: Some(110),
+        ..DebugOptions::default()
+    };
+    let mut scene = GameScene::load_debug(assets, "freezone", &options, &SystemConfig::default())
+        .expect("freezone must load");
+    assert!(scene.player_side_has_the_turn(), "на входе идёт ход игрока");
+    let mut lifted = false;
+    for _ in 0..80 {
+        frame_ms(&mut scene, 100);
+        if scene
+            .debug_theme()
+            .is_some_and(|theme| theme.file == "sounds/themes/punkzone05.ogg")
+        {
+            lifted = true;
+            break;
+        }
+    }
+    assert!(
+        lifted,
+        "опасность > 100 на первом ходу подняла тему до punkzone05"
+    );
+}
+
 /// Кадр с крупным шагом часов: очереди актов и задержки плеера живут в ИГРОВОМ времени,
 /// и 100 мс за кадр проезжают интро и дедлайны без сотен пустых кадров.
 fn frame_ms(scene: &mut GameScene, ms: u64) {

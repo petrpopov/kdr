@@ -39,6 +39,10 @@ impl GameScene {
         {
             self.play_theme_cue(&cue);
         }
+        // Первый ход игрока уже начался (sentinel-кадр `pump_turn_ring` выше), а `enter_level` стёр счётчик опасности вместе с его окном хода: у оригинала подписка (`sub_50E370`, событие 1) стоит РАНЬШЕ первого кадра кольца, так что старт хода до changer'а доходит. Без повтора бой первого хода (на freezone — весь бой с Лорис) шёл при ступени 1 {ВЫВ}.
+        if self.player_side_has_the_turn() {
+            self.audio.music.on_player_turn_start();
+        }
         // Громкости всех четырёх групп из реестра: `sub_402650` применяет их слотом +40 с `vol*0.01` (`{ДИЗ 0x480C74}`) — music→1, voices→2, effects→3, ambient→5.
         crate::logic::sound::apply_registry_volumes(&self.level.system_config);
     }
