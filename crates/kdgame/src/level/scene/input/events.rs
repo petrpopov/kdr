@@ -297,6 +297,9 @@ impl GameScene {
         if let Some(command) = self.key_under_say_window(code, pressed) {
             return command;
         }
+        if let Some(command) = self.key_under_hero_info(code, pressed) {
+            return command;
+        }
         // Под занавесом `GameForm` не тикается: ни горячие клавиши, ни `Esc`-каскад, ни меню (`sub_56A420` не вызывается).
         if self.world_input_dead_under_curtain() {
             return SceneCmd::Redraw;
@@ -677,6 +680,7 @@ impl GameScene {
             }
             // Отпускание левой кнопки — это и есть «нажали кнопку» (`{ДИЗ}` `sub_4BD3E0`): иначе кнопка не покажет нажатую картинку и не отработает по правилам оригинала.
             (UiElementState::Released, UiMouseButton::Left) => {
+                self.release_scroll_arrow();
                 let (x, y) = self
                     .input
                     .cursor_screen
@@ -727,14 +731,19 @@ impl GameScene {
 
     /// Колесо: зум камеры или (с `Shift`) её скорость.
     pub(in crate::level::scene) fn on_wheel(&mut self, delta: UiWheelDelta) -> SceneCmd {
+        // Над текстбоксом открытого экрана колесо листает ЕГО текст (`{ДИЗ}` `sub_4879E0`, слот 33 `TextBox`): виджет получает событие раньше камеры.
+        let notches = match delta {
+            UiWheelDelta::Lines(_, y) => y,
+            UiWheelDelta::Pixels(_, y) => (y / 120.0) as f32,
+        };
+        if self.wheel_over_textbox(notches) {
+            return SceneCmd::Redraw;
+        }
         // Колесо читает только тик ввода камеры (`dword_70DA50` в `sub_402CF0`), а он гасится воротами `byte_6F1001` ([`crate::logic::screens::Gates::camera_input`]); занавес закрывает их.
         if !self.ui.screens.gates().camera_input {
             return SceneCmd::Continue;
         }
-        let units = match delta {
-            UiWheelDelta::Lines(_, y) => y,
-            UiWheelDelta::Pixels(_, y) => (y / 120.0) as f32,
-        };
+        let units = notches;
         // Колесо — ЗУМ, как у оригинала: путь `dword_70DA50` в `sub_402CF0` питает `sub_4C63D0`, двигающий глаз по лучу вида с зажимом дистанции до оси в `[7, 40]`.
         // Скорость — на `Shift`+колесо (стрелкам нужен регулятор; у оригинала это ползунок настроек, `Scripts/interface/System.txt:6`).
         if self.input.pressed.shift {
@@ -771,6 +780,7 @@ impl GameScene {
         self.input.held_keys = cursor_manager::HeldKeys::default();
         // И вдавленная кнопка открытого экрана: отпускание уйдёт в чужое окно, а `sub_4BD5F0` (`0x4BD5F0`) на потерю курсора возвращает кнопку в `Normal` без действия.
         self.ui.armed_screen_button = None;
+        self.ui.scroll_hold = None;
         // ⛔ И оверлеи-диалоги со своим нажатием: `Released` уходит в окно, получившее фокус, и кнопка осталась бы вдавленной. `pump_ingame_menu` пропускает события фокуса сюда намеренно.
         if let Some((x, y)) = self.input.cursor_screen {
             if let Some(view) = self.shell.options.as_mut() {

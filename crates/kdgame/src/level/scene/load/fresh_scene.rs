@@ -523,6 +523,8 @@ impl GameScene {
             armed_screen_button: None,
             description_item: None,
             description_return: None,
+            hero_info_return: None,
+            scroll_hold: None,
             journal_sign: None,
         }
     }

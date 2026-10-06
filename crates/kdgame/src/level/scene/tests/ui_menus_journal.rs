@@ -158,6 +158,38 @@ fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     );
 }
 
+/// `sub_4654D0` → `sub_56E0A0`: одинарный ЛКМ по панели бойца (код 1) только выделяет, двойной (`0x70DA78`, код 3) ведёт камеру к нему (`sub_52B850`, `0.2f`). Клики — с дрожанием мыши между нажатием и отпусканием.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_double_click_on_a_squad_panel_brings_the_camera_to_that_fighter() {
+    let mut scene = real_h_house();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    lay_out_hud_for_clicks(&mut scene);
+    let (x, y) = find_monitor_point(scene.ui.hud.as_ref().expect("h_house builds a HUD"), 0)
+        .expect("panel 0 must be hit-testable at 800x600");
+
+    let press_release = |scene: &mut GameScene, ctx: &mut SceneCtx<'_>| {
+        move_mouse(scene, ctx, x, y);
+        scene.on_event(mouse_event(true), ctx);
+        move_mouse(scene, ctx, x + 1, y + 1);
+        scene.on_event(mouse_event(false), ctx);
+        move_mouse(scene, ctx, x, y);
+    };
+    press_release(&mut scene, &mut ctx);
+    assert!(
+        !scene.camera().is_flying(),
+        "одинарный клик по панели только выделяет: камера на месте (код 1)"
+    );
+    press_release(&mut scene, &mut ctx);
+    assert!(
+        scene.camera().is_flying(),
+        "двойной клик по панели ведёт камеру к бойцу (код 3, sub_52B850)"
+    );
+}
+
 /// Зажатая клавиша камеры при открытии меню не залипает. Оверлей съедает оба ребра каждой клавиши (`Self::pump_ingame_menu`), поэтому ребро `Released` клавиши, уже зажатой к моменту `M`, не доходило до `PressedKeys::set`, а [`GameScene::drive_camera_input`] идёт ВЫШЕ паузы в [`GpuScene::tick`]: камера ехала, пока меню открыто, и после закрытия — до повторного нажатия и отпускания той же клавиши. [`GameScene::open_ingame_menu`] теперь сбрасывает зажатое — то, что оригинал получает даром от живого `byte_70DC88` DirectInput. Меряются обе стороны: та же последовательность без меню камеру действительно двигает, так что зелёный тест не может означать «камера не движется вовсе».
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

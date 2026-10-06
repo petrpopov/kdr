@@ -14,4 +14,5 @@ pub mod random_phrases;
 pub mod say;
 pub mod screens;
 pub mod script_scene;
+pub mod text_scroll;
 pub mod tips;

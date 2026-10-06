@@ -850,8 +850,23 @@ impl<'a> UiBuilder<'a> {
     /// 1. `{ДИЗ}` `0x4BEF30`: при `align=wide` последней строке снимается растяжка ([`crate::model::text::drop_last_line_justification`]);
     /// 2. `{ДИЗ}` `0x4BE3E0`: набор — ПОТОЛОК по счётчику знаков над раскладкой ВСЕГО текста: строка кладётся целиком, рисуются первые `revealed` знаков. Курсор (`"_"`, `{ДИЗ}` `0x68903C`) — отдельный виджет `caret` там, где остановилось перо.
     fn text_box(&mut self, box_: &crate::logic::interface::TextBox, region: Rect, clip: Rect) {
+        use crate::logic::text_scroll::{arrow_rect, layout_width, Arrow};
         let style = &box_.style;
         let face = style.font.as_str();
+        let (width, height) = (region[2] - region[0], region[3] - region[1]);
+        // {ДИЗ} `sub_488040`/`sub_4883B0`: стрелки `up`/`down` — картинки в правых углах рамки, текст укладывается в ширину без них; рисуются всегда, пока в таблице `textbox_scrollrequire` не ноль.
+        if let Some(scroll) = box_.scroll.as_ref().filter(|_| width > 0 && height > 0) {
+            for (arrow, image) in [
+                (Arrow::Up, &scroll.up_image),
+                (Arrow::Down, &scroll.down_image),
+            ] {
+                if image.is_empty() {
+                    continue;
+                }
+                let rect = arrow_rect(arrow, width, height, scroll);
+                self.picture(image, region[0] + rect[0], region[1] + rect[1], clip);
+            }
+        }
         if style.text.is_empty() || face.is_empty() {
             return;
         }
@@ -859,8 +874,11 @@ impl<'a> UiBuilder<'a> {
             self.missing.insert(format!("fonts/{face}.mlf"));
             return;
         };
-        let (width, height) = (region[2] - region[0], region[3] - region[1]);
         if width <= 0 || height <= 0 {
+            return;
+        }
+        let layout = layout_width(width, box_.scroll.as_ref());
+        if layout <= 0 {
             return;
         }
         let bytes = cp1251_bytes(&style.text);
@@ -869,10 +887,12 @@ impl<'a> UiBuilder<'a> {
             &bytes,
             style.align.horizontal(),
             style.align.vertical(),
-            width as u32,
+            layout as u32,
             height as u32,
             0,
         );
+        // {ДИЗ} `sub_4BEDE0` получает сдвиг `TextBox+156`: первая строка стартует выше рамки, строки вне клипа не рисуются.
+        paragraph.y_offset += box_.scroll_offset;
         crate::model::text::drop_last_line_justification(&mut paragraph);
         let color = text_color(style.color);
         let pen = self.paragraph_upto(
@@ -1204,6 +1224,60 @@ content\ttextbox\t0,0,400,60\tmsg_s\t65280\tab cd ef\twide|top\tconsole\r\n";
         assert_eq!(glyph_xs(Some(1)), vec![0]);
         // Обычный текстбокс рисует всё; последней строке растяжка снята (`{ДИЗ}` 0x4BEF30), позиции те же.
         assert_eq!(glyph_xs(None), full);
+    }
+
+    /// Текстбокс с полосой прокрутки: стрелки лежат в правых углах рамки, текст укладывается без их ширины и уезжает вверх на сдвиг (`{ДИЗ}` `sub_488040`, `sub_4883B0`).
+    #[test]
+    fn a_scrolling_text_box_draws_its_arrows_and_shifts_its_text() {
+        use crate::logic::interface::Body;
+
+        // Рамка 40x12, полоса 8x6: текст `a\nb\nc` — три строки по 6, видны две.
+        let table = "name\ttype\tregion\ttextbox_font\ttextbox_color\ttextbox_text\t\
+textbox_align\ttextbox_scrollrequire\ttextbox_scrollupimage\ttextbox_scrolldownimage\t\
+textbox_scrollwidth\ttextbox_scrollheight\r\n\t\t0,0,640,480\t\t\t\t\t\t\t\t\t\r\n\
+content\ttextbox\t100,100,140,112\tmsg_s\t65280\ta\\nb\\nc\tleft|top\t1\tlamp1.tga\tlamp1.tga\t8\t6\r\n";
+        let mut resources = resources();
+        resources.insert_picture("lamp1.tga", picture(8, 6));
+        let draw = |offset: i32| {
+            let mut screen = Screen::parse("D.txt", table.as_bytes()).expect("parse");
+            if let Some(Body::TextBox(box_)) =
+                screen.widget_mut("content").map(|widget| &mut widget.body)
+            {
+                box_.style.text = "a\nb\nc".to_owned();
+                box_.scroll_offset = offset;
+            }
+            let mut builder = UiBuilder::new(&resources);
+            builder.screen(&screen, [0, 0, 640, 480]);
+            builder.finish()
+        };
+        let top = draw(0);
+        let arrows: Vec<_> = top
+            .quads
+            .iter()
+            .filter(|quad| quad.blend != UiBlend::Glyph)
+            .map(|quad| quad.dst)
+            .filter(|dst| dst[2] - dst[0] == 8)
+            .collect();
+        assert!(
+            arrows.contains(&[132, 100, 140, 106]),
+            "`up` в правом верхнем углу рамки: {arrows:?}"
+        );
+        assert!(
+            arrows.contains(&[132, 106, 140, 112]),
+            "`down` в правом нижнем углу рамки: {arrows:?}"
+        );
+        let first_row = |frame: &UiFrame| {
+            frame
+                .quads
+                .iter()
+                .filter(|quad| quad.blend == UiBlend::Glyph)
+                .map(|quad| quad.dst[1])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(first_row(&top), vec![100, 106], "две строки в рамке");
+        // Сдвиг на три пикселя: первая строка выглядывает сверху (клипуется рамкой), вторая и третья ниже, в рамку влезают все три.
+        assert_eq!(draw(0).counts().1, 2);
+        assert_eq!(draw(-3).counts().1, 3, "сдвиг двигает текст вверх");
     }
 
     /// Курсор `"_"` встаёт за последним набранным знаком, а не в конце строки, и гаснет, когда стратегия говорит «не виден».

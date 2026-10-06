@@ -1,5 +1,6 @@
 //! Интерфейс сцены: экраны, оверлей, меню, журнал, торговля, окна сообщений.
 
+mod hero_info;
 mod hud_icons;
 mod hud_state;
 mod ingame_menu;
@@ -11,6 +12,7 @@ mod overlay;
 mod say_window;
 mod screen_click;
 mod screens;
+mod textbox_scroll;
 mod trade;
 mod widgets;
 

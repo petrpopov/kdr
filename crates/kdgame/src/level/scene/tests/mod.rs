@@ -48,6 +48,8 @@ mod machine_fire;
 mod stun;
 mod throw_and_destruction;
 mod turns;
+mod ui_textbox_scroll;
+mod ui_hero_info;
 mod ui_menus_journal;
 mod ui_screens;
 mod voices;

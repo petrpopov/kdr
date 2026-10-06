@@ -11,7 +11,13 @@ pub fn set_widget_text(screen: &mut crate::logic::interface::Screen, widget: &st
     };
     match &mut w.body {
         Body::Text(style) => style.text = value,
-        Body::TextBox(tb) => tb.style.text = value,
+        // Другой текст читают с начала: сдвиг прежнего не переносится ({ВЫВ}: `sub_45F500` перед `SetText` ставит `+220(2)` — «в начало»; прочие писатели текста у оригинала непрочитаны, берётся то же правило).
+        Body::TextBox(tb) => {
+            if tb.style.text != value {
+                tb.scroll_offset = 0;
+            }
+            tb.style.text = value;
+        }
         // Буфер ввода живёт в теле `edit`/`multiedit` (`sub_471210` читает его слотом 168 при принятии): сеттер обязан уметь и его.
         Body::Edit(edit) | Body::MultiEdit(edit) => edit.style.text = value,
         _ => {}

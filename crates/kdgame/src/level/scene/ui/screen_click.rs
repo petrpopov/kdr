@@ -37,11 +37,17 @@ impl GameScene {
         };
         let action = match hit {
             HudHit::MessageWindow => None,
-            HudHit::Monitor(index) => self
-                .hud_state()
-                .monitors
-                .get(index)
-                .map(|row| HudAction::SelectSquadMember(row.body)),
+            // {ДИЗ} `sub_4654D0` → `sub_56E0A0`: двойной ЛКМ (`0x70DA78`) = код 3 — камера к бойцу за `0.2f` (`sub_52B850` слот 2, `0x3E4CCCCD`), БЕЗ выделения (оно прошло на первом клике пары); одинарный ЛКМ (`0x70DA58`) = код 1 — выделить (`sub_56B0E0`); ПКМ (`0x70DA64`) = код 2 — инвентарь ([`Self::handle_hud_right_click`]).
+            HudHit::Monitor(index) => {
+                let body = self.hud_state().monitors.get(index).map(|row| row.body);
+                if was_double {
+                    if let Some(body) = body {
+                        self.center_camera_on_icon_body(body);
+                    }
+                    return true;
+                }
+                body.map(HudAction::SelectSquadMember)
+            }
             // ≙ слот 12 `HackVehicleMgr::IconAsWidget` (`sub_465730`): клик по строке панели идёт тем же словарём, что клик по 22×15 значку (код 2 → выделить `sub_56B0E0`, код 8 → камера 0.2f). Индекс панели = индекс строки списка (`hack_vehicle_roster`), по нему резолвится тело.
             HudHit::VehicleMonitor(index) => {
                 if let Some(&body) = self.sighting.hack_vehicle_roster.get(index) {
@@ -380,6 +386,10 @@ impl GameScene {
             // Клик видит актуальную раскладку листа, даже если пришёл раньше первого кадра. В живом окне раскладку каждый тик обновляет отрисовка (расхождение видел лишь headless), но у оригинала «клик по ещё не нарисованному окну» не существует: форма листа создаётся при открытии (`sub_550850` → `sub_589A80` → ctor `sub_5892F0`), координаты всегда верны.
             // [`Self::debug_screen_click`] это делал, обычный путь нет — клик с неприменёнными якорями (origin (0,0)) молча мазал по сетке слотов.
             self.layout_in_game_screens(width, height);
+            // Стрелки `up`/`down` текстбокса: `{ДИЗ}` `sub_487920` — шаг на нажатие (событие 2), повтор на удержание (событие 4).
+            if self.press_scroll_arrow(x, y) {
+                return true;
+            }
             let screen = self.ui.in_game_screens.get(name);
             let mut hit = screen
                 .and_then(|screen| screen.hit_test(x, y))
@@ -580,6 +590,13 @@ impl GameScene {
             self.handle_journal_sheet_widget(widget);
             return;
         }
+        // Биография героя: `ok` закрывает её (вложенный цикл `sub_45E4C0`), лист персонажа под ней остаётся.
+        if screen == "HeroInfoScreen" {
+            if widget == "ok" {
+                self.close_hero_info();
+            }
+            return;
+        }
         // `is_tip_back` = «Закрыть (Esc)», и каждый из пяти листов несёт для него одно имя виджета (`back` у инвентаря и торговли, `ok` у информации о герое, `power` у журнала).
         if matches!(widget, "back" | "ok" | "cancel" | "power") {
             // (D22/`5B0770`) Кнопка закрытия торговли (`587B70`) допускает выход только при пустом DragDropManager (`5B0770 == 0`); предмет на курсоре ([`InventoryUi::held`]) — запрет: закрытие унесло бы прилавок ([`Self::return_unsold_goods`]) вместе с предметом в руке игрока.
@@ -661,6 +678,11 @@ impl GameScene {
                 self.leveluper_minus(index);
                 return;
             }
+        }
+        // Кнопка «инфо» (`info`, `is_tip_info`) ≙ команда 3 контроллера инвентаря (`sub_58A560` case 3 → `sub_550760`): биография героя.
+        if widget == "info" {
+            self.open_hero_info();
+            return;
         }
         // (`58A330` → `58A140`) Смена героя ПРИМЕНЯЕТ распределение прежнего: слот 1 привязки (`sub_58AA00`) коммитит старого и обнуляет временные ДО привязки нового; затем лист показывает другое тело (`sub_572110`-подобный обход отряда — [`Self::cycle_squad_selection`], тот же, что у `N`).
         match widget {
