@@ -30,6 +30,7 @@ mod containers;
 mod death;
 mod debug_port;
 mod doors;
+mod floor_height;
 mod grid_overlay;
 mod hidden_turn;
 mod input;
