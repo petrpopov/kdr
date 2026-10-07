@@ -47,6 +47,8 @@ pub struct LaunchOptions {
     pub headless: bool,
     /// `-notriggers` — заменить кампанию пустой (`PolRuntime::from_sources(Vec::new())`): ни триггеров, ни квестов, ни вступительных сцен — уровень живёт без сюжета. НЕ флаг оригинала, оконный запуск его не читает: потребляет harness (`Host::boot` в `kdr_harness`), для которого «живой бой без катсцен» — легитимный стенд. Вступительная цепочка h_house держит очередь актов и кончается `level(china_town)`, поэтому скриптовая засада Лорис и вообще ход ИИ на свежем запуске не доигрываются; проверке стрельбы нужен уровень без сюжетной обвязки, а не пустая карта.
     pub no_triggers: bool,
+    /// `-debugport N` — отладочный порт на `127.0.0.1:N` ([`crate::core::debug_port`]): снаружи спрашивать состояние живой игры и ставить логику на паузу. НЕ флаг оригинала, диагностика порта. Без флага сокета нет.
+    pub debug_port: Option<u16>,
 }
 
 impl LaunchOptions {
@@ -94,6 +96,11 @@ impl LaunchOptions {
                 "-scenario" => o.scenario = take_value(&mut i),
                 "-headless" => o.headless = true,
                 "-notriggers" => o.no_triggers = true,
+                "-debugport" => {
+                    o.debug_port = take_value(&mut i)
+                        .as_deref()
+                        .and_then(|v| v.trim().parse().ok());
+                }
                 _ => {}
             }
             i += 1;
@@ -138,6 +145,12 @@ mod tests {
     use super::*;
     fn parse(args: &[&str]) -> LaunchOptions {
         LaunchOptions::from_args(args.iter().map(|s| s.to_string()))
+    }
+    #[test]
+    fn debugport_takes_a_port_number() {
+        assert_eq!(parse(&["-debugport", "7777"]).debug_port, Some(7777));
+        assert_eq!(parse(&["-debugport", "x"]).debug_port, None);
+        assert_eq!(parse(&[]).debug_port, None);
     }
     #[test]
     fn defaults_are_empty() {

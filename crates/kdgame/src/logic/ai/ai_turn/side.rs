@@ -319,6 +319,45 @@ impl AiSide {
         )
     }
 
+    /// Полный снимок стороны для отладочного порта (`ai`): все дети по порядку с меткой курсора, «отходил» и состоянием узла, плюс наборы событий и счётчики страховки. Только чтение.
+    #[must_use]
+    pub fn debug_report(&self) -> String {
+        let mut out = format!(
+            "side {}: cursor {}/{}, spent {:?}, weight {:.1}, guard frames {}/{} (no progress) {}/{} (action playing)\n",
+            self.side,
+            self.cursor,
+            self.order.len(),
+            self.spent,
+            self.completed_weight,
+            self.frames,
+            MAX_FRAMES_PER_TURN,
+            self.frames_playing,
+            MAX_FRAMES_WHILE_ACTION_PLAYS,
+        );
+        out.push_str(&format!(
+            "  new_enemy_interrupts {:?}, move_points_events {:?}, repositioned {:?}, fire_refused {:?}, panic_player {:?}\n",
+            self.new_enemy_interrupts,
+            self.move_points_events,
+            self.repositioned,
+            self.fire_refused,
+            self.panic_player.assigned(),
+        ));
+        for (index, body) in self.order.iter().enumerate() {
+            let mark = if index == self.cursor { ">" } else { " " };
+            let state = self.nodes.get(body).map_or_else(
+                || "no node".to_owned(),
+                |node| format!("{:?}", node.state()),
+            );
+            let spent = if self.spent.contains(body) {
+                "spent"
+            } else {
+                "-"
+            };
+            out.push_str(&format!("  {mark}[{index}] #{body} {spent} {state}\n"));
+        }
+        out
+    }
+
     #[must_use]
     #[cfg(test)]
     pub fn spent_count(&self) -> usize {

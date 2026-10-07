@@ -239,6 +239,17 @@ pub fn run() -> i32 {
         }
     };
 
+    // Отладочный порт (`-debugport N`): после гарда экземпляра — второй запуск не должен отнимать порт у первого.
+    if let Some(port) = options.debug_port {
+        match crate::core::debug_port::start(port) {
+            Ok(()) => eprintln!(
+                "kdr: -debugport {port} -- отладочный порт слушает 127.0.0.1:{port} \
+                 (python3 tools/kdr_debug.py --port {port})"
+            ),
+            Err(error) => eprintln!("kdr: -debugport {port}: порт не поднят: {error}"),
+        }
+    }
+
     let assets = Rc::new(Assets::new(base_dir()));
     // Дисковая половина `saves\levels.dat` включается один раз на запуск, тем же каталогом `saves`, что и слоты. Тесты её НЕ включают: живые карты они грузят из корпуса игры и трогать файлы рядом с ним не вправе.
     crate::logic::levels_dat::enable(assets.base.join("saves"));
