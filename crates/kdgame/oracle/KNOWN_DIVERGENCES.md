@@ -1532,4 +1532,4 @@
 
 ### Ворота тюрьмы открыты и после возврата (`_doors.act`, `prison_*_reopen`)
 - **В оригинале:** створки `door_entr_01`/`door_entrance02`/`Door_EnterBig` открывает скрипт (сцена штурма или `on_kill(gate_N)`). Скриптовый `open` в память карты не пишется (единственный писатель дерева дверей `sub_57A960` вызывается только из клика, `0x56FEBD`), `on_kill` — разовый сигнал; на возврате мишени мертвы, створки закрыты, вход заперт.
-- **У нас:** к каждому `on_kill`-триггеру добавлен парный по состоянию: `context(prison) & dead(gate_N) & (prison_storm_started = 0 | >= 2) : open(...)`. Тест `prison_gates_blown_once_stay_open_when_the_squad_comes_back` (без правки красный).
+- **У нас:** к каждому `on_kill`-триггеру добавлен парный по состоянию: `context(prison) & dead(gate_N) & (prison_storm_started = 0 | >= 2) : open(...)`. Триггеры лежат в добавочном файле `zzz_kdr_patches.act` (`patches::APPENDED_TEXT`), который сортируется последним: номера узлов кампании не сдвигаются, сейвы, записанные до правки, грузятся (`PolRuntime::apply_save`, форма реестра без файла — `base_shape`). Тест `prison_gates_blown_once_stay_open_when_the_squad_comes_back` (без правки красный).

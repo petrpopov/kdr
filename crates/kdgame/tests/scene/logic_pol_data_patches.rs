@@ -31,4 +31,14 @@ fn prison_patch_applies_to_every_branch_of_the_real_script() {
     let runtime = PolRuntime::load(&assets);
     assert_eq!(runtime.counter("prison_scene_played"), Some(0));
     assert_eq!(runtime.stats().unresolved, 0, "{:?}", runtime.stats());
+    for trigger in [
+        "prison_door_entr_01_reopen",
+        "prison_door_entrance02_reopen",
+        "prison_door_enterbig_reopen",
+    ] {
+        assert!(
+            runtime.registry().trigger_by_name(trigger).is_some(),
+            "добавочный триггер {trigger} собран"
+        );
+    }
 }

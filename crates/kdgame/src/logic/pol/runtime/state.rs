@@ -25,7 +25,25 @@ impl PolRuntime {
                 Err(error) => eprintln!("kdr pol: {logical} could not be read ({error})"),
             }
         }
+        // Добавочный файл правок (`data::patches::APPENDED_FILE`) сортируется последним: его узлы —
+        // хвост реестра. Форма реестра БЕЗ него запоминается, чтобы сейв, записанный до правки,
+        // ложился на прежние номера ([`PolRuntime::apply_save`]).
+        let base_shape = (!sources.is_empty()).then(|| {
+            let base = PolRuntime::from_sources(sources.clone());
+            (
+                base.registry.condition_count(),
+                base.registry.quest_count(),
+                base.registry.task_node_count(),
+            )
+        });
+        sources.push((
+            crate::data::patches::APPENDED_FILE.to_owned(),
+            crate::data::patches::APPENDED_TEXT.as_bytes().to_vec(),
+        ));
         let mut runtime = PolRuntime::from_sources(sources);
+        runtime.base_shape = base_shape;
+        // Счёт файлов — про поставку: добавочный файл правок в нём не участвует.
+        runtime.stats.files_parsed -= 1;
         runtime.stats.files_found = files_found;
         runtime.load_data(assets);
         runtime
@@ -95,6 +113,7 @@ impl PolRuntime {
             data: ScriptData::default(),
             talks: 0,
             bring_pending: Vec::new(),
+            base_shape: None,
         }
     }
 

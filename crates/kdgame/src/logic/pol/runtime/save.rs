@@ -99,6 +99,13 @@ impl PolRuntime {
     /// [`PolSaveError`] на первом не сошедшемся поиндексном куске (сейв от другой кампании, ≙
     /// `Wrong save version`).
     pub fn apply_save(&mut self, save: &SavePol) -> Result<(), PolSaveError> {
+        // Сейв, записанный до добавочного файла правок данных: его узлы — префикс реестра (файл
+        // правок сортируется последним), хвост остаётся свежим от разбора.
+        let shape = (save.conditions.len(), save.quests.len(), save.tasks.len());
+        if self.base_shape == Some(shape) {
+            self.apply_save_unchecked(save);
+            return Ok(());
+        }
         if save.conditions.len() != self.registry.condition_count() {
             return Err(PolSaveError::Conditions {
                 saved: save.conditions.len(),
@@ -117,6 +124,13 @@ impl PolRuntime {
                 registry: self.registry.task_node_count(),
             });
         }
+        self.apply_save_unchecked(save);
+        Ok(())
+    }
+
+    /// Запись [`SavePol`] без сверки длин: вызывающий уже убедился, что поиндексные куски ложатся
+    /// на реестр (целиком или префиксом).
+    fn apply_save_unchecked(&mut self, save: &SavePol) {
         // Счётчики — поимённо, прямо в `+16`; гейты и `initial` остаются от разбора.
         for saved in &save.counters {
             if let Some(id) = self.registry.counter_by_name(&saved.name) {
@@ -181,6 +195,5 @@ impl PolRuntime {
         } else {
             Some(save.context_level.clone())
         };
-        Ok(())
     }
 }
