@@ -28,19 +28,21 @@ impl GameScene {
         // ≙ событие 1 наблюдателя спавнера (`UsualLevelEnter` `sub_5107C0`, `{ДИЗ 0x54E267}`): пул новостей перечитывается из news.txt по (episode, phase) кампании (`sub_52E960`→`sub_52EC30`). Без этого J на старте уровня показывал пустой лист — порт наполнял пул только актами add_news, которых в стартовых скриптах нет.
         crate::logic::pol::runtime::refresh_news_if_loaded();
         // Спавн-событие расстановки: каждое живое тело НЕигрока со своей группой (`subteam`, эквивалент `554120`) наблюдается всеми eliminate-задачами этой группы. Сторона игрока отфильтрована (`62CEA0`: player не добавляется никогда).
-        let spawns: Vec<(String, String)> = self
+        let spawns: Vec<(usize, String, String)> = self
             .bodies()
             .filter(|(_, placement)| {
                 !placement.subteam.trim().is_empty()
                     && !placement.subteam.eq_ignore_ascii_case("none")
                     && placement.team != crate::logic::squad::PLAYER_TEAM
             })
-            .map(|(_, placement)| (placement.sys_name.clone(), placement.subteam.clone()))
+            .map(|(index, placement)| {
+                (index, placement.sys_name.clone(), placement.subteam.clone())
+            })
             .collect();
         if !spawns.is_empty() {
             crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
-                for (name, group) in spawns {
-                    campaign.eliminate_spawn(&name, &group);
+                for (index, name, group) in spawns {
+                    campaign.eliminate_spawn(&name, index, &group);
                 }
             });
         }

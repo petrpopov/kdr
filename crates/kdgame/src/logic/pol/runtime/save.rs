@@ -64,7 +64,9 @@ impl PolRuntime {
                     published: node.published(),
                     enabled: node.enabled(),
                     condition_owned: node.condition_owned,
-                    watched: node.watched.clone(),
+                    // Одна строка на наблюдаемое ТЕЛО (одноимённые повторяются): номера тел живут
+                    // один визит, сейв хранит только имена — формат `Vec<String>` прежний.
+                    watched: node.watched.iter().map(|w| w.name.clone()).collect(),
                 })
                 .collect(),
             context_level: self.registry.level.clone(),
@@ -148,7 +150,17 @@ impl PolRuntime {
             let node = &mut self.registry.task_nodes[index];
             node.restore_state(task.internal, task.published, task.enabled);
             node.condition_owned = task.condition_owned;
-            node.watched = task.watched.clone();
+            // Записи без номера: их привяжет спавн-проход входа, а без него — деструкция тела того
+            // же имени (`Registry::eliminate_destroy`). Старый сейв (имя один раз на всех
+            // одноимённых) даёт одну запись; спавн-проход добавит остальным телам свои.
+            node.watched = task
+                .watched
+                .iter()
+                .map(|name| crate::logic::pol::task::Watched {
+                    name: name.clone(),
+                    entity: None,
+                })
+                .collect();
         }
         self.registry.level = save.context_level.clone();
         self.registry.phase = save.context_phase;
