@@ -151,7 +151,7 @@ impl GameScene {
         {
             // Мост: деструкция сущности — сигнал 14 словаря TaskDatabase, отдельный от on_dead; снимает наблюдаемого у eliminate.
             crate::logic::pol::runtime::with(&self.level.assets, |campaign| {
-                campaign.eliminate_destroy(&name);
+                campaign.eliminate_destroy(&name, index);
             });
         }
         if self
