@@ -527,7 +527,7 @@ impl GameScene {
                 return true;
             }
             let active = self.movement.active.remove(slot);
-            self.complete_walk(active, live_mp);
+            self.complete_walk(active, live_mp, matches!(step, WalkStep::NextHex));
             // Следующий ходок съехал в этот же слот.
             false
         }
@@ -535,7 +535,13 @@ impl GameScene {
 
     /// Хвост ПРИБЫТИЯ одной ходьбы (прежнее тело [`Self::advance_active_movement`]): насос итерирует пер-тельные ходьбы, и хвост зовётся на КАЖДОЙ прибывшей (одним кадром могут прибыть несколько).
     /// Порядок: счётчики гейтов, необследуемая ходьба в лог, код 7, финальный огонь, штраф бега, стоп-кадр, трасса, позиция, пассажиры, разворот, слои, боевой режим, отложенные подходы.
-    pub(in crate::level::scene) fn complete_walk(&mut self, active: ActiveMovement, live_mp: i32) {
+    /// `instant` — ходьба доиграна быстрым мувером (`sub_450130`) за один кадр: под занавесом или в тумане.
+    pub(in crate::level::scene) fn complete_walk(
+        &mut self,
+        active: ActiveMovement,
+        live_mp: i32,
+        instant: bool,
+    ) {
         let index = active.index;
         let final_position = active.body.position();
         let final_facing = active.body.facing();
@@ -550,14 +556,23 @@ impl GameScene {
         let zone_damage = active.zone_damage;
         let run_accuracy = active.run_accuracy;
         // Ходьба, за которой камера НЕ следила, шла гекс за гексом столько же кадров — строка в логе это показывает (раньше такие ходьбы пропускались целиком и лог молчал).
-        if !active.camera_follows {
+        // Мгновенная ходьба (быстрый мувер) тоже: без строки живой лог кончался на `MOVE`, и не было видно, дошло ли тело (зависание хода на cityhall).
+        if !active.camera_follows || instant {
             let name = self
                 .try_body(index)
                 .map_or("?", |placement| placement.sys_name.as_str());
             eprintln!(
-                "kdr level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}) -- \
-                 unwatched walk, caught up under the curtain (sub_52AB50)",
-                self.level.name, final_hex, final_position.x, final_position.y,
+                "kdr level {}: ARRIVED body #{index} {name:?} at hex {:?} ({:.1},{:.1}), {live_mp} MP \
+                 left -- {}",
+                self.level.name,
+                final_hex,
+                final_position.x,
+                final_position.y,
+                if active.camera_follows {
+                    "played instantly by the fast mover (sub_450130)"
+                } else {
+                    "unwatched walk, caught up under the curtain (sub_52AB50)"
+                },
             );
         }
         // Ходьба уже снята с вектора вызывающим — здесь её хвост. Движение доиграло: на ПУСТОМ балансе это код `7` «кончились мувпоинты» (`sub_5AD6D0(this+8, 7)`): завершение хода — событие активности, не вывод узла из `can_act`.
