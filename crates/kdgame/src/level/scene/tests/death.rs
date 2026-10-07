@@ -910,3 +910,32 @@ fn dying_mid_walk_lays_the_corpse_and_loot_where_the_walker_actually_stopped() {
         "замер осмыслен: смерть случилась не на стартовом гексе"
     );
 }
+
+/// Смерть техники ЗВУЧИТ: тюремные ворота (`gate_1`, `tech.txt` `death_effect = hit_large_g_explosion`) взрывались беззвучно. Звук строит конструктор слоя системы (`GrenadeEffect` ctor `sub_4D8240` → `FixedSound` `sub_4FA810`, ячейка `Sound File` = `explodes/ex1`), а `VehicleDeathStrategy` (`sub_5824F0`) зовёт тот же `sub_546EA0`, что и граната; порт играл звук только у гранаты. Краснеет, если звук вернуть вызывающему-гранате.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_dying_vehicle_plays_the_sound_of_its_death_effect() {
+    let mut scene = real_h_house();
+    let index = scene
+        .body_numbers()
+        .find(|&number| {
+            scene.world.entities.payload(number).is_some_and(|body| {
+                body.death_strategy == crate::logic::death::DeathStrategy::Vehicle
+            })
+        })
+        .expect("h_house ships patrol_drone/cyber_spider rows");
+    let system = scene.body(index).tech_death_effect.clone();
+    assert!(
+        scene.audio.effect_table.system_sound(&system).is_some(),
+        "{system} обязана называть звук, иначе тест ничего не меряет"
+    );
+    clear_the_stage(&mut scene, &[index]);
+    let before = scene.audio.sound.emit_requests();
+
+    scene.debug_kill_body(index, None);
+
+    assert!(
+        scene.audio.sound.emit_requests() > before,
+        "смерть техники с системой {system} не запросила ни одного звука"
+    );
+}

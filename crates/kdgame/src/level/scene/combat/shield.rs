@@ -263,8 +263,7 @@ impl GameScene {
         let system = effects::ShotEffects::name_for(effects::OUTCOME_HIT_SHIELD, "").to_owned();
         let system = system.as_str();
         if !system.is_empty() {
-            self.play_effect_sound(system, point);
-            // `sub_5BA080` зовёт слот 4 игрока эффектов (`sub_5BA5E0`) → `sub_546EA0`: «посадка на землю» (Ground), единственный маршрут, что порождает `ShieldEffect` (40) и `FlashEffect` (29/32) строки `hit_shield`.
+            // Звук слоя играет [`Self::play_explosion_effect`]. `sub_5BA080` зовёт слот 4 игрока эффектов (`sub_5BA5E0`) → `sub_546EA0`: «посадка на землю» (Ground), единственный маршрут, что порождает `ShieldEffect` (40) и `FlashEffect` (29/32) строки `hit_shield`.
             self.play_explosion_effect(system, point);
         }
         true

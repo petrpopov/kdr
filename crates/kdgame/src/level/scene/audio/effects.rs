@@ -64,7 +64,9 @@ impl GameScene {
     }
 
     /// Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только из этого набора.
+    /// Звук — здесь же, а не у вызывающих: его строит конструктор СЛОЯ (`GrenadeEffect` ctor `sub_4D8240` → `FixedSound` `sub_4FA810`, ячейка `Sound File` строки системы), ни `sub_5BE9C0` (callees без звука), ни `sub_5824F0` своего звука не зовут. Раньше звук играл только вызывающий-граната, и смерть техники (ворота тюрьмы, `hit_large_g_explosion` → `explodes/ex1`) взрывалась беззвучно.
     pub(in crate::level::scene) fn play_explosion_effect(&mut self, system: &str, at: [f32; 3]) {
+        self.play_effect_sound(system, at);
         let ground = self.ground_z_at(at);
         let clock = self.world.clock_seconds;
         // `to` = `at`: у гранатного менеджера (`0x5BE9C0`, поле +0x10) точка B другая, но её смысл не установлен; направление на поставляемом пути вырождено, шов `play_ground` готов на дочитку.
