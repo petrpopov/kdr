@@ -280,6 +280,10 @@ impl GameScene {
             (dx * dx + dy * dy + dz * dz).sqrt()
         };
         let thrower_name = thrower.sys_name.clone();
+        let item_name = thrower
+            .inventory
+            .slot(slot)
+            .map_or_else(|| "?".to_owned(), |item| self.item_label(item));
 
         // Точность броска считается на ФАБРИКЕ (`sub_5B6E20`/`sub_567EE0`: `sub_527310 * 0.01f`), она же проверяет дальность до построения активности. Расход ГЕНЕРАТОРА (оба draw разброса) остаётся на кадр 13 — `sub_5BC640` зовётся только там.
         let accuracy_percent =
@@ -313,7 +317,7 @@ impl GameScene {
         self.build_damage_take(thrower_index);
 
         eprintln!(
-            "kdr level {}: THROW {thrower_index} ({thrower_name}) -> {aim:?}: \
+            "kdr level {}: THROW {thrower_index} ({thrower_name}) «{item_name}» from slot {slot} -> {aim:?}: \
              {distance:.1} units, acc {accuracy_percent}%, activity queued",
             self.level.name,
         );
@@ -831,14 +835,18 @@ impl GameScene {
             self.wound_channels_after_health_change(index, delta, hit.health_after);
             eprintln!(
                 "kdr level {}:   blast hit body {index}: {:.2} units out, falloff {:.4}, \
-                 hp {before} -> {}{}{}",
+                 hp {before} -> {}, shock {}, electric {}{}{}",
                 self.level.name,
                 hit.distance,
                 hit.falloff,
                 hit.health_after.current,
+                hit.shock,
+                hit.electric,
                 if hit.died { ", DEAD" } else { "" },
                 if hit.torn_apart { ", TORN APART" } else { "" },
             );
+            // Шок/электричество — мимо HP, в очки хода и точность, как у пули (`sub_5844B0`).
+            self.apply_stun(index, hit.shock, hit.electric, hit.died);
             // Строка ленты «Повреждение» — как у пули ({ПСК sub_5299B0}), до сообщения о смерти.
             self.announce_damage_pairs(index, &hit.reported);
             if hit.died {

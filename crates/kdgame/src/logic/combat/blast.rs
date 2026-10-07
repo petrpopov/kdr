@@ -114,10 +114,14 @@ pub struct BlastHit {
     pub torn_apart: bool,
     /// Строка ленты «Повреждение»: пары `(очки, вид)` по доставленным записям, одинаковые виды сложены, нули отсеяны (как [`damage::BlockOutcome::reported`] у пули).
     pub reported: Vec<(i32, DamageType)>,
+    /// Очки `shock` (после сопротивления): мимо HP, в очки хода цели — ветка `sub_5844B0`, как у пули.
+    pub shock: i32,
+    /// Очки `electric` (после сопротивления): мимо HP, в канал точности цели.
+    pub electric: i32,
 }
 
-// Поля «немоделируемые пулы» здесь нет намеренно. Взрыв доставляет только виды из `explosion::DELIVERED_KINDS`: `1`, `5`, `6` (strike, explosive, flame), и `damage::route` отправляет ВСЕ ТРИ в пул здоровья (flame после сопротивления, остальные прямо). `DamageOutcome::Shock`/`Electric`
-// по этому пути недостижим, и поле под него всегда было бы пустым. Shock и electric доходят до тела другим путём, если вообще; когда он найдётся, место ему там, а не пустой вектор здесь.
+// Путь ТЕЛ не фильтрует виды урона. Фильтр `0x430CE7..0x430CF6` (`kind ∉ {1,5,6}` → `0`) пишет в ЛОКАЛЬНУЮ копию блока `sub_430BD0` (`0x430C70..0x430CD3`: `[ebx..]` → `[ebp-0x48..]`) — она кормит только ломание объектов. Тела получают исходный блок раньше: `sub_40D4D0` зовёт `sub_401760(.., a4, стратегия)` ДО `sub_430B70`, а `sub_401760` лишь масштабирует три величины (`+0x20/+0x28/+0x30`) и отдаёт блок слоту 1 `DSBridge` → визитор `sub_584D60`, тот же, что у пули.
+// Прежний фильтр порта съедал у тел shock/electric/energy: шоковые, электрическая и плазменные гранаты не наносили ничего (лог владельца: `dmg [(0,0),(2,15),(0,0)]`, `hp 32 -> 32`, в ленте пусто).
 
 /// Числовой код вида урона в его [`DamageType`].
 ///
@@ -169,36 +173,61 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
         let factor = explosion::body_falloff(distance, blast.radius);
 
         let mut health_lost: i32 = 0;
+        // `v42` визитора: слот 1 присваивает, слоты 2-3 прибавляют только физические виды ([`damage::contributes_to_total`]); кормит порог разрыва.
+        let mut total: i32 = 0;
+        let mut shock: i32 = 0;
+        let mut electric: i32 = 0;
         let mut reported: Vec<(i32, DamageType)> = Vec::new();
-
-        for &(kind, entry_amount) in &blast.damage {
-            if !explosion::delivers_kind(kind) {
-                continue;
+        let mut report = |points: i32, damage_type: DamageType| {
+            if points == 0 {
+                return;
             }
+            match reported.iter_mut().find(|(_, seen)| *seen == damage_type) {
+                Some((sum, _)) => *sum += points,
+                None => reported.push((points, damage_type)),
+            }
+        };
 
+        // Асимметрия слотов `sub_584D60` (как [`damage::apply_block`]): каждый слот пропускается при `amount == 0 || type == 0` после масштаба; слот 1 идёт в HP без сопротивления при любом виде, слоты 2-3 — через диспетчер `sub_5844B0` ([`damage::route`]).
+        for (slot, &(kind, entry_amount)) in blast.damage.iter().enumerate() {
             let amount = entry_amount * factor;
             let damage_type = damage_type_of_kind(kind);
-            let outcome = damage::route(amount, damage_type, target.resistances);
-
-            match outcome {
+            if amount.trunc() as i32 == 0
+                || matches!(damage_type, DamageType::None | DamageType::Unknown)
+            {
+                continue;
+            }
+            if slot == 0 {
+                let points = amount.trunc() as i32;
+                health_lost += points;
+                total = points;
+                report(points, damage_type);
+                continue;
+            }
+            match damage::route(amount, damage_type, target.resistances) {
                 DamageOutcome::Health(points) => {
                     health_lost += points;
-                    if points != 0 {
-                        match reported.iter_mut().find(|(_, seen)| *seen == damage_type) {
-                            Some((sum, _)) => *sum += points,
-                            None => reported.push((points, damage_type)),
-                        }
-                    }
+                    report(points, damage_type);
                 }
-                // Недостижимо на этом пути (заметка у `BlastHit`). Сопоставлено явно, а не подстановкой: расширение `DELIVERED_KINDS` или смена того, что `route` делает с доставленным видом, сделает эту ветку видимой, вместо того чтобы молча глотать урон.
-                DamageOutcome::Shock(_) | DamageOutcome::Electric(_) | DamageOutcome::Nothing => {}
+                DamageOutcome::Shock(points) => {
+                    shock += points;
+                    report(points, damage_type);
+                }
+                DamageOutcome::Electric(points) => {
+                    electric += points;
+                    report(points, damage_type);
+                }
+                DamageOutcome::Nothing => {}
+            }
+            if damage::contributes_to_total(damage_type) {
+                total += amount.trunc() as i32;
             }
         }
 
         let mut health_after = target.health;
         health_after.apply_delta(-health_lost);
         let died = health_after.is_dead();
-        let torn_apart = damage::tears_the_body_apart(health_lost, inv);
+        let torn_apart = damage::tears_the_body_apart(total, inv);
 
         hits.push(BlastHit {
             id: target.id,
@@ -209,6 +238,8 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
             died,
             torn_apart,
             reported,
+            shock,
+            electric,
         });
     }
 

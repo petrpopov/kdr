@@ -90,8 +90,11 @@ fn a_throw_leaves_with_the_active_item_not_with_the_hands() {
         .map(|(number, placement)| (number, placement.health))
         .collect();
     let heal = |scene: &mut GameScene| {
+        // `plasma_bomb` (150 energy) теперь доходит до тел — соседа по взрыву она убивает и снимает с карты; лечим только тех, кто ещё на ней.
         for &(number, health) in &healths {
-            scene.body_mut(number).health = health;
+            if let Some(body) = scene.try_body_mut(number) {
+                body.health = health;
+            }
         }
         scene.body_mut(thrower).health = Some(crate::logic::health::Health::full(100_000));
     };

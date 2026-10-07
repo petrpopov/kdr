@@ -246,7 +246,7 @@ impl GameScene {
                 crate::data::str_res::format1(self.level.strings.get("act_danger_zone"), &name);
             self.post_message(line);
         }
-        // Flame доходит до пула здоровья после сопротивления; другой исход на этом пути недостижим (заметка про Shock/Electric у `blast::deliver`).
+        // Flame доходит до пула здоровья после сопротивления; другого исхода у вида `flame` в `damage::route` нет.
         let crate::logic::damage::DamageOutcome::Health(points) =
             damage::route(amount, crate::logic::items::DamageType::Flame, resistances)
         else {

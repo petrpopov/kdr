@@ -404,8 +404,12 @@ impl GameScene {
         };
         // Оружие, магазин, режим и всё, что спуск снимает со стрелка, — один набор на обе фабрики выстрела ([`ShotLoadout`]); отказы и их порядок остаются здесь.
         let Some(loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
+            // Что тогда активно: без этой подписи «нет оружия» не отличить от «активна аптечка».
+            let active = Self::active_item_slot_of(shooter_body, carried::class::ANY)
+                .and_then(|slot| shooter_body.inventory.slot(slot))
+                .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
             eprintln!(
-                "kdr level {}: body {shooter_index} holds no weapon",
+                "kdr level {}: body {shooter_index} holds no weapon (active item: {active})",
                 self.level.name
             );
             return None;
