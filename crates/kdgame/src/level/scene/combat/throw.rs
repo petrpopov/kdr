@@ -802,11 +802,11 @@ impl GameScene {
         // Тот же взрыв распахивает любую дверь, до которой достаёт — второй акт `sub_430BD0`.
         self.blow_doors_open(&blast);
         // ...и ломает разрушаемое в радиусе — фаза 1 того же `sub_430BD0` (предикат [`explosion::Blast::breaks_body`]).
-        self.smash_destructibles(&blast);
+        let objects_report = self.smash_destructibles(&blast);
 
         eprintln!(
             "kdr level {}: BOOM: {source} of {thrower_index} went off at {landing:?}: \
-             blast r {:.1}, dmg {:?}, {} bodies caught",
+             blast r {:.1}, dmg {:?}, {} bodies caught, {objects_report}",
             self.level.name,
             blast.radius,
             blast.damage,

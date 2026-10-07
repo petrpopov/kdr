@@ -220,6 +220,23 @@ impl Blast {
             .iter()
             .any(|&(kind, amount)| delivers_kind(kind) && breaks(strength, amount, factor))
     }
+
+    /// Для журнала: расстояние до бокса и наибольший урон, доставленный до него с затуханием (только доставляемые виды). `None` — бокс вне радиуса. Решение принимает [`Self::breaks_body`]; это только числа к нему.
+    #[must_use]
+    pub fn delivered_to_box(&self, low: [f32; 3], high: [f32; 3]) -> Option<(f32, f32)> {
+        let distance = distance_to_box(self.point, low, high);
+        if !reaches(distance, self.radius) {
+            return None;
+        }
+        let factor = falloff(distance);
+        let delivered = self
+            .damage
+            .iter()
+            .filter(|&&(kind, _)| delivers_kind(kind))
+            .map(|&(_, amount)| amount * factor)
+            .fold(0.0_f32, f32::max);
+        Some((distance, delivered))
+    }
 }
 
 #[cfg(test)]
