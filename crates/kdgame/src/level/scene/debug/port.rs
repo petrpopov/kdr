@@ -1,0 +1,168 @@
+//! Команды отладочного порта ([`crate::core::debug_port`]) на сцене уровня: только чтение, плюс пауза/шаг логики и снимок F11.
+
+use crate::core::debug_port::{self, Command};
+use crate::level::scene::*;
+use std::fmt::Write as _;
+
+impl GameScene {
+    /// Ответить на запросы порта, пришедшие с прошлого кадра. Зовётся в начале тика сцены, до логики кадра: состояние целое.
+    pub(in crate::level::scene) fn serve_debug_port(&mut self) {
+        debug_port::serve(|line| self.debug_port_command(line));
+    }
+
+    /// Одна команда порта → текст ответа.
+    pub(in crate::level::scene) fn debug_port_command(&mut self, line: &str) -> String {
+        let command = match debug_port::parse(line) {
+            Ok(command) => command,
+            Err(error) => return error,
+        };
+        match command {
+            Command::Help => debug_port::HELP.to_owned(),
+            Command::State => self.stall_snapshot(),
+            Command::Ring => self.debug_port_ring(),
+            Command::Ai => self.turn.ring.debug_ai_report(),
+            Command::Body(index) => self.debug_port_body(index),
+            Command::Bodies => self.debug_port_bodies(),
+            Command::Walks => self.debug_port_walks(),
+            Command::Campaign => crate::logic::pol::runtime::peek(|campaign| {
+                format!(
+                    "queue: {}\nscript_holds_the_game={}",
+                    campaign.queue().describe(),
+                    campaign.script_holds_the_game()
+                )
+            })
+            .unwrap_or_else(|| "кампания не установлена".to_owned()),
+            Command::Pause => {
+                debug_port::set_paused(true);
+                "логика уровня на паузе (кадр рисуется); resume / step [n]".to_owned()
+            }
+            Command::Resume => {
+                debug_port::set_paused(false);
+                "логика уровня идёт".to_owned()
+            }
+            Command::Step(n) => {
+                debug_port::step(n);
+                format!("пропускаю {n} кадр(ов) логики, затем пауза")
+            }
+            Command::Dump => {
+                self.request_scene_dump(false);
+                "снимок сцены запрошен (как F11): блок `kdr DUMP` в лог, PNG в logs/".to_owned()
+            }
+        }
+    }
+
+    fn debug_port_ring(&self) -> String {
+        let mut out = format!(
+            "level {} turn #{} side {:?} (code {:?}) progress {:?} combat_mode={} paused={}\n",
+            self.level.name,
+            self.turn.counter,
+            self.turn.current_side(),
+            self.turn.ring.current_side_code(),
+            self.turn.ring.current_progress(),
+            self.world.combat.current,
+            debug_port::is_paused(),
+        );
+        out.push_str(&self.turn.ring.debug_slots());
+        out
+    }
+
+    fn debug_port_body(&self, index: usize) -> String {
+        let Some(placement) = self.try_body(index) else {
+            return format!("тела #{index} нет");
+        };
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "#{index} {:?} ({:?}) team={:?} section={:?} gone={}",
+            placement.sys_name,
+            placement.display_name,
+            placement.team,
+            placement.section,
+            placement.is_gone()
+        );
+        let _ = writeln!(
+            out,
+            "hex {} pos ({:.2},{:.2},{:.2}) facing {:.1} spawn_hex {}",
+            placement.hex,
+            placement.position[0],
+            placement.position[1],
+            placement.position[2],
+            placement.facing_degrees,
+            placement.spawn_hex
+        );
+        let _ = writeln!(
+            out,
+            "mp {:?} stance {:?} gait {:?} activity_playing={}",
+            placement.current_mp,
+            placement.stance,
+            placement.gait,
+            self.activity_of_body(index)
+        );
+        let seen: Vec<usize> = self
+            .visible_targets(index, |other| self.hostile_between(index, other))
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        let _ = writeln!(out, "sees hostile {seen:?}");
+        out
+    }
+
+    fn debug_port_bodies(&self) -> String {
+        let mut out =
+            String::from("#    name                 team      hex   mp     gone activity\n");
+        for (index, placement) in self.bodies() {
+            let _ = writeln!(
+                out,
+                "{index:<4} {:<20} {:<9} {:<5} {:<6} {:<4} {}",
+                placement.sys_name,
+                placement.team,
+                placement.hex,
+                placement
+                    .current_mp
+                    .map_or_else(|| "-".to_owned(), |mp| mp.to_string()),
+                placement.is_gone(),
+                self.activity_of_body(index)
+            );
+        }
+        out
+    }
+
+    fn debug_port_walks(&self) -> String {
+        let mut out = String::new();
+        for active in &self.movement.active {
+            let _ = writeln!(
+                out,
+                "walk #{}: {} of {} hexes, camera_follows={}, interruptible={}",
+                active.index,
+                active.body.hexes_traveled(),
+                active.body.path().len(),
+                active.camera_follows,
+                active.interruptible
+            );
+        }
+        if let Some(rotation) = &self.turn.active_rotation {
+            let _ = writeln!(out, "rotation #{}", rotation.index);
+        }
+        if let Some(shot) = &self.inflight.shot {
+            let _ = writeln!(out, "shot by #{}", shot.activity.shooter);
+        }
+        for throw in &self.inflight.throws {
+            let _ = writeln!(out, "grenade by #{}", throw.thrower);
+        }
+        if let Some(reaction) = &self.movement.reaction {
+            let _ = writeln!(
+                out,
+                "reaction queue: walker #{}, shooters {:?}",
+                reaction.walker, reaction.queue
+            );
+        }
+        let _ = writeln!(
+            out,
+            "activity_in_flight={} owner={:?} camera takes={} damage takes={}",
+            self.activity_in_flight(),
+            self.activity_owner(),
+            self.rig.takes.len(),
+            self.rig.damage_takes.len()
+        );
+        out
+    }
+}

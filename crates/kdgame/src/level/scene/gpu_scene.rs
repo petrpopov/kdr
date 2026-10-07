@@ -6,6 +6,8 @@ impl GpuScene for GameScene {
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
         // Номер тика растёт на КАЖДЫЙ кадр логики, до ранних выходов: ось времени для событий и снимков.
         self.bus.trace_tick += 1;
+        // Отладочный порт (`-debugport`): ответы между кадрами, до логики этого кадра — состояние целое. Без порта — пустой вызов.
+        self.serve_debug_port();
         if let Some(error) = self.world.gpu_error.take() {
             self.input.captured = false;
             return SceneCmd::Switch(Self::diagnostic_node(
@@ -75,6 +77,12 @@ impl GpuScene for GameScene {
         // `update_listener`/`sound.reap` идут: при открытии меню
         // `sub_522510`/`sub_522520`/`sub_522560` не зовутся.
         if self.shell.options.is_some() {
+            self.update_listener();
+            self.audio.sound.reap();
+            return SceneCmd::Redraw;
+        }
+        // Пауза отладочного порта (`pause`/`step`): кадр логики не идёт, камера и рисование живут, как под меню выше.
+        if !crate::core::debug_port::logic_gate() {
             self.update_listener();
             self.audio.sound.reap();
             return SceneCmd::Redraw;

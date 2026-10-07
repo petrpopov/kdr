@@ -55,6 +55,21 @@ cargo test -p kdgame --lib -- --ignored           # тяжёлые ignore (china
 * Адреса дизассемблера (`sub_XXXXXX`) пиши в doc-комментарии, а не в имени функции:
   `tools/portmap_gen.py` и `tools/port_coverage.py` читают комментарии.
 
+## Отладочный порт живой игры
+
+Флаг `-debugport N` поднимает текстовый порт на `127.0.0.1:N` (только localhost, без флага сокета
+нет; код — `crates/kdgame/src/core/debug_port.rs`, команды — `level/scene/debug/port.rs`):
+
+```sh
+KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game --bin kdr --release -- -windowed -debugport 7777
+python3 tools/kdr_debug.py ai          # одна команда
+python3 tools/kdr_debug.py             # интерактивно, help — список
+```
+
+Команды: `state`, `ring`, `ai`, `body N`, `bodies`, `walks`, `campaign`, `pause`, `resume`,
+`step [n]`, `dump`. Отвечает только сцена уровня, между кадрами; в меню/ролике клиент через 3 с
+получает «нет ответа». Протокол: строка команды → текст, конец ответа — строка `.`.
+
 ## Известные красные
 
 

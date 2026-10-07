@@ -26,6 +26,7 @@ mod camera;
 mod cells;
 mod containers;
 mod death;
+mod debug_port;
 mod doors;
 mod grid_overlay;
 mod hidden_turn;

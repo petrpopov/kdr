@@ -100,6 +100,11 @@ pub trait SidePlayer: std::fmt::Debug {
         String::new()
     }
 
+    /// Полный снимок стороны для отладочного порта (команда `ai`). У человеческой пусто.
+    fn debug_report(&self) -> String {
+        String::new()
+    }
+
     /// Шов проверки: номера тел, за которыми сторона ещё держит лист дерева. У человеческой пусто.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     fn bodies_with_nodes(&self) -> Vec<usize> {
@@ -244,6 +249,10 @@ impl SidePlayer for ComputerPlayer {
     fn stall_report(&self) -> String {
         self.ai.stall_report()
     }
+
+    fn debug_report(&self) -> String {
+        format!("progress {:.3}; {}", self.progress, self.ai.debug_report())
+    }
 }
 
 /// Что дал один кадр драйвера, в порядке, в каком оригинал это посылает.
@@ -354,6 +363,48 @@ impl TurnRing {
     /// инвариант несёт тип, а не `unwrap`.
     fn side_code_at(&self, slot: usize) -> Option<i32> {
         self.slots[slot].as_ref().map(|player| player.side_code())
+    }
+
+    /// Места кольца для отладочного порта (команда `ring`): слот, код стороны, прогресс, метка текущего.
+    #[must_use]
+    pub fn debug_slots(&self) -> String {
+        let mut out = String::new();
+        for (slot, player) in self.slots.iter().enumerate() {
+            let Some(player) = player else {
+                continue;
+            };
+            let mark = if slot == self.current { ">" } else { " " };
+            out.push_str(&format!(
+                "{mark}slot {slot}: side {} progress {:.3}\n",
+                player.side_code(),
+                player.progress()
+            ));
+        }
+        if self.current == NO_TURN {
+            out.push_str("first turn not started (NO_TURN)\n");
+        }
+        out
+    }
+
+    /// Снимки всех компьютерных сторон для отладочного порта (команда `ai`).
+    #[must_use]
+    pub fn debug_ai_report(&self) -> String {
+        let mut out = String::new();
+        for (slot, player) in self.slots.iter().enumerate() {
+            let Some(player) = player else {
+                continue;
+            };
+            let report = player.debug_report();
+            if report.is_empty() {
+                out.push_str(&format!(
+                    "slot {slot}: side {} (human)\n",
+                    player.side_code()
+                ));
+            } else {
+                out.push_str(&format!("slot {slot}: {report}"));
+            }
+        }
+        out
     }
 
     /// Снимок стороны, чей ход ([`SidePlayer::stall_report`]); пусто до первого хода.
