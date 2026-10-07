@@ -247,6 +247,47 @@ impl GameScene {
             body.fast_access = false;
         }
         body.fast_access_item = target.and_then(|slot| body.inventory.slot(slot).cloned());
+        let gone = self.item_label(removed);
+        let now = Self::active_item_slot_of(self.body(index), carried::class::ANY)
+            .and_then(|slot| self.body(index).inventory.slot(slot))
+            .map_or_else(|| "—".to_owned(), |item| self.item_label(item));
+        self.tech_note(format!(
+            "body #{index}: «{gone}» ушёл из-под курсора быстрого доступа -- активный предмет: {now} (sub_581BB0: равный, иначе первый предмет кольца)"
+        ));
+    }
+
+    /// Раз в кадр: строка лога при смене активного предмета ВЫБРАННОГО тела (≙ `sub_516A10(storage, 0x7FF)` — то, что рисует иконка панели и что берут выстрел и бросок). Ловит любую смену: курсор, `B`, расход гранаты ([`Self::reseat_fast_access_after_removal`]), перекладку. Только stderr — оригинал ничего не постит.
+    pub(in crate::level::scene) fn note_active_item_change(&mut self) {
+        let Some(index) = self.world.selected else {
+            self.world.active_item_seen = None;
+            return;
+        };
+        let Some(placement) = self.try_body(index) else {
+            return;
+        };
+        let source = if placement.fast_access {
+            "быстрый доступ"
+        } else {
+            "руки"
+        };
+        let label = Self::active_item_slot_of(placement, carried::class::ANY)
+            .and_then(|slot| placement.inventory.slot(slot).map(|item| (slot, item)))
+            .map_or_else(
+                || format!("— ({source})"),
+                |(slot, item)| format!("{} (слот {slot}, {source})", self.item_label(item)),
+            );
+        if self.world.active_item_seen.as_ref() == Some(&(index, label.clone())) {
+            return;
+        }
+        let first = self
+            .world
+            .active_item_seen
+            .as_ref()
+            .is_none_or(|(seen, _)| *seen != index);
+        self.world.active_item_seen = Some((index, label.clone()));
+        if !first {
+            self.tech_note(format!("body #{index} активный предмет: {label}"));
+        }
     }
 
     /// Раз в кадр: курсор быстрого доступа, чей слот опустел по любой причине, переезжает так же, как при событии 28 ([`Self::reseat_fast_access_after_removal`]); занятый слот запоминает предмет под курсором для следующего раза. Оригинал реагирует на событие хранилища, у порта событий нет.
@@ -275,6 +316,7 @@ impl GameScene {
                 }
             }
         }
+        self.note_active_item_change();
     }
 
     /// F5 ≙ `sub_56EFF0(hero, 0/1)` — курсор быстрого доступа на занятый слот дальше (`[`/`]` и

@@ -4,6 +4,7 @@ use kdgame::logic::blast::{deliver, resolve_throw, BlastTarget, ThrowRejected};
 use kdgame::logic::damage::Resistances;
 use kdgame::logic::explosion::Blast;
 use kdgame::logic::health::Health;
+use kdgame::logic::items::DamageType;
 use kdgame::logic::rng::Lehmer;
 use kdgame::logic::unit_inv::UnitInv;
 
@@ -277,39 +278,70 @@ fn a_body_on_the_plateau_loses_exactly_the_sum_of_delivered_entries() {
     assert!(!hits[0].died);
 }
 
-/// A damage entry with a non-delivered kind (code 2 = shock) does not remove HP.
-/// Explicitly asserted against the hypothesis "all three entries contribute to health_lost".
+/// Взрыв доставляет телу ВСЕ виды урона (фильтр `kind ∉ {1,5,6}` `sub_430BD0` работает на локальной копии блока — только для объектов): shock и electric в слотах 2-3 мимо HP уходят в свои каналы и попадают в строку ленты; `none` (код 0) пропускается.
+/// Лог владельца: шоковая граната (`dmg [(0,0),(2,15),(0,0)]`) давала `hp 32 -> 32` и пустую ленту.
 #[test]
-fn a_non_delivered_kind_does_not_reduce_health() {
+fn shock_and_electric_reach_their_own_channels_not_health() {
     let inv = shipped();
     let blast = Blast {
         point: [0.0, 0.0, 0.0],
         radius: 10.0,
-        // All three entries are non-delivered: kind 0 (none), kind 2 (shock), kind 4 (electric).
         damage: [(0, 50.0), (2, 50.0), (4, 50.0)],
     };
     let target = BlastTarget {
         id: 1,
         position: [0.0, 0.0, 0.0],
-        resistances: Resistances::default(),
+        resistances: Resistances {
+            shock: 20,
+            electric: 50,
+            flame: 0,
+        },
         health: Health::full(100),
     };
     let hits = deliver(&blast, &inv, &[target]);
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].health_lost, 0);
+    assert_eq!(hits[0].health_lost, 0, "shock/electric HP не трогают");
     assert_eq!(hits[0].health_after, Health::full(100));
-    // The body is in the blast but took no health damage -- proves non-delivered kinds
-    // are truly inert, not merely zero-damage.
-    assert_ne!(
-        hits[0].health_lost, 100,
-        "non-delivered kinds must NOT all contribute to health_lost"
+    assert_eq!(hits[0].shock, 40, "shock после сопротивления 20%");
+    assert_eq!(hits[0].electric, 25, "electric после сопротивления 50%");
+    assert_eq!(
+        hits[0].reported,
+        vec![(40, DamageType::Shock), (25, DamageType::Electric)]
     );
 }
 
-/// A shock entry (kind 2) is NOT delivered (`explosion::delivers_kind(2)` is false), so it is
-/// skipped entirely and does not touch the health pool or the unmodelled vector.
+/// Поставочная `police_shock_grenade` (`basic 0 none`, `additional 15 shock`) на плато: 15 шока, ноль HP, строка «15(ш)».
 #[test]
-fn a_shock_entry_is_not_delivered_and_leaves_no_trace() {
+fn the_police_shock_grenade_stuns_instead_of_doing_nothing() {
+    let inv = shipped();
+    let blast = Blast {
+        point: [0.0, 0.0, 0.0],
+        radius: 5.0,
+        damage: [(0, 0.0), (2, 15.0), (0, 0.0)],
+    };
+    let hits = deliver(&blast, &inv, &[target_at(1, [0.0, 0.0, 0.0], 32)]);
+    assert_eq!(hits[0].health_after.current, 32);
+    assert_eq!(hits[0].shock, 15);
+    assert_eq!(hits[0].reported, vec![(15, DamageType::Shock)]);
+}
+
+/// Плазменная граната (`basic energy`, код 3) — раньше вид `3` тоже съедался фильтром, и плазма телам ничего не делала.
+#[test]
+fn an_energy_entry_hurts_the_body() {
+    let inv = shipped();
+    let blast = Blast {
+        point: [0.0, 0.0, 0.0],
+        radius: 4.0,
+        damage: [(3, 40.0), (2, 10.0), (0, 0.0)],
+    };
+    let hits = deliver(&blast, &inv, &[target_at(1, [0.0, 0.0, 0.0], 100)]);
+    assert_eq!(hits[0].health_lost, 40);
+    assert_eq!(hits[0].shock, 10);
+}
+
+/// Асимметрия слотов визитора `sub_584D60`: слот 1 идёт в HP без сопротивления при ЛЮБОМ виде (как у пули, `damage::apply_block`); тот же shock в слоте 2 — в очки хода.
+#[test]
+fn a_shock_entry_in_the_first_slot_goes_straight_to_health() {
     let inv = shipped();
     let blast = Blast {
         point: [0.0, 0.0, 0.0],
@@ -327,21 +359,9 @@ fn a_shock_entry_is_not_delivered_and_leaves_no_trace() {
         health: Health::full(100),
     };
     let hits = deliver(&blast, &inv, &[target]);
-    assert_eq!(hits.len(), 1);
-    assert_eq!(
-        hits[0].health_lost, 0,
-        "shock is not delivered, must not touch HP"
-    );
-    assert_eq!(hits[0].health_after, Health::full(100));
-    // The rejected hypothesis in its strongest form: an undelivered kind leaves NO trace at all --
-    // it does not reach the health pool and there is no side channel for it either (`BlastHit`
-    // deliberately has no unmodelled-pool field; see its own note).
-    assert_eq!(hits[0].health_lost, 0, "an undelivered kind costs nothing");
-    // Explicitly rejected hypothesis: "all three entries contribute to health_lost".
-    assert_ne!(
-        hits[0].health_lost, 40,
-        "shock (kind 2) must NOT contribute to health_lost"
-    );
+    assert_eq!(hits[0].health_lost, 40, "слот 1 — HP без сопротивления");
+    assert_eq!(hits[0].shock, 0);
+    assert_eq!(hits[0].reported, vec![(40, DamageType::Shock)]);
 }
 
 /// A lethal blast: body with 100 HP takes exactly 100 strike damage -> died, current == 0.

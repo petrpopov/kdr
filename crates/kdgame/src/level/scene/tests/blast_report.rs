@@ -69,3 +69,51 @@ fn blast_damage_is_announced_in_the_feed_like_a_bullets() {
         scene.debug_messages()
     );
 }
+
+/// Шоковая граната (`police_shock_grenade`: `0 none` + `15 shock`) — не «ничего»: ОЗ целы, очки хода жертвы падают на 15, в ленте «Имя: Повреждение 15(ш)» (визитор `sub_584D60` → `sub_5844B0` case 2, как у шоковой пули). Живой лог владельца: `hp 32 -> 32`, лента пуста.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_shock_grenade_stuns_and_is_announced() {
+    let mut scene = real_level("h_sandbox");
+    let (victim, thrower) = blast_victim_and_thrower(&mut scene);
+    scene.debug_pin_combat_mode(Some(true));
+    scene.world.combat.current = true;
+    scene.body_mut(victim).current_mp = Some(60);
+    scene.body_mut(victim).resistances.shock = 0;
+    let feet = scene.body(victim).position;
+    let placement = scene.body(victim);
+    let name = if placement.display_name.trim().is_empty() {
+        placement.sys_name.clone()
+    } else {
+        placement.display_name.clone()
+    };
+    let shock = scene.level.strings.get("dt_sh").to_owned();
+    let want = crate::data::str_res::format2(
+        scene.level.strings.get("aiu_entity_damaged"),
+        &name,
+        &format!(" 15({shock})"),
+    );
+    let hp_before = scene.body(victim).health.map_or(0, |health| health.current);
+    scene.debug_clear_messages();
+    scene.debug_detonate_blast(
+        thrower,
+        [feet[0], feet[1], feet[2] + 0.5],
+        5.0,
+        [(0, 0.0), (2, 15.0), (0, 0.0)],
+    );
+    assert_eq!(
+        scene.body(victim).health.map_or(0, |health| health.current),
+        hp_before,
+        "шок ОЗ не трогает"
+    );
+    assert!(
+        scene.body(victim).current_mp.is_some_and(|mp| mp < 60),
+        "шок снимает очки хода: {:?}",
+        scene.body(victim).current_mp
+    );
+    assert!(
+        scene.debug_messages().contains(&want),
+        "в ленте нет «{want}»: {:?}",
+        scene.debug_messages()
+    );
+}

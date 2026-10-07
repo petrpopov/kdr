@@ -310,7 +310,17 @@ impl GameScene {
         block: &damage::BlockOutcome,
         died: bool,
     ) {
-        let (shock, electric) = (block.shock(), block.electric());
+        self.apply_stun(target, block.shock(), block.electric(), died);
+    }
+
+    /// Очки `shock`/`electric`, уже после сопротивления, — в очки хода и канал точности тела (ветки `sub_5844B0`); общий хвост пули и взрыва (тот же визитор `sub_584D60`). У убитого пулы не трогаются.
+    pub(in crate::level::scene) fn apply_stun(
+        &mut self,
+        target: usize,
+        shock: i32,
+        electric: i32,
+        died: bool,
+    ) {
         if died || (shock == 0 && electric == 0) {
             return;
         }

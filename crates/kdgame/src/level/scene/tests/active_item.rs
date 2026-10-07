@@ -400,3 +400,53 @@ fn the_description_shows_the_requirements_and_the_item_picture() {
     assert!(picture.starts_with("pictures/interface/inventory/"));
     assert!(region[2] > region[0] && region[3] > region[1]);
 }
+
+/// Раскладка Хакера из сейва владельца (prison): ручная граната в слоте 5, аптечка в 29, подобранная шоковая граната в 31; курсор быстрого доступа — на шоковой. Шоковая брошена → {ПСК sub_581BB0} равной в кольце нет → курсор на ПЕРВЫЙ предмет кольца по возрастанию слота (`sub_5830C0` идёт `sub_513B40` вперёд с начала группы `8`), то есть на ручную гранату в слоте 5, а не на соседнюю аптечку.
+/// Следующий клик по врагу бросает ручную гранату — то, что показал лог владельца (`BOOM ... blast r 4.0, dmg [(1, 30.0)...]`); иконка панели — та же граната ([`GameScene::active_item_slot`] с любой маской).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn after_the_spent_grenade_the_cursor_goes_to_the_first_ring_item_like_the_hackers_storage() {
+    let mut scene = real_h_house();
+    let body = a_body_with_a_gappy_storage(&mut scene);
+    {
+        let placement = scene.body_mut(body);
+        placement.inventory.grow_to(33);
+        for slot in 4..33 {
+            placement.inventory.take(slot);
+        }
+        placement
+            .inventory
+            .place(5, carried::Carried::Grenade("handy_grenade".to_owned()));
+        placement.inventory.place(
+            29,
+            carried::Carried::Medikit {
+                equipment: "standart_medikit".to_owned(),
+                charge: Some(18),
+            },
+        );
+        placement.inventory.place(
+            31,
+            carried::Carried::Grenade("police_shock_grenade".to_owned()),
+        );
+        placement.fast_access = true;
+        placement.fast_access_slot = Some(31);
+    }
+    scene.settle_fast_access_cursors();
+    let at = scene.body(body).position;
+    scene.release_grenade(body, 31, [at[0] + 3.0, at[1], at[2]], &mut None);
+    assert!(scene.body(body).fast_access);
+    assert_eq!(scene.body(body).fast_access_slot, Some(5));
+    let slot = scene
+        .active_item_slot(body, carried::class::ANY)
+        .expect("активный предмет есть");
+    assert_eq!(
+        scene.body(body).inventory.slot(slot),
+        Some(&carried::Carried::Grenade("handy_grenade".to_owned())),
+        "иконка панели и бросок — ручная граната"
+    );
+    assert_eq!(
+        GameScene::throw_item_slot_of(scene.body(body)),
+        Some(5),
+        "бросок возьмёт ровно то, что показывает панель"
+    );
+}
