@@ -379,7 +379,12 @@ impl GameScene {
     /// ≙ фаза 1 `sub_430BD0` (`0x430D95..0x430EA0`) — площадной скан разрушаемых объектов вокруг взрыва. Обход идут ВСЕ записи уровня (оригинал сканит все части сцены, не только реестр проходимости), каждая по своему AABB ([`objects::LevelObject::box_aabb`]): предикат [`explosion::Blast::breaks_body`] — дистанция до коробки, порог `dist <= radius`, обратный куб, «сила ниже доставленного урона» — и разрушение ([`Self::destroy_object`]).
     /// ⚠️ Бит «разрушаемо взрывом» (бит 2 флагов части, `+80`, из флага `0x100` данных уровня) порт не парсит — предикат применяется ко всем destructible; у оригинала бит стоит на каждой разрушаемой части, расхождение — только для данных, где автор его снял (в корпусе не найдено).
     /// Записи без `box_size` пропускаются молча: {ДАН} все destructible-записи h_house (89/89) и china_town (85/85) габарит несут, фолбэк по гексам [`doors::DoorCells`] не нужен.
-    pub(in crate::level::scene) fn smash_destructibles(&mut self, blast: &explosion::Blast) {
+    /// Возвращает строку для журнала взрыва ([`Self::blast_objects_report`]), снятую ДО разрушения.
+    pub(in crate::level::scene) fn smash_destructibles(
+        &mut self,
+        blast: &explosion::Blast,
+    ) -> String {
+        let report = self.blast_objects_report(blast);
         let names = self.blast_breakable_names(blast);
         let mut smashed = 0usize;
         for name in &names {
@@ -397,6 +402,38 @@ impl GameScene {
                 "kdr level {}: blast smashed {smashed} destructible(s): {:?}",
                 self.level.name, names,
             );
+        }
+        report
+    }
+
+    /// Диагностика порта к строке `BOOM`: сколько целых разрушаемых объектов в радиусе и ближайший из них с итогом предиката фазы 1 (дистанция до коробки, доставленный с затуханием урон, прочность `hitpoints`). Без этого «стекло не разбилось» в логе не отличить от «стекло не попало в радиус».
+    fn blast_objects_report(&self, blast: &explosion::Blast) -> String {
+        let mut in_reach = 0usize;
+        let mut nearest: Option<(f32, f32, i32, &str, bool)> = None;
+        for object in self.objects.level.iter() {
+            if !object.is_destructible() || self.objects.level.is_destroyed(&object.name) {
+                continue;
+            }
+            let Some((low, high)) = object.box_aabb() else {
+                continue;
+            };
+            let Some((distance, delivered)) = blast.delivered_to_box(low, high) else {
+                continue;
+            };
+            in_reach += 1;
+            if nearest.is_none_or(|(best, ..)| distance < best) {
+                let strength = object.hitpoints.unwrap_or(0);
+                let breaks = blast.breaks_body(low, high, strength);
+                nearest = Some((distance, delivered, strength, &object.name, breaks));
+            }
+        }
+        match nearest {
+            None => "objects in reach 0".to_owned(),
+            Some((distance, delivered, strength, name, breaks)) => format!(
+                "objects in reach {in_reach}, nearest {name:?} at {distance:.2}: delivered \
+                 {delivered:.1} vs hitpoints {strength} -> {}",
+                if breaks { "breaks" } else { "holds" }
+            ),
         }
     }
 
