@@ -456,6 +456,44 @@ impl GameScene {
         number
     }
 
+    /// Шов полигона (`tests/arena`): посадить тело по СИНТЕТИЧЕСКОЙ строке спавна — та же скриптовая расстановка, что у `spawnz` ([`Self::script_spawn_with_rows`]: таблицы людей/техники, предметы ячеек, облик, регистрация), но строка дописана к таблице карты только на этот проход; затем телепорт на `hex`. Нужен, чтобы ставить ЛЮБОГО стрелка из `people.txt`/`tech.txt` на одну и ту же площадку, а не искать карту, где он есть. Зона строки — первый регион сетки (клетку выбирает жребий, телепорт её перезаписывает). `0` — не посажен.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_spawn_row(
+        &mut self,
+        mut row: crate::logic::spawn::SpawnEntry,
+        hex: usize,
+    ) -> usize {
+        if row.zone.is_empty() {
+            let Some(zone) = self.world.grid.as_ref().and_then(|grid| {
+                grid.properties
+                    .iter()
+                    .find(|property| !property.region_name.is_empty())
+                    .map(|property| property.region_name.clone())
+            }) else {
+                return 0;
+            };
+            row.zone = zone;
+        }
+        let sys_id = row.people.clone();
+        let before: std::collections::BTreeSet<usize> = self.body_numbers().collect();
+        if self.script_spawn_with_rows(&sys_id, std::slice::from_ref(&row)) == 0 {
+            return 0;
+        }
+        let Some(number) = self.body_numbers().find(|number| !before.contains(number)) else {
+            return 0;
+        };
+        self.debug_teleport_body(number, hex);
+        number
+    }
+
+    /// Шов полигона: снять тело с карты тем же путём, что скриптовый `disappear` (фигура, запись реестра, экипаж), но по номеру, а не по имени.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_disappear_body(&mut self, number: usize) {
+        self.disappear_numbers(&[number]);
+    }
+
     /// Шов headless-прогона: поставить тело ВПЛОТНУЮ к другому — `друг + 1.0` по X, геометрия «в упор, внутри внутреннего радиуса обзора», которой тесты зрения ([`Self::sees_any_matching`]) проверяют видимость без надежды на конус и стены соседнего гекса. [`PopulationPlacement::hex`] НЕ трогается: видимость отвечает по [`PopulationPlacement::position`].
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
@@ -998,6 +1036,17 @@ impl GameScene {
         );
         self.handle_tactical_click();
         true
+    }
+
+    /// Шов полигона: ЛКМ по ТЕЛУ — курсор на тело, кадровая цепочка выбора менеджера (`Self::refresh_cursor_manager`), затем тот же `Self::handle_tactical_click`, что у настоящей мыши. Возвращает менеджер, который выбрала цепочка (`Attack` над врагом с оружием в руках).
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_click_body(&mut self, target: usize) -> String {
+        self.debug_set_cursor_body(Some(target));
+        let (width, height) = self.ui_canvas_i32();
+        self.refresh_cursor_manager(width, height);
+        let manager = format!("{:?}", self.cursor.manager);
+        self.handle_tactical_click();
+        manager
     }
 
     /// Тестовый шов: кончает ход текущей стороны, как `Enter` — запрос идёт посаженному игроку и прокачивается ОДИН кадр драйвера, ровно как следующий [`GpuScene::tick`]; идёт реальным путём, не его копией ([`Self::debug_start_move`]).

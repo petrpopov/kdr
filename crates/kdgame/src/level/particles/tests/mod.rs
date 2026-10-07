@@ -791,6 +791,13 @@ fn a_tail_spawns_puffs_along_the_flight_path_and_fades_them() {
     assert_eq!(tail.particle_count(), 260, "floor(Frequency * dt)");
     let sprites = system.sprites(0.4);
     assert_eq!(sprites.len(), 260);
+    // Обычный хвост рисует ЧЕТВЕРТЬ атласа 2×2 (отрисовка `sub_4E6A20`, {ДИЗ 0x4E6B14..0x4E6C1D}) — в отличие от кругового.
+    assert!(
+        sprites
+            .iter()
+            .all(|sprite| (sprite.uv[2] - sprite.uv[0] - 0.5).abs() < 1e-6),
+        "четверть атласа"
+    );
     let xs: Vec<f32> = sprites.iter().map(|sprite| sprite.position[0]).collect();
     assert!(
         xs.iter().cloned().fold(f32::MAX, f32::min) >= -1e-4,
@@ -1373,6 +1380,9 @@ fn a_tail_circle_shares_the_tail_lifecycle_but_draws_flat_discs() {
             panic!("круг -- диск, не билборд: {sprite:?}");
         };
         assert!((axis[0] - 1.0).abs() < 1e-5, "ось = линия: {axis:?}");
+        // ВСЯ текстура, не четверть атласа: слот 10 `sub_4E67B0` пишет UV 0..1, отрисовка `sub_4E6930` их не трогает
+        // ({ДИЗ 0x4E680F..0x4E68A7}). Четверть одиночной звезды `electric_flash.tga` давала «квадраты» электрического попадания.
+        assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0], "диск -- вся текстура");
     }
     // Размеры — половины колонок (общий ctor ·0.5), интерполяция по возрасту.
     let size = sprites[0].size;

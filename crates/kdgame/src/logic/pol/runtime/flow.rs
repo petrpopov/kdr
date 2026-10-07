@@ -18,6 +18,9 @@ impl PolRuntime {
         self.pump();
         // ≙ `62CBF0/62CED0`: eliminate-задачи живут только на своём уровне.
         self.registry.eliminate_level(level);
+        // Номера тел прошлого визита не значат ничего на новой расстановке; спавн-проход сцены
+        // сразу после входа привяжет записи к живым телам по имени.
+        self.registry.eliminate_unbind();
     }
 
     /// Отряд покидает `level` ради `destination`. ≙ `ONLEAVELEVEL_SIGNAL`, `kind=11` шины.

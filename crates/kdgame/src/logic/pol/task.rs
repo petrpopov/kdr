@@ -58,7 +58,7 @@
 //! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of `Registry::walk_bus` |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
 //! | `kill(X)` as a TASK | 1 | [`SignalKind::Kill`] → Completed / [`SignalKind::Dead`] → Failed, keyed on `X` — named victim, not a faction |
-//! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
+//! | `eliminate(faction, level)` | 15 (в условиях `completed`) | событийный автомат: спавн тела группы на уровне задачи, деструкция, вход на уровень — см. `Registry::eliminate_spawn` |
 //! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
 //! 232 из 266 объектов задач несёт настоящее событие, остальные 6 — `stub`. Инертный критерий квест
@@ -186,10 +186,25 @@ pub struct TaskNode {
     /// Построен ли объект УСЛОВИЕМ (`completed(...)` над выражением), а не полем `task :` квеста:
     /// критерий тот же, владелец другой.
     pub(super) condition_owned: bool,
-    /// Список наблюдаемых тел EliminateTask (`62C070+60`).
+    /// Список наблюдаемых тел EliminateTask (`62C070+60`, счётчик `+0x44`).
     /// Пуст у остальных видов; «никого не добавляли» ≠ «всех убрали» — счётчик живёт самим списком,
-    /// 1→0 бывает только из непустого.
-    pub(super) watched: Vec<String>,
+    /// 1→0 бывает только из непустого. Запись — ОДНО тело (пара имя + номер сущности), не имя:
+    /// три одноимённых `police_w` — три записи ([`Watched`]).
+    pub(super) watched: Vec<Watched>,
+}
+
+/// Наблюдаемое тело EliminateTask. Узел списка `+0x3C` оригинала несёт пару: копию строки имени
+/// (`{ДИЗ 0x62C9CD..0x62C9D7}` копирующий конструктор от `[ebp+8]`) и номер сущности
+/// (`{ДИЗ 0x62C9DD..0x62C9E0}` `[ebp+0xC]` → поле узла `+0x24`); обработчик деструкции
+/// `62CC60` ищет узел по НОМЕРУ (`{ДИЗ 0x62CCA4}` `cmp [esi+0x24], ecx`), имя для поиска не читается.
+/// `entity` — номер тела сцены (≙ id сущности); `None` — запись из сейва или с прошлого визита
+/// уровня, ещё не привязанная к живому телу: её привязывает первый спавн тела того же имени
+/// ([`Registry::eliminate_spawn`]), а снимает деструкция тела того же имени, если своей записи у
+/// тела нет ([`Registry::eliminate_destroy`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Watched {
+    pub name: String,
+    pub entity: Option<usize>,
 }
 
 impl TaskNode {
@@ -225,8 +240,8 @@ impl TaskNode {
     /// восстановление списка = восстановление задачи.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
-    pub fn watched(&self) -> &[String] {
-        &self.watched
+    pub fn watched(&self) -> Vec<String> {
+        self.watched.iter().map(|w| w.name.clone()).collect()
     }
 
     #[must_use]
@@ -854,26 +869,51 @@ impl Registry {
         }
     }
 
-    /// Спавн-событие тела `sys_name` группы `group` (фильтр «не сторона игрока» на вызывающем,
-    /// `62CEA0`): добавляет наблюдаемого; 0→1 после Completed снова открывает задачу (респавн),
-    /// публикация — при enabled.
-    pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
+    /// Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»
+    /// на вызывающем, `62CEA0`): добавляет наблюдаемого; 0→1 после Completed снова открывает задачу
+    /// (респавн), публикация — при enabled.
+    ///
+    /// Наблюдаемого получает задача ТОЛЬКО своего уровня. `{ДИЗ 0x62CD7A..0x62CDD5}` обработчик
+    /// спавна `62CD50` первым делом сравнивает строку уровня задачи (`[task+0x28]`) с именем
+    /// текущего уровня (`sub_5CF9E0()+0x5C`) и на несовпадении выходит; группа
+    /// (`[task+0x1C]` против `sub_554120`, `{ДИЗ 0x62CE16..0x62CE57}`) проверяется только потом.
+    /// Без этой проверки тела подкоманды `police` с h_sandbox/h_house (`controller` и др.)
+    /// навсегда оседали в `eliminate(police, stone_park)`: на парке их нет, список не пустел, и
+    /// `tony_join_trigger` (`__sys.act:358`) не срабатывал.
+    pub fn eliminate_spawn(&mut self, sys_name: &str, entity: usize, group: &str, level: &str) {
         let nodes: Vec<TaskNodeId> = self.eliminate_nodes();
         for id in nodes {
-            let (matches, known) = {
-                let node = &self.task_nodes[id.index()];
-                let matches = match &node.kind {
-                    TaskKind::Eliminate { faction, .. } => faction.eq_ignore_ascii_case(group),
-                    _ => false,
-                };
-                (matches, node.watched.iter().any(|name| name == sys_name))
+            let matches = match &self.task_nodes[id.index()].kind {
+                TaskKind::Eliminate {
+                    faction,
+                    level: want,
+                } => faction.eq_ignore_ascii_case(group) && want.eq_ignore_ascii_case(level),
+                _ => false,
             };
-            if !matches || known {
+            if !matches {
                 continue;
             }
+            // Подписка `62C740` — на КОНКРЕТНУЮ сущность (связка `{this, id}` слота `62CC60`,
+            // `{ДИЗ 0x62C7BE..0x62C7E4}`): то же тело второй раз не добавляется, одноимённое —
+            // добавляется своей записью. Непривязанная запись того же имени (из сейва, с прошлого
+            // визита) достаётся этому телу вместо новой.
             let reopened = {
                 let node = &mut self.task_nodes[id.index()];
-                node.watched.push(sys_name.to_owned());
+                if node.watched.iter().any(|w| w.entity == Some(entity)) {
+                    continue;
+                }
+                if let Some(slot) = node
+                    .watched
+                    .iter_mut()
+                    .find(|w| w.entity.is_none() && w.name == sys_name)
+                {
+                    slot.entity = Some(entity);
+                    continue;
+                }
+                node.watched.push(Watched {
+                    name: sys_name.to_owned(),
+                    entity: Some(entity),
+                });
                 if node.internal == TaskState::Completed {
                     node.internal = TaskState::NotCompleted;
                     true
@@ -901,14 +941,30 @@ impl Registry {
     /// Деструкция-событие (14): снять наблюдаемого.
     /// `62CC60`: переход 1→0 из непустого списка завершает задачу; факт пишется и при выключенной
     /// (enabled гейтит публикацию). Пустой список — нет (никого не добавляли ≠ убили всех).
-    pub fn eliminate_destroy(&mut self, sys_name: &str) {
+    /// Снимается ОДНА запись — этого тела (`{ДИЗ 0x62CCA4}` поиск по номеру сущности); одноимённые
+    /// соседи остаются. Тело без своей записи снимает непривязанную запись своего имени (сейв,
+    /// прошлый визит).
+    pub fn eliminate_destroy(&mut self, sys_name: &str, entity: usize) {
         let nodes: Vec<TaskNodeId> = self.eliminate_nodes();
         for id in nodes {
             let removed = {
                 let node = &mut self.task_nodes[id.index()];
-                let before = node.watched.len();
-                node.watched.retain(|name| name != sys_name);
-                before != node.watched.len()
+                let slot = node
+                    .watched
+                    .iter()
+                    .position(|w| w.entity == Some(entity))
+                    .or_else(|| {
+                        node.watched
+                            .iter()
+                            .position(|w| w.entity.is_none() && w.name == sys_name)
+                    });
+                match slot {
+                    Some(slot) => {
+                        node.watched.remove(slot);
+                        true
+                    }
+                    None => false,
+                }
             };
             if !removed {
                 continue;
@@ -931,6 +987,16 @@ impl Registry {
                 if published {
                     self.task_notify(id, TaskState::Completed);
                 }
+            }
+        }
+    }
+
+    /// Номера тел живут один визит уровня: на входе (и после загрузки сейва) все записи
+    /// отвязываются, спавн-проход входа привязывает их заново по имени.
+    pub fn eliminate_unbind(&mut self) {
+        for node in &mut self.task_nodes {
+            for watched in &mut node.watched {
+                watched.entity = None;
             }
         }
     }

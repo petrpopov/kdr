@@ -152,8 +152,8 @@ fn live_campaign() {
     settle();
     drive(|runtime| {
         // eliminate: тело группы спавнится и уничтожается — 1→0 из непустого завершает.
-        runtime.eliminate_spawn("guard_a", "guards");
-        runtime.eliminate_destroy("guard_a");
+        runtime.eliminate_spawn("guard_a", 7, "guards");
+        runtime.eliminate_destroy("guard_a", 7);
     });
     // Разговоры: новость, квест (два разговора, как у parity_new_game_reset), зачистка.
     talk("samlee");

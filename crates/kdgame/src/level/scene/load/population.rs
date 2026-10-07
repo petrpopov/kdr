@@ -173,6 +173,8 @@ pub(in crate::level::scene) struct ScriptedSpawn<'a> {
     pub(in crate::level::scene) sys_id: &'a str,
     /// ЖИВАЯ занятость карты ([`GameScene::live_occupancy`]): посаженное скриптом тело не садится на гекс, где кто-то стоит.
     pub(in crate::level::scene) occupied: Occupancy,
+    /// Строки, дописанные к таблице спавна карты только на этот проход. В игре пусто; полигон (`tests/arena`) сажает так стрелка и цель, которых в таблице этой карты нет ([`GameScene::debug_spawn_row`]).
+    pub(in crate::level::scene) extra_rows: &'a [crate::logic::spawn::SpawnEntry],
 }
 
 /// Один вызов заселения: окружение загрузки и приёмники, которые вызов дополняет. Генератор приходит снаружи: у движка он один на процесс (`crate::logic::rng`), его несёт сцена через все загрузки.
@@ -465,12 +467,15 @@ pub(in crate::level::scene) fn load_population(
         // `0x50C649` — «игроки инициализированы», локально 0.1 → глобально 0.55, текста нет.
         progress(ProgressTick::Logic(LogicStage::PlayersReady, 0.1));
     }
-    let Some(tables) = PopulationTables::load(assets, level_name, give, diagnostics) else {
+    let Some(mut tables) = PopulationTables::load(assets, level_name, give, diagnostics) else {
         return empty_assembly(carried_squad(incoming));
     };
     // Сценарный проход приносит ЖИВУЮ занятость карты, загрузка уровня стартует с пустого набора ([`ScriptedSpawn`]). Генератор в обоих случаях один — переданный вызывающим (у движка один на процесс).
     let (scripted_sys_id, scripted_occupancy) = match scripted {
-        Some(pass) => (Some(pass.sys_id), Some(pass.occupied)),
+        Some(pass) => {
+            tables.table.entries.extend(pass.extra_rows.iter().cloned());
+            (Some(pass.sys_id), Some(pass.occupied))
+        }
         None => (None, None),
     };
     // ОДНА `Occupancy` на загрузку: посадка приехавшего отряда берёт из неё первой, единственный проход спавна заполняет остаток из ТОГО ЖЕ набора — никто не сядет на гекс другого.

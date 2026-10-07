@@ -480,6 +480,53 @@ pub fn apply_block(
     }
 }
 
+/// Урон по ТЕХНИКЕ — слот 1 посетителя дамагера `sub_585100`, не человеческий `sub_584D60`. Дамагер обходит цель посетителем (`sub_584980`: `entity->vtable[4](entity, this+4)`), вторая vtable `EntityDamagerImp` (`0x694B68`): `[деструктор, sub_585100, sub_585070, sub_584D60]` — слот 1 техника, слот 2 торговец (урона нет), слот 3 человек (порядок слотов `EntityVisitor` тот же, что у курсорных посетителей `sub_573620`/`sub_573360`).
+/// `sub_585100` берёт ТОЛЬКО первую пару записи (`this+4` количество, `this+8` вид; пропуск при нуле любого — ДО масштаба) и зовёт `sub_584680`: при бите `2` флагов ОЗ уменьшаются на затухание по дальности `sub_527130(дист, количество, коэф.)` в зажиме `[0, 1e10]` — без брони и зоны (`sub_584750` не зовётся), без сопротивлений, вид урона не читается; слоты 2 и 3 (`sub_5844B0`) у техники не применяются вовсе — ни шок по очкам хода, ни электричество по точности. Бросок зоны (`UsualHumanDriver`, `sub_584AF0`) живёт в человеческом посетителе: по технике его нет.
+#[must_use]
+pub fn apply_tech_block(
+    slots: [DamageSlot; 3],
+    distance: f32,
+    falloff_coefficient: f32,
+) -> BlockOutcome {
+    let first = slots[0];
+    let first = if first.is_skipped() {
+        SlotOutcome {
+            damage_type: first.damage_type,
+            base: first.amount,
+            scaled: 0,
+            outcome: DamageOutcome::Nothing,
+            counted: 0,
+        }
+    } else {
+        let scaled = after_falloff(first.amount as f32, distance, falloff_coefficient)
+            .clamp(0.0, AMOUNT_CEILING)
+            .trunc() as i32;
+        SlotOutcome {
+            damage_type: first.damage_type,
+            base: first.amount,
+            scaled,
+            outcome: DamageOutcome::Health(scaled),
+            counted: scaled,
+        }
+    };
+    let ignored = |slot: DamageSlot| SlotOutcome {
+        damage_type: slot.damage_type,
+        base: slot.amount,
+        scaled: 0,
+        outcome: DamageOutcome::Nothing,
+        counted: 0,
+    };
+    let health_lost = match first.outcome {
+        DamageOutcome::Health(points) => points,
+        _ => 0,
+    };
+    BlockOutcome {
+        slots: [first, ignored(slots[1]), ignored(slots[2])],
+        health_lost,
+        total: first.counted,
+    }
+}
+
 /// `explosion_damage_factor`, второй член правила разрыва (док модуля). Ноль, не догадка: ключ есть в цепочке читателя `sub_531020` и пишет глобал `0x70FC44`, но `Scripts/pol/unit_inv.txt` строки для него нет, глобал в `.bss`
 /// (инициализатора нет), а `sub_584D60` единственный другой, кто его трогает. Константа названа, чтобы правило читалось как двухчленное сравнение оригинала.
 pub const EXPLOSION_DAMAGE_FACTOR: f32 = 0.0;

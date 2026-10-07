@@ -175,14 +175,20 @@ impl PolRuntime {
         );
     }
 
-    /// Спавн тела группы: добавить наблюдаемого в каждый eliminate (зовёт сцена при входе и спавнах).
-    pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
-        self.registry.eliminate_spawn(sys_name, group);
+    /// Спавн тела группы на ТЕКУЩЕМ уровне ([`Self::enter_level`]): добавить наблюдаемого в
+    /// eliminate этой группы и этого уровня (зовёт сцена при входе и спавнах). До первого входа
+    /// уровня нет — наблюдаемых не добавляет никому.
+    pub fn eliminate_spawn(&mut self, sys_name: &str, entity: usize, group: &str) {
+        let Some(level) = self.level.clone() else {
+            return;
+        };
+        self.registry
+            .eliminate_spawn(sys_name, entity, group, &level);
     }
 
     /// Деструкция сущности (не `on_dead` — другой словарь).
-    pub fn eliminate_destroy(&mut self, sys_name: &str) {
-        self.registry.eliminate_destroy(sys_name);
+    pub fn eliminate_destroy(&mut self, sys_name: &str, entity: usize) {
+        self.registry.eliminate_destroy(sys_name, entity);
     }
 
     /// Тестовый шов: подложить таблицу `news.txt` в [`ScriptData::news`] без игрового каталога.
