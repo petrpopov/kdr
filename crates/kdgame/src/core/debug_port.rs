@@ -52,6 +52,7 @@ pub enum Command {
     Ring,
     Ai,
     Body(usize),
+    Inv(usize),
     Bodies,
     Walks,
     Icons,
@@ -69,6 +70,7 @@ state           снимок причины (то же, что строка STAL
 ring            чей ход, номер хода, места кольца, прогресс
 ai              стороны ИИ: дети по порядку, курсор, spent, состояние узла, счётчики страховки
 body <N>        одно тело: имя, сторона, гекс, позиция, очки хода, поза, активность, видимые враги
+inv <N>         снаряжение тела: голова, броня, руки, колени, импланты, рюкзак, быстрый доступ; здоровье, опыт, прокачка
 bodies          короткая таблица всех тел
 walks           активные ходьбы, поворот, выстрел, гранаты, очередь реакции
 icons           значки врагов по порядку: номер, тело, ячейка, виден ли отрядом сейчас
@@ -96,6 +98,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "ring" => Command::Ring,
         "ai" => Command::Ai,
         "body" => Command::Body(number("номер тела")?),
+        "inv" => Command::Inv(number("номер тела")?),
         "bodies" => Command::Bodies,
         "walks" => Command::Walks,
         "icons" => Command::Icons,
@@ -243,6 +246,8 @@ mod tests {
     fn commands_parse() {
         assert_eq!(parse("ai"), Ok(Command::Ai));
         assert_eq!(parse("  body 29 "), Ok(Command::Body(29)));
+        assert_eq!(parse("inv 6"), Ok(Command::Inv(6)));
+        assert!(parse("inv").is_err());
         assert_eq!(parse("step"), Ok(Command::Step(1)));
         assert_eq!(parse("step 10"), Ok(Command::Step(10)));
         assert!(parse("body").is_err());

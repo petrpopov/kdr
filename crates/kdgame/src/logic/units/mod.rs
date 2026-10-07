@@ -2,6 +2,7 @@
 pub mod alignment;
 pub mod carrier;
 pub mod experience;
+pub mod hero_records;
 pub mod implants;
 pub mod levelup;
 pub mod observers;

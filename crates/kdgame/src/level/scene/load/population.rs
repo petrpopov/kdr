@@ -927,8 +927,55 @@ fn build_placements(
         .collect()
 }
 
-/// Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ.
+/// Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).
+/// ≙ ветка `sub_57C2B0(имя) != 0` спавнера `sub_54C000`: герой, чьё прежнее тело ушло из реестра, получает в ПУСТЫЕ группы свои предметы, недостающие импланты, прокачку, опыт и полное здоровье.
+/// Порядок оригинала: колонки спавна → предметы записи → очки хода по итоговому снаряжению (`sub_51FCC0(A, sub_5165F0(B))` после вставки), поэтому вес и стартовые очки хода считаются по восстановленному телу.
 fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> PopulationPlacement {
+    let role = tables
+        .people
+        .people
+        .get(&body.person)
+        .map(|person| person.role);
+    let record = crate::logic::hero_records::keeps_record(body.section, role)
+        .then(|| crate::logic::hero_records::lookup(&body.person))
+        .flatten();
+    let Some(record) = record else {
+        return build_fresh_placement(body, tables, None);
+    };
+    let mut inventory = carried::carry(&loadout::equip(
+        &tables.item_sets,
+        &tables.item_tables,
+        body,
+    ));
+    let placed = record.restore_inventory(&mut inventory);
+    // Колонки предметов тела переписываются по итоговому снаряжению: из них считаются вес, очки хода и скафандр.
+    let mut restored = body.clone();
+    restored.items = crate::logic::death::GROUPS
+        .iter()
+        .map(|&(group, column)| {
+            let names = inventory
+                .iter_group(group)
+                .filter_map(|(_, item)| item.sys_name().map(str::to_owned))
+                .collect();
+            (column, names)
+        })
+        .collect();
+    let mut placement = build_fresh_placement(&restored, tables, Some(inventory));
+    record.restore_stats(&mut placement);
+    eprintln!(
+        "kdr hero record: {} -- restored {placed} item(s), level {:?}",
+        body.person,
+        placement.experience.map(|experience| experience.level)
+    );
+    placement
+}
+
+/// Свежее место тела по строкам таблиц; `inventory` — уже собранный склад (запись героя), иначе колонки спавна.
+fn build_fresh_placement(
+    body: &PlacedCharacter,
+    tables: &PopulationTables,
+    inventory: Option<crate::logic::death::Inventory<carried::Carried>>,
+) -> PopulationPlacement {
     let PopulationTables {
         people,
         unit_inv,
@@ -961,7 +1008,8 @@ fn build_placement(body: &PlacedCharacter, tables: &PopulationTables) -> Populat
         })
     });
     // Разрешается ЗДЕСЬ, до литерала структуры: нужно двум полям (`inventory` берёт целиком, `resistances` читает надетое). Таблицы (`item_sets`, `item_tables`) функцию не переживают.
-    let inventory = carried::carry(&loadout::equip(item_sets, item_tables, body));
+    let inventory =
+        inventory.unwrap_or_else(|| carried::carry(&loadout::equip(item_sets, item_tables, body)));
     // Второе слагаемое каждого сопротивления: три геттера складывают два поля (`sub_5166E0`
     // шок, `sub_516480` пламя, `sub_516410` электро — `crate::logic::implants`). ⚠️ ПСК:
     // какие карманы вносят вклад — чтение порта (писатель поля бонусов не найден):
