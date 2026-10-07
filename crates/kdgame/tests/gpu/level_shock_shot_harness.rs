@@ -595,3 +595,60 @@ fn the_drone_shock_attack_is_one_connected_bolt_from_the_muzzle() {
         "молния живёт не меньше десяти кадров: {checked}"
     );
 }
+
+/// Попадание электрическим патроном — цепочка звёзд-разрядов (`TailCircleEffect hit_electric_flash`), не серые квадраты.
+/// Диск рисует ВСЮ текстуру (слот 10 `sub_4E67B0`, {ДИЗ 0x4E680F..0x4E68A7}); четверть атласа 2×2 растягивала кусок звезды
+/// `electric_flash.tga` на весь квадрат с жёсткими краями. Полный игровой путь (`fire_between`, тики), кадры — PNG в
+/// `KDR_SHOCK_DIR/squares/`; проверяется то, что уходит в проход частиц: каждый спрайт разряда — диск на всю текстуру.
+#[test]
+fn an_electric_hit_draws_star_discs_not_squares() {
+    if !game_dir().is_dir() {
+        return;
+    }
+    // Первая загрузка h_house в процессе играет сцену `start_game` (спецназ встаёт на линию огня, «nothing fired»); прогон-разогрев
+    // проигрывает её в рантайме кампании, следующая загрузка стреляет по чистой линии — как во всех выстрелах этого харнесса.
+    let _ = shoot("mag31", "standart_police_shell", "warmup", "squares/", true);
+    let (device, queue) = test_device();
+    let assets = Rc::new(Assets::new(game_dir()));
+    let mut scene = GameScene::load(assets, "h_house").expect("load");
+    render_pixels(&mut scene, &device, &queue);
+    let (shooter, target) = (3, 4);
+    assert!(scene.debug_arm_weapon(shooter, "mag31", "electric_police_shell"));
+    let dest = scene.body(14).hex;
+    assert!(scene.debug_teleport_body(target, dest));
+    scene.debug_mark_ever_seen(target);
+    let hex = scene.body(shooter).hex;
+    assert!(scene.debug_camera_to(hex));
+    assert!(scene.debug_fire_between(shooter, target), "выстрел начат");
+    let mut discs = 0;
+    for frame in 0..90 {
+        assert!(scene.debug_camera_to(hex));
+        tick(&mut scene);
+        for _ in 0..8 {
+            if scene.debug_say_line().is_none() {
+                break;
+            }
+            scene.debug_screen_click(601, 427, W as i32, H as i32);
+            scene.debug_screen_release(601, 427, W as i32, H as i32);
+            tick(&mut scene);
+        }
+        let now = scene.clock_seconds();
+        for (material, sprites) in scene.debug_effect_sprites(now) {
+            if material != "hit_electric_flash" {
+                continue;
+            }
+            for sprite in &sprites {
+                assert_eq!(
+                    sprite.uv,
+                    [0.0, 0.0, 1.0, 1.0],
+                    "кадр {frame}: разряд рисует четверть текстуры -- квадрат"
+                );
+                discs += 1;
+            }
+        }
+        let pixels = render_pixels(&mut scene, &device, &queue);
+        save(&format!("squares/electric_hit_{frame:03}.png"), &pixels);
+    }
+    eprintln!("спрайтов разряда за выстрел: {discs}");
+    assert!(discs > 0, "разряд попадания не нарисован вовсе");
+}
