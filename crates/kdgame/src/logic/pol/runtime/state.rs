@@ -175,9 +175,14 @@ impl PolRuntime {
         );
     }
 
-    /// Спавн тела группы: добавить наблюдаемого в каждый eliminate (зовёт сцена при входе и спавнах).
+    /// Спавн тела группы на ТЕКУЩЕМ уровне ([`Self::enter_level`]): добавить наблюдаемого в
+    /// eliminate этой группы и этого уровня (зовёт сцена при входе и спавнах). До первого входа
+    /// уровня нет — наблюдаемых не добавляет никому.
     pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
-        self.registry.eliminate_spawn(sys_name, group);
+        let Some(level) = self.level.clone() else {
+            return;
+        };
+        self.registry.eliminate_spawn(sys_name, group, &level);
     }
 
     /// Деструкция сущности (не `on_dead` — другой словарь).
