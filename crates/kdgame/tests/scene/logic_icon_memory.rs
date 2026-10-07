@@ -4,9 +4,10 @@
 //! список значков на форме
 //! (+148) живёт событиями — дописывание в конец при первом появлении цели (`sub_56C300`),
 //! удаление узла при смерти/исчезновении (`sub_466260`) или потере враждебности
-//! (`sub_5738A0`). Значение ячейки видимости командной строки (`sub_585720`) НЕ спрашивает
-//! «виден сейчас» — потеря ЛОС значок не гаснет; счётчик (номер значка — порядковый в
-//! списке, `sub_464BE0`) держит всех замеченных живых враждебных.
+//! (`sub_5738A0`). Значок горит, пока ячейка командной строки `PlayerTeamSpectator`
+//! (`sub_585720`) равна 1: «тело нарисовано (байт стороны 4 маркера) И ход игрока». На ходу
+//! игрока байт снимается только пересчётом, поэтому потеря ЛОС значок не гасит; конец хода
+//! игрока (`sub_585A10`, событие `{4,1}`) обнуляет флаг хода и гасит ВСЕ значки.
 
 use crate::common::game_dir;
 use std::rc::Rc;
@@ -138,8 +139,9 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
         "the spotted enemy must be the single icon right after the interrupt"
     );
 
-    // 2. Враг ПОКИДАЕТ поле зрения (уведён «домой», жив и враждебен) — по {ДИЗ sub_585720}
-    //    значение ячейки «виден сейчас» не спрашивает, значок гаснуть не должен.
+    // 2. Враг ПОКИДАЕТ поле зрения (уведён «домой», жив и враждебен) на ходу игрока: байт
+    //    маркера снимает только пересчёт `sub_5ACED0`, ячейка ({ДИЗ sub_585720}) остаётся 1 —
+    //    тело нарисовано, значок держится до конца хода.
     assert!(scene.debug_teleport_body(enemy, HOME_HEX));
     scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
@@ -188,11 +190,9 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
         "an enemy that stopped being hostile must lose its icon"
     );
 
-    // 6. Враждебность вернулась, пока враг НЕ в поле зрения — значок ВОЗВРАЩАЕТСЯ: добавление
-    //    `sub_56C300` спрашивает «ещё нет в списке» ({ДИЗ 0x56C3CA..0x56C3D1}) и «враждебна» ({ДИЗ
-    //    0x56C3DB..0x56C3E3}), видимость не спрашивает; обработчик отношений добавляет событием
-    //    ({ДИЗ sub_5738A0: 0x5738FA -> 0x57390C}); восстановление из ключей `sub_55DD70` — тоже.
-    //    Значок — в конец списка (он один).
+    // 6. Враждебность вернулась, пока враг НЕ в поле зрения, но в том же ходу игрока — значок
+    //    ВОЗВРАЩАЕТСЯ: обработчик отношений читает ячейку (`sub_554F60` в {ДИЗ sub_5738A0}), а она
+    //    всё ещё 1 (тело нарисовано до конца хода).
     scene.debug_set_relation("player", "police", Relation::Enemy);
     scene.debug_observe_squad_sight();
     let frame = scene.debug_icon_frame(1280, 720);
@@ -200,5 +200,48 @@ fn a_spotted_enemy_keeps_its_icon_out_of_sight_and_the_count_only_grows() {
         enemy_bodies(&frame),
         vec![enemy],
         "hostility regained WITHOUT sight must bring the icon back (sub_5738A0 up -> sub_56C300)"
+    );
+
+    // 7. Конец хода игрока ({ДИЗ sub_585A10}: `{4,1}` → флаг `+0x14` = 0 и пересчёт строки) —
+    //    ячейка 0 у всех, значков на чужом ходу нет.
+    scene.debug_end_turn();
+    assert_ne!(
+        scene.current_turn_side(),
+        Some(kdgame::logic::turn::Side::Player),
+        "the turn must pass from the player (police are hostile, combat is on)"
+    );
+    scene.debug_observe_squad_sight();
+    let frame = scene.debug_icon_frame(1280, 720);
+    assert!(
+        enemy_bodies(&frame).is_empty(),
+        "no enemy icon may burn while another side has the turn, got {:?}",
+        enemy_bodies(&frame)
+    );
+
+    // 8. Следующий ход игрока (`{4,0}`: флаг = 1, пересчёт строки) зажигает только нарисованных:
+    //    враг, ушедший из обзора ещё на прошлом ходу, значка не получает — у оригинала значок без
+    //    тела на экране не бывает (замер владельца на cityhall: Ctrl+цифра наводила на пустоту).
+    let mut frames = 0usize;
+    while scene.current_turn_side() != Some(kdgame::logic::turn::Side::Player) {
+        assert!(
+            frames < 30_000,
+            "the computer sides must hand the turn back"
+        );
+        scene.debug_end_turn();
+        scene.debug_advance_movement(TICK);
+        frames += 1;
+    }
+    scene.debug_observe_squad_sight();
+    let frame = scene.debug_icon_frame(1280, 720);
+    for body in enemy_bodies(&frame) {
+        assert!(
+            !scene.debug_fog_hides_body(body),
+            "enemy #{body} has an icon but is hidden by the fog"
+        );
+    }
+    assert_eq!(
+        enemy_bodies(&frame).contains(&enemy),
+        !scene.debug_fog_hides_body(enemy),
+        "the first enemy's icon must follow whether its body is drawn"
     );
 }

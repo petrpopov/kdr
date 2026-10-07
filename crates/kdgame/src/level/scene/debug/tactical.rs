@@ -500,6 +500,13 @@ impl GameScene {
         self.observe_squad_sight();
     }
 
+    /// Шов: прячет ли туман тело (`Self::fog_hides_body`) — значок врага у оригинала горит только у нарисованного тела.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_fog_hides_body(&self, index: usize) -> bool {
+        self.fog_hides_body(index)
+    }
+
     /// Шов: створка двери сменилась ([`Sighting::cells_stale`]) — как после настоящего вскрытия, без самой двери.
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
