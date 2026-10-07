@@ -146,6 +146,19 @@ impl GameScene {
                     )
                 }
             };
+        // Сейв с куском тел строит карту из файла, без расстановки (как `sub_50EC10`); сейв без тел
+        // (отладочный минимальный) — обычным входом.
+        let restore = match source {
+            LevelSource::Save(save) => {
+                save.entities
+                    .as_deref()
+                    .map(|bodies| super::population::RestorePlan {
+                        bodies,
+                        corpses: save.corpses.as_deref().unwrap_or(&[]),
+                    })
+            }
+            LevelSource::Name(_) | LevelSource::Bytes { .. } => None,
+        };
         let mut scene = Self::load_from_bytes_with_trace_and_phase_and_incoming(
             assets,
             level_name,
@@ -156,6 +169,7 @@ impl GameScene {
             give,
             &system_config,
             progress,
+            restore,
         )?;
         if let LevelSource::Save(save) = source {
             // Обиды фракций: построение уровня выше — событие 4 спавнера стёрло рантайм-контейнеры. Хвост лоада оригинала перезаписывает кусок `logic_enemy_detector` ПОВЕРХ этого, и обиды из файла переживают загрузку. Порт применяет куски ДО построения (вето убитых), поэтому на место возвращает только эту половину сразу за построением; кампанию целиком не трогаем, она уже пересчитала эпизод/фазу/выходы из `levels.txt`.

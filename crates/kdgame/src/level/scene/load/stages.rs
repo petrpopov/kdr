@@ -22,6 +22,8 @@ pub(super) struct LoadStages<'a> {
     pub(super) load_trace: &'a mut LevelTrace,
     pub(super) progress: LoadProgressSink<'a>,
     pub(super) diagnostics: BTreeSet<String>,
+    /// Загрузка из сейва: тела строятся из файла (`super::population::restore_population`).
+    pub(super) restore: Option<super::population::RestorePlan<'a>>,
 }
 
 /// Документ уровня, шейдер и геометрия для сборки.
@@ -66,6 +68,15 @@ pub(super) struct PopulationParts {
     pub(super) panic_table: panic::PanicTable,
     pub(super) character_summary: String,
     pub(super) shadow_summary: String,
+    /// Трупы без записи, нарисованные из сейва, — их показ кладёт `GameScene::lay_restored_corpses`.
+    pub(super) restored_corpses: Vec<RestoredCorpse>,
+}
+
+/// Труп из сейва после прохода видов: что было в файле, его фигура и строка клипов.
+pub(in crate::level::scene) struct RestoredCorpse {
+    pub(in crate::level::scene) saved: crate::logic::saves::SaveCorpse,
+    pub(in crate::level::scene) drawn: Option<usize>,
+    pub(in crate::level::scene) pools: Option<BodyPools>,
 }
 
 /// Звуковые таблицы уровня.
@@ -689,15 +700,31 @@ impl LoadStages<'_> {
                 .count(),
         )
         .unwrap_or(i32::MAX);
+        let restoring = self.restore.is_some();
         crate::logic::kills::with(|kills| {
             // Место события 4 (`sub_579DA0`): у живого оригинала здесь чистился бы список и перечитывалось поколение, но обработчик СПИТ {ВЕЩ}, `begin_level` у порта no-op (счётчики вечны в партии). Дверь — до стёрки и расстановки (шина оригинала шла здесь).
             kills.begin_level(effective_phase, episode_changed);
-            level_enter_sweep(
-                entities,
-                incoming.is_some() && has_grid,
-                kills,
-                incoming.and_then(|carried| carried.combat_flag),
-            );
+            if restoring {
+                // ≙ чтение сейва `sub_50EC10`: снос ВСЕХ сущностей (`sub_50B960(0x700, 0xFF, ..)`)
+                // перед кусками логики. Счётчики убитых, память дверей и записи героев уже взяты
+                // из файла ([`crate::logic::saves::apply`]) и не трогаются: записи героев
+                // уходящей карты оригинал тоже затирает следом куском сейва.
+                let erased = entities.erase_matching(
+                    registry::ANY_KIND,
+                    registry::ANY_TEAM,
+                    registry::ANY_PLACE,
+                );
+                eprintln!(
+                    "kdr level enter: save load -- {erased} body(ies) of the old scene wiped"
+                );
+            } else {
+                level_enter_sweep(
+                    entities,
+                    incoming.is_some() && has_grid,
+                    kills,
+                    incoming.and_then(|carried| carried.combat_flag),
+                );
+            }
         });
         // Дисковая половина `saves\levels.dat`: чтение при входе раньше всего (применяется только к нетронутым синглтонам свежего процесса, [`crate::logic::levels_dat`]); стирание — на новой игре и смене эпизода (`sub_5106E0`); запись — на УХОДЕ с карты.
         crate::logic::levels_dat::restore_if_fresh();
@@ -753,6 +780,7 @@ impl LoadStages<'_> {
         let incoming = self.incoming;
         let give = self.give;
         let system_config = self.system_config;
+        let restore = self.restore;
         let progress = &mut *self.progress;
         let diagnostics = &mut self.diagnostics;
         crate::logic::kills::with(|kills| {
@@ -775,6 +803,7 @@ impl LoadStages<'_> {
                 // «Сколько уже живёт» (снято выше, до сноса) и приёмник полосы.
                 living_at_spawn_start,
                 progress,
+                restore,
             })
         })
     }
@@ -837,16 +866,29 @@ impl LoadStages<'_> {
         }
         // Тела садятся по НОМЕРАМ СУЩНОСТЕЙ, номер выдаёт реестр; сцена только что родилась, реестр пуст — номера подряд с единицы, в порядке списка прохода.
         let mut pass_stock = population.trader_stock;
-        let seated = seat_bodies(
-            entities,
-            &population.entities,
-            pass_placements,
-            population.stance_pools,
-            &pass_drawn,
-            &mut pass_stock,
-            // Тела отряда садятся В СВОИ слоты живого реестра, население — в дырки.
-            &population.preassigned,
-        );
+        let seated = match population.restored {
+            // Из сейва: каждое тело — в СВОЙ номер файла, трупы — в показ сцены.
+            Some(restored) => {
+                parts.restored_corpses = seat_restored_bodies(
+                    entities,
+                    restored,
+                    pass_placements,
+                    population.stance_pools,
+                    &pass_drawn,
+                );
+                BTreeMap::new()
+            }
+            None => seat_bodies(
+                entities,
+                &population.entities,
+                pass_placements,
+                population.stance_pools,
+                &pass_drawn,
+                &mut pass_stock,
+                // Тела отряда садятся В СВОИ слоты живого реестра, население — в дырки.
+                &population.preassigned,
+            ),
+        };
         let placed_anyone = !population.characters.is_empty();
         // Связать каждого бойца отряда с ЕГО телом — номером сущности. Номер приходит с КАРТЫ ПОСАДКИ ([`seat_bodies`] → `seated`): приехавший боец получает прежний слот (тело не пересоздавалось — `{ДИЗ 0x5107C0}` записи не трогает),
         // боец без тела и отряд, сформированный таблицей этой карты, — свежевыданный. Пустой [`PopulationAssembly::squad_member_bodies`] = «привязку не трогать» (деградировавшая загрузка: тела отряда лежат в реестре целыми).
@@ -1016,6 +1058,59 @@ impl LoadStages<'_> {
     }
 }
 
+/// Посадка тел, построенных из сейва (`super::population::restore_population`): каждое — в свой
+/// номер со своим словом вида, носителем, экипажем, прилавком и стратегией гибели; шина — с рождения,
+/// как у [`seat_bodies`]. Возвращает трупы без записи с их фигурами.
+fn seat_restored_bodies(
+    entities: &mut registry::Registry<Body>,
+    restored: super::population::RestoredSeats,
+    mut placements: Vec<Option<PopulationPlacement>>,
+    mut stance_pools: Vec<Option<BodyPools>>,
+    drawn: &[Option<usize>],
+) -> Vec<RestoredCorpse> {
+    let super::population::RestoredSeats { bodies, corpses } = restored;
+    let body_count = bodies.len();
+    for (index, seat) in bodies.into_iter().enumerate() {
+        let Some(placement) = placements.get_mut(index).and_then(Option::take) else {
+            continue;
+        };
+        let word = registry::EntityWord::from_raw(seat.word);
+        let mut body = Body {
+            placement,
+            drawn: drawn.get(index).copied().flatten(),
+            drawn_parked: None,
+            stance_pools: stance_pools.get_mut(index).and_then(Option::take),
+            stock: seat.stock,
+            death_strategy: seat.death_strategy,
+            playing: None,
+            bus: observers::ObserverBus::new(),
+            carrier: seat.carrier,
+            crew: (seat.crew_count > 0)
+                .then(|| crate::logic::carrier::CrewStrategy::restore(seat.crew_count)),
+            player_aboard: seat.player_aboard,
+        };
+        // Озвучка человека подписана с рождения записи (`sub_57FC30`) — как в [`seat_bodies`].
+        if word.kind() == registry::KIND_PEOPLE {
+            for event in observers::HUMAN_SOUND_STRATEGY_CODES {
+                body.bus.subscribe(ObserverId::HUMAN_SOUND_STRATEGY, event);
+            }
+        }
+        entities.restore_slot(seat.number, word, body);
+    }
+    corpses
+        .into_iter()
+        .enumerate()
+        .map(|(offset, saved)| {
+            let index = body_count + offset;
+            RestoredCorpse {
+                saved,
+                drawn: drawn.get(index).copied().flatten(),
+                pools: stance_pools.get_mut(index).and_then(Option::take),
+            }
+        })
+        .collect()
+}
+
 impl PopulationParts {
     /// Деградировавшие таблицы: так выглядит сцена без сетки, пока расстановка не заменит их настоящими.
     pub(super) fn degraded() -> Self {
@@ -1051,6 +1146,7 @@ impl PopulationParts {
             panic_table,
             character_summary: "none".to_owned(),
             shadow_summary: "none".to_owned(),
+            restored_corpses: Vec::new(),
         }
     }
 }

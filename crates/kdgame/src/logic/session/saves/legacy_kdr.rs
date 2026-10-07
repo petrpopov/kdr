@@ -126,5 +126,6 @@ pub fn decode(bytes: &[u8]) -> Result<SaveData, SaveError> {
         shields: old.shields,
         thrown_cameras: old.thrown_cameras,
         ground_fires: old.ground_fires,
+        ..SaveData::empty_body()
     })
 }

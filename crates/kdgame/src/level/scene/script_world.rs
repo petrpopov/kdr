@@ -161,6 +161,7 @@ impl GameScene {
             // На скриптовом проходе полосы нет, счёт не важен — оба аргумента ради единой подписи.
             living_at_spawn_start: 0,
             progress: &mut ignore_load_progress,
+            restore: None,
         });
         self.world.rng = rng;
         for diagnostic in diagnostics {

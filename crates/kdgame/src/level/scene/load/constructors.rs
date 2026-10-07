@@ -56,6 +56,7 @@ impl GameScene {
         give: Option<&str>,
         system_config: &SystemConfig,
         progress: LoadProgressSink<'_>,
+        restore: Option<super::population::RestorePlan<'_>>,
     ) -> Result<Self, GameLoadError> {
         load_trace
             .level_enter(level_name)
@@ -70,6 +71,7 @@ impl GameScene {
             load_trace,
             progress,
             diagnostics: BTreeSet::new(),
+            restore,
         };
         let DocumentStage {
             document,
@@ -141,6 +143,7 @@ impl GameScene {
         let camera = load.build_camera_and_traces(&assembly.prepared, &anim_skip_draws)?;
         let interface = load.load_interface_stage(&entities);
         let load_trace = load.load_trace.clone();
+        let restored_corpses = std::mem::take(&mut parts.restored_corpses);
         let mut scene = Self::from_parts(SceneParts {
             assets,
             level_name,
@@ -164,6 +167,7 @@ impl GameScene {
             entities,
             engine_rng,
         });
+        scene.lay_restored_corpses(restored_corpses);
         scene.enter_level();
         Ok(scene)
     }

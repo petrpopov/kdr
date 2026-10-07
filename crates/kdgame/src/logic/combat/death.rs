@@ -124,7 +124,8 @@ pub const VANISH_BIT: u32 = 0x0020_0000;
 /// Один карман склада: id группы, как его берут функции оригинала.
 ///
 /// [`Group::Everything`] — псевдогруппа `8`: «слот 1 до конца», так `sub_582180` обметает труп.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Serde — записи героев в сейве ([`crate::logic::hero_records::HeroRecord`]) несут группу предмета.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Group {
     /// Группа 0, слот 0. Вставка сюда не делается (`sub_516F50` перенаправляет её в [`Group::Backpack`]), проходы смерти его не читают.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]

@@ -20,12 +20,15 @@ pub mod msav;
 use crate::data::Assets;
 use crate::logic::carried::Carried;
 use crate::logic::death::{DeathStrategy, WorldDrops};
+use crate::logic::destroyed_memory::Memory as DestroyedMemory;
 use crate::logic::door_memory::Memory as DoorMemory;
+use crate::logic::hero_records::HeroRecord;
 use crate::logic::kills::Kills;
 use crate::logic::levels::SLOTS;
 use crate::logic::movepoints::{Gait, Stance};
 use crate::logic::placement::PopulationPlacement;
 use crate::logic::pol::saves::{PolSaveError, SavePol};
+use crate::logic::spawn::Section;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -317,6 +320,56 @@ pub struct SaveDepot {
     pub shelves: std::collections::BTreeMap<String, Vec<Carried>>,
 }
 
+/// Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи
+/// матрицы), кто нарисован для стороны 4 (байт `+0x17+слот` метки тела, `sub_5ACC60`/`sub_5ACED0`)
+/// и значки врагов по порядку. Номера — номера тел куска `entities`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveSpectator {
+    /// «Уже видели» — ключи строки командного наблюдателя.
+    pub ever_seen: Vec<usize>,
+    /// Нарисованы для стороны игрока (туман снят).
+    pub drawn: Vec<usize>,
+    /// Значки врагов в порядке номеров на значках.
+    pub enemy_icons: Vec<usize>,
+}
+
+/// Труп человека — объект показа куска `CPOOL` оригинала (`Person::vt[28]` = `sub_4463A0`): облик,
+/// место, поворот, движение «смерть», предмет в руке. Записи реестра у трупа нет: на загрузке он
+/// строится заново тем же путём рисования, что живое тело ([`crate::level::scene`]), из строки
+/// людей по `person` и двух предметов, решающих картинку (`held` — в руке, `armor` — надетый
+/// облик).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SaveCorpse {
+    /// Номер тела при жизни — память, не ключ.
+    pub was_number: usize,
+    /// `sys_name` строки людей/торговцев.
+    pub person: String,
+    /// Раздел строки.
+    pub section: Section,
+    /// Сторона при жизни.
+    pub team: String,
+    /// Метка строки расстановки.
+    pub label: String,
+    /// Регион строки расстановки.
+    pub zone: String,
+    /// Номер строки расстановки.
+    pub record: usize,
+    /// Где лежит.
+    pub position: [f32; 3],
+    /// Хранимый курс, градусы.
+    pub facing_degrees: f32,
+    /// Умер присевшим: строка клипов смерти — присевшего блока.
+    pub crouching: bool,
+    /// Предмет в руке при смерти (модель в руке трупа).
+    pub held: Option<Carried>,
+    /// Надетая броня при смерти (облик трупа).
+    pub armor: Option<Carried>,
+    /// Выбранный вариант клипа смерти (`+0x160`).
+    pub death_clip: Option<usize>,
+    /// Ушла ли со смертью и запись реестра (`{ДИЗ 0x518C28}`).
+    pub orphaned: bool,
+}
+
 /// Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SaveData {
@@ -375,6 +428,16 @@ pub struct SaveData {
     pub thrown_cameras: Option<Vec<SaveThrownCamera>>,
     /// `logic_risk_area`: горящая земля.
     pub ground_fires: Option<Vec<SaveGroundFire>>,
+    /// `logic_level_data` (образ `levels.dat`, кусок `level_objects_data`): разрушенное на всех
+    /// картах — стёкла, ящики, двери, снесённые взрывом или `destruct`.
+    pub destroyed: Option<DestroyedMemory>,
+    /// Хвост `game_logic` (`sub_57B220`, версия `MSAV` ≥ 0x10): записи героев, ушедших с карты, —
+    /// вещи, импланты, прокачка, опыт.
+    pub hero_records: Option<Vec<(String, HeroRecord)>>,
+    /// `logic_player_spectator`: память «кого видели», нарисованность и значки.
+    pub spectator: Option<SaveSpectator>,
+    /// `CPOOL`: трупы людей текущей карты (техника обломков не оставляет).
+    pub corpses: Option<Vec<SaveCorpse>>,
 }
 
 impl SaveData {
@@ -412,6 +475,10 @@ impl SaveData {
             shields: None,
             thrown_cameras: None,
             ground_fires: None,
+            destroyed: None,
+            hero_records: None,
+            spectator: None,
+            corpses: None,
         }
     }
 }
@@ -722,6 +789,13 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         shields: None,
         thrown_cameras: None,
         ground_fires: None,
+        destroyed: Some(crate::logic::destroyed_memory::with(|memory| {
+            memory.clone()
+        })),
+        hero_records: Some(crate::logic::hero_records::all()),
+        // Наблюдатель и трупы — куски сцены.
+        spectator: None,
+        corpses: None,
     })
 }
 
@@ -745,6 +819,14 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     }
     if let Some(doors) = &data.doors {
         crate::logic::door_memory::with(|live| *live = doors.clone());
+    }
+    // Разрушенное и записи героев — тоже до построения: вход на карту применяет разрушенное
+    // (`restore_destroyed_objects`), а посадка героя читает его запись.
+    if let Some(destroyed) = &data.destroyed {
+        crate::logic::destroyed_memory::with(|live| *live = destroyed.clone());
+    }
+    if let Some(records) = &data.hero_records {
+        crate::logic::hero_records::replace_all(records);
     }
     Ok(())
 }
