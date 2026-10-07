@@ -986,3 +986,45 @@ fn short_kind_names_are_the_dt_keys() {
     assert_eq!(short_name_key(DamageType::Flame), "dt_fl");
     assert_eq!(short_name_key(DamageType::Explosive), "dt_ex");
 }
+
+/// Техника (`sub_585100`): только слот 1, в ОЗ с затуханием, без брони и сопротивлений; шок/электричество слотов 2-3 не применяются.
+#[test]
+fn a_vehicle_takes_only_the_first_slot_into_health() {
+    let slots = [
+        DamageSlot {
+            amount: 0,
+            damage_type: DamageType::None,
+        },
+        DamageSlot {
+            amount: 26,
+            damage_type: DamageType::Electric,
+        },
+        DamageSlot {
+            amount: 0,
+            damage_type: DamageType::None,
+        },
+    ];
+    let block = apply_tech_block(slots, 1.0, 0.0);
+    assert_eq!(block.health_lost, 0);
+    assert!(
+        block.reported().is_empty(),
+        "электричество по технике не идёт"
+    );
+    let slots = [
+        DamageSlot {
+            amount: 12,
+            damage_type: DamageType::Strike,
+        },
+        DamageSlot {
+            amount: 30,
+            damage_type: DamageType::Shock,
+        },
+        DamageSlot {
+            amount: 0,
+            damage_type: DamageType::None,
+        },
+    ];
+    let block = apply_tech_block(slots, 0.0, 0.0);
+    assert_eq!(block.health_lost, 12);
+    assert_eq!(block.shock(), 0);
+}

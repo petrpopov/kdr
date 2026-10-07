@@ -160,6 +160,7 @@ fn autoshot_pull_on_a_single_shot_weapon_fires_one_round() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     let result = resolve_shot(
         &inv,
@@ -204,6 +205,7 @@ fn exactly_enough_mp_allows_the_shot_but_one_less_rejects() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     // Enough: the shot goes through (accuracy 100 => guaranteed hit at this short range).
     let result_ok = resolve_shot(
@@ -262,6 +264,7 @@ fn blocked_line_of_fire_spends_no_mp() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     let mut rng = Lehmer::new(42);
     let result = resolve_shot(
@@ -307,6 +310,7 @@ fn a_hit_removes_exact_damage_without_armour() {
         from_rear: false,
         resistances: Resistances::default(),
         health: health_before,
+        vehicle: false,
     };
     // Cone radius at distance 1.0, angle 0.5° is ~0.0087, below min_scatter => accuracy 100.
     let result = resolve_shot(
@@ -352,6 +356,7 @@ fn lethal_hit_sets_died_and_no_reaction_while_near_lethal_does_not() {
             current: 50,
             max: 100,
         },
+        vehicle: false,
     };
     let result_lethal = resolve_shot(
         &inv,
@@ -506,6 +511,7 @@ fn a_miss_spends_mp_and_leaves_the_pool_untouched() {
         from_rear: false,
         resistances: Resistances::default(),
         health: health_before,
+        vehicle: false,
     };
     let result = resolve_shot(
         &inv,
@@ -565,6 +571,7 @@ fn a_shot_applies_all_three_damage_slots_with_the_ammo_typing_the_base_one() {
             flame: 0,
         },
         health: Health::full(100),
+        vehicle: false,
     };
     let result = resolve_shot(
         &inv,
@@ -627,6 +634,7 @@ fn a_hit_that_deals_nothing_still_reports_the_light_reaction() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     let result = resolve_shot(
         &inv,
@@ -680,6 +688,7 @@ fn a_five_round_burst_deals_five_blocks_of_damage() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     let pull = resolve_pull(
         &inv,
@@ -735,6 +744,7 @@ fn a_burst_is_charged_once_however_many_rounds_it_sends() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(1000),
+        vehicle: false,
     };
     let mut prices = Vec::new();
     for rounds in [1, 5] {
@@ -783,6 +793,7 @@ fn a_burst_spends_exactly_as_many_draws_as_it_has_bullets() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
 
     let mut burst_rng = Lehmer::new(31337);
@@ -856,6 +867,7 @@ fn a_landing_bullet_costs_two_draws_and_a_missing_one_costs_one() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(1000),
+        vehicle: false,
     };
     let mut burst_rng = Lehmer::new(90210);
     let pull = resolve_pull(
@@ -929,6 +941,7 @@ fn one_round_through_the_pull_is_the_same_event_as_a_single_shot() {
         from_rear: false,
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
 
     let mut pull_rng = Lehmer::new(64);
@@ -997,6 +1010,7 @@ fn a_burst_that_kills_mid_way_still_resolves_every_round() {
             current: 50,
             max: 100,
         },
+        vehicle: false,
     };
     let pull = resolve_pull(
         &inv,
@@ -1049,6 +1063,7 @@ fn a_zero_round_pull_resolves_nothing_and_draws_nothing() {
         from_rear: false,
         resistances: Resistances::default(),
         health: health_before,
+        vehicle: false,
     };
     let mut rng = Lehmer::new(5);
     let untouched = rng;
@@ -1099,6 +1114,7 @@ fn a_head_shot_on_a_bare_body_with_a_heavy_cartridge_tears_it_apart() {
         resistances: Resistances::default(),
         // 80 points: the 90-point headshot empties the pool AND clears the tear-apart threshold.
         health: Health::full(80),
+        vehicle: false,
     };
 
     // The zone draw must land in the head bucket (roll <= 0.1). Hunt a seed instead of hacking

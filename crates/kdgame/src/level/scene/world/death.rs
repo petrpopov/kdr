@@ -427,6 +427,7 @@ impl GameScene {
                 position: placement.position,
                 resistances: placement.resistances,
                 health: placement.health.unwrap_or_else(|| health::Health::full(0)),
+                vehicle: placement.is_vehicle,
             })
             .collect();
         let hits = crate::logic::blast::deliver(&blast, &inv, &targets);

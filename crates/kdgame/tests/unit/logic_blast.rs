@@ -60,6 +60,7 @@ fn target_at(id: u32, position: [f32; 3], hp: i32) -> BlastTarget {
         position,
         resistances: Resistances::default(),
         health: Health::full(hp),
+        vehicle: false,
     }
 }
 
@@ -232,6 +233,7 @@ fn a_body_exactly_at_radius_is_hit_and_just_outside_is_not() {
         position: [5.0, 0.0, 0.0],
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     let just_out = BlastTarget {
         id: 2,
@@ -239,6 +241,7 @@ fn a_body_exactly_at_radius_is_hit_and_just_outside_is_not() {
         position: [100.6, 0.0, 0.0],
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     let hits = deliver(&blast, &inv, &[at_radius, just_out]);
     assert_eq!(hits.len(), 1, "only the body at radius should appear");
@@ -262,6 +265,7 @@ fn a_body_on_the_plateau_loses_exactly_the_sum_of_delivered_entries() {
         position: [2.0, 0.0, 0.0],
         resistances: Resistances::default(),
         health: Health::full(200),
+        vehicle: false,
     };
     let hits = deliver(&blast, &inv, &[target]);
     assert_eq!(hits.len(), 1);
@@ -297,6 +301,7 @@ fn shock_and_electric_reach_their_own_channels_not_health() {
             flame: 0,
         },
         health: Health::full(100),
+        vehicle: false,
     };
     let hits = deliver(&blast, &inv, &[target]);
     assert_eq!(hits.len(), 1);
@@ -357,6 +362,7 @@ fn a_shock_entry_in_the_first_slot_goes_straight_to_health() {
             flame: 0,
         },
         health: Health::full(100),
+        vehicle: false,
     };
     let hits = deliver(&blast, &inv, &[target]);
     assert_eq!(hits[0].health_lost, 40, "слот 1 — HP без сопротивления");
@@ -381,6 +387,7 @@ fn a_lethal_blast_sets_died_and_zeroes_current() {
         position: [0.0, 0.0, 0.0],
         resistances: Resistances::default(),
         health: Health::full(100),
+        vehicle: false,
     };
     // 101 HP: same blast leaves 1 HP alive.
     let survivor = BlastTarget {
@@ -388,6 +395,7 @@ fn a_lethal_blast_sets_died_and_zeroes_current() {
         position: [0.0, 0.0, 0.0],
         resistances: Resistances::default(),
         health: Health::full(101),
+        vehicle: false,
     };
     let hits = deliver(&blast, &inv, &[victim, survivor]);
     assert_eq!(hits.len(), 2);

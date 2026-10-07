@@ -432,6 +432,15 @@ impl GameScene {
                 .collect();
             format!(", dmg [{} -> hp -{}]", slots.join(" + "), block.health_lost)
         });
+        // Телеметрия headless-прогона: урон попадания по слотам (тип, база, после брони) — полигон (`tests/arena`) сводит его по видам.
+        if bullet.hit {
+            self.note_trace(
+                "shot_damage",
+                Some(shooter),
+                Some(target_index),
+                damage_note.trim_start_matches(", ").to_owned(),
+            );
+        }
         if bullet.hit {
             eprintln!(
                 "kdr level {}: HIT {shooter} -> {target_index}: acc {}% {}{}, zone {:?}, \

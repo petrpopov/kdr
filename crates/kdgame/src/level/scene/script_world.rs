@@ -3,8 +3,93 @@
 use crate::level::scene::*;
 use crate::logic::placement::PopulationPlacement;
 
-/// Порт-онли швы и хелперы bring-тракта: методы [`GameScene`] (не [`ScriptWorld`](crate::logic::pol::world::ScriptWorld)), их зовут только сцена и приёмка.
 impl GameScene {
+    /// Тело `disappear` по номерам: всё, что глагол делает после выбора тел по имени.
+    pub(in crate::level::scene) fn disappear_numbers(&mut self, bodies: &[usize]) {
+        let bodies = bodies.to_vec();
+        // Наглядная часть снимается ПЕРВОЙ, как у оригинала: `{ДИЗ 0x5C69DF..0x5C69F3}` `sub_5C6960` зовёт `sub_5164E0` (→ `sub_546430`, снять узел со сцены) вплотную перед `sub_51F590`.
+        // ⚠️ У СМЕРТИ этой пары нет — узел остаётся и становится трупом (`undraw_bodies`). У порта порядок ещё и обязателен: рисуемый индекс лежит в записи, после `erase` спрашивать было бы не у кого.
+        self.undraw_bodies(&bodies);
+        // Из ОБЩЕГО СПИСКА тело уходит по-настоящему: `PoL::DisappearAct` (`0x633460`) →
+        // `sub_5C6960` → `sub_51F590`: слот обнуляется, номера других не меняются. Обход и удаление
+        // — одним проходом, как групповой снос `sub_50B960`: шаг ПОСЛЕ обнуления слота (поэтому
+        // курсор — значение). Экипаж исчезающего носителя не выбрасывается сразу: трамвай
+        // `china_town` «ездит» телепортом `_bus_turn.act` (`disappear`+`spawnz` одним триггером).
+        // ОТСТУПЛЕНИЕ: оригинал бросает экипаж «в никуда»; порт держит пассажиров «в пути»
+        // ([`RespawnCrew`]): первый `spawnz` техники в прогоне забирает их в новый корпус, иначе
+        // [`GameScene::pump_campaign`] выбросит остаток вокруг СТАРОГО места (путь гибели носителя:
+        // `sub_5824F0` → `{ДИЗ 0x582666}`).
+        for &number in &bodies {
+            if self.crew_count_of(number) == 0 {
+                continue;
+            }
+            let (hex, rings) = {
+                let placement = self.body(number);
+                (placement.hex, placement.footprint_rings)
+            };
+            let passengers: Vec<usize> = self
+                .world
+                .entities
+                .walk(
+                    registry::KIND_PEOPLE,
+                    registry::ANY_TEAM,
+                    registry::PLACE_IN_CARRIER,
+                )
+                .filter(|(_, entry)| entry.payload().carrier() == Some(number))
+                .map(|(passenger, _)| passenger)
+                .collect();
+            for &passenger in &passengers {
+                // Только поле+бит места: фигуры запаркованы посадкой, клетку никто не занимает, стратегия экипажа уходит вместе с записью носителя.
+                self.seat_passenger(passenger, None);
+            }
+            eprintln!(
+                "kdr level {}: disappear #{number} carries {} passenger(s) -- waiting for the \
+                 respawned hull (sub_5824F0's drop is the fallback, not the first move)",
+                self.level.name,
+                passengers.len()
+            );
+            // Дедлайн фолбэка: 2 с игрового времени — запас поверх межкадровых разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
+            self.world.respawn_crew.push(RespawnCrew {
+                hex,
+                rings,
+                passengers,
+                due_tick: self.bus.trace_tick.saturating_add(120),
+            });
+        }
+        // Уходящие пассажиры слезают с носителей ДО удаления ([`Self::leave_any_carrier`]).
+        for &number in &bodies {
+            self.leave_any_carrier(number);
+        }
+        // Удаляющий деструктор `HumanEntity` (`sub_512CB0` → `sub_57C640`) пишет запись героя: следующий `spawnz` того же имени вернёт снаряжение и опыт ([`crate::logic::hero_records`]).
+        for &number in &bodies {
+            if let Some(placement) = self.try_body(number) {
+                crate::logic::hero_records::remember(placement);
+            }
+        }
+        let mut cursor =
+            self.world
+                .entities
+                .begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
+        while let Some(slot) = cursor.slot() {
+            if bodies.contains(&slot) {
+                self.world.entities.erase(slot);
+            }
+            cursor.step(&self.world.entities);
+        }
+        if self
+            .world
+            .selected
+            .is_some_and(|index| bodies.contains(&index))
+        {
+            self.world.selected = None;
+        }
+        for &number in &bodies {
+            self.forget_body_number(number);
+        }
+    }
+
+    /// Порт-онли швы и хелперы bring-тракта: методы [`GameScene`] (не [`ScriptWorld`](crate::logic::pol::world::ScriptWorld)), их зовут только сцена и приёмка.
+
     /// `spawnz(X)` ≙ слот 12 спавнера `sub_54B490`, вход `PoL::SpawnAct::execute` (`sub_630730`,
     /// единственный вызывающий). Возвращает число поставленных тел: садятся все строки трёх секций
     /// с ПУСТОЙ `phase` и `sys_id` = `sys_id`, с `quantity` таблицы
@@ -19,6 +104,15 @@ impl GameScene {
     /// [`Self::drawn_body`]); сброс [`World::gpu`] выводит их на экран: [`GpuScene::render`]
     /// пересобирает уровень из [`World::prepared`], не чаще раза за кадр.
     pub(in crate::level::scene) fn script_spawn(&mut self, sys_id: &str) -> usize {
+        self.script_spawn_with_rows(sys_id, &[])
+    }
+
+    /// [`Self::script_spawn`] с дописанными к таблице карты строками ([`ScriptedSpawn::extra_rows`]); в игре строк нет.
+    pub(in crate::level::scene) fn script_spawn_with_rows(
+        &mut self,
+        sys_id: &str,
+        extra_rows: &[crate::logic::spawn::SpawnEntry],
+    ) -> usize {
         let Some(grid) = self.world.grid.as_ref() else {
             eprintln!(
                 "kdr level {}: spawnz({sys_id}) -- no grid, nothing can be seated",
@@ -53,7 +147,11 @@ impl GameScene {
             incoming: None,
             give: None,
             system_config: &system_config,
-            scripted: Some(ScriptedSpawn { sys_id, occupied }),
+            scripted: Some(ScriptedSpawn {
+                sys_id,
+                occupied,
+                extra_rows,
+            }),
             rng: &mut rng,
             diagnostics: &mut diagnostics,
             // `incoming` здесь `None`, тела отряда не читаются — реестр передаётся ради единой подписи.
@@ -314,85 +412,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .filter(|(_, placement)| placement.sys_name == sys_id && !placement.is_gone())
             .map(|(number, _)| number)
             .collect();
-        // Наглядная часть снимается ПЕРВОЙ, как у оригинала: `{ДИЗ 0x5C69DF..0x5C69F3}` `sub_5C6960` зовёт `sub_5164E0` (→ `sub_546430`, снять узел со сцены) вплотную перед `sub_51F590`.
-        // ⚠️ У СМЕРТИ этой пары нет — узел остаётся и становится трупом (`undraw_bodies`). У порта порядок ещё и обязателен: рисуемый индекс лежит в записи, после `erase` спрашивать было бы не у кого.
-        self.undraw_bodies(&bodies);
-        // Из ОБЩЕГО СПИСКА тело уходит по-настоящему: `PoL::DisappearAct` (`0x633460`) →
-        // `sub_5C6960` → `sub_51F590`: слот обнуляется, номера других не меняются. Обход и удаление
-        // — одним проходом, как групповой снос `sub_50B960`: шаг ПОСЛЕ обнуления слота (поэтому
-        // курсор — значение). Экипаж исчезающего носителя не выбрасывается сразу: трамвай
-        // `china_town` «ездит» телепортом `_bus_turn.act` (`disappear`+`spawnz` одним триггером).
-        // ОТСТУПЛЕНИЕ: оригинал бросает экипаж «в никуда»; порт держит пассажиров «в пути»
-        // ([`RespawnCrew`]): первый `spawnz` техники в прогоне забирает их в новый корпус, иначе
-        // [`GameScene::pump_campaign`] выбросит остаток вокруг СТАРОГО места (путь гибели носителя:
-        // `sub_5824F0` → `{ДИЗ 0x582666}`).
-        for &number in &bodies {
-            if self.crew_count_of(number) == 0 {
-                continue;
-            }
-            let (hex, rings) = {
-                let placement = self.body(number);
-                (placement.hex, placement.footprint_rings)
-            };
-            let passengers: Vec<usize> = self
-                .world
-                .entities
-                .walk(
-                    registry::KIND_PEOPLE,
-                    registry::ANY_TEAM,
-                    registry::PLACE_IN_CARRIER,
-                )
-                .filter(|(_, entry)| entry.payload().carrier() == Some(number))
-                .map(|(passenger, _)| passenger)
-                .collect();
-            for &passenger in &passengers {
-                // Только поле+бит места: фигуры запаркованы посадкой, клетку никто не занимает, стратегия экипажа уходит вместе с записью носителя.
-                self.seat_passenger(passenger, None);
-            }
-            eprintln!(
-                "kdr level {}: disappear #{number} carries {} passenger(s) -- waiting for the \
-                 respawned hull (sub_5824F0's drop is the fallback, not the first move)",
-                self.level.name,
-                passengers.len()
-            );
-            // Дедлайн фолбэка: 2 с игрового времени — запас поверх межкадровых разрывов листьев одного акта (обычно 1–2 кадра по 16–50 мс).
-            self.world.respawn_crew.push(RespawnCrew {
-                hex,
-                rings,
-                passengers,
-                due_tick: self.bus.trace_tick.saturating_add(120),
-            });
-        }
-        // Уходящие пассажиры слезают с носителей ДО удаления ([`Self::leave_any_carrier`]).
-        for &number in &bodies {
-            self.leave_any_carrier(number);
-        }
-        // Удаляющий деструктор `HumanEntity` (`sub_512CB0` → `sub_57C640`) пишет запись героя: следующий `spawnz` того же имени вернёт снаряжение и опыт ([`crate::logic::hero_records`]).
-        for &number in &bodies {
-            if let Some(placement) = self.try_body(number) {
-                crate::logic::hero_records::remember(placement);
-            }
-        }
-        let mut cursor =
-            self.world
-                .entities
-                .begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
-        while let Some(slot) = cursor.slot() {
-            if bodies.contains(&slot) {
-                self.world.entities.erase(slot);
-            }
-            cursor.step(&self.world.entities);
-        }
-        if self
-            .world
-            .selected
-            .is_some_and(|index| bodies.contains(&index))
-        {
-            self.world.selected = None;
-        }
-        for &number in &bodies {
-            self.forget_body_number(number);
-        }
+        self.disappear_numbers(&bodies);
         eprintln!(
             "kdr level {}: disappear({sys_id}) -- {} body(ies) taken off the level",
             self.level.name,

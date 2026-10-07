@@ -52,6 +52,8 @@ pub struct Target<'a> {
     pub resistances: Resistances,
     /// Копия по значению; изменённый пул возвращается в `ShotResolved::health_after`.
     pub health: Health,
+    /// Цель — техника (`tech.txt`): урон идёт слотом 1 посетителя дамагера `sub_585100`, а не человеческим `sub_584D60` ([`damage::apply_tech_block`]) — ни брони, ни зоны, ни слотов 2-3, ни броска зоны.
+    pub vehicle: bool,
 }
 
 /// Почему выстрела не было. НИ одна ветка не тратит очки хода и не трогает ГПСЧ.
@@ -182,16 +184,7 @@ pub fn resolve_certain_hit(
     distance: f32,
     rng: &mut Lehmer,
 ) -> BulletResolved {
-    let zone = hit_zone::roll_zone(rng);
-    let block = damage::apply_block(
-        damage::shot_slots(shooter.weapon, shooter.ammo),
-        target.armor,
-        zone,
-        target.from_rear,
-        distance,
-        damage_falloff(shooter.ammo),
-        target.resistances,
-    );
+    let (zone, block) = hit_block(shooter, target, distance, damage_falloff(shooter.ammo), rng);
     let total = block.total;
     let mut health_after = target.health;
     health_after.apply_delta(-block.health_lost);
@@ -201,10 +194,37 @@ pub fn resolve_certain_hit(
         accuracy_percent,
         distance,
         hit: true,
-        zone: Some(zone),
+        zone,
         damage: Some(block),
         reaction: (!died).then(|| damage::hit_reaction(total)),
     }
+}
+
+/// Зона и блок урона одного попадания по посетителю цели: человек — `sub_584D60` (бросок зоны `sub_584AF0` — второй бросок пули — и три слота с бронёй, [`damage::apply_block`]); техника — `sub_585100` (слот 1, только затухание, БЕЗ броска зоны, [`damage::apply_tech_block`]).
+fn hit_block(
+    shooter: &Shooter,
+    target: &Target,
+    distance: f32,
+    falloff: f32,
+    rng: &mut Lehmer,
+) -> (Option<HitZone>, damage::BlockOutcome) {
+    let slots = damage::shot_slots(shooter.weapon, shooter.ammo);
+    if target.vehicle {
+        return (None, damage::apply_tech_block(slots, distance, falloff));
+    }
+    let zone = hit_zone::roll_zone(rng);
+    (
+        Some(zone),
+        damage::apply_block(
+            slots,
+            target.armor,
+            zone,
+            target.from_rear,
+            distance,
+            falloff,
+            target.resistances,
+        ),
+    )
 }
 
 /// Что сделало одно НАЖАТИЕ СПУСКА: по записи на каждую пулю.
@@ -375,18 +395,8 @@ pub fn resolve_pull(
         }
 
         // Шаг 7: попадание. 7a: ГДЕ попало: зона — второй независимый бросок (`sub_584AF0`) и только при установленном попадании; промах не должен его тратить, иначе генератор расходится с оригиналом со следующего выстрела.
-        let zone = hit_zone::roll_zone(rng);
-
-        // 7b: блок урона: ТРИ слота из оружия И патрона, каждый масштабируется бронёй и дальностью и применяется по своему типу (асимметрию слота 1 и двух других несёт `damage::apply_block`). Пересобирается на пулю: это половина очереди, которую порт пропускал.
-        let block = damage::apply_block(
-            damage::shot_slots(shooter.weapon, shooter.ammo),
-            target.armor,
-            zone,
-            target.from_rear,
-            distance,
-            damage_falloff,
-            target.resistances,
-        );
+        // 7b: блок урона: ТРИ слота из оружия И патрона, каждый масштабируется бронёй и дальностью и применяется по своему типу (асимметрию слота 1 и двух других несёт `damage::apply_block`). Пересобирается на пулю: это половина очереди, которую порт пропускал. Технику бьёт другой посетитель (`sub_585100`): без зоны и её броска ([`hit_block`]).
+        let (zone, block) = hit_block(shooter, target, distance, damage_falloff, rng);
 
         // 7c: применить дошедшее до пула HP; накопительно по очереди: вторая пуля бьёт пул, уже сниженный первой.
         health_after.apply_delta(-block.health_lost);
@@ -406,7 +416,7 @@ pub fn resolve_pull(
             accuracy_percent,
             distance,
             hit: true,
-            zone: Some(zone),
+            zone,
             damage: Some(block),
             reaction,
         });
@@ -489,6 +499,7 @@ mod tests {
             from_rear: false,
             resistances: Resistances::default(),
             health: Health::full(100),
+            vehicle: false,
         };
         let refused = resolve_pull(
             &inv,
@@ -689,6 +700,7 @@ mod tests {
             from_rear: false,
             resistances: Resistances::default(),
             health: Health::full(100),
+            vehicle: false,
         };
 
         let expected = |weapon: &WeaponInfo| {

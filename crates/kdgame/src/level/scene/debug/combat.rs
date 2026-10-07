@@ -64,6 +64,20 @@ impl GameScene {
         self.audio.sound.voice_log()
     }
 
+    /// Шов полигона: последние позиционные звуки (`группа/вариант`) в порядке запуска ([`crate::logic::sound::SoundBridge::emit_log`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_emit_log(&self) -> &[String] {
+        self.audio.sound.emit_log()
+    }
+
+    /// Шов полигона: сколько позиционных звуков запрошено с начала жизни сцены — разность двух чтений говорит, сколько хвостовых строк [`Self::debug_emit_log`] принёс выстрел (журнал ограничен по длине).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_emit_requests(&self) -> u32 {
+        self.audio.sound.emit_requests()
+    }
+
     /// Шов: UI-cue (`logic_sounds.txt`) в порядке эмитирования ([`crate::logic::sound::SoundBridge::ui_log`]) — перетаскивание, отказ покупки, продажа, levelup, журнал. Тот же договор, что у [`Self::debug_voice_log`].
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
