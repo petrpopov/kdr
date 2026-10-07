@@ -24,6 +24,7 @@ impl GameScene {
             Command::Body(index) => self.debug_port_body(index),
             Command::Inv(index) => self.debug_port_inv(index),
             Command::Bodies => self.debug_port_bodies(),
+            Command::Squad => self.debug_port_squad(),
             Command::Walks => self.debug_port_walks(),
             Command::Icons => self.debug_port_icons(),
             Command::Campaign => crate::logic::pol::runtime::peek(|campaign| {
@@ -160,12 +161,17 @@ impl GameScene {
     }
 
     fn debug_port_bodies(&self) -> String {
-        let mut out =
-            String::from("#    name                 team      hex   mp     gone activity\n");
+        let mut out = String::from(
+            "#    name                 team      hex   mp     gone  figure kind activity\n",
+        );
         for (index, placement) in self.bodies() {
+            let drawn = self.drawn_body(index);
+            let kind = drawn
+                .and_then(|instance| self.world.prepared.characters.get(instance))
+                .map(|character| character.kind);
             let _ = writeln!(
                 out,
-                "{index:<4} {:<20} {:<9} {:<5} {:<6} {:<4} {}",
+                "{index:<4} {:<20} {:<9} {:<5} {:<6} {:<5} {:<6} {:<4} {}",
                 placement.sys_name,
                 placement.team,
                 placement.hex,
@@ -173,7 +179,52 @@ impl GameScene {
                     .current_mp
                     .map_or_else(|| "-".to_owned(), |mp| mp.to_string()),
                 placement.is_gone(),
+                drawn.map_or_else(|| "-".to_owned(), |instance| instance.to_string()),
+                kind.map_or_else(|| "-".to_owned(), |kind| kind.to_string()),
                 self.activity_of_body(index)
+            );
+        }
+        let owned = self
+            .body_numbers()
+            .filter(|number| self.drawn_body(*number).is_some())
+            .count()
+            + self
+                .objects
+                .corpses
+                .iter()
+                .filter(|corpse| corpse.display().drawn.is_some())
+                .count();
+        let _ = writeln!(
+            out,
+            "фигур в списке рисуемых: {}, из них у тел и трупов: {owned}",
+            self.world.prepared.characters.len()
+        );
+        out
+    }
+
+    /// Отряд: список [`World::squad`] (с номером тела) и порядок панели HUD ([`Self::squad_panel_order`] — люди стороны 4).
+    fn debug_port_squad(&self) -> String {
+        let mut out = String::from("список отряда:\n");
+        for member in &self.world.squad.members {
+            let figure = member.body.and_then(|number| self.drawn_body(number));
+            let _ = writeln!(
+                out,
+                "  {:<14} тело {:<6} фигура {}",
+                member.person,
+                member
+                    .body
+                    .map_or_else(|| "-".to_owned(), |n| format!("#{n}")),
+                figure.map_or_else(|| "нет".to_owned(), |instance| instance.to_string()),
+            );
+        }
+        let _ = writeln!(out, "панель HUD (люди стороны 4):");
+        for number in self.squad_panel_order() {
+            let _ = writeln!(
+                out,
+                "  #{number:<4} {:<14} фигура {}",
+                self.body(number).sys_name,
+                self.drawn_body(number)
+                    .map_or_else(|| "нет".to_owned(), |instance| instance.to_string()),
             );
         }
         out

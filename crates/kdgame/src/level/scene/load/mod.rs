@@ -8,6 +8,7 @@ mod level_entry;
 mod node_loaders;
 mod options;
 mod population;
+mod restore_bodies;
 mod request;
 mod stages;
 mod static_level;

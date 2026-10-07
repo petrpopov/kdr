@@ -152,7 +152,7 @@ impl GameScene {
     /// Тело, поставленное строкой `team = player`, СРАЗУ боец отряда: `sub_549160` переводит `player` в сторону `4`, а отряд оригинала — это обход маской `(0x100, 4, 0x3B0000)` ([`Self::player_squad_people`]), отдельного списка нет.
     /// У порта список есть ([`World::squad`]), и переезд берёт состав из него ([`Self::carried_squad`]); тело стороны `4` вне списка переживало снос захода (младший байт `4`), но не пересаживалось и не рисовалось на новой карте — стояло на клетке ПРЕЖНЕЙ карты, за краем сетки
     /// (живой прогон: Джоб, возвращённый сценой тюрьмы `spawnz(job) & force_add_hero(job)`, на `lift` невидим, клик по нему роняет поиск пути). `force_add_hero` до списка не доходил: [`Self::squad_add`] отказывает телу, уже стоящему на стороне игрока.
-    fn enlist_spawned_squad_bodies(&mut self) {
+    pub(in crate::level::scene) fn enlist_spawned_squad_bodies(&mut self) {
         let unlisted: Vec<usize> = self
             .player_squad_people()
             .map(|(number, _)| number)

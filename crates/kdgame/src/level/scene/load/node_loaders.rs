@@ -216,55 +216,9 @@ impl GameScene {
             self.world.squad.apply_saved(squad);
         }
         if let Some(saved) = &save.entities {
-            // Сначала дырки: слоты, которых в сейве нет, а свежая расстановка заполнила.
-            let saved_slots: BTreeSet<usize> = saved.iter().map(|body| body.number).collect();
-            for slot in 0..registry::SLOTS {
-                if !saved_slots.contains(&slot) {
-                    self.world.entities.erase_if_occupied(slot);
-                }
-            }
-            // Затем записи — по возрастанию номера, как пишет оригинал.
-            for body in saved {
-                let word = registry::EntityWord::from_raw(body.word);
-                let crew = (body.crew_count > 0)
-                    .then(|| crate::logic::carrier::CrewStrategy::restore(body.crew_count));
-                if let Some(live) = self.world.entities.payload_mut(body.number) {
-                    // Живая запись: логика — из сейва, рендер/шина — свежие.
-                    live.placement = body.placement.clone();
-                    live.carrier = body.carrier;
-                    live.crew = crew;
-                    live.player_aboard = body.player_aboard;
-                    live.stock = body.stock.clone();
-                    live.death_strategy = body.death_strategy;
-                    // Слово вида: его живой писатель один (`set_team`), младший байт — он же
-                    // сторона; остальное у живой записи не меняется.
-                    self.world.entities.set_team(body.number, word.team());
-                } else {
-                    // Свежая расстановка о нём не знает — логика без фигуры.
-                    let mut bus = observers::ObserverBus::new();
-                    if word.kind() == registry::KIND_PEOPLE {
-                        for event in observers::HUMAN_SOUND_STRATEGY_CODES {
-                            bus.subscribe(ObserverId::HUMAN_SOUND_STRATEGY, event);
-                        }
-                    }
-                    let restored = Body {
-                        placement: body.placement.clone(),
-                        drawn: None,
-                        drawn_parked: None,
-                        stance_pools: None,
-                        stock: body.stock.clone(),
-                        death_strategy: body.death_strategy,
-                        playing: None,
-                        bus,
-                        carrier: body.carrier,
-                        crew,
-                        player_aboard: body.player_aboard,
-                    };
-                    self.world
-                        .entities
-                        .restore_slot(body.number, word, restored);
-                }
-            }
+            self.restore_saved_bodies(saved);
+            // Отряд оригинала — все люди стороны 4 (`sub_5C64B0`, обход `0x100`/`4`); сейв, снятый сборкой, где герой из `spawnz` в список не попадал, приносит его вне списка — вносим.
+            self.enlist_spawned_squad_bodies();
         }
         if let Some(ground) = &save.ground {
             self.objects.drops = ground.clone();

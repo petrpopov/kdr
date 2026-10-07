@@ -10,7 +10,9 @@ fn every_read_command_answers_on_a_real_level() {
     let mut scene = real_h_house();
     let (number, placement) = scene.bodies().next().expect("на h_house есть тела");
     let name = placement.sys_name.clone();
-    for command in ["help", "state", "ring", "ai", "bodies", "walks", "campaign"] {
+    for command in [
+        "help", "state", "ring", "ai", "bodies", "squad", "walks", "campaign",
+    ] {
         let answer = scene.debug_port_command(command);
         assert!(!answer.trim().is_empty(), "{command}: пустой ответ");
     }

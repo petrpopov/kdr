@@ -54,6 +54,7 @@ pub enum Command {
     Body(usize),
     Inv(usize),
     Bodies,
+    Squad,
     Walks,
     Icons,
     Campaign,
@@ -71,7 +72,8 @@ ring            чей ход, номер хода, места кольца, п�
 ai              стороны ИИ: дети по порядку, курсор, spent, состояние узла, счётчики страховки
 body <N>        одно тело: имя, сторона, гекс, позиция, очки хода, поза, активность, видимые враги
 inv <N>         снаряжение тела: голова, броня, руки, колени, импланты, рюкзак, быстрый доступ; здоровье, опыт, прокачка
-bodies          короткая таблица всех тел
+bodies          короткая таблица всех тел (с рисуемым экземпляром и его видом)
+squad           отряд по порядку списка и панели: номер тела, имя, есть ли фигура
 walks           активные ходьбы, поворот, выстрел, гранаты, очередь реакции
 icons           значки врагов по порядку: номер, тело, ячейка, виден ли отрядом сейчас
 campaign        очередь скриптовых актов
@@ -100,6 +102,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "body" => Command::Body(number("номер тела")?),
         "inv" => Command::Inv(number("номер тела")?),
         "bodies" => Command::Bodies,
+        "squad" => Command::Squad,
         "walks" => Command::Walks,
         "icons" => Command::Icons,
         "campaign" => Command::Campaign,
@@ -247,6 +250,7 @@ mod tests {
         assert_eq!(parse("ai"), Ok(Command::Ai));
         assert_eq!(parse("  body 29 "), Ok(Command::Body(29)));
         assert_eq!(parse("inv 6"), Ok(Command::Inv(6)));
+        assert_eq!(parse("squad"), Ok(Command::Squad));
         assert!(parse("inv").is_err());
         assert_eq!(parse("step"), Ok(Command::Step(1)));
         assert_eq!(parse("step 10"), Ok(Command::Step(10)));
