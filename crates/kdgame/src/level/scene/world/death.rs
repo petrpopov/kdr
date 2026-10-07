@@ -350,6 +350,10 @@ impl GameScene {
                 // ≙ `sub_546430`: слот показа освобождается ДО стирания записи — рисуемый индекс лежит в записи.
                 self.undraw_bodies(&[index]);
             }
+            // Удаляющий деструктор `HumanEntity` (`sub_512CB0`) пишет запись героя и на этом пути ([`crate::logic::hero_records`]).
+            if let Some(placement) = self.try_body(index) {
+                crate::logic::hero_records::remember(placement);
+            }
             self.world.entities.erase(index);
             // ⛔ Через ту же дверь, что исчезновение: всё, что сцена держит С КЛЮЧОМ-НОМЕРОМ, снимается вместе со слотом. Номер выдаётся заново ПЕРВЫМ СВОБОДНЫМ (`{ДИЗ 0x516EB7..0x516ECC}`), без этого мёртвый номер утащил бы новому жильцу память ИИ, бойца отряда и открытую торговлю ([`Self::forget_body_number`]).
             self.forget_body_number(index);

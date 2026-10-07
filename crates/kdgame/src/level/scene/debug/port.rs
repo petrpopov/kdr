@@ -22,6 +22,7 @@ impl GameScene {
             Command::Ring => self.debug_port_ring(),
             Command::Ai => self.turn.ring.debug_ai_report(),
             Command::Body(index) => self.debug_port_body(index),
+            Command::Inv(index) => self.debug_port_inv(index),
             Command::Bodies => self.debug_port_bodies(),
             Command::Walks => self.debug_port_walks(),
             Command::Icons => self.debug_port_icons(),
@@ -104,6 +105,57 @@ impl GameScene {
             .map(Iterator::collect)
             .unwrap_or_default();
         let _ = writeln!(out, "sees hostile {seen:?}");
+        out
+    }
+
+    /// `inv N`: склад тела по группам слотов (`crate::logic::death::GROUPS`), курсор быстрого доступа, здоровье, опыт, прокачка и запись героя, если есть.
+    fn debug_port_inv(&self, index: usize) -> String {
+        let Some(placement) = self.try_body(index) else {
+            return format!("тела #{index} нет");
+        };
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "#{index} {:?} ({:?}) role={:?}",
+            placement.sys_name, placement.display_name, placement.role
+        );
+        for (group, column) in crate::logic::death::GROUPS {
+            let items: Vec<String> = placement
+                .inventory
+                .iter_group(group)
+                .map(|(slot, item)| format!("[{slot}] {item:?}"))
+                .collect();
+            let _ = writeln!(
+                out,
+                "{column:<11} {}",
+                if items.is_empty() {
+                    "-".to_owned()
+                } else {
+                    items.join(", ")
+                }
+            );
+        }
+        let _ = writeln!(
+            out,
+            "fast_access={} slot={:?}",
+            placement.fast_access, placement.fast_access_slot
+        );
+        let _ = writeln!(
+            out,
+            "health {:?} experience {:?} levelup {:?}",
+            placement.health, placement.experience, placement.levelup
+        );
+        let record = crate::logic::hero_records::lookup(&placement.sys_name);
+        let _ = writeln!(
+            out,
+            "hero record: {}",
+            record.map_or("нет".to_owned(), |record| format!(
+                "{} item(s), {} implant(s), level {:?}",
+                record.items.len(),
+                record.implants.len(),
+                record.experience.map(|experience| experience.level)
+            ))
+        );
         out
     }
 

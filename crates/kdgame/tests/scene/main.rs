@@ -27,6 +27,7 @@ mod logic_experience_wiring;
 mod logic_grid;
 mod logic_headless_walk;
 mod logic_hex;
+mod logic_hero_records;
 mod logic_icon_memory;
 mod logic_inventory;
 mod logic_items;

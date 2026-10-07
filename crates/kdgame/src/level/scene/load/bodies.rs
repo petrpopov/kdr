@@ -42,12 +42,18 @@ pub(in crate::level::scene) fn level_enter_sweep(
         crate::logic::container_shelves::reset_for_new_game();
         // И память разрушений — той же стёркой: новая игра строит карты целиком.
         crate::logic::destroyed_memory::reset_for_new_game();
+        // И записи героев: разбор игры `sub_510110` чистит их (`sub_57C460`) после сноса всех тел.
+        crate::logic::hero_records::reset();
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }
     let dismounted = alight_the_squad_from_carriers(entities);
     let robots = erase_robots(entities);
     // Снос №2: «у кого в младшем байте есть любой бит, кроме 0x04» — переживает ровно отряд.
+    // Деструктор каждого снесённого героя (`sub_512CB0`) пишет его запись ([`crate::logic::hero_records`]): герой, оставшийся на прежней карте, вернётся со своим снаряжением, где бы его ни поставили снова.
+    for (_, entry) in entities.walk(registry::ANY_KIND, 0xFFFF_FFFB, registry::ANY_PLACE) {
+        crate::logic::hero_records::remember(entry.payload().placement());
+    }
     let strangers = entities.erase_matching(registry::ANY_KIND, 0xFFFF_FFFB, registry::ANY_PLACE);
     // Снос №3: всё, что не человек (`0x100`), любой стороны — техника и торговцы, своя в том числе.
     let non_people = entities.erase_matching(0xFFFF_FEFF, registry::ANY_TEAM, registry::ANY_PLACE);

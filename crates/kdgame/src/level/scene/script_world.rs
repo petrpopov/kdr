@@ -142,10 +142,45 @@ impl GameScene {
         // Тела на карте; картинка догоняет в следующем кадре.
         self.world.gpu = None;
         self.pick_up_waiting_crew(&vehicles_before);
+        self.enlist_spawned_squad_bodies();
         eprintln!("kdr level {level_name}: spawnz({sys_id}) -- {placed} body(ies) seated");
         // Телеметрия headless-прогона: СПАВН по имени скриптовой расстановки.
         self.note_trace("spawn", None, None, format!("sys={sys_id} placed={placed}"));
         placed
+    }
+
+    /// Тело, поставленное строкой `team = player`, СРАЗУ боец отряда: `sub_549160` переводит `player` в сторону `4`, а отряд оригинала — это обход маской `(0x100, 4, 0x3B0000)` ([`Self::player_squad_people`]), отдельного списка нет.
+    /// У порта список есть ([`World::squad`]), и переезд берёт состав из него ([`Self::carried_squad`]); тело стороны `4` вне списка переживало снос захода (младший байт `4`), но не пересаживалось и не рисовалось на новой карте — стояло на клетке ПРЕЖНЕЙ карты, за краем сетки
+    /// (живой прогон: Джоб, возвращённый сценой тюрьмы `spawnz(job) & force_add_hero(job)`, на `lift` невидим, клик по нему роняет поиск пути). `force_add_hero` до списка не доходил: [`Self::squad_add`] отказывает телу, уже стоящему на стороне игрока.
+    fn enlist_spawned_squad_bodies(&mut self) {
+        let unlisted: Vec<usize> = self
+            .player_squad_people()
+            .map(|(number, _)| number)
+            .filter(|number| {
+                !self
+                    .world
+                    .squad
+                    .members
+                    .iter()
+                    .any(|member| member.body == Some(*number))
+            })
+            .collect();
+        for number in unlisted {
+            let placement = self.body(number);
+            let member = crate::logic::squad::SquadMember {
+                person: placement.sys_name.clone(),
+                label: placement.label.clone(),
+                items: Vec::new(),
+                gait: placement.gait,
+                stance: placement.stance,
+                body: Some(number),
+            };
+            eprintln!(
+                "kdr level {}: spawnz seated #{number} {:?} on the player side -- a squad member",
+                self.level.name, member.person
+            );
+            self.world.squad.members.push(member);
+        }
     }
 
     /// Кеши клипов скриптового прохода дописываются в кеши сцены.
@@ -331,6 +366,12 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         // Уходящие пассажиры слезают с носителей ДО удаления ([`Self::leave_any_carrier`]).
         for &number in &bodies {
             self.leave_any_carrier(number);
+        }
+        // Удаляющий деструктор `HumanEntity` (`sub_512CB0` → `sub_57C640`) пишет запись героя: следующий `spawnz` того же имени вернёт снаряжение и опыт ([`crate::logic::hero_records`]).
+        for &number in &bodies {
+            if let Some(placement) = self.try_body(number) {
+                crate::logic::hero_records::remember(placement);
+            }
         }
         let mut cursor =
             self.world
