@@ -268,13 +268,13 @@ impl GameScene {
         self.sighting
             .hack_vehicle_roster
             .retain(|index| !hacked_gone.contains(index));
-        // Тот же проход кормит музыку. Вход `sub_50E110` — ключи строки командного spectator'а матрицы с ячейкой `1` ({ДИЗ `0x50E15B..0x50E180`: фильтр `byte_707180`}) и отношением «враг» ({ДИЗ `0x50E1C1`: `sub_576130 == 1`}). ДОЛГ: ячейка ({ДИЗ `sub_585720`}) — «нарисован И ход игрока» ([`Self::squad_icon_cell`]), а набор здесь всё ещё «видели ∩ враждебен ∩ живой» (`ever_seen`); прежнее обоснование («в ячейке нет терма видимости») опровергнуто, перевод музыки на ячейку не сделан. Смена набора ≙ события 1/2 ячейки → оповещение spectator'а (`sub_510340`): взводит пересчёт опасности на следующем опросе плеера.
+        // Тот же проход кормит музыку. Вход `sub_50E110` — ключи строки командного spectator'а матрицы с ячейкой `1` ({ДИЗ `0x50E15B..0x50E180`: фильтр `byte_707180`}) и отношением «враг» ({ДИЗ `0x50E1C1`: `sub_576130 == 1`}). Ячейка ({ДИЗ `sub_585720`}) — «нарисован И ход игрока» ([`Self::squad_icon_cell`]), набор — её единицы среди враждебных. Смена набора ≙ события 1/2 ячейки → оповещение spectator'а (`sub_510340`): взводит пересчёт опасности на следующем опросе плеера.
         let mut danger_set: Vec<usize> = self
             .sighting
-            .ever_seen
+            .drawn_marks
             .iter()
             .copied()
-            .filter(|index| hostile.contains(index) && !self.is_gone(*index))
+            .filter(|index| hostile.contains(index) && self.squad_icon_cell(*index))
             .collect();
         danger_set.sort_unstable();
         if danger_set != self.sighting.squad_hostiles {

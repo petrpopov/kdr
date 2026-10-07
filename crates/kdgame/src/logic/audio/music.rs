@@ -20,8 +20,8 @@
 //!
 //! `sub_50E110` ходит по КЛЮЧАМ строки spectator'а (`sub_52BB60` — синглтон «что видит игрок»)
 //! с ячейкой `1`, фильтрует отношением к фракции `player` (`sub_576130 == 1`, тот же код «враг», что у
-//! `logic::alignment`) и суммирует веса. Ячейка не содержит терма «виден сейчас» (`sub_585720`),
-//! так что набор — «замеченные живые враги», как у списка значков {ВЫВ}.
+//! `logic::alignment`) и суммирует веса. Ячейка (`sub_585720`) — «тело нарисовано для
+//! стороны 4 ∩ ход игрока», та же, что у списка значков.
 //!
 //! Пересчёт взводят (все — биты флагов `+0x1C` changer'а):
 //! - спектатор-наблюдатель (`sub_510340`, vtable `0x68FD74`) — на ЛЮБОЕ событие 1/2 ячейки
@@ -39,7 +39,7 @@
 //! взводит на оба края. `crate::level::scene::GameScene::observe_squad_sight` отдаёт сумму и
 //! сообщает смену набора.
 //!
-//! {ВЫВ} Отступление от кода: пока ход игрока идёт, пик пересчитывается на каждом опросе плеера и снижается вслед за суммой (факт владельца: музыка спадает в реальном времени). Дизассемблер такого пути не показал: писатели пика — только `sub_50E110` и `sub_5102B0`, плеер зовёт первый лишь по флагу пересчёта.
+//! Пик только растёт по ходу хода; спадает он лишь на старте хода игрока по истечении `hold` (три хода) или сразу при выходе из боя. Прежнее отступление «пик спадает в реальном времени» снято 2026-10-07 по жалобе владельца на дёрганую музыку.
 //!
 //! # Звук
 //!
@@ -172,21 +172,19 @@ impl DangerCounter {
             self.hold = 0;
             return 1;
         }
-        // {ВЫВ из факта владельца} Пока ход игрока идёт, сумма пересчитывается на КАЖДОМ опросе плеера и пик следует за ней в обе стороны: в оригинале спад пика в реальном времени есть (весь бой в одном ходе игрока опускает музыку 3 -> 2 -> 1), а механизма в `sub_50E110`/`sub_5102B0` не найдено — там пик падает только на старте хода. Задержку спада (5 с) даёт плеер.
-        if self.turn_live {
-            let changed = self.recalc || danger_sum != self.peak;
-            if danger_sum > self.peak {
+        // `[0x50E141..0x50E14B]`: считает только при битах 2 («ход игрока идёт») И 1 («пересчитать»). Пик только РАСТЁТ: `[0x50E219: cmp [edi+0x14], ebx; jge]` — сумма больше пика → пик = сумма, `hold = 3` (`[0x50E21E..0x50E221]`); меньшая сумма пик не трогает. Падает пик только на старте хода игрока, когда `hold` дошёл до нуля ([`Self::on_player_turn_start`]).
+        // Прежнее отступление «пик следует за суммой вниз в реальном времени» снято: владелец на живой игре — музыка дёргалась (убил врага → мирная, увидел нового → снова боевая), «в оригинале было плавнее».
+        if self.turn_live && self.recalc {
+            if self.peak < danger_sum {
+                self.peak = danger_sum;
                 self.hold = PEAK_HOLD_TURNS;
             }
-            self.peak = danger_sum;
             self.recalc = false;
-            if changed {
-                self.note = Some(RecalcNote {
-                    sum: danger_sum,
-                    peak: self.peak,
-                    hold: self.hold,
-                });
-            }
+            self.note = Some(RecalcNote {
+                sum: danger_sum,
+                peak: self.peak,
+                hold: self.hold,
+            });
         }
         if self.peak > 100 {
             3
@@ -570,36 +568,44 @@ mod tests {
         );
     }
 
-    /// Факт владельца: музыка в бою спадает в реальном времени, внутри одного хода игрока (999 ОД, весь бой без смены хода). Сумма 180 -> 60: через 5 с ступень 2; -> 0 (вне боя враги не видны, но бой ещё идёт): ступень 1.
+    /// Спад суммы внутри хода игрока ступень НЕ снижает: пик только растёт (`[0x50E219: jge]`). Ступень падает на старте хода, когда `hold` (3 хода) истёк; рост — сразу (2 с). Владелец: прежний «спад в реальном времени» дёргал музыку боевая → мирная → боевая.
     #[test]
-    fn danger_falling_inside_one_player_turn_lowers_the_stage_after_five_seconds() {
+    fn falling_danger_keeps_the_stage_until_the_hold_runs_out() {
         let mut director = director(table(), "h_house");
         director.on_player_turn_start();
         director.tick(1.0, true, 180);
         director.tick(3.5, true, 180);
         assert_eq!(director.debug_theme().unwrap().0, 3);
-        // Смена набора не нужна: плеер пересчитывает сам на каждом опросе.
+        // Враг убит: набор сменился, пересчёт взведён, сумма упала.
+        director.notice_danger_change();
         director.tick(10.0, true, 60);
+        assert_eq!(director.tick(20.0, true, 60), None);
         assert_eq!(
-            director.debug_theme().unwrap().1,
-            "sounds/themes/h_house_c.ogg",
-            "спад ещё не сгорел"
+            director.debug_theme().unwrap().0,
+            3,
+            "пик держится внутри хода"
         );
-        assert_eq!(director.tick(14.9, true, 60), None);
+        // Два следующих старта хода: hold 3 -> 2 -> 1, пик держится.
+        for turn in 0..2 {
+            director.on_player_turn_end();
+            director.on_player_turn_start();
+            director.tick(30.0 + turn as f32 * 10.0, true, 60);
+            director.tick(36.0 + turn as f32 * 10.0, true, 60);
+            assert_eq!(director.debug_theme().unwrap().0, 3, "hold ещё не истёк");
+        }
+        // Третий старт: hold 0 -> пик обнулён, пересчёт по текущей сумме 60 -> ступень 2 через 5 с.
+        director.on_player_turn_end();
+        director.on_player_turn_start();
+        director.tick(60.0, true, 60);
         assert_eq!(
-            director.tick(15.1, true, 60).unwrap().file,
+            director.tick(65.1, true, 60).unwrap().file,
             "sounds/themes/h_house_b.ogg"
         );
         assert_eq!(director.debug_theme().unwrap().0, 2);
-        director.tick(20.0, true, 0);
-        assert_eq!(
-            director.tick(25.1, true, 0).unwrap().file,
-            "sounds/themes/h_house_a.ogg"
-        );
-        assert_eq!(director.debug_theme().unwrap().0, 1);
         // Рост по-прежнему быстрый.
-        director.tick(30.0, true, 180);
-        assert!(director.tick(32.1, true, 180).is_some());
+        director.notice_danger_change();
+        director.tick(70.0, true, 180);
+        assert!(director.tick(72.1, true, 180).is_some());
         assert_eq!(director.debug_theme().unwrap().0, 3);
     }
 
