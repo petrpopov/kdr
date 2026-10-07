@@ -8,6 +8,7 @@ impl AiSide {
     /// Ровно ОДИН ребёнок, курсорное тело `order[cursor]`, получает полный кадр («v7 = ТОЛЬКО курсорный ребёнок: slot2(child, done)»); остальные обслуживаются (`Self::service`, `sub_5969D0`). Курсор == хвост: ход стороны доигран.
     /// Ребёнок, сообщивший «отходил», приносит свой вес (`slot4` = 1.0) в накопитель, курсор сдвигается.
     pub fn tick(&mut self, world: &mut dyn AiWorld) -> SideTick {
+        self.ticks += 1;
         let bodies = world.side_bodies(self.side);
         if bodies.is_empty() {
             return SideTick {
@@ -84,6 +85,7 @@ impl AiSide {
         {
             self.frames = 0;
             self.frames_playing = 0;
+            self.last_progress = Some((self.ticks, acted.map_or(Progress::Spent, Progress::Acted)));
         } else if frame.any_action_playing {
             self.frames = 0;
             self.frames_playing += 1;
@@ -668,6 +670,11 @@ fn tick_patrol_node(
             .is_none_or(|d| d <= CURE_REACH),
         None => false,
     };
+    // Ветка «увидел оружие/патроны/аптечку» thinkPatrol входит в thinkThingTake ТОЛЬКО с непустым маршрутом: {ДИЗ 0x5A1AF6 `call sub_55C2E0`, 0x5A1B01 `cmp eax,[ebp+var_3C]`, 0x5A1B04 `jz loc_5A1B80`} — пустой путь проваливается в патрульную ногу, `state = 3` пишется лишь после постановки ходьбы (0x5A1B5C).
+    // Тело, уже стоящее на клетке предмета, маршрута к ней не имеет. Без этого гейта наёмник на клетке неподнимаемого предмета (MP меньше цены подъёма) крутил «Patrol -> ThingTake -> подбор впустую -> Patrol» каждый кадр, и ход стороны вставал навсегда (живой прогон cityhall).
+    if node.state() == PatrolState::Patrol && ins.item_site.is_some() && ins.item_site == here {
+        ins.item_site = None;
+    }
     // «Стоим на запомненной точке» (`+80/+84 == here`): сбор на точке, сдача погони; тот же вопрос, что у chase-пары штурмовика.
     ins.at_remembered_position = node.patrol_target().is_some() && node.patrol_target() == here;
     // Резерв `sub_59FD00` на ретейке как у штурмовой ветки: код 1 не должен списать ход до выбора клетки обстрела.

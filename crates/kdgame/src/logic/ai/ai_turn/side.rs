@@ -158,6 +158,18 @@ pub struct AiSide {
     /// `PanicPlayerDetails::PanicPlayerImp`: гейт, которым каждый мирный узел открывает ход (`sub_5AD060` / `sub_5AD010`). В оригинале один объект на всю игру, здесь по одному на сторону: разница без поведенческого веса, пока [`AiWorld::panic_reaction_playing`] отвечает `false` (синглтон назначается и отпускается внутри одного кадра, две стороны за него не спорят);
     /// назван вслух, потому что это СТАЛО бы важно, как только реакция сможет идти несколько кадров.
     pub(super) panic_player: PanicPlayer,
+    /// Диагностика порта для строки `STALL`: сколько раз за ход сторона тикалась и что в последний раз сбросило страховку кадров. Живой лог cityhall показал страховку на нуле, и по нему нельзя было отличить «сторона не тикается» от «каждый кадр выдаёт действие»; эти поля отвечают на это сразу.
+    pub(super) ticks: u64,
+    pub(super) last_progress: Option<(u64, Progress)>,
+}
+
+/// Что в последний раз засчиталось ходу стороны за прогресс (сбросило [`AiSide::frames`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Progress {
+    /// Тело отходило или курсор прошёл ребёнка.
+    Spent,
+    /// Мир принял действие.
+    Acted(Act),
 }
 
 impl AiSide {
@@ -178,6 +190,8 @@ impl AiSide {
             move_points_events: BTreeSet::new(),
             fire_refused: BTreeSet::new(),
             panic_player: PanicPlayer::new(),
+            ticks: 0,
+            last_progress: None,
         }
     }
 
@@ -303,7 +317,8 @@ impl AiSide {
         format!(
             "ai side {}: cursor {}/{}, {} spent, weight {:.1}, holding {:?}, \
              pending move_points_events {:?}, new_enemy_interrupts {:?}, \
-             guard frames {}/{} (no progress) and {}/{} (action playing)",
+             guard frames {}/{} (no progress) and {}/{} (action playing), \
+             ticked {} time(s) this turn, last progress {}",
             self.side,
             self.cursor,
             self.order.len(),
@@ -316,6 +331,11 @@ impl AiSide {
             MAX_FRAMES_PER_TURN,
             self.frames_playing,
             MAX_FRAMES_WHILE_ACTION_PLAYS,
+            self.ticks,
+            self.last_progress.map_or_else(
+                || "never".to_owned(),
+                |(tick, progress)| format!("at tick {tick}: {progress:?}"),
+            ),
         )
     }
 
@@ -370,6 +390,8 @@ impl AiSide {
         self.spent.clear();
         self.frames = 0;
         self.frames_playing = 0;
+        self.ticks = 0;
+        self.last_progress = None;
         self.cursor = 0;
         self.completed_weight = 0.0;
         // Поле фазы движка в начале хода `1`, что и заново открывает блок «выбрать клетку обстрела» ([`AiSide::repositioned`]).

@@ -421,6 +421,40 @@ fn the_patrol_collects_the_rally_point_and_returns_to_patrol() {
     );
 }
 
+/// Живой прогон cityhall: наёмник дошёл до клетки с предметом, а поднять его не на что (5 MP при цене выше) — предмет остаётся, и
+/// порт каждый кадр крутил «Patrol -> ThingTake -> подбор впустую -> Patrol», ход стороны вставал навсегда (страховка кадров
+/// сбрасывалась ненулевым `acted`). У движка переход в ThingTake — только с НЕПУСТЫМ маршрутом ({ДИЗ 0x5A1AF6 `call sub_55C2E0`,
+/// 0x5A1B01 `cmp eax,[ebp+var_3C]`, 0x5A1B04 `jz loc_5A1B80`}): тело, уже стоящее на клетке, идёт дальше по патрулю.
+#[test]
+fn a_patrol_standing_on_an_untakeable_item_finishes_its_turn() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    world.sensed.entry(1).and_modify(|s| {
+        s.target = None;
+        s.aimed_at_target = false;
+        s.patrols = true;
+        s.item_site = Some(400);
+    });
+    world.stands_on.insert(1, 400);
+    world.take_things_ok = false;
+    world.next_draw = 42;
+    let mut side = AiSide::new(2);
+    for _ in 0..50 {
+        if side.tick(&mut world).done {
+            break;
+        }
+    }
+    assert!(
+        side.still_holding().is_empty(),
+        "тело на клетке неподнимаемого предмета держит ход: {}",
+        side.stall_report()
+    );
+    assert!(
+        world.things_taken.is_empty(),
+        "пустой маршрут не входит в thinkThingTake, подбора нет: {:?}",
+        world.things_taken
+    );
+}
+
 /// Цель скрылась из thinkAttack: не «на базу» (его нет), а погоня по последней позиции (+80/+84 = +92/+96, state 6).
 #[test]
 fn a_patrol_that_loses_the_target_chases_where_it_last_saw_him() {
