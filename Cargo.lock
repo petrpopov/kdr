@@ -1012,6 +1012,7 @@ dependencies = [
  "png",
  "pollster",
  "serde",
+ "serde_json",
  "skin_ui",
  "storage",
  "video",

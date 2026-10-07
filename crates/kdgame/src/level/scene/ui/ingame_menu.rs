@@ -183,7 +183,7 @@ impl GameScene {
         &mut self,
         slot: crate::logic::saves::SaveSlot,
     ) -> SceneCmd {
-        let path = crate::logic::saves::slot_path(&self.shell.saves_dir, slot);
+        let path = crate::logic::saves::slot_read_path(&self.shell.saves_dir, slot);
         match crate::logic::saves::load_from_file(path) {
             Ok(data) => {
                 self.close_ingame_menu();
@@ -214,7 +214,7 @@ impl GameScene {
     /// F9 (DIK `0x43`, `0x70DBCB`) — квиклоад (`sub_465200(shell, 0, 0)`). Источник — более СВЕЖИЙ из `save0`/`save1` (`saves::quick_load_source`): после F5 это только что записанный слот. Файл читается сразу: отказ — строка в ленту, мир жив; успех — тот же снос уровня, что у кнопки «загрузить».
     pub(in crate::level::scene) fn quickload(&mut self) -> SceneCmd {
         let slot = crate::logic::saves::quick_load_source(&self.shell.saves_dir);
-        let path = crate::logic::saves::slot_path(&self.shell.saves_dir, slot);
+        let path = crate::logic::saves::slot_read_path(&self.shell.saves_dir, slot);
         match crate::logic::saves::load_from_file(path) {
             Ok(data) => {
                 self.input.captured = false;
@@ -419,7 +419,7 @@ impl GameScene {
             }
             // `ok` панели в стратегии ЗАПИСИ. Занятый слот сначала спрашивает (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`), пустой пишется сразу; обе ветки остаются в меню.
             OptionsOutcome::SaveSlot(slot) => {
-                if saves::slot_path(&self.shell.saves_dir, slot).is_file() {
+                if saves::slot_occupied(&self.shell.saves_dir, slot) {
                     self.open_ingame_question("mm_resaving", Some(slot));
                 } else {
                     self.perform_ui_save(slot);

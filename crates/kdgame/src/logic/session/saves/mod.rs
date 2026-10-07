@@ -1,15 +1,21 @@
-//! Формат сейва порта: шапка, тело, файлы слотов, проверка версии и отладочные швы «сохранить в
-//! файл / загрузить кампанию из файла». Формат **портовый**: состав и жизненный цикл состояния
-//! оригинала (`sub_50EC10`), не байт-совместимость.
-//! * **Кодирование** — bincode+serde: компактный детерминированный бинарник без схемы.
-//! * **Файлы** — `<игра>/saves/save0.kdr`…`save7.kdr`, `quicksave.kdr`: имена слотов — строки
+//! Формат сейва порта: модель, файлы слотов, проверка версии и отладочные швы «сохранить в
+//! файл / загрузить кампанию из файла». Состав и жизненный цикл — оригинала (`sub_50EC10`,
+//! `docs/saves-original-format.md`), байт-совместимости с `MSAV` нет.
+//! * **Одна модель — несколько форматов.** [`SaveData`] — внутренняя модель, по кускам оригинала.
+//!   Вокруг неё: JSON (основной, пишется и читается, [`save_to_file`]/[`load_from_file`]), старый
+//!   `.kdr` порта (bincode версии 8, только чтение, [`legacy_kdr`]) и — позже — импорт `.sav`
+//!   оригинала ([`msav`]).
+//! * **Файлы** — `<игра>/saves/save0.json`…`save7.json`, `quicksave.json`: имена слотов — строки
 //!   оригинала (`save0`…`save7` из `sub_47DEA0`, `os_quicksave` из F5/F9 `sub_465200`), каталог
-//!   `saves` (`0x477610`) рядом с корнем игры; `.kdr` отделяет порт от оригинала. ОТСТУПЛЕНИЕ: один
-//!   файл на слот вместо пары `<слот>`+`levels.dat`.
-//! * **Проверка** — magic `KDRSAVE` + `format_version`; чужая версия — [`SaveError::WrongVersion`],
+//!   `saves` (`0x477610`) рядом с корнем игры. Старый `saveN.kdr` того же слота читается, если
+//!   JSON ещё нет ([`slot_read_path`]); сам `.kdr` не трогается и не перезаписывается.
+//! * **Проверка** — `format = "kdr-save"` + `format_version`; чужая версия — [`SaveError::WrongVersion`],
 //!   ≙ строка `Wrong save version` (`sub_427870`).
-//! * **Порядок полей** [`SaveData`] = порядок кусков `sub_50EC10`; куски, которых ещё нет, —
+//! * **Порядок полей** [`SaveData`] = порядок кусков `sub_50EC10`; куски, которых в файле нет, —
 //!   `None`. Интерфейс (панель SaveLoad, F5/F9, `-load`) — вне модуля.
+
+pub mod legacy_kdr;
+pub mod msav;
 
 use crate::data::Assets;
 use crate::logic::carried::Carried;
@@ -23,24 +29,44 @@ use crate::logic::pol::saves::{PolSaveError, SavePol};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Сигнатура формата `b"KDRSAVE"`; несовпадение — [`SaveError::BadMagic`] (чужой файл).
-pub const SAVE_MAGIC: [u8; 7] = *b"KDRSAVE";
+/// Имя формата в шапке JSON; несовпадение — [`SaveError::BadMagic`] (чужой файл).
+pub const SAVE_FORMAT: &str = "kdr-save";
 
-/// Версия формата порта. Любое изменение состава [`SaveData`] обязано её поднять: bincode не
-/// пропускает неизвестные поля, и старый файл должен читаться ошибкой версии, а не мусором. Вехи: 3
-/// — контейнеры `EnemyDetector` в куске кампании (`sub_575330`); 4 — [`Kills`] без имени уровня в
-/// ключе и с константой поколения, [`DoorMemory`] сжата до множества «уже употреблено»; 5 — кусок
-/// `hacked_vehicles` (`GameScreen::HackVehicleMgr`, ≙ `sub_56D630`); 6 — кусок `door_phases` (≙
-/// секция `logic_objects_mgr`, восстановление `sub_524280` → `SetOpen`); 7 — имя слота ([`SaveHeader::description`]);
-/// 8 — пулы щитов, брошенных камер и горящей земли ([`SaveShield`], [`SaveThrownCamera`], [`SaveGroundFire`]).
-pub const SAVE_FORMAT_VERSION: u32 = 8;
+/// Версия формата порта. Вехи до JSON (bincode, `.kdr`): 3 — контейнеры `EnemyDetector`; 4 —
+/// [`Kills`] без имени уровня, [`DoorMemory`] — множество «уже употреблено»; 5 — `hacked_vehicles`;
+/// 6 — `door_phases`; 7 — имя слота; 8 — пулы щитов, камер и горящей земли (последняя версия
+/// `.kdr`, [`legacy_kdr`]). JSON: 9 — переход на JSON. Новые куски добавляются полями `Option`:
+/// JSON прежней версии читается, недостающий кусок — `None`. Версию поднимать только при
+/// НЕСОВМЕСТИМОМ изменении (переименование, смена смысла поля).
+pub const SAVE_FORMAT_VERSION: u32 = 9;
+
+/// Самая старая версия JSON, которую читает эта сборка.
+pub const SAVE_FORMAT_FIRST_JSON: u32 = 9;
+
+/// Откуда взялась модель сейва — для подписи и диагностики, в поведение не входит.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SaveOrigin {
+    /// Записан портом (JSON).
+    Port,
+    /// Переведён из старого `.kdr` порта этой версии.
+    LegacyKdr {
+        /// Версия `.kdr`.
+        version: u32,
+    },
+    /// Импортирован из `.sav` оригинала (`MSAV`) этой версии.
+    Msav {
+        /// Версия `MSAV` (у 1.64 — 22).
+        version: u32,
+    },
+}
 
 /// Шапка сейва.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveHeader {
-    /// Всегда [`SAVE_MAGIC`]; читается первым и гейтится.
-    pub magic: [u8; 7],
-    /// Всегда [`SAVE_FORMAT_VERSION`]; несовпадение — «Wrong save version».
+    /// Всегда [`SAVE_FORMAT`]; читается первым и гейтится.
+    pub format: String,
+    /// Версия формата: при записи [`SAVE_FORMAT_VERSION`]; вне `SAVE_FORMAT_FIRST_JSON..=SAVE_FORMAT_VERSION` — «Wrong save version».
     pub format_version: u32,
     /// Уровень записи — ключ секций дверей/счётчиков и подпись панели слотов.
     pub level: String,
@@ -52,6 +78,9 @@ pub struct SaveHeader {
     pub unix_time: u64,
     /// Имя слота: что игрок набрал в панели сохранения (`SaveLoad.txt` `edit`, `edit_length 18`), для F5 — `os_quicksave`. В оригинале это поле `description` самого файла сейва (`sub_47E750` читает его для подписи строки, `sub_47DEA0`).
     pub description: String,
+    /// Откуда модель: порт, перевод `.kdr`, импорт `.sav`. В файле JSON порта — `port` или нет вовсе.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<SaveOrigin>,
 }
 
 /// Предел имени слота — `edit_length` виджета `edit` листа `SaveLoad.txt`: набор дальше восемнадцатого знака оригинал не принимает, а строка слота (330 px) рассчитана ровно на него.
@@ -348,15 +377,54 @@ pub struct SaveData {
     pub ground_fires: Option<Vec<SaveGroundFire>>,
 }
 
+impl SaveData {
+    /// Пустая модель: шапка текущего формата без уровня и все куски `None`. Основа для переводчиков
+    /// (`.kdr`, `.sav`): заполняют то, что знают, остальное остаётся пустым.
+    #[must_use]
+    pub fn empty_body() -> Self {
+        Self {
+            header: SaveHeader {
+                format: SAVE_FORMAT.to_owned(),
+                format_version: SAVE_FORMAT_VERSION,
+                level: String::new(),
+                episode: 0,
+                phase: 0,
+                unix_time: 0,
+                description: String::new(),
+                origin: None,
+            },
+            campaign: None,
+            pol: None,
+            purse: None,
+            handbook: None,
+            levels_visited: None,
+            entities: None,
+            kills: None,
+            doors: None,
+            camera: None,
+            depot: None,
+            turn_current: None,
+            squad: None,
+            rng: None,
+            ground: None,
+            hacked_vehicles: None,
+            door_phases: None,
+            shields: None,
+            thrown_cameras: None,
+            ground_fires: None,
+        }
+    }
+}
+
 /// Чем не удалось прочитать сейв.
 /// [`SaveError::WrongVersion`] ≙ проверка оригинала `sub_427870` (строка `Wrong save version`).
 #[derive(Debug)]
 pub enum SaveError {
     /// Файла нет или не записался.
     Io(std::io::Error),
-    /// Байты не декодируются в [`SaveData`] (обрыв, чужой формат) — bincode.
-    Format(Box<bincode::ErrorKind>),
-    /// Magic не `KDRSAVE` — файл вообще не сейв порта.
+    /// Байты не раскладываются в [`SaveData`] (обрыв, чужой формат): текст ошибки разборщика (JSON, bincode старого `.kdr`, `MSAV`).
+    Format(String),
+    /// Не сейв порта: ни JSON с `format = "kdr-save"`, ни `.kdr`, ни `MSAV`.
     BadMagic,
     /// Чужая версия формата: файл не порт этой сборки понимает.
     WrongVersion {
@@ -370,10 +438,11 @@ impl std::fmt::Display for SaveError {
         match self {
             SaveError::Io(error) => write!(formatter, "save file: {error}"),
             SaveError::Format(error) => write!(formatter, "save file is not a KDR save: {error}"),
-            SaveError::BadMagic => write!(formatter, "not a KDR save (bad magic)"),
+            SaveError::BadMagic => write!(formatter, "not a KDR save (unknown format)"),
             SaveError::WrongVersion { found } => write!(
                 formatter,
-                "wrong save version {found}, this build understands {SAVE_FORMAT_VERSION}"
+                "wrong save version {found}, this build understands {SAVE_FORMAT_FIRST_JSON}..={SAVE_FORMAT_VERSION} (and .kdr {})",
+                legacy_kdr::KDR_VERSION
             ),
         }
     }
@@ -428,36 +497,62 @@ impl SaveSlot {
         }
     }
 
-    /// Имя файла порта: строка оригинала + `.kdr`, кроме быстрого — он `quicksave.kdr` (роль
+    /// Имя файла порта: строка оригинала + `.json`, кроме быстрого — он `quicksave.json` (роль
     /// `os_quicksave` — в [`Self::original_name`]).
     #[must_use]
-    pub fn file_name(self) -> &'static str {
+    pub fn file_name(self) -> String {
+        format!("{}.json", self.file_stem())
+    }
+
+    /// Имя старого файла `.kdr` того же слота — читается, пока JSON не записан ([`slot_read_path`]).
+    #[must_use]
+    pub fn legacy_file_name(self) -> String {
+        format!("{}.kdr", self.file_stem())
+    }
+
+    /// Основа имени файла без расширения.
+    fn file_stem(self) -> &'static str {
         match self {
-            SaveSlot::Zero => "save0.kdr",
-            SaveSlot::One => "save1.kdr",
-            SaveSlot::Two => "save2.kdr",
-            SaveSlot::Three => "save3.kdr",
-            SaveSlot::Four => "save4.kdr",
-            SaveSlot::Five => "save5.kdr",
-            SaveSlot::Six => "save6.kdr",
-            SaveSlot::Seven => "save7.kdr",
-            SaveSlot::Quick => "quicksave.kdr",
+            SaveSlot::Quick => "quicksave",
+            regular => regular.original_name(),
         }
     }
 }
 
-/// Путь слота: `<каталог сейвов>/<файл>`; сам каталог `<корень игры>/saves` (`0x477610`) вызывающие
-/// берут как `assets.base.join("saves")` — здесь `saves` не добавляется второй раз.
+/// Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`
+/// (`0x477610`) вызывающие берут как `assets.base.join("saves")` — здесь `saves` не добавляется
+/// второй раз.
 #[must_use]
 pub fn slot_path(saves_dir: &Path, slot: SaveSlot) -> PathBuf {
     saves_dir.join(slot.file_name())
+}
+
+/// Путь ЧТЕНИЯ слота: JSON, если он есть; иначе старый `.kdr` того же слота (сейвы, записанные до
+/// перехода на JSON); иначе путь JSON (файла нет — чтение даст [`SaveError::Io`]).
+#[must_use]
+pub fn slot_read_path(saves_dir: &Path, slot: SaveSlot) -> PathBuf {
+    let json = slot_path(saves_dir, slot);
+    if json.is_file() {
+        return json;
+    }
+    let legacy = saves_dir.join(slot.legacy_file_name());
+    if legacy.is_file() {
+        return legacy;
+    }
+    json
+}
+
+/// Занят ли слот (есть JSON или старый `.kdr`).
+#[must_use]
+pub fn slot_occupied(saves_dir: &Path, slot: SaveSlot) -> bool {
+    slot_read_path(saves_dir, slot).is_file()
 }
 
 /// ≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.
 /// Живой файл — mtime; ОТСУТСТВУЮЩИЙ или нечитаемый — ноль (самый старый): так ведёт себя
 /// `sub_4649F0` на провале stat.
 fn quick_slot_stamp(saves_dir: &Path, slot: SaveSlot) -> u64 {
-    std::fs::metadata(slot_path(saves_dir, slot))
+    std::fs::metadata(slot_read_path(saves_dir, slot))
         .and_then(|meta| meta.modified())
         .ok()
         .and_then(|moment| moment.duration_since(std::time::UNIX_EPOCH).ok())
@@ -488,39 +583,72 @@ pub fn quick_load_source(saves_dir: &Path) -> SaveSlot {
     }
 }
 
-/// Записать сейв: bincode в файл (детерминированный, без схемы); состав меняется — поднимай
-/// [`SAVE_FORMAT_VERSION`].
+/// Записать сейв: JSON с отступами (читается любым редактором; порядок полей — порядок кусков
+/// [`SaveData`]). Несовместимое изменение состава — поднимай [`SAVE_FORMAT_VERSION`].
 ///
 /// # Errors
-/// [`SaveError::Format`] — не сериализовалось (на живых типах не бывает), [`SaveError::Io`] — не записалось.
+/// [`SaveError::Format`] — не сериализовалось, [`SaveError::Io`] — не записалось.
 pub fn save_to_file(path: impl AsRef<Path>, data: &SaveData) -> Result<(), SaveError> {
-    let bytes = bincode::serialize(data).map_err(SaveError::Format)?;
+    let bytes = to_json(data)?;
     let path = path.as_ref();
     // Каталога `saves` у свежей установки нет — создаём при первой записи.
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(SaveError::Io)?;
     }
-    std::fs::write(path, bytes).map_err(SaveError::Io)
+    // Сначала во временный файл рядом, затем переименование: оборванная запись не портит слот.
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    std::fs::write(&temporary, bytes).map_err(SaveError::Io)?;
+    std::fs::rename(&temporary, path).map_err(SaveError::Io)
 }
 
-/// Прочитать сейв с проверкой: сначала структура, затем magic, затем версия.
+/// Модель в байты JSON (то, что пишет [`save_to_file`]).
 ///
 /// # Errors
-/// [`SaveError::Io`]/[`SaveError::Format`] — файла нет или это не структура порта;
-/// [`SaveError::BadMagic`] — чужой файл; [`SaveError::WrongVersion`] — другая версия (≙ `Wrong save
-/// version`): сцена обязана выжить, загрузки не будет.
-pub fn load_from_file(path: impl AsRef<Path>) -> Result<SaveData, SaveError> {
-    let bytes = std::fs::read(path).map_err(SaveError::Io)?;
-    let data: SaveData = bincode::deserialize(&bytes).map_err(SaveError::Format)?;
-    if data.header.magic != SAVE_MAGIC {
+/// [`SaveError::Format`] — не сериализовалось.
+pub fn to_json(data: &SaveData) -> Result<Vec<u8>, SaveError> {
+    serde_json::to_vec_pretty(data).map_err(|error| SaveError::Format(error.to_string()))
+}
+
+/// Разобрать байты сейва любого понимаемого формата: JSON порта, старый `.kdr`, `.sav` оригинала.
+///
+/// # Errors
+/// Как у [`load_from_file`].
+pub fn from_bytes(bytes: &[u8]) -> Result<SaveData, SaveError> {
+    if legacy_kdr::looks_like_kdr(bytes) {
+        return legacy_kdr::decode(bytes);
+    }
+    if msav::looks_like_msav(bytes) {
+        return msav::import(bytes);
+    }
+    let first = bytes.iter().find(|byte| !byte.is_ascii_whitespace());
+    if first != Some(&b'{') {
         return Err(SaveError::BadMagic);
     }
-    if data.header.format_version != SAVE_FORMAT_VERSION {
+    let data: SaveData =
+        serde_json::from_slice(bytes).map_err(|error| SaveError::Format(error.to_string()))?;
+    if data.header.format != SAVE_FORMAT {
+        return Err(SaveError::BadMagic);
+    }
+    if !(SAVE_FORMAT_FIRST_JSON..=SAVE_FORMAT_VERSION).contains(&data.header.format_version) {
         return Err(SaveError::WrongVersion {
             found: data.header.format_version,
         });
     }
     Ok(data)
+}
+
+/// Прочитать сейв с проверкой. Формат узнаётся по содержимому, не по расширению: JSON порта,
+/// старый `.kdr` (подпись `KDRSAVE`, версия 8), `.sav` оригинала (`MSAV`).
+///
+/// # Errors
+/// [`SaveError::Io`] — файла нет; [`SaveError::Format`] — байты не раскладываются;
+/// [`SaveError::BadMagic`] — чужой файл; [`SaveError::WrongVersion`] — другая версия (≙ `Wrong
+/// save version`): сцена обязана выжить, загрузки не будет.
+pub fn load_from_file(path: impl AsRef<Path>) -> Result<SaveData, SaveError> {
+    let bytes = std::fs::read(path).map_err(SaveError::Io)?;
+    from_bytes(&bytes)
 }
 
 /// Почему [`capture`] не снял ничего: кампании в этом потоке нет.
@@ -560,7 +688,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
     );
     Ok(SaveData {
         header: SaveHeader {
-            magic: SAVE_MAGIC,
+            format: SAVE_FORMAT.to_owned(),
             format_version: SAVE_FORMAT_VERSION,
             level,
             episode,
@@ -571,6 +699,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
                 .unwrap_or_default(),
             // Имя слота ставит записывающий (панель сохранения, F5): снимок мира его не знает.
             description: String::new(),
+            origin: Some(SaveOrigin::Port),
         },
         campaign: Some(campaign),
         pol: Some(pol),
@@ -700,7 +829,7 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
     let levels = crate::logic::levels::LevelTable::load(assets).ok();
     SAVE_SLOTS
         .map(|slot| {
-            let path = slot_path(saves_dir, slot);
+            let path = slot_read_path(saves_dir, slot);
             if !path.is_file() {
                 return SlotRow {
                     slot,

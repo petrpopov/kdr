@@ -100,8 +100,8 @@ impl GameScene {
         &self,
     ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::CaptureError> {
         use crate::logic::saves::{
-            SaveBody, SaveCamera, SaveData, SaveHeader, SaveLevels, SaveRng, SAVE_FORMAT_VERSION,
-            SAVE_MAGIC,
+            SaveBody, SaveCamera, SaveData, SaveHeader, SaveLevels, SaveOrigin, SaveRng,
+            SAVE_FORMAT, SAVE_FORMAT_VERSION,
         };
 
         let campaign = crate::logic::campaign::peek(crate::logic::campaign::Campaign::saved)
@@ -151,7 +151,7 @@ impl GameScene {
         let (shields, thrown_cameras) = self.saved_shield_pools();
         Ok(SaveData {
             header: SaveHeader {
-                magic: SAVE_MAGIC,
+                format: SAVE_FORMAT.to_owned(),
                 format_version: SAVE_FORMAT_VERSION,
                 // Уровень — СО СЦЕНЫ: ключ секций дверей/убитых, где сохранялись.
                 level: self.level.name.clone(),
@@ -163,6 +163,7 @@ impl GameScene {
                     .unwrap_or_default(),
                 // Имя слота ставит записывающий (панель сохранения, F5): снимок мира его не знает.
                 description: String::new(),
+                origin: Some(SaveOrigin::Port),
             },
             campaign: Some(campaign),
             pol: Some(pol),

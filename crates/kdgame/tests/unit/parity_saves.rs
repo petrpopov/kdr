@@ -269,7 +269,7 @@ fn campaign_state_survives_save_load_reset() {
     // Шапка выжила (уровень в шапке — зеркало current_level кампании; волна 2 возьмёт
     // его со сцены, у probe-кампании без таблицы уровней он пуст).
     assert_eq!(loaded.header, data.header, "шапка не тронута раунд-трипом");
-    assert_eq!(loaded.header.magic, *b"KDRSAVE");
+    assert_eq!(loaded.header.format, saves::SAVE_FORMAT);
 
     // Куски, которых у волны 1 ещё нет, читаются из файла как были (типы волны 2).
     assert_eq!(
@@ -476,17 +476,18 @@ fn slot_names_inherit_the_original_strings() {
     .enumerate()
     {
         assert_eq!(slot.original_name(), format!("save{}", index + 2));
-        assert_eq!(slot.file_name(), format!("save{}.kdr", index + 2));
+        assert_eq!(slot.file_name(), format!("save{}.json", index + 2));
+        assert_eq!(slot.legacy_file_name(), format!("save{}.kdr", index + 2));
     }
     assert_eq!(SaveSlot::Quick.original_name(), "os_quicksave");
-    assert_eq!(SaveSlot::Quick.file_name(), "quicksave.kdr");
+    assert_eq!(SaveSlot::Quick.file_name(), "quicksave.json");
     // Список панели — восемь регулярных строк по порядку, быстрого в нём нет.
     assert_eq!(saves::SAVE_SLOTS.len(), 8);
     assert_eq!(saves::SAVE_SLOTS[0], SaveSlot::Zero);
     assert_eq!(saves::SAVE_SLOTS[7], SaveSlot::Seven);
     assert!(!saves::SAVE_SLOTS.contains(&SaveSlot::Quick));
     let path = saves::slot_path(Path::new("/game/saves"), SaveSlot::One);
-    assert_eq!(path, PathBuf::from("/game/saves/save1.kdr"));
+    assert_eq!(path, PathBuf::from("/game/saves/save1.json"));
     // `-load` понимает все имена, включая новый диапазон.
     assert_eq!(saves::slot_by_name("save7"), Some(SaveSlot::Seven));
     assert_eq!(saves::slot_by_name("save2"), Some(SaveSlot::Two));
@@ -1080,7 +1081,7 @@ mod world {
     fn quicksave_slot_path_is_the_original_name() {
         assert_eq!(
             saves::slot_path(Path::new("/game/saves"), SaveSlot::Quick),
-            PathBuf::from("/game/saves/quicksave.kdr")
+            PathBuf::from("/game/saves/quicksave.json")
         );
     }
 
@@ -1126,7 +1127,7 @@ mod world {
                     body.word = 0;
                 }
             }
-            bincode::serialize(&data).expect("canonical serialize")
+            saves::to_json(&data).expect("canonical serialize")
         };
         let (bytes_a, bytes_b) = (canonical(&path_a), canonical(&path_b));
         // Побайтово, и с диагнозом: где именно разошлось.
@@ -1151,7 +1152,7 @@ mod world {
             saves::load_from_file(&path_a).expect("read a"),
             saves::load_from_file(&path_b).expect("read b"),
         );
-        assert_eq!(a.header.magic, b.header.magic);
+        assert_eq!(a.header.format, b.header.format);
         assert_eq!(a.header.level, b.header.level);
         assert_eq!(a.header.episode, b.header.episode);
         assert_eq!(a.header.phase, b.header.phase);
@@ -1469,8 +1470,8 @@ mod ui {
         scene.debug_set_saves_dir(dir.clone());
         let before = scene.snapshot().expect("мир осел");
         ui_save_into_slot(&mut scene, &mut ctx, 0);
-        let path = slot_file(&dir, "save0.kdr");
-        assert!(path.is_file(), "клик-сейв обязан записать save0.kdr");
+        let path = slot_file(&dir, "save0.json");
+        assert!(path.is_file(), "клик-сейв обязан записать save0.json");
         // «Игра сохранена.» — в ленту (паритет mm_gamesaved, отступление порта).
         let saved_line = scene.debug_str_res("mm_gamesaved");
         assert!(
@@ -1555,8 +1556,8 @@ mod ui {
         };
         let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
         menu.set_saves_dir(dir.clone());
-        std::fs::write(slot_file(&dir, "save0.kdr"), b"not a save at all").expect("junk");
-        saves::save_to_file(slot_file(&dir, "save1.kdr"), &data).expect("wrong version file");
+        std::fs::write(slot_file(&dir, "save0.json"), b"not a save at all").expect("junk");
+        saves::save_to_file(slot_file(&dir, "save1.json"), &data).expect("wrong version file");
         let _ = click_menu(&mut menu, "load", &mut ctx);
 
         // save0: мусор — сообщение, смены сцены нет, меню живо.
@@ -1590,7 +1591,7 @@ mod ui {
         assert_eq!(menu.active_form(), "GameMenu", "отказ вернул в GameMenu");
 
         // И F9 с битым квиксейвом в игре: сообщение в ленту, процесс жив.
-        std::fs::write(slot_file(&dir, "quicksave.kdr"), b"junk").expect("junk quick");
+        std::fs::write(slot_file(&dir, "quicksave.json"), b"junk").expect("junk quick");
         let mut scene = usual_entry(&assets);
         scene.debug_set_saves_dir(dir.clone());
         let command = key(&mut scene, KeyCode::F9, &mut ctx);
@@ -1625,9 +1626,9 @@ mod ui {
             text: &text,
             present: None,
         };
-        let save0 = slot_file(&dir, "save0.kdr");
-        let save1 = slot_file(&dir, "save1.kdr");
-        let quick = slot_file(&dir, "quicksave.kdr");
+        let save0 = slot_file(&dir, "save0.json");
+        let save1 = slot_file(&dir, "save1.json");
+        let quick = slot_file(&dir, "quicksave.json");
 
         // Приёмка 3 по-новому: мир НЕ осел (разговор поднят, акты не доиграли) — F5 всё
         // равно ПИШЕТ: у оригинала ноль проверок, живая очередь едет куском `pol`.
@@ -1725,7 +1726,7 @@ mod ui {
         };
 
         ui_save_into_slot(&mut scene, &mut ctx, 0);
-        let path = slot_file(&dir, "save0.kdr");
+        let path = slot_file(&dir, "save0.json");
         let first: SaveData = saves::load_from_file(&path).expect("первый сейв");
 
         // Мир уехал, игрок снова жмет «сохранить» в ЗАНЯТЫЙ слот — вопрос `mm_resaving`.
@@ -1780,7 +1781,7 @@ mod ui {
         scene.debug_set_current_mp(soldier, 6);
         settle_scene(&mut scene);
         let before = scene.snapshot().expect("осел");
-        saves::save_to_file(slot_file(&dir, "save1.kdr"), &before).expect("write");
+        saves::save_to_file(slot_file(&dir, "save1.json"), &before).expect("write");
 
         reset_process();
         runtime::install(probe_runtime());
@@ -1868,11 +1869,11 @@ fn saving_creates_the_saves_dir_and_the_slot_list_and_load_find_the_file() {
     let _ = std::fs::remove_dir_all(&root);
     let saves_dir = root.join("saves");
     let path = saves::slot_path(&saves_dir, SaveSlot::Three);
-    assert_eq!(path, saves_dir.join("save3.kdr"));
+    assert_eq!(path, saves_dir.join("save3.json"));
     let mut data = full_save_data();
     data.header.description = String::from("Мой слот");
     saves::save_to_file(&path, &data).expect("запись создаёт каталог");
-    assert!(root.join("saves").join("save3.kdr").is_file());
+    assert!(root.join("saves").join("save3.json").is_file());
     assert!(!root.join("saves").join("saves").exists());
 
     let rows = saves::slot_rows(&saves_dir, &assets());
