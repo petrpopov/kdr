@@ -98,6 +98,8 @@ pub struct BlastTarget {
     pub position: [f32; 3],
     pub resistances: Resistances,
     pub health: Health,
+    /// Цель — техника: посетитель дамагера `sub_585100` берёт только первую запись (в ОЗ, вид не читается), записи 2-3 (шок, электричество) технике ничего не делают ([`damage::apply_tech_block`] — та же развилка у пули).
+    pub vehicle: bool,
 }
 
 /// Что взрыв сделал с одним телом. Тела за радиусом взрыва в результате не появляются вовсе.
@@ -190,6 +192,10 @@ pub fn deliver(blast: &Blast, inv: &UnitInv, targets: &[BlastTarget]) -> Vec<Bla
 
         // Асимметрия слотов `sub_584D60` (как [`damage::apply_block`]): каждый слот пропускается при `amount == 0 || type == 0` после масштаба; слот 1 идёт в HP без сопротивления при любом виде, слоты 2-3 — через диспетчер `sub_5844B0` ([`damage::route`]).
         for (slot, &(kind, entry_amount)) in blast.damage.iter().enumerate() {
+            // Техника: слот 1 визитора (`sub_585100`) — только первая запись, пропуск при нуле количества или вида ДО масштаба.
+            if target.vehicle && slot > 0 {
+                break;
+            }
             let amount = entry_amount * factor;
             let damage_type = damage_type_of_kind(kind);
             if amount.trunc() as i32 == 0

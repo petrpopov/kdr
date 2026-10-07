@@ -97,6 +97,7 @@ fn main() {
                     from_rear: false,
                     resistances: Resistances::default(),
                     health,
+                    vehicle: false,
                 };
 
                 match attack::resolve_shot(
@@ -239,6 +240,7 @@ fn main() {
             position: [i as f32, 0.0, 0.0],
             resistances: Resistances::default(),
             health: Health::full(TARGET_HP),
+            vehicle: false,
         })
         .collect();
 

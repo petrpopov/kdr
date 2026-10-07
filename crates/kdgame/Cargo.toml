@@ -48,6 +48,10 @@ internals = []
 scene = []
 corpus = []
 gpu = []
+# arena  -- полигон: дуэли стрелок/цель по всем атакующим роботам и технике из данных, отчёт в
+#           target/arena/. Тесты слоя помечены ignore: даже --all-features их только собирает;
+#           запуск -- `python3 tools/arena.py` (он же `--features arena --test arena -- --ignored`).
+arena = []
 
 # Слои интеграционных тестов (tests/<слой>/main.rs): один бинарь на слой вместо 75.
 # `unit` собирается всегда; остальные -- только с соответствующим feature.
@@ -65,3 +69,8 @@ required-features = ["corpus"]
 name = "gpu"
 path = "tests/gpu/main.rs"
 required-features = ["gpu"]
+
+[[test]]
+name = "arena"
+path = "tests/arena/main.rs"
+required-features = ["arena"]

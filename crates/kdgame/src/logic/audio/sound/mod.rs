@@ -755,6 +755,8 @@ pub struct SoundBridge {
     loops: std::collections::BTreeMap<u64, Option<muffle::Emitter>>,
     /// Сколько раз просили запустить позиционный голос ([`Self::emit_at`]), даже когда звуковой системы нет: шов теста.
     emit_requests: u32,
+    /// Последние [`EMIT_LOG_LIMIT`] запросов [`Self::emit_at`] — `группа/вариант` в порядке запуска, и без звуковой системы: шов полигона (`tests/arena`), который проверяет, прозвучал ли выстрел.
+    emit_log: Vec<String>,
     /// ≙ `DialogScreen+0x64`: ОДИН голос, чей дескриптор хранят, чтобы оборвать.
     /// В оригинале такой ровно один — озвучка реплики, держит её само окно. `{ДИЗ}` `sub_45EBF0`
     /// кладёт ответ `sub_48CAC0` в поле окна `+0x64`,
@@ -890,6 +892,8 @@ struct CurrentVoice {
 /// Длина диагностического хвоста [`SoundBridge::voice_log`]; шести хватает на полный отряд (игрок
 /// плюс пять героев — предел `sub_5CA700`), взято с запасом.
 const VOICE_LOG_LIMIT: usize = 16;
+/// Длина журнала позиционных звуков [`SoundBridge::emit_log`].
+const EMIT_LOG_LIMIT: usize = 64;
 
 /// ≙ `WidgetSoundMgr::Reference` (`sub_48CAC0` строит его безусловно) плюс живой голос в его поле
 /// `+8`, который заводит `Player::vt[1]` (`sub_48CE90`) и только если `ISound` поднят. Без звуковой
@@ -913,6 +917,7 @@ impl Default for SoundBridge {
             active: Vec::new(),
             loops: std::collections::BTreeMap::new(),
             emit_requests: 0,
+            emit_log: Vec::new(),
             speech: None,
             queue: std::collections::VecDeque::new(),
             current: None,
@@ -939,6 +944,10 @@ impl SoundBridge {
     /// `setPosition(p)` → `play()`; отвечает, начат ли голос.
     pub fn emit_at(&mut self, group: &str, variant: &str, position: [f32; 3]) -> bool {
         self.emit_requests = self.emit_requests.wrapping_add(1);
+        if self.emit_log.len() == EMIT_LOG_LIMIT {
+            self.emit_log.remove(0);
+        }
+        self.emit_log.push(format!("{group}/{variant}"));
         let Some(Some(mut emitter)) =
             crate::sound_with(|sound| sound.create_emitter_variant(group, variant))
         else {
@@ -1368,6 +1377,13 @@ impl SoundBridge {
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn voice_log(&self) -> &[String] {
         &self.voice_log
+    }
+
+    /// Тестовый шов: последние запросы позиционных звуков ([`Self::emit_at`]) в порядке запуска.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn emit_log(&self) -> &[String] {
+        &self.emit_log
     }
 
     /// ≙ cue-ветка `SndPlayerImp` (`sub_558100` → `sub_558BF0(N)`): 2D-oneshot в НЕПОЗИЦИОННОЙ

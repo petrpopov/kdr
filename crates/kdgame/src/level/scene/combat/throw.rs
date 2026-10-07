@@ -754,6 +754,7 @@ impl GameScene {
                 position: placement.position,
                 resistances: placement.resistances,
                 health: placement.health.unwrap_or(health::Health::full(0)),
+                vehicle: placement.is_vehicle,
             })
             .collect();
         let hits = blast::deliver(&blast, inv, &targets);

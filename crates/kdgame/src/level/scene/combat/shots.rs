@@ -175,6 +175,7 @@ impl GameScene {
             from_rear: Self::shot_from_rear(target_body.facing_degrees, muzzle, aim),
             resistances: target_body.resistances,
             health,
+            vehicle: target_body.is_vehicle,
         };
         let bystanders: Vec<BodyCandidate> =
             self.line_bodies_for_shot(shooter_index, &[target_index]);
@@ -472,6 +473,7 @@ impl GameScene {
             from_rear,
             resistances: target_body.resistances,
             health,
+            vehicle: target_body.is_vehicle,
         };
         // Блокер — КАЖДОЕ ДРУГОЕ тело на линии (стрелок и цель исключены, `shot::line_of_fire`);
         // кандидаты — по правилу шага 2 `sub_5B9540` ([`Self::line_bodies_for_shot`]): стрелок
@@ -499,6 +501,13 @@ impl GameScene {
                 eprintln!(
                     "kdr level {}: shot {shooter_index} -> {target_index} rejected: {rejected:?}",
                     self.level.name
+                );
+                // Телеметрия headless-прогона: выстрел ОТКАЗАН фабрикой (причина — в данных события).
+                self.note_trace(
+                    "shot_rejected",
+                    Some(shooter_index),
+                    Some(target_index),
+                    format!("{rejected:?}"),
                 );
                 return None;
             }
@@ -1031,6 +1040,7 @@ impl GameScene {
             from_rear,
             resistances: target_body.resistances,
             health,
+            vehicle: target_body.is_vehicle,
         };
         // САМА ПУЛЯ — узкая маска: `sub_5BDE90` строит трассировщик (`{ДИЗ 0x5BDEC6: push 0x80}`,
         // `128`), `sub_4993C0` идёт в `sub_5208F0` с третьей маской `0x10000`
@@ -1065,6 +1075,13 @@ impl GameScene {
                     "kdr level {}: bullet {shooter_index} -> {target_index} not fired: \
                      {rejected:?}",
                     self.level.name
+                );
+                // Телеметрия headless-прогона: пуля СОЗДАННОГО выстрела не вылетела.
+                self.note_trace(
+                    "bullet_not_fired",
+                    Some(shooter_index),
+                    Some(target_index),
+                    format!("{rejected:?}"),
                 );
                 return Err(Untraced::NotFired);
             }
@@ -1116,6 +1133,13 @@ impl GameScene {
             "kdr level {}: shot {shooter} -> {target} refused: no line of fire (level geometry \
              between the muzzle and every shot bone) -- no round, no move points spent",
             self.level.name
+        );
+        // Телеметрия headless-прогона: отказ по линии огня.
+        self.note_trace(
+            "shot_no_line",
+            Some(shooter),
+            Some(target),
+            String::new(),
         );
         let player_side = self
             .try_body(shooter)
@@ -1214,6 +1238,7 @@ impl GameScene {
                             ),
                             resistances: victim_body.resistances,
                             health: victim_health,
+                            vehicle: victim_body.is_vehicle,
                         };
                         resolved = (
                             attack::resolve_certain_hit(

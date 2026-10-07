@@ -103,6 +103,7 @@ fn main() {
                 flame: person.flame_res,
             }),
             health,
+            vehicle: false,
         };
         let ammo_name = ammo.map_or("-- NONE --", |ammo| ammo.common.sys_name.as_str());
 
