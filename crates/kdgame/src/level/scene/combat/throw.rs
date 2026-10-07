@@ -753,8 +753,7 @@ impl GameScene {
             })
             .collect();
         let hits = blast::deliver(&blast, inv, &targets);
-        // Звук взрыва — где он реально произошёл. Именуется данными насквозь: колонка `hit_effect` `grenades.txt` для системы, ячейка `Sound File` этой системы для файла. `hit_shine_explosion1` и родня звуковой ячейки не несут — граната с таким эффектом тиха: ответ поставочной таблицы, не пробел.
-        self.play_effect_sound(&hit_effect, landing);
+        // Звук взрыва играет сам [`Self::play_explosion_effect`] (слой системы строит `FixedSound`). Именуется данными насквозь: колонка `hit_effect` `grenades.txt` для системы, ячейка `Sound File` этой системы для файла. `hit_shine_explosion1` и родня звуковой ячейки не несут — граната с таким эффектом тиха: ответ поставочной таблицы, не пробел.
         // ВИДЕН сам взрыв. `sub_5BE9C0` читает `info + 0x84` = `GrenadeInfo::hit_effect` и отдаёт строку в `sub_546EA0` — перегрузку `play`, которая САЖАЕТ ЭФФЕКТ НА ЗЕМЛЮ (`call 0x40E580` → `fstp [ebp-4]`), а не оставляет на высоте удара. Маршрут Ground ([`effects::PlayRoute::Ground`]) — набор `sub_49CE60`, из которого порождаются вспышки/искры/дым взрыва;
         // путь попадания (`sub_49F010`) эти id молча съел бы.
         self.play_explosion_effect(&hit_effect, landing);
