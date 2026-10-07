@@ -215,6 +215,30 @@ project's "crashes without obvious cause".
 The port derives the byte count from the dimensions instead and records the bogus
 field in `LightmapAtlas::declared_size_mismatch`, so all 32 maps load.
 
+### Remaster authors' source lightmaps (`R4.13/Grid.zip` → `LM.7z`) — not the shipped atlas
+
+The remaster team's archive (`/Volumes/T7/R4.13/Grid.zip`, `Grid/LM.7z`, files dated
+2019-10) holds 960 BMPs under `LM/<level>/<level>N.bmp` for 29 levels (+ an empty `done`),
+plus `<level>.zi` — a plain ZIP of the same BMPs. They are **per-object chart sheets**
+(16²..256², 24-bit, unused texels filled pure green `(51,255,51)`), not 1024² atlas pages.
+
+Compared against the port's decoded atlas of every shipped map (2026-10-07,
+`examples/dump_lightmap_atlas.rs` + masked template search, 16 variants = 8 rotations/flips
+× RGB/BGR, ~20 structured charts per level): **no chart of any level is found in its own
+atlas** — masked NCC against the level's own atlas is no higher than against a foreign
+level's atlas (`h_house` median 0.88 vs 0.91 for `china_town`'s, `prison` 0.91 vs 0.93,
+`science` 0.81 vs 0.85, `china_town` 0.96 vs 0.95), and the masked RGB search finds zero
+exact non-flat matches. Chart shapes, packing and lighting differ (e.g. `h_house` sheets
+have a grey `(51,49,49)` ambient, the shipped atlas a blue-night `(21,24,40)` one with
+coloured lamp pools): the shipped atlases were re-baked later (shipped `.mllev` are
+2021–2022). The sheets therefore cannot validate atlas orientation or texel placement, and
+no golden test was built from them.
+
+One weak, consistent datum: on `redhot` the sheets' dominant ambient `(61,40,47)` equals
+the dominant colour of the port-decoded atlas exactly, in the port's channel order (an
+asymmetric colour — a wrong BGR/RGB choice would give `(47,40,61)`). This agrees with the
+channel order set by the wine measurement above; nothing in the port was changed.
+
 Blend math comes from the per-level `.shader` (`sub_4B2E00` = the `VShader`
 ctor): the lightmap stage is stage type 3 and is dropped when
 `system.video.lightmaps == 0`. Across the shipped shader corpus the pattern is
