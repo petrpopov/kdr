@@ -84,6 +84,8 @@ impl GameScene {
         let held_kind = self.active_prop_kind(index);
         // Облик — тоже ДО раздевания: по пустому складу он вернулся бы к базовому ([`CorpseDisplay::body_kind`]).
         let body_kind = self.active_body_kind(index);
+        // Сейвовая половина трупа — тем же моментом и по той же причине ([`CorpseRemains`]).
+        let remains = self.try_body(index).map(CorpseRemains::capture);
         let stripped = self.strip_dead_body(index, torn_apart, held_kind);
         let StrippedBody {
             laid_to_rest,
@@ -101,6 +103,7 @@ impl GameScene {
                 held_kind,
                 body_kind,
                 entry_erased_by_the_strategy,
+                remains,
             );
         }
         if ran_vehicle_strategy {
@@ -501,6 +504,7 @@ impl GameScene {
         held_kind: Option<usize>,
         body_kind: Option<usize>,
         orphaned: bool,
+        remains: Option<CorpseRemains>,
     ) {
         if fate == crate::logic::death::CorpseFate::RemovedFromScene {
             return;
@@ -554,6 +558,10 @@ impl GameScene {
             held_kind,
             body_kind,
             orphaned,
+            remains: remains.map(|remains| CorpseRemains {
+                crouching,
+                ..remains
+            }),
         };
         if let (Some(drawn), Some(playing), Some(gpu)) = (drawn, playing, self.world.gpu.as_mut()) {
             gpu.set_character_action_clip_override(drawn, playing.action(), death_clip);
@@ -613,6 +621,56 @@ pub(in crate::level::scene) struct CorpseDisplay {
     pub(in crate::level::scene) body_kind: Option<usize>,
     /// Ушла ли с этой смертью и ЗАПИСЬ из реестра — ответ стратегии гибели (`{ДИЗ 0x518C28}`), снятый в момент, когда он был правдой. ⛔ Позже по номеру вычислять нельзя: номер переиспользуется ([`GameScene::orphaned_corpses`]).
     pub(in crate::level::scene) orphaned: bool,
+    /// Чем этот труп был — для сейва (кусок `CPOOL`): номера видов `held_kind`/`body_kind` живут
+    /// только в этой сборке уровня, а сейв описывает труп строкой людей и двумя предметами,
+    /// решающими картинку. `None` — снять было не с чего (тело без записи).
+    pub(in crate::level::scene) remains: Option<CorpseRemains>,
+}
+
+/// Сейвовая половина трупа: то, из чего его можно нарисовать заново в другой сборке уровня —
+/// строка людей, место строки расстановки и два предмета, решающие картинку (в руке и надетая
+/// броня), снятые ДО раздевания (у оригинала оба — часть объекта показа: `sub_4463A0` пишет облик и
+/// номер предмета в руке).
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::level::scene) struct CorpseRemains {
+    pub(in crate::level::scene) person: String,
+    pub(in crate::level::scene) section: Section,
+    pub(in crate::level::scene) team: String,
+    pub(in crate::level::scene) label: String,
+    pub(in crate::level::scene) zone: String,
+    pub(in crate::level::scene) record: usize,
+    pub(in crate::level::scene) crouching: bool,
+    pub(in crate::level::scene) held: Option<carried::Carried>,
+    pub(in crate::level::scene) armor: Option<carried::Carried>,
+}
+
+impl CorpseRemains {
+    /// Снять с живого ещё тела: активный предмет (если он берётся в руку) и первая броня группы
+    /// `Body` — то, по чему рисование выбирает модель в руке и облик.
+    pub(in crate::level::scene) fn capture(
+        placement: &crate::logic::placement::PopulationPlacement,
+    ) -> Self {
+        let held = GameScene::active_item_slot_of(placement, carried::class::ANY)
+            .and_then(|slot| placement.inventory.slot(slot))
+            .filter(|item| carried::fits_in_hands(item))
+            .cloned();
+        let armor = placement
+            .inventory
+            .iter_group(crate::logic::death::Group::Body)
+            .next()
+            .map(|(_, item)| item.clone());
+        Self {
+            person: placement.sys_name.clone(),
+            section: placement.section,
+            team: placement.team.clone(),
+            label: placement.label.clone(),
+            zone: placement.spawn_zone.clone(),
+            record: placement.record,
+            crouching: false,
+            held,
+            armor,
+        }
+    }
 }
 
 /// Тот же показ трупа без клипов уровня — вид дома СНАРУЖИ ([`GameScene::debug_corpse_display`]): `(номер рисуемого тела, место, поворот, есть ли строка клипов, выбран ли клип смерти, вид предмета в руке)`. `CorpseDisplay` наружу не выходит: в нём клипы уровня.

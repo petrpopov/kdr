@@ -57,6 +57,7 @@ mod oracle_spawn_sections;
 mod parity_death_tasks;
 mod parity_film_skip;
 mod parity_pre_success;
+mod parity_msav;
 mod parity_saves;
 mod parity_task_conditions;
 mod parity_trade_instances;

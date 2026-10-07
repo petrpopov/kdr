@@ -89,7 +89,11 @@ fn the_child_list_order_is_insertion_order_not_body_number() {
     world.sensed.entry(5).and_modify(|s| s.can_act = false);
     let mut side = AiSide::new(2);
 
-    assert_eq!(side.child_order(), &[], "до первого кадра список пуст");
+    assert_eq!(
+        side.child_order(),
+        &[] as &[usize],
+        "до первого кадра список пуст"
+    );
     let first = side.tick(&mut world);
     assert_eq!(
         side.child_order(),

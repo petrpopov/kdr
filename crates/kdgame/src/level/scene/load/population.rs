@@ -48,6 +48,34 @@ pub(in crate::level::scene) struct PopulationAssembly {
     /// Общий список сущностей этой загрузки: запись на каждое тело из [`Self::placements`], нагрузка — индекс тела.
     /// Порядок итогового списка (сначала приехавший отряд, потом население): у движка к проходу расстановки отряд в реестре уже лежит (блок реестра в [`load_population`]).
     pub(in crate::level::scene) entities: registry::Registry<usize>,
+    /// Загрузка из сейва: тела построены из файла, а не расстановкой ([`restore_population`]).
+    /// `Some` — сажать не по [`Self::entities`], а по номерам сейва.
+    pub(in crate::level::scene) restored: Option<RestoredSeats>,
+}
+
+/// План загрузки из сейва: тела куска `entities` и трупы куска `corpses` ([`crate::logic::saves`]).
+#[derive(Clone, Copy)]
+pub(in crate::level::scene) struct RestorePlan<'a> {
+    pub(in crate::level::scene) bodies: &'a [crate::logic::saves::SaveBody],
+    pub(in crate::level::scene) corpses: &'a [crate::logic::saves::SaveCorpse],
+}
+
+/// Как садить тела, построенные из сейва: первые `bodies.len()` мест [`PopulationAssembly::placements`]
+/// — тела в свои номера, за ними — трупы без записи ([`crate::logic::saves::SaveCorpse::orphaned`]).
+pub(in crate::level::scene) struct RestoredSeats {
+    pub(in crate::level::scene) bodies: Vec<RestoredSeat>,
+    pub(in crate::level::scene) corpses: Vec<crate::logic::saves::SaveCorpse>,
+}
+
+/// Реестровая половина тела сейва: всё, кроме места ([`crate::logic::saves::SaveBody`]).
+pub(in crate::level::scene) struct RestoredSeat {
+    pub(in crate::level::scene) number: usize,
+    pub(in crate::level::scene) word: u32,
+    pub(in crate::level::scene) carrier: Option<usize>,
+    pub(in crate::level::scene) player_aboard: u32,
+    pub(in crate::level::scene) crew_count: u32,
+    pub(in crate::level::scene) stock: Option<Vec<carried::Carried>>,
+    pub(in crate::level::scene) death_strategy: crate::logic::death::DeathStrategy,
 }
 
 /// `Scripts/Spawn/ai.txt` (вне `Scripts/Logic/`, как спавн-таблицы).
@@ -197,6 +225,8 @@ pub(in crate::level::scene) struct PopulationRequest<'a> {
     pub(in crate::level::scene) living_at_spawn_start: i32,
     /// Приёмник полосы второй половины.
     pub(in crate::level::scene) progress: LoadProgressSink<'a>,
+    /// Загрузка из сейва: тела строятся из файла, расстановки нет ([`restore_population`]).
+    pub(in crate::level::scene) restore: Option<RestorePlan<'a>>,
 }
 
 /// Таблицы, которые заселение читает один раз: люди и техника, спавн, шейдер видов, предметы, ИИ, фракции и паника.
@@ -438,6 +468,7 @@ fn empty_assembly(squad: Squad) -> PopulationAssembly {
         // (тела пережили сносы захода и лежат в реестре; посадить на эту нечитаемую карту нечего).
         squad_member_bodies: Vec::new(),
         preassigned: BTreeMap::new(),
+        restored: None,
     }
 }
 
@@ -460,7 +491,20 @@ pub(in crate::level::scene) fn load_population(
         kills,
         living_at_spawn_start,
         progress,
+        restore,
     } = request;
+    if let Some(plan) = restore {
+        return restore_population(
+            assets,
+            level_name,
+            give,
+            system_config,
+            carried_squad(incoming),
+            plan,
+            rng,
+            diagnostics,
+        );
+    }
     // U7: полоса второй половины живёт только на проходе ЗАГРУЗКИ уровня (slot 11).
     let bar = scripted.is_none();
     if bar {
@@ -583,6 +627,176 @@ pub(in crate::level::scene) fn load_population(
         trader_stock,
         entities,
         clip_caches,
+        restored: None,
+    }
+}
+
+/// Загрузка из сейва — как у оригинала: реестр сносится и строится только из файла (чтение куска
+/// `logic_entities` в `sub_50EC10`, `sub_5174D0` на каждую запись), расстановки нет. Каждое тело
+/// сейва рисуется тем же проходом видов, что тело расстановки ([`BodyDrawing::draw_body`]): строка
+/// людей/техники/торговцев по его `sys_name`, облик и модель в руке — по его живому складу. Так
+/// фигура всегда своего тела, а не того, что стояло бы на том же номере при свежей расстановке.
+/// Трупы без записи (`CPOOL` оригинала) рисуются тем же проходом из строки людей и двух предметов,
+/// решающих картинку; их показ кладёт [`GameScene::lay_restored_corpses`].
+#[allow(clippy::too_many_arguments)]
+fn restore_population(
+    assets: &Assets,
+    level_name: &str,
+    give: Option<&str>,
+    system_config: &SystemConfig,
+    squad: Squad,
+    plan: RestorePlan<'_>,
+    rng: &mut Lehmer,
+    diagnostics: &mut BTreeSet<String>,
+) -> PopulationAssembly {
+    let seats: Vec<RestoredSeat> = plan
+        .bodies
+        .iter()
+        .map(|body| RestoredSeat {
+            number: body.number,
+            word: body.word,
+            carrier: body.carrier,
+            player_aboard: body.player_aboard,
+            crew_count: body.crew_count,
+            stock: body.stock.clone(),
+            death_strategy: body.death_strategy,
+        })
+        .collect();
+    // Труп с живой записью рисуется своим телом; отдельная фигура — только у осиротевших.
+    let corpses: Vec<crate::logic::saves::SaveCorpse> = plan
+        .corpses
+        .iter()
+        .filter(|corpse| corpse.orphaned)
+        .cloned()
+        .collect();
+    let mut placements: Vec<PopulationPlacement> = plan
+        .bodies
+        .iter()
+        .map(|body| {
+            let mut placement = body.placement.clone();
+            // Номер вида модели в руке — номер ПРОШЛОЙ сборки: проход видов назначит свой.
+            placement.drawn_prop_kind = None;
+            placement
+        })
+        .collect();
+    let Some(tables) = PopulationTables::load(assets, level_name, give, diagnostics) else {
+        // Без таблиц рисовать нечем: тела садятся без фигур (как деградировавшая загрузка).
+        let mut assembly = empty_assembly(squad);
+        assembly.drawn = vec![None; placements.len()];
+        assembly.stance_pools = (0..placements.len()).map(|_| None).collect();
+        assembly.placements = placements;
+        assembly.restored = Some(RestoredSeats {
+            bodies: seats,
+            corpses: Vec::new(),
+        });
+        return assembly;
+    };
+    let anispeed = system_config.float("game.anispeed");
+    let mut placed_bodies: Vec<PlacedCharacter> = plan
+        .bodies
+        .iter()
+        .map(|body| placed_from_placement(&body.placement))
+        .collect();
+    for corpse in &corpses {
+        let placed = PlacedCharacter {
+            person: corpse.person.clone(),
+            section: corpse.section,
+            hex: 0,
+            position: corpse.position,
+            facing_degrees: corpse.facing_degrees,
+            team: corpse.team.clone(),
+            label: corpse.label.clone(),
+            zone: corpse.zone.clone(),
+            record: corpse.record,
+            items: Vec::new(),
+        };
+        // Склад трупа для картинки: броня решает облик, предмет в руке — модель.
+        let mut inventory: crate::logic::death::Inventory<carried::Carried> =
+            crate::logic::death::Inventory::new();
+        if let Some(armor) = corpse.armor.clone() {
+            let _ = inventory.insert(crate::logic::death::Group::Body, armor);
+        }
+        if let Some(held) = corpse.held.clone() {
+            let _ = inventory.insert(crate::logic::death::Group::Hands, held);
+        }
+        placements.push(build_fresh_placement(&placed, &tables, Some(inventory)));
+        placed_bodies.push(placed);
+    }
+    let trader_table = load_trader_table(assets, &placed_bodies, diagnostics);
+    let mut drawing = BodyDrawing::new(assets, &tables, anispeed, placements.len());
+    for (placement_index, placed) in placed_bodies.iter().enumerate() {
+        drawing.draw_body(
+            placement_index,
+            placed,
+            &mut placements,
+            trader_table.as_ref(),
+            rng,
+            diagnostics,
+        );
+    }
+    let summary = format!("restored from save: {}", drawing.summary(&squad, 0));
+    let BodyDrawing {
+        kinds,
+        characters,
+        drawn,
+        stance_pools,
+        prop_kinds,
+        person_skin_kinds,
+        clip_caches,
+        ..
+    } = drawing;
+    let PopulationTables {
+        level_thresholds,
+        item_tables,
+        item_sets,
+        unit_inv,
+        alignment_graph,
+        panic_table,
+        ..
+    } = tables;
+    PopulationAssembly {
+        kinds,
+        characters,
+        summary,
+        squad,
+        // Номера тел бойцов приходят с отрядом сейва — привязку не трогать.
+        squad_member_bodies: Vec::new(),
+        preassigned: BTreeMap::new(),
+        placements,
+        drawn,
+        unit_inv,
+        stance_pools,
+        item_tables,
+        item_sets,
+        level_thresholds,
+        prop_kinds,
+        person_skin_kinds,
+        alignment: alignment_graph,
+        panic_table,
+        trader_stock: BTreeMap::new(),
+        entities: registry::Registry::new(),
+        clip_caches,
+        restored: Some(RestoredSeats {
+            bodies: seats,
+            corpses,
+        }),
+    }
+}
+
+/// Строка расстановки, из которой рисуется тело сейва: имя, раздел, место и курс — его, предметы
+/// берутся не из колонок, а из живого склада ([`BodyDrawing::draw_body`] читает склад места).
+fn placed_from_placement(placement: &PopulationPlacement) -> PlacedCharacter {
+    PlacedCharacter {
+        person: placement.sys_name.clone(),
+        section: placement.section,
+        hex: placement.hex,
+        position: placement.position,
+        facing_degrees: placement.facing_degrees,
+        team: placement.team.clone(),
+        label: placement.label.clone(),
+        zone: placement.spawn_zone.clone(),
+        record: placement.record,
+        items: Vec::new(),
     }
 }
 

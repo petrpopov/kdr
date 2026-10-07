@@ -37,6 +37,7 @@
 //! * Блок B у порта — база `people.txt` плюс [`PopulationPlacement::levelup`] и `health.max`;
 //!   запись несёт ровно эти две величины, остальное блока B порт берёт из строки заново.
 
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -59,7 +60,7 @@ pub const RECORDED_GROUPS: [Group; 6] = [
 ];
 
 /// Запись одного героя.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeroRecord {
     /// Группа `6` — по имени (`sub_537F80`).
     pub implants: Vec<Carried>,
@@ -201,6 +202,30 @@ pub fn lookup(name: &str) -> Option<HeroRecord> {
 /// ≙ `sub_57C460` в разборе игры `sub_510110`: новая игра начинает без записей.
 pub fn reset() {
     RECORDS.with(|records| records.borrow_mut().clear());
+}
+
+/// Все записи процесса по имени героя, в порядке имён — кусок сейва (хвост `game_logic`
+/// оригинала, `sub_57B220`).
+#[must_use]
+pub fn all() -> Vec<(String, HeroRecord)> {
+    let mut records: Vec<(String, HeroRecord)> = RECORDS.with(|records| {
+        records
+            .borrow()
+            .iter()
+            .map(|(name, record)| (name.clone(), record.clone()))
+            .collect()
+    });
+    records.sort_by(|a, b| a.0.cmp(&b.0));
+    records
+}
+
+/// Заменить все записи процесса записями сейва (чтение того же куска).
+pub fn replace_all(saved: &[(String, HeroRecord)]) {
+    RECORDS.with(|records| {
+        let mut records = records.borrow_mut();
+        records.clear();
+        records.extend(saved.iter().cloned());
+    });
 }
 
 #[cfg(test)]

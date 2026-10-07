@@ -100,8 +100,8 @@ impl GameScene {
         &self,
     ) -> Result<crate::logic::saves::SaveData, crate::logic::saves::CaptureError> {
         use crate::logic::saves::{
-            SaveBody, SaveCamera, SaveData, SaveHeader, SaveLevels, SaveRng, SAVE_FORMAT_VERSION,
-            SAVE_MAGIC,
+            SaveBody, SaveCamera, SaveData, SaveHeader, SaveLevels, SaveOrigin, SaveRng,
+            SAVE_FORMAT, SAVE_FORMAT_VERSION,
         };
 
         let campaign = crate::logic::campaign::peek(crate::logic::campaign::Campaign::saved)
@@ -151,7 +151,7 @@ impl GameScene {
         let (shields, thrown_cameras) = self.saved_shield_pools();
         Ok(SaveData {
             header: SaveHeader {
-                magic: SAVE_MAGIC,
+                format: SAVE_FORMAT.to_owned(),
                 format_version: SAVE_FORMAT_VERSION,
                 // Уровень — СО СЦЕНЫ: ключ секций дверей/убитых, где сохранялись.
                 level: self.level.name.clone(),
@@ -163,6 +163,7 @@ impl GameScene {
                     .unwrap_or_default(),
                 // Имя слота ставит записывающий (панель сохранения, F5): снимок мира его не знает.
                 description: String::new(),
+                origin: Some(SaveOrigin::Port),
             },
             campaign: Some(campaign),
             pol: Some(pol),
@@ -194,10 +195,61 @@ impl GameScene {
             shields: Some(shields),
             thrown_cameras: Some(thrown_cameras),
             ground_fires: Some(self.audio.effects.saved_ground_fires()),
+            destroyed: Some(crate::logic::destroyed_memory::with(|memory| {
+                memory.clone()
+            })),
+            hero_records: Some(crate::logic::hero_records::all()),
+            spectator: Some(self.saved_spectator()),
+            corpses: Some(self.saved_corpses()),
         })
     }
 
-    /// Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери) к этому моменту уже в синглтонах ([`crate::logic::saves::apply`] ДО построения). Тела: полная реставрация раскладки 256 слотов — занятый слот получает логику сейва (рендер и шина свежей записи остаются: их в файле нет), пустой в сейве слот освобождается, живой в сейве, но не знакомый свежей расстановке — засеивается (скриптовый спавн, без фигуры, `drawn: None`). Оружие у отсутствующих кусков (`None`) НЕ трогается: файл старой волны обязан грузиться в новую сборку.
+    /// Кусок `logic_player_spectator`: «видели», «нарисованы» и значки, номерами тел.
+    fn saved_spectator(&self) -> crate::logic::saves::SaveSpectator {
+        let sorted = |set: &std::collections::HashSet<usize>| {
+            let mut numbers: Vec<usize> = set.iter().copied().collect();
+            numbers.sort_unstable();
+            numbers
+        };
+        crate::logic::saves::SaveSpectator {
+            ever_seen: sorted(&self.sighting.ever_seen),
+            drawn: sorted(&self.sighting.drawn_marks),
+            enemy_icons: self.sighting.enemy_icon_roster.clone(),
+        }
+    }
+
+    /// Кусок `CPOOL`: трупы людей карты в порядке склада ([`CorpseDisplay::remains`]).
+    fn saved_corpses(&self) -> Vec<crate::logic::saves::SaveCorpse> {
+        self.objects
+            .corpses
+            .iter()
+            .filter_map(|corpse| {
+                let display = corpse.display();
+                let remains = display.remains.as_ref()?;
+                Some(crate::logic::saves::SaveCorpse {
+                    was_number: corpse.was_number(),
+                    person: remains.person.clone(),
+                    section: remains.section,
+                    team: remains.team.clone(),
+                    label: remains.label.clone(),
+                    zone: remains.zone.clone(),
+                    record: remains.record,
+                    position: display.position,
+                    facing_degrees: display.facing_degrees,
+                    crouching: remains.crouching,
+                    held: remains.held.clone(),
+                    armor: remains.armor.clone(),
+                    death_clip: display.death_clip,
+                    orphaned: display.orphaned,
+                })
+            })
+            .collect()
+    }
+
+    /// Перезаписать живые состояния ЭТОЙ сцены из сейва — шаг 3 тракта лоада ([`Self::open`], ≙ `sub_50FC80`). Независимые от сцены куски (кампания/PoL/убитые/двери/разрушенное/записи героев) к этому моменту уже в синглтонах ([`crate::logic::saves::apply`] ДО построения). Тела и трупы без записи построены из этого же сейва при сборке (`restore_population`, как `sub_50EC10`: реестр сносится и строится из файла, расстановки нет) — им возвращается логика файла поверх того, что раздал вход на карту. Отсутствующие куски (`None`) не трогают сцену: файл старой волны обязан грузиться в новую сборку.
+    /// Тела к этому моменту уже построены из этого же сейва при сборке (`restore_population`): им
+    /// возвращается только логика файла (вход на карту успел выдать очки хода и стойки), фигуры не
+    /// трогаются.
     pub fn apply_loaded(&mut self, save: &crate::logic::saves::SaveData) {
         if let Some(purse) = &save.purse {
             self.trade.purse.apply_saved(purse);
@@ -216,12 +268,29 @@ impl GameScene {
             self.world.squad.apply_saved(squad);
         }
         if let Some(saved) = &save.entities {
-            self.restore_saved_bodies(saved);
+            self.reapply_saved_placements(saved);
+            if let Some(corpses) = &save.corpses {
+                self.lay_registered_corpses(corpses);
+            }
             // Отряд оригинала — все люди стороны 4 (`sub_5C64B0`, обход `0x100`/`4`); сейв, снятый сборкой, где герой из `spawnz` в список не попадал, приносит его вне списка — вносим.
             self.enlist_spawned_squad_bodies();
         }
         if let Some(ground) = &save.ground {
             self.objects.drops = ground.clone();
+        }
+        // ≙ `logic_player_spectator` (чтение): память «видели», нарисованность и значки — номерами тел,
+        // уже восстановленных куском `entities`; номер без тела пропускается.
+        if let Some(spectator) = &save.spectator {
+            let living: Vec<usize> = self.body_numbers().collect();
+            let alive = |number: &usize| living.contains(number);
+            self.sighting.ever_seen = spectator.ever_seen.iter().copied().filter(alive).collect();
+            self.sighting.drawn_marks = spectator.drawn.iter().copied().filter(alive).collect();
+            self.sighting.enemy_icon_roster = spectator
+                .enemy_icons
+                .iter()
+                .copied()
+                .filter(alive)
+                .collect();
         }
         // ≙ `sub_56D630` (чтение): список чистится и восстанавливается поиском сущности по eid (у порта eid = номер слота реестра, уже восстановленный куском `entities`) через ту же дверь, что добавляла. Номер без тела пропускается: у оригинала `sub_516550`/`sub_515C40` ответили бы пустым указателем. `None` (файл ≤ v4) остаётся пустым списком — списковое членство не выдумывается.
         if let Some(hacked) = &save.hacked_vehicles {

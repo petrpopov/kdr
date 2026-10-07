@@ -681,6 +681,7 @@ fn an_ordinary_body_does_not_seat_at_all_when_the_squad_took_its_zones_only_hex(
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
             living_at_spawn_start: 0,
             progress: &mut ignore_load_progress,
+            restore: None,
         });
 
         assert_eq!(
@@ -812,6 +813,7 @@ fn the_arriving_squad_claims_its_hexes_before_the_load_pass_places_anybody() {
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
             living_at_spawn_start: 0,
             progress: &mut ignore_load_progress,
+            restore: None,
         });
 
         assert_eq!(
@@ -897,6 +899,7 @@ fn a_traders_stock_still_belongs_to_the_trader_when_a_squad_arrives() {
         // У тестовой сборки полосы нет — счёт 0, приёмник no-op.
         living_at_spawn_start: 0,
         progress: &mut ignore_load_progress,
+        restore: None,
     });
 
     let roster: Vec<(&str, Section)> = assembly
@@ -1144,6 +1147,7 @@ fn the_run_veto_still_walks_a_carried_body_that_may_not_run() {
             // У тестовых сборок полосы нет — счёт 0, приёмник no-op.
             living_at_spawn_start: 0,
             progress: &mut ignore_load_progress,
+            restore: None,
         });
         let landed = assembly
             .placements

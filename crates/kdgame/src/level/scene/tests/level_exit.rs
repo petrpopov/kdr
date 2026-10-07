@@ -967,36 +967,8 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
 
     // С выбранным слотом: минимальный сейв `h_house` в save0 (куски сцен — `None`), сцена сносится лоадом. Кампания без триггеров, чтобы сборка не тащила вступительную сцену.
     install_triggerless_campaign();
-    let data = crate::logic::saves::SaveData {
-        header: crate::logic::saves::SaveHeader {
-            magic: crate::logic::saves::SAVE_MAGIC,
-            format_version: crate::logic::saves::SAVE_FORMAT_VERSION,
-            level: String::from("h_house"),
-            episode: 0,
-            phase: 0,
-            unix_time: 0,
-            description: String::new(),
-        },
-        campaign: None,
-        pol: None,
-        purse: None,
-        handbook: None,
-        levels_visited: None,
-        entities: None,
-        kills: None,
-        doors: None,
-        camera: None,
-        depot: None,
-        turn_current: None,
-        squad: None,
-        rng: None,
-        ground: None,
-        hacked_vehicles: None,
-        door_phases: None,
-        shields: None,
-        thrown_cameras: None,
-        ground_fires: None,
-    };
+    let mut data = crate::logic::saves::SaveData::empty_body();
+    data.header.level = String::from("h_house");
     let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
     // Каталога `saves` намеренно нет заранее: запись обязана создать его сама.
     let saves = dir.join("saves");

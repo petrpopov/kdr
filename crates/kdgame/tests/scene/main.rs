@@ -30,6 +30,7 @@ mod logic_hex;
 mod logic_hero_records;
 mod logic_icon_memory;
 mod logic_inventory;
+mod saves_legacy_kdr;
 mod logic_items;
 mod logic_journal_screen;
 mod logic_localization;
