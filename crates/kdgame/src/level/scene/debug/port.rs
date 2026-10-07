@@ -24,6 +24,7 @@ impl GameScene {
             Command::Body(index) => self.debug_port_body(index),
             Command::Bodies => self.debug_port_bodies(),
             Command::Walks => self.debug_port_walks(),
+            Command::Icons => self.debug_port_icons(),
             Command::Campaign => crate::logic::pol::runtime::peek(|campaign| {
                 format!(
                     "queue: {}\nscript_holds_the_game={}",
@@ -122,6 +123,33 @@ impl GameScene {
                 placement.is_gone(),
                 self.activity_of_body(index)
             );
+        }
+        out
+    }
+
+    /// Значки врагов в порядке кадра HUD (номер на значке = позиция + 1), ячейка `PlayerTeamSpectator` и живая видимость отрядом.
+    fn debug_port_icons(&self) -> String {
+        let (width, height) = self.ui_canvas_i32();
+        let frame = self.icon_frame(width.max(1), height.max(1));
+        let mut out = format!(
+            "ход игрока (флаг +0x14)={} список={:?}\n",
+            self.squad_turn_flag(),
+            self.sighting.enemy_icon_roster
+        );
+        for icon in &frame.enemies {
+            let body = icon.body;
+            out.push_str(&format!(
+                "{:>2}  #{body} {:?} ячейка={} нарисован={} виден_отрядом={} рамка={}\n",
+                icon.number,
+                self.body(body).sys_name,
+                self.squad_icon_cell(body),
+                self.sighting.drawn_marks.contains(&body),
+                self.squad_sees_body(body),
+                icon.selected,
+            ));
+        }
+        if frame.enemies.is_empty() {
+            out.push_str("значков нет\n");
         }
         out
     }

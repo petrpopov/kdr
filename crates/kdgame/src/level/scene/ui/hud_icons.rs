@@ -31,8 +31,8 @@ impl GameScene {
     /// робот зажигал иконки всех); «жёлтая рамка» — `self.world.selected == Some(index)`
     /// (`sub_572F80`/`sub_571F50` через `ActiveContext::SetActive` `0x51F950` → событие `11` →
     /// `sub_570CE0`), признаком «взломана» быть не может (флаг был бы константой). ⚠️ Подсветка и
-    /// наличие в списке — РАЗНЫЕ условия: наличие — с первого замечания до смерти/смены
-    /// враждебности ([`Sighting::enemy_icon_roster`]), рамка — когда врага видит [`World::selected`]
+    /// наличие в списке — РАЗНЫЕ условия: наличие — пока ячейка `PlayerTeamSpectator`
+    /// равна 1, «нарисован на ходу игрока» ([`Sighting::enemy_icon_roster`]), рамка — когда врага видит [`World::selected`]
     /// сейчас.
     /// ОТСТУПЛЕНИЕ: мёртвые исключены из ОБОИХ списков (критерии про смерть молчат; оригинал ведёт
     /// списки по СОБЫТИЯМ, порт перебирает — оставил бы иконку на трупе); у врагов колонка из
@@ -83,19 +83,24 @@ impl GameScene {
             .map(|list| list.into_iter().collect())
             .unwrap_or_default();
         let enemies: Vec<icons::EnemyEntry> = {
-            // Список-СОСТОЯНИЕ ([`Sighting::enemy_icon_roster`], ≙ форма +148): порядок = порядок замечания (`sub_464BE0` дописывает в конец, номер на значке порядковый), значок держится без текущей видимости — значение ячейки ({ДИЗ sub_585720}) «виден сейчас» не спрашивает. «Виден сейчас, но ещё не в списке» добавляется в хвост: у оригинала значок ставится событием в момент появления (`sub_570650` код 1), кадр ждать тика не обязан.
+            // Список-СОСТОЯНИЕ ([`Sighting::enemy_icon_roster`], ≙ форма +148): порядок = порядок добавления (`sub_464BE0` дописывает в конец, номер на значке порядковый). Значок держится, пока ячейка `PlayerTeamSpectator` равна 1 ([`Self::squad_icon_cell`], {ДИЗ sub_585720}). «Виден сейчас, но ещё не в списке» добавляется в хвост только на ходу игрока: у оригинала значок ставится событием в момент появления (`sub_570650` код 1), на чужом ходу ячейка 0.
             let mut order: Vec<usize> = self.sighting.enemy_icon_roster.clone();
             let mut fresh: Vec<usize> = seen_by_squad
                 .iter()
                 .copied()
-                .filter(|index| !order.contains(index))
+                .filter(|index| self.squad_turn_flag() && !order.contains(index))
                 .collect();
             fresh.sort_unstable();
             order.extend(fresh);
             order
                 .into_iter()
                 // Честные гашения ({ДИЗ sub_5738A0}, {ДИЗ sub_5C6960}): умер/исчез или перестал быть враждебным — значка в кадре нет.
-                .filter(|index| !self.is_gone(*index) && hostile.contains(index))
+                .filter(|index| {
+                    !self.is_gone(*index)
+                        && hostile.contains(index)
+                        && (self.squad_icon_cell(*index)
+                            || (self.squad_turn_flag() && seen_by_squad.contains(index)))
+                })
                 .map(|index| icons::EnemyEntry {
                     body: index,
                     seen_by_selected: seen_by_selected.contains(&index),

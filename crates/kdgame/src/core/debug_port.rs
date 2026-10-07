@@ -54,6 +54,7 @@ pub enum Command {
     Body(usize),
     Bodies,
     Walks,
+    Icons,
     Campaign,
     Pause,
     Resume,
@@ -70,6 +71,7 @@ ai              стороны ИИ: дети по порядку, курсор,
 body <N>        одно тело: имя, сторона, гекс, позиция, очки хода, поза, активность, видимые враги
 bodies          короткая таблица всех тел
 walks           активные ходьбы, поворот, выстрел, гранаты, очередь реакции
+icons           значки врагов по порядку: номер, тело, ячейка, виден ли отрядом сейчас
 campaign        очередь скриптовых актов
 pause           остановить логику уровня (кадр рисуется)
 resume          снять паузу
@@ -96,6 +98,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "body" => Command::Body(number("номер тела")?),
         "bodies" => Command::Bodies,
         "walks" => Command::Walks,
+        "icons" => Command::Icons,
         "campaign" => Command::Campaign,
         "pause" => Command::Pause,
         "resume" => Command::Resume,
