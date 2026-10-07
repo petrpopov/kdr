@@ -58,7 +58,7 @@
 //! | `bring(item, who)` | 28 | [`SignalKind::Talk`] keyed on `who`, through the delivery walk of `Registry::walk_bus` |
 //! | `stub` | 6 | nothing, by design — the author drives it with `qsend` from a trigger |
 //! | `kill(X)` as a TASK | 1 | [`SignalKind::Kill`] → Completed / [`SignalKind::Dead`] → Failed, keyed on `X` — named victim, not a faction |
-//! | `eliminate(faction, level)` | **0** | ⚠️ inert, and never built at all — see [`TaskKind::Eliminate`] |
+//! | `eliminate(faction, level)` | 15 (в условиях `completed`) | событийный автомат: спавн тела группы на уровне задачи, деструкция, вход на уровень — см. `Registry::eliminate_spawn` |
 //! | `talk2` / `bring2` / `alive` | **0** | not mapped, see [`TaskKind::Unmapped`] |
 //!
 //! 232 из 266 объектов задач несёт настоящее событие, остальные 6 — `stub`. Инертный критерий квест
@@ -854,16 +854,27 @@ impl Registry {
         }
     }
 
-    /// Спавн-событие тела `sys_name` группы `group` (фильтр «не сторона игрока» на вызывающем,
-    /// `62CEA0`): добавляет наблюдаемого; 0→1 после Completed снова открывает задачу (респавн),
-    /// публикация — при enabled.
-    pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str) {
+    /// Спавн-событие тела `sys_name` группы `group` на уровне `level` (фильтр «не сторона игрока»
+    /// на вызывающем, `62CEA0`): добавляет наблюдаемого; 0→1 после Completed снова открывает задачу
+    /// (респавн), публикация — при enabled.
+    ///
+    /// Наблюдаемого получает задача ТОЛЬКО своего уровня. `{ДИЗ 0x62CD7A..0x62CDD5}` обработчик
+    /// спавна `62CD50` первым делом сравнивает строку уровня задачи (`[task+0x28]`) с именем
+    /// текущего уровня (`sub_5CF9E0()+0x5C`) и на несовпадении выходит; группа
+    /// (`[task+0x1C]` против `sub_554120`, `{ДИЗ 0x62CE16..0x62CE57}`) проверяется только потом.
+    /// Без этой проверки тела подкоманды `police` с h_sandbox/h_house (`controller` и др.)
+    /// навсегда оседали в `eliminate(police, stone_park)`: на парке их нет, список не пустел, и
+    /// `tony_join_trigger` (`__sys.act:358`) не срабатывал.
+    pub fn eliminate_spawn(&mut self, sys_name: &str, group: &str, level: &str) {
         let nodes: Vec<TaskNodeId> = self.eliminate_nodes();
         for id in nodes {
             let (matches, known) = {
                 let node = &self.task_nodes[id.index()];
                 let matches = match &node.kind {
-                    TaskKind::Eliminate { faction, .. } => faction.eq_ignore_ascii_case(group),
+                    TaskKind::Eliminate {
+                        faction,
+                        level: want,
+                    } => faction.eq_ignore_ascii_case(group) && want.eq_ignore_ascii_case(level),
                     _ => false,
                 };
                 (matches, node.watched.iter().any(|name| name == sys_name))
