@@ -68,6 +68,14 @@ fn every_legacy_kdr_save_reads_and_survives_conversion_to_json() {
             path.display()
         );
         let json = saves::to_json(&model).expect("модель пишется в JSON");
+        // `KDR_JSON_OUT=<каталог>` — положить переводы рядом для глаз (ручной перевод старых сейвов).
+        if let Some(out) = std::env::var_os("KDR_JSON_OUT") {
+            let out = PathBuf::from(out);
+            std::fs::create_dir_all(&out).expect("каталог перевода");
+            let name = path.with_extension("json");
+            let name = name.file_name().expect("имя файла");
+            std::fs::write(out.join(name), &json).expect("перевод пишется");
+        }
         let back = saves::from_bytes(&json)
             .unwrap_or_else(|error| panic!("{}: JSON не читается: {error}", path.display()));
         assert_eq!(

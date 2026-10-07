@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 10984,
-  "distinct_addresses": 4689,
-  "distinct_symbols": 3219,
+  "entries": 10987,
+  "distinct_addresses": 4692,
+  "distinct_symbols": 3221,
   "wired_false": 171,
   "verified_gold": 537,
-  "verified_test": 5173,
-  "verified_none": 5274,
+  "verified_test": 5178,
+  "verified_none": 5272,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1136,7 +1136,7 @@
    "ours": "logic::campaign::Campaign::current_level",
    "at": "crates/kdgame/src/logic/session/campaign.rs:108",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x403F60",
    "kind": "fn",
@@ -23396,6 +23396,28 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_490EF8",
+   "ours": "logic::saves::msav::MSAV_HEADER_LEN",
+   "at": "crates/kdgame/src/logic/session/saves/msav.rs:31",
+   "role": "Размер заголовка архива (`[ДИЗ 0x490EF8..0x490F6F]`, сверено с файлами).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x490EF8",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_490F6F",
+   "ours": "logic::saves::msav::MSAV_HEADER_LEN",
+   "at": "crates/kdgame/src/logic/session/saves/msav.rs:31",
+   "role": "Размер заголовка архива (`[ДИЗ 0x490EF8..0x490F6F]`, сверено с файлами).",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x490F6F",
+   "kind": "const",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_491D30",
    "ours": "logic::facing",
    "at": "crates/kdgame/src/logic/motion/facing.rs:1",
@@ -34458,6 +34480,17 @@
    "wired": true,
    "cited_as": "0x50DD1F",
    "kind": "const",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50E070",
+   "ours": "logic::saves::msav::level_memory_blocks",
+   "at": "crates/kdgame/src/logic/session/saves/msav.rs:292",
+   "role": "Память карт (`levels.dat`, `sub_50E070`): файловая куча, на карту — маленький `MSAV` с четырьмя",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_50E070",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -47470,7 +47503,7 @@
    "ours": "logic::campaign::Campaign::current_level",
    "at": "crates/kdgame/src/logic/session/campaign.rs:108",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_522AE0",
    "kind": "fn",
@@ -47492,7 +47525,7 @@
    "ours": "logic::campaign::Campaign::current_level",
    "at": "crates/kdgame/src/logic/session/campaign.rs:108",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x522B02",
    "kind": "fn",
@@ -47503,7 +47536,7 @@
    "ours": "logic::campaign::Campaign::current_level",
    "at": "crates/kdgame/src/logic/session/campaign.rs:108",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x522B2B",
    "kind": "fn",
@@ -115997,7 +116030,7 @@
   {
    "rva_fn": "sub_6899C8",
    "ours": "logic::saves::msav::MSAV_MAGIC",
-   "at": "crates/kdgame/src/logic/session/saves/msav.rs:8",
+   "at": "crates/kdgame/src/logic/session/saves/msav.rs:28",
    "role": "Подпись архива `MSAV` (`\"MSAV\\0\"`, `[ДАН 0x6899C8]`).",
    "verified": "none",
    "wired": true,
