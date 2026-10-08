@@ -9,8 +9,7 @@ use std::path::Path;
 
 #[test]
 fn reference_config_round_trips_through_save_and_reload() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/reference_system.cfg");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/reference_system.cfg");
     let raw = match std::fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {
