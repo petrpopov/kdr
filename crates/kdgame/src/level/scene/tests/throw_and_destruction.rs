@@ -499,6 +499,14 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
         eprintln!("skip: KDR game dir unavailable ({})", base.display());
         return;
     }
+    // Декали (`MarkEffect`) и их перекраска зависят от `game.marks_on_walls`/`game.dynamic_lights`: тест фиксирует умолчания реестра `sub_4908A0` (1/1), а не файл игрока.
+    {
+        let mut registry = crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        registry.set_int("game.marks_on_walls", 1);
+        registry.set_int("game.dynamic_lights", 1);
+    }
     let assets = Rc::new(Assets::new(base));
     let mut scene = GameScene::load(assets, "h_sandbox").expect("h_sandbox must load");
     assert!(
@@ -548,8 +556,25 @@ fn a_thrown_grenade_puts_its_named_explosion_effect_into_the_live_list() {
         drawn > 0,
         "менеджер обязан отдать рендеру спрайты: {groups:?}"
     );
+    assert!(
+        groups
+            .iter()
+            .flat_map(|(_, sprites)| sprites)
+            .any(|sprite| matches!(
+                sprite.orientation,
+                crate::level::particles::SpriteOrientation::Triangle { .. }
+            )),
+        "при `game.marks_on_walls = 1` взрыв оставляет декаль-проекцию (`blackmark`): {groups:?}"
+    );
     for (_, sprites) in &groups {
         for sprite in sprites {
+            // Треугольник декали, спроецированной на геометрию уровня (`sub_424360`), лежит на ПОВЕРХНОСТИ, а не на земле гекса: на стене он поднимается до куба `[центр ∓ 1.1·R]`. Его высоту меряют тесты проектора (`logic::decal`, gpu `level_decals`), а этот проверяет посадку остальных спрайтов.
+            if matches!(
+                sprite.orientation,
+                crate::level::particles::SpriteOrientation::Triangle { .. }
+            ) {
+                continue;
+            }
             let ground = scene.ground_z_at(sprite.position);
             // Допустимы z-сдвиги слоёв (+0.2 у GrenadeEffect, +0.8 у ExplosionSmokeEffect, {ДИЗ} кейсы 2/12 `sub_49CE60`), поэтому коридор 0.85.
             assert!(
