@@ -731,6 +731,12 @@ pub struct MarkSystem {
     /// Колонка `LifeTime`; `None` — декаль вечна ({ДАН} `hit_small_sparks`: `Radius=0.05    dmark`).
     pub(super) life_time: Option<f32>,
     pub(super) origin: [f32; 3],
+    /// Колонка `SwitchTime` — время нарастания и спада `dmark`/`blood` ({ДИЗ} `sub_49CE60`: пятый параметр кладётся в `DMark+96`, читает `sub_414E50`).
+    pub(super) fade_time: Option<f32>,
+    /// `game.dynamic_lights` на момент спавна ({ДИЗ} `sub_414F30` — см. [`MarkSystem::intensity`]).
+    pub(super) dynamic_lights: bool,
+    /// Время первого `update` — отсчёт возраста декали (`Mark+76`, `dword_70D960` при создании).
+    pub(super) started_at: Option<f32>,
 }
 
 impl MarkSystem {
@@ -752,6 +758,55 @@ impl MarkSystem {
                 MarkKind::Blood => [origin[0], origin[1], origin[2] + 0.1],
                 _ => origin,
             },
+            fade_time: None,
+            dynamic_lights: true,
+            started_at: None,
+        }
+    }
+
+    /// Нарастание и спад `dmark`/`blood` (колонка `SwitchTime`) и значение `game.dynamic_lights` на момент создания.
+    #[must_use]
+    pub fn with_fade(mut self, fade_time: Option<f32>, dynamic_lights: bool) -> Self {
+        self.fade_time = fade_time.filter(|fade| fade.is_finite() && *fade > 0.0);
+        self.dynamic_lights = dynamic_lights;
+        self
+    }
+
+    /// Яркость декали в `[0, 1]` и белая ли она без учёта `Color` — ЕДИНЫЙ закон `sub_414F30` + обновлений декалей (`sub_415170`, `sub_414E50`).
+    ///
+    /// * `splash` — `sub_415170`: линейный спад `1 − возраст/LifeTime`, цвет `Color·v`, альфа `v`; обновление всегда идёт веткой «только перекрасить» (`+5 == 0`), флаг `game.dynamic_lights` его не гасит.
+    /// * `dmark`/`blood` — `sub_414E50` ставит `+5 = 1`, а `sub_414F30` для таких декалей перепроецирует и перекрашивает вершины ТОЛЬКО при `game.dynamic_lights != 0` (`call [level+8](0)` — слот `sub_420650`, читает байт `level+2268`): нарастание за `SwitchTime`, спад за `SwitchTime` до конца `LifeTime`. При `game.dynamic_lights == 0` перекраски нет — вершины остаются с цветом создания `+8 = -1`: белая, непрозрачная, без спада ({ДИЗ} `0x41EF70`: флаг читается при загрузке уровня).
+    /// * `constmark` — декаль-рендерер, без обновления яркости.
+    ///
+    /// {ВЫВ} Что «динамический свет» оригинала — это именно эти затухающие декали-пятна (материалы `dynlight`/`flash_dynlight` у `splash`), а не D3D-лампы: `SetLight` в `kdgame.exe` не вызывается.
+    fn intensity(&self, now: f32) -> (f32, bool) {
+        // До первого `update` перекраски ещё не было: у только что созданной декали цвет вершин — цвет создания.
+        let Some(start) = self.started_at else {
+            return (1.0, false);
+        };
+        let age = (now - start).max(0.0);
+        match self.kind {
+            MarkKind::ConstMark => (1.0, false),
+            MarkKind::Splash => match self.life_time {
+                Some(life) if life > 0.0 => ((1.0 - age / life).clamp(0.0, 1.0), false),
+                _ => (1.0, false),
+            },
+            MarkKind::DMark | MarkKind::Blood => {
+                if !self.dynamic_lights {
+                    return (1.0, true);
+                }
+                let (Some(life), Some(fade)) = (self.life_time, self.fade_time) else {
+                    return (1.0, false);
+                };
+                let mut v = 1.0;
+                if age < fade {
+                    v = age / fade;
+                }
+                if age > life - fade {
+                    v = (life - age) / fade;
+                }
+                (v.clamp(0.0, 1.0), false)
+            }
         }
     }
 
@@ -782,15 +837,18 @@ impl MarkSystem {
         }
     }
 
-    pub fn update(&mut self, _now: f32) {}
+    pub fn update(&mut self, now: f32) {
+        self.started_at.get_or_insert(now);
+    }
 
     #[must_use]
-    pub fn sprites(&self, _now: f32) -> Vec<ParticleSprite> {
-        let [r, g, b] = self.color;
+    pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
+        let (v, white) = self.intensity(now);
+        let [r, g, b] = if white { [1.0; 3] } else { self.color };
         vec![ParticleSprite {
             position: self.origin,
             size: self.radius,
-            color: [r, g, b, 1.0],
+            color: [r * v, g * v, b * v, v],
             uv: [0.0, 0.0, 1.0, 1.0],
             orientation: SpriteOrientation::GroundFlat,
         }]

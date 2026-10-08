@@ -509,13 +509,13 @@ impl ParticleSystem {
                         (r.is_finite() && g.is_finite() && b.is_finite()).then_some([r, g, b])
                     })
                     .unwrap_or([1.0, 1.0, 1.0]);
-                Some(Self::Mark(MarkSystem::new(
-                    def.param(0)?,
-                    kind,
-                    color,
-                    def.param(3),
-                    ctx.origin,
-                )))
+                Some(Self::Mark(
+                    MarkSystem::new(def.param(0)?, kind, color, def.param(3), ctx.origin)
+                        .with_fade(
+                            def.param(4),
+                            crate::core::config::registry_flag("game.dynamic_lights"),
+                        ),
+                ))
             }
             _ => None,
         }

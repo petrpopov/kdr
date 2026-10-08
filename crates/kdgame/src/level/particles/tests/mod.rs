@@ -2171,3 +2171,58 @@ fn a_direct_explosion_bursts_along_the_direction_with_ballistics() {
     let gone = system.sprites(1.5);
     assert!(gone.is_empty(), "жизнь вышла: {gone:?}");
 }
+
+/// Яркость первого спрайта декали на момент `now` после спавна в `start`.
+fn mark_brightness(system: &mut MarkSystem, start: f32, now: f32) -> [f32; 4] {
+    system.update(start);
+    system.sprites(now)[0].color
+}
+
+/// `splash` — `sub_415170`: линейный спад `1 − возраст/LifeTime`, цвет множится на ту же долю; флаг `game.dynamic_lights` его не гасит.
+#[test]
+fn a_splash_light_spot_fades_out_linearly_whatever_dynamic_lights_says() {
+    for dynamic in [true, false] {
+        let mut mark =
+            MarkSystem::new(1.0, MarkKind::Splash, [0.5, 0.25, 1.0], Some(2.0), [0.0; 3])
+                .with_fade(None, dynamic);
+        let half = mark_brightness(&mut mark, 10.0, 11.0);
+        assert_eq!(half, [0.25, 0.125, 0.5, 0.5], "полжизни, dynamic={dynamic}");
+        let end = mark.sprites(12.0)[0].color;
+        assert_eq!(end, [0.0; 4], "жизнь вышла, dynamic={dynamic}");
+    }
+}
+
+/// `dmark` — `sub_414E50`: нарастание за `SwitchTime` и спад за `SwitchTime` до конца `LifeTime`, посередине полная яркость.
+#[test]
+fn a_dmark_ramps_in_and_out_over_its_switch_time_when_dynamic_lights_is_on() {
+    let mut mark = MarkSystem::new(1.0, MarkKind::DMark, [1.0; 3], Some(50.0), [0.0; 3])
+        .with_fade(Some(1.0), true);
+    assert_eq!(mark_brightness(&mut mark, 0.0, 0.5)[3], 0.5, "нарастание");
+    assert_eq!(mark.sprites(25.0)[0].color, [1.0; 4], "середина");
+    assert_eq!(mark.sprites(49.5)[0].color[3], 0.5, "спад");
+}
+
+/// `game.dynamic_lights == 0`: `sub_414F30` не перекрашивает `dmark`/`blood` — вершины остаются белыми и непрозрачными (`+8 = -1`), `Color` и спад не действуют.
+#[test]
+fn a_dmark_stays_white_and_opaque_when_dynamic_lights_is_off() {
+    for kind in [MarkKind::DMark, MarkKind::Blood] {
+        let mut mark = MarkSystem::new(1.0, kind, [0.2, 0.3, 0.4], Some(50.0), [0.0; 3])
+            .with_fade(Some(1.0), false);
+        assert_eq!(mark_brightness(&mut mark, 0.0, 0.1), [1.0; 4], "{kind:?}");
+        assert_eq!(mark.sprites(49.9)[0].color, [1.0; 4], "{kind:?}");
+    }
+}
+
+/// Декаль-рендерер `constmark` яркость не меняет.
+#[test]
+fn a_constmark_keeps_its_colour() {
+    let mut mark = MarkSystem::new(
+        1.0,
+        MarkKind::ConstMark,
+        [0.2, 0.3, 0.4],
+        Some(5.0),
+        [0.0; 3],
+    )
+    .with_fade(Some(1.0), true);
+    assert_eq!(mark_brightness(&mut mark, 0.0, 4.9), [0.2, 0.3, 0.4, 1.0]);
+}
