@@ -71,7 +71,6 @@ impl SkinPass {
 
     /// `R4d` диагностический шов: какую строку матрицы клипов тело `index` играет сейчас и с какого показания часов — видно применённое, а не поставленное в очередь (как [`Self::character_stance_pools`]).
     #[must_use]
-    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn character_action(&self, index: usize) -> Option<(Action, f32)> {
         self.instances
             .get(index)

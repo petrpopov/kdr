@@ -557,9 +557,9 @@ fn a_shadow_follows_the_body_that_climbed_to_another_height() {
         glam::Vec3::new(start[0], start[1], start[2] + CLIMB),
         body.facing_degrees,
     );
-    skin.update(&queue, 1.0);
-    // Секунда -- заведомо больше периода пересборки теней (0.1 в этой обвязке).
-    shadows.update(&queue, &skin, 1.0);
+    skin.update(&queue, 1.5);
+    // Тело стоит (`Stay`): период пересборки `10 * 0.1 = 1.0` с (`sub_43D260`), полторы секунды -- заведомо больше.
+    shadows.update(&queue, &skin, 1.5);
     let after = ground_of(&shadows);
 
     assert!(

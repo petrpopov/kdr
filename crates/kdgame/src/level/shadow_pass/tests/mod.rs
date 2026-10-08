@@ -793,9 +793,18 @@ fn update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses() {
         "a recompute before the shadow rate elapses must keep the frozen geometry"
     );
 
-    // Интервал вышел (`0.2 - 0.0 >= 0.1`): поза явно сдвинулась (`"bone"` на полпути от (0,0,0) к (20,0,0)), поэтому пора заново измерить другой силуэт.
+    // Тело фикстуры стоит (`Stay`, маска `& 3`): период `sub_43D260` здесь `10 * 0.1 = 1.0` с, а не `0.1` — после `0.2` ещё заморожено.
     skin_pass.update(&queue, 0.2);
     shadows.update(&queue, &skin_pass, 0.2);
+    assert_eq!(
+        shadows.quad_half_extents(0),
+        at_zero,
+        "an idle body waits ten shadow rates (sub_43D260), so 0.2 s is still frozen"
+    );
+
+    // Интервал вышел (`1.2 - 0.0 > 10 * 0.1`): поза явно сдвинулась (`"bone"` на полпути от (0,0,0) к (20,0,0)), поэтому пора заново измерить другой силуэт.
+    skin_pass.update(&queue, 1.2);
+    shadows.update(&queue, &skin_pass, 1.2);
     let at_due = shadows.quad_half_extents(0);
     assert_ne!(
         at_due, at_zero,
@@ -889,9 +898,14 @@ fn update_uploads_one_layer_per_rebuilt_character_and_nothing_otherwise() {
         "a throttled frame must not touch the silhouette array at all"
     );
 
-    // Снова пора, и оба тела ПЕРЕСТРАИВАЮТСЯ (тест ограничения выше доказывает, что их измеренные размеры меняются), но единственный треугольник фикстуры вырожден, поэтому обе перестройки растеризуют то же пустое изображение, что при `t=0`, и слать нечего. Перестройка — не загрузка.
+    // Тела стоят (`Stay`): период `10 * shadowrate = 1.0` с, `0.2` ещё рано.
     skin_pass.update(&queue, 0.2);
     shadows.update(&queue, &skin_pass, 0.2);
+    assert_eq!(shadows.silhouette_uploads(), (2, 2 * layer, 0));
+
+    // Снова пора, и оба тела ПЕРЕСТРАИВАЮТСЯ (тест ограничения выше доказывает, что их измеренные размеры меняются), но единственный треугольник фикстуры вырожден, поэтому обе перестройки растеризуют то же пустое изображение, что при `t=0`, и слать нечего. Перестройка — не загрузка.
+    skin_pass.update(&queue, 1.2);
+    shadows.update(&queue, &skin_pass, 1.2);
     assert_eq!(shadows.silhouette_uploads(), (2, 2 * layer, 2));
 }
 
@@ -1012,4 +1026,50 @@ fn every_uploaded_vertex_carries_the_fixed_shadow_alpha() {
         layer: 0,
     };
     assert_eq!(vertex.color[3], SHADOW_ALPHA);
+}
+
+/// `sub_43D260`: множитель периода по маске действия владельца. `Lazy`/`Stay` (`& 3`) — `10`; остальные живые — `1`; `Death` — `1` при первом взгляде (время пишется) и до `10` с, потом `1000`; ушедшее с `Death` тело множитель не сбрасывает (`this+136` не стирается).
+#[test]
+fn the_rebuild_multiplier_follows_the_owners_action_mask() {
+    let mut seen = None;
+    assert_eq!(rebuild_multiplier(Some(Action::Stay), &mut seen, 5.0), 10.0);
+    assert_eq!(rebuild_multiplier(Some(Action::Lazy), &mut seen, 5.0), 10.0);
+    assert_eq!(rebuild_multiplier(Some(Action::Walk), &mut seen, 5.0), 1.0);
+    assert_eq!(rebuild_multiplier(Some(Action::Shoot), &mut seen, 5.0), 1.0);
+    assert_eq!(rebuild_multiplier(None, &mut seen, 5.0), 1.0);
+    assert_eq!(seen, None, "only Death writes the first-seen stamp");
+}
+
+#[test]
+fn a_dead_body_is_rebuilt_a_thousand_times_slower_after_ten_seconds() {
+    let mut seen = None;
+    // Первый взгляд: время пишется, множитель основной (`Death` не `& 3`).
+    assert_eq!(
+        rebuild_multiplier(Some(Action::Death), &mut seen, 100.0),
+        1.0
+    );
+    assert_eq!(seen, Some(100.0));
+    // Строго больше десяти секунд: ровно `10` ещё нет.
+    assert_eq!(
+        rebuild_multiplier(Some(Action::Death), &mut seen, 105.0),
+        1.0
+    );
+    assert_eq!(
+        rebuild_multiplier(Some(Action::Death), &mut seen, 110.0),
+        1.0
+    );
+    assert_eq!(
+        rebuild_multiplier(Some(Action::Death), &mut seen, 110.5),
+        1000.0
+    );
+    // Метка не переписывается и не сбрасывается.
+    assert_eq!(seen, Some(100.0));
+    assert_eq!(
+        rebuild_multiplier(Some(Action::Stay), &mut seen, 200.0),
+        10.0
+    );
+    assert_eq!(
+        rebuild_multiplier(Some(Action::Death), &mut seen, 200.0),
+        1000.0
+    );
 }

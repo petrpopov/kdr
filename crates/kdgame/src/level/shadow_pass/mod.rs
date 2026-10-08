@@ -83,11 +83,17 @@
 //! # Частота перестроений
 //!
 //! `sub_43D260`: основа — `system.video.shadowrate` (`0.1` с,
-//! [`crate::core::config::VideoConfig::shadow_rate`]) на флаг рендер-состояния владельца (источника
-//! в данных нет); [`ShadowPass::update`] повторяет основу: до конца периода рисуются кэшированные
-//! углы (`ShadowState::last_update`).
+//! [`crate::core::config::VideoConfig::shadow_rate`]), умноженная на [`rebuild_multiplier`]: флаги
+//! владельца (`entity+344` = маска строки матрицы клипов `+0x158`, номер бита = [`Action`]):
+//! `Lazy`/`Stay` (`& 3`) — `10`; `Death` (`0x80`) — при первом взгляде на мёртвого запоминается
+//! время (`this+136`, до этого `-1`), через `10` с после него множитель `1000` и больше не
+//! возвращается к прежнему. Гейт `sub_4522E0`/`sub_43F080`: `now - last > множитель * rate` либо
+//! тень ещё ни разу не строилась. {ДИЗ 0x43D260, 0x4522E0, 0x43CE20: `+132 = 0`, `+136 = -1.0`,
+//! `+172/+173 = 0/1`}. Между перестроениями рисуются кэшированные углы
+//! (`ShadowState::last_update`), позиция и базис света не обновляются.
 
 use super::skin_pass::SkinPass;
+use crate::model::species::Action;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use wgpu::util::DeviceExt;
@@ -436,6 +442,8 @@ pub struct ShadowVertex {
 struct ShadowState {
     /// `None` до первого [`ShadowPass::update`] персонажа: сразу пора, как «нет прошлой трассы» у `halo`.
     last_update: Option<f32>,
+    /// `this+136` оригинала (`-1.0` до первого взгляда на мёртвое тело): когда [`rebuild_multiplier`] впервые увидел `Death`. Не сбрасывается.
+    death_seen_at: Option<f32>,
     corners: [Vec3; 4],
     /// Последние [`SilhouetteBounds::half_extents`], отдельно от `corners` — чтобы тест читал размер без пересчёта.
     half_extents: (f32, f32),
@@ -445,10 +453,35 @@ impl ShadowState {
     const fn new(ground_position: Vec3) -> Self {
         Self {
             last_update: None,
+            death_seen_at: None,
             corners: [ground_position; 4],
             half_extents: (0.0, 0.0),
         }
     }
+}
+
+/// Секунд от первого взгляда на мёртвое тело до множителя [`DEAD_REBUILD_MULTIPLIER`] (`sub_43D260`: `a2 - this+136 > 10.0`).
+const DEATH_GRACE_SECONDS: f32 = 10.0;
+/// Множитель периода для тела, давно лежащего мёртвым (`sub_43D260`: `return 1000.0`).
+const DEAD_REBUILD_MULTIPLIER: f32 = 1000.0;
+/// Множитель периода для тела в `Lazy`/`Stay` (маска `& 3`, `sub_43D260`: `v5 = 10.0`).
+const IDLE_REBUILD_MULTIPLIER: f32 = 10.0;
+
+/// `sub_43D260`: во сколько раз период перестроения тени `shadowrate` длиннее для тела в состоянии `action` (маска `entity+344`: бит `Lazy` 0x1, `Stay` 0x2, `Death` 0x80). `death_seen_at` — `this+136` тени ([`ShadowState::death_seen_at`]): первый взгляд на мёртвое тело ПИШЕТ время и отвечает основной частью (`10` у `Lazy`/`Stay`, иначе `1`; у `Death` бит `& 3` не взведён — `1`), позже `now - seen > 10` даёт `1000`. `None` у `action` (тела нет в проходе) — `1`.
+#[must_use]
+fn rebuild_multiplier(action: Option<Action>, death_seen_at: &mut Option<f32>, now: f32) -> f32 {
+    let base = match action {
+        Some(Action::Lazy | Action::Stay) => IDLE_REBUILD_MULTIPLIER,
+        _ => 1.0,
+    };
+    if action == Some(Action::Death) {
+        match *death_seen_at {
+            None => *death_seen_at = Some(now),
+            Some(seen) if now - seen > DEATH_GRACE_SECONDS => return DEAD_REBUILD_MULTIPLIER,
+            Some(_) => {}
+        }
+    }
+    base
 }
 
 /// GPU-настройки [`ShadowPass`] (по образцу [`super::halo_pass::HaloPassSetup`]).
@@ -744,9 +777,15 @@ impl ShadowPass {
                 }
                 continue;
             }
+            // `sub_4522E0`: `now - last > множитель * rate` (строго) либо ещё не строилась.
+            let multiplier = rebuild_multiplier(
+                characters.character_action(index).map(|(action, _)| action),
+                &mut self.states[index].death_seen_at,
+                now,
+            );
             let due = self.states[index]
                 .last_update
-                .is_none_or(|last| now - last >= self.shadow_rate);
+                .is_none_or(|last| now - last > multiplier * self.shadow_rate);
             if due {
                 self.rebuild(queue, characters, index, now);
             }
