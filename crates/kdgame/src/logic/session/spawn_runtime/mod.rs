@@ -479,7 +479,7 @@ fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
 /// стоковой 1.64 от неё не зависят (счёт перекрёстных ссылок). Значение целое: умолчание
 /// `sub_48FC80("game.type", 2)` в `sub_4908A0`, на старте `sub_50E530` кладёт
 /// `sub_48F550("game.type")` в спавнер слотом 6 (`sub_54BF90`). UI даёт `0`/`1`/`2`
-/// (`Options/faithful/src/win32/pages.cpp:175`), так что [`Self::Full`] **недостижим из UI**: карта
+/// (`pages.cpp:175` бывшей C++-реконструкции Options), так что [`Self::Full`] **недостижим из UI**: карта
 /// всегда несёт МЕНЬШЕ тел, чем `quantity`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Difficulty {

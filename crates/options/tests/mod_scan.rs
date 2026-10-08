@@ -1,5 +1,5 @@
 //! Mod-directory decoder: port of `mod_scan_test.cpp`. Scans the fixture tree at
-//! `Options/faithful/tests/data/Mods/DemoMod/info.txt` (a real CP1251-encoded file -- opening it
+//! `tests/data/Mods/DemoMod/info.txt` (a real CP1251-encoded file -- opening it
 //! in an editor that assumes UTF-8 shows mojibake, which is expected) and checks the decoded
 //! fields plus the leading "no mod" entry.
 use options::scan_mods;
@@ -7,7 +7,7 @@ use std::path::Path;
 
 #[test]
 fn scans_a_cp1251_info_txt_into_utf8_fields() {
-    let data_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Options/faithful/tests/data");
+    let data_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     if !data_dir.join("Mods").is_dir() {
         eprintln!("no Mods fixture at {} -- skipped", data_dir.display());
         return;

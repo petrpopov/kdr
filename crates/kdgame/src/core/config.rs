@@ -1256,12 +1256,12 @@ system.sound.volume \"100\"\r
         );
     }
 
-    /// Настоящий `system.cfg`, снятый с оригинала (`Options/faithful/tests/data/reference_system.cfg`),
+    /// Настоящий `system.cfg`, снятый с оригинала (`crates/options/tests/data/reference_system.cfg`),
     /// разбирается чисто — эталон формата, не самодельная фикстура.
     #[test]
     fn parses_a_reference_system_cfg_captured_off_the_original() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../Options/faithful/tests/data/reference_system.cfg");
+            .join("../options/tests/data/reference_system.cfg");
         let Ok(text) = std::fs::read_to_string(&path) else {
             eprintln!("skip: {} not present", path.display());
             return;

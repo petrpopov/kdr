@@ -1,6 +1,6 @@
 //! Scans `<baseDir>/Mods/*` for subfolders with an `info.txt` (`key = "value"`, CP1251-encoded
-//! values), decoding to UTF-8. Ported from `Options/faithful/src/core/mod_scan.{hpp,cpp}`, a
-//! reconstruction of `ModPageDlg`'s scan (`sub_408380` @ `0x408380`).
+//! values), decoding to UTF-8. Ported from the former C++ reconstruction
+//! (`mod_scan.{hpp,cpp}`, removed), a reconstruction of `ModPageDlg`'s scan (`sub_408380` @ `0x408380`).
 use std::path::Path;
 
 /// One entry in the mods list. All text is UTF-8.

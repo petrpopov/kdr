@@ -6,14 +6,14 @@ docs/superpowers/plans/2026-07-21-differential-oracle-framework.md, Task 3).
 This script produces only the INPUTS the capture stage (Task 5) will feed to
 the original Options.exe -- it does NOT call the original and does NOT write
 any expected.cfg. Output layout mirrors (minus expected.cfg) the golden tree
-consumed by Options/faithful/tests/oracle_replay_test.cpp:
+consumed by crates/options/tests/oracle_replay.rs:
 
     <out>/defaults/case0/                       # no input needed
     <out>/set_save/fuzz_NNNN/input.values       # "i/f/s <key> <value>" per line
     <out>/load_save/rt_NNNN/input.cfg           # raw `key "value"` cfg text
 
 input.values contract (must match oracle_replay_test.cpp's applyValues AND
-Options/faithful/tests/oracle_replay_test.cpp's set_save consumer exactly):
+crates/options/tests/oracle_replay.rs's set_save consumer exactly):
 one assignment per line, "<type> <key> <rest-to-end-of-line>" where <type> is
 one of i/f/s. The 2-char prefix ("i ", "f ", or "s ") is stripped, the next
 whitespace-delimited token is the key, and everything after exactly one
@@ -31,7 +31,7 @@ import os
 import random
 import shutil
 
-# --- The real config schema (source of truth: Options/faithful/src/core/config.cpp,
+# --- The real config schema (source of truth: crates/options/src/config.rs,
 # Config::loadDefaults). Keep this list in sync if that function ever changes. ---
 
 INT_KEYS = [

@@ -62,7 +62,7 @@ game.mod ""
 ```
 
 Stored verbatim (CRLF) at
-`Options/faithful/tests/golden/Options/defaults/case0/expected.cfg`.
+`crates/options/tests/golden/Options/defaults/case0/expected.cfg`.
 
 ## Findings that matter for Task 5 (capture)
 

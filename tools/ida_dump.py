@@ -20,7 +20,7 @@ Optional: MAP_BINARY names the original binary in the artifact; MAP_NOTES
 to named functions.
 
 Usage (MAP_OUT is module-local, e.g. <module>/faithful/oracle/map/<Module>.json):
-  TARGET=/tmp/x.exe MAP_OUT=Options/faithful/oracle/map/Options.json \
+  TARGET=/tmp/x.exe MAP_OUT=crates/options/oracle/map/Options.json \
   MAP_TARGETS='DefaultConfig=0x407C20,setInt=0x406D90,save=0x406380' \
   MAP_NOTES='load=UNVERIFIED: low-level file-slurp, not the config parser' \
   python tools/ida_dump.py

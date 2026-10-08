@@ -21,7 +21,7 @@ import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-ORACLE_DIR = HERE.parent  # oracle/harness -> oracle (module-local: Options/faithful/oracle)
+ORACLE_DIR = HERE.parent  # oracle/harness -> oracle (module-local: crates/options/oracle)
 MAP_PATH = ORACLE_DIR / "map" / "Options.json"
 AGENT_PATH = HERE / "frida_call.js"
 

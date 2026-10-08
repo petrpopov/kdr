@@ -1,6 +1,6 @@
-//! Дифференциальный оракл-реплей (порт `Options/faithful/tests/oracle_replay_test.cpp`): для
+//! Дифференциальный оракл-реплей (порт `oracle_replay_test.cpp` бывшей C++-реконструкции): для
 //! каждого случая, снятого с ЖИВОГО оригинального `Options.exe` в
-//! `Options/faithful/tests/golden/Options/{defaults,set_save}/`, наш [`Config`] ведётся так же, как
+//! `tests/golden/Options/{defaults,set_save}/`, наш [`Config`] ведётся так же, как
 //! C++-оракл, и [`Config::render`] сравнивается с `expected.cfg`. Группы `load_save/` в настоящем
 //! золоте нет (только в собственных `_selftest/` харнесса — не данные оракла, не читаются; см.
 //! аннотированное дерево `Options/README.md`). # Допуск округления float, перенесён без изменений:
@@ -14,7 +14,7 @@ use options::Config;
 use std::path::{Path, PathBuf};
 
 fn golden_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Options/faithful/tests/golden/Options")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/Options")
 }
 
 /// Parse a `key "value"` line; `None` if it isn't that shape. Mirrors `parseKV` in the C++

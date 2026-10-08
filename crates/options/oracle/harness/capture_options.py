@@ -11,7 +11,7 @@ skipped with a recorded reason until the real config-load entry point is identif
 
 Usage (in the spike-confirmed remote-guest environment):
   python capture_options.py --in /tmp/fuzz_cases \
-      --out Options/faithful/tests/golden/Options \
+      --out crates/options/tests/golden/Options \
       --host 10.211.55.7:27042 --exe "C:\\spike\\Options.exe" --cwd "C:\\spike"
 """
 import argparse
@@ -21,7 +21,7 @@ import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-ORACLE_DIR = HERE.parent  # oracle/harness -> oracle (module-local: Options/faithful/oracle)
+ORACLE_DIR = HERE.parent  # oracle/harness -> oracle (module-local: crates/options/oracle)
 MAP_PATH = ORACLE_DIR / "map" / "Options.json"
 AGENT_PATH = HERE / "frida_call.js"
 

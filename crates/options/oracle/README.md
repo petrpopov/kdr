@@ -1,10 +1,10 @@
 # Differential Oracle — Options (module-local)
 
-Auto-verify **this module's** Track-A reconstruction (`Options/faithful/`) by **calling the
+Auto-verify **this module's** reimplementation (`crates/options`) by **calling the
 original function and diffing the output**. It answers "does our reimpl behave like the
 original binary?" with captured evidence, and the check runs in **every native build** with no
-binary and no Frida. This oracle belongs to `Options/faithful/`; each module has its own
-(`<module>/faithful/oracle/`). The generic method is `../../../docs/00-canonical-module-flow.md`.
+binary and no Frida. This oracle belongs to `crates/options` (the C++ reconstruction it was first built for is gone);
+the replay is the Rust test `crates/options/tests/oracle_replay.rs`. The generic method is `../../../docs/00-canonical-module-flow.md`.
 
 Spec: `../../../docs/superpowers/specs/2026-07-21-differential-oracle-framework-design.md`
 Plan: `../../../docs/superpowers/plans/2026-07-21-differential-oracle-framework.md`
@@ -13,11 +13,11 @@ Spike go/no-go: `SPIKE-RESULT.md`. Paths in the commands below are relative to t
 ## Three stages
 
 ```
-  [1] map        idalib reads the original -> Options/faithful/oracle/map/Options.json  (committed, rare)
+  [1] map        idalib reads the original -> crates/options/oracle/map/Options.json  (committed, rare)
        |         RVAs + calling conventions + ABI notes
        v
   [2] capture    Frida drives the original on fuzzed inputs -> goldens  (offline, rare)
-       |         Options/faithful/tests/golden/Options/**/expected.cfg
+       |         crates/options/tests/golden/Options/**/expected.cfg
        v
   [3] replay     native CTest runs OUR Config, diffs vs goldens         (every build)
                  oracle_replay_options — no binary, no Frida
@@ -28,10 +28,10 @@ Spike go/no-go: `SPIKE-RESULT.md`. Paths in the commands below are relative to t
   load-bearing truths: config is a **global** (`DefaultConfig()` takes no args), the setters
   are `(char* key, value)`, `save` is `void(char flag)` (hardcoded output path), and the
   mapped `load` is an **unverified file-slurp**, not the config parser (see its `caveat`).
-- **Stage 2 — capture** (`Options/faithful/oracle/harness/`). Fuzz inputs (`fuzz.py`) → drive
+- **Stage 2 — capture** (`crates/options/oracle/harness/`). Fuzz inputs (`fuzz.py`) → drive
   the original via Frida (`frida_call.js` + `capture_options.py`) → one `expected.cfg` per case.
   Offline and rare; goldens are committed. See "Capture environment" below.
-- **Stage 3 — replay** (`Options/faithful/tests/oracle_replay_test.cpp`). Runs in
+- **Stage 3 — replay** (`crates/options/tests/oracle_replay.rs`). Runs in
   `mac-native-tests` on every build: for each golden it runs our `options::Config` and
   compares output. `oracle_replay_selftest` (synthetic fixture) proves the harness itself;
   `oracle_replay_options` runs the real captured goldens.
@@ -42,30 +42,29 @@ Spike go/no-go: `SPIKE-RESULT.md`. Paths in the commands below are relative to t
 # (run from the repo root)
 # Stage 1 — remap (only if the target/addresses change). tools/ + .venv-ida are shared (repo root):
 cp "/Volumes/T7/Games/ParadiseCrackedRemaster/Options.exe" /tmp/orig_options.exe
-TARGET=/tmp/orig_options.exe MAP_OUT=Options/faithful/oracle/map/Options.json MAP_BINARY=Options.exe \
+TARGET=/tmp/orig_options.exe MAP_OUT=crates/options/oracle/map/Options.json MAP_BINARY=Options.exe \
   MAP_TARGETS='DefaultConfig=0x407C20,setInt=0x406D90,setFloat=0x406F50,setStr=0x406BC0,save=0x406380,load=0x404B40' \
   MAP_NOTES='load=UNVERIFIED: low-level file-slurp thiscall(this,FILE*,const char*); NOT the config parser' \
   .venv-ida/bin/python tools/ida_dump.py
 
 # Stage 2 — recapture goldens (needs the capture environment up, see below):
-O=Options/faithful/oracle
+O=crates/options/oracle
 python3 $O/harness/fuzz.py --out /tmp/fuzz_cases --count 32   # deterministic (seed 1337)
 $O/.venv-frida/bin/python $O/harness/capture_options.py --in /tmp/fuzz_cases \
-  --out Options/faithful/tests/golden/Options \
+  --out crates/options/tests/golden/Options \
   --host 10.211.55.7:27042 --exe "C:\\spike\\Options.exe" --cwd "C:\\spike"
 
 # Stage 3 — replay (every build; no binary/Frida):
-cd Options/faithful && cmake --preset mac-native-tests && cmake --build --preset mac-native-tests
-ctest --preset mac-native-tests --output-on-failure     # oracle_replay_options runs the goldens
+cargo test -p options --test oracle_replay      # replays the goldens
 ```
 
 ## Capture environment (confirmed GO — see SPIKE-RESULT.md)
 
 Frida **can** instrument the emulated x86 `Options.exe`. The working setup:
 
-- Mac: `Options/faithful/oracle/.venv-frida` with `frida`/`frida-tools` **17.16.3** (not tracked;
-  recreate with `python3 -m venv Options/faithful/oracle/.venv-frida &&
-  Options/faithful/oracle/.venv-frida/bin/pip install frida frida-tools`).
+- Mac: `crates/options/oracle/.venv-frida` with `frida`/`frida-tools` **17.16.3** (not tracked;
+  recreate with `python3 -m venv crates/options/oracle/.venv-frida &&
+  crates/options/oracle/.venv-frida/bin/pip install frida frida-tools`).
 - Parallels **"Windows 11"** ARM64 guest runs the **matching x86 `frida-server`**
   (`frida-server-17.16.3-windows-x86.exe`) on `0.0.0.0:27042`; Mac connects as a **remote
   device** and spawns/instruments the target there.

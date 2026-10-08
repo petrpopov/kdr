@@ -2,7 +2,7 @@
 
 The reusable playbook for reconstructing **any** KDR module (DLL, exe, or kdgame internals)
 in one pass: recon → reconstruct → build → differential oracle → finish. Module-agnostic;
-copy the checklist per module. Worked example: `Options/` (exe, Frida transport). Next:
+copy the checklist per module. Worked example: `crates/options` (exe, Frida transport). Next:
 `mll_fs` (DLL, direct-call transport).
 
 > **Principle:** functional cross-platform reimplementation (à la DevilutionX), verified by
@@ -87,7 +87,7 @@ All tests green → `superpowers:finishing-a-development-branch` (merge/PR). З�
 - **Frida capture (exe):** **Parallels "Windows 11" guest** = reference (deterministic, reliable);
   **wine on host** works but is **flaky** (intermittent spawn aborts + silently dropped calls) →
   only with verification (capture twice + `diff -r`). Setup details: the module's
-  `oracle/README.md` + `oracle/SPIKE-RESULT.md` (e.g. `Options/faithful/oracle/`), memory
+  `oracle/README.md` + `oracle/SPIKE-RESULT.md` (e.g. `crates/options/oracle/`), memory
   `kdr-frida-capture-env`.
 
 ## Conventions (non-negotiable)

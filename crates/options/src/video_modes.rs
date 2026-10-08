@@ -1,6 +1,6 @@
-//! Platform-free video-mode value type and dedupe/sort. Ported from
-//! `Options/faithful/src/core/video_modes.{hpp,cpp}`. Enumerating the actual OS/adapter modes is
-//! a platform concern and stays out of this crate (the C++ split kept it in `win32/video_enum.*`
+//! Platform-free video-mode value type and dedupe/sort. Ported from the
+//! former C++ reconstruction (`video_modes.{hpp,cpp}`, removed). Enumerating the actual OS/adapter modes is
+//! a platform concern and stays out of this crate (the original kept it in its Win32 layer
 //! for the same reason).
 use std::collections::BTreeSet;
 

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Rust port of Options.exe's settings core (system.cfg store, Mods/ scan, video-mode dedupe) -- step 1 of retiring Options/faithful's C++; the dialog UI is a follow-up"
+description = "Settings core of the port's Options (system.cfg store, Mods/ scan, video-mode dedupe) (the dialog is crates/options_ui, the C++ original reconstruction is gone)"
 
 [dependencies]
 
