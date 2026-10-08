@@ -67,9 +67,8 @@
 //! (`sub_451D30`, материал `person_simple_shadow`, текстура `textures.sys/simpleshadow.tga` через
 //! `vt+36`), иначе `ComplexShadow`. `SimpleShadow::Update` (`sub_4522E0`) — тот же частотный
 //! гейт и базис света (`sub_43D2E0`), но вместо `sub_43F230` зовёт `sub_451F10`: габарит
-//! деформированного меша в МИРОВЫХ осях `x`/`y` и самая низкая точка, без растеризации. Порт:
-//! [`ShadowPass::set_simple_texture`] кладёт пятно во все слои, [`simple_corners`] строит
-//! осевой четырёхугольник по габариту; пятно 128x128, чёрное с мягкой альфой (центр 86 из 255).
+//! деформированного меша в БАЗИСЕ СВЕТА (матрица `this + 28` из `sub_43D2E0`) и самая низкая точка вдоль света, без растеризации. Порт:
+//! [`ShadowPass::set_simple_texture`] кладёт пятно во все слои, четырёхугольник строит тот же [`quad_corners`], что у силуэта (габарит в базисе света); пятно 128x128, чёрное с мягкой альфой (центр 86 из 255).
 //! {ВЫВ} превращение габарита в декаль (`mgr->vt[17]`) не прочитано — как у `ComplexShadow`, один плоский четырёхугольник.
 //!
 //! # Геометрия
@@ -364,35 +363,6 @@ fn quad_corners(bounds: SilhouetteBounds, u: Vec3, v: Vec3, ground_z: f32) -> [V
     ]
 }
 
-/// Четырёхугольник `SimpleShadow` (`sub_451F10`): мировой габарит деформированного меша по осям `x` и `y` (`min/max` по всем вершинам всех мешей владельца), без базиса света. Лежит на земле `ground_z`. `None` без вершин. Второй результат — половины размахов, как [`SilhouetteBounds::half_extents`]. {ВЫВ} Как `vt[17]` оригинала превращает габарит в декаль на земле, не прочитано; порт, как у `ComplexShadow`, строит один плоский четырёхугольник.
-fn simple_corners(
-    vertices: impl Iterator<Item = Vec3>,
-    ground_z: f32,
-) -> Option<([Vec3; 4], (f32, f32))> {
-    let mut bounds: Option<(f32, f32, f32, f32)> = None;
-    for vertex in vertices {
-        bounds = Some(match bounds {
-            None => (vertex.x, vertex.x, vertex.y, vertex.y),
-            Some((min_x, max_x, min_y, max_y)) => (
-                min_x.min(vertex.x),
-                max_x.max(vertex.x),
-                min_y.min(vertex.y),
-                max_y.max(vertex.y),
-            ),
-        });
-    }
-    let (min_x, max_x, min_y, max_y) = bounds?;
-    Some((
-        [
-            Vec3::new(min_x, min_y, ground_z),
-            Vec3::new(max_x, min_y, ground_z),
-            Vec3::new(max_x, max_y, ground_z),
-            Vec3::new(min_x, max_y, ground_z),
-        ],
-        ((max_x - min_x) * 0.5, (max_y - min_y) * 0.5),
-    ))
-}
-
 /// Где угол четырёхугольника выбирает силуэт: ЦЕНТР первого текселя (`0.5 / edge`), а не край
 /// `0.0`.
 ///
@@ -534,7 +504,7 @@ pub struct ShadowPass {
     /// Оси проекции `sub_43D2E0` (`light_basis(LIGHT_DIR)`), считаются один раз: свет — константа.
     light_u: Vec3,
     light_v: Vec3,
-    /// `system.video.shadowquality == 1`: `SimpleShadow` (`sub_451D30`), а не `ComplexShadow`. Вместо растеризации силуэта слой каждого тела — ОДНА и та же шипнутая текстура `textures.sys/simpleshadow.tga` ([`Self::set_simple_texture`]), четырёхугольник — мировой габарит меша по осям `x`/`y` ([`simple_corners`], `sub_451F10`).
+    /// `system.video.shadowquality == 1`: `SimpleShadow` (`sub_451D30`), а не `ComplexShadow`. Вместо растеризации силуэта слой каждого тела — ОДНА и та же шипнутая текстура `textures.sys/simpleshadow.tga` ([`Self::set_simple_texture`]), четырёхугольник — габарит меша в базисе света ([`quad_corners`], как у силуэта; `sub_451F10`).
     simple: bool,
 }
 
@@ -860,12 +830,16 @@ impl ShadowPass {
             .character_position(index)
             .unwrap_or(self.ground_positions[index]);
         if self.simple {
-            // `SimpleShadow::Update` (`sub_4522E0`) после того же ограничения частоты и базиса света зовёт `sub_451F10` вместо `sub_43F230`: меряет мировой габарит деформированного меша по `x`/`y` и самую низкую точку, текстуры не растеризует.
+            // `SimpleShadow::Update` (`sub_4522E0`) после того же ограничения частоты и базиса света (`sub_43D2E0` пишет в `this + 28` матрицу из осей `u`, `v` и направления света `d`) зовёт `sub_451F10` вместо `sub_43F230`: та умножает вершины меша на ЭТУ матрицу (`x' = v·u`, `y' = v·v`, `z' = v·d`) и берёт `min/max` по `x'` и `y'` (+ самую низкую `z'` вдоль света) — то есть габарит в БАЗИСЕ СВЕТА, тот же прямоугольник, что у силуэта, но без растеризации. Раньше порт читал это как мировые `x`/`y` (ошибка: пятно выходило маленьким осевым квадратом под ногами и почти не было видно). Четырёхугольник — [`quad_corners`], как у силуэта; текстура — одно и то же пятно.
             let ground = ground_position.z + GROUND_LIFT;
-            match simple_corners(characters.character_world_vertices(index), ground) {
-                Some((corners, half_extents)) => {
-                    self.states[index].corners = corners;
-                    self.states[index].half_extents = half_extents;
+            match SilhouetteBounds::measure(
+                characters.character_world_vertices(index),
+                light_u,
+                light_v,
+            ) {
+                Some(bounds) => {
+                    self.states[index].corners = quad_corners(bounds, light_u, light_v, ground);
+                    self.states[index].half_extents = bounds.half_extents();
                 }
                 None => {
                     self.states[index].corners = [ground_position; 4];

@@ -635,9 +635,9 @@ fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
     );
 }
 
-/// `system.video.shadowquality == 1` (`SimpleShadow`, `sub_4516E0`/`sub_4522E0`/`sub_451F10`): четырёхугольник тени — мировой габарит меша по осям `x`/`y` (а не габарит в базисе света), текстура слоя — шипнутое пятно `simpleshadow.tga`, силуэт не растеризуется.
+/// `system.video.shadowquality == 1` (`SimpleShadow`, `sub_4516E0`/`sub_4522E0`/`sub_451F10`): четырёхугольник тени — габарит меша в БАЗИСЕ СВЕТА (матрица `this + 28` из `sub_43D2E0`: оси `u`, `v` и направление `d`), тот же прямоугольник, что у силуэта, спроецированный на землю; слой каждого тела — шипнутое пятно `simpleshadow.tga`, а не растеризованный силуэт.
 #[test]
-fn a_simple_shadow_is_the_world_footprint_with_the_shipped_blob() {
+fn a_simple_shadow_is_the_light_basis_footprint_with_the_shipped_blob() {
     let assets = Rc::new(Assets::new(game_dir()));
     let maps = maps_dir();
     let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
@@ -660,18 +660,20 @@ fn a_simple_shadow_is_the_world_footprint_with_the_shipped_blob() {
         .expect("simpleshadow.tga ships with the game");
     assert_eq!(blob.width, blob.height, "the blob is square");
 
-    // Габарит `x`/`y` независимо: тот же меш, тот же клип на `t=0`, без базиса света.
+    // Габарит в базисе света независимо: тот же меш, тот же клип на `t=0`.
+    let (light_u, light_v) =
+        kdgame::level::shadow_pass::light_basis(kdgame::level::shadow_pass::LIGHT_DIR);
     let pose = clip.sample(0.0);
     let binding = kind.mesh.bind_to(&pose);
     let mut deformed = DeformedMesh::for_mesh(&kind.mesh);
     kind.mesh.deform(&pose, &binding, &mut deformed);
-    let (mut min_x, mut max_x, mut min_y, mut max_y) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    let (mut min_u, mut max_u, mut min_v, mut max_v) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
     for piece_index in 0..kind.mesh.pieces().len() {
         for &position in deformed.piece(piece_index) {
-            min_x = min_x.min(position.x);
-            max_x = max_x.max(position.x);
-            min_y = min_y.min(position.y);
-            max_y = max_y.max(position.y);
+            min_u = min_u.min(position.dot(light_u));
+            max_u = max_u.max(position.dot(light_u));
+            min_v = min_v.min(position.dot(light_v));
+            max_v = max_v.max(position.dot(light_v));
         }
     }
 
@@ -735,20 +737,23 @@ fn a_simple_shadow_is_the_world_footprint_with_the_shipped_blob() {
 
     skin_pass.update(&queue, 0.0);
     shadows.update(&queue, &skin_pass, 0.0);
-    let (half_x, half_y) = shadows.quad_half_extents(0);
+    let (half_u, half_v) = shadows.quad_half_extents(0);
     assert!(
-        (half_x - (max_x - min_x) * 0.5).abs() < 1e-3
-            && (half_y - (max_y - min_y) * 0.5).abs() < 1e-3,
-        "габарит x/y: ({half_x}, {half_y}) против ({}, {})",
-        (max_x - min_x) * 0.5,
-        (max_y - min_y) * 0.5
+        (half_u - (max_u - min_u) * 0.5).abs() < 1e-3
+            && (half_v - (max_v - min_v) * 0.5).abs() < 1e-3,
+        "габарит в базисе света: ({half_u}, {half_v}) против ({}, {})",
+        (max_u - min_u) * 0.5,
+        (max_v - min_v) * 0.5
     );
-    // Четырёхугольник осевой: все x/y углов — границы габарита.
+    // Четырёхугольник лежит на земле (одна высота) и невырожден: у мешa в базисе света есть площадь.
+    let zs: Vec<f32> = shadows.vertices().iter().map(|v| v.position[2]).collect();
+    assert!(zs.iter().all(|&z| (z - zs[0]).abs() < 1e-4), "{zs:?}");
     let xs: Vec<f32> = shadows.vertices().iter().map(|v| v.position[0]).collect();
-    let ys: Vec<f32> = shadows.vertices().iter().map(|v| v.position[1]).collect();
-    let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
-    assert!(xs.iter().all(|&x| close(x, min_x) || close(x, max_x)));
-    assert!(ys.iter().all(|&y| close(y, min_y) || close(y, max_y)));
+    assert!(
+        xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min)
+            > 0.3,
+        "четырёхугольник не вырожден: {xs:?}"
+    );
     // Слой — пятно оригинала, а не пустой слой: у шипнутого файла в центре альфа > 0 (86), по углам 0.
     let centre = ((blob.height / 2 * blob.width + blob.width / 2) * 4 + 3) as usize;
     assert!(blob.rgba[centre] > 0 && blob.rgba[3] == 0);

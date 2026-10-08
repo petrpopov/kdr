@@ -1013,26 +1013,3 @@ fn every_uploaded_vertex_carries_the_fixed_shadow_alpha() {
     };
     assert_eq!(vertex.color[3], SHADOW_ALPHA);
 }
-
-/// `SimpleShadow` (`sub_451F10`): четырёхугольник — мировой габарит по `x`/`y` на высоте земли, углы по кругу; без вершин — `None`.
-#[test]
-fn a_simple_shadow_quad_is_the_world_xy_footprint_on_the_ground() {
-    let vertices = [
-        Vec3::new(1.0, 2.0, 5.0),
-        Vec3::new(-1.0, 0.5, 0.2),
-        Vec3::new(0.5, 3.0, 1.0),
-    ];
-    let (corners, (half_x, half_y)) =
-        super::simple_corners(vertices.into_iter(), 0.25).expect("есть вершины");
-    assert_eq!(
-        corners,
-        [
-            Vec3::new(-1.0, 0.5, 0.25),
-            Vec3::new(1.0, 0.5, 0.25),
-            Vec3::new(1.0, 3.0, 0.25),
-            Vec3::new(-1.0, 3.0, 0.25),
-        ]
-    );
-    assert_eq!((half_x, half_y), (1.0, 1.25));
-    assert!(super::simple_corners(std::iter::empty(), 0.0).is_none());
-}

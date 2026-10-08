@@ -1010,3 +1010,53 @@ fn shadow_quality_frames() {
         "{means:?}"
     );
 }
+
+/// Кадры теней ЛЮДЕЙ на нескольких картах при `shadowquality` 1 и 6 (`h_house`, `freezone`, `china_town`; по два человека на карту — тела с непустыми клипами ходьбы и смерти). Только вручную: `KDR_CAPTURE_SHADOWS=<каталог> cargo test -p kdgame --features gpu --test gpu shadow_people_frames -- --test-threads=1`. Без переменной — пропуск.
+#[test]
+fn shadow_people_frames() {
+    let Some(dir) = std::env::var_os("KDR_CAPTURE_SHADOWS").map(PathBuf::from) else {
+        return;
+    };
+    fs::create_dir_all(&dir).expect("create capture dir");
+    let (device, queue) = test_device();
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    for map in ["h_house", "freezone", "china_town"] {
+        let bytes = fs::read(maps.join(format!("{map}.mllev"))).expect("read map");
+        for quality in [0, 1, 6] {
+            let mut config = kdgame::core::config::SystemConfig::default();
+            config.set_int("system.video.shadowquality", quality);
+            kdgame::core::config::init_registry(config);
+            let scene = GameScene::load_from_bytes(assets.clone(), map, &bytes).expect("load");
+            let prepared = scene.prepared();
+            let people: Vec<[f32; 3]> = prepared
+                .characters
+                .iter()
+                .filter(|c| !c.walk_clip_pool.is_empty() && !c.death_clip_pool.is_empty())
+                .take(2)
+                .map(|c| c.position)
+                .collect();
+            for (n, body) in people.iter().enumerate() {
+                let pose = CameraPose {
+                    position: glam::Vec3::new(body[0], body[1] - 3.5, body[2] + 4.5),
+                    yaw_radians: 0.0,
+                    pitch_radians: -50f32.to_radians(),
+                };
+                let camera = Camera::from_pose(&prepared.bounds, pose);
+                let (pixels, _) = render_level_frames(
+                    &device,
+                    &queue,
+                    prepared,
+                    &camera,
+                    FloorVisibility::All,
+                    &[0.0, 1.0],
+                    1.0,
+                );
+                write_png(
+                    &dir.join(format!("people_{map}_{n}_q{quality}.png")),
+                    &pixels,
+                );
+            }
+        }
+    }
+}
