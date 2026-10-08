@@ -465,8 +465,22 @@ pub(super) fn prepare_geometry(piece: RenderPiece) -> Result<PreparedGeometry, G
     if !model.iter().all(|value| value.is_finite()) {
         return Err(GpuError::NonFiniteTransform { piece: piece.name });
     }
-    // Голосуется один раз здесь, в ЛОКАЛЬНОМ пространстве куска (позиции/нормали ДО `model`) — в том же, где замер обхода `SHADER-RENDER-STATE.md`. Для геометрии `general/basis` (`Floor::Numbered`, чья конвенция уже установлена и не тронута) бессмысленна, но считается для каждого куска единообразно, поскольку функция не видит метки `floor` вызывающего: ею гейтят применение `effective_cull`/`effective_front_face` — только `Floor::Unassigned`.
-    let polarity = vote_front_face_polarity(&piece.positions, &piece.normals, &piece.indices);
+    // Голосуется один раз здесь, но НЕ в локальном пространстве: сохранённые нормали расставленных объектов лежат в мировых осях (повёрнуты тем же `model`, что и размещение), а позиции — локальные. Замер по police_dept/h_house/cityhall: в локальном пространстве повёрнутые куски рассыпались на Reversed/Ambiguous (скалярное произведение ≈ 0, знак — шум), а после `model` ВСЕ куски без исключения совпадают с basis. Прежние «14% Reversed» были артефактом пространства, а не ошибкой авторов; одиночный квадрат фасада (стойки `CompCase`, картотека) получал не ту лицевую сторону и пропадал со стороны комнаты. Для `general/basis` (`Floor::Numbered`) `model` — единичная, голос не меняется; ею гейтят применение `effective_cull`/`effective_front_face` — только `Floor::Unassigned`.
+    let world_positions: Vec<vis::algebra::Point3> = {
+        let matrix = glam::Mat4::from_cols_array(&model);
+        piece
+            .positions
+            .iter()
+            .map(|position| {
+                vis::algebra::Point3(
+                    matrix
+                        .transform_point3(glam::Vec3::from(position.0))
+                        .to_array(),
+                )
+            })
+            .collect()
+    };
+    let polarity = vote_front_face_polarity(&world_positions, &piece.normals, &piece.indices);
     // Центроид в локальном пространстве (среднее позиций вершин) до `model`. У куска без вершин усреднять нечего — откат на начало координат; и в отличие от непустого куска с плохим индексом он НЕ отвергается ниже: ноль индексов тривиально удовлетворяет и проверке кратности 3, и проверке индексов в диапазоне, так что пустой кусок доходит до настоящего (вырожденного, с нулём индексов) draw'а с центроидом в начале координат. На практике безвредно — пустой кусок ничего не рисует — но откат достижим, а не только защитен.
     let centroid = if piece.positions.is_empty() {
         [0.0, 0.0, 0.0]

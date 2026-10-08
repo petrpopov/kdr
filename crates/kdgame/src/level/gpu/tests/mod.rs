@@ -727,3 +727,51 @@ fn gamma_ramp_endpoints_are_fixed_for_every_gamma() {
         assert_eq!(gamma_ramp(1.0, gamma), 1.0);
     }
 }
+
+/// Нормали расставленных объектов лежат в мировых осях (повёрнуты тем же `world`, что и размещение), позиции — локальные. Голос навивки считается ПОСЛЕ `world`: в локальных осях повёрнутый квадрат фасада давал скалярное произведение ≈ 0, шумом уходил в `Reversed` и пропадал со стороны комнаты (стойки `CompCase` на police_dept). Фиксируем: тот же треугольник с тем же согласием навивки и нормали голосует `MatchesBasis` при любом повороте.
+#[test]
+fn polarity_is_voted_in_the_space_where_the_stored_normals_live() {
+    // Треугольник в локальной плоскости XZ: правая нормаль навивки — (0,-1,0); сохранённая нормаль ему противоположна (+Y локально), после поворота на +90° вокруг Z — (-1,0,0) в мире.
+    let piece = |world: [f32; 16], normal: [f32; 3]| RenderPiece {
+        name: "front".into(),
+        positions: vec![
+            Point3([0.0, 0.0, 0.0]),
+            Point3([1.0, 0.0, 0.0]),
+            Point3([0.0, 0.0, 1.0]),
+        ],
+        normals: vec![vis::algebra::Vector3(normal); 3],
+        tex_coords: vec![Point2([0.0, 0.0]); 3],
+        lightmap_uv: Vec::new(),
+        indices: vec![0, 1, 2],
+        material_name: None,
+        world: Matrix3(world),
+    };
+    let identity = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let quarter_turn = [
+        0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    for (world, normal) in [
+        (identity, [0.0, 1.0, 0.0]),
+        (quarter_turn, [-1.0, 0.0, 0.0]),
+    ] {
+        let prepared = PreparedLevel::from_pieces(
+            [(
+                piece(world, normal),
+                "front.tga",
+                DecodedTexture::checkerboard(),
+                [1.0, 1.0],
+                MaterialState::default(),
+                Floor::Unassigned,
+            )],
+            Obb3::aabb([0.0; 3], [1.0; 3]),
+        )
+        .unwrap();
+        assert_eq!(
+            prepared.draws[0].polarity,
+            FrontFacePolarity::MatchesBasis,
+            "world {world:?}"
+        );
+    }
+}
