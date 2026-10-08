@@ -15,13 +15,16 @@
 //! модули и не делиться таблицей дефолтов: испортится `system.cfg` одной из программ.
 #![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod config;
 pub mod mod_scan;
 pub mod paths;
+pub mod settings;
 pub mod video_modes;
 
 pub use config::Config;
 pub use paths::{config_path, discover_game_root, resolve_config_dir, CONFIG_SUBDIR};
 
 pub use mod_scan::{scan_mods, ModInfo};
+pub use settings::Settings;
 pub use video_modes::{dedupe_sort_modes, VideoMode};

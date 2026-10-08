@@ -44,3 +44,27 @@ fn game_and_options_agree_on_the_port_config_path() {
             .join("system.cfg")
     );
 }
+
+/// Каталог `Options` описывает ровно те ключи и умолчания, что реестр игры (`sub_4908A0`), а файл,
+/// который пишет `Options` без правок, побайтно равен файлу игры: общий формат и общие умолчания.
+#[test]
+fn options_catalog_matches_the_game_registry_and_writes_the_same_bytes() {
+    use kdgame::core::config::{Setting, SystemConfig, DEFAULTS};
+    use options::catalog::{self, Def};
+    assert_eq!(DEFAULTS.len(), catalog::OPTIONS.len());
+    for (key, setting) in DEFAULTS {
+        let def = catalog::find(key).unwrap_or_else(|| panic!("{key}: нет в каталоге Options"));
+        match (setting, def.default) {
+            (Setting::Int(a), Def::Int(b)) => assert_eq!(*a, b, "{key}"),
+            (Setting::Float(a), Def::Float(b)) => assert!((a - b).abs() < 1e-6, "{key}"),
+            (Setting::Str(a), Def::Text(b)) => assert_eq!(*a, b, "{key}"),
+            (game, option) => panic!("{key}: тип в игре {game:?}, в каталоге {option:?}"),
+        }
+    }
+    let game_bytes = SystemConfig::default().serialize();
+    assert_eq!(
+        options::Settings::defaults().serialize().as_bytes(),
+        game_bytes.as_slice(),
+        "Options без правок пишет тот же файл, что игра"
+    );
+}

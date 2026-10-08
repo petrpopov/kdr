@@ -1,0 +1,65 @@
+//! `kdr-options` — окно настроек порта (замена `Options.exe`).
+//!
+//! Флаги: `--game-dir <путь>` (по умолчанию `KDR_GAME_DIR`, затем поиск как у игры), `--all` (сразу
+//! «Показать все опции»), `--tab <видео|звук|управление|игра|камера|интерфейс|моды|запуск|устаревшее>`,
+//! `--screenshot <файл.png>` (снять окно и выйти), `--keys-md` (напечатать `docs/options-keys.md`).
+mod app;
+mod launcher;
+
+use app::{OptionsApp, Plan, Tab};
+use options::catalog::Group;
+use std::path::PathBuf;
+
+fn parse_tab(name: &str) -> Option<Tab> {
+    Some(match name {
+        "видео" | "video" => Tab::Group(Group::Video),
+        "звук" | "sound" => Tab::Group(Group::Sound),
+        "управление" | "input" => Tab::Group(Group::Input),
+        "игра" | "gameplay" => Tab::Group(Group::Gameplay),
+        "камера" | "camera" => Tab::Group(Group::Camera),
+        "интерфейс" | "interface" => Tab::Group(Group::Interface),
+        "устаревшее" | "legacy" => Tab::Group(Group::Legacy),
+        "моды" | "mods" => Tab::Mods,
+        "запуск" | "launch" => Tab::Launch,
+        _ => return None,
+    })
+}
+
+fn main() -> eframe::Result {
+    let mut args = std::env::args().skip(1);
+    let mut game_dir: Option<PathBuf> = None;
+    let mut show_all = false;
+    let mut tab: Option<Tab> = None;
+    let mut plan = Plan::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--keys-md" => {
+                print!("{}", options::catalog::render_markdown());
+                return Ok(());
+            }
+            "--game-dir" => game_dir = args.next().map(PathBuf::from),
+            "--all" => show_all = true,
+            "--tab" => tab = args.next().as_deref().and_then(parse_tab),
+            "--screenshot" => plan.screenshot = args.next().map(PathBuf::from),
+            _ => {}
+        }
+    }
+    let root = game_dir
+        .or_else(options::discover_game_root)
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let native = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Код Доступа: Рай — настройки порта")
+            .with_inner_size([860.0, 620.0])
+            .with_min_inner_size([680.0, 480.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "kdr-options",
+        native,
+        Box::new(move |cc| {
+            app::setup_style(&cc.egui_ctx);
+            Ok(Box::new(OptionsApp::new(root, show_all, tab, plan)))
+        }),
+    )
+}

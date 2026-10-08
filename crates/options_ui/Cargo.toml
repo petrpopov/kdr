@@ -1,0 +1,21 @@
+[package]
+name = "options_ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "kdr-options: кроссплатформенное окно настроек порта (замена Options.exe), egui"
+
+[[bin]]
+name = "kdr-options"
+path = "src/main.rs"
+
+[dependencies]
+options = { path = "../options" }
+png.workspace = true
+# Чистый Rust, без платформенных вызовов в нашем коде: окно и отрисовка — winit + glow (OpenGL),
+# та же версия winit, что у игры. Шрифт по умолчанию (Ubuntu-Light) содержит кириллицу.
+eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+
+[lints]
+workspace = true

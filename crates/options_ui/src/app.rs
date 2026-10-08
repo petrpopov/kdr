@@ -1,0 +1,600 @@
+//! Окно `Options`: вкладки по смыслу, «Показать все опции», кнопки ОК/Применить/Отмена/Запуск игры.
+//!
+//! Набор опций и их границы — из каталога (`options::catalog`), UI ничего не придумывает: что
+//! попало в окно, определяет каталог (основные видны всегда, редкие и устаревшие — при
+//! «Показать все опции», с именем ключа, описанием и статусом).
+use crate::launcher::{self, LaunchPrefs};
+use eframe::egui::{self, Color32, RichText};
+use options::catalog::{self, Kind, Level, OptionDef, Status, Value, LAUNCH_FLAGS};
+use options::{ModInfo, Settings};
+use std::path::PathBuf;
+
+/// Вкладка окна.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Group(catalog::Group),
+    Mods,
+    Launch,
+}
+
+impl Tab {
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Tab::Group(group) => group.title(),
+            Tab::Mods => "Модификации",
+            Tab::Launch => "Запуск",
+        }
+    }
+
+    /// Вкладки в порядке показа; «Устаревшее» — только при «Показать все опции».
+    #[must_use]
+    pub fn all(show_all: bool) -> Vec<Tab> {
+        let mut tabs: Vec<Tab> = catalog::Group::TABS
+            .iter()
+            .map(|g| Tab::Group(*g))
+            .collect();
+        tabs.push(Tab::Mods);
+        tabs.push(Tab::Launch);
+        if show_all {
+            tabs.push(Tab::Group(catalog::Group::Legacy));
+        }
+        tabs
+    }
+}
+
+/// Что делать после того, как кадр нарисован.
+#[derive(Default)]
+pub struct Plan {
+    /// Сделать снимок окна в файл и выйти (для проверки внешнего вида без рук).
+    pub screenshot: Option<PathBuf>,
+}
+
+pub struct OptionsApp {
+    root: PathBuf,
+    cfg_path: PathBuf,
+    launcher_path: PathBuf,
+    settings: Settings,
+    saved: Settings,
+    prefs: LaunchPrefs,
+    saved_prefs: LaunchPrefs,
+    mods: Vec<ModInfo>,
+    tab: Tab,
+    show_all: bool,
+    message: Option<(String, bool)>,
+    logo: Option<egui::TextureHandle>,
+    plan: Plan,
+    frames: u32,
+}
+
+impl OptionsApp {
+    #[must_use]
+    pub fn new(root: PathBuf, show_all: bool, tab: Option<Tab>, plan: Plan) -> Self {
+        let cfg_path = options::config_path(Some(&root));
+        Self::with_config_path(root, cfg_path, show_all, tab, plan)
+    }
+
+    /// То же с явным путём `system.cfg` (тесты не трогают настоящий файл игры).
+    #[must_use]
+    pub fn with_config_path(
+        root: PathBuf,
+        cfg_path: PathBuf,
+        show_all: bool,
+        tab: Option<Tab>,
+        plan: Plan,
+    ) -> Self {
+        let launcher_path = cfg_path.with_file_name("launcher.cfg");
+        let settings = Settings::load(&cfg_path);
+        let prefs = LaunchPrefs::load(&launcher_path);
+        let mods = options::scan_mods(&root.to_string_lossy());
+        Self {
+            root,
+            cfg_path,
+            launcher_path,
+            saved: settings.clone(),
+            settings,
+            saved_prefs: prefs.clone(),
+            prefs,
+            mods,
+            tab: tab.unwrap_or(Tab::Group(catalog::Group::Video)),
+            show_all,
+            message: None,
+            logo: None,
+            plan,
+            frames: 0,
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.settings != self.saved || self.prefs != self.saved_prefs
+    }
+
+    fn save(&mut self) -> bool {
+        let result = self
+            .settings
+            .save(&self.cfg_path)
+            .and_then(|()| self.prefs.save(&self.launcher_path));
+        match result {
+            Ok(()) => {
+                self.saved = self.settings.clone();
+                self.saved_prefs = self.prefs.clone();
+                self.message = Some((format!("Сохранено: {}", self.cfg_path.display()), false));
+                true
+            }
+            Err(error) => {
+                self.message = Some((format!("Не удалось сохранить: {error}"), true));
+                false
+            }
+        }
+    }
+
+    fn logo_texture(&mut self, ctx: &egui::Context) -> egui::TextureId {
+        if self.logo.is_none() {
+            let mut decoder = png::Decoder::new(std::io::Cursor::new(
+                include_bytes!("../assets/logo.png").as_slice(),
+            ));
+            decoder.set_transformations(png::Transformations::EXPAND);
+            if let Ok(mut reader) = decoder.read_info() {
+                let mut buf = vec![0; reader.output_buffer_size()];
+                if let Ok(info) = reader.next_frame(&mut buf) {
+                    let size = [info.width as usize, info.height as usize];
+                    let rgba: Vec<u8> = match info.color_type {
+                        png::ColorType::Rgb => buf[..info.buffer_size()]
+                            .chunks_exact(3)
+                            .flat_map(|px| [px[0], px[1], px[2], 255])
+                            .collect(),
+                        _ => buf[..info.buffer_size()].to_vec(),
+                    };
+                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+                    self.logo = Some(ctx.load_texture("logo", image, egui::TextureOptions::LINEAR));
+                }
+            }
+        }
+        self.logo
+            .as_ref()
+            .map_or(egui::TextureId::default(), egui::TextureHandle::id)
+    }
+
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
+        let logo = self.logo_texture(ui.ctx());
+        ui.add_space(6.0);
+        ui.image(egui::load::SizedTexture::new(
+            logo,
+            egui::vec2(93.0, 302.0) * 0.8,
+        ));
+        ui.add_space(10.0);
+        for tab in Tab::all(self.show_all) {
+            if ui
+                .selectable_label(self.tab == tab, RichText::new(tab.title()).size(15.0))
+                .clicked()
+            {
+                self.tab = tab;
+            }
+        }
+    }
+
+    fn bottom_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.show_all, "Показать все опции")
+                .on_hover_text(
+                    "Редкие, служебные и устаревшие опции — с именем ключа и пояснением.",
+                );
+            if let Some((text, is_error)) = &self.message {
+                let color = if *is_error {
+                    Color32::LIGHT_RED
+                } else {
+                    Color32::from_rgb(120, 200, 120)
+                };
+                ui.label(RichText::new(text).color(color).small());
+            }
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.button("Запуск игры").clicked() && self.save() {
+                match launcher::launch(&self.root, &self.prefs) {
+                    Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                    Err(error) => self.message = Some((error, true)),
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Отмена").clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                if ui
+                    .add_enabled(self.dirty(), egui::Button::new("Применить"))
+                    .clicked()
+                {
+                    self.save();
+                }
+                if ui.button("ОК").clicked() && self.save() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
+
+    fn option_row(&mut self, ui: &mut egui::Ui, def: &'static OptionDef) {
+        let editable = matches!(def.status, Status::Applied | Status::NotApplied)
+            && !matches!(def.key, "game.movies" | "game.mod");
+        let show_all = self.show_all;
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(editable, |ui| {
+                self.control(ui, def);
+            });
+            if editable
+                && !self.settings.is_default(def.key)
+                && ui
+                    .small_button("↺")
+                    .on_hover_text("Вернуть значение по умолчанию")
+                    .clicked()
+            {
+                self.settings.reset(def.key);
+            }
+        });
+        if !def.hint.is_empty() {
+            ui.label(RichText::new(def.hint).weak().small());
+        }
+        if def.status != Status::Applied {
+            let color = if def.status == Status::NotApplied {
+                Color32::from_rgb(220, 170, 80)
+            } else {
+                Color32::GRAY
+            };
+            ui.label(
+                RichText::new(format!("{}: {}", def.status.title(), def.note))
+                    .color(color)
+                    .small(),
+            );
+        }
+        if show_all {
+            ui.label(
+                RichText::new(format!(
+                    "{}  ·  по умолчанию {}",
+                    def.key,
+                    default_text(def)
+                ))
+                .monospace()
+                .weak()
+                .small(),
+            );
+        }
+        ui.add_space(6.0);
+    }
+
+    fn control(&mut self, ui: &mut egui::Ui, def: &'static OptionDef) {
+        match def.kind {
+            Kind::Bool => {
+                let mut on = self.settings.flag(def.key);
+                if ui.checkbox(&mut on, def.label).changed() {
+                    self.settings.set(def.key, Value::Int(i64::from(on)));
+                }
+            }
+            Kind::Int { min, max } => {
+                let mut v = self
+                    .settings
+                    .int(def.key)
+                    .clamp(min, max.min(1_000_000_000));
+                label_cell(ui, def.label);
+                if ui
+                    .add(egui::Slider::new(&mut v, min..=max.min(1_000_000_000)))
+                    .changed()
+                {
+                    self.settings.set(def.key, Value::Int(v));
+                }
+            }
+            Kind::Float { min, max } => {
+                let mut v = self.settings.float(def.key).clamp(min, max);
+                label_cell(ui, def.label);
+                if ui
+                    .add(
+                        egui::Slider::new(&mut v, min..=max)
+                            .step_by(0.01)
+                            .fixed_decimals(2),
+                    )
+                    .changed()
+                {
+                    self.settings.set(def.key, Value::Float(v));
+                }
+            }
+            Kind::Choice(items) => {
+                let current = usize::try_from(self.settings.int(def.key))
+                    .unwrap_or(0)
+                    .min(items.len() - 1);
+                let mut picked = current;
+                label_cell(ui, def.label);
+                egui::ComboBox::from_id_salt(def.key)
+                    .selected_text(items[current])
+                    .show_ui(ui, |ui| {
+                        for (index, item) in items.iter().enumerate() {
+                            ui.selectable_value(&mut picked, index, *item);
+                        }
+                    });
+                if picked != current {
+                    self.settings.set(def.key, Value::Int(picked as i64));
+                }
+            }
+            Kind::Text => {
+                label_cell(ui, def.label);
+                let mut text = self.settings.text(def.key).to_owned();
+                if ui.text_edit_singleline(&mut text).changed() {
+                    self.settings.set(def.key, Value::Text(text));
+                }
+            }
+        }
+    }
+
+    fn group_page(&mut self, ui: &mut egui::Ui, group: catalog::Group) {
+        ui.heading(group.title());
+        ui.add_space(6.0);
+        let mut defs = catalog::group_options(group);
+        if !self.show_all {
+            defs.retain(|def| def.level == Level::Basic);
+        }
+        if defs.is_empty() {
+            ui.label("Здесь нет основных опций. Включите «Показать все опции».");
+        }
+        for def in defs {
+            self.option_row(ui, def);
+        }
+    }
+
+    fn mods_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Модификации");
+        ui.add_space(6.0);
+        let current_dir = self.settings.text("game.mod").to_owned();
+        let selected = self.mods.iter().position(|m| m.dir == current_dir);
+        let mod_title = |m: &ModInfo| {
+            if m.dir.is_empty() {
+                "Без модификации".to_owned()
+            } else {
+                m.name.clone()
+            }
+        };
+        let selected_text = selected.map_or_else(
+            || format!("{current_dir} (не найдена в Mods/)"),
+            |index| mod_title(&self.mods[index]),
+        );
+        let mut picked: Option<String> = None;
+        egui::ComboBox::from_id_salt("mods")
+            .selected_text(selected_text)
+            .width(360.0)
+            .show_ui(ui, |ui| {
+                for m in &self.mods {
+                    if ui
+                        .selectable_label(m.dir == current_dir, mod_title(m))
+                        .clicked()
+                    {
+                        picked = Some(m.dir.clone());
+                    }
+                }
+            });
+        if let Some(dir) = picked {
+            self.settings.set("game.mod", Value::Text(dir));
+        }
+        ui.add_space(8.0);
+        if let Some(index) = selected.filter(|index| !self.mods[*index].dir.is_empty()) {
+            let info = &self.mods[index];
+            ui.label(format!("Автор: {}", info.author));
+            ui.add_space(4.0);
+            ui.group(|ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(&info.desc);
+            });
+        } else if self.mods.len() <= 1 {
+            ui.label(RichText::new("В каталоге Mods/ рядом с игрой модификаций нет.").weak());
+        }
+        if self.show_all {
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("game.mod  ·  каталог модификации в Mods/")
+                    .monospace()
+                    .weak()
+                    .small(),
+            );
+        }
+    }
+
+    fn launch_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Запуск игры");
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new("Параметры командной строки порта. У оригинала их нет (в 1.64 все флаги мертвы); добавлены портом.")
+                .weak()
+                .small(),
+        );
+        ui.add_space(6.0);
+        for flag in LAUNCH_FLAGS {
+            if flag.level == Level::Advanced && !self.show_all {
+                continue;
+            }
+            let mut on = self.prefs.is_on(flag.id);
+            if ui.checkbox(&mut on, flag.label).changed() {
+                self.prefs.set(flag.id, on);
+            }
+            ui.label(RichText::new(flag.hint).weak().small());
+            if self.show_all {
+                ui.label(RichText::new(flag.arg).monospace().weak().small());
+            }
+            ui.add_space(6.0);
+        }
+        ui.add_space(8.0);
+        ui.label(RichText::new(format!("Каталог игры: {}", self.root.display())).small());
+        ui.label(RichText::new(format!("Файл настроек: {}", self.cfg_path.display())).small());
+    }
+
+    fn handle_screenshot(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.plan.screenshot.clone() else {
+            return;
+        };
+        self.frames += 1;
+        if self.frames == 4 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        }
+        let shot = ctx.input(|input| {
+            input.events.iter().find_map(|event| match event {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(image) = shot {
+            let [width, height] = image.size;
+            let mut bytes = Vec::with_capacity(width * height * 4);
+            for pixel in &image.pixels {
+                bytes.extend_from_slice(&pixel.to_array());
+            }
+            if let Ok(file) = std::fs::File::create(&path) {
+                let mut encoder =
+                    png::Encoder::new(std::io::BufWriter::new(file), width as u32, height as u32);
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                if let Ok(mut writer) = encoder.write_header() {
+                    let _ = writer.write_image_data(&bytes);
+                }
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Ширина колонки с названием: элементы управления разных строк выстраиваются в один столбец.
+const LABEL_WIDTH: f32 = 270.0;
+
+fn label_cell(ui: &mut egui::Ui, text: &str) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(LABEL_WIDTH, 20.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.add(egui::Label::new(text).truncate());
+        },
+    );
+}
+
+/// Оформление окна: тёмная тема с розово-пурпурным акцентом (цвета логотипа игры).
+pub fn setup_style(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    let accent = Color32::from_rgb(214, 71, 160);
+    visuals.selection.bg_fill = accent;
+    visuals.hyperlink_color = accent;
+    visuals.widgets.hovered.bg_stroke.color = accent;
+    visuals.widgets.active.bg_fill = accent;
+    visuals.slider_trailing_fill = true;
+    ctx.set_visuals_of(egui::Theme::Dark, visuals);
+    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.global_style_mut(|style| {
+        style.spacing.slider_width = 220.0;
+        style.spacing.item_spacing = egui::vec2(10.0, 6.0);
+        style.spacing.button_padding = egui::vec2(12.0, 5.0);
+    });
+}
+
+fn default_text(def: &OptionDef) -> String {
+    match (def.kind, def.default) {
+        (Kind::Bool, catalog::Def::Int(v)) => if v != 0 { "вкл" } else { "выкл" }.to_owned(),
+        (Kind::Choice(items), catalog::Def::Int(v)) => {
+            items[usize::try_from(v).unwrap_or(0).min(items.len() - 1)].to_owned()
+        }
+        (_, catalog::Def::Int(v)) => v.to_string(),
+        (_, catalog::Def::Float(v)) => format!("{v}"),
+        (_, catalog::Def::Text(v)) => format!("«{v}»"),
+    }
+}
+
+impl eframe::App for OptionsApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        egui::Panel::left("tabs")
+            .resizable(false)
+            .exact_size(150.0)
+            .show(ui, |ui| self.side_panel(ui));
+        egui::Panel::bottom("buttons").show(ui, |ui| self.bottom_bar(ui, &ctx));
+        egui::CentralPanel::default().show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| match self.tab {
+                    Tab::Group(group) => self.group_page(ui, group),
+                    Tab::Mods => self.mods_page(ui),
+                    Tab::Launch => self.launch_page(ui),
+                });
+        });
+        self.handle_screenshot(&ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kdr-options-ui-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn app(tag: &str, show_all: bool) -> (OptionsApp, PathBuf) {
+        let dir = scratch(tag);
+        let cfg = dir.join("kdr_config").join("system.cfg");
+        (
+            OptionsApp::with_config_path(dir.clone(), cfg, show_all, None, Plan::default()),
+            dir,
+        )
+    }
+
+    /// Каждая вкладка рисуется без паники — и с основными опциями, и со всеми.
+    #[test]
+    fn every_tab_renders_with_and_without_all_options() {
+        for show_all in [false, true] {
+            let (mut app, dir) = app(&format!("render{show_all}"), show_all);
+            let ctx = egui::Context::default();
+            for tab in Tab::all(true) {
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    app.show_all = show_all;
+                    match tab {
+                        Tab::Group(group) => app.group_page(ui, group),
+                        Tab::Mods => app.mods_page(ui),
+                        Tab::Launch => app.launch_page(ui),
+                    }
+                });
+                output.textures_delta.clear();
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// «Применить» пишет файл игры (все 56 ключей), чужие ключи не теряются, ОК-цикл читается обратно.
+    #[test]
+    fn save_writes_the_games_file_and_keeps_foreign_keys() {
+        let (mut app, dir) = app("save", false);
+        std::fs::create_dir_all(app.cfg_path.parent().unwrap()).unwrap();
+        std::fs::write(&app.cfg_path, "future.key \"keep\"\r\ngame.type \"0\"\r\n").unwrap();
+        app.settings = Settings::load(&app.cfg_path);
+        app.saved = app.settings.clone();
+        assert!(!app.dirty());
+        app.settings.set("game.type", Value::Int(3));
+        assert!(app.dirty());
+        assert!(app.save());
+        assert!(!app.dirty());
+        let text = std::fs::read_to_string(&app.cfg_path).unwrap();
+        assert!(text.contains("game.type \"3\"\r\n"));
+        assert!(text.contains("future.key \"keep\"\r\n"));
+        assert_eq!(text.lines().count(), 57, "56 ключей реестра и один чужой");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn basic_view_hides_advanced_and_legacy_options() {
+        let basic: Vec<_> = catalog::group_options(catalog::Group::Video)
+            .into_iter()
+            .filter(|def| def.level == Level::Basic)
+            .map(|def| def.key)
+            .collect();
+        assert!(basic.contains(&"system.video.gamma"));
+        assert!(!basic.contains(&"system.video.reflection"));
+        assert!(!Tab::all(false).contains(&Tab::Group(catalog::Group::Legacy)));
+        assert!(Tab::all(true).contains(&Tab::Group(catalog::Group::Legacy)));
+    }
+}
