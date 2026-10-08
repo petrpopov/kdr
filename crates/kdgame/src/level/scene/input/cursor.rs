@@ -177,6 +177,7 @@ impl GameScene {
                     id: number as u32,
                     base: placement.position,
                     lying: false,
+                    posed: None,
                 }),
         );
         // Труп — такая же цель луча, как живое тело. У оригинала смерть стирает ЗАПИСЬ сущности (`sub_51F590`), но узел показа остаётся в мире, и трасса курсора (`sub_5208F0`, маска 0x10000) продолжает в него попадать — иначе use-клик по трупу (`sub_572110`, полка земли) был бы недостижим.
@@ -194,6 +195,13 @@ impl GameScene {
                     id: corpse.was_number() as u32,
                     base: corpse.display().position,
                     lying: true,
+                    // Оригинал трассирует ПОЗИРОВАННЫЙ меш: габарит лежащей фигуры из нарисованной позы трупа (если он нарисован); нет — запасной плоский цилиндр.
+                    posed: corpse.display().drawn.and_then(|drawn| {
+                        self.world
+                            .gpu
+                            .as_ref()
+                            .and_then(|gpu| gpu.character_world_aabb(drawn))
+                    }),
                 }),
         );
         self.cursor.body_scratch = scratch;

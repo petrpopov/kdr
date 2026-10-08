@@ -386,6 +386,7 @@ mod tests {
             id,
             base,
             lying: false,
+            posed: None,
         }
     }
 

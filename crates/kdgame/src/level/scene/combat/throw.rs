@@ -668,6 +668,7 @@ impl GameScene {
                 id: index as u32,
                 base: placement.position,
                 lying: false,
+                posed: None,
             })
             .collect();
         let end = match shot::line_of_fire(muzzle, muzzle + direction * reach, None, &bodies) {

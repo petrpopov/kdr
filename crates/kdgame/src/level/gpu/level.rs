@@ -212,6 +212,24 @@ impl GpuLevel {
             })
     }
 
+    /// Габарит (нижний и верхний углы) деформированной позы нарисованного тела `index` в мире, после последнего `render`; `None` — тела нет или оно ещё не позировано. Без выделения памяти: один проход по вершинам. Нужен выбору курсором: оригинал трассирует ПОЗИРОВАННУЮ сетку, у лежащего трупа это плоский ящик, а не стоячий цилиндр.
+    #[must_use]
+    pub fn character_world_aabb(&self, index: usize) -> Option<([f32; 3], [f32; 3])> {
+        let pass = self
+            .character_pass
+            .as_ref()
+            .filter(|pass| index < pass.stats().0)?;
+        let mut low = glam::Vec3::splat(f32::INFINITY);
+        let mut high = glam::Vec3::splat(f32::NEG_INFINITY);
+        let mut any = false;
+        for point in pass.character_world_vertices(index) {
+            low = low.min(point);
+            high = high.max(point);
+            any = true;
+        }
+        any.then(|| (low.to_array(), high.to_array()))
+    }
+
     /// Передаёт проходу населения живой `game.anispeed` ([`SkinPass::set_anispeed`]). Зовёт `crate::level::scene::GameScene` сразу после создания: сцена читает `system.cfg`, а этот проход обязан масштабировать время клипа тем же значением, иначе ноги бежали бы одной скоростью, а путь — другой (скорость корневого движения — `movement::walking_speed`). Без населения — no-op.
     pub fn set_anispeed(&mut self, anispeed: f32) {
         if let Some(pass) = self.character_pass.as_mut() {

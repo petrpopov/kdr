@@ -843,6 +843,14 @@ impl GameScene {
             .collect()
     }
 
+    /// Шов проверок: габарит ПОЗИРОВАННОГО меша трупа под номером `number` в мире — тот самый ящик, по которому курсор ловит труп ([`crate::logic::pick::BodyCandidate::posed`]). `None` — трупа нет, он не нарисован или GPU-стороны нет (тогда выбор откатывается на запасной цилиндр).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_corpse_posed_aabb(&self, number: usize) -> Option<([f32; 3], [f32; 3])> {
+        let drawn = self.objects.corpses.of_number(number).last()?.display().drawn?;
+        self.world.gpu.as_ref()?.character_world_aabb(drawn)
+    }
+
     /// Шов проверок: показ трупа под номером `number` — [`CorpseFacts`]. Отдаётся шестёркой, а не `CorpseDisplay` (тип приватный, в нём клипы уровня). Несколько трупов под одним номером законны ([`crate::logic::death::Corpses`]), выдаются в порядке гибели.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
