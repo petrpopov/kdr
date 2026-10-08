@@ -257,6 +257,7 @@ fn blocked_line_of_fire_spends_no_mp() {
     let bystander = BodyCandidate {
         id: 99,
         base: [5.0, 0.0, -0.5],
+        lying: false,
     };
     let target = Target {
         aim: Vec3::new(10.0, 0.0, 0.0),

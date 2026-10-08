@@ -27,6 +27,7 @@ impl GameScene {
             Command::Squad => self.debug_port_squad(),
             Command::Walks => self.debug_port_walks(),
             Command::Icons => self.debug_port_icons(),
+            Command::Cursor => self.debug_port_cursor(),
             Command::Campaign => crate::logic::pol::runtime::peek(|campaign| {
                 format!(
                     "queue: {}\nscript_holds_the_game={}",
@@ -226,6 +227,71 @@ impl GameScene {
                 self.drawn_body(number)
                     .map_or_else(|| "нет".to_owned(), |instance| instance.to_string()),
             );
+        }
+        out
+    }
+
+    /// Что под курсором мыши прямо сейчас и почему курсор такой: снимок цепочки `select_manager` (цель, выделение, модификаторы) и ближних предметов на земле.
+    fn debug_port_cursor(&mut self) -> String {
+        let (width, height) = self.ui_canvas_i32();
+        let (manager, kind) = self.debug_cursor_over_pick(width.max(1), height.max(1));
+        let target = self.cursor_target();
+        let mut out = format!(
+            "под курсором: {}\nцель цепочки: {target:?}\nменеджер: {manager:?}  вид: {kind:?}\nвыделение: {:?}  модификаторы: {:?}\nнад HUD: {}  ввод заперт: {}\n",
+            self.debug_cursor_pick_note(width.max(1), height.max(1)),
+            self.cursor_selection(),
+            cursor_manager::adviser(self.input.held_keys, self.sticky_modes()),
+            self.cursor_over_ui(width.max(1), height.max(1)),
+            self.player_input_locked(),
+        );
+        match self.cursor.pick {
+            Some(Pick::Body { id, point, .. }) => {
+                let index = id as usize;
+                match self.try_body(index) {
+                    Some(body) => out.push_str(&format!(
+                        "тело #{index} {:?} команда={:?} живо (запись есть)\n",
+                        body.sys_name, body.team
+                    )),
+                    None => out.push_str(&format!(
+                        "тело #{index}: записи нет = ТРУП (луч попал в модель мёртвого); трупов с этим номером: {}\n",
+                        self.objects.corpses.of_number(index).count()
+                    )),
+                }
+                out.push_str(&format!("точка попадания: {point:?}\n"));
+            }
+            Some(Pick::Hex { hex, point, .. }) => {
+                out.push_str(&format!(
+                    "гекс {hex}; объект use на гексе: {:?}; точка {point:?}\n",
+                    self.usable_object_on_hex(hex)
+                ));
+                if let Some(grid) = self
+                    .world
+                    .grid
+                    .as_ref()
+                    .and_then(|grid| grid.hexes.get(hex))
+                {
+                    let center = grid.center;
+                    let near: Vec<_> = self
+                        .objects
+                        .drops
+                        .iter()
+                        .filter(|(_, ground)| {
+                            let at = ground.position;
+                            (at[0] - center[0]).hypot(at[1] - center[1]) < 2.0
+                        })
+                        .map(|(number, _)| number)
+                        .collect();
+                    out.push_str(&format!(
+                        "предметов на земле в радиусе 2.0 от гекса: {} {near:?}\n",
+                        near.len()
+                    ));
+                }
+            }
+            Some(Pick::Named { id, .. }) => out.push_str(&format!(
+                "объект #{id}: {:?}\n",
+                self.object_name_by_index(id as usize)
+            )),
+            _ => out.push_str("под курсором ничего\n"),
         }
         out
     }

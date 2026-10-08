@@ -382,7 +382,11 @@ mod tests {
     }
 
     fn body(id: u32, base: [f32; 3]) -> BodyCandidate {
-        BodyCandidate { id, base }
+        BodyCandidate {
+            id,
+            base,
+            lying: false,
+        }
     }
 
     /// Оружие только с двумя колонками, которые читает [`mp_cost`]; остальное — заполнитель.

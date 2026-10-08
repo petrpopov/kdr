@@ -176,6 +176,7 @@ impl GameScene {
                 .map(|(number, placement)| BodyCandidate {
                     id: number as u32,
                     base: placement.position,
+                    lying: false,
                 }),
         );
         // Труп — такая же цель луча, как живое тело. У оригинала смерть стирает ЗАПИСЬ сущности (`sub_51F590`), но узел показа остаётся в мире, и трасса курсора (`sub_5208F0`, маска 0x10000) продолжает в него попадать — иначе use-клик по трупу (`sub_572110`, полка земли) был бы недостижим.
@@ -192,6 +193,7 @@ impl GameScene {
                 .map(|corpse| BodyCandidate {
                     id: corpse.was_number() as u32,
                     base: corpse.display().position,
+                    lying: true,
                 }),
         );
         self.cursor.body_scratch = scratch;

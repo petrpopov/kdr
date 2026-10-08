@@ -63,6 +63,12 @@ pub const BODY_PICK_RADIUS: f32 = 0.5;
 /// присевший ниже `1.9`, и цилиндр перекрывает его с запасом.
 pub const BODY_PICK_HEIGHT: f32 = 1.9;
 
+/// Высота объёма попадания ТРУПА над его опорной точкой: тело лежит, толщина человека на полу порядка полуметра. {ВЫВ} не измерено у позированного меша мёртвого — оценка, заменить замером.
+pub const LYING_PICK_HEIGHT: f32 = 0.5;
+
+/// Радиус объёма попадания трупа: лежащая фигура занимает ~1.7 м в длину, центр — опорная точка; радиус щедрый, чтобы клик по самому телу не уходил мимо. {ВЫВ} оценка.
+pub const LYING_PICK_RADIUS: f32 = 0.8;
+
 /// Один кандидат-ИМЕНОВАННЫЙ ОБЪЕКТ (kind 4 из `sub_570DA0`). Оригинал трассирует меш размещённого
 /// объекта; порт — тот же осевой [`crate::logic::objects::LevelObject::box_aabb`], что у пули,
 /// поэтому фронт терминала или ниша банкомата ловят курсор любым пикселем. Намеренно id и два угла,
@@ -85,6 +91,8 @@ pub struct BodyCandidate {
     pub id: u32,
     /// Позиция НОГ в мире: цилиндр растёт только вверх ([`BODY_PICK_HEIGHT`]).
     pub base: [f32; 3],
+    /// Труп: лежит, а не стоит — объём попадания плоский ([`LYING_PICK_RADIUS`], [`LYING_PICK_HEIGHT`]). Оригинал трассирует ПОЗИРОВАННЫЙ меш, а мёртвый лежит; стоячий цилиндр над трупом ловил курсор на соседних клетках с добычей и делал «активным» гекс рядом с ним.
+    pub lying: bool,
 }
 
 /// Что попало под луч — сокращённый вид пяти исходов `sub_570DA0`.
@@ -221,8 +229,16 @@ fn pick_ray_impl(
                 origin,
                 direction,
                 Vec3::from_array(body.base),
-                BODY_PICK_RADIUS,
-                BODY_PICK_HEIGHT,
+                if body.lying {
+                    LYING_PICK_RADIUS
+                } else {
+                    BODY_PICK_RADIUS
+                },
+                if body.lying {
+                    LYING_PICK_HEIGHT
+                } else {
+                    BODY_PICK_HEIGHT
+                },
             )
             .filter(|&distance| (0.0..=max_distance).contains(&distance))
             .map(|distance| (body.id, distance))
@@ -532,6 +548,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_lying_corpse_is_flat_where_a_standing_body_is_tall() {
+        // Луч идёт горизонтально на метр выше опорной точки: стоящего ловит, лежащего — нет (над трупом курсор не «использовать»).
+        let grid = flat_grid(4, 4, 0.0);
+        let origin = Vec3::new(0.0, -5.0, 1.0);
+        let direction = Vec3::new(0.0, 1.0, 0.0);
+        let at = |lying| {
+            [BodyCandidate {
+                id: 1,
+                base: [0.0, 0.0, 0.0],
+                lying,
+            }]
+        };
+        let standing = pick_ray(origin, direction, &grid, &at(false), 20.0);
+        let lying = pick_ray(origin, direction, &grid, &at(true), 20.0);
+        assert!(matches!(standing, Pick::Body { id: 1, .. }), "{standing:?}");
+        assert!(!matches!(lying, Pick::Body { .. }), "{lying:?}");
+    }
+
     // ray_vs_vertical_cylinder
 
     #[test]
@@ -631,6 +666,7 @@ mod tests {
         let bodies = [BodyCandidate {
             id: 7,
             base: base.to_array(),
+            lying: false,
         }];
         let pick = pick_ray(
             origin,
@@ -660,6 +696,7 @@ mod tests {
         let bodies = [BodyCandidate {
             id: 99,
             base: grid.hexes[far_body_hex].center,
+            lying: false,
         }];
         let pick = pick_ray(
             origin,
@@ -832,6 +869,7 @@ mod tests {
         let bodies = [BodyCandidate {
             id: 3,
             base: (body_point - Vec3::new(0.0, 0.0, BODY_PICK_HEIGHT * 0.5)).to_array(),
+            lying: false,
         }];
         let pick = pick_ray_world(origin, direction, &grid, Some(&trace), &bodies, &[], 20.0);
         assert_eq!(pick.body(), Some(3), "{pick:?}");
@@ -921,6 +959,7 @@ mod tests {
         let bodies = [BodyCandidate {
             id: 3,
             base: [12.0, -2.0, 0.0],
+            lying: false,
         }];
         let pick = pick_ray_world(
             origin,

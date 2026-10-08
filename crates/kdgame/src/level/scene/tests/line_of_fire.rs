@@ -414,6 +414,7 @@ fn the_pick_ray_passes_an_open_door_and_stops_at_a_closed_one() {
     let candidate = [BodyCandidate {
         id: target as u32,
         base,
+        lying: false,
     }];
     let origin = Vec3::new(17.0, 21.19, 2.2);
     let direction = (Vec3::new(base[0], base[1], 1.4) - origin).normalize();

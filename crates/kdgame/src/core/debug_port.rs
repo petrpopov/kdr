@@ -57,6 +57,7 @@ pub enum Command {
     Squad,
     Walks,
     Icons,
+    Cursor,
     Campaign,
     Pause,
     Resume,
@@ -76,6 +77,7 @@ bodies          короткая таблица всех тел (с рисуем
 squad           отряд по порядку списка и панели: номер тела, имя, есть ли фигура
 walks           активные ходьбы, поворот, выстрел, гранаты, очередь реакции
 icons           значки врагов по порядку: номер, тело, ячейка, виден ли отрядом сейчас
+cursor          что под курсором мыши прямо сейчас: гекс, цель (тело/труп/объект/гекс), менеджер и вид курсора, причина выбора, предметы на земле рядом
 campaign        очередь скриптовых актов
 pause           остановить логику уровня (кадр рисуется)
 resume          снять паузу
@@ -105,6 +107,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "squad" => Command::Squad,
         "walks" => Command::Walks,
         "icons" => Command::Icons,
+        "cursor" => Command::Cursor,
         "campaign" => Command::Campaign,
         "pause" => Command::Pause,
         "resume" => Command::Resume,

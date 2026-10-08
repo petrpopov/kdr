@@ -667,6 +667,7 @@ impl GameScene {
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
                 base: placement.position,
+                lying: false,
             })
             .collect();
         let end = match shot::line_of_fire(muzzle, muzzle + direction * reach, None, &bodies) {

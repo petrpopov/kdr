@@ -28,6 +28,7 @@ impl GameScene {
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
                 base: placement.position,
+                lying: false,
             })
             .collect()
     }
@@ -1119,6 +1120,7 @@ impl GameScene {
             .map(|(index, placement)| BodyCandidate {
                 id: index as u32,
                 base: placement.position,
+                lying: false,
             })
             .collect();
         let pull = match attack::resolve_pull(
@@ -1800,6 +1802,7 @@ pub(in crate::level::scene) fn scatter_miss_in(
         .map(|(number, entry)| BodyCandidate {
             id: number as u32,
             base: entry.payload().placement().position,
+            lying: false,
         })
         .collect();
     for frac_index in order {
