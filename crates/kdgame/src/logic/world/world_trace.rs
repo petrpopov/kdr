@@ -238,6 +238,46 @@ impl WorldTrace {
         false
     }
 
+    /// Все треугольники, чей габарит пересекает осевой ящик `[min, max]` (в порядке обхода дерева). Выборка геометрии для проекции декалей ({ДИЗ sub_424360}: обход октодерева уровня `sub_4231D0`/`sub_4258E0` отбирает куски, пересекающие область декали): точный отбор по ящику делает сама проекция (отсечение многоугольника шестью плоскостями).
+    pub fn triangles_in_box(&self, min: [f32; 3], max: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let overlaps = |bounds: &Aabb| {
+            (0..3).all(|axis| bounds.min[axis] <= max[axis] && bounds.max[axis] >= min[axis])
+        };
+        let mut stack = vec![0usize];
+        while let Some(index) = stack.pop() {
+            match self.nodes[index] {
+                Node::Leaf { bounds, start, len } => {
+                    if !overlaps(&bounds) {
+                        continue;
+                    }
+                    for triangle in &self.triangles[start..start + len] {
+                        let triangle_overlaps = (0..3).all(|axis| {
+                            let low = triangle[0][axis]
+                                .min(triangle[1][axis])
+                                .min(triangle[2][axis]);
+                            let high = triangle[0][axis]
+                                .max(triangle[1][axis])
+                                .max(triangle[2][axis]);
+                            low <= max[axis] && high >= min[axis]
+                        });
+                        if triangle_overlaps {
+                            out.push(*triangle);
+                        }
+                    }
+                }
+                Node::Split { bounds, right } => {
+                    if overlaps(&bounds) {
+                        stack.push(index + 1);
+                        stack.push(right);
+                    }
+                }
+            }
+        }
+    }
+
     /// БЛИЖАЙШИЙ треугольник, до которого доходит `origin + direction * t` (`t` в `(0,
     /// max_distance]`), или `None`. В отличие от [`Self::occluded`] (стоп на ПЕРВОМ найденном),
     /// «какая поверхность под курсором» ([`crate::logic::pick::pick_ray_world`]) требует БЛИЖАЙШУЮ:
@@ -411,6 +451,22 @@ mod tests {
             [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]],
             [[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
         ]
+    }
+
+    #[test]
+    fn a_box_query_returns_only_the_triangles_it_overlaps() {
+        let mut triangles = wall();
+        triangles.push([[50.0, 50.0, 0.0], [51.0, 50.0, 0.0], [51.0, 51.0, 0.0]]);
+        let geometry = WorldTrace::build(triangles);
+        let mut found = Vec::new();
+        geometry.triangles_in_box([0.2, 0.2, -0.1], [0.4, 0.4, 0.1], &mut found);
+        assert_eq!(found.len(), 2, "оба треугольника стены, дальний нет");
+        found.clear();
+        geometry.triangles_in_box([49.0, 49.0, -1.0], [52.0, 52.0, 1.0], &mut found);
+        assert_eq!(found.len(), 1);
+        found.clear();
+        geometry.triangles_in_box([5.0, 5.0, 5.0], [6.0, 6.0, 6.0], &mut found);
+        assert!(found.is_empty());
     }
 
     #[test]
