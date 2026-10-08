@@ -16,3 +16,4 @@ pub mod screens;
 pub mod script_scene;
 pub mod text_scroll;
 pub mod tips;
+pub mod ui_scale;

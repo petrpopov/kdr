@@ -161,11 +161,30 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
     ),
 ];
 
-/// Умолчание `key` или `None`, если `sub_4908A0` его не регистрировал.
+/// Ключи ПОРТА: оригинал их не знает и не регистрирует ({ОТСТ} решение владельца). Лежат в том же `system.cfg`, пишутся тем же потоком в лексикографическом порядке вместе с [`DEFAULTS`]; файл без них читается с этими умолчаниями. Оригинальный `kdgame.exe` чужие ключи при записи теряет, но порт-файл он и не читает.
+///
+/// * [`UI_SCALE_KEY`] — масштаб интерфейса УРОВНЯ: `0` авто (по размеру окна и масштабу ОС), `1`..`4` ровно ×1..×4, `5` как у ОС ([`crate::logic::ui_scale`]);
+/// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
+/// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
+pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
+    (UI_SCALE_KEY, Setting::Int(0)),
+    (MENU_BLUR_KEY, Setting::Int(1)),
+    (LOADING_NATIVE_KEY, Setting::Int(1)),
+];
+
+/// Ключ порта: режим масштаба интерфейса уровня, см. [`PORT_DEFAULTS`].
+pub const UI_SCALE_KEY: &str = "port.ui.scale";
+/// Ключ порта: размытый фон меню, см. [`PORT_DEFAULTS`].
+pub const MENU_BLUR_KEY: &str = "port.menu.blur_background";
+/// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].
+pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
+
+/// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]
 pub fn registered_default(key: &str) -> Option<Setting> {
     DEFAULTS
         .iter()
+        .chain(PORT_DEFAULTS)
         .find(|(name, _)| *name == key)
         .map(|(_, value)| *value)
 }
@@ -402,6 +421,38 @@ pub fn init_registry(config: SystemConfig) {
     }
 }
 
+/// Реестр, если он УЖЕ засеян ([`init_registry`] зовёт оболочка на старте): горячие места (кадр, выбор способа вывода) не должны сами грузить `system.cfg` с диска и мигрировать профиль — в тестах без запуска оболочки это гонка с тестами путей. Не засеян — значения идут из зарегистрированных умолчаний.
+fn seeded_registry() -> Option<&'static Mutex<SystemConfig>> {
+    REGISTRY.get()
+}
+
+/// Флажок из реестра процесса без клона всего конфига: для горячих мест ([`MENU_BLUR_KEY`], [`LOADING_NATIVE_KEY`]); отравление игнорируется; реестр не засеян — умолчание ключа ([`seeded_registry`]).
+#[must_use]
+pub fn registry_flag(key: &str) -> bool {
+    match seeded_registry() {
+        Some(lock) => lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .flag(key),
+        None => matches!(registered_default(key), Some(Setting::Int(value)) if value != 0),
+    }
+}
+
+/// Целое из реестра процесса: см. [`registry_flag`].
+#[must_use]
+pub fn registry_int(key: &str) -> i64 {
+    match seeded_registry() {
+        Some(lock) => lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .int(key),
+        None => match registered_default(key) {
+            Some(Setting::Int(value)) => value,
+            _ => 0,
+        },
+    }
+}
+
 /// Снимок [`registry`] для тех, кому нужно значение (загрузчик уровня держит один на карту); отравление игнорируется.
 #[must_use]
 pub fn registry_snapshot() -> SystemConfig {
@@ -495,12 +546,16 @@ impl SystemConfig {
     }
 
     /// `sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, "wt")`, затем ВСЕ
-    /// зарегистрированные ключи (`DEFAULTS`, лексикографически — как обходит `std::map<string,...>`), по
+    /// зарегистрированные ключи (`DEFAULTS` и порт-ключи [`PORT_DEFAULTS`], лексикографически — как обходит `std::map<string,...>`), по
     /// строке `key "value"\r\n` (`"wt"` превращает `\n` в `\r\n`; возвращается именно он). Значение — из
     /// `self`, если файл нёс ключ, иначе зарегистрированное умолчание ([`Self::int`]/[`Self::float`]/[`Self::text`]).
     #[must_use]
     pub fn serialize(&self) -> Vec<u8> {
-        let mut keys: Vec<&str> = DEFAULTS.iter().map(|(key, _)| *key).collect();
+        let mut keys: Vec<&str> = DEFAULTS
+            .iter()
+            .chain(PORT_DEFAULTS)
+            .map(|(key, _)| *key)
+            .collect();
         keys.sort_unstable();
         let mut out = Vec::new();
         for key in keys {
@@ -1092,8 +1147,8 @@ system.sound.volume \"100\"\r
         let lines: Vec<&str> = text.split("\r\n").filter(|l| !l.is_empty()).collect();
         assert_eq!(
             lines.len(),
-            DEFAULTS.len(),
-            "every registered key is written, once each"
+            DEFAULTS.len() + PORT_DEFAULTS.len(),
+            "every registered key (the original's and the port's) is written, once each"
         );
         let mut sorted = lines.clone();
         sorted.sort_unstable();

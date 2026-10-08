@@ -565,7 +565,7 @@ mod tests {
         }
     }
 
-    /// «Применить» пишет файл игры (все 56 ключей), чужие ключи не теряются, ОК-цикл читается обратно.
+    /// «Применить» пишет файл игры (все 56 ключей реестра и три порт-ключа), чужие ключи не теряются, ОК-цикл читается обратно.
     #[test]
     fn save_writes_the_games_file_and_keeps_foreign_keys() {
         let (mut app, dir) = app("save", false);
@@ -581,7 +581,11 @@ mod tests {
         let text = std::fs::read_to_string(&app.cfg_path).unwrap();
         assert!(text.contains("game.type \"3\"\r\n"));
         assert!(text.contains("future.key \"keep\"\r\n"));
-        assert_eq!(text.lines().count(), 57, "56 ключей реестра и один чужой");
+        assert_eq!(
+            text.lines().count(),
+            56 + 3 + 1,
+            "56 ключей реестра, три порт-ключа и один чужой"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

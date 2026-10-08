@@ -435,9 +435,13 @@ impl MenuScene {
 }
 
 impl Scene for MenuScene {
-    /// Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный.
+    /// Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный. Выключается ключом порта [`crate::core::config::MENU_BLUR_KEY`] (`0` — чёрные поля, как было).
     fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
-        skin_ui::scene::CanvasPresentation::BlurredBackdrop
+        if crate::core::config::registry_flag(crate::core::config::MENU_BLUR_KEY) {
+            skin_ui::scene::CanvasPresentation::BlurredBackdrop
+        } else {
+            skin_ui::scene::CanvasPresentation::Letterbox
+        }
     }
 
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {

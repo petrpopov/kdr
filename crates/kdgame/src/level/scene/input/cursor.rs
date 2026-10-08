@@ -38,8 +38,14 @@ impl GameScene {
     }
 
     /// HiDPI: записать новый масштаб интерфейса. Зовётся из [`Self::render`] (кадр — источник истины) и из [`UiEvent::ScaleFactorChanged`] (событие может прийти раньше кадра, а раскладка по событию уже идёт). Смена масштаба двигает ФИЗИЧЕСКОЕ место логического курсора (`логика × k`), поэтому пикинг метится грязным.
+    ///
+    /// Множитель — не голый масштаб ОС, а [`crate::logic::ui_scale::effective_ui_scale`] по режиму ключа порта [`crate::core::config::UI_SCALE_KEY`] (авто / ×1..×4 / как в ОС) и ТЕКУЩЕМУ физическому размеру кадра ([`InputState::frame_size`], его кэш обновляется раньше): рисование, раскладка и курсор берут ОДНО число.
     pub(in crate::level::scene) fn set_ui_scale(&mut self, scale_factor: f32) {
-        let ui_scale = skin_ui::scene::GpuFrame::whole_ui_scale(scale_factor);
+        let ui_scale = crate::logic::ui_scale::effective_ui_scale(
+            crate::logic::ui_scale::configured_mode(),
+            scale_factor,
+            self.input.frame_size,
+        );
         if self.input.ui_scale != ui_scale {
             self.input.ui_scale = ui_scale;
             self.cursor.pick_dirty = true;

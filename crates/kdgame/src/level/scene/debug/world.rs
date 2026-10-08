@@ -292,6 +292,14 @@ impl GameScene {
         self.debug_set_frame_size_scaled(width, height, 1);
     }
 
+    /// Шов: ЦЕЛЫЙ масштаб интерфейса, на котором сейчас раскладка и курсор ([`InputState::ui_scale`]; итог режима [`crate::logic::ui_scale`], не голый масштаб ОС).
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    #[must_use]
+    pub fn debug_ui_scale(&self) -> u32 {
+        self.input.ui_scale
+    }
+
     /// HiDPI-вариант шва: размер ФИЗИЧЕСКОГО кадра плюс ЦЕЛЫЙ масштаб интерфейса ([`InputState::ui_scale`]) — вход живого кадра ([`GpuFrame::scale_factor`] → [`skin_ui::scene::GpuFrame::whole_ui_scale`]), но целым, чтобы тест задавал ровно проверяемое. [`Self::ui_canvas`] видит физику ÷ масштаб.
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

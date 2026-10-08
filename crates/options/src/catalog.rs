@@ -192,6 +192,42 @@ const fn o(
     }
 }
 
+/// Ключ ПОРТА (у оригинала его нет, {ОТСТ} решение владельца): тот же [`OptionDef`], `read_at` пуст, источник [`Origin::Port`], порт его применяет.
+#[allow(clippy::too_many_arguments)]
+const fn p(
+    key: &'static str,
+    group: Group,
+    level: Level,
+    kind: Kind,
+    default: Def,
+    label: &'static str,
+    hint: &'static str,
+    note: &'static str,
+) -> OptionDef {
+    OptionDef {
+        key,
+        group,
+        level,
+        kind,
+        default,
+        label,
+        hint,
+        read_at: "",
+        origin: Origin::Port,
+        status: Status::Applied,
+        note,
+    }
+}
+
+const UI_SCALE_MODES: &[&str] = &[
+    "Авто (по размеру окна и масштабу ОС)",
+    "×1",
+    "×2",
+    "×3",
+    "×4",
+    "Как в ОС",
+];
+
 use Def as D;
 use Group as G;
 use Kind as K;
@@ -303,6 +339,15 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.type", G::Gameplay, Basic, K::Choice(DIFFICULTY), D::Int(2),
         "Сложность игры", "Изменение вступит в силу только при старте новой игры.",
         "R: sub_50E530, sub_54AE70", Applied, ""),
+    p("port.loading.native_size", G::Video, Basic, K::Bool, D::Int(1),
+        "Экран загрузки в родном размере", "Картинка загрузки 1:1 по центру окна, без ступенек от увеличения. Выключено — целым множителем на всё окно, как раньше.",
+        "Ключ порта: у оригинала экрана 800×600 в окне нет."),
+    p("port.menu.blur_background", G::Video, Basic, K::Bool, D::Int(1),
+        "Размытый фон меню", "Поля вокруг главного меню заполняет размытая копия самого меню. Выключено — чёрные поля.",
+        "Ключ порта: у оригинала полей нет (экран 800×600)."),
+    p("port.ui.scale", G::Interface, Basic, K::Choice(UI_SCALE_MODES), D::Int(0),
+        "Масштаб интерфейса в уровне", "Размер панелей, HUD и окон на карте: целым множителем. «Авто»: ×1 до окна 1920×1080, ×2 с 3840×2160, не меньше масштаба ОС. Меню масштабируется отдельно по размеру окна.",
+        "Ключ порта: у оригинала фиксированный интерфейс 640×480. Режимы: авто, ×1…×4, как в ОС."),
     o("system.input.sensitivity", G::Input, Basic, K::Float { min: 0.5, max: 6.5 }, D::Float(1.7),
         "Чувствительность мыши", "Скорость курсора и прокрутки.",
         "R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090", Applied, ""),
@@ -605,7 +650,12 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(real, sorted);
-        assert_eq!(real.len(), 56, "реестр игры sub_4908A0 — ровно 56 ключей");
+        let original = OPTIONS
+            .iter()
+            .filter(|d| d.origin == Origin::Original)
+            .count();
+        assert_eq!(original, 56, "реестр игры sub_4908A0 — ровно 56 ключей");
+        assert_eq!(real.len(), 56 + 3, "плюс три ключа порта");
     }
 
     #[test]

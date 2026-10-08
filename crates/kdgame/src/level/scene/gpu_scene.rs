@@ -193,6 +193,8 @@ impl GpuScene for GameScene {
 
     fn render(&mut self, ctx: &mut SceneCtx, frame: &mut GpuFrame<'_>) {
         let (ui_w, ui_h) = self.sync_frame_geometry(frame);
+        // Дальше по кадру (`UiPass::set_frame`, сцена-дамп) интерфейс умножается тем же числом, что считает раскладка и курсор: итог режима [`crate::logic::ui_scale`], а не голый масштаб ОС. Целое представимо в `f32` точно, [`GpuFrame::ui_scale`] вернёт его же.
+        frame.scale_factor = self.input.ui_scale as f32;
         if self.world.gpu_error.is_some() {
             clear_error_frame(frame);
             return;

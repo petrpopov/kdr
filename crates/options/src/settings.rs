@@ -3,7 +3,7 @@
 //!
 //! Отличие от [`crate::Config`] (реконструкция писателя `Options.exe` на 34 ключа, служит эталоном
 //! для оракула): `Config` при сохранении ТЕРЯЕТ 22 ключа игры (`game.movies`, `game.hidden_movement.*`,
-//! `game.sound.*`), а новый `Options` пишет файл так же, как игра (`sub_48F120`): все 56 ключей реестра
+//! `game.sound.*`), а новый `Options` пишет файл так же, как игра (`sub_48F120`): все 56 ключей реестра и три порт-ключа
 //! по алфавиту, `key "value"\r\n`, дробные с шестью знаками. Чужие ключи (их знает только более новая
 //! игра или рукотворная правка) остаются в файле как есть (сырой текст значения).
 use crate::catalog::{self, Kind, Value, OPTIONS};
@@ -207,7 +207,11 @@ mod tests {
     #[test]
     fn defaults_write_every_registered_key_in_the_games_format() {
         let text = Settings::defaults().serialize();
-        assert_eq!(text.lines().count(), 56);
+        assert_eq!(
+            text.lines().count(),
+            56 + 3,
+            "56 ключей реестра игры и три порт-ключа"
+        );
         assert!(text.contains("game.anispeed \"1.500000\"\r\n"));
         assert!(text.contains("game.mod \"\"\r\n"));
         assert!(text.contains("game.player \"Player\"\r\n"));

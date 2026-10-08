@@ -392,6 +392,20 @@ impl LoadingScreen {
 /// (фоновый поток) запрещён (в загрузчике нет `std::thread` вне тестов). `present == None` —
 /// законный режим (тесты и примеры без поверхности): экран получает каждую эмиссию, ничего не
 /// показывается.
+/// Ключ порта [`crate::core::config::LOADING_NATIVE_KEY`]: экран загрузки в родном размере.
+fn loading_is_native() -> bool {
+    crate::core::config::registry_flag(crate::core::config::LOADING_NATIVE_KEY)
+}
+
+/// Кадр загрузки на экран: в родном размере или целым множителем — по ключу порта.
+fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
+    if loading_is_native() {
+        presenter.present_native(canvas);
+    } else {
+        presenter.present(canvas);
+    }
+}
+
 pub fn with_loading_screen<T>(
     assets: &Assets,
     level: &str,
@@ -400,7 +414,7 @@ pub fn with_loading_screen<T>(
     load: impl FnOnce(LoadProgressSink<'_>) -> T,
 ) -> T {
     if let Some(presenter) = present.as_deref_mut() {
-        presenter.present_native(&stand_by_frame(assets));
+        present_loading(presenter, &stand_by_frame(assets));
     }
     let mut screen = match LoadingScreen::open(assets, level) {
         Ok(screen) => Some(screen),
@@ -422,7 +436,7 @@ pub fn with_loading_screen<T>(
             }
             if let Some(presenter) = present.as_deref_mut() {
                 screen.render_into(&mut canvas);
-                presenter.present_native(&canvas);
+                present_loading(&mut *presenter, &canvas);
             }
         };
         load(&mut sink)
@@ -431,7 +445,7 @@ pub fn with_loading_screen<T>(
         screen.level_start();
         if let Some(presenter) = present.as_mut() {
             screen.render_into(&mut canvas);
-            presenter.present_native(&canvas);
+            present_loading(&mut **presenter, &canvas);
         }
     }
     result
@@ -528,9 +542,13 @@ impl LoadingScene {
 }
 
 impl Scene for LoadingScene {
-    /// Решение владельца ({ОТСТ}): экран загрузки показывается в РОДНОМ размере (800×600 пикселей картинки 1:1 по центру окна, остальное чёрное, без размытия) — мельче, но без ступенек от целого увеличения.
+    /// Решение владельца ({ОТСТ}): экран загрузки показывается в РОДНОМ размере (800×600 пикселей картинки 1:1 по центру окна, остальное чёрное, без размытия) — мельче, но без ступенек от целого увеличения. Выключается ключом порта [`crate::core::config::LOADING_NATIVE_KEY`] (`0` — целым множителем, как до этого решения).
     fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
-        skin_ui::scene::CanvasPresentation::Native
+        if loading_is_native() {
+            skin_ui::scene::CanvasPresentation::Native
+        } else {
+            skin_ui::scene::CanvasPresentation::Letterbox
+        }
     }
 
     fn tick(&mut self, _dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {

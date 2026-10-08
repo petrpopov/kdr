@@ -589,7 +589,7 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
     let lines = text.split("\r\n").filter(|line| !line.is_empty()).count();
     assert_eq!(
         lines,
-        crate::core::config::DEFAULTS.len(),
+        crate::core::config::DEFAULTS.len() + crate::core::config::PORT_DEFAULTS.len(),
         "sub_48F120 walks every registered key"
     );
     let reloaded = SystemConfig::load();

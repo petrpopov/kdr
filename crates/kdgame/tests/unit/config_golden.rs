@@ -49,10 +49,14 @@ fn game_and_options_agree_on_the_port_config_path() {
 /// который пишет `Options` без правок, побайтно равен файлу игры: общий формат и общие умолчания.
 #[test]
 fn options_catalog_matches_the_game_registry_and_writes_the_same_bytes() {
-    use kdgame::core::config::{Setting, SystemConfig, DEFAULTS};
+    use kdgame::core::config::{Setting, SystemConfig, DEFAULTS, PORT_DEFAULTS};
     use options::catalog::{self, Def};
-    assert_eq!(DEFAULTS.len(), catalog::OPTIONS.len());
-    for (key, setting) in DEFAULTS {
+    assert_eq!(
+        DEFAULTS.len() + PORT_DEFAULTS.len(),
+        catalog::OPTIONS.len(),
+        "реестр игры: 56 ключей оригинала и порт-ключи"
+    );
+    for (key, setting) in DEFAULTS.iter().chain(PORT_DEFAULTS) {
         let def = catalog::find(key).unwrap_or_else(|| panic!("{key}: нет в каталоге Options"));
         match (setting, def.default) {
             (Setting::Int(a), Def::Int(b)) => assert_eq!(*a, b, "{key}"),
