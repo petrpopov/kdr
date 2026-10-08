@@ -950,3 +950,63 @@ fn a_kill_scatters_models_that_reach_the_rendered_frame() {
         "ни один вид лежащих предметов не построился на GPU"
     );
 }
+
+/// Кадры теней при `system.video.shadowquality` 0, 1 и 6 над первым телом `h_house` (камера сверху сзади). Только вручную: `KDR_CAPTURE_SHADOWS=<каталог> cargo test -p kdgame --features gpu --test gpu shadow_quality_frames -- --test-threads=1` (реестр настроек общий на процесс, поэтому остальные тесты слоя рядом гонялись бы с ним). Без переменной — пропуск.
+#[test]
+fn shadow_quality_frames() {
+    let Some(dir) = std::env::var_os("KDR_CAPTURE_SHADOWS").map(PathBuf::from) else {
+        return;
+    };
+    fs::create_dir_all(&dir).expect("create capture dir");
+    let base = game_dir();
+    let maps = maps_dir();
+    let (device, queue) = test_device();
+    let assets = Rc::new(Assets::new(base));
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
+    let mut means = Vec::new();
+    for quality in [0, 1, 6] {
+        let mut config = kdgame::core::config::SystemConfig::default();
+        config.set_int("system.video.shadowquality", quality);
+        kdgame::core::config::init_registry(config);
+        let scene = GameScene::load_from_bytes(assets.clone(), "h_house", &bytes).expect("load");
+        let prepared = scene.prepared();
+        let body = prepared
+            .characters
+            .first()
+            .expect("h_house has bodies")
+            .position;
+        let pose = CameraPose {
+            position: glam::Vec3::new(body[0], body[1] - 4.0, body[2] + 5.0),
+            yaw_radians: 0.0,
+            pitch_radians: -50f32.to_radians(),
+        };
+        let camera = Camera::from_pose(&prepared.bounds, pose);
+        let (pixels, _) = render_level_frames(
+            &device,
+            &queue,
+            prepared,
+            &camera,
+            FloorVisibility::All,
+            &[0.0, 1.0],
+            1.0,
+        );
+        write_png(&dir.join(format!("shadow_q{quality}.png")), &pixels);
+        let sum: u64 = pixels
+            .chunks_exact(4)
+            .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+            .sum();
+        means.push((quality, sum));
+        eprintln!(
+            "shadowquality {quality}: яркость кадра {sum}, shadow_material={:?}",
+            prepared
+                .shadow_material
+                .as_ref()
+                .map(|m| m.simple_texture.is_some())
+        );
+    }
+    // При 0 теней нет: кадр светлее всех, при 1 и 6 под телом темнее.
+    assert!(
+        means[0].1 > means[1].1 && means[0].1 > means[2].1,
+        "{means:?}"
+    );
+}

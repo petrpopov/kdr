@@ -61,6 +61,17 @@
 //! Материал `person_complex_shadow` (`this + 8` ctor): `map _absent_ / blendfunc blend / alphagen
 //! vertex / alphafunc gt0`, как у `person_simple_shadow`.
 //!
+//! # Качество 1: `SimpleShadow`
+//!
+//! `sub_4516E0` по `system.video.shadowquality`: `0` — `NullShadow`, `1` — `SimpleShadow`
+//! (`sub_451D30`, материал `person_simple_shadow`, текстура `textures.sys/simpleshadow.tga` через
+//! `vt+36`), иначе `ComplexShadow`. `SimpleShadow::Update` (`sub_4522E0`) — тот же частотный
+//! гейт и базис света (`sub_43D2E0`), но вместо `sub_43F230` зовёт `sub_451F10`: габарит
+//! деформированного меша в МИРОВЫХ осях `x`/`y` и самая низкая точка, без растеризации. Порт:
+//! [`ShadowPass::set_simple_texture`] кладёт пятно во все слои, [`simple_corners`] строит
+//! осевой четырёхугольник по габариту; пятно 128x128, чёрное с мягкой альфой (центр 86 из 255).
+//! {ВЫВ} превращение габарита в декаль (`mgr->vt[17]`) не прочитано — как у `ComplexShadow`, один плоский четырёхугольник.
+//!
 //! # Геометрия
 //!
 //! Мировые вершины тени оригинал берёт из неразрешённого косвенного вызова (`sub_450F50`,
@@ -353,6 +364,35 @@ fn quad_corners(bounds: SilhouetteBounds, u: Vec3, v: Vec3, ground_z: f32) -> [V
     ]
 }
 
+/// Четырёхугольник `SimpleShadow` (`sub_451F10`): мировой габарит деформированного меша по осям `x` и `y` (`min/max` по всем вершинам всех мешей владельца), без базиса света. Лежит на земле `ground_z`. `None` без вершин. Второй результат — половины размахов, как [`SilhouetteBounds::half_extents`]. {ВЫВ} Как `vt[17]` оригинала превращает габарит в декаль на земле, не прочитано; порт, как у `ComplexShadow`, строит один плоский четырёхугольник.
+fn simple_corners(
+    vertices: impl Iterator<Item = Vec3>,
+    ground_z: f32,
+) -> Option<([Vec3; 4], (f32, f32))> {
+    let mut bounds: Option<(f32, f32, f32, f32)> = None;
+    for vertex in vertices {
+        bounds = Some(match bounds {
+            None => (vertex.x, vertex.x, vertex.y, vertex.y),
+            Some((min_x, max_x, min_y, max_y)) => (
+                min_x.min(vertex.x),
+                max_x.max(vertex.x),
+                min_y.min(vertex.y),
+                max_y.max(vertex.y),
+            ),
+        });
+    }
+    let (min_x, max_x, min_y, max_y) = bounds?;
+    Some((
+        [
+            Vec3::new(min_x, min_y, ground_z),
+            Vec3::new(max_x, min_y, ground_z),
+            Vec3::new(max_x, max_y, ground_z),
+            Vec3::new(min_x, max_y, ground_z),
+        ],
+        ((max_x - min_x) * 0.5, (max_y - min_y) * 0.5),
+    ))
+}
+
 /// Где угол четырёхугольника выбирает силуэт: ЦЕНТР первого текселя (`0.5 / edge`), а не край
 /// `0.0`.
 ///
@@ -396,7 +436,7 @@ fn triangle_uvs_for(edge: u32) -> [[f32; 2]; 6] {
     ]
 }
 
-/// Сторона текстуры силуэта для `system.video.shadowquality` ({ДИЗ `sub_43DE80`/`sub_43E140`}: `1 << quality`, выше `8` — исключение оригинала). `0` — теней нет (`NullShadow`, `sub_4516E0`), `None`. ОТСТУПЛЕНИЕ {ОТСТ}: `1` у оригинала — `SimpleShadow` (пятно `textures.sys/simpleshadow.tga` по габариту меша), порт его не рисует и даёт на `1` самый грубый настоящий силуэт ([`MIN_SILHOUETTE_EDGE`]); `2..=8` — как у оригинала.
+/// Сторона текстуры силуэта для `system.video.shadowquality` ({ДИЗ `sub_43DE80`/`sub_43E140`}: `1 << quality`, выше `8` — исключение оригинала). `0` — теней нет (`NullShadow`, `sub_4516E0`), `None`. `1` у оригинала — `SimpleShadow` (шипнутое пятно `textures.sys/simpleshadow.tga`, `ShadowPass::set_simple_texture`); здесь возвращается запасная сторона [`MIN_SILHOUETTE_EDGE`] для случая, когда пятно не разрешилось из данных (проход остаётся силуэтным); `2..=8` — как у оригинала.
 #[must_use]
 pub fn silhouette_edge_for_quality(quality: i64) -> Option<u32> {
     match quality {
@@ -494,6 +534,8 @@ pub struct ShadowPass {
     /// Оси проекции `sub_43D2E0` (`light_basis(LIGHT_DIR)`), считаются один раз: свет — константа.
     light_u: Vec3,
     light_v: Vec3,
+    /// `system.video.shadowquality == 1`: `SimpleShadow` (`sub_451D30`), а не `ComplexShadow`. Вместо растеризации силуэта слой каждого тела — ОДНА и та же шипнутая текстура `textures.sys/simpleshadow.tga` ([`Self::set_simple_texture`]), четырёхугольник — мировой габарит меша по осям `x`/`y` ([`simple_corners`], `sub_451F10`).
+    simple: bool,
 }
 
 impl ShadowPass {
@@ -619,6 +661,7 @@ impl ShadowPass {
             shadow_rate,
             light_u,
             light_v,
+            simple: false,
             // Пусто, пока кадр не сказал, кого прятать ([`Self::set_unseen`]).
             unseen: std::collections::HashSet::new(),
         }
@@ -755,6 +798,47 @@ impl ShadowPass {
         }
     }
 
+    /// Переводит проход в режим `SimpleShadow` (`shadowquality == 1`): во все слои кладётся одна текстура `simpleshadow.tga` (`rgba` — `edge`×`edge`, квадрат: проход создан с `edge` = её сторона), силуэты больше не строятся. `false`, если размер не сходится (проход остаётся силуэтным).
+    pub fn set_simple_texture(&mut self, queue: &wgpu::Queue, rgba: &[u8]) -> bool {
+        if rgba.len() != layer_bytes_for(self.edge) {
+            return false;
+        }
+        self.simple = true;
+        for index in 0..self.uploaded_hashes.len() {
+            queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &self.silhouettes,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: index as u32,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                rgba,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.edge * SILHOUETTE_BYTES_PER_TEXEL as u32),
+                    rows_per_image: Some(self.edge),
+                },
+                wgpu::Extent3d {
+                    width: self.edge,
+                    height: self.edge,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        true
+    }
+
+    /// Режим `SimpleShadow` ([`Self::set_simple_texture`])?
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn is_simple(&self) -> bool {
+        self.simple
+    }
+
     /// Тела, чью тень НЕ рисуем (туман войны) — тот же набор, что прячет
     /// [`super::skin_pass::SkinPass::draw_with_hidden`]. Вызывающий кладёт, [`Self::update`] заливает.
     pub fn set_unseen(&mut self, unseen: std::collections::HashSet<usize>) {
@@ -775,6 +859,21 @@ impl ShadowPass {
         let ground_position = characters
             .character_position(index)
             .unwrap_or(self.ground_positions[index]);
+        if self.simple {
+            // `SimpleShadow::Update` (`sub_4522E0`) после того же ограничения частоты и базиса света зовёт `sub_451F10` вместо `sub_43F230`: меряет мировой габарит деформированного меша по `x`/`y` и самую низкую точку, текстуры не растеризует.
+            let ground = ground_position.z + GROUND_LIFT;
+            match simple_corners(characters.character_world_vertices(index), ground) {
+                Some((corners, half_extents)) => {
+                    self.states[index].corners = corners;
+                    self.states[index].half_extents = half_extents;
+                }
+                None => {
+                    self.states[index].corners = [ground_position; 4];
+                    self.states[index].half_extents = (0.0, 0.0);
+                }
+            }
+            return;
+        }
         // `sub_43EA80` меряет габарит и отображает меш в тексели за один проход; здесь два — порт читает
         // деформированные вершины из прохода скина, а не владеет ими.
         let bounds =

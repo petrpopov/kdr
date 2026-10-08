@@ -544,23 +544,34 @@ fn create_shadow_pass(
         prepared.characters.is_empty(),
         prepared.shadow_material.as_ref(),
     ) {
-        (false, Some(material)) => Some(ShadowPass::create_with_edge(
-            frame.device,
-            frame.queue,
-            ShadowPassSetup {
-                camera_layout,
-                color_format: LEVEL_COLOR_FORMAT,
-                depth_format: wgpu::TextureFormat::Depth32Float,
-                blend: blend_state(pipeline_blend(material.blend)),
-            },
-            prepared
-                .characters
-                .iter()
-                .map(|character| character.position)
-                .collect(),
-            material.shadow_rate,
-            edge,
-        )),
+        (false, Some(material)) => {
+            // Качество `1` — `SimpleShadow` (`sub_4516E0`): шипнутое пятно вместо силуэта. Слои — квадрат со стороной текстуры; нет текстуры или она не квадрат — прежний грубый силуэт ([`silhouette_edge_for_quality`]).
+            let simple = (crate::core::config::registry_int("system.video.shadowquality") == 1)
+                .then(|| material.simple_texture.as_ref())
+                .flatten()
+                .filter(|texture| texture.width == texture.height && texture.width > 0);
+            let mut pass = ShadowPass::create_with_edge(
+                frame.device,
+                frame.queue,
+                ShadowPassSetup {
+                    camera_layout,
+                    color_format: LEVEL_COLOR_FORMAT,
+                    depth_format: wgpu::TextureFormat::Depth32Float,
+                    blend: blend_state(pipeline_blend(material.blend)),
+                },
+                prepared
+                    .characters
+                    .iter()
+                    .map(|character| character.position)
+                    .collect(),
+                material.shadow_rate,
+                simple.map_or(edge, |texture| texture.width),
+            );
+            if let Some(texture) = simple {
+                pass.set_simple_texture(frame.queue, &texture.rgba);
+            }
+            Some(pass)
+        }
         _ => None,
     }
 }

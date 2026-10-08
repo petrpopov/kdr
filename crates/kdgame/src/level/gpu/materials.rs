@@ -59,6 +59,8 @@ pub struct ShadowMaterial {
     pub blend: BlendMode,
     /// `system.video.shadowrate` ([`crate::core::config::VideoConfig::shadow_rate`]) — здесь, а не отдельным полем [`PreparedLevel`]: потребляется только вместе с этим материалом, тем единственным проходом, ради которого материал существует.
     pub shadow_rate: f32,
+    /// `textures.sys/simpleshadow.tga` — пятно `SimpleShadow` (`sub_4516E0`: `system.video.shadowquality == 1`). Читается только при качестве `1`, иначе `None`; квадрат ([`ShadowPass::set_simple_texture`](crate::level::shadow_pass::ShadowPass::set_simple_texture)).
+    pub simple_texture: Option<DecodedTexture>,
 }
 
 /// Одна расставленная система частиц и материал, которым рисуются её спрайты.

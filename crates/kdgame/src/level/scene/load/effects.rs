@@ -367,6 +367,9 @@ pub(in crate::level::scene) const EFFECT_SHADER_PATH: &str = "shaders.sys/effect
 /// Общий `shaders.sys/shaders.shader`: `person_simple_shadow`/`person_complex_shadow` (док модуля `level/shadow_pass.rs`) и `purewhite` — белые контуры зон видимости (`sub_443FA0`). Не `.shader` уровня: у оригинала тот же файл обслуживает каждую карту.
 pub(in crate::level::scene) const SYSTEM_SHADER_PATH: &str = "shaders.sys/shaders.shader";
 
+/// Пятно `SimpleShadow` (`sub_4516E0`).
+const SIMPLE_SHADOW_TEXTURE: &str = "textures.sys/simpleshadow.tga";
+
 /// Разрешает материал `person_complex_shadow`, который рисует порт (док модуля `level/shadow_pass.rs`: шипнутый `system.video.shadowquality = 6` выбирает `ComplexShadow`, а `person_simple_shadow` — иначе побайтно тот же проход — оригинал берёт лишь на качестве `1`). `None` (с диагностикой), когда файл шейдеров или определение материала не разрешились: население уровня тогда рисуется без теней, тот же терпимый контракт, что у [`resolve_effect_material`] для ореолов/частиц.
 pub(in crate::level::scene) fn resolve_shadow_material(
     assets: &Assets,
@@ -396,9 +399,22 @@ pub(in crate::level::scene) fn resolve_shadow_material(
     };
     // Нарочно НЕ `definition.base_material()`: собственная текстура шипнутого прохода — заглушка `_absent_` (док модуля `level/shadow_pass.rs`); здесь читается только состояние blend/alpha-test материала, а текстуру каждой тени растеризуют в рантайме по позе её владельца.
     let state = definition.material_state();
+    // `system.video.shadowquality == 1` — `SimpleShadow` (`sub_4516E0`): текстуру пятна `sub_4516E0` задаёт строкой `textures.sys/simpleshadow.tga` через `vt+36`. На остальных качествах она не нужна.
+    let simple_texture = (crate::core::config::registry_int("system.video.shadowquality") == 1)
+        .then(|| match assets.texture_rgba(SIMPLE_SHADOW_TEXTURE) {
+            Ok(texture) => Some(texture),
+            Err(error) => {
+                diagnostics.insert(format!(
+                    "simple shadow {SIMPLE_SHADOW_TEXTURE:?}: {error} -- силуэт 8x8 вместо пятна"
+                ));
+                None
+            }
+        })
+        .flatten();
     Some(ShadowMaterial {
         blend: state.blend,
         shadow_rate,
+        simple_texture,
     })
 }
 

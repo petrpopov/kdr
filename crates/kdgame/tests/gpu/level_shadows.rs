@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use kdgame::data::Assets;
 use kdgame::level::assets::DecodedTexture;
+use kdgame::level::assets::LevelAssets;
 use kdgame::level::gpu::{GpuLevel, PreparedLevel};
 use kdgame::level::scene::GameScene;
 use kdgame::level::shader::BlendMode;
@@ -632,4 +633,126 @@ fn a_fog_hidden_body_loses_its_shadow_until_the_fog_lifts() {
         hu > 0.0 && hv > 0.0,
         "увиденное тело возвращает тень ({hu}, {hv})"
     );
+}
+
+/// `system.video.shadowquality == 1` (`SimpleShadow`, `sub_4516E0`/`sub_4522E0`/`sub_451F10`): четырёхугольник тени — мировой габарит меша по осям `x`/`y` (а не габарит в базисе света), текстура слоя — шипнутое пятно `simpleshadow.tga`, силуэт не растеризуется.
+#[test]
+fn a_simple_shadow_is_the_world_footprint_with_the_shipped_blob() {
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let bytes = fs::read(maps.join("h_house.mllev")).expect("read map");
+    let scene =
+        GameScene::load_from_bytes(Rc::clone(&assets), "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+    let character = prepared
+        .characters
+        .first()
+        .expect("h_house places at least one body");
+    let kind = &prepared.character_kinds[character.kind];
+    let clip = Arc::clone(
+        character
+            .clip_pool
+            .first()
+            .expect("a placed body always has a non-empty clip pool"),
+    );
+    let blob = assets
+        .texture_rgba("textures.sys/simpleshadow.tga")
+        .expect("simpleshadow.tga ships with the game");
+    assert_eq!(blob.width, blob.height, "the blob is square");
+
+    // Габарит `x`/`y` независимо: тот же меш, тот же клип на `t=0`, без базиса света.
+    let pose = clip.sample(0.0);
+    let binding = kind.mesh.bind_to(&pose);
+    let mut deformed = DeformedMesh::for_mesh(&kind.mesh);
+    kind.mesh.deform(&pose, &binding, &mut deformed);
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for piece_index in 0..kind.mesh.pieces().len() {
+        for &position in deformed.piece(piece_index) {
+            min_x = min_x.min(position.x);
+            max_x = max_x.max(position.x);
+            min_y = min_y.min(position.y);
+            max_y = max_y.max(position.y);
+        }
+    }
+
+    let (device, queue) = test_device();
+    let camera_layout = test_camera_layout(&device);
+    let texture = DecodedTexture::checkerboard();
+    let materials: Vec<SkinMaterialSetup<'_>> = kind
+        .mesh
+        .pieces()
+        .iter()
+        .map(|piece| SkinMaterialSetup {
+            name: &piece.material,
+            texture: &texture,
+            blend: BlendMode::Opaque,
+            alpha_test: None,
+        })
+        .collect();
+    let mut skin_pass = SkinPass::create(
+        &device,
+        &queue,
+        SkinPassSetup {
+            camera_layout: &camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+        },
+        vec![SkinKindSetup {
+            mesh: Arc::clone(&kind.mesh),
+            materials,
+        }],
+        vec![SkinInstanceSetup {
+            kind: 0,
+            clip_pool: Arc::from(vec![clip]),
+            position: [0.0, 0.0, 0.0],
+            facing_degrees: 0.0,
+            rng_seed: 1,
+        }],
+    );
+    let mut shadows = ShadowPass::create_with_edge(
+        &device,
+        &queue,
+        ShadowPassSetup {
+            camera_layout: &camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+            blend: None,
+        },
+        vec![[0.0, 0.0, 0.0]],
+        0.1,
+        blob.width,
+    );
+    assert!(
+        !shadows.is_simple(),
+        "силуэтный режим до `set_simple_texture`"
+    );
+    assert!(
+        !shadows.set_simple_texture(&queue, &blob.rgba[..blob.rgba.len() - 4]),
+        "текстура не той длины отвергается"
+    );
+    assert!(shadows.set_simple_texture(&queue, &blob.rgba));
+    assert!(shadows.is_simple());
+
+    skin_pass.update(&queue, 0.0);
+    shadows.update(&queue, &skin_pass, 0.0);
+    let (half_x, half_y) = shadows.quad_half_extents(0);
+    assert!(
+        (half_x - (max_x - min_x) * 0.5).abs() < 1e-3
+            && (half_y - (max_y - min_y) * 0.5).abs() < 1e-3,
+        "габарит x/y: ({half_x}, {half_y}) против ({}, {})",
+        (max_x - min_x) * 0.5,
+        (max_y - min_y) * 0.5
+    );
+    // Четырёхугольник осевой: все x/y углов — границы габарита.
+    let xs: Vec<f32> = shadows.vertices().iter().map(|v| v.position[0]).collect();
+    let ys: Vec<f32> = shadows.vertices().iter().map(|v| v.position[1]).collect();
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    assert!(xs.iter().all(|&x| close(x, min_x) || close(x, max_x)));
+    assert!(ys.iter().all(|&y| close(y, min_y) || close(y, max_y)));
+    // Слой — пятно оригинала, а не пустой слой: у шипнутого файла в центре альфа > 0 (86), по углам 0.
+    let centre = ((blob.height / 2 * blob.width + blob.width / 2) * 4 + 3) as usize;
+    assert!(blob.rgba[centre] > 0 && blob.rgba[3] == 0);
+    for vertex in shadows.vertices() {
+        assert_eq!(vertex.color[3], SHADOW_ALPHA);
+    }
 }
