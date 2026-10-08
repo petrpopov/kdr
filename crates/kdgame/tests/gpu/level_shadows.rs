@@ -761,3 +761,112 @@ fn a_simple_shadow_is_the_light_basis_footprint_with_the_shipped_blob() {
         assert_eq!(vertex.color[3], SHADOW_ALPHA);
     }
 }
+
+/// Тень на ступени ({ДИЗ vt[17]}: призма в базисе света, `crate::logic::shadow_cast`): настоящее тело стоит на нижнем ярусе, справа от него ступень вверх; свет идёт к +x +y и вниз, так что тень ложится и на нижний пол, и на подступенок, и на верхний ярус. Без геометрии тень — один плоский четырёхугольник на высоте земли под телом (6 вершин); с геометрией — меш, у которого есть вершины на ОБЕИХ высотах.
+#[test]
+fn a_shadow_on_a_step_lies_on_the_floor_the_riser_and_the_upper_tread() {
+    use kdgame::logic::world_trace::WorldTrace;
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let Ok(bytes) = fs::read(maps.join("h_house.mllev")) else {
+        return;
+    };
+    let scene = GameScene::load_from_bytes(assets, "h_house", &bytes).expect("load h_house");
+    let prepared = scene.prepared();
+    let character = prepared.characters.first().expect("h_house places a body");
+    let kind = &prepared.character_kinds[character.kind];
+    let clip = Arc::clone(character.clip_pool.first().expect("non-empty clip pool"));
+    let (device, queue) = test_device();
+    let camera_layout = test_camera_layout(&device);
+    let texture = DecodedTexture::checkerboard();
+    let materials: Vec<SkinMaterialSetup<'_>> = kind
+        .mesh
+        .pieces()
+        .iter()
+        .map(|piece| SkinMaterialSetup {
+            name: &piece.material,
+            texture: &texture,
+            blend: BlendMode::Opaque,
+            alpha_test: None,
+        })
+        .collect();
+    let mut skin_pass = SkinPass::create(
+        &device,
+        &queue,
+        SkinPassSetup {
+            camera_layout: &camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+        },
+        vec![SkinKindSetup {
+            mesh: Arc::clone(&kind.mesh),
+            materials,
+        }],
+        vec![SkinInstanceSetup {
+            kind: 0,
+            clip_pool: Arc::from(vec![clip]),
+            position: [0.0, 0.0, 0.0],
+            facing_degrees: 0.0,
+            rng_seed: 1,
+        }],
+    );
+    let make_pass = || {
+        ShadowPass::create(
+            &device,
+            &queue,
+            ShadowPassSetup {
+                camera_layout: &camera_layout,
+                color_format: wgpu::TextureFormat::Rgba8Unorm,
+                depth_format: wgpu::TextureFormat::Depth32Float,
+                blend: None,
+            },
+            vec![[0.0, 0.0, 0.0]],
+            0.1,
+        )
+    };
+    skin_pass.update(&queue, 0.0);
+
+    // Плоская тень: ровно шесть вершин на теле.
+    let mut flat = make_pass();
+    flat.update(&queue, &skin_pass, 0.0);
+    assert_eq!(
+        flat.vertices().len(),
+        6,
+        "без геометрии — один четырёхугольник"
+    );
+
+    // Нижний пол z = 0 при x < 0.4, подступенок на x = 0.4, верхний ярус z = 0.6 при x > 0.4.
+    let big = 20.0;
+    let low = [[-big, -big, 0.0], [0.4, -big, 0.0], [0.4, big, 0.0]];
+    let low2 = [[-big, -big, 0.0], [0.4, big, 0.0], [-big, big, 0.0]];
+    let riser = [[0.4, -big, 0.0], [0.4, -big, 0.6], [0.4, big, 0.6]];
+    let riser2 = [[0.4, -big, 0.0], [0.4, big, 0.6], [0.4, big, 0.0]];
+    let high = [[0.4, -big, 0.6], [big, -big, 0.6], [big, big, 0.6]];
+    let high2 = [[0.4, -big, 0.6], [big, big, 0.6], [0.4, big, 0.6]];
+    let geometry = WorldTrace::build(vec![low, low2, riser, riser2, high, high2]);
+    let mut stepped = make_pass();
+    stepped.set_geometry(Some(Arc::new(geometry)));
+    stepped.update(&queue, &skin_pass, 0.0);
+    let vertices = stepped.vertices();
+    assert!(
+        vertices.len() > 6 && vertices.len() % 3 == 0,
+        "тень на ступени — меш из нескольких треугольников, а не квад: {} вершин",
+        vertices.len()
+    );
+    let heights: Vec<f32> = vertices.iter().map(|vertex| vertex.position[2]).collect();
+    assert!(
+        heights
+            .iter()
+            .any(|z| (z - 0.01).abs() < 0.02 || z.abs() < 0.03),
+        "часть тени лежит на нижнем полу: {heights:?}"
+    );
+    assert!(
+        heights.iter().any(|z| (z - 0.6).abs() < 0.03),
+        "часть тени лежит на верхнем ярусе: {heights:?}"
+    );
+    for vertex in vertices {
+        assert!(vertex.position.iter().all(|c| c.is_finite()));
+        assert!((0.0..=1.0).contains(&vertex.uv[0]) && (0.0..=1.0).contains(&vertex.uv[1]));
+        assert_eq!(vertex.color[3], SHADOW_ALPHA);
+    }
+}

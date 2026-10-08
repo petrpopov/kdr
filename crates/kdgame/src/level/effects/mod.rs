@@ -561,6 +561,12 @@ impl EffectManager {
         self.decal_geometry = None;
     }
 
+    /// Та же геометрия для других проекторов (тени персонажей); `None`, если её сняли ([`Self::clear_decal_geometry`]).
+    #[must_use]
+    pub fn decal_geometry(&self) -> Option<std::sync::Arc<crate::logic::world_trace::WorldTrace>> {
+        self.decal_geometry.clone()
+    }
+
     /// Геометрия, на которую проецируются декали событийных эффектов (ставит загрузка уровня).
     pub fn set_decal_geometry(
         &mut self,

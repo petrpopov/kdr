@@ -322,6 +322,16 @@ impl GpuLevel {
         self.pending_visibility_contours = Some(strokes);
     }
 
+    /// Геометрия уровня, на которую ложатся тени персонажей ({ДИЗ `vt[17]`}, `crate::logic::shadow_cast`); без неё (или `None`) тень — плоский четырёхугольник на земле. Зовёт сцена сразу после создания (та же геометрия, что у проекции декалей).
+    pub fn set_shadow_geometry(
+        &mut self,
+        geometry: Option<std::sync::Arc<crate::logic::world_trace::WorldTrace>>,
+    ) {
+        if let Some(shadows) = self.shadow_pass.as_mut() {
+            shadows.set_geometry(geometry);
+        }
+    }
+
     /// Ставит СВОЮ мировую позицию/курс тела поверх загрузочных `position`/`facing_degrees` из [`PreparedLevel::characters`]; [`Self::render`] применяет при следующем вызове (`SkinPass::set_transform`) до `update` прохода.
     ///
     /// `index` индексирует [`PreparedLevel::characters`], а НЕ `crate::level::scene::PopulationPlacement`: неотрисованные тела (торговцы, несобравшиеся скины) в `characters` не попадают, нумерации расходятся (на `china_town` `71` против `68`). Переводчик один — `crate::level::scene::GameScene::drawn_body`; в обход него двигается чужая модель.

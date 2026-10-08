@@ -93,6 +93,7 @@
 //! (`ShadowState::last_update`), позиция и базис света не обновляются.
 
 use super::skin_pass::SkinPass;
+use crate::logic::shadow_cast;
 use crate::model::species::Action;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -101,8 +102,8 @@ use wgpu::util::DeviceExt;
 #[cfg(test)]
 mod tests;
 
-/// Вершин на тень: два неиндексированных треугольника (как у `halo_pass`).
-const VERTICES_PER_SHADOW: usize = 6;
+/// Предел вершин одной тени, спроецированной на геометрию уровня ([`shadow_cast::MAX_TRIANGLES`] треугольников): под него выделяется буфер вершин на тело.
+const MAX_VERTICES_PER_SHADOW: usize = shadow_cast::MAX_TRIANGLES * 3;
 
 /// Запасная непрозрачность `sub_451BB0` при пустом списке света (`0.94999999` в дизассемблере); запечена
 /// в альфу вершин (`sub_4233D0`: `(int)(mag*255.0) << 24`), не uniform.
@@ -438,13 +439,15 @@ pub struct ShadowVertex {
 }
 
 /// Кэш геометрии тени персонажа; перестраивается не чаще `shadow_rate` ([`ShadowPass`]).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct ShadowState {
     /// `None` до первого [`ShadowPass::update`] персонажа: сразу пора, как «нет прошлой трассы» у `halo`.
     last_update: Option<f32>,
     /// `this+136` оригинала (`-1.0` до первого взгляда на мёртвое тело): когда [`rebuild_multiplier`] впервые увидел `Death`. Не сбрасывается.
     death_seen_at: Option<f32>,
     corners: [Vec3; 4],
+    /// Тень, лёгшая на геометрию уровня (`vt[17]` оригинала: призма в базисе света, [`shadow_cast`]): вершины `(позиция, UV)` в готовом для буфера виде. `None` — геометрии нет (плоский [`Self::corners`]), `Some` пустое — под телом ничего нет, рисовать нечего.
+    projected: Option<Vec<([f32; 3], [f32; 2])>>,
     /// Последние [`SilhouetteBounds::half_extents`], отдельно от `corners` — чтобы тест читал размер без пересчёта.
     half_extents: (f32, f32),
 }
@@ -455,6 +458,7 @@ impl ShadowState {
             last_update: None,
             death_seen_at: None,
             corners: [ground_position; 4],
+            projected: None,
             half_extents: (0.0, 0.0),
         }
     }
@@ -539,6 +543,8 @@ pub struct ShadowPass {
     light_v: Vec3,
     /// `system.video.shadowquality == 1`: `SimpleShadow` (`sub_451D30`), а не `ComplexShadow`. Вместо растеризации силуэта слой каждого тела — ОДНА и та же шипнутая текстура `textures.sys/simpleshadow.tga` ([`Self::set_simple_texture`]), четырёхугольник — габарит меша в базисе света ([`quad_corners`], как у силуэта; `sub_451F10`).
     simple: bool,
+    /// Статичная геометрия уровня под проекцию тени ([`Self::set_geometry`]): та же, что у декалей (`decal_trace_geometry`; октодерево уровня без створок). `None` — тень остаётся плоским четырёхугольником на высоте земли.
+    geometry: Option<std::sync::Arc<crate::logic::world_trace::WorldTrace>>,
 }
 
 impl ShadowPass {
@@ -632,7 +638,7 @@ impl ShadowPass {
             depth_format,
             blend,
         );
-        let capacity = ground_positions.len() * VERTICES_PER_SHADOW;
+        let capacity = ground_positions.len() * MAX_VERTICES_PER_SHADOW;
         let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("shadow vertices"),
             contents: bytemuck::cast_slice(&vec![ShadowVertex::default(); capacity.max(1)]),
@@ -665,6 +671,7 @@ impl ShadowPass {
             light_u,
             light_v,
             simple: false,
+            geometry: None,
             // Пусто, пока кадр не сказал, кого прятать ([`Self::set_unseen`]).
             unseen: std::collections::HashSet::new(),
         }
@@ -763,6 +770,7 @@ impl ShadowPass {
             if self.unseen.contains(&index) {
                 let ground = self.states[index].corners[0];
                 self.states[index].corners = [ground; 4];
+                self.states[index].projected = None;
                 self.states[index].half_extents = (0.0, 0.0);
                 for (_triangle_corner, uv) in SHADOW_TRIANGLE_CORNERS
                     .iter()
@@ -788,6 +796,18 @@ impl ShadowPass {
                 .is_none_or(|last| now - last > multiplier * self.shadow_rate);
             if due {
                 self.rebuild(queue, characters, index, now);
+            }
+            if let Some(projected) = &self.states[index].projected {
+                // Тень, лёгшая на геометрию: меш под телом ({ДИЗ vt[17]}); пустой — под ним ничего нет.
+                for &(position, uv) in projected {
+                    self.vertices.push(ShadowVertex {
+                        position,
+                        uv,
+                        color: [1.0, 1.0, 1.0, SHADOW_ALPHA],
+                        layer: index as u32,
+                    });
+                }
+                continue;
             }
             let corners = self.states[index].corners;
             for (&triangle_corner, uv) in SHADOW_TRIANGLE_CORNERS
@@ -879,9 +899,11 @@ impl ShadowPass {
                 Some(bounds) => {
                     self.states[index].corners = quad_corners(bounds, light_u, light_v, ground);
                     self.states[index].half_extents = bounds.half_extents();
+                    self.states[index].projected = self.cast_onto_geometry(bounds, ground_position);
                 }
                 None => {
                     self.states[index].corners = [ground_position; 4];
+                    self.states[index].projected = None;
                     self.states[index].half_extents = (0.0, 0.0);
                 }
             }
@@ -897,6 +919,7 @@ impl ShadowPass {
             self.silhouette_layer.fill(0);
             self.upload_layer(queue, index);
             self.states[index].corners = [ground_position; 4];
+            self.states[index].projected = None;
             self.states[index].half_extents = (0.0, 0.0);
             return;
         };
@@ -910,6 +933,51 @@ impl ShadowPass {
         let ground = ground_position.z + GROUND_LIFT;
         self.states[index].corners = quad_corners(bounds, light_u, light_v, ground);
         self.states[index].half_extents = bounds.half_extents();
+        self.states[index].projected = self.cast_onto_geometry(bounds, ground_position);
+    }
+
+    /// Кладёт тень на геометрию уровня ({ДИЗ `vt[17]`: `sub_41E010` → `sub_4242F0` → `sub_4233D0` + `sub_425220`}, [`shadow_cast`]): призма в базисе света от плоскости владельца на `10` вдоль света; её треугольники берутся у статичной геометрии, отсекаются и получают UV по габариту. `None` — геометрии нет или габарит вырожден (остаётся плоский четырёхугольник).
+    fn cast_onto_geometry(
+        &self,
+        bounds: SilhouetteBounds,
+        owner: Vec3,
+    ) -> Option<Vec<([f32; 3], [f32; 2])>> {
+        let geometry = self.geometry.as_ref()?;
+        if geometry.is_empty() {
+            return None;
+        }
+        let prism = shadow_cast::Prism::new(
+            self.light_u.to_array(),
+            self.light_v.to_array(),
+            LIGHT_DIR.to_array(),
+            (bounds.min_u, bounds.max_u, bounds.min_v, bounds.max_v),
+            owner.to_array(),
+        )?;
+        let (low, high) = prism.query_box();
+        let mut candidates = Vec::new();
+        geometry.triangles_in_box(low, high, &mut candidates);
+        // UV на ЦЕНТРЫ крайних текселей силуэта, как у плоского четырёхугольника ({ОТСТ}, см. [`triangle_uvs_for`]).
+        let first = 0.5 / self.edge as f32;
+        let last = (self.edge as f32 - 0.5) / self.edge as f32;
+        let map = |t: f32| first + t * (last - first);
+        let mut out = Vec::new();
+        for triangle in prism.project(&candidates) {
+            for (position, uv) in triangle.vertices.into_iter().zip(triangle.uv) {
+                out.push((position, [map(uv[0]), map(uv[1])]));
+            }
+        }
+        Some(out)
+    }
+
+    /// Геометрия уровня, на которую ложатся тени ([`shadow_cast`]); без неё тень — плоский четырёхугольник. Сбрасывает кэш: следующий [`Self::update`] перестроит все тени.
+    pub fn set_geometry(
+        &mut self,
+        geometry: Option<std::sync::Arc<crate::logic::world_trace::WorldTrace>>,
+    ) {
+        self.geometry = geometry;
+        for state in &mut self.states {
+            state.last_update = None;
+        }
     }
 
     /// Копирует подготовленный слой в СВОЙ слой массива персонажа `index` (`origin.z` — слой,
@@ -964,7 +1032,10 @@ impl ShadowPass {
         if self.states.is_empty() {
             return;
         }
-        let live_vertices = self.states.len() * VERTICES_PER_SHADOW;
+        let live_vertices = self.vertices.len();
+        if live_vertices == 0 {
+            return;
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, camera_bind_group, &[]);
         pass.set_bind_group(1, &self.texture_bind_group, &[]);

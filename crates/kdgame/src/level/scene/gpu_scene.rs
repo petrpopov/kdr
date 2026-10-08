@@ -387,6 +387,8 @@ impl GameScene {
                 Ok(mut gpu) => {
                     // Живой `game.world.anispeed` сообщается ДО первого `update`, иначе первые кадры сэмплировали бы клип с дефолтом компиляции, пока логика ходит с конфигом (`GameScene::anispeed`).
                     gpu.set_anispeed(self.world.anispeed);
+                    // Тени ложатся на геометрию уровня ({ДИЗ vt[17]}): та же статика без створок, что у проекции декалей.
+                    gpu.set_shadow_geometry(self.audio.effects.decal_geometry());
                     // Свежесобранный уровень ставит тела туда, где они стояли при ЗАГРУЗКЕ (`prepared.characters` — слепок), а пересборка идёт при каждом спавне/снятии скриптом:
                     // фигурка уходила в точку высадки, оставив кольцо. Рендеру заново сообщается то, что сцена знает про каждое тело ([`Self::all_body_transforms`]).
                     for (drawn, position, facing) in self.all_body_transforms() {
