@@ -229,7 +229,11 @@ impl GameScene {
             origin,
             direction,
             grid,
-            Some(&self.level.world_trace),
+            Some(&FireTrace::new(
+                &self.level,
+                &self.objects,
+                self.world.clock_seconds,
+            )),
             &self.cursor.body_scratch,
             &self.cursor.object_scratch,
             max_distance,

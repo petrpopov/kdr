@@ -129,6 +129,23 @@ pub struct Hit {
     pub normal: [f32; 3],
 }
 
+/// Всё, что умеет отвечать на запрос «до чего дошёл луч»: статичная [`WorldTrace`] или составная трасса сцены (статика плюс живые створки дверей — линия огня {ДИЗ sub_521180}). Нужен выстрелам, чтобы открытая дверь не была стеной.
+pub trait RayCast {
+    /// `true`, когда геометрии нет вовсе ([`WorldTrace::is_empty`]) — вызывающий считает трассу отсутствующей.
+    fn has_no_geometry(&self) -> bool;
+    /// Как [`WorldTrace::cast`].
+    fn cast_ray(&self, origin: [f32; 3], direction: [f32; 3], max_distance: f32) -> Option<Hit>;
+}
+
+impl RayCast for WorldTrace {
+    fn has_no_geometry(&self) -> bool {
+        self.is_empty()
+    }
+    fn cast_ray(&self, origin: [f32; 3], direction: [f32; 3], max_distance: f32) -> Option<Hit> {
+        self.cast(origin, direction, max_distance)
+    }
+}
+
 /// Треугольники одного уровня в иерархии ограничивающих объёмов.
 #[derive(Debug, Default)]
 pub struct WorldTrace {

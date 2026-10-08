@@ -83,6 +83,7 @@ impl GameScene {
         let CameraStage {
             camera,
             world_trace,
+            fire_world_trace,
             camera_trace,
             vision_world_trace,
         } = camera_stage;
@@ -107,6 +108,7 @@ impl GameScene {
                 system_config: system_config.clone(),
                 name: level_name.to_owned(),
                 world_trace,
+                fire_world_trace,
                 vision_world_trace,
                 door_vision,
                 load_trace,

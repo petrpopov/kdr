@@ -35,6 +35,8 @@
 //! [`world_to_hex_coords`]: crate::logic::hex::world_to_hex_coords
 
 use crate::logic::grid::Grid;
+use crate::logic::world_trace::RayCast;
+#[cfg(test)]
 use crate::logic::world_trace::WorldTrace;
 use glam::Vec3;
 
@@ -186,7 +188,7 @@ pub fn pick_ray_world(
     origin: Vec3,
     direction: Vec3,
     grid: &Grid,
-    world_trace: Option<&WorldTrace>,
+    world_trace: Option<&dyn RayCast>,
     bodies: &[BodyCandidate],
     objects: &[ObjectCandidate],
     max_distance: f32,
@@ -207,7 +209,7 @@ fn pick_ray_impl(
     origin: Vec3,
     direction: Vec3,
     grid: &Grid,
-    world_trace: Option<&WorldTrace>,
+    world_trace: Option<&dyn RayCast>,
     bodies: &[BodyCandidate],
     objects: &[ObjectCandidate],
     max_distance: f32,
@@ -255,7 +257,7 @@ fn pick_ray_impl(
                 || !(object.low[2]..=object.high[2]).contains(&body.base[2])
         });
 
-    let ground = match world_trace.filter(|trace| !trace.is_empty()) {
+    let ground = match world_trace.filter(|trace| !trace.has_no_geometry()) {
         Some(trace) => geometry_hit(origin, direction, trace, grid, max_distance),
         None => ground_hit(origin, direction, grid, GROUND_TRACE_STEP, max_distance),
     };
@@ -343,14 +345,14 @@ pub const OVERHANG_CLEARANCE: f32 = 1.0;
 pub fn geometry_hit(
     origin: Vec3,
     direction: Vec3,
-    trace: &WorldTrace,
+    trace: &dyn RayCast,
     grid: &Grid,
     max_distance: f32,
 ) -> Option<(f32, usize)> {
     // Проскок навесов: каждый следующий каст стартует сразу за предыдущим попаданием.
     let mut skip_from = 0.0_f32;
     loop {
-        let hit = trace.cast(
+        let hit = trace.cast_ray(
             (origin + direction * skip_from).to_array(),
             direction.to_array(),
             max_distance - skip_from,

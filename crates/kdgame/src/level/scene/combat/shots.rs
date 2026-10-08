@@ -223,7 +223,11 @@ impl GameScene {
             0,
             // Гейт ОЗ боевой (`sub_528330`: отказ только при `ОЗ < цены && бой`); подсказка спрашивает тот же предикат, что фабрика.
             self.world.combat.current,
-            Some(&self.level.world_trace),
+            Some(&FireTrace::new(
+                &self.level,
+                &self.objects,
+                self.world.clock_seconds,
+            )),
             &bystanders,
             &mut self.world.rng,
         ) {
@@ -535,7 +539,11 @@ impl GameScene {
             0,
             // Гейт ОЗ боевой (`sub_528330`, `attack::resolve_pull`): вне боя фабрика не спрашивает очки и реакционный выстрел не сгорает на NotEnoughMovePoints.
             self.world.combat.current,
-            Some(&self.level.world_trace),
+            Some(&FireTrace::new(
+                &self.level,
+                &self.objects,
+                self.world.clock_seconds,
+            )),
             &bystanders,
             &mut self.world.rng,
         );
@@ -651,7 +659,11 @@ impl GameScene {
         let lof = shot::line_of_fire(
             muzzle,
             Vec3::new(aim[0], aim[1], aim[2]),
-            Some(&self.level.world_trace),
+            Some(&FireTrace::new(
+                &self.level,
+                &self.objects,
+                self.world.clock_seconds,
+            )),
             &bystanders,
         );
         if !matches!(lof, shot::LineOfFire::Clear { .. }) {
@@ -1055,8 +1067,9 @@ impl GameScene {
         // Дуло и прицел — ТОЧКИ ПУЛИ, а не глаз: [`Self::bullet_muzzle`], [`Self::aim_candidates`]. Линию спрашивает КАЖДАЯ пуля очереди: `sub_5BA800` строит запись заново (`sub_5B9AA0` обнуляет `rec[14]`), так что `++rec[14] == 1` в `sub_5BA230` верно всегда. Перебор костей цели, первая с чистой линией геометрии (`sub_5B9540` → `sub_521180`) — прицел; ни одной — отказ и остановка очереди (`mgr+76`).
         let muzzle = self.bullet_muzzle(shooter_index, weapon.barrel);
         let candidates = self.aim_candidates(target_index);
+        let fire_trace = FireTrace::new(&self.level, &self.objects, self.world.clock_seconds);
         let clear_aim = candidates.iter().copied().find(|&candidate| {
-            shot::line_of_fire(muzzle, candidate, Some(&self.level.world_trace), &[]).is_clear()
+            shot::line_of_fire(muzzle, candidate, Some(&fire_trace), &[]).is_clear()
         });
         let Some(aim) = clear_aim else {
             return Err(Untraced::NoLineOfFire);
@@ -1116,7 +1129,11 @@ impl GameScene {
             1,
             // Полёт пули СОЗДАННОГО выстрела (состояние 13 ≙ `sub_5BA230`) гейта ОЗ не имеет: цену спрашивает фабрика (`sub_528330`), активность летит без повторного вопроса — иначе принятый фабрикой выстрел сгорал бы тут.
             false,
-            Some(&self.level.world_trace),
+            Some(&FireTrace::new(
+                &self.level,
+                &self.objects,
+                self.world.clock_seconds,
+            )),
             &bystanders,
             &mut self.world.rng,
         ) {

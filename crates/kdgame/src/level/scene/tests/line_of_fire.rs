@@ -362,3 +362,85 @@ fn without_a_pose_the_muzzle_and_the_aim_fall_back_to_the_eye_height() {
         "без позы у цели одна точка прицеливания -- глаза"
     );
 }
+
+/// Линия огня идёт через ЖИВЫЕ двери ({ДИЗ sub_5BDB10 → sub_521180}: статичное октодерево без створок плюс объектный проход по матрице): закрытая створка перекрывает выстрел, открытая — нет. Раньше трасса выстрела держала створки статично в проёме, и боец, стоящий вплотную к цели в открытом проёме (`freezone`, Job против `soldier_b`), получал «Помеха на линии стрельбы!»; ИИ не мог стрелять через проём так же.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_open_doorway_does_not_block_the_line_of_fire_but_a_closed_door_does() {
+    let mut scene = real_level("freezone");
+    let mut bodies = scene
+        .body_numbers()
+        .filter(|&n| scene.body(n).health.is_some() && !scene.body(n).is_vehicle);
+    let shooter = bodies.next().expect("freezone seats two bodies");
+    let target = bodies.next().expect("freezone seats two bodies");
+    drop(bodies);
+    // Позиции из лога игрока: Job у проёма, `soldier_b` в проёме вплотную (0.9 юнита).
+    assert!(scene.debug_teleport_body(shooter, 1144));
+    assert!(scene.debug_teleport_body(target, 1074));
+    scene.body_mut(shooter).position = [16.00, 20.78, 0.40];
+    scene.body_mut(target).position = [15.23, 21.19, 0.43];
+    let muzzle = scene.bullet_muzzle(shooter, None);
+    let aim = scene.aim_candidates(target)[0];
+    let fire = |scene: &GameScene| {
+        let trace = FireTrace::new(&scene.level, &scene.objects, scene.world.clock_seconds);
+        shot::line_of_fire(muzzle, aim, Some(&trace), &[])
+    };
+    assert!(
+        matches!(fire(&scene), shot::LineOfFire::BlockedByGeometry { .. }),
+        "закрытая створка в проёме перекрывает выстрел"
+    );
+    for name in scene.debug_door_names() {
+        scene.debug_force_door_open(&name);
+    }
+    assert!(
+        fire(&scene).is_clear(),
+        "открытая дверь не стена: выстрел идёт через проём, {:?}",
+        fire(&scene)
+    );
+}
+
+/// Курсор и клик выбирают тело ЗА открытой дверью: луч выбора идёт тем же составным запросом, что линия огня (статика без створок плюс живые двери, {ДИЗ sub_5208F0}), а не по статичной створке в проёме. Закрытая створка перехватывает луч, открытая — нет (`freezone`, `depot_s`: плоскость x ≈ 15.2).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_pick_ray_passes_an_open_door_and_stops_at_a_closed_one() {
+    let mut scene = real_level("freezone");
+    let target = scene
+        .body_numbers()
+        .find(|&n| scene.body(n).health.is_some() && !scene.body(n).is_vehicle)
+        .expect("freezone seats a body");
+    assert!(scene.debug_teleport_body(target, 1074));
+    scene.body_mut(target).position = [14.30, 21.19, 0.43];
+    let base = scene.body(target).position;
+    let candidate = [BodyCandidate {
+        id: target as u32,
+        base,
+    }];
+    let origin = Vec3::new(17.0, 21.19, 2.2);
+    let direction = (Vec3::new(base[0], base[1], 1.4) - origin).normalize();
+    let pick_with = |scene: &GameScene| {
+        let grid = scene.world.grid.as_ref().expect("freezone has a grid");
+        let trace = FireTrace::new(&scene.level, &scene.objects, scene.world.clock_seconds);
+        pick::pick_ray_world(
+            origin,
+            direction,
+            grid,
+            Some(&trace),
+            &candidate,
+            &[],
+            100.0,
+        )
+    };
+    let closed = pick_with(&scene);
+    assert!(
+        !matches!(closed, pick::Pick::Body { id, .. } if id as usize == target),
+        "закрытая створка перехватывает луч: {closed:?}"
+    );
+    for name in scene.debug_door_names() {
+        scene.debug_force_door_open(&name);
+    }
+    let opened = pick_with(&scene);
+    assert!(
+        matches!(opened, pick::Pick::Body { id, .. } if id as usize == target),
+        "открытая дверь не перехватывает луч: {opened:?}"
+    );
+}

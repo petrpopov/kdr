@@ -11,6 +11,8 @@ pub(in crate::level::scene) struct LevelData {
     /// Служит выбору курсором и проверкам линии огня; видимость — отдельный трейс [`Self::vision_world_trace`].
     /// НЕ делить с halo-геометрией [`GpuLevel`]: маски граней различаются.
     pub(in crate::level::scene) world_trace: WorldTrace,
+    /// Статичная трасса ЛИНИИ ОГНЯ: [`Self::world_trace`] без створок дверей ([`fire_trace_geometry`]); живые створки добавляет `FireTrace`.
+    pub(in crate::level::scene) fire_world_trace: WorldTrace,
     /// Трейс линии видимости ([`vision_trace_geometry`]): правило граней запроса видимости
     /// (`{ДИЗ sub_581CA0}` маска `1`, `{ДИЗ sub_425B50}` — грань блокирует, если в её флагах нет бита 0)
     /// оставляет верхние этажи и прозрачные грани, которые [`Self::world_trace`] отбрасывает.

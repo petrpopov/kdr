@@ -25,7 +25,7 @@ use crate::logic::pick::BodyCandidate;
 use crate::logic::rng::Lehmer;
 use crate::logic::shot::{self, LineOfFire};
 use crate::logic::unit_inv::UnitInv;
-use crate::logic::world_trace::WorldTrace;
+use crate::logic::world_trace::RayCast;
 use glam::Vec3;
 
 /// Кто стреляет: всё, что формула читает у стрелка.
@@ -254,7 +254,7 @@ pub fn resolve_shot(
     shooter: &Shooter,
     target: &Target,
     mode: FireMode,
-    world_trace: Option<&WorldTrace>,
+    world_trace: Option<&dyn RayCast>,
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<ShotResolved, ShotRejected> {
@@ -314,7 +314,7 @@ pub fn resolve_pull(
     mode: FireMode,
     rounds: i32,
     combat: bool,
-    world_trace: Option<&WorldTrace>,
+    world_trace: Option<&dyn RayCast>,
     bystanders: &[BodyCandidate],
     rng: &mut Lehmer,
 ) -> Result<PullResolved, ShotRejected> {

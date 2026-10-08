@@ -20,6 +20,16 @@ pub fn gameplay_trace_geometry(prepared: &PreparedLevel) -> WorldTrace {
     WorldTrace::build(opaque_triangles(prepared, TraceMask::OPAQUE_GROUND, &[]))
 }
 
+/// Статичная часть ТРАССЫ ЛИНИИ ОГНЯ: та же геометрия, что у [`gameplay_trace_geometry`], но БЕЗ створок дверей (`skip_draws` — дроу анимируемых деталей). {ДИЗ sub_521180} линия огня идёт тем же запросом, что и видимость: статичное октодерево (дверей в нём нет, {ДИЗ sub_427D40}) и объектный проход по ЖИВОЙ матрице створки — открытая дверь проходима, закрытая нет. Живую половину добавляет трасса сцены ([`crate::level::scene::GameScene`], `FireTrace`).
+#[must_use]
+pub fn fire_trace_geometry(prepared: &PreparedLevel, skip_draws: &[usize]) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(
+        prepared,
+        TraceMask::OPAQUE_GROUND,
+        skip_draws,
+    ))
+}
+
 /// Геометрия, по которой поиск фокуса камеры меряет просвет
 /// ([`crate::logic::camera_focus::choose_focus_direction`] `clearance`, `sub_4939E0`). Её трасса
 /// намеренно ШИРЕ [`gameplay_trace_geometry`]: единственная маска трассера в крейте с

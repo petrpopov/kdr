@@ -107,6 +107,7 @@ pub(super) struct LoadSummary {
 pub(super) struct CameraStage {
     pub(super) camera: Camera,
     pub(super) world_trace: WorldTrace,
+    pub(super) fire_world_trace: WorldTrace,
     pub(super) camera_trace: WorldTrace,
     pub(super) vision_world_trace: WorldTrace,
 }
@@ -995,6 +996,8 @@ impl LoadStages<'_> {
         camera.set_clip_planes(crate::level::camera::ClipPlanes::load(assets));
         // Из того же `assembly.prepared`, который ниже уйдёт в `Self::prepared`: заимствуется до переноса, чисто CPU (`gameplay_trace_geometry`, без GPU).
         let world_trace = gameplay_trace_geometry(prepared);
+        // Статика линии огня: то же без створок дверей (живая половина — `FireTrace` сцены).
+        let fire_world_trace = fire_trace_geometry(prepared, anim_skip_draws);
         // Строится тут же и тогда же, чисто CPU, из того же `assembly.prepared`, до переноса в `Self::prepared`.
         let camera_trace = camera_clearance_geometry(prepared);
         // Собственный трейс запроса видимости: тот же момент и источник, своя маска (`vision_trace_geometry`). Дверные дроу из него уходят: живую половину несёт [`LevelData::door_vision`].
@@ -1011,6 +1014,7 @@ impl LoadStages<'_> {
         Ok(CameraStage {
             camera,
             world_trace,
+            fire_world_trace,
             camera_trace,
             vision_world_trace,
         })

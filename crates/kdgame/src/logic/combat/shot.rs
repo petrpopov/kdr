@@ -52,6 +52,8 @@ use crate::logic::items::WeaponInfo;
 use crate::logic::pick::{
     ray_vs_vertical_cylinder, BodyCandidate, BODY_PICK_HEIGHT, BODY_PICK_RADIUS,
 };
+use crate::logic::world_trace::RayCast;
+#[cfg(test)]
 use crate::logic::world_trace::WorldTrace;
 
 /// Во сколько раз СНАП дешевле прицельного: делитель `mp_to_shot` ([`mp_cost`]).
@@ -293,7 +295,7 @@ impl LineOfFire {
 pub fn line_of_fire(
     muzzle: Vec3,
     aim: Vec3,
-    world_trace: Option<&WorldTrace>,
+    world_trace: Option<&dyn RayCast>,
     bodies: &[BodyCandidate],
 ) -> LineOfFire {
     let offset = aim - muzzle;
@@ -319,8 +321,8 @@ pub fn line_of_fire(
         .min_by(|(_, a), (_, b)| a.total_cmp(b));
 
     let geometry_hit = world_trace
-        .filter(|trace| !trace.is_empty())
-        .and_then(|trace| trace.cast(muzzle.to_array(), direction.to_array(), distance))
+        .filter(|trace| !trace.has_no_geometry())
+        .and_then(|trace| trace.cast_ray(muzzle.to_array(), direction.to_array(), distance))
         .map(|hit| hit.distance)
         .filter(|t| *t < distance);
 
