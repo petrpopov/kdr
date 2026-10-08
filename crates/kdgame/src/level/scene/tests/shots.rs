@@ -2120,7 +2120,7 @@ fn blood_fountains_and_gibs_come_from_the_victim() {
 /// Кровь и мясо — слот 0 `UsualHumanDriver` (`sub_584C60`) — ЖИВОЙ цели; смерть техники — взрыв `death_effect` (`VehicleDeathStrategy`). Звуковой столбец техники (`damage_sound`, напр. `tech/patrol_drone_d`) портом не проводится — долг.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
+fn a_shot_at_a_drone_plays_the_shooters_ammo_effect_and_never_blood() {
     let mut scene = real_level("h_house");
     let drone = scene
         .body_numbers()
@@ -2150,28 +2150,26 @@ fn a_shot_at_a_drone_plays_the_tech_rows_own_effect_and_never_blood() {
             reaction: None,
         },
     };
-    // patrol_drone/cyber_spider: tech_hit_effect ПУСТ — даже кровавый патрон не даёт НИ эффекта попадания, НИ мяса, НИ фонтана.
+    // Эффект попадания — ПАТРОНА стрелка (`sub_5BA440` читает оружие стрелка), а не строки техники-ЖЕРТВЫ: у дрона колонка пуста, и патрон всё равно играет; крови и мяса на технику нет.
     assert!(scene.body(drone).tech_hit_effect.is_empty());
-    scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_blood");
-    assert!(
-        scene.debug_effect_systems().is_empty(),
-        "техника с пустой колонкой молчит: {:?}",
-        scene.debug_effect_systems()
-    );
-
-    // Строка со СВОИМ эффектом (guard_drone: hit_small_smoke; в тесте подмена): играет ОН, а не эффект патрона; крови по-прежнему нет.
-    scene.body_mut(drone).tech_hit_effect = "hit_large_sparks".to_owned();
-    scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_blood");
+    scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_sparks");
     let live = scene.debug_effect_systems();
     assert!(
-        live.contains(&"hit_large_sparks"),
-        "эффект строки техники: {live:?}"
+        live.contains(&"hit_small_sparks"),
+        "эффект патрона стрелка: {live:?}"
     );
     assert!(
-        !live.contains(&"hit_small_blood")
-            && !live.contains(&effects::FRESH_MEAT)
-            && !live.contains(&effects::HIT_LARGE_BLOOD),
-        "патронный эффект и кровь на технику не идут: {live:?}"
+        !live.contains(&effects::FRESH_MEAT) && !live.contains(&effects::HIT_LARGE_BLOOD),
+        "кровь и мясо на технику не идут: {live:?}"
+    );
+
+    // Собственный `hit_effect` строки жертвы (у танка `hit_huge_g_explosion` — взрыв с декалью) на чужую пулю НЕ играет.
+    scene.body_mut(drone).tech_hit_effect = "hit_large_sparks".to_owned();
+    scene.apply_bullet_arrival(shooter, arrival(drone), "hit_small_sparks");
+    assert!(
+        !scene.debug_effect_systems().contains(&"hit_large_sparks"),
+        "эффект строки жертвы не играет: {:?}",
+        scene.debug_effect_systems()
     );
 }
 

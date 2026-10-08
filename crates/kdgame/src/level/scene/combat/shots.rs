@@ -1135,12 +1135,7 @@ impl GameScene {
             self.level.name
         );
         // Телеметрия headless-прогона: отказ по линии огня.
-        self.note_trace(
-            "shot_no_line",
-            Some(shooter),
-            Some(target),
-            String::new(),
-        );
+        self.note_trace("shot_no_line", Some(shooter), Some(target), String::new());
         let player_side = self
             .try_body(shooter)
             .is_some_and(|body| turn::side_of_team(&body.team) == Some(turn::Side::Player));

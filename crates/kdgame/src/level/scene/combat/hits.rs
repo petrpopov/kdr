@@ -543,12 +543,8 @@ impl GameScene {
         let target_is_tech = self
             .try_body(target_index)
             .is_some_and(|placement| placement.is_tech || placement.is_robot);
-        let system = if target_is_tech {
-            self.try_body(target_index)
-                .map_or_else(String::new, |placement| placement.tech_hit_effect.clone())
-        } else {
-            effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned()
-        };
+        // {ДИЗ sub_5BA440} слот 2 `EffectPlayer` получает СТРЕЛКА (`sub_5BA230` передаёт в него тот же `a2`, от которого строит луч `sub_5BDCA0`) и берёт имена эффектов у его оружия; безоружный стрелок-техника (`*(a2+20)`) — у своей строки `tech.txt` (+168/+232 — её `hit_effect`/`trace_effect`). Эффект, таким образом, один на выстрел и не зависит от того, кого он задел: у техники-СТРЕЛКА он уже приходит в `effect` (`items::hit_effect_at_impact`). Прежний код подменял его `hit_effect` строки ЖЕРТВЫ-техники: по танку `hit_huge_g_explosion` (взрыв с выжженной декалью) играл на каждую пулю любого стрелка.
+        let system = effects::ShotEffects::name_for(effects::OUTCOME_HIT_ENTITY, effect).to_owned();
         let victim = hit_point;
         if !system.is_empty() {
             self.play_effect_sound(&system, impact);
