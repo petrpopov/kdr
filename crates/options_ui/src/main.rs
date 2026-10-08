@@ -18,6 +18,7 @@ fn parse_tab(name: &str) -> Option<Tab> {
         "игра" | "gameplay" => Tab::Group(Group::Gameplay),
         "камера" | "camera" => Tab::Group(Group::Camera),
         "интерфейс" | "interface" => Tab::Group(Group::Interface),
+        "диагностика" | "diagnostics" => Tab::Group(Group::Diagnostics),
         "устаревшее" | "legacy" => Tab::Group(Group::Legacy),
         "моды" | "mods" => Tab::Mods,
         "запуск" | "launch" => Tab::Launch,

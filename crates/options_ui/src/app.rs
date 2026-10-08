@@ -583,8 +583,8 @@ mod tests {
         assert!(text.contains("future.key \"keep\"\r\n"));
         assert_eq!(
             text.lines().count(),
-            56 + 3 + 1,
-            "56 ключей реестра, три порт-ключа и один чужой"
+            56 + 4 + 1,
+            "56 ключей реестра, четыре порт-ключа и один чужой"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

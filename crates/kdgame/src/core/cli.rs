@@ -11,6 +11,8 @@ pub struct LaunchOptions {
     pub load: Option<String>,
     pub config: Option<String>,
     pub console: bool,
+    /// `-nolog` — не писать лог в файл `logs/kdr_<дата>_<время>.log` ([`crate::core::logging`]). НЕ флаг оригинала; то же делает `port.log.enabled "0"` в `system.cfg`.
+    pub no_log: bool,
     /// `-pose x,y,z,yawDeg,pitchDeg` — фиксирует камеру уровня в точной позе. НЕ флаг оригинала: нужен, чтобы кадр порта воспроизводился точно (сравнение со скриншотом оригинала): без него совместить два кадра можно только летая свободной камерой «примерно туда же», и целый раунд анализа яркости окна ушёл на измерение РАЗНЫХ поверхностей. Сырые числа, а не `level::camera::CameraPose`, чтобы `core` не зависел от `level`; градусы — потому что их набирает человек.
     pub pose: Option<[f32; 5]>,
     /// `-entry N` — стартует камеру уровня, нацеленную на слот точки перехода `N` (1..=8), вместо обзора всего уровня по умолчанию. НЕ флаг оригинала и НЕ `entry_N` из `Scripts/levels.txt` (тот называет *уровень*, этот — *слот*). Нужен, чтобы осмотреть точку перехода напрямую, а не идти весь уровень, как оригинальный отряд. `u8`: слот — 1-based позиция битовой маски `Joint` в `.grid` (`logic::transitions::CrossingPoints`), на всех шипнутых картах ширина 8, девятого слота нет, поэтому диапазон утверждается здесь, а не импортируется из `logic` (`core` не зависит от него, как от `level` у `pose`). `-pose` побеждает, если даны оба: он гарантирует точный воспроизводимый кадр.
@@ -71,6 +73,7 @@ impl LaunchOptions {
                 "-fs" => o.fullscreen = Some(true),
                 "-windowed" => o.fullscreen = Some(false),
                 "-console" => o.console = true,
+                "-nolog" => o.no_log = true,
                 "-level" => o.level = take_value(&mut i),
                 "-load" => o.load = take_value(&mut i),
                 "-config" => o.config = take_value(&mut i),

@@ -1,0 +1,70 @@
+# Аудит ключей `system.cfg`: читает ли порт и применяет ли
+
+Проверено по коду порта (все чтения реестра `SystemConfig`/`registry*`, `VideoConfig`, маска скрытого движения, экран настроек), по существующим тестам и новым тестам `crates/kdgame/tests/unit/options_keys_audit.rs`. Каталог ключей и адреса оригинала — `docs/options-keys.md`.
+
+**Итог: из 56 ключей оригинала порт читает и применяет 29, остальные 27 не читает.** Из 27: 22 оригинал тоже не применяет или это устаревшее железо 2000-х (по каталогу «исключено» / «ни на что не влияет»), 5 оригинал применяет, а порт нет (см. «Задачи»).
+
+Порт-ключи (`port.*`) — отдельно в конце.
+
+## Таблица
+
+| Ключ | Читает порт | Что меняется | Как проверено | Вердикт |
+|---|---|---|---|---|
+| `game.anispeed` | да, при загрузке уровня и «вживую» | скорость клипов и шаг тел | `level_live_settings` (сцена), `walking_speed_scales_linearly_with_anispeed` | OK |
+| `game.animaquality` | нет | — | поиск по всем читателям | НЕ ЧИТАЕТСЯ (оригинал читает: разброс времени клипа ±1/(62·q) кадра, на глаз незаметен) — задача |
+| `game.camera_speed` | да, один раз при загрузке уровня | скорость камеры | `camera_speed_starts_at_the_static_initializer…`; у оригинала тоже читается один раз (`byte_6F11BA`) | OK |
+| `game.cursor_refreshtime` | нет | — | оригинал тоже не читает | не нужен |
+| `game.dynamic_lights` | нет | — | оригинал кладёт флаг в уровень (`sub_41EF70`); в порте нет динамических источников | НЕ ЧИТАЕТСЯ — задача движка |
+| `game.environment` | да, при загрузке | эффекты окружения уровня | чтение в `load/stages.rs` | OK |
+| `game.helper` | нет | — | оригинал пишет, не читает | не нужен |
+| `game.hidden_movement.*.move/.shoot` (10) | да, при загрузке и «вживую» | маска показа хода (камера следует за ходом ИИ) | `level_live_settings`, `hidden_turn`, `camera.rs::the_hidden_movement_mask…` | OK (10) |
+| `game.mark_exit_zone`, `game.mark_lands` | нет | — | оригинал на уровне их не проверяет; пишутся одним флажком вместе с `mark_wave_front` | не нужны |
+| `game.mark_path` | да, при загрузке и «вживую» | слой пути на сетке | `level_live_settings` | OK |
+| `game.mark_wave_front` | да, при загрузке и «вживую» | слой волны на сетке | `level_live_settings` | OK |
+| `game.marks_on_walls` | нет | — | оригинал гасит метки флагом уровня (`sub_41DA60`) | НЕ ЧИТАЕТСЯ — задача (выяснить, какие эффекты идут этим путём) |
+| `game.mod` | да, `Assets::new` | подключённый мод в `Mods/` | `data/vfs.rs` | OK |
+| `game.movies` | да | какие ролики уже показаны | `logic/ui/movies.rs` | OK |
+| `game.player`, `game.show_banner`, `game.show_fos` | нет | — | оригинал тоже не читает | не нужны |
+| `game.sound.{effects,ambient,music,voices}vol` (4) | да, при старте игры и в экране настроек | громкость групп звука `ISound` (3/5/1/2) | `boot_audio_applies_the_registry_volumes…`, `the_four_volume_records_map_to_the_groups…` | OK (4) |
+| `game.type` | да, при расстановке | сложность (число и состав тел) | `game_type_maps_onto_the_four_branches…`, `the_default_populate_path_already_applies…` | OK |
+| `system.input.sensitivity` | да, при загрузке и «вживую» | чувствительность мыши | `the_camera_takes_its_motion_from_the_device_scaled_by_the_sensitivity`, `level_live_settings` | OK |
+| `system.net.refreshtime` | нет | — | сеть вырезана | не нужен |
+| `system.sound.themes` | да | музыка тем уровня (выключается `0`) | `level_music.rs`, тест `level_music` | OK; у оригинала чтение не найдено перекрёстными ссылками |
+| `system.sound.type`, `system.sound.update_freq` | нет | — | DirectSound-эпоха | не нужны |
+| `system.video.bpp`, `device`, `driver`, `freq`, `triple` | в `VideoConfig` разбираются, но никто не использует | — | поиск использований полей | не нужны (DirectDraw/D3D 7) |
+| `system.video.effectsquality` | да, при загрузке | число частиц (`MaxPartNum·q`) | `the_effects_quality_setting_reaches_the_placed_systems` | OK; «вживую» на идущем уровне не применяется (оригинал при старте тоже не применяет) |
+| `system.video.gamma` | да, на старте и «вживую» | гамма-кривая экрана | `level_live_settings`, `gamma_ramp_*` | OK |
+| `system.video.height`, `system.video.width` | нет | — | `the_legacy_resolution_keys_do_not_move_the_window`: значения не влияют на окно; окно порта — `INITIAL_WINDOW_SIZE` и любой размер, холст меню 800×600 | вводит в заблуждение, но безвреден (см. ниже) |
+| `system.video.intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing` | нет | — | устаревшее железо | не нужны |
+| `system.video.lightmaps` | да, при загрузке | атлас и стадия освещения | `video().lightmaps`, гейт в `load/stages.rs` | OK |
+| `system.video.reflection` | нет | — | оригинал читает при создании материалов (`sub_4B2E00`) | НЕ ЧИТАЕТСЯ — задача (порт рисует отражения всегда) |
+| `system.video.shadowquality` | **нет** | — | порт использует константу `SHADOW_QUALITY = 6` (`shadow_pass/mod.rs`), ключ не читает; ползунок «Тени» в экране настроек игры и в Options ничего не меняет | **НЕ ЧИТАЕТСЯ**, а в каталоге записано «применяется» — исправить каталог на «не применяется»; задача (размер силуэтной текстуры сейчас константа в 20+ местах) |
+| `system.video.shadowrate` | да, при загрузке | период перестроения силуэта тени | `update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses` | OK |
+| `system.video.windowed` | да, на старте | окно или полный экран | `window_policy_uses_cli_override_or_system_video_windowed_flag`, новый `a_first_run_without_the_windowed_key…` | OK после исправления (см. ниже) |
+
+## Что нашлось и исправлено
+
+1. **Круг «запуск → выход → запуск» менял режим окна.** Порт без ключа `system.video.windowed` играет в окне ({ОТСТ}), а запись при выходе (`sub_48F120`) кладёт в файл зарегистрированное умолчание оригинала, `0` (полный экран). Второй запуск без единой правки пользователя открывался бы на весь экран. Исправлено: `SystemConfig::pin_port_defaults` закрепляет окно при старте (`shell/app.rs`); явный выбор пользователя не трогается. Тесты: `a_first_run_without_the_windowed_key_stays_windowed_after_the_exit_write` (без правки падает: в файл пишется `"0"`), `an_explicit_fullscreen_choice_survives_the_pin`.
+2. **«Разрешение 1024» в `system.cfg`.** Это зарегистрированное умолчание оригинала (1024×768); ни оригинал (`sub_46BCE0` закрепляет 800×600), ни порт ключи `width`/`height` не читают, и окно порта от них не зависит (тест `the_legacy_resolution_keys_do_not_move_the_window`). Они остаются в файле только потому, что запись при выходе пишет все 56 ключей. В Options (`kdr-options`) они стоят во вкладке «Устаревшее и служебное» (видна только при «Показать все опции») и помечены «устарело, исключено»; обычному пользователю их не показывают. Размер окна порта сейчас не настраивается вовсе.
+
+## Запись и потери ключей
+
+- При выходе игра пишет весь реестр (`SystemConfig::save`, как `sub_4AE740`): 56 ключей оригинала плюс порт-ключи, лексикографически, `\r\n`. Чужие (неизвестные) ключи из файла в запись не попадают: `serialize` идёт по списку зарегистрированных ключей. **Неизвестный ключ при выходе игры пропадёт.** `kdr-options` чужие ключи сохраняет (отдельная модель файла), игра — нет; если в файле появятся ключи, которых игра не знает, их затрёт запись при выходе. На сегодня таких ключей нет, но это ловушка при добавлении ключей только в Options: добавлять надо в реестр игры.
+- Если Options и игра открыты одновременно, выигрывает тот, кто пишет позже: игра пишет при выходе. Изменения в Options действуют на следующий запуск.
+- Запись при выходе не меняет окно/разрешение (после исправления 1).
+
+## Задачи (не сделано)
+
+1. `system.video.shadowquality`: читать ключ и делать размер силуэта динамическим; пока — исправить статус в каталоге Options на «не применяется». (Каталог правит другая задача, не трогал.)
+2. `game.dynamic_lights`, `game.marks_on_walls`, `system.video.reflection`, `game.animaquality` — нужны изменения движка (описание в таблице).
+3. Размер окна порта в Options: сейчас нет настройки; если нужна — завести порт-ключ.
+4. Игра при выходе теряет неизвестные ключи файла (см. выше); при необходимости — сохранять «чужие» ключи в `SystemConfig::save`.
+
+## Порт-ключи
+
+| Ключ | Читатель | Вердикт |
+|---|---|---|
+| `port.ui.scale` | `logic/ui/ui_scale.rs` (масштаб интерфейса уровня, курсор `input/cursor.rs`) | OK (по коммиту `bcb89a90` и его тестам) |
+| `port.menu.blur_background` | `shell/scenes/menu.rs` | OK |
+| `port.loading.native_size` | `shell/loading_screen/mod.rs` | OK |
+| `port.log.enabled` | `core/logging.rs` (в работе у другой задачи) | не проверялся: код ещё не закоммичен |

@@ -36,6 +36,7 @@ mod model_attachment;
 mod model_pose;
 mod model_skel;
 mod model_skn2;
+mod options_keys_audit;
 mod oracle_cursor;
 mod oracle_level_trace;
 mod oracle_load_progress;

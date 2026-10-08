@@ -67,19 +67,22 @@ pub enum Group {
     Gameplay,
     Camera,
     Interface,
+    /// Диагностика: лог запуска и прочее для бета-тестов.
+    Diagnostics,
     /// Устаревшее и служебное: видно только при «Показать все опции».
     Legacy,
 }
 
 impl Group {
     /// Группы, у которых есть собственная вкладка (все, кроме [`Group::Legacy`]).
-    pub const TABS: [Group; 6] = [
+    pub const TABS: [Group; 7] = [
         Group::Video,
         Group::Sound,
         Group::Input,
         Group::Gameplay,
         Group::Camera,
         Group::Interface,
+        Group::Diagnostics,
     ];
 
     #[must_use]
@@ -91,6 +94,7 @@ impl Group {
             Group::Gameplay => "Игровой процесс",
             Group::Camera => "Камера",
             Group::Interface => "Интерфейс",
+            Group::Diagnostics => "Диагностика",
             Group::Legacy => "Устаревшее и служебное",
         }
     }
@@ -342,6 +346,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.loading.native_size", G::Video, Basic, K::Bool, D::Int(1),
         "Экран загрузки в родном размере", "Картинка загрузки 1:1 по центру окна, без ступенек от увеличения. Выключено — целым множителем на всё окно, как раньше.",
         "Ключ порта: у оригинала экрана 800×600 в окне нет."),
+    p("port.log.enabled", G::Diagnostics, Basic, K::Bool, D::Int(1),
+        "Записывать лог запуска", "Каждый запуск пишет файл logs/kdr_ДАТА_ВРЕМЯ.log рядом с игрой: при ошибке пришлите папку logs. Выключено — запуск без файла (то же даёт флаг -nolog).",
+        "Ключ порта: у оригинала лога в файл нет."),
     p("port.menu.blur_background", G::Video, Basic, K::Bool, D::Int(1),
         "Размытый фон меню", "Поля вокруг главного меню заполняет размытая копия самого меню. Выключено — чёрные поля.",
         "Ключ порта: у оригинала полей нет (экран 800×600)."),
@@ -655,7 +662,7 @@ mod tests {
             .filter(|d| d.origin == Origin::Original)
             .count();
         assert_eq!(original, 56, "реестр игры sub_4908A0 — ровно 56 ключей");
-        assert_eq!(real.len(), 56 + 3, "плюс три ключа порта");
+        assert_eq!(real.len(), 56 + 4, "плюс четыре ключа порта");
     }
 
     #[test]

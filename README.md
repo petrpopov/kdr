@@ -34,6 +34,10 @@ cargo fmt && cargo clippy -- -D warnings
 Requires the Rust toolchain (`rustup`). Pure-Rust dependencies; the logic crates are
 pure **safe** Rust and build/test natively on macOS/Linux/Windows — no VM, no C toolchain.
 
+## Logs (beta testing)
+
+Every run of `kdr` writes its own log: `<game dir>/logs/kdr_YYYY-MM-DD_HH-MM-SS.log` (local time; the last 20 are kept). The header names the port version, OS, game/config paths and arguments; the GPU adapter line follows at window start; a crash shows up as a final `process finished: killed by signal …` line. **If something breaks, send the whole `logs/` folder.** Turn it off with the `-nolog` flag or with *Diagnostics → Write a launch log* in `kdr-options` (`port.log.enabled "0"` in `kdr_config/system.cfg`). Mechanism: `kdr` starts itself as a child process and copies its stdout/stderr into the file and the console (`crates/kdgame/src/core/logging.rs`).
+
 ## Status
 - **`mll_fs`** — engine VFS / `.pak` reader. Read path + `fs_path` + `mask` ported and
   oracle-green (byte-exact vs `Data_unpacked/`). Full-class coverage in progress. See

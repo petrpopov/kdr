@@ -165,17 +165,21 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 ///
 /// * [`UI_SCALE_KEY`] — масштаб интерфейса УРОВНЯ: `0` авто (по размеру окна и масштабу ОС), `1`..`4` ровно ×1..×4, `5` как у ОС ([`crate::logic::ui_scale`]);
 /// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
+/// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
 pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (UI_SCALE_KEY, Setting::Int(0)),
     (MENU_BLUR_KEY, Setting::Int(1)),
     (LOADING_NATIVE_KEY, Setting::Int(1)),
+    (LOG_ENABLED_KEY, Setting::Int(1)),
 ];
 
 /// Ключ порта: режим масштаба интерфейса уровня, см. [`PORT_DEFAULTS`].
 pub const UI_SCALE_KEY: &str = "port.ui.scale";
 /// Ключ порта: размытый фон меню, см. [`PORT_DEFAULTS`].
 pub const MENU_BLUR_KEY: &str = "port.menu.blur_background";
+/// Ключ порта: писать ли лог запуска в `logs/kdr_<дата>_<время>.log` (`1`), иначе запуск без файла ([`crate::core::logging`]); читает ещё РОДИТЕЛЬСКИЙ процесс до игры, см. [`PORT_DEFAULTS`].
+pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 /// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].
 pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
 
@@ -656,6 +660,18 @@ impl SystemConfig {
                 Some(Setting::Str(value)) => value,
                 _ => "",
             },
+        }
+    }
+
+    /// Закрепляет в файле умолчания, на которых порт ИГРАЕТ, когда они расходятся с зарегистрированными у оригинала ({ОТСТ}, единственное такое — `system.video.windowed`: порт без ключа открывает окно, оригинал — полный экран).
+    ///
+    /// Без этого круг «запуск → выход → запуск» менял режим сам: запись при выходе ([`Self::serialize`], `sub_48F120`) кладёт в файл зарегистрированное умолчание отсутствующего ключа (`0`), и второй запуск без единой правки пользователя открывался бы на весь экран. Явно записанное значение (в том числе из `kdr-options`) не трогается.
+    pub fn pin_port_defaults(&mut self) {
+        if self.get_bool("system.video.windowed").is_none() {
+            self.set_int(
+                "system.video.windowed",
+                i64::from(VideoConfig::default().windowed),
+            );
         }
     }
 

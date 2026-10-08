@@ -6,3 +6,4 @@ pub mod cli;
 pub mod config;
 pub mod debug_port;
 pub mod log;
+pub mod logging;
