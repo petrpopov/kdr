@@ -1779,3 +1779,40 @@ fn using_a_corpse_in_combat_builds_the_approach() {
         "в бою клик по трупу строит подход (или открывает полку, если боец уже на месте)"
     );
 }
+
+/// Ход компьютера, камера показывает действие (занавес скрытого движения опущен, мир виден): HUD, иконки и лента скрыты полностью, как у оригинала (`GameScreen` рисует ровно одного активного ребёнка — `HiddenMovementScreen`, а он при опущенном занавесе невидим). На ходе игрока HUD виден.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn the_hud_is_hidden_while_the_camera_shows_a_computer_turn() {
+    let mut scene = real_level("china_town");
+    scene.debug_set_frame_size(1280, 720);
+    scene.open_screen(crate::logic::screens::GameScreenState::None);
+    let player_turn = scene.interface_overlay(1280, 720);
+    assert!(
+        player_turn.quads.len() > 5,
+        "на ходе игрока HUD нарисован ({} квадов)",
+        player_turn.quads.len()
+    );
+
+    scene.debug_enter_hidden_movement(2);
+    assert!(
+        scene.hidden_movement_curtain_up(),
+        "ход компьютера начался: занавес поднят"
+    );
+    // Камера берёт видимое действие: занавес опускается (`CameraDeviceImp` слот 3, `sub_54F3C0`), мир виден.
+    scene.ui.forms.set_camera_take(true);
+    scene.ui.forms.pump(1.0, &mut scene.ui.screens);
+    assert!(
+        !scene.hidden_movement_curtain_up(),
+        "занавес опущен: мир виден, действие показывается камерой"
+    );
+    let computer_turn = scene.interface_overlay(1280, 720);
+    assert!(
+        computer_turn.quads.is_empty(),
+        "под показом хода компьютера нет ни HUD, ни иконок, ни курсора ({} квадов)",
+        computer_turn.quads.len()
+    );
+
+    scene.open_screen(crate::logic::screens::GameScreenState::None);
+    assert!(scene.interface_overlay(1280, 720).quads.len() > 5);
+}

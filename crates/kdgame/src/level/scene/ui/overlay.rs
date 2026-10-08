@@ -56,6 +56,8 @@ impl GameScene {
         }
         self.draw_screens(&mut builder, &frame, clip);
         self.draw_modals(&mut builder, clip);
+        // Инспектор гекса (режим разработчика): поверх экранов, под курсором.
+        self.draw_hex_inspector(&mut builder, width_px, height_px, clip);
         // САМЫМ ПОСЛЕДНИМ квадом кадра: курсор у оригинала рисует не экран и не HUD, а `MenuMgr::ic_MouseCursor` поверх всего нарисованного (`sub_47AB80`). На ходу компьютера (занавес поднят ИЛИ опущен) флаг рисования снят — курсора нет, пока ход не вернётся к игроку.
         if self.game_mouse_cursor_drawn() {
             draw_cursor(
@@ -225,6 +227,10 @@ impl GameScene {
         frame: &OverlayFrame,
         clip: crate::level::ui::Rect,
     ) {
+        // ≙ `Screens::show(8)` без занавеса на кадре (ход компьютера, камера показывает действие, мир виден): активный ребёнок `GameScreen` — `HiddenMovementScreen`, а оригинал рисует РОВНО ОДНОГО ребёнка; сам он при опущенном занавесе невидим (`sub_54F490`), так что НЕ рисуется ничего: ни аватарки, ни панели, ни иконки врагов, ни лента сообщений. {ДИЗ-вывод по `sub_4816D0`; подтверждено владельцем наблюдением оригинала} Раньше экрана занавеса в списке `in_game_screens` нет, ветка «поднят только HUD» рисовала HUD поверх показанного хода.
+        if self.ui.screens.current() == crate::logic::screens::GameScreenState::HiddenMovement {
+            return;
+        }
         match self.ui.screens.current_name().and_then(|name| {
             self.ui
                 .in_game_screens
