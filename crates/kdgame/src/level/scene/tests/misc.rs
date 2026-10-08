@@ -101,6 +101,75 @@ fn a_rank_refusal(scene: &GameScene) -> bool {
         .any(|message| *message == no_rank)
 }
 
+/// {ДИЗ 0x587A20..0x587A61}: купленное ложится в зону `S_TRADE` (лот прилавка владельца-покупателя), а не в карман героя; кошелёк уменьшился.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_purchase_lands_on_the_trade_counter_not_in_the_backpack() {
+    let mut scene = real_level("china_town");
+    let buyer = scene
+        .bodies()
+        .find(|(_, placement)| placement.section == Section::People)
+        .map(|(number, _)| number)
+        .expect("на china_town стоят люди");
+    a_doshi_counter(&mut scene, buyer);
+    let items_before = scene.body(buyer).inventory.iter_items().count();
+    scene.trade_buy();
+    assert!(scene.trade.purse.amount() < 1_000_000, "покупка прошла");
+    assert_eq!(scene.trade.counter.len(), 1, "вещь на прилавке S_TRADE");
+    assert_eq!(scene.trade.counter[0].owner, buyer);
+    assert_eq!(
+        scene.body(buyer).inventory.iter_items().count(),
+        items_before,
+        "в карманы героя покупка не легла"
+    );
+}
+
+/// {ДИЗ 0x5B2190}: открытие экрана выкидывает на землю то, что не влезло в сетку рюкзака, — предмет не остаётся невидимым в хранилище.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn opening_the_inventory_drops_what_does_not_fit_the_backpack_grid() {
+    use crate::logic::death::Group;
+    let mut scene = real_level("china_town");
+    let hero = scene
+        .bodies()
+        .find(|(_, placement)| placement.section == Section::People)
+        .map(|(number, _)| number)
+        .expect("на china_town стоят люди");
+    scene.world.selected = Some(hero);
+    for _ in 0..400 {
+        let _ = scene.body_mut(hero).inventory.insert(
+            Group::Backpack,
+            carried::Carried::Ammo {
+                ammo: "standart_police_shell".to_owned(),
+                count: Some(32),
+            },
+        );
+    }
+    let before_items = scene
+        .body(hero)
+        .inventory
+        .iter_group(Group::Backpack)
+        .count();
+    let before_drops = scene.objects.drops.len();
+    scene.open_screen(crate::logic::screens::GameScreenState::Inventory);
+    let after_items = scene
+        .body(hero)
+        .inventory
+        .iter_group(Group::Backpack)
+        .count();
+    assert!(after_items < before_items, "не влезшее вынуто из хранилища");
+    assert_eq!(
+        scene.objects.drops.len() - before_drops,
+        before_items - after_items,
+        "и каждое лежит на земле"
+    );
+    let layout = scene.inventory_layout().expect("раскладка есть");
+    assert!(
+        layout.groups.iter().all(|view| view.overflow.is_empty()),
+        "невидимых предметов не осталось"
+    );
+}
+
 /// `sub_5882C0`: гейт ранга покупки читает ранг тела `player` ИЗ ОТРЯДА, а не у выделенного. `{ДИЗ 0x5882CB}` — обход `(0x100, 4, 0x3B0000)`, `{ДИЗ 0x5882F4..0x588317}` — сравнение имени с `"player"`. Краснеет на прежней реализации (ранг выделенного): выделенный с рангом `-1000` получил бы отказ `no_rank`, хотя тело `player` в отряде с рангом `999` покупку разрешает.
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]

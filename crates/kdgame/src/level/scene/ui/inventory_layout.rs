@@ -24,6 +24,53 @@ impl GameScene {
             .layout(placement, &ground, &self.level.item_tables)
     }
 
+    /// `SlotStrategy::Fill` (`sub_5B2190`, {ДИЗ 0x5B2190}), хвост цикла: предмет группы хозяина, которому в сетке не нашлось места (`sub_484100` вернул 0), НЕ остаётся невидимым — его вынимают из хранилища (`sub_51F670`) и отдают миру у хозяина (`sub_53DD60(sub_537BD0(), sub_546900(позиция хозяина), предмет)`): он падает на землю. Зовётся при ОТКРЫТИИ экрана. Правило общее для Human/Body/Implant (слот 3 у них один адрес `5B2190`); `Hands` (`5B2140`) не читан — не трогается ({ВЫВ}). ⚠️ Ветка `sub_5172E0(entity+4(0x80000), id)` («уже подходит по маске — место не проверять») не расшифрована и не воспроизводится.
+    pub(in crate::level::scene) fn spill_unfitting_to_ground(&mut self, trade: bool) {
+        use crate::logic::slots::StrategyKind;
+        let Some(index) = self.world.selected else {
+            return;
+        };
+        let layout = if trade {
+            self.trade_layout()
+        } else {
+            self.inventory_layout()
+        };
+        let Some(layout) = layout else {
+            return;
+        };
+        let mut slots: Vec<usize> = Vec::new();
+        for view in &layout.groups {
+            let fills = matches!(
+                view.strategy.kind,
+                StrategyKind::Human | StrategyKind::Body | StrategyKind::Implant
+            );
+            if fills && view.strategy.group.is_some() {
+                slots.extend(view.overflow.iter().copied());
+            }
+        }
+        if slots.is_empty() {
+            return;
+        }
+        let Some(position) = self
+            .try_body(index)
+            .map(|placement| self.standing_center_of(placement))
+        else {
+            return;
+        };
+        for slot in slots {
+            let Some(item) = self
+                .try_body_mut(index)
+                .and_then(|placement| placement.inventory.take(slot))
+            else {
+                continue;
+            };
+            let icon = crate::logic::slot_view::icon_path(&item, &self.level.item_tables)
+                .unwrap_or_default();
+            self.objects.drops.add(item, position);
+            self.tech_note(format!("не влезло в сетку, упало на землю: {icon}"));
+        }
+    }
+
     /// См. [`InventoryUi::ground_items`] — источник `S_GROUND` под бойцом `placement`.
     #[must_use]
     pub(in crate::level::scene) fn ground_under(

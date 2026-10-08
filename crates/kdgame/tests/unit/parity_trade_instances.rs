@@ -345,6 +345,9 @@ fn selling_then_buying_back_keeps_the_instance_and_the_exact_money_round_trip() 
         purse0 + expected_sell - expected_buy,
         "круг «продал → выкупил тот же экземпляр» стоит ровно (продажа − покупка)"
     );
+    // Покупка ложится на прилавок `S_TRADE` (`sub_587A20` → `sub_587500`), а не в рюкзак: покупатель получает её, когда уносит с прилавка или закрывает торговлю (`589060` возвращает лот владельцу).
+    assert_eq!(scene.debug_trade_partner(), Some(partner));
+    press_screen_button(&mut scene, "back");
     assert_eq!(
         medikit_charges(&scene, hero),
         vec![17],
@@ -360,7 +363,6 @@ fn selling_then_buying_back_keeps_the_instance_and_the_exact_money_round_trip() 
         owned_after_buy, owned_before,
         "полка торговца опустела ровно на проданный-выкупленный экземпляр"
     );
-    assert_eq!(scene.debug_trade_partner(), Some(partner));
 }
 
 /// **Приёмка п.2 (`589060`):** выложить на прилавок и закрыть торговлю — предметы вернулись

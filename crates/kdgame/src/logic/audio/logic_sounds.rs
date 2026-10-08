@@ -61,6 +61,8 @@ use crate::logic::slot_view::SlotLayout;
 use crate::logic::slots::StrategyDef;
 use crate::logic::sound::variant_path;
 
+/// «Покупка состоялась»: прямой cue `sub_587A20` → `sub_558BF0(20)` (`0x587A9B`), после размещения вещи в `S_TRADE`.
+pub const CUE_BUY_FROM_TRADER_SUCCEED: &str = "buy_from_trader_succeed";
 /// «Продажа состоялась»: прямой cue `sub_588B00` → `sub_558BF0(22)`.
 pub const CUE_SELL_TO_TRADER: &str = "sell_to_trader";
 /// «Покупка отказана» (нет ранга / нет денег): прямой cue `sub_5888C0` → `sub_558BF0(26)`.

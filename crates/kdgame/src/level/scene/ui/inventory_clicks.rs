@@ -134,7 +134,9 @@ impl GameScene {
                 cell,
                 mp_spent,
             } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.inventory_drop_placed(&drop, slot, group, cell, mp_spent);
             }
             DropOutcome::Merged {
@@ -144,7 +146,9 @@ impl GameScene {
                 merge,
                 mp_spent,
             } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.inventory_drop_merged(&drop, into_slot, group, cell, merge);
             }
             DropOutcome::Swapped {
@@ -154,7 +158,9 @@ impl GameScene {
                 cell,
                 mp_spent,
             } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.inventory_drop_swapped(&drop, evicted, slot, group, cell);
             }
             DropOutcome::Refused(refusal) => {
@@ -168,12 +174,16 @@ impl GameScene {
             }
             // Патроны с курсора засыпаны в журнал ствола из слота рук (`HandsSlotStrategy`, `sub_5B1300` → `sub_5B1890`): списать `mp2reload` БЕЗУСЛОВНО (гейт ОД внутри `drop_into` пройден — вне боя он молчит, списание остаётся), курсор оставить с остатком или вынутым старым журналом.
             DropOutcome::WeaponLoad { mp_spent, cursor } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.inventory_drop_weapon_load(mp_spent, cursor);
             }
             // Отказ загрузки (`sub_5B1890` ответил 0 при сложившейся паре «патрон + ствол»): журнал НЕ тронут, раунды никуда не переехали — «оружие заряжено» лгало бы. Квирк оригинала сохранён: дебет `mp2reload` уже сделан (`sub_5B1300` списывает ДО `sub_5B1890` и его нулевой ответ отбрасывает), пачка остаётся на курсоре. Причина — в ленту: у оригинала сообщений о загрузке нет (ключа `str_res` нет), эта строка — подсказка порта игроку.
             DropOutcome::WeaponLoadRefused { mp_spent, reason } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.inventory.held = Some(held);
                 self.inventory_weapon_load_refused(reason);
             }
@@ -472,7 +482,9 @@ impl GameScene {
                 cell,
                 mp_spent,
             } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.trade_drop_placed(slot, group, cell, mp_spent);
             }
             DropOutcome::Merged {
@@ -482,7 +494,9 @@ impl GameScene {
                 merge,
                 mp_spent,
             } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.trade_drop_merged(&held, into_slot, group, cell, merge);
             }
             DropOutcome::Swapped {
@@ -492,7 +506,9 @@ impl GameScene {
                 cell,
                 mp_spent,
             } => {
-                placement.current_mp = placement.current_mp.map(|mp| mp - mp_spent);
+                placement.current_mp = placement
+                    .current_mp
+                    .map(|mp| crate::logic::movepoints::spend_mp(mp, mp_spent, combat_mode));
                 self.trade_drop_swapped(evicted, slot, group, cell);
             }
             DropOutcome::Refused(refusal) => {

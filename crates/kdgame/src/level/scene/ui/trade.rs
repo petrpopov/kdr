@@ -20,9 +20,8 @@ impl GameScene {
         self.select(next);
     }
 
-    /// Кнопка `buy` ≙ `sub_5888C0` (`0x5888C0`) через [`crate::logic::trade::buy`]: гейт ранга, затем денег, затем перенос. ОТСТУПЛЕНИЕ (решение порта): предмет ложится в [`crate::logic::death::Group::Backpack`] покупателя: «переложить предмет игроку» у оригинала не дизассемблировано дальше вызова (строка `0x5888C0`: «⛔ точки вызова в порте НЕТ» — нигде не закреплено, в какой карман ложится), а рюкзак — единственная группа, которую [`crate::logic::death::Inventory::insert`] никогда не отказывает ([`crate::logic::death::Group::insert_target`]): покупка не пропадёт из-за полного кармана, который игрок не выбирал.
+    /// Кнопка `buy` ≙ `sub_5888C0` (`0x5888C0`) через [`crate::logic::trade::buy`]: гейт ранга, затем денег, затем перенос. Купленное ложится в зону `S_TRADE` ([`TradeUi::counter`]), как у оригинала (`sub_587A20` → `sub_587500`, {ДИЗ}), а не в карман героя.
     pub(in crate::level::scene) fn trade_buy(&mut self) {
-        use crate::logic::death::Group;
         let Some(trader_index) = self.trade_partner() else {
             return;
         };
@@ -65,18 +64,13 @@ impl GameScene {
                     };
                     stock.remove(position)
                 };
-                let Some(buyer) = self.try_body_mut(buyer_index) else {
-                    return;
-                };
-                match buyer.inventory.insert(Group::Backpack, purchased) {
-                    Ok(_slot) => {
-                        self.tech_note(format!("куплено за {price}"));
-                    }
-                    Err(_full) => {
-                        // Рюкзак отказать не может ([`Group::insert_target`]): ветка защитная, недостижимая — диагностика, только stderr.
-                        self.tech_note("не влезло даже в рюкзак");
-                    }
-                }
+                // {ДИЗ 0x587A20..0x587A61}: после `sub_5888C0` кнопка `buy` зовёт `sub_587500` на `[esi+0x24]` — декораторе `S_TRADE` (`MarketSlotDecorator`, `sub_586EA0`: `0x58714D mov [edi+24h], esi`), а не на кармане героя: купленное ложится в зону `S_TRADE` (сетка растёт вниз, `unlimited=1`, вместиться обязано), цена пересчитывается (`sub_589230`). Оттуда игрок переносит вещь сам; оставшееся при закрытии уходит владельцу (`sub_589060`). {ВЫВ} владелец лота — выделенный в момент покупки: у оригинала он один на зону (`+0x10`, взводится при раскладке), порт хранит его на лоте.
+                self.trade.counter.push(CounterLot {
+                    owner: buyer_index,
+                    item: purchased,
+                });
+                self.play_logic_cue(crate::logic::logic_sounds::CUE_BUY_FROM_TRADER_SUCCEED);
+                self.tech_note(format!("куплено за {price}"));
             }
             Err(crate::logic::trade::BuyRefusal::Rank) => {
                 // ≙ `sub_5888C0`: отказу сопутствует cue 26 (`logic_denied`): у оригинала оба гейта (ранг/деньги) играют его ПЕРЕД сообщением.

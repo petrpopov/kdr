@@ -584,10 +584,17 @@ impl GameScene {
             self.ui.screen_page = 0;
         }
         // `SlotStrategy::Fill` (`sub_5B2190`, `0x5B2190`): ОТКРЫТИЕ экрана раскладывает предметы заново четырьмя проходами по типам, и выровненное руками теряется — воспроизводится, а не «чинится»: координата живёт в объекте вида, который умирает вместе с экраном.
-        // ⚠️ Тело `sub_5B2190` дизассемблером не прочитано — воспроизводится КОНТРАКТ.
+        // Тело `sub_5B2190` прочитано: не вместившееся в сетку падает на землю ([`Self::spill_unfitting_to_ground`]).
         match state {
-            GameScreenState::Inventory => self.inventory.cells.clear(),
-            GameScreenState::Trade => self.trade.cells.clear(),
+            GameScreenState::Inventory => {
+                self.inventory.cells.clear();
+                self.ensure_inventory_slot_table();
+                self.spill_unfitting_to_ground(false);
+            }
+            GameScreenState::Trade => {
+                self.trade.cells.clear();
+                self.spill_unfitting_to_ground(true);
+            }
             _ => {}
         }
         // Полка ящика показывается, пока открыт ЕЁ экран. Уход (Esc, любой другой экран) гасит ФЛАГ: у оригинала открыватель получает `StoreBoxGround2` аргументом, и обычный инвентарь по `I` полку ящика не показывает. Остаток ([`InventoryUi::storebox`]) живёт: содержимое ящика не исчезает от закрытия окна, повторное вскрытие покажет его снова.
