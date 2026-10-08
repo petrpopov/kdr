@@ -21,7 +21,7 @@
 | `game.mark_exit_zone`, `game.mark_lands` | нет | — | оригинал на уровне их не проверяет; пишутся одним флажком вместе с `mark_wave_front` | не нужны |
 | `game.mark_path` | да, при загрузке и «вживую» | слой пути на сетке | `level_live_settings` | OK |
 | `game.mark_wave_front` | да, при загрузке и «вживую» | слой волны на сетке | `level_live_settings` | OK |
-| `game.marks_on_walls` | нет | — | оригинал гасит метки флагом уровня (`sub_41DA60`) | НЕ ЧИТАЕТСЯ — задача (выяснить, какие эффекты идут этим путём) |
+| `game.marks_on_walls` | да, при построении эффекта | декали `MarkEffect` (следы пуль, взрывов, кровь) не строятся (`sub_41DA60`: без флага `+2269` метка не проецируется) | `the_marks_on_walls_setting_removes_the_decal_systems_only` | OK (вывод по коду, живой замер не делался) |
 | `game.mod` | да, `Assets::new` | подключённый мод в `Mods/` | `data/vfs.rs` | OK |
 | `game.movies` | да | какие ролики уже показаны | `logic/ui/movies.rs` | OK |
 | `game.player`, `game.show_banner`, `game.show_fos` | нет | — | оригинал тоже не читает | не нужны |
@@ -37,8 +37,8 @@
 | `system.video.height`, `system.video.width` | нет | — | `the_legacy_resolution_keys_do_not_move_the_window`: значения не влияют на окно; окно порта — `INITIAL_WINDOW_SIZE` и любой размер, холст меню 800×600 | вводит в заблуждение, но безвреден (см. ниже) |
 | `system.video.intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing` | нет | — | устаревшее железо | не нужны |
 | `system.video.lightmaps` | да, при загрузке | атлас и стадия освещения | `video().lightmaps`, гейт в `load/stages.rs` | OK |
-| `system.video.reflection` | нет | — | оригинал читает при создании материалов (`sub_4B2E00`) | НЕ ЧИТАЕТСЯ — задача (порт рисует отражения всегда) |
-| `system.video.shadowquality` | **нет** | — | порт использует константу `SHADOW_QUALITY = 6` (`shadow_pass/mod.rs`), ключ не читает; ползунок «Тени» в экране настроек игры и в Options ничего не меняет | **НЕ ЧИТАЕТСЯ**, а в каталоге записано «применяется» — исправить каталог на «не применяется»; задача (размер силуэтной текстуры сейчас константа в 20+ местах) |
+| `system.video.reflection` | да, при сборке уровня | проходы `tcGen reflection` отбрасываются (`sub_4B2E00` кладёт флаг, `sub_4B4CA0` пропускает проход) | `the_reflection_setting_drops_the_tcgen_reflection_stage` | OK (со следующей загрузки уровня) |
+| `system.video.shadowquality` | да, при создании прохода теней | `0` — теней нет, `2..6` — силуэт `1 << качество` (4…64), `1` — грубейший силуэт 8×8 (у оригинала пятно `simpleshadow.tga`, не портировано) | `the_shadow_quality_picks_the_silhouette_edge`, `a_pass_made_with_a_smaller_edge_keeps_smaller_layers`, слой gpu `shadow` | OK (действует со следующей загрузки уровня; ограничение: режим `1` приближён) |
 | `system.video.shadowrate` | да, при загрузке | период перестроения силуэта тени | `update_recomputes_immediately_then_freezes_until_the_shadow_rate_elapses` | OK |
 | `system.video.windowed` | да, на старте | окно или полный экран | `window_policy_uses_cli_override_or_system_video_windowed_flag`, новый `a_first_run_without_the_windowed_key…` | OK после исправления (см. ниже) |
 
@@ -68,3 +68,11 @@
 | `port.menu.blur_background` | `shell/scenes/menu.rs` | OK |
 | `port.loading.native_size` | `shell/loading_screen/mod.rs` | OK |
 | `port.log.enabled` | `core/logging.rs` (в работе у другой задачи) | не проверялся: код ещё не закоммичен |
+
+
+## Решения владельца 2026-10-08 ({ОТСТ})
+
+- **Сняты 23 ключа оригинала** (устаревшее железо и никем не читаемые): список — `options::catalog::RETIRED_KEYS` / `core::config::RETIRED_KEYS`, в `docs/options-keys.md` раздел «Снятые с поддержки». Читаются без ошибки, при записи пропадают. Среди них `system.video.width`/`height` (то самое «разрешение 1024») и `system.video.windowed`.
+- **Окно порта:** `port.window.mode` (0 окно, 1 полный экран без рамки, 2 эксклюзивный), `port.window.width`/`height` (логические точки; в эксклюзивном — пиксели режима монитора), `port.window.maximized`, `port.window.remember_size`. Старое `system.video.windowed` при первом чтении переезжает в `port.window.mode`. Проверено на 13 размерах окна от 800×600 до 7680×4320 (клики, поле зрения, холст меню, автомасштаб интерфейса).
+- **Игра при выходе не теряет чужие ключи** файла (кроме снятых).
+- **Находка:** `game.dynamic_lights` в порте УЖЕ читается: `particles/factory.rs` при создании декали `MarkEffect` кладёт его в `MarkSystem` (у оригинала `sub_414F30` перепроецирует и перекрашивает вершины декалей `dmark`/`blood` только при включённом флаге). Источников света в смысле ламп у оригинала нет; запись «в порте нет динамических источников» в каталоге устарела — проверяет другая задача.
