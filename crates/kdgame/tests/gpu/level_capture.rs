@@ -19,6 +19,7 @@ use skin_ui::scene::GpuFrame;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 const WIDTH: u32 = 640;
@@ -114,6 +115,21 @@ fn render_level_frames(
     clocks: &[f32],
     gamma: f32,
 ) -> (Vec<u8>, GpuStats) {
+    render_level_frames_with(device, queue, prepared, camera, floors, clocks, gamma, None)
+}
+
+/// [`render_level_frames`] с геометрией, на которую ложатся тени ({ДИЗ vt[17]}); `None` — плоский четырёхугольник.
+#[allow(clippy::too_many_arguments)]
+fn render_level_frames_with(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    prepared: &PreparedLevel,
+    camera: &Camera,
+    floors: FloorVisibility,
+    clocks: &[f32],
+    gamma: f32,
+    shadow_geometry: Option<Arc<kdgame::logic::world_trace::WorldTrace>>,
+) -> (Vec<u8>, GpuStats) {
     let color = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture-color"),
         size: wgpu::Extent3d {
@@ -142,7 +158,9 @@ fn render_level_frames(
             height: HEIGHT,
             scale_factor: 1.0,
         };
-        GpuLevel::create(&frame, prepared).expect("create GPU level")
+        let mut gpu = GpuLevel::create(&frame, prepared).expect("create GPU level");
+        gpu.set_shadow_geometry(shadow_geometry);
+        gpu
     };
     {
         let mut frame = GpuFrame {
@@ -1054,6 +1072,96 @@ fn shadow_people_frames() {
                 );
                 write_png(
                     &dir.join(format!("people_{map}_{n}_q{quality}.png")),
+                    &pixels,
+                );
+            }
+        }
+    }
+}
+
+/// Кадры тени ЛЮДЕЙ там, где под ними неровная земля (ступени, склоны, стена рядом): до (плоский четырёхугольник) и после (проекция на геометрию уровня, {ДИЗ vt[17]}). Только вручную: `KDR_CAPTURE_SHADOWS=<каталог> cargo test -p kdgame --features gpu --test gpu shadow_projection_frames -- --test-threads=1`. Без переменной — пропуск. Тела выбираются по числу разных высот пола в призме тени (≥ 2 ярусов), по два на карту.
+#[test]
+fn shadow_projection_frames() {
+    use kdgame::level::shadow_pass::{light_basis, LIGHT_DIR};
+    use kdgame::logic::shadow_cast::Prism;
+    let Some(dir) = std::env::var_os("KDR_CAPTURE_SHADOWS").map(PathBuf::from) else {
+        return;
+    };
+    fs::create_dir_all(&dir).expect("create capture dir");
+    let (device, queue) = test_device();
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let (u, v) = light_basis(LIGHT_DIR);
+    for (quality, map) in [1, 6]
+        .into_iter()
+        .flat_map(|quality| ["h_house", "freezone", "china_town", "prison"].map(|m| (quality, m)))
+    {
+        let mut config = kdgame::core::config::SystemConfig::default();
+        config.set_int("system.video.shadowquality", quality);
+        kdgame::core::config::init_registry(config);
+        let Ok(bytes) = fs::read(maps.join(format!("{map}.mllev"))) else {
+            continue;
+        };
+        let scene = GameScene::load_from_bytes(assets.clone(), map, &bytes).expect("load");
+        let prepared = scene.prepared();
+        let geometry = Arc::new(kdgame::level::gpu::decal_trace_geometry(prepared, &[]));
+        let mut scored: Vec<(usize, [f32; 3])> = prepared
+            .characters
+            .iter()
+            .filter(|c| !c.walk_clip_pool.is_empty())
+            .map(|c| {
+                let p = glam::Vec3::from(c.position);
+                let prism = Prism::new(
+                    u.to_array(),
+                    v.to_array(),
+                    LIGHT_DIR.to_array(),
+                    (
+                        p.dot(u) - 0.6,
+                        p.dot(u) + 0.6,
+                        p.dot(v) - 0.5,
+                        p.dot(v) + 0.5,
+                    ),
+                    c.position,
+                );
+                let levels = prism.map_or(0, |prism| {
+                    let (low, high) = prism.query_box();
+                    let mut found = Vec::new();
+                    geometry.triangles_in_box(low, high, &mut found);
+                    let mut heights: Vec<i32> = prism
+                        .project(&found)
+                        .iter()
+                        .flat_map(|t| t.vertices)
+                        .map(|vertex| (vertex[2] / 0.15).round() as i32)
+                        .collect();
+                    heights.sort_unstable();
+                    heights.dedup();
+                    heights.len()
+                });
+                (levels, c.position)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        for (n, (levels, body)) in scored.into_iter().take(2).enumerate() {
+            eprintln!("q{quality} {map} #{n}: ярусов пола под тенью {levels}, тело {body:?}");
+            let pose = CameraPose {
+                position: glam::Vec3::new(body[0], body[1] - 3.5, body[2] + 4.5),
+                yaw_radians: 0.0,
+                pitch_radians: -50f32.to_radians(),
+            };
+            let camera = Camera::from_pose(&prepared.bounds, pose);
+            for (name, shadow_geometry) in [("flat", None), ("projected", Some(geometry.clone()))] {
+                let (pixels, _) = render_level_frames_with(
+                    &device,
+                    &queue,
+                    prepared,
+                    &camera,
+                    FloorVisibility::All,
+                    &[0.0, 1.0],
+                    1.0,
+                    shadow_geometry,
+                );
+                write_png(
+                    &dir.join(format!("proj_{map}_{n}_q{quality}_{name}.png")),
                     &pixels,
                 );
             }

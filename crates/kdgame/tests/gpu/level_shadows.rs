@@ -870,3 +870,42 @@ fn a_shadow_on_a_step_lies_on_the_floor_the_riser_and_the_upper_tread() {
         assert_eq!(vertex.color[3], SHADOW_ALPHA);
     }
 }
+
+/// Цена перестроения теней, лёгших на геометрию (`shadow_cast`): все тела настоящей карты (`china_town`, десятки тел) перестраиваются разом, как при первом кадре и при смене множителя. Печатает время плоского и спроецированного перестроения; порог щедрый (1 с на ВСЕ тела), чтобы поймать лишь порядковую регрессию, а не шум машины.
+#[test]
+fn rebuilding_every_shadow_on_a_real_map_stays_cheap() {
+    let assets = Rc::new(Assets::new(game_dir()));
+    let maps = maps_dir();
+    let Ok(bytes) = fs::read(maps.join("china_town.mllev")) else {
+        return;
+    };
+    let scene = GameScene::load_from_bytes(assets, "china_town", &bytes).expect("load");
+    let prepared = scene.prepared();
+    let (device, queue) = test_device();
+    let camera_layout = test_camera_layout(&device);
+    let texture = DecodedTexture::checkerboard();
+    let (mut skin_pass, mut flat) =
+        population_passes(&device, &queue, &camera_layout, prepared, &texture);
+    let (_, mut projected) = population_passes(&device, &queue, &camera_layout, prepared, &texture);
+    let geometry = Arc::new(kdgame::level::gpu::decal_trace_geometry(prepared, &[]));
+    projected.set_geometry(Some(geometry));
+    skin_pass.update(&queue, 0.0);
+    let bodies = flat.len();
+    let time = |pass: &mut ShadowPass| {
+        let started = std::time::Instant::now();
+        let mut now = 100.0;
+        for _ in 0..10 {
+            // Шаг больше `1000 × shadowrate`: перестраиваются все тела.
+            now += 500.0;
+            pass.update(&queue, &skin_pass, now);
+        }
+        started.elapsed().as_secs_f64() * 1000.0 / 10.0
+    };
+    let flat_ms = time(&mut flat);
+    let projected_ms = time(&mut projected);
+    eprintln!(
+        "china_town: {bodies} тел, полное перестроение теней: плоско {flat_ms:.2} мс, на геометрии {projected_ms:.2} мс ({} вершин)",
+        projected.vertices().len()
+    );
+    assert!(projected_ms < 1000.0, "{projected_ms} мс на все тела");
+}
