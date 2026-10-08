@@ -34,6 +34,7 @@ pollster.workspace = true
 png.workspace = true
 
 [dev-dependencies]
+options = { path = "../options" }
 # (real-data golden tests read from the game dir)
 
 [features]

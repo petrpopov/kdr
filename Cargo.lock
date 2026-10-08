@@ -1009,6 +1009,7 @@ dependencies = [
  "mll_core",
  "mll_fs",
  "muffle",
+ "options",
  "png",
  "pollster",
  "serde",

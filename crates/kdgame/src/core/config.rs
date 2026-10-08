@@ -9,12 +9,18 @@
 //! вместо `1` у `game.hidden_movement.*` не давал камере следовать
 //! ([`crate::logic::hidden_movement`]).
 //!
-//! # Файл не в каталоге игры
+//! # Где лежит файл: решение порта {ОТСТ}
 //!
-//! `sub_48F270`: `SHGetSpecialFolderLocation(CSIDL_APPDATA)` + `"KDRemaster"` + `"system.cfg"` =
-//! `%APPDATA%\KDRemaster\system.cfg` (тот же путь у `Options.exe`). [`config_dir`] —
-//! кроссплатформенный перевод; файл трогают только [`SystemConfig::load`]/[`SystemConfig::save`].
-//! `system.cfg` в каталоге установки — рукотворный.
+//! Оригинал (`sub_48F270`: `SHGetSpecialFolderLocation(CSIDL_APPDATA)` + `"KDRemaster"` +
+//! `"system.cfg"`) пишет в `%APPDATA%\KDRemaster\system.cfg`, общий с `Options.exe` и с ремастером.
+//! Порт (решение владельца) держит СВОЙ файл, отдельный от ремастера, в каталоге игры:
+//! `<каталог игры>/kdr_config/system.cfg` ([`CONFIG_SUBDIR`]). Подкаталог нужен потому, что в
+//! каталоге игры уже лежит стоковый рукотворный `system.cfg` (47 байт), его порт не трогает.
+//! Порядок выбора каталога ([`config_dir`]): `KDR_CONFIG_DIR` > каталог игры (его сообщает
+//! [`set_game_root`] до первого чтения) > прежний профильный путь (запасной, если каталог игры
+//! неизвестен или недоступен на запись). Один раз при первом запуске [`SystemConfig::load`]
+//! копирует файл из профиля ([`profile_config_dir`]), если нового ещё нет; старый не удаляется.
+//! Файл трогают только [`SystemConfig::load`]/[`SystemConfig::save`].
 //!
 //! # Формат и три особенности
 //!
@@ -282,15 +288,45 @@ fn read_value(buf: &[u8], pos: &mut usize) -> Option<String> {
 /// Переопределение [`config_dir`] из окружения: для тестов и ручной проверки (в поставке не используется).
 pub const CONFIG_DIR_OVERRIDE_VAR: &str = "KDR_CONFIG_DIR";
 
-/// Каталог `system.cfg` (куда `sub_48F270` приводит путь), без новых зависимостей: Windows
-/// `%APPDATA%\KDRemaster`; macOS `~/Library/Application Support/KDRemaster`; прочие Unix
-/// `$XDG_CONFIG_HOME/KDRemaster`, иначе `~/.config/KDRemaster`. [`CONFIG_DIR_OVERRIDE_VAR`]
-/// (`KDR_CONFIG_DIR`) обходит всё.
+/// Подкаталог `system.cfg` порта внутри каталога игры. Общий для `kdgame` и порт-версии `Options`
+/// (`options::config_path`, тест `kdgame/tests/unit/config_golden.rs` сверяет оба).
+pub const CONFIG_SUBDIR: &str = "kdr_config";
+
+/// Каталог игры, сообщённый запуском ([`set_game_root`]); `None` — не сообщён (тесты, примеры).
+static GAME_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Запоминает каталог игры, чтобы [`config_dir`] клал `system.cfg` порта рядом с ним. Зовётся
+/// запуском ДО первого чтения настроек (`Assets::new` читает `game.mod`).
+pub fn set_game_root(root: impl Into<PathBuf>) {
+    *GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(root.into());
+}
+
+/// Каталог `system.cfg` порта в каталоге игры, если он известен и доступен на запись.
+fn game_config_dir() -> Option<PathBuf> {
+    let root = GAME_ROOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()?;
+    let dir = root.join(CONFIG_SUBDIR);
+    std::fs::create_dir_all(&dir).ok()?;
+    let readonly = std::fs::metadata(&dir).ok()?.permissions().readonly();
+    (!readonly).then_some(dir)
+}
+
+/// Каталог `system.cfg`: `KDR_CONFIG_DIR` > `<каталог игры>/kdr_config` > [`profile_config_dir`].
 #[must_use]
 pub fn config_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os(CONFIG_DIR_OVERRIDE_VAR) {
         return PathBuf::from(dir);
     }
+    game_config_dir().unwrap_or_else(platform_config_dir)
+}
+
+/// Профильный каталог ремастера (куда `sub_48F270` приводит путь): Windows `%APPDATA%\KDRemaster`;
+/// macOS `~/Library/Application Support/KDRemaster`; прочие Unix `$XDG_CONFIG_HOME/KDRemaster`, иначе
+/// `~/.config/KDRemaster`. Источник миграции и запасной путь порта.
+#[must_use]
+pub fn profile_config_dir() -> PathBuf {
     platform_config_dir()
 }
 
@@ -322,6 +358,28 @@ fn platform_config_dir() -> PathBuf {
 #[must_use]
 pub fn file_path() -> PathBuf {
     config_dir().join("system.cfg")
+}
+
+/// Один раз переносит настройки ремастера в файл порта: нового `system.cfg` ещё нет, а профильный
+/// есть — копия (старый остаётся). Только когда порт пишет в каталог игры: при `KDR_CONFIG_DIR` и
+/// при запасном профильном пути копировать некуда.
+fn migrate_profile_config() {
+    if std::env::var_os(CONFIG_DIR_OVERRIDE_VAR).is_some() {
+        return;
+    }
+    let target = file_path();
+    let source = profile_config_dir().join("system.cfg");
+    if target == source || target.exists() || !source.is_file() {
+        return;
+    }
+    match std::fs::copy(&source, &target) {
+        Ok(_) => eprintln!(
+            "kdr: system.cfg перенесён из профиля ({}) в каталог игры ({})",
+            source.display(),
+            target.display()
+        ),
+        Err(error) => eprintln!("kdr: не удалось перенести system.cfg из профиля ({error})"),
+    }
 }
 
 /// ≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,
@@ -429,6 +487,7 @@ impl SystemConfig {
     /// Загружает из [`file_path`]; нет файла или не читается — пустой конфиг (все ключи — умолчания).
     #[must_use]
     pub fn load() -> Self {
+        migrate_profile_config();
         match std::fs::read_to_string(file_path()) {
             Ok(s) => Self::parse(&s),
             Err(_) => Self::default(),
@@ -1080,6 +1139,78 @@ system.sound.volume \"100\"\r
 
         std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// Каталог игры известен — `system.cfg` порта в `<игра>/kdr_config/`, а настройки ремастера из
+    /// профиля при первом чтении копируются туда один раз (старый файл остаётся).
+    #[test]
+    fn the_port_keeps_its_config_in_the_game_dir_and_migrates_the_profile_once() {
+        let _env = lock_env();
+        let root = unique_scratch_dir("game-root");
+        let profile = unique_scratch_dir("fake-profile");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("system.cfg"), "game.type \"5\"\r\n").unwrap();
+        // Подмена профиля: `HOME`/`APPDATA`/`XDG_CONFIG_HOME` на временный каталог ради `platform_config_dir`.
+        let saved: Vec<_> = ["HOME", "APPDATA", "XDG_CONFIG_HOME"]
+            .iter()
+            .map(|key| (*key, std::env::var_os(key)))
+            .collect();
+        let fake_home = unique_scratch_dir("fake-home");
+        let profile_dir = {
+            std::env::set_var("HOME", &fake_home);
+            std::env::set_var("APPDATA", &fake_home);
+            std::env::set_var("XDG_CONFIG_HOME", &fake_home);
+            platform_config_dir()
+        };
+        std::fs::create_dir_all(&profile_dir).unwrap();
+        std::fs::write(profile_dir.join("system.cfg"), "game.type \"5\"\r\n").unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+
+        set_game_root(&root);
+        assert_eq!(config_dir(), root.join(CONFIG_SUBDIR));
+        let first = SystemConfig::load();
+        assert_eq!(first.int("game.type"), 5, "настройки ремастера подхвачены");
+        assert!(root.join(CONFIG_SUBDIR).join("system.cfg").is_file());
+        assert!(profile_dir.join("system.cfg").is_file(), "старый файл не удалён");
+        // Второй запуск: файл порта уже есть — профиль больше не копируется поверх.
+        std::fs::write(
+            root.join(CONFIG_SUBDIR).join("system.cfg"),
+            "game.type \"9\"\r\n",
+        )
+        .unwrap();
+        assert_eq!(SystemConfig::load().int("game.type"), 9);
+
+        *GAME_ROOT.lock().unwrap() = None;
+        for (key, value) in saved {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&profile);
+        let _ = std::fs::remove_dir_all(&fake_home);
+    }
+
+    /// `KDR_CONFIG_DIR` сильнее каталога игры и миграцию отключает (тесты не пишут в настоящую игру).
+    #[test]
+    fn the_override_variable_beats_the_game_dir() {
+        let scratch = super::testing::ScratchConfigDir::new("override-vs-root");
+        set_game_root("/nonexistent-kdr-game-root");
+        assert_eq!(file_path(), scratch.file());
+        *GAME_ROOT.lock().unwrap() = None;
+    }
+
+    /// Каталог игры недоступен (нет и создать нельзя) — запасной профильный путь.
+    #[test]
+    fn an_unusable_game_dir_falls_back_to_the_profile() {
+        let _env = lock_env();
+        let blocker = unique_scratch_dir("blocker");
+        std::fs::write(&blocker, b"file, not a dir").unwrap();
+        set_game_root(&blocker);
+        assert_eq!(config_dir(), profile_config_dir());
+        *GAME_ROOT.lock().unwrap() = None;
+        let _ = std::fs::remove_file(&blocker);
     }
 
     /// Нет каталога настроек — не отказ: [`SystemConfig::load`] даёт `Self::default()`, как свежая установка.

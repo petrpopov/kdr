@@ -250,7 +250,10 @@ pub fn run() -> i32 {
         }
     }
 
-    let assets = Rc::new(Assets::new(base_dir()));
+    // `system.cfg` порта лежит в каталоге игры (`core::config`, решение порта {ОТСТ}): корень известен ДО первого чтения настроек, а `Assets::new` читает `game.mod`.
+    let base = base_dir();
+    crate::core::config::set_game_root(&base);
+    let assets = Rc::new(Assets::new(base));
     // Дисковая половина `saves\levels.dat` включается один раз на запуск, тем же каталогом `saves`, что и слоты. Тесты её НЕ включают: живые карты они грузят из корпуса игры и трогать файлы рядом с ним не вправе.
     crate::logic::levels_dat::enable(assets.base.join("saves"));
     // ≙ загрузка скриптов в конструкторе `Shell` (`sub_5C8420`, из `sub_4AE070`): `Scripts/acts/` читается ОДИН раз за запуск, здесь — не на уровень и не на «новую игру».

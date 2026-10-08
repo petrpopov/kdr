@@ -21,8 +21,8 @@ fn representative_video_block_matches_boot_defaults_and_overrides() {
     assert!(!video.triple);
 }
 
-/// `SystemConfig::load` reads `%APPDATA%\KDRemaster\system.cfg` (or its per-platform translation,
-/// [`config_dir`]) -- never the game's install directory.
+/// Without a game root (tests) `SystemConfig::load` falls back to the per-user profile file
+/// ([`config_dir`]); a running game keeps its own file in `<game>/kdr_config/` instead.
 #[test]
 fn real_system_cfg_if_present() {
     let Ok(text) = std::fs::read_to_string(config_dir().join("system.cfg")) else {
@@ -30,4 +30,16 @@ fn real_system_cfg_if_present() {
     };
     let video = SystemConfig::parse(&text).video();
     assert!(matches!(video.bpp, 16 | 32), "unexpected bpp {}", video.bpp);
+}
+
+/// The port's settings file lives in the same place for the game and for the port's `Options`:
+/// one subdirectory name, one path shape (`<game>/kdr_config/system.cfg`).
+#[test]
+fn game_and_options_agree_on_the_port_config_path() {
+    assert_eq!(options::CONFIG_SUBDIR, kdgame::core::config::CONFIG_SUBDIR);
+    let root = std::path::Path::new("game-root");
+    assert_eq!(
+        options::config_path(root),
+        root.join(kdgame::core::config::CONFIG_SUBDIR).join("system.cfg")
+    );
 }
