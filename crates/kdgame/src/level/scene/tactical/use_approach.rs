@@ -158,7 +158,7 @@ impl GameScene {
         // Первое условие оригинала (`sub_5C6BF0`): вернувшемуся в ростр предлагают вступить, и тогда болтовни нет.
         let offered = chatter_allowed && self.rejoin_offer(&target_name);
         if chatter_allowed && !offered {
-            self.play_random_phrase(&target_name);
+            self.play_random_phrase(pending.target, &target_name);
         }
         // Разговор поставил акты — зазор до окна реплики заперт. У оригинала здесь модальность вложенного цикла `SayAct`; порт держит защёлку [`World::talk_hold`], которую [`Self::pump_campaign`] снимет на опустевшей очереди.
         if crate::logic::pol::runtime::peek(

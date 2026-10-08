@@ -541,3 +541,58 @@ fn farthest_hex_from(scene: &GameScene, start: usize) -> usize {
         .map(|(_, hex)| hex)
         .expect("a non-empty grid has a reachable hex")
 }
+
+/// **Болтовня наводит камеру на ТОГО, с кем говорят, а не на первого однофамильца.** `{ДИЗ sub_5D0D00}`: `sub_550FB0` получает сущность по id (`sub_5C6A30`), не имя. Раньше порт искал тело по `sys_name`, и у десятка полицейских `police_w` камера уезжала к самому раннему из них.
+#[test]
+fn chatter_aims_the_camera_at_the_speaker_not_the_first_namesake() {
+    let Some(mut scene) = level("police_dept", "counter unused = 0.\n") else {
+        return;
+    };
+    let mut names: Vec<String> = scene.bodies().map(|(_, b)| b.sys_name.clone()).collect();
+    names.sort();
+    names.dedup();
+    for name in names {
+        let same: Vec<usize> = scene
+            .bodies()
+            .filter(|(_, b)| b.sys_name == name && !b.is_gone())
+            .map(|(i, _)| i)
+            .collect();
+        let (Some(&first), Some(&last)) = (same.first(), same.last()) else {
+            continue;
+        };
+        let apart = scene.body(first).position;
+        let far = scene.body(last).position;
+        let gap = ((apart[0] - far[0]).powi(2) + (apart[1] - far[1]).powi(2)).sqrt();
+        if first == last || gap < 8.0 {
+            continue;
+        }
+        let last_hex = scene.body(last).hex;
+        let Some(walker) = scene
+            .bodies()
+            .filter(|(i, b)| b.section == Section::People && !b.is_gone() && *i != last)
+            .min_by_key(|(_, b)| b.hex.abs_diff(last_hex))
+            .map(|(i, _)| i)
+        else {
+            continue;
+        };
+        assert!(scene.debug_select(walker));
+        if !scene.debug_use_body(last) {
+            continue;
+        }
+        walk_and_pump(&mut scene);
+        if scene.say_line().is_none() {
+            continue;
+        }
+        let Some(aim) = scene.camera().flight_target() else {
+            continue;
+        };
+        let at = |p: [f32; 3]| ((aim.x - p[0]).powi(2) + (aim.y - p[1]).powi(2)).sqrt();
+        assert!(
+            at(far) < at(apart),
+            "{name}: камера ушла к первому однофамильцу (до него {:.1}, до говорящего {:.1})",
+            at(apart),
+            at(far)
+        );
+        return;
+    }
+}

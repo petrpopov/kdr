@@ -53,11 +53,14 @@ impl GameScene {
         who: &str,
         phrase_key: &str,
         owner: crate::logic::say::SayOwner,
+        speaker: Option<usize>,
     ) -> bool {
         use crate::logic::say::{SayRecord, SPEECH_GROUP, VOLUME_SCALE};
         use crate::logic::screens::GameScreenState;
 
-        let Some(body) = self.body_by_sys_name(who) else {
+        // {ДИЗ sub_5D0D00} болтовня получает САМУ сущность (`sub_5C6A30(id)`), а не имя: у десятка полицейских один `sys_name`, и поиск по имени (`sub_5C6A50`, первый по номеру) уводил камеру к чужому. Реплика скрипта идёт по имени.
+        let found = speaker.filter(|&index| !self.is_gone(index));
+        let Some(body) = found.or_else(|| self.body_by_sys_name(who)) else {
             eprintln!(
                 "kdr level {}: say({who},{phrase_key}) -- нет сущности с таким sys_name; \
                  реплика молча не показывается",
@@ -119,7 +122,7 @@ impl GameScene {
     /// акт ([`crate::logic::say::SayOwner`]). Три условия оригинала стоят у вызывающего: два —
     /// [`crate::logic::pol::runtime::PolRuntime::talk`], третье у порта вырождено (вступление в
     /// отряд не умеет).
-    pub(in crate::level::scene) fn play_random_phrase(&mut self, sys_name: &str) {
+    pub(in crate::level::scene) fn play_random_phrase(&mut self, speaker: usize, sys_name: &str) {
         let episode = crate::logic::campaign::peek(crate::logic::campaign::Campaign::episode)
             .unwrap_or(0)
             .max(0);
@@ -128,7 +131,12 @@ impl GameScene {
         let Some(key) = self.say.pick_chatter(sys_name, episode, &self.level.name) else {
             return;
         };
-        self.show_say_window(sys_name, &key, crate::logic::say::SayOwner::Chatter);
+        self.show_say_window(
+            sys_name,
+            &key,
+            crate::logic::say::SayOwner::Chatter,
+            Some(speaker),
+        );
     }
 
     /// Прибрать за окном, у которого нет акта-хозяина. Болтовню оригинал показывает синхронно, и громкость возвращает хвост той же `sub_550FB0`; у порта окно живёт до нажатия, а нажатие приходит кадрами позже, поэтому уборку делает кадр. Окно, открытое `PoL::SayAct`, сюда не попадает: за ним приходит сам акт, и делать это дважды нельзя (второй раз вернул бы громкость поверх уже вернувшейся и снял бы чужой экран).

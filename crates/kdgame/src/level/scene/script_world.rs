@@ -1468,7 +1468,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// Вся первая половина `sub_62FCD0`/`sub_550FB0` — в `GameScene::show_say_window`, здесь шов.
     fn say_show(&mut self, who: &str, phrase_key: &str) -> bool {
-        self.show_say_window(who, phrase_key, crate::logic::say::SayOwner::Act)
+        self.show_say_window(who, phrase_key, crate::logic::say::SayOwner::Act, None)
     }
 
     /// ≙ жетон `DialogScreen+92`: пока `true`, вся очередь скриптовых актов стоит.

@@ -70,7 +70,10 @@ impl PendingApproaches {
         &mut self,
         healer: usize,
     ) -> Option<PendingTreatment> {
-        if self.treatment.is_some_and(|pending| pending.healer == healer) {
+        if self
+            .treatment
+            .is_some_and(|pending| pending.healer == healer)
+        {
             self.treatment.take()
         } else {
             None
