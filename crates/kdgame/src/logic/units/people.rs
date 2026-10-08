@@ -415,9 +415,10 @@ impl TechInfo {
     /// ([`crate::logic::attack::resolve_shot`]), кормить его — показать строку `tech.txt` в форме, которую
     /// он читает. Сопоставление поколонно (`tech.txt` дублирует схему `weapons.txt`): `mp_shot` ->
     /// `mp_to_shot`, `range` -> `range`, `accuracy` -> `basic_accuracy_percent`, `quality` ->
-    /// `basic_quality`, обе пары урона напрямую. ⚠️ НЕ сопоставлено и оставлено нулём:
-    /// `qty_in_auto_shot` (`shots` в `tech.txt` — размер магазина, везде `50` или `0`),
-    /// `max_scatter`, `caliber`, столбцы моделей — машина стреляет одиночными. `fall_off` — столбец
+    /// `basic_quality`, обе пары урона напрямую. Число пуль на спуск — тоже `quality` (оба режима,
+    /// `qty_in_aim_shot`/`qty_in_auto_shot`: {ДИЗ sub_5BABF0}, см. тело). ⚠️ НЕ сопоставлено и оставлено
+    /// нулём: `shots` в `tech.txt` (остаток патронов тела, магазина машины у порта нет),
+    /// `max_scatter`, `caliber`, столбцы моделей. `fall_off` — столбец
     /// `tech.txt`, но спад точности задаёт вызывающий (`accuracy::ShotInputs::falloff`, источник не
     /// установлен).
     #[must_use]
@@ -439,8 +440,9 @@ impl TechInfo {
             range: self.range as i32,
             basic_accuracy_percent: self.accuracy,
             basic_quality: self.quality,
-            // Один выстрел на спуск: почему `shots` — не очередь, см. предупреждение выше.
-            qty_in_aim_shot: 1,
+            // {ДИЗ sub_5BABF0} Инициализатор выстрела МАШИНЫ (слот 1 `ShootManagerDetails::Initializer`, `0x697E18`) кладёт в `this+60` — то же поле «пуль на спуск», что у человека даёт `sub_537FF0` — `min(sub_516680(tech) , sub_516C60(тело))`. `sub_516680` = слово `+0x4C` записи `tech.txt`: загрузчик `sub_51A610` пишет туда колонку `quality` (`0x51AB91: lea eax,[ebx+4Ch]` сразу после чтения `dword_7031AC` = `quality`; `accuracy` идёт в `+0x50`, `shots` в `+0x68`). Значит спуск машины несёт `quality` пуль (`gorn_5` — 8, `cyber_spider` — 4, `guardian`/`rocket_tank_army` — 3), а не одну; потолок `sub_516C60` — остаток патронов тела, которого у порта нет (магазин машины не ведётся).
+            qty_in_aim_shot: self.quality.max(1),
+            qty_in_auto_shot: self.quality.max(1),
             // У `tech.txt` свой `shot_sound` в том же написании, что у `weapons.txt`
             // (`technics/drone_shot`), так что место выстрела называет звук машины из данных.
             // `autoshot_sound` НЕТ: машина стреляет одиночными. Остальные звуковые столбцы
@@ -781,6 +783,37 @@ impl SuitCode {
 
 #[cfg(test)]
 mod tests {
+    /// Спуск машины несёт `quality` пуль в обоих режимах ({ДИЗ sub_5BABF0}: `this+60` = `tech+0x4C`), как у `gorn_5` (8) и `cyber_spider` (4); у одиночной машины — одну.
+    #[test]
+    fn a_machine_pull_carries_quality_bullets() {
+        use crate::logic::combat::accuracy::FireMode;
+        let boss = TechInfo {
+            sys_name: "gorn_5".to_owned(),
+            quality: 8,
+            ..TechInfo::default()
+        };
+        let single = TechInfo {
+            quality: 1,
+            ..TechInfo::default()
+        };
+        let unset = TechInfo::default();
+        for mode in [FireMode::Aimed, FireMode::Snapshot, FireMode::Autoshot] {
+            assert_eq!(
+                crate::logic::combat::shot::rounds_per_pull(&boss.as_weapon(), mode, None),
+                8
+            );
+            assert_eq!(
+                crate::logic::combat::shot::rounds_per_pull(&single.as_weapon(), mode, None),
+                1
+            );
+            assert_eq!(
+                crate::logic::combat::shot::rounds_per_pull(&unset.as_weapon(), mode, None),
+                1,
+                "нулевая колонка не отнимает у машины выстрел"
+            );
+        }
+    }
+
     /// Таблица suit-кодов — {ДИЗ sub_535750} байт в байт.
     #[test]
     fn the_suit_column_parses_into_the_originals_six_codes() {
@@ -857,7 +890,7 @@ mod tests {
             },
             range: 5.5,
             accuracy: 80,
-            quality: 30,
+            quality: 3,
             mp_shot: 15,
             // Собственная ячейка `patrol_drone` из данных.
             shot_sound: "tech/patrol_drone_s".to_owned(),
@@ -872,13 +905,13 @@ mod tests {
         assert_eq!(weapon.additional_damage, 41);
         assert_eq!(weapon.additional_damage_type, DamageType::Shock);
         assert_eq!(weapon.basic_accuracy_percent, 80);
-        assert_eq!(weapon.basic_quality, 30);
+        assert_eq!(weapon.basic_quality, 3);
         // `weapons.txt` хранит дальность целым, поэтому `5.5` усекается — в ту же сторону, что
         // собственное `(int)` движка.
         assert_eq!(weapon.range, 5);
-        // Один выстрел на спуск: `shots` в `tech.txt` — размер магазина, а не длина очереди.
-        assert_eq!(weapon.qty_in_aim_shot, 1);
-        assert_eq!(weapon.qty_in_auto_shot, 0);
+        // Пуль на спуск — `quality` (`sub_5BABF0`, `this+60`), а не `shots` (остаток патронов тела).
+        assert_eq!(weapon.qty_in_aim_shot, 3);
+        assert_eq!(weapon.qty_in_auto_shot, 3);
         // The identity travels, so a log line about the shot names the vehicle.
         assert_eq!(weapon.common.sys_name, "patrol_drone");
         // ...and so does the one sound column `tech.txt` shares with `weapons.txt`, which is what

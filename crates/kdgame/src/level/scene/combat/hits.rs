@@ -229,6 +229,16 @@ impl GameScene {
         template: explosion::Blast,
         effect: &str,
     ) {
+        // Телеметрия headless-прогона, как у обычной пули ([`Self::apply_bullet_arrival`]): снаряд ДОЛЕТЕЛ; попал ли жребий — `landed`, урон взрыв считает по площади сам.
+        self.note_trace(
+            "shot_hit",
+            Some(shooter),
+            hit.target,
+            format!(
+                "acc={}% dist={:.1} landed={} shell",
+                hit.outcome.accuracy_percent, hit.outcome.distance, hit.outcome.hit
+            ),
+        );
         if hit.target.is_none() {
             if self.shield_hit_arrived(hit.point) {
                 return;

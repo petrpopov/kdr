@@ -29,6 +29,9 @@ pub(in crate::level::scene) struct LevelData {
     pub(in crate::level::scene) unit_inv: Option<unit_inv::UnitInv>,
     /// Таблицы предметов поставки на весь уровень; носимый предмет называет запись по `sys_name` (`crate::logic::carried`).
     pub(in crate::level::scene) item_tables: ItemTables,
+    /// `tech.txt`, колонка `radius` по `sys_name` машины: радиус взрыва её снаряда ([`GameScene::tech_shell_radius`]). Читается лениво один раз на сцену и в сейв не идёт (запись тела хранит снимки колонок, но её формат закреплён сохранёнными файлами).
+    pub(in crate::level::scene) tech_shell_radii:
+        std::cell::OnceCell<std::collections::BTreeMap<String, f32>>,
     /// `Scripts/Logic/item_sets.txt` этого захода, на всю карту. Потребители: хранилище контейнера (`storage items(<набор>)`,
     /// хвост [`GameScene::use_object_at_cursor`]) и имя предмета квеста `bring(...)` — это имя НАБОРА этого файла (все 28 живых `task : bring(...)`);
     /// скан носительства разрешает его при каждом разговоре ([`crate::logic::bring::resolve_set_checks`]).

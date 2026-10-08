@@ -101,6 +101,7 @@ impl GameScene {
         Self {
             level: LevelData {
                 assets,
+                tech_shell_radii: std::cell::OnceCell::new(),
                 system_config: system_config.clone(),
                 name: level_name.to_owned(),
                 world_trace,

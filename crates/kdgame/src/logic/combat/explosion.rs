@@ -207,6 +207,27 @@ impl Blast {
         })
     }
 
+    /// Взрыв снаряда МАШИНЫ: радиус — колонка `radius` её строки `tech.txt`, урон — пары её орудия. {ДИЗ sub_5BABF0} инициализатор выстрела машины кладёт `sub_516350(tech)` в `this+28` — то же поле записи, из которого `sub_5BA080` берёт радиус блока `a4[6]` у человеческих снарядов; порог `0.2` и всё остальное (`from_shell`) общее. Меньше порога — `None`, остаётся прямое попадание (`0.1` — обычная пуля).
+    #[must_use]
+    pub fn from_machine_shell(
+        weapon: &crate::logic::items::WeaponInfo,
+        radius: f32,
+        point: [f32; 3],
+    ) -> Option<Blast> {
+        if radius < SHELL_BLAST_MIN_RADIUS {
+            return None;
+        }
+        let slots = crate::logic::damage::shot_slots(weapon, None);
+        let entry = |slot: crate::logic::damage::DamageSlot| {
+            (slot.damage_type.code().unwrap_or(0), slot.amount as f32)
+        };
+        Some(Blast {
+            point,
+            radius,
+            damage: [entry(slots[0]), entry(slots[1]), entry(slots[2])],
+        })
+    }
+
     /// Ломает ли этот взрыв тело с боксом `low..high` и прочностью `strength`. Повторяет весь гейт `sub_430BD0`: расстояние до бокса, тест радиуса, затухание и затем любая одна доставленная запись, побеждающая прочность.
     /// Оригинал гонит то же сравнение прочности дважды: по `0x430D95` без затухания и по `0x430EBA` с ним; первый проход чистый ранний выход и ответ изменить не может (затухание не больше `1.0`), не моделируется.
     /// Потребитель: `GameScene::smash_destructibles` прогоняет этот предикат по AABB каждой разрушаемой записи уровня в фазе 1 взрыва.
@@ -461,5 +482,22 @@ mod tests {
         assert_eq!(BODY_PLATEAU_SHARE.to_bits(), 0x3eaa_aaab);
         // f32 не вмещает треть, и это слово округлено ВВЕРХ: плато чуть ШИРЕ трети радиуса; поэтому порт несёт константу, а не делит с большей точностью (`1.0 / 3.0` в f64 поставило бы край плато чуть ближе).
         assert!(f64::from(BODY_PLATEAU_SHARE) > 1.0 / 3.0);
+    }
+
+    /// Снаряд машины с радиусом взрывается, обычная пуля (`0.1`) нет; урон берётся из пар её орудия.
+    #[test]
+    fn a_machine_shell_with_a_radius_explodes_and_a_plain_bullet_does_not() {
+        use crate::logic::items::DamageType;
+        let weapon = crate::logic::items::WeaponInfo {
+            basic_damage: 42,
+            basic_damage_type: DamageType::Strike,
+            ..crate::logic::items::WeaponInfo::default()
+        };
+        assert!(Blast::from_machine_shell(&weapon, 0.1, [0.0; 3]).is_none());
+        let blast = Blast::from_machine_shell(&weapon, 0.9, [1.0, 2.0, 3.0])
+            .expect("радиус 0.9 (`gorn_5`) — взрывной снаряд");
+        assert_eq!(blast.radius, 0.9);
+        assert_eq!(blast.point, [1.0, 2.0, 3.0]);
+        assert_eq!(blast.damage[0].1, 42.0);
     }
 }

@@ -404,7 +404,7 @@ impl GameScene {
             return None;
         };
         // Оружие, магазин, режим и всё, что спуск снимает со стрелка, — один набор на обе фабрики выстрела ([`ShotLoadout`]); отказы и их порядок остаются здесь.
-        let Some(loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
+        let Some(mut loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
             // Что тогда активно: без этой подписи «нет оружия» не отличить от «активна аптечка».
             let active = Self::active_item_slot_of(shooter_body, carried::class::ANY)
                 .and_then(|slot| shooter_body.inventory.slot(slot))
@@ -415,6 +415,9 @@ impl GameScene {
             );
             return None;
         };
+        if shooter_body.is_vehicle {
+            loadout.shell_radius = self.tech_shell_radius(&shooter_body.sys_name);
+        }
         let Some(health) = target_body.health else {
             eprintln!(
                 "kdr level {}: body {target_index} has no HP pool to shoot at",
@@ -564,13 +567,16 @@ impl GameScene {
             return false;
         };
         // `sub_5B23E0` + `sub_4714D0`: `"no weapon or ammo"` (`0x697BB8`). Робот-ремонтник — машина `tech.txt`, разрешается через `tech_weapon`: строка `repair_bot` несёт `weapons/hcyber` и `24,energy`, поэтому ветка достижима на поставочных данных.
-        let Some(loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
+        let Some(mut loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
             eprintln!(
                 "kdr level {}: body {shooter_index} holds no weapon (no weapon or ammo)",
                 self.level.name
             );
             return false;
         };
+        if shooter_body.is_vehicle {
+            loadout.shell_radius = self.tech_shell_radius(&shooter_body.sys_name);
+        }
         if !loadout.has_rounds() {
             eprintln!(
                 "kdr level {}: body {shooter_index}'s weapon is empty (no weapon or ammo)",
@@ -1452,9 +1458,15 @@ impl ActiveShot {
             burst_interval,
             watched,
             mp_paid: 0,
-            shell_blast: loadout
-                .ammo
-                .and_then(|ammo| explosion::Blast::from_shell(loadout.weapon, ammo, [0.0; 3])),
+            shell_blast: match loadout.ammo {
+                Some(ammo) => explosion::Blast::from_shell(loadout.weapon, ammo, [0.0; 3]),
+                // Машина без патрона: радиус — её колонка `radius` (`sub_5BABF0`).
+                None => explosion::Blast::from_machine_shell(
+                    loadout.weapon,
+                    loadout.shell_radius,
+                    [0.0; 3],
+                ),
+            },
         }
     }
 }
@@ -1481,6 +1493,30 @@ pub(in crate::level::scene) struct ShotLoadout<'a> {
     pub(in crate::level::scene) mp_at_pull: i32,
     /// Ствол и прицел на высоте глаз — той же точке, между которой уже трассирует видимость; кости ствола у порта нет, `shot_bone` — открытый долг разведки.
     pub(in crate::level::scene) muzzle: Vec3,
+    /// Радиус снаряда машины (`tech.txt`, `radius`): `0.0` у человека (его радиус — на патроне).
+    pub(in crate::level::scene) shell_radius: f32,
+}
+
+impl GameScene {
+    /// Радиус взрыва снаряда машины — колонка `radius` её строки `tech.txt` ({ДИЗ sub_5BABF0}: `this+28` записи выстрела = `sub_516350(tech)`). Таблица читается один раз на сцену; нет строки или таблица не прочиталась — `0.0` (обычная пуля).
+    pub(in crate::level::scene) fn tech_shell_radius(&self, sys_name: &str) -> f32 {
+        self.level
+            .tech_shell_radii
+            .get_or_init(|| {
+                crate::logic::people::PeopleTables::load(&self.level.assets)
+                    .map(|people| {
+                        people
+                            .tech
+                            .values()
+                            .map(|tech| (tech.sys_name.clone(), tech.radius))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            })
+            .get(sys_name)
+            .copied()
+            .unwrap_or(0.0)
+    }
 }
 
 impl<'a> ShotLoadout<'a> {
@@ -1514,6 +1550,7 @@ impl<'a> ShotLoadout<'a> {
                 |ammo| ammo.trace_effect.clone(),
             ),
             shot_sound,
+            shell_radius: 0.0,
             home: [body.position[0], body.position[1]],
             mp_at_pull: body.current_mp.unwrap_or(0),
             muzzle: Vec3::new(
