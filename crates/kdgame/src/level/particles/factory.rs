@@ -79,6 +79,28 @@ impl ParticleSystem {
         seed: u32,
         now: f32,
     ) -> Option<Self> {
+        Self::from_def_with(
+            def,
+            origin,
+            to,
+            density,
+            seed,
+            now,
+            crate::core::config::registry_flag("game.marks_on_walls"),
+        )
+    }
+
+    /// [`Self::from_def`] с явным `game.marks_on_walls` (шов тестов: реестр процесса общий). Выключенный флаг убирает декали [`MarkEffect`] целиком ({ВЫВ} `sub_41DA60`: без флага `+2269` уровня метка не проецируется на геометрию, а значит нечего рисовать; в реестре порта метка не живёт отдельно).
+    #[must_use]
+    pub fn from_def_with(
+        def: &EffectDef,
+        origin: [f32; 3],
+        to: [f32; 3],
+        density: f32,
+        seed: u32,
+        now: f32,
+        marks_on_walls: bool,
+    ) -> Option<Self> {
         let mut direction = [0.0f32; 3];
         let mut squared = 0.0f32;
         for ((axis, target), start) in direction.iter_mut().zip(to).zip(origin) {
@@ -98,6 +120,7 @@ impl ParticleSystem {
             seed,
             now,
             direction,
+            marks_on_walls,
         };
         Self::from_def_emitters(def, ctx)
             .or_else(|| Self::from_def_spots(def, ctx))
@@ -495,6 +518,7 @@ impl ParticleSystem {
                 ctx.seed,
             ))),
             // id 31: декаль. kind — СТРОКА-параметр `params[1]`, цвет — вектор `params[2]`, жизнь — `params[3]` (опциональна).
+            "MarkEffect" if !ctx.marks_on_walls => None,
             "MarkEffect" => {
                 let kind_cell = def.params.get(1)?;
                 let kind = MarkKind::parse(kind_cell)?;
@@ -531,4 +555,5 @@ struct SpawnCtx {
     seed: u32,
     now: f32,
     direction: [f32; 3],
+    marks_on_walls: bool,
 }

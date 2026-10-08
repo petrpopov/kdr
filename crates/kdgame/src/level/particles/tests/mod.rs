@@ -1485,6 +1485,14 @@ fn a_mark_effect_reads_its_kind_lays_flat_and_lifts_blood_a_tenth() {
     assert_eq!(MarkSystem::primary_material("bullet1, bullet2"), "bullet1");
 }
 
+/// `game.marks_on_walls = 0`: декали (`MarkEffect`) не строятся, остальные эффекты — как были.
+#[test]
+fn the_marks_on_walls_setting_removes_the_decal_systems_only() {
+    let bare = def("MarkEffect", "bullet1", &["0.05", "dmark"]);
+    assert!(ParticleSystem::from_def_with(&bare, [0.0; 3], [0.0; 3], 1.0, 1, 0.0, true).is_some());
+    assert!(ParticleSystem::from_def_with(&bare, [0.0; 3], [0.0; 3], 1.0, 1, 0.0, false).is_none());
+}
+
 /// Декаль крови (`hit_blood_spot`, {ДАН}) зовёт ТРИ кадра, и у оригинала вылетает случайный
 /// (`sub_546CC0`), а не первый. Жребий `frames[roll % count]`; один кадр (и `roll: None`) жребия не крутит.
 #[test]
@@ -1553,11 +1561,11 @@ fn a_rotate_spot2_row_parses_its_columns_and_drifts_with_its_velocity() {
     assert!(system.sprites(0.0).is_empty());
 }
 
-/// Кольцо `Number` ПЛОСКИХ квартк вокруг вертикали (слот 1 `sub_4E18A0`: угол = 2πj/N + AngVel·t, радиус =
-/// lerp(Radiuses_start, end, t/LifeTime), точка = origin + Velocity·t; вершины — повороты на π/4+π/2·k:
-/// квад ГОРИЗОНТАЛЕН). Конец — слот 4 при `t ≥ LifeTime` (байт +140).
+/// Кольцо `Number` СТОЯЧИХ квартик вокруг вертикали (слот 1 `sub_4E18A0`: угол = 2πj/N + AngVel·t, радиус =
+/// lerp(Radiuses_start, end, t/LifeTime), точка = origin + Velocity·t; вершины — повороты вертикали на π/4+π/2·k
+/// вокруг радиального направления: квад СТОИТ в плоскости (касательная, вертикаль)). Конец — слот 4 при `t ≥ LifeTime` (байт +140).
 #[test]
-fn a_rotate_spot2_spins_its_flat_ring_around_the_drifting_point() {
+fn a_rotate_spot2_spins_its_upright_ring_around_the_drifting_point() {
     let mut system = ParticleSystem::from_def(&rotate_spot2_row(), [0.0; 3], [0.0; 3], 1.0, 3, 0.0)
         .expect("shipped rotate-spot2 row parses");
     system.update(0.0);
@@ -1576,7 +1584,14 @@ fn a_rotate_spot2_spins_its_flat_ring_around_the_drifting_point() {
                 sprite.position
             );
         }
-        assert_eq!(sprite.orientation, SpriteOrientation::GroundFlat);
+        // Квад СТОИТ на кольце: касательная = радиальное направление, повёрнутое на -90° вокруг вертикали (`sub_4E18A0`).
+        let SpriteOrientation::Upright { tangent } = sprite.orientation else {
+            panic!("стоящий квад: {:?}", sprite.orientation);
+        };
+        let expected_tangent = [expected_angle.sin(), -expected_angle.cos(), 0.0];
+        for axis in 0..3 {
+            assert!((tangent[axis] - expected_tangent[axis]).abs() < 1e-4);
+        }
         assert!((sprite.size - 0.3).abs() < 1e-6, "размер = колонка Size");
         assert_eq!(sprite.color, [1.0; 4], "белый, полный UV");
         assert_eq!(sprite.uv, [0.0, 0.0, 1.0, 1.0]);
