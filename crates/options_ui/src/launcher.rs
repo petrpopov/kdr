@@ -68,7 +68,7 @@ impl LaunchPrefs {
         LAUNCH_FLAGS
             .iter()
             .filter(|flag| self.enabled.contains(flag.id))
-            .map(|flag| flag.arg)
+            .flat_map(|flag| flag.arg.split_whitespace())
             .collect()
     }
 }
@@ -139,6 +139,13 @@ mod tests {
         assert_eq!(loaded, prefs);
         assert_eq!(loaded.args(), vec!["-nointro", "-sandbox"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_debug_port_flag_becomes_two_command_line_tokens() {
+        let mut prefs = LaunchPrefs::default();
+        prefs.set("debugport", true);
+        assert_eq!(prefs.args(), vec!["-debugport", "7777"]);
     }
 
     #[test]
