@@ -737,6 +737,8 @@ pub struct MarkSystem {
     pub(super) dynamic_lights: bool,
     /// Время первого `update` — отсчёт возраста декали (`Mark+76`, `dword_70D960` при создании).
     pub(super) started_at: Option<f32>,
+    /// Меш декали, спроецированный на геометрию уровня ({ДИЗ sub_41DA60 → sub_424360}); `None` — проекции не было (нет геометрии), декаль рисуется плоским квадом на земле.
+    pub(super) projection: Option<Vec<crate::logic::decal::DecalTriangle>>,
 }
 
 impl MarkSystem {
@@ -761,7 +763,23 @@ impl MarkSystem {
             fade_time: None,
             dynamic_lights: true,
             started_at: None,
+            projection: None,
         }
+    }
+
+    /// Проецирует декаль на геометрию уровня ({ДИЗ sub_41DA60}: при создании метки `sub_424360` собирает меш из треугольников под центром). Один раз: геометрия статична, перепроекция `sub_414F30` дала бы тот же меш. Геометрия без треугольников оставляет плоский квад (нечем проецировать); непустая геометрия без треугольников под декалью даёт пустой меш — как у оригинала, декаль в воздухе не рисуется.
+    pub fn project_onto(&mut self, geometry: &crate::logic::world_trace::WorldTrace) {
+        if geometry.is_empty() {
+            return;
+        }
+        let (low, high) = crate::logic::decal::query_box(self.origin, self.radius);
+        let mut candidates = Vec::new();
+        geometry.triangles_in_box(low, high, &mut candidates);
+        self.projection = Some(crate::logic::decal::project(
+            &candidates,
+            self.origin,
+            self.radius,
+        ));
     }
 
     /// Нарастание и спад `dmark`/`blood` (колонка `SwitchTime`) и значение `game.dynamic_lights` на момент создания.
@@ -845,6 +863,37 @@ impl MarkSystem {
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         let (v, white) = self.intensity(now);
         let [r, g, b] = if white { [1.0; 3] } else { self.color };
+        if let Some(triangles) = &self.projection {
+            // {ДИЗ sub_414F30} перекраска ВСЕХ вершин в цвет метки каждый кадр; `dmark`/`blood` БЕЗ `game.dynamic_lights` её пропускают и остаются с цветом создания — белым, умноженным на `1 − |d|/R` плоскости каждого треугольника (`sub_424780`).
+            let keeps_creation_fade =
+                !self.dynamic_lights && matches!(self.kind, MarkKind::DMark | MarkKind::Blood);
+            return triangles
+                .iter()
+                .map(|triangle| {
+                    let [fr, fg, fb, fa] = if keeps_creation_fade {
+                        [triangle.fade; 4]
+                    } else {
+                        [r * v, g * v, b * v, v]
+                    };
+                    ParticleSprite {
+                        position: triangle.vertices[0],
+                        size: 0.0,
+                        color: [fr, fg, fb, fa],
+                        uv: [
+                            triangle.uv[0][0],
+                            triangle.uv[0][1],
+                            triangle.uv[1][0],
+                            triangle.uv[1][1],
+                        ],
+                        orientation: SpriteOrientation::Triangle {
+                            p1: triangle.vertices[1],
+                            p2: triangle.vertices[2],
+                            uv2: triangle.uv[2],
+                        },
+                    }
+                })
+                .collect();
+        }
         vec![ParticleSprite {
             position: self.origin,
             size: self.radius,
@@ -856,6 +905,6 @@ impl MarkSystem {
 
     #[must_use]
     pub fn particle_count(&self) -> usize {
-        1
+        self.projection.as_ref().map_or(1, Vec::len)
     }
 }

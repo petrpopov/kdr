@@ -433,6 +433,12 @@ impl GameScene {
         self.play_explosion_effect(system, at);
     }
 
+    /// Шов капчура: декали новых эффектов без проекции на геометрию — прежний плоский квад на земле.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_disable_decal_projection(&mut self) {
+        self.audio.effects.clear_decal_geometry();
+    }
+
     /// Сыграть эффект ПО КОСТИ живой цели (кровь) — тем же путём, что попадание пули ([`Self::play_body_hit_effect`]): двухточечная перегрузка без посадки на землю. Нужен капчуру эффекта ранения.
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_play_body_hit_effect(&mut self, system: &str, from: [f32; 3], to: [f32; 3]) {

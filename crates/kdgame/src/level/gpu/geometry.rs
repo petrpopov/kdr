@@ -30,6 +30,16 @@ pub fn fire_trace_geometry(prepared: &PreparedLevel, skip_draws: &[usize]) -> Wo
     ))
 }
 
+/// Геометрия для ПРОЕКЦИИ ДЕКАЛЕЙ на уровень (следы, кровь, пятна света, простая тень): статичные грани без створок дверей, любой прозрачности и `nonsolid`, без skybox и без потолочных колпаков (индекс этажа > 1). {ДИЗ sub_4259D0/sub_4258E0/sub_425860} декаль собирает многоугольники октодерева уровня БЕЗ проверки флагов граней (в отличие от трассера `sub_425B50`), октодерево дверей не содержит ({ДИЗ sub_427D40}), поэтому след не ложится на створку. {ОТСТ} Колпаки (этаж > 1) исключены: оригинал их не отфильтровывает, но порт их не рисует вместе с остальным потолком, и след на них висел бы в воздухе над комнатой.
+#[must_use]
+pub fn decal_trace_geometry(prepared: &PreparedLevel, skip_draws: &[usize]) -> WorldTrace {
+    WorldTrace::build(opaque_triangles(
+        prepared,
+        TraceMask::CAMERA_CLEARANCE,
+        skip_draws,
+    ))
+}
+
 /// Геометрия, по которой поиск фокуса камеры меряет просвет
 /// ([`crate::logic::camera_focus::choose_focus_direction`] `clearance`, `sub_4939E0`). Её трасса
 /// намеренно ШИРЕ [`gameplay_trace_geometry`]: единственная маска трассера в крейте с

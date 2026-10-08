@@ -5,11 +5,11 @@ use super::camera::{engine_matrix3_to_glam, Camera, CameraInput, CameraPose};
 use super::effect_table::EffectTable;
 use super::effects;
 use super::gpu::{
-    camera_clearance_geometry, draw_raw_triangles, fire_trace_geometry, gameplay_trace_geometry,
-    vision_trace_geometry, CharacterKindInput, CharacterKindMaterialInput, Floor, FloorVisibility,
-    GpuError, GpuLevel, GpuVertex, GridLayerMaterial, GridMaterials, HaloMaterial,
-    ParticleMaterial, ParticleStage, PlacedCharacterInstance, PlacedParticles, PreparedDraw,
-    PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
+    camera_clearance_geometry, decal_trace_geometry, draw_raw_triangles, fire_trace_geometry,
+    gameplay_trace_geometry, vision_trace_geometry, CharacterKindInput, CharacterKindMaterialInput,
+    Floor, FloorVisibility, GpuError, GpuLevel, GpuVertex, GridLayerMaterial, GridMaterials,
+    HaloMaterial, ParticleMaterial, ParticleStage, PlacedCharacterInstance, PlacedParticles,
+    PreparedDraw, PreparedLevel, ShadowMaterial, StageInput, StageTextureInput,
 };
 use super::grid_pass::{ContourStroke, GridOverlayLayers};
 use super::halo::{HaloCollection, HaloInstance};

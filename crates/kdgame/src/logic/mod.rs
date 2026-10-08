@@ -49,8 +49,8 @@ pub use ui::{
 };
 mod world;
 pub use world::{
-    container_shelves, destroyed_memory, door_memory, doors, grid, hex, objects, pick, transitions,
-    vision, world_trace,
+    container_shelves, decal, destroyed_memory, door_memory, doors, grid, hex, objects, pick,
+    transitions, vision, world_trace,
 };
 mod audio;
 pub use audio::{logic_sounds, music, sound};

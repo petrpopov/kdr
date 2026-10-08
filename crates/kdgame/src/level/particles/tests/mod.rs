@@ -2241,3 +2241,97 @@ fn a_constmark_keeps_its_colour() {
     .with_fade(Some(1.0), true);
     assert_eq!(mark_brightness(&mut mark, 0.0, 4.9), [0.2, 0.3, 0.4, 1.0]);
 }
+
+/// Склон 45° (z = x), обход по часовой: нормаль вверх.
+fn slope_geometry() -> crate::logic::world_trace::WorldTrace {
+    crate::logic::world_trace::WorldTrace::build(vec![
+        [[-6.0, -6.0, -6.0], [6.0, -6.0, 6.0], [6.0, 6.0, 6.0]],
+        [[-6.0, -6.0, -6.0], [6.0, 6.0, 6.0], [-6.0, 6.0, -6.0]],
+    ])
+}
+
+/// {ДИЗ sub_41DA60 → sub_424360} декаль ложится на склон: каждый её треугольник — на самой поверхности (z ≈ x), а не плоским квадом на плоскости z = 0.
+#[test]
+fn a_projected_decal_lies_on_the_slope_not_on_the_flat_ground() {
+    let mut mark = MarkSystem::new(1.0, MarkKind::DMark, [1.0; 3], Some(50.0), [0.0, 0.0, 0.2]);
+    mark.project_onto(&slope_geometry());
+    mark.update(0.0);
+    let sprites = mark.sprites(0.1);
+    assert!(
+        sprites.len() >= 2,
+        "несколько треугольников, а не один квад"
+    );
+    assert_eq!(mark.particle_count(), sprites.len());
+    for sprite in &sprites {
+        let SpriteOrientation::Triangle { p1, p2, .. } = sprite.orientation else {
+            panic!("ожидался треугольник, получено {:?}", sprite.orientation);
+        };
+        for vertex in [sprite.position, p1, p2] {
+            assert!(
+                (vertex[2] - vertex[0]).abs() < 0.02,
+                "{vertex:?} не на склоне"
+            );
+        }
+    }
+    assert!(sprites
+        .iter()
+        .any(|sprite| sprite.position[2].abs() > 0.3 || sprite.position[0].abs() > 0.3));
+}
+
+/// Без геометрии (`WorldTrace` пуст) проекции нет — остаётся прежний плоский квад.
+#[test]
+fn a_decal_without_geometry_stays_a_flat_quad() {
+    let mut mark = MarkSystem::new(1.0, MarkKind::DMark, [1.0; 3], Some(50.0), [0.0; 3]);
+    mark.project_onto(&crate::logic::world_trace::WorldTrace::default());
+    assert!(mark.projection.is_none());
+    assert_eq!(mark.sprites(0.0).len(), 1);
+    assert_eq!(
+        mark.sprites(0.0)[0].orientation,
+        SpriteOrientation::GroundFlat
+    );
+}
+
+/// Непустая геометрия, под декалью которой ничего нет: меш пуст, декаль в воздухе не рисуется (как у оригинала).
+#[test]
+fn a_decal_in_the_air_over_real_geometry_draws_nothing() {
+    let mut mark = MarkSystem::new(1.0, MarkKind::DMark, [1.0; 3], Some(50.0), [0.0, 0.0, 40.0]);
+    mark.project_onto(&slope_geometry());
+    assert_eq!(mark.particle_count(), 0);
+    assert!(mark.sprites(0.0).is_empty());
+}
+
+/// `dmark`/`blood` без `game.dynamic_lights` оставляют цвет создания: белый · `1 − |d|/R` плоскости каждого треугольника (`sub_424780`); с флагом цвет — цвет метки без плоскостного спада.
+#[test]
+fn a_projected_dmark_keeps_the_plane_fade_only_without_dynamic_lights() {
+    let floor = crate::logic::world_trace::WorldTrace::build(vec![[
+        [-8.0, -8.0, 0.0],
+        [8.0, -8.0, 0.0],
+        [8.0, 8.0, 0.0],
+    ]]);
+    let mut off = MarkSystem::new(
+        1.0,
+        MarkKind::DMark,
+        [0.2, 0.3, 0.4],
+        Some(50.0),
+        [0.0, 0.0, 0.25],
+    )
+    .with_fade(Some(1.0), false);
+    off.project_onto(&floor);
+    off.update(0.0);
+    let color = off.sprites(25.0)[0].color;
+    assert!(
+        (color[0] - 0.75).abs() < 1e-4 && (color[3] - 0.75).abs() < 1e-4,
+        "{color:?}"
+    );
+    let mut on = MarkSystem::new(
+        1.0,
+        MarkKind::DMark,
+        [0.2, 0.3, 0.4],
+        Some(50.0),
+        [0.0, 0.0, 0.25],
+    )
+    .with_fade(Some(1.0), true);
+    on.project_onto(&floor);
+    on.update(0.0);
+    assert_eq!(on.sprites(25.0)[0].color, [0.2, 0.3, 0.4, 1.0]);
+}

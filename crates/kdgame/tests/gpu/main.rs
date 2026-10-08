@@ -8,6 +8,7 @@ mod gpu_smoke;
 mod level_capture;
 mod level_character;
 mod level_corpse_pick;
+mod level_decals;
 mod level_effect_sprites;
 mod level_effect_textures;
 mod level_grenade_trails;

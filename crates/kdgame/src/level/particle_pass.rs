@@ -76,6 +76,13 @@ pub fn sprite_vertices(
         uv,
         color: sprite.color,
     };
+    // Треугольник декали на геометрии уровня: три мировые вершины + вырожденный хвост до шести (`sub_424780`).
+    if let SpriteOrientation::Triangle { p1, p2, uv2 } = sprite.orientation {
+        let a = vertex(center, [u0, v0]);
+        let b = vertex(p1, [u1, v1]);
+        let c = vertex(p2, uv2);
+        return [a, b, c, c, c, c];
+    }
     // Две оси квада УЖЕ в полуразмерах: длинная `r` и поперечная `u` в мировых единицах.
     let (r, u) = match sprite.orientation {
         // ДЕКАЛЬ (GroundFlat) не умножается на камерный множитель: её `Radius` из данных — уже мировые единицы (blackmark Radius=1.0 ≈ гекс); умножение раздувало след взрыва до 4+ клеток «чёрными ромбами».
@@ -134,7 +141,9 @@ pub fn sprite_vertices(
             ];
         }
         // Блик без проекции кадра ([`flare_vertices`] недоступен) — запасной билборд; живой проход блики сюда не пускает ([`push_sprite`]).
-        SpriteOrientation::Billboard | SpriteOrientation::ScreenFlare { .. } => {
+        SpriteOrientation::Billboard
+        | SpriteOrientation::ScreenFlare { .. }
+        | SpriteOrientation::Triangle { .. } => {
             let extent = sprite.size * SPRITE_SCALE;
             (scaled(right, extent), scaled(up, extent))
         }
@@ -760,6 +769,29 @@ mod tests {
             uv: [0.0, 0.5, 0.5, 1.0],
             orientation: SpriteOrientation::Billboard,
         }
+    }
+
+    /// Треугольник декали, спроецированной на геометрию: три настоящие вершины с собственными UV и вырожденный хвост до шести (капасити считается по шесть вершин на спрайт).
+    #[test]
+    fn a_decal_triangle_writes_its_three_vertices_and_a_degenerate_tail() {
+        let mut triangle = sprite();
+        triangle.uv = [0.1, 0.2, 0.3, 0.4];
+        triangle.orientation = SpriteOrientation::Triangle {
+            p1: [11.0, 20.0, 30.0],
+            p2: [10.0, 22.0, 31.0],
+            uv2: [0.5, 0.6],
+        };
+        let vertices = sprite_vertices(&triangle, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        assert_eq!(vertices[0].position, [10.0, 20.0, 30.0]);
+        assert_eq!(vertices[1].position, [11.0, 20.0, 30.0]);
+        assert_eq!(vertices[2].position, [10.0, 22.0, 31.0]);
+        assert_eq!(vertices[0].uv, [0.1, 0.2]);
+        assert_eq!(vertices[1].uv, [0.3, 0.4]);
+        assert_eq!(vertices[2].uv, [0.5, 0.6]);
+        for tail in &vertices[3..] {
+            assert_eq!(tail.position, vertices[2].position, "хвост вырожден");
+        }
+        assert!(vertices.iter().all(|vertex| vertex.color == triangle.color));
     }
 
     /// Стоящий квад кольца `RotateSpotEffect2` (`sub_4E18A0`): лежит в плоскости (касательная, вертикаль), полудиагональ = `size` (вершины на `size` от центра), БЕЗ камерного множителя; плоскость вертикальна — на всех вершинах отличается только вдоль касательной и Z.

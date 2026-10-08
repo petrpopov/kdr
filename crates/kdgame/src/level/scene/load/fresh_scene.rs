@@ -86,6 +86,7 @@ impl GameScene {
             fire_world_trace,
             camera_trace,
             vision_world_trace,
+            decal_trace,
         } = camera_stage;
         let InterfaceStage {
             strings,
@@ -156,7 +157,7 @@ impl GameScene {
             movement: Self::fresh_movement(),
             inflight: Self::fresh_inflight(),
             voices: Self::fresh_voices(sound_schemes, logic_sounds),
-            audio: Self::fresh_audio(&video_config, document, effect_table),
+            audio: Self::fresh_audio(&video_config, document, effect_table, decal_trace),
             destruction: Self::fresh_destruction(),
             ui: Self::fresh_ui(fonts, hud, ui_resources, forms, in_game_screens),
             questions: Self::fresh_questions(),
@@ -485,13 +486,17 @@ impl GameScene {
         video_config: &crate::core::config::VideoConfig,
         document: &LevelDocument,
         effect_table: EffectTable,
+        decal_trace: std::sync::Arc<WorldTrace>,
     ) -> AudioOut {
+        let mut effects = effects::EffectManager::new(video_config.effects_quality);
+        // Геометрия под проекцию декалей событийных эффектов ({ДИЗ sub_424360}): без неё декаль остаётся плоским квадом на земле.
+        effects.set_decal_geometry(decal_trace);
         AudioOut {
             sound: sound::SoundBridge::default(),
             // Плеер музыки пуст до `start_level_music` в хвосте загрузки: там читаются Themes.txt, эпизод и `system.sound.themes`.
             music: crate::logic::music::MusicDirector::new(),
             // Менеджер видит тот же глобальный множитель качества эффектов, что статические партикли уровня (`sub_49B820`, поле `+24`): взрыв на «низком качестве» редеет как костёр на карте.
-            effects: effects::EffectManager::new(video_config.effects_quality),
+            effects,
             // Разобранные источники звука карты. Активация уровня — НИЖЕ, в самом конце загрузки, как шаг 4 `sub_402990`.
             sound_placements: document.sound_placements.clone(),
             sounds: LevelSounds::default(),
@@ -534,12 +539,12 @@ impl GameScene {
             in_game_screens,
             screen_page: 0,
             armed_screen_button: None,
+            widget_sounds: crate::shell::scenes::WidgetSoundPlayer::default(),
             description_item: None,
             description_return: None,
             hero_info_return: None,
             scroll_hold: None,
             journal_sign: None,
-            widget_sounds: crate::shell::scenes::WidgetSoundPlayer::default(),
         }
     }
 

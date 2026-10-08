@@ -110,6 +110,8 @@ pub(super) struct CameraStage {
     pub(super) fire_world_trace: WorldTrace,
     pub(super) camera_trace: WorldTrace,
     pub(super) vision_world_trace: WorldTrace,
+    /// Геометрия проекции декалей ([`decal_trace_geometry`]); общая с менеджером событийных эффектов.
+    pub(super) decal_trace: std::sync::Arc<WorldTrace>,
 }
 
 /// Текст, интерфейс и каталог сейвов.
@@ -1002,6 +1004,8 @@ impl LoadStages<'_> {
         let camera_trace = camera_clearance_geometry(prepared);
         // Собственный трейс запроса видимости: тот же момент и источник, своя маска (`vision_trace_geometry`). Дверные дроу из него уходят: живую половину несёт [`LevelData::door_vision`].
         let vision_world_trace = vision_trace_geometry(prepared, anim_skip_draws);
+        // Геометрия под проекцию декалей (следы, кровь, пятна света): тот же момент и источник, своя маска ({ДИЗ sub_4259D0}).
+        let decal_trace = std::sync::Arc::new(decal_trace_geometry(prepared, anim_skip_draws));
         eprintln!(
             "kdr level {level_name}: gameplay_trace_triangles={} vision_trace_triangles={} camera_trace_triangles={}",
             world_trace.triangle_count(),
@@ -1017,6 +1021,7 @@ impl LoadStages<'_> {
             fire_world_trace,
             camera_trace,
             vision_world_trace,
+            decal_trace,
         })
     }
 

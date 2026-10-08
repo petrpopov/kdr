@@ -517,6 +517,8 @@ pub struct EffectManager {
     /// таблицы `sub_55C340`; гекс-таблица порта (`SealedGrid`) иммутабельна, поэтому карта «клетка → ключ
     /// эффекта» живёт рядом с сайтами (`FireMan` ≙ `RiskAreaImp`, синглтон `sub_52BBF0`).
     fire_by_cell: BTreeMap<usize, EffectHandle>,
+    /// Геометрия уровня, на которую ложатся декали `MarkEffect` ({ДИЗ sub_424360}); `None` — декаль остаётся плоским квадом на земле.
+    decal_geometry: Option<std::sync::Arc<crate::logic::world_trace::WorldTrace>>,
 }
 
 /// Клин горящей земли ≙ `AIUtilsDetail::RiskSiteImp` ({ДИЗ} `sub_52E7A0`: `operator new(0x1C)`, vtable `0x691344`).
@@ -550,7 +552,21 @@ impl EffectManager {
             pending_meat_tracks: Vec::new(),
             ground_fires: Vec::new(),
             fire_by_cell: BTreeMap::new(),
+            decal_geometry: None,
         }
+    }
+
+    /// Снимает геометрию проекции: новые декали снова рисуются плоским квадом на земле (сравнение «до/после» в капчурах).
+    pub fn clear_decal_geometry(&mut self) {
+        self.decal_geometry = None;
+    }
+
+    /// Геометрия, на которую проецируются декали событийных эффектов (ставит загрузка уровня).
+    pub fn set_decal_geometry(
+        &mut self,
+        geometry: std::sync::Arc<crate::logic::world_trace::WorldTrace>,
+    ) {
+        self.decal_geometry = Some(geometry);
     }
 
     #[must_use]
@@ -1088,6 +1104,12 @@ impl EffectManager {
             };
             if let ParticleSystem::Meat(meat) = &mut system {
                 meat.set_tracks(std::mem::take(&mut self.pending_meat_tracks));
+            }
+            // Декаль ложится на геометрию уровня ({ДИЗ sub_41DA60 → sub_424360}); без геометрии остаётся плоский квад.
+            if let (ParticleSystem::Mark(mark), Some(geometry)) =
+                (&mut system, &self.decal_geometry)
+            {
+                mark.project_onto(geometry);
             }
             // Материал слоя: у много-кадровых декалей (`blackmark,blackmark1,...`,
             // `blood_spot,...`) кадр выбирается жребием ([`MarkSystem::frame_material`]; у
