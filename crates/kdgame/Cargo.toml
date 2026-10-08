@@ -33,8 +33,10 @@ pollster.workspace = true
 # Снимок сцены (`F11`) пишет PNG кадра в обычном запуске.
 png.workspace = true
 
-[dev-dependencies]
+# Путь `system.cfg` (kdr_config/ в каталоге игры) общий с `Options`: одно место определения.
 options = { path = "../options" }
+
+[dev-dependencies]
 # (real-data golden tests read from the game dir)
 
 [features]

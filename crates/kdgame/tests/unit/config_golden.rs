@@ -39,7 +39,8 @@ fn game_and_options_agree_on_the_port_config_path() {
     assert_eq!(options::CONFIG_SUBDIR, kdgame::core::config::CONFIG_SUBDIR);
     let root = std::path::Path::new("game-root");
     assert_eq!(
-        options::config_path(root),
-        root.join(kdgame::core::config::CONFIG_SUBDIR).join("system.cfg")
+        options::config_path(Some(root)),
+        root.join(kdgame::core::config::CONFIG_SUBDIR)
+            .join("system.cfg")
     );
 }

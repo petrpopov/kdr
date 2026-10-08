@@ -562,8 +562,7 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
     let Some(mut view) = open_mode(OptionsMode::Options, &config) else {
         return;
     };
-    let path = scratch.file();
-    assert!(!path.exists(), "nothing has been written yet");
+    assert!(scratch.saved().is_none(), "nothing has been written yet");
 
     // `marks` (rec 0) зарегистрирован как 1; кликаем выключить.
     let (x, y) = centre(control(&view, 0));
@@ -571,7 +570,7 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
     view.on_mouse_up(x, y, &mut config);
     assert_eq!(view.values[0], 0.0);
     assert!(
-        !path.exists(),
+        scratch.saved().is_none(),
         "staging a widget must not touch the file -- only `ok` writes"
     );
 
@@ -581,7 +580,7 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
         OptionsOutcome::Close
     );
 
-    let text = std::fs::read_to_string(&path).expect("`ok` must have written system.cfg");
+    let text = scratch.saved().expect("`ok` must have written system.cfg");
     assert!(
         text.contains("game.marks_on_walls \"0\""),
         "the edited key must be in the file:\n{text}"

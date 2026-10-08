@@ -17,20 +17,11 @@
 
 pub mod config;
 pub mod mod_scan;
+pub mod paths;
 pub mod video_modes;
 
 pub use config::Config;
+pub use paths::{config_path, discover_game_root, resolve_config_dir, CONFIG_SUBDIR};
 
-/// Подкаталог `system.cfg` порта внутри каталога игры; тот же, что `kdgame::core::config::CONFIG_SUBDIR`
-/// (равенство сверяет тест `kdgame/tests/unit/config_golden.rs`). Решение порта {ОТСТ}: порт и
-/// порт-версия `Options` делят один файл в каталоге игры, отдельный от `%APPDATA%\KDRemaster` ремастера.
-pub const CONFIG_SUBDIR: &str = "kdr_config";
-
-/// Путь `system.cfg` порта: `<каталог игры>/kdr_config/system.cfg`. Его читает [`Config::load`] и
-/// пишет [`Config::save`]; каталог создаёт вызывающий (`std::fs::create_dir_all`).
-#[must_use]
-pub fn config_path(game_root: &std::path::Path) -> std::path::PathBuf {
-    game_root.join(CONFIG_SUBDIR).join("system.cfg")
-}
 pub use mod_scan::{scan_mods, ModInfo};
 pub use video_modes::{dedupe_sort_modes, VideoMode};

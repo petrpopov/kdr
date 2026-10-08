@@ -16,11 +16,19 @@
 //! Порт (решение владельца) держит СВОЙ файл, отдельный от ремастера, в каталоге игры:
 //! `<каталог игры>/kdr_config/system.cfg` ([`CONFIG_SUBDIR`]). Подкаталог нужен потому, что в
 //! каталоге игры уже лежит стоковый рукотворный `system.cfg` (47 байт), его порт не трогает.
-//! Порядок выбора каталога ([`config_dir`]): `KDR_CONFIG_DIR` > каталог игры (его сообщает
-//! [`set_game_root`] до первого чтения) > прежний профильный путь (запасной, если каталог игры
-//! неизвестен или недоступен на запись). Один раз при первом запуске [`SystemConfig::load`]
-//! копирует файл из профиля ([`profile_config_dir`]), если нового ещё нет; старый не удаляется.
-//! Файл трогают только [`SystemConfig::load`]/[`SystemConfig::save`].
+//! Порядок выбора каталога ([`config_dir`], общий с `Options`: `options::paths`): каталог игры
+//! (его сообщает [`set_game_root`] до первого чтения; без сообщения — поиск игры как у запуска) >
+//! прежний профильный путь (запасной, если каталог игры недоступен на запись). Переопределения через
+//! окружение НЕТ: тесты читают тот же файл, что и игра. Один раз при первом запуске
+//! [`SystemConfig::load`] копирует файл из профиля ([`profile_config_dir`]), если нового ещё нет.
+//!
+//! # Запись заблокирована, пока её не включит игра
+//!
+//! [`SystemConfig::save`] пишет на диск ТОЛЬКО после [`enable_writes`] (его зовёт настоящий запуск
+//! игры). Иначе (тесты, стенд, примеры) текст запоминается в памяти ([`last_saved_text`]), а
+//! [`SystemConfig::load`] после такой «записи» читает его же: круг «ok → перечитать» проверяем, а
+//! настоящий `kdr_config/system.cfg` разработчика не меняется. Тест, которому нужно конкретное
+//! значение, задаёт его в памяти ([`init_registry`]), а не через файл.
 //!
 //! # Формат и три особенности
 //!
@@ -39,7 +47,6 @@
 //!
 //! Правленый вручную `system.cfg`, задевший их, ведёт себя как у оригинала.
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -285,12 +292,8 @@ fn read_value(buf: &[u8], pos: &mut usize) -> Option<String> {
     Some(value)
 }
 
-/// Переопределение [`config_dir`] из окружения: для тестов и ручной проверки (в поставке не используется).
-pub const CONFIG_DIR_OVERRIDE_VAR: &str = "KDR_CONFIG_DIR";
-
-/// Подкаталог `system.cfg` порта внутри каталога игры. Общий для `kdgame` и порт-версии `Options`
-/// (`options::config_path`, тест `kdgame/tests/unit/config_golden.rs` сверяет оба).
-pub const CONFIG_SUBDIR: &str = "kdr_config";
+/// Подкаталог `system.cfg` порта внутри каталога игры (`options::CONFIG_SUBDIR`: одно значение на игру и `Options`).
+pub const CONFIG_SUBDIR: &str = options::CONFIG_SUBDIR;
 
 /// Каталог игры, сообщённый запуском ([`set_game_root`]); `None` — не сообщён (тесты, примеры).
 static GAME_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -301,57 +304,48 @@ pub fn set_game_root(root: impl Into<PathBuf>) {
     *GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(root.into());
 }
 
-/// Каталог `system.cfg` порта в каталоге игры, если он известен и доступен на запись.
-fn game_config_dir() -> Option<PathBuf> {
-    let root = GAME_ROOT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()?;
-    let dir = root.join(CONFIG_SUBDIR);
-    std::fs::create_dir_all(&dir).ok()?;
-    let readonly = std::fs::metadata(&dir).ok()?.permissions().readonly();
-    (!readonly).then_some(dir)
-}
-
-/// Каталог `system.cfg`: `KDR_CONFIG_DIR` > `<каталог игры>/kdr_config` > [`profile_config_dir`].
+/// Каталог `system.cfg`: основной — `<каталог игры>/kdr_config`; запасной — профиль ремастера.
+/// Корень — сообщённый [`set_game_root`] либо найденный `options::discover_game_root` (тесты).
 #[must_use]
 pub fn config_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os(CONFIG_DIR_OVERRIDE_VAR) {
-        return PathBuf::from(dir);
-    }
-    game_config_dir().unwrap_or_else(platform_config_dir)
+    let reported = GAME_ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let root = reported.or_else(options::discover_game_root);
+    options::resolve_config_dir(root.as_deref())
 }
 
-/// Профильный каталог ремастера (куда `sub_48F270` приводит путь): Windows `%APPDATA%\KDRemaster`;
-/// macOS `~/Library/Application Support/KDRemaster`; прочие Unix `$XDG_CONFIG_HOME/KDRemaster`, иначе
-/// `~/.config/KDRemaster`. Источник миграции и запасной путь порта.
+/// Профильный каталог ремастера: источник разовой миграции и запасной путь порта.
 #[must_use]
 pub fn profile_config_dir() -> PathBuf {
-    platform_config_dir()
+    options::paths::profile_config_dir()
 }
 
-#[cfg(target_os = "windows")]
-fn platform_config_dir() -> PathBuf {
-    let appdata = std::env::var_os("APPDATA").unwrap_or_else(|| OsString::from("."));
-    PathBuf::from(appdata).join("KDRemaster")
+/// Запись на диск разрешена только настоящему запуску игры: пока флаг не поднят, [`SystemConfig::save`]
+/// лишь запоминает текст в памяти ([`last_saved_text`]).
+static WRITES_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Включает запись `system.cfg` на диск. Зовёт только настоящий запуск (`shell::app::run`).
+pub fn enable_writes() {
+    WRITES_ENABLED.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-#[cfg(target_os = "macos")]
-fn platform_config_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_else(|| OsString::from("."));
-    PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
-        .join("KDRemaster")
+fn writes_enabled() -> bool {
+    WRITES_ENABLED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn platform_config_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg).join("KDRemaster");
-    }
-    let home = std::env::var_os("HOME").unwrap_or_else(|| OsString::from("."));
-    PathBuf::from(home).join(".config").join("KDRemaster")
+/// Что «записал» последний [`SystemConfig::save`] при заблокированной записи (память вместо диска).
+static LAST_SAVED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Последний текст [`SystemConfig::save`] при заблокированной записи; `None` — не сохраняли.
+#[doc(hidden)]
+#[must_use]
+pub fn last_saved_text() -> Option<String> {
+    LAST_SAVED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Забывает память «записи» (начало изолированного теста).
+#[doc(hidden)]
+pub fn forget_last_saved() {
+    *LAST_SAVED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// [`config_dir`]`().join("system.cfg")` — путь, который читает [`SystemConfig::load`] и пишет [`SystemConfig::save`].
@@ -361,10 +355,10 @@ pub fn file_path() -> PathBuf {
 }
 
 /// Один раз переносит настройки ремастера в файл порта: нового `system.cfg` ещё нет, а профильный
-/// есть — копия (старый остаётся). Только когда порт пишет в каталог игры: при `KDR_CONFIG_DIR` и
-/// при запасном профильном пути копировать некуда.
+/// есть — копия (старый остаётся). Только при включённой записи ([`enable_writes`]) и когда порт
+/// пишет в каталог игры: при запасном профильном пути копировать некуда.
 fn migrate_profile_config() {
-    if std::env::var_os(CONFIG_DIR_OVERRIDE_VAR).is_some() {
+    if !writes_enabled() {
         return;
     }
     let target = file_path();
@@ -487,6 +481,12 @@ impl SystemConfig {
     /// Загружает из [`file_path`]; нет файла или не читается — пустой конфиг (все ключи — умолчания).
     #[must_use]
     pub fn load() -> Self {
+        // Запись заблокирована (тесты): круг «сохранил → перечитал» идёт через память, диск не тронут.
+        if !writes_enabled() {
+            if let Some(text) = last_saved_text() {
+                return Self::parse(&text);
+            }
+        }
         migrate_profile_config();
         match std::fs::read_to_string(file_path()) {
             Ok(s) => Self::parse(&s),
@@ -519,10 +519,18 @@ impl SystemConfig {
     /// Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)
     /// пишет файл безусловно при выходе; порт повторяет: [`crate::shell::app::run`] зовёт это после цикла
     /// событий.
+    ///
+    /// Диск трогается только после [`enable_writes`]; до того текст оседает в памяти ([`last_saved_text`]).
     pub fn save(&self) -> std::io::Result<()> {
+        let text = self.serialize();
+        if !writes_enabled() {
+            *LAST_SAVED.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(String::from_utf8_lossy(&text).into_owned());
+            return Ok(());
+        }
         let dir = config_dir();
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("system.cfg"), self.serialize())
+        std::fs::write(dir.join("system.cfg"), text)
     }
 
     /// `sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые
@@ -624,18 +632,14 @@ impl SystemConfig {
     }
 }
 
-/// Тестовая обвязка для [`config_dir`] на временном каталоге. Вне `mod tests` намеренно: кнопка `ok`
-/// `shell::options_screen` кончается [`SystemConfig::save`] (`sub_4811A0` -> `sub_48F120`), и тест,
-/// доказывающий запись, обязан переопределять ту же переменную окружения; [`CONFIG_DIR_OVERRIDE_VAR`]
-/// глобальна на процесс, поэтому мьютекс ОДИН на все такие тесты.
+/// Тестовая обвязка записи настроек. Кнопка `ok` `shell::options_screen` кончается
+/// [`SystemConfig::save`] (`sub_4811A0` -> `sub_48F120`); запись на диск в тестах заблокирована
+/// ([`enable_writes`] не зовут), «записанное» оседает в памяти ([`last_saved_text`]). Охранник
+/// [`ScratchConfigDir`] чистит эту память на входе и выходе и держит [`lock_env`], чтобы параллельные
+/// тесты не видели «запись» друг друга.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::PathBuf;
-
-    /// `std::env::set_var`/`remove_var` глобальны на процесс, а `cargo test` гоняет тесты параллельно:
-    /// без блокировки `remove_var` одного теста вклинивается между `set_var` другого и
-    /// [`super::SystemConfig::load`], и тот читает НАСТОЯЩИЙ `system.cfg` пользователя, а не временный
-    /// каталог (плавающая ошибка).
+    /// Один замок на все тесты, трогающие память «записи» (она глобальна на процесс).
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// [`ENV_LOCK`] без учёта отравления: упавший посторонний тест не должен ронять остальные.
@@ -643,7 +647,7 @@ pub(crate) mod testing {
         ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn unique_scratch_dir(label: &str) -> PathBuf {
+    pub(crate) fn unique_scratch_dir(label: &str) -> std::path::PathBuf {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
@@ -655,33 +659,34 @@ pub(crate) mod testing {
         dir
     }
 
-    /// Временный каталог `system.cfg` на время одного теста. Любой тест, достигающий `ok` экрана опций,
-    /// пишет реальный файл (`sub_4811A0` кончается `sub_48F120(1)`; [`super::SystemConfig::save`] —
-    /// настоящий `std::fs::write` в [`super::config_dir`]); без охранника запись попала бы в профиль
-    /// разработчика, а `ok` соседнего теста — во временный каталог читающего, потому что
-    /// [`super::CONFIG_DIR_OVERRIDE_VAR`] глобальна. Охранник и перенаправляет писатель, и держит [`lock_env`].
+    /// Включает запись на диск на время `body` (тесты миграции); вызывающий держит [`lock_env`].
+    pub(crate) fn with_writes(body: impl FnOnce()) {
+        super::WRITES_ENABLED.store(true, std::sync::atomic::Ordering::SeqCst);
+        body();
+        super::WRITES_ENABLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Изоляция одного теста, достигающего `ok`: пустая память «записи» до и после; диск не трогается.
     pub(crate) struct ScratchConfigDir {
-        dir: PathBuf,
         _env: std::sync::MutexGuard<'static, ()>,
     }
 
     impl ScratchConfigDir {
-        pub(crate) fn new(label: &str) -> Self {
+        pub(crate) fn new(_label: &str) -> Self {
             let env = lock_env();
-            let dir = unique_scratch_dir(label);
-            std::env::set_var(super::CONFIG_DIR_OVERRIDE_VAR, &dir);
-            Self { dir, _env: env }
+            super::forget_last_saved();
+            Self { _env: env }
         }
 
-        pub(crate) fn file(&self) -> PathBuf {
-            self.dir.join("system.cfg")
+        /// Что «записано» на диск (в памяти): `None` — ещё ничего не писали.
+        pub(crate) fn saved(&self) -> Option<String> {
+            super::last_saved_text()
         }
     }
 
     impl Drop for ScratchConfigDir {
         fn drop(&mut self) {
-            std::env::remove_var(super::CONFIG_DIR_OVERRIDE_VAR);
-            let _ = std::fs::remove_dir_all(&self.dir);
+            super::forget_last_saved();
         }
     }
 }
@@ -1041,18 +1046,6 @@ system.sound.volume \"100\"\r
         assert_eq!(cfg.get_int("system.video.mipmap"), Some(-1));
     }
 
-    /// [`CONFIG_DIR_OVERRIDE_VAR`] важнее любого умолчания платформы.
-    #[test]
-    fn config_dir_override_wins_over_the_platform_default() {
-        let _env = lock_env();
-        let scratch = unique_scratch_dir("override");
-        std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
-        assert_eq!(config_dir(), scratch);
-        assert_eq!(file_path(), scratch.join("system.cfg"));
-        std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
-        let _ = std::fs::remove_dir_all(&scratch);
-    }
-
     /// Писатель пишет ВСЕ ключи, читатель обязан вернуть каждое не-умолчальное значение (по одному ключу
     /// каждого типа `Setting`, чтобы откат к умолчанию не прошёл незаметно).
     #[test]
@@ -1114,18 +1107,20 @@ system.sound.volume \"100\"\r
         );
     }
 
-    /// [`SystemConfig::save`] пишет в [`config_dir`], [`SystemConfig::load`] читает оттуда же (через [`CONFIG_DIR_OVERRIDE_VAR`] на временный каталог).
+    /// Запись заблокирована (тесты): [`SystemConfig::save`] оседает в памяти, [`SystemConfig::load`]
+    /// читает «записанное» оттуда же, диск не тронут.
     #[test]
-    fn save_then_load_round_trips_through_the_resolved_config_dir() {
-        let _env = lock_env();
-        let scratch = unique_scratch_dir("save-load");
-        std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
+    fn save_then_load_round_trips_in_memory_while_writes_are_blocked() {
+        let scratch = super::testing::ScratchConfigDir::new("save-load");
+        assert!(!writes_enabled(), "тесты не пишут на диск");
 
         let config = SystemConfig::parse("game.type \"1\"\r\ngame.player \"Tester\"\r\n");
         config
             .save()
-            .expect("save must succeed against a scratch dir");
-        assert!(scratch.join("system.cfg").is_file());
+            .expect("blocked save is a no-op that succeeds");
+        assert!(scratch
+            .saved()
+            .is_some_and(|text| text.contains("game.type \"1\"")));
 
         let loaded = SystemConfig::load();
         assert_eq!(loaded.int("game.type"), 1);
@@ -1136,9 +1131,6 @@ system.sound.volume \"100\"\r
             32,
             "an untouched key keeps its default"
         );
-
-        std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     /// Каталог игры известен — `system.cfg` порта в `<игра>/kdr_config/`, а настройки ремастера из
@@ -1160,7 +1152,7 @@ system.sound.volume \"100\"\r
             std::env::set_var("HOME", &fake_home);
             std::env::set_var("APPDATA", &fake_home);
             std::env::set_var("XDG_CONFIG_HOME", &fake_home);
-            platform_config_dir()
+            profile_config_dir()
         };
         std::fs::create_dir_all(&profile_dir).unwrap();
         std::fs::write(profile_dir.join("system.cfg"), "game.type \"5\"\r\n").unwrap();
@@ -1168,17 +1160,23 @@ system.sound.volume \"100\"\r
 
         set_game_root(&root);
         assert_eq!(config_dir(), root.join(CONFIG_SUBDIR));
-        let first = SystemConfig::load();
-        assert_eq!(first.int("game.type"), 5, "настройки ремастера подхвачены");
-        assert!(root.join(CONFIG_SUBDIR).join("system.cfg").is_file());
-        assert!(profile_dir.join("system.cfg").is_file(), "старый файл не удалён");
-        // Второй запуск: файл порта уже есть — профиль больше не копируется поверх.
-        std::fs::write(
-            root.join(CONFIG_SUBDIR).join("system.cfg"),
-            "game.type \"9\"\r\n",
-        )
-        .unwrap();
-        assert_eq!(SystemConfig::load().int("game.type"), 9);
+        // Миграция — запись на диск: включаем её только на время теста (под `lock_env`).
+        super::testing::with_writes(|| {
+            let first = SystemConfig::load();
+            assert_eq!(first.int("game.type"), 5, "настройки ремастера подхвачены");
+            assert!(root.join(CONFIG_SUBDIR).join("system.cfg").is_file());
+            assert!(
+                profile_dir.join("system.cfg").is_file(),
+                "старый файл не удалён"
+            );
+            // Второй запуск: файл порта уже есть — профиль больше не копируется поверх.
+            std::fs::write(
+                root.join(CONFIG_SUBDIR).join("system.cfg"),
+                "game.type \"9\"\r\n",
+            )
+            .unwrap();
+            assert_eq!(SystemConfig::load().int("game.type"), 9);
+        });
 
         *GAME_ROOT.lock().unwrap() = None;
         for (key, value) in saved {
@@ -1190,15 +1188,6 @@ system.sound.volume \"100\"\r
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&profile);
         let _ = std::fs::remove_dir_all(&fake_home);
-    }
-
-    /// `KDR_CONFIG_DIR` сильнее каталога игры и миграцию отключает (тесты не пишут в настоящую игру).
-    #[test]
-    fn the_override_variable_beats_the_game_dir() {
-        let scratch = super::testing::ScratchConfigDir::new("override-vs-root");
-        set_game_root("/nonexistent-kdr-game-root");
-        assert_eq!(file_path(), scratch.file());
-        *GAME_ROOT.lock().unwrap() = None;
     }
 
     /// Каталог игры недоступен (нет и создать нельзя) — запасной профильный путь.
@@ -1213,12 +1202,14 @@ system.sound.volume \"100\"\r
         let _ = std::fs::remove_file(&blocker);
     }
 
-    /// Нет каталога настроек — не отказ: [`SystemConfig::load`] даёт `Self::default()`, как свежая установка.
+    /// Нет файла настроек — не отказ: [`SystemConfig::load`] даёт `Self::default()`, как свежая установка.
     #[test]
     fn load_with_no_file_present_yields_registry_defaults() {
         let _env = lock_env();
-        let scratch = unique_scratch_dir("no-file-yet");
-        std::env::set_var(CONFIG_DIR_OVERRIDE_VAR, &scratch);
+        forget_last_saved();
+        let root = unique_scratch_dir("no-file-yet");
+        std::fs::create_dir_all(&root).unwrap();
+        set_game_root(&root);
         let loaded = SystemConfig::load();
         assert_eq!(
             loaded.int("game.type"),
@@ -1226,8 +1217,8 @@ system.sound.volume \"100\"\r
             "DEFAULT_GAME_TYPE, sub_4908A0's registered value"
         );
         assert_eq!(loaded.float("system.video.gamma"), 0.8);
-        std::env::remove_var(CONFIG_DIR_OVERRIDE_VAR);
-        let _ = std::fs::remove_dir_all(&scratch);
+        *GAME_ROOT.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Реестр — ОДИН объект на процесс, запись через него видна следующему читателю. [`init_registry`]
