@@ -158,8 +158,11 @@ impl GpuScene for GameScene {
             repeat: false,
         } = event
         {
-            self.request_scene_dump(self.input.held_keys.shift);
-            return SceneCmd::Redraw;
+            // Отладочная клавиша порта: только в режиме разработчика ([`crate::core::dev_mode`]); иначе событие идёт дальше как обычная клавиша.
+            if crate::core::dev_mode::enabled() {
+                self.request_scene_dump(self.input.held_keys.shift);
+                return SceneCmd::Redraw;
+            }
         }
         // Собственный курсор порта ≙ `CMouse::poll`, выше оверлеев: оригинал опрашивает устройство ниже формы, курсор ходит и под диалогом (иначе «да/нет» недостижимы).
         // Два потребителя произведения `счётчик * чувствительность` ({ДИЗ} `0x4AD1B7`, `xmm1`): дельта КАМЕРЫ (`CMouse+0x18`, `0x4AD1BF`) и позиция курсора (`CMouse+0x10`, `0x4AD1F3`).

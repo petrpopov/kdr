@@ -161,6 +161,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (MENU_BLUR_KEY, Setting::Int(1)),
     (LOADING_NATIVE_KEY, Setting::Int(1)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
+    (DEBUG_ENABLED_KEY, Setting::Int(0)),
 ];
 
 /// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `helper`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
@@ -215,6 +216,8 @@ pub const MENU_BLUR_KEY: &str = "port.menu.blur_background";
 pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 /// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].
 pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
+/// Ключ порта: режим разработчика (`1`): включает отладочные горячие клавиши уровня (читы `Q`/`A`/`O`/`D`, вселение `P`, снимок `F11`, инспектор гекса `X`), см. [`crate::core::dev_mode`] и [`PORT_DEFAULTS`].
+pub const DEBUG_ENABLED_KEY: &str = "port.debug.enabled";
 
 /// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]

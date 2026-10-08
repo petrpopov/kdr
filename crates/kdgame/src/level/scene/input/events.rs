@@ -41,9 +41,24 @@ pub(in crate::level::scene) enum HotKey {
     CheatHealth,
     CheatMp,
     CheatItems,
+    /// `X`: инспектор гекса под курсором (режим разработчика, [`crate::core::dev_mode`]).
+    HexInspector,
 }
 
 impl HotKey {
+    /// Отладочная добавка порта (у оригинала клавиши нет): работает только в режиме разработчика ([`crate::core::dev_mode::enabled`]).
+    pub(in crate::level::scene) fn is_developer_only(self) -> bool {
+        matches!(
+            self,
+            Self::PossessAny
+                | Self::GodSquad
+                | Self::CheatHealth
+                | Self::CheatMp
+                | Self::CheatItems
+                | Self::HexInspector
+        )
+    }
+
     /// Клавиша → горячая клавиша; `None`, если код не привязан или гард (`!repeat`, `-freelook`) не пускает.
     pub(in crate::level::scene) fn from_key(
         code: KeyCode,
@@ -84,6 +99,7 @@ impl HotKey {
             KeyCode::KeyA if !repeat => Some(Self::CheatHealth),
             KeyCode::KeyO if !repeat => Some(Self::CheatMp),
             KeyCode::KeyD if !repeat => Some(Self::CheatItems),
+            KeyCode::KeyX if !repeat => Some(Self::HexInspector),
             _ => None,
         }
     }
@@ -381,6 +397,10 @@ impl GameScene {
 
     /// Горячая клавиша мира; `Some` — команда сцене (быстрая загрузка меняет сцену прямо из обработчика).
     fn run_hotkey(&mut self, hotkey: HotKey) -> Option<SceneCmd> {
+        // Отладочные клавиши порта — только в режиме разработчика (`port.debug.enabled` или отладочный флаг запуска): случайное нажатие обычного игрока не включает чит {ОТСТ решение владельца}.
+        if hotkey.is_developer_only() && !crate::core::dev_mode::enabled() {
+            return None;
+        }
         match hotkey {
             HotKey::QuickLoad => Some(self.quickload()),
             HotKey::ResetCamera
@@ -392,6 +412,10 @@ impl GameScene {
             | HotKey::Grenade
             | HotKey::PickUp => {
                 self.run_port_hotkey(hotkey);
+                None
+            }
+            HotKey::HexInspector => {
+                self.toggle_hex_inspector();
                 None
             }
             HotKey::GodSquad | HotKey::CheatHealth | HotKey::CheatMp | HotKey::CheatItems => {
@@ -651,6 +675,14 @@ impl GameScene {
             )
         {
             return SceneCmd::Continue;
+        }
+        // Инспектор гекса: `Ctrl`+клик пишет сводку в лог и клик дальше не идёт (режим разработчика, [`crate::core::dev_mode`]).
+        if (state, button) == (UiElementState::Pressed, UiMouseButton::Left)
+            && self.input.held_keys.ctrl
+            && crate::core::dev_mode::inspector_on()
+        {
+            self.log_hex_inspector();
+            return SceneCmd::Redraw;
         }
         match (state, button) {
             (UiElementState::Pressed, UiMouseButton::Left) if self.rig.tactical_cursor => {

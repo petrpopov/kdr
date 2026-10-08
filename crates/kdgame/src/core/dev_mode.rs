@@ -1,0 +1,84 @@
+//! Режим разработчика порта: кто и когда может нажимать отладочные клавиши.
+//!
+//! Отладочные клавиши уровня (читы `Q`/`A`/`O`/`D`, вселение в любого `P`, снимок сцены `F11`/`\`, инспектор гекса `X`) — добавка порта, у оригинала их нет. Чтобы случайное нажатие обычного игрока не включало чит, они работают только в режиме разработчика {ОТСТ решение владельца}:
+//!
+//! 1. ключ `port.debug.enabled` в `system.cfg` (`1`; окно Options, вкладка «Отладка»), либо
+//! 2. отладочный флаг командной строки (`-sandbox`, `-possess-any`, `-pose`, `-debugport` …): сам запуск с таким флагом означает «это сеанс разработчика» ([`mark_session`]).
+//!
+//! Сами флаги командной строки работают независимо от ключа.
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Сеанс помечен отладочным флагом командной строки ([`mark_session`]).
+static SESSION: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Инспектор гекса включён ([`toggle_inspector`]); показывается, только пока [`enabled`]. Поток сцены один (окно и кадр в одном потоке), поэтому состояние потоковое: тесты параллельны и друг друга не видят.
+    static INSPECTOR: Cell<bool> = const { Cell::new(false) };
+
+    /// Подмена для тестов одного потока: `Some(true/false)` перекрывает ключ и сеанс. В бою `None`.
+    static OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Пометить сеанс сеансом разработчика (запуск с отладочным флагом).
+pub fn mark_session() {
+    SESSION.store(true, Ordering::Relaxed);
+}
+
+/// Разрешены ли отладочные клавиши прямо сейчас.
+#[must_use]
+pub fn enabled() -> bool {
+    if let Some(forced) = OVERRIDE.with(Cell::get) {
+        return forced;
+    }
+    SESSION.load(Ordering::Relaxed)
+        || crate::core::config::registry_flag(crate::core::config::DEBUG_ENABLED_KEY)
+}
+
+/// Шов тестов: закрепить ответ [`enabled`] для ТЕКУЩЕГО потока (`None` — снять).
+pub fn set_thread_override(forced: Option<bool>) {
+    OVERRIDE.with(|cell| cell.set(forced));
+}
+
+/// Переключить инспектор гекса; возвращает новое состояние (включить можно только в режиме разработчика).
+pub fn toggle_inspector() -> bool {
+    if !enabled() {
+        INSPECTOR.with(|cell| cell.set(false));
+        return false;
+    }
+    let now = !INSPECTOR.with(Cell::get);
+    INSPECTOR.with(|cell| cell.set(now));
+    now
+}
+
+/// Нарисован ли сейчас инспектор гекса: включён И режим разработчика не выключили после этого.
+#[must_use]
+pub fn inspector_on() -> bool {
+    INSPECTOR.with(Cell::get) && enabled()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_thread_override_beats_the_key_and_the_session() {
+        set_thread_override(Some(true));
+        assert!(enabled());
+        set_thread_override(Some(false));
+        assert!(!enabled());
+        assert!(!toggle_inspector());
+        set_thread_override(None);
+    }
+
+    #[test]
+    fn the_inspector_needs_developer_mode_to_be_on() {
+        set_thread_override(Some(true));
+        assert!(toggle_inspector());
+        assert!(inspector_on());
+        set_thread_override(Some(false));
+        assert!(!inspector_on());
+        set_thread_override(Some(true));
+        assert!(!toggle_inspector());
+        set_thread_override(None);
+    }
+}

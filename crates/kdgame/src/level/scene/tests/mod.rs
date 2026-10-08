@@ -34,6 +34,7 @@ mod doors;
 mod floor_height;
 mod grid_overlay;
 mod hero_return;
+mod hex_inspector;
 mod hidden_turn;
 mod input;
 mod items_and_stance;

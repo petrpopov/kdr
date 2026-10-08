@@ -54,6 +54,22 @@ pub struct LaunchOptions {
 }
 
 impl LaunchOptions {
+    /// Запуск с отладочным флагом (`-pose`, `-entry`, `-phase`, `-possess-any`, `-give`, `-sandbox`, `-seedanger`, `-autoturn`, `-freelook`, `-path-preview`, `-debugport`) — сеанс разработчика: отладочные клавиши уровня работают без ключа `port.debug.enabled` ([`crate::core::dev_mode`]).
+    #[must_use]
+    pub fn is_debug_session(&self) -> bool {
+        self.pose.is_some()
+            || self.entry.is_some()
+            || self.phase.is_some()
+            || self.possess_any
+            || self.give.is_some()
+            || self.sandbox
+            || self.seen_danger.is_some()
+            || self.autoturn
+            || self.free_look
+            || self.path_preview
+            || self.debug_port.is_some()
+    }
+
     /// Разбирает итератор строк аргументов (без argv\[0\]).
     pub fn from_args<I: IntoIterator<Item = String>>(args: I) -> Self {
         let args: Vec<String> = args.into_iter().collect();

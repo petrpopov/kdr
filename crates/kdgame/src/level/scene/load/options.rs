@@ -169,6 +169,10 @@ impl DebugOptions {
     /// Строит отладочные переопределения из разобранной командной строки `-pose`/`-entry`/`-phase`/`-possess-any`/`-sandbox` — однострочная конструкция `shell::app::route_scene`, единственное место, где настоящая сессия строит их из [`crate::core::cli::LaunchOptions`] (остальные вызывающие берут [`DebugOptions::default`] или собирают руками узкое переопределение).
     #[must_use]
     pub fn from_launch_options(options: &crate::core::cli::LaunchOptions) -> Self {
+        // Запуск с отладочным флагом — сеанс разработчика: отладочные клавиши уровня работают без ключа `port.debug.enabled` ([`crate::core::dev_mode`]).
+        if options.is_debug_session() {
+            crate::core::dev_mode::mark_session();
+        }
         Self {
             pose: options.pose,
             entry: options.entry,

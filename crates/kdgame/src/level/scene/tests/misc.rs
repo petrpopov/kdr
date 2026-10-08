@@ -686,6 +686,8 @@ fn a_dashed_effect_column_plays_nothing_through_the_scene() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
+    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
+    crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let before = scene
@@ -729,6 +731,8 @@ fn without_cheats_the_bullet_wounds_and_the_god_key_shields_only_while_on() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_health_key_sets_999_over_the_native_max_and_touches_living_squad_only() {
+    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
+    crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     scene.debug_set_body_health(fighter, 3);
@@ -792,6 +796,8 @@ fn the_health_cheat_counts_only_living_squad_bodies_with_a_pool() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
+    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
+    crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let native = scene
@@ -857,6 +863,8 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
+    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
+    crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let backpack = |scene: &GameScene| {
@@ -922,6 +930,8 @@ fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_items_key_creates_a_template_when_the_file_is_absent() {
+    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
+    crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let backpack_count = |scene: &GameScene| {
@@ -962,6 +972,8 @@ fn the_items_key_creates_a_template_when_the_file_is_absent() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cheat_keys_are_dead_while_a_screen_is_open() {
+    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
+    crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let sound = SilentPlayer;
@@ -998,6 +1010,8 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_cheat_keys_are_dead_while_the_journal_is_open() {
+    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
+    crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     let fighter = squad_body(&scene);
     let sound = SilentPlayer;

@@ -261,6 +261,11 @@ pub fn run() -> i32 {
         }
     };
 
+    // Отладочный флаг запуска делает сеанс сеансом разработчика (отладочные клавиши уровня без ключа `port.debug.enabled`).
+    if options.is_debug_session() {
+        crate::core::dev_mode::mark_session();
+    }
+
     // Отладочный порт (`-debugport N`): после гарда экземпляра — второй запуск не должен отнимать порт у первого.
     if let Some(port) = options.debug_port {
         match crate::core::debug_port::start(port) {
