@@ -170,3 +170,54 @@ fn a_loaded_save_gives_every_body_its_own_figure_and_keeps_the_hero_in_the_squad
         restored.squad_panel_order()
     );
 }
+
+/// Остаток патронов машины идёт в сейв (`SaveData::machine_ammo`, `VehicleContext+0x44` ≙ `sub_518A20`): после загрузки он тот, что был, а не полный. Сейв без куска (старый файл) отдаёт начальный остаток — колонку `shots` строки `tech.txt`.
+#[test]
+fn a_loaded_save_keeps_machine_ammo_and_an_old_save_refills_it() {
+    probe_campaign();
+    crate::logic::squad::roster::reset();
+    crate::logic::hero_records::reset();
+    crate::logic::kills::reset_for_tests();
+    crate::logic::door_memory::reset_for_tests();
+    let mut scene = real_level("cityhall");
+    let spider = scene
+        .bodies()
+        .find(|(_, p)| p.sys_name == "cyber_spider")
+        .map(|(number, _)| number)
+        .expect("на cityhall есть cyber_spider");
+    scene.debug_set_tech_ammo(spider, 3);
+    assert_eq!(scene.debug_machine_ammo(spider), Some(3));
+    let save = scene.snapshot().expect("сейв снимается");
+    assert_eq!(
+        save.machine_ammo
+            .as_ref()
+            .and_then(|saved| saved.iter().find(|(number, _)| *number == spider)),
+        Some(&(spider, 3)),
+        "остаток стрелявшей машины лежит в куске сейва"
+    );
+    drop(scene);
+
+    let reopen = |save: &crate::logic::saves::SaveData| {
+        crate::logic::pol::runtime::reset();
+        crate::logic::campaign::reset();
+        crate::logic::kills::reset_for_tests();
+        crate::logic::door_memory::reset_for_tests();
+        probe_campaign();
+        GameScene::open(
+            Rc::new(Assets::new(game_dir())),
+            LoadRequest::new(LevelSource::Save(save))
+                .config(&SystemConfig::default())
+                .progress(&mut ignore_load_progress),
+        )
+        .expect("сейв открывается")
+    };
+    let restored = reopen(&save);
+    assert_eq!(restored.debug_machine_ammo(spider), Some(3));
+    drop(restored);
+
+    // Старый файл: куска нет — тело несёт начальный остаток.
+    let mut old = save.clone();
+    old.machine_ammo = None;
+    let refilled = reopen(&old);
+    assert_eq!(refilled.debug_machine_ammo(spider), Some(50));
+}

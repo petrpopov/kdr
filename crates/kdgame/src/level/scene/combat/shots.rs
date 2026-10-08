@@ -33,7 +33,11 @@ impl GameScene {
     }
 
     /// Мировая матрица кости ЖИВОЙ позы тела `body` (`objWorld ∘ boneMatrix`); `None` — тела нет в популяции рендера или оно ещё не позировано (безоконный прогон, первый кадр).
-    fn shot_bone_world(&self, body: usize, bone: &str) -> Option<glam::Mat4> {
+    pub(in crate::level::scene) fn shot_bone_world(
+        &self,
+        body: usize,
+        bone: &str,
+    ) -> Option<glam::Mat4> {
         let drawn = self.drawn_body(body)?;
         self.world.gpu.as_ref()?.character_bone_world(drawn, bone)
     }
@@ -69,6 +73,39 @@ impl GameScene {
             body.position[1],
             vision::eye_height(body.position[2], body.stance == movepoints::Stance::Crouch),
         )
+    }
+
+    /// Точка вспышки выстрела — отдельный вызов слота 5 стрелка. `sub_5BA440` (слот 2 игрока эффектов) сам спрашивает у стрелка дуло `(*(this+20))(this, v29, barrel)` {ДИЗ 0x5BA440}, а не берёт точку пули. У человека слот 5 — `sub_444CB0` (кость `Bip01 R Hand`, без состояния): точка вспышки = точка пули. У машины слот 5 — `sub_444DC0`: он берёт имя кости с `this+236 + 12·this[248]` и ПЕРЕКЛЮЧАЕТ `this[248] ^= 1` на каждом удачном вызове. За одну пулю слот зовут дважды — пуля (`sub_5BA800`, [`Self::bullet_muzzle`]: `Bone one`), затем вспышка (`Bone two`) — потому вспышка стоит на ДРУГОЙ кости строки `vehicle.txt`, чем начало пули (паук: `…gun_end01` / `…gun_end02`, ракетный танк: `Bone09` / `Bone12`) {ВЫВ: других вызовов слота 5 между двумя в пуле не найдено, статически вызывающие через vtable не перечисляются}.
+    /// ЗАПАСНОЙ путь — точка пули (`muzzle`): нет второй кости у строки, нет позы или кость не нашлась (`sub_4557A0 < 0` у оригинала тоже ничего не переключает).
+    pub(in crate::level::scene) fn flash_muzzle(&self, shooter: usize, muzzle: Vec3) -> Vec3 {
+        let Some(body) = self.try_body(shooter) else {
+            return muzzle;
+        };
+        if !body.is_vehicle {
+            return muzzle;
+        }
+        let bones = self.level.vehicle_flash_bones.get_or_init(|| {
+            crate::logic::people::PeopleTables::load(&self.level.assets)
+                .map(|people| {
+                    people
+                        .tech
+                        .values()
+                        .filter_map(|tech| {
+                            people
+                                .vehicle_of(tech)
+                                .map(|vehicle| (tech.sys_name.clone(), vehicle.bone_two.clone()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        let Some(bone) = bones.get(&body.sys_name).filter(|bone| !bone.is_empty()) else {
+            return muzzle;
+        };
+        self.shot_bone_world(shooter, bone)
+            .map_or(muzzle, |attachment| {
+                shot::muzzle_world(glam::Mat4::IDENTITY, attachment, Vec3::ZERO)
+            })
     }
 
     /// Точки прицеливания цели по порядку костей `shot_bone` её строки: `sub_5BDB10` перебирает `sub_546AA0(тело, i)` и берёт ПЕРВУЮ, к которой `sub_5B9540` находит линию {ПСК}; у цели без костей — одна точка по умолчанию `sub_546A00` (у порта — высота глаз).
@@ -124,8 +161,7 @@ impl GameScene {
         let Some(health) = target_body.health else {
             return Err(ShotProbeRefusal::NothingToDo);
         };
-        let loaded = Self::active_weapon_slot_of(shooter_body, &self.level.item_tables)
-            .map_or(None, |(_, rounds)| rounds);
+        let loaded = self.loaded_rounds_of(shooter_index);
         if !shot::has_rounds(loaded) {
             // `sub_528330` отвечает кодом `1` — «Магазин пуст» — и фабрика не зовётся.
             return Err(ShotProbeRefusal::NoAmmo);
@@ -404,7 +440,11 @@ impl GameScene {
             return None;
         };
         // Оружие, магазин, режим и всё, что спуск снимает со стрелка, — один набор на обе фабрики выстрела ([`ShotLoadout`]); отказы и их порядок остаются здесь.
-        let Some(mut loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
+        let Some(mut loadout) = ShotLoadout::of(
+            shooter_body,
+            &self.level.item_tables,
+            self.loaded_rounds_of(shooter_index),
+        ) else {
             // Что тогда активно: без этой подписи «нет оружия» не отличить от «активна аптечка».
             let active = Self::active_item_slot_of(shooter_body, carried::class::ANY)
                 .and_then(|slot| shooter_body.inventory.slot(slot))
@@ -567,7 +607,11 @@ impl GameScene {
             return false;
         };
         // `sub_5B23E0` + `sub_4714D0`: `"no weapon or ammo"` (`0x697BB8`). Робот-ремонтник — машина `tech.txt`, разрешается через `tech_weapon`: строка `repair_bot` несёт `weapons/hcyber` и `24,energy`, поэтому ветка достижима на поставочных данных.
-        let Some(mut loadout) = ShotLoadout::of(shooter_body, &self.level.item_tables) else {
+        let Some(mut loadout) = ShotLoadout::of(
+            shooter_body,
+            &self.level.item_tables,
+            self.loaded_rounds_of(shooter_index),
+        ) else {
             eprintln!(
                 "kdr level {}: body {shooter_index} holds no weapon (no weapon or ammo)",
                 self.level.name
@@ -863,7 +907,7 @@ impl GameScene {
             }
             Err(Untraced::NotFired) => return false,
         };
-        self.release_round(shot, shooter_index, muzzle.into());
+        self.release_round(shot, shooter_index, muzzle.into(), aim.into());
         // Щит ловит пулю ДО всех остальных исходов: хвост `sub_5208F0` перезаписывает результат трассы исходом `5`, что бы она нашла раньше ([`GameScene::shield_catching`]).
         if let Some(catch) = self.shield_catching(muzzle.into(), aim.into()) {
             let tracer = shot.trace_effect.clone();
@@ -1276,7 +1320,13 @@ impl GameScene {
     }
 
     /// Общая половина обеих пуль: звук выстрела ствола в точке дула (3-D группа одноразовых) и списание патрона. Звук один на спуск, до исхода — для точечного выстрела тоже (это делает робота-ремонтника слышимым).
-    fn release_round(&mut self, shot: &mut ActiveShot, shooter_index: usize, muzzle: [f32; 3]) {
+    fn release_round(
+        &mut self,
+        shot: &mut ActiveShot,
+        shooter_index: usize,
+        muzzle: [f32; 3],
+        aim: [f32; 3],
+    ) {
         // `sub_5BA440` — слот 2 `EffectPlayer`; `sub_5BA230` зовёт его на КАЖДОЙ пуле (`rec[14]` свежей записи `sub_5B9AA0` всегда `0`, `++` даёт `1`), а звук внутри слота 5. {ДИЗ sub_5BA9C0} режим `2` (очередь) строит `SingleShotEffectPlayer`, чей слот 5 `sub_5BA650` пускает звук только при `this[7]++ == 0` — раз на очередь; любой другой режим — `UsualEffectPlayer`, слот 5 `sub_5BA680` без счётчика: звук `shot_sound` на каждой пуле.
         // `ShootManagerDetails::AmmoDec` — раз на `sub_5BA800`: очередь списывает ровно столько патронов, сколько разрешает пуль, по построению.
         let first_pass = !shot.sound_started || shot.fire_mode != accuracy::FireMode::Autoshot;
@@ -1288,10 +1338,27 @@ impl GameScene {
                 .sound
                 .emit_at(sound::GROUP_ONETIME, &variant, muzzle);
         }
+        // {ДИЗ sub_5BA440} Слот 2 игрока эффектов: вспышка дула по двухточечной `play` (`sub_546DD0` → `sub_49BF30`) от дула к концу пути пули. Как и вся картинка выстрела, только под поднятым занавесом (`sub_4037C0`).
+        if !shot.flash_effect.is_empty() && self.world_is_drawn() {
+            let clock = self.world.clock_seconds;
+            let flash_at = self.flash_muzzle(shooter_index, Vec3::from_array(muzzle));
+            self.audio.effects.play_two_point(
+                &self.audio.effect_table,
+                &shot.flash_effect,
+                flash_at.to_array(),
+                aim,
+                clock,
+            );
+        }
         if let Some(slot) = shot.weapon_slot {
             if let Some(body) = self.try_body_mut(shooter_index) {
                 carried::spend_rounds(&mut body.inventory, slot, 1);
             }
+        } else if let Some(ammo) = self.machine_ammo_of(shooter_index) {
+            // {ДИЗ sub_5BA800 → AmmoDec (sub_5BA990) → sub_51FA60}: у машины тот же один патрон на пулю, из остатка тела, с зажимом нулём.
+            self.inflight
+                .machine_ammo
+                .insert(shooter_index, (ammo - 1).max(0));
         }
     }
 
@@ -1310,7 +1377,7 @@ impl GameScene {
         let Some(muzzle) = self.body_aim_point(shooter_index) else {
             return false;
         };
-        self.release_round(shot, shooter_index, muzzle);
+        self.release_round(shot, shooter_index, muzzle, point);
         // Тот же перехват щитом, что у выстрела по телу.
         if let Some(catch) = self.shield_catching(muzzle, point) {
             let tracer = shot.trace_effect.clone();
@@ -1423,6 +1490,8 @@ pub(in crate::level::scene) struct ActiveShot {
     /// `trace_effect` из `ammunition.txt`, разрешённый тем же вызовом фабрики. Оригинал берёт обе строки сразу (`ShootManager::init`, `sub_5BA9C0`, строит `UsualEffectPlayer`: `+4` = `item+140` = `hit_effect`, `+16` = `item+152` = `trace_effect`);
     /// порядок в структуре ОБРАТЕН порядку колонок — ровно та пара, которую порт может молча поменять местами и рисовать трассер в точке удара.
     pub(in crate::level::scene) trace_effect: String,
+    /// Вспышка дула: `flash_effect_name` ствола (`weapons.txt`) или `flash_effect` машины (`tech.txt`) — {ДИЗ sub_5BA440} слот 2 игрока эффектов, на КАЖДОЙ пуле (запись пули свежая, `rec[14]` каждый раз `1`).
+    pub(in crate::level::scene) flash_effect: String,
     /// `shot_sound`/`autoshot_sound` из `weapons.txt` по [`Self::fire_mode`] на фабрике.
     pub(in crate::level::scene) shot_sound: String,
     /// Звук спуска уже запущен. Очередь (`Autoshot`) играет его один раз на первой пуле; остальные режимы — на каждой пуле ([`GameScene::release_round`]).
@@ -1453,6 +1522,7 @@ impl ActiveShot {
             home: loadout.home,
             hit_effect: loadout.hit_effect.clone(),
             trace_effect: loadout.trace_effect.clone(),
+            flash_effect: loadout.weapon.flash_effect_name.clone(),
             shot_sound: loadout.shot_sound.clone(),
             sound_started: false,
             burst_interval,
@@ -1519,17 +1589,55 @@ impl GameScene {
     }
 }
 
+impl GameScene {
+    /// Остаток патронов машины `index` — `VehicleContext+0x44` оригинала: записанный стрельбой ([`CombatInFlight::machine_ammo`]) либо начальный, колонка `shots` строки `tech.txt` ({ДИЗ sub_512240}: `this[17] = tech[+0x68]`). `None` — не машина с оружием: счёта нет, патронов хватает.
+    #[must_use]
+    pub(in crate::level::scene) fn machine_ammo_of(&self, index: usize) -> Option<i32> {
+        let body = self.try_body(index)?;
+        if !body.is_vehicle || body.tech_weapon.is_none() {
+            return None;
+        }
+        if let Some(&ammo) = self.inflight.machine_ammo.get(&index) {
+            return Some(ammo);
+        }
+        self.level
+            .tech_shots
+            .get_or_init(|| {
+                crate::logic::people::PeopleTables::load(&self.level.assets)
+                    .map(|people| {
+                        people
+                            .tech
+                            .values()
+                            .map(|tech| (tech.sys_name.clone(), tech.shots))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            })
+            .get(&body.sys_name)
+            .copied()
+    }
+
+    /// Сколько патронов у ствола тела `index` — то, что `sub_5BABF0`/`sub_5283B0` читают как `sub_516C60`: у человека счёт магазина активного оружия ([`Self::active_weapon_slot_of`]), у машины — её остаток ([`Self::machine_ammo_of`]). `None` — не ведётся (нет оружия, неотслеживаемый ствол): патронов хватает ([`shot::has_rounds`]).
+    #[must_use]
+    pub(in crate::level::scene) fn loaded_rounds_of(&self, index: usize) -> Option<i32> {
+        let body = self.try_body(index)?;
+        if body.is_vehicle {
+            return self.machine_ammo_of(index);
+        }
+        Self::active_weapon_slot_of(body, &self.level.item_tables)
+            .and_then(|(_slot, rounds)| rounds)
+    }
+}
+
 impl<'a> ShotLoadout<'a> {
     /// Набор по телу стрелка; `None` — у тела нет оружия (поиск общий для обоих видов тел — [`GameScene::body_weapon`]).
     pub(in crate::level::scene) fn of(
         body: &'a PopulationPlacement,
         tables: &'a ItemTables,
+        loaded: Option<i32>,
     ) -> Option<Self> {
         let (weapon, ammo) = GameScene::body_weapon(body, tables)?;
-        let (weapon_slot, loaded) = match GameScene::active_weapon_slot_of(body, tables) {
-            Some((slot, rounds)) => (Some(slot), rounds),
-            None => (None, None),
-        };
+        let weapon_slot = GameScene::active_weapon_slot_of(body, tables).map(|(slot, _)| slot);
         let fire_mode = body.fire_mode;
         let shot_sound = match fire_mode {
             accuracy::FireMode::Autoshot => weapon.autoshot_sound.clone(),

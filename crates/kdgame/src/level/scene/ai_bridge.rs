@@ -89,10 +89,7 @@ impl GameScene {
             return false;
         }
         // Пустой магазин — первый отказ `sub_5BA800`: без проверки ИИ выбирал бы выстрел, который `Self::fire_between` отклоняет, и тратил на это весь ход.
-        if !shot::has_rounds(
-            Self::active_weapon_slot_of(shooter, &self.level.item_tables)
-                .and_then(|(_slot, rounds)| rounds),
-        ) {
+        if !shot::has_rounds(self.loaded_rounds_of(body)) {
             return false;
         }
         // «Прицелен» = фабрика пропустит; тела на линии и геометрия — не часть вопроса (док выше): линию спрашивает первая пуля очереди, а её отказ запоминается выше.

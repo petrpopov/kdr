@@ -102,6 +102,8 @@ impl GameScene {
             level: LevelData {
                 assets,
                 tech_shell_radii: std::cell::OnceCell::new(),
+                tech_shots: std::cell::OnceCell::new(),
+                vehicle_flash_bones: std::cell::OnceCell::new(),
                 system_config: system_config.clone(),
                 name: level_name.to_owned(),
                 world_trace,
@@ -449,6 +451,7 @@ impl GameScene {
             arrivals_live: None,
             last_shot_from_rear: None,
             line_refusals: Vec::new(),
+            machine_ammo: std::collections::BTreeMap::new(),
         }
     }
 

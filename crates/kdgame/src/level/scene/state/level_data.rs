@@ -32,6 +32,12 @@ pub(in crate::level::scene) struct LevelData {
     /// `tech.txt`, колонка `radius` по `sys_name` машины: радиус взрыва её снаряда ([`GameScene::tech_shell_radius`]). Читается лениво один раз на сцену и в сейв не идёт (запись тела хранит снимки колонок, но её формат закреплён сохранёнными файлами).
     pub(in crate::level::scene) tech_shell_radii:
         std::cell::OnceCell<std::collections::BTreeMap<String, f32>>,
+    /// `tech.txt`, колонка `shots` по `sys_name` машины — начальный остаток её патронов ([`GameScene::machine_ammo_of`], {ДИЗ sub_512240}: `VehicleContext[17] = tech[+0x68]`). Лениво, один раз на сцену.
+    pub(in crate::level::scene) tech_shots:
+        std::cell::OnceCell<std::collections::BTreeMap<String, i32>>,
+    /// `vehicle.txt`, колонка `Bone two` по `sys_name` машины ([`GameScene::flash_muzzle`]): вторая из двух костей дула, на которой стоит вспышка выстрела. Лениво, один раз на сцену; в сейв не идёт (запись тела закреплена сохранёнными файлами).
+    pub(in crate::level::scene) vehicle_flash_bones:
+        std::cell::OnceCell<std::collections::BTreeMap<String, String>>,
     /// `Scripts/Logic/item_sets.txt` этого захода, на всю карту. Потребители: хранилище контейнера (`storage items(<набор>)`,
     /// хвост [`GameScene::use_object_at_cursor`]) и имя предмета квеста `bring(...)` — это имя НАБОРА этого файла (все 28 живых `task : bring(...)`);
     /// скан носительства разрешает его при каждом разговоре ([`crate::logic::bring::resolve_set_checks`]).

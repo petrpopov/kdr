@@ -204,17 +204,6 @@ impl Case {
     /// Известное ОТКРЫТОЕ расхождение: нарушение остаётся в отчёте с причиной, но полигон не роняет. Каждая запись — с доказательством, почему это не починено в этом этапе.
     #[must_use]
     pub fn known_open(&self, problem: &str) -> Option<&'static str> {
-        if problem.starts_with("выстрел без эффектов")
-            && self
-                .shooter
-                .effects
-                .iter()
-                .all(|name| name.starts_with("flash_"))
-        {
-            return Some(
-                "открыто: вспышку выстрела порт не играет ни у оружия, ни у техники — колонки `flash_effect` (`tech.txt`, поле +284, парсер sub_51A610) и `flash_effect_name` (`weapons.txt`, поле +232, парсер sub_5401D0) читаются, но проигрывателя нет; у огнемётных ботов это весь видимый выстрел",
-            );
-        }
         if (problem.contains("урона нет") || problem.contains("не нанёс урона"))
             && self.target == TargetKind::Vehicle
             && self

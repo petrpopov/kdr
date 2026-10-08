@@ -176,6 +176,8 @@ impl Arena {
     pub fn shoot(&mut self, shooter: usize, target: usize, door: Door) -> ShotRecord {
         let scene = &mut self.scene;
         scene.debug_set_current_mp(shooter, 999);
+        // Полигон мерит один выстрел, а не запас патронов машины (`tech.txt` `shots`): без пополнения конечный остаток кончался бы посреди матрицы.
+        scene.debug_set_tech_ammo(shooter, 1_000_000);
         let _ = scene.debug_drain_trace();
         scene.debug_clear_effects();
         scene.debug_clear_messages();

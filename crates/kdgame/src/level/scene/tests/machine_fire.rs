@@ -99,3 +99,142 @@ fn a_machine_shot_carries_the_tracer_of_its_tech_row() {
         assert_eq!(queued, tracer, "{tech}");
     }
 }
+
+/// Прогнать начатый выстрел до конца (как `line_of_fire.rs`): часы идут по сроку активности.
+fn finish_shot(scene: &mut GameScene) {
+    let dt = 1.0 / 30.0;
+    for _ in 0..4096 {
+        let Some(shot) = scene.inflight.shot.as_ref() else {
+            return;
+        };
+        let deadline = shot.activity.deadline();
+        scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + dt;
+        scene.advance_active_shot(dt);
+        while scene.take_shot_action().is_some() {}
+    }
+    panic!("выстрел не кончился");
+}
+
+/// Пауки и живые цели-люди уровня.
+fn spiders_and_targets(scene: &GameScene) -> (Vec<usize>, Vec<usize>) {
+    let spiders = scene
+        .bodies()
+        .filter(|(_, p)| p.sys_name == "cyber_spider" && p.health.is_some())
+        .map(|(i, _)| i)
+        .collect();
+    let targets = scene
+        .bodies()
+        .filter(|(_, p)| !p.is_vehicle && p.health.is_some())
+        .map(|(i, _)| i)
+        .collect();
+    (spiders, targets)
+}
+
+/// {ДИЗ sub_512240} Остаток патронов машины стартует колонкой `shots` её строки `tech.txt` (`VehicleContext[17] = tech[+0x68]`): `cyber_spider` — 50; у человека счёта нет.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_machine_starts_with_the_shots_of_its_tech_row() {
+    let scene = real_level("cityhall");
+    let spider = scene
+        .bodies()
+        .find(|(_, p)| p.sys_name == "cyber_spider")
+        .map(|(number, _)| number)
+        .expect("на cityhall есть cyber_spider");
+    assert_eq!(scene.debug_machine_ammo(spider), Some(50));
+    assert!(scene
+        .bodies()
+        .filter(|(_, p)| !p.is_vehicle)
+        .all(|(number, _)| scene.debug_machine_ammo(number).is_none()));
+}
+
+/// {ДИЗ sub_5BA800 → AmmoDec} каждая вылетевшая пуля снимает один патрон; {ДИЗ sub_5BABF0} спуск несёт `min(quality, остаток)`: пустая машина не стреляет вовсе, на остатке в два патрона четырёхпульный паук даёт две пули.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_machine_spends_one_round_per_bullet_and_stops_when_empty() {
+    let mut scene = real_level("cityhall");
+    let (spiders, targets) = spiders_and_targets(&scene);
+    // Первая пара, у которой выстрел доходит до пуль (линия огня открыта).
+    let mut spent_pair = None;
+    'pairs: for &machine in &spiders {
+        for &target in &targets {
+            scene.body_mut(machine).current_mp = Some(500);
+            scene.debug_set_tech_ammo(machine, 2);
+            if !scene.fire_between(machine, target) {
+                continue;
+            }
+            let rounds = scene
+                .inflight
+                .shot
+                .as_ref()
+                .map(|shot| shot.activity.manager.bullets_left)
+                .expect("выстрел поставлен");
+            assert_eq!(rounds, 2, "min(quality 4, остаток 2)");
+            finish_shot(&mut scene);
+            if scene.debug_machine_ammo(machine) == Some(0) {
+                spent_pair = Some((machine, target));
+                break 'pairs;
+            }
+        }
+    }
+    let (machine, target) = spent_pair.expect("хоть один выстрел паука долетел до пуль");
+
+    // Пусто: отказ без трат (`sub_5283B0` код 1) и для игрока, и для ИИ.
+    scene.body_mut(machine).current_mp = Some(500);
+    assert!(
+        !scene.fire_between(machine, target),
+        "пустая машина не стреляет"
+    );
+    assert!(scene.inflight.shot.is_none());
+    assert!(
+        !scene.ai_can_fire(machine, target),
+        "ИИ не выбирает такой выстрел"
+    );
+}
+
+/// {ДИЗ sub_5BA440} Слот 2 игрока эффектов играет вспышку дула на каждой пуле: у машины — колонка `flash_effect` её строки `tech.txt` (`cyber_spider` — `flash_large_flame`), у человека — `flash_effect_name` ствола.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_machine_plays_the_muzzle_flash_of_its_tech_row() {
+    let mut scene = real_level("cityhall");
+    let (spiders, targets) = spiders_and_targets(&scene);
+    let dt = 1.0 / 30.0;
+    let mut seen = false;
+    'pairs: for &machine in &spiders {
+        for &target in &targets {
+            scene.body_mut(machine).current_mp = Some(500);
+            if !scene.fire_between(machine, target) {
+                continue;
+            }
+            let queued = scene
+                .inflight
+                .shot
+                .as_ref()
+                .map(|shot| shot.flash_effect.clone())
+                .expect("выстрел поставлен");
+            assert_eq!(queued, "flash_large_flame");
+            // Вспышка короткоживущая: ловим её по ходу выстрела, а не после.
+            for _ in 0..4096 {
+                let Some(shot) = scene.inflight.shot.as_ref() else {
+                    break;
+                };
+                let deadline = shot.activity.deadline();
+                scene.world.clock_seconds = scene.world.clock_seconds.max(deadline) + dt;
+                scene.advance_active_shot(dt);
+                while scene.take_shot_action().is_some() {}
+                seen |= scene
+                    .audio
+                    .effects
+                    .live_systems()
+                    .contains(&"flash_large_flame");
+            }
+            if seen {
+                break 'pairs;
+            }
+        }
+    }
+    assert!(
+        scene.world_is_drawn(),
+        "мир нарисован: иначе вспышки нет по построению"
+    );
+    assert!(seen, "вспышка дула сыграна хоть раз за выстрел");
+}

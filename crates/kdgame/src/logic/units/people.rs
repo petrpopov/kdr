@@ -417,7 +417,7 @@ impl TechInfo {
     /// `mp_to_shot`, `range` -> `range`, `accuracy` -> `basic_accuracy_percent`, `quality` ->
     /// `basic_quality`, обе пары урона напрямую. Число пуль на спуск — тоже `quality` (оба режима,
     /// `qty_in_aim_shot`/`qty_in_auto_shot`: {ДИЗ sub_5BABF0}, см. тело). ⚠️ НЕ сопоставлено и оставлено
-    /// нулём: `shots` в `tech.txt` (остаток патронов тела, магазина машины у порта нет),
+    /// нулём: `shots` в `tech.txt` (остаток патронов тела — счёт сцены `GameScene::machine_ammo_of`, а не колонка оружия),
     /// `max_scatter`, `caliber`, столбцы моделей. `fall_off` — столбец
     /// `tech.txt`, но спад точности задаёт вызывающий (`accuracy::ShotInputs::falloff`, источник не
     /// установлен).
@@ -440,7 +440,7 @@ impl TechInfo {
             range: self.range as i32,
             basic_accuracy_percent: self.accuracy,
             basic_quality: self.quality,
-            // {ДИЗ sub_5BABF0} Инициализатор выстрела МАШИНЫ (слот 1 `ShootManagerDetails::Initializer`, `0x697E18`) кладёт в `this+60` — то же поле «пуль на спуск», что у человека даёт `sub_537FF0` — `min(sub_516680(tech) , sub_516C60(тело))`. `sub_516680` = слово `+0x4C` записи `tech.txt`: загрузчик `sub_51A610` пишет туда колонку `quality` (`0x51AB91: lea eax,[ebx+4Ch]` сразу после чтения `dword_7031AC` = `quality`; `accuracy` идёт в `+0x50`, `shots` в `+0x68`). Значит спуск машины несёт `quality` пуль (`gorn_5` — 8, `cyber_spider` — 4, `guardian`/`rocket_tank_army` — 3), а не одну; потолок `sub_516C60` — остаток патронов тела, которого у порта нет (магазин машины не ведётся).
+            // {ДИЗ sub_5BABF0} Инициализатор выстрела МАШИНЫ (слот 1 `ShootManagerDetails::Initializer`, `0x697E18`) кладёт в `this+60` — то же поле «пуль на спуск», что у человека даёт `sub_537FF0` — `min(sub_516680(tech) , sub_516C60(тело))`. `sub_516680` = слово `+0x4C` записи `tech.txt`: загрузчик `sub_51A610` пишет туда колонку `quality` (`0x51AB91: lea eax,[ebx+4Ch]` сразу после чтения `dword_7031AC` = `quality`; `accuracy` идёт в `+0x50`, `shots` в `+0x68`). Значит спуск машины несёт `quality` пуль (`gorn_5` — 8, `cyber_spider` — 4, `guardian`/`rocket_tank_army` — 3), а не одну; потолок `sub_516C60` — остаток патронов тела (`GameScene::machine_ammo_of`), его накладывает вызывающий через `loaded` ([`crate::logic::combat::shot::rounds_per_pull`]).
             qty_in_aim_shot: self.quality.max(1),
             qty_in_auto_shot: self.quality.max(1),
             // У `tech.txt` свой `shot_sound` в том же написании, что у `weapons.txt`
@@ -449,6 +449,8 @@ impl TechInfo {
             // (`move_sound`, `lazy_sound`, `engine_sound`, `damage_sound`, `explode_sound`) — для
             // событий, которых у порта нет, остаются на `TechInfo`.
             shot_sound: self.shot_sound.clone(),
+            // {ДИЗ sub_5BA440} Вспышка дула машины — колонка `flash_effect` (`+284`, `sub_516490`), та же роль, что `flash_effect_name` у `weapons.txt`.
+            flash_effect_name: self.flash_effect.clone(),
             ..WeaponInfo::default()
         }
     }

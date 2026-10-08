@@ -229,6 +229,22 @@ impl GameScene {
         Some(self.bullet_muzzle(shooter, weapon.barrel).to_array())
     }
 
+    /// Шов: точка вспышки выстрела тела ([`Self::flash_muzzle`]) и мировая точка нужной кости `bone` этого тела ([`Self::shot_bone_world`], начало кости). Тест сверяет вспышку машины со второй костью её строки `vehicle.txt`.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_flash_muzzle(&self, shooter: usize) -> [f32; 3] {
+        let bullet = self.bullet_muzzle(shooter, None);
+        self.flash_muzzle(shooter, bullet).to_array()
+    }
+
+    /// Шов: начало кости `bone` в мире у нарисованного тела `body` (`None` — тела не нарисовано или кости нет).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_bone_origin(&self, body: usize, bone: &str) -> Option<[f32; 3]> {
+        self.shot_bone_world(body, bone)
+            .map(|world| world.transform_point3(glam::Vec3::ZERO).to_array())
+    }
+
     /// Шов: точки прицеливания тела-цели по порядку костей `shot_bone` ([`Self::aim_candidates`]).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

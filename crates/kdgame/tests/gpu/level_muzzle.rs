@@ -109,3 +109,58 @@ fn the_bullet_leaves_the_hand_and_aims_at_the_shot_bones() {
         "вторая кость (голова) выше первой (грудь): {aims:?}"
     );
 }
+
+/// Вспышка машины стоит на ДРУГОЙ кости дула, чем начало пули: `sub_5BA440` спрашивает слот 5 стрелка отдельным вызовом, а `sub_444DC0` переключает `Bone one`/`Bone two` на каждом вызове. У паука это две пушки, у ракетного танка — две трубы.
+#[test]
+fn the_flash_of_a_machine_stands_on_its_second_muzzle_bone() {
+    use kdgame::logic::people::PeopleTables;
+    let (device, queue) = test_device();
+    let assets = Rc::new(Assets::new(game_dir()));
+    let people = PeopleTables::load(&assets).expect("таблицы тел");
+    let mut checked = 0;
+    for level in ["cityhall", "crossroad", "radar", "final"] {
+        let Ok(mut scene) = GameScene::load(assets.clone(), level) else {
+            continue;
+        };
+        render_frame(&mut scene, &device, &queue);
+        for machine in scene.body_numbers().collect::<Vec<_>>() {
+            let body = scene.body(machine);
+            if !body.is_vehicle || body.tech_weapon.is_none() {
+                continue;
+            }
+            let Some(tech) = people.tech.get(&body.sys_name) else {
+                continue;
+            };
+            let Some(vehicle) = people.vehicle_of(tech) else {
+                continue;
+            };
+            let (one, two) = (vehicle.bone_one.clone(), vehicle.bone_two.clone());
+            let (Some(first), Some(second)) = (
+                scene.debug_bone_origin(machine, &one),
+                scene.debug_bone_origin(machine, &two),
+            ) else {
+                continue;
+            };
+            let flash = scene.debug_flash_muzzle(machine);
+            let near =
+                |a: [f32; 3], b: [f32; 3]| glam::Vec3::from(a).distance(glam::Vec3::from(b)) < 1e-3;
+            assert!(
+                near(flash, second),
+                "{}: вспышка {flash:?} не на второй кости {two} ({second:?})",
+                body.sys_name
+            );
+            if one != two {
+                assert!(
+                    !near(flash, first),
+                    "{}: вспышка совпала с началом пули ({one})",
+                    body.sys_name
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert!(
+        checked > 0,
+        "ни одной вооружённой машины с позой не нашлось"
+    );
+}

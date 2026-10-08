@@ -422,6 +422,9 @@ pub struct SaveData {
     /// ≤ 5.
     #[serde(default)]
     pub door_phases: Option<Vec<(String, u8)>>,
+    /// Остаток патронов машин, которые уже стреляли: (номер тела, остаток) — `VehicleContext+0x44`, его пишет `sub_518A20` в кусок сущности. ОТСТУПЛЕНИЕ порта: отдельным куском, а не словом `SaveBody` (запись тела сравнивается и читается старыми сейвами как есть). Тела без записи после загрузки несут начальный остаток (колонка `shots` строки `tech.txt`); `None` — файл без куска.
+    #[serde(default)]
+    pub machine_ammo: Option<Vec<(usize, i32)>>,
     /// `logic_shield_pool`: стоящие силовые щиты, по порядку гнёзд пула. `None` — файл без куска.
     pub shields: Option<Vec<SaveShield>>,
     /// `logic_camera_pool`: брошенные камеры.
@@ -472,6 +475,7 @@ impl SaveData {
             ground: None,
             hacked_vehicles: None,
             door_phases: None,
+            machine_ammo: None,
             shields: None,
             thrown_cameras: None,
             ground_fires: None,
@@ -786,6 +790,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         hacked_vehicles: None,
         // Фазы дверей — тоже кусок сцены.
         door_phases: None,
+        machine_ammo: None,
         shields: None,
         thrown_cameras: None,
         ground_fires: None,

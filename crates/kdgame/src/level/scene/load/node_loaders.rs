@@ -192,6 +192,14 @@ impl GameScene {
             hacked_vehicles: Some(self.sighting.hack_vehicle_roster.clone()),
             // Открытые DynObject-наборы байтом фазы (см. сборку куска выше).
             door_phases: (!door_phases.is_empty()).then_some(door_phases),
+            // `VehicleContext+0x44` (`sub_518A20` пишет в кусок сущности): остаток патронов машин, что уже стреляли.
+            machine_ammo: (!self.inflight.machine_ammo.is_empty()).then(|| {
+                self.inflight
+                    .machine_ammo
+                    .iter()
+                    .map(|(&number, &ammo)| (number, ammo))
+                    .collect()
+            }),
             shields: Some(shields),
             thrown_cameras: Some(thrown_cameras),
             ground_fires: Some(self.audio.effects.saved_ground_fires()),
@@ -337,6 +345,14 @@ impl GameScene {
             // `dword_710F24` ОДИН: `journal_stamp` — он же штамп справочника сцены ([`Database::stamp`]; опрос позже перечитает его же).
             self.journal.stamp = pol.journal_stamp;
             self.database.stamp = pol.journal_stamp;
+        }
+        // ≙ `sub_518A20` (чтение): остаток патронов машины встаёт на тело по номеру. Записи без машины с оружием (тело другой карты, ушло) отбрасываются: у такого тела счёта нет ([`GameScene::machine_ammo_of`]). Нет куска — остаётся начальный остаток, колонка `shots`.
+        if let Some(saved) = &save.machine_ammo {
+            for &(number, ammo) in saved {
+                if self.machine_ammo_of(number).is_some() {
+                    self.inflight.machine_ammo.insert(number, ammo.max(0));
+                }
+            }
         }
         // ≙ `sub_57A810`/`sub_524280`: сохранённые фазы дверей ставятся на СВЕЖУЮ сборку — она построила все двери запертыми, лоад открывает записанные. `Doors::set_open` — тот же `SetOpen sub_4367F0`, каким ставит фазу оригинал: флаг + фаза + ПЕРЕЗАПИСЬ РЁБЕР (проём становится проходимым). Часы новой сцены не двигались: окно движения двери после лоада живёт хвостом и тут же гаснет.
         if let Some(phases) = &save.door_phases {

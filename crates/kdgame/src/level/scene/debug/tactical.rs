@@ -579,6 +579,19 @@ impl GameScene {
         &self.outbox.stance_pools
     }
 
+    /// Шов headless-прогона: остаток патронов машины ([`Self::machine_ammo_of`]) — полигон мерит ОДИН выстрел, а не запас: без пополнения перед каждым выстрелом конечный `shots` (`repair_bot` — 10) кончался бы посреди матрицы. У тела без счёта (человек, безоружная машина) ничего не делает.
+    pub fn debug_set_tech_ammo(&mut self, index: usize, ammo: i32) {
+        if self.machine_ammo_of(index).is_some() {
+            self.inflight.machine_ammo.insert(index, ammo);
+        }
+    }
+
+    /// Шов теста: остаток патронов машины ([`Self::machine_ammo_of`]); `None` — тело без счёта.
+    #[must_use]
+    pub fn debug_machine_ammo(&self, index: usize) -> Option<i32> {
+        self.machine_ammo_of(index)
+    }
+
     /// Шов теста/захвата: перезаписать живой баланс очков движения тела `index` ([`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp)) — единственное состояние, нужное, чтобы детерминированно дойти до ветки отказа `sub_527F40`, не гоняя тело через полкарты. Для тела, у которого порт МП не ведёт (`current_mp == None`, техника/торговец), ничего не делает: баланс там появиться не должен.
     pub fn debug_set_current_mp(&mut self, index: usize, mp: i32) {
         if let Some(placement) = self.try_body_mut(index) {
