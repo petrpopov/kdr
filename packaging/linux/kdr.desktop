@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Код Доступа: Рай
+Name[en]=Paradise Cracked (KDR)
+Comment=Порт игры «Код Доступа: Рай»
+Exec=kdr
+Icon=kdr
+Terminal=false
+Categories=Game;StrategyGame;
+StartupWMClass=kdr

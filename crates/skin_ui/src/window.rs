@@ -811,6 +811,12 @@ fn init_wgpu(window: &Arc<Window>) -> Result<GpuContext, WindowError> {
             })
             .await
             .ok_or(WindowError::NoAdapter)?;
+        // Лог игрока (`kdgame::core::logging`) должен называть видеокарту: без неё разбор «не запускается/артефакты» слеп.
+        let info = adapter.get_info();
+        eprintln!(
+            "kdr: GPU adapter: {} ({:?}, {:?}), driver \"{}\" {}",
+            info.name, info.backend, info.device_type, info.driver, info.driver_info
+        );
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
@@ -1311,6 +1317,8 @@ pub struct WindowPolicy {
     pub resizable: bool,
     pub transparent: bool,
     pub fullscreen: bool,
+    /// PNG иконки окна: заголовок/панель задач (Windows, Linux) и Dock (macOS). `None` — иконка платформы по умолчанию.
+    pub icon_png: Option<&'static [u8]>,
 }
 
 impl Default for WindowPolicy {
@@ -1321,6 +1329,7 @@ impl Default for WindowPolicy {
             resizable: false,
             transparent: true,
             fullscreen: false,
+            icon_png: None,
         }
     }
 }
@@ -1652,6 +1661,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                     .then_some(Fullscreen::Borderless(None)),
             )
             .with_title("kdr")
+            .with_window_icon(self.policy.icon_png.and_then(decode_icon))
             .with_inner_size(winit::dpi::LogicalSize::new(w, h));
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -1661,6 +1671,11 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 return;
             }
         };
+        // macOS: иконка окна у winit не действует, Dock задаётся через AppKit.
+        #[cfg(target_os = "macos")]
+        if let Some(png) = self.policy.icon_png {
+            set_macos_dock_icon(png);
+        }
         match create_gfx(
             window,
             self.policy.logical_canvas.0,

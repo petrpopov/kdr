@@ -25,6 +25,23 @@ fn parse_tab(name: &str) -> Option<Tab> {
     })
 }
 
+/// Иконка окна и Dock (eframe сам ставит её и в Dock на macOS): «синий кристалл» оригинального `Options.exe`
+/// (`assets/icons/README.md`). Нечитаемый PNG — окно без иконки, не отказ.
+fn window_icon() -> Option<eframe::egui::IconData> {
+    let decoder = png::Decoder::new(include_bytes!("../../../assets/icons/kdr-64.png").as_slice());
+    let mut reader = decoder.read_info().ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut rgba).ok()?;
+    rgba.truncate(info.buffer_size());
+    (info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight).then_some(
+        eframe::egui::IconData {
+            rgba,
+            width: info.width,
+            height: info.height,
+        },
+    )
+}
+
 fn main() -> eframe::Result {
     let mut args = std::env::args().skip(1);
     let mut game_dir: Option<PathBuf> = None;
@@ -47,9 +64,13 @@ fn main() -> eframe::Result {
     let root = game_dir
         .or_else(options::discover_game_root)
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let mut viewport =
+        eframe::egui::ViewportBuilder::default().with_title("Код Доступа: Рай — настройки порта");
+    if let Some(icon) = window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let native = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Код Доступа: Рай — настройки порта")
+        viewport: viewport
             .with_inner_size([860.0, 620.0])
             .with_min_inner_size([680.0, 480.0]),
         ..Default::default()

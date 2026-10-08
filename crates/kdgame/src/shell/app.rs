@@ -54,7 +54,7 @@ fn known_macos_game_dir() -> PathBuf {
     }
 }
 
-fn base_dir() -> PathBuf {
+pub(crate) fn base_dir() -> PathBuf {
     resolve_base_dir(
         std::env::var_os("KDR_GAME_DIR"),
         std::env::current_dir().unwrap_or_default(),
@@ -72,6 +72,9 @@ fn base_dir() -> PathBuf {
 /// Размер НЕ читается из `system.cfg`. `system.video.width`/`height` есть в умолчаниях реестра (`1024`/`768`, `sub_4908A0`), но их не читает ни оригинал, ни порт: `sub_46BCE0` закрепляет цель рендера на 800×600 (поэтому у [`crate::core::config::VideoConfig`] нет `width`/`height`). Из конфига берётся только `system.video.windowed`.
 const INITIAL_WINDOW_SIZE: (u32, u32) = (1600, 1200);
 
+/// Иконка окна и Dock: «синий кристалл» из ресурсов оригинального `kdgame.exe` (`assets/icons/README.md`), 64×64.
+const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/kdr-64.png");
+
 fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy {
     let fullscreen = options.fullscreen.unwrap_or(!config.video().windowed);
     WindowPolicy {
@@ -80,6 +83,7 @@ fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy
         resizable: true,
         transparent: false,
         fullscreen,
+        icon_png: Some(WINDOW_ICON_PNG),
     }
 }
 
@@ -508,6 +512,7 @@ mod tests {
             resizable: true,
             transparent: false,
             fullscreen,
+            icon_png: Some(WINDOW_ICON_PNG),
         };
 
         assert_eq!(
