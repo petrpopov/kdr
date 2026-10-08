@@ -136,7 +136,7 @@ impl Status {
     pub fn title(self) -> &'static str {
         match self {
             Status::Applied => "применяется",
-            Status::NotApplied => "не применяется (задача)",
+            Status::NotApplied => "пока не применяется (задача)",
             Status::NoEffect => "ни на что не влияет",
             Status::Obsolete => "устарело, исключено",
         }
@@ -236,25 +236,22 @@ use Def as D;
 use Group as G;
 use Kind as K;
 use Level::{Advanced, Basic};
-use Status::{Applied, NoEffect, NotApplied, Obsolete};
+use Status::{Applied, NotApplied, Obsolete};
 
 const OBSOLETE_VIDEO: &str = "Выбор видеоустройства DirectDraw/Direct3D 7 (2000-е). Порт рисует через wgpu на любой видеокарте и в окне любого размера, значение не читает.";
 
 /// Все настройки, по алфавиту ключей (как их пишет `sub_48F120`).
 pub const OPTIONS: &[OptionDef] = &[
-    o("game.animaquality", G::Gameplay, Advanced, K::Float { min: 0.0, max: 1.0 }, D::Float(1.0),
-        "Качество анимации", "Плотность выборки кадров анимации персонажей.",
-        "R: sub_441F00, sub_4423B0", NotApplied,
-        "Оригинал масштабирует выборку клипа; порт ключ не читает (его не показывает и экран настроек игры)."),
+    o("game.animaquality", G::Video, Basic, K::Float { min: 0.0, max: 1.0 }, D::Float(1.0),
+        "Качество анимации", "Чем выше, тем ровнее шаг обновления тел при повороте на месте; ниже — больший случайный разброс (±1/(124·q) с). 0 — разброс выключен.",
+        "R: sub_441F00, sub_4423B0; читатель поля: sub_44AF50", Applied,
+        "Разброс метки времени обновления тела: dt поворота на месте = кадр − (r−0.5)/(62·q). Анимация и ходьба идут по истинному времени."),
     o("game.anispeed", G::Gameplay, Basic, K::Float { min: 0.5, max: 5.0 }, D::Float(1.5),
         "Скорость анимации", "Скорость проигрывания анимации персонажей и ходьбы (у оригинала по умолчанию 1.5).",
         "R: sub_441F00, sub_4423B0, sub_47FED0; W: sub_409D70", Applied, ""),
     o("game.camera_speed", G::Camera, Basic, K::Float { min: 0.5, max: 5.0 }, D::Float(1.5),
         "Скорость камеры", "Скорость движения камеры при перемещении.",
         "R: sub_402CF0, sub_47FED0; W: sub_409DD0", Applied, ""),
-    o("game.cursor_refreshtime", G::Legacy, Advanced, K::Float { min: 0.0, max: 5.0 }, D::Float(0.15),
-        "Период обновления курсора, с", "",
-        "", NoEffect, "Ключ зарегистрирован, но ни оригинал, ни порт его не читают."),
     o("game.dynamic_lights", G::Gameplay, Advanced, K::Bool, D::Int(1),
         "Динамическое освещение", "Подсветка от вспышек выстрелов и взрывов.",
         "R: sub_41EF70, sub_47FFE0; W: sub_409E70", NotApplied,
@@ -262,9 +259,6 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.environment", G::Gameplay, Basic, K::Bool, D::Int(1),
         "Фон на локациях", "Окружение за пределами игровой карты (небо, дали).",
         "R: sub_4133C0, sub_47FFE0; W: sub_409F70", Applied, ""),
-    o("game.helper", G::Legacy, Advanced, K::Bool, D::Int(1),
-        "Помощник", "",
-        "W: sub_47A1F0", NoEffect, "Оригинал значение пишет, но нигде не читает; порт тоже."),
     o("game.hidden_movement.civilian_humans_traders.move", G::Camera, Basic, K::Bool, D::Int(1),
         "Следить за движением: гражданские и торговцы", "Камера следует за ходящими гражданскими, даже когда их не видно.",
         "R: sub_47FDB0; W: sub_409E50", Applied, ""),
@@ -295,14 +289,6 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.hidden_movement.neutral_related.shoot", G::Camera, Basic, K::Bool, D::Int(1),
         "Следить за стрельбой: нейтральные", "Камера показывает выстрелы нейтральных.",
         "R: sub_47FDB0; W: sub_40A120", Applied, ""),
-    o("game.mark_exit_zone", G::Interface, Advanced, K::Bool, D::Int(1),
-        "Показывать зоны перехода с локации", "Подсветка клеток выхода с карты.",
-        "R: sub_408EE0; W: sub_40A000", NoEffect,
-        "Экран настроек игры пишет один флажок сразу в три ключа; на уровне оригинал этот ключ не проверяет (sub_522910 отвечает «да»)."),
-    o("game.mark_lands", G::Interface, Advanced, K::Bool, D::Int(1),
-        "Показывать зону высадки из техники", "Подсветка клеток высадки из транспорта.",
-        "R: sub_408EE0; W: sub_40A000", NoEffect,
-        "Как и mark_exit_zone: на уровне оригинал ключ не проверяет."),
     o("game.mark_path", G::Interface, Basic, K::Bool, D::Int(1),
         "Показывать путь перемещения", "Подсветка маршрута идущего бойца.",
         "R: sub_409070; W: sub_40A200", Applied, ""),
@@ -319,15 +305,6 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.movies", G::Legacy, Advanced, K::Int { min: 0, max: i64::MAX }, D::Int(0),
         "Просмотренные ролики (маска)", "Служебное: битовая маска роликов, показанных в меню «Фильмы».",
         "R: sub_40C790, sub_40C880", Applied, "Не для ручной правки."),
-    o("game.player", G::Legacy, Advanced, K::Text, D::Text("Player"),
-        "Имя игрока", "",
-        "", NoEffect, "Ключ зарегистрирован, но ни оригинал, ни порт его не читают."),
-    o("game.show_banner", G::Legacy, Advanced, K::Bool, D::Int(0),
-        "Показывать баннер", "",
-        "", NoEffect, "Ключ зарегистрирован, но ни оригинал, ни порт его не читают."),
-    o("game.show_fos", G::Legacy, Advanced, K::Bool, D::Int(0),
-        "Показывать FOS", "",
-        "", NoEffect, "Ключ зарегистрирован, но ни оригинал, ни порт его не читают."),
     o("game.sound.ambientvol", G::Sound, Basic, K::Int { min: 0, max: 100 }, D::Int(50),
         "Громкость окружения", "Фоновые звуки уровня.",
         "R: sub_402650, sub_47FCD0, sub_480520; W: sub_409D30", Applied, ""),
@@ -358,43 +335,21 @@ pub const OPTIONS: &[OptionDef] = &[
     o("system.input.sensitivity", G::Input, Basic, K::Float { min: 0.5, max: 6.5 }, D::Float(1.7),
         "Чувствительность мыши", "Скорость курсора и прокрутки.",
         "R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090", Applied, ""),
-    o("system.net.refreshtime", G::Legacy, Advanced, K::Float { min: 0.0, max: 60.0 }, D::Float(3.0),
-        "Период обновления сети, с", "",
-        "", Obsolete, "Сетевой режим в игре вырезан; ключ нигде не читается."),
     o("system.sound.themes", G::Sound, Advanced, K::Bool, D::Int(1),
         "Музыкальные темы", "Играть музыку по ходу боя; выключите, если нужна только тишина между сценами.",
         "", Applied, "Порт читает ключ (level_music); у оригинала чтение не найдено перекрёстными ссылками."),
-    o("system.sound.type", G::Legacy, Advanced, K::Int { min: 0, max: 8 }, D::Int(0),
-        "Тип звукового драйвера", "",
-        "", Obsolete, "Выбор звукового драйвера эпохи DirectSound; порт играет через cpal."),
-    o("system.sound.update_freq", G::Legacy, Advanced, K::Float { min: 0.0, max: 10.0 }, D::Float(1.0),
-        "Частота обновления звука", "",
-        "", Obsolete, "Ключ нигде не читается."),
-    o("system.video.bpp", G::Legacy, Advanced, K::Int { min: 0, max: 32 }, D::Int(32),
-        "Глубина цвета", "", "R: sub_46BCE0, sub_4797D0, sub_4AE070", Obsolete, OBSOLETE_VIDEO),
-    o("system.video.device", G::Legacy, Advanced, K::Int { min: 0, max: 8 }, D::Int(0),
-        "Устройство Direct3D", "", "R: sub_46BCE0, sub_4797D0, sub_4AE070", Obsolete, OBSOLETE_VIDEO),
-    o("system.video.driver", G::Legacy, Advanced, K::Int { min: 0, max: 8 }, D::Int(0),
-        "Видеодрайвер DirectDraw", "", "R: sub_46BCE0, sub_4797D0, sub_4AE070", Obsolete, OBSOLETE_VIDEO),
     o("system.video.effectsquality", G::Video, Basic, K::Float { min: 0.0, max: 1.0 }, D::Float(1.0),
         "Качество эффектов", "Количество частиц у дыма, взрывов и следов.",
         "R: sub_47FFE0; W: sub_409EC0", Applied, ""),
-    o("system.video.freq", G::Legacy, Advanced, K::Int { min: 0, max: 240 }, D::Int(0),
-        "Частота обновления экрана", "", "R: sub_46BCE0, sub_4797D0, sub_4AE070", Obsolete, OBSOLETE_VIDEO),
     o("system.video.gamma", G::Video, Basic, K::Float { min: 0.5, max: 3.0 }, D::Float(0.8),
         "Гамма", "Яркость картинки (применяется сразу).",
         "R: sub_47FFE0, sub_480740, sub_4AE070; W: sub_409FC0", Applied, ""),
     o("system.video.height", G::Legacy, Advanced, K::Int { min: 0, max: 4320 }, D::Int(768),
         "Высота разрешения", "", "R: sub_4797D0", Obsolete,
         "Оригинал рисует в 800×600 независимо от этого ключа (sub_46BCE0); порт — в окне любого размера."),
-    o("system.video.intel", G::Legacy, Advanced, K::Bool, D::Int(0),
-        "Видеокарта INTEL", "", "", Obsolete, "Обход ошибок видеодрайверов Intel эпохи Direct3D 7."),
     o("system.video.lightmaps", G::Video, Basic, K::Bool, D::Int(1),
         "Карты освещения", "Запечённое освещение уровней.",
         "R: sub_41EF70, sub_420670, sub_4B2E00", Applied, ""),
-    o("system.video.mipmap", G::Legacy, Advanced, K::Int { min: -1, max: 1 }, D::Int(-1),
-        "Мипмэпинг", "", "R: sub_4AE070, sub_4AF0C0, sub_4B4560", Obsolete,
-        "Режим фильтрации текстур Direct3D 7; порт сам строит уровни детализации."),
     o("system.video.reflection", G::Video, Advanced, K::Bool, D::Int(1),
         "Отражения", "Отражения на стёклах и полированных поверхностях.",
         "R: sub_4B2E00", NotApplied,
@@ -405,21 +360,36 @@ pub const OPTIONS: &[OptionDef] = &[
     o("system.video.shadowrate", G::Video, Advanced, K::Float { min: 0.0, max: 1.0 }, D::Float(0.1),
         "Период обновления теней, с", "Как часто пересчитывается тень персонажа (меньше — плавнее, но дороже).",
         "R: sub_43CE20, sub_43CF30", Applied, "На экране настроек оригинала ползунка нет."),
-    o("system.video.texquality", G::Legacy, Advanced, K::Int { min: 0, max: 10 }, D::Int(0),
-        "Качество текстур", "", "R: sub_4AE070, sub_4AF0C0, sub_4B4560", Obsolete,
-        "Снижение размера текстур ради видеопамяти 2000-х; на современных картах не нужно."),
-    o("system.video.tl_optimization", G::Legacy, Advanced, K::Bool, D::Int(1),
-        "T&L оптимизация", "", "R: sub_402650", Obsolete, "Аппаратная трансформация и освещение Direct3D 7."),
-    o("system.video.triple", G::Legacy, Advanced, K::Bool, D::Int(0),
-        "Тройная буферизация", "", "R: sub_46BCE0, sub_4AE070", Obsolete, "Режим цепочки показа DirectDraw; порт использует Fifo."),
-    o("system.video.usecompressing", G::Legacy, Advanced, K::Bool, D::Int(1),
-        "Сжатие текстур", "", "R: sub_4AE070, sub_4AF0C0", Obsolete, "Сжатие текстур DXT на лету (Direct3D 7)."),
     o("system.video.width", G::Legacy, Advanced, K::Int { min: 0, max: 7680 }, D::Int(1024),
         "Ширина разрешения", "", "R: sub_4797D0", Obsolete,
         "Оригинал рисует в 800×600 независимо от этого ключа (sub_46BCE0); порт — в окне любого размера."),
     o("system.video.windowed", G::Video, Basic, K::Bool, D::Int(0),
         "Запуск в окне", "Выключено — полноэкранный режим.",
         "R: sub_46BCE0, sub_4797D0, sub_4AE070", Applied, ""),
+];
+
+/// Ключи оригинала, снятые с поддержки ({ОТСТ решение владельца}): устаревшее железо 2000-х и никем не читаемое. В каталоге их нет, при чтении файла они игнорируются, при записи пропадают. Зеркало `kdgame::core::config::RETIRED_KEYS`.
+pub const RETIRED_KEYS: &[&str] = &[
+    "game.cursor_refreshtime",
+    "game.helper",
+    "game.mark_exit_zone",
+    "game.mark_lands",
+    "game.player",
+    "game.show_banner",
+    "game.show_fos",
+    "system.net.refreshtime",
+    "system.sound.type",
+    "system.sound.update_freq",
+    "system.video.bpp",
+    "system.video.device",
+    "system.video.driver",
+    "system.video.freq",
+    "system.video.intel",
+    "system.video.mipmap",
+    "system.video.texquality",
+    "system.video.tl_optimization",
+    "system.video.triple",
+    "system.video.usecompressing",
 ];
 
 /// Описание ключа.
@@ -639,6 +609,11 @@ pub fn render_markdown() -> String {
     for flag in LAUNCH_FLAGS {
         let _ = writeln!(out, "| `{}` | {} | порт |", flag.arg, flag.label);
     }
+    out.push_str("\n## Снятые с поддержки ключи оригинала ({ОТСТ решение владельца})\n\n");
+    out.push_str("Устаревшее железо (DirectDraw/Direct3D 7, тройная буферизация, сжатие текстур, звуковой драйвер, сеть) и ключи, которых не читает даже оригинал. Порт их не регистрирует: при чтении игнорирует, при записи не пишет; в `Options` их нет. Файл порта отделён от оригинала, так что стоковому `Options.exe` это не мешает.\n\n");
+    for key in RETIRED_KEYS {
+        let _ = writeln!(out, "- `{key}`");
+    }
     out.push_str("\n## Задачи (оригинал применяет, порт пока нет)\n\n");
     for def in OPTIONS.iter().filter(|d| d.status == NotApplied) {
         let _ = writeln!(out, "- `{}` — {}: {}", def.key, def.label, def.note);
@@ -661,8 +636,12 @@ mod tests {
             .iter()
             .filter(|d| d.origin == Origin::Original)
             .count();
-        assert_eq!(original, 56, "реестр игры sub_4908A0 — ровно 56 ключей");
-        assert_eq!(real.len(), 56 + 4, "плюс четыре ключа порта");
+        assert_eq!(
+            original,
+            56 - RETIRED_KEYS.len(),
+            "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
+        );
+        assert_eq!(real.len(), original + 4, "плюс четыре ключа порта");
     }
 
     #[test]
@@ -706,8 +685,8 @@ mod tests {
             "game.mod",
         ] {
             assert!(
-                find(key).is_some(),
-                "{key} знает Options.exe, а каталог — нет"
+                find(key).is_some() || RETIRED_KEYS.contains(&key),
+                "{key} знает Options.exe, а каталог — нет и в снятых его тоже нет"
             );
             assert!(
                 legacy.has_int(key) || legacy.has_float(key) || legacy.has_str(key),

@@ -37,14 +37,34 @@ fn the_legacy_resolution_keys_do_not_move_the_window() {
     assert_eq!(small.video(), large.video());
 }
 
-/// Запись при выходе идёт по списку зарегистрированных ключей, как `std::map` оригинала с 56 умолчаниями: ключ, которого игра не знает, при выходе не сохраняется (`kdr-options` свои чужие ключи сохраняет сам). Тест фиксирует это поведение, чтобы ключ, добавленный только в Options, не остался незамеченным.
+/// {ОТСТ решение владельца} Чужие ключи файла (новая игра, `Options`, рукотворная правка) при записи не теряются; снятые с поддержки ключи пропадают.
 #[test]
-fn an_unknown_key_does_not_survive_the_game_exit_write() {
-    let config = SystemConfig::parse("some.unknown.key \"7\"\r\ngame.type \"3\"\r\n");
+fn an_unknown_key_survives_the_game_exit_write_and_a_retired_one_does_not() {
+    let config = SystemConfig::parse(
+        "some.unknown.key \"7\"\r\ngame.type \"3\"\r\nsystem.video.bpp \"16\"\r\ngame.player \"Neo\"\r\n",
+    );
     let written = String::from_utf8(config.serialize()).unwrap();
-    assert!(!written.contains("some.unknown.key"));
+    assert!(written.contains("some.unknown.key \"7\"\r\n"), "{written}");
     assert!(
         written.contains("game.type \"3\""),
         "известные ключи на месте"
     );
+    assert!(!written.contains("system.video.bpp"), "{written}");
+    assert!(!written.contains("game.player"), "{written}");
+}
+
+/// Список снятых ключей игры и `Options` один и тот же; ни один из них не зарегистрирован ни там ни там.
+#[test]
+fn retired_keys_agree_between_game_and_options() {
+    assert_eq!(
+        kdgame::core::config::RETIRED_KEYS,
+        options::catalog::RETIRED_KEYS
+    );
+    for key in kdgame::core::config::RETIRED_KEYS {
+        assert!(
+            kdgame::core::config::registered_default(key).is_none(),
+            "{key}"
+        );
+        assert!(options::catalog::find(key).is_none(), "{key}");
+    }
 }

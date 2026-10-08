@@ -595,8 +595,8 @@ fn ok_writes_the_whole_registry_to_the_settings_file() {
     let reloaded = SystemConfig::load();
     assert_eq!(reloaded.int("game.marks_on_walls"), 0);
     assert_eq!(
-        reloaded.int("system.video.bpp"),
-        32,
+        reloaded.int("system.video.lightmaps"),
+        1,
         "an untouched key was written at its registered default"
     );
 }

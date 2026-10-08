@@ -3,7 +3,7 @@
 //!
 //! Отличие от [`crate::Config`] (реконструкция писателя `Options.exe` на 34 ключа, служит эталоном
 //! для оракула): `Config` при сохранении ТЕРЯЕТ 22 ключа игры (`game.movies`, `game.hidden_movement.*`,
-//! `game.sound.*`), а новый `Options` пишет файл так же, как игра (`sub_48F120`): все 56 ключей реестра и три порт-ключа
+//! `game.sound.*`), а новый `Options` пишет файл так же, как игра (`sub_48F120`): все ключи реестра (без снятых с поддержки) и порт-ключи
 //! по алфавиту, `key "value"\r\n`, дробные с шестью знаками. Чужие ключи (их знает только более новая
 //! игра или рукотворная правка) остаются в файле как есть (сырой текст значения).
 use crate::catalog::{self, Kind, Value, OPTIONS};
@@ -84,7 +84,10 @@ impl Settings {
 
     fn set_raw(&mut self, key: &str, raw: &str) {
         let Some(def) = catalog::find(key) else {
-            self.extras.insert(key.to_owned(), raw.to_owned());
+            // Снятые с поддержки ключи не сохраняются как чужие: при записи они исчезают.
+            if !catalog::RETIRED_KEYS.contains(&key) {
+                self.extras.insert(key.to_owned(), raw.to_owned());
+            }
             return;
         };
         let value = match def.kind {
@@ -209,12 +212,15 @@ mod tests {
         let text = Settings::defaults().serialize();
         assert_eq!(
             text.lines().count(),
-            56 + 4,
-            "56 ключей реестра игры и четыре порт-ключа"
+            56 - catalog::RETIRED_KEYS.len() + 4,
+            "реестр игры (56 ключей) без снятых с поддержки и четыре порт-ключа"
         );
         assert!(text.contains("game.anispeed \"1.500000\"\r\n"));
         assert!(text.contains("game.mod \"\"\r\n"));
-        assert!(text.contains("game.player \"Player\"\r\n"));
+        assert!(
+            !text.contains("game.player"),
+            "снятый с поддержки ключ не пишется"
+        );
     }
 
     #[test]

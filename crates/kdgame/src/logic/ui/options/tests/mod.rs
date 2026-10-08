@@ -23,10 +23,10 @@ fn the_table_has_twenty_five_records_in_order_and_every_key_is_registered() {
             );
         }
     }
-    // 24 записи пишут один ключ, rec 4 — три.
+    // {ОТСТ решение владельца} У оригинала rec 4 пишет три ключа (27 всего); порт два из них снял с поддержки, и каждая запись пишет один.
     let keys_total: usize = SETTINGS.iter().map(|s| s.keys.len()).sum();
-    assert_eq!(keys_total, 27);
-    assert_eq!(SETTINGS[4].keys.len(), 3);
+    assert_eq!(keys_total, 25);
+    assert_eq!(SETTINGS[4].keys.len(), 1);
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn every_one_of_the_twenty_five_rows_is_the_row_the_recon_says_it_is() {
         (1,  Video,  "lights",            &["game.dynamic_lights"]),
         (2,  Video,  "environment",       &["game.environment"]),
         (3,  System, "path",              &["game.mark_path"]),
-        (4,  System, "hexgrid",           &["game.mark_wave_front", "game.mark_exit_zone", "game.mark_lands"]),
+        (4,  System, "hexgrid",           &["game.mark_wave_front"]),
         (5,  Video,  "shadows",           &["system.video.shadowquality"]),
         (6,  Video,  "effects",           &["system.video.effectsquality"]),
         (7,  Video,  "gamma",             &["system.video.gamma"]),
@@ -579,28 +579,22 @@ fn apply_clears_the_backup_flag_too_so_a_later_cancel_cannot_undo_it() {
     assert_ne!(cfg.float("system.video.gamma"), 3.0);
 }
 
-/// Rec 4 — единственная запись, пишущая больше одного ключа: `0x40A000` пушит один байт в
-/// `game.mark_wave_front`, `game.mark_exit_zone` и `game.mark_lands`.
+/// Rec 4: у оригинала `0x40A000` пушит один байт в три ключа (`game.mark_wave_front`, `game.mark_exit_zone`, `game.mark_lands`); {ОТСТ решение владельца} порт пишет только первый, два других сняты с поддержки.
 #[test]
-fn the_hexgrid_checkbox_writes_three_keys_and_leaves_mark_path_alone() {
+fn the_hexgrid_checkbox_writes_only_wave_front_and_leaves_mark_path_alone() {
     let mut cfg = SystemConfig::default();
     let mut wrapper = OptionsWrapper::new();
     wrapper.set(4, 0.0, &cfg);
     wrapper.apply(&mut cfg);
 
     assert_eq!(cfg.get_str("game.mark_wave_front"), Some("0"));
-    assert_eq!(cfg.get_str("game.mark_exit_zone"), Some("0"));
-    assert_eq!(cfg.get_str("game.mark_lands"), Some("0"));
-    assert_ne!(
+    assert_eq!(cfg.get_str("game.mark_exit_zone"), None);
+    assert_eq!(cfg.get_str("game.mark_lands"), None);
+    assert_eq!(
         cfg.get_str("game.mark_path"),
-        Some("0"),
-        "rec 3 is a separate record and was never touched"
+        None,
+        "rec 3 — отдельная запись"
     );
-    assert_eq!(cfg.get_str("game.mark_path"), None);
-
-    // Обратное чтение смотрит только ПЕРВЫЙ ключ, поэтому файл с тремя расходящимися показывает
-    // ключ wave-front.
-    cfg.set_int("game.mark_exit_zone", 1);
     assert_eq!(from_config(4, &cfg), 0.0);
 }
 

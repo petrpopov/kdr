@@ -190,18 +190,14 @@ pub const SETTINGS: [SettingSpec; 25] = [
         control: CHECK,
         immediate: false,
     },
-    // ⚠️ ОДИН чекбокс, ТРИ ключа: `0x40A000` пушит все три одним байтом. Путь обратного чтения
+    // ⚠️ У оригинала ОДИН чекбокс пишет ТРИ ключа (`0x40A000` пушит все три одним байтом); {ОТСТ решение владельца} порт пишет только первый: `game.mark_exit_zone` и `game.mark_lands` сняты с поддержки ([`crate::core::config::RETIRED_KEYS`]). Путь обратного чтения
     // (`sub_47FED0` через геттер `sub_47E730`) смотрит только `game.mark_wave_front`, поэтому
     // вручную правленый файл, где три расходятся, на экране не виден.
     SettingSpec {
         rec: 4,
         tab: Tab::System,
         widget: "hexgrid",
-        keys: &[
-            "game.mark_wave_front",
-            "game.mark_exit_zone",
-            "game.mark_lands",
-        ],
+        keys: &["game.mark_wave_front"],
         control: CHECK,
         immediate: false,
     },

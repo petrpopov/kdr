@@ -60,7 +60,10 @@ pub enum Setting {
     Str(&'static str),
 }
 
-/// Список регистраций `sub_4908A0` В ЕГО ПОРЯДКЕ (сверка с дизассемблером построчно).
+/// {ОТСТ решение владельца} Список порта = регистрации `sub_4908A0` БЕЗ [`RETIRED_KEYS`] (20 снятых с поддержки ключей: устаревшее железо и никем не читаемые, см. её описание); остальные 36 идут В ПОРЯДКЕ оригинала (сверка с дизассемблером построчно). В таблице «ключи, которых никто не читает» ниже остались только те, что порт ещё регистрирует.
+/// ЗАМЕТКА: `system.video.width`/`height` пока в списке — их заменят ключи окна порта.
+///
+/// Прежнее описание:
 ///
 /// Значения с потока инструкций (`tools/pe_disasm.py`, `0x4908A0..0x490BA9`), не Hex-Rays: целые —
 /// операнды `push`, float — `mov dword ptr [esp], <bits>` (`0x3fd9999a` = `1.7f`, `0x3f4ccccd` =
@@ -88,51 +91,31 @@ pub enum Setting {
 /// вешать на `muffle` порта (оригинал не читает, кроме `themes`; доказательство для `kdgame.exe`,
 /// не для `Options.exe` и DLL).
 pub const DEFAULTS: &[(&str, Setting)] = &[
-    ("system.video.driver", Setting::Int(0)),
-    ("system.video.device", Setting::Int(0)),
     ("system.video.width", Setting::Int(1024)),
     ("system.video.height", Setting::Int(768)),
-    ("system.video.bpp", Setting::Int(32)),
-    ("system.video.freq", Setting::Int(0)),
     ("system.video.windowed", Setting::Int(0)),
-    ("system.video.intel", Setting::Int(0)),
     ("system.video.reflection", Setting::Int(1)),
     ("system.input.sensitivity", Setting::Float(1.7)),
-    ("system.sound.type", Setting::Int(0)),
-    ("system.sound.update_freq", Setting::Float(1.0)),
     ("system.sound.themes", Setting::Int(1)),
     ("game.sound.voicesvol", Setting::Int(50)),
     ("game.sound.ambientvol", Setting::Int(50)),
     ("game.sound.effectsvol", Setting::Int(50)),
     ("game.sound.musicvol", Setting::Int(50)),
     ("system.video.gamma", Setting::Float(0.8)),
-    ("system.video.triple", Setting::Int(0)),
     ("system.video.effectsquality", Setting::Float(1.0)),
-    ("system.video.tl_optimization", Setting::Int(1)),
     ("system.video.lightmaps", Setting::Int(1)),
     ("game.anispeed", Setting::Float(1.5)),
     ("game.animaquality", Setting::Float(1.0)),
-    ("game.cursor_refreshtime", Setting::Float(0.15)),
     ("game.marks_on_walls", Setting::Int(1)),
     ("game.dynamic_lights", Setting::Int(1)),
     ("game.environment", Setting::Int(1)),
     ("game.camera_speed", Setting::Float(1.5)),
-    ("system.video.texquality", Setting::Int(0)),
-    ("system.video.mipmap", Setting::Int(-1)),
-    ("system.video.usecompressing", Setting::Int(1)),
-    ("system.net.refreshtime", Setting::Float(3.0)),
-    ("game.player", Setting::Str("Player")),
     ("system.video.shadowrate", Setting::Float(0.1)),
     ("system.video.shadowquality", Setting::Int(6)),
     ("game.mark_wave_front", Setting::Int(1)),
-    ("game.mark_exit_zone", Setting::Int(1)),
     ("game.mark_path", Setting::Int(1)),
-    ("game.mark_lands", Setting::Int(1)),
-    ("game.show_fos", Setting::Int(0)),
-    ("game.show_banner", Setting::Int(0)),
     ("game.movies", Setting::Int(0)),
     ("game.mod", Setting::Str("")),
-    ("game.helper", Setting::Int(1)),
     ("game.type", Setting::Int(2)),
     ("game.hidden_movement.enemy_related.move", Setting::Int(1)),
     ("game.hidden_movement.enemy_related.shoot", Setting::Int(1)),
@@ -174,6 +157,30 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (LOG_ENABLED_KEY, Setting::Int(1)),
 ];
 
+/// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `helper`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
+pub const RETIRED_KEYS: &[&str] = &[
+    "game.cursor_refreshtime",
+    "game.helper",
+    "game.mark_exit_zone",
+    "game.mark_lands",
+    "game.player",
+    "game.show_banner",
+    "game.show_fos",
+    "system.net.refreshtime",
+    "system.sound.type",
+    "system.sound.update_freq",
+    "system.video.bpp",
+    "system.video.device",
+    "system.video.driver",
+    "system.video.freq",
+    "system.video.intel",
+    "system.video.mipmap",
+    "system.video.texquality",
+    "system.video.tl_optimization",
+    "system.video.triple",
+    "system.video.usecompressing",
+];
+
 /// Ключ порта: режим масштаба интерфейса уровня, см. [`PORT_DEFAULTS`].
 pub const UI_SCALE_KEY: &str = "port.ui.scale";
 /// Ключ порта: размытый фон меню, см. [`PORT_DEFAULTS`].
@@ -201,12 +208,7 @@ pub struct SystemConfig {
 /// Подмножество настроек, нужное загрузке (с умолчаниями).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VideoConfig {
-    pub driver: i64,
-    pub device: i64,
-    pub bpp: i64,
-    pub freq: i64,
     pub windowed: bool,
-    pub triple: bool,
     /// `system.video.lightmaps`: грузить ли запечённый атлас лайтмапов (умолчание 1 по `sub_4908A0`; `sub_4B2E00` убирает
     /// стадию `map $lightmap` при 0).
     pub lightmaps: bool,
@@ -242,12 +244,7 @@ impl Default for VideoConfig {
         // (полный экран), порт грузится в окне, чтобы запуск разработчика не захватил рабочий стол.
         // Разрешение из конфига не читается ни там, ни там (`sub_46BCE0` фиксирует 800×600).
         Self {
-            driver: 0,
-            device: 0,
-            bpp: 32,
-            freq: 0,
             windowed: true,
-            triple: false,
             lightmaps: true,
             gamma: 0.8,
             effects_quality: 1.0,
@@ -560,14 +557,22 @@ impl SystemConfig {
             .chain(PORT_DEFAULTS)
             .map(|(key, _)| *key)
             .collect();
+        // {ОТСТ решение владельца} Чужие ключи файла (их знает только более новая игра или `Options`, либо рукотворная правка) не теряются при записи: оригинал `sub_48F120` пишет только зарегистрированные, порт добавляет прочитанные незнакомые. Снятые с поддержки ключи ([`RETIRED_KEYS`]) в файл больше не попадают.
+        let mut unknown: Vec<&str> = self
+            .kv
+            .keys()
+            .map(String::as_str)
+            .filter(|key| registered_default(key).is_none() && !RETIRED_KEYS.contains(key))
+            .collect();
+        keys.append(&mut unknown);
         keys.sort_unstable();
         let mut out = Vec::new();
         for key in keys {
-            let default = registered_default(key).expect("key came from DEFAULTS");
-            let line = match default {
-                Setting::Int(_) => format!("{key} \"{}\"", self.int(key)),
-                Setting::Float(_) => format!("{key} \"{:.6}\"", self.float(key)),
-                Setting::Str(_) => format!("{key} \"{}\"", self.text(key)),
+            let line = match registered_default(key) {
+                Some(Setting::Int(_)) => format!("{key} \"{}\"", self.int(key)),
+                Some(Setting::Float(_)) => format!("{key} \"{:.6}\"", self.float(key)),
+                Some(Setting::Str(_)) => format!("{key} \"{}\"", self.text(key)),
+                None => format!("{key} \"{}\"", self.get_str(key).unwrap_or("")),
             };
             out.extend_from_slice(line.as_bytes());
             out.extend_from_slice(b"\r\n");
@@ -678,12 +683,7 @@ impl SystemConfig {
     pub fn video(&self) -> VideoConfig {
         let d = VideoConfig::default();
         VideoConfig {
-            driver: self.get_int("system.video.driver").unwrap_or(d.driver),
-            device: self.get_int("system.video.device").unwrap_or(d.device),
-            bpp: self.get_int("system.video.bpp").unwrap_or(d.bpp),
-            freq: self.get_int("system.video.freq").unwrap_or(d.freq),
             windowed: self.get_bool("system.video.windowed").unwrap_or(d.windowed),
-            triple: self.get_bool("system.video.triple").unwrap_or(d.triple),
             lightmaps: self
                 .get_bool("system.video.lightmaps")
                 .unwrap_or(d.lightmaps),
@@ -827,15 +827,12 @@ system.sound.volume \"100\"\r
     #[test]
     fn typed_video_view() {
         let v = SystemConfig::parse(SAMPLE).video();
-        assert_eq!(v.bpp, 32);
-        assert_eq!(v.freq, 60);
         assert!(v.windowed);
-        assert!(!v.triple);
+        assert!(v.lightmaps);
     }
     #[test]
     fn missing_keys_use_defaults() {
         let v = SystemConfig::parse("").video();
-        assert_eq!(v.bpp, 32); // default
         assert!(v.windowed); // default windowed
         assert_eq!(v.gamma, 0.8); // sub_48FFC0("system.video.gamma", 1061997773 /* 0.8f */)
     }
@@ -885,7 +882,11 @@ system.sound.volume \"100\"\r
     /// десять `game.hidden_movement.*` (`0x490B2A..0x490BA0`).
     #[test]
     fn the_config_registry_holds_every_registered_key_exactly_once() {
-        assert_eq!(DEFAULTS.len(), 56);
+        assert_eq!(
+            DEFAULTS.len(),
+            56 - RETIRED_KEYS.len(),
+            "56 регистраций оригинала без снятых с поддержки"
+        );
         let mut seen: Vec<&str> = DEFAULTS.iter().map(|(key, _)| *key).collect();
         seen.sort_unstable();
         let before = seen.len();
@@ -922,8 +923,8 @@ system.sound.volume \"100\"\r
             1.5,
             "an omitted key keeps sub_4908A0's default"
         );
-        assert_eq!(cfg.text("game.player"), "Player");
-        assert_eq!(cfg.int("system.video.mipmap"), -1);
+        assert_eq!(cfg.text("game.mod"), "");
+        assert_eq!(cfg.int("system.video.lightmaps"), 1);
         assert_eq!(cfg.int("system.video.shadowquality"), 6);
     }
 
@@ -932,12 +933,9 @@ system.sound.volume \"100\"\r
     fn the_float_defaults_are_the_literal_instruction_operands() {
         let cfg = SystemConfig::parse("");
         assert_eq!(cfg.float("system.input.sensitivity"), 1.7); // 0x3fd9999a
-        assert_eq!(cfg.float("system.sound.update_freq"), 1.0); // 0x3f800000
         assert_eq!(cfg.float("system.video.gamma"), 0.8); // 0x3f4ccccd
         assert_eq!(cfg.float("game.anispeed"), 1.5); // 0x3fc00000
-        assert_eq!(cfg.float("game.cursor_refreshtime"), 0.15); // 0x3e19999a
         assert_eq!(cfg.float("game.camera_speed"), 1.5); // 0x3fc00000
-        assert_eq!(cfg.float("system.net.refreshtime"), 3.0); // 0x40400000
         assert_eq!(cfg.float("system.video.shadowrate"), 0.1); // 0x3dcccccd
     }
 
@@ -945,14 +943,6 @@ system.sound.volume \"100\"\r
     #[test]
     fn the_typed_video_view_agrees_with_the_registry() {
         let d = VideoConfig::default();
-        assert_eq!(
-            registered_default("system.video.bpp"),
-            Some(Setting::Int(d.bpp))
-        );
-        assert_eq!(
-            registered_default("system.video.freq"),
-            Some(Setting::Int(d.freq))
-        );
         assert_eq!(
             registered_default("system.video.gamma"),
             Some(Setting::Float(d.gamma))
@@ -982,14 +972,14 @@ system.sound.volume \"100\"\r
     /// разбирается; теряется файл, чья последняя строка обрезана до голого ключа.
     #[test]
     fn loses_the_last_key_when_the_file_has_no_trailing_newline() {
-        let cfg = SystemConfig::parse("game.type \"0\"\r\ngame.player \"Neo\"");
+        let cfg = SystemConfig::parse("game.type \"0\"\r\ngame.mod \"Neo\"");
         assert_eq!(
             cfg.int("game.type"),
             0,
             "a well-formed entry survives even with no trailing separator after it"
         );
         assert_eq!(
-            cfg.text("game.player"),
+            cfg.text("game.mod"),
             "Neo",
             "the KEY had a trailing space before its quote, so sub_48EFE0 terminated it fine, and \
              the value's closing quote is found even sitting in the buffer's very last byte -- only \
@@ -997,15 +987,15 @@ system.sound.volume \"100\"\r
         );
 
         // Обрезаем файл: последняя строка — голый ключ без продолжения.
-        let truncated = SystemConfig::parse("game.type \"0\"\r\ngame.player");
+        let truncated = SystemConfig::parse("game.type \"0\"\r\ngame.mod");
         assert_eq!(
             truncated.int("game.type"),
             0,
             "the earlier, complete entry must still have parsed"
         );
         assert_eq!(
-            truncated.text("game.player"),
-            "Player",
+            truncated.text("game.mod"),
+            "",
             "sub_48EFE0 never returns a token that ran off the end of the buffer without a \
              terminator, so this key is lost outright and falls through to its registered default"
         );
@@ -1122,7 +1112,7 @@ system.sound.volume \"100\"\r
     #[test]
     fn round_trip_through_serialize_and_parse_preserves_every_registered_key() {
         let original = SystemConfig::parse(
-            "game.type \"0\"\r\nsystem.video.gamma \"2.250000\"\r\ngame.player \"Neo\"\r\n",
+            "game.type \"0\"\r\nsystem.video.gamma \"2.250000\"\r\ngame.mod \"Neo\"\r\n",
         );
         let text = String::from_utf8(original.serialize()).expect("writer output is valid utf8");
         assert!(
@@ -1151,7 +1141,7 @@ system.sound.volume \"100\"\r
             }
         }
         assert_eq!(round_tripped.int("game.type"), 0);
-        assert_eq!(round_tripped.text("game.player"), "Neo");
+        assert_eq!(round_tripped.text("game.mod"), "Neo");
         assert!((round_tripped.float("system.video.gamma") - 2.25).abs() < 1e-6);
     }
 
@@ -1185,7 +1175,7 @@ system.sound.volume \"100\"\r
         let scratch = super::testing::ScratchConfigDir::new("save-load");
         assert!(!writes_enabled(), "тесты не пишут на диск");
 
-        let config = SystemConfig::parse("game.type \"1\"\r\ngame.player \"Tester\"\r\n");
+        let config = SystemConfig::parse("game.type \"1\"\r\ngame.mod \"Tester\"\r\n");
         config
             .save()
             .expect("blocked save is a no-op that succeeds");
@@ -1195,11 +1185,11 @@ system.sound.volume \"100\"\r
 
         let loaded = SystemConfig::load();
         assert_eq!(loaded.int("game.type"), 1);
-        assert_eq!(loaded.text("game.player"), "Tester");
+        assert_eq!(loaded.text("game.mod"), "Tester");
         // Писатель пишет все зарегистрированные ключи, не только те, что нёс конфиг сессии.
         assert_eq!(
-            loaded.int("system.video.bpp"),
-            32,
+            loaded.int("system.video.lightmaps"),
+            1,
             "an untouched key keeps its default"
         );
     }
@@ -1312,8 +1302,8 @@ system.sound.volume \"100\"\r
             Some("0")
         );
         assert_eq!(
-            registry_snapshot().int("system.video.bpp"),
-            32,
+            registry_snapshot().int("system.video.lightmaps"),
+            1,
             "an untouched key still falls through to sub_4908A0's default"
         );
 
