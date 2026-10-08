@@ -88,6 +88,14 @@ pub fn sprite_vertices(
             [-0.5 * sprite.size, 0.5 * sprite.size, 0.0],
             [0.5 * sprite.size, 0.5 * sprite.size, 0.0],
         ),
+        // Стоящий квад кольца `RotateSpotEffect2`: плоскость (касательная, вертикаль), полудиагональ = `size`, без камерного множителя (`sub_4E18A0`): ось квада — `size / √2` вдоль касательной и вдоль мировой вертикали (ось Z, высота).
+        SpriteOrientation::Upright { tangent } => {
+            let half = sprite.size * std::f32::consts::FRAC_1_SQRT_2;
+            (
+                scaled(normalized(tangent), half),
+                scaled([0.0, 0.0, 1.0], half),
+            )
+        }
         // Штрих трассера: трапеция поперёк взгляда камеры (см. доку функции); отдельная ветвь, потому что у неё ПОЛУширины РАЗНЫЕ на концах, общий парный базис (r, u) не подходит.
         SpriteOrientation::Segment {
             axis,
@@ -751,6 +759,28 @@ mod tests {
             color: [0.25, 0.5, 0.75, 0.125],
             uv: [0.0, 0.5, 0.5, 1.0],
             orientation: SpriteOrientation::Billboard,
+        }
+    }
+
+    /// Стоящий квад кольца `RotateSpotEffect2` (`sub_4E18A0`): лежит в плоскости (касательная, вертикаль), полудиагональ = `size` (вершины на `size` от центра), БЕЗ камерного множителя; плоскость вертикальна — на всех вершинах отличается только вдоль касательной и Z.
+    #[test]
+    fn an_upright_ring_quad_stands_vertically_with_a_half_diagonal_of_size() {
+        let mut upright = sprite();
+        upright.size = 0.3;
+        upright.orientation = SpriteOrientation::Upright {
+            tangent: [0.0, -1.0, 0.0],
+        };
+        let vertices = sprite_vertices(&upright, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        for vertex in &vertices {
+            // Плоскость: x фиксирован (нормаль квада — радиальное направление +X).
+            assert!((vertex.position[0] - 10.0).abs() < 1e-6);
+            let dy = vertex.position[1] - 20.0;
+            let dz = vertex.position[2] - 30.0;
+            assert!(
+                ((dy * dy + dz * dz).sqrt() - 0.3).abs() < 1e-5,
+                "вершины на Size от центра: {dy} {dz}"
+            );
+            assert!(dz.abs() > 0.2 && dy.abs() > 0.2, "углы по диагоналям");
         }
     }
 
