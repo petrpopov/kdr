@@ -167,6 +167,28 @@ impl GameScene {
         }
     }
 
+    /// Шов: кадровая подпитка открытых экранов (тексты виджетов), которую обычно делает отрисовка; без неё безголовый тест видит ключи вместо текстов.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_sync_screens(&mut self) {
+        self.sync_in_game_screens();
+    }
+
+    /// Шов: на сколько пикселей сдвинут текст окна реплики (`TextBox+156`: `0` — с начала, дальше `< 0`). `None` — окна нет.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_dialog_scroll_offset(&self) -> Option<i32> {
+        match &self
+            .ui
+            .in_game_screens
+            .get("DialogScreen")?
+            .widget("content")?
+            .body
+        {
+            crate::logic::interface::Body::TextBox(text_box) => Some(text_box.scroll_offset),
+            _ => None,
+        }
+    }
+
     /// Шов: страница журнала (0 database, 1 journal, 2 navigation, 3 новости) — какой лист сейчас активен.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

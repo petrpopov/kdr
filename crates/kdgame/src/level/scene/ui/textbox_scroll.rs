@@ -1,7 +1,7 @@
 //! Интерфейс: прокрутка текстбоксов открытых экранов — стрелки `up`/`down`, колесо мыши.
 //!
 //! `{ДИЗ}` `TextBox` (vtable `0x688DF4`): колесо — слот 33 (`sub_4879E0`), стрелки — `sub_487920` (слот 12), шаг и сдвиг — слоты 54/55 (`sub_487A90`/`sub_487B60`); арифметика — [`crate::logic::text_scroll`].
-//! Прокручиваются только текстбоксы с `textbox_scrollrequire = 1`; у окна реплики (`DialogScreen`, `scrollrequire = 0`, режим `console`) стрелок `up`/`down` как у текстбокса нет: одноимённые `static` листа — рисунок, их события `DialogScreen` не читает ({ДИЗ} `sub_45F6F0`: четыре клавиши и ЛКМ-дописывание).
+//! Свои стрелки (картинки в углах рамки) — только у текстбоксов с `textbox_scrollrequire = 1`. Окно реплики (`DialogScreen`, `scrollrequire = 0`, режим `console`) листает свой `content` ИНАЧЕ: `static`-виджеты листа `up`/`down` читает обработчик событий окна `sub_45E930` ({ДИЗ}: событие 2/4 → `content->+220(0|1, 1)`, то есть тот же слот 55 `sub_487B60`, строка вверх/вниз с повтором раз в 0.09 с); колесо над `content` слот 33 (`sub_4879E0`) шлёт сдвиг БЕЗ проверки `scrollrequire`. Прежняя запись «событий `up`/`down` окно не читает» была неверной: она смотрела только `sub_45F6F0` (четыре клавиши и ЛКМ-дописывание) и пропустила `sub_45E930`.
 
 use crate::level::scene::*;
 use crate::logic::interface::Body;
@@ -65,7 +65,11 @@ impl GameScene {
             let Body::TextBox(text_box) = &widget.body else {
                 continue;
             };
-            if !widget.visible || text_box.scroll.is_none() || text_box.console_mode {
+            // Окно реплики: `content` листается, хотя полосы у него нет (см. шапку модуля).
+            let dialog_content = name == "DialogScreen" && widget.name == "content";
+            if !widget.visible
+                || (!dialog_content && (text_box.scroll.is_none() || text_box.console_mode))
+            {
                 continue;
             }
             let (left, top, right, bottom) = widget.region.bounds();
@@ -213,8 +217,42 @@ impl GameScene {
         true
     }
 
+    /// Какая из статик-стрелок окна реплики (`up`/`down`) стоит под точкой. `None` — окно реплики не открыто или точка мимо.
+    fn dialog_arrow_at(&self, x: i32, y: i32) -> Option<Arrow> {
+        if self.ui.screens.current_name() != Some("DialogScreen") {
+            return None;
+        }
+        let widget = self
+            .ui
+            .in_game_screens
+            .get("DialogScreen")?
+            .hit_test(x, y)?;
+        match widget.name.as_str() {
+            "up" => Some(Arrow::Up),
+            "down" => Some(Arrow::Down),
+            _ => None,
+        }
+    }
+
     /// Нажатие левой над стрелкой текстбокса: шаг на нажатие и взвод повтора. `true` — клик съеден стрелкой.
     pub(in crate::level::scene) fn press_scroll_arrow(&mut self, x: i32, y: i32) -> bool {
+        // `sub_45E930`: статики `up`/`down` окна реплики листают `content`; дописывание строки (ЛКМ по `content`) их клик не вызывает.
+        if let Some(arrow) = self.dialog_arrow_at(x, y) {
+            if let Some(scrollable) = self
+                .scrollable_boxes()
+                .into_iter()
+                .find(|scrollable| scrollable.widget == "content")
+            {
+                self.scroll_textbox(&scrollable, ScrollOp::Mode(arrow.mode()));
+                self.ui.scroll_hold = Some(ScrollHold {
+                    screen: scrollable.screen,
+                    widget: scrollable.widget,
+                    arrow,
+                    since_step: 0.0,
+                });
+                return true;
+            }
+        }
         let Some((scrollable, Some(arrow))) = self.scrollable_box_at(x, y) else {
             return false;
         };
@@ -246,8 +284,23 @@ impl GameScene {
         let Some((x, y)) = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32)) else {
             return;
         };
-        let Some((scrollable, Some(under))) = self.scrollable_box_at(x, y) else {
-            return;
+        let (scrollable, under) = if screen == "DialogScreen" {
+            let Some(scrollable) = self
+                .scrollable_boxes()
+                .into_iter()
+                .find(|scrollable| scrollable.widget == "content")
+            else {
+                return;
+            };
+            let Some(under) = self.dialog_arrow_at(x, y) else {
+                return;
+            };
+            (scrollable, under)
+        } else {
+            let Some((scrollable, Some(under))) = self.scrollable_box_at(x, y) else {
+                return;
+            };
+            (scrollable, under)
         };
         if scrollable.screen != screen || scrollable.widget != widget || under != arrow {
             return;

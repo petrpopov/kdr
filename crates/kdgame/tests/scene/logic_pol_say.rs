@@ -592,3 +592,155 @@ fn a_missing_phrase_key_is_shown_rather_than_swallowed() {
         "получено {line:?}"
     );
 }
+
+// 9. Длинная реплика листается стрелками окна
+
+/// Событие ввода настоящим путём `on_event`.
+fn send(scene: &mut GameScene, event: UiEvent) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    scene.on_event(event, &mut ctx);
+}
+
+/// Мышь: сдвинуть курсор в `(x, y)`.
+fn move_mouse(scene: &mut GameScene, x: i32, y: i32) {
+    send(
+        scene,
+        UiEvent::CursorPosition {
+            physical: (f64::from(x), f64::from(y)),
+        },
+    );
+}
+
+/// Левая кнопка: нажать или отпустить.
+fn left(scene: &mut GameScene, state: UiElementState) {
+    send(
+        scene,
+        UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state,
+        },
+    );
+}
+
+/// `{ДИЗ}` `sub_45E930`: статики `up`/`down` окна реплики листают `content` строкой (`sub_487B60`, режимы 0/1; удержание повторяет шаг раз в 0.09 с). Реплика `helen_wily_3_start` (1083 знака) в рамку не влезает. Всё идёт настоящими событиями мыши, с ДРЕБЕЗГОМ: курсор сдвигается на пиксель между нажатием и отпусканием — без движения мыши тест слеп к тому, что кнопка вообще не работает.
+#[test]
+fn a_long_line_scrolls_with_the_dialog_arrows_and_stops_at_both_ends() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,helen_wily_3_start).\n")
+    else {
+        return;
+    };
+    scene.debug_set_frame_size(800, 600);
+    assert!(run_until_window(&mut scene, 20), "окно не открылось");
+    scene.debug_sync_screens();
+    // ЛКМ по `content` дописывает строку до конца (`sub_45F6F0`), НЕ листая.
+    let content = scene
+        .debug_screen_widget_rect("DialogScreen", "content", 800, 600)
+        .expect("`content` есть в DialogScreen.txt");
+    let centre = |rect: [i32; 4]| ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2);
+    let (cx, cy) = centre(content);
+    move_mouse(&mut scene, cx, cy);
+    left(&mut scene, UiElementState::Pressed);
+    left(&mut scene, UiElementState::Released);
+    run_frames(&mut scene, 2);
+    assert!(scene.say_fully_typed(), "реплика набралась целиком");
+    scene.debug_sync_screens();
+    assert_eq!(scene.debug_dialog_scroll_offset(), Some(0));
+
+    let down = scene
+        .debug_screen_widget_rect("DialogScreen", "down", 800, 600)
+        .expect("`down` есть в DialogScreen.txt");
+    let up = scene
+        .debug_screen_widget_rect("DialogScreen", "up", 800, 600)
+        .expect("`up` есть в DialogScreen.txt");
+    let (dx, dy) = centre(down);
+    let (ux, uy) = centre(up);
+
+    // Вверх с самого начала — идти некуда.
+    move_mouse(&mut scene, ux, uy);
+    left(&mut scene, UiElementState::Pressed);
+    left(&mut scene, UiElementState::Released);
+    assert_eq!(scene.debug_dialog_scroll_offset(), Some(0));
+
+    // Нажатие на `down` — ровно строка; дребезг курсора на пиксель до отпускания шага не добавляет.
+    move_mouse(&mut scene, dx, dy);
+    left(&mut scene, UiElementState::Pressed);
+    move_mouse(&mut scene, dx + 1, dy + 1);
+    left(&mut scene, UiElementState::Released);
+    let one_line = scene.debug_dialog_scroll_offset().expect("окно открыто");
+    assert!(
+        one_line < 0,
+        "текст уехал вверх на строку; получено {one_line}"
+    );
+    assert!(scene.say_line().is_some(), "стрелка не закрывает окно");
+    run_frames(&mut scene, 10);
+    assert_eq!(
+        scene.debug_dialog_scroll_offset(),
+        Some(one_line),
+        "после отпускания шаги прекращаются"
+    );
+
+    // Удержание повторяет шаг (раз в 0.09 с) до конца текста и дальше не уходит.
+    move_mouse(&mut scene, dx, dy);
+    left(&mut scene, UiElementState::Pressed);
+    run_frames(&mut scene, 6);
+    let held = scene.debug_dialog_scroll_offset().expect("окно открыто");
+    assert!(
+        held < 2 * one_line,
+        "удержание листает дальше одной строки: {held} против {one_line}"
+    );
+    run_frames(&mut scene, 400);
+    left(&mut scene, UiElementState::Released);
+    let bottom = scene.debug_dialog_scroll_offset().expect("окно открыто");
+    run_frames(&mut scene, 20);
+    assert_eq!(
+        scene.debug_dialog_scroll_offset(),
+        Some(bottom),
+        "конец текста"
+    );
+    left(&mut scene, UiElementState::Pressed);
+    left(&mut scene, UiElementState::Released);
+    assert_eq!(
+        scene.debug_dialog_scroll_offset(),
+        Some(bottom),
+        "дальше конца не идти"
+    );
+
+    // Обратно к началу стрелкой `up` с удержанием.
+    move_mouse(&mut scene, ux, uy);
+    left(&mut scene, UiElementState::Pressed);
+    run_frames(&mut scene, 400);
+    left(&mut scene, UiElementState::Released);
+    assert_eq!(
+        scene.debug_dialog_scroll_offset(),
+        Some(0),
+        "вернулись к началу"
+    );
+
+    // Колесо над `content` (`sub_4879E0`, без проверки `scrollrequire`): щелчок «на себя» листает вниз, «от себя» — к началу.
+    move_mouse(&mut scene, cx, cy);
+    send(
+        &mut scene,
+        UiEvent::Wheel(skin_ui::scene::UiWheelDelta::Lines(0.0, -1.0)),
+    );
+    let wheel_down = scene.debug_dialog_scroll_offset().expect("окно открыто");
+    assert!(
+        wheel_down < 0,
+        "колесо на себя листает вниз; получено {wheel_down}"
+    );
+    send(
+        &mut scene,
+        UiEvent::Wheel(skin_ui::scene::UiWheelDelta::Lines(0.0, 1.0)),
+    );
+    assert_eq!(
+        scene.debug_dialog_scroll_offset(),
+        Some(0),
+        "колесо от себя вернуло к началу"
+    );
+}
