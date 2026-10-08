@@ -1702,3 +1702,56 @@ fn the_hud_journal_sign_blinks_while_something_is_unread_and_stops_after() {
         "всё прочитано — значок погас"
     );
 }
+
+/// Звуки журнала ≙ `JournalScreen.txt` + `sub_4BD3E0`/`sub_4BBF40`: кнопки (`power`, стрелки) играют `button_sound_selected` при входе курсора и `button_sound_pushed` при нажатии (стрелки — `mw_scroll_up`/`mw_scroll_down`); вкладки-статики колонки `static_sound_click` не несут (`sub_48BA10` читает одну эту колонку), у оригинала они немые.
+#[test]
+fn journal_buttons_play_their_data_sounds_and_the_tabs_stay_silent() {
+    let mut scene = load_h_house();
+    give(&mut scene, "database_organization");
+    open_journal(&mut scene);
+    run_frame(&mut scene);
+    let before = scene.debug_widget_sound_log().len();
+
+    // Вкладка-статик: полный клик, звука нет.
+    let (x, y) = screen_widget_center(&mut scene, "journal");
+    click_static(&mut scene, x, y);
+    run_frame(&mut scene);
+    assert_eq!(
+        scene.debug_widget_sound_log().len(),
+        before,
+        "вкладки журнала у оригинала немые: {:?}",
+        scene.debug_widget_sound_log()
+    );
+
+    // Стрелка `up`: вход курсора + нажатие = selected, затем `mw_scroll_up`.
+    let (x, y) = screen_widget_center(&mut scene, "up");
+    click_button(&mut scene, x, y);
+    let log = scene.debug_widget_sound_log();
+    assert_eq!(
+        &log[before..],
+        ["journal_button_selected", "mw_scroll_up"],
+        "up: наведение и нажатие"
+    );
+
+    // Стрелка `down`: `mw_scroll_down`.
+    let mark = scene.debug_widget_sound_log().len();
+    let (x, y) = screen_widget_center(&mut scene, "down");
+    click_button(&mut scene, x, y);
+    let log = scene.debug_widget_sound_log();
+    assert_eq!(
+        &log[mark..],
+        ["journal_button_selected", "mw_scroll_down"],
+        "down: наведение и нажатие"
+    );
+
+    // `power`: selected + pushed.
+    let mark = scene.debug_widget_sound_log().len();
+    let (x, y) = screen_widget_center(&mut scene, "power");
+    scene.debug_screen_click(x, y, WIDTH, HEIGHT);
+    let log = scene.debug_widget_sound_log();
+    assert_eq!(
+        &log[mark..],
+        ["journal_button_selected", "journal_button_pushed"],
+        "power: наведение и нажатие"
+    );
+}

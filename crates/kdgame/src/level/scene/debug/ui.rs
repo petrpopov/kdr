@@ -173,6 +173,13 @@ impl GameScene {
         self.sync_in_game_screens();
     }
 
+    /// Шов: имена блоков `interface.seng`, сыгранных виджетами игровых экранов (кнопки: наведение/нажатие/отпускание; статики: нажатие), в порядке запуска, последние 32. Журнал ведётся и без звуковой системы.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_widget_sound_log(&self) -> Vec<String> {
+        self.ui.widget_sounds.played_log().to_vec()
+    }
+
     /// Шов: на сколько пикселей сдвинут текст окна реплики (`TextBox+156`: `0` — с начала, дальше `< 0`). `None` — окна нет.
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

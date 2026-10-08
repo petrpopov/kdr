@@ -1,6 +1,17 @@
 //! Интерфейс: клики по HUD и виджетам экранов.
 
 use crate::level::scene::*;
+use crate::shell::scenes::{widget_mouse_sounds, widget_release_sound, WidgetSounds};
+use skin_ui::widget::HotspotState;
+
+/// Слоты звука кнопки игрового экрана: [`crate::logic::interface::Button::sounds`] индексируется состоянием (normal/pushed/selected), а [`WidgetSounds::from_columns`] ждёт порядок колонок листа (normal/selected/pushed).
+fn button_widget_sounds(sounds: &[String; 3]) -> WidgetSounds {
+    WidgetSounds {
+        normal: sounds[0].clone(),
+        pushed: sounds[1].clone(),
+        selected: sounds[2].clone(),
+    }
+}
 
 impl GameScene {
     /// Левый клик, попавший в интерфейс, диспетчеризованный как у оригинала: `Widget::HitTest` (слот 8) называет виджет, `GameScreen::onStaticEvent` (`sub_4657B0`) решает, что это значит, `GameScreenController::onButton` (`sub_56DEE0`) — таблица ниже. Возвращает, ПОГЛОЩЁН ли клик — ответ для аргумента `over_ui` [`Self::handle_tactical_click`].
@@ -428,6 +439,13 @@ impl GameScene {
                     return true;
                 }
             }
+            // `{ДИЗ}` `sub_4BBF40` (мышь статика): на событии нажатия (`a2[5]`) статик играет СВОЙ `static_sound_click` (`this+21`) через общий проигрыватель (`this+10`, `vt[1]`) и только потом шлёт событие хозяину. Звук идёт на нажатии, а не на отпускании; пустая колонка молчит. Журнал `JournalScreen` колонки `static_sound_click` не несёт (его вкладки `database`/`journal`/`navigation` — статики, а `button_sound_*` у статика не читаются: `sub_48BA10` берёт одну колонку), так что вкладки у оригинала немые.
+            if let Some(name) = hit
+                .as_deref()
+                .and_then(|widget| self.static_click_sound_name(dispatch_screen, widget))
+            {
+                self.ui.widget_sounds.play(&name);
+            }
             // КНОПКА и СТАТИК на нажатии только ВДАВЛИВАЮТСЯ (`{ДИЗ}` `sub_4BD3E0` + `sub_4717E0`/`sub_471BB0`: фаза 1 — курсорная подмена, фаза 3 — ДЕЙСТВИЕ по отпусканию, `sub_4BD5F0` — ушёл курсор, действия нет).
             // Статики-закладки (вкладки, под-вкладки, `ok`/`cancel` редактора, кнопки режима карты) раньше действовали на нажатии — расхождение снято: вдавливаются и исполняются в [`Self::screen_release`]. Нарисованное состояние статики не трогаем: нажатие меняет только курсор (`sub_4BC060`), не картинку.
             if let Some(widget) = hit.as_deref() {
@@ -528,6 +546,8 @@ impl GameScene {
         };
         self.refresh_screen_button_states(x, y);
         if over {
+            // Ветка C `sub_4BD3E0`: клик по зажатой кнопке играет слот `normal` — звук отпускания (у журнала колонка пуста, у других листов может быть).
+            self.play_button_release_sound(&dispatch_screen, &armed);
             self.handle_screen_widget(&dispatch_screen, &armed);
         }
     }
@@ -560,17 +580,79 @@ impl GameScene {
             return;
         };
         let hovered = screen.hit_test(x, y).map(|widget| widget.name.clone());
+        // Звуки кнопок ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0`: собираются по ПЕРЕХОДУ состояния (кадровый вопрос «где курсор» повторяется каждый кадр, звук — один раз на вход/нажатие).
+        let mut played: Vec<String> = Vec::new();
         for widget in &mut screen.widgets {
             if let Body::Button(button) = &mut widget.body {
-                button.state =
-                    if armed.as_ref().map(|(_, w)| w.as_str()) == Some(widget.name.as_str()) {
-                        ButtonState::Pushed
-                    } else if hovered.as_deref() == Some(widget.name.as_str()) {
-                        ButtonState::Selected
-                    } else {
-                        ButtonState::Normal
-                    };
+                let next = if armed.as_ref().map(|(_, w)| w.as_str()) == Some(widget.name.as_str())
+                {
+                    ButtonState::Pushed
+                } else if hovered.as_deref() == Some(widget.name.as_str()) {
+                    ButtonState::Selected
+                } else {
+                    ButtonState::Normal
+                };
+                let previous = match button.state {
+                    ButtonState::Normal => HotspotState::Normal,
+                    ButtonState::Selected => HotspotState::Hover,
+                    ButtonState::Pushed => HotspotState::Pressed,
+                };
+                let sounds = button_widget_sounds(&button.sounds);
+                for name in widget_mouse_sounds(
+                    &sounds,
+                    previous,
+                    next != ButtonState::Normal,
+                    next == ButtonState::Pushed,
+                ) {
+                    played.push(name.to_owned());
+                }
+                button.state = next;
             }
+        }
+        for name in played {
+            self.ui.widget_sounds.play(&name);
+        }
+    }
+
+    /// Имя `static_sound_click` статика открытого экрана (`{ДИЗ}` `sub_4BBF40`): играется на нажатии. Пустая колонка и не-статик — `None`.
+    pub(in crate::level::scene) fn static_click_sound_name(
+        &self,
+        screen: &str,
+        widget: &str,
+    ) -> Option<String> {
+        self.ui
+            .in_game_screens
+            .get(screen)
+            .and_then(|sheet| sheet.widget(widget))
+            .and_then(|widget| match &widget.body {
+                crate::logic::interface::Body::Static(static_widget) => static_widget.sound.clone(),
+                _ => None,
+            })
+    }
+
+    /// Играет `static_sound_click` статика ([`Self::static_click_sound_name`]).
+    pub(in crate::level::scene) fn play_static_click_sound(&mut self, screen: &str, widget: &str) {
+        if let Some(name) = self.static_click_sound_name(screen, widget) {
+            self.ui.widget_sounds.play(&name);
+        }
+    }
+
+    /// Слот `normal` кнопки (звук отпускания, ветка C `sub_4BD3E0`). У статика колонки нет.
+    fn play_button_release_sound(&mut self, screen: &str, widget: &str) {
+        let name = self
+            .ui
+            .in_game_screens
+            .get(screen)
+            .and_then(|sheet| sheet.widget(widget))
+            .and_then(|widget| match &widget.body {
+                crate::logic::interface::Body::Button(button) => {
+                    let sounds = button_widget_sounds(&button.sounds);
+                    widget_release_sound(&sounds, true).map(str::to_owned)
+                }
+                _ => None,
+            });
+        if let Some(name) = name {
+            self.ui.widget_sounds.play(&name);
         }
     }
 

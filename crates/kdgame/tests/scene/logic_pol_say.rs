@@ -744,3 +744,47 @@ fn a_long_line_scrolls_with_the_dialog_arrows_and_stops_at_both_ends() {
         "колесо от себя вернуло к началу"
     );
 }
+
+/// Стрелки окна реплики играют `static_sound_click` из `DialogScreen.txt` (`up` → `mw_scroll_down`, `down` → `mw_scroll_up`) ОДИН раз на нажатие (`{ДИЗ}` `sub_4BBF40`); удержание звука не повторяет, шаги листания идут молча.
+#[test]
+fn the_dialog_arrows_play_their_static_click_sound_once_per_press() {
+    let Some(mut scene) =
+        h_house("strigger e1 = context(h_house,0) : say(bartolomiu,helen_wily_3_start).\n")
+    else {
+        return;
+    };
+    scene.debug_set_frame_size(800, 600);
+    assert!(run_until_window(&mut scene, 20), "окно не открылось");
+    scene.debug_sync_screens();
+    let centre = |rect: [i32; 4]| ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2);
+    let content = scene
+        .debug_screen_widget_rect("DialogScreen", "content", 800, 600)
+        .expect("`content` есть");
+    let (cx, cy) = centre(content);
+    move_mouse(&mut scene, cx, cy);
+    left(&mut scene, UiElementState::Pressed);
+    left(&mut scene, UiElementState::Released);
+    run_frames(&mut scene, 2);
+    scene.debug_sync_screens();
+
+    let down = scene
+        .debug_screen_widget_rect("DialogScreen", "down", 800, 600)
+        .expect("`down` есть");
+    let (dx, dy) = centre(down);
+    let before = scene.debug_widget_sound_log().len();
+    move_mouse(&mut scene, dx, dy);
+    left(&mut scene, UiElementState::Pressed);
+    run_frames(&mut scene, 8);
+    left(&mut scene, UiElementState::Released);
+    let log = scene.debug_widget_sound_log();
+    let arrow = log[before..]
+        .iter()
+        .filter(|name| name.as_str() == "mw_scroll_up")
+        .count();
+    assert_eq!(
+        arrow,
+        1,
+        "`down` играет mw_scroll_up один раз за нажатие, удержание не повторяет: {:?}",
+        &log[before..]
+    );
+}

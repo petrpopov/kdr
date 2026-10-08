@@ -539,6 +539,7 @@ impl GameScene {
             hero_info_return: None,
             scroll_hold: None,
             journal_sign: None,
+            widget_sounds: crate::shell::scenes::WidgetSoundPlayer::default(),
         }
     }
 

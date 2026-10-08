@@ -33,6 +33,8 @@ pub(in crate::level::scene) struct UiRoot {
     /// иначе окно реплики закрывалось в том же кадре и нажатую картинку никто не успевал показать.
     /// Пара `(лист-диспетчер, виджет)`: вложенный лист журнала диспетчится СВОИМ именем.
     pub(in crate::level::scene) armed_screen_button: Option<(String, String)>,
+    /// ≙ `WidgetSoundMgr::Player` (синглтон `dword_70D8D8`, {ДИЗ 0x48C830}): тот же проигрыватель блоков `interface.seng`, что у меню, но для виджетов ИГРОВЫХ экранов (журнал, окно реплики, инвентарь, торговля): колонки `button_sound_*` кнопок и `static_sound_click` статиков, разбор мыши — [`crate::shell::scenes::widget_mouse_sounds`].
+    pub(in crate::level::scene) widget_sounds: crate::shell::scenes::WidgetSoundPlayer,
     /// Предмет, чью карточку показывает `DescriptionScreen`: `DescDlg` (`sub_54F8F0`) получает предмет аргументом и читает карточку из него, а не из «оружия в руках»; ставит открыватель ([`GameScene::open_description_of`]).
     pub(in crate::level::scene) description_item: Option<crate::logic::carried::Carried>,
     /// Какой экран лежал ПОД окном описания (инвентарь или торговля), чтобы закрытие описания вернуло его, а не сбросило всё в HUD. {ВЫВОД ПОРТА}: `Screens::show` стека не имеет; открыватель `sub_550410` кладёт `DescDlg` вторым слоем формы поверх, и Esc `DescDlg` (`sub_54F770`) гасит только его.

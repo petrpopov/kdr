@@ -238,6 +238,12 @@ impl GameScene {
     pub(in crate::level::scene) fn press_scroll_arrow(&mut self, x: i32, y: i32) -> bool {
         // `sub_45E930`: статики `up`/`down` окна реплики листают `content`; дописывание строки (ЛКМ по `content`) их клик не вызывает.
         if let Some(arrow) = self.dialog_arrow_at(x, y) {
+            // `static_sound_click` стрелки (`mw_scroll_up`/`mw_scroll_down` из `DialogScreen.txt`) играет статик на нажатии ({ДИЗ sub_4BBF40}); повтор удержания звука не повторяет.
+            let widget = match arrow {
+                Arrow::Up => "up",
+                Arrow::Down => "down",
+            };
+            self.play_static_click_sound("DialogScreen", widget);
             if let Some(scrollable) = self
                 .scrollable_boxes()
                 .into_iter()
