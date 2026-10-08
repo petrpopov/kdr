@@ -394,9 +394,10 @@ impl ParticleSystem {
                 ctx.to,
                 ctx.seed,
             ))),
-            // id 17: блик — ctor `sub_4E7180`; колонки `Size Distance VelFactor` (Distance экранного зеркала в мировую модель не входит — {ВЫВ}).
+            // id 17: блик — ctor `sub_4E7180`; колонки `Size Distance VelFactor` (`Distance` — множитель экранного зеркала, `sub_4E75E0`).
             "LensFlareEffect" => Some(Self::LensFlare(LensFlareSystem::new(
                 def.param(0)?,
+                def.param(1)?,
                 def.param(2)?,
                 ctx.origin,
                 ctx.to,

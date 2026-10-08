@@ -125,7 +125,8 @@ pub fn sprite_vertices(
                 vertex(corner(-1.0, -1.0), uv_of(-1.0, -1.0)),
             ];
         }
-        SpriteOrientation::Billboard => {
+        // Блик без проекции кадра ([`flare_vertices`] недоступен) — запасной билборд; живой проход блики сюда не пускает ([`push_sprite`]).
+        SpriteOrientation::Billboard | SpriteOrientation::ScreenFlare { .. } => {
             let extent = sprite.size * SPRITE_SCALE;
             (scaled(right, extent), scaled(up, extent))
         }
@@ -156,6 +157,25 @@ pub fn sprite_vertices(
         vertex(corner(1.0, -1.0), [u1, v1]),
         vertex(corner(-1.0, -1.0), [u0, v1]),
     ]
+}
+
+/// Кладёт вершины одного спрайта в буфер: блик ([`SpriteOrientation::ScreenFlare`]) идёт через [`flare_vertices`] и пропускается без проекции кадра, остальные — через [`sprite_vertices`].
+fn push_sprite(
+    vertices: &mut Vec<ParticleVertex>,
+    sprite: &ParticleSprite,
+    right: [f32; 3],
+    up: [f32; 3],
+    screen: Option<&ScreenProjection>,
+) {
+    if let SpriteOrientation::ScreenFlare { distance } = sprite.orientation {
+        if let Some(quad) =
+            screen.and_then(|screen| flare_vertices(sprite, distance, right, up, screen))
+        {
+            vertices.extend(quad);
+        }
+        return;
+    }
+    vertices.extend(sprite_vertices(sprite, right, up));
 }
 
 /// Мировой вертикальный up — запасная ось диска `Disc` при вырождении.
@@ -241,6 +261,89 @@ pub struct ParticlePass {
     systems: Vec<ParticleSimulation>,
     /// Спрайты СОБЫТИЙНЫХ эффектов этого кадра по индексу материала: ставит снаружи [`Self::set_event_sprites`], расходует [`Self::update`]. Не заливается сразу: тип видит `queue` только внутри `update` (контракт «вызывающий кладёт, рендер заливает» всех изменяемых проходов).
     pending_events: Vec<(usize, Vec<ParticleSprite>)>,
+    /// Проекция кадра для экранных бликов ([`SpriteOrientation::ScreenFlare`]); ставит [`Self::set_screen`]. `None` — блики пропускаются: без проекции их положение не определено.
+    screen: Option<ScreenProjection>,
+}
+
+/// Проекция кадра, которой строится экранный блик ([`flare_vertices`]): матрица вида-проекции камеры (глубина wgpu `0..1`) и размер кадра в физических пикселях.
+#[derive(Clone, Copy, Debug)]
+pub struct ScreenProjection {
+    pub view_projection: glam::Mat4,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Высота кадра, к которой привязан пиксельный полуразмер блика `Size·SPRITE_SCALE`. {ВЫВ}: разрешение оригинала в данных не записано; блик в оригинале меряется в пикселях ЕГО кадра, поэтому на больших кадрах порт растит его пропорционально высоте. 768 — типичный кадр 2004 года (1024x768).
+const FLARE_REFERENCE_HEIGHT: f32 = 768.0;
+
+/// Четыре вершины блика `LensFlareEffect` (`sub_4E75E0`) в ЭКРАННОМ пространстве, переведённые обратно в мир, чтобы тот же вершинный шейдер прохода их спроецировал в те же пиксели.
+///
+/// ```text
+/// head   = пиксель головы пули (проекция кадра)
+/// centre = (W/2, H/2) + ((W/2, H/2) − head) · Distance        // v9, v10
+/// k      = Size · dword_70ED9C (= SPRITE_SCALE)               // v24..v23
+/// угол   = centre + (sr · right.xy + su · up.xy) · k           // оси = XY правой/верхней осей камеры (+0x6C, +0x78)
+/// ```
+///
+/// {ДИЗ 0x4E75E0} Оригинал пишет предпроецированные вершины `(x, y, z)` в пикселях; порт возвращает их на плоскость почти вплотную к ближней, где они не заслоняются сценой и проходят проверку глубины. Голова за камерой (`w <= 0`) — блика нет (`None`).
+#[must_use]
+pub fn flare_vertices(
+    sprite: &ParticleSprite,
+    distance: f32,
+    right: [f32; 3],
+    up: [f32; 3],
+    screen: &ScreenProjection,
+) -> Option<[ParticleVertex; VERTICES_PER_SPRITE]> {
+    if screen.width < 1.0 || screen.height < 1.0 {
+        return None;
+    }
+    let clip = screen.view_projection
+        * glam::Vec4::new(
+            sprite.position[0],
+            sprite.position[1],
+            sprite.position[2],
+            1.0,
+        );
+    if clip.w <= 1e-6 {
+        return None;
+    }
+    let head = (
+        (clip.x / clip.w * 0.5 + 0.5) * screen.width,
+        (0.5 - clip.y / clip.w * 0.5) * screen.height,
+    );
+    let (half_w, half_h) = (screen.width * 0.5, screen.height * 0.5);
+    let centre = (
+        half_w + (half_w - head.0) * distance,
+        half_h + (half_h - head.1) * distance,
+    );
+    let k = sprite.size * SPRITE_SCALE * screen.height / FLARE_REFERENCE_HEIGHT;
+    let inverse = screen.view_projection.inverse();
+    let [u0, v0, u1, v1] = sprite.uv;
+    let corner = |sr: f32, su: f32, uv: [f32; 2]| {
+        let x = centre.0 + (sr * right[0] + su * up[0]) * k;
+        let y = centre.1 + (sr * right[1] + su * up[1]) * k;
+        let ndc = glam::Vec4::new(
+            x / screen.width * 2.0 - 1.0,
+            1.0 - y / screen.height * 2.0,
+            0.001,
+            1.0,
+        );
+        let world = inverse * ndc;
+        let w = if world.w.abs() > 1e-9 { world.w } else { 1.0 };
+        ParticleVertex {
+            position: [world.x / w, world.y / w, world.z / w],
+            uv,
+            color: sprite.color,
+        }
+    };
+    Some([
+        corner(-1.0, 1.0, [u0, v0]),
+        corner(1.0, 1.0, [u1, v0]),
+        corner(1.0, -1.0, [u1, v1]),
+        corner(-1.0, 1.0, [u0, v0]),
+        corner(1.0, -1.0, [u1, v1]),
+        corner(-1.0, -1.0, [u0, v1]),
+    ])
 }
 
 impl ParticlePass {
@@ -340,7 +443,13 @@ impl ParticlePass {
             groups,
             systems,
             pending_events: Vec::new(),
+            screen: None,
         }
+    }
+
+    /// Проекция текущего кадра для экранных бликов; ставится ДО [`Self::update`] каждый кадр.
+    pub fn set_screen(&mut self, screen: ScreenProjection) {
+        self.screen = Some(screen);
     }
 
     /// Записывает спрайты СОБЫТИЙНЫХ эффектов этого кадра (`level::effects::EffectManager::sprites_by_material`), уже сгруппированные по ИНДЕКСУ материала списка, с которым создан проход. Заменяет оставленное прошлым вызовом: событийный эффект, который прекратился, просто перестаёт сюда приходить — менеджер владеет временем жизни, проход владеет буферами, и никто не держит чужое состояние. Индекс группы, которого в проходе нет, [`Self::update`] отбрасывает, а не паникует (как вне диапазона статическую систему).
@@ -396,7 +505,13 @@ impl ParticlePass {
                 if group.vertices.len() + VERTICES_PER_SPRITE > group.capacity {
                     break;
                 }
-                group.vertices.extend(sprite_vertices(&sprite, right, up));
+                push_sprite(
+                    &mut group.vertices,
+                    &sprite,
+                    right,
+                    up,
+                    self.screen.as_ref(),
+                );
             }
         }
         for group in &mut self.groups {
@@ -411,8 +526,9 @@ impl ParticlePass {
                 if group.vertices.len() + VERTICES_PER_SPRITE > group.capacity {
                     break;
                 }
-                group.vertices.extend(sprite_vertices(sprite, right, up));
-                group.event_vertices += VERTICES_PER_SPRITE;
+                let before = group.vertices.len();
+                push_sprite(&mut group.vertices, sprite, right, up, self.screen.as_ref());
+                group.event_vertices += group.vertices.len() - before;
             }
         }
         for group in &mut self.groups {
@@ -833,5 +949,72 @@ mod tests {
     fn the_vertex_layout_is_tightly_packed() {
         assert_eq!(std::mem::size_of::<ParticleVertex>(), 9 * 4);
         assert_eq!(std::mem::size_of::<MaterialUniform>(), 3 * 16 + 64);
+    }
+
+    /// Проекция кадра 1536x768 (кадр-образец ровно 768 по высоте): камера смотрит вдоль +Y, мир z вверх.
+    fn flare_screen() -> ScreenProjection {
+        let view = glam::Mat4::look_at_rh(
+            glam::Vec3::new(0.0, -20.0, 5.0),
+            glam::Vec3::new(0.0, 0.0, 0.0),
+            glam::Vec3::Z,
+        );
+        let projection = glam::Mat4::perspective_rh(std::f32::consts::FRAC_PI_3, 2.0, 0.5, 200.0);
+        ScreenProjection {
+            view_projection: projection * view,
+            width: 1536.0,
+            height: 768.0,
+        }
+    }
+
+    /// Мировая точка → пиксель кадра (тот же путь, что у вершинного шейдера).
+    fn to_pixel(screen: &ScreenProjection, p: [f32; 3]) -> (f32, f32) {
+        let clip = screen.view_projection * glam::Vec4::new(p[0], p[1], p[2], 1.0);
+        (
+            (clip.x / clip.w * 0.5 + 0.5) * screen.width,
+            (0.5 - clip.y / clip.w * 0.5) * screen.height,
+        )
+    }
+
+    /// `sub_4E75E0`: центр блика = `центр экрана + (центр − пиксель головы)·Distance`, полуразмер в ПИКСЕЛЯХ = `Size·SPRITE_SCALE` (а не в мировых метрах): слой `Size=10` даёт ~36 px, а не 36 м, как рисовал порт, пока блик был билбордом на голове.
+    #[test]
+    fn a_lens_flare_is_a_pixel_quad_mirrored_through_the_screen_centre() {
+        let screen = flare_screen();
+        let head_world = [3.0, 0.0, 0.0];
+        let head = to_pixel(&screen, head_world);
+        let mut flare = sprite();
+        flare.position = head_world;
+        flare.size = 10.0;
+        let right = [1.0, 0.0, 0.0];
+        let up = [0.0, 1.0, 0.0];
+        let quad = flare_vertices(&flare, -1.1, right, up, &screen).expect("голова перед камерой");
+        let pixels: Vec<(f32, f32)> = quad.iter().map(|v| to_pixel(&screen, v.position)).collect();
+        let centre = (
+            768.0 + (768.0 - head.0) * -1.1,
+            384.0 + (384.0 - head.1) * -1.1,
+        );
+        let k = 10.0 * SPRITE_SCALE;
+        assert!((pixels[0].0 - (centre.0 - k)).abs() < 0.2, "{pixels:?}");
+        assert!((pixels[0].1 - (centre.1 + k)).abs() < 0.2);
+        assert!((pixels[1].0 - (centre.0 + k)).abs() < 0.2);
+        assert!((pixels[2].1 - (centre.1 - k)).abs() < 0.2);
+        let world_span =
+            (glam::Vec3::from(quad[1].position) - glam::Vec3::from(quad[0].position)).length();
+        assert!(
+            world_span < 1.0,
+            "блик не раздут до мировых метров: {world_span}"
+        );
+    }
+
+    /// Вне проекции (голова за камерой) блика нет, а проход без проекции кадра блики пропускает, а не рисует гигантским билбордом.
+    #[test]
+    fn a_lens_flare_without_a_head_in_front_is_skipped() {
+        let screen = flare_screen();
+        let mut flare = sprite();
+        flare.orientation = SpriteOrientation::ScreenFlare { distance: 1.0 };
+        flare.position = [0.0, -100.0, 5.0];
+        assert!(flare_vertices(&flare, 1.0, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], &screen).is_none());
+        let mut buffer = Vec::new();
+        push_sprite(&mut buffer, &flare, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], None);
+        assert!(buffer.is_empty());
     }
 }

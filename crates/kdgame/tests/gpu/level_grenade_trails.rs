@@ -217,3 +217,55 @@ fn fly_without_tail(
         frames,
     )
 }
+
+/// Доля кадра, выбеленная почти до белого. Пока блики `trace_*_tail_*` (`LensFlareEffect`, 12 слоёв `Size` до 10) рисовались билбордами на голове с мировым полуразмером `Size·3.64`, ракета тонула в сплошной яркой вспышке на весь кадр; у оригинала это экранные квады в десятки пикселей.
+fn blown_out_share(pixels: &[u8]) -> f32 {
+    let blown = pixels
+        .chunks_exact(4)
+        .filter(|p| p[0] > 235 && p[1] > 235 && p[2] > 235)
+        .count();
+    blown as f32 / (pixels.len() / 4) as f32
+}
+
+/// Ракеты (`small_missile`/`missile`): весь полёт кадр не заливается бликами, а хвост виден.
+#[test]
+fn a_missile_flight_does_not_flood_the_frame_with_flares() {
+    let (device, queue) = test_device();
+    if !game_dir().is_dir() {
+        eprintln!("skip: no game");
+        return;
+    }
+    for (weapon, ammo) in [
+        ("bumblebee", "amplified_small_missile"),
+        ("energic", "advanced_missile"),
+    ] {
+        let assets = Rc::new(Assets::new(game_dir()));
+        let map = std::env::var("KDR_MAP").unwrap_or_else(|_| "h_house".into());
+        let mut scene = GameScene::load(assets, &map).expect("load");
+        render_pixels(&mut scene, &device, &queue);
+        let (shooter, target) = clear_pair();
+        assert!(scene.debug_arm_weapon(shooter, weapon, ammo), "{weapon}");
+        assert!(
+            scene.debug_fire_between(shooter, target),
+            "{weapon} стреляет"
+        );
+        let hex = scene.body(shooter).hex;
+        assert!(scene.debug_camera_to(hex));
+        let mut shares = Vec::new();
+        for step in 0..60 {
+            scene.debug_step_shot(1.0 / 30.0);
+            let pixels = render_pixels(&mut scene, &device, &queue);
+            shares.push(blown_out_share(&pixels));
+            if step % 4 == 0 {
+                save(&format!("missile_{ammo}_{step:02}.png"), &pixels);
+            }
+        }
+        let worst = shares.iter().copied().fold(0.0_f32, f32::max);
+        eprintln!("{weapon}/{ammo}: выбеленная доля {worst:.4}, по кадрам {shares:?}");
+        assert!(
+            worst < 0.04,
+            "{weapon}/{ammo}: блики залили кадр ({:.1}% выбелено)",
+            worst * 100.0
+        );
+    }
+}

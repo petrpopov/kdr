@@ -202,12 +202,17 @@ impl SpangleSystem {
 ///   голова_камеры)·Distance`, размер `Size·dword_70ED9C` (спрайт-скейл семейства 70ED80), базис —
 ///   камера.
 ///
-/// {ВЫВ} Экранное зеркалирование не воспроизводится (нужен camera-space проход): билборд материала
-/// НА ГОЛОВЕ пули — размер, цвет, время, полёт верны, положение приближено.
+/// Экранное зеркалирование воспроизведено: спрайт несёт [`SpriteOrientation::ScreenFlare`] (голова в
+/// мире, `Size`, `Distance`), а квад строит проход частиц по проекции кадра
+/// (`particle_pass::flare_vertices`). Раньше порт рисовал блик билбордом НА ГОЛОВЕ с мировым
+/// полуразмером `Size·3.64` (до 36 м у слоя `Size=10`): двенадцать таких слоёв `trace_*_tail_*`
+/// закрывали ракету огромной яркой вспышкой.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LensFlareSystem {
     /// `Size` (ctor +112).
     pub(super) size: f32,
+    /// `Distance` (ctor +116): множитель смещения от центра экрана; в поставляемых строках от −1.1 до 1.3.
+    pub(super) distance: f32,
     pub(super) from: [f32; 3],
     /// `(to − from) / полёт` (ctor +140).
     pub(super) velocity: [f32; 3],
@@ -221,11 +226,11 @@ pub struct LensFlareSystem {
 
 impl LensFlareSystem {
     #[must_use]
-    pub fn new(size: f32, vel_factor: f32, from: [f32; 3], to: [f32; 3]) -> Self {
+    pub fn new(size: f32, distance: f32, vel_factor: f32, from: [f32; 3], to: [f32; 3]) -> Self {
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let path_length = (dx * dx + dy * dy + dz * dz).sqrt();
         let flight_time = if vel_factor > 0.0 {
-            distance / vel_factor
+            path_length / vel_factor
         } else {
             0.0
         };
@@ -236,6 +241,7 @@ impl LensFlareSystem {
         };
         Self {
             size,
+            distance,
             from,
             velocity,
             flight_time,
@@ -277,7 +283,7 @@ impl LensFlareSystem {
         }
     }
 
-    /// ОДИН билборд-блик на голове пули ({ВЫВ}: оригинал зеркалит через центр экрана).
+    /// ОДИН блик: голова пули в мире + `Size` + `Distance`, квад строит проход частиц в экранном пространстве.
     #[must_use]
     pub fn sprites(&self, now: f32) -> Vec<ParticleSprite> {
         if !self
@@ -291,7 +297,9 @@ impl LensFlareSystem {
             size: self.size,
             color: [1.0; 4],
             uv: [0.0, 0.0, 1.0, 1.0],
-            orientation: SpriteOrientation::Billboard,
+            orientation: SpriteOrientation::ScreenFlare {
+                distance: self.distance,
+            },
         }]
     }
 

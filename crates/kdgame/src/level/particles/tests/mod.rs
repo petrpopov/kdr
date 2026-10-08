@@ -1426,7 +1426,7 @@ fn a_lens_flare_row_parses_its_columns_and_computes_its_flight() {
 
 /// Блик летит с головой пули и умирает прилётом (тик `sub_4E7860`: голова = from + скорость·elapsed; слот 4
 /// `sub_4E75D0`: байт +152 при elapsed ≥ полёт). Порт рисует билборд НА ГОЛОВЕ — {ВЫВ}: экранное зеркалирование
-/// через центр (слот 2 `sub_4E7A60` + `sub_4E75E0`: `центр + (центр − голова_камеры)·Distance`) не воспроизводится.
+/// через центр (слот 2 `sub_4E7A60` + `sub_4E75E0`: `центр + (центр − голова_камеры)·Distance`) строит проход частиц (`flare_vertices`); система отдаёт голову, `Size` и `Distance`.
 #[test]
 fn a_lens_flare_rides_the_bullet_head_and_finishes_at_arrival() {
     let mut system =
@@ -1439,7 +1439,10 @@ fn a_lens_flare_rides_the_bullet_head_and_finishes_at_arrival() {
     assert!((sprites[0].size - 5.0).abs() < 1e-6, "сырая колонка Size");
     assert_eq!(sprites[0].color, [1.0; 4]);
     assert_eq!(sprites[0].uv, [0.0, 0.0, 1.0, 1.0]);
-    assert_eq!(sprites[0].orientation, SpriteOrientation::Billboard);
+    assert_eq!(
+        sprites[0].orientation,
+        SpriteOrientation::ScreenFlare { distance: -1.1 }
+    );
     system.update(1.0);
     assert!((system.sprites(1.0)[0].position[0] - 30.0).abs() < 1e-4);
     // Прилёт: байт +152, блика нет; колонки жизни нет.

@@ -213,8 +213,16 @@ impl GpuLevel {
                 clock_seconds,
             );
         }
+        // Экранные блики трассеров (`LensFlareEffect`) строятся по проекции кадра: центр экрана и пиксель головы пули.
+        let screen = crate::level::particle_pass::ScreenProjection {
+            view_projection: camera
+                .view_projection_matrix(frame.width as f32 / frame.height as f32),
+            width: frame.width as f32,
+            height: frame.height as f32,
+        };
         // Частицы идут на тех же уровневых часах, что анимация материалов и ореолы, поэтому капчур с зафиксированными часами даёт те же частицы каждый запуск.
         if let Some(particles) = self.particle_pass.as_mut() {
+            particles.set_screen(screen);
             particles.update(
                 frame.queue,
                 camera_right.into(),
@@ -224,6 +232,7 @@ impl GpuLevel {
         }
         // Тот же билборд-конвейер для событийных эффектов. Собственных систем у прохода нет, `update` лишь перестраивает четырёхугольники по спрайтам, положенным `set_event_effect_sprites`; симуляцию двигает `EffectManager::tick` в `GameScene::tick`, а не рендер.
         if let Some(events) = self.event_particle_pass.as_mut() {
+            events.set_screen(screen);
             events.update(
                 frame.queue,
                 camera_right.into(),
