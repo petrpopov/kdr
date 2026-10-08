@@ -65,8 +65,8 @@ use self::pipelines::*;
     expect(unused_imports, reason = "публичный путь для тестов и harness")
 )]
 pub use self::render::*;
-use self::resources::*;
 pub(in crate::level) use self::resources::texture_extra_mips;
+use self::resources::*;
 pub use self::state::*;
 pub use self::types::*;
 pub use self::uniforms::*;

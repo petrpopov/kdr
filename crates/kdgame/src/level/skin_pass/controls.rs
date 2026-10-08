@@ -211,7 +211,11 @@ impl SkinPass {
 
     /// Сводка одного тела для снимка сцены (`GameScene::scene_dump`): что играет, на каком времени клипа и где лежит в мире ПОСЛЕ последнего [`Self::update`]. Чистое чтение; `None` — тела `index` нет.
     #[must_use]
-    pub fn character_snapshot(&self, index: usize, clock_seconds: f32) -> Option<CharacterSnapshot> {
+    pub fn character_snapshot(
+        &self,
+        index: usize,
+        clock_seconds: f32,
+    ) -> Option<CharacterSnapshot> {
         let instance = self.instances.get(index)?;
         let clip = instance
             .pool_for(instance.current_action)
@@ -234,7 +238,11 @@ impl SkinPass {
             clip_time: (clock_seconds - instance.clip_start_clock) * self.anispeed,
             clip_duration: clip.map(|clip| clip.duration()),
             position: instance.position,
-            facing_degrees: instance.rotation.to_euler(glam::EulerRot::ZYX).0.to_degrees(),
+            facing_degrees: instance
+                .rotation
+                .to_euler(glam::EulerRot::ZYX)
+                .0
+                .to_degrees(),
             aabb: any.then_some((low, high)),
             held_visible: instance.held.as_ref().is_some_and(|held| held.visible),
         })

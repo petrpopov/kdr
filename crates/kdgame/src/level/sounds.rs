@@ -191,8 +191,7 @@ impl LevelSounds {
             &source.source,
             &mut source.last_index,
         ));
-        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant))
-        {
+        let voice = match crate::sound_with(|sound| sound.create_emitter_variant(group, &variant)) {
             Some(Some(mut emitter)) => {
                 if !flat {
                     // Мёртвая ветка, `{ДИЗ 0x420C27}` `cmp byte [ebp-0xe1], 0` / `jne`: `lea ecx, [ebx+0x28]` -> `call 0x403a90` -> слот 4 голоса.

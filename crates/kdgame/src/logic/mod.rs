@@ -8,8 +8,8 @@
 
 mod combat;
 pub use combat::{
-    accuracy, attack, blast, damage, death, explosion, grenade, hack, health, hit_zone,
-    shield, shoot_activity, shot, throw_activity, treatment,
+    accuracy, attack, blast, damage, death, explosion, grenade, hack, health, hit_zone, shield,
+    shoot_activity, shot, throw_activity, treatment,
 };
 mod motion;
 pub use motion::{activity, facing, hold, idle, movement, movepoints, path};
@@ -26,13 +26,13 @@ pub use ai::{
 };
 mod units;
 pub use units::{
-    alignment, carrier, experience, hero_records, implants, levelup, observers, people,
-    placement, registry, squad, unit_inv,
+    alignment, carrier, experience, hero_records, implants, levelup, observers, people, placement,
+    registry, squad, unit_inv,
 };
 mod gear;
 pub use gear::{
-    bring, carried, inventory, item_card, item_sets, items, loadout, params, slot_drag, slot_view, slots,
-    things, trade,
+    bring, carried, inventory, item_card, item_sets, items, loadout, params, slot_drag, slot_view,
+    slots, things, trade,
 };
 mod camera;
 pub use camera::{camera_focus, camera_input, camera_take};
@@ -48,8 +48,8 @@ pub use ui::{
 };
 mod world;
 pub use world::{
-    container_shelves, destroyed_memory, door_memory, doors, grid, hex, objects, pick,
-    transitions, vision, world_trace,
+    container_shelves, destroyed_memory, door_memory, doors, grid, hex, objects, pick, transitions,
+    vision, world_trace,
 };
 mod audio;
 pub use audio::{logic_sounds, music, sound};

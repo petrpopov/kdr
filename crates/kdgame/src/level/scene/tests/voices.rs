@@ -503,4 +503,3 @@ fn a_fogged_body_entering_lazy_stays_silent() {
     }
     assert_eq!(scene.debug_voice_log().len(), before);
 }
-
