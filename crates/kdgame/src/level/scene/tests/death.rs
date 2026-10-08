@@ -939,3 +939,54 @@ fn a_dying_vehicle_plays_the_sound_of_its_death_effect() {
         "смерть техники с системой {system} не запросила ни одного звука"
     );
 }
+
+/// Живые данные владельца: курсор над ТРУПОМ без модификаторов был `Use/CanUse` (полка добычи), хотя `device->entity()` оригинала (`0x569740`: `[this+0x64]`, слот реестра `sub_515C40`) у стёртой смертью записи нуль, посетитель отдаёт `Null`, а трасса курсора обходит реестр и труп не ловит. Труп не цель луча курсора: ни `Use`, ни перекрытия гексов под собой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_corpse_is_not_under_the_cursor_ray() {
+    let mut scene = real_h_house();
+    let victim = scene
+        .body_numbers()
+        .find(|&number| {
+            scene.world.entities.payload(number).is_some_and(|body| {
+                body.death_strategy != crate::logic::death::DeathStrategy::Vehicle
+            }) && scene.body(number).team != "player"
+        })
+        .expect("на h_house есть чужой человек");
+    clear_the_stage(&mut scene, &[victim]);
+    scene.debug_kill_body(victim, None);
+    assert!(scene.try_body(victim).is_none(), "запись стёрта смертью");
+    assert!(
+        scene.debug_corpse_numbers().contains(&victim),
+        "труп лежит в доме трупов"
+    );
+    let position = scene
+        .objects
+        .corpses
+        .of_number(victim)
+        .last()
+        .expect("труп есть")
+        .display()
+        .position;
+    scene.center_camera_on_body_over(position, 0.0);
+    scene.settle_camera();
+    scene.input.frame_size = (800, 600);
+    scene.input.cursor_screen = Some((400.0, 300.0));
+    scene.rig.tactical_cursor = true;
+    scene.update_cursor_pick();
+    assert!(
+        !matches!(scene.cursor.pick, Some(Pick::Body { id, .. }) if id as usize == victim),
+        "луч курсора не ловит труп: {:?}",
+        scene.cursor.pick
+    );
+    assert_ne!(
+        scene.cursor_target(),
+        CursorTarget::Entity(EntityTarget {
+            is_selected: false,
+            side: TargetSide::Other,
+            hostile: false,
+            carrier: None
+        }),
+        "над трупом нет цели Use"
+    );
+}
