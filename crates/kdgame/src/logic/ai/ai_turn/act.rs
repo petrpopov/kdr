@@ -71,6 +71,10 @@ impl AiSide {
         // первый отказ — падение к «подойдем поближе» ниже; повторный В ТОМ ЖЕ ХОДУ — ход сдан.
         if sensed.aimed_at_target && !self.fire_refused.insert(body) {
             self.spent.insert(body);
+            // Диагностика (владелец: «стоит напротив и ничего не делает»): почему тело сдало ход, одной строкой на ход.
+            eprintln!(
+                "kdr ai: body #{body} gives up its turn: the shot at #{target} was refused twice in this turn (line of fire / blocked by a body / points) and there is no second action"
+            );
             return Some(Act::GaveUp { body });
         }
         // «подойдем поближе» с half-route (`sub_530FD0`) у ШТУРМОВИКА и ПАТРУЛЯ (callers `sub_530FD0`: `5A5B10`, `5A00D0`, `5A9000`, `5AB170`); фиксированный лист маршрута в коде 1 не строит вовсе.
@@ -103,6 +107,15 @@ impl AiSide {
             }
         }
         // Подход недоступен (маршрут пуст или тело уже вплотную), ретаргета нет: прежний `None` держал `phase = Working` до сторожа бюджета кадра и складывал ход за ходом в цикл «топчется туда-сюда». Честный конец: узел переиграет попытку со свежего хода.
+        eprintln!(
+            "kdr ai: body #{body} gives up its turn: target #{target} seen, aimed={}, turned={}, route_to_target={}, assault={}, patrols={}, next_target={:?} -- no shot, no approach, no retarget",
+            sensed.aimed_at_target,
+            sensed.turned_onto_target,
+            sensed.route_to_target,
+            sensed.assault,
+            sensed.patrols,
+            sensed.next_target,
+        );
         self.spent.insert(body);
         Some(Act::GaveUp { body })
     }
