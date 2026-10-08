@@ -91,9 +91,6 @@ pub enum Setting {
 /// вешать на `muffle` порта (оригинал не читает, кроме `themes`; доказательство для `kdgame.exe`,
 /// не для `Options.exe` и DLL).
 pub const DEFAULTS: &[(&str, Setting)] = &[
-    ("system.video.width", Setting::Int(1024)),
-    ("system.video.height", Setting::Int(768)),
-    ("system.video.windowed", Setting::Int(0)),
     ("system.video.reflection", Setting::Int(1)),
     ("system.input.sensitivity", Setting::Float(1.7)),
     ("system.sound.themes", Setting::Int(1)),
@@ -149,9 +146,18 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`UI_SCALE_KEY`] — масштаб интерфейса УРОВНЯ: `0` авто (по размеру окна и масштабу ОС), `1`..`4` ровно ×1..×4, `5` как у ОС ([`crate::logic::ui_scale`]);
 /// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
+/// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
 pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (UI_SCALE_KEY, Setting::Int(0)),
+    (WINDOW_WIDTH_KEY, Setting::Int(WINDOW_DEFAULT_SIZE.0 as i64)),
+    (
+        WINDOW_HEIGHT_KEY,
+        Setting::Int(WINDOW_DEFAULT_SIZE.1 as i64),
+    ),
+    (WINDOW_MODE_KEY, Setting::Int(0)),
+    (WINDOW_MAXIMIZED_KEY, Setting::Int(0)),
+    (WINDOW_REMEMBER_KEY, Setting::Int(1)),
     (MENU_BLUR_KEY, Setting::Int(1)),
     (LOADING_NATIVE_KEY, Setting::Int(1)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
@@ -179,7 +185,27 @@ pub const RETIRED_KEYS: &[&str] = &[
     "system.video.tl_optimization",
     "system.video.triple",
     "system.video.usecompressing",
+    "system.video.width",
+    "system.video.height",
+    "system.video.windowed",
 ];
+
+/// Ключ порта: ширина окна в оконном режиме (логические точки), см. [`WindowConfig`].
+pub const WINDOW_WIDTH_KEY: &str = "port.window.width";
+/// Ключ порта: высота окна в оконном режиме (логические точки), см. [`WindowConfig`].
+pub const WINDOW_HEIGHT_KEY: &str = "port.window.height";
+/// Ключ порта: режим окна: `0` окно, `1` полный экран без рамки, `2` эксклюзивный полный экран ([`WindowMode`]).
+pub const WINDOW_MODE_KEY: &str = "port.window.mode";
+/// Ключ порта: открывать окно развёрнутым на весь экран рабочего стола (режим «окно»).
+pub const WINDOW_MAXIMIZED_KEY: &str = "port.window.maximized";
+/// Ключ порта: запоминать размер окна, который игрок задал рукой, при выходе (режим «окно»).
+pub const WINDOW_REMEMBER_KEY: &str = "port.window.remember_size";
+/// Размер окна порта по умолчанию, в логических точках: ровно `2 ×` холст меню 800×600 (целый масштаб меню, без полей).
+pub const WINDOW_DEFAULT_SIZE: (u32, u32) = (1600, 1200);
+/// Нижняя граница окна: меньше холста меню 800×600 и HUD уровня не помещаются.
+pub const WINDOW_MIN_SIZE: (u32, u32) = (800, 600);
+/// Верхняя граница ручного ввода (8K).
+pub const WINDOW_MAX_SIZE: (u32, u32) = (7680, 4320);
 
 /// Ключ порта: режим масштаба интерфейса уровня, см. [`PORT_DEFAULTS`].
 pub const UI_SCALE_KEY: &str = "port.ui.scale";
@@ -228,6 +254,27 @@ pub struct VideoConfig {
     /// (`level/shadow_pass.rs`); умолчание `0.1`. `sub_43D260` умножает период на 1.0/10.0/1000.0 по флагу
     /// рендер-состояния владельца — не моделируется.
     pub shadow_rate: f32,
+}
+
+/// Режим окна порта ([`WINDOW_MODE_KEY`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowMode {
+    /// Обычное окно с рамкой.
+    Windowed,
+    /// Полный экран без рамки на рабочем столе (`Fullscreen::Borderless`): мгновенная смена, не трогает режим монитора.
+    Borderless,
+    /// Эксклюзивный полный экран с режимом монитора `width×height` (физические пиксели); нет такого режима — как [`WindowMode::Borderless`].
+    Exclusive,
+}
+
+/// Окно порта из `system.cfg`: размер в логических точках (на HiDPI окно в физических пикселях больше во столько раз, во сколько масштаб ОС), зажатый в [`WINDOW_MIN_SIZE`]..[`WINDOW_MAX_SIZE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowConfig {
+    pub width: u32,
+    pub height: u32,
+    pub mode: WindowMode,
+    pub maximized: bool,
+    pub remember_size: bool,
 }
 
 /// Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.
@@ -527,6 +574,18 @@ impl SystemConfig {
             // Неудачное значение не перечитывается как ключ: `sub_48F810` возвращается к началу цикла, `pos`
             // уже съеден скан-ом `read_value`.
         }
+        // {ОТСТ решение владельца} Файл прежнего порта нёс `system.video.windowed`: его значение переезжает в режим окна, если режима ещё нет.
+        if !kv.contains_key(WINDOW_MODE_KEY) {
+            if let Some(windowed) = kv
+                .get("system.video.windowed")
+                .and_then(|value| value.parse::<i64>().ok())
+            {
+                kv.insert(
+                    WINDOW_MODE_KEY.to_owned(),
+                    i64::from(windowed == 0).to_string(),
+                );
+            }
+        }
         Self { kv }
     }
 
@@ -668,22 +727,29 @@ impl SystemConfig {
         }
     }
 
-    /// Закрепляет в файле умолчания, на которых порт ИГРАЕТ, когда они расходятся с зарегистрированными у оригинала ({ОТСТ}, единственное такое — `system.video.windowed`: порт без ключа открывает окно, оригинал — полный экран).
-    ///
-    /// Без этого круг «запуск → выход → запуск» менял режим сам: запись при выходе ([`Self::serialize`], `sub_48F120`) кладёт в файл зарегистрированное умолчание отсутствующего ключа (`0`), и второй запуск без единой правки пользователя открывался бы на весь экран. Явно записанное значение (в том числе из `kdr-options`) не трогается.
-    pub fn pin_port_defaults(&mut self) {
-        if self.get_bool("system.video.windowed").is_none() {
-            self.set_int(
-                "system.video.windowed",
-                i64::from(VideoConfig::default().windowed),
-            );
+    /// Окно порта ([`WindowConfig`]): размер в логических точках, зажатый в границы, режим и флажки. Режим вне `0..=2` — окно.
+    #[must_use]
+    pub fn window(&self) -> WindowConfig {
+        let clamp = |key: &str, min: u32, max: u32| {
+            u32::try_from(self.int(key).clamp(i64::from(min), i64::from(max))).unwrap_or(min)
+        };
+        WindowConfig {
+            width: clamp(WINDOW_WIDTH_KEY, WINDOW_MIN_SIZE.0, WINDOW_MAX_SIZE.0),
+            height: clamp(WINDOW_HEIGHT_KEY, WINDOW_MIN_SIZE.1, WINDOW_MAX_SIZE.1),
+            mode: match self.int(WINDOW_MODE_KEY) {
+                1 => WindowMode::Borderless,
+                2 => WindowMode::Exclusive,
+                _ => WindowMode::Windowed,
+            },
+            maximized: self.flag(WINDOW_MAXIMIZED_KEY),
+            remember_size: self.flag(WINDOW_REMEMBER_KEY),
         }
     }
 
     pub fn video(&self) -> VideoConfig {
         let d = VideoConfig::default();
         VideoConfig {
-            windowed: self.get_bool("system.video.windowed").unwrap_or(d.windowed),
+            windowed: self.window().mode == WindowMode::Windowed,
             lightmaps: self
                 .get_bool("system.video.lightmaps")
                 .unwrap_or(d.lightmaps),
@@ -939,7 +1005,7 @@ system.sound.volume \"100\"\r
         assert_eq!(cfg.float("system.video.shadowrate"), 0.1); // 0x3dcccccd
     }
 
-    /// `VideoConfig` — типизированный вид реестра, поля не должны расходиться с ним; `windowed` исключён (единственное сознательное отступление порта).
+    /// `VideoConfig` — типизированный вид реестра, поля не должны расходиться с ним; `windowed` теперь выводится из режима окна порта.
     #[test]
     fn the_typed_video_view_agrees_with_the_registry() {
         let d = VideoConfig::default();
@@ -951,11 +1017,10 @@ system.sound.volume \"100\"\r
             registered_default("system.video.shadowrate"),
             Some(Setting::Float(d.shadow_rate))
         );
-        assert_eq!(
-            registered_default("system.video.windowed"),
-            Some(Setting::Int(0)),
-            "the original boots full screen; this port's `true` is the documented divergence"
-        );
+        // Оригинал грузится на весь экран (`system.video.windowed` = 0); порт заменил ключ режимом окна, умолчание которого — окно.
+        assert_eq!(registered_default("system.video.windowed"), None);
+        assert_eq!(registered_default(WINDOW_MODE_KEY), Some(Setting::Int(0)));
+        assert_eq!(VideoConfig::default().windowed, true);
     }
 
     /// Пустые строки между записями — просто пробел для `sub_48EFE0`. Синтаксиса комментариев в настоящем

@@ -27,8 +27,74 @@ pub fn dedupe_sort_modes(modes: &mut Vec<VideoMode>) {
     modes.extend(deduped);
 }
 
+/// Типовые размеры окна для списка в `Options` (ширина, высота): 4:3 (родной вид игры), 16:10, 16:9, 21:9 и 32:9; от холста меню 800×600 до 8K.
+pub const WINDOW_PRESETS: &[(u32, u32)] = &[
+    (800, 600),
+    (1024, 768),
+    (1280, 720),
+    (1280, 960),
+    (1366, 768),
+    (1440, 900),
+    (1600, 900),
+    (1600, 1200),
+    (1680, 1050),
+    (1920, 1080),
+    (1920, 1200),
+    (2560, 1080),
+    (2560, 1440),
+    (2560, 1600),
+    (3440, 1440),
+    (3840, 1600),
+    (3840, 2160),
+    (5120, 1440),
+    (5120, 2880),
+    (7680, 4320),
+];
+
+/// Размеры окна, из которых игрок выбирает в `Options` (по возрастанию площади): типовые [`WINDOW_PRESETS`], что помещаются в `monitor` (логические точки; `None` — монитор неизвестен, берутся все до 4K), плюс размер самого монитора и `current` (чтобы нынешняя настройка всегда была в списке).
+#[must_use]
+pub fn window_size_choices(monitor: Option<(u32, u32)>, current: (u32, u32)) -> Vec<(u32, u32)> {
+    let fits = |size: &(u32, u32)| match monitor {
+        Some((width, height)) => size.0 <= width && size.1 <= height,
+        None => size.0 <= 3840 && size.1 <= 2160,
+    };
+    let mut sizes: Vec<(u32, u32)> = WINDOW_PRESETS.iter().copied().filter(fits).collect();
+    sizes.extend(monitor);
+    sizes.push(current);
+    sizes.sort_by_key(|&(width, height)| (u64::from(width) * u64::from(height), width));
+    sizes.dedup();
+    sizes
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn window_choices_fit_the_monitor_and_always_keep_the_current_size() {
+        let on_2k = window_size_choices(Some((2560, 1440)), (1600, 1200));
+        assert!(on_2k.contains(&(1920, 1080)) && on_2k.contains(&(2560, 1440)));
+        assert!(
+            !on_2k.contains(&(3840, 2160)),
+            "4K на мониторе 2K не предлагается"
+        );
+        assert!(on_2k.contains(&(1600, 1200)));
+        // Нестандартный монитор и нестандартный текущий размер попадают в список; повторов нет.
+        let odd = window_size_choices(Some((1366, 768)), (1000, 700));
+        assert!(odd.contains(&(1366, 768)) && odd.contains(&(1000, 700)));
+        let mut unique = odd.clone();
+        unique.dedup();
+        assert_eq!(odd, unique);
+        let areas: Vec<u64> = odd
+            .iter()
+            .map(|s| u64::from(s.0) * u64::from(s.1))
+            .collect();
+        assert!(areas.windows(2).all(|pair| pair[0] <= pair[1]));
+        // Монитор неизвестен: до 4K.
+        let unknown = window_size_choices(None, (1600, 1200));
+        assert!(unknown.contains(&(3840, 2160)) && !unknown.contains(&(5120, 1440)));
+    }
+
     use super::*;
 
     #[test]

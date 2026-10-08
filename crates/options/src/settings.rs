@@ -43,6 +43,8 @@ impl Settings {
     #[must_use]
     pub fn parse(text: &str) -> Self {
         let mut settings = Self::defaults();
+        let mut legacy_windowed: Option<i64> = None;
+        let mut mode_seen = false;
         let bytes = text.as_bytes();
         let n = bytes.len();
         let mut i = 0usize;
@@ -67,7 +69,16 @@ impl Settings {
             };
             let raw = &text[value_start..value_start + close];
             i = value_start + close + 1;
+            match key {
+                "system.video.windowed" => legacy_windowed = raw.trim().parse().ok(),
+                "port.window.mode" => mode_seen = true,
+                _ => {}
+            }
             settings.set_raw(key, raw);
+        }
+        // {ОТСТ решение владельца} Файл прежнего порта нёс `system.video.windowed`: значение переезжает в режим окна, если режима в файле ещё нет.
+        if let (false, Some(windowed)) = (mode_seen, legacy_windowed) {
+            settings.set("port.window.mode", Value::Int(i64::from(windowed == 0)));
         }
         settings
     }
@@ -212,8 +223,8 @@ mod tests {
         let text = Settings::defaults().serialize();
         assert_eq!(
             text.lines().count(),
-            56 - catalog::RETIRED_KEYS.len() + 4,
-            "реестр игры (56 ключей) без снятых с поддержки и четыре порт-ключа"
+            56 - catalog::RETIRED_KEYS.len() + 9,
+            "реестр игры (56 ключей) без снятых с поддержки и девять порт-ключей"
         );
         assert!(text.contains("game.anispeed \"1.500000\"\r\n"));
         assert!(text.contains("game.mod \"\"\r\n"));
@@ -257,6 +268,19 @@ mod tests {
         let settings = Settings::parse("game.type \"1\"\r\ngame.anispeed 3\r\n");
         assert_eq!(settings.int("game.type"), 1);
         assert!((settings.float("game.anispeed") - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_legacy_windowed_key_moves_into_the_window_mode_and_is_not_kept() {
+        let fullscreen = Settings::parse("system.video.windowed \"0\"\r\n");
+        assert_eq!(fullscreen.int("port.window.mode"), 1);
+        assert!(!fullscreen.extras().contains_key("system.video.windowed"));
+        assert!(!fullscreen.serialize().contains("system.video.windowed"));
+        let windowed = Settings::parse("system.video.windowed \"1\"\r\n");
+        assert_eq!(windowed.int("port.window.mode"), 0);
+        // Явный режим главнее старого ключа, в каком бы порядке они ни стояли.
+        let both = Settings::parse("port.window.mode \"2\"\r\nsystem.video.windowed \"1\"\r\n");
+        assert_eq!(both.int("port.window.mode"), 2);
     }
 
     #[test]

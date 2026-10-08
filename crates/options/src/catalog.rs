@@ -223,6 +223,12 @@ const fn p(
     }
 }
 
+const WINDOW_MODES: &[&str] = &[
+    "Окно",
+    "Полный экран (без рамки)",
+    "Полный экран (эксклюзивный, режим монитора)",
+];
+
 const UI_SCALE_MODES: &[&str] = &[
     "Авто (по размеру окна и масштабу ОС)",
     "×1",
@@ -332,6 +338,21 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.ui.scale", G::Interface, Basic, K::Choice(UI_SCALE_MODES), D::Int(0),
         "Масштаб интерфейса в уровне", "Размер панелей, HUD и окон на карте: целым множителем. «Авто»: ×1 до окна 1920×1080, ×2 с 3840×2160, не меньше масштаба ОС. Меню масштабируется отдельно по размеру окна.",
         "Ключ порта: у оригинала фиксированный интерфейс 640×480. Режимы: авто, ×1…×4, как в ОС."),
+    p("port.window.height", G::Video, Basic, K::Int { min: 600, max: 4320 }, D::Int(1200),
+        "Высота окна", "Размер окна в оконном режиме, в точках системы (на экране с масштабом 200% окно в пикселях вдвое больше). В эксклюзивном полноэкранном режиме — высота режима монитора в пикселях.",
+        "Ключ порта: у оригинала размера окна нет, рендер закреплён на 800×600. Заменяет system.video.height (1024×768, которое никто не читал)."),
+    p("port.window.maximized", G::Video, Advanced, K::Bool, D::Int(0),
+        "Открывать окно развёрнутым", "Оконный режим: окно сразу занимает весь рабочий стол, но с рамкой и заголовком.",
+        "Ключ порта."),
+    p("port.window.mode", G::Video, Basic, K::Choice(WINDOW_MODES), D::Int(0),
+        "Режим окна", "«Без рамки» растягивает игру на весь рабочий стол без смены режима монитора (рекомендуется). «Эксклюзивный» переключает монитор на выбранное разрешение (ширина и высота ниже — режим монитора).",
+        "Ключ порта: заменяет system.video.windowed (значение переносится при первом чтении)."),
+    p("port.window.remember_size", G::Video, Advanced, K::Bool, D::Int(1),
+        "Запоминать размер окна", "При выходе из оконного режима записывать размер, который вы задали рукой.",
+        "Ключ порта."),
+    p("port.window.width", G::Video, Basic, K::Int { min: 800, max: 7680 }, D::Int(1600),
+        "Ширина окна", "Размер окна в оконном режиме, в точках системы. В эксклюзивном полноэкранном режиме — ширина режима монитора в пикселях.",
+        "Ключ порта: заменяет system.video.width."),
     o("system.input.sensitivity", G::Input, Basic, K::Float { min: 0.5, max: 6.5 }, D::Float(1.7),
         "Чувствительность мыши", "Скорость курсора и прокрутки.",
         "R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090", Applied, ""),
@@ -344,9 +365,6 @@ pub const OPTIONS: &[OptionDef] = &[
     o("system.video.gamma", G::Video, Basic, K::Float { min: 0.5, max: 3.0 }, D::Float(0.8),
         "Гамма", "Яркость картинки (применяется сразу).",
         "R: sub_47FFE0, sub_480740, sub_4AE070; W: sub_409FC0", Applied, ""),
-    o("system.video.height", G::Legacy, Advanced, K::Int { min: 0, max: 4320 }, D::Int(768),
-        "Высота разрешения", "", "R: sub_4797D0", Obsolete,
-        "Оригинал рисует в 800×600 независимо от этого ключа (sub_46BCE0); порт — в окне любого размера."),
     o("system.video.lightmaps", G::Video, Basic, K::Bool, D::Int(1),
         "Карты освещения", "Запечённое освещение уровней.",
         "R: sub_41EF70, sub_420670, sub_4B2E00", Applied, ""),
@@ -360,12 +378,6 @@ pub const OPTIONS: &[OptionDef] = &[
     o("system.video.shadowrate", G::Video, Advanced, K::Float { min: 0.0, max: 1.0 }, D::Float(0.1),
         "Период обновления теней, с", "Как часто пересчитывается тень персонажа (меньше — плавнее, но дороже).",
         "R: sub_43CE20, sub_43CF30", Applied, "На экране настроек оригинала ползунка нет."),
-    o("system.video.width", G::Legacy, Advanced, K::Int { min: 0, max: 7680 }, D::Int(1024),
-        "Ширина разрешения", "", "R: sub_4797D0", Obsolete,
-        "Оригинал рисует в 800×600 независимо от этого ключа (sub_46BCE0); порт — в окне любого размера."),
-    o("system.video.windowed", G::Video, Basic, K::Bool, D::Int(0),
-        "Запуск в окне", "Выключено — полноэкранный режим.",
-        "R: sub_46BCE0, sub_4797D0, sub_4AE070", Applied, ""),
 ];
 
 /// Ключи оригинала, снятые с поддержки ({ОТСТ решение владельца}): устаревшее железо 2000-х и никем не читаемое. В каталоге их нет, при чтении файла они игнорируются, при записи пропадают. Зеркало `kdgame::core::config::RETIRED_KEYS`.
@@ -390,6 +402,9 @@ pub const RETIRED_KEYS: &[&str] = &[
     "system.video.tl_optimization",
     "system.video.triple",
     "system.video.usecompressing",
+    "system.video.width",
+    "system.video.height",
+    "system.video.windowed",
 ];
 
 /// Описание ключа.
@@ -409,7 +424,9 @@ pub fn group_options(group: Group) -> Vec<&'static OptionDef> {
 /// Порядок внутри группы: как расположены элементы на экранах игры, а не по алфавиту.
 fn display_order(key: &str) -> usize {
     const ORDER: &[&str] = &[
-        "system.video.windowed",
+        "port.window.mode",
+        "port.window.width",
+        "port.window.height",
         "system.video.gamma",
         "system.video.lightmaps",
         "system.video.shadowquality",
@@ -604,7 +621,7 @@ pub fn render_markdown() -> String {
     }
     out.push_str("\n## Параметры запуска порта (не ключи `system.cfg`)\n\n");
     out.push_str("У оригинала флаги командной строки мертвы (`sub_43D2D0`), эти добавлены портом; `kdr-options` хранит выбор в `kdr_config/launcher.cfg` и передаёт при «Запуск игры». ");
-    out.push_str("Прочие флаги (`-level`, `-load`, `-config`, `-pose`, `-entry`, `-phase`, `-give`, `-rngseed`, `-seedanger`, `-scenario`, `-headless`, `-debugport`, `-fs`/`-windowed`) — только для разработчиков, см. `crates/kdgame/src/core/cli.rs`; `-fs`/`-windowed` дублируют `system.video.windowed`.\n\n");
+    out.push_str("Прочие флаги (`-level`, `-load`, `-config`, `-pose`, `-entry`, `-phase`, `-give`, `-rngseed`, `-seedanger`, `-scenario`, `-headless`, `-debugport`, `-fs`/`-windowed`) — только для разработчиков, см. `crates/kdgame/src/core/cli.rs`; `-fs`/`-windowed` перекрывают `port.window.mode` на один запуск.\n\n");
     out.push_str("| Флаг | Название | Происхождение |\n|---|---|---|\n");
     for flag in LAUNCH_FLAGS {
         let _ = writeln!(out, "| `{}` | {} | порт |", flag.arg, flag.label);
@@ -641,7 +658,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 4, "плюс четыре ключа порта");
+        assert_eq!(real.len(), original + 9, "плюс девять ключей порта");
     }
 
     #[test]

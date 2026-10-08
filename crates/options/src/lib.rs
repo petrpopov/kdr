@@ -27,4 +27,4 @@ pub use paths::{config_path, discover_game_root, resolve_config_dir, CONFIG_SUBD
 
 pub use mod_scan::{scan_mods, ModInfo};
 pub use settings::Settings;
-pub use video_modes::{dedupe_sort_modes, VideoMode};
+pub use video_modes::{dedupe_sort_modes, window_size_choices, VideoMode, WINDOW_PRESETS};

@@ -1,7 +1,7 @@
 //! Подъём игры: охрана → конфиг → план запуска → вступительные ролики → главное меню.
 use crate::core::boot::{BootPlan, GameRoute, Route};
 use crate::core::cli::LaunchOptions;
-use crate::core::config::SystemConfig;
+use crate::core::config::{SystemConfig, WindowMode};
 use crate::data::Assets;
 use crate::level::scene::{DebugOptions, GameScene};
 use crate::shell::instance::InstanceGuard;
@@ -65,25 +65,43 @@ pub(crate) fn base_dir() -> PathBuf {
     )
 }
 
-/// Размер окна порта при старте, в физических пикселях.
-///
-/// `1600×1200` — ровно `2 ×` холст 800×600: меню выводится через [`skin_ui::window::letterbox`], который округляет масштаб до целого, чтобы пиксель-арт не плыл. При `1280×720` вышло бы `k = 1` — лист 800×600 в чёрной рамке.
-///
-/// Размер НЕ читается из `system.cfg`. `system.video.width`/`height` есть в умолчаниях реестра (`1024`/`768`, `sub_4908A0`), но их не читает ни оригинал, ни порт: `sub_46BCE0` закрепляет цель рендера на 800×600 (поэтому у [`crate::core::config::VideoConfig`] нет `width`/`height`). Из конфига берётся только `system.video.windowed`.
-const INITIAL_WINDOW_SIZE: (u32, u32) = (1600, 1200);
-
+/// Размер окна порта берётся из `system.cfg` порта ([`SystemConfig::window`], ключи `port.window.*`, {ОТСТ решение владельца}): оригинал размера окна не знал (`sub_46BCE0` закрепляет цель рендера 800×600, `system.video.width`/`height` не читал никто). Умолчание `1600×1200` — ровно `2 ×` холст 800×600: меню выводится через [`skin_ui::window::letterbox`], который округляет масштаб до целого, и при `1280×720` вышло бы `k = 1` с чёрными полями.
 /// Иконка окна и Dock: «синий кристалл» из ресурсов оригинального `kdgame.exe` (`assets/icons/README.md`), 64×64.
 const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/kdr-64.png");
 
 fn window_policy(options: &LaunchOptions, config: &SystemConfig) -> WindowPolicy {
-    let fullscreen = options.fullscreen.unwrap_or(!config.video().windowed);
+    let window = config.window();
+    // Флаги `-fs`/`-windowed` перекрывают настройку: `-fs` в режиме «окно» даёт окно без рамки на весь рабочий стол.
+    let fullscreen = options
+        .fullscreen
+        .unwrap_or(window.mode != WindowMode::Windowed);
     WindowPolicy {
-        initial_size: INITIAL_WINDOW_SIZE,
+        initial_size: (window.width, window.height),
         logical_canvas: (800, 600),
         resizable: true,
         transparent: false,
         fullscreen,
+        exclusive: fullscreen && window.mode == WindowMode::Exclusive,
+        maximized: window.maximized,
         icon_png: Some(WINDOW_ICON_PNG),
+    }
+}
+
+/// Размер и «развёрнуто» оконного окна при выходе ложатся в реестр, если игрок их менял рукой и настройка «запоминать размер» включена ({ОТСТ решение владельца}). Развёрнутое окно сохраняет только признак (его размер — весь рабочий стол); полноэкранное не трогает ничего.
+fn remember_window_state(config: &mut SystemConfig, state: Option<skin_ui::window::WindowState>) {
+    let window = config.window();
+    let Some(state) = state else { return };
+    if !window.remember_size || window.mode != WindowMode::Windowed {
+        return;
+    }
+    config.set_int(
+        crate::core::config::WINDOW_MAXIMIZED_KEY,
+        i64::from(state.maximized),
+    );
+    if !state.maximized {
+        let (width, height) = state.logical_size;
+        config.set_int(crate::core::config::WINDOW_WIDTH_KEY, i64::from(width));
+        config.set_int(crate::core::config::WINDOW_HEIGHT_KEY, i64::from(height));
     }
 }
 
@@ -270,7 +288,6 @@ pub fn run() -> i32 {
     //
     // Читается ДО `start_audio`: подъём аудио применяет громкости реестра тем же хвостом, что Shell-ctor оригинала (`sub_402650` ← `sub_4AE070`), ДО меню.
     let mut config = SystemConfig::load();
-    config.pin_port_defaults();
     crate::core::config::init_registry(config.clone());
     start_audio(&assets, &config);
     // ≙ собственный вызов гаммы `sub_4AE070`: Shell-ctor читает `system.video.gamma` и отдаёт в `sub_4ACDA0` БЕЗ масштабирования (в отличие от двух мест экрана настроек, умножающих ползунок `0..1` на `3.0`), то есть сохранённое значение уже в единицах движка. Дальше картинку ведёт ячейка движка, а не реестр; почему это не одно значение — `core::config::ENGINE_GAMMA`.
@@ -323,9 +340,10 @@ pub fn run() -> i32 {
     //
     // Сохраняется РЕЕСТР, а не локальный снимок: экран настроек пишет посреди сеанса, и снимок при загрузке молча отменил бы все правки.
     let on_shutdown = move || {
-        let registry = crate::core::config::registry()
+        let mut registry = crate::core::config::registry()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        remember_window_state(&mut registry, skin_ui::window::last_window_state());
         if let Err(error) = registry.save() {
             eprintln!("kdr: could not write system.cfg on exit ({error})");
         }
@@ -504,15 +522,17 @@ mod tests {
     }
 
     #[test]
-    fn window_policy_uses_cli_override_or_system_video_windowed_flag() {
-        let windowed = SystemConfig::parse("system.video.windowed \"1\"\r\n");
-        let fullscreen = SystemConfig::parse("system.video.windowed \"0\"\r\n");
+    fn window_policy_uses_cli_override_or_the_window_mode() {
+        let windowed = SystemConfig::parse("port.window.mode \"0\"\r\n");
+        let borderless = SystemConfig::parse("port.window.mode \"1\"\r\n");
         let expected = |fullscreen| WindowPolicy {
             initial_size: (1600, 1200),
             logical_canvas: (800, 600),
             resizable: true,
             transparent: false,
             fullscreen,
+            exclusive: false,
+            maximized: false,
             icon_png: Some(WINDOW_ICON_PNG),
         };
 
@@ -521,13 +541,84 @@ mod tests {
             expected(false)
         );
         assert_eq!(
-            window_policy(&LaunchOptions::default(), &fullscreen),
+            window_policy(&LaunchOptions::default(), &borderless),
             expected(true)
         );
         let fs = LaunchOptions::from_args(["-fs".to_owned()]);
         let windowed_flag = LaunchOptions::from_args(["-windowed".to_owned()]);
         assert_eq!(window_policy(&fs, &windowed), expected(true));
-        assert_eq!(window_policy(&windowed_flag, &fullscreen), expected(false));
+        assert_eq!(window_policy(&windowed_flag, &borderless), expected(false));
+    }
+
+    /// Размер, режим и «развёрнуто» идут из ключей `port.window.*`; эксклюзивный режим читает размер как физический режим монитора.
+    #[test]
+    fn the_window_policy_carries_the_configured_size_mode_and_maximized_flag() {
+        let config = SystemConfig::parse(
+            "port.window.width \"2560\"\r\nport.window.height \"1440\"\r\nport.window.maximized \"1\"\r\n",
+        );
+        let policy = window_policy(&LaunchOptions::default(), &config);
+        assert_eq!(policy.initial_size, (2560, 1440));
+        assert!(policy.maximized && !policy.fullscreen && !policy.exclusive);
+        let exclusive = SystemConfig::parse(
+            "port.window.mode \"2\"\r\nport.window.width \"1920\"\r\nport.window.height \"1080\"\r\n",
+        );
+        let policy = window_policy(&LaunchOptions::default(), &exclusive);
+        assert!(policy.fullscreen && policy.exclusive);
+        assert_eq!(policy.initial_size, (1920, 1080));
+        // Мусор в файле не даёт окна меньше холста меню.
+        let tiny = SystemConfig::parse("port.window.width \"10\"\r\nport.window.height \"-5\"\r\n");
+        assert_eq!(
+            window_policy(&LaunchOptions::default(), &tiny).initial_size,
+            (800, 600)
+        );
+    }
+
+    /// Старый файл порта с `system.video.windowed` не теряет выбор: он переезжает в режим окна.
+    #[test]
+    fn a_legacy_windowed_key_migrates_into_the_window_mode() {
+        let old_fullscreen = SystemConfig::parse("system.video.windowed \"0\"\r\n");
+        assert!(window_policy(&LaunchOptions::default(), &old_fullscreen).fullscreen);
+        let old_windowed = SystemConfig::parse("system.video.windowed \"1\"\r\n");
+        assert!(!window_policy(&LaunchOptions::default(), &old_windowed).fullscreen);
+        // Явный новый ключ главнее старого.
+        let both = SystemConfig::parse("system.video.windowed \"0\"\r\nport.window.mode \"0\"\r\n");
+        assert!(!window_policy(&LaunchOptions::default(), &both).fullscreen);
+        // Запись при выходе старый ключ не пишет, а режим пишет.
+        let written = String::from_utf8(old_fullscreen.serialize()).unwrap();
+        assert!(written.contains("port.window.mode \"1\""), "{written}");
+        assert!(!written.contains("system.video.windowed"), "{written}");
+    }
+
+    /// Запоминание размера при выходе: окно запоминает размер, развёрнутое — только признак, полный экран и выключенная настройка — ничего.
+    #[test]
+    fn exit_remembers_the_window_size_only_in_windowed_mode_with_the_setting_on() {
+        use skin_ui::window::WindowState;
+        let state = |size, maximized| {
+            Some(WindowState {
+                logical_size: size,
+                maximized,
+            })
+        };
+        let mut config = SystemConfig::default();
+        remember_window_state(&mut config, state((1920, 1000), false));
+        assert_eq!(
+            (config.window().width, config.window().height),
+            (1920, 1000)
+        );
+        remember_window_state(&mut config, state((2560, 1415), true));
+        assert!(config.window().maximized);
+        assert_eq!(
+            config.window().width,
+            1920,
+            "развёрнутое окно размер не меняет"
+        );
+        let mut off = SystemConfig::parse("port.window.remember_size \"0\"\r\n");
+        remember_window_state(&mut off, state((1000, 700), false));
+        assert_eq!(off.window().width, 1600);
+        let mut fullscreen = SystemConfig::parse("port.window.mode \"1\"\r\n");
+        remember_window_state(&mut fullscreen, state((1000, 700), false));
+        assert_eq!(fullscreen.window().width, 1600);
+        remember_window_state(&mut config, None);
     }
 
     /// Окно по умолчанию — ЦЕЛОЕ кратное холсту, иначе меню открывается с чёрными полосами: `letterbox` округляет масштаб до целого, и при 1280×720 лист 800×600 вышел бы в ×1 с полосами по 240 px.

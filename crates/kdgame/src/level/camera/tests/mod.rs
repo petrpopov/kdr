@@ -181,3 +181,68 @@ fn a_box_straddling_the_frustum_edge_still_counts_as_in_view() {
     let high = Vec3::new(edge + 2.0, 10.5, 0.5);
     assert!(!camera.box_outside_view(aspect, low, high));
 }
+
+/// Размеры окна, на которых игра обязана работать ({ОТСТ решение владельца}: «уметь запускать в разных разрешениях»): от холста меню до 8K, 4:3, 16:10, 16:9, 21:9 и 32:9.
+pub(crate) const SUPPORTED_WINDOW_SIZES: &[(u32, u32)] = &[
+    (800, 600),
+    (1024, 768),
+    (1280, 720),
+    (1366, 768),
+    (1600, 1200),
+    (1920, 1080),
+    (1920, 1200),
+    (2560, 1080),
+    (2560, 1440),
+    (3440, 1440),
+    (3840, 2160),
+    (5120, 1440),
+    (7680, 4320),
+];
+
+/// Клик попадает туда, где пиксель: луч под курсором, спроецированный той же матрицей кадра, возвращается в тот же пиксель при ЛЮБОМ размере окна (пропорции, поле зрения, обрезка).
+#[test]
+fn the_cursor_ray_lands_back_on_its_pixel_at_every_supported_window_size() {
+    let camera = posed_camera(Vec3::new(10.0, 20.0, 5.0), 33.0, -35.0);
+    for &(width, height) in SUPPORTED_WINDOW_SIZES {
+        let (w, h) = (width as f32, height as f32);
+        let view_projection = camera.view_projection_matrix(w / h);
+        for (fx, fy) in [
+            (0.5, 0.5),
+            (0.02, 0.02),
+            (0.98, 0.02),
+            (0.02, 0.98),
+            (0.98, 0.98),
+            (0.25, 0.75),
+            (0.75, 0.25),
+        ] {
+            let (x, y) = (fx * w, fy * h);
+            let ray = camera.cursor_ray(x, y, w, h);
+            let clip = view_projection * (camera.pose.position + ray * 25.0).extend(1.0);
+            let (ndc_x, ndc_y) = (clip.x / clip.w, clip.y / clip.w);
+            let back = ((ndc_x + 1.0) * 0.5 * w, (1.0 - ndc_y) * 0.5 * h);
+            assert!(
+                (back.0 - x).abs() < 0.6 && (back.1 - y).abs() < 0.6,
+                "{width}x{height}: пиксель ({x:.1},{y:.1}) вернулся в ({:.1},{:.1})",
+                back.0,
+                back.1
+            );
+        }
+    }
+}
+
+/// Горизонтальный охват кадра не падает ниже охвата оригинала 4:3 ни на одном размере (узкие окна растят вертикальное поле), а на широких вертикальное поле остаётся прежним и охват растёт, но не безгранично сжимает картинку.
+#[test]
+fn the_view_never_shows_less_than_the_original_four_by_three_frame() {
+    let original_horizontal =
+        2.0 * ((Camera::VERTICAL_FOV_RADIANS / 2.0).tan() * Camera::ORIGINAL_ASPECT_RATIO).atan();
+    for &(width, height) in SUPPORTED_WINDOW_SIZES {
+        let aspect = width as f32 / height as f32;
+        let vertical = Camera::vertical_fov_for_aspect(aspect);
+        let horizontal = 2.0 * ((vertical / 2.0).tan() * aspect).atan();
+        assert!(
+            horizontal + 1e-4 >= original_horizontal,
+            "{width}x{height}: охват {horizontal} меньше оригинального {original_horizontal}"
+        );
+        assert!(vertical.is_finite() && vertical > 0.0 && vertical < std::f32::consts::PI);
+    }
+}

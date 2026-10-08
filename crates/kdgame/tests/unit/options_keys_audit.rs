@@ -2,15 +2,11 @@
 
 use kdgame::core::config::SystemConfig;
 
-/// Ловушка круга «запуск → выход → запуск»: без ключа окно порта по умолчанию оконное ({ОТСТ}), а запись при выходе
-/// (`sub_48F120`) пишет ВСЕ ключи реестра. Если ключа не было, он обязан лечь в файл в том значении, на котором играли
-/// (окно), а не в умолчании оригинала `0` (полный экран): иначе второй запуск без единой правки пользователя
-/// открывал бы игру на весь экран.
+/// Круг «запуск → выход → запуск» режим окна не меняет: у порта режим — зарегистрированный ключ с умолчанием «окно», запись при выходе кладёт именно его, а не умолчание оригинала (полный экран).
 #[test]
-fn a_first_run_without_the_windowed_key_stays_windowed_after_the_exit_write() {
-    let mut config = SystemConfig::parse("");
+fn a_first_run_stays_windowed_after_the_exit_write() {
+    let config = SystemConfig::parse("");
     assert!(config.video().windowed, "порт без ключа — в окне");
-    config.pin_port_defaults();
     let written = String::from_utf8(config.serialize()).unwrap();
     let again = SystemConfig::parse(&written);
     assert!(
@@ -19,22 +15,24 @@ fn a_first_run_without_the_windowed_key_stays_windowed_after_the_exit_write() {
     );
 }
 
-/// Явный выбор пользователя («полный экран») закрепление умолчаний не трогает.
+/// Явный выбор пользователя («полный экран») запись при выходе сохраняет.
 #[test]
-fn an_explicit_fullscreen_choice_survives_the_pin() {
-    let mut config = SystemConfig::parse("system.video.windowed \"0\"\r\n");
-    config.pin_port_defaults();
-    assert!(!config.video().windowed);
+fn an_explicit_fullscreen_choice_survives_the_exit_write() {
+    let config = SystemConfig::parse("port.window.mode \"1\"\r\n");
+    let again = SystemConfig::parse(&String::from_utf8(config.serialize()).unwrap());
+    assert!(!again.video().windowed);
 }
 
-/// Ключи без читателя (разрешение, драйвер) живут в файле как у оригинала, но на окно не влияют.
+/// Ключи разрешения оригинала (`system.video.width`/`height`, 1024×768) сняты: окно от них не зависит, в файл они не пишутся.
 #[test]
-fn the_legacy_resolution_keys_do_not_move_the_window() {
+fn the_legacy_resolution_keys_do_not_move_the_window_and_are_not_written() {
     let small =
         SystemConfig::parse("system.video.width \"640\"\r\nsystem.video.height \"480\"\r\n");
     let large =
         SystemConfig::parse("system.video.width \"7680\"\r\nsystem.video.height \"4320\"\r\n");
-    assert_eq!(small.video(), large.video());
+    assert_eq!(small.window(), large.window());
+    let written = String::from_utf8(large.serialize()).unwrap();
+    assert!(!written.contains("system.video.width"), "{written}");
 }
 
 /// {ОТСТ решение владельца} Чужие ключи файла (новая игра, `Options`, рукотворная правка) при записи не теряются; снятые с поддержки ключи пропадают.

@@ -35,21 +35,23 @@
 | `port.log.enabled` | bool | 0/1 | 1 | — | Диагностика | — | применяется: Ключ порта: у оригинала лога в файл нет. |
 | `port.menu.blur_background` | bool | 0/1 | 1 | — | Видео | — | применяется: Ключ порта: у оригинала полей нет (экран 800×600). |
 | `port.ui.scale` | int | 0…5 | 0 | — | Интерфейс | — | применяется: Ключ порта: у оригинала фиксированный интерфейс 640×480. Режимы: авто, ×1…×4, как в ОС. |
+| `port.window.height` | int | 600…4320 | 1200 | — | Видео | — | применяется: Ключ порта: у оригинала размера окна нет, рендер закреплён на 800×600. Заменяет system.video.height (1024×768, которое никто не читал). |
+| `port.window.maximized` | bool | 0/1 | 0 | — | Видео | — | применяется: Ключ порта. |
+| `port.window.mode` | int | 0…2 | 0 | — | Видео | — | применяется: Ключ порта: заменяет system.video.windowed (значение переносится при первом чтении). |
+| `port.window.remember_size` | bool | 0/1 | 1 | — | Видео | — | применяется: Ключ порта. |
+| `port.window.width` | int | 800…7680 | 1600 | — | Видео | — | применяется: Ключ порта: заменяет system.video.width. |
 | `system.input.sensitivity` | float | 0.5…6.5 | 1.7 | = | Управление | R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090 | применяется |
 | `system.sound.themes` | bool | 0/1 | 1 | — | Звук | — | применяется: Порт читает ключ (level_music); у оригинала чтение не найдено перекрёстными ссылками. |
 | `system.video.effectsquality` | float | 0…1 | 1 | = | Видео | R: sub_47FFE0; W: sub_409EC0 | применяется |
 | `system.video.gamma` | float | 0.5…3 | 0.8 | 1 | Видео | R: sub_47FFE0, sub_480740, sub_4AE070; W: sub_409FC0 | применяется |
-| `system.video.height` | int | 0…4320 | 768 | = | Устаревшее и служебное | R: sub_4797D0 | устарело, исключено: Оригинал рисует в 800×600 независимо от этого ключа (sub_46BCE0); порт — в окне любого размера. |
 | `system.video.lightmaps` | bool | 0/1 | 1 | = | Видео | R: sub_41EF70, sub_420670, sub_4B2E00 | применяется |
 | `system.video.reflection` | bool | 0/1 | 1 | = | Видео | R: sub_4B2E00 | пока не применяется (задача): Оригинал читает ключ при создании материалов (sub_4B2E00); порт отражения рисует всегда — задача. |
 | `system.video.shadowquality` | int | 0…6 | 6 | = | Видео | R: sub_43DE80, sub_43E140, sub_451270, sub_4516E0, sub_47FFE0; W: sub_40A230 | применяется |
 | `system.video.shadowrate` | float | 0…1 | 0.1 | — | Видео | R: sub_43CE20, sub_43CF30 | применяется: На экране настроек оригинала ползунка нет. |
-| `system.video.width` | int | 0…7680 | 1024 | = | Устаревшее и служебное | R: sub_4797D0 | устарело, исключено: Оригинал рисует в 800×600 независимо от этого ключа (sub_46BCE0); порт — в окне любого размера. |
-| `system.video.windowed` | bool | 0/1 | 0 | = | Видео | R: sub_46BCE0, sub_4797D0, sub_4AE070 | применяется |
 
 ## Параметры запуска порта (не ключи `system.cfg`)
 
-У оригинала флаги командной строки мертвы (`sub_43D2D0`), эти добавлены портом; `kdr-options` хранит выбор в `kdr_config/launcher.cfg` и передаёт при «Запуск игры». Прочие флаги (`-level`, `-load`, `-config`, `-pose`, `-entry`, `-phase`, `-give`, `-rngseed`, `-seedanger`, `-scenario`, `-headless`, `-debugport`, `-fs`/`-windowed`) — только для разработчиков, см. `crates/kdgame/src/core/cli.rs`; `-fs`/`-windowed` дублируют `system.video.windowed`.
+У оригинала флаги командной строки мертвы (`sub_43D2D0`), эти добавлены портом; `kdr-options` хранит выбор в `kdr_config/launcher.cfg` и передаёт при «Запуск игры». Прочие флаги (`-level`, `-load`, `-config`, `-pose`, `-entry`, `-phase`, `-give`, `-rngseed`, `-seedanger`, `-scenario`, `-headless`, `-debugport`, `-fs`/`-windowed`) — только для разработчиков, см. `crates/kdgame/src/core/cli.rs`; `-fs`/`-windowed` перекрывают `port.window.mode` на один запуск.
 
 | Флаг | Название | Происхождение |
 |---|---|---|
@@ -87,6 +89,9 @@
 - `system.video.tl_optimization`
 - `system.video.triple`
 - `system.video.usecompressing`
+- `system.video.width`
+- `system.video.height`
+- `system.video.windowed`
 
 ## Задачи (оригинал применяет, порт пока нет)
 

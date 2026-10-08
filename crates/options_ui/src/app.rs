@@ -215,7 +215,39 @@ impl OptionsApp {
         ui.add_space(4.0);
     }
 
+    /// Готовые размеры окна: список типовых и размера монитора; выбор ставит ширину и высоту разом.
+    fn window_size_picker(&mut self, ui: &mut egui::Ui) {
+        let current = (
+            u32::try_from(self.settings.int("port.window.width")).unwrap_or(1600),
+            u32::try_from(self.settings.int("port.window.height")).unwrap_or(1200),
+        );
+        let monitor = ui
+            .ctx()
+            .input(|input| input.viewport().monitor_size)
+            .map(|size| (size.x.round() as u32, size.y.round() as u32));
+        let choices = options::window_size_choices(monitor, current);
+        let mut picked = current;
+        label_cell(ui, "Размер окна из списка");
+        egui::ComboBox::from_id_salt("window_size_presets")
+            .selected_text(format!("{}×{}", current.0, current.1))
+            .show_ui(ui, |ui| {
+                for size in &choices {
+                    ui.selectable_value(&mut picked, *size, format!("{}×{}", size.0, size.1));
+                }
+            });
+        if picked != current {
+            self.settings
+                .set("port.window.width", Value::Int(i64::from(picked.0)));
+            self.settings
+                .set("port.window.height", Value::Int(i64::from(picked.1)));
+        }
+    }
+
     fn option_row(&mut self, ui: &mut egui::Ui, def: &'static OptionDef) {
+        if def.key == "port.window.width" {
+            self.window_size_picker(ui);
+            ui.add_space(6.0);
+        }
         let editable = matches!(def.status, Status::Applied | Status::NotApplied)
             && !matches!(def.key, "game.movies" | "game.mod");
         let show_all = self.show_all;
@@ -583,8 +615,8 @@ mod tests {
         assert!(text.contains("future.key \"keep\"\r\n"));
         assert_eq!(
             text.lines().count(),
-            56 - options::catalog::RETIRED_KEYS.len() + 4 + 1,
-            "реестр без снятых с поддержки, четыре порт-ключа и один чужой"
+            56 - options::catalog::RETIRED_KEYS.len() + 9 + 1,
+            "реестр без снятых с поддержки, девять порт-ключей и один чужой"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

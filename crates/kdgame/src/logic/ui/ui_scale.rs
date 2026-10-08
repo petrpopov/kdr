@@ -127,4 +127,26 @@ mod tests {
         assert_eq!(UiScaleMode::from_setting(-3), UiScaleMode::Auto);
         assert_eq!(UiScaleMode::from_setting(99), UiScaleMode::Auto);
     }
+
+    /// Автомасштаб на поддерживаемых размерах окна: ×1 до 2K (как у владельца на 2560×1440), ×2 на 4K, ×4 на 8K; ультраширокие и узкие окна меряются по меньшей стороне, масштаб ОС поднимает, но не опускает.
+    #[test]
+    fn the_auto_scale_follows_the_smaller_side_at_every_supported_window_size() {
+        let auto = |size, os| effective_ui_scale(UiScaleMode::Auto, os, size);
+        for (size, expected) in [
+            ((800, 600), 1),
+            ((1280, 720), 1),
+            ((1366, 768), 1),
+            ((1920, 1080), 1),
+            ((2560, 1080), 1),
+            ((2560, 1440), 1),
+            ((3440, 1440), 1),
+            ((3840, 2160), 2),
+            ((5120, 1440), 1),
+            ((7680, 4320), 4),
+        ] {
+            assert_eq!(auto(size, 1.0), expected, "{size:?}");
+        }
+        assert_eq!(auto((2560, 1440), 2.0), 2, "ретина: масштаб ОС");
+        assert_eq!(auto((3840, 2160), 1.0), auto((3840, 2160), 1.5).min(2));
+    }
 }

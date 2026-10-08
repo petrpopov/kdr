@@ -9,7 +9,7 @@
 use crate::app::{Flow, SkinnedWindow};
 use crate::audio::SoundPlayer;
 use crate::text::TextRenderer;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
@@ -1317,6 +1317,10 @@ pub struct WindowPolicy {
     pub resizable: bool,
     pub transparent: bool,
     pub fullscreen: bool,
+    /// Эксклюзивный полный экран (только при `fullscreen`): `initial_size` читается как ФИЗИЧЕСКИЙ размер режима монитора; режима с таким размером нет — окно без рамки на весь рабочий стол.
+    pub exclusive: bool,
+    /// Открыть оконное приложение развёрнутым (не при `fullscreen`).
+    pub maximized: bool,
     /// PNG иконки окна: заголовок/панель задач (Windows, Linux) и Dock (macOS). `None` — иконка платформы по умолчанию.
     pub icon_png: Option<&'static [u8]>,
 }
@@ -1329,6 +1333,8 @@ impl Default for WindowPolicy {
             resizable: false,
             transparent: true,
             fullscreen: false,
+            exclusive: false,
+            maximized: false,
             icon_png: None,
         }
     }
@@ -1643,6 +1649,63 @@ impl<S: SoundPlayer> SceneRuntime<S> {
     }
 }
 
+/// Какой полноэкранный режим просить у ОС: эксклюзивный с режимом монитора `initial_size` (лучшая частота обновления), если политика его просит и такой режим есть; иначе окно без рамки на весь рабочий стол.
+fn fullscreen_for(el: &ActiveEventLoop, policy: &WindowPolicy) -> Fullscreen {
+    if !policy.exclusive {
+        return Fullscreen::Borderless(None);
+    }
+    let monitor = el
+        .primary_monitor()
+        .or_else(|| el.available_monitors().next());
+    let wanted = policy.initial_size;
+    monitor
+        .and_then(|monitor| {
+            monitor
+                .video_modes()
+                .filter(|mode| {
+                    let size = mode.size();
+                    (size.width, size.height) == wanted
+                })
+                .max_by_key(|mode| (mode.bit_depth(), mode.refresh_rate_millihertz()))
+        })
+        .map_or(Fullscreen::Borderless(None), Fullscreen::Exclusive)
+}
+
+/// Последнее известное состояние оконного режима: логический размер и признак «развёрнуто». Обновляется событиями окна, читается при выходе ([`last_window_state`]), чтобы порт мог запомнить размер, который игрок задал рукой.
+static LAST_WINDOW_STATE: Mutex<Option<WindowState>> = Mutex::new(None);
+
+/// Состояние оконного (не полноэкранного) окна на момент последнего события.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowState {
+    /// Размер клиентской области в ЛОГИЧЕСКИХ точках.
+    pub logical_size: (u32, u32),
+    pub maximized: bool,
+}
+
+/// Состояние окна, пока оно было оконным; `None` — окна ещё не было или оно в полноэкранном режиме.
+#[must_use]
+pub fn last_window_state() -> Option<WindowState> {
+    *LAST_WINDOW_STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn note_window_state(window: &Window) {
+    let state = if window.fullscreen().is_some() {
+        None
+    } else {
+        let size: winit::dpi::LogicalSize<f64> =
+            window.inner_size().to_logical(window.scale_factor());
+        Some(WindowState {
+            logical_size: (size.width.round() as u32, size.height.round() as u32),
+            maximized: window.is_maximized(),
+        })
+    };
+    *LAST_WINDOW_STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = state;
+}
+
 impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         let (w, h) = self.policy.initial_size;
@@ -1651,18 +1714,24 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         // (`Fullscreen::Borderless`) остаётся без декораций. HiDPI: размер просится в ЛОГИЧЕСКИХ
         // точках, не физических пикселях — `with_inner_size` хранит значение как есть, и физические
         // пиксели на дисплее с фактором 2 открывали окно вдвое меньше задуманного.
+        let fullscreen = self
+            .policy
+            .fullscreen
+            .then(|| fullscreen_for(el, &self.policy));
         let attrs = Window::default_attributes()
             .with_decorations(!self.policy.fullscreen)
             .with_transparent(self.policy.transparent)
             .with_resizable(self.policy.resizable)
-            .with_fullscreen(
-                self.policy
-                    .fullscreen
-                    .then_some(Fullscreen::Borderless(None)),
-            )
+            .with_maximized(self.policy.maximized && !self.policy.fullscreen)
+            .with_fullscreen(fullscreen)
             .with_title("kdr")
             .with_window_icon(self.policy.icon_png.and_then(decode_icon))
-            .with_inner_size(winit::dpi::LogicalSize::new(w, h));
+            .with_inner_size(winit::dpi::LogicalSize::new(w, h))
+            // Окно меньше холста меню (800×600) не растягивают: ниже него целого масштаба нет.
+            .with_min_inner_size(winit::dpi::LogicalSize::new(
+                self.policy.logical_canvas.0.min(w),
+                self.policy.logical_canvas.1.min(h),
+            ));
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -1691,6 +1760,7 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
         }
         self.driver.note_graphics_recreated();
         if let Some(gfx) = &self.gfx {
+            note_window_state(&gfx.window);
             let physical_size = gfx.window.inner_size();
             let physical_size = (physical_size.width, physical_size.height);
             self.surface_state.resize(physical_size);
@@ -1708,6 +1778,9 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 el.exit();
             }
             WindowEvent::Resized(size) => {
+                if let Some(gfx) = &self.gfx {
+                    note_window_state(&gfx.window);
+                }
                 self.sync_surface_size((size.width, size.height));
                 let event = self.input.resize((size.width, size.height));
                 self.dispatch(event, el);
@@ -1990,5 +2063,81 @@ mod alpha_mode_tests {
         );
         assert_eq!(choose_alpha_mode(true, &[Opaque]), (Opaque, false));
         assert_eq!(choose_alpha_mode(false, &[]), (Auto, false));
+    }
+}
+
+#[cfg(test)]
+mod supported_size_tests {
+    use super::{letterbox, native_viewport, surface_to_logical};
+
+    /// Размеры окна, на которых игра обязана работать ({ОТСТ решение владельца}).
+    const SIZES: &[(u32, u32)] = &[
+        (800, 600),
+        (1024, 768),
+        (1280, 720),
+        (1366, 768),
+        (1600, 1200),
+        (1920, 1080),
+        (2560, 1080),
+        (2560, 1440),
+        (3440, 1440),
+        (3840, 2160),
+        (5120, 1440),
+        (7680, 4320),
+    ];
+
+    /// Холст меню целым множителем лежит внутри окна по центру, не пустой, а клик в его углы попадает в углы холста; родной размер не превышает ×1.
+    #[test]
+    fn the_menu_canvas_fits_every_supported_window_size() {
+        for &(width, height) in SIZES {
+            let surface = (width, height);
+            let fitted = letterbox(surface, (800, 600));
+            assert!(fitted.width >= 1 && fitted.height >= 1, "{surface:?}");
+            assert!(
+                fitted.x + fitted.width <= width,
+                "{surface:?}: выходит вправо"
+            );
+            assert!(
+                fitted.y + fitted.height <= height,
+                "{surface:?}: выходит вниз"
+            );
+            assert_eq!(
+                fitted.x,
+                (width - fitted.width) / 2,
+                "{surface:?}: не по центру"
+            );
+            assert_eq!(
+                fitted.width * 600,
+                fitted.height * 800,
+                "{surface:?}: пропорции 4:3"
+            );
+            let k = fitted.width / 800;
+            if width >= 800 && height >= 600 {
+                assert_eq!(fitted.width, 800 * k, "{surface:?}: масштаб не целый");
+            }
+            let corner = (f64::from(fitted.x) + 0.5, f64::from(fitted.y) + 0.5);
+            assert_eq!(
+                surface_to_logical(fitted, corner),
+                Some((0, 0)),
+                "{surface:?}"
+            );
+            let far = (
+                f64::from(fitted.x + fitted.width) - 0.5,
+                f64::from(fitted.y + fitted.height) - 0.5,
+            );
+            assert_eq!(
+                surface_to_logical(fitted, far),
+                Some((799, 599)),
+                "{surface:?}"
+            );
+            let native = native_viewport(surface, (800, 600));
+            assert!(
+                native.width <= 800.max(fitted.width.min(width)),
+                "{surface:?}"
+            );
+            if width >= 800 && height >= 600 {
+                assert_eq!((native.width, native.height), (800, 600), "{surface:?}");
+            }
+        }
     }
 }
