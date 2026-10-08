@@ -536,11 +536,15 @@ fn create_shadow_pass(
     prepared: &PreparedLevel,
     camera_layout: &wgpu::BindGroupLayout,
 ) -> Option<ShadowPass> {
+    // `system.video.shadowquality` читается при создании (как у конструкторов теней оригинала, `sub_4516E0`): `0` — теней нет, иначе сторона силуэта `1 << качество` ([`silhouette_edge_for_quality`]).
+    let edge = silhouette_edge_for_quality(crate::core::config::registry_int(
+        "system.video.shadowquality",
+    ))?;
     match (
         prepared.characters.is_empty(),
         prepared.shadow_material.as_ref(),
     ) {
-        (false, Some(material)) => Some(ShadowPass::create(
+        (false, Some(material)) => Some(ShadowPass::create_with_edge(
             frame.device,
             frame.queue,
             ShadowPassSetup {
@@ -555,6 +559,7 @@ fn create_shadow_pass(
                 .map(|character| character.position)
                 .collect(),
             material.shadow_rate,
+            edge,
         )),
         _ => None,
     }

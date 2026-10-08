@@ -17,7 +17,7 @@ use super::particles::{ParticleSprite, ParticleSystem};
 use super::shader::{
     AlphaGen, BlendFactor, BlendMode, CullMode, MaterialState, RgbGen, TcModEntry,
 };
-use super::shadow_pass::{ShadowPass, ShadowPassSetup};
+use super::shadow_pass::{silhouette_edge_for_quality, ShadowPass, ShadowPassSetup};
 use super::skin_pass::{
     IdleInstanceSetup, SkinInstanceSetup, SkinKindSetup, SkinMaterialSetup, SkinPass,
     SkinPassSetup, StancePools,

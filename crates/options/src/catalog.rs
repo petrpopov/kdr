@@ -242,9 +242,7 @@ use Def as D;
 use Group as G;
 use Kind as K;
 use Level::{Advanced, Basic};
-use Status::{Applied, NotApplied, Obsolete};
-
-const OBSOLETE_VIDEO: &str = "Выбор видеоустройства DirectDraw/Direct3D 7 (2000-е). Порт рисует через wgpu на любой видеокарте и в окне любого размера, значение не читает.";
+use Status::{Applied, NotApplied};
 
 /// Все настройки, по алфавиту ключей (как их пишет `sub_48F120`).
 pub const OPTIONS: &[OptionDef] = &[
@@ -373,8 +371,9 @@ pub const OPTIONS: &[OptionDef] = &[
         "R: sub_4B2E00", NotApplied,
         "Оригинал читает ключ при создании материалов (sub_4B2E00); порт отражения рисует всегда — задача."),
     o("system.video.shadowquality", G::Video, Basic, K::Int { min: 0, max: 6 }, D::Int(6),
-        "Качество теней", "Размер карты тени персонажа (0 — выкл, 6 — максимум).",
-        "R: sub_43DE80, sub_43E140, sub_451270, sub_4516E0, sub_47FFE0; W: sub_40A230", Applied, ""),
+        "Качество теней", "Размер карты тени персонажа (0 — тени выключены, 6 — максимум). Действует со следующей загрузки уровня.",
+        "R: sub_43DE80, sub_43E140, sub_451270, sub_4516E0, sub_47FFE0; W: sub_40A230", Applied,
+        "Сторона силуэта 1 << качество (2…6 как у оригинала: 4…64), 0 — без теней. Значение 1 у оригинала — пятно simpleshadow.tga, порт его не рисует и берёт грубейший силуэт 8×8."),
     o("system.video.shadowrate", G::Video, Advanced, K::Float { min: 0.0, max: 1.0 }, D::Float(0.1),
         "Период обновления теней, с", "Как часто пересчитывается тень персонажа (меньше — плавнее, но дороже).",
         "R: sub_43CE20, sub_43CF30", Applied, "На экране настроек оригинала ползунка нет."),

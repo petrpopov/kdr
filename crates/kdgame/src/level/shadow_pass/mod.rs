@@ -103,7 +103,7 @@ const DEGENERATE_CROSS_THRESHOLD: f32 = 0.01;
 
 /// Дефолт `system.video.shadowquality`. Конструкторы `ComplexShadow` (`sub_43DE80` @ `0x43DE80`,
 /// `sub_43E140` @ `0x43E140`) читают ключ трижды (`width = 1 << quality`, `height`, `row_shift`), выше `8`
-/// бросают `CasusImprovisus`. Порт ключ не читает (`crate::core::config::VideoConfig` его не парсит).
+/// бросают `CasusImprovisus`. Порт читает ключ при создании прохода (`level/gpu/create.rs`, [`silhouette_edge_for_quality`]); эта константа — умолчание `6`, оно же сторона силуэта для тестов.
 const SHADOW_QUALITY: u32 = 6;
 
 /// Ребро текстуры силуэта в текселях: `1 << SHADOW_QUALITY` = 64; квадрат, как у оригинала.
@@ -361,15 +361,18 @@ fn quad_corners(bounds: SilhouetteBounds, u: Vec3, v: Vec3, ground_z: f32) -> [V
 /// в `edge / (edge - 1)` (+1.6 % на 64) и сдвинули на полтексела — спор порта с самим собой
 /// (четырёхугольник оригинала из `sub_450F50` -> `vt[17]` не сравнить); держит
 /// `tests::the_quads_uvs_sample_the_texel_each_corner_was_rasterized_into`.
+#[cfg(test)]
 const UV_FIRST_TEXEL_CENTRE: f32 = 0.5 / SILHOUETTE_EDGE as f32;
 
 /// Выборка угла в центре ПОСЛЕДНЕГО текселя; см. [`UV_FIRST_TEXEL_CENTRE`].
+#[cfg(test)]
 const UV_LAST_TEXEL_CENTRE: f32 = (SILHOUETTE_EDGE as f32 - 0.5) / SILHOUETTE_EDGE as f32;
 
 /// UV для четырёх углов [`quad_corners`], развёрнутые в шесть вершин. `V` ПЕРЕВЕРНУТ против порядка
 /// углов (угол 0 `(min_u, min_v)` получает `v` ПОСЛЕДНЕЙ строки): `sub_43EA80` пишет силуэт с `+v` ВВЕРХ
 /// (`ty = (h - 1) - (pv - min_v) * scale`), а в `wgpu` `v` вниз; ошибка зеркалит тень вокруг оси `u`
 /// света. Крайние значения — центры текселей ([`UV_FIRST_TEXEL_CENTRE`]).
+#[cfg(test)]
 const SHADOW_TRIANGLE_UVS: [[f32; 2]; 6] = [
     [UV_FIRST_TEXEL_CENTRE, UV_LAST_TEXEL_CENTRE],
     [UV_LAST_TEXEL_CENTRE, UV_LAST_TEXEL_CENTRE],
@@ -379,6 +382,33 @@ const SHADOW_TRIANGLE_UVS: [[f32; 2]; 6] = [
     [UV_FIRST_TEXEL_CENTRE, UV_FIRST_TEXEL_CENTRE],
 ];
 
+/// [`SHADOW_TRIANGLE_UVS`] для текстуры силуэта со стороной `edge` (качество теней порта не всегда 6): углы в центрах крайних текселей.
+fn triangle_uvs_for(edge: u32) -> [[f32; 2]; 6] {
+    let first = 0.5 / edge as f32;
+    let last = (edge as f32 - 0.5) / edge as f32;
+    [
+        [first, last],
+        [last, last],
+        [last, first],
+        [first, last],
+        [last, first],
+        [first, first],
+    ]
+}
+
+/// Сторона текстуры силуэта для `system.video.shadowquality` ({ДИЗ `sub_43DE80`/`sub_43E140`}: `1 << quality`, выше `8` — исключение оригинала). `0` — теней нет (`NullShadow`, `sub_4516E0`), `None`. ОТСТУПЛЕНИЕ {ОТСТ}: `1` у оригинала — `SimpleShadow` (пятно `textures.sys/simpleshadow.tga` по габариту меша), порт его не рисует и даёт на `1` самый грубый настоящий силуэт ([`MIN_SILHOUETTE_EDGE`]); `2..=8` — как у оригинала.
+#[must_use]
+pub fn silhouette_edge_for_quality(quality: i64) -> Option<u32> {
+    match quality {
+        i64::MIN..=0 => None,
+        1 => Some(MIN_SILHOUETTE_EDGE),
+        2..=8 => Some(1u32 << quality),
+        _ => Some(1 << 8),
+    }
+}
+
+/// Самая грубая сторона силуэта порта: `1 << 3` = 8 (у оригинала на качестве `1` вместо силуэта пятно, на `2` — `4×4`, что не читается как тень).
+pub const MIN_SILHOUETTE_EDGE: u32 = 8;
 /// Вершина четырёхугольника тени: позиция мировая, цвет несёт [`SHADOW_ALPHA`] в альфе (запекается на
 /// CPU, как у `halo_pass`/`particle_pass`); `layer` — слой своего силуэта в массиве текстур
 /// (`ShadowPass::silhouettes`), одинаков у шести вершин.
@@ -459,6 +489,8 @@ pub struct ShadowPass {
     /// Индексы тел ([`SkinPass`]), чья тень вырождена (туман войны); ставит [`GpuLevel::render`](crate::level::gpu::GpuLevel::render) через
     /// [`Self::set_unseen`] перед [`Self::update`].
     unseen: std::collections::HashSet<usize>,
+    /// Сторона текстуры силуэта ([`silhouette_edge_for_quality`]; по умолчанию [`SILHOUETTE_EDGE`]).
+    edge: u32,
     /// Оси проекции `sub_43D2E0` (`light_basis(LIGHT_DIR)`), считаются один раз: свет — константа.
     light_u: Vec3,
     light_v: Vec3,
@@ -469,10 +501,29 @@ impl ShadowPass {
     /// `GROUND_LIFT`): тень — смешиваемая декаль, не должна закрывать последующие непрозрачные draw'ы.
     pub fn create(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        setup: ShadowPassSetup<'_>,
+        ground_positions: Vec<[f32; 3]>,
+        shadow_rate: f32,
+    ) -> Self {
+        Self::create_with_edge(
+            device,
+            queue,
+            setup,
+            ground_positions,
+            shadow_rate,
+            SILHOUETTE_EDGE,
+        )
+    }
+
+    /// [`Self::create`] с заданной стороной текстуры силуэта (`system.video.shadowquality`, [`silhouette_edge_for_quality`]).
+    pub fn create_with_edge(
+        device: &wgpu::Device,
         _queue: &wgpu::Queue,
         setup: ShadowPassSetup<'_>,
         ground_positions: Vec<[f32; 3]>,
         shadow_rate: f32,
+        edge: u32,
     ) -> Self {
         let ShadowPassSetup {
             camera_layout,
@@ -507,7 +558,7 @@ impl ShadowPass {
         });
         // Слой на персонажа, но не ноль: `wgpu` отвергает нулевую текстуру; пустой проход не рисуется (`Self::draw`).
         let layers = ground_positions.len().max(1) as u32;
-        let (gpu_texture, view) = create_silhouette_texture(device, layers);
+        let (gpu_texture, view) = create_silhouette_texture(device, layers, edge);
         let sampler = create_silhouette_sampler(device);
         let texture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow texture"),
@@ -555,13 +606,14 @@ impl ShadowPass {
             vertices: Vec::with_capacity(capacity),
             silhouettes: gpu_texture,
             // Массив GPU стартует нулевым (все слои прозрачны): тень видна лишь после первой перестройки.
-            silhouette_layer: vec![0; silhouette_layer_bytes()],
+            silhouette_layer: vec![0; layer_bytes_for(edge)],
             captured_silhouettes: Vec::new(),
             uploaded_hashes: vec![None; layers as usize],
             uploaded_layers: 0,
             uploaded_bytes: 0,
             skipped_layers: 0,
-            raster: SilhouetteRaster::new(SILHOUETTE_EDGE),
+            raster: SilhouetteRaster::new(edge),
+            edge,
             ground_positions,
             states,
             shadow_rate,
@@ -601,7 +653,7 @@ impl ShadowPass {
     pub fn capture_silhouettes(&mut self, enabled: bool) {
         if enabled {
             self.captured_silhouettes
-                .resize(self.states.len() * silhouette_layer_bytes(), 0);
+                .resize(self.states.len() * layer_bytes_for(self.edge), 0);
         } else {
             self.captured_silhouettes = Vec::new();
         }
@@ -621,7 +673,7 @@ impl ShadowPass {
             "ShadowPass::silhouette needs capture_silhouettes(true) before the update that \
              rasterized it"
         );
-        let bytes = silhouette_layer_bytes();
+        let bytes = layer_bytes_for(self.edge);
         &self.captured_silhouettes[index * bytes..(index + 1) * bytes]
     }
 
@@ -666,8 +718,9 @@ impl ShadowPass {
                 let ground = self.states[index].corners[0];
                 self.states[index].corners = [ground; 4];
                 self.states[index].half_extents = (0.0, 0.0);
-                for (_triangle_corner, uv) in
-                    SHADOW_TRIANGLE_CORNERS.iter().zip(SHADOW_TRIANGLE_UVS)
+                for (_triangle_corner, uv) in SHADOW_TRIANGLE_CORNERS
+                    .iter()
+                    .zip(triangle_uvs_for(self.edge))
                 {
                     self.vertices.push(ShadowVertex {
                         position: ground.to_array(),
@@ -685,7 +738,10 @@ impl ShadowPass {
                 self.rebuild(queue, characters, index, now);
             }
             let corners = self.states[index].corners;
-            for (&triangle_corner, uv) in SHADOW_TRIANGLE_CORNERS.iter().zip(SHADOW_TRIANGLE_UVS) {
+            for (&triangle_corner, uv) in SHADOW_TRIANGLE_CORNERS
+                .iter()
+                .zip(triangle_uvs_for(self.edge))
+            {
                 self.vertices.push(ShadowVertex {
                     position: corners[triangle_corner].to_array(),
                     uv,
@@ -751,7 +807,7 @@ impl ShadowPass {
     /// одно тело со старым силуэтом на одно перестроение.
     fn upload_layer(&mut self, queue: &wgpu::Queue, index: usize) {
         if !self.captured_silhouettes.is_empty() {
-            let bytes = silhouette_layer_bytes();
+            let bytes = layer_bytes_for(self.edge);
             self.captured_silhouettes[index * bytes..(index + 1) * bytes]
                 .copy_from_slice(&self.silhouette_layer);
         }
@@ -775,17 +831,17 @@ impl ShadowPass {
             &self.silhouette_layer,
             wgpu::ImageDataLayout {
                 offset: 0,
-                bytes_per_row: Some(SILHOUETTE_EDGE * SILHOUETTE_BYTES_PER_TEXEL as u32),
-                rows_per_image: Some(SILHOUETTE_EDGE),
+                bytes_per_row: Some(self.edge * SILHOUETTE_BYTES_PER_TEXEL as u32),
+                rows_per_image: Some(self.edge),
             },
             wgpu::Extent3d {
-                width: SILHOUETTE_EDGE,
-                height: SILHOUETTE_EDGE,
+                width: self.edge,
+                height: self.edge,
                 depth_or_array_layers: 1,
             },
         );
         self.uploaded_layers += 1;
-        self.uploaded_bytes += silhouette_layer_bytes() as u64;
+        self.uploaded_bytes += layer_bytes_for(self.edge) as u64;
     }
 
     pub fn draw<'pass>(
@@ -810,12 +866,13 @@ impl ShadowPass {
 fn create_silhouette_texture(
     device: &wgpu::Device,
     layers: u32,
+    edge: u32,
 ) -> (wgpu::Texture, wgpu::TextureView) {
     let gpu_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("shadow silhouettes"),
         size: wgpu::Extent3d {
-            width: SILHOUETTE_EDGE,
-            height: SILHOUETTE_EDGE,
+            width: edge,
+            height: edge,
             depth_or_array_layers: layers,
         },
         mip_level_count: 1,
@@ -917,8 +974,14 @@ fn create_shadow_pipeline(
 
 /// Байт в слое силуэта: `SILHOUETTE_EDGE`² `RGBA8` (16 КиБ при `shadowquality == 6`), плюс ОДИН такой же
 /// на CPU ([`ShadowPass::silhouette_layer`]), если не включён [`ShadowPass::capture_silhouettes`].
+const fn layer_bytes_for(edge: u32) -> usize {
+    (edge as usize) * (edge as usize) * SILHOUETTE_BYTES_PER_TEXEL
+}
+
+/// [`layer_bytes_for`] при стороне по умолчанию [`SILHOUETTE_EDGE`] (шов тестов).
+#[cfg(test)]
 const fn silhouette_layer_bytes() -> usize {
-    (SILHOUETTE_EDGE as usize) * (SILHOUETTE_EDGE as usize) * SILHOUETTE_BYTES_PER_TEXEL
+    layer_bytes_for(SILHOUETTE_EDGE)
 }
 
 /// 64-битный FNV-1a слоя силуэта — проверка «изменился ли силуэт» для [`ShadowPass::upload_layer`];

@@ -46,7 +46,7 @@
 | `system.video.gamma` | float | 0.5…3 | 0.8 | 1 | Видео | R: sub_47FFE0, sub_480740, sub_4AE070; W: sub_409FC0 | применяется |
 | `system.video.lightmaps` | bool | 0/1 | 1 | = | Видео | R: sub_41EF70, sub_420670, sub_4B2E00 | применяется |
 | `system.video.reflection` | bool | 0/1 | 1 | = | Видео | R: sub_4B2E00 | пока не применяется (задача): Оригинал читает ключ при создании материалов (sub_4B2E00); порт отражения рисует всегда — задача. |
-| `system.video.shadowquality` | int | 0…6 | 6 | = | Видео | R: sub_43DE80, sub_43E140, sub_451270, sub_4516E0, sub_47FFE0; W: sub_40A230 | применяется |
+| `system.video.shadowquality` | int | 0…6 | 6 | = | Видео | R: sub_43DE80, sub_43E140, sub_451270, sub_4516E0, sub_47FFE0; W: sub_40A230 | применяется: Сторона силуэта 1 << качество (2…6 как у оригинала: 4…64), 0 — без теней. Значение 1 у оригинала — пятно simpleshadow.tga, порт его не рисует и берёт грубейший силуэт 8×8. |
 | `system.video.shadowrate` | float | 0…1 | 0.1 | — | Видео | R: sub_43CE20, sub_43CF30 | применяется: На экране настроек оригинала ползунка нет. |
 
 ## Параметры запуска порта (не ключи `system.cfg`)

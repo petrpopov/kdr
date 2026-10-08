@@ -535,6 +535,71 @@ fn the_silhouette_texture_is_the_shipped_64_by_64() {
     assert_eq!(silhouette_layer_bytes(), 64 * 64 * 4);
 }
 
+/// `system.video.shadowquality` -> сторона силуэта ({ДИЗ `sub_43DE80`}: `1 << quality`): `0` — теней нет, `2..=8` как у оригинала, `1` ({ОТСТ}) — грубейший настоящий силуэт, выше `8` — потолок (у оригинала исключение), отрицательное — как `0`.
+#[test]
+fn the_shadow_quality_picks_the_silhouette_edge() {
+    assert_eq!(silhouette_edge_for_quality(0), None);
+    assert_eq!(silhouette_edge_for_quality(-3), None);
+    assert_eq!(silhouette_edge_for_quality(1), Some(MIN_SILHOUETTE_EDGE));
+    for quality in 2..=8 {
+        assert_eq!(silhouette_edge_for_quality(quality), Some(1 << quality));
+    }
+    assert_eq!(silhouette_edge_for_quality(6), Some(SILHOUETTE_EDGE));
+    assert_eq!(silhouette_edge_for_quality(99), Some(256));
+}
+
+/// Углы квада для любой стороны силуэта — центры крайних текселей; для умолчания совпадают с таблицей [`SHADOW_TRIANGLE_UVS`].
+#[test]
+fn the_quad_uvs_follow_the_silhouette_edge() {
+    assert_eq!(triangle_uvs_for(SILHOUETTE_EDGE), SHADOW_TRIANGLE_UVS);
+    for edge in [8_u32, 16, 32, 128, 256] {
+        let uvs = triangle_uvs_for(edge);
+        let first = 0.5 / edge as f32;
+        let last = (edge as f32 - 0.5) / edge as f32;
+        assert!(uvs
+            .iter()
+            .flatten()
+            .all(|v| close(*v, first) || close(*v, last)));
+    }
+}
+
+/// Проход, созданный с другой стороной, держит слои этой стороны: буфер слоя и копия на хосте.
+#[test]
+fn a_pass_made_with_a_smaller_edge_keeps_smaller_layers() {
+    let Some((device, queue)) = test_device() else {
+        return;
+    };
+    let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("test camera layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+    let mut shadows = ShadowPass::create_with_edge(
+        &device,
+        &queue,
+        ShadowPassSetup {
+            camera_layout: &camera_layout,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth_format: wgpu::TextureFormat::Depth32Float,
+            blend: None,
+        },
+        vec![[0.0, 0.0, 0.0]; 3],
+        0.1,
+        16,
+    );
+    assert_eq!(shadows.silhouette_layer.len(), 16 * 16 * 4);
+    shadows.capture_silhouettes(true);
+    assert_eq!(shadows.captured_silhouettes.len(), 3 * 16 * 16 * 4);
+}
+
 fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     pollster::block_on(async {
         let instance = wgpu::Instance::default();
