@@ -8,6 +8,7 @@ pub mod grid;
 pub mod hex;
 pub mod objects;
 pub mod pick;
+pub mod shadow_cast;
 pub mod transitions;
 pub mod vision;
 pub mod world_trace;
