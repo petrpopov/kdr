@@ -1,5 +1,6 @@
 //! Движение: активности, поворот, очки хода, путь, хват.
 pub mod activity;
+pub mod anim_jitter;
 pub mod facing;
 pub mod hold;
 pub mod idle;

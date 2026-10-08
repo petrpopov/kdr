@@ -200,6 +200,12 @@ impl GameScene {
             squad_introduced: false,
             alignment: alignment_graph,
             anispeed,
+            anim_jitter: crate::logic::anim_jitter::AnimJitter::new(
+                crate::core::config::registry()
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .float("game.animaquality"),
+            ),
             talk_hold: false,
             use_busy_until: 0.0,
             respawn_crew: Vec::new(),

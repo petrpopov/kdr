@@ -71,7 +71,7 @@ impl GameScene {
     /// Один шаг поворота на месте `body` к `target`: у мгновенного тела ([`Self::body_acts_instantly`]) курс ставится сразу — `{ДИЗ 0x449400}` ветка `sub_4492B0` без анимации — иначе тот же [`movement::step_turn`] со скоростью `anispeed`. `(курс, дошёл)`.
     #[must_use]
     pub(in crate::level::scene) fn turn_step(
-        &self,
+        &mut self,
         body: usize,
         current: f32,
         target: f32,
@@ -82,6 +82,8 @@ impl GameScene {
             let (next, _) = movement::step_turn(current, target, 1.0e6, 1.0);
             (next, true)
         } else {
+            // {ДИЗ sub_44AF50 0x44B1xx} `dt` доворота — `now − stamp`, а `stamp` оригинал сдвигает на случайные `(r − 0.5)/(62·animaquality)` секунд: тело обновляется с неровным `dt`.
+            let dt = self.world.anim_jitter.adjust(body, dt);
             movement::step_turn(current, target, dt, self.world.anispeed)
         }
     }

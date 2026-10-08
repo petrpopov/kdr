@@ -56,6 +56,8 @@ pub(in crate::level::scene) struct World {
     /// логика делит на него корневое движение ([`crate::logic::movement::walking_speed`], [`crate::logic::movement::step_turn`], [`GameScene::anim_seconds`]); иначе ноги не совпадут с ходом.
     /// `1.5` на стоковой установке; `3.0` после первого сохранения `Options.exe`.
     pub(in crate::level::scene) anispeed: f32,
+    /// ≙ `game.animaquality` (`Person+592`, ctor `sub_441F00`): разброс `dt` поворота на месте ([`crate::logic::anim_jitter`]); качество читается при создании сцены, как у ctor `Person`.
+    pub(in crate::level::scene) anim_jitter: crate::logic::anim_jitter::AnimJitter,
     /// Собственный генератор сцены: оригинал держит два глобальных состояния и тянет из них каждое боевое решение.
     /// Сидится от имени уровня, как генератор населения (воспроизводимость). ПСК: чем сидит оригинал — не выяснено (`0x510BE0`), выбор порта собственный.
     pub(in crate::level::scene) rng: Lehmer,
