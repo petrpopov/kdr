@@ -518,6 +518,28 @@ pub(in crate::level::scene) fn assemble_static_level<I>(
 where
     I: IntoIterator<Item = (RenderPiece, Floor, Option<PartTag>)>,
 {
+    assemble_static_level_with(
+        assets,
+        render_pieces,
+        bounds,
+        shader,
+        lightmap,
+        reflection_enabled(),
+    )
+}
+
+/// [`assemble_static_level`] с явным `system.video.reflection` (шов тестов: реестр процесса общий для параллельных тестов).
+pub(in crate::level::scene) fn assemble_static_level_with<I>(
+    assets: &Assets,
+    render_pieces: I,
+    bounds: Obb3,
+    shader: &ShaderFile,
+    lightmap: Option<DecodedTexture>,
+    reflection: bool,
+) -> Result<StaticAssembly, GameLoadError>
+where
+    I: IntoIterator<Item = (RenderPiece, Floor, Option<PartTag>)>,
+{
     let mut legacy_pieces = Vec::new();
     let mut multistage_pieces = Vec::new();
     // Метки идут ПАРАЛЛЕЛЬНО кускам каждого плана: позиция в векторе станет индексом дроу этого плана (legacy-пакеты нумеруются первыми, multipass следом).
@@ -526,8 +548,14 @@ where
     let mut tally = AssemblyTally::default();
     for (piece, floor, part) in render_pieces {
         tally.triangle_count = tally.triangle_count.saturating_add(piece.indices.len() / 3);
-        let (plan, material_state) =
-            plan_piece(assets, shader, &piece, lightmap.is_some(), &mut tally);
+        let (plan, material_state) = plan_piece(
+            assets,
+            shader,
+            &piece,
+            lightmap.is_some(),
+            reflection,
+            &mut tally,
+        );
         match plan {
             PiecePlan::Legacy {
                 texture_key,
@@ -569,6 +597,11 @@ where
     })
 }
 
+/// `system.video.reflection` (умолчание `1`): рисовать ли проходы `tcGen reflection`. Читается из реестра процесса при сборке уровня, как флаг `byte_70E799` оригинала при создании материалов.
+fn reflection_enabled() -> bool {
+    crate::core::config::registry_flag("system.video.reflection")
+}
+
 /// План одного куска: legacy-текстура или многопроходный набор стадий, плюс состояние материала,
 /// согласованное с реально рисуемым. Счётчики и диагностика копятся в `tally`.
 fn plan_piece(
@@ -576,6 +609,7 @@ fn plan_piece(
     shader: &ShaderFile,
     piece: &RenderPiece,
     has_lightmap: bool,
+    reflection: bool,
     tally: &mut AssemblyTally,
 ) -> (PiecePlan, MaterialState) {
     let definition = piece
@@ -584,7 +618,11 @@ fn plan_piece(
         .and_then(|name| shader.definition(name));
     // Извлекается, даже когда у материала нет пригодного прохода: определение лишь с lightmap-only/reflection-only проходами всё равно несёт настоящие директивы `cull`/`surfaceparam` уровня материала, хотя текстура падает на шахматку ниже. Кусок без разрешимого определения получает консервативный дефолт.
     let material_state = definition.map_or_else(MaterialState::default, ShaderDef::material_state);
-    let stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
+    let mut stages = definition.map_or_else(Vec::new, |definition| definition.stage_list().stages);
+    // {ДИЗ sub_4B2E00/sub_4B4CA0} `system.video.reflection = 0` кладёт флаг `byte_70E799`, а перебор проходов материала (`sub_4B4CA0`) пропускает проход с `tcGen reflection`: у порта такой проход не попадает в план куска.
+    if !reflection {
+        stages.retain(|stage| stage.tcgen != TcGen::Reflection);
+    }
     // Модулирует ли запечённый атлас материал, решает наличие `$lightmap` ПРОХОДА, а не `surfaceparam nolightmap` — тот подсказка оффлайн-запекальщику, не состояние рендера (`MaterialState::lightmapped` несёт surfaceparam и пересекается с этим). Различие невидимо для стен и полов `general/basis` (почти все несут проход) и решающе для размещённых объектов, у которых второго набора UV НЕТ: каждый шипнутый `[Vis.Shape]` владеет ровно одним `TexCoord2`, их `lm_uv` занулён, и модуляция брала бы один произвольный тексель атласа, затемняя каждый предмет, вывеску и ящик уровня на константу. Оригинал так не может: его `$lightmap` читает `TEXCOORDINDEX = 1`, которого у этих мешей нет.
     let has_lightmap_stage = stages
         .iter()

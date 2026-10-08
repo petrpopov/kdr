@@ -186,6 +186,44 @@ fn a_placed_mesh_drops_the_lightmap_stage_of_a_multipass_material() {
     assert_eq!(sources.len(), 2, "the other two stages still draw");
 }
 
+/// `system.video.reflection = 0`: проход `tcGen reflection` не попадает в материал ({ДИЗ sub_4B2E00/sub_4B4CA0}: флаг `byte_70E799`); при включённом остаётся.
+#[test]
+fn the_reflection_setting_drops_the_tcgen_reflection_stage() {
+    let assets = Assets::new(std::env::temp_dir().join("kdr-reflection-setting"));
+    let shader = ShaderFile::parse(
+        "chrome {\n {\n  map textures/base.tga\n  blendFunc ONE ZERO\n }\n \
+             {\n  map textures/ref.tga\n  tcGen reflection\n  blendFunc SRC_ALPHA INV_SRC_ALPHA\n }\n}\n",
+    )
+    .expect("fixture shader parses");
+    let bounds = Obb3::aabb([0.5, 0.5, 0.0], [0.5, 0.5, 0.0]);
+    let stages_with = |reflection| {
+        let assembly = assemble_static_level_with(
+            &assets,
+            vec![(
+                triangle_piece("chrome", Vec::new()),
+                Floor::Unassigned,
+                None,
+            )],
+            bounds,
+            &shader,
+            None,
+            reflection,
+        )
+        .expect("assembles");
+        assert_eq!(assembly.prepared.draws.len(), 1);
+        assembly.prepared.draws[0]
+            .stages
+            .iter()
+            .map(|stage| stage.reflection)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stages_with(true), vec![false, true], "отражение включено");
+    assert!(
+        stages_with(false).iter().all(|reflection| !reflection),
+        "отражение выключено: прохода tcGen reflection нет"
+    );
+}
+
 /// Обратная половина правила — почему это не просто «перестать применять атлас»: геометрия `general/basis` ИМЕЕТ второй набор UV и берёт лайтмап через `sub_4B4020`; регресс здесь сплющил бы каждую стену и пол в игре.
 #[test]
 fn basis_geometry_with_a_second_uv_set_still_takes_the_lightmap() {
