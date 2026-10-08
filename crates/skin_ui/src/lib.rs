@@ -8,6 +8,7 @@
 pub mod app;
 #[cfg(feature = "cpal-audio")]
 pub mod audio;
+pub mod backdrop;
 pub mod frame_limiter;
 pub mod raster;
 pub mod scene;

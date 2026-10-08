@@ -1,11 +1,12 @@
 use skin_ui::raster::Canvas;
 use skin_ui::scene::{
-    CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneDriver, SceneNode,
-    UiElementState, UiEvent, UiMouseButton, UiWheelDelta,
+    CanvasPresentation, CursorMode, GpuFrame, GpuScene, Scene, SceneCmd, SceneCtx, SceneDriver,
+    SceneNode, UiElementState, UiEvent, UiMouseButton, UiWheelDelta,
 };
 use skin_ui::window::{
-    letterbox, route_canvas_button, route_cursor, surface_error_action, surface_to_logical,
-    InputRouter, InputTarget, SurfaceErrorAction, SurfaceState, Viewport,
+    canvas_viewport, letterbox, native_viewport, route_canvas_button, route_cursor,
+    surface_error_action, surface_to_logical, InputRouter, InputTarget, SurfaceErrorAction,
+    SurfaceState, Viewport,
 };
 use std::any::Any;
 use std::time::Duration;
@@ -370,4 +371,56 @@ fn surface_state_suspends_on_zero_size_and_classifies_surface_errors() {
         surface_error_action(wgpu::SurfaceError::OutOfMemory),
         SurfaceErrorAction::Exit
     );
+}
+
+/// Родной размер (решение владельца): холст 1:1 пикселей по центру, множитель не выше 1 — на 2К и 4К картинка не растягивается целым ×2/×3.
+#[test]
+fn native_viewport_never_scales_the_canvas_up() {
+    assert_eq!(
+        native_viewport((2560, 1440), (800, 600)),
+        Viewport::with_logical(880, 420, 800, 600, (800, 600))
+    );
+    assert_eq!(
+        native_viewport((3840, 2160), (800, 600)),
+        Viewport::with_logical(1520, 780, 800, 600, (800, 600))
+    );
+    assert_eq!(
+        native_viewport((800, 600), (800, 600)),
+        Viewport::with_logical(0, 0, 800, 600, (800, 600))
+    );
+}
+
+/// Окно меньше холста: родной размер вписывается ВНИЗ с сохранением пропорций (билинейно, см. `present_canvas`), а не обрезается.
+#[test]
+fn native_viewport_fits_down_into_a_smaller_window() {
+    let viewport = native_viewport((640, 600), (800, 600));
+    assert_eq!((viewport.width, viewport.height), (640, 480));
+    assert_eq!((viewport.x, viewport.y), (0, 60));
+}
+
+/// Способ вывода выбирает вьюпорт: меню и фильмы — целый множитель, загрузка — родной размер.
+#[test]
+fn the_presentation_mode_picks_the_viewport() {
+    let surface = (2560, 1440);
+    let whole = letterbox(surface, (800, 600));
+    assert_eq!((whole.width, whole.height), (1600, 1200));
+    assert_eq!(
+        canvas_viewport(CanvasPresentation::Letterbox, surface, (800, 600)),
+        whole
+    );
+    assert_eq!(
+        canvas_viewport(CanvasPresentation::BlurredBackdrop, surface, (800, 600)),
+        whole,
+        "размытый фон не меняет сам холст, только заполняет поля вокруг него"
+    );
+    assert_eq!(
+        canvas_viewport(CanvasPresentation::Native, surface, (800, 600)),
+        native_viewport(surface, (800, 600))
+    );
+}
+
+/// Сцена по умолчанию выводится с чёрными полями, как и раньше.
+#[test]
+fn a_scene_presents_letterboxed_unless_it_says_otherwise() {
+    assert_eq!(CanvasScene.presentation(), CanvasPresentation::Letterbox);
 }

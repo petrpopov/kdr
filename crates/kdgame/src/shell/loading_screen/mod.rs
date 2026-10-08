@@ -400,7 +400,7 @@ pub fn with_loading_screen<T>(
     load: impl FnOnce(LoadProgressSink<'_>) -> T,
 ) -> T {
     if let Some(presenter) = present.as_deref_mut() {
-        presenter.present(&stand_by_frame(assets));
+        presenter.present_native(&stand_by_frame(assets));
     }
     let mut screen = match LoadingScreen::open(assets, level) {
         Ok(screen) => Some(screen),
@@ -422,7 +422,7 @@ pub fn with_loading_screen<T>(
             }
             if let Some(presenter) = present.as_deref_mut() {
                 screen.render_into(&mut canvas);
-                presenter.present(&canvas);
+                presenter.present_native(&canvas);
             }
         };
         load(&mut sink)
@@ -431,7 +431,7 @@ pub fn with_loading_screen<T>(
         screen.level_start();
         if let Some(presenter) = present.as_mut() {
             screen.render_into(&mut canvas);
-            presenter.present(&canvas);
+            presenter.present_native(&canvas);
         }
     }
     result
@@ -528,6 +528,11 @@ impl LoadingScene {
 }
 
 impl Scene for LoadingScene {
+    /// Решение владельца ({ОТСТ}): экран загрузки показывается в РОДНОМ размере (800×600 пикселей картинки 1:1 по центру окна, остальное чёрное, без размытия) — мельче, но без ступенек от целого увеличения.
+    fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
+        skin_ui::scene::CanvasPresentation::Native
+    }
+
     fn tick(&mut self, _dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
         match self.phase {
             // Кадр заглушки уходит на экран штатным путём ([`LoadingPhase::Warmup`]).

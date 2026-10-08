@@ -61,7 +61,11 @@ impl FrameLimiter {
         if fps.partial_cmp(&FPS_CEILING) != Some(std::cmp::Ordering::Greater) {
             return Duration::ZERO;
         }
-        let average = if sum == 0.0 { 0.0 } else { 1.0 / (RING as f32 / sum) };
+        let average = if sum == 0.0 {
+            0.0
+        } else {
+            1.0 / (RING as f32 / sum)
+        };
         let milliseconds = ((TARGET_PERIOD - average) * 1000.0) as i64;
         u64::try_from(milliseconds).map_or(Duration::ZERO, Duration::from_millis)
     }

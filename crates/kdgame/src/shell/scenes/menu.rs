@@ -435,6 +435,11 @@ impl MenuScene {
 }
 
 impl Scene for MenuScene {
+    /// Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный.
+    fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
+        skin_ui::scene::CanvasPresentation::BlurredBackdrop
+    }
+
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
         // Пока идёт ролик, меню ЗАМЕРЛО — как под вложенным циклом `sub_46BCE0`: ни титры, ни декорации формы не тикают. Кончился — оверлей снимается, та же сцена продолжается.
         if let Some(film) = self.film.as_mut() {

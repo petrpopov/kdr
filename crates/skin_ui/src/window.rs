@@ -72,12 +72,34 @@ impl Viewport {
 /// `0`): откат на дробное вписывание с сохранением пропорций; вьюпорт больше цели рендера — ошибка
 /// валидации wgpu, роняющая процесс, а обрезка потребовала бы шейдера с под-прямоугольником.
 pub fn letterbox(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
+    fit_canvas(surface, logical, u32::MAX)
+}
+
+/// Родной размер (решение владельца, {ОТСТ}): как [`letterbox`], но множитель не выше `1` — холст 1:1 пикселей по центру окна, остаток чёрный. Окно меньше холста — тот же откат на дробное вписывание вниз (его рисует билинейный фильтр, см. [`present_canvas`]).
+pub fn native_viewport(surface: (u32, u32), logical: (u32, u32)) -> Viewport {
+    fit_canvas(surface, logical, 1)
+}
+
+/// Вьюпорт холста по способу вывода сцены ([`crate::scene::CanvasPresentation`]); один шов и для рисования, и для попадания мыши.
+pub fn canvas_viewport(
+    mode: crate::scene::CanvasPresentation,
+    surface: (u32, u32),
+    logical: (u32, u32),
+) -> Viewport {
+    match mode {
+        crate::scene::CanvasPresentation::Native => native_viewport(surface, logical),
+        crate::scene::CanvasPresentation::Letterbox
+        | crate::scene::CanvasPresentation::BlurredBackdrop => letterbox(surface, logical),
+    }
+}
+
+fn fit_canvas(surface: (u32, u32), logical: (u32, u32), max_scale: u32) -> Viewport {
     let (sw, sh) = surface;
     let (lw, lh) = logical;
     if sw == 0 || sh == 0 || lw == 0 || lh == 0 {
         return Viewport::default();
     }
-    let scale = (sw / lw).min(sh / lh);
+    let scale = (sw / lw).min(sh / lh).min(max_scale);
     let (width, height) = if scale >= 1 {
         (lw * scale, lh * scale)
     } else if (sw as u64) * (lh as u64) <= (sh as u64) * (lw as u64) {
@@ -502,6 +524,12 @@ struct Gfx {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     texture: wgpu::Texture,
+    /// Тот же холст с билинейным фильтром: родной размер при окне меньше холста вписывается вниз, а не Nearest-ом.
+    linear_bind_group: wgpu::BindGroup,
+    /// Размытый фон за холстом меню и его текстура/группа привязок (пересоздаются при смене размера окна).
+    backdrop: Option<BackdropGpu>,
+    /// Билинейный сэмплер фона (общий с [`Self::linear_bind_group`]).
+    linear_sampler: wgpu::Sampler,
     // Kept alive for the lifetime of the surface; the bind group already refers to them
     // internally, so they're not read again after setup.
     #[allow(dead_code)]
@@ -515,6 +543,13 @@ struct Gfx {
     /// Whether the presentation texture is an sRGB format, i.e. whether `textureSample` hands the
     /// shader a linear value. See [`SHADER`]'s own doc for why the ramp needs to know.
     srgb_source: bool,
+}
+
+/// Текстура размытого фона и её привязки; размер — [`crate::backdrop::backdrop_size`] окна.
+struct BackdropGpu {
+    texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+    size: (u32, u32),
 }
 
 struct Driver<A, S, F> {
@@ -727,6 +762,22 @@ fn create_gfx(
     });
     let (pipeline, bind_group) =
         create_blit_pipeline(&device, config.format, &tex_view, &sampler, &uniform_buffer);
+    let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("skin linear"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::FilterMode::Nearest,
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        ..Default::default()
+    });
+    let linear_bind_group = blit_bind_group(
+        &device,
+        &pipeline,
+        &tex_view,
+        &linear_sampler,
+        &uniform_buffer,
+    );
 
     Ok(Gfx {
         window,
@@ -737,6 +788,9 @@ fn create_gfx(
         pipeline,
         bind_group,
         texture,
+        linear_bind_group,
+        backdrop: None,
+        linear_sampler,
         sampler,
         uniform_buffer,
         premultiply,
@@ -829,6 +883,34 @@ fn configure_surface(
 }
 
 /// Раскладка привязок, bind group и конвейер fullscreen-блита текстуры скина.
+/// Привязки блита (текстура, сэмплер, uniform) к уже созданному конвейеру: раскладка берётся у него.
+fn blit_bind_group(
+    device: &wgpu::Device,
+    pipeline: &wgpu::RenderPipeline,
+    tex_view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+    uniform_buffer: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("skin extra"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(tex_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: uniform_buffer.as_entire_binding(),
+            },
+        ],
+    })
+}
+
 fn create_blit_pipeline(
     device: &wgpu::Device,
     target_format: wgpu::TextureFormat,
@@ -980,7 +1062,13 @@ impl<A: Clone, S: SoundPlayer, F: FnMut(A) -> Flow> Driver<A, S, F> {
 
     fn present(&mut self) {
         let frame = self.win.render(&self.text);
-        let _ = present_canvas(self.gfx.as_mut(), &frame, None, true);
+        let _ = present_canvas(
+            self.gfx.as_mut(),
+            &frame,
+            None,
+            crate::scene::CanvasPresentation::Letterbox,
+            true,
+        );
     }
 }
 
@@ -999,6 +1087,7 @@ fn present_canvas(
     gfx: Option<&mut Gfx>,
     frame: &crate::raster::Canvas,
     viewport: Option<Viewport>,
+    mode: crate::scene::CanvasPresentation,
     drawable: bool,
 ) -> Option<SurfaceErrorAction> {
     let g = gfx?;
@@ -1032,6 +1121,15 @@ fn present_canvas(
         },
     );
 
+    // Размытый фон нужен, только когда у холста меню есть поля: на кратном холсту окне (1600×1200) он не строится вовсе.
+    let surface_size = (g.config.width, g.config.height);
+    let wants_backdrop = mode == crate::scene::CanvasPresentation::BlurredBackdrop
+        && viewport.is_some_and(|v| {
+            v.width != 0 && v.height != 0 && (v.width < surface_size.0 || v.height < surface_size.1)
+        });
+    if wants_backdrop {
+        upload_backdrop(g, frame, surface_size);
+    }
     let output = match g.surface.get_current_texture() {
         Ok(o) => o,
         Err(error) => {
@@ -1095,13 +1193,106 @@ fn present_canvas(
         }
         if drawable {
             rpass.set_pipeline(&g.pipeline);
-            rpass.set_bind_group(0, &g.bind_group, &[]);
+            if let (true, Some(backdrop)) = (wants_backdrop, g.backdrop.as_ref()) {
+                // Сначала фон на всё окно (билинейно растянутая маленькая картинка), затем чёткий холст поверх.
+                rpass.set_viewport(
+                    0.0,
+                    0.0,
+                    surface_size.0 as f32,
+                    surface_size.1 as f32,
+                    0.0,
+                    1.0,
+                );
+                rpass.set_bind_group(0, &backdrop.bind_group, &[]);
+                rpass.draw(0..3, 0..1);
+                if let Some(viewport) = viewport {
+                    rpass.set_viewport(
+                        viewport.x as f32,
+                        viewport.y as f32,
+                        viewport.width as f32,
+                        viewport.height as f32,
+                        0.0,
+                        1.0,
+                    );
+                }
+            }
+            // Родной размер вписывается ВНИЗ билинейно (окно меньше холста); во всех прочих случаях целый множитель — Nearest.
+            let downscaled = mode == crate::scene::CanvasPresentation::Native
+                && viewport.is_some_and(|v| v.width < frame.w || v.height < frame.h);
+            rpass.set_bind_group(
+                0,
+                if downscaled {
+                    &g.linear_bind_group
+                } else {
+                    &g.bind_group
+                },
+                &[],
+            );
             rpass.draw(0..3, 0..1);
         }
     }
     g.queue.submit(std::iter::once(encoder.finish()));
     output.present();
     None
+}
+
+/// Строит размытый фон из `frame` для окна `surface_size` и кладёт в текстуру [`BackdropGpu`] (создаёт заново при смене размера).
+fn upload_backdrop(g: &mut Gfx, frame: &crate::raster::Canvas, surface_size: (u32, u32)) {
+    let small = crate::backdrop::blurred_backdrop(frame, surface_size);
+    if g.backdrop
+        .as_ref()
+        .is_none_or(|b| b.size != (small.w, small.h))
+    {
+        let texture = g.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("skin backdrop"),
+            size: wgpu::Extent3d {
+                width: small.w,
+                height: small.h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: g.texture.format(),
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = blit_bind_group(
+            &g.device,
+            &g.pipeline,
+            &view,
+            &g.linear_sampler,
+            &g.uniform_buffer,
+        );
+        g.backdrop = Some(BackdropGpu {
+            texture,
+            bind_group,
+            size: (small.w, small.h),
+        });
+    }
+    if let Some(backdrop) = g.backdrop.as_ref() {
+        let bytes: Vec<u8> = small.px.iter().flat_map(|p| p.to_le_bytes()).collect();
+        g.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &backdrop.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &bytes,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(small.w * 4),
+                rows_per_image: Some(small.h),
+            },
+            wgpu::Extent3d {
+                width: small.w,
+                height: small.h,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
 }
 
 // Scene driver: Canvas and direct-GPU scenes share one winit window and one wgpu device.
@@ -1179,19 +1370,34 @@ pub fn run_scenes<S: SoundPlayer>(
 struct LivePresenter<'a> {
     gfx: &'a mut Gfx,
     logical_canvas: (u32, u32),
+    mode: crate::scene::CanvasPresentation,
     drawable: bool,
+}
+
+impl LivePresenter<'_> {
+    fn present_as(
+        &mut self,
+        canvas: &crate::raster::Canvas,
+        mode: crate::scene::CanvasPresentation,
+    ) {
+        if !self.drawable {
+            return;
+        }
+        let viewport = canvas_viewport(
+            mode,
+            (self.gfx.config.width, self.gfx.config.height),
+            self.logical_canvas,
+        );
+        let _ = present_canvas(Some(&mut *self.gfx), canvas, Some(viewport), mode, true);
+    }
 }
 
 impl crate::scene::Presenter for LivePresenter<'_> {
     fn present(&mut self, canvas: &crate::raster::Canvas) {
-        if !self.drawable {
-            return;
-        }
-        let viewport = letterbox(
-            (self.gfx.config.width, self.gfx.config.height),
-            self.logical_canvas,
-        );
-        let _ = present_canvas(Some(&mut *self.gfx), canvas, Some(viewport), true);
+        self.present_as(canvas, self.mode);
+    }
+    fn present_native(&mut self, canvas: &crate::raster::Canvas) {
+        self.present_as(canvas, crate::scene::CanvasPresentation::Native);
     }
 }
 
@@ -1285,9 +1491,14 @@ impl<S: SoundPlayer> SceneRuntime<S> {
         } = self;
         let drawable = surface_state.drawable();
         let logical_canvas = policy.logical_canvas;
+        let mode = match driver.scene() {
+            SceneNode::Canvas(scene) => scene.presentation(),
+            SceneNode::Gpu(_) => crate::scene::CanvasPresentation::Letterbox,
+        };
         let mut live = gfx.as_mut().map(|gfx| LivePresenter {
             gfx,
             logical_canvas,
+            mode,
             drawable,
         });
         let mut ctx = SceneCtx {
@@ -1351,7 +1562,9 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                     };
                     scene.render(&mut ctx)
                 };
-                let viewport = letterbox(
+                let mode = scene.presentation();
+                let viewport = canvas_viewport(
+                    mode,
                     (gfx.config.width, gfx.config.height),
                     self.policy.logical_canvas,
                 );
@@ -1360,6 +1573,7 @@ impl<S: SoundPlayer> SceneRuntime<S> {
                         Some(gfx),
                         &frame,
                         Some(viewport),
+                        mode,
                         self.surface_state.drawable(),
                     ),
                     Some(SurfaceErrorAction::Exit)

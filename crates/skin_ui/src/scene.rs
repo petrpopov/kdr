@@ -135,6 +135,10 @@ pub trait Presenter {
     /// Загрузить холст в презентационную текстуру и показать его. Холст обязан быть логического
     /// размера окна (`WindowPolicy::logical_canvas`) — текстура создаётся ровно под него.
     fn present(&mut self, canvas: &Canvas);
+    /// То же в родном размере ([`CanvasPresentation::Native`]): для экранов-картинок (загрузка), которые показывает не их собственная сцена (переход уровня из игровой сцены). По умолчанию — обычный [`Self::present`].
+    fn present_native(&mut self, canvas: &Canvas) {
+        self.present(canvas);
+    }
 }
 
 /// Per-call context handed to scenes (side-effect capabilities without owning them).
@@ -187,6 +191,18 @@ impl GpuFrame<'_> {
     }
 }
 
+/// Способ вывода фиксированного холста сцены в окно произвольного размера (решение владельца, {ОТСТ}: у оригинала окно всегда 800×600 и этого вопроса нет).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CanvasPresentation {
+    /// Целый множитель (`k = min(sw/lw, sh/lh)`), остаток окна — чёрный.
+    #[default]
+    Letterbox,
+    /// То же, но остаток окна заполняет сильно размытая и затемнённая копия самого холста, растянутая на всё окно («размытый фон» интерфейсов Apple): меню.
+    BlurredBackdrop,
+    /// Родной размер: холст 1:1 пикселей по центру, остаток чёрный, без увеличения. Окно меньше холста — холст вписывается вниз с билинейной фильтрацией. Экраны-картинки (загрузка).
+    Native,
+}
+
 /// A full-window unit of the UI. Each scene renders an owned `Canvas` (window-sized); the driver
 /// presents it through the existing wgpu path. Scenes own their own sub-state (e.g. the menu's
 /// screen stack), so the driver stays a thin pump.
@@ -198,6 +214,10 @@ pub trait Scene {
         SceneCmd::Continue
     }
     fn render(&mut self, ctx: &mut SceneCtx) -> Canvas;
+    /// Как драйвер выводит холст сцены в окно: см. [`CanvasPresentation`]. По умолчанию — целый множитель с чёрными полями (как было).
+    fn presentation(&self) -> CanvasPresentation {
+        CanvasPresentation::Letterbox
+    }
     /// Даункаст-шов для хостов без окна (`kdr-harness`): получив [`SceneNode`] обратно из
     /// [`SceneCmd::Switch`], такой хост не знает конкретный тип сцены, а спросить у неё
     /// «какая сейчас форма меню» без типа нельзя. Живой оконный драйвер шва не трогает.
