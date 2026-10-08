@@ -504,10 +504,20 @@ impl GameScene {
             eprintln!("kdr level {}: {diagnostic}", self.level.name);
         }
         let unit_inv = self.level.unit_inv;
+        let anispeed = self.world.anispeed;
         let Some(placement) = self.try_body_mut(index) else {
             return;
         };
         placement.weapon_class = Some(class);
+        // {ДИЗ sub_44E1C0} скорость ходьбы оригинал мерит у КЛИПА, который тело играет в момент начала ходьбы (`sub_448B40` ставит клип, затем корень сэмплируется на `rec[0]` и `rec[+20]`), а не раз при загрузке: клипы нового класса (`Rifle`, `Freehands`…) несут другое смещение корня (`p_st_walk` 2.70, `rf_st_walk` 2.24, `f_st_civwalk` 1.42 u/s при 1.5), и скорость прежнего класса при ногах нового даёт скольжение. Замер как при загрузке (`record_gait_speeds`): первый клип пула, в Walk/Run клеток с несколькими клипами в данных нет.
+        let measure = |pool: &std::sync::Arc<[std::sync::Arc<crate::model::pose::Clip>]>| {
+            pool.first()
+                .map(|clip| crate::logic::movement::walking_speed(clip, anispeed))
+        };
+        placement.walk_speed = measure(&pools.stand.walk);
+        placement.run_speed = measure(&pools.stand.run);
+        placement.crouch_walk_speed = measure(&pools.crouch.walk);
+        placement.crouch_run_speed = measure(&pools.crouch.run);
         placement.run_clips_by_stance = [pools.stand.run.len(), pools.crouch.run.len()];
         // `sub_514A70` для текущей стойки (шаг 3 `set_stance`), затем `sub_545F70`: телу, чей новый класс не тянет бег, бег гасится подстановкой шага, как после любой смены экипировки.
         placement.can_run = placement.can_run_in(placement.stance);

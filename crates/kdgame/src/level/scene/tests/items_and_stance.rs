@@ -1340,3 +1340,41 @@ fn treatment_refuses_a_backpack_kit_while_hands_hold_something_else() {
         "аптечка в руках — активный предмет: курсор лечит"
     );
 }
+
+/// {ДИЗ sub_44E1C0} скорость ходьбы мерится у клипа, который тело играет, а не раз при загрузке: смена класса оружия в руках (клипы нового класса) перемеривает все четыре скорости, иначе тело едет со скоростью прежних ног — скольжение.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_class_change_remeasures_the_walking_speeds_of_the_new_clips() {
+    let mut scene = real_level("prison");
+    let (body, loaded) = scene
+        .body_numbers()
+        .find_map(|index| {
+            let placement = scene.body(index);
+            let class = placement.weapon_class?;
+            let speed = placement.walk_speed?;
+            Some((index, (class, speed, placement.run_speed)))
+        })
+        .expect("prison has an armed body with a measured walk speed");
+    let (class, walk, run) = loaded;
+    // Подмена: тело «помнит» чужой класс и чужие скорости, а предмет в руках — тот, с которым загрузилось.
+    let other = if class == crate::model::species::WeaponClass::Freehands {
+        crate::model::species::WeaponClass::Pistol
+    } else {
+        crate::model::species::WeaponClass::Freehands
+    };
+    {
+        let placement = scene.body_mut(body);
+        placement.weapon_class = Some(other);
+        placement.walk_speed = Some(999.0);
+        placement.run_speed = Some(999.0);
+    }
+    let _ = scene.take_held_kind_changes();
+    let placement = scene.body(body);
+    assert_eq!(placement.weapon_class, Some(class), "the class is re-read");
+    assert_eq!(
+        placement.walk_speed,
+        Some(walk),
+        "the walk speed follows the clips of the new class, not the old measurement"
+    );
+    assert_eq!(placement.run_speed, run, "and so does the run speed");
+}

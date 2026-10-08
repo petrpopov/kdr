@@ -185,15 +185,17 @@ fn the_scroll_arrows_step_by_a_line_and_repeat_while_held() {
     assert_eq!(scroll_offset(&scene, "JournalSheet", "content"), -line);
 }
 
-/// Окно реплики: текстбокс `content` с `scrollrequire = 0` и режимом `console` не прокручивается, одноимённые `up`/`down` листа — картинки без обработчика (`sub_45F6F0` читает четыре клавиши и ЛКМ-дописывание).
+/// Окно реплики: `content` (`scrollrequire = 0`, режим `console`) листается стрелками `up`/`down` и колесом через обработчик окна `sub_45E930` (см. шапку `textbox_scroll.rs`); других прокручиваемых текстбоксов у окна нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_dialog_window_has_no_scrollable_textbox() {
+fn the_dialog_window_scrolls_only_its_content_box() {
     let mut scene = real_h_house();
     scene.ui.screens.show(GameScreenState::Dialog);
+    let boxes = scene.scrollable_boxes();
     assert!(
-        scene.scrollable_boxes().is_empty(),
-        "у окна реплики прокручиваемых текстбоксов нет: {:?}",
-        scene.scrollable_boxes()
+        boxes
+            .iter()
+            .all(|found| found.screen == "DialogScreen" && found.widget == "content"),
+        "у окна реплики прокручивается только `content`: {boxes:?}"
     );
 }
