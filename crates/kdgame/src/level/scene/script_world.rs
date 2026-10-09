@@ -89,7 +89,7 @@ impl GameScene {
     }
 
     /// Порт-онли швы и хелперы bring-тракта: методы [`GameScene`] (не [`ScriptWorld`](crate::logic::pol::world::ScriptWorld)), их зовут только сцена и приёмка.
-
+    ///
     /// `spawnz(X)` ≙ слот 12 спавнера `sub_54B490`, вход `PoL::SpawnAct::execute` (`sub_630730`,
     /// единственный вызывающий). Возвращает число поставленных тел: садятся все строки трёх секций
     /// с ПУСТОЙ `phase` и `sys_id` = `sys_id`, с `quantity` таблицы

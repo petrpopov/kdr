@@ -378,10 +378,10 @@ impl Destruction {
                 ];
                 // {ДИЗ 0x4EEC90..0x4EED5B}: X/Y — величина U[min..max] и ОТДЕЛЬНЫЙ бросок знака (`1 − rand/16384` < 0 — минус; порядок и расход те же 5 на обломок: Xmag, Xsign, Ymag, Ysign, Zmag); Z — только положительная величина.
                 let mut scatter = [0.0f32; 3];
-                for axis in 0..2 {
+                for axis in scatter.iter_mut().take(2) {
                     let magnitude = min_vel + world.rng.next_f32() * (max_vel - min_vel);
                     let sign_draw = 1.0 - 2.0 * world.rng.next_f32();
-                    scatter[axis] = if sign_draw < 0.0 {
+                    *axis = if sign_draw < 0.0 {
                         -magnitude
                     } else {
                         magnitude
@@ -434,7 +434,7 @@ impl Destruction {
     /// Тик ПОЛЁТА осколков и обломков — подшаг кадра, как у оригинала:
     /// * осколок ({ДИЗ} `sub_4D1570`): `vel += Accel·dt; vel −= vel·(FrictionFactor·dt)` (сопротивление ВОЗДУХУ — земли/столкновений НЕТ вовсе); `pos += vel·dt`; ориентация считается в рендере как `Rz·Ry·Rx` от `спин·T`;
     /// * обломок ({ДИЗ} `sub_4EF230`): `vel += Accel·dt; pos += vel·dt + ½·Accel·dt²; углы += спин·dt (fmod 2π)`.
-    /// Смерть обоих — `T = clock − birth > LifeTime` слоя: оригинал УДАЛЯЕТ летящий осколок/обломок (не оседает). Просроченные осколки прячутся нулевой матрицей дроу (без кадровой перезаписи — рендер пересобирает уровень этим же кадром).
+    ///   Смерть обоих — `T = clock − birth > LifeTime` слоя: оригинал УДАЛЯЕТ летящий осколок/обломок (не оседает). Просроченные осколки прячутся нулевой матрицей дроу (без кадровой перезаписи — рендер пересобирает уровень этим же кадром).
     pub(in crate::level::scene) fn advance_destruction(
         &mut self,
         dt: f32,

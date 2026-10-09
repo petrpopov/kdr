@@ -244,7 +244,7 @@ impl GameScene {
     ///    материал не определяется, только `hit_medium_g_explosion` в центре AABB (хвост
     ///    `sub_4A03B0`: `obj+96 == 1` → `sub_49CE60`, маршрут Ground). Нет звукового слоя — без
     ///    звука; `box_size` несут все destructible-записи ({ДАН} h_house 89/89, china_town 85/85).
-    /// `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`): взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем, скрипт — `None` (разлёт вертикальный, dir = `0,0,1`).
+    ///    `hitpoint` — точка удара, откуда дует разлёт (`dir = normalize(центр − hitpoint)`): взрыв даёт [`explosion::Blast::point`], пуля — точку прилёта/пересечения с мешем, скрипт — `None` (разлёт вертикальный, dir = `0,0,1`).
     pub(in crate::level::scene) fn destroy_object(
         &mut self,
         name: &str,

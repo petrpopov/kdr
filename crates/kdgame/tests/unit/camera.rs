@@ -1385,10 +1385,10 @@ fn near_plane_follows_the_strategy_person_vs_free() {
 fn the_skybox_half_extent_is_far_over_sqrt3_times_0_99() {
     let shipped = kdgame::level::skybox::half_extent(600.0);
     assert!((shipped - 600.0 / 3.0_f32.sqrt() * 0.99).abs() < EPSILON);
-    assert!((shipped - 342.946_42).abs() < 1.0e-3, "{shipped}");
+    assert!((shipped - 342.946_4).abs() < 1.0e-3, "{shipped}");
 
     let shrunk = kdgame::level::skybox::half_extent(300.0);
-    assert!((shrunk - 171.473_21).abs() < 1.0e-3, "{shrunk}");
+    assert!((shrunk - 171.473_2).abs() < 1.0e-3, "{shrunk}");
     assert!(
         (shrunk - shipped * 0.5).abs() < EPSILON,
         "far=300 сжимает куб ровно вдвое"

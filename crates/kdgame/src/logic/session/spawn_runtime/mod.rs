@@ -702,7 +702,7 @@ impl SpawnRules<'_> {
 ///   ЭТОЙ карте молча не ставит ничего (`spawnz(job)` написан для `prison`, на `china_town` у `job`
 ///   `0.1.2.3`) — оригинал ошибки не сообщает. `occupied` — ЖИВАЯ занятость карты: оригинал идёт по
 ///   реестру сущностей, тело не встанет туда, где кто-то стоит.
-/// Адреса: {ДАН} sub_54DD60
+///   Адреса: {ДАН} sub_54DD60
 #[must_use]
 pub fn spawn_by_sys_id(
     table: &SpawnTable,
@@ -760,7 +760,7 @@ pub fn populate(
 /// * иначе до `quantity` (**с поправкой на сложность**, [`difficulty_respawner_adjust`]) тел по
 ///   одному на свободный гекс из `draw_free_hex`; не хватило — [`SpawnProblem::NoSpace`] (кроме
 ///   флага). Флаг не меняет число тел, только сообщается ли недобор.
-/// Адреса: sub_515B80 sub_54C000
+///   Адреса: sub_515B80 sub_54C000
 #[must_use]
 #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "не подключён"))]
 pub fn populate_into(

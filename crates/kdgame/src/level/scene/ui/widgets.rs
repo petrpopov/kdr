@@ -391,9 +391,7 @@ pub(in crate::level::scene) fn draw_inventory_slots(
         );
         builder.picture_centered(&held.icon, rect, clip);
         // Цифра едет на курсоре вместе с иконкой: у оригинала это тот же объект вида (`SEItemView` с `text`-виджетом), что у лежащего предмета.
-        let icon_rect = builder
-            .centered_rect(&held.icon, rect)
-            .unwrap_or_else(|| rect);
+        let icon_rect = builder.centered_rect(&held.icon, rect).unwrap_or(rect);
         draw_item_count(
             builder,
             &crate::logic::slot_view::count_label(&held.item),

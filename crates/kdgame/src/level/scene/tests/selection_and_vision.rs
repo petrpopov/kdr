@@ -151,7 +151,7 @@ fn a_player_side_kill_of_lors_guards_turns_the_whole_syndicate_hostile() {
     );
     let feed = &scene.debug_messages()[before..];
     assert!(
-        feed.iter().any(|line| *line == expected),
+        feed.contains(&expected),
         "в ленте нет строки движкового писателя «{expected}»; лента: {feed:?}"
     );
     // 4) Вся подкоманда: другой солдат syndicate теперь враг, bar_guard при своём.
@@ -224,12 +224,11 @@ fn an_unseen_hostile_is_not_in_the_frame_but_a_squad_body_always_is() {
     let fog_target = hostiles_of(&scene)
         .into_iter()
         .find(|index| unseen_by_squad(&scene, *index))
-        .map(|index| {
+        .inspect(|&index| {
             assert!(
                 scene.fog_hides_body(index),
                 "невидимый враг обязан быть в тумане"
             );
-            index
         })
         .unwrap_or_else(|| {
             let (index, faction) = scene

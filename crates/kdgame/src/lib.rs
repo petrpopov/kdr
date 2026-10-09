@@ -2,6 +2,9 @@
 //! Milestone 1: boot → intro films → main menu. See
 //! docs/superpowers/specs/2026-07-24-kdgame-boot-menu-milestone-design.md.
 #![forbid(unsafe_code)]
+// Таблицы данных отвечают на `len()` как на «сколько строк в файле»; пустая таблица — обычное
+// состояние, и пара `is_empty()` к каждой из них ничего не добавляет.
+#![allow(clippy::len_without_is_empty)]
 
 /// Перекрывает `std::eprintln!` во всём крейте: каждая строка лога начинается с метки секунд
 /// от запуска (`core::log::stamp`). Объявлен ДО модулей: текстовая область `macro_rules!`

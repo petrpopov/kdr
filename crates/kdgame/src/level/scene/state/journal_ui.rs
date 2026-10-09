@@ -75,7 +75,7 @@ impl JournalUi {
             0 | 1 => {
                 let mut channels: Vec<(String, usize)> = Vec::new();
                 for (index, (channel, _)) in items.iter().enumerate() {
-                    if channels.last().map_or(true, |(seen, _)| seen != channel) {
+                    if channels.last().is_none_or(|(seen, _)| seen != channel) {
                         channels.push((channel.clone(), index));
                     }
                 }
@@ -303,9 +303,7 @@ impl JournalUi {
     ) -> Option<SceneCmd> {
         use crate::shell::question_box::Answer;
         use skin_ui::scene::UiMouseButton;
-        let Some((question, _)) = self.question.as_mut() else {
-            return None;
-        };
+        let (question, _) = self.question.as_mut()?;
         let answer = match event {
             UiEvent::MouseButton {
                 button: UiMouseButton::Left,
@@ -405,12 +403,12 @@ impl JournalUi {
         let editor = self.editor;
         let buffer = self.editor_text.clone();
         for widget in ["theme_edit", "content_edit", "ok", "cancel"] {
-            let visible = match (editor, widget) {
+            let visible = matches!(
+                (editor, widget),
                 (Some(JournalEditorKind::Header), "theme_edit")
-                | (Some(JournalEditorKind::Content), "content_edit")
-                | (Some(_), "ok" | "cancel") => true,
-                _ => false,
-            };
+                    | (Some(JournalEditorKind::Content), "content_edit")
+                    | (Some(_), "ok" | "cancel")
+            );
             if let Some(w) = screen.widget_mut(widget) {
                 w.visible = visible;
             }

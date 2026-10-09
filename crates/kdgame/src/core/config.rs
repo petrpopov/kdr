@@ -1060,7 +1060,7 @@ system.sound.volume \"100\"\r
         // Оригинал грузится на весь экран (`system.video.windowed` = 0); порт заменил ключ режимом окна, умолчание которого — окно.
         assert_eq!(registered_default("system.video.windowed"), None);
         assert_eq!(registered_default(WINDOW_MODE_KEY), Some(Setting::Int(0)));
-        assert_eq!(VideoConfig::default().windowed, true);
+        assert!(VideoConfig::default().windowed);
     }
 
     /// Пустые строки между записями — просто пробел для `sub_48EFE0`. Синтаксиса комментариев в настоящем

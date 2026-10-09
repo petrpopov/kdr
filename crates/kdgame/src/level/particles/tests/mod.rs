@@ -537,6 +537,10 @@ fn the_explosion_family_grows_by_the_original_law_on_the_whole_texture() {
         let sprites = system.sprites(1.0);
         assert!(!sprites.is_empty(), "{class}");
         for sprite in &sprites {
+            #[allow(
+                clippy::if_same_then_else,
+                reason = "при t = 1 оба закона роста дают одно число, ветки нарочно записаны по формулам"
+            )]
             let expected = if grows_by_sqrt {
                 0.1 + 0.5
             } else {

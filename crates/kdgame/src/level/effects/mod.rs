@@ -882,18 +882,18 @@ impl EffectManager {
     /// с типом урона `flame` и горит [`GROUND_FLAME_TURNS`] ходов. Конвейер:
     ///
     /// 1. семя — `sub_52CA00`: `sub_40E9F0(*a1, a1[1])` + границы `[dword_70FC4C+4]/[+8]`
-    ///   ([`Grid::world_to_hex`]); мимо сетки — тихий выход;
+    ///    ([`Grid::world_to_hex`]); мимо сетки — тихий выход;
     /// 2. диск — `fire_disc`: BFS с предикатом `sub_55AB90` (границы; ребро < 80
-    ///   [`hex::edge_passable`]; `z_to − z_seed < ` [`DISC_HEIGHT_OVER_SEED`]; `z_to − z_from < `
-    ///   [`DISC_STEP_RISE`]; диск `(x−x0)² + (y−y0)² < radius²`);
+    ///    [`hex::edge_passable`]; `z_to − z_seed < ` [`DISC_HEIGHT_OVER_SEED`]; `z_to − z_from < `
+    ///    [`DISC_STEP_RISE`]; диск `(x−x0)² + (y−y0)² < radius²`);
     /// 3. клинья — `fire_wedges`: обход готового поля (`sub_528E70`); для свободной клетки 6
-    ///   ЦИКЛИЧЕСКИХ пар соседей `(i, i+1 mod 6)`, годна пара из двух свободных клеток диска → `{A,
+    ///    ЦИКЛИЧЕСКИХ пар соседей `(i, i+1 mod 6)`, годна пара из двух свободных клеток диска → `{A,
     ///   B, center}`;
     /// 4. выборка — `sample_wedges`: `budget = (int)(radius·0.8 + 1.0)` (`sub_529180`), попыток
-    ///   `1.5 × число клиньев`, индекс `sub_510C20`, дедуп 12 байт `sub_52A8B0`;
+    ///    `1.5 × число клиньев`, индекс `sub_510C20`, дедуп 12 байт `sub_52A8B0`;
     /// 5. RiskSite на клин (`sub_52E7A0`): `play_at("ground_flame")` в центроиде с
-    ///   [`CENTROID_THIRD`], z — высота земли (`sub_5229B0`), счётчик [`GROUND_FLAME_TURNS`],
-    ///   `cell+0x2C` трёх клеток → сайт (`Self::fire_by_cell`), `amount` ([`GroundFire`]).
+    ///    [`CENTROID_THIRD`], z — высота земли (`sub_5229B0`), счётчик [`GROUND_FLAME_TURNS`],
+    ///    `cell+0x2C` трёх клеток → сайт (`Self::fire_by_cell`), `amount` ([`GroundFire`]).
     ///
     /// Возвращает число клиньев. `radius` — радиус взрыва (`+0x18`), `amount` — сырая сумма
     /// flame-пары (`sub_430BD0`); сетка и ГСЧ сцены (оригинал — глобальная таблица и общий

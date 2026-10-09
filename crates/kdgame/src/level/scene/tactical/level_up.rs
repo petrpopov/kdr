@@ -50,8 +50,8 @@ impl GameScene {
         placement: &PopulationPlacement,
     ) -> [i32; 8] {
         let mut out = [0; crate::logic::levelup::TRAIT_COUNT];
-        for index in 0..crate::logic::levelup::TRAIT_COUNT {
-            out[index] = self.leveluper_channel_b(placement, index).unwrap_or(0);
+        for (index, value) in out.iter_mut().enumerate() {
+            *value = self.leveluper_channel_b(placement, index).unwrap_or(0);
         }
         out
     }
@@ -116,8 +116,13 @@ impl GameScene {
             return;
         };
         // Блок B (правая колонка, `sub_51FC30`/`sub_51FB90`/…): у оригинала каждый B-сеттер получает «B + временная». У порта B = база + [`PopulationPlacement::levelup`], поэтому сумма кладётся одним массивом; HP — исключение: B(HP) — `health.max`, он растёт напрямую.
-        for index in 0..levelup::TRAIT_COUNT {
-            placement.levelup[index] += temps[index];
+        for (level, temp) in placement
+            .levelup
+            .iter_mut()
+            .zip(&temps)
+            .take(levelup::TRAIT_COUNT)
+        {
+            *level += *temp;
         }
         if let Some(health) = placement.health.as_mut() {
             // `v8 = sub_516500(B) == sub_516340(A)` — «HP было полным» — до любого сеттера.

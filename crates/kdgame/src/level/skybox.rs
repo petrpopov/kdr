@@ -282,7 +282,7 @@ mod tests {
     /// ≙ `sub_413E40`: полуребро = `far/√3·0.99`, оба конца — оригинальные числа (шипнутый far 600 ⇒ 342.946…, дефолт `sub_4B12D0` 420 ⇒ 240.594…).
     #[test]
     fn the_half_extent_is_far_over_sqrt3_times_0_99() {
-        assert!((half_extent(600.0) - 342.946_42).abs() < 1.0e-3);
+        assert!((half_extent(600.0) - 342.946_4).abs() < 1.0e-3);
         assert!((half_extent(420.0) - 240.062_24).abs() < 1.0e-3);
         // Диагональ куба = far·0.99 — «вписан во фрустум с запасом 1 %».
         assert!((half_extent(600.0) * 3.0_f32.sqrt() - 594.0).abs() < 1.0e-2);

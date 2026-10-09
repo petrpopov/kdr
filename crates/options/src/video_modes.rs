@@ -95,8 +95,6 @@ mod tests {
         assert!(unknown.contains(&(3840, 2160)) && !unknown.contains(&(5120, 1440)));
     }
 
-    use super::*;
-
     #[test]
     fn sorts_by_width_then_height_then_bpp_then_freq() {
         let mut modes = vec![

@@ -328,7 +328,7 @@ impl GameScene {
     /// * [`ThrowOrder::Turn`] — доворот, тот же [`movement::step_turn`], что у выстрела;
     /// * [`ThrowOrder::Play`] — заказ клипа через [`CharacterOutbox::throw`] и дедлайн из длины клипа (`anim_seconds`);
     /// * [`ThrowOrder::ThrowNow`] — `sub_5BE6C0`: resolve разброса (оба draw), полёт-парабола ([`grenade::flight`](crate::logic::grenade::flight) по [`LevelData::world_trace`], константы `scripts/grenade.txt`), снятие предмета с хранения (`sub_51F670`) и ПОРОГ ДЕТОНАЦИИ = длительность полёта (длина эффекта полёта в `manager+52`; у выстрела ту же роль играет время прилёта пули).
-    /// Затем детонация: часы СТРОГО больше порога — `sub_5BE9C0` рвёт гранату ([`Self::detonate_grenade`]). Активность живёт до детонации, даже когда машина уже в `2`.
+    ///   Затем детонация: часы СТРОГО больше порога — `sub_5BE9C0` рвёт гранату ([`Self::detonate_grenade`]). Активность живёт до детонации, даже когда машина уже в `2`.
     pub(in crate::level::scene) fn advance_active_throw(&mut self, dt: f32) {
         if self.inflight.throws.is_empty() {
             return;
@@ -388,7 +388,7 @@ impl GameScene {
                             self.world
                                 .entities
                                 .payload(throw.thrower)
-                                .map_or(true, |body| {
+                                .is_none_or(|body| {
                                     let current = body
                                         .playing
                                         .as_ref()

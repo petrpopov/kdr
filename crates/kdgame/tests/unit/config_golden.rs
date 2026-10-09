@@ -1,6 +1,6 @@
 //! Golden `system.cfg` coverage. A representative fixture always runs; the real per-user file is
 //! checked when one exists on the machine running the test.
-use kdgame::core::config::{config_dir, SystemConfig};
+use kdgame::core::config::SystemConfig;
 
 #[test]
 fn representative_video_block_matches_boot_defaults_and_overrides() {

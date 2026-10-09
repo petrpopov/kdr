@@ -187,13 +187,13 @@ impl PatrolNode {
     /// 1. `sub_5B7900 == 0 && sub_5B77E0(PatrolWC) == 0`: «надо искать пушку!» -> 2 (та же двойная проверка
     ///    `sub_5B7900`/`sub_5B77E0`, что наверху `thinkAttack`);
     /// 2. `sub_5B4950`+`sub_5B5240`: «я увидел врага!», рассылка 22.0, -> 1 (`sub_59FD00` на том же
-    ///   проходе; у порта выбор клетки первого прохода `attack_chain`);
+    ///    проходе; у порта выбор клетки первого прохода `attack_chain`);
     /// 3. 3/4: триггеры -> 6 (точку ставит consume-проводка); 5: «нужно лечить» -> 5
-    ///   ([`Inputs::wounded_ally`]);
+    ///    ([`Inputs::wounded_ally`]);
     /// 4. `sub_5B85B0`: самолечение (тик ДО машины); `sub_5B57C0(…, 35)`: «увидел
-    ///   оружие/патроны/аптечку» -> 3;
+    ///    оружие/патроны/аптечку» -> 3;
     /// 5. «дошел — новая точка»/«не хватило мувпоинтов»/«идем в заданную точку»: ходьбу делает
-    ///   `AiSide::patrol_step`.
+    ///    `AiSide::patrol_step`.
     pub(super) fn tick_patrol(&mut self, inputs: &Inputs) -> bool {
         if !inputs.has_usable_weapon && !inputs.has_grenade {
             self.state = PatrolState::WeaponSearch;

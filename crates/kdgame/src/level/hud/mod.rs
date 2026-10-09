@@ -27,13 +27,13 @@
 //! # Две поправки к `docs/audit/m8/recon-screens.md`
 //!
 //! 1. `sub_466610` зовёт `SetState` на `base[k]`, не на `hot[k]` (recon §2.3 читал наоборот):
-//!   `0x46661A`/`0x46662F` `mov ecx,[esi+edi*8+0xa8]` — для ВИДИМОСТИ (`hot[k]`), `mov
+//!    `0x46661A`/`0x46662F` `mov ecx,[esi+edi*8+0xa8]` — для ВИДИМОСТИ (`hot[k]`), `mov
 //!   ecx,[esi+edi*8+0xa4]` — для `SetState` (`base[k]`). Шесть из четырнадцати `hot` имеют
-//!   `static_states = 0`: по recon половина переключателей HUD была бы мертва;
+//!    `static_states = 0`: по recon половина переключателей HUD была бы мертва;
 //! 2. второй сеттер `sub_464830` — половина ENABLE: `base[k]->SetState(enabled ? 0 : 2)` и
-//!   `hot[k]->SetEnabled(enabled)` (`0x464837..0x46485E`). Три вида кнопки: `static_image0` пусто
-//!   (включена, `metal.tga`), `static_image1` зажжённая (`run.tga`), `static_image2` серая
-//!   (`run_gray.tga`).
+//!    `hot[k]->SetEnabled(enabled)` (`0x464837..0x46485E`). Три вида кнопки: `static_image0` пусто
+//!    (включена, `metal.tga`), `static_image1` зажжённая (`run.tga`), `static_image2` серая
+//!    (`run_gray.tga`).
 //!
 //! # Состояния частей тела: счётчики ран, пороги
 //!

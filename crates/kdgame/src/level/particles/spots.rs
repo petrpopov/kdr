@@ -651,6 +651,10 @@ pub(super) struct LineBall {
 
 impl LineBallSystem {
     #[must_use]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "параметры строки эффекта идут поштучно, как у конструктора оригинала"
+    )]
     pub fn new(
         length: f32,
         width: f32,

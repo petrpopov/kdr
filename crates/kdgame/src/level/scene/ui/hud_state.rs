@@ -179,14 +179,14 @@ impl GameScene {
                 .iter()
                 .copied()
                 .filter(|index| !self.is_gone(*index))
-                .filter_map(|index| {
+                .map(|index| {
                     let placement = self.body(index);
-                    Some(crate::level::hud::VehicleRow {
+                    crate::level::hud::VehicleRow {
                         body: index,
                         health: placement.health.map_or(0, |health| health.current),
                         movepoints: placement.current_mp.unwrap_or(0),
                         selected: self.world.selected == Some(index),
-                    })
+                    }
                 })
                 .take(crate::level::hud::VEHICLE_MONITORS)
                 .collect(),

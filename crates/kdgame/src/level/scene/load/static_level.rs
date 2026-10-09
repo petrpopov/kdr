@@ -724,6 +724,10 @@ fn plan_piece(
 
 /// Индексы дроу по меткам кусков: позиция куска в своём плане даёт индекс, multipass-пакеты идут
 /// после legacy. Возвращает `(анимируемые, все размещённые)`.
+#[allow(
+    clippy::type_complexity,
+    reason = "пара индексов живёт только между загрузчиком и его вызывающим"
+)]
 fn index_part_draws(
     legacy_tags: Vec<Option<PartTag>>,
     multistage_tags: Vec<Option<PartTag>>,
