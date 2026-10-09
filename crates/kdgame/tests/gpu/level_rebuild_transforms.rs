@@ -201,6 +201,11 @@ fn a_rebuilt_level_keeps_the_stance_row_every_body_is_actually_in() {
         eprintln!("skip: h_house did not load");
         return;
     };
+    // Вступительная катсцена h_house держит очередь актов, а под ней клавиши до формы игрока не
+    // доходят (`sub_510260`): кампания — пустая, тела и раскладка — от загрузки.
+    kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
+        Vec::new(),
+    ));
 
     // Первый кадр собирает уровень.
     render_frame(&mut scene, &device, &queue);
@@ -393,6 +398,11 @@ fn a_rebuild_does_not_depend_on_how_many_pushes_came_before_it() {
         eprintln!("skip: h_house did not load");
         return;
     };
+    // Вступительная катсцена h_house держит очередь актов, а под ней клавиши до формы игрока не
+    // доходят (`sub_510260`): кампания — пустая, тела и раскладка — от загрузки.
+    kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
+        Vec::new(),
+    ));
     render_frame(&mut scene, &device, &queue);
 
     let Some((index, hex)) = scene

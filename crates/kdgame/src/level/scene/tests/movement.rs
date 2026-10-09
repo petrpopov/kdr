@@ -58,6 +58,7 @@ fn a_move_order_by_a_driverless_vehicle_names_gf_no_driver_and_tells_its_passeng
 #[test]
 fn walking_after_a_level_transition_moves_the_body_on_screen_too() {
     let mut scene = real_h_house();
+    quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;

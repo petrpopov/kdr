@@ -93,6 +93,7 @@ fn a_wound_and_a_picked_up_thing_survive_the_crossing() {
 fn key_b_flips_the_active_item_source_and_opens_no_screen() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
+    quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let neighbour = scene
         .body_numbers()
@@ -146,6 +147,7 @@ fn key_b_flips_the_active_item_source_and_opens_no_screen() {
 #[test]
 fn the_quick_access_ring_skips_ammunition_keys_and_armour() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);

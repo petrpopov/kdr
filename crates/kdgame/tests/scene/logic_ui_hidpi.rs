@@ -28,6 +28,7 @@ const JOURNAL: (i32, i32) = (713, 574);
 
 fn load_scaled(width: u32, height: u32, ui_scale: u32) -> GameScene {
     kdgame::logic::rng::pin_seed(Some(4242));
+    crate::common::install_start_game_records_only(&Assets::new(game_dir()));
     let mut scene = GameScene::load_debug(
         Rc::new(Assets::new(game_dir())),
         "h_house",

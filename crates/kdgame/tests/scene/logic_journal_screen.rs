@@ -24,6 +24,7 @@ const HEIGHT: i32 = 720;
 
 fn load_h_house() -> GameScene {
     kdgame::logic::rng::pin_seed(Some(4242));
+    crate::common::install_start_game_records_only(&Assets::new(game_dir()));
     let mut scene = GameScene::load_debug(
         Rc::new(Assets::new(game_dir())),
         "h_house",

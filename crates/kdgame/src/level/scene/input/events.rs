@@ -320,6 +320,10 @@ impl GameScene {
         if self.world_input_dead_under_curtain() {
             return SceneCmd::Redraw;
         }
+        // Пока игру ведёт скрипт (катсцена, вступление), `UsualInputManager` не тикается вовсе: `sub_510260` отдаёт кадр скрипту вместо кольца с формой игрока ([`Self::game_form_held_by_script`]). Окно реплики обслужено выше — его ведёт виджет, не форма.
+        if self.game_form_held_by_script() {
+            return SceneCmd::Redraw;
+        }
         if pressed && code == KeyCode::Escape {
             return self.escape_cascade();
         }
@@ -704,9 +708,16 @@ impl GameScene {
                     y as f32,
                 );
                 // Идущая активность читает снимок мыши (`ActivityInputManager`): двойной клик доигрывает ходьбу мгновенно.
-                self.activity_input_press(was_double);
+                // `ActivityInputManager` тоже живёт в `GameFormImp::Do` (`sub_569F30`) — под скриптом молчит.
+                if !self.game_form_held_by_script() {
+                    self.activity_input_press(was_double);
+                }
                 // Ответ `screen_click` в цепочку не подаётся: «мышь над интерфейсом» спрашивается кадрово (`Self::cursor_over_ui`), как `device->widget` в `sub_56ED30`. Вызов — ради ДЕЙСТВИЯ: нажатия виджета.
                 let _swallowed = self.screen_click(x, y, width, height, was_double);
+                // Клик по карте — `sub_570DA0` внутри `UsualInputManager`, снимок мыши активности — `GameFormImp::Do` тоже: пока игру ведёт скрипт, форма игрока не тикается ([`Self::game_form_held_by_script`]). Виджеты (кнопка окна реплики) клик выше уже получили.
+                if self.game_form_held_by_script() {
+                    return SceneCmd::Redraw;
+                }
                 self.handle_tactical_click();
                 SceneCmd::Redraw
             }

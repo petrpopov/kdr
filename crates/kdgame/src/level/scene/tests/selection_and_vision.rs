@@ -346,6 +346,7 @@ fn a_hostile_seen_once_stays_drawn_after_it_leaves_sight() {
 #[test]
 fn a_shift_click_turns_the_selected_body_toward_the_point() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -568,6 +569,7 @@ fn occupancy_by_hex_blocks_a_vehicles_whole_footprint() {
 #[test]
 fn key_n_selects_the_first_squad_member_and_a_single_member_squad_wraps_to_itself() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {

@@ -183,6 +183,7 @@ fn picking_straight_ahead_from_the_scenes_default_camera_does_not_miss() {
 #[test]
 fn escape_clears_selection_before_releasing_the_mouse_or_opening_the_ingame_menu() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let anchor_hex = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
@@ -290,6 +291,7 @@ fn the_move_cursor_shows_cannotmove_over_a_sealed_hex_and_canmove_over_an_open_o
 #[test]
 fn key_t_releases_a_captured_mouse_when_entering_tactical_mode() {
     let mut scene = real_h_house();
+    quiet_after_load();
     // `-freelook`: без него мышь захватить нельзя и отпускать нечего (см. `GameScene::free_look_enabled`).
     scene.rig.free_look_enabled = true;
     scene.rig.tactical_cursor = false;
@@ -365,6 +367,7 @@ fn without_freelook_a_click_never_grabs_the_camera() {
 #[test]
 fn os_key_repeat_does_not_re_toggle_the_new_m54_bindings() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = SceneCtx {
@@ -1051,6 +1054,7 @@ fn sweep_orbit_click_point() {
 #[test]
 fn a_click_after_an_orbit_walks_to_the_hex_under_the_cursor_now() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);

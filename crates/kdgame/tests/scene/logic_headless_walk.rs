@@ -161,6 +161,22 @@ fn the_humans_trader_approach_walks_to_completion_through_the_real_click_path_he
         "Escape closes the dialog back to the plain HUD"
     );
 
+    // Сцена после реплики ещё доигрывает свои акты: пока очередь актов непуста, форма игрока не
+    // тикается и клавиши мира мертвы (`sub_510260`, `GameScene::script_leads_the_game`). Ждём
+    // конца, закрывая новые реплики так же.
+    let quiet = (0..4000).any(|_| {
+        if game_mut(&mut node).current_screen() == Some("DialogScreen") {
+            key(&mut node, &mut ctx, KeyCode::Escape);
+        }
+        tick(&mut node, &mut ctx);
+        !game_mut(&mut node).script_leads_the_game()
+    });
+    assert!(quiet, "china_town's opening script must let go of the game");
+    // Цель клика тоже «видна» швом: отряда на карте нет, а невидимое тело под курсором не ловится.
+    // Прежде тест кликал ещё во время сцены скрипта и без этой пометки обходился; почему цель тогда
+    // ловилась, не разобрано.
+    game_mut(&mut node).debug_mark_ever_seen(target);
+
     // Фокус камеры на ходоке (Space), как в сценарии; ждём перелёт (0.5 с Camera::MoveTo).
     key(&mut node, &mut ctx, KeyCode::Space);
     for _ in 0..60 {

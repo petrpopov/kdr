@@ -268,6 +268,7 @@ fn the_mouse_cursor_is_not_drawn_during_the_computer_turn() {
 #[test]
 fn an_unselected_squad_portrait_goes_grey_and_its_picture_is_loaded() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let anchor_hex = scene
         .squad_anchor_hex()
         .expect("h_house names exactly one player-team body");
@@ -505,6 +506,7 @@ fn a_hidden_hostile_has_no_banner_and_no_cursor_pick_until_seen() {
 #[test]
 fn the_m_key_opens_the_ingame_menu_and_a_second_m_cannot_reach_the_level() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -598,6 +600,7 @@ fn a_busy_campaign_queue_holds_the_turn_ring_and_releases_it_when_the_scene_ends
 fn key_i_is_the_only_key_that_opens_the_inventory() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
+    quiet_after_load();
     assert!(
         scene.ui.in_game_screens.contains_key("InventoryScreen"),
         "InventoryScreen.txt must load, or `open_screen` refuses and this measures nothing"
@@ -617,6 +620,7 @@ fn key_i_is_the_only_key_that_opens_the_inventory() {
 fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
+    quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -692,6 +696,7 @@ fn the_hero_sheet_shows_a_portrait_a_name_and_real_traits() {
 #[test]
 fn the_bracket_keys_walk_the_quick_access_ring_and_only_while_the_flag_is_up() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -940,6 +945,7 @@ fn a_single_click_on_a_vehicle_icon_selects_it_without_moving_the_camera() {
 #[test]
 fn alt_digit_takes_the_hacked_vehicle_and_ctrl_digit_leaves_the_selection_alone() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let Some((hacker, robot)) = a_hacker_and_a_robot(&scene) else {
         panic!("h_house ships patrol_drone/cyber_spider rows -- see Scripts/Spawn/h_house.txt");
     };

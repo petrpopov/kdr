@@ -121,6 +121,7 @@ fn find_monitor_point(hud: &crate::level::hud::Hud, panel: usize) -> Option<(i32
 #[test]
 fn a_right_button_released_over_a_squad_panel_opens_that_fighters_inventory() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let rows = scene.hud_state().monitors;
     assert!(
         !rows.is_empty(),
@@ -690,6 +691,7 @@ fn the_tip_panel_draws_a_shipped_hint_inside_its_own_region() {
 #[test]
 fn a_shift_release_under_the_ingame_menu_does_not_stick() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -753,6 +755,7 @@ fn quest_log_snapshot() -> (usize, Vec<(String, String)>) {
 fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
+    quiet_after_load();
     assert!(
         scene.ui.in_game_screens.contains_key("JournalScreen"),
         "JournalScreen.txt must load, or `open_screen` refuses and this measures nothing"
@@ -779,6 +782,7 @@ fn key_j_opens_the_journal_and_escape_returns_to_the_tactical_layer() {
 #[test]
 fn the_journal_tab_shows_the_quest_log_and_navigates_it() {
     use crate::logic::screens::GameScreenState;
+    install_start_game_records_only();
     let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -1009,6 +1013,7 @@ fn give_with_a_database_set_files_the_knowledge_registry() {
 fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
+    quiet_after_load();
     scene.give("database_organization", None);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -1133,6 +1138,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
 #[test]
 fn the_arrows_navigate_the_active_tab_only() {
     use crate::logic::screens::GameScreenState;
+    install_start_game_records_only();
     let mut scene = real_h_house();
     // Квестовый лог наполняет триггер start_game (`__sys.act`), реестр — give.
     let sound = SilentPlayer;

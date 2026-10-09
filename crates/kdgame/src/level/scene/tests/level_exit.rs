@@ -129,6 +129,7 @@ fn h_houses_nearest_reachable_crossing_is_slot_1_to_china_town() {
 #[test]
 fn ending_the_turn_off_a_crossing_hex_passes_the_turn_as_it_always_did() {
     let mut scene = real_h_house();
+    quiet_after_load();
     // Прямо со спавна: h_house сажает отряд не на стык.
     let masks = scene.party_joint_masks();
     assert!(
@@ -1034,6 +1035,7 @@ fn the_win_game_raises_the_flag_and_defers_a_switch_to_the_credits_menu() {
 #[test]
 fn a_shift_release_under_the_exit_question_does_not_stick() {
     let mut scene = real_h_house();
+    quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -1112,6 +1114,7 @@ fn multi_member_squads_key_n_cycle_wraps_after_the_last_one() {
             .progress(&mut ignore_load_progress),
     )
     .expect("cybercenter must load as an arrival destination");
+    quiet_after_load();
     let member_count = scene
         .bodies()
         .filter(|(_, placement)| placement.team == squad::PLAYER_TEAM)

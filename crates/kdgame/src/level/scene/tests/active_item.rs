@@ -324,6 +324,7 @@ fn releasing_the_right_button_closes_only_the_description() {
 #[test]
 fn escape_closes_the_description_and_leaves_the_trade_open() {
     let mut scene = real_level("china_town");
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);

@@ -28,6 +28,7 @@ mod burst_timing;
 mod camera;
 mod cells;
 mod containers;
+mod cutscene_input;
 mod death;
 mod debug_port;
 mod doors;
@@ -96,6 +97,33 @@ fn install_triggerless_campaign() {
     crate::logic::pol::runtime::install(crate::logic::pol::runtime::PolRuntime::from_sources(
         Vec::new(),
     ));
+}
+
+/// Уровень загружен с кампанией поставки, теперь она меняется на пустую ([`install_triggerless_campaign`]) — тело, вещи и раскладка остаются те, что дала загрузка, а очередь актов пустеет.
+/// Нужна каждой проверке ВВОДА в обычной игре: вступительные триггеры поставочных карт (`first_scene_act` на h_house, стартовые сцены china_town и h_sandbox) ставят акты уже при загрузке, а пока очередь непуста, форма игрока не тикается вовсе — ни клавиш, ни клика по карте ({ДИЗ 0x510260}, [`GameScene::game_form_held_by_script`]).
+fn quiet_after_load() {
+    install_triggerless_campaign();
+}
+
+/// Кампания из ОДНОГО триггера поставки — `strigger start_game` из `Scripts/acts/__sys.act` без хвоста `& first_scene_act`: три `addrec` наполняют журнал за первые кадры и очередь пустеет, а вступительная катсцена, под которой клавиши мертвы ([`quiet_after_load`]), не начинается. Строка берётся из файла, а не переписывается. Ставить ДО загрузки уровня.
+fn install_start_game_records_only() {
+    let assets = Assets::new(game_dir());
+    let text = std::fs::read(assets.asset("Scripts/acts/__sys.act"))
+        .expect("Scripts/acts/__sys.act must be readable");
+    let text = String::from_utf8_lossy(&text);
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("strigger start_game"))
+        .expect("__sys.act must declare `strigger start_game`");
+    let records = line
+        .strip_suffix(" & first_scene_act.")
+        .expect("start_game must end with `& first_scene_act.`");
+    let mut runtime = crate::logic::pol::runtime::PolRuntime::from_sources(vec![(
+        "start_game.act".to_owned(),
+        format!("{records}.\n").into_bytes(),
+    )]);
+    runtime.load_data(&assets);
+    crate::logic::pol::runtime::install(runtime);
 }
 
 /// Выбирает первое тело с `wisdom` из `people.txt` выше нуля и отвечает им: три поставочные строки несут `wisdom 0`, и по `sub_566F50` (`cmp eax, esi; jle`, строго больше) такое тело не откроет даже дверь с порогом `0`.
@@ -767,8 +795,10 @@ fn move_mouse(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
 }
 
 /// `h_house` в кадре 800×600 с мышью по событиям — состояние уровня, когда игрок двигает мышь над ним. Уровень уже входит с выбранным единственным бойцом, выбирать руками нечего.
+/// Кампания заменяется пустой ([`quiet_after_load`]): вступительная катсцена держит очередь актов, а под ней клик до карты не доходит.
 fn h_house_with_a_mouse() -> Option<GameScene> {
     let mut scene = real_h_house();
+    quiet_after_load();
     scene.input.frame_size = (800, 600);
     Some(scene)
 }
