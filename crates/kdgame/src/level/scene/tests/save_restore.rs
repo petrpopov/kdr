@@ -173,6 +173,7 @@ fn a_loaded_save_gives_every_body_its_own_figure_and_keeps_the_hero_in_the_squad
 
 /// Остаток патронов машины идёт в сейв (`SaveData::machine_ammo`, `VehicleContext+0x44` ≙ `sub_518A20`): после загрузки он тот, что был, а не полный. Сейв без куска (старый файл) отдаёт начальный остаток — колонку `shots` строки `tech.txt`.
 #[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 fn a_loaded_save_keeps_machine_ammo_and_an_old_save_refills_it() {
     probe_campaign();
     crate::logic::squad::roster::reset();
