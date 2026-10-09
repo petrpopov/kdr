@@ -198,6 +198,95 @@ fn story_movie_plays_holding_the_act_queue_then_the_tail_and_the_map_change() {
     );
 }
 
+/// Скрипт уводит отряд с `h_house` на `lift_temp` (`level(X)`, тот же экран загрузки, что у
+/// перехода) и отдаёт прибывшую сцену — ДО её первого кадра и первого тика.
+fn arrive_at_lift_temp(source: &str, held: &mut SceneCtx<'_>) -> Box<dyn GpuScene> {
+    let mut scene = level(source);
+    talk(&mut scene, "bartolomiu");
+    for _ in 0..20 {
+        if let SceneCmd::Switch(SceneNode::Gpu(next)) = scene.tick(Duration::from_millis(50), held)
+        {
+            return next;
+        }
+    }
+    panic!("level(lift_temp) обязан сменить карту");
+}
+
+/// Баг владельца: при переходе между фазами (мэрия → `lift_temp` → ролик → `lift`) после экрана
+/// загрузки на долю секунды мелькал уровень с отрядом, потом шёл ролик. У оригинала экран
+/// загрузки висит над миром ещё два кадра (`sub_474DD0` + `sub_47A8A0`, `LoadingHold`), а `movie()`
+/// триггера входа (`go_highcity = context(lift_temp,0) : movie(episode2,lift)`) стартует в первом
+/// такте очереди и поднимает ролик во втором — под экраном. Ни один кадр между экраном загрузки и
+/// роликом не показывает уровень.
+#[test]
+fn the_entry_movie_rises_before_the_arrived_level_is_ever_shown() {
+    let _file = FILE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut ctx = Ctx::new();
+    let mut held = ctx.scene();
+    let mut next = arrive_at_lift_temp(
+        "strigger leave = on_talk(bartolomiu) : level(lift_temp);\
+         strigger go = context(lift_temp,0) : movie(episode2,lift);",
+        &mut held,
+    );
+    let next = next
+        .as_any_mut()
+        .downcast_mut::<GameScene>()
+        .expect("прибывшая сцена — GameScene");
+    assert_eq!(next.debug_level_name(), "lift_temp");
+    // Перед каждым кадром, который нарисует драйвер (первый — ещё до тика), мир скрыт: экраном
+    // загрузки, а потом плёнкой.
+    for frame in 0..6 {
+        assert!(
+            next.debug_level_frame_hidden(),
+            "кадр {frame} после экрана загрузки показал бы уровень lift_temp раньше ролика"
+        );
+        if next.debug_movie_playing() {
+            break;
+        }
+        next.tick(Duration::from_millis(50), &mut held);
+    }
+    assert!(
+        next.debug_movie_playing(),
+        "movie(episode2,lift) триггера входа поднимается во втором такте очереди"
+    );
+}
+
+/// Без ролика экран загрузки снимается на третьем тике прибывшей сцены (кадр D оригинала): кадр до
+/// первого тика и кадры после тиков 1 и 2 — под экраном, после тика 3 мир открыт.
+#[test]
+fn the_loading_screen_leaves_the_arrived_level_on_the_third_tick() {
+    let _file = FILE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut ctx = Ctx::new();
+    let mut held = ctx.scene();
+    let mut next = arrive_at_lift_temp(
+        "strigger leave = on_talk(bartolomiu) : level(lift_temp);",
+        &mut held,
+    );
+    let next = next
+        .as_any_mut()
+        .downcast_mut::<GameScene>()
+        .expect("прибывшая сцена — GameScene");
+    let mut shown = Vec::new();
+    for _ in 0..4 {
+        shown.push(next.debug_loading_screen_held());
+        next.tick(Duration::from_millis(50), &mut held);
+    }
+    shown.push(next.debug_loading_screen_held());
+    assert_eq!(
+        shown,
+        [true, true, true, false, false],
+        "экран над уровнем: до тика, после тика 1, после тика 2; снят тиком 3"
+    );
+    assert!(
+        !next.debug_level_frame_hidden(),
+        "после снятия экрана кадр уровня рисуется"
+    );
+}
+
 /// Приёмка 2: тема уровня заглушена на время плёнки и возвращается после; хвост очереди
 /// (`inc`) исполняется после фильма. Без смены карты: `movie(X)` без уровня.
 #[test]

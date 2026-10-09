@@ -634,7 +634,7 @@ impl GameScene {
                 self.stow_entities_for_arrival();
                 let assets = self.level.assets.clone();
                 let system_config = self.level.system_config.clone();
-                let next = match crate::shell::loading_screen::with_loading_screen(
+                let (opened, last_frame) = crate::shell::loading_screen::with_loading_screen_held(
                     &assets,
                     &destination,
                     present,
@@ -647,8 +647,13 @@ impl GameScene {
                                 .progress(progress),
                         )
                     },
-                ) {
-                    Ok(scene) => scene,
+                );
+                let next = match opened {
+                    Ok(mut scene) => {
+                        // Экран загрузки висит над прибывшим уровнем ещё два кадра ([`crate::shell::loading_screen::LoadingHold`]).
+                        scene.hold_loading_screen(last_frame);
+                        scene
+                    }
                     Err(error) => {
                         // Неудачная перезагрузка — сцена остаётся на ЭТОЙ карте, реестр нужен обратно ([`super::entities::unstow`]).
                         self.entities_give_back();
@@ -746,7 +751,7 @@ impl GameScene {
         self.stow_entities_for_arrival();
         let assets = self.level.assets.clone();
         let system_config = self.level.system_config.clone();
-        let next = match crate::shell::loading_screen::with_loading_screen(
+        let (opened, last_frame) = crate::shell::loading_screen::with_loading_screen_held(
             &assets,
             destination,
             present,
@@ -759,8 +764,13 @@ impl GameScene {
                         .progress(progress),
                 )
             },
-        ) {
-            Ok(scene) => scene,
+        );
+        let next = match opened {
+            Ok(mut scene) => {
+                // Тот же экран над прибывшим уровнем, что у перехода через выход: под ним стартует `movie()` триггера входа (`go_highcity`), и `lift_temp` не мелькает.
+                scene.hold_loading_screen(last_frame);
+                scene
+            }
             Err(error) => {
                 self.entities_give_back();
                 eprintln!("kdr level {from}: level({destination}) failed to load: {error}");

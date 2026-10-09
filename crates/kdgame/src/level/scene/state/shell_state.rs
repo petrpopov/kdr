@@ -12,6 +12,9 @@ pub(in crate::level::scene) struct ShellState {
     /// Это оверлей, а не [`SceneCmd::Switch`]: пересборка сбросила бы живое состояние (трупы, двери, спавн),
     /// а поднимается он изнутри [`GameScene::pump_campaign`], где сцена себя заменить не может.
     pub(in crate::level::scene) movie: Option<FilmScene>,
+    /// Экран загрузки, ещё не снятый с прибывшего уровня ([`crate::shell::loading_screen::LoadingHold`]): у оригинала он висит поверх мира два кадра после загрузки, и первые такты очереди актов идут под ним.
+    /// Ставит только тот, кто показывал экран ([`GameScene::hold_loading_screen`]); уровень, открытый без экрана (тесты), его не имеет.
+    pub(in crate::level::scene) loading_hold: Option<crate::shell::loading_screen::LoadingHold>,
     /// ≙ собственный `OptionsScreen` у `GameScreen`: `sub_465160` создаёт его (`operator new(0xA8)` → `sub_47CCC0`) и сразу переводит в **режим 1** (`0x4651E6 push 1; call 0x4807E0`).
     /// Открывают `M` (DIK `0x32`) и кнопка HUD 8 (`sub_56B350`); пока он открыт, `FormMgr::pump` (`sub_54F6E0`) форму игры не тикает — пауза [`GameScene::tick`].
     /// ОТСТУПЛЕНИЕ: у оригинала это дочерний экран `GameScreen` (место в [`IN_GAME_SCREENS`]), порт держит отдельным оверлеем: [`crate::shell::options_screen::OptionsScreenView`]
