@@ -67,14 +67,16 @@ pub const UNIT_INV_LOGICAL_PATH: &str = "Scripts/pol/unit_inv.txt";
 pub const DAMAGE_FALL_OFF_FACTOR_DEFAULT: f32 = 10.0;
 
 /// Встроенное значение [`UnitInv::movepoints_for_shipment`]: строки `movepoints_for_shipment` в
-/// файле нет, а глобал `dword_703F4C` оригинала лежит в BSS — ноль, пока `sub_531020` не запишет,
-/// чего на поставляемых данных не бывает. Ноль — значение, с которым оригинал РАБОТАЕТ, а не
-/// заглушка порта.
-pub const MOVEPOINTS_FOR_SHIPMENT_DEFAULT: i32 = 0;
+/// файле нет, а глобал `dword_703F4C` оригинала лежит в ИНИЦИАЛИЗИРОВАННОЙ `.data`, не в BSS:
+/// `{ДАН}` байты образа по VA `0x703F4C` = `08 00 00 00`. Единственный писатель — лоадер
+/// `sub_531020` по ключу (`0x532128`); прочие обращения (`sub_562B30`, `sub_564520`, `sub_5AD740`,
+/// `sub_5AE1B0`) только читают. На поставляемых данных оригинал работает с ВОСЕМЬЮ МП.
+/// (Прежний ноль с пометкой «BSS» был ошибкой порта: посадка выходила бесплатной.)
+pub const MOVEPOINTS_FOR_SHIPMENT_DEFAULT: i32 = 8;
 
-/// Встроенное значение [`UnitInv::movepoints_for_landing`]: та же история BSS
-/// ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]), глобал `dword_703F50`.
-pub const MOVEPOINTS_FOR_LANDING_DEFAULT: i32 = 0;
+/// Встроенное значение [`UnitInv::movepoints_for_landing`]: та же история
+/// ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]), глобал `dword_703F50`, байты образа `08 00 00 00`.
+pub const MOVEPOINTS_FOR_LANDING_DEFAULT: i32 = 8;
 
 /// Умолчания образа для ключей, которых нет в `Scripts/pol/unit_inv.txt` «Власти Закона» (у неё 28
 /// строк, у КДР 39; нет семи `grenade_*`, `movepoints_for_use`, `explosion_damage_base`, `blood`,
@@ -145,13 +147,12 @@ pub struct UnitInv {
     /// `"movepoints_for_shipment"` (`{ДИЗ 0x532128: mov dword_703F4C, eax}`; соседи
     /// `movepoints_for_use`/`_landing`/`_swap`). **Единственный ключ пары, которого в файле НЕТ**
     /// (в 39 строках КДР нет ни его, ни `_landing`/`_swap`) — поэтому фолбэк, а не
-    /// [`UnitInvError::MissingKey`]: глобал в BSS и до записи равен нулю, то есть **посадка на
-    /// данных бесплатна**, и UI-гейт `gf_no_mps` на неё не срабатывает
-    /// ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]).
+    /// [`UnitInvError::MissingKey`]: глобал в `.data` и до записи равен восьми, то есть **посадка на
+    /// данных стоит 8 МП** ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]).
     pub movepoints_for_shipment: i32,
     /// Цена высадки из техники — глобал `dword_703F50`, тот же лоадер (`sub_5AD740` кладёт его в
     /// `UpdateMPDrv` активности выхода `0x34`).
-    /// В файле ключа нет — ноль по той же BSS-причине ([`MOVEPOINTS_FOR_LANDING_DEFAULT`]).
+    /// В файле ключа нет — восемь из образа ([`MOVEPOINTS_FOR_LANDING_DEFAULT`]).
     pub movepoints_for_landing: i32,
 
     // Константы точности стрельбы. Формулу группы пишет колонка комментария файла
@@ -782,8 +783,8 @@ all_visible_when_moves_unlimited\t1\r\n\
 
     // цены посадки/высадки (`dword_703F4C`/`dword_703F50`)
 
-    /// ⛔ КРАСНЕЕТ на реализации, где отсутствие ключа — `MissingKey`: оба глобала оригинала в BSS,
-    /// лоадер на шипнутых данных их не пишет — игра работает с нулями, посадка/высадка бесплатны.
+    /// ⛔ КРАСНЕЕТ на реализации, где отсутствие ключа — `MissingKey`: лоадер на поставляемых данных
+    /// глобалы цен посадки/высадки не пишет — игра работает со значениями образа.
     #[test]
     fn the_trait_ceilings_read_the_file_and_fall_back_to_the_image() {
         let load = fixture_load();
@@ -809,7 +810,7 @@ all_visible_when_moves_unlimited\t1\r\n\
     }
 
     #[test]
-    fn the_shipment_and_landing_prices_default_to_zero_when_the_rows_are_absent() {
+    fn the_shipment_and_landing_prices_default_to_the_image_eight_when_the_rows_are_absent() {
         // Фикстура — точная копия шипнутого файла: обоих ключей в нём нет.
         let load = fixture_load();
         assert_eq!(
@@ -820,8 +821,9 @@ all_visible_when_moves_unlimited\t1\r\n\
             load.inv.movepoints_for_landing,
             MOVEPOINTS_FOR_LANDING_DEFAULT
         );
-        assert_eq!(load.inv.movepoints_for_shipment, 0);
-        assert_eq!(load.inv.movepoints_for_landing, 0);
+        // Байты `.data` по `0x703F4C`/`0x703F50` — `08 00 00 00`: посадка и высадка стоят 8 МП.
+        assert_eq!(load.inv.movepoints_for_shipment, 8);
+        assert_eq!(load.inv.movepoints_for_landing, 8);
     }
 
     /// ⛔ КРАСНЕЕТ на реализации, где ключ не читается вовсе (диагностика «ключа нет в данных КДР»

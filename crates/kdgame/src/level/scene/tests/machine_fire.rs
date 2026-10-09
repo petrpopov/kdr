@@ -294,3 +294,12 @@ fn a_machine_does_not_shoot_beyond_its_tech_range() {
         "в пределах дальности ИИ стреляет"
     );
 }
+
+/// Цена посадки и высадки на поставляемых данных — 8 МП: ключей `movepoints_for_shipment`/`_landing` в `unit_inv.txt` КДР нет, и оригинал работает со значением образа `{ДАН}` `.data` `0x703F4C`/`0x703F50` = `08 00 00 00` (единственный писатель — лоадер `sub_531020` по ключу). ⛔ Краснеет на прежнем «BSS, ноль».
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn boarding_and_landing_cost_eight_move_points_on_the_shipped_data() {
+    let scene = real_h_house();
+    assert_eq!(scene.shipment_price(), 8);
+    assert_eq!(scene.landing_price(), 8);
+}
