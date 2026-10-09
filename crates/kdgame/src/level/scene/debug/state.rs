@@ -17,6 +17,20 @@ impl GameScene {
         self.shell.movie.is_some()
     }
 
+    /// Шов: висит ли над уровнем экран загрузки, который его грузил ([`crate::shell::loading_screen::LoadingHold`]).
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_loading_screen_held(&self) -> bool {
+        self.shell.loading_hold.is_some()
+    }
+
+    /// Шов: выбросит ли следующий кадр мир целиком (плёнка, экран загрузки, чистящая форма) — то, что видит игрок, без GPU: «мелькнул ли уровень» меряется им.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_level_frame_hidden(&self) -> bool {
+        self.level_frame_hidden()
+    }
+
     /// Шов: сколько кадров фильма реально легло, пока ролик поднят, — «фильм ПОКАЗАН (кадры пошли)», а не просто открыт. Кадры считает сам оверлей [`FilmScene`] ([`FilmScene::frames_shown`]).
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

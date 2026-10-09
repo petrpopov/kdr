@@ -30,6 +30,9 @@ impl GpuScene for GameScene {
                 return SceneCmd::Redraw;
             }
         }
+        // ≙ шаг насоса форм `sub_46B900` (`{ДИЗ 0x46BA90}`, раньше ветки игры): экран загрузки, догрузивший этот уровень, снимается на третьем кадре ([`LoadingHold`](crate::shell::loading_screen::LoadingHold)). Ниже плёнки: вложенный цикл ролика насос форм не крутит.
+        // Выше конца игры, меню и паузы отладочного порта: насос форм оригинала идёт при любом из них, логика под экраном — тоже (он только закрывает картинку).
+        self.advance_loading_hold();
         // Настройки, изменённые внутриигровым меню, доезжают до этого уровня.
         // ⛔ Выше паузы (`self.shell.options.is_some()`): ползунок гаммы обязан светлить картинку во время таскания (`sub_4ACDA0` грузит рампу в железо на каждом изменении виджета).
         self.refresh_live_settings();
@@ -263,6 +266,28 @@ impl GpuScene for GameScene {
 }
 
 impl GameScene {
+    /// Повесить над только что загруженным уровнем экран загрузки, который его грузил: `last_frame` — последний показанный кадр экрана. Снимется сам на третьем тике ([`crate::shell::loading_screen::LoadingHold`]); до того кадр уровня не рисуется.
+    /// Зовёт тот, кто показывал экран (`LoadingScene`, переход через выход, `level(X)`/`movie(X, L)`).
+    pub fn hold_loading_screen(&mut self, last_frame: Canvas) {
+        self.shell.loading_hold = Some(crate::shell::loading_screen::LoadingHold::new(last_frame));
+    }
+
+    /// Шаг машины состояний экрана загрузки за кадр; см. [`Self::hold_loading_screen`].
+    fn advance_loading_hold(&mut self) {
+        if let Some(hold) = self.shell.loading_hold.as_mut() {
+            if !hold.advance() {
+                self.shell.loading_hold = None;
+            }
+        }
+    }
+
+    /// Выбросит ли следующий кадр мир целиком: поверх него плёнка ролика, экран загрузки или форма, чистящая кадр.
+    pub(in crate::level::scene) fn level_frame_hidden(&self) -> bool {
+        self.shell.movie.is_some()
+            || self.shell.loading_hold.is_some()
+            || self.ui.forms.clears_the_frame(self.ui.screens)
+    }
+
     /// Кадр логики уровня без пауз и ранних выходов: часы, лифты, эффекты и звук, активности тел,
     /// драйвер ходов, кампания, окно реплики и звуковой кадр.
     fn advance_level_frame(&mut self, dt: Duration) {
@@ -472,13 +497,15 @@ impl GameScene {
         // Пока играет сюжетный ролик, интерфейсного слоя НЕТ — есть один непрозрачный лист плёнки на весь кадр (≡ рисующий своим кодом Bink оригинала, `sub_46BCE0`). Снимается до займа `&mut self` ниже, из поля оверлея.
         let film_frame = self.shell.movie.as_mut().map(|film| film.render(ctx));
         // Собирается здесь по той же причине заимствования: `&mut self.world.gpu` ниже держит изменяемый заём `self` до конца блока; `&mut self` нужен, потому что `apply_anchors` инкрементален и помнит размер последнего применения.
-        let interface_overlay = match film_frame {
+        let interface_overlay = match (film_frame, self.shell.loading_hold.as_ref()) {
             // HiDPI: оба слоя в логическом холсте; умножение квадов — в ui_pass.
-            Some(canvas) => movie_frame_ui(&canvas, ui_w, ui_h),
-            None => self.interface_overlay(ui_w, ui_h),
+            (Some(canvas), _) => movie_frame_ui(&canvas, ui_w, ui_h),
+            // Экран загрузки ещё в списке форм: он и есть весь интерфейс кадра, лёг туда же, куда его показывал экран загрузки.
+            (None, Some(hold)) => loading_frame_ui(hold.canvas(), ui_w, ui_h, self.input.ui_scale),
+            (None, None) => self.interface_overlay(ui_w, ui_h),
         };
-        // Читается вместе с оверлеем (борроу-чекер). Под плёнкой всегда занавес: кадр уровня под ней выбрасывается, как `sub_474CC0` выбрасывает свой.
-        let curtain = self.shell.movie.is_some() || self.ui.forms.clears_the_frame(self.ui.screens);
+        // Читается вместе с оверлеем (борроу-чекер). Под плёнкой и под экраном загрузки всегда занавес: кадр уровня под ними выбрасывается, как `sub_474CC0` выбрасывает свой.
+        let curtain = self.level_frame_hidden();
         // Спрайты живых событийных эффектов на этот кадр (снимок до заимствования GPU); симуляцию двигает `EffectManager::tick` в `Self::tick`.
         let mut event_sprites = self
             .audio
@@ -689,6 +716,43 @@ pub(in crate::level::scene) fn movie_frame_ui(
     width: u32,
     height: u32,
 ) -> crate::level::ui::UiFrame {
+    let (x, y, w, h) = skin_ui::scene::VideoWidget::fit(true, width, height, canvas.w, canvas.h);
+    canvas_quad_ui(
+        canvas,
+        "movie-frame",
+        [x as i32, y as i32, (x + w) as i32, (y + h) as i32],
+    )
+}
+
+/// Последний кадр экрана загрузки ([`crate::shell::loading_screen::LoadingHold`]) как интерфейсный слой — ТЕМ ЖЕ вьюпортом, каким его показывал презентер (родной размер или целый множитель, [`crate::shell::loading_screen::loading_viewport_mode`]): иначе снятие экрана двинуло бы картинку на кадр.
+/// `width`/`height` — логический холст интерфейса, `ui_scale` — его множитель к пикселям поверхности.
+pub(in crate::level::scene) fn loading_frame_ui(
+    canvas: &Canvas,
+    width: u32,
+    height: u32,
+    ui_scale: u32,
+) -> crate::level::ui::UiFrame {
+    let scale = ui_scale.max(1);
+    let viewport = skin_ui::window::canvas_viewport(
+        crate::shell::loading_screen::loading_viewport_mode(),
+        (width * scale, height * scale),
+        (canvas.w, canvas.h),
+    );
+    let to_ui = |pixels: u32| (pixels / scale) as i32;
+    canvas_quad_ui(
+        canvas,
+        "loading-hold",
+        [
+            to_ui(viewport.x),
+            to_ui(viewport.y),
+            to_ui(viewport.x + viewport.width),
+            to_ui(viewport.y + viewport.height),
+        ],
+    )
+}
+
+/// Один непрозрачный quad с CPU-холстом в прямоугольнике `dst` логического холста; текстура эфемерная (ключ с [`crate::level::ui_pass::EPHEMERAL_KEY_PREFIX`]).
+fn canvas_quad_ui(canvas: &Canvas, name: &str, dst: [i32; 4]) -> crate::level::ui::UiFrame {
     let mut rgba = Vec::with_capacity(canvas.px.len() * 4);
     for &argb in &canvas.px {
         rgba.extend_from_slice(&[
@@ -701,15 +765,14 @@ pub(in crate::level::scene) fn movie_frame_ui(
     let Ok(image) = DecodedTexture::new(canvas.w, canvas.h, rgba) else {
         return crate::level::ui::UiFrame::default();
     };
-    let (x, y, w, h) = skin_ui::scene::VideoWidget::fit(true, width, height, canvas.w, canvas.h);
     crate::level::ui::UiFrame {
         textures: vec![crate::level::ui::UiTexture {
-            key: format!("{}movie-frame", crate::level::ui_pass::EPHEMERAL_KEY_PREFIX),
+            key: format!("{}{name}", crate::level::ui_pass::EPHEMERAL_KEY_PREFIX),
             image: Arc::new(image),
         }],
         quads: vec![crate::level::ui::UiQuad {
             texture: 0,
-            dst: [x as i32, y as i32, (x + w) as i32, (y + h) as i32],
+            dst,
             src: [0, 0, canvas.w as i32, canvas.h as i32],
             color: [1.0, 1.0, 1.0, 1.0],
             blend: crate::level::ui::UiBlend::Picture,

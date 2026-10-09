@@ -397,6 +397,16 @@ fn loading_is_native() -> bool {
     crate::core::config::registry_flag(crate::core::config::LOADING_NATIVE_KEY)
 }
 
+/// Как презентер кладёт кадр загрузки на поверхность — по тому же ключу порта; этим же вьюпортом прибывший уровень рисует удержанный кадр ([`LoadingHold`]).
+#[must_use]
+pub fn loading_viewport_mode() -> skin_ui::scene::CanvasPresentation {
+    if loading_is_native() {
+        skin_ui::scene::CanvasPresentation::Native
+    } else {
+        skin_ui::scene::CanvasPresentation::Letterbox
+    }
+}
+
 /// Кадр загрузки на экран: в родном размере или целым множителем — по ключу порта.
 fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
     if loading_is_native() {
@@ -409,12 +419,25 @@ fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
 pub fn with_loading_screen<T>(
     assets: &Assets,
     level: &str,
+    present: Option<&mut (dyn Presenter + '_)>,
+    load: impl FnOnce(LoadProgressSink<'_>) -> T,
+) -> T {
+    with_loading_screen_held(assets, level, present, load).0
+}
+
+/// [`with_loading_screen`] плюс ПОСЛЕДНИЙ показанный кадр экрана («Старт уровня», полная полоса) —
+/// его прибывшая сцена держит поверх уровня, пока экран не снят ([`LoadingHold`]). Без экрана
+/// (нет диапазонов полосы) последним кадром была заглушка [`stand_by_frame`] — её и держим.
+pub fn with_loading_screen_held<T>(
+    assets: &Assets,
+    level: &str,
     // Две НЕЗАВИСИМЫЕ элизии, `&mut (dyn Presenter + '_)`, а не `&mut dyn Presenter`: во втором оба времени жизни склеиваются, а `&mut T` инвариантен по `T` — вызывающий, переодалживающий презентер из своего `SceneCtx<'долгий>` на короткий заход, не смог бы его передать («`'1` must outlive `'2`»).
     mut present: Option<&mut (dyn Presenter + '_)>,
     load: impl FnOnce(LoadProgressSink<'_>) -> T,
-) -> T {
+) -> (T, Canvas) {
+    let stand_by = stand_by_frame(assets);
     if let Some(presenter) = present.as_deref_mut() {
-        present_loading(presenter, &stand_by_frame(assets));
+        present_loading(presenter, &stand_by);
     }
     let mut screen = match LoadingScreen::open(assets, level) {
         Ok(screen) => Some(screen),
@@ -441,14 +464,94 @@ pub fn with_loading_screen<T>(
         };
         load(&mut sink)
     };
-    if let Some(screen) = screen.as_mut() {
-        screen.level_start();
-        if let Some(presenter) = present.as_mut() {
-            screen.render_into(&mut canvas);
-            present_loading(&mut **presenter, &canvas);
+    let Some(screen) = screen.as_mut() else {
+        return (result, stand_by);
+    };
+    screen.level_start();
+    // Кадр «Старт уровня» считается всегда, и без поверхности: его держит прибывшая сцена.
+    screen.render_into(&mut canvas);
+    if let Some(presenter) = present.as_mut() {
+        present_loading(&mut **presenter, &canvas);
+    }
+    (result, canvas)
+}
+
+/// ≙ `LoadingScreen` ПОСЛЕ загрузки: экран остаётся в списке `MenuMgr` и рисуется поверх уровня
+/// ещё ДВА кадра. Оригинал грузит уровень изнутри машины состояний самого экрана (слот 37
+/// `sub_474DD0`, поле `+0x60`), один шаг за кадр насоса форм `sub_46B900` — `{ДИЗ 0x46BA90}` `call
+/// [edx+0x38]` (слот 14 `MenuMgr` → слот 37 `sub_47B3C0` → дети), РАНЬШЕ ветки игры `{ДИЗ
+/// 0x46BB25}` `call 0x402cf0` / `{0x46BB35}` `call 0x5c2750` (очередь актов):
+///
+/// ```text
+/// кадр B  экран +0x60 == 1 → 0x474E13 call [edx+0x30] (уведомить родителя)
+///         → sub_47A520 {ДИЗ 0x47A56C call 0x402990}: ЗАГРУЗКА и старт уровня, мир рисуется (0x4037f0(1));
+///         0x474E16 +0x60 = 2.  Потом очередь актов (такт 1), потом рендер — экран ПОВЕРХ мира.
+/// кадр C  +0x60 == 2 → 0x474DE7 call 0x47b860(1); 0x474DFB уведомить → sub_47A520 {0x47A539}
+///         Internal+0x10 = 1; 0x474DFE +0x60 = 3.  Очередь (такт 2), рендер — экран ещё ПОВЕРХ.
+/// кадр D  sub_47B3C0 {0x47B3C8} СНАЧАЛА слот 2 реле → sub_47A8A0: Internal+0x10 == 1 →
+///         {0x47A8B4} убрать "LoadingScreen" (off_6F27E0), {0x47A8C0} активировать "GameScreen".
+///         Очередь (такт 3), рендер — мир ОТКРЫТ впервые.
+/// ```
+///
+/// Следствие, которое и чинит холд: два первых такта очереди актов нового уровня идут ПОД экраном
+/// загрузки. Акт стартует в одном такте, работает со следующего (`sub_5C27D0`, см.
+/// [`crate::logic::pol::sched`]), поэтому `movie(...)`, поставленный триггером входа (`go_highcity
+/// = context(lift_temp,0) : movie(episode2,lift)`), поднимает ролик в кадре C — ни одного кадра
+/// уровня `lift_temp` игрок не видит. Порт грузит уровень в тике СТАРОЙ сцены, поэтому первый тик
+/// прибывшей — остаток кадра B (шаг насоса уже был), второй — кадр C, третий — кадр D; кадр,
+/// который драйвер рисует ДО первого тика (у оригинала такого нет), тоже под экраном.
+///
+/// `{ВЫВ}` две опоры не сняты дизассемблером: (1) триггер `context(...)` встаёт в очередь во время
+/// старта уровня, до такта 1 (у порта так — `enter_level` в загрузке; место подписки
+/// `ContextCondition` у оригинала не читалось); (2) экран закрывает мир целиком — по данным
+/// (`LoadingScreen.txt`: фон `0,0,800,600`, холст меню 800×600), слой отрисовки форм поверх мира —
+/// `sub_46B460` в хвосте `sub_4034F0`. Факт владельца: у оригинала уровень перед роликом не мелькает.
+pub struct LoadingHold {
+    canvas: Canvas,
+    stage: HoldStage,
+}
+
+/// Где экран в своей машине состояний — см. [`LoadingHold`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HoldStage {
+    /// Кадр B: загрузка сделана шагом насоса форм, остаток кадра (очередь, рендер) впереди.
+    LoadFrame,
+    /// `+0x60 == 2`: следующий шаг уведомит родителя и попросит снять экран.
+    Started,
+    /// `+0x60 == 3`, `Internal+0x10 == 1`: следующий шаг насоса снимет экран раньше всего остального.
+    Closing,
+}
+
+impl LoadingHold {
+    /// Экран, только что догрузивший уровень, с последним показанным кадром `canvas`.
+    #[must_use]
+    pub fn new(canvas: Canvas) -> LoadingHold {
+        LoadingHold {
+            canvas,
+            stage: HoldStage::LoadFrame,
         }
     }
-    result
+
+    /// Что рисуется поверх уровня, пока экран не снят.
+    #[must_use]
+    pub fn canvas(&self) -> &Canvas {
+        &self.canvas
+    }
+
+    /// Шаг насоса форм в начале кадра логики. `false` — экран снят в этом шаге, сцена рисует мир.
+    pub fn advance(&mut self) -> bool {
+        match self.stage {
+            HoldStage::LoadFrame => {
+                self.stage = HoldStage::Started;
+                true
+            }
+            HoldStage::Started => {
+                self.stage = HoldStage::Closing;
+                true
+            }
+            HoldStage::Closing => false,
+        }
+    }
 }
 
 /// Сцена-держатель ЕЩЁ не загруженного уровня: показывает [`stand_by_frame`], на втором тике прокручивает [`with_loading_screen`] и уступает место готовой [`GameScene`] (почему на втором — `LoadingPhase::Warmup`).
@@ -544,11 +647,7 @@ impl LoadingScene {
 impl Scene for LoadingScene {
     /// Решение владельца ({ОТСТ}): экран загрузки показывается в РОДНОМ размере (800×600 пикселей картинки 1:1 по центру окна, остальное чёрное, без размытия) — мельче, но без ступенек от целого увеличения. Выключается ключом порта [`crate::core::config::LOADING_NATIVE_KEY`] (`0` — целым множителем, как до этого решения).
     fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
-        if loading_is_native() {
-            skin_ui::scene::CanvasPresentation::Native
-        } else {
-            skin_ui::scene::CanvasPresentation::Letterbox
-        }
+        loading_viewport_mode()
     }
 
     fn tick(&mut self, _dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {
@@ -567,21 +666,21 @@ impl Scene for LoadingScene {
         let options = self.options.clone();
         let system_config = self.system_config.clone();
         let self_save = self.save.clone();
-        let node = with_loading_screen(
+        let (opened, last_frame) = with_loading_screen_held(
             &self.assets,
             &self.level,
             ctx.present.as_deref_mut(),
             |progress| match &self_save {
                 // Лоад из сейва — тот же занавес, другой загрузчик ([`GameScene::open`]).
-                Some(save) => GameScene::open_node(
-                    assets,
+                Some(save) => GameScene::open(
+                    assets.clone(),
                     LoadRequest::new(LevelSource::Save(save))
                         .debug(&options)
                         .config(&system_config)
                         .progress(progress),
                 ),
-                None => GameScene::open_node(
-                    assets,
+                None => GameScene::open(
+                    assets.clone(),
                     LoadRequest::new(LevelSource::Name(&level))
                         .debug(&options)
                         .config(&system_config)
@@ -589,6 +688,14 @@ impl Scene for LoadingScene {
                 ),
             },
         );
+        let node = match opened {
+            Ok(mut scene) => {
+                // Экран загрузки снимается не сразу, а через два кадра ([`LoadingHold`]).
+                scene.hold_loading_screen(last_frame);
+                SceneNode::Gpu(Box::new(scene))
+            }
+            Err(error) => GameScene::diagnostic_node(assets, error.to_string(), system_config),
+        };
         SceneCmd::Switch(node)
     }
 
