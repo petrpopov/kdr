@@ -945,3 +945,22 @@ fn two_bodies_of_one_scheme_speak_independently() {
         "у того же тела равный по-прежнему молчит"
     );
 }
+
+/// Строка журнала `kdr voice:` для реплики тела несёт номер тела, расстояние до слушателя (позиционная) и число звучащих реплик других тел — по ней видно наложение и дальность «фоновых» фраз без замера на слух.
+#[test]
+fn body_voice_log_line_names_the_body_the_distance_and_the_overlap() {
+    let line = body_voice_log_line(
+        "guard",
+        12,
+        "lazy",
+        "sounds/units/guard/lazy_03.wav",
+        Some(34.4),
+        2,
+    );
+    assert_eq!(
+        line,
+        "kdr voice: guard event lazy -> sounds/units/guard/lazy_03.wav [тело #12, до слушателя 34 м, звучат ещё 2]"
+    );
+    let flat = body_voice_log_line("player", 3, "selection", "x.wav", None, 0);
+    assert!(flat.ends_with("[тело #3, плоская, звучат ещё 0]"), "{flat}");
+}

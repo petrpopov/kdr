@@ -5,9 +5,12 @@ use crate::level::scene::*;
 impl GameScene {
     /// Отдать `muffle` слушателя, относительно которого затухают 3D-группы: позицию и направление камеры.
     /// Вывод порта, не дизассемблер: `kdgame.exe` двигает источники (`ActiveSound::sub_4FAA80`), а вызова, который двигал бы СЛУШАТЕЛЯ, порт не читал; `distance 20.0 100.0` в группах `.seng` значит что-то только относительно слушателя, а единственная точка зрения порта — камера. Слушатель в нуле выбросил бы каждый звук карты за отсечку 100 и заглушил бы всё.
-    pub(in crate::level::scene) fn update_listener(&self) {
+    pub(in crate::level::scene) fn update_listener(&mut self) {
         let position = self.rig.camera.pose().position;
         let front = self.rig.camera.forward();
+        self.audio
+            .sound
+            .note_listener([position.x, position.y, position.z]);
         crate::sound_with(|engine| {
             engine.set_listener(muffle::Listener {
                 position: muffle::Vec3::new(position.x, position.y, position.z),
