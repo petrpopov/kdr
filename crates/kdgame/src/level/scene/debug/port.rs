@@ -237,8 +237,10 @@ impl GameScene {
         let (manager, kind) = self.debug_cursor_over_pick(width.max(1), height.max(1));
         let target = self.cursor_target();
         let mut out = format!(
-            "под курсором: {}\nцель цепочки: {target:?}\nменеджер: {manager:?}  вид: {kind:?}\nвыделение: {:?}  модификаторы: {:?}\nнад HUD: {}  ввод заперт: {}\n",
+            "под курсором: {}\nцель цепочки: {target:?}\nменеджер: {manager:?}  вид: {kind:?}  рисуется: {:?}  отказ атаки по предмету: {:?}\nвыделение: {:?}  модификаторы: {:?}\nнад HUD: {}  ввод заперт: {}\n",
             self.debug_cursor_pick_note(width.max(1), height.max(1)),
+            self.cursor_kind(),
+            self.attack_item_refusal(),
             self.cursor_selection(),
             cursor_manager::adviser(self.input.held_keys, self.sticky_modes()),
             self.cursor_over_ui(width.max(1), height.max(1)),

@@ -47,6 +47,14 @@ impl GameScene {
                 }
             }
             CursorManager::Attack => {
+                // `test` (`sub_561730` → `sub_571250`) отказал по предмету в руке: `sub_570DA0` обнуляет менеджер, `sub_568EB0` не зовётся — ни приказа (код `0x2A`, реплика), ни выстрела.
+                if let Some(refusal) = self.attack_item_refusal() {
+                    eprintln!(
+                        "kdr level {}: attack click REFUSED by the cursor test: {refusal:?}",
+                        self.level.name
+                    );
+                    return;
+                }
                 // `sub_568EB0`. Сам выстрел уже подключён к клавише `X`; Ctrl-клик — собственный триггер оригинала для той же активности.
                 self.announce_attack_order();
                 self.fire_at_cursor();

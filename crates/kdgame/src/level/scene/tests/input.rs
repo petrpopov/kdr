@@ -1366,3 +1366,125 @@ fn the_tab_name_label_follows_a_walking_body() {
         "подпись обязана ехать с телом, а не стоять на клетке старта"
     );
 }
+
+/// Точка экрана 800×600, где луч мыши (настоящее событие движения) попадает в тело `target`: проекция груди, затем спираль по соседним пикселям. `None` — тела в кадре нет.
+fn a_screen_point_on_body(
+    scene: &mut GameScene,
+    ctx: &mut SceneCtx<'_>,
+    target: usize,
+) -> Option<(i32, i32)> {
+    let view_projection = scene.rig.camera.view_projection_matrix(800.0 / 600.0);
+    let position = scene.body(target).position;
+    let chest = Vec3::new(position[0], position[1], position[2] + 1.0);
+    let (cx, cy) = crate::level::banners::project(&view_projection, chest, 800, 600)?;
+    let (cx, cy) = (cx as i32, cy as i32);
+    for radius in 0..12 {
+        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)] {
+            let (x, y) = (cx + dx * radius * 3, cy + dy * radius * 3);
+            move_mouse(scene, ctx, x, y);
+            if matches!(scene.cursor.pick, Some(Pick::Body { id, .. }) if id as usize == target) {
+                return Some((x, y));
+            }
+        }
+    }
+    None
+}
+
+/// Аптечка в руке, курсор над ВРАГОМ: менеджер — атака (`sub_573360`, враждебная ветка), но его `test` (`sub_561730` → посетитель человека `sub_571250`, ветка `push 0x7ff`) ОТКАЗЫВАЕТ: картинка `CT_CANNOTATTACK` (код 11), первая строка — красная `gf_not_for_attack` с именем аптечки, и клик не вызывает `sub_568EB0` (`sub_570DA0` обнуляет менеджер): ни кода `0x2A` (реплики «атакую»), ни выстрела. Контроль: тот же жест с оружием в руке даёт `CanAttack` и код `0x2A`.
+/// Мышь настоящими событиями, клик с дрожанием. Мутация: убрать проверку [`GameScene::attack_item_refusal`] из клика — краснеет «реплика атаки»; из [`GameScene::cursor_kind`] — краснеет вид.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_medikit_in_hand_over_an_enemy_refuses_the_attack_cursor_and_says_nothing() {
+    for armed_with_medikit in [false, true] {
+        let Some(mut scene) = h_house_with_a_mouse() else {
+            return;
+        };
+        let sound = SilentPlayer;
+        let text = TextRenderer::from_bytes(BUNDLED_FONT);
+        let mut ctx = silent_ctx(&sound, &text);
+        scene.debug_pin_combat_mode(Some(false));
+        let player = scene.world.selected.expect("вход на карту выделяет бойца");
+        let hostile = scene
+            .body_numbers()
+            .find(|&number| number != player && scene.debug_hostile_between(player, number))
+            .expect("h_house сажает враждебное игроку тело");
+        // Враг — на гекс рядом с бойцом (кольца 1–2), чтобы попасть в кадр стартовой камеры; берётся первый, где луч мыши ловит именно его, а не бойца перед ним.
+        let player_hex = scene.body(player).hex;
+        let candidates: Vec<usize> = {
+            let grid = scene.world.grid.as_ref().expect("сетка");
+            let (x, y) = grid.coords(player_hex).expect("гекс бойца");
+            let ring1: Vec<(usize, usize)> = (0..6)
+                .filter_map(|direction| hex::neighbour(x, y, direction))
+                .collect();
+            ring1
+                .iter()
+                .flat_map(|&(nx, ny)| {
+                    std::iter::once((nx, ny))
+                        .chain((0..6).filter_map(move |d| hex::neighbour(nx, ny, d)))
+                })
+                .filter_map(|(nx, ny)| grid.index(nx, ny))
+                .filter(|&hex| hex != player_hex)
+                .collect()
+        };
+        // Туман прячет от луча невидимых чужих: враг рядом — значит, замечен.
+        scene.sighting.drawn_marks.insert(hostile);
+        let mut point = None;
+        for hex in candidates {
+            assert!(scene.debug_teleport_body(hostile, hex));
+            if let Some(found) = a_screen_point_on_body(&mut scene, &mut ctx, hostile) {
+                point = Some(found);
+                break;
+            }
+        }
+        let (x, y) = point.expect("враг рядом с бойцом не попал под луч мыши ни на одном гексе");
+        if armed_with_medikit {
+            assert!(scene.debug_arm_medikit(player, "standart_medikit", None));
+        } else {
+            assert!(
+                scene
+                    .active_item_slot(player, crate::logic::carried::class::WEAPON)
+                    .is_some(),
+                "контроль: у бойца h_house в руке оружие"
+            );
+        }
+
+        // Предмет в руке курсор не двигает: точка та же, кадр пересчитать.
+        move_mouse(&mut scene, &mut ctx, x, y);
+        assert_eq!(
+            scene.cursor.manager,
+            CursorManager::Attack,
+            "над врагом менеджер атаки и с аптечкой (sub_573360)"
+        );
+        let hint = scene.cursor_hint_lines()[0].clone();
+        if armed_with_medikit {
+            assert_eq!(
+                scene.cursor_kind(),
+                crate::logic::cursors::CursorKind::CannotAttack,
+                "с аптечкой курсор «атаковать нельзя» (код 11)"
+            );
+            let (line, colour) = hint.expect("строка отказа");
+            assert_eq!(colour, crate::logic::cursors::HINT_REFUSAL);
+            assert!(
+                !line.contains("%s") && line != scene.body(hostile).display_name,
+                "первая строка — отказ gf_not_for_attack с именем предмета, а не имя цели: {line:?}"
+            );
+        } else {
+            assert_eq!(
+                scene.cursor_kind(),
+                crate::logic::cursors::CursorKind::CanAttack
+            );
+        }
+
+        let _ = scene.debug_drain_bus_log();
+        jittery_click(&mut scene, &mut ctx, x, y);
+        let ordered = scene.debug_drain_bus_log().into_iter().any(|entry| {
+            entry.bus == BusKind::Entity
+                && entry.sender == Some(player)
+                && entry.code == EntityEvent::ATTACK_ORDERED.raw()
+        });
+        assert_eq!(
+            ordered, !armed_with_medikit,
+            "armed_with_medikit={armed_with_medikit}: код 0x2A (реплика «атакую») — только с оружием"
+        );
+    }
+}
