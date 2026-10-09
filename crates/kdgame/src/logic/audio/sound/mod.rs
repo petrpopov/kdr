@@ -800,6 +800,32 @@ pub struct SoundBridge {
     chatter_started_at: Option<f32>,
     /// Строка `sounds.txt`, ради которой вызывающий сейчас просит реплику: только для строки журнала `kdr voice:` ([`SoundBridge::note_voice_event`]).
     voice_event: String,
+    /// Последняя позиция слушателя ([`SoundBridge::note_listener`]): только для журнала `kdr voice:`.
+    listener: Option<[f32; 3]>,
+}
+
+/// Расстояние между двумя точками мира.
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Строка журнала `kdr voice:` для реплики тела ([`SoundBridge::play_body_cue`]). Диагностика жалобы «фоновые фразы накладываются и орут»: номер тела (у оригинала голосовой банк свой у каждого тела, `{ДИЗ 0x4445D2}` сравнивает приоритет только с `bank+0x1C` этого тела), расстояние до слушателя для позиционной реплики (громкость падает по `distance 20 100` группы `character`, `muffle::math::distance_atten`) и сколько реплик других тел звучит в этот момент — наложение в журнале видно числом, а не на слух.
+#[must_use]
+pub fn body_voice_log_line(
+    scheme: &str,
+    body: usize,
+    event: &str,
+    variant: &str,
+    listener_distance: Option<f32>,
+    others_playing: usize,
+) -> String {
+    let place = match listener_distance {
+        Some(metres) => format!("до слушателя {metres:.0} м"),
+        None => "плоская".to_owned(),
+    };
+    format!(
+        "kdr voice: {scheme} event {event} -> {variant} [тело #{body}, {place}, звучат ещё {others_playing}]"
+    )
 }
 
 /// Запись `random sound` одной схемы: что и как часто говорить ([`SoundBridge::tick_scheme_chatter`]).
@@ -928,6 +954,7 @@ impl Default for SoundBridge {
             voice_event: String::new(),
             scheme_chatter: std::collections::BTreeMap::new(),
             chatter_started_at: None,
+            listener: None,
         }
     }
 }
@@ -1093,7 +1120,16 @@ impl SoundBridge {
         } else {
             self.voice_event.clone()
         };
-        self.log_voice(&bank, &event, &variant);
+        let listener_distance = (!flat)
+            .then_some(self.listener)
+            .flatten()
+            .map(|listener| distance(listener, position));
+        let others = self.playing_voices_except(body);
+        eprintln!(
+            "{}",
+            body_voice_log_line(&bank, body, &event, &variant, listener_distance, others)
+        );
+        self.voice_event.clear();
         // Перебить текущую — `sub_449F70` гасит голос прежней записи.
         if let Some(mut old) = self.currents.remove(&body) {
             if let Some(emitter) = old.voice.as_mut() {
@@ -1118,6 +1154,26 @@ impl SoundBridge {
     /// Называет строку `sounds.txt` (`selection`, `death`, ...) для следующего запуска реплики: она попадёт в журнал `kdr voice:`. Звук запуск не меняет.
     pub fn note_voice_event(&mut self, event: &str) {
         event.clone_into(&mut self.voice_event);
+    }
+
+    /// Где сейчас слушатель `muffle` (камера): только для строки журнала `kdr voice:` — расстояние до говорящего тела. Звук не меняет, слушателя двигает сама звуковая система.
+    pub fn note_listener(&mut self, position: [f32; 3]) {
+        self.listener = Some(position);
+    }
+
+    /// Сколько реплик ДРУГИХ тел и очереди отряда звучит прямо сейчас (живые эмиттеры; без звуковой системы — ноль): для журнала, видно ли наложение.
+    fn playing_voices_except(&self, body: usize) -> usize {
+        self.currents
+            .iter()
+            .filter(|(owner, _)| **owner != body)
+            .filter_map(|(_, current)| current.voice.as_ref())
+            .chain(
+                self.current
+                    .iter()
+                    .filter_map(|speech| speech.voice.as_ref()),
+            )
+            .filter(|voice| voice.is_playing())
+            .count()
     }
 
     /// Одна строка журнала на запущенную реплику: кто, по какой строке банка, какой файл.
