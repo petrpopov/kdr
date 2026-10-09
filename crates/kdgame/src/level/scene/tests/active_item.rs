@@ -72,7 +72,7 @@ fn at(x: i32, y: i32) -> UiEvent {
     }
 }
 
-/// ПКМ и ЛКМ по иконке описывают АКТИВНЫЙ предмет (`sub_56E1A0` → `sub_516A10(inv, 2047)`), а не оружие в руках; с дрожью мыши между нажатием и отпусканием.
+/// ПКМ по иконке описывает АКТИВНЫЙ предмет (`sub_56E1A0` → `sub_516A10(inv, 2047)`), а не оружие в руках; ЛКМ окна описания НЕ открывает (`sub_56E1A0`: ЛКМ `dword_70DA54` → `sub_56B5D0`). С дрожью мыши между нажатием и отпусканием.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_hud_icon_describes_the_active_item_not_the_weapon_in_the_hands() {
@@ -93,15 +93,18 @@ fn the_hud_icon_describes_the_active_item_not_the_weapon_in_the_hands() {
         scene.on_event(at(x, y), &mut ctx);
         scene.on_event(down, &mut ctx);
         scene.on_event(at(x + 1, y), &mut ctx);
-        // ПКМ ещё удержана: окно, открытое ею, живёт до отпускания.
-        if button_is_right {
-            assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
-        }
-        scene.on_event(up, &mut ctx);
-
         if !button_is_right {
-            assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
+            scene.on_event(up, &mut ctx);
+            assert_ne!(
+                scene.ui.screens.current(),
+                GameScreenState::Description,
+                "ЛКМ по иконке не открывает описание (тело {body})"
+            );
+            assert!(scene.ui.description_item.is_none());
+            continue;
         }
+        // ПКМ ещё удержана: окно, открытое ею, живёт до отпускания.
+        assert_eq!(scene.ui.screens.current(), GameScreenState::Description);
         assert!(
             matches!(
                 scene.ui.description_item,
@@ -109,7 +112,80 @@ fn the_hud_icon_describes_the_active_item_not_the_weapon_in_the_hands() {
             ),
             "карточка — аптечки, выбранной в быстром доступе (тело {body})"
         );
+        scene.on_event(up, &mut ctx);
     }
+}
+
+/// Сканер в быстром доступе: ЛКМ по иконке (`sub_56E1A0` → `sub_56B5D0` → `sub_5303D0`) включает импульс — тела в радиусе `range` (`termoscanner` = 10, {ДАН} `equipment.txt`) проявляются сквозь стены, дальше радиуса — нет; в бою списывается `mp_to_activate` (10); окна описания нет. До правки ЛКМ открывала «инфо». С дрожью мыши между нажатием и отпусканием.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_left_click_on_a_quick_access_scanner_pulses_instead_of_describing_it() {
+    quiet_after_load();
+    let mut scene = real_h_house();
+    let body = a_body_with_a_gappy_storage(&mut scene);
+    scene.body_mut(body).inventory.take(26);
+    scene
+        .body_mut(body)
+        .inventory
+        .place(26, carried::Carried::Scanner("termoscanner".to_owned()));
+    scene.body_mut(body).fast_access = true;
+    scene.body_mut(body).fast_access_slot = Some(26);
+    scene.world.combat.current = true;
+    scene.body_mut(body).current_mp = Some(30);
+    let center = scene.body(body).position;
+    let others: Vec<usize> = scene
+        .bodies()
+        .filter(|(index, placement)| *index != body && placement.team != squad::PLAYER_TEAM)
+        .map(|(index, _)| index)
+        .take(2)
+        .collect();
+    let [near, far] = others[..] else {
+        panic!("на h_house нужны два чужих тела");
+    };
+    // Ближнее — в 6 единицах (внутри радиуса 10), дальнее — в 14 (вне его); ни одно не нарисовано.
+    scene.body_mut(near).position = [center[0] + 6.0, center[1], center[2]];
+    scene.body_mut(far).position = [center[0], center[1] + 14.0, center[2]];
+    scene.sighting.drawn_marks.remove(&near);
+    scene.sighting.drawn_marks.remove(&far);
+
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    scene.rig.tactical_cursor = true;
+    let (x, y) = point_over_the_weapon_icon(&mut scene);
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(mouse_event(true), &mut ctx);
+    scene.on_event(at(x + 1, y), &mut ctx);
+    scene.on_event(mouse_event(false), &mut ctx);
+
+    assert_ne!(
+        scene.ui.screens.current(),
+        GameScreenState::Description,
+        "ЛКМ по сканеру не открывает «инфо»"
+    );
+    assert!(
+        scene.sighting.drawn_marks.contains(&near),
+        "тело в радиусе сканера проявилось"
+    );
+    assert!(
+        !scene.sighting.drawn_marks.contains(&far),
+        "тело дальше радиуса сканера не проявилось"
+    );
+    assert_eq!(
+        scene.body(body).current_mp,
+        Some(20),
+        "импульс в бою стоит mp_to_activate = 10"
+    );
+
+    // Очков хода меньше цены: импульса нет (`0x530423 jl`), очки не тратятся.
+    scene.body_mut(body).current_mp = Some(9);
+    scene.sighting.drawn_marks.remove(&near);
+    scene.on_event(mouse_event(true), &mut ctx);
+    scene.on_event(at(x, y), &mut ctx);
+    scene.on_event(mouse_event(false), &mut ctx);
+    assert!(!scene.sighting.drawn_marks.contains(&near));
+    assert_eq!(scene.body(body).current_mp, Some(9));
 }
 
 /// ПКМ в открытом инвентаре (режим 4 `SESlotView`, `0x4859EE`) показывает описание предмета под курсором; раньше правая кнопка глоталась целиком при любом открытом экране.

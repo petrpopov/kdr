@@ -14,6 +14,7 @@ mod item_actions;
 mod level_up;
 mod movement;
 mod occupancy;
+mod scanner;
 mod selection;
 mod stall_watch;
 mod stance;

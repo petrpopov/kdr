@@ -98,8 +98,10 @@ pub enum HudAction {
     PreviousItem,
     /// `j = 1` — [`REPEATS`]`[1]`, `up_arrow` — `sub_56EFF0(hero, 0)`: СЛЕДУЮЩИЙ предмет быстрого доступа, под тем же условием, что [`HudAction::PreviousItem`]. Клавиша `]` — тот же вызов.
     NextItem,
-    /// `weapon_icon`, `sub_56E1A0` — экран описания предмета в руке.
+    /// `weapon_icon`, `sub_56E1A0` ветка ПКМ (`dword_70DA60`) — экран описания активного предмета.
     DescribeWeapon,
+    /// `weapon_icon`, `sub_56E1A0` ветка ЛКМ (`dword_70DA54`) — `sub_56B5D0`: активный сканер включается (`sub_5303D0`), иначе липкий бит атаки. Описания на ЛКМ у оригинала нет.
+    UseActiveItem,
     /// `message_up` (ВЕРХНЯЯ зона правой колонки), затем `message_control->SetState(2)` — встроенный `sub_464BA0` в `sub_4657B0`: цель размера панели делает один полушаг к ПОЛНОСТЬЮ ОТКРЫТОЙ. Тот же вызов у `Num +` (`sub_56A420`, DIK `0x4E`).
     ExpandMessages,
     /// `message_down` (НИЖНЯЯ зона), затем `message_control->SetState(1)` — встроенный `sub_4647A0`: один полушаг к ОПУЩЕННОЙ. Тот же вызов у `Num −` (DIK `0x4A`).
