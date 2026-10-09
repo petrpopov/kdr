@@ -93,7 +93,8 @@ impl ItemCommon {
         Ok(ItemCommon {
             sys_name: text(row, "sys_name")?,
             name: row.required("name")?.trim().to_owned(),
-            basic_cost: row.i32("basic_cost")?,
+            // `-` у всех 34 строк `equipment.txt` «Власти Закона»: поток (`Row::stream_i32`), как у оригинала.
+            basic_cost: row.stream_i32("basic_cost")?,
             item_model: text(row, "item_model")?,
             item_shader: text(row, "item_shader")?,
             item_width: row.i32("item_width")?,
@@ -480,7 +481,8 @@ fn read_armor(row: &Row<'_>) -> Result<ArmorInfo, TableError> {
 fn read_equipment(row: &Row<'_>) -> Result<EquipmentInfo, TableError> {
     Ok(EquipmentInfo {
         common: ItemCommon::read(row)?,
-        weight: row.f32("weight")?,
+        // «Власть Закона» пишет вес через запятую (`0,1`): поток берёт начало, как `istream >>` оригинала.
+        weight: row.stream_f32("weight")?,
         min_rank: row.i32("min_rank")?,
         equipment_type: text(row, "type")?,
         hold_type: text(row, "hold_type")?,
@@ -515,13 +517,16 @@ fn read_grenade(row: &Row<'_>) -> Result<GrenadeInfo, TableError> {
     })
 }
 
-/// Числовая колонка, которая может нести маркер таблицы `-` «не применимо».
+/// Числовая колонка, которая может нести маркер таблицы `-` «не применимо». Число читается потоком
+/// ([`Row::stream_i32`]): у «Власти Закона» `range` щитов дробный (`0.5`, `1.5`), целое чтение
+/// берёт начало (`0`, `1`). ⚠️ Целый ли тип поля у оригинала, не проверено: если он `float`,
+/// радиус щитов «Власти Закона» у порта занижен.
 fn optional_number(row: &Row<'_>, column: &str) -> Result<Option<i32>, TableError> {
     let value = row.required(column)?.trim();
     if value.is_empty() || value == "-" {
         return Ok(None);
     }
-    row.i32(column).map(Some)
+    row.stream_i32(column).map(Some)
 }
 
 /// Текстовая колонка с применённым соглашением `-` «нет».

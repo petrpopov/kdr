@@ -23,6 +23,8 @@ pub(super) struct Parser<'a> {
     pub(super) saw_mesh: bool,
     pub(super) saw_transient: bool,
     pub(super) saw_transient_floors: bool,
+    /// Сколько детей у `root`: у формата 1.0 бывает и одна `general` (c_road44 «Власти Закона»).
+    pub(super) root_children: u32,
 }
 
 impl<'a> Parser<'a> {
@@ -50,6 +52,7 @@ impl<'a> Parser<'a> {
             saw_mesh: false,
             saw_transient: false,
             saw_transient_floors: false,
+            root_children: 0,
         }
     }
 
@@ -65,7 +68,6 @@ impl<'a> Parser<'a> {
         }
         self.version = (major, minor);
         // Форматное различие 1.0/1.1 (см. ARCHIVE_VERSIONS): `root/transient` — секция формата 1.0, у 1.1 её нет вовсе, статическая геометрия целиком в `general/basis`. Требование остаётся только у той версии, которой секция положена по формату; появись она у 1.1 — читается как раньше, встречного запрета нет.
-        let transient_expected = (major, minor) == (1, 0);
         let count_offset = self.cursor.pos;
         let root_count = self.cursor.read_u32("root")?;
         if root_count != 1 {
@@ -80,6 +82,9 @@ impl<'a> Parser<'a> {
         }
         self.ensure_possible_count("root", count_offset, root_count)?;
         self.read_entry("", Some(b"root"), None, 0)?;
+        // `root/transient` требуется лишь у карты 1.0 с двумя детьми корня: c_road44 «Власти Закона»
+        // — 1.0 с одной `general` (геометрия, как у 1.1, вся в `general/basis`).
+        let transient_expected = self.version == (1, 0) && self.root_children == 2;
         if !self.saw_general {
             return Err(self.cursor.error(
                 "root",
@@ -723,15 +728,22 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn validate_canonical_count(
-        &self,
+        &mut self,
         path: &str,
         count: u32,
         count_offset: usize,
     ) -> Result<(), LevelError> {
         // Канон у обеих версий разный там, где формат различается: корень 1.0 = [general, transient] (5/5 карт), 1.1 = [general] (12/12). Дети `general` у карт ВЗ варьируют 4..7 (hide_fact/hover/plaza несут Global Conditions/grass_seeds/path), поэтому канон «6» уместен только для КДР-формата 1.0.
+        // У «Власти Закона» есть и 1.0 с одним ребёнком корня (c_road44): корень 1.0 — 1 или 2.
+        if path == "root" {
+            self.root_children = count;
+            if self.version == (1, 0) && count == 1 {
+                return Ok(());
+            }
+        }
         let expected = match path {
             "root" => Some(if self.version == (1, 0) { 2 } else { 1 }),
-            "root/general" => (self.version == (1, 0)).then_some(6),
+            "root/general" => (self.version == (1, 0) && self.root_children == 2).then_some(6),
             "root/general/shared" => Some(1),
             _ if is_floor_container(path) || is_floor_basis_container(path) => Some(1),
             _ => None,

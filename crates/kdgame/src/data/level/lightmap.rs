@@ -9,8 +9,8 @@ use super::document::{LevelError, LevelErrorKind};
 
 /// Единственная битность в поставочном корпусе и единственная, которую принимает читатель.
 const SUPPORTED_BPP: u32 = 24;
-/// 1024×1024 RGBA — 4 МиБ; бюджет совпадает с поставочным атласом без запаса, чтобы враждебный заголовок не вызвал большое резервирование.
-const MAX_RGBA_BYTES: usize = 4 * 1024 * 1024;
+/// 2048×2048 RGBA — 16 МиБ: самый крупный поставочный атлас — `hide_fact` «Власти Закона» (2048×2048×24bpp, 12 МиБ нагрузки), у КДР все 1024×1024. Бюджет — ровно этот атлас, чтобы враждебный заголовок не вызвал большое резервирование.
+const MAX_RGBA_BYTES: usize = 2048 * 2048 * 4;
 
 /// Декодированный запечённый атлас лайтмапа, уже развёрнутый в RGBA8 с непрозрачной альфой.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,4 +159,32 @@ pub fn parse(
         rgba,
         declared_size_mismatch,
     })
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    fn atlas(width: u32, height: u32) -> Vec<u8> {
+        let body = (width * height * 3) as usize;
+        let mut bytes = Vec::with_capacity(16 + body);
+        for word in [width, height, 24, body as u32] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.resize(16 + body, 0);
+        bytes
+    }
+
+    #[test]
+    fn a_2048_atlas_like_hide_fact_loads_and_a_larger_one_is_refused() {
+        let ok = parse(
+            "hide_fact",
+            "root/general/lightmap/dat",
+            0,
+            &atlas(2048, 2048),
+        )
+        .expect("атлас hide_fact «Власти Закона» в бюджете");
+        assert_eq!((ok.width, ok.height), (2048, 2048));
+        assert!(parse("x", "root/general/lightmap/dat", 0, &atlas(4096, 2048)).is_err());
+    }
 }

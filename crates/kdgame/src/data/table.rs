@@ -255,6 +255,28 @@ impl<'a> Row<'a> {
             .map_err(|_| self.error(column, Some(value)))
     }
 
+    /// Числовая ячейка так, как её читает оригинал: `stringbuf::str(ячейка)`, `ios::clear()`,
+    /// `istream >> поле` (`sub_51A610` — `tech.txt`, `sub_5401D0`/`sub_53DE10` — таблицы
+    /// предметов). Поток берёт самое длинное числовое НАЧАЛО ячейки и молча бросает хвост:
+    /// `"0,1"` даёт `0.0`, `"2,0"` — `2.0` (запятая в локали «C» не разделитель). Ячейка без числа
+    /// в начале (пусто, `-`) — неудача чтения без исключения, поле остаётся, каким было; у
+    /// оригинала это значение конструктора или мусор, у порта `0` {ВЫВ отступление}. Нужна данным
+    /// «Власти Закона»: `equipment.txt` пишет вес через запятую и `-` в `basic_cost`, `tech.txt`
+    /// несёт две заготовки с пустыми числами. Строгие [`Row::f32`]/[`Row::i32`] остаются для
+    /// колонок, где порт хочет громкую ошибку; здесь ошибка — только отсутствие колонки.
+    pub fn stream_f32(&self, column: &str) -> Result<f32, TableError> {
+        Ok(stream_prefix(self.required(column)?, true)
+            .and_then(|number| number.parse().ok())
+            .unwrap_or(0.0))
+    }
+
+    /// Целая ячейка с семантикой `istream >> int` ([`Row::stream_f32`]): `"1.5"` даёт `1`.
+    pub fn stream_i32(&self, column: &str) -> Result<i32, TableError> {
+        Ok(stream_prefix(self.required(column)?, false)
+            .and_then(|number| number.parse().ok())
+            .unwrap_or(0))
+    }
+
     fn error(&self, column: &str, value: Option<&str>) -> TableError {
         TableError {
             table: self.table.name.clone(),
@@ -270,6 +292,51 @@ impl<'a> Row<'a> {
             },
         }
     }
+}
+
+/// Числовое начало ячейки, которое забрал бы `istream >>`: пробелы в начале пропускаются, затем
+/// знак, цифры, а у дробного — `.` с цифрами и показатель `e±N`. `None` — цифр нет (чтение не
+/// удалось).
+fn stream_prefix(value: &str, float: bool) -> Option<&str> {
+    let text = value.trim_start();
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    if matches!(bytes.first(), Some(b'+' | b'-')) {
+        end = 1;
+    }
+    let digits_start = end;
+    while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+        end += 1;
+    }
+    let mut digits = end - digits_start;
+    if float && bytes.get(end) == Some(&b'.') {
+        let fraction_start = end + 1;
+        let mut fraction_end = fraction_start;
+        while bytes.get(fraction_end).is_some_and(u8::is_ascii_digit) {
+            fraction_end += 1;
+        }
+        digits += fraction_end - fraction_start;
+        if digits > 0 {
+            end = fraction_end;
+        }
+    }
+    if digits == 0 {
+        return None;
+    }
+    if float && matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let mut exponent_end = end + 1;
+        if matches!(bytes.get(exponent_end), Some(b'+' | b'-')) {
+            exponent_end += 1;
+        }
+        let exponent_digits = exponent_end;
+        while bytes.get(exponent_end).is_some_and(u8::is_ascii_digit) {
+            exponent_end += 1;
+        }
+        if exponent_end > exponent_digits {
+            end = exponent_end;
+        }
+    }
+    Some(&text[..end])
 }
 
 /// Разбить байты CP1251 на записи сырых полей — вся грамматика TSV движка. ≙ `sub_406E40`
@@ -475,6 +542,22 @@ mod tests {
                 value: "-".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn stream_reads_take_the_numeric_prefix_like_istream() {
+        // Формы ячеек «Власти Закона»: вес через запятую, `-` и пусто в числовых колонках.
+        let table = table("a\tb\tc\td\te\tf\r\n0,1\t2,0\t-\t\t 1.5e2x\t1.5\r\n");
+        let row = table.row(0).expect("row");
+        assert_eq!(row.stream_f32("a").unwrap(), 0.0);
+        assert_eq!(row.stream_f32("b").unwrap(), 2.0);
+        assert_eq!(row.stream_f32("c").unwrap(), 0.0);
+        assert_eq!(row.stream_i32("c").unwrap(), 0);
+        assert_eq!(row.stream_f32("d").unwrap(), 0.0);
+        assert_eq!(row.stream_f32("e").unwrap(), 150.0);
+        assert_eq!(row.stream_i32("f").unwrap(), 1);
+        assert_eq!(row.stream_f32("f").unwrap(), 1.5);
+        assert!(row.stream_f32("нет").is_err(), "нет колонки — ошибка");
     }
 
     #[test]
