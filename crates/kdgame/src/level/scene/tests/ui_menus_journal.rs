@@ -1342,3 +1342,147 @@ fn the_hud_journal_sign_draws_sign_bik_frames_while_unread() {
         "ничего непрочитанного — значок погас: {keys:?}"
     );
 }
+
+// Повторное открытие меню и курсор под ним (баги владельца 2026-10-09).
+
+/// Кнопка `save` режима 1: регион `433,323,454,400` листа `OptionsScreen.txt` плюс смещение диалога `(164, 90)`.
+const SAVE_BUTTON: (i32, i32) = (164 + 443, 90 + 361);
+
+/// Клик рукой: движение к точке, нажатие, дрожь на пиксель, отпускание.
+fn jitter_click(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, x: i32, y: i32) {
+    scene.input.frame_size = (800, 600);
+    let at = |x: i32, y: i32| UiEvent::CursorPosition {
+        physical: (f64::from(x), f64::from(y)),
+    };
+    scene.on_event(at(x, y), ctx);
+    scene.on_event(mouse_event(true), ctx);
+    scene.on_event(at(x + 1, y), ctx);
+    scene.on_event(mouse_event(false), ctx);
+}
+
+fn tap(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, code: KeyCode) {
+    scene.on_event(key_event(code, true), ctx);
+    scene.on_event(key_event(code, false), ctx);
+}
+
+fn open_panel(scene: &GameScene) -> crate::shell::options_screen::Panel {
+    scene.shell.options.as_ref().expect("меню открыто").panel()
+}
+
+/// Меню, закрытое на панели сейвов, открывается снова на подсказке с `НАЗАД`/`ВЫХОД` — и по `M`, и по `Esc`. {ДИЗ} `sub_56B350` (общий для `M`, `Esc` и кнопки HUD) → `sub_550AC0(mgr, 0)` → `sub_54FBC0`, хвост которого без условий зовёт `setMode(1)` (`0x54FD09`), а ветка режима 1 ставит открытой панель подсказки (`0x480918`). Порт парковал диалог вместе с открытой панелью, и `Esc` показывал сразу список сейвов.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_menu_always_reopens_on_the_tip_page_after_closing_on_the_save_panel() {
+    use crate::shell::options_screen::Panel;
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+
+    // `M` → `save` → `Esc` → `M`.
+    tap(&mut scene, &mut ctx, KeyCode::KeyM);
+    assert_eq!(
+        open_panel(&scene),
+        Panel::Tip,
+        "первое открытие — подсказка"
+    );
+    jitter_click(&mut scene, &mut ctx, SAVE_BUTTON.0, SAVE_BUTTON.1);
+    assert_eq!(
+        open_panel(&scene),
+        Panel::SaveLoad,
+        "предусловие: кнопка `save` открыла панель сейвов"
+    );
+    tap(&mut scene, &mut ctx, KeyCode::Escape);
+    assert!(scene.shell.options.is_none(), "`Esc` закрыл меню");
+    tap(&mut scene, &mut ctx, KeyCode::KeyM);
+    assert_eq!(
+        open_panel(&scene),
+        Panel::Tip,
+        "⛔ `M` снова открывает подсказку, а не панель, на которой меню закрыли"
+    );
+    assert!(
+        scene
+            .shell
+            .options
+            .as_mut()
+            .expect("меню открыто")
+            .visible_button_rect("back", 800, 600)
+            .is_some(),
+        "на подсказке видна `НАЗАД`"
+    );
+
+    // Тот же путь через `Esc` (последняя ступень каскада — тот же `sub_56B350`).
+    jitter_click(&mut scene, &mut ctx, SAVE_BUTTON.0, SAVE_BUTTON.1);
+    assert_eq!(open_panel(&scene), Panel::SaveLoad);
+    tap(&mut scene, &mut ctx, KeyCode::Escape);
+    assert!(scene.shell.options.is_none());
+    for _ in 0..4 {
+        if scene.shell.options.is_some() {
+            break;
+        }
+        tap(&mut scene, &mut ctx, KeyCode::Escape);
+    }
+    assert_eq!(
+        open_panel(&scene),
+        Panel::Tip,
+        "⛔ `Esc` тоже открывает подсказку"
+    );
+}
+
+/// Под открытым меню курсор карту не видит: стрелка, ни строки подсказки, цели под курсором нет (значит, нет и подсветки гекса/маршрута); после закрытия меню цель возвращается без движения мыши. {ДИЗ} первая строка `sub_56B350` — `sub_47B760(0, nullptr ×4)` (`0x56B373..0x56B37D`): состояние курсора `0` без подсказок; затем `OptionsDlg` становится формой `FormMgr`, и `sub_570DA0` (выбор менеджера курсора, вид, подсказки) не вызывается, пока меню поднято.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn under_the_open_menu_the_cursor_is_a_plain_arrow_that_sees_nothing_on_the_map() {
+    use crate::logic::cursors::CursorKind;
+    let mut scene = h_house_with_a_mouse().expect("h_house");
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let ((x, y), hex) = H_HOUSE_HEX_POINTS[0];
+    move_mouse(&mut scene, &mut ctx, x, y);
+    assert_eq!(
+        scene.cursor_target_hex(),
+        Some(hex),
+        "предусловие: без меню курсор видит гекс"
+    );
+    assert_ne!(
+        scene.cursor_kind(),
+        CursorKind::Normal,
+        "предусловие: без меню курсор над гексом — ходовой"
+    );
+
+    tap(&mut scene, &mut ctx, KeyCode::KeyM);
+    assert!(scene.shell.options.is_some(), "меню открыто");
+    // Мышь чуть сдвинулась над тем же гексом; `move_mouse` гонит и кадровую цепочку курсора.
+    move_mouse(&mut scene, &mut ctx, x + 1, y);
+    scene.refresh_cursor_pick_if_dirty();
+    assert_eq!(scene.cursor.pick, None, "⛔ под меню курсор не видит карту");
+    assert_eq!(
+        scene.cursor_kind(),
+        CursorKind::Normal,
+        "⛔ под меню курсор — стрелка"
+    );
+    assert!(
+        scene.cursor_hint_lines().iter().all(Option::is_none),
+        "⛔ под меню нет подсказок (цены хода)"
+    );
+
+    // Тело под курсором — тоже не цель.
+    let squad = a_squad_body_of(&scene);
+    let position = scene.body(squad).position;
+    scene.center_camera_on_body_over(position, 0.0);
+    scene.settle_camera();
+    move_mouse(&mut scene, &mut ctx, 400, 300);
+    scene.refresh_cursor_pick_if_dirty();
+    assert_eq!(scene.cursor.pick, None, "⛔ под меню курсор не видит тела");
+    assert_eq!(scene.cursor_kind(), CursorKind::Normal);
+
+    tap(&mut scene, &mut ctx, KeyCode::Escape);
+    assert!(scene.shell.options.is_none(), "меню закрыто");
+    scene.refresh_cursor_pick_if_dirty();
+    assert!(
+        scene.cursor.pick.is_some(),
+        "после закрытия цель возвращается без движения мыши"
+    );
+}

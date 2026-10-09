@@ -179,6 +179,18 @@ impl GameScene {
             .slot_row_rect(index, width, height)
     }
 
+    /// Шов headless-прогона: подпись строки `index` ОТКРЫТОЙ панели сейвов (имя слева) — то, что видит игрок.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_save_row_name(&self, index: usize) -> Option<String> {
+        self.shell
+            .options
+            .as_ref()?
+            .save_row_name(index)
+            .map(str::to_owned)
+    }
+
     /// Шов headless-прогона: висит ли вопрос перезаписи занятого слота (`mm_resaving`).
     #[doc(hidden)]
     #[must_use]

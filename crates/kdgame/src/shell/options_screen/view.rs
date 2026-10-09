@@ -46,7 +46,7 @@ impl OptionsScreenView {
             face: save_load_face,
             color: save_load_color,
             panel: save_load,
-        } = Self::build_save_load_panel(assets, mode, offset);
+        } = Self::build_save_load_panel(assets, offset);
 
         let mut view = Self {
             mode,
@@ -60,11 +60,7 @@ impl OptionsScreenView {
             controls,
             values: [0.0; 25],
             wrapper: OptionsWrapper::new(),
-            active: match mode {
-                OptionsMode::Options => Panel::Video,
-                OptionsMode::InGame => Panel::Tip,
-                OptionsMode::LoadOnly => Panel::SaveLoad,
-            },
+            active: opening_panel(mode),
             dragging: None,
             save_load,
             save_load_origin,
@@ -78,6 +74,27 @@ impl OptionsScreenView {
         };
         view.resync(config);
         Some(view)
+    }
+
+    /// ≙ ПОВТОРНЫЙ `sub_4807E0` (`setMode`) над уже существующим диалогом — то, что оригинал делает
+    /// при КАЖДОМ открытии внутриигрового меню. {ДИЗ} `M`/`Esc`/кнопка HUD → `sub_56B350` →
+    /// `sub_550AC0(mgr, 0)` → `sub_54FBC0`, и его хвост — `push 1; call sub_4827C0; call sub_4807E0`
+    /// (`0x54FCB5`/`0x54FD02`/`0x54FD09`) без всяких условий; ветка режима 1 `sub_4807E0` прячет
+    /// прежнюю панель `+0xA4` и ставит открытой подсказку `+0x64` (`0x480907..0x480925`), затем
+    /// `SaveLoad::setStrategy(2)` (`0x480928..0x48092D`). Поэтому меню ВСЕГДА открывается на подсказке
+    /// с `НАЗАД`/`ВЫХОД`, где бы его ни закрыли (на панели сейвов, на вкладке). Режим 2 так же:
+    /// панель сейвов и стратегия загрузки (`0x480890..0x4808B8`). Режим 0 (главное меню) стратегию не
+    /// трогает и открывается на `Video` (`0x48098D`).
+    /// Ползунки и флажки НЕ перечитываются: `setMode` их не касается.
+    pub fn reenter_mode(&mut self) {
+        self.active = opening_panel(self.mode);
+        self.dragging = None;
+        // Поле правки уходит вместе со спрятанной панелью сейвов: набранное пропадает.
+        self.save_load.close_edit();
+        if self.mode != OptionsMode::Options {
+            self.save_load.error = None;
+            self.save_load.set_strategy(SaveLoadStrategy::Load);
+        }
     }
 
     /// Кнопки диалога по листу `OptionsScreen`: прямоугольник со сдвигом центрирования и три картинки.
@@ -198,11 +215,7 @@ impl OptionsScreenView {
     }
 
     /// Панель сейвов: таблица `SaveLoad`, строки списка, картинки и гарнитура подписей.
-    fn build_save_load_panel(
-        assets: &Assets,
-        mode: OptionsMode,
-        offset: (i32, i32),
-    ) -> SaveLoadParts {
+    fn build_save_load_panel(assets: &Assets, offset: (i32, i32)) -> SaveLoadParts {
         // Панель сейвов (`Scripts/interface/SaveLoad.txt`). Таблица объявляет подложку `save.tga` (лист 53,77,415,365 — в той же системе координат, что вкладки: их виджеты лежат в координатах диалога без сдвига на угол листа, см. [`ControlView`]), ОДНУ строку-шаблон `slot` и `selection`-маркер того же размера. Список рисуется кодом оригинала (`sub_47D1A0`: восемь строк, шаг «высота + 5px» через [`SAVE_LOAD_ROW_GAP`]); все строки влезают в панель, прокрутки в оригинале нет.
         let save_load_table = load_screen(assets, "SaveLoad");
         let save_load_origin = save_load_table
@@ -301,12 +314,8 @@ impl OptionsScreenView {
             .unwrap_or_default();
         // Подписи строк панель получает от хоста ([`Self::refresh_save_slots`]); при открытии каталог ещё не читался — пустой список, панель рисует подложку и всё.
         let save_load = SaveLoadPanel::new(
-            // Режим 2 («загрузись или уходи») открывается СРАЗУ на панели в стратегии загрузки; режим 1 приходит на неё кнопкой `save`/`load`.
-            if mode == OptionsMode::LoadOnly {
-                SaveLoadStrategy::Load
-            } else {
-                SaveLoadStrategy::Save
-            },
+            // Режимы 1 и 2 ставят стратегию ЗАГРУЗКИ ({ДИЗ} `setMode` → `sub_4809B0(2)`, `0x48092D`/`0x4808B8`); режим 2 открывается сразу на панели, режим 1 приходит на неё кнопкой `save`/`load`, которая ставит свою стратегию. Режим 0 панель не показывает.
+            SaveLoadStrategy::Load,
             row_rects,
             sheet_size,
             quick_label,
@@ -432,5 +441,14 @@ impl OptionsScreenView {
     #[cfg(test)]
     pub(crate) fn panel(&self) -> Panel {
         self.active
+    }
+}
+
+/// Панель, на которой `sub_4807E0` открывает диалог: режим 0 — `Video` (`+0x54`, {ДИЗ} `0x48098D`), режим 1 — подсказка (`+0x64`, `0x480918`), режим 2 — сейвы (`+0x68`, `0x480890`).
+fn opening_panel(mode: OptionsMode) -> Panel {
+    match mode {
+        OptionsMode::Options => Panel::Video,
+        OptionsMode::InGame => Panel::Tip,
+        OptionsMode::LoadOnly => Panel::SaveLoad,
     }
 }

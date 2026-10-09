@@ -86,6 +86,22 @@ impl GameScene {
         crate::level::enemy_icons::hit(&icons, crate::level::enemy_icons::ICON_SIZE, x, y).is_some()
     }
 
+    /// Форма игрока стоит под внутриигровым меню (или под окном конца игры — тот же диалог в режиме 2).
+    ///
+    /// {ДИЗ} `M`, `Esc` и кнопка 8 HUD приходят в `sub_56B350`, и его ПЕРВЫЙ вызов —
+    /// `push 0 ×5; call sub_47B760` (`0x56B373..0x56B37D`): курсор игры переводится в состояние `0`
+    /// (`CT_NORMAL`, стрелка) с четырьмя пустыми строками подсказки. Затем `sub_550AC0` ставит
+    /// `OptionsDlg` текущей формой `FormMgr`, и пока он стоит, `GameFormImp`/`UsualInputManager`
+    /// (`sub_56A420` → `sub_570DA0`, единственный, кто выбирает менеджер курсора и пишет его вид и
+    /// подсказки) не вызывается вовсе. `Screens::show(7)` (`sub_4816D0`, `case 7`) флаг рисования
+    /// курсора `sub_47B860` не трогает, в отличие от `case 0/8/9`: курсор рисуется, но это стрелка.
+    /// Итог, который повторяет порт: пока меню поднято — стрелка, без подсказок, без цели под курсором
+    /// (пик пуст, значит нет и подсветки гекса/маршрута).
+    #[must_use]
+    pub(in crate::level::scene) fn game_form_under_menu(&self) -> bool {
+        self.shell.options.is_some()
+    }
+
     /// ≙ `GameForm::updateCursor` (`0x570DA0`) — цепочка `sub_56ED30` КАЖДЫЙ КАДР:
     ///
     /// ```text
@@ -124,7 +140,7 @@ impl GameScene {
     /// Вывод, не дизассемблер: пока идёт активность ([`Self::player_input_locked`]), `sub_570DA0` не выполняется, а `GameForm::runManager` (`sub_56AE20`) начинал её с `sub_47B760(0, nullptr, …)` — сброса в `CT_NORMAL` без подсказок. Что рисует на её протяжении слот 1 `ActivityInputManager` (`sub_569E80`, «picks a CURSOR SHAPE and nothing else»), не прочитано, поэтому порт держит стрелку.
     #[must_use]
     pub(in crate::level::scene) fn cursor_kind(&self) -> CursorKind {
-        if self.player_input_locked() {
+        if self.player_input_locked() || self.game_form_under_menu() {
             return CursorKind::Normal;
         }
         // Ходовой курсор над клеткой без единого проходимого ребра — «нельзя» (запечатанный контейнер/стена/рамка карты; `sub_563700` пишет код 9 до веток приёма).
@@ -200,7 +216,7 @@ impl GameScene {
         use crate::logic::cursors::{HINT_REFUSAL, HINT_TEXT};
         let mut lines: [Option<(String, u32)>; crate::logic::cursors::HINT_LINES] =
             Default::default();
-        if self.player_input_locked() {
+        if self.player_input_locked() || self.game_form_under_menu() {
             return lines;
         }
         // Ходовой курсор над ГЕКСОМ: цена пути, а не имя цели.
