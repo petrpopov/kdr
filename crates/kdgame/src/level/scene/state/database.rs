@@ -295,7 +295,7 @@ impl Database {
         Some(DatabaseCard {
             name: catalog.display_name(unit.side, &node.sys_name, &level.item_tables),
             description: catalog.description(unit.side, &node.sys_name, &level.item_tables),
-            stats: catalog.stat_rows(unit.side, &node.sys_name),
+            stats: Self::card_rows(catalog, unit.side, node, level),
             banner: format!(
                 "{}{}.tga",
                 unit.banner_dir,
@@ -306,6 +306,33 @@ impl Database {
                 )
             ),
         })
+    }
+
+    /// Колонки карточки «подпись — значение», подписи уже из `str_res`.
+    /// Вещи: `{ДИЗ}` `sub_591F40` зовёт слот 1 класса прототипа (`0x591FC0 mov eax,[esi]` … `0x591FC5 call [eax+4]`, аргумент — пара строк `[ebp-0x38]`/`[ebp-0x2C]`, которые потом идут в `left`/`right`), тот же слот, что у окна описания предмета (`sub_54F8F0`), — потому колонки собирает [`crate::logic::item_card::item_card`]; прототип — по классу записи ([`crate::logic::carried::Carried::from_class`] ≙ `sub_536820`). Люди и техника — [`crate::logic::handbook::HandbookCatalog::stat_rows`].
+    fn card_rows(
+        catalog: &crate::logic::handbook::HandbookCatalog,
+        side: crate::logic::handbook::Side,
+        node: &crate::logic::handbook::Node,
+        level: &LevelData,
+    ) -> Vec<(String, String)> {
+        if side == crate::logic::handbook::Side::Things {
+            return crate::logic::carried::Carried::from_class(
+                node.type_mask as i32,
+                &node.sys_name,
+                &level.item_tables,
+            )
+            .and_then(|item| {
+                crate::logic::item_card::item_card(&item, &level.item_tables, &level.strings)
+            })
+            .map(|card| card.rows)
+            .unwrap_or_default();
+        }
+        catalog
+            .stat_rows(side, &node.sys_name)
+            .into_iter()
+            .map(|(key, value)| (level.strings.get(key).to_owned(), value))
+            .collect()
     }
 
     /// Состояние четырёх кнопок под-вкладок: погашена (2) у пустого архива, зажата (1) у активной, норма (0) у остальных — `sub_470E40` + `sub_471260`.
@@ -325,7 +352,6 @@ impl Database {
         screen: &mut crate::logic::interface::Screen,
         card: Option<&DatabaseCard>,
         tab_states: [usize; 4],
-        level: &LevelData,
     ) {
         // Виджеты пустого архива: name/text пустые, баннера нет (`sub_472150(sheet, nullptr, ...)` + `sub_472440(sheet, byte_6820FC)`). `section` остаётся пустым: ключ `database.<вкладка>` в поставочных данных НЕ резолвится ни в одной таблице (recon-database-sheet.md §3.5) — повторяем промах str_res (пустая строка), текст не выдумываем.
         for (index, unit) in crate::logic::handbook::UNITS.iter().enumerate() {
@@ -344,11 +370,7 @@ impl Database {
         set_widget_text(screen, "name", card.name.clone());
         set_widget_text(screen, "text", card.description.clone());
         // Двухколоночная карточка: подписи выровнены вправо (left), значения влево (right), обе колонки многострочные; подписи — ключи str_res, промах = пустая строка (sub_5230E0).
-        let labels: Vec<&str> = card
-            .stats
-            .iter()
-            .map(|(key, _)| level.strings.get(key))
-            .collect();
+        let labels: Vec<&str> = card.stats.iter().map(|(label, _)| label.as_str()).collect();
         let values: Vec<&str> = card.stats.iter().map(|(_, value)| value.as_str()).collect();
         set_widget_text(screen, "left", labels.join("\n"));
         set_widget_text(screen, "right", values.join("\n"));

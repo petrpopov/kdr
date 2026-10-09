@@ -349,7 +349,7 @@ pub(in crate::level::scene) fn journal_active_sheet(page: usize) -> Option<&'sta
 pub(in crate::level::scene) struct DatabaseCard {
     pub(in crate::level::scene) name: String,
     pub(in crate::level::scene) description: String,
-    pub(in crate::level::scene) stats: Vec<(&'static str, String)>,
+    pub(in crate::level::scene) stats: Vec<(String, String)>,
     pub(in crate::level::scene) banner: String,
 }
 

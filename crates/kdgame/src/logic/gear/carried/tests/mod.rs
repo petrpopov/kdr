@@ -1322,3 +1322,72 @@ fn shown_name_is_the_display_name_never_the_code_or_a_path() {
     assert_eq!(Carried::Key("no_such".to_owned()).shown_name(&tables), "");
     assert_eq!(Carried::Money(Some(5)).shown_name(&tables), "");
 }
+
+/// Прототип журнала строится по КЛАССУ записи (`sub_536820`), не по колонке `type` снаряжения: класс `32` даёт аптечку даже строке с `type = amplifier`; имя вне таблицы своего класса и класс денег `64` — ничего.
+#[test]
+fn from_class_follows_the_factory_switch() {
+    let mut tables = ItemTables::default();
+    tables
+        .weapons
+        .insert("gun".to_owned(), weapon_info("gun", 5));
+    tables
+        .ammunition
+        .insert("shell".to_owned(), ammo_info("shell"));
+    tables.armors.insert("vest".to_owned(), armor_info("vest"));
+    tables
+        .grenades
+        .insert("boom".to_owned(), grenade_info("boom"));
+    let mut kit = equipment_info("kit");
+    kit.equipment_type = "amplifier".to_owned();
+    kit.charge = Some(3);
+    tables.equipment.insert("kit".to_owned(), kit);
+    let name = |s: &str| s.to_owned();
+    assert_eq!(
+        Carried::from_class(class::WEAPON, "gun", &tables),
+        Some(Carried::Weapon {
+            weapon: name("gun"),
+            ammo: None,
+            rounds: None
+        })
+    );
+    assert_eq!(
+        Carried::from_class(class::AMMO, "shell", &tables),
+        Some(Carried::Ammo {
+            ammo: name("shell"),
+            count: None
+        })
+    );
+    assert_eq!(
+        Carried::from_class(class::ARMOR, "vest", &tables),
+        Some(Carried::Armor(name("vest")))
+    );
+    assert_eq!(
+        Carried::from_class(class::GRENADE, "boom", &tables),
+        Some(Carried::Grenade(name("boom")))
+    );
+    assert_eq!(
+        Carried::from_class(class::MEDIKIT, "kit", &tables),
+        Some(Carried::Medikit {
+            equipment: name("kit"),
+            charge: Some(3)
+        })
+    );
+    assert_eq!(
+        Carried::from_class(class::IMPLANT, "kit", &tables),
+        Some(Carried::Implant(name("kit")))
+    );
+    assert_eq!(
+        Carried::from_class(class::CAMERA, "kit", &tables),
+        Some(Carried::Camera(name("kit")))
+    );
+    assert_eq!(
+        Carried::from_class(class::SHIELD, "kit", &tables),
+        Some(Carried::Shield(name("kit")))
+    );
+    assert_eq!(
+        Carried::from_class(class::SCANNER, "kit", &tables),
+        Some(Carried::Scanner(name("kit")))
+    );
+    assert_eq!(Carried::from_class(class::WEAPON, "kit", &tables), None);
+    assert_eq!(Carried::from_class(class::MONEY, "kit", &tables), None);
+}
