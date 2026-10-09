@@ -445,7 +445,7 @@ mod tests {
         assert!(e.is_playing());
         assert!(out.iter().any(|s| s.abs() > 0.1), "at origin = audible");
 
-        e.set_position(Vec3::new(100.0, 0.0, 0.0)); // beyond max
+        e.set_position(Vec3::new(0.0, -100.0, 0.0)); // beyond max, to the right (−Y)
         m.render(&mut out);
         // beyond max the ORIGINAL freezes at the max-distance level (no
         // MUTE3DATMAXDISTANCE flag): 10/(10+5*10)=1/6, hard right

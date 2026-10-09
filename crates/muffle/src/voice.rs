@@ -305,7 +305,7 @@ mod tests {
                 1.0,
                 false,
                 Some(Spatial {
-                    position: Vec3::new(pos_x, 0.0, 0.0),
+                    position: Vec3::new(0.0, -pos_x, 0.0),
                     ..Spatial::at_origin(Some((10.0, 20.0)))
                 }),
                 None,
@@ -323,6 +323,48 @@ mod tests {
         assert!((mk(50.0) - 10.0f32 / 60.0).abs() < 1e-6);
         let mid = mk(15.0); // between: 10/(10+5*5)=2/7 attenuated
         assert!((mid - 10.0f32 / 35.0).abs() < 1e-6);
+    }
+
+    /// Громкость реплики группы `character` (`distance 20.0 100.0`, `character.seng`) на расстоянии
+    /// от глаза камеры, при голосах по умолчанию (`game.sound.voicesvol` 50 → группа 0,5). Закон
+    /// оригинала: буфер = `curve(0,5)` = 10^(−693/2000) ≈ 0,4505 (`sub_10019330`), сверху DS3D
+    /// `20/(20 + 5·(min(d,100) − 20))` (rolloff 5 — `{ДИЗ 0x100154CD}`, без
+    /// `DSBCAPS_MUTE3DATMAXDISTANCE` — замирает на 100 м). Источник прямо по взгляду — центр.
+    #[test]
+    fn character_voice_level_by_distance_matches_the_original_law() {
+        let buffer = 10f32.powf(-693.0 / 2000.0);
+        for (d, ds3d) in [
+            (5.0f32, 1.0f32),
+            (20.0, 1.0),
+            (40.0, 20.0 / 120.0),
+            (60.0, 20.0 / 220.0),
+            (100.0, 20.0 / 420.0),
+            (150.0, 20.0 / 420.0),
+        ] {
+            let mut v = Voice::new(
+                1,
+                None,
+                const_source(64, 1.0),
+                1.0,
+                false,
+                Some(Spatial {
+                    position: Vec3::new(d, 0.0, 0.0),
+                    ..Spatial::at_origin(Some((20.0, 100.0)))
+                }),
+                None,
+                RATE,
+                0,
+            );
+            let mut out = vec![0.0f32; 64];
+            v.render_add(&mut out, &Listener::default(), 0.5);
+            let expected = buffer * ds3d;
+            assert!(
+                (out[31 * 2] - expected).abs() < 1e-6 && (out[31 * 2 + 1] - expected).abs() < 1e-6,
+                "{d} м: {} / {}, ждали {expected}",
+                out[31 * 2],
+                out[31 * 2 + 1]
+            );
+        }
     }
 
     #[test]
