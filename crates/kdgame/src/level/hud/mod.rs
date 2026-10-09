@@ -634,9 +634,9 @@ impl Hud {
                 self.set_message_state("message_scroll", 0);
                 None
             }
-            ("weapon_icon", WidgetEvent::Press | WidgetEvent::AltPress) => {
-                Some(HudAction::DescribeWeapon)
-            }
+            // {ДИЗ} `sub_56E1A0`: нажатие ЛКМ (`dword_70DA54`) → `sub_56B5D0`, нажатие ПКМ (`dword_70DA60`) → `sub_550410` (описание). Окно описания на ЛКМ — дефект порта (сканер открывал «инфо»).
+            ("weapon_icon", WidgetEvent::Press) => Some(HudAction::UseActiveItem),
+            ("weapon_icon", WidgetEvent::AltPress) => Some(HudAction::DescribeWeapon),
             _ => None,
         }
     }

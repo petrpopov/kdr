@@ -343,6 +343,7 @@ impl GameScene {
             // F5: кнопка `13` — `sub_56B780`, переключатель ИСТОЧНИКА активного предмета, ничего не открывает ([`Self::toggle_fast_access`]); кнопки инвентаря на панели нет, `I` — единственный вход в `InventoryScreen`.
             HudAction::ToggleFastAccess => self.toggle_fast_access(),
             HudAction::DescribeWeapon => self.describe_active_item(),
+            HudAction::UseActiveItem => self.use_active_item(),
             // ≙ `sub_56DEE0` case 8 → `sub_56B350`. НЕ `open_screen`: внутриигровое меню — оверлей порта ([`ShellState::options`]), у `GameScreenState::Options` нет листа в [`IN_GAME_SCREENS`].
             HudAction::OpenMenu => self.open_ingame_menu(),
             // F5 ≙ `sub_56EFF0(hero, 1)` / `sub_56EFF0(hero, 0)`, обе отвергаются `sub_56DE20`, пока флаг быстрого доступа не поднят ([`Self::cycle_fast_access`] несёт гейт).
