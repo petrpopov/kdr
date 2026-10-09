@@ -345,7 +345,7 @@ pub(in crate::level::scene) fn journal_active_sheet(page: usize) -> Option<&'sta
     }
 }
 
-/// Карточка одной записи вкладки `database` — то, что `sub_472150` раскладывает по виджетам: `name` ← имя, `text` ← описание, `left`/`right` ← подписи и значения статов (через `\n`), `banner` — путь `image_place` (`<каталог><sys_name>.tga`, каталог — `sub_45C260`).
+/// Карточка одной записи вкладки `database` — то, что `sub_472150` раскладывает по виджетам: `name` ← имя, `text` ← описание, `left`/`right` ← подписи и значения статов (через `\n`), `banner` — путь `image_place` (`<каталог><имя>.tga`, каталог — `sub_45C260`, имя — [`crate::logic::handbook::HandbookCatalog::picture_stem`]: у вещей `item_shader`, у прочих `sys_name`).
 pub(in crate::level::scene) struct DatabaseCard {
     pub(in crate::level::scene) name: String,
     pub(in crate::level::scene) description: String,

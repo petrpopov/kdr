@@ -101,10 +101,14 @@ pub fn scroll_mode(offset: i32, mode: ScrollMode, line: i32, overflow: i32) -> i
 }
 
 /// Колесо: `{ДИЗ}` `sub_4879E0` — `высота строки × (колесо ÷ 40)`, положительное колесо (от себя) листает к началу. `wheel_notches` — щелчки порта (знак как у `WM_MOUSEWHEEL`).
+/// `carry` — сырые единицы, не набравшие целого шага (`|carry| < 40`). Оригинал делит каждое событие отдельно и остаток теряет: под Windows щелчок даёт 120, и потерь нет. Тачпад и плавное колесо macOS шлют поток мелких событий (по нескольку единиц), и при делении по одному каждое давало ноль строк — текст не листался вовсе. Решение порта: остаток переносится в следующее событие; целый щелчок по-прежнему даёт ровно три строки.
 #[must_use]
-pub fn wheel_pixels(line: i32, wheel_notches: f32) -> i32 {
-    let raw = (wheel_notches * WHEEL_UNITS_PER_NOTCH) as i32;
-    line * (raw / WHEEL_DIVISOR)
+pub fn wheel_pixels(line: i32, wheel_notches: f32, carry: &mut f32) -> i32 {
+    // Тысячные доли единицы срезаются: иначе `10 / 120 × 120` в f32 даёт 9.99999, и четыре события не добирали бы шаг.
+    let raw = ((*carry + wheel_notches * WHEEL_UNITS_PER_NOTCH) * 1000.0).round() / 1000.0;
+    let steps = (raw / WHEEL_DIVISOR as f32).trunc();
+    *carry = raw - steps * WHEEL_DIVISOR as f32;
+    line * steps as i32
 }
 
 /// Стрелка `textbox`: какая из двух.
@@ -170,9 +174,23 @@ mod tests {
     /// Щелчок колеса = три строки: `120 ÷ 40`, знак «от себя» — к началу.
     #[test]
     fn a_wheel_notch_is_three_lines() {
-        assert_eq!(wheel_pixels(13, 1.0), 39);
-        assert_eq!(wheel_pixels(13, -1.0), -39);
-        assert_eq!(wheel_pixels(13, 0.0), 0);
+        let mut carry = 0.0;
+        assert_eq!(wheel_pixels(13, 1.0, &mut carry), 39);
+        assert_eq!(wheel_pixels(13, -1.0, &mut carry), -39);
+        assert_eq!(wheel_pixels(13, 0.0, &mut carry), 0);
+        assert_eq!(carry, 0.0, "целые щелчки остатка не оставляют");
+    }
+
+    /// Мелкие события (10 сырых единиц, как у тачпада) копятся: четвёртое добирает 40 — шаг на строку, двенадцать вместе — щелчок, три строки.
+    #[test]
+    fn small_wheel_events_add_up_to_whole_lines() {
+        let mut carry = 0.0;
+        let small = -10.0 / WHEEL_UNITS_PER_NOTCH;
+        let steps: Vec<i32> = (0..12)
+            .map(|_| wheel_pixels(13, small, &mut carry))
+            .collect();
+        assert_eq!(steps, [0, 0, 0, -13, 0, 0, 0, -13, 0, 0, 0, -13]);
+        assert!(carry.abs() < 1e-3);
     }
 
     /// Рамка `113,134,599,422` с полосой 13x13: стрелки в правых углах.

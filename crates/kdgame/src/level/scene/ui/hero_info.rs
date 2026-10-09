@@ -24,6 +24,15 @@ impl GameScene {
         {
             return;
         }
+        // `{ДИЗ}` `sub_45F500`: портрет `<sys_name>_talk.tga` грузится при показе (`sub_460010(путь)` → `portrait->vt[76]`). Кэш порта несёт `_talk` только тех, кто уже говорил в окне реплики, — без догрузки у Хакера фото не было.
+        if let Some(sys_name) = self
+            .world
+            .selected
+            .and_then(|index| self.try_body(index))
+            .map(|placement| placement.sys_name.clone())
+        {
+            self.ensure_picture(&crate::logic::say::portrait_path(&sys_name));
+        }
         self.ui.hero_info_return = Some(below);
         // Не `open_screen`: лист персонажа не закрывается (у оригинала он спрятан, не снесён) — очки умения не коммитятся, слоты не перекладываются.
         self.ui.screens.open(GameScreenState::HeroInfo);
