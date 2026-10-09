@@ -165,6 +165,7 @@ fn a_grenade_in_flight_counts_as_the_throwers_activity() {
 fn a_click_under_the_hidden_movement_curtain_never_reaches_the_tactical_layer() {
     let walks_after_click = |curtain: bool| -> bool {
         let mut scene = real_h_house();
+        quiet_after_load();
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
         let mut ctx = silent_ctx(&sound, &text);

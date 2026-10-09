@@ -7,6 +7,7 @@ use super::*;
 #[test]
 fn ending_the_turn_on_a_crossing_hex_asks_to_leave_instead_of_passing_the_turn() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let Some((hex, mask)) = walk_the_party_onto_a_crossing(&mut scene) else {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -204,6 +205,7 @@ fn leaving_combat_heals_to_full_and_resets_the_wound_slots() {
 #[test]
 fn no_passes_the_turn_and_yes_leaves_the_level() {
     let mut scene = real_h_house();
+    quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -246,6 +248,7 @@ fn no_passes_the_turn_and_yes_leaves_the_level() {
 #[test]
 fn the_level_transition_question_answers_to_y_and_n() {
     let mut scene = real_h_house();
+    quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;

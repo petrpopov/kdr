@@ -21,6 +21,7 @@ fn hex_steps_counts_edges_on_the_odd_row_layout() {
 #[test]
 fn the_debug_keys_do_nothing_outside_developer_mode() {
     let mut scene = real_level("h_sandbox");
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
@@ -48,6 +49,7 @@ fn the_debug_keys_do_nothing_outside_developer_mode() {
 #[test]
 fn x_toggles_the_inspector_and_the_report_names_the_hex_and_its_body() {
     let mut scene = real_level("h_sandbox");
+    quiet_after_load();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);

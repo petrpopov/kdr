@@ -100,6 +100,7 @@ fn cross_over_by_answering_yes(scene: &mut GameScene) -> GameScene {
 #[test]
 fn a_running_squad_member_is_still_running_after_the_level_transition() {
     let mut scene = real_h_house();
+    quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -161,6 +162,7 @@ fn a_running_squad_member_is_still_running_after_the_level_transition() {
 #[test]
 fn a_crouching_squad_member_is_still_crouching_after_the_level_transition() {
     let mut scene = real_h_house();
+    quiet_after_load();
     if walk_the_party_onto_a_crossing(&mut scene).is_none() {
         eprintln!("skip: h_house offered no reachable crossing hex");
         return;
@@ -309,6 +311,7 @@ fn the_active_item_is_filtered_by_the_class_mask() {
 #[test]
 fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -358,6 +361,7 @@ fn the_quick_access_ring_never_stops_on_the_item_in_the_hands() {
 #[test]
 fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
@@ -403,6 +407,7 @@ fn key_b_seats_the_cursor_on_the_first_item_outside_the_hands() {
 #[test]
 fn key_b_with_nothing_to_cycle_leaves_the_gun_in_the_hands_active() {
     let mut scene = real_h_house();
+    quiet_after_load();
     let body = a_body_with_a_gappy_storage(&mut scene);
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
