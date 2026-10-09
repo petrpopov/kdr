@@ -1295,18 +1295,16 @@ mod ui {
         ((l + r) / 2, (t + b) / 2)
     }
 
-    /// Сейв в слот КЛИКАМИ: меню в игре → `save` → строка слота → `ok` → `Esc`.
+    /// Сейв в БЫСТРУЮ строку (0/1) КЛИКАМИ: меню в игре → `save` → строка → `ok`. Быстрая строка подписана `os_quicksave` и правки не открывает ({ДИЗ} `sub_4809B0(1)`, `sub_47F760`); запись закрывает меню (`sub_47FA60`).
     fn ui_save_into_slot(scene: &mut GameScene, ctx: &mut SceneCtx, slot: usize) {
+        assert!(slot < 2, "помощник пишет только в быструю строку");
         let _ = key(scene, KeyCode::KeyM, ctx);
         let (x, y) = button(scene, "save");
         click(scene, x, y, ctx);
         let (x, y) = slot_row(scene, slot);
         click(scene, x, y, ctx);
-        // Имя слота набирает игрок (как в оригинале): у занятого слота поле правки уже несёт прежнее имя, у пустого оно пусто и без набора `ok` откажет.
-        let _ = scene.on_event(UiEvent::Text(String::from("t")), ctx);
         let (x, y) = button(scene, "ok");
         click(scene, x, y, ctx);
-        let _ = key(scene, KeyCode::Escape, ctx);
     }
 
     /// Временный КАТАЛОГ СЕЙВОВ конкретного теста — то, что вызывающие передают как `saves_dir`
@@ -1603,6 +1601,123 @@ mod ui {
                 .any(|line| line.contains("Загрузка")),
             "F9 с битым файлом обязан сообщить в ленту: {:?}",
             scene.debug_messages()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // -- экран загрузки главного меню: клавиши и двойной щелчок (`SaveLoad` по оригиналу) ----
+
+    fn menu_key(menu: &mut MenuScene, code: KeyCode, pressed: bool, ctx: &mut SceneCtx) -> SceneCmd {
+        menu.on_event(
+            UiEvent::Key {
+                code,
+                state: if pressed {
+                    UiElementState::Pressed
+                } else {
+                    UiElementState::Released
+                },
+                repeat: false,
+            },
+            ctx,
+        )
+    }
+
+    /// Клик с дрожью руки: нажатие, сдвиг на пиксель, отпускание.
+    fn jitter_click_menu(menu: &mut MenuScene, x: i32, y: i32, ctx: &mut SceneCtx) -> SceneCmd {
+        menu.on_event(UiEvent::MouseMove { x, y }, ctx);
+        let down = menu.on_event(UiEvent::MouseDown, ctx);
+        menu.on_event(UiEvent::MouseMove { x: x + 1, y }, ctx);
+        let up = menu.on_event(UiEvent::MouseUp, ctx);
+        if matches!(down, SceneCmd::Switch(_)) {
+            down
+        } else {
+            up
+        }
+    }
+
+    /// Стрелки и `Enter` действуют по ОТПУСКАНИЮ ({ДИЗ} `sub_47FC00`, массив `0x70DB88`), `Esc` экран не закрывает ({ДИЗ} ни `LoadingMenu`, ни `OptionsScreen` его не читают).
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    #[test]
+    fn the_loading_screen_answers_arrows_and_enter_and_ignores_escape() {
+        let assets = real_assets();
+        reset_process();
+        runtime::install(probe_runtime());
+        campaign::with(|_live| {});
+        let dir = saves_dir("menu-keys");
+        let mut data = full_save_data();
+        // Имя строки — описание сейва; пустое имя оригинал не грузит (`sub_47E850`).
+        data.header.description = String::from("сейв 2");
+        saves::save_to_file(slot_file(&dir, "save2.json"), &data).expect("save2");
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
+        menu.set_saves_dir(dir.clone());
+        let _ = click_menu(&mut menu, "load", &mut ctx);
+
+        let _ = menu_key(&mut menu, KeyCode::Escape, true, &mut ctx);
+        let _ = menu_key(&mut menu, KeyCode::Escape, false, &mut ctx);
+        assert!(
+            menu.save_slot_rect(0).is_some(),
+            "`Esc` экран загрузки не закрывает"
+        );
+        for _ in 0..2 {
+            let _ = menu_key(&mut menu, KeyCode::ArrowDown, true, &mut ctx);
+            let _ = menu_key(&mut menu, KeyCode::ArrowDown, false, &mut ctx);
+        }
+        let pressed = menu_key(&mut menu, KeyCode::Enter, true, &mut ctx);
+        assert!(
+            !matches!(pressed, SceneCmd::Switch(_)),
+            "нажатие `Enter` ещё ничего не делает"
+        );
+        let released = menu_key(&mut menu, KeyCode::Enter, false, &mut ctx);
+        assert!(
+            matches!(released, SceneCmd::Switch(_)),
+            "отпускание `Enter` грузит выбранную строку save2; отказ: {:?}",
+            menu.saveload_error()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Двойной щелчок по строке грузит её ({ДИЗ} `sub_47FC90` → `LoadStrategy::vt[2]` = `sub_47F6C0`); два щелчка с паузой дольше `GetDoubleClickTime` (500 мс) только выбирают.
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    #[test]
+    fn a_double_click_on_a_row_of_the_loading_screen_loads_it() {
+        let assets = real_assets();
+        reset_process();
+        runtime::install(probe_runtime());
+        campaign::with(|_live| {});
+        let dir = saves_dir("menu-double");
+        let mut data = full_save_data();
+        // Имя строки — описание сейва; пустое имя оригинал не грузит (`sub_47E850`).
+        data.header.description = String::from("сейв 3");
+        saves::save_to_file(slot_file(&dir, "save3.json"), &data).expect("save3");
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
+        menu.set_saves_dir(dir.clone());
+        let _ = click_menu(&mut menu, "load", &mut ctx);
+        let (x, y) = menu_slot_row(&mut menu, 3);
+
+        let first = jitter_click_menu(&mut menu, x, y, &mut ctx);
+        assert!(!matches!(first, SceneCmd::Switch(_)));
+        std::thread::sleep(Duration::from_millis(600));
+        let slow = jitter_click_menu(&mut menu, x, y, &mut ctx);
+        assert!(
+            !matches!(slow, SceneCmd::Switch(_)),
+            "600 мс между щелчками — не двойной"
+        );
+        let fast = jitter_click_menu(&mut menu, x, y, &mut ctx);
+        assert!(
+            matches!(fast, SceneCmd::Switch(_)),
+            "второй щелчок сразу за первым — двойной, грузит save3"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

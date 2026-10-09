@@ -951,28 +951,32 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
     crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
     scene.set_clock_seconds(0.0);
 
-    // Без выбора `ok` отказывает (≙ `sub_47E850` «пустое имя»), сцена не сменилась.
+    // Каталог сейвов пуст: выбрана верхняя строка ({ДИЗ} `sub_47D1A0`: `+156 = 0`), это быстрая строка с дефисами — `ok` молча отказывает (`sub_47E850`), сцена не сменилась, сообщения нет.
+    let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
+    let saves = dir.join("saves");
+    scene.debug_set_saves_dir(saves.clone());
+    if let Some(view) = scene.shell.options.as_mut() {
+        view.refresh_save_slots(crate::logic::saves::slot_rows(&saves, &scene.level.assets));
+    }
     let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
     assert!(
         !matches!(command, SceneCmd::Switch(_)),
-        "`ok` без выбранного слота обязан отказать, а не сносить уровень"
+        "`ok` на пустой быстрой строке обязан отказать, а не сносить уровень"
     );
-    let error = scene
-        .shell
-        .options
-        .as_ref()
-        .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error)
-        .expect("отказ обязан остаться на панели");
-    assert_eq!(error, "Слот не выбран.");
+    assert_eq!(
+        scene
+            .shell
+            .options
+            .as_ref()
+            .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error),
+        None,
+        "отказ оригинала молчит"
+    );
 
     // С выбранным слотом: минимальный сейв `h_house` в save0 (куски сцен — `None`), сцена сносится лоадом. Кампания без триггеров, чтобы сборка не тащила вступительную сцену.
     install_triggerless_campaign();
     let mut data = crate::logic::saves::SaveData::empty_body();
     data.header.level = String::from("h_house");
-    let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
-    // Каталога `saves` намеренно нет заранее: запись обязана создать его сама.
-    let saves = dir.join("saves");
-    scene.debug_set_saves_dir(saves.clone());
     crate::logic::saves::save_to_file(
         crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Zero),
         &data,
@@ -1306,6 +1310,27 @@ fn open_the_save_panel_on_row(
     scene.on_event(mouse_event(true), ctx);
     scene.on_event(cursor_event(x + 1, y), ctx);
     scene.on_event(mouse_event(false), ctx);
+    // Щелчок только выбирает; поле имени открывает `Enter` (по отпусканию, {ДИЗ} `sub_47F760`).
+    scene.on_event(key_event(KeyCode::Enter, true), ctx);
+    scene.on_event(key_event(KeyCode::Enter, false), ctx);
+}
+
+/// Повторный выбор строки на уже открытой панели и `Enter`.
+fn open_the_save_panel_row_again(scene: &mut GameScene, ctx: &mut SceneCtx<'_>, row: usize) {
+    let [l, t, r, b] = scene
+        .shell
+        .options
+        .as_mut()
+        .expect("меню открыто")
+        .slot_row_rect(row, 800, 600)
+        .expect("строка слота");
+    let (x, y) = ((l + r) / 2, (t + b) / 2);
+    scene.on_event(cursor_event(x, y), ctx);
+    scene.on_event(mouse_event(true), ctx);
+    scene.on_event(cursor_event(x + 1, y), ctx);
+    scene.on_event(mouse_event(false), ctx);
+    scene.on_event(key_event(KeyCode::Enter, true), ctx);
+    scene.on_event(key_event(KeyCode::Enter, false), ctx);
 }
 
 fn cursor_event(x: i32, y: i32) -> UiEvent {
@@ -1336,10 +1361,14 @@ fn the_player_names_the_slot_and_the_name_is_stored_and_listed() {
             .shell
             .options
             .as_ref()
-            .and_then(crate::shell::options_screen::OptionsScreenView::save_name),
-        Some("Мой слот")
+            .and_then(crate::shell::options_screen::OptionsScreenView::save_edit),
+        Some((String::from("Мой слот"), 8))
     );
     click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
+    assert!(
+        scene.shell.options.is_none(),
+        "запись закрывает меню ({{ДИЗ}} `sub_47FA60`: `+160 = 2`, `controller->slot1()`)"
+    );
 
     let path = crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Three);
     let data = crate::logic::saves::load_from_file(&path).expect("сейв записан в слот 3");
@@ -1376,15 +1405,21 @@ fn the_slot_name_is_capped_at_the_edit_length_and_an_empty_name_is_refused() {
             .options
             .as_ref()
             .and_then(crate::shell::options_screen::OptionsScreenView::saveload_error),
-        Some("Введите имя слота.")
+        None,
+        "отказ оригинала молчит (`sub_47E850` → `return 0`)"
     );
+    assert!(scene.shell.options.is_some(), "меню осталось");
 
+    // `ok` спрятал поле; щелчок по строке сбрасывает флаг стратегии, `Enter` открывает поле снова.
+    open_the_save_panel_row_again(&mut scene, &mut ctx, 2);
     type_into_the_slot_name(
         &mut scene,
         &mut ctx,
         "Очень длинное название слота, не влезающее",
     );
+    // Забой — по отпусканию ({ДИЗ} `sub_460BE0` читает массив отпусканий).
     scene.on_event(key_event(KeyCode::Backspace, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::Backspace, false), &mut ctx);
     click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
     let data = crate::logic::saves::load_from_file(&path).expect("сейв записан");
     assert_eq!(
@@ -1394,5 +1429,104 @@ fn the_slot_name_is_capped_at_the_edit_length_and_an_empty_name_is_refused() {
         data.header.description
     );
     assert_eq!(data.header.description, "Очень длинное наз");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Сейв ОДНОЙ клавиатурой, как в оригинале: стрелки выбирают строку, `Enter` открывает поле имени, набор, `Enter` пишет — и меню закрывается ({ДИЗ} `sub_47FC00` → `sub_47F760` → `Edit` `sub_460BE0` → `sub_47F4D0` → `sub_47FA60`). Нажатия без отпусканий ничего не делают.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_save_is_made_with_the_keyboard_alone_and_closes_the_menu() {
+    let mut scene = real_h_house();
+    install_triggerless_campaign();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let dir = std::env::temp_dir().join(format!("kdr-slot-keys-{}", std::process::id()));
+    let saves = dir.join("saves");
+    scene.debug_set_saves_dir(saves.clone());
+    scene.open_ingame_menu();
+    click_interface(&mut scene, &mut ctx, SAVE_PANEL_BUTTON.0, SAVE_PANEL_BUTTON.1);
+    // Только нажатия — выбор стоит на верхней строке.
+    for _ in 0..5 {
+        scene.on_event(key_event(KeyCode::ArrowDown, true), &mut ctx);
+    }
+    assert_eq!(
+        scene
+            .shell
+            .options
+            .as_ref()
+            .map(crate::shell::options_screen::OptionsScreenView::selected_save_row),
+        Some(0)
+    );
+    for _ in 0..5 {
+        scene.on_event(key_event(KeyCode::ArrowDown, false), &mut ctx);
+    }
+    scene.on_event(key_event(KeyCode::Enter, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::Enter, false), &mut ctx);
+    type_into_the_slot_name(&mut scene, &mut ctx, "Клавиатура");
+    scene.on_event(key_event(KeyCode::NumpadEnter, true), &mut ctx);
+    assert!(scene.shell.options.is_some(), "нажатие Enter ещё не пишет");
+    scene.on_event(key_event(KeyCode::NumpadEnter, false), &mut ctx);
+    assert!(scene.shell.options.is_none(), "запись закрыла меню");
+    let path = crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Five);
+    let data = crate::logic::saves::load_from_file(&path).expect("сейв записан в строку 5");
+    assert_eq!(data.header.description, "Клавиатура");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Кнопка `load` внутриигрового меню: регион `433,233,454,310` листа `OptionsScreen.txt` (правая сторона, над `save`) — берётся у диалога, чтобы не зашивать.
+fn ingame_button_centre(scene: &mut GameScene, name: &str) -> (i32, i32) {
+    let [l, t, r, b] = scene
+        .shell
+        .options
+        .as_mut()
+        .expect("меню открыто")
+        .visible_button_rect(name, 800, 600)
+        .unwrap_or_else(|| panic!("кнопка {name} видна"));
+    ((l + r) / 2, (t + b) / 2)
+}
+
+/// Двойной щелчок по строке в стратегии загрузки сносит уровень загрузкой; одиночный — только выбирает. Щелчки с дрожью мыши.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_double_click_on_a_row_loads_it_from_the_ingame_menu() {
+    let mut scene = real_h_house();
+    install_triggerless_campaign();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let dir = std::env::temp_dir().join(format!("kdr-slot-double-{}", std::process::id()));
+    let saves = dir.join("saves");
+    let mut data = crate::logic::saves::SaveData::empty_body();
+    data.header.level = String::from("h_house");
+    crate::logic::saves::save_to_file(
+        crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Four),
+        &data,
+    )
+    .expect("write save4");
+    scene.debug_set_saves_dir(saves.clone());
+    scene.open_ingame_menu();
+    let (x, y) = ingame_button_centre(&mut scene, "load");
+    click_interface(&mut scene, &mut ctx, x, y);
+    let [l, t, r, b] = scene
+        .shell
+        .options
+        .as_mut()
+        .expect("меню открыто")
+        .slot_row_rect(4, 800, 600)
+        .expect("строка 4");
+    let (x, y) = ((l + r) / 2, (t + b) / 2);
+    let mut jitter_click = |scene: &mut GameScene, ctx: &mut SceneCtx<'_>| {
+        scene.on_event(cursor_event(x, y), ctx);
+        let down = scene.on_event(mouse_event(true), ctx);
+        scene.on_event(cursor_event(x + 1, y), ctx);
+        let up = scene.on_event(mouse_event(false), ctx);
+        matches!(down, SceneCmd::Switch(_)) || matches!(up, SceneCmd::Switch(_))
+    };
+    assert!(!jitter_click(&mut scene, &mut ctx), "одиночный только выбирает");
+    assert!(
+        jitter_click(&mut scene, &mut ctx),
+        "второй щелчок сразу за первым — двойной, грузит"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

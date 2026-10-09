@@ -195,8 +195,9 @@ impl SaveLoadPanel {
         for index in 0..QUICK_ROWS {
             match strategy {
                 SaveLoadStrategy::Save => self.names[index] = self.quick_label.clone(),
+                // {ДИЗ} оригинал проверяет пустое время строки (файла нет или он короче `0x12` байт); у порта нечитаемый файл — занятый слот без времени, и он остаётся строкой с причиной отказа, чтобы `ok` дошёл до сообщения **{ВЫВ ПОРТА}**.
                 SaveLoadStrategy::Load => {
-                    if self.stamp(index).is_empty() {
+                    if !self.rows.get(index).is_some_and(|row| row.occupied) {
                         self.names[index] = EMPTY_QUICK_ROW.to_owned();
                     }
                 }
