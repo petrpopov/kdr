@@ -719,6 +719,8 @@ fn wait_audible(capture: &muffle::CaptureHandle) -> f32 {
         if peak > 0.05 {
             return peak;
         }
+        // Декодер потока — отдельный поток: без паузы 400 пустых блоков пролетают раньше, чем он успеет (CI на Windows).
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
     panic!("the sound never became audible");
 }
