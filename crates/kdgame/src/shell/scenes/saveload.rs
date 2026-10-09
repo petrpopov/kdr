@@ -106,6 +106,17 @@ impl MenuScene {
         self.saveload.as_mut()?.slot_row_rect(index, 800, 600)
     }
 
+    /// Шов headless-прогона: подпись строки `index` экрана списка (имя слева) — то, что видит игрок.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn saveload_row_name(&self, index: usize) -> Option<String> {
+        self.saveload
+            .as_ref()?
+            .save_row_name(index)
+            .map(str::to_owned)
+    }
+
     /// Шов headless-прогона: прямоугольник видимой кнопки экрана списка (`ok`/`cancel`).
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

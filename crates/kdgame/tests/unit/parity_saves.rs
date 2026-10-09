@@ -1532,6 +1532,109 @@ mod ui {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // -- быстрые строки 0/1 в четырёх входах окна сейвов ------------------------------
+
+    /// Клик рукой по окну игры: движение к точке, нажатие, дрожь на пиксель, отпускание.
+    fn jitter_click(scene: &mut GameScene, x: i32, y: i32, ctx: &mut SceneCtx) {
+        let at = |x: i32, y: i32| UiEvent::CursorPosition {
+            physical: (x as f64, y as f64),
+        };
+        let edge = |state| UiEvent::MouseButton {
+            button: UiMouseButton::Left,
+            state,
+        };
+        scene.on_event(at(x, y), ctx);
+        scene.on_event(edge(UiElementState::Pressed), ctx);
+        scene.on_event(at(x + 1, y), ctx);
+        scene.on_event(edge(UiElementState::Released), ctx);
+    }
+
+    fn game_rows(scene: &GameScene) -> Vec<String> {
+        (0..3)
+            .map(|index| scene.debug_save_row_name(index).expect("панель сейвов"))
+            .collect()
+    }
+
+    /// Строки 0/1 окна сейвов во всех четырёх входах. Оригинал различает ЗАПИСЬ и ЗАГРУЗКУ, а не главное меню и игру: {ДИЗ} `sub_4809B0(1)` (стратегия записи, vtable `0x6889E4`) безусловно пишет в имена строк 0/1 `str_res os_quicksave` («Быстрое сохранение»), даже занятых; `sub_4809B0(2)` (загрузка, `0x6889FC`) оставляет имена из файлов (`sub_47DEA0`) и ставит дефисы только строке без файла. Загрузка из главного меню (`sub_475660` → `setMode(2)`), загрузка в игре (кнопка `load`), окно конца игры (`sub_54FBC0(…, 1)` → `setMode(2)`) — стратегия 2, имена; запись в игре (кнопка `save`) — стратегия 1, «Быстрое сохранение».
+    #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+    #[test]
+    fn quick_rows_show_save_names_when_loading_and_the_quicksave_label_when_saving() {
+        let assets = real_assets();
+        reset_process();
+        let mut scene = usual_entry(&assets);
+        settle_scene(&mut scene);
+        let (sound, text) = ctx_parts();
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        let dir = saves_dir("quick-rows");
+        for (file, name) in [
+            ("save0.json", "Первый"),
+            ("save1.json", "Второй"),
+            ("save2.json", "Третий"),
+        ] {
+            let mut data = scene.snapshot().expect("мир осел");
+            data.header.description = name.to_owned();
+            saves::save_to_file(slot_file(&dir, file), &data).expect("сейв записан");
+        }
+        let names = vec![
+            String::from("Первый"),
+            String::from("Второй"),
+            String::from("Третий"),
+        ];
+        let quick = scene.debug_str_res("os_quicksave").trim().to_owned();
+        assert!(!quick.is_empty(), "предусловие: подпись os_quicksave есть");
+        scene.debug_set_saves_dir(dir.clone());
+
+        // Игра → загрузка.
+        let _ = key(&mut scene, KeyCode::KeyM, &mut ctx);
+        let (x, y) = button(&mut scene, "load");
+        jitter_click(&mut scene, x, y, &mut ctx);
+        assert_eq!(game_rows(&scene), names, "игра → загрузка: имена сейвов");
+
+        // Игра → запись.
+        let (x, y) = button(&mut scene, "save");
+        jitter_click(&mut scene, x, y, &mut ctx);
+        assert_eq!(
+            game_rows(&scene),
+            vec![quick.clone(), quick.clone(), names[2].clone()],
+            "игра → запись: две быстрые строки подписаны «Быстрое сохранение» (sub_4809B0(1))"
+        );
+
+        // Снова загрузка: порт перечитывает строки — имена возвращаются.
+        let (x, y) = button(&mut scene, "load");
+        jitter_click(&mut scene, x, y, &mut ctx);
+        assert_eq!(game_rows(&scene), names, "запись → загрузка: снова имена");
+        let _ = key(&mut scene, KeyCode::Escape, &mut ctx);
+        assert!(
+            scene.debug_options_mode().is_none(),
+            "Esc закрыл меню игрока"
+        );
+
+        // Окно конца игры (режим 2).
+        kdgame::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
+        assert!(
+            scene.debug_options_mode().is_some(),
+            "окно конца игры поднято"
+        );
+        assert_eq!(game_rows(&scene), names, "конец игры: имена сейвов");
+
+        // Главное меню → загрузка.
+        let mut menu = MenuScene::open(assets.clone(), "GameMenu", SystemConfig::default());
+        menu.set_saves_dir(dir.clone());
+        let _ = click_menu(&mut menu, "load", &mut ctx);
+        let menu_rows: Vec<String> = (0..3)
+            .map(|index| menu.saveload_row_name(index).expect("экран списка"))
+            .collect();
+        assert_eq!(
+            menu_rows, names,
+            "главное меню → загрузка: те же имена, что игра → загрузка"
+        );
+        let _ = std::fs::remove_dir_all(dir.parent().expect("каталог теста"));
+    }
+
     // -- приёмка 2: битый файл/чужая версия → сообщение, меню живо -----------------
 
     #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
