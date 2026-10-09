@@ -1139,6 +1139,7 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
 fn the_outfit_card_shows_the_item_picture_named_by_item_shader() {
     use crate::logic::screens::GameScreenState;
     let mut scene = real_h_house();
+    quiet_after_load();
     scene.database.handbook.add_info(
         crate::logic::handbook::Side::Things,
         "wolf2",
