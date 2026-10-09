@@ -907,9 +907,10 @@ fn the_curtain_of_an_unseen_ai_turn_lasts_as_many_seconds_as_the_original_frame_
     };
     let frames = play_the_ai_turn(&mut scene, |_, _| {});
     // Нижняя граница была 200 при дронах, бивших с места через полкарты: с дальностью машины (`sub_5283B0`, код `4`) пять их выстрелов из шестнадцати ушли, ход стал 188 кадров (2026-10-09).
+    // Затем 145: штурмовики и патруль больше не берут цель из доклада группы (`callers sub_5B4AC0` — только `Fixed`/`FixedTech`), и шесть выстрелов `syndicate` по дрону за 26–54 единиц с точностью 0% ушли (2026-10-09).
     assert!(
-        (170..=300).contains(&frames),
-        "ход ИИ без видимых: {frames} кадров (ожидалось 170..300: 57 тел, ~3-4 кадра на тело)"
+        (130..=300).contains(&frames),
+        "ход ИИ без видимых: {frames} кадров (ожидалось 130..300: 57 тел, ~2-4 кадра на тело)"
     );
     let mut limiter = skin_ui::frame_limiter::FrameLimiter::new();
     let mut clock = 0.0_f64;
@@ -918,7 +919,7 @@ fn the_curtain_of_an_unseen_ai_turn_lasts_as_many_seconds_as_the_original_frame_
     }
     eprintln!("MEASURE curtain: {frames} frames, {clock:.2} s under the original limiter");
     assert!(
-        (1.2..=2.4).contains(&clock),
-        "заставка по ограничителю оригинала: {clock:.2} с (ожидалось 1.2..2.4 с для {frames} кадров)"
+        (0.9..=2.4).contains(&clock),
+        "заставка по ограничителю оригинала: {clock:.2} с (ожидалось 0.9..2.4 с для {frames} кадров)"
     );
 }
