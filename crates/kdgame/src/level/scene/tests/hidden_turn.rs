@@ -65,12 +65,19 @@ fn a_walk_of_an_unseen_body_ends_in_the_frame_it_starts() {
     };
     let mut walks = 0;
     let mut survivors = Vec::new();
+    // Очередь реакции (`ReactionDrv`, `sub_5BFE50`) ест кадр мувера ДО продвижения: если на конец прошлого кадра реакторы ещё стреляли в ходока, в этом кадре не двигается никто, и начатая в нём ходьба законно ждёт следующего — по `dt` она не идёт. На china_town так бывает, когда дрон замечает синдикат посреди пути и тут же переснимает ход.
+    let mut reaction_pending = false;
     play_the_ai_turn(&mut scene, |scene, events| {
+        let reaction_held_the_mover = reaction_pending;
+        reaction_pending = scene.movement.reaction.is_some();
         for event in events.iter().filter(|event| event.kind == "walk_start") {
             let Some(body) = event.actor else { continue };
             walks += 1;
             let seen = scene.sighting.drawn_marks.contains(&body);
-            if !seen && scene.movement.active.iter().any(|walk| walk.index == body) {
+            if !seen
+                && !reaction_held_the_mover
+                && scene.movement.active.iter().any(|walk| walk.index == body)
+            {
                 survivors.push(body);
             }
         }

@@ -49,6 +49,7 @@ impl AiWorld for GameScene {
             has_usable_weapon,
             target,
             aimed_at_target: target.is_some_and(|target| self.ai_can_fire(body, target)),
+            out_of_reach: target.is_some_and(|target| self.ai_out_of_reach(body, target)),
             // Шестиградусная проверка угла движка, отдельно от «могу ли стрелять» (`Sensed::turned_onto_target`). Тело без цели считается повёрнутым: поле не держит поворот открытым для тела, которому не во что целиться.
             turned_onto_target: target.is_none_or(|target| self.is_aimed_at(body, target)),
             // `route_to_target` — настоящая достижимость цели волной [`Self::ai_hex_reachable`] (PassField от тела), а не «есть движение и ОД»; флуд только для тел с целью и живым бюджетом.
@@ -193,6 +194,11 @@ impl AiWorld for GameScene {
         self.ai_can_fire(body, target)
     }
 
+    /// Повторный вопрос по цели дальности машины — [`Self::ai_out_of_reach`], как у `sense`.
+    fn out_of_reach(&self, body: usize, target: usize) -> bool {
+        self.ai_out_of_reach(body, target)
+    }
+
     /// Повторный вопрос по цели угла — та же проверка 6°, что в `sense` (`Self::is_aimed_at`); умолчание трейта (`true`) эта сцена отвечала бы нечестно.
     fn turned_onto(&self, body: usize, target: usize) -> bool {
         self.is_aimed_at(body, target)
@@ -264,15 +270,13 @@ impl AiWorld for GameScene {
 
     /// `sub_5B6D80` — «встать», да-ветка `sub_5B60F0` в `Fixed::thinkAttack` после исчерпания ignore-набора. Тот же [`Self::set_stance`], что у кнопки позы: SimpleStand, цена по `unit_inv`, отказ при нехватке ОД. `true` — стойка сменилась.
     fn stand_up(&mut self, body: usize) -> bool {
-        self.set_stance(body, movepoints::Stance::SimpleStand)
-            .is_some_and(|change| change.changed)
+        self.ai_set_human_stance(body, movepoints::Stance::SimpleStand)
     }
 
     /// `sub_5B6D30` — «сесть», если ещё не сидит. Тот же [`Self::set_stance`], что у кнопки позы и [`Self::stand_up`]: Crouch, цена по `unit_inv` (7 ОД), отказ при нехватке ОД/невозможности приседа (вид `can_crouch`, в скафандре не приседают — данные species).
     /// `true` — стойка сменилась; `false`, включая «уже сидел» (`changed = false`, как no-op обёртки движка).
     fn sit_down(&mut self, body: usize) -> bool {
-        self.set_stance(body, movepoints::Stance::Crouch)
-            .is_some_and(|change| change.changed)
+        self.ai_set_human_stance(body, movepoints::Stance::Crouch)
     }
 
     /// Осанка штурмовика по здоровью (`sub_5A5B10`, `{ДИЗ 0x5A627F}`): `sub_510BE0` — доля здоровья 0..1 (`current/max`); `>= 0.6` → `sub_5B6D80` (встать), иначе `sub_5B6D30` (сесть). Обе обёртки сами гейтят «уже в нужной стойке» ([`Self::set_stance`] отвечает `changed = false`): повторный вызов на каждом прицелившемся проходе бесплатен.
@@ -296,8 +300,7 @@ impl AiWorld for GameScene {
         } else {
             movepoints::Stance::Crouch
         };
-        self.set_stance(body, requested)
-            .is_some_and(|change| change.changed)
+        self.ai_set_human_stance(body, requested)
     }
 
     fn reposition(&mut self, body: usize, target: usize, kind: ai_node::HexComparatorKind) -> bool {

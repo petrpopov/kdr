@@ -193,9 +193,11 @@ pub(super) fn inputs_from(in_combat: bool, sensed: &Sensed) -> Inputs {
         // после `sub_5B71A0`): его получают оба класса, и только повернувшееся тело; Fixed по нему
         // не маршрутизирует. `4`/`5` без писателя: реакцию порт разрешает внутри кадра
         // (`Sensed::shot_fired_nearby`).
+        // Недосягаемость машины (код `4` `sub_5283B0`) — не линия огня: отказ фабрики синхронный, прерывания нет ([`Sensed::out_of_reach`]).
         interrupt: if sensed.target.is_some()
             && sensed.turned_onto_target
             && !sensed.aimed_at_target
+            && !sensed.out_of_reach
         {
             Interrupt::NoLineOfFire
         } else {

@@ -295,6 +295,137 @@ fn a_machine_does_not_shoot_beyond_its_tech_range() {
     );
 }
 
+/// Отыграть ход стороны ИИ кольцом: игрок сдаёт ход, сцена тикает, пока ход не вернётся к игроку.
+fn play_one_enemy_round(scene: &mut GameScene) {
+    scene.debug_end_turn();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    let frame = std::time::Duration::from_millis(16);
+    let mut frames = 0;
+    while scene.current_turn_side() != Some(turn::Side::Player) {
+        scene.tick(frame, &mut ctx);
+        frames += 1;
+        assert!(
+            frames < 20000,
+            "кольцо не вернулось к игроку: {:?}",
+            scene.current_turn_side()
+        );
+    }
+}
+
+/// Баг владельца (`redhot`, лог 2026-10-09 16-08-29): дрон видел игрока дальше своей дальности `5` и полз к нему по клетке за ход. После дальности машины (`sub_5283B0`, код `4`) недосягаемость стала у порта прерыванием «нет линии огня», а ветка завершения стационарного листа (его ведёт и `patroltech`) САЖАЛА дрона: шаг на корточках 12 ОД вместо 2, радиус выбора клетки — одна.
+/// Оригинал: у машины человека нет (`VehicleEntity` слот 5 = `return 0`), `sub_5B6D30` ничего не делает; отказ фабрики `sub_5B7360` у техники сдаёт ход (фаза `3`); сближение — выбор клетки `WalkingTechHexComparator` в начале КАЖДОГО хода, радиус `(МП − выстрел − полный оборот) / цена клетки` без резерва позы (`{ДИЗ 0x5A9229}`).
+/// Краснеет без правки: дрон после первого хода сидит, и его второй ход — шаг в одну клетку.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_drone_out_of_range_keeps_standing_and_closes_in_every_turn() {
+    install_triggerless_campaign();
+    // Отряд на свежей загрузке не сажается — он приходит переходом, как в игре.
+    let mut scene = real_h_house()
+        .arrive_at_named_level("redhot", None)
+        .expect("redhot поставляется");
+    install_triggerless_campaign();
+    let drone = scene
+        .bodies()
+        .find(|(_, p)| p.sys_name == "patrol_drone" && p.health.is_some())
+        .map(|(i, _)| i)
+        .expect("на redhot есть патрульный дрон");
+    let targets: Vec<usize> = scene
+        .bodies()
+        .filter(|(_, p)| !p.is_vehicle && p.health.is_some_and(|h| h.current > 0))
+        .map(|(i, _)| i)
+        .filter(|&i| scene.hostile_between(drone, i))
+        .collect();
+    assert!(!targets.is_empty(), "на redhot у дрона есть враги");
+    let range = scene
+        .body(drone)
+        .tech_weapon
+        .as_ref()
+        .map(|weapon| weapon.range)
+        .expect("дрон вооружён");
+
+    // Радиус выбора клетки — формула техники: без `mps_for_pose_change`.
+    let unit_inv = scene.level.unit_inv.expect("unit_inv.txt загружен");
+    let full_turn = ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians());
+    let shot_mp = {
+        let weapon = scene
+            .body(drone)
+            .tech_weapon
+            .as_ref()
+            .expect("дрон вооружён");
+        shot::mp_cost(weapon, accuracy::FireMode::Aimed)
+    };
+    let mp = scene.body(drone).current_mp.expect("у дрона есть ОД");
+    let per_hex = scene
+        .body(drone)
+        .movement
+        .as_ref()
+        .expect("дрон ходит")
+        .mp_per_hex;
+    assert_eq!(
+        scene.ai_walk_radius(drone),
+        (mp - shot_mp - full_turn) / per_hex,
+        "радиус техники: МП {mp} − выстрел {shot_mp} − оборот {full_turn}, по {per_hex} за клетку"
+    );
+
+    // Клетка, откуда дрон видит врага в 9–13 единицах — заведомо дальше дальности.
+    let planar = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+    let mut found = None;
+    'search: for &target in &targets {
+        let target_at = scene.body(target).position;
+        let ring: Vec<usize> = scene
+            .world
+            .grid
+            .as_ref()
+            .expect("сетка")
+            .hexes
+            .iter()
+            .enumerate()
+            .filter(|(_, hex)| (9.0..=13.0).contains(&planar(hex.center, target_at)))
+            .map(|(index, _)| index)
+            .collect();
+        for hex in ring {
+            if scene.occupancy_by_hex()[hex].is_none_or(|id| id as usize == drone)
+                && scene.debug_teleport_body(drone, hex)
+                && scene.ai_target_for(drone) == Some(target)
+            {
+                found = Some(target);
+                break 'search;
+            }
+        }
+    }
+    let player = found.expect("на redhot есть клетка, откуда дрон видит врага дальше дальности");
+    let target_at = scene.body(player).position;
+    assert!(scene.ai_out_of_reach(drone, player));
+    scene.world.combat.current = true;
+
+    let distance_at_start = planar(scene.body(drone).position, target_at);
+    play_one_enemy_round(&mut scene);
+    assert_eq!(
+        scene.body(drone).stance,
+        movepoints::Stance::SimpleStand,
+        "машина не садится: у неё нет человека (`sub_5B6D30` — no-op)"
+    );
+    let after_first = planar(scene.body(drone).position, target_at);
+    assert!(
+        after_first < distance_at_start,
+        "первый ход сближает: {distance_at_start:.1} → {after_first:.1}"
+    );
+    if after_first > range as f32 && scene.body(player).health.is_some_and(|h| h.current > 0) {
+        play_one_enemy_round(&mut scene);
+        let after_second = planar(scene.body(drone).position, target_at);
+        assert!(
+            after_second <= range as f32 || after_first - after_second > 2.0,
+            "второй ход тоже сближает полным шагом, а не клеткой: {after_first:.1} → {after_second:.1}"
+        );
+    }
+}
+
 /// Цена посадки и высадки на поставляемых данных — 8 МП: ключей `movepoints_for_shipment`/`_landing` в `unit_inv.txt` КДР нет, и оригинал работает со значением образа `{ДАН}` `.data` `0x703F4C`/`0x703F50` = `08 00 00 00` (единственный писатель — лоадер `sub_531020` по ключу). ⛔ Краснеет на прежнем «BSS, ноль».
 #[test]
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]

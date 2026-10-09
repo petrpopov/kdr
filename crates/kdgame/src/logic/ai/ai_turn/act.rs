@@ -67,6 +67,15 @@ impl AiSide {
         if sensed.aimed_at_target && world.fire(body, target) {
             return Some(Act::Fire { body, target });
         }
+        // Машина повёрнута на цель, но не достаёт (`sub_5283B0`, код `4`). У всех трёх классов техники фабрика `sub_5B7360` отказывает синхронно, и узел ставит фазу `3`: ход сдан
+        // (`{ДИЗ 0x5A9000}` ветка `sub_5B7360 == 0` → `*(this+4) = 3`; так же `sub_5A80B0` и `sub_5AB170`). Ни игнор-списка, ни «подойдём поближе», ни приседа: сближение — только выбор клетки в начале хода выше.
+        if sensed.out_of_reach {
+            eprintln!(
+                "kdr ai: body #{body} gives up its turn: target #{target} is beyond the machine's tech.txt range (aiu_out_of_rng, sub_5283B0 code 4)"
+            );
+            self.spent.insert(body);
+            return Some(Act::GaveUp { body });
+        }
         // Отказ ВЫСТРЕЛА: у оригинала доживший до фабрики выстрел не отказывает ([`Sensed::aimed_at_target`]), а здесь мир ещё может (чужое не-враждебное тело на линии, соревновавшийся расход очков). Падение к `None` крутило кадр впустую до сторожа бюджета и ход за ходом складывалось в цикл «отход — подход — отход»:
         // первый отказ — падение к «подойдем поближе» ниже; повторный В ТОМ ЖЕ ХОДУ — ход сдан.
         if sensed.aimed_at_target && !self.fire_refused.insert(body) {

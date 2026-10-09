@@ -945,42 +945,73 @@ fn a_dead_reporter_takes_his_report_back() {
     assert_eq!(scene.body(2).reported_enemy_at, Some(77));
 }
 
+/// У машины нет человека: `sub_5B6D30`/`sub_5B6D80` берут его слотом 5 сущности и на нуле ничего не делают (`{ДИЗ}` `VehicleEntity` `0x69017C` слот 5 = `sub_4ED350`, `return 0`). Прежний порт сажал дрона веткой завершения стационарного листа, и шаг стоил ему 12 ОД вместо 2.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_machine_never_changes_stance_on_the_ai_request() {
+    let mut scene = real_level(ASSAULT_LEVEL);
+    let drone = scene
+        .bodies()
+        .find(|(_, p)| p.is_vehicle && p.movement.is_some())
+        .map(|(i, _)| i)
+        .expect("на prison есть дроны");
+    scene.body_mut(drone).current_mp = Some(100);
+    assert!(!AiWorld::sit_down(&mut scene, drone));
+    scene.body_mut(drone).health = Some(health::Health {
+        current: 1,
+        max: 100,
+    });
+    assert!(!AiWorld::stance_by_health(&mut scene, drone));
+    assert_eq!(scene.body(drone).stance, movepoints::Stance::SimpleStand);
+    assert_eq!(
+        scene.body(drone).current_mp,
+        Some(100),
+        "ни одного ОД на стойку"
+    );
+}
+
 /// Осанка штурмовика по ЗДОРОВЬЮ (`sub_5A5B10`, `{ДИЗ 0x5A627F}`): доля здоровья `sub_510BE0` против 0.6 — сидящий здоровый встаёт, стоящий раненый садится (по данным species — `can_crouch`; в скафандре не приседают). Ровно 0.6 уже здоров (`comiss` + `jbe` читаются как `>=`).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn the_assault_stance_follows_health() {
     let mut scene = real_level(ASSAULT_LEVEL);
-    scene.body_mut(1).stance = movepoints::Stance::Crouch;
-    scene.body_mut(1).health = Some(health::Health {
+    // Тело — ЧЕЛОВЕК: тело `#1` на prison — дрон, а у машины человека нет, и обёртки стойки на ней ничего не делают (`a_machine_never_changes_stance_on_the_ai_request`).
+    let body = scene
+        .bodies()
+        .find(|(_, p)| !p.is_vehicle && p.health.is_some() && p.movement.is_some())
+        .map(|(i, _)| i)
+        .expect("на prison есть люди");
+    scene.body_mut(body).stance = movepoints::Stance::Crouch;
+    scene.body_mut(body).health = Some(health::Health {
         current: 100,
         max: 100,
     });
     assert!(
-        AiWorld::stance_by_health(&mut scene, 1),
+        AiWorld::stance_by_health(&mut scene, body),
         "здоровый сидящий встаёт (sub_5B6D80)"
     );
-    assert_eq!(scene.body(1).stance, movepoints::Stance::SimpleStand);
+    assert_eq!(scene.body(body).stance, movepoints::Stance::SimpleStand);
 
-    scene.body_mut(1).health = Some(health::Health {
+    scene.body_mut(body).health = Some(health::Health {
         current: 59,
         max: 100,
     });
-    let can_crouch = scene.body(1).can_crouch();
-    let changed = AiWorld::stance_by_health(&mut scene, 1);
+    let can_crouch = scene.body(body).can_crouch();
+    let changed = AiWorld::stance_by_health(&mut scene, body);
     if can_crouch {
         assert!(changed, "раненый стоящий садится (sub_5B6D30)");
-        assert_eq!(scene.body(1).stance, movepoints::Stance::Crouch);
+        assert_eq!(scene.body(body).stance, movepoints::Stance::Crouch);
     } else {
         assert!(!changed, "виду присед недоступен — отказ цены");
     }
 
     // Ровно 0.6 — здоров: стоящее тело не меняется (`changed = false`).
-    scene.body_mut(1).health = Some(health::Health {
+    scene.body_mut(body).health = Some(health::Health {
         current: 60,
         max: 100,
     });
-    if scene.body(1).stance == movepoints::Stance::SimpleStand {
-        assert!(!AiWorld::stance_by_health(&mut scene, 1));
+    if scene.body(body).stance == movepoints::Stance::SimpleStand {
+        assert!(!AiWorld::stance_by_health(&mut scene, body));
     }
 }
 

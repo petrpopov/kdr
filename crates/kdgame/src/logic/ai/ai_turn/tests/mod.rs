@@ -180,6 +180,7 @@ impl FakeWorld {
                     has_usable_weapon: true,
                     target: Some(target),
                     aimed_at_target: true,
+                    out_of_reach: false,
                     // Фейковые тела стартуют уже повёрнутыми на цель: эти тесты про машину поворотов, а не про угловой гейт, у которого свои тесты ниже.
                     turned_onto_target: true,
                     route_to_target: true,

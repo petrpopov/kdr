@@ -454,6 +454,7 @@ fn refocus_through_ignore_list(
         Some(focus) if sensed.target == Some(focus) => {}
         Some(focus) => {
             sensed.aimed_at_target = world.aimed_at(body, focus);
+            sensed.out_of_reach = world.out_of_reach(body, focus);
             sensed.turned_onto_target = world.turned_onto(body, focus);
             sensed.target_hex = world.body_hex(focus);
             sensed.target = Some(focus);
@@ -461,6 +462,7 @@ fn refocus_through_ignore_list(
         None => {
             sensed.target = None;
             sensed.aimed_at_target = false;
+            sensed.out_of_reach = false;
         }
     }
 }
