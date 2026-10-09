@@ -1630,11 +1630,14 @@ mod ui {
         let save1 = slot_file(&dir, "save1.json");
         let quick = slot_file(&dir, "quicksave.json");
 
-        // Приёмка 3 по-новому: мир НЕ осел (разговор поднят, акты не доиграли) — F5 всё
-        // равно ПИШЕТ: у оригинала ноль проверок, живая очередь едет куском `pol`.
+        // Приёмка 3: у самого квиксейва ноль проверок (`sub_465200`) — но клавиша доходит до
+        // него только из `UsualInputManager`, а тот не тикает, пока очередь актов непуста
+        // (`sub_510260`, {ДИЗ 0x510260}): F5 посреди доигрывающего разговора у оригинала
+        // невозможен. Поэтому разговор поднимается и ДОИГРЫВАЕТ, след его — в куске `pol`.
         runtime::with(&assets, |rt| {
             rt.talk("moru", &mut |_item| false);
         });
+        settle_scene(&mut scene);
         let soldier = scene.debug_snapshot().selected.expect("боец");
         scene.debug_set_current_mp(soldier, 9);
         let command = key(&mut scene, KeyCode::F5, &mut ctx);
@@ -1691,6 +1694,7 @@ mod ui {
         let empty = saves_dir("quick-empty");
         let mut scene = usual_entry(&assets);
         scene.debug_set_saves_dir(empty.clone());
+        settle_scene(&mut scene);
         let command = key(&mut scene, KeyCode::F9, &mut ctx);
         assert!(
             !matches!(command, SceneCmd::Switch(_)),

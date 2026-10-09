@@ -55,10 +55,15 @@ fn trade_scene() -> Option<GameScene> {
         sandbox: true,
         ..DebugOptions::default()
     };
-    Some(
-        GameScene::load_debug(assets, TRADE_LEVEL, &options, &SystemConfig::default())
-            .expect("china_town must load"),
-    )
+    let scene = GameScene::load_debug(assets, TRADE_LEVEL, &options, &SystemConfig::default())
+        .expect("china_town must load");
+    // Стартовые сцены china_town держат очередь актов, а пока она непуста, форма торговли
+    // (`ShopFormImp` слот 2, `sub_587BA0` — её `Esc`) не тикается: насос форм идёт только из
+    // кольца ходов, которое `sub_510260` подменяет тиком скрипта. Стенд торговли — без сюжета.
+    kdgame::logic::pol::runtime::install(kdgame::logic::pol::runtime::PolRuntime::from_sources(
+        Vec::new(),
+    ));
+    Some(scene)
 }
 
 /// Настоящее событие клавиши — тот же путь, каким его получает игра
