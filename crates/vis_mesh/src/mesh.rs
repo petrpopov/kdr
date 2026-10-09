@@ -310,9 +310,9 @@ fn build_pieces(
 ) -> Vec<RawPiece> {
     let n = node_of_ord.len();
     let mut raw_pieces: Vec<RawPiece> = Vec::with_capacity(shapes.len());
-    for (pi, s) in shapes.iter().enumerate() {
+    for (pi, s) in shapes.into_iter().enumerate() {
         raw_pieces.push(RawPiece {
-            name: s.name.clone(),
+            name: s.name,
             node_index: resolve_ref(s.node_ref, n, node_of_ord),
             material_index: resolve_ref(s.material_ref, n, mat_of_ord),
             vertices: std::mem::take(&mut channels.positions[pi]),
