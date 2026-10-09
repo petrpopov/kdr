@@ -1445,7 +1445,12 @@ fn a_save_is_made_with_the_keyboard_alone_and_closes_the_menu() {
     let saves = dir.join("saves");
     scene.debug_set_saves_dir(saves.clone());
     scene.open_ingame_menu();
-    click_interface(&mut scene, &mut ctx, SAVE_PANEL_BUTTON.0, SAVE_PANEL_BUTTON.1);
+    click_interface(
+        &mut scene,
+        &mut ctx,
+        SAVE_PANEL_BUTTON.0,
+        SAVE_PANEL_BUTTON.1,
+    );
     // Только нажатия — выбор стоит на верхней строке.
     for _ in 0..5 {
         scene.on_event(key_event(KeyCode::ArrowDown, true), &mut ctx);
@@ -1516,14 +1521,17 @@ fn a_double_click_on_a_row_loads_it_from_the_ingame_menu() {
         .slot_row_rect(4, 800, 600)
         .expect("строка 4");
     let (x, y) = ((l + r) / 2, (t + b) / 2);
-    let mut jitter_click = |scene: &mut GameScene, ctx: &mut SceneCtx<'_>| {
+    let jitter_click = |scene: &mut GameScene, ctx: &mut SceneCtx<'_>| {
         scene.on_event(cursor_event(x, y), ctx);
         let down = scene.on_event(mouse_event(true), ctx);
         scene.on_event(cursor_event(x + 1, y), ctx);
         let up = scene.on_event(mouse_event(false), ctx);
         matches!(down, SceneCmd::Switch(_)) || matches!(up, SceneCmd::Switch(_))
     };
-    assert!(!jitter_click(&mut scene, &mut ctx), "одиночный только выбирает");
+    assert!(
+        !jitter_click(&mut scene, &mut ctx),
+        "одиночный только выбирает"
+    );
     assert!(
         jitter_click(&mut scene, &mut ctx),
         "второй щелчок сразу за первым — двойной, грузит"

@@ -45,7 +45,7 @@ pub(super) const QUICK_ROWS: usize = 2;
 pub const EMPTY_QUICK_ROW: &str = "------------------";
 
 /// Цвет имени САМОГО СВЕЖЕГО сейва. {ДИЗ} `sub_47DEA0`: `sub_47EAC0` перебирает `save0…save7`, берёт файл с наибольшим `time_write` (строгое `>` — при равенстве побеждает меньший номер; файл короче `0x12` байт не считается) и сравнивает путь; совпал — имя строки красится `13039326` = `0xC6F6DE`, иначе цветом по умолчанию.
-pub(super) const SAVE_LOAD_NEWEST_COLOR: u32 = 0xC6F6_DE;
+pub(super) const SAVE_LOAD_NEWEST_COLOR: u32 = 0x00C6_F6DE;
 
 /// Цвет строк по умолчанию: {ДИЗ} `0x47D35A push 0x69B1AF; push 0x687DD8 ("msg_s"); call [eax+0xA0]` — `Text::setFont(name, color)` (`sub_487050` пишет `+120`/`+132`, слот 46 `sub_4607D0` отдаёт `+132`) для имени и времени каждой строки.
 pub(super) const SAVE_LOAD_ROW_COLOR: u32 = 0x0069_B1AF;

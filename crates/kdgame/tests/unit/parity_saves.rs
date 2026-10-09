@@ -1607,7 +1607,12 @@ mod ui {
 
     // -- экран загрузки главного меню: клавиши и двойной щелчок (`SaveLoad` по оригиналу) ----
 
-    fn menu_key(menu: &mut MenuScene, code: KeyCode, pressed: bool, ctx: &mut SceneCtx) -> SceneCmd {
+    fn menu_key(
+        menu: &mut MenuScene,
+        code: KeyCode,
+        pressed: bool,
+        ctx: &mut SceneCtx,
+    ) -> SceneCmd {
         menu.on_event(
             UiEvent::Key {
                 code,

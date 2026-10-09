@@ -114,7 +114,16 @@ fn the_top_row_is_selected_when_the_panel_opens() {
 #[test]
 fn empty_quick_rows_show_dashes_and_empty_regular_rows_show_nothing_in_load() {
     let mut panel = panel(SaveLoadStrategy::Load);
-    panel.fill(rows([None, Some("q"), None, Some("база"), None, None, None, None]));
+    panel.fill(rows([
+        None,
+        Some("q"),
+        None,
+        Some("база"),
+        None,
+        None,
+        None,
+        None,
+    ]));
     panel.set_strategy(SaveLoadStrategy::Load);
     assert_eq!(panel.names[0], EMPTY_QUICK_ROW);
     assert_eq!(panel.names[1], "q");
@@ -125,7 +134,16 @@ fn empty_quick_rows_show_dashes_and_empty_regular_rows_show_nothing_in_load() {
 #[test]
 fn the_save_strategy_labels_both_quick_rows_even_when_occupied() {
     let mut panel = panel(SaveLoadStrategy::Save);
-    panel.fill(rows([Some("старое"), None, None, None, None, None, None, None]));
+    panel.fill(rows([
+        Some("старое"),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]));
     panel.set_strategy(SaveLoadStrategy::Save);
     assert_eq!(panel.names[0], QUICK);
     assert_eq!(panel.names[1], QUICK);
@@ -134,7 +152,16 @@ fn the_save_strategy_labels_both_quick_rows_even_when_occupied() {
 #[test]
 fn the_newest_save_is_marked_and_a_tie_goes_to_the_lower_row() {
     let mut panel = panel(SaveLoadStrategy::Load);
-    let mut list = rows([Some("a"), None, Some("b"), Some("c"), None, None, None, None]);
+    let mut list = rows([
+        Some("a"),
+        None,
+        Some("b"),
+        Some("c"),
+        None,
+        None,
+        None,
+        None,
+    ]);
     assert_eq!(
         {
             panel.fill(list.clone());
@@ -144,7 +171,11 @@ fn the_newest_save_is_marked_and_a_tie_goes_to_the_lower_row() {
     );
     list[2].modified = list[3].modified;
     panel.fill(list);
-    assert_eq!(panel.newest, Some(2), "равенство — меньший номер (строгое `>`)");
+    assert_eq!(
+        panel.newest,
+        Some(2),
+        "равенство — меньший номер (строгое `>`)"
+    );
 }
 
 // -- мышь (`sub_47FC90` → стратегия) ---------------------------------------------------------
@@ -172,11 +203,24 @@ fn a_double_click_loads_the_row_under_the_cursor() {
 #[test]
 fn a_double_click_in_save_opens_the_name_field_on_a_regular_row_only() {
     let mut panel = panel(SaveLoadStrategy::Save);
-    panel.fill(rows([None, None, Some("база"), None, None, None, None, None]));
+    panel.fill(rows([
+        None,
+        None,
+        Some("база"),
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]));
     panel.set_strategy(SaveLoadStrategy::Save);
     let (x, y) = row_point(2);
     assert_eq!(panel.on_press(x, y, true), PanelEffect::Redraw);
-    assert_eq!(edit_text(&panel), Some((String::from("база"), 0)), "каретка в начале");
+    assert_eq!(
+        edit_text(&panel),
+        Some((String::from("база"), 0)),
+        "каретка в начале"
+    );
     // Быстрая строка правки не открывает и двойным щелчком не пишет.
     let mut panel = self::panel(SaveLoadStrategy::Save);
     let (x, y) = row_point(1);
@@ -205,7 +249,10 @@ fn arrows_move_the_selection_and_stop_at_both_ends() {
     assert_eq!(panel.on_key_release(KeyCode::ArrowUp), PanelEffect::None);
     assert_eq!(panel.selected, 0);
     for expected in 1..8 {
-        assert_eq!(panel.on_key_release(KeyCode::ArrowDown), PanelEffect::Redraw);
+        assert_eq!(
+            panel.on_key_release(KeyCode::ArrowDown),
+            PanelEffect::Redraw
+        );
         assert_eq!(panel.selected, expected);
     }
     assert_eq!(panel.on_key_release(KeyCode::ArrowDown), PanelEffect::None);
@@ -277,7 +324,16 @@ fn an_arrow_while_editing_closes_the_field_without_writing() {
 #[test]
 fn typing_overwrites_from_the_caret_and_appends_at_the_end() {
     let mut panel = panel(SaveLoadStrategy::Save);
-    panel.fill(rows([None, None, None, Some("abcdef"), None, None, None, None]));
+    panel.fill(rows([
+        None,
+        None,
+        None,
+        Some("abcdef"),
+        None,
+        None,
+        None,
+        None,
+    ]));
     panel.set_strategy(SaveLoadStrategy::Save);
     panel.selected = 3;
     panel.on_key_release(KeyCode::Enter);
@@ -308,13 +364,25 @@ fn caret_keys_and_both_erasers_work_inside_the_name() {
     panel.on_key_release(KeyCode::Home);
     assert_eq!(edit_text(&panel), Some((String::from("ad"), 0)));
     panel.on_key_release(KeyCode::Backspace);
-    assert_eq!(edit_text(&panel), Some((String::from("ad"), 0)), "в начале забой молчит");
+    assert_eq!(
+        edit_text(&panel),
+        Some((String::from("ad"), 0)),
+        "в начале забой молчит"
+    );
     panel.on_key_release(KeyCode::ArrowRight);
     panel.on_key_release(KeyCode::ArrowRight);
     panel.on_key_release(KeyCode::ArrowRight);
-    assert_eq!(edit_text(&panel), Some((String::from("ad"), 2)), "дальше конца нет");
+    assert_eq!(
+        edit_text(&panel),
+        Some((String::from("ad"), 2)),
+        "дальше конца нет"
+    );
     panel.on_key_release(KeyCode::Delete);
-    assert_eq!(edit_text(&panel), Some((String::from("ad"), 2)), "в конце Delete молчит");
+    assert_eq!(
+        edit_text(&panel),
+        Some((String::from("ad"), 2)),
+        "в конце Delete молчит"
+    );
 }
 
 #[test]
@@ -406,7 +474,13 @@ fn a_jittered_click_selects_a_row_and_a_real_double_click_loads_it() {
     );
     assert_eq!(view.selected_save_row(), 4);
     assert_eq!(
-        jitter_click(&mut view, x, y, t0 + Duration::from_millis(300), &mut config),
+        jitter_click(
+            &mut view,
+            x,
+            y,
+            t0 + Duration::from_millis(300),
+            &mut config
+        ),
         OptionsOutcome::LoadSlot(SaveSlot::Four),
         "двойной щелчок в пределах 500 мс грузит"
     );
@@ -423,7 +497,13 @@ fn two_slow_clicks_only_select() {
     let t0 = Instant::now();
     jitter_click(&mut view, x, y, t0, &mut config);
     assert_eq!(
-        jitter_click(&mut view, x, y, t0 + Duration::from_millis(600), &mut config),
+        jitter_click(
+            &mut view,
+            x,
+            y,
+            t0 + Duration::from_millis(600),
+            &mut config
+        ),
         OptionsOutcome::Redraw,
         "600 мс — два одиночных"
     );
@@ -441,8 +521,14 @@ fn keys_act_on_release_only() {
         OptionsOutcome::Idle
     );
     assert_eq!(view.selected_save_row(), 0, "нажатие не двигает");
-    assert_eq!(release(&mut view, KeyCode::ArrowDown), OptionsOutcome::Redraw);
-    assert_eq!(release(&mut view, KeyCode::ArrowDown), OptionsOutcome::Redraw);
+    assert_eq!(
+        release(&mut view, KeyCode::ArrowDown),
+        OptionsOutcome::Redraw
+    );
+    assert_eq!(
+        release(&mut view, KeyCode::ArrowDown),
+        OptionsOutcome::Redraw
+    );
     assert_eq!(view.selected_save_row(), 2);
     assert_eq!(
         release(&mut view, KeyCode::Enter),
@@ -503,10 +589,7 @@ fn selection_happens_on_press_and_other_panels_ignore_keys() {
         return;
     };
     // На странице подсказки панель сейвов клавиатуру не получает.
-    assert_eq!(
-        release(&mut view, KeyCode::ArrowDown),
-        OptionsOutcome::Idle
-    );
+    assert_eq!(release(&mut view, KeyCode::ArrowDown), OptionsOutcome::Idle);
     let Some(mut view) = load_only(&config) else {
         return;
     };
