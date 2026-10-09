@@ -92,6 +92,31 @@ fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
     scene.trade.purse.set(1_000_000);
 }
 
+/// Портрет торговца в окне торговли грузит само окно: `{ДИЗ}` `ShopFormImp` слот 4 (`sub_587FB0`) → `sub_48A390`, путь `off_6F2FA8` (`"Pictures/Interface/Portraits/"`) + имя + `off_6F2FAC` (`"_talk.tga"`), `sub_460010(путь)` → `trader->vt[76]`. Порт брал `_talk` только из кэша, куда его клало окно реплики: если с торговцем не говорили, портрета не было. `{ДАН}` `doshi_talk.tga` в поставке есть.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn the_trade_window_shows_the_trader_portrait_without_a_talk() {
+    let mut scene = real_level("china_town");
+    let doshi = scene
+        .bodies()
+        .find(|(_, placement)| placement.sys_name == "doshi")
+        .map(|(number, _)| number)
+        .expect("на china_town стоит doshi");
+    let portrait = crate::logic::say::portrait_path("doshi");
+    assert!(
+        scene.ui.resources.picture(&portrait).is_none(),
+        "до торговли портрета в кэше нет: разговора не было"
+    );
+    scene.debug_open_trade_with(doshi);
+    let frame = scene.interface_overlay(800, 600);
+    let drawn = frame.textures.iter().enumerate().any(|(index, texture)| {
+        texture.key == portrait
+            && texture.image.width > 1
+            && frame.quads.iter().any(|quad| quad.texture == index)
+    });
+    assert!(drawn, "в окне торговли нарисован портрет {portrait}");
+}
+
 /// Отказ гейта ранга — единственная строка покупки, которую оригинал несёт в ЛЕНТУ (`no_rank` из str_res). Позитивная строка «куплено за …» была отсебятиной порта и ушла в stderr (`tech_note`), так что успех проверяют кошельком.
 fn a_rank_refusal(scene: &GameScene) -> bool {
     let no_rank = scene.level.strings.get("no_rank").to_owned();

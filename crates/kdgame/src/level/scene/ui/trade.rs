@@ -160,6 +160,10 @@ impl GameScene {
         self.ensure_trader_table();
         self.ensure_trade_slot_table();
         self.trade.selected = 0;
+        // `{ДИЗ}` `ShopFormImp` слот 4 (`sub_587FB0`) → `sub_48A390`: портрет `<sys_name>_talk.tga` окно грузит само (`sub_460010(путь)` → `trader->vt[76]`). Кэш порта несёт `_talk` только тех, с кем уже говорили в окне реплики, — без догрузки у торговца фото не было.
+        if let Some(sys_name) = self.try_body(trader).map(|body| body.sys_name.clone()) {
+            self.ensure_picture(&crate::logic::say::portrait_path(&sys_name));
+        }
         eprintln!(
             "kdr level {}: TradeScreen opens with trader #{trader} {:?} (sub_550E90)",
             self.level.name,
