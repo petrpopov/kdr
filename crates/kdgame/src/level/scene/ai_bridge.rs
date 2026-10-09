@@ -92,6 +92,10 @@ impl GameScene {
         if !shot::has_rounds(self.loaded_rounds_of(body)) {
             return false;
         }
+        // Дальность машины — третий отказ `sub_5283B0` (код `4`): ИИ не выбирает выстрел, который фабрика `sub_5B7360` отклонит.
+        if Self::machine_out_of_reach(shooter, victim.position) {
+            return false;
+        }
         // «Прицелен» = фабрика пропустит; тела на линии и геометрия — не часть вопроса (док выше): линию спрашивает первая пуля очереди, а её отказ запоминается выше.
         true
     }

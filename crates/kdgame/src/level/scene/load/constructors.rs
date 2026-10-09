@@ -168,12 +168,12 @@ impl GameScene {
             engine_rng,
         });
         scene.lay_restored_corpses(restored_corpses);
-        scene.enter_level();
+        scene.enter_level(incoming.as_ref().and_then(|carried| carried.combat_flag));
         Ok(scene)
     }
 
     /// Хвост загрузки: события входа в уровень в порядке оригинала (ростер, память разрушений, кампания, боевой режим, выделение, стойки, очки хода, музыка, звуки карты).
-    fn enter_level(&mut self) {
+    fn enter_level(&mut self, arrival_combat_flag: Option<bool>) {
         // Sentinel-кадр драйвера: `current == 7` стартует ход слота 0 и никого не тикает (`crate::logic::turn_ring`). У оригинала это первый кадр после входа; здесь прокачивается один раз при загрузке, чтобы очки хода были восстановлены до любого чтения, дальше — `GpuScene::tick`.
         // Ростер печатается один раз до любого хода: иначе живой лог называет тела индексами и не говорит, кто это и откуда стартовал.
         self.log_population_roster();
@@ -186,7 +186,7 @@ impl GameScene {
         self.announce_level_to_campaign();
         // Порядок `sub_5C2A50` — причина существования `sub_5C3AC0`: логика игры сбрасывается ТИХО (`sub_5C2970` → `sub_5C3AC0`, без выдачи ОД и событий), затем уровень строится и громкий пересчёт (`sub_5C3D60(1)`) идёт поверх.
         // Здесь это `resync_combat_mode_silently`, затем `refresh_combat_mode` из `pump_turn_ring`: без тихого ctor-овский `combat_mode: true` читался бы как ИЗМЕНЕНИЕ на уровне с недружественным населением (`command`, `factory`, `suburbia`), и порт выдал бы полный ход ОД на входе.
-        self.resync_combat_mode_silently();
+        self.settle_combat_flag_on_arrival(arrival_combat_flag);
         self.pump_turn_ring();
         self.select_on_level_entry();
         // Узел 1 из шести: `{ДИЗ 0x50C87C}` — ПОСЛЕДНИЙ содержательный шаг загрузки, прямо перед

@@ -891,16 +891,14 @@ fn the_loose_game_raises_the_flag_opens_mode_2_and_freezes_the_level() {
     );
 }
 
-/// `cancel` режима 2: окно закрывается, уровень остаётся замершим: флаг «игра кончена» не уходит (`sub_46B900` читает его КАЖДЫЙ кадр независимо от окна), часы и кольцо стоят, `M`/`Esc` меню не открывают. Наивное «окно закрылось — играем дальше» расходится с оригиналом.
+/// `cancel` режима 2 = уход в главное меню. `{ДИЗ}` `cancel` → `controller->slot1()` = `OptionsDlg::onDone` (`sub_5500F0`); окно поражения поднято с параметром 1 (`sub_6332F0` → `sub_550AC0(mgr, 1)`), и при ненулевом параметре `onDone` зовёт `sub_481A70`: родитель `GameScreen` сносит его (`->vt[12](GameScreen)`), как на «да» вопроса `exit`. Прежнее «окно закрылось, уровень замер без управления» — выдумка порта: игрок оставался перед мёртвой картой (живая проверка владельца 2026-10-09).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
+fn the_mode_2_cancel_tears_the_level_down_to_the_main_menu() {
     let mut scene = real_h_house();
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
-    let frame = Duration::from_millis(16);
-    scene.set_clock_seconds(0.0);
     crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
 
     let command = click_interface(
@@ -909,35 +907,10 @@ fn the_mode_2_cancel_closes_the_window_and_the_level_stays_frozen() {
         MODE2_CANCEL_BUTTON.0,
         MODE2_CANCEL_BUTTON.1,
     );
-    assert!(matches!(command, SceneCmd::Redraw));
     assert!(
-        scene.shell.options.is_none(),
-        "`cancel` режима 2 закрывает окно"
+        matches!(command, SceneCmd::Switch(_)),
+        "`cancel` режима 2 обязан снести уровень уходом в главное меню, а не оставить замершую карту"
     );
-    assert_eq!(
-        scene.debug_game_ended(),
-        Some(false),
-        "флаг при закрытии окна НЕ снимается"
-    );
-
-    // Уровень замер: ни часы, ни кольцо.
-    scene.turn.autoturn = true;
-    let frozen_turns = scene.turn.counter;
-    for _ in 0..4 {
-        scene.tick(frame, &mut ctx);
-    }
-    assert_eq!(scene.world.clock_seconds, 0.0);
-    assert_eq!(scene.turn.counter, frozen_turns);
-
-    // Ввод мёртв по-настоящему: `M` не открывает меню, `Esc` не уводит с уровня.
-    scene.on_event(key_event(KeyCode::KeyM, true), &mut ctx);
-    assert!(
-        scene.shell.options.is_none(),
-        "после поражения меню не открывается"
-    );
-    scene.on_event(key_event(KeyCode::Escape, true), &mut ctx);
-    assert!(scene.shell.options.is_none());
-    assert_eq!(scene.debug_game_ended(), Some(false));
 }
 
 /// `ok` режима 2 («загрузись или уходи») = «грузить выбранный слот» ([`OptionsOutcome::LoadSlot`]): с выбором уровень СНОСИТСЯ и строится заново из сейва — смена сцены идёт ПРЯМО из отпускания кнопки (как «да» в вопросе выхода). Без выбора — отказ на панели, уровень жив.
@@ -948,6 +921,19 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
     let sound = SilentPlayer;
     let text = TextRenderer::from_bytes(BUNDLED_FONT);
     let mut ctx = silent_ctx(&sound, &text);
+    // Сейв лежит ДО поражения: окно обязано само прочитать строки слотов при открытии (режим 2 стартует на панели, кнопки `load` в нём нет). Кампания без триггеров, чтобы сборка не тащила вступительную сцену.
+    install_triggerless_campaign();
+    let mut data = crate::logic::saves::SaveData::empty_body();
+    data.header.level = String::from("h_house");
+    let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
+    // Каталога `saves` намеренно нет заранее: запись обязана создать его сама.
+    let saves = dir.join("saves");
+    scene.debug_set_saves_dir(saves.clone());
+    crate::logic::saves::save_to_file(
+        crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Zero),
+        &data,
+    )
+    .expect("write save0");
     crate::logic::pol::world::ScriptWorld::end_game(&mut scene, false);
     scene.set_clock_seconds(0.0);
 
@@ -965,25 +951,11 @@ fn the_mode_2_ok_loads_the_selected_slot_and_tears_the_level_down() {
         .expect("отказ обязан остаться на панели");
     assert_eq!(error, "Слот не выбран.");
 
-    // С выбранным слотом: минимальный сейв `h_house` в save0 (куски сцен — `None`), сцена сносится лоадом. Кампания без триггеров, чтобы сборка не тащила вступительную сцену.
-    install_triggerless_campaign();
-    let mut data = crate::logic::saves::SaveData::empty_body();
-    data.header.level = String::from("h_house");
-    let dir = std::env::temp_dir().join(format!("kdr-mode2-ok-{}", std::process::id()));
-    // Каталога `saves` намеренно нет заранее: запись обязана создать его сама.
-    let saves = dir.join("saves");
-    scene.debug_set_saves_dir(saves.clone());
-    crate::logic::saves::save_to_file(
-        crate::logic::saves::slot_path(&saves, crate::logic::saves::SaveSlot::Zero),
-        &data,
-    )
-    .expect("write save0");
-    if let Some(view) = scene.shell.options.as_mut() {
-        let rows = crate::logic::saves::slot_rows(&saves, &scene.level.assets);
-        view.refresh_save_slots(rows.to_vec());
-        let [l, t, r, b] = view.slot_row_rect(0, 800, 600).expect("строка save0");
-        click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);
-    }
+    // С выбранным слотом: минимальный сейв `h_house` в save0 (куски сцен — `None`), сцена сносится лоадом. Строки НЕ подкладываются руками: клик по строке save0 выбирает её, только если окно само прочитало каталог.
+    let [l, t, r, b] = scene
+        .debug_save_slot_rect(0, 800, 600)
+        .expect("строка save0");
+    click_interface(&mut scene, &mut ctx, (l + r) / 2, (t + b) / 2);
     let command = click_interface(&mut scene, &mut ctx, MODE2_OK_BUTTON.0, MODE2_OK_BUTTON.1);
     assert!(
         matches!(command, SceneCmd::Switch(_)),
@@ -1219,7 +1191,7 @@ fn the_camera_rides_to_the_next_map_instead_of_starting_it_over() {
     );
 }
 
-/// Баг «отряд не лечится при смене карты»: флаг боя (`+16` синглтона `sub_5C3240`) у оригинала переживает переход — тихий сброс `sub_5C3AC0` зовут только новая игра, загрузка сейва и конструктор `Shell` (`sub_5C28F0`), а выход через точку перехода идёт мимо них. Заход сносит чужих; деструктор каждого шлёт событие 8 → сигнал 14, на который подписан `sub_5C3A80`: на последнем снесённом враге флаг `1 → 0` и `sub_5C3AE0` лечит отряд до расстановки нового населения. Краснеет на реализации, которая на входе тихо пересчитывает флаг заново: `0 → 0`, лечения нет.
+/// Баг «отряд не лечится при смене карты» (`bugs-handwritten.md` п. 73): уход с боевой карты на МИРНУЮ лечит весь отряд. Флаг боя (`+16` синглтона `sub_5C3240`) переживает переход, громкий пересчёт после расстановки даёт `1 → 0`, и `sub_5C3AE0` лечит. Краснеет на реализации, которая на входе тихо пересчитывает флаг заново: `0 → 0`, лечения нет.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn leaving_a_combat_map_for_a_peaceful_one_heals_the_arriving_squad() {
@@ -1246,8 +1218,10 @@ fn leaving_a_combat_map_for_a_peaceful_one_heals_the_arriving_squad() {
         maxima.push(max);
     }
     let arrived = scene
-        .arrive_at_named_level("lift", None)
-        .expect("lift must be shipped");
+        .arrive_at_named_level("suburbia", None)
+        .expect("suburbia must be shipped");
+    // Мирная по `oracle/gold/combat_mode_at_load.tsv` (враждебных размещений 0).
+    assert!(!arrived.combat_mode(), "suburbia мирная -- врагов нет");
     for (&number, &max) in squad.iter().zip(&maxima) {
         assert_eq!(
             arrived.body(number).health.map(|h| h.current),
@@ -1255,6 +1229,27 @@ fn leaving_a_combat_map_for_a_peaceful_one_heals_the_arriving_squad() {
             "боец #{number} пришёл на мирную карту раненым: лечение при смене карты не сработало"
         );
     }
+}
+
+/// Уход с боевой карты на карту С ВРАГАМИ не лечит. `{ВЫВ}` факт владельца (живая проверка 2026-10-09, лог `kdr_2026-10-09_04-43-32`: china_town в бою → h_house, хакер с 15 из 20 вылечился до максимума, «так не должно быть, если карта не мирная»). Краснеет на прежней реализации, где выход из боя считался во время удаления тел старой карты, ещё до расстановки новой.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn leaving_a_combat_map_for_a_hostile_one_does_not_heal_the_arriving_squad() {
+    let mut scene = real_h_house();
+    assert!(scene.combat_mode(), "h_house грузится в бою");
+    let squad = a_squad_body_of(&scene);
+    let max = scene.body(squad).health.map_or(0, |h| h.max);
+    let wounded = 1.max(max / 3);
+    assert!(scene.debug_set_body_health(squad, wounded));
+    let arrived = scene
+        .arrive_at_named_level("china_town", None)
+        .expect("china_town must be shipped");
+    assert!(arrived.combat_mode(), "на china_town есть враги -- бой");
+    assert_eq!(
+        arrived.body(squad).health.map(|h| h.current),
+        Some(wounded),
+        "новая карта не мирная: выхода из боя нет, лечить нельзя"
+    );
 }
 
 /// Обратная сторона: уходят с карты, где флаг боя уже опущен (`0`), — сносить чужих сколько угодно, ребра `1 → 0` нет, лечения нет (без теста прошло бы «лечить на любом переходе»).

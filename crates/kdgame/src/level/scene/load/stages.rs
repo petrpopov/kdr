@@ -721,12 +721,7 @@ impl LoadStages<'_> {
                     "kdr level enter: save load -- {erased} body(ies) of the old scene wiped"
                 );
             } else {
-                level_enter_sweep(
-                    entities,
-                    incoming.is_some() && has_grid,
-                    kills,
-                    incoming.and_then(|carried| carried.combat_flag),
-                );
+                level_enter_sweep(entities, incoming.is_some() && has_grid, kills);
             }
         });
         // Дисковая половина `saves\levels.dat`: чтение при входе раньше всего (применяется только к нетронутым синглтонам свежего процесса, [`crate::logic::levels_dat`]); стирание — на новой игре и смене эпизода (`sub_5106E0`); запись — на УХОДЕ с карты.

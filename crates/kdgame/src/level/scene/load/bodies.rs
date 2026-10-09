@@ -30,7 +30,6 @@ pub(in crate::level::scene) fn level_enter_sweep(
     entities: &mut registry::Registry<Body>,
     arrive: bool,
     kills: &mut crate::logic::kills::Kills,
-    combat_flag: Option<bool>,
 ) {
     if !arrive {
         let erased =
@@ -61,11 +60,7 @@ pub(in crate::level::scene) fn level_enter_sweep(
         "kdr level enter: arrival sweep -- dismounted {dismounted}, robots {robots}, \
          strangers {strangers}, non-people {non_people}"
     );
-    // Выход из боя на заходе `{ДИЗ 0x513ED0/0x513FF0/0x512CB0}`: деструктор каждой сущности шлёт менеджеру событие 8, наблюдатель `sub_556210` (case 8) превращает его в сигнал 14, а `sub_5C3A80` подписан на 14 и пересчитывает флаг боя. Слот реестра обнулён ДО деструктора (`{ДИЗ 0x51F590}`), поэтому на последнем снесённом враге в реестре остался один отряд: флаг `1 → 0` и `sub_5C3AE0` лечит отряд, пока новое население ещё не расставлено. Мирная карта позади (`false`) или нечего сносить — пересчёта нет. ОТСТУПЛЕНИЕ: «в реестре нет враждебного» принято по построению (после сносов живёт только сторона `4`), `alignment.txt` здесь не опрашивается.
-    if combat_flag == Some(true) && robots + strangers + non_people > 0 {
-        let walk = GameScene::exit_combat_walk(entities);
-        eprintln!("kdr level enter: combat flag 1 -> 0 on the sweep, squad healed ({walk:?})");
-    }
+    // Выход из боя на заходе здесь НЕ пересчитывается. По коду оригинала деструктор каждой снесённой сущности шлёт событие 8 → сигнал 14 → `sub_5C3A80` (`{ДИЗ 0x512CB0}`, `{ДИЗ 0x5562DD}`, `{ДИЗ 0x5C2134}`), и на последнем снесённом враге флаг упал бы `1 → 0` с лечением `sub_5C3AE0` ДО расстановки новой карты, то есть лечение на любом уходе с боевой карты. `{ВЫВ}` факт владельца (`bugs-handwritten.md` п. 73 и живая проверка 2026-10-09: уход china_town → h_house в бою не лечит): отряд лечится, только если МИРНОЙ оказалась новая карта. Где у оригинала рвётся эта цепочка, не найдено; решение о выходе из боя принимает пересчёт после расстановки ([`GameScene::settle_combat_flag_on_arrival`]).
 }
 
 /// Общая машина «след размещения» — клетки сетки, которые накрывает габарит записи `.mllev`: AABB из `box_size` (или центр + кольцо, когда `box_size` нет), с допуском полшага по горизонтали.

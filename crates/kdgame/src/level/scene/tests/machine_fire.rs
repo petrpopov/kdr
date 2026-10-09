@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Первая пара «машина — тело», на которой подсказка выстрела отвечает (линия открыта, ОД хватает): `(стрелок, цель, вероятность, дистанция)`.
+/// Первая пара «машина — тело», на которой подсказка выстрела отвечает (линия открыта, ОД хватает): `(стрелок, цель, вероятность, дистанция)`. Цель дальше дальности машины (`sub_5283B0`, код `4`) — машина ставится вплотную к ней: дрону с дальностью 5 на месте загрузки не достать никого.
 fn priced_pair(scene: &mut GameScene, tech: &str) -> Option<(usize, usize, i32, f32)> {
     let machines: Vec<usize> = scene
         .bodies()
@@ -17,6 +17,12 @@ fn priced_pair(scene: &mut GameScene, tech: &str) -> Option<(usize, usize, i32, 
     for &machine in &machines {
         scene.body_mut(machine).current_mp = Some(500);
         for &target in &targets {
+            if matches!(
+                scene.price_shot(machine, target),
+                Err(ShotProbeRefusal::OutOfRange)
+            ) {
+                scene.debug_teleport_body_beside(machine, target);
+            }
             if let Ok(probe) = scene.price_shot(machine, target) {
                 return Some((machine, target, probe.accuracy_percent, probe.distance));
             }
@@ -237,4 +243,54 @@ fn a_machine_plays_the_muzzle_flash_of_its_tech_row() {
         "мир нарисован: иначе вспышки нет по построению"
     );
     assert!(seen, "вспышка дула сыграна хоть раз за выстрел");
+}
+
+/// Дальность машины — `sub_5283B0`, код `4` (`aiu_out_of_rng`): `sqrt(dx² + dy²) <= range` строки `tech.txt` (`patrol_drone` — `5.5`, целым `5`). Живая проверка владельца 2026-10-09: дрон без этой проверки бил шоком через полкарты (`redhot` 11–20 единиц, `china_town` до 64). Отказ одинаков для клика, подсказки и ИИ; вплотную тот же дрон до цели достаёт.
+#[test]
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+fn a_machine_does_not_shoot_beyond_its_tech_range() {
+    let mut scene = real_level("redhot");
+    let drone = scene
+        .bodies()
+        .find(|(_, p)| p.sys_name == "patrol_drone" && p.health.is_some())
+        .map(|(i, _)| i)
+        .expect("на redhot есть патрульный дрон");
+    let target = scene
+        .bodies()
+        .find(|(_, p)| !p.is_vehicle && p.health.is_some())
+        .map(|(i, _)| i)
+        .expect("на redhot есть человек");
+    let range = scene
+        .body(drone)
+        .tech_weapon
+        .as_ref()
+        .map(|weapon| weapon.range)
+        .expect("дрон вооружён");
+    assert_eq!(range, 5, "5.5 из tech.txt, целым");
+    scene.body_mut(drone).current_mp = Some(500);
+
+    // Дальше дальности на единицу — отказ всеми тремя путями.
+    let at = scene.body(target).position;
+    scene.body_mut(drone).position = [at[0] + 6.0, at[1], at[2]];
+    assert!(matches!(
+        scene.price_shot(drone, target),
+        Err(ShotProbeRefusal::OutOfRange)
+    ));
+    assert!(
+        !scene.ai_can_fire(drone, target),
+        "ИИ не выбирает выстрел дальше дальности"
+    );
+    assert!(!scene.fire_between(drone, target), "клик отказан");
+    assert!(scene.inflight.shot.is_none());
+
+    // Вплотную — дальность не мешает (линия огня — отдельный вопрос).
+    assert!(scene.debug_teleport_body_beside(drone, target));
+    assert!(!matches!(
+        scene.price_shot(drone, target),
+        Err(ShotProbeRefusal::OutOfRange)
+    ));
+    assert!(
+        scene.ai_can_fire(drone, target),
+        "в пределах дальности ИИ стреляет"
+    );
 }

@@ -168,6 +168,9 @@ impl GameScene {
             // `sub_528330` отвечает кодом `1` — «Магазин пуст» — и фабрика не зовётся.
             return Err(ShotProbeRefusal::NoAmmo);
         }
+        if Self::machine_out_of_reach(shooter_body, target_body.position) {
+            return Err(ShotProbeRefusal::OutOfRange);
+        }
         let fire_mode = shooter_body.fire_mode;
         let muzzle = Vec3::new(
             shooter_body.position[0],
@@ -481,6 +484,14 @@ impl GameScene {
             );
             return None;
         }
+        if Self::machine_out_of_reach(shooter_body, target_body.position) {
+            eprintln!(
+                "kdr level {}: shot {shooter_index} -> {target_index} refused: target beyond the \
+                 machine's tech.txt range (aiu_out_of_rng, sub_5283B0 code 4)",
+                self.level.name
+            );
+            return None;
+        }
         let (weapon, ammo) = (loadout.weapon, loadout.ammo);
         let (fire_mode, rounds_spent) = (loadout.fire_mode, loadout.rounds_spent);
         let (mp_at_pull, muzzle) = (loadout.mp_at_pull, loadout.muzzle);
@@ -586,11 +597,39 @@ impl GameScene {
         })
     }
 
+    /// `sub_5283B0`, код `4` (`aiu_out_of_rng`): машина не достаёт точку. `{ДИЗ 0x5283B0}` —
+    /// горизонтальное расстояние от машины до точки цели против дальности ЕЁ строки `tech.txt`
+    /// (`sub_516690` = поле `+0x3C`, колонка `range`, целое: `5.5` дрона — `5`):
+    /// `sqrt(dx² + dy²) <= (float)range` — достаёт, иначе отказ. Гейт только у машины: людской
+    /// двойник `sub_528330` дальности не проверяет. Зовут его все три машинных пути — выстрел по
+    /// сущности `sub_5B7360` (ИИ), выстрел в точку `sub_5B71F0` и курсор управляемой машины
+    /// `sub_571990`. Без него дрон с дальностью 5 бил шоком через полкарты (живая проверка
+    /// 2026-10-09, `redhot`: 11–20 единиц, `china_town`: до 64).
+    pub(in crate::level::scene) fn machine_out_of_reach(
+        shooter: &crate::logic::placement::PopulationPlacement,
+        point: [f32; 3],
+    ) -> bool {
+        if !shooter.is_vehicle {
+            return false;
+        }
+        let Some(weapon) = shooter.tech_weapon.as_ref() else {
+            return false;
+        };
+        let dx = point[0] - shooter.position[0];
+        let dy = point[1] - shooter.position[1];
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "`cvtdq2ps` оригинала над целой дальностью"
+        )]
+        let range = weapon.range as f32;
+        (dy * dy + dx * dx).sqrt() > range
+    }
+
     /// Одно тело стреляет в ТОЧКУ — `sub_5B71F0`, вторая фабрика выстрела (та же `sub_5AE2E0`,
     /// активность, менеджер и очередь; маска [`shoot_activity::MASK_SHOOT_POINT`], дескриптор цели
     /// — id САМОГО стрелка: [`crate::logic::shoot_activity`]) — [`Self::fire_between`] без целевой
-    /// половины. Гейты: `sub_4714D0` «no weapon or ammo»; `sub_5283B0` (достанет ли точку) НЕ
-    /// воспроизведён — `PassFieldCalcer` без аналога, вызывающий целит в 1.7 от ног;
+    /// половины. Гейты: `sub_4714D0` «no weapon or ammo»; `sub_5283B0` (патроны, ОД, дальность
+    /// машины — [`Self::machine_out_of_reach`]); вызывающий целит в 1.7 от ног;
     /// `sub_5B5D60(shooter, nullptr, point)` «not safe shoot» ([`shot::line_of_fire`] против всех
     /// тел); цена режима и бюджет — шаги 1–2 `attack::resolve_pull` вручную ([`attack::Target`]
     /// строить не из чего). ЕДИНСТВЕННЫЙ вызывающий `sub_5B71F0` — [`Self::bot_repair_shot`] =
@@ -646,6 +685,17 @@ impl GameScene {
         if needed > mp_at_pull {
             eprintln!(
                 "kdr level {}: body {shooter_index} has {mp_at_pull} MP, needs {needed}",
+                self.level.name
+            );
+            return false;
+        }
+        // Третий шаг `sub_5283B0` — дальность машины (код `4`), после патронов и ОД, как у оригинала.
+        if self
+            .try_body(shooter_index)
+            .is_some_and(|body| Self::machine_out_of_reach(body, aim))
+        {
+            eprintln!(
+                "kdr level {}: body {shooter_index} cannot reach the point (aiu_out_of_rng)",
                 self.level.name
             );
             return false;
@@ -1864,6 +1914,8 @@ pub(in crate::level::scene) enum ShotProbeRefusal {
     NoAmmo,
     /// МП меньше цены режима — красная строка `gf_no_mps` («не хватает ходов!»; тот же предикат, что гейт 5 курсора взлома: `mp(actor) >= cost || sub_5C3800()`).
     NoMovePoints,
+    /// Цель машины дальше колонки `range` её строки `tech.txt` — красная строка `aiu_out_of_rng` (`sub_5283B0`, код `4`).
+    OutOfRange,
     /// Самострел, мёртвые тела, нет оружия/пула, недоступный режим, перекрытая линия огня — строки отказа в образе не восстановлено, подсказка не врёт числом.
     NothingToDo,
 }

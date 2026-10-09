@@ -206,6 +206,12 @@ impl GameScene {
                             HINT_REFUSAL,
                         ));
                     }
+                    Err(ShotProbeRefusal::OutOfRange) => {
+                        lines[1] = Some((
+                            self.level.strings.get("aiu_out_of_rng").to_owned(),
+                            HINT_REFUSAL,
+                        ));
+                    }
                     Err(ShotProbeRefusal::NoMovePoints) => {
                         lines[1] =
                             Some((self.level.strings.get("gf_no_mps").to_owned(), HINT_REFUSAL));

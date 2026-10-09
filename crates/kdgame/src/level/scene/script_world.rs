@@ -1205,8 +1205,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
     /// `CreditsMenu`, смена отложена в `ShellState::pending_menu` (до хвоста [`GpuScene::tick`]:
     /// сцена не заменит себя из тика очереди). Поражение (`loosegame`, `0x6332F0`): `{ПСК}`
     /// спрятать HUD (`off_6F20F4`/`off_6F27E4`), поднять окно опций в РЕЖИМЕ 2
-    /// (`Screens::show(7)` + `setMode(2)`) — `Self::open_end_of_game_dialog`. ОТСТУПЛЕНИЕ: панель `SaveLoad` не
-    /// рисуется, «ok» = уход в главное меню (сейвов нет).
+    /// (`Screens::show(7)` + `setMode(2)`) — `Self::open_end_of_game_dialog`: панель `SaveLoad` в
+    /// стратегии загрузки, «ok» грузит выбранный слот, «cancel» и `Esc` уводят в главное меню.
     fn end_game(&mut self, win: bool) {
         self.shell.game_ended = Some(win);
         // Телеметрия headless-прогона: конец игры — событие наравне со смертью и ходами.

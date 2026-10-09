@@ -7,7 +7,7 @@
 - Очередь и задачи: task-master (id таска = номер KDR): `task-master show <id>`, `task-master list`.
 
 ## Инварианты и ловушки
-- КДР = чистый data-мод стока 1.64: все 13 DLL идентичны оригиналу «Власть Закона: Перехват», единственная правка кода — 64 байта пароля паков в kdgame.exe. Баги родные для 1.64 или от ДАННЫХ, в коде движка их не искать.
+- КДР = чистый data-мод стока 1.64: все 13 DLL идентичны оригиналу «Власть Закона: Полицейские истории», единственная правка кода — 64 байта пароля паков в kdgame.exe. Баги родные для 1.64 или от ДАННЫХ, в коде движка их не искать.
 - Оригинал крашится под wine без причин: «не запустилось» ≠ регрессия порта (смотреть `report.html`, `*.log`, `spawnerr.log`).
 - Псевдокод Hex-Rays — гипотеза, пока не подтверждён дизассемблером или данными.
 - Модуль не готов, пока не подключён к рантайму: `python3 tools/check_wiring.py` (exit 0).
@@ -15,7 +15,7 @@
 - Пошаговая отладка в lldb: `--profile debugging` (без оптимизаций, полная отладочная информация).
 
 ## Тулчейн
-- IDA Pro 9.4 headless (idalib): venv `.venv-ida`, шаблон `tools/ida_headless_test.py`, декомпиляция `tools/ida_dump.py`. Только по копии в /tmp; не запускать два idalib-процесса на один бинарник. Recon kdgame через граф/корпус (`docs/archive/RECON-CHEATSHEET.md`), не grep.
+- IDA Pro 9.4 headless (idalib): venv `.venv-ida`, шаблон `tools/ida_headless_test.py`, декомпиляция `tools/ida_dump.py`. Только по копии в /tmp; не запускать два idalib-процесса на один бинарник. Recon kdgame через граф/корпус (`docs/archive/RECON-CHEATSHEET.md`), не grep. Корпус (`~/.cache/kdr-recon`) — отдельный приватный репозиторий `github.com/petrpopov/kdr-recon` (база IDA там сжатая, `kdgame.exe.i64.zst`); в этот репозиторий не коммитить.
 - Windows-кросс: mingw-w64 (`i686-w64-mingw32-*`). Оракл модуля: `<модуль>/faithful/oracle/` (DLL под wine direct-call, exe через Frida).
 - Запуск: `KDR_GAME_DIR=/Volumes/T7/Games/ParadiseCrackedRemaster cargo run -p kdr-game --bin kdr --release -- -nointro -nofilms -windowed -level h_house`
 

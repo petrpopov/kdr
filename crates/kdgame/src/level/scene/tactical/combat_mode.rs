@@ -43,6 +43,16 @@ impl GameScene {
             .unwrap_or_else(|| self.recompute_combat_mode());
     }
 
+    /// Флаг боя на заходе. Сейв, новая игра, тест (`None`) и уход с мирной карты (`Some(false)`) — тихий пересчёт [`Self::resync_combat_mode_silently`], как раньше. Уход с боевой карты (`Some(true)`): флаг переживает переход (тихий сброс `sub_5C3AC0` зовут только новая игра, загрузка сейва и конструктор `Shell`), и громкий пересчёт ПОСЛЕ расстановки даёт `1 → 0` с лечением `sub_5C3AE0` только на мирной карте; на карте с врагами флаг остаётся `1`, лечения нет. `{ВЫВ}` факт владельца — разбор в `level_enter_sweep`.
+    pub(in crate::level::scene) fn settle_combat_flag_on_arrival(&mut self, carried: Option<bool>) {
+        if carried == Some(true) {
+            self.world.combat.current = true;
+            self.refresh_combat_mode();
+        } else {
+            self.resync_combat_mode_silently();
+        }
+    }
+
     /// Пересчитывает [`CombatMode::current`]: из [`CombatMode::pin`], если тест/капчура закрепили, иначе по населению ([`Self::recompute_combat_mode`]). Зовётся в начале каждого хода и в конце каждой ходьбы этой сцены.
     /// Изменившийся флаг сбрасывает кэш оверлея дальности: у порта вне боя дальность безгранична ([`Self::overlay_anchor_budget_hexes`]), и ширина подсветки зависит от флага даже при неподвижном якоре (события, на которых пересобирает ОРИГИНАЛ, — в разделе «when `front` is rebuilt» [`Self::grid_overlay_layers`]; эта добавка — решение порта).
     /// Изменившийся флаг ещё и пополняет очки хода каждого тела: `sub_5C3A80` не просто пишет байт — при входе в бой зовёт `sub_5C39D0`, при выходе `sub_5C3AE0`, и ОБА обходят каждую сущность и присваивают полный запас хода (`sub_51FCC0(stats, sub_5165F0(person))`). [`Self::restore_mp_on_combat_flip`] — эта половина; без неё «очки действий не списывались, а потом мгновенно кончились» (замер — в её доке).

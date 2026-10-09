@@ -89,6 +89,8 @@ impl GameScene {
         let (width, height) = self.ui_canvas_i32();
         view.layout(width, height);
         self.shell.options = Some(view);
+        // Режим 2 открывается СРАЗУ на панели сейвов, кнопки `load` (и её [`OptionsOutcome::SaveLoadOpened`]) в нём нет: строки слотов читаются здесь, как у списка сейвов главного меню. Без этого окно поражения показывало пустой список при живых сейвах.
+        self.refresh_save_slots();
     }
 
     /// ≙ «снос `GameScreen` → главное меню»: уровень уходит целиком, остаётся форма меню. Тот же хвост, что у «да» в вопросах выхода (`sub_4654D0` → родителя `GameScreen`); зовётся из трёх мест: «да» в вопросе `exit`, `Esc` и `ok` режима 2 ([`Self::pump_ingame_menu`]).
@@ -407,7 +409,8 @@ impl GameScene {
         };
         drop(config);
         Some(match outcome {
-            // ≙ `back` → `controller->slot1()` → `OptionsDlg::onDone` (`sub_5500F0`): оверлей уходит, уровень продолжается.
+            // ≙ `back`/`cancel` → `controller->slot1()` → `OptionsDlg::onDone` (`sub_5500F0`). Режим 1 (`M`, параметр 0): только `active := false`, уровень продолжается. Режим 2 (`sub_6332F0` → `sub_550AC0(mgr, 1)`, параметр 1): `{ДИЗ}` ещё и `sub_481A70` — `GameScreen->vt[7]()` (родитель) `->vt[12](GameScreen)`, та же связка, что сносит `GameScreen` на «да» вопроса `exit`, то есть уход в главное меню.
+            OptionsOutcome::Close if self.shell.game_ended.is_some() => self.switch_to_main_menu(),
             OptionsOutcome::Close => {
                 self.close_ingame_menu();
                 SceneCmd::Redraw
