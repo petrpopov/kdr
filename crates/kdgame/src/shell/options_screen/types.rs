@@ -199,4 +199,6 @@ pub struct OptionsScreenView {
     pub(super) save_load_color: [f32; 4],
     /// ≙ `WidgetSoundMgr::Player`: звуки кнопок диалога (лист называет по блоку на кнопку — `options_button_ok` и т.п.).
     pub(super) widget_sounds: WidgetSoundPlayer,
+    /// ≙ `CMouse` (`+104…+120`): различение двойного щелчка.
+    pub(super) double_click: DoubleClick,
 }

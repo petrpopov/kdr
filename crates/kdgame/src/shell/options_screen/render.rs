@@ -128,6 +128,7 @@ impl OptionsScreenView {
         if !self.save_load_face.is_empty() {
             assets.fonts.insert(self.save_load_face.clone());
         }
+        assets.fonts.insert(SAVE_LOAD_ROW_FACE.to_owned());
         for control in &self.controls {
             for logical in &control.logicals {
                 add(logical);
