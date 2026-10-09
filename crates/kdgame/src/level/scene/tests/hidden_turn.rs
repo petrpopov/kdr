@@ -65,12 +65,19 @@ fn a_walk_of_an_unseen_body_ends_in_the_frame_it_starts() {
     };
     let mut walks = 0;
     let mut survivors = Vec::new();
+    // Очередь реакции (`ReactionDrv`, `sub_5BFE50`) ест кадр мувера ДО продвижения: если на конец прошлого кадра реакторы ещё стреляли в ходока, в этом кадре не двигается никто, и начатая в нём ходьба законно ждёт следующего — по `dt` она не идёт. На china_town так бывает, когда дрон замечает синдикат посреди пути и тут же переснимает ход.
+    let mut reaction_pending = false;
     play_the_ai_turn(&mut scene, |scene, events| {
+        let reaction_held_the_mover = reaction_pending;
+        reaction_pending = scene.movement.reaction.is_some();
         for event in events.iter().filter(|event| event.kind == "walk_start") {
             let Some(body) = event.actor else { continue };
             walks += 1;
             let seen = scene.sighting.drawn_marks.contains(&body);
-            if !seen && scene.movement.active.iter().any(|walk| walk.index == body) {
+            if !seen
+                && !reaction_held_the_mover
+                && scene.movement.active.iter().any(|walk| walk.index == body)
+            {
                 survivors.push(body);
             }
         }
@@ -907,9 +914,10 @@ fn the_curtain_of_an_unseen_ai_turn_lasts_as_many_seconds_as_the_original_frame_
     };
     let frames = play_the_ai_turn(&mut scene, |_, _| {});
     // Нижняя граница была 200 при дронах, бивших с места через полкарты: с дальностью машины (`sub_5283B0`, код `4`) пять их выстрелов из шестнадцати ушли, ход стал 188 кадров (2026-10-09).
+    // Затем 145: штурмовики и патруль больше не берут цель из доклада группы (`callers sub_5B4AC0` — только `Fixed`/`FixedTech`), и шесть выстрелов `syndicate` по дрону за 26–54 единиц с точностью 0% ушли (2026-10-09).
     assert!(
-        (170..=300).contains(&frames),
-        "ход ИИ без видимых: {frames} кадров (ожидалось 170..300: 57 тел, ~3-4 кадра на тело)"
+        (130..=300).contains(&frames),
+        "ход ИИ без видимых: {frames} кадров (ожидалось 130..300: 57 тел, ~2-4 кадра на тело)"
     );
     let mut limiter = skin_ui::frame_limiter::FrameLimiter::new();
     let mut clock = 0.0_f64;
@@ -918,7 +926,7 @@ fn the_curtain_of_an_unseen_ai_turn_lasts_as_many_seconds_as_the_original_frame_
     }
     eprintln!("MEASURE curtain: {frames} frames, {clock:.2} s under the original limiter");
     assert!(
-        (1.2..=2.4).contains(&clock),
-        "заставка по ограничителю оригинала: {clock:.2} с (ожидалось 1.2..2.4 с для {frames} кадров)"
+        (0.9..=2.4).contains(&clock),
+        "заставка по ограничителю оригинала: {clock:.2} с (ожидалось 0.9..2.4 с для {frames} кадров)"
     );
 }

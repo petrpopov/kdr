@@ -953,6 +953,8 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
         })
         .map(|(number, _)| number)
         .expect("в той же группе должен найтись боец без собственной цели");
+    // Доклад группы читает только стационарный класс (`callers sub_5B4AC0` — `FixedEnemyNode` и `FixedTech`); штурм и патруль его не слышат ([`an_assault_guard_does_not_shoot_at_what_only_its_group_sees`]).
+    scene.body_mut(fed).behaviour = ai_table::Behaviour::Fixed;
     let sensed = scene.sense(fed);
     assert!(
         sensed.group_spotted_enemy,
@@ -968,6 +970,56 @@ fn the_group_answers_when_one_member_spots_the_enemy() {
     assert!(!own.group_spotted_enemy);
     assert_eq!(own.target, scene.ai_target_for(spotter));
     assert!(own.target.is_some());
+}
+
+/// Баг владельца на `redhot` (2026-10-09): охранник #33 (`guard`, штурмовик `pub_security`) на втором этаже, гекс 810 — проход двери `borddoor04`, — раз за разом «стрелял» сквозь дверь и стену в телохранителей `bar_guard` на улице (#39 на гексе 2638, 27 единиц): поворот, выстрел, отказ первой пули «нет линии огня». Сам он их не видел — цель ему подставлял доклад ГРУППЫ.
+/// У оригинала доклад группы (`sub_5B4AC0`) зовут только `FixedEnemyNode` (`sub_59CEB0`, `sub_59D950`, `sub_59E110`) и `FixedTech` (`sub_5A80B0`, `sub_5A86B0`); штурмовой `thinkAttack` (`sub_5A5B10`) берёт цель ТОЛЬКО из своего зрения (`sub_5B4950`), иначе «врагов нет - будем преследовать последнего» (`0x696B30`) и погоня без выстрела.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn an_assault_guard_does_not_shoot_at_what_only_its_group_sees() {
+    let mut scene = real_level("redhot");
+    let (guard, target) = (33, 39);
+    assert_eq!(scene.body(guard).sys_name, "guard");
+    assert_eq!(scene.body(guard).subteam, "pub_security");
+    assert_eq!(
+        scene.body(guard).behaviour,
+        ai_table::Behaviour::Assault,
+        "охранник #33 на redhot — штурмовик"
+    );
+    assert_eq!(scene.body(target).sys_name, "bodyguard");
+    scene.place_body_on_hex(guard, 810);
+    scene.place_body_on_hex(target, 2638);
+    // Позиция из лога владельца: второй этаж (z ≈ 3.02), проход двери.
+    let at = scene.body(guard).position;
+    assert!(
+        (at[0] - 11.0).abs() < 0.1 && (at[1] - 34.64).abs() < 0.1 && at[2] > 2.5,
+        "гекс 810 должен быть проходом двери на втором этаже, а он {at:?}"
+    );
+    // Другой боец той же группы стоит вплотную к цели и видит её — группа докладывает.
+    let spotter = scene
+        .bodies()
+        .find(|(number, placement)| *number != guard && placement.subteam == "pub_security")
+        .map(|(number, _)| number)
+        .expect("на redhot у pub_security есть второй боец");
+    let here = scene.body(target).position;
+    scene.body_mut(spotter).position = [here[0] + 1.0, here[1], here[2]];
+    assert!(
+        scene
+            .group_visible_hostiles("pub_security")
+            .contains(&target),
+        "группа должна докладывать цель, которую видит её боец вплотную"
+    );
+    assert_eq!(
+        scene.ai_target_for(guard),
+        None,
+        "сам охранник со второго этажа сквозь стену цели видеть не должен"
+    );
+    let sensed = scene.sense(guard);
+    assert_eq!(
+        sensed.target, None,
+        "штурмовику подставили цель группы: оригинал (sub_5A5B10) берёт цель только из своего зрения"
+    );
+    assert!(!sensed.group_spotted_enemy);
 }
 
 /// Мутация д при том же: группа, НЕ ВРАЖДЕБНАЯ виденному, ничего не докладывает — без фильтра `sub_5767A0` («враждебна наблюдателю») обход доложил бы первого же видимого.

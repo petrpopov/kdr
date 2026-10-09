@@ -24,6 +24,10 @@ pub trait AiWorld {
     fn aimed_at(&self, _body: usize, _target: usize) -> bool {
         false
     }
+    /// Машина не достаёт цель: пер-цельная половина [`Sensed::out_of_reach`] (отказ `sub_5283B0` с кодом `4`). По умолчанию `false`: у человека проверки дальности нет.
+    fn out_of_reach(&self, _body: usize, _target: usize) -> bool {
+        false
+    }
     /// Повёрнуто ли тело на цель: пер-цельная половина [`Sensed::turned_onto_target`]. По умолчанию `true`: молчащий мир не держит поворот на угле.
     fn turned_onto(&self, _body: usize, _target: usize) -> bool {
         true

@@ -100,6 +100,33 @@ impl GameScene {
         true
     }
 
+    /// Смена стойки по просьбе ИИ — общее тело `sub_5B6D30` («сесть»), `sub_5B6D80` («встать») и осанки штурмовика. Обе обёртки сперва берут у сущности ЧЕЛОВЕКА слотом 5 (`call [vt+0x14]`) и на нуле ничего не делают; у машины этот слот отвечает нулём:
+    /// `{ДИЗ}` `VehicleEntity` (vtable `0x69017C`) слот 5 = `sub_4ED350` (`return 0`), у `HumanEntity` (`0x690134`) — `sub_514BB0` (`return this`). Тот же вопрос `sub_5B60F0` порт уже отвечает «техника не сидит» ([`crate::logic::ai_turn::Sensed::is_sitting`]).
+    /// Без этой проверки ветка завершения стационарного листа сажала ДРОНА (`patroltech` ведёт этот лист): шаг на корточках стоил ему 12 ОД вместо 2, радиус выбора клетки падал до одной, и дрон на `redhot` полз к игроку по клетке за ход (лог 2026-10-09 16-08-29). `true` — стойка сменилась.
+    pub(in crate::level::scene) fn ai_set_human_stance(
+        &mut self,
+        body: usize,
+        stance: movepoints::Stance,
+    ) -> bool {
+        if self
+            .try_body(body)
+            .is_none_or(|placement| placement.is_vehicle)
+        {
+            return false;
+        }
+        self.set_stance(body, stance)
+            .is_some_and(|change| change.changed)
+    }
+
+    /// Машина `body` не достаёт `target` — отказ `sub_5283B0` с кодом `4` ([`Self::machine_out_of_reach`]). Отдельно от [`Self::ai_can_fire`]: у техники этот отказ сдаёт ход, а не поднимает прерывание «нет линии огня» ([`crate::logic::ai_turn::Sensed::out_of_reach`]).
+    #[must_use]
+    pub(in crate::level::scene) fn ai_out_of_reach(&self, body: usize, target: usize) -> bool {
+        let (Some(shooter), Some(victim)) = (self.try_body(body), self.try_body(target)) else {
+            return false;
+        };
+        Self::machine_out_of_reach(shooter, victim.position)
+    }
+
     /// Достижимый гекс, который сближает `body` с `target` НАИБОЛЕЕ, и маршрут к нему. `None`, когда тело уже настолько близко, насколько позволяет его поле проходимости, — это и значит «маршрута нет» для [`crate::logic::ai_node::Inputs::route_available`].
     /// ⚠️ Идёт ПРЯМО НА цель, чего не делает ни один компаратор. Достигается одним путём — веткой interrupt `1` `AssaultEnemyNode` «подойдем поближе», которая реально маршрутизирует на врага (`sub_5A5B10`); каждый лист, выбирающий, ГДЕ СТОЯТЬ, идёт через [`Self::ai_reposition_route`].
     #[must_use]
@@ -242,6 +269,18 @@ impl GameScene {
         };
         let full_turn_mp =
             ai_node::angle_mp(std::f32::consts::TAU, unit_inv.turn_threshold_radians());
+        // У классов ТЕХНИКИ пролог короче: `МП − выстрел(режим 0) − полный оборот`, без `mps_for_pose_change` (машина не меняет стойку) и без лестницы режимов. `{ДИЗ 0x5A9229}` (`patroltech`, `sub_5A9000`):
+        // `call 0x5b5280` / `push 0; call 0x5b55b0; sub esi, eax` / `push 0x40c90fdb; call 0x527720; sub esi, eax` / `call 0x5b56c0`; побайтно то же в `assaulttech` (`0x5AB3A0`, `0x5ABD1F`). Человеческая ветка `sub_59FD00` вычитала бы лишние 7 ОД — три клетки шага дрона.
+        if placement.is_vehicle {
+            let shot_mp = Self::body_weapon(placement, &self.level.item_tables)
+                .map_or(0, |(weapon, _)| {
+                    shot::mp_cost(weapon, accuracy::FireMode::Aimed)
+                });
+            return ai_node::mp_radius_hexes(
+                placement.current_mp.unwrap_or(0) - shot_mp - full_turn_mp,
+                movement.mp_per_hex,
+            );
+        }
         // `sub_5B55B0` на теле без пригодного в руках резервирует ноль.
         let shot_mp =
             Self::body_weapon(placement, &self.level.item_tables).map_or([0; 3], |(weapon, _)| {

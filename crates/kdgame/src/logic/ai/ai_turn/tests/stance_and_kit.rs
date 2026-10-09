@@ -465,3 +465,35 @@ fn a_body_that_can_neither_shoot_nor_walk_gives_up_and_the_turn_ends() {
     assert!(tick.done, "the side must not hold the turn on a stuck body");
     assert!(!tick.exhausted, "and not by running out of frames either");
 }
+
+/// Машина повёрнута на цель, но не достаёт её (`sub_5283B0`, код `4`): у техники отказ фабрики `sub_5B7360` синхронный, узел ставит фазу `3` (`{ДИЗ 0x5A9000}`) — ход сдан. Это НЕ прерывание «нет линии огня»: ни приседа ветки завершения, ни игнор-списка, ни перенацеливания на вторую видимую цель.
+#[test]
+fn a_machine_out_of_reach_gives_up_its_turn_without_sitting_or_retargeting() {
+    let mut world = FakeWorld::armed_and_aimed(&[1], 9);
+    world.sensed.entry(1).and_modify(|s| {
+        s.aimed_at_target = false;
+        s.out_of_reach = true;
+        s.tech = true;
+        s.patrols = true;
+    });
+    world.visible = vec![9, 10];
+    let mut side = AiSide::new(2);
+    let mut acts = Vec::new();
+    for _ in 0..8 {
+        let tick = side.tick(&mut world);
+        acts.extend(tick.acted);
+        if tick.done {
+            break;
+        }
+    }
+    assert!(
+        acts.contains(&Act::GaveUp { body: 1 }),
+        "ход сдан на отказе дальности: {acts:?}"
+    );
+    assert!(world.sat_down.is_empty(), "машина не садится: {acts:?}");
+    assert!(
+        !acts.iter().any(|act| matches!(act, Act::Retarget { .. })),
+        "дальность — не линия огня, перенацеливания нет: {acts:?}"
+    );
+    assert!(world.fired.is_empty());
+}
