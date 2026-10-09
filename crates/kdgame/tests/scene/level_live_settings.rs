@@ -195,6 +195,13 @@ fn a_setting_changed_mid_level_reaches_that_level() {
         3.0,
         "⛔ скорость камеры из меню доходит до идущего уровня"
     );
+    // Сразу назад: реестр общий на процесс, а сцены соседних тестов этого бинаря тоже следят за ним.
+    registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_float("game.camera_speed", 1.5);
+    frame(&mut scene);
+    assert_eq!(scene.camera().camera_speed(), 1.5);
 
     // Гамма -- второй канал, и он идёт мимо реестра.
     set_engine_gamma(2.5);

@@ -1004,7 +1004,11 @@ system.sound.volume \"100\"\r
         now.set_int("game.hidden_movement.neutral_related.move", 0);
         level.adopt_changes(&seen, &now);
         assert!(!level.flag("game.hidden_movement.neutral_related.move"));
-        assert_eq!(level.float("game.anispeed"), 2.0, "не тронутое игроком не затирается");
+        assert_eq!(
+            level.float("game.anispeed"),
+            2.0,
+            "не тронутое игроком не затирается"
+        );
         // Возврат галки — тоже изменение.
         let back = {
             let mut back = now.clone();
