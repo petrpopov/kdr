@@ -4,6 +4,8 @@ use crate::core::config::Setting;
 use crate::level::assets::LevelAssets;
 use std::path::PathBuf;
 
+mod saveload;
+
 /// Стенд с шипнутыми данными, как у соседних тестов `shell::scenes`: чисто пропускается, когда проприетарное дерево не смонтировано, но битое дерево молча не проходит.
 fn open_mode(mode: OptionsMode, config: &SystemConfig) -> Option<OptionsScreenView> {
     let base = crate::test_support::paths::game_dir();
@@ -233,13 +235,14 @@ fn in_the_ingame_mode_the_four_level_buttons_are_live_and_ok_cancel_are_not() {
             "{name}: панель сейвов открыта"
         );
         assert_eq!(view.save_load.strategy, strategy, "{name}");
+        // При открытии выбрана верхняя строка ({ДИЗ} `sub_47D1A0`: `+156 = 0`). Запись: быстрая строка подписана `os_quicksave` — `ok` пишет в неё; загрузка: пустая быстрая строка — дефисы, `ok` молча отказывает (`sub_47E850`), сообщения нет.
         let (x, y) = centre(button(&view, "ok"));
-        assert_eq!(
-            click(&mut view, x, y, &mut config),
-            OptionsOutcome::Redraw,
-            "{name}: `ok` без выбора — отказ на панели, не смена сцены"
-        );
-        assert_eq!(view.saveload_error(), Some("Слот не выбран."), "{name}");
+        let expected = match strategy {
+            SaveLoadStrategy::Save => OptionsOutcome::SaveSlot(SaveSlot::Zero),
+            SaveLoadStrategy::Load => OptionsOutcome::Redraw,
+        };
+        assert_eq!(click(&mut view, x, y, &mut config), expected, "{name}");
+        assert_eq!(view.saveload_error(), None, "{name}");
     }
 
     // Обратная сторона: пока открыта страница подсказки, `ok` и `cancel` делят прямоугольники с `back`/`exit` и проигрывают — клик в прямоугольник `cancel` попадал в `exit`, а клик в `ok` после правки записи не применял ничего.

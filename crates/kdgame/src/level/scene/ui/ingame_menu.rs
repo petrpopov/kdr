@@ -280,25 +280,14 @@ impl GameScene {
                     SceneCmd::Continue
                 })
             }
-            // DIK `0x0E` — забой в имени слота.
-            UiEvent::Key {
-                code: KeyCode::Backspace,
-                state: UiElementState::Pressed,
-                ..
-            } => {
-                let erased = self
-                    .shell
-                    .options
-                    .as_mut()
-                    .is_some_and(|view| view.erase_save_name());
-                Some(if erased {
-                    SceneCmd::Redraw
-                } else {
-                    SceneCmd::Continue
-                })
+            // Клавиши панели сейвов (стрелки, `Enter`, правка имени) — по ОТПУСКАНИЮ, {ДИЗ} `sub_47FC00`/`sub_460BE0`; остальные клавиши диалог глотает.
+            UiEvent::Key { code, state, .. } => {
+                let Some(view) = self.shell.options.as_mut() else {
+                    return Some(SceneCmd::Continue);
+                };
+                let outcome = view.on_key(*code, *state);
+                Some(self.apply_options_outcome(outcome))
             }
-            // Всякая другая клавиша, `M` включая. У оригинала `M` не может переоткрыть меню, потому что `sub_56A420` не работает вовсе, пока оверлей поднят.
-            UiEvent::Key { .. } => Some(SceneCmd::Continue),
             UiEvent::MouseButton {
                 button: UiMouseButton::Left,
                 state,
@@ -369,14 +358,28 @@ impl GameScene {
                 {
                     self.questions.menu = None;
                     self.perform_ui_save(slot);
+                    // Запись закрывает меню, как и запись в пустой слот (`sub_47FA60`).
+                    self.close_ingame_menu();
                     SceneCmd::Redraw
                 } else {
                     self.switch_to_main_menu()
                 }
             }
-            // «Нет» — назад в меню, уровень не тронут.
+            // «Нет» — назад в меню, уровень не тронут. «Нет» перезаписи ≙ `sub_47FA60` → `sub_47DEA0`: строки перечитаны (набранное имя пропадает, подпись `os_quicksave` быстрым строкам не возвращается).
             Answer::No => {
+                let resave = self
+                    .questions
+                    .menu
+                    .as_ref()
+                    .is_some_and(|menu| menu.resave.is_some());
                 self.questions.menu = None;
+                if resave {
+                    let rows =
+                        crate::logic::saves::slot_rows(&self.shell.saves_dir, &self.level.assets);
+                    if let Some(view) = self.shell.options.as_mut() {
+                        view.refill_save_slots(rows);
+                    }
+                }
                 SceneCmd::Redraw
             }
             Answer::Pending => SceneCmd::Redraw,
@@ -389,8 +392,6 @@ impl GameScene {
         state: UiElementState,
         point: Option<(i32, i32)>,
     ) -> Option<SceneCmd> {
-        use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
-
         // То же правило, что у вопроса выше: клик до первого `CursorPosition` ГЛОТАЕТСЯ, а не пропускается вниз в уровень.
         let Some((x, y)) = point else {
             return Some(SceneCmd::Continue);
@@ -408,7 +409,16 @@ impl GameScene {
             view.on_mouse_up(x, y, &mut config)
         };
         drop(config);
-        Some(match outcome {
+        Some(self.apply_options_outcome(outcome))
+    }
+
+    /// Исход диалога настроек → действие уровня (общий хвост мыши и клавиш).
+    fn apply_options_outcome(
+        &mut self,
+        outcome: crate::shell::options_screen::OptionsOutcome,
+    ) -> SceneCmd {
+        use crate::shell::options_screen::{OptionsOutcome, EXIT_QUESTION_KEY};
+        match outcome {
             // ≙ `back`/`cancel` → `controller->slot1()` → `OptionsDlg::onDone` (`sub_5500F0`). Режим 1 (`M`, параметр 0): только `active := false`, уровень продолжается. Режим 2 (`sub_6332F0` → `sub_550AC0(mgr, 1)`, параметр 1): `{ДИЗ}` ещё и `sub_481A70` — `GameScreen->vt[7]()` (родитель) `->vt[12](GameScreen)`, та же связка, что сносит `GameScreen` на «да» вопроса `exit`, то есть уход в главное меню.
             OptionsOutcome::Close if self.shell.game_ended.is_some() => self.switch_to_main_menu(),
             OptionsOutcome::Close => {
@@ -420,12 +430,13 @@ impl GameScene {
                 self.refresh_save_slots();
                 SceneCmd::Redraw
             }
-            // `ok` панели в стратегии ЗАПИСИ. Занятый слот сначала спрашивает (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`), пустой пишется сразу; обе ветки остаются в меню.
+            // Исполнение панели в стратегии ЗАПИСИ ≙ `sub_47FA60`. Занятый слот сначала спрашивает (`mm_resaving`, `sub_47DC30` → `sub_47A9C0`), пустой пишется сразу; запись ЗАКРЫВАЕТ меню ({ДИЗ} `sub_47FA60`: `OptionsScreen+160 = 2`, затем `controller->slot1()`).
             OptionsOutcome::SaveSlot(slot) => {
                 if saves::slot_occupied(&self.shell.saves_dir, slot) {
                     self.open_ingame_question("mm_resaving", Some(slot));
                 } else {
                     self.perform_ui_save(slot);
+                    self.close_ingame_menu();
                 }
                 SceneCmd::Redraw
             }
@@ -439,6 +450,6 @@ impl GameScene {
             OptionsOutcome::Idle => SceneCmd::Continue,
             // Вышел из употребления: `ok` режима 2 теперь несёт слот ([`OptionsOutcome::LoadSlot`]); прежнее «грузить = уйти в меню» было заглушкой времён, когда сейвов у порта не было.
             OptionsOutcome::Load => SceneCmd::Continue,
-        })
+        }
     }
 }

@@ -54,10 +54,23 @@ impl OptionsScreenView {
         self.on_mouse_move(x, y, false, config)
     }
 
-    /// Нажатие мыши: контрол под курсором побеждает кнопку (в поставочных таблицах они не перекрываются, а контролы принадлежат странице, нарисованной поверх кадра).
+    /// Нажатие мыши сейчас — см. [`Self::on_mouse_down_at`].
+    pub fn on_mouse_down(&mut self, x: i32, y: i32, config: &mut SystemConfig) -> OptionsOutcome {
+        self.on_mouse_down_at(x, y, config, std::time::Instant::now())
+    }
+
+    /// Нажатие мыши в момент `at` (момент нужен двойному щелчку): контрол под курсором побеждает кнопку (в поставочных таблицах они не перекрываются, а контролы принадлежат странице, нарисованной поверх кадра).
     ///
     /// {ВЫВ ПОРТА} флажок переключается ЗДЕСЬ, на нажатии. Разведка прочла обработчик (`sub_47F930` и соседи: `setState(state == 0)`, затем новое состояние уходит в обёртку), но не прочла, какой край мыши поднимает событие виджета.
-    pub fn on_mouse_down(&mut self, x: i32, y: i32, config: &mut SystemConfig) -> OptionsOutcome {
+    pub fn on_mouse_down_at(
+        &mut self,
+        x: i32,
+        y: i32,
+        config: &mut SystemConfig,
+        at: std::time::Instant,
+    ) -> OptionsOutcome {
+        // ≙ `CMouse` (`sub_4AD130`): двойной щелчок различается на КАЖДОМ нажатии левой, где бы оно ни было.
+        let double = self.double_click.press(at, x, y);
         if let Some(index) = self.hit_control(x, y) {
             let rec = self.controls[index].rec;
             match SETTINGS[rec].control {
@@ -74,15 +87,13 @@ impl OptionsScreenView {
             }
             return OptionsOutcome::Redraw;
         }
-        // Строка списка сейвов — выбор слота (и снятие отказа). Срабатывает только при ОТЖАТОЙ кнопке мыши: выбор, а не перетаскивание.
-        if self.active == Panel::SaveLoad {
-            if let Some(index) = self.save_load.hit_row(x, y) {
-                self.save_load.selected = Some(SAVE_SLOTS[index]);
-                self.save_load.error = None;
-                // В стратегии записи выбранная строка становится полем правки с именем, что в слоте уже стоит (`sub_47E850` берёт текст строки); у загрузки правки нет.
-                self.save_load.start_edit(index);
-                return OptionsOutcome::Redraw;
-            }
+        // Панель сейвов получает мышь, только когда курсор над её листом ({ДИЗ} `sub_4BB100` отдаёт событие ребёнку под курсором): слот 33 `sub_47FC90` — нажатие → `vt[1]` стратегии, двойной → `vt[2]`.
+        if self.active == Panel::SaveLoad && self.save_load.contains(self.save_load_origin, x, y) {
+            return match self.save_load.on_press(x, y, double) {
+                PanelEffect::Execute => self.execute_save_load(),
+                PanelEffect::Redraw => OptionsOutcome::Redraw,
+                PanelEffect::None => OptionsOutcome::Idle,
+            };
         }
         let mut redraw = false;
         for index in 0..self.buttons.len() {
@@ -146,31 +157,13 @@ impl OptionsScreenView {
         name: &'static str,
         config: &mut SystemConfig,
     ) -> OptionsOutcome {
+        // {ДИЗ} `sub_47EFE0`, первый блок: любой виджет, кроме `ok`, при поднятой панели сейвов прячет поле правки БЕЗ записи текста (флаг стратегии не трогает).
+        if name != "ok" && self.active == Panel::SaveLoad {
+            self.save_load.close_edit();
+        }
         match name {
-            // `ok` панели сейвов ≙ `sub_47FA60` — исполнить стратегию с выбранным слотом. Выбора нет — отказ (≙ `sub_47E850`, «пустое имя → отказ»; текст его отказа не снят, порт пишет свой и рисует его на панели).
-            "ok" if self.active == Panel::SaveLoad => {
-                return match self.save_load.selected {
-                    None => {
-                        self.save_load.error = Some(String::from("Слот не выбран."));
-                        OptionsOutcome::Redraw
-                    }
-                    Some(slot) => match self.save_load.strategy {
-                        // ≙ `sub_47E850`: пустое имя — отказ без записи (оригинал молчит, порт говорит причину на панели).
-                        SaveLoadStrategy::Save
-                            if self
-                                .save_load
-                                .edit
-                                .as_deref()
-                                .is_none_or(|name| name.trim().is_empty()) =>
-                        {
-                            self.save_load.error = Some(String::from("Введите имя слота."));
-                            OptionsOutcome::Redraw
-                        }
-                        SaveLoadStrategy::Save => OptionsOutcome::SaveSlot(slot),
-                        SaveLoadStrategy::Load => OptionsOutcome::LoadSlot(slot),
-                    },
-                };
-            }
+            // `ok` панели сейвов ≙ `sub_47FA60`: исполнить стратегию над выбранной строкой (видимое поле правки сперва отдаёт текст, `sub_47E850`).
+            "ok" if self.active == Panel::SaveLoad => self.execute_save_load(),
             // `sub_4811A0` = Apply, кончающийся `sub_48F120(1)`: в файл уходит ВЕСЬ реестр, каждый зарегистрированный ключ, а не только тронутые. Отказ записи сообщается и глушится — каталог профиля только для чтения не должен убивать игру.
             "ok" => {
                 // Режим 2 сюда не доходит: его активная панель — всегда `SaveLoad`, и `ok` уходит в первый рычаг этого match (выбор слота → [`OptionsOutcome::LoadSlot`]): «ok режима 2 грузит». Реестр настроек на панели сейвов не применяется и не пишется.
@@ -190,25 +183,15 @@ impl OptionsScreenView {
                 }
             }
             // `save`/`load` (коды +124/+128 ≙ `sub_4809B0` `setStrategy(1)`/`(2)`) открывают панель `SaveLoad` в своей стратегии. Хост на исходе [`OptionsOutcome::SaveLoadOpened`] перечитывает строки слотов — файлы могли измениться с прошлого показа.
-            "save" if self.mode == OptionsMode::InGame => {
+            // ≙ `sub_4809B0(1)`/`(2)`: новая стратегия, выбор строки прежний; панель видна и берёт клавиатуру (`sub_4BB4E0(1, SaveLoad)`).
+            "save" | "load" if self.mode == OptionsMode::InGame => {
                 self.active = Panel::SaveLoad;
-                self.save_load.strategy = SaveLoadStrategy::Save;
                 self.save_load.error = None;
-                // Выбор пережил переключение стратегии: поле правки встаёт на ту же строку.
-                if let Some(index) = self
-                    .save_load
-                    .selected
-                    .and_then(|slot| SAVE_SLOTS.iter().position(|candidate| *candidate == slot))
-                {
-                    self.save_load.start_edit(index);
-                }
-                OptionsOutcome::SaveLoadOpened
-            }
-            "load" if self.mode == OptionsMode::InGame => {
-                self.active = Panel::SaveLoad;
-                self.save_load.strategy = SaveLoadStrategy::Load;
-                self.save_load.error = None;
-                self.save_load.edit = None;
+                self.save_load.set_strategy(if name == "save" {
+                    SaveLoadStrategy::Save
+                } else {
+                    SaveLoadStrategy::Load
+                });
                 OptionsOutcome::SaveLoadOpened
             }
             // `sub_4800C0` = Revert, затем четыре пересинхронизации вкладок. БЕЗ записи файла: возвращённые значения лежат в реестре и уедут при следующей записи.
@@ -243,6 +226,30 @@ impl OptionsScreenView {
             "exit" => OptionsOutcome::ConfirmExit,
             // `save`/`load` нужны панель `SaveLoad` и сейвы, а у порта нет ни того, ни другого. Они остаются ВИДИМЫМИ (режим 1 их показывает, а скрытие было бы вторым расхождением) и инертными; ответ `Close` молча превратил бы их в `back`.
             _ => OptionsOutcome::Idle,
+        }
+    }
+
+    /// ≙ `sub_47FA60`: исполнить стратегию над выбранной строкой. Отказ (`sub_47E850`: пустое имя, нетронутая быстрая строка) молчит.
+    pub(super) fn execute_save_load(&mut self) -> OptionsOutcome {
+        if self.save_load.prepare_execute().is_none() {
+            return OptionsOutcome::Redraw;
+        }
+        let slot = SAVE_SLOTS[self.save_load.selected];
+        match self.save_load.strategy {
+            SaveLoadStrategy::Save => OptionsOutcome::SaveSlot(slot),
+            SaveLoadStrategy::Load => OptionsOutcome::LoadSlot(slot),
+        }
+    }
+
+    /// Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` проверяет видимость, `sub_47EFE0`/`sub_4807E0` отдают ей фокус). Остальные панели диалога клавиш не читают (`OptionsScreen` слот 34 = `sub_4DC160`, `return 1`).
+    pub fn on_key(&mut self, code: KeyCode, state: UiElementState) -> OptionsOutcome {
+        if self.active != Panel::SaveLoad || state != UiElementState::Released {
+            return OptionsOutcome::Idle;
+        }
+        match self.save_load.on_key_release(code) {
+            PanelEffect::Execute => self.execute_save_load(),
+            PanelEffect::Redraw => OptionsOutcome::Redraw,
+            PanelEffect::None => OptionsOutcome::Idle,
         }
     }
 

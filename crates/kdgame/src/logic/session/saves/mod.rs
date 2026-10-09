@@ -906,6 +906,8 @@ pub struct SlotRow {
     pub caption: String,
     /// Время записи в правой колонке: `15:02 05/10/26` — формат `sub_47DEA0` (`%0.2d:%0.2d %0.2d/%0.2d/%0.2d`: часы:минуты день/месяц/год).
     pub stamp: String,
+    /// Время изменения файла слота (`None` — файла нет). {ДИЗ} `sub_47EAC0` выбирает самый свежий сейв по `time_write` файла — его имя панель красит цветом «свежего».
+    pub modified: Option<std::time::SystemTime>,
 }
 
 /// Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.
@@ -925,8 +927,12 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
                     // В оригинале строка пустого слота пуста.
                     caption: String::new(),
                     stamp: String::new(),
+                    modified: None,
                 };
             }
+            let modified = std::fs::metadata(&path)
+                .and_then(|meta| meta.modified())
+                .ok();
             match load_from_file(&path) {
                 Ok(data) => {
                     let named = data.header.description.trim();
@@ -950,6 +956,7 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
                         readable: true,
                         caption,
                         stamp: format_stamp(data.header.unix_time),
+                        modified,
                     }
                 }
                 Err(error) => SlotRow {
@@ -958,6 +965,7 @@ pub fn slot_rows(saves_dir: &Path, assets: &Assets) -> Vec<SlotRow> {
                     readable: false,
                     caption: format!("{} — {error}", slot.original_name()),
                     stamp: String::new(),
+                    modified,
                 },
             }
         })

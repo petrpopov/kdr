@@ -74,6 +74,7 @@ impl OptionsScreenView {
             save_load_face,
             save_load_color: text_color(save_load_color),
             widget_sounds: WidgetSoundPlayer::default(),
+            double_click: DoubleClick::default(),
         };
         view.resync(config);
         Some(view)
@@ -269,14 +270,35 @@ impl OptionsScreenView {
                 save_load_resources.insert_picture(logical, image);
             }
         }
-        if !save_load_face.is_empty() {
-            let path = assets.font(&save_load_face);
+        // Две гарнитуры: поле правки (`edit_font`) и строки (`msg_s`, {ДИЗ} `0x47D361`).
+        for face in [save_load_face.as_str(), SAVE_LOAD_ROW_FACE] {
+            if face.is_empty() {
+                continue;
+            }
+            let path = assets.font(face);
             if let Ok(bytes) = std::fs::read(&path) {
-                if let Ok(font) = crate::model::font::Font::parse(&save_load_face, &bytes) {
-                    save_load_resources.insert_font(&save_load_face, font);
+                if let Ok(font) = crate::model::font::Font::parse(face, &bytes) {
+                    save_load_resources.insert_font(face, font);
                 }
             }
         }
+        // Размер листа (куда доходит мышь) и ширина поля правки (предел набора по ширине).
+        let sheet_size = save_load_table.as_ref().map_or((0, 0), |table| {
+            (
+                table.region.x1 - table.region.x0,
+                table.region.y1 - table.region.y0,
+            )
+        });
+        let edit_width = save_load_table
+            .as_ref()
+            .and_then(|table| table.widget("edit"))
+            .map_or(i32::MAX, |widget| widget.region.x1 - widget.region.x0);
+        // ≙ `sub_4809B0(1)`: `sub_479AC0("os_quicksave")` — подпись быстрых строк в стратегии записи.
+        let quick_label = std::fs::read(assets.asset("scripts/logic/str_res.txt"))
+            .ok()
+            .and_then(|bytes| crate::data::str_res::StringTable::parse("str_res.txt", &bytes).ok())
+            .map(|strings| strings.get("os_quicksave").trim().to_owned())
+            .unwrap_or_default();
         // Подписи строк панель получает от хоста ([`Self::refresh_save_slots`]); при открытии каталог ещё не читался — пустой список, панель рисует подложку и всё.
         let save_load = SaveLoadPanel::new(
             // Режим 2 («загрузись или уходи») открывается СРАЗУ на панели в стратегии загрузки; режим 1 приходит на неё кнопкой `save`/`load`.
@@ -286,6 +308,9 @@ impl OptionsScreenView {
                 SaveLoadStrategy::Save
             },
             row_rects,
+            sheet_size,
+            quick_label,
+            edit_width,
         );
         SaveLoadParts {
             origin: save_load_origin,

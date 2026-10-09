@@ -3,18 +3,10 @@
 use super::*;
 
 impl MenuScene {
-    /// Один вход окна, пока открыт экран списка сейвов ([`Self::saveload`], порт-эквивалент формы `LoadingMenu`). Модален над активной формой — её живые кнопки ввод не получают; `Esc` — возврат в `GameMenu`.
+    /// Один вход окна, пока открыт экран списка сейвов ([`Self::saveload`], порт-эквивалент формы `LoadingMenu`). Модален над активной формой — её живые кнопки ввод не получают.
+    ///
+    /// Клавиши — только клавиши панели (стрелки, `Enter`; по отпусканию, {ДИЗ} `sub_47FC00`). `Esc` экран НЕ закрывает: {ДИЗ} ни `LoadingMenu` (слот 37 = `sub_630B80`, `return 1`), ни `LoadingMenuController` (`sub_476990`), ни `OptionsScreen` (слот 34 = `sub_4DC160`) клавишу `Esc` не читают; уход — кнопкой `cancel`.
     pub(super) fn pump_saveload(&mut self, event: UiEvent) -> Option<SceneCmd> {
-        // `Esc` ≙ `47A4F0`-возврат: экран закрыт, активной осталась `GameMenu`.
-        if let UiEvent::Key {
-            code: KeyCode::Escape,
-            state: UiElementState::Pressed,
-            repeat: false,
-        } = event
-        {
-            self.saveload = None;
-            return Some(SceneCmd::Redraw);
-        }
         let outcome = match event {
             UiEvent::MouseMove { x, y } => {
                 self.mouse = (x, y);
@@ -45,6 +37,7 @@ impl MenuScene {
                 drop(config);
                 outcome
             }
+            UiEvent::Key { code, state, .. } => self.saveload.as_mut()?.on_key(code, state),
             _ => return None,
         };
         Some(match outcome {
