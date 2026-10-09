@@ -29,13 +29,20 @@ impl AiWorld for GameScene {
         let own_target = self.ai_target_for(body);
         // `sub_5B4AC0` — набор видимых врагов ГРУППЫ, спрашивается в порядке веток `thinkBase` (только когда собственный набор пуст) и при попадании кормит тело целью: набор — номера сущностей, `FixedEnemyNode::thinkBase` берёт один как любого врага (диапазонный гейт `sub_5B6130`).
         // ПЕРВЫЙ номер — порядок обхода набора (`std::set`, по возрастанию); какого из них движок отдаёт телу, не читано — ОТСТУПЛЕНИЕ.
-        let group_target = if own_target.is_none() && !placement.subteam.is_empty() {
-            self.group_visible_hostiles(&placement.subteam)
-                .into_iter()
-                .next()
-        } else {
-            None
-        };
+        // Доклад группы читают ТОЛЬКО стационарные классы: `callers sub_5B4AC0` = `sub_59CEB0`/`sub_59D950`/`sub_59E110` (`FixedEnemyNode`) и `sub_5A80B0`/`sub_5A86B0` (`|FT|`, `FixedTech`). Штурм (`sub_5A5B10`), патруль (`sub_5A00D0`/`sub_5A13D0`) и их машинные двойники берут цель только из своего зрения (`sub_5B4950`);
+        // штурмовой `thinkAttack` без своей цели печатает «врагов нет - будем преследовать последнего» (`0x696B30`) и уходит в погоню, не стреляя. Цель группы у штурмовика на `redhot` давала поворот и выстрел сквозь стену в того, кого видел другой боец.
+        let reads_group_report = matches!(
+            placement.behaviour,
+            ai_table::Behaviour::Fixed | ai_table::Behaviour::FixedTech
+        );
+        let group_target =
+            if own_target.is_none() && reads_group_report && !placement.subteam.is_empty() {
+                self.group_visible_hostiles(&placement.subteam)
+                    .into_iter()
+                    .next()
+            } else {
+                None
+            };
         let target = own_target.or(group_target);
         ai_turn::Sensed {
             // busy — ПЕР-ТЕЛЬНЫЙ вопрос: `sub_5B8750` читает слот `+0x10` КОНКРЕТНОГО узла (BUSY-кадр у узла, чья активность играет, а не у всей стороны). Глобальный ответ (`activity_in_flight()`) морозил решения ВСЕХ тел из-за ходьбы одного; ходьба тела A держит курсор на A
