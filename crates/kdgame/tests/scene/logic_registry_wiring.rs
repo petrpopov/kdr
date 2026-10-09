@@ -1665,6 +1665,8 @@ fn the_squad_number_key_follows_the_mask_and_not_the_team_string() {
     let Some(mut scene) = h_house() else {
         return;
     };
+    // Вступительная катсцена держит очередь актов, а под ней клавиши до формы игрока не доходят (`sub_510260`): кампания — пустая, тело и раскладка — от загрузки.
+    runtime::install(runtime::PolRuntime::from_sources(Vec::new()));
     let member = scene
         .player_squad_people()
         .map(|(number, _)| number)
@@ -2112,6 +2114,8 @@ fn the_y_key_enters_the_eyes_of_a_squad_body_and_ignores_anyone_else() {
     let Some(mut scene) = h_house() else {
         return;
     };
+    // Вступительная катсцена держит очередь актов, а под ней клавиши до формы игрока не доходят (`sub_510260`): кампания — пустая, тело и раскладка — от загрузки.
+    runtime::install(runtime::PolRuntime::from_sources(Vec::new()));
     let press_y = |scene: &mut GameScene| {
         let sound = SilentPlayer;
         let text = TextRenderer::from_bytes(BUNDLED_FONT);
