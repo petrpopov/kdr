@@ -72,12 +72,13 @@ impl GameScene {
     }
 
     /// Рисует ли игра свой курсор: флаг `+0x300` у `MenuMgr::ic_MouseCursor` (`sub_47B230`), который пишет только `sub_47B860`. Ноль ставят `Screens::show(8)` (занавес хода компьютера) и `show(9)` (паника) — на ВЕСЬ ход, и при поднятом, и при опущенном занавесе, потому что опускание гасит только экран-ребёнок (`sub_54F490`), флаг не трогая; единица — `show(0)` в конце хода (`sub_550490`) ({ДИЗ 0x4817DE, 0x4817F0, 0x47AD91..0x47AD9B}).
+    /// Катсцена гасит тот же флаг: конструктор `ScriptSceneScreen` — `push 0; call sub_47B860` ({ДИЗ 0x47499D}), деструктор возвращает — `push 1; call sub_47B860` ({ДИЗ 0x474B9F}); экран живёт ровно столько, сколько режим `sscene` (`sub_465E40`/`sub_464790`).
     fn game_mouse_cursor_drawn(&self) -> bool {
         use crate::logic::screens::GameScreenState;
         !matches!(
             self.ui.screens.current(),
             GameScreenState::HiddenMovement | GameScreenState::Panic
-        )
+        ) && self.ui.scene_mode.screen().is_none()
     }
 
     /// Подготовка кадра оверлея: курсор, подписи, живые данные HUD, раскладки слотов и догрузка картинок (всё, что требует `&mut self`, до того как построитель займёт ресурсы).

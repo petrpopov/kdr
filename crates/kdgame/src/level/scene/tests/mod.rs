@@ -28,6 +28,7 @@ mod burst_timing;
 mod camera;
 mod cells;
 mod containers;
+mod cutscene_input;
 mod death;
 mod debug_port;
 mod doors;
