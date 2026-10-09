@@ -36,8 +36,6 @@
 
 use crate::logic::grid::Grid;
 use crate::logic::world_trace::RayCast;
-#[cfg(test)]
-use crate::logic::world_trace::WorldTrace;
 use glam::Vec3;
 
 /// Литерал `sub_570DA0` для kind 1 (дизассемблирован): при промахе точка = `origin + dir * 50`, а

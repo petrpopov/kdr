@@ -733,7 +733,7 @@ fn a_bullets_arrival_is_its_tracer_flight_time() {
         .iter()
         .filter(|layer| layer.class == "LineEffect")
         .filter_map(|layer| layer.param(3))
-        .last()
+        .next_back()
         .expect("предусловие: LineEffect с VelFactor");
     let expected = fire_clock + distance / velocity;
     assert!(
@@ -1351,7 +1351,7 @@ fn a_wound_raises_the_stat_penalty_and_a_medikit_lowers_it() {
     );
     assert!(!expected.contains('%'), "{expected:?}");
     assert!(
-        scene.debug_messages().iter().any(|line| *line == expected),
+        scene.debug_messages().contains(&expected),
         "лента несёт подставленное сообщение {expected:?}: {:?}",
         scene.debug_messages()
     );

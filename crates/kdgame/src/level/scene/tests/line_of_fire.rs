@@ -314,7 +314,7 @@ fn a_burst_stops_when_the_target_steps_behind_a_wall_mid_queue() {
     assert!(stepped_away, "первая отдача так и не сыграла");
     let spent = 100 - r6_rounds_left(&scene, shooter).expect("магазин");
     assert!(
-        spent < rounds as i32,
+        spent < rounds,
         "после закрытия линии очередь обрывается: потрачено {spent} из {rounds}"
     );
     assert_eq!(

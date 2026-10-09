@@ -50,7 +50,7 @@ impl GameScene {
     /// `attack::Target::from_rear`, вычисленный, а не зашитый. Предикат — `sub_584B90`, [`crate::logic::facing::is_from_rear`] (дизассемблер в доке). Шов добавляет два преобразования, которые точка выстрела должна сделать верно, а проверить некому:
     /// * курс цели хранится в ГРАДУСАХ в [`PopulationPlacement::facing_degrees`], а [`crate::logic::facing`] везде в радианах;
     /// * направление идёт ДУЛО → ПРИЦЕЛ (как летит выстрел, не обратно к стрелку) и НОРМИРОВАНО: член предиката `z * z` безмасштабен только для единичного вектора.
-    /// Пока был литерал `false`, колонка `rear_amplify` из `armors.txt` ни разу не участвовала в выстреле живой игры.
+    ///   Пока был литерал `false`, колонка `rear_amplify` из `armors.txt` ни разу не участвовала в выстреле живой игры.
     #[must_use]
     pub(in crate::level::scene) fn shot_from_rear(
         target_facing_degrees: f32,
@@ -114,7 +114,7 @@ impl GameScene {
     /// 2. `sub_55C270` — флуд ([`crate::logic::path::PassField`]); 3. `sub_5B54F0` — оставить достигнутые
     ///    (`+12 != -1`); 4. `sub_5B30F0` + `sub_5B48A0` — `FixedHexComparator` по точкам двух тел;
     /// 5. `sub_5B5370` — победитель = клетка тела: ходьбы нет (`None`).
-    /// ПОСТ ([`PopulationPlacement::spawn_hex`]) — чтение: узел `FixedEnemyNode` пишет `+44/+48` из клетки тела:
+    ///    ПОСТ ([`PopulationPlacement::spawn_hex`]) — чтение: узел `FixedEnemyNode` пишет `+44/+48` из клетки тела:
     /// ```asm
     /// 0x0059c898  mov  eax, [ebx + 0x18]   ; node+24 = the body's entity id
     /// 0x0059c8a4  call 0x5b5370            ; ...which cell it is standing on RIGHT NOW

@@ -617,7 +617,7 @@ impl GameScene {
             handbook: incoming
                 .as_ref()
                 .and_then(|incoming| incoming.handbook.clone())
-                .unwrap_or_else(crate::logic::handbook::Handbook::new),
+                .unwrap_or_default(),
             page: 0,
             cursor: [(0, 0); 4],
             catalog: None,
@@ -651,7 +651,7 @@ impl GameScene {
             purse: incoming
                 .as_ref()
                 .and_then(|incoming| incoming.purse)
-                .unwrap_or_else(crate::logic::trade::Purse::new),
+                .unwrap_or_default(),
             slot_table: None,
             trader_table: None,
             counter: Vec::new(),

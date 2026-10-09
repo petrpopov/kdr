@@ -878,7 +878,6 @@ fn a_pursuit_trigger_scatters_over_its_disc_around_the_trigger_cell() {
     let (Some((ax, ay)), Some((bx, by))) = (sealed.coords(31), sealed.coords(77)) else {
         panic!("the fixed trigger cells must resolve on the level grid");
     };
-    drop(sealed);
     // Диск-тест — тот же предикат допуска `sub_5B47D0`, `(int)sqrt(d2) <= r`.
     let in_disc = |xy: Option<(usize, usize)>, cx: (usize, usize), radius: i32| {
         let Some((x, y)) = xy else {

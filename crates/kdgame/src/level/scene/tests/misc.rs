@@ -95,10 +95,7 @@ fn a_doshi_counter(scene: &mut GameScene, buyer: usize) {
 /// Отказ гейта ранга — единственная строка покупки, которую оригинал несёт в ЛЕНТУ (`no_rank` из str_res). Позитивная строка «куплено за …» была отсебятиной порта и ушла в stderr (`tech_note`), так что успех проверяют кошельком.
 fn a_rank_refusal(scene: &GameScene) -> bool {
     let no_rank = scene.level.strings.get("no_rank").to_owned();
-    scene
-        .debug_messages()
-        .iter()
-        .any(|message| *message == no_rank)
+    scene.debug_messages().contains(&no_rank)
 }
 
 /// {ДИЗ 0x587A20..0x587A61}: купленное ложится в зону `S_TRADE` (лот прилавка владельца-покупателя), а не в карман героя; кошелёк уменьшился.

@@ -168,6 +168,10 @@ message_scroll_down\tstatic\t246,293,261,315\tright_bottom\t\t0\t\t\t\t\t\t\t\t\
 message_scroll_up\tstatic\t246,270,261,292\tright_bottom\t\t0\t\t\t\t\t\t\t\t\t\r\n\
 message_box\ttextbox\t270,240,595,470\tright_bottom\t\t\t\t\t\t\t\tsmallest\t16746632\t\tleft|top\r\n";
 
+#[allow(
+    dead_code,
+    reason = "раскладка для hud_with_vehicles; тестов на панель техники пока нет"
+)]
 /// Поставочная раскладка `VehicleMonitor.txt`: фон `car.tga` 154×66 `right_top`, тексты `health`/`movepoints` шрифтом `msg_s`, `icon`-статик с двумя состояниями (картинка состояния 1 — `car_push.tga`).
 const VEHICLE_MONITOR: &str = "name\ttype\tregion\tlink\timage\tstatic_states\tstatic_image0\t\
 static_image1\ttext_font\ttext_color\ttext_text\ttext_align\r\n\
@@ -184,6 +188,10 @@ fn hud() -> Hud {
 }
 
 /// HUD с панелью техники: лист [`Self::VEHICLE_MONITOR`] подан, как его подаёт сцена.
+#[allow(
+    dead_code,
+    reason = "помощник для тестов панели техники; вызывающих пока нет"
+)]
 fn hud_with_vehicles() -> Hud {
     let screen = Screen::parse("GameScreen.txt", GAME_SCREEN.as_bytes()).expect("hud");
     let monitor = Screen::parse("PersonMonitor.txt", MONITOR.as_bytes()).expect("monitor");

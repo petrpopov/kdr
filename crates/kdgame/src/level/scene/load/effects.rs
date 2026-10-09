@@ -333,10 +333,11 @@ pub(in crate::level::scene) fn load_contour_material(
     match resolve_grid_layer_material(assets, &shader, MATERIAL_NAME, diagnostics) {
         Some(material) => Some(material),
         None => {
-            diagnostics.insert(format!(
+            diagnostics.insert(
                 "purewhite: textures.sys/white.tga не разрешился из корпуса — встроенная \
                  равномерная (252,252,252) заливка (шипнутый файл 64x64 uniform 252)"
-            ));
+                    .to_string(),
+            );
             Some(GridLayerMaterial {
                 texture: DecodedTexture::new(64, 64, [252u8, 252, 252, 255].repeat(4096))
                     .expect("фиксированный размер и длина сходятся"),

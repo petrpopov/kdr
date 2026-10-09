@@ -2,6 +2,7 @@
 
 mod combat;
 mod hex_inspector;
+#[cfg(test)]
 pub(in crate::level::scene) use self::hex_inspector::hex_steps;
 mod port;
 mod state;

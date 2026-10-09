@@ -6,7 +6,7 @@ impl GameScene {
     /// Юз ЛИФТА — `Entity::Toggle` → `ElevatorProperty::Toggle` (`sub_437920`, слот 3 того же интерфейса, что у двери) + слот 6 (`sub_4379C0` → `sub_437A10`, «перестановка клеток между этажами»). Ветка [`Self::apply_object_use`] для имени из [`WorldObjects::lifts`]; двери, контейнеры и терминалы идут мимо.
     /// * флип состояния + фаза: `Toggle` лифта инвертирует байт и ведёт фазу тем же `SetAnim` (`sub_426BD0`): цель `1 − round(фаза)`, окно `|Δ|·клип + 0.2` — та же арифметика, что у [`Doors::toggle`](crate::logic::doors::Doors::toggle) ([`doors::Door::start_move`]);
     /// * перестановка клеток: платформа ([`doors::LiftGroup::platform`]) получает высоту целевого этажа, рёбра по записям [`doors::LiftEdge`] переписываются правилом 0.6 ([`doors::write_lift_edges`]): соединены с соседями другого блока свойств разницы высот не больше [`doors::LIFT_STEP_TOLERANCE`]. Высоты этажей — из дорожек ключей размещения (`t=0` низ, `t=длительность` верх; `sub_440100`), надбавка = `верх − низ`; визуально платформа едет дорожкой ([`Self::door_part_pushes`] пушит матрицу на фазе, как у створок).
-    /// ⚠️ «Зажатие» не подтверждено дизассемблером: повторный юз до конца окна движения ПРОДОЛЖАЕТ текущее движение, а не инвертирует его (так ответил бы и занятый до дедлайна `UseActivity` оригинала).
+    ///   ⚠️ «Зажатие» не подтверждено дизассемблером: повторный юз до конца окна движения ПРОДОЛЖАЕТ текущее движение, а не инвертирует его (так ответил бы и занятый до дедлайна `UseActivity` оригинала).
     pub(in crate::level::scene) fn use_lift(
         &mut self,
         name: &str,
@@ -146,7 +146,7 @@ impl GameScene {
             let dz = (phase - ride.phase_from) * ride.offset;
             let mut riders = ride.riders;
             riders.retain(|&(number, z)| {
-                self.try_body_mut(number).map_or(false, |body| {
+                self.try_body_mut(number).is_some_and(|body| {
                     body.position[2] = z + dz;
                     true
                 })

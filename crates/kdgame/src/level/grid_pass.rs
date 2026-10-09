@@ -961,7 +961,7 @@ mod tests {
                 [0.0, 1.0, 0.1],
             ],
         };
-        let (vertices, indices) = build_contour_layer(&[stroke.clone()]);
+        let (vertices, indices) = build_contour_layer(std::slice::from_ref(&stroke));
         assert_eq!(vertices.len(), 8, "4 отрезка по 2 вершины");
         assert_eq!(indices.len(), 8, "4 отрезка по паре индексов LineList");
 

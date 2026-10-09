@@ -401,15 +401,11 @@ impl GameScene {
                     sitting: placement.stance.is_crouching(),
                     mode: placement.fire_mode,
                 };
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "the engine's own cvttss2si at the tail of sub_527930"
-                )]
                 let percent = accuracy::shot_accuracy(
                     inv,
                     inputs,
                     crate::logic::attack::cone_angle_degrees(weapon),
-                ) as i32;
+                );
                 percent >= ai_node::AI_MIN_ACCURACY_DEFAULT
             }
             // Не ствол: граната в руках → класс 4; пустые руки/постороннее (`v11 == nullptr` и `sub_4FB390 ∉ {1,4}`) → `true`, мерить нечего.

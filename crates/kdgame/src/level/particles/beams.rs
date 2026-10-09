@@ -499,6 +499,10 @@ pub(super) struct ExplosionPuff {
 
 impl DirectExplosionSystem {
     #[must_use]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "параметры строки эффекта идут поштучно, как у конструктора оригинала"
+    )]
     pub fn new(
         part_num: usize,
         size: f32,

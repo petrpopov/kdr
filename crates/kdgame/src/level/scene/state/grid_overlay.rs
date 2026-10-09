@@ -102,21 +102,21 @@ impl GridOverlay {
     ///   `sub_5C1E80` → `sub_55C270` → `sub_55D3B0` → `sub_55A080`, почему кэш по якорю — в доке
     ///   [`AnchoredOverlay`]); `land` всегда пуст. Волновые запросы получают
     ///   [`World::occupancy_by_hex`]: поставленное тело блокирует флуд.
-    /// Когда `front` перестраивается: подсветка дальности — слой `1` оригинала (`sub_5478C0(1,
+    ///   Когда `front` перестраивается: подсветка дальности — слой `1` оригинала (`sub_5478C0(1,
     /// …)`), публикуют его ровно две функции: `sub_527060(entity)` (флуд `sub_55C270(…, 0, 3)`,
-    /// `push 1` в `0x5270ee` по байтам; Hex-Rays приписывает его `sub_546870` — артефакт, см.
-    /// [`crate::logic::path::PassField::border`]) — вызывающие `sub_572720`/`sub_572760` (выбор),
-    /// `sub_5731D0`/`sub_573240`/`sub_5732F0` (`Switch2Run`/`Sit`/`Stand`); и `sub_5C1E80` — из
-    /// одного места `sub_5C27D0`, на ветке, отцепившей ЗАВЕРШЁННУЮ активность при пустом списке
-    /// (`if (**this == *this) sub_5C1E80();`). То есть при выборе, смене походки/стойки и когда
-    /// очередь ОПУСТЕЛА (конец ходьбы), не на каждый гекс; во время ходьбы сжимается слой `0` —
-    /// линия ПУТИ (`PathShowDrv` `sub_5C0300` снимает точку на шаг).
-    /// Порт так же: кэш по гексу якоря, сброс — `GameScene::try_select`, `GameScene::set_gait`,
-    /// `GameScene::advance_active_movement` по прибытии, плюс [`GameScene::refresh_combat_mode`] (вне боя
-    /// дальность неограничена); закреплено `tests/logic_movement.rs`
-    /// `the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking`. Слой `1` публикуют
-    /// ровно две функции — ИЗМЕРЕНО: слот — первый стековый аргумент `sub_5478C0`, все шесть мест
-    /// вызова дизассемблированы (`push <slot>` перед `call sub_546870`):
+    ///   `push 1` в `0x5270ee` по байтам; Hex-Rays приписывает его `sub_546870` — артефакт, см.
+    ///   [`crate::logic::path::PassField::border`]) — вызывающие `sub_572720`/`sub_572760` (выбор),
+    ///   `sub_5731D0`/`sub_573240`/`sub_5732F0` (`Switch2Run`/`Sit`/`Stand`); и `sub_5C1E80` — из
+    ///   одного места `sub_5C27D0`, на ветке, отцепившей ЗАВЕРШЁННУЮ активность при пустом списке
+    ///   (`if (**this == *this) sub_5C1E80();`). То есть при выборе, смене походки/стойки и когда
+    ///   очередь ОПУСТЕЛА (конец ходьбы), не на каждый гекс; во время ходьбы сжимается слой `0` —
+    ///   линия ПУТИ (`PathShowDrv` `sub_5C0300` снимает точку на шаг).
+    ///   Порт так же: кэш по гексу якоря, сброс — `GameScene::try_select`, `GameScene::set_gait`,
+    ///   `GameScene::advance_active_movement` по прибытии, плюс [`GameScene::refresh_combat_mode`] (вне боя
+    ///   дальность неограничена); закреплено `tests/logic_movement.rs`
+    ///   `the_move_range_zone_is_not_rebuilt_while_the_body_is_still_walking`. Слой `1` публикуют
+    ///   ровно две функции — ИЗМЕРЕНО: слот — первый стековый аргумент `sub_5478C0`, все шесть мест
+    ///   вызова дизассемблированы (`push <slot>` перед `call sub_546870`):
     /// ```text
     /// sub_5C0190  slot 0 (path)     sub_527060  slot 1 (FRONT)
     /// sub_5C0300  slot 0 (path)     sub_5C1E80  slot 1 (FRONT)
@@ -227,7 +227,7 @@ impl GridOverlay {
         } else {
             Vec::new()
         };
-        return GridOverlayLayers {
+        GridOverlayLayers {
             path: if self.marks_path {
                 walking_path
             } else {
@@ -236,7 +236,7 @@ impl GridOverlay {
             front,
             joint: GameScene::joint_hexes(grid),
             land: Vec::new(),
-        };
+        }
     }
 
     /// Перестраивает кэш подсветки по якорю, когда якорь сдвинулся (или кэша нет).

@@ -356,7 +356,7 @@ impl GameScene {
             UiEvent::CursorPosition { .. } => return None,
             _ => return Some(SceneCmd::Continue),
         };
-        return Some(match answer {
+        Some(match answer {
             // «Да» ≙ `OptionsScreen+160 := 1` → слот 12 `GameScreen` (`sub_4654D0`): просит РОДИТЕЛЯ снести весь `GameScreen`. «Да» вопроса `mm_resaving` — ДРУГОЕ «да»: не снос уровня, а запись сейва в занятый слот (у оригинала у каждого окна свой слот-обработчик «да»).
             Answer::Yes => {
                 if let Some(slot) = self
@@ -378,7 +378,7 @@ impl GameScene {
                 SceneCmd::Redraw
             }
             Answer::Pending => SceneCmd::Redraw,
-        });
+        })
     }
 
     /// Левая кнопка по диалогу настроек: нажатие и отпускание идут в вид, исход — в действие уровня.

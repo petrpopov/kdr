@@ -771,7 +771,7 @@ fn a_vanishing_carrier_drops_its_crew_visible_beside_it() {
     let (mx, my) = grid
         .coords(scene.body(moru).hex)
         .expect("клетка выброса валидна");
-    let reach = i64::from(jeep_rings as i64 + 2);
+    let reach = jeep_rings as i64 + 2;
     assert!(
         (mx as i64 - jx as i64).abs() <= reach && (my as i64 - jy as i64).abs() <= reach,
         "пассажир выброшен у места исчезнувшего носителя ({jx},{jy}), а не у точки посадки: \

@@ -149,7 +149,7 @@ impl OptionsScreenView {
         match name {
             // `ok` панели сейвов ≙ `sub_47FA60` — исполнить стратегию с выбранным слотом. Выбора нет — отказ (≙ `sub_47E850`, «пустое имя → отказ»; текст его отказа не снят, порт пишет свой и рисует его на панели).
             "ok" if self.active == Panel::SaveLoad => {
-                return match self.save_load.selected {
+                match self.save_load.selected {
                     None => {
                         self.save_load.error = Some(String::from("Слот не выбран."));
                         OptionsOutcome::Redraw
@@ -169,7 +169,7 @@ impl OptionsScreenView {
                         SaveLoadStrategy::Save => OptionsOutcome::SaveSlot(slot),
                         SaveLoadStrategy::Load => OptionsOutcome::LoadSlot(slot),
                     },
-                };
+                }
             }
             // `sub_4811A0` = Apply, кончающийся `sub_48F120(1)`: в файл уходит ВЕСЬ реестр, каждый зарегистрированный ключ, а не только тронутые. Отказ записи сообщается и глушится — каталог профиля только для чтения не должен убивать игру.
             "ok" => {

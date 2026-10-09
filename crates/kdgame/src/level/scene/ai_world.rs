@@ -319,9 +319,7 @@ impl AiWorld for GameScene {
 
     /// `sub_5B59A0(body, &cell)` — клетка ближайшего лежащего предмета классов 1|2|4 (`Self::ai_nearest_ground_hex`, без ограничения радиуса).
     fn weapon_site(&mut self, body: usize) -> Option<usize> {
-        let Some(placement) = self.try_body(body) else {
-            return None;
-        };
+        let placement = self.try_body(body)?;
         self.ai_nearest_ground_hex(placement, ai::GROUND_CLASS_WEAPONISH)
     }
 

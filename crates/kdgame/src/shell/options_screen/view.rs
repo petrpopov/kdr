@@ -256,7 +256,7 @@ impl OptionsScreenView {
                 }
                 _ => None,
             })
-            .map_or((String::from("msg_b"), 0xFFD7_77), |(font, color)| {
+            .map_or((String::from("msg_b"), 0x00FF_D777), |(font, color)| {
                 (font, color)
             });
         // Ресурсы CPU-пути: картинки панели и гарнитура подписей. Всё промахом — панель просто рисует меньше, как и при «нет таблицы».
