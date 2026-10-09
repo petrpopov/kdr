@@ -341,7 +341,7 @@ mod tests {
         };
         tx.send(Command::Add(mk(1))).unwrap();
         tx.send(Command::Add(mk(2))).unwrap();
-        tx.send(Command::SetEmitterPos(9, Vec3::new(100.0, 0.0, 0.0)))
+        tx.send(Command::SetEmitterPos(9, Vec3::new(0.0, -100.0, 0.0)))
             .unwrap();
         let mut out = vec![0.0f32; 64];
         m.render(&mut out);

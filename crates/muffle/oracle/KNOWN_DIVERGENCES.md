@@ -16,13 +16,21 @@ why, and how it was verified.
    never attenuates (clamped distance ≤ min); speech `distance 20.0 100.0`
    sits at ~0.167 at d=40 and freezes at ~0.048 beyond 100.
 2. **Pan law.** Original: DS3D per-buffer 3D panning. Ours: linear balance from
-   the azimuth projection on `cross(UP, front)` (center = unity both channels).
-   The left/right SIGN convention is pinned by our tests but not yet verified
-   against the original's world handedness — re-pin at the kdgame port. (Recon
-   2026-09-28: the original's `SetPan` path is provably inert — the pan-scale
-   field defaults to 0 and no `DSBCAPS_CTRLPAN` flag is set [ДИЗ 0x10019270,
-   0x1000E0C2..F5] — ALL panning came from DS3D positioning, which is what our
-   azimuth model stands in for.)
+   the azimuth projection on the listener's right vector `front × top`
+   (center = unity both channels). ✅ Orientation made faithful 2026-10-09
+   (A17a): kdgame hands `ISound` slot 14 the camera's look (`GraphPipe+0x60`),
+   its OWN up (`+0x78`) and its eye (`+0x54`) [ДИЗ 0x4036A2..0x403762];
+   `muffle.dll` (`0x10015F40`) passes eye → `SetPosition`, look/up →
+   `SetOrientation`, flipping `z` on every vector (and on sources,
+   [ДИЗ 0x1000EAC7]) — the engine world is right-handed, z-up. The port used
+   to take world `+Y` as "up", which laid the right vector along the screen's
+   vertical (a body at the bottom of the frame went ~88 % to the left
+   channel). Still behavioral: the exact DS3D software pan curve (wine uses
+   equal-power `sqrt` between speakers, i.e. −3 dB per channel at center;
+   real Windows not measured). (Recon 2026-09-28: the original's `SetPan`
+   path is provably inert — the pan-scale field defaults to 0 and no
+   `DSBCAPS_CTRLPAN` flag is set [ДИЗ 0x10019270, 0x1000E0C2..F5] — ALL
+   panning came from DS3D positioning.)
 3. **Fade windows.** Original `Fader` ramp lengths are not observable in data.
    Ours: 5 ms declick on start/stop, 0.5 s theme crossfade (constants in
    voice.rs / theme.rs).

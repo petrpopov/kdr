@@ -3,11 +3,12 @@
 use crate::level::scene::*;
 
 impl GameScene {
-    /// Отдать `muffle` слушателя, относительно которого затухают 3D-группы: позицию и направление камеры.
-    /// Вывод порта, не дизассемблер: `kdgame.exe` двигает источники (`ActiveSound::sub_4FAA80`), а вызова, который двигал бы СЛУШАТЕЛЯ, порт не читал; `distance 20.0 100.0` в группах `.seng` значит что-то только относительно слушателя, а единственная точка зрения порта — камера. Слушатель в нуле выбросил бы каждый звук карты за отсечку 100 и заглушил бы всё.
+    /// Отдать `muffle` слушателя, относительно которого затухают 3D-группы: ГЛАЗ камеры, её взгляд и её собственный верх.
+    /// ≙ хвост кадра `sub_4034F0`: `ISound` слот 14 (`{ДИЗ 0x403762}`) с векторами позы камеры `GraphPipe+60` — взгляд `+0x60`, верх `+0x78`, глаз `+0x54` (`{ДИЗ 0x4036A2..0x40375F}`; [`muffle::Listener`]). Слушатель — глаз, не фокус: расстояние до тела в фокусе равно дистанции орбиты, и при орбите короче 20 м (`distance 20.0 100.0` группы `character`) тело в фокусе звучит без затухания. Оригинал зовёт слот только на кадре, где вид камеры изменился (байт `GraphPipe+344` = `camera+284`, его пишет `sub_494BA0`); порт отдаёт каждый кадр — результат тот же.
     pub(in crate::level::scene) fn update_listener(&mut self) {
         let position = self.rig.camera.pose().position;
         let front = self.rig.camera.forward();
+        let top = self.rig.camera.up();
         self.audio
             .sound
             .note_listener([position.x, position.y, position.z]);
@@ -15,6 +16,7 @@ impl GameScene {
             engine.set_listener(muffle::Listener {
                 position: muffle::Vec3::new(position.x, position.y, position.z),
                 front: muffle::Vec3::new(front.x, front.y, front.z),
+                top: muffle::Vec3::new(top.x, top.y, top.z),
             });
         });
     }

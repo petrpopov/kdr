@@ -16,12 +16,6 @@ impl Vec3 {
         y: 0.0,
         z: 0.0,
     };
-    pub const UP: Vec3 = Vec3 {
-        x: 0.0,
-        y: 1.0,
-        z: 0.0,
-    };
-
     pub fn new(x: f32, y: f32, z: f32) -> Self {
         Vec3 { x, y, z }
     }
@@ -55,17 +49,29 @@ impl std::ops::Sub for Vec3 {
     }
 }
 
+/// Слушатель DS3D — ровно то, что `kdgame.exe` отдаёт `ISound` слотом 14 (`call [edi+0x38]`
+/// `{ДИЗ 0x403762}`, кадр `sub_4034F0`, только когда вид камеры изменился — байт `GraphPipe+344`):
+/// аргументы — три вектора позы камеры `GraphPipe+60` (поза в её подобъекте `+0x18`): взгляд
+/// `+0x60`, верх `+0x78`, бок `+0x6C` (не используется) и ГЛАЗ `+0x54` `{ДИЗ 0x4036A2..0x40375F}`.
+/// `muffle.dll` (`0x10015F40`) кладёт глаз в `IDirectSound3DListener::SetPosition`, взгляд и верх —
+/// в `SetOrientation`, у каждого вектора меняя знак `z` (`xorps 0x80000000` `{ДИЗ 0x10015FA1,
+/// 0x10015FC4, 0x10015FE1}`; тот же переворот у источника, `{ДИЗ 0x1000EAC7}`) — мир движка
+/// правый, DS3D левый. Скорость слушателя не задаётся.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Listener {
     pub position: Vec3,
     pub front: Vec3,
+    /// «Верх» слушателя — собственный верх камеры, не мировая ось: от него DS3D берёт правую сторону.
+    pub top: Vec3,
 }
 
 impl Default for Listener {
+    /// Мир движка: `z` вверх (правая система); взгляд по `+X`, правая сторона — `−Y`.
     fn default() -> Self {
         Listener {
             position: Vec3::ZERO,
-            front: Vec3::new(0.0, 0.0, 1.0),
+            front: Vec3::new(1.0, 0.0, 0.0),
+            top: Vec3::new(0.0, 0.0, 1.0),
         }
     }
 }
@@ -120,14 +126,17 @@ pub fn distance_atten(d: f32, min: f32, max: f32) -> f32 {
     }
 }
 
-/// Pan in [-1,1] (right positive): projection of the direction-to-source onto
-/// the listener's right vector (`cross(UP, front)`).
+/// Pan in [-1,1] (right positive): projection of the direction-to-source onto the listener's right
+/// vector `front × top`. Правая сторона — от ВЕРХА СЛУШАТЕЛЯ ([`Listener::top`]), как у DS3D
+/// (`top × front` в его левой системе = `front × top` в правой системе движка после переворота `z`).
+/// Прежде порт брал мировую ось `+Y` за верх, а мир движка — `z` вверх: правая сторона ложилась в
+/// вертикаль экрана, и тело внизу кадра уходило целиком в левый канал.
 pub fn pan_of(l: &Listener, pos: Vec3) -> f32 {
     let to = (pos - l.position).normalized();
     if to == Vec3::ZERO {
         return 0.0;
     }
-    let right = Vec3::cross(Vec3::UP, l.front).normalized();
+    let right = Vec3::cross(l.front, l.top).normalized();
     Vec3::dot(to, right).clamp(-1.0, 1.0)
 }
 
@@ -210,11 +219,38 @@ mod tests {
 
     #[test]
     fn pan_center_right_left() {
-        let l = Listener::default(); // at origin facing +Z; right = +X
-        assert_eq!(pan_of(&l, Vec3::new(0.0, 0.0, 5.0)), 0.0);
-        assert!((pan_of(&l, Vec3::new(5.0, 0.0, 0.0)) - 1.0).abs() < 1e-6);
-        assert!((pan_of(&l, Vec3::new(-5.0, 0.0, 0.0)) + 1.0).abs() < 1e-6);
+        let l = Listener::default(); // at origin facing +X, z up; right = −Y
+        assert_eq!(pan_of(&l, Vec3::new(5.0, 0.0, 0.0)), 0.0);
+        assert!((pan_of(&l, Vec3::new(0.0, -5.0, 0.0)) - 1.0).abs() < 1e-6);
+        assert!((pan_of(&l, Vec3::new(0.0, 5.0, 0.0)) + 1.0).abs() < 1e-6);
         assert_eq!(pan_of(&l, l.position), 0.0); // source at the listener
+    }
+
+    /// Камера движка: глаз над землёй, взгляд по `+X` и 45° вниз (стартовая поза `sub_4B0FD0`),
+    /// верх — собственный верх камеры. Правая сторона кадра — `−Y`. Тело в фокусе и тело внизу кадра
+    /// лежат в плоскости «взгляд–верх» — по центру; тело справа в кадре — вправо. Со старой
+    /// осью `+Y` вместо верха камеры тело внизу кадра уходило почти целиком влево (−0,88).
+    #[test]
+    fn pan_uses_the_listener_top_not_a_world_axis() {
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let eye = Vec3::new(0.0, 0.0, 10.0);
+        let l = Listener {
+            position: eye,
+            front: Vec3::new(s, 0.0, -s),
+            top: Vec3::new(s, 0.0, s),
+        };
+        let focus = Vec3::new(10.0, 0.0, 0.0);
+        assert!(pan_of(&l, focus).abs() < 1e-6, "фокус — по центру");
+        let bottom_of_frame = Vec3::new(3.0, 0.0, 0.0);
+        assert!(
+            pan_of(&l, bottom_of_frame).abs() < 1e-6,
+            "низ кадра — по центру, а не влево: {}",
+            pan_of(&l, bottom_of_frame)
+        );
+        let right_of_focus = Vec3::new(10.0, -10.0, 0.0);
+        assert!(pan_of(&l, right_of_focus) > 0.5, "справа в кадре — вправо");
+        let left_of_focus = Vec3::new(10.0, 10.0, 0.0);
+        assert!(pan_of(&l, left_of_focus) < -0.5, "слева в кадре — влево");
     }
 
     #[test]

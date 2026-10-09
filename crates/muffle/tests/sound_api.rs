@@ -57,6 +57,7 @@ fn singleton_lifecycle_and_end_to_end_audio() {
         s.set_listener(Listener {
             position: Vec3::ZERO,
             front: Vec3::new(0.0, 0.0, 1.0),
+            top: Vec3::new(0.0, 1.0, 0.0),
         });
     })
     .unwrap();
