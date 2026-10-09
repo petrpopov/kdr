@@ -102,10 +102,18 @@ impl Assets {
     }
 
     /// Байтовое чтение по логическому пути — чтение VFS без материализации. Разрешается так, как отвечает на открытие файловая система оригинала: СНАЧАЛА диск рабочего каталога (динамически — файл, брошенный рядом с игрой, виден без перезагрузки), затем наборы паков по приоритету монтирования.
+    ///
+    /// Файл диска, найденный при обходе рабочего каталога, читается по его НАСТОЯЩЕМУ пути из
+    /// индекса: `HddSubFs` повторяет оригинал и склеивает путь в нижнем регистре, а на
+    /// чувствительной к регистру ФС (Linux) `Scripts/Logic/a.txt` под именем `scripts/logic/a.txt`
+    /// не открывается. Файл, брошенный на диск после обхода, на такой ФС ищется без учёта
+    /// регистра, только если его нет и в паках. На macOS/Windows ответ тот же, что у `HddSubFs`.
+    /// {ВЫВ ПОРТА}
     pub fn read_bytes(&self, logical: &str) -> Option<Vec<u8>> {
-        self.system
-            .read(&mll_fs::FsPath::new(&normalize_logical(logical)))
-            .ok()
+        let normalized = normalize_logical(logical);
+        read_indexed_disk(&self.index, &normalized)
+            .or_else(|| self.system.read(&mll_fs::FsPath::new(&normalized)).ok())
+            .or_else(|| fs::read(find_ignoring_case(&self.base, &normalized)?).ok())
     }
 
     /// Материализует запись пака в каталог кэша и возвращает путь. Идемпотентно и безопасно при конкуренции (запись рядом + rename); `None` только когда запись не прочитать вовсе.
@@ -202,8 +210,15 @@ impl Assets {
     /// VFS как файловый источник `Send + Sync` для аудио-движка. Сам [`Assets`] ходит как `Rc` и не пересекает границу потока, которой требует `muffle::FileSource` (поток декодирования читает через него); клон смонтированного [`mll_fs::System`] делит открытые хендлы паков, поэтому разрешение звука идёт в том же порядке приоритета (диск, затем паки мода / polmis / `Data`), а байты читаются прямо из паков.
     #[must_use]
     pub fn file_source(&self) -> Arc<dyn muffle::FileSource> {
+        let disk = self
+            .index
+            .iter()
+            .filter(|(_, source)| matches!(source, Source::Disk(_)))
+            .map(|(name, source)| (name.clone(), source.clone()))
+            .collect();
         Arc::new(VfsFiles {
             system: self.system.clone(),
+            disk,
         })
     }
 
@@ -328,13 +343,46 @@ impl Assets {
 /// Снимок VFS, читающий байты по логическому пути ([`Assets::file_source`]).
 struct VfsFiles {
     system: mll_fs::System,
+    /// Дисковая часть индекса: настоящие пути файлов рабочего каталога (см. [`Assets::read_bytes`]).
+    disk: HashMap<String, Source>,
 }
 
 impl muffle::FileSource for VfsFiles {
     fn read(&self, vfs_path: &str) -> Option<Vec<u8>> {
-        self.system
-            .read(&mll_fs::FsPath::new(&normalize_logical(vfs_path)))
-            .ok()
+        let normalized = normalize_logical(vfs_path);
+        read_indexed_disk(&self.disk, &normalized)
+            .or_else(|| self.system.read(&mll_fs::FsPath::new(&normalized)).ok())
+    }
+}
+
+/// Путь под `base`, чьи компоненты совпадают с `normalized` без учёта регистра (при нескольких
+/// кандидатах — первый по имени); `None` — такого файла нет.
+fn find_ignoring_case(base: &Path, normalized: &str) -> Option<PathBuf> {
+    let mut path = base.to_path_buf();
+    for part in normalized.split('/') {
+        let exact = path.join(part);
+        if exact.exists() {
+            path = exact;
+            continue;
+        }
+        let mut names: Vec<_> = fs::read_dir(&path)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .filter(|name| name.to_string_lossy().eq_ignore_ascii_case(part))
+            .collect();
+        names.sort();
+        path = path.join(names.first()?);
+    }
+    path.is_file().then_some(path)
+}
+
+/// Байты файла диска по настоящему пути из индекса; `None` — имени нет на диске (или файл исчез
+/// после обхода), тогда чтение идёт обычным порядком VFS.
+fn read_indexed_disk(index: &HashMap<String, Source>, normalized: &str) -> Option<Vec<u8>> {
+    match index.get(normalized)? {
+        Source::Disk(path) => fs::read(path).ok(),
+        Source::Vfs => None,
     }
 }
 
