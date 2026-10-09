@@ -23,7 +23,10 @@ fn assets_resolve_pack_root_and_windows_case_insensitively() {
     let root = std::env::temp_dir().join(format!(
         "kdr-assets-{}-{}",
         std::process::id(),
-        std::thread::current().name().unwrap_or("asset-test")
+        std::thread::current()
+            .name()
+            .unwrap_or("asset-test")
+            .replace("::", "-") // `:` в имени каталога запрещён на Windows
     ));
     // Оригинал сначала ищет файл по рабочему каталогу: кладём арт с другим регистром под написание, которым пользуются собственные пути движка.
     let actual_dir = root.join("Pictures/Interface");
@@ -125,7 +128,7 @@ fn a_missing_video_widget_clip_leaves_a_diagnostic_note() {
         std::thread::current()
             .name()
             .unwrap_or("note-test")
-            .to_owned()
+            .replace("::", "-") // `:` в имени каталога запрещён на Windows
     ));
     let screens = root.join("Scripts/interface");
     std::fs::create_dir_all(&screens).unwrap();

@@ -570,7 +570,10 @@ mod vfs_order_tests {
             let path = std::env::temp_dir().join(format!(
                 "kdr-vfs-{tag}-{}-{}",
                 std::process::id(),
-                std::thread::current().name().unwrap_or("t")
+                std::thread::current()
+                    .name()
+                    .unwrap_or("t")
+                    .replace("::", "-") // `:` в имени каталога запрещён на Windows
             ));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(path.join("Data")).unwrap();
