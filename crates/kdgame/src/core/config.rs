@@ -229,7 +229,7 @@ pub fn registered_default(key: &str) -> Option<Setting> {
         .map(|(_, value)| *value)
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SystemConfig {
     kv: HashMap<String, String>,
 }
@@ -680,6 +680,18 @@ impl SystemConfig {
         self.kv.insert(key.to_owned(), format!("{value}"));
     }
 
+    /// Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для
+    /// каждого ключа, где `now` отличается от `seen`. Прочие ключи `self` не трогаются — так снимок,
+    /// с которым загружен уровень (тест или съёмка мог закрепить свой), следует только за правками
+    /// игрока. Удалений у реестра не бывает: писатели (`sub_48FC80`/`sub_48FFC0`) только вставляют.
+    pub fn adopt_changes(&mut self, seen: &SystemConfig, now: &SystemConfig) {
+        for (key, value) in &now.kv {
+            if seen.kv.get(key) != Some(value) {
+                self.kv.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
     pub fn get_str(&self, key: &str) -> Option<&str> {
         self.kv.get(key).map(String::as_str)
     }
@@ -980,6 +992,31 @@ system.sound.volume \"100\"\r
         for key in keys {
             assert!(empty.flag(key), "{key} must default to 1, not 0");
         }
+    }
+
+    /// Настройки уровня перенимают только то, что реестр поменял: снятая в меню галка уезжает на
+    /// следующую карту, а закреплённое снимком (тест, съёмка) и не тронутое игроком остаётся.
+    #[test]
+    fn a_level_snapshot_adopts_only_what_the_registry_changed() {
+        let mut level = SystemConfig::parse("game.anispeed \"2.000000\"\r\n");
+        let seen = SystemConfig::parse("game.anispeed \"1.500000\"\r\n");
+        let mut now = seen.clone();
+        now.set_int("game.hidden_movement.neutral_related.move", 0);
+        level.adopt_changes(&seen, &now);
+        assert!(!level.flag("game.hidden_movement.neutral_related.move"));
+        assert_eq!(
+            level.float("game.anispeed"),
+            2.0,
+            "не тронутое игроком не затирается"
+        );
+        // Возврат галки — тоже изменение.
+        let back = {
+            let mut back = now.clone();
+            back.set_int("game.hidden_movement.neutral_related.move", 1);
+            back
+        };
+        level.adopt_changes(&now, &back);
+        assert!(level.flag("game.hidden_movement.neutral_related.move"));
     }
 
     /// Значение файла важнее умолчания; пропущенный ключ берёт умолчание.

@@ -15,8 +15,8 @@
 | `game.hidden_movement.civilian_humans_traders.shoot` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409E30 | применяется |
 | `game.hidden_movement.civilian_vehicles.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_40A280 | применяется |
 | `game.hidden_movement.civilian_vehicles.shoot` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_40A260 | применяется |
-| `game.hidden_movement.enemy_related.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409F50 | применяется |
-| `game.hidden_movement.enemy_related.shoot` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409F30 | применяется |
+| `game.hidden_movement.enemy_related.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0, sub_50DC20; W: sub_409F50 | применяется: Камеру хода ИИ строит sub_50DC20 по таблице ключей off_7035F8, где индексы 9 и 10 указывают на ОДИН ключ — этот: он зажигает и бит хода, и бит выстрела врагов. |
+| `game.hidden_movement.enemy_related.shoot` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409F30 | применяется: Ошибка оригинала, порт её повторяет: таблица ключей off_7035F8 на месте этого ключа повторяет указатель на enemy_related.move, так что ключ читает только вкладка настроек (sub_47FDB0), камера хода ИИ (sub_50DC20) — нет. |
 | `game.hidden_movement.friend_related.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409D10 | применяется |
 | `game.hidden_movement.friend_related.shoot` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409CF0 | применяется |
 | `game.hidden_movement.neutral_related.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_40A140 | применяется |

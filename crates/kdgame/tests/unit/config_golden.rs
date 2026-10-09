@@ -56,3 +56,61 @@ fn options_catalog_matches_the_game_registry_and_writes_the_same_bytes() {
         "Options без правок пишет тот же файл, что игра"
     );
 }
+
+/// Цепочка галок скрытого движения в обе стороны. Окно `Options` снимает галку → `system.cfg` →
+/// игра: маска хода ИИ (`hidden_movement::checkboxes` ≙ `sub_50DC20`) и вкладка «Камера»
+/// внутриигрового меню (`from_config` ≙ `sub_47FDB0`) видят её снятой. Меню возвращает галку и
+/// жмёт `ok` (`OptionsWrapper::apply` + `SystemConfig::serialize` ≙ `sub_4811A0` → `sub_48F120`) →
+/// окно `Options` читает файл и видит правку. Запись меню → ключ берутся из таблицы применителей
+/// (`0x68264C`, сверено с образом), не вписаны руками.
+#[test]
+fn hidden_movement_checkboxes_round_trip_between_options_window_and_game() {
+    use kdgame::logic::hidden_movement::{checkboxes, CHECKBOX_TABLE};
+    use kdgame::logic::options::{from_config, OptionsWrapper, SETTINGS};
+    use options::catalog::Value;
+
+    let camera: Vec<_> = SETTINGS
+        .iter()
+        .filter(|spec| spec.keys[0].starts_with("game.hidden_movement."))
+        .collect();
+    assert_eq!(camera.len(), 10, "десять галок на вкладке «Камера»");
+
+    for spec in &camera {
+        let key = spec.keys[0];
+        // 1. Окно `Options` снимает одну галку и пишет файл.
+        let mut window = options::Settings::defaults();
+        window.set(key, Value::Int(0));
+        let game = SystemConfig::parse(&window.serialize());
+        assert!(!game.flag(key), "{key}: игра читает файл окна");
+        // Меню игры показывает ровно эту галку снятой, остальные — стоят.
+        for other in &camera {
+            let expected = if other.keys[0] == key { 0.0 } else { 1.0 };
+            assert_eq!(
+                from_config(other.rec, &game),
+                expected,
+                "{key} -> вкладка, запись {}",
+                other.rec
+            );
+        }
+        // Маска хода ИИ теряет биты ровно тех строк таблицы, что читают этот ключ (у
+        // `enemy_related.shoot` таких нет — поставляемый дефект `off_7035F8`).
+        let lost: u32 = CHECKBOX_TABLE
+            .iter()
+            .filter(|(table_key, _)| *table_key == key)
+            .fold(0, |word, (_, bit)| word | bit);
+        assert_eq!(
+            checkboxes(|k| game.flag(k)),
+            0x3FF00 & !lost,
+            "{key}: маска хода ИИ"
+        );
+
+        // 2. Меню игры возвращает галку, `ok` пишет файл; окно читает его.
+        let mut registry = game.clone();
+        let mut wrapper = OptionsWrapper::new();
+        wrapper.set(spec.rec, 1.0, &registry);
+        wrapper.apply(&mut registry);
+        let text = String::from_utf8(registry.serialize()).expect("utf-8");
+        let reread = options::Settings::parse(&text);
+        assert!(reread.flag(key), "{key}: окно видит правку меню игры");
+    }
+}

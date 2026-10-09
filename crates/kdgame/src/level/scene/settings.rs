@@ -42,6 +42,7 @@ impl GameScene {
     /// (в `ctor` каждого `Person`), порт сверяет реестр раз за кадр в [`GpuScene::tick`];
     /// наблюдаемо то же, кроме пересчёта скоростей ниже.
     pub(in crate::level::scene) fn refresh_live_settings(&mut self) {
+        self.follow_registry_changes();
         let live = LiveSettings::observed();
         if live == self.debug.live_settings {
             return;
@@ -65,7 +66,31 @@ impl GameScene {
         if live.sensitivity != self.debug.live_settings.sensitivity {
             self.input.mouse_sensitivity = live.sensitivity;
         }
+        // ≙ применитель `sub_409DD0`: `0x409E0B movss [0x6f1008], xmm0` и `0x409E13 movss [0x6f1004], xmm0` ДО `call 0x48ffc0` — ползунок «скорость камеры» действует на идущем уровне сразу после `ok`.
+        if live.camera_speed != self.debug.live_settings.camera_speed {
+            self.rig.camera.set_camera_speed(live.camera_speed);
+        }
         self.debug.live_settings = live;
+    }
+
+    /// Правки реестра (`ok`/`cancel` внутриигрового меню) переносятся в настройки уровня
+    /// (`LevelData::system_config`): с ними строится следующая карта — переход по выходу, `level(X)`,
+    /// F9 и «загрузить». Без этого уровень жил на снимке момента загрузки: галка скрытого движения,
+    /// снятая в меню, возвращалась на следующей карте, хотя меню (перечитывает реестр, `sub_47FDB0`)
+    /// показывало её снятой. Оригинал читает реестр по месту (`sub_50DC20` → `sub_522910` →
+    /// `sub_48F550` в начале каждого хода ИИ), снимка у него нет. Переносятся только ИЗМЕНИВШИЕСЯ
+    /// ключи: снимок, закреплённый тестом или съёмкой, реестр разработчика не затирает.
+    fn follow_registry_changes(&mut self) {
+        let registry = crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if *registry == self.debug.registry_seen {
+            return;
+        }
+        self.level
+            .system_config
+            .adopt_changes(&self.debug.registry_seen, &registry);
+        self.debug.registry_seen = registry.clone();
     }
 
     /// ≙ пара записей `PoL::ScriptSceneAct` в `dword_70C378` / `dword_6F1EAC` (`0x634CFC`, `0x634D06` на входе; `0x635380`, `0x63538D` на выходе). Те же две строки, что [`Self::refresh_live_settings`] выполняет при движении ПОЛЗУНКА: у смены значения те же следствия, кто бы её ни сделал — поле питает рендерер, а скорости тел измерены при старом. Отдельно, а не внутри того метода, потому что сцена НЕ идёт через реестр настроек: оригинал пишет две движковые ячейки и не трогает ключ реестра — потому и значение игрока остаётся на месте, чтобы его восстановить.
@@ -134,7 +159,7 @@ impl GameScene {
     }
 }
 
-/// Настройки, за ИЗМЕНЕНИЯМИ которых следит идущий уровень, ≙ пять значений, чьи потребители есть у порта ([`GameScene::refresh_live_settings`]). Это не «конфиг», а последнее значение каждого из пяти ключей, НАБЛЮДАВШЕЕСЯ в реестре. Собственные поля сцены — то, на чём работает уровень; они пишутся только когда наблюдаемое значение сдвинулось, и это не даёт затереть через кадр пиннутое тестом переопределение (`GameScene::set_gamma`, [`GameScene::debug_set_hidden_movement`]).
+/// Настройки, за ИЗМЕНЕНИЯМИ которых следит идущий уровень, ≙ значения, чьи живые потребители есть у порта ([`GameScene::refresh_live_settings`]). Это не «конфиг», а последнее значение каждого ключа, НАБЛЮДАВШЕЕСЯ в реестре. Собственные поля сцены — то, на чём работает уровень; они пишутся только когда наблюдаемое значение сдвинулось, и это не даёт затереть через кадр пиннутое тестом переопределение (`GameScene::set_gamma`, [`GameScene::debug_set_hidden_movement`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::level::scene) struct LiveSettings {
     pub(in crate::level::scene) gamma: f32,
@@ -144,10 +169,12 @@ pub(in crate::level::scene) struct LiveSettings {
     pub(in crate::level::scene) marks_wave_front: bool,
     /// `system.input.sensitivity` — немедленная запись, как гамма (`sub_4AD680`): таскание ползунка должно доходить до идущего уровня, а не до следующего запуска.
     pub(in crate::level::scene) sensitivity: f32,
+    /// `game.camera_speed` — применитель `sub_409DD0` пишет движковые ячейки сразу.
+    pub(in crate::level::scene) camera_speed: f32,
 }
 
 impl LiveSettings {
-    /// Что пять ключей говорят СЕЙЧАС: четыре из реестра настроек (≙ `dword_70D90C`) и гамма из движковой ячейки (≙ `dword_6F3640`): сеттер ползунка гаммы дёргает движок, реестр не пишет вовсе, см. [`crate::core::config::set_engine_gamma`].
+    /// Что ключи говорят СЕЙЧАС: все, кроме гаммы, — из реестра настроек (≙ `dword_70D90C`) и гамма из движковой ячейки (≙ `dword_6F3640`): сеттер ползунка гаммы дёргает движок, реестр не пишет вовсе, см. [`crate::core::config::set_engine_gamma`].
     pub(in crate::level::scene) fn observed() -> Self {
         let config = crate::core::config::registry()
             .lock()
@@ -159,6 +186,7 @@ impl LiveSettings {
             marks_path: config.flag("game.mark_path"),
             marks_wave_front: config.flag("game.mark_wave_front"),
             sensitivity: config.float("system.input.sensitivity"),
+            camera_speed: config.float("game.camera_speed"),
         }
     }
 }
