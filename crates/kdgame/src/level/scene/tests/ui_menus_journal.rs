@@ -1128,6 +1128,42 @@ fn the_database_tab_lists_the_collected_records_and_navigates_them() {
     );
 }
 
+/// Картинка вещи во вкладке `outfit` — колонка `item_shader` её строки, не `sys_name`: `{ДИЗ}` `sub_591F40` кладёт в первый указатель карточки `c_str(info + 0x40)` (`0x591F89 call 0x537FC0` → `0x591F98 mov [ebp-0x20], eax`), `0x537FC0` = `lea eax, [ecx+0x40]`, а `+0x40` у прототипа вещи — `item_shader` (`{ПСК sub_53DE10}`: `v1 + 16` ← колонка `dword_704224` = `"item_shader"`). `{ДАН}` у «Волк 2» `item_shader = weapons/wolf2`, файл `Inventory/WEAPONS/WOLF2.TGA`; файла `inventory/wolf2.tga` нет — у порта картинки не было ни у одной вещи.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_outfit_card_shows_the_item_picture_named_by_item_shader() {
+    use crate::logic::screens::GameScreenState;
+    let mut scene = real_h_house();
+    scene.database.handbook.add_info(
+        crate::logic::handbook::Side::Things,
+        "wolf2",
+        crate::logic::handbook::thing_mask::WEAPON,
+    );
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
+    scene.handle_screen_widget("JournalScreen", "database");
+    scene.input.frame_size = (800, 600);
+    let frame = scene.interface_overlay(800, 600);
+    assert_eq!(
+        screen_text(&scene, "DatabaseSheet", "name"),
+        "Волк 2",
+        "на карточке пулемёт"
+    );
+
+    let banner = "pictures/interface/inventory/weapons/wolf2.tga";
+    assert_eq!(scene.database.banner.as_deref(), Some(banner));
+    // Картинка в кадре и настоящая: незагруженную порт подменяет прозрачной 1×1.
+    let drawn = frame.textures.iter().enumerate().any(|(index, texture)| {
+        texture.key == banner
+            && texture.image.width > 1
+            && frame.quads.iter().any(|quad| quad.texture == index)
+    });
+    assert!(drawn, "картинка «Волк 2» нарисована на карточке: {banner}");
+}
+
 /// Стрелки работают на АКТИВНЫЙ лист: пока открыта вкладка database, они листают реестр знаний и НЕ двигают выбор квестового лога (порт раньше всегда слал их в квестовый лог — заметно сразу, вкладка database открывается первой).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]

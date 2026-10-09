@@ -296,7 +296,15 @@ impl Database {
             name: catalog.display_name(unit.side, &node.sys_name, &level.item_tables),
             description: catalog.description(unit.side, &node.sys_name, &level.item_tables),
             stats: catalog.stat_rows(unit.side, &node.sys_name),
-            banner: format!("{}{}.tga", unit.banner_dir, node.sys_name),
+            banner: format!(
+                "{}{}.tga",
+                unit.banner_dir,
+                crate::logic::handbook::HandbookCatalog::picture_stem(
+                    unit.side,
+                    &node.sys_name,
+                    &level.item_tables
+                )
+            ),
         })
     }
 

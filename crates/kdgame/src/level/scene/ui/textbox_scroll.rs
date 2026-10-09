@@ -209,10 +209,19 @@ impl GameScene {
             return false;
         };
         if let Some(line) = self.textbox_line_height(&scrollable) {
-            self.scroll_textbox(
-                &scrollable,
-                ScrollOp::Pixels(text_scroll::wheel_pixels(line, notches)),
-            );
+            // Остаток копится на одном текстбоксе: курсор ушёл на другой — счёт с нуля.
+            let mut carry = match self.ui.wheel_carry.take() {
+                Some((screen, widget, carry))
+                    if screen == scrollable.screen && widget == scrollable.widget =>
+                {
+                    carry
+                }
+                _ => 0.0,
+            };
+            let pixels = text_scroll::wheel_pixels(line, notches, &mut carry);
+            self.ui.wheel_carry =
+                Some((scrollable.screen.clone(), scrollable.widget.clone(), carry));
+            self.scroll_textbox(&scrollable, ScrollOp::Pixels(pixels));
         }
         true
     }

@@ -538,6 +538,20 @@ impl HandbookCatalog {
         }
     }
 
+    /// Имя картинки карточки — то, что `sub_472150` приписывает к каталогу юнита (`sub_45C260`) и `.tga`.
+    /// У вещей это НЕ `sys_name`: `{ДИЗ}` `sub_591F40` кладёт в первый указатель карточки `c_str(info + 0x40)` (`0x591F89 call 0x537FC0`, `0x537FC0: lea eax, [ecx+0x40]`), а `+0x40` прототипа вещи — колонка `item_shader` (`{ПСК sub_53DE10}`, `v1 + 16`), вида `weapons/wolf2`. Вещи без строки в таблицах — пустое имя.
+    /// У сил, людей и техники — `sys_name` (`{ДАН}` все ключи `info()` этих видов находят баннер `<каталог><sys_name>.tga`, recon-database-sheet §3.2).
+    #[must_use]
+    pub fn picture_stem(side: Side, sys_name: &str, things: &ItemTables) -> String {
+        match side {
+            Side::Things => things
+                .common(sys_name)
+                .map(|common| common.item_shader.trim().to_owned())
+                .unwrap_or_default(),
+            Side::Forces | Side::Entities => sys_name.to_owned(),
+        }
+    }
+
     /// Ключ темы (`Grouping::ByField`) для записи: `type` forces.txt/tech.txt; у остальных группировок ответа нет, `None`.
     #[must_use]
     pub fn group(&self, side: Side, sys_name: &str) -> Option<u32> {

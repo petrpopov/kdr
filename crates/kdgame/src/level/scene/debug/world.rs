@@ -847,7 +847,13 @@ impl GameScene {
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_corpse_posed_aabb(&self, number: usize) -> Option<([f32; 3], [f32; 3])> {
-        let drawn = self.objects.corpses.of_number(number).last()?.display().drawn?;
+        let drawn = self
+            .objects
+            .corpses
+            .of_number(number)
+            .last()?
+            .display()
+            .drawn?;
         self.world.gpu.as_ref()?.character_world_aabb(drawn)
     }
 

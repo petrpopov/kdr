@@ -544,6 +544,7 @@ impl GameScene {
             description_return: None,
             hero_info_return: None,
             scroll_hold: None,
+            wheel_carry: None,
             journal_sign: None,
         }
     }
