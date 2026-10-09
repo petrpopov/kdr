@@ -190,6 +190,35 @@ impl Carried {
         }
     }
 
+    /// Предмет по КЛАССУ ([`class`], однобитная маска) и `sys_name` — как прототип строит фабрика
+    /// `sub_536820(класс, запись)`: `{ДИЗ}` `switch` по классу, `1` → `WeaponInfo` (`sub_535320`),
+    /// `2` → `AmmoInfo`, `4` → `GrenadeInfo`, `8` → `ImplantInfo`, `16` → `ArmorInfo`,
+    /// `32` → `MedikitInfo` (`0x5369C1 mov [esi], 0x691AA4`), `128` → `KeyInfo`, `256`/`512`/`1024` →
+    /// камера/щит/сканер. Так прототип получает журнал (`sub_5939F0` → `sub_536820`), а его
+    /// карточка (`sub_591F40`) зовёт слот 1 класса. Класс, которого нет у таблицы имени (`64` —
+    /// деньги, у них записи нет), или имя вне таблицы своего класса — `None`.
+    #[must_use]
+    pub fn from_class(class_bit: i32, sys_name: &str, tables: &ItemTables) -> Option<Carried> {
+        let name = || sys_name.to_owned();
+        let equipment = || tables.equipment.get(sys_name);
+        match class_bit {
+            class::WEAPON => Self::from_kind(sys_name, ItemKind::Weapon, tables),
+            class::AMMO => Self::from_kind(sys_name, ItemKind::Ammo, tables),
+            class::GRENADE => Self::from_kind(sys_name, ItemKind::Grenade, tables),
+            class::ARMOR => Self::from_kind(sys_name, ItemKind::Armor, tables),
+            class::IMPLANT => equipment().map(|_| Carried::Implant(name())),
+            class::MEDIKIT => equipment().map(|record| Carried::Medikit {
+                equipment: name(),
+                charge: record.charge,
+            }),
+            class::KEY => equipment().map(|_| Carried::Key(name())),
+            class::CAMERA => equipment().map(|_| Carried::Camera(name())),
+            class::SHIELD => equipment().map(|_| Carried::Shield(name())),
+            class::SCANNER => equipment().map(|_| Carried::Scanner(name())),
+            _ => None,
+        }
+    }
+
     /// `sys_name` предмета, или `None` для двух вариантов без таблицы ([`Carried::Key`] несёт имя, не ключ таблицы; у [`Carried::Money`] имени нет).
     #[must_use]
     pub fn sys_name(&self) -> Option<&str> {

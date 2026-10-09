@@ -516,7 +516,7 @@ impl GameScene {
             self.ensure_picture(banner);
         }
         if let Some(screen) = self.ui.in_game_screens.get_mut("DatabaseSheet") {
-            Database::fill_sheet(screen, card.as_ref(), tab_states, &self.level);
+            Database::fill_sheet(screen, card.as_ref(), tab_states);
         }
     }
 

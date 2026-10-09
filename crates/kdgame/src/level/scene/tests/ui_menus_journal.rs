@@ -1170,6 +1170,51 @@ fn the_outfit_card_shows_the_item_picture_named_by_item_shader() {
     assert!(drawn, "картинка «Волк 2» нарисована на карточке: {banner}");
 }
 
+/// Колонки характеристик карточки вещи заполняет слот 1 класса прототипа: `{ДИЗ}` `sub_591F40` `0x591FC5 call [eax+4]` с парой строк `[ebp-0x38]`/`[ebp-0x2C]`, которые уходят в `left`/`right` (`0x591FC8..0x591FDD`). У аптечки (`MedikitInfo`, слот `sub_53A6A0`) подписи `tp_wisdom tp_weight tp_charge tp_dose tp_mp2act tp_cost`. `{ДАН}` `equipment.txt` `standart_medikit`: wisdom 12, weight 0.1, charge 24, basic_effect 6, mp_to_activate 6, basic_cost 30. Порт оставлял обе колонки пустыми.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_outfit_card_fills_the_stat_columns_from_the_item_class() {
+    use crate::logic::screens::GameScreenState;
+    let mut scene = real_h_house();
+    quiet_after_load();
+    scene.database.handbook.add_info(
+        crate::logic::handbook::Side::Things,
+        "standart_medikit",
+        crate::logic::handbook::thing_mask::MEDIKIT,
+    );
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.on_event(key_event(KeyCode::KeyJ, true), &mut ctx);
+    assert_eq!(scene.ui.screens.current(), GameScreenState::Journal);
+    scene.handle_screen_widget("JournalScreen", "database");
+    scene.input.frame_size = (800, 600);
+    let _frame = scene.interface_overlay(800, 600);
+    let labels: Vec<String> = [
+        "tp_wisdom",
+        "tp_weight",
+        "tp_charge",
+        "tp_dose",
+        "tp_mp2act",
+        "tp_cost",
+    ]
+    .iter()
+    .map(|key| scene.level.strings.get(key).to_owned())
+    .collect();
+    assert!(
+        labels.iter().all(|label| !label.is_empty()),
+        "подписи есть в str_res: {labels:?}"
+    );
+    assert_eq!(
+        screen_text(&scene, "DatabaseSheet", "left"),
+        labels.join("\n")
+    );
+    assert_eq!(
+        screen_text(&scene, "DatabaseSheet", "right"),
+        "12\n0.1\n24\n6\n6\n30"
+    );
+}
+
 /// Стрелки работают на АКТИВНЫЙ лист: пока открыта вкладка database, они листают реестр знаний и НЕ двигают выбор квестового лога (порт раньше всегда слал их в квестовый лог — заметно сразу, вкладка database открывается первой).
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
