@@ -2,7 +2,64 @@
 
 use crate::level::scene::*;
 
+/// Отказ `AttackCursorMgr::test` (`sub_561730`) по предмету в руке: две нижние ветки посетителя человека `sub_571250` (слот 3 таблицы `0x69412C`).
+///
+/// ```text
+/// sub_571250
+///   sub_516A10(info, 1)     оружие       -> sub_528330 ... sub_56F360, код 10 (принял)
+///   sub_516A10(info, 0x304) метательное  -> sub_528670 ... sub_56F360, код 10 (принял)
+///   sub_516A10(info, 0x7FF) что угодно   -> код 11, красная gf_not_for_attack(имя предмета)
+///   ничего                               -> код 11, красная gf_no_weap
+/// ```
+///
+/// Флаг «принял» (`[visitor+0x20]` = `[mgr+0x24]`) обе ветки отказа не ставят: `sub_561730` возвращает 0, `sub_570DA0` обнуляет менеджер кадра, и клик (`sub_568EB0`: приказ, код `0x2A`, выстрел) НЕ вызывается.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::level::scene) enum AttackItemRefusal {
+    /// В руке не оружие и не метательное (аптечка, сканер, имплант...): `gf_not_for_attack`, `%s` = имя предмета (`sub_537F60` = `info+40`).
+    NotForAttack(String),
+    /// Активного предмета нет вовсе: `gf_no_weap`.
+    NoWeapon,
+}
+
 impl GameScene {
+    /// Две нижние ветки `sub_571250` для ВЫДЕЛЕННОГО человека ([`AttackItemRefusal`]); `None` — в руке оружие или метательное (решают верхние ветки, у порта [`Self::price_shot`] и бросок), выделенного нет или он не человек (посетитель техники `sub_571990` не прочитан).
+    #[must_use]
+    pub(in crate::level::scene) fn attack_item_refusal(&self) -> Option<AttackItemRefusal> {
+        let selection = self.cursor_selection()?;
+        if !selection.is_human {
+            return None;
+        }
+        let placement = self.try_body(self.world.selected?)?;
+        // `0x571289 push 1` / `0x571443 push 0x304`: оружие и метательное — не отказ этой ступени.
+        if Self::active_item_slot_of(placement, carried::class::WEAPON).is_some()
+            || Self::active_item_slot_of(placement, carried::class::THROWN).is_some()
+        {
+            return None;
+        }
+        // `0x571623 push 0x7ff`: любой другой предмет в руке.
+        Some(
+            match Self::active_item_slot_of(placement, carried::class::ANY)
+                .and_then(|slot| placement.inventory.slot(slot))
+            {
+                Some(item) => AttackItemRefusal::NotForAttack(self.item_label(item)),
+                None => AttackItemRefusal::NoWeapon,
+            },
+        )
+    }
+
+    /// Красная строка отказа [`AttackItemRefusal`] — первая из четырёх (`sub_571250`: строка отказа идёт первым аргументом слота 6 устройства, цвет `0xFF0000`).
+    #[must_use]
+    fn attack_item_refusal_line(&self, refusal: &AttackItemRefusal) -> String {
+        match refusal {
+            AttackItemRefusal::NotForAttack(item) => self
+                .level
+                .strings
+                .get("gf_not_for_attack")
+                .replacen("%s", item, 1),
+            AttackItemRefusal::NoWeapon => self.level.strings.get("gf_no_weap").to_owned(),
+        }
+    }
+
     /// ≙ `0x56ED43`, `device->widget(0)` — есть ли ПОД КУРСОРОМ виджет интерфейса. Порядок как у [`Self::screen_click`] (открытый экран забирает весь кадр, иначе спрашиваем HUD), но БЕЗ действия: `screen_click` нажимает виджет, этот предикат только смотрит; разъехаться они не могут — обе половины спрашивают один `Hud::hit_test`. Нужен, потому что первый аргумент [`cursor_manager::select_manager`] у оригинала — НАВЕДЕНИЕ, а не «клик проглочен»: `sub_56ED30` спрашивает виджет каждый кадр, задолго до любой кнопки мыши (порт подавал ответ `screen_click`, потому что цепочка считалась только на клике).
     pub(in crate::level::scene) fn cursor_over_ui(&mut self, width: i32, height: i32) -> bool {
         if self.ui.screens.current_name().is_some() {
@@ -42,8 +99,9 @@ impl GameScene {
     ///
     /// Выбор менеджера кадровый, клик — его потребитель (порт делал наоборот: весь `sub_570DA0` жил
     /// в обработчике нажатия, картинку курсора рисовать было нечем, [`CursorState::manager`]). ⚠️
-    /// `mgr->test` (слот 2) НЕ портирован ни для одного из тринадцати менеджеров: порт
-    /// воспроизводит СЕЛЕКТОР `sub_56ED30` ([`Self::cursor_kind`]).
+    /// `mgr->test` (слот 2) портирован кусками: селектор `sub_56ED30` здесь, вид — [`Self::cursor_kind`];
+    /// из отказов `test`, гасящих клик, перенесён только отказ атаки по предмету в руке
+    /// ([`Self::attack_item_refusal`]).
     pub(in crate::level::scene) fn refresh_cursor_manager(
         &mut self,
         width: i32,
@@ -88,6 +146,10 @@ impl GameScene {
                 return self.cursor.manager.refused_kind();
             }
         }
+        // `sub_571250`: в руке не оружие (аптечка и т.п.) или пусто — код 11 `CT_CANNOTATTACK`.
+        if self.cursor.manager == CursorManager::Attack && self.attack_item_refusal().is_some() {
+            return self.cursor.manager.refused_kind();
+        }
         self.cursor
             .manager
             .written_kind(self.cursor_target())
@@ -128,8 +190,9 @@ impl GameScene {
     /// ([`CursorManager::Select`]/`Use`/`Swap`/`Shipment`) — только имя (пустая строка =
     /// «виджет погашен»).
     /// ⚠️ Гейт «менеджер ПРИНЯЛ» смоделирован только для `Select`
-    /// ([`CursorManager::written_kind`]): Treatment/Attack/Hack выбираются модификатором ДО
-    /// классификации цели. Порядок атаки — `sub_56F360`: вероятность, цена режима, дистанция (голые целые). ОТСТУПЛЕНИЕ: формат чисел у лечения и взлома не прочитан (там голый номер и `NN%` — выбор порта).
+    /// ([`CursorManager::written_kind`]) и для отказа `Attack` по предмету в руке
+    /// ([`Self::attack_item_refusal`]: одна красная строка вместо имени); Treatment/Attack/Hack
+    /// выбираются модификатором ДО классификации цели. Порядок атаки — `sub_56F360`: вероятность, цена режима, дистанция (голые целые). ОТСТУПЛЕНИЕ: формат чисел у лечения и взлома не прочитан (там голый номер и `NN%` — выбор порта).
     #[must_use]
     pub(in crate::level::scene) fn cursor_hint_lines(
         &mut self,
@@ -144,6 +207,13 @@ impl GameScene {
         if self.cursor.manager == CursorManager::Move {
             lines[0] = self.move_price_line();
             return lines;
+        }
+        // `sub_571250`, ветки отказа по предмету: одна красная строка вместо имени цели.
+        if self.cursor.manager == CursorManager::Attack {
+            if let Some(refusal) = self.attack_item_refusal() {
+                lines[0] = Some((self.attack_item_refusal_line(&refusal), HINT_REFUSAL));
+                return lines;
+            }
         }
         if !self.cursor.manager.writes_target_name() {
             return lines;
