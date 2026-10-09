@@ -688,15 +688,12 @@ impl Scene for LoadingScene {
                 ),
             },
         );
-        let node = match opened {
-            Ok(mut scene) => {
-                // Экран загрузки снимается не сразу, а через два кадра ([`LoadingHold`]).
-                scene.hold_loading_screen(last_frame);
-                SceneNode::Gpu(Box::new(scene))
-            }
-            Err(error) => GameScene::diagnostic_node(assets, error.to_string(), system_config),
-        };
-        SceneCmd::Switch(node)
+        // Экран загрузки снимается не сразу, а через два кадра ([`LoadingHold`]).
+        let opened = opened.map(|mut scene| {
+            scene.hold_loading_screen(last_frame);
+            scene
+        });
+        SceneCmd::Switch(GameScene::node_of(assets, opened, system_config))
     }
 
     fn render(&mut self, _ctx: &mut SceneCtx) -> Canvas {

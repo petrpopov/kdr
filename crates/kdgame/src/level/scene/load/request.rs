@@ -186,14 +186,22 @@ impl GameScene {
         Ok(scene)
     }
 
-    /// [`Self::open`] в обёртке [`SceneNode`] — точка, через которую лоад из сейва подключён к экрану загрузки (≙ `sub_50FC80`: «прогрузка тел с полосой» идёт за сборкой уровня). Отказ — диагностический Canvas-экран, не паника (класс «Wrong save version» обязан оставлять процесс живым). Настройки запроса едут в экран ошибки, чтобы его «назад в главное меню» передал ТЕ ЖЕ настройки.
+    /// [`Self::open`] в обёртке [`SceneNode`] ([`Self::node_of`]) — для вызывающих без экрана загрузки (тесты, стенды). Игра идёт через `LoadingScene`, который зовёт [`Self::node_of`] сам, чтобы между сборкой и обёрткой поставить удержание экрана загрузки.
     pub fn open_node(assets: Rc<Assets>, request: LoadRequest<'_>) -> SceneNode {
-        let system_config = request.system_config.clone();
-        match Self::open(assets.clone(), request) {
+        let system_config = request.system_config.clone().into_owned();
+        let opened = Self::open(assets.clone(), request);
+        Self::node_of(assets, opened, system_config)
+    }
+
+    /// Итог сборки уровня → узел сцены — точка, через которую лоад (в том числе из сейва) подключён к экрану загрузки (≙ `sub_50FC80`: «прогрузка тел с полосой» идёт за сборкой уровня). Отказ — диагностический Canvas-экран, не паника (класс «Wrong save version» обязан оставлять процесс живым). Настройки запроса едут в экран ошибки, чтобы его «назад в главное меню» передал ТЕ ЖЕ настройки.
+    pub fn node_of(
+        assets: Rc<Assets>,
+        opened: Result<Self, GameLoadError>,
+        system_config: SystemConfig,
+    ) -> SceneNode {
+        match opened {
             Ok(scene) => SceneNode::Gpu(Box::new(scene)),
-            Err(error) => {
-                Self::diagnostic_node(assets, error.to_string(), system_config.into_owned())
-            }
+            Err(error) => Self::diagnostic_node(assets, error.to_string(), system_config),
         }
     }
 }
