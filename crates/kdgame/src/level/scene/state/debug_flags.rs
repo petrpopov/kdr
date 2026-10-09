@@ -20,6 +20,8 @@ pub(in crate::level::scene) struct DebugFlags {
     pub(in crate::level::scene) god_bodies: HashSet<usize>,
     /// Последние значения реестра, виденные [`GameScene::refresh_live_settings`]: правка из экрана опций доходит до уровня, а закреплённое тестом не затирается.
     pub(in crate::level::scene) live_settings: LiveSettings,
+    /// Весь реестр, каким его видел последний кадр ([`GameScene::refresh_live_settings`]): по разнице с ним правки игрока переносятся в `LevelData::system_config`, с которым строится следующая карта.
+    pub(in crate::level::scene) registry_seen: SystemConfig,
     /// Запрошенный снимок сцены ([`GameScene::request_scene_dump`]): `Some(весь уровень?)`; исполняет следующий кадр.
     pub(in crate::level::scene) scene_dump_requested: Option<bool>,
 }

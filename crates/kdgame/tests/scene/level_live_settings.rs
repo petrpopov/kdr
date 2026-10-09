@@ -152,6 +152,50 @@ fn a_setting_changed_mid_level_reaches_that_level() {
         "⛔ ЭТО И ЕСТЬ ДЕФЕКТ: изменение доезжает до идущего уровня, а не до следующего запуска"
     );
 
+    // -- 4. Следующая карта видит то же, что меню ------------------------------------------------
+    //
+    // Переход по выходу, `level(X)`, F9 и «загрузить» строят следующую сцену с НАСТРОЙКАМИ УРОВНЯ
+    // (`LevelData::system_config`), а не с реестром. Уровень жил на снимке момента загрузки: галка,
+    // снятая во внутриигровом меню, действовала до конца карты, а на следующей возвращалась, хотя
+    // меню (оно перечитывает реестр, `sub_47FDB0`) показывало её снятой. Оригинал читает флажки
+    // реестра в начале каждого хода ИИ (`sub_5104A0` → `sub_50DC20` → `sub_522910` → `sub_48F550`),
+    // разрыва у него нет.
+    assert!(
+        !scene
+            .level_config()
+            .flag("game.hidden_movement.enemy_related.move"),
+        "⛔ настройки уровня следуют за реестром: их понесёт переход на следующую карту"
+    );
+    let next = GameScene::load_debug(
+        Rc::new(Assets::new(game_dir())),
+        LEVEL,
+        &DebugOptions::default(),
+        scene.level_config(),
+    )
+    .expect("bar must load again");
+    assert_eq!(
+        next.hidden_movement_word(),
+        0,
+        "⛔ следующая карта не возвращает снятые в меню галки"
+    );
+    drop(next);
+
+    // -- 5. Скорость камеры: `ok` применяет сразу ------------------------------------------------
+    //
+    // Применитель `sub_409DD0` пишет обе движковые ячейки ДО реестра (`0x409E0B movss [0x6f1008],
+    // xmm0`, `0x409E13 movss [0x6f1004], xmm0`, затем `call 0x48ffc0`): ползунок «скорость камеры»
+    // действует на идущем уровне, не со следующей загрузки.
+    registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_float("game.camera_speed", 3.0);
+    frame(&mut scene);
+    assert_eq!(
+        scene.camera().camera_speed(),
+        3.0,
+        "⛔ скорость камеры из меню доходит до идущего уровня"
+    );
+
     // Гамма -- второй канал, и он идёт мимо реестра.
     set_engine_gamma(2.5);
     frame(&mut scene);
@@ -165,4 +209,5 @@ fn a_setting_changed_mid_level_reaches_that_level() {
     set_engine_gamma(0.8);
     frame(&mut scene);
     assert_eq!(scene.gamma(), 0.8);
+    init_registry(SystemConfig::default());
 }

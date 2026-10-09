@@ -22,6 +22,13 @@ impl GameScene {
         &self.level.world_trace
     }
 
+    /// Настройки уровня (`LevelData::system_config`): с ними строится следующая карта при переходе, `level(X)` и загрузке сейва.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn level_config(&self) -> &SystemConfig {
+        &self.level.system_config
+    }
+
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn camera(&self) -> &Camera {
