@@ -35,9 +35,12 @@
 //! но не выбрасывает её молча: нераспознанное имя попадает в [`UnitInvLoad::unrecognized`] по
 //! конвенции крейта «диагностировать, а не терять» ([`crate::logic::inventory::Instantiated::unresolved`],
 //! [`crate::logic::spawn_runtime::SpawnProblem`]). Нужная строка, ОТСУТСТВУЮЩАЯ в файле, — жёсткий отказ:
-//! загрузчик оригинала до чтения задаёт каждому полю зашитое умолчание (порт его не восстановил, и
-//! любое значение для, скажем, `hex_cost_factor2` исказило бы баланс), поэтому
-//! [`UnitInvError::MissingKey`], а не выдуманный `0.0`/`None`.
+//! глобалы, которые пишет загрузчик оригинала, лежат в `.data` с начальными значениями (умолчание
+//! = байты образа). Порт восстановил их не для всех ключей: где умолчание снято с образа (потолки
+//! прокачки, `damage_fall_off_factor`, а также ключи, которых нет у «Власти Закона» — семь
+//! `grenade_*`, `movepoints_for_use`, `explosion_damage_base`, `blood`, см.
+//! [`GRENADE_MAX_BOUNCE_DEFAULT`]), берётся оно; для остальных [`UnitInvError::MissingKey`], а не
+//! выдуманный `0.0`/`None`.
 //!
 //! # `turn_angle_for_1mp` хранится в единице файла; деление пополам — дело `movepoints`
 //!
@@ -72,6 +75,36 @@ pub const MOVEPOINTS_FOR_SHIPMENT_DEFAULT: i32 = 0;
 /// Встроенное значение [`UnitInv::movepoints_for_landing`]: та же история BSS
 /// ([`MOVEPOINTS_FOR_SHIPMENT_DEFAULT`]), глобал `dword_703F50`.
 pub const MOVEPOINTS_FOR_LANDING_DEFAULT: i32 = 0;
+
+/// Умолчания образа для ключей, которых нет в `Scripts/pol/unit_inv.txt` «Власти Закона» (у неё 28
+/// строк, у КДР 39; нет семи `grenade_*`, `movepoints_for_use`, `explosion_damage_base`, `blood`,
+/// `all_visible_when_moves_unlimited`). Глобал, в который `sub_531020` пишет ключ, лежит в `.data`
+/// с начальным значением — его оригинал и использует, когда строки нет. Значения сняты байтами
+/// образа `kdgame.exe` (`.data` VA `0x6F1000`, сырой размер `0x1AE00`), адреса — из ветки ключа в
+/// `sub_531020`: `grenade_max_bounce` → `dword_70FC40` (за сырым концом `.data`, ноль),
+/// `grenade_throw_factor1..4` → `0x703F28..34` = `7.0`, `0.07`, `10.0`, `10.0`,
+/// `grenade_accuracy_factor` → `0x703F38` = `100.0`, `grenade_distance_factor` → `0x703F3C` =
+/// `2.0`, `movepoints_for_use` → `0x703F48` = `3`, `explosion_damage_base` → `0x703F54` = `70.0`,
+/// `blood` → `byte_70FC49` (за сырым концом, ноль: без строки крови нет).
+pub const GRENADE_MAX_BOUNCE_DEFAULT: i32 = 0;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F28`.
+pub const GRENADE_THROW_FACTOR1_DEFAULT: f32 = 7.0;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F2C`.
+pub const GRENADE_THROW_FACTOR2_DEFAULT: f32 = 0.07;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F30`.
+pub const GRENADE_THROW_FACTOR3_DEFAULT: f32 = 10.0;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F34`.
+pub const GRENADE_THROW_FACTOR4_DEFAULT: f32 = 10.0;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F38`.
+pub const GRENADE_ACCURACY_FACTOR_DEFAULT: f32 = 100.0;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F3C`.
+pub const GRENADE_DISTANCE_FACTOR_DEFAULT: f32 = 2.0;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F48`.
+pub const MOVEPOINTS_FOR_USE_DEFAULT: i32 = 3;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `dword_703F54`.
+pub const EXPLOSION_DAMAGE_BASE_DEFAULT: f32 = 70.0;
+/// См. [`GRENADE_MAX_BOUNCE_DEFAULT`]: `byte_70FC49`.
+pub const BLOOD_DEFAULT: f32 = 0.0;
 
 /// Запасное значение [`UnitInv::dexterity_max`]: байты образа `dword_703E90` (файл КДР переопределяет).
 pub const DEXTERITY_MAX_DEFAULT: i32 = 100;
@@ -523,7 +556,7 @@ impl RawUnitInv {
                 raw.mps_for_turn_weight_factor,
                 "mps_for_turn_weight_factor",
             )?,
-            movepoints_for_use: require(raw.movepoints_for_use, "movepoints_for_use")?,
+            movepoints_for_use: raw.movepoints_for_use.unwrap_or(MOVEPOINTS_FOR_USE_DEFAULT),
             // Распознаны, чтобы оверлей данных МОГ их переопределить; в шипнутом файле их нет, поэтому
             // откат на нули BSS оригинала (доки полей), а не `MissingKey`.
             movepoints_for_shipment: raw
@@ -557,24 +590,32 @@ impl RawUnitInv {
             accuracy_fall_factor: require(raw.accuracy_fall_factor, "accuracy_fall_factor")?,
             accuracy_min_scatter: require(raw.accuracy_min_scatter, "accuracy_min_scatter")?,
             accuracy_max_scatter: require(raw.accuracy_max_scatter, "accuracy_max_scatter")?,
-            grenade_max_bounce: require(raw.grenade_max_bounce, "grenade_max_bounce")?,
-            grenade_throw_factor1: require(raw.grenade_throw_factor1, "grenade_throw_factor1")?,
-            grenade_throw_factor2: require(raw.grenade_throw_factor2, "grenade_throw_factor2")?,
-            grenade_throw_factor3: require(raw.grenade_throw_factor3, "grenade_throw_factor3")?,
-            grenade_throw_factor4: require(raw.grenade_throw_factor4, "grenade_throw_factor4")?,
-            grenade_accuracy_factor: require(
-                raw.grenade_accuracy_factor,
-                "grenade_accuracy_factor",
-            )?,
-            grenade_distance_factor: require(
-                raw.grenade_distance_factor,
-                "grenade_distance_factor",
-            )?,
-            explosion_damage_base: require(raw.explosion_damage_base, "explosion_damage_base")?,
+            grenade_max_bounce: raw.grenade_max_bounce.unwrap_or(GRENADE_MAX_BOUNCE_DEFAULT),
+            grenade_throw_factor1: raw
+                .grenade_throw_factor1
+                .unwrap_or(GRENADE_THROW_FACTOR1_DEFAULT),
+            grenade_throw_factor2: raw
+                .grenade_throw_factor2
+                .unwrap_or(GRENADE_THROW_FACTOR2_DEFAULT),
+            grenade_throw_factor3: raw
+                .grenade_throw_factor3
+                .unwrap_or(GRENADE_THROW_FACTOR3_DEFAULT),
+            grenade_throw_factor4: raw
+                .grenade_throw_factor4
+                .unwrap_or(GRENADE_THROW_FACTOR4_DEFAULT),
+            grenade_accuracy_factor: raw
+                .grenade_accuracy_factor
+                .unwrap_or(GRENADE_ACCURACY_FACTOR_DEFAULT),
+            grenade_distance_factor: raw
+                .grenade_distance_factor
+                .unwrap_or(GRENADE_DISTANCE_FACTOR_DEFAULT),
+            explosion_damage_base: raw
+                .explosion_damage_base
+                .unwrap_or(EXPLOSION_DAMAGE_BASE_DEFAULT),
             damage_fall_off_factor: raw
                 .damage_fall_off_factor
                 .unwrap_or(DAMAGE_FALL_OFF_FACTOR_DEFAULT),
-            blood: require(raw.blood, "blood")?,
+            blood: raw.blood.unwrap_or(BLOOD_DEFAULT),
             dexterity_max: raw.dexterity_max.unwrap_or(DEXTERITY_MAX_DEFAULT),
             strength_dexterity_max: raw
                 .strength_dexterity_max
@@ -811,6 +852,41 @@ all_visible_when_moves_unlimited\t1\r\n\
         let mut rows = parse_rows(FIXTURE.as_bytes()).expect("parse");
         rows.push(("blood".to_owned(), "0".to_owned()));
         assert_eq!(build(&rows).expect("build").inv.blood, 0.0);
+    }
+
+    /// `Scripts/pol/unit_inv.txt` «Власти Закона»: нет `grenade_*`, `movepoints_for_use`,
+    /// `explosion_damage_base`, `blood` — берутся байты образа, а не отказ всей таблицы.
+    #[test]
+    fn keys_absent_in_power_of_law_fall_back_to_the_image_defaults() {
+        let absent = [
+            "grenade_max_bounce",
+            "grenade_throw_factor1",
+            "grenade_throw_factor2",
+            "grenade_throw_factor3",
+            "grenade_throw_factor4",
+            "grenade_accuracy_factor",
+            "grenade_distance_factor",
+            "movepoints_for_use",
+            "explosion_damage_base",
+            "blood",
+            "all_visible_when_moves_unlimited",
+        ];
+        let rows: Vec<_> = parse_rows(FIXTURE.as_bytes())
+            .expect("parse")
+            .into_iter()
+            .filter(|(name, _)| !absent.contains(&name.as_str()))
+            .collect();
+        let inv = build(&rows).expect("без этих ключей таблица читается").inv;
+        assert_eq!(inv.grenade_max_bounce, 0);
+        assert_eq!(inv.grenade_throw_factor1, 7.0);
+        assert_eq!(inv.grenade_throw_factor2, 0.07);
+        assert_eq!(inv.grenade_throw_factor3, 10.0);
+        assert_eq!(inv.grenade_throw_factor4, 10.0);
+        assert_eq!(inv.grenade_accuracy_factor, 100.0);
+        assert_eq!(inv.grenade_distance_factor, 2.0);
+        assert_eq!(inv.movepoints_for_use, 3);
+        assert_eq!(inv.explosion_damage_base, 70.0);
+        assert_eq!(inv.blood, 0.0);
     }
 
     #[test]

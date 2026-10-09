@@ -608,26 +608,30 @@ fn read_person(row: &Row<'_>) -> Result<PersonInfo, TableError> {
     })
 }
 
+/// Числа `tech.txt` — с семантикой `istream >>` ([`Row::stream_f32`]): оригинал (`sub_51A610`)
+/// читает каждую числовую ячейку потоком, пустая не роняет запись. У «Власти Закона» две заготовки
+/// `police_car_fly`/`police_cruiser` с пустыми числами; строгий разбор отвергал из-за них весь
+/// `tech.txt`, а с ним заселение каждой карты.
 fn read_tech(row: &Row<'_>) -> Result<TechInfo, TableError> {
     Ok(TechInfo {
         sys_name: row.required("sys_name")?.trim().to_owned(),
         name: row.required("name")?.trim().to_owned(),
         size: TechSize::parse(row.required("size")?),
         kind: TechKind::parse(row.required("type")?),
-        movepoints: row.i32("movepoints")?,
+        movepoints: row.stream_i32("movepoints")?,
         basic_damage: TechDamage::parse(row, "basic_damage")?,
         additional_damage: TechDamage::parse(row, "additional_damage")?,
         death_damage: TechDamage::parse(row, "death_damage")?,
-        death_radius: row.f32("death_radius")?,
+        death_radius: row.stream_f32("death_radius")?,
         death_effect: text(row, "death_effect")?,
-        range: row.f32("range")?,
-        radius: row.f32("radius")?,
-        accuracy: row.i32("accuracy")?,
-        shots: row.i32("shots")?,
-        quality: row.i32("quality")?,
-        mp_shot: row.i32("mp_shot")?,
+        range: row.stream_f32("range")?,
+        radius: row.stream_f32("radius")?,
+        accuracy: row.stream_i32("accuracy")?,
+        shots: row.stream_i32("shots")?,
+        quality: row.stream_i32("quality")?,
+        mp_shot: row.stream_i32("mp_shot")?,
         shells_effect: text(row, "shells_effect")?,
-        fall_off: row.i32("fall_off")?,
+        fall_off: row.stream_i32("fall_off")?,
         weapon_icon: text(row, "weapon_icon")?,
         ammo_info: text(row, "ammo_info")?,
         skin: row.required("skin")?.trim().to_owned(),
@@ -635,17 +639,17 @@ fn read_tech(row: &Row<'_>) -> Result<TechInfo, TableError> {
         trace_effect: text(row, "trace_effect")?,
         hit_effect: text(row, "hit_effect")?,
         shell: text(row, "shell")?,
-        capacity: row.i32("capacity")?,
-        dexterity: row.i32("dexterity")?,
-        reaction: row.i32("reaction")?,
-        sight_radius: row.i32("sight_radius")?,
-        sight_angle: row.i32("sight_angle")?,
-        drive: row.i32("drive")?,
-        intelligence: row.i32("intelligence")?,
+        capacity: row.stream_i32("capacity")?,
+        dexterity: row.stream_i32("dexterity")?,
+        reaction: row.stream_i32("reaction")?,
+        sight_radius: row.stream_i32("sight_radius")?,
+        sight_angle: row.stream_i32("sight_angle")?,
+        drive: row.stream_i32("drive")?,
+        intelligence: row.stream_i32("intelligence")?,
         armor: DamageType::parse(row.required("armor")?),
-        health: row.i32("health")?,
-        experience_for_kill: row.i32("expirience_for_kill")?,
-        experience_for_hack: row.i32("expirience_for_hack")?,
+        health: row.stream_i32("health")?,
+        experience_for_kill: row.stream_i32("expirience_for_kill")?,
+        experience_for_hack: row.stream_i32("expirience_for_hack")?,
         shot_sound: text(row, "shot_sound")?,
         move_sound: text(row, "move_sound")?,
         lazy_sound: text(row, "lazy_sound")?,
@@ -653,7 +657,7 @@ fn read_tech(row: &Row<'_>) -> Result<TechInfo, TableError> {
         explode_sound: text(row, "explode_sound")?,
         engine_sound: text(row, "engine_sound")?,
         description: optional_text(row, "description")?,
-        danger_points: row.i32("danger_points")?,
+        danger_points: row.stream_i32("danger_points")?,
         shot_bones: split_bones(row.required("shot_bone")?),
         view_bone: optional_text(row, "view_bone")?,
     })
@@ -1071,6 +1075,26 @@ strike\t80\t120\t200\ttech/mark_b_s\ttech/mark_b_m\t\ttech/guard_drone_d\t\ttech
         assert_eq!(tech.ammo_info, "", "a dash reads as empty, not literal '-'");
         assert_eq!(tech.shot_bones, ["Bot_b_body"]);
         assert_eq!(tech.view_bone, Some("Bot_b_body".to_owned()));
+    }
+
+    #[test]
+    fn tech_txt_blank_numeric_cells_read_as_zero() {
+        // police_car_fly из tech.txt «Власти Закона»: заготовка, числа после death_damage пусты.
+        let header = "sys_name\tname\tsize\ttype\tmovepoints\tbasic_damage\tadditional_damage\t\
+death_damage\tdeath_radius\tdeath_effect\trange\tradius\taccuracy\tshots\tquality\tmp_shot\t\
+shells_effect\tfall_off\tweapon_icon\tammo_info\tskin\tflash_effect\ttrace_effect\thit_effect\t\
+shell\tcapacity\tdexterity\treaction\tsight_radius\tsight_angle\tdrive\tintelligence\tarmor\t\
+health\texpirience_for_kill\texpirience_for_hack\tshot_sound\tmove_sound\tlazy_sound\t\
+damage_sound\texplode_sound\tengine_sound\tdescription\tdanger_points\tshot_bone\tview_bone";
+        let blank =
+            "police_car_fly\tFly\thuge\tcar\t0\tnone\tnone\t12,strike\t\t\t\t\t\t\t\t\t\t0\t\
+\t\t\t\t\t\t\t0\t0\t0\t0\t0\t0\t0\t\t\t\t\t\t\t\t\t\t\t\t0\t\t";
+        let table = row_of(header, blank);
+        let tech = read_tech(&table.row(0).expect("row")).expect("пустые числа не ошибка");
+        assert_eq!(tech.death_radius, 0.0);
+        assert_eq!(tech.range, 0.0);
+        assert_eq!(tech.health, 0);
+        assert!(!tech.is_armed());
     }
 
     #[test]

@@ -476,20 +476,16 @@ fn accepts_the_vz_format_1_1_without_root_transient() {
     assert_eq!(basis.vertices.len(), 3);
 }
 
-/// Строгость для 1.0 не ослабляется: канон корня формата 1.0 требует `[general, transient]`
-/// (5 из 5 стоковых карт), поэтому те же байты без transient 1.0 структурированно отвергает.
+/// Формат 1.0 бывает и без `root/transient`: `c_road44` «Власти Закона» — 1.0 с одним ребёнком
+/// корня (`general`, геометрия в `general/basis`, как у 1.1). Канон «корень 1.0 = [general,
+/// transient]» был снят только с карт КДР и отвергал эту карту целиком.
 #[test]
-fn version_1_0_still_requires_root_transient() {
+fn version_1_0_without_root_transient_parses_like_c_road44() {
     let bytes = fixture_basis_without_transient(1, 0, basis_triangle().build());
-    let error = LevelDocument::parse("fixture", &bytes).expect_err("1.0 needs transient");
-    // Важен структурированный отказ с секцией root.
-    assert_eq!(error.section, "root");
-    assert!(matches!(
-        error.kind,
-        LevelErrorKind::BadCount { .. }
-            | LevelErrorKind::BadName { .. }
-            | LevelErrorKind::BadPath { .. }
-    ));
+    let doc = LevelDocument::parse("fixture", &bytes).expect("1.0 без transient читается");
+    assert_eq!(doc.consumed, bytes.len());
+    assert!(doc.static_meshes.is_empty());
+    assert_eq!(doc.basis.expect("general/basis/dat").vertices.len(), 3);
 }
 
 #[test]
@@ -572,7 +568,6 @@ fn rejects_trailing_bytes() {
 #[test]
 fn rejects_wrong_fixed_canonical_child_counts_with_context() {
     for (root_count, general_count, shared_count, section) in [
-        (1, 6, 1, "root"),
         (3, 6, 1, "root"),
         (2, 5, 1, "root/general"),
         (2, 7, 1, "root/general"),

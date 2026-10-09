@@ -455,11 +455,12 @@ fn parse_entry(level: &str, section: Section, row: Row) -> Result<SpawnEntry, Sp
         head: item_cell("head")?,
         knee_left: item_cell("knee_left")?,
         knee_right: item_cell("knee_right")?,
+        // Колонка НЕОБЯЗАТЕЛЬНА: `sub_54C000` ищет её по имени, не нашёл — индекс `-1`
+        // (`v140`), и обе проверки флага уходят в ветку «не yes» (запись в `spawnerr.log`). У
+        // «Власти Закона» (`Scripts/spawn/*.txt`) этой колонки нет вовсе — 14 колонок вместо 15.
         dont_spawn_if_no_space: row
-            .required("dont.spawn.if.no_space")
-            .map_err(table_error)?
-            .trim()
-            == "yes",
+            .get("dont.spawn.if.no_space")
+            .is_some_and(|value| value.trim() == "yes"),
         record: row.number(),
     })
 }
@@ -589,6 +590,17 @@ backpack\tbody\thead\tknee_left\tknee_right\tdont.spawn.if.no_space";
                 Some("eagle6_normal".to_owned())
             ])
         );
+    }
+
+    #[test]
+    fn a_table_without_the_dont_spawn_column_parses_with_the_flag_off() {
+        // Заголовок спавна «Власти Закона» (`Scripts/spawn/pd_5floor.txt`): 14 колонок.
+        let bytes = "people\tphase\tzone\tquantity\tlabel\tdirection\tteam\thands\timplants\t\
+backpack\tbody\thead\tknee_left\tknee_right\r\n\
+beyker\t0.1.2\tbeyker\t1\tp_f\t1-12\tenemy\t-\tmetabolism_accelerator\trhino_base\t-\t-\t-\t-\r\n";
+        let table = SpawnTable::parse("pd_5floor", bytes.as_bytes()).expect("parse");
+        assert_eq!(table.entries.len(), 1);
+        assert!(!table.entries[0].dont_spawn_if_no_space);
     }
 
     #[test]
