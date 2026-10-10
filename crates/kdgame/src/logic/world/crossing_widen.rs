@@ -26,29 +26,42 @@ pub struct Widened {
 
 /// Достраивает каждый участок выхода `grid`, где гексов меньше `target`, до `target` (или до сколько нашлось соседей). Возвращает строки только для участков, которые изменились или не удалось достроить.
 pub fn widen_crossings(grid: &mut Grid, target: usize) -> Vec<Widened> {
-    let mut report = Vec::new();
     let slots: Vec<u8> = CrossingPoints::from_grid(grid).numbers().collect();
-    for slot in slots {
-        let bit = 1u32 << (slot - 1);
-        let mut zone: Vec<usize> = CrossingPoints::from_grid(grid).hexes(slot).to_vec();
-        let before = zone.len();
-        if before >= target {
-            continue;
+    let mut rows: Vec<(u8, usize, Vec<usize>, bool)> = slots
+        .iter()
+        .map(|&slot| {
+            let zone = CrossingPoints::from_grid(grid).hexes(slot).to_vec();
+            (slot, zone.len(), zone, false)
+        })
+        .collect();
+    // По кругу по одному гексу на участок: соседние участки делят свободные клетки поровну, а не первый съедает всё.
+    loop {
+        let mut progressed = false;
+        for (slot, _, zone, stuck) in &mut rows {
+            if *stuck || zone.len() >= target {
+                continue;
+            }
+            match best_neighbour(grid, zone) {
+                Some(pick) => {
+                    add_joint(grid, pick, 1u32 << (*slot - 1));
+                    zone.push(pick);
+                    progressed = true;
+                }
+                None => *stuck = true,
+            }
         }
-        while zone.len() < target {
-            let Some(pick) = best_neighbour(grid, &zone) else {
-                break;
-            };
-            add_joint(grid, pick, bit);
-            zone.push(pick);
+        if !progressed {
+            break;
         }
-        report.push(Widened {
+    }
+    rows.into_iter()
+        .filter(|(_, before, zone, _)| *before < target)
+        .map(|(slot, before, zone, _)| Widened {
             slot,
             before,
             after: zone.len(),
-        });
-    }
-    report
+        })
+        .collect()
 }
 
 fn best_neighbour(grid: &Grid, zone: &[usize]) -> Option<usize> {
