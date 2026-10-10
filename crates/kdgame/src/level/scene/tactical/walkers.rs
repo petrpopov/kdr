@@ -22,6 +22,13 @@ impl GameScene {
 
     /// Старт любой из шести активностей тела (движение, стрельба, бросок, поворот, посадка, высадка): `ActivityStatusSender` (`sub_5C1130`) шлёт телу код `43` с грузом `0`, и наблюдатель таблицы (`sub_571100`) стирает его ячейку; груз `1` (конец активности) её сохраняет. Заодно сбрасывается невыполненная пометка «заказ длиннее запаса» -- она принадлежала прежнему заказу.
     pub(in crate::level::scene) fn note_activity_started(&mut self, body: usize) {
+        // YOLO «отмена хода»: любая другая активность (поворот, выстрел, бросок, посадка) запечатывает отмену; сам старт ходьбы идёт через [`Self::note_walk_started`].
+        self.seal_move_undo();
+        self.note_walk_started(body);
+    }
+
+    /// Часть [`Self::note_activity_started`], общая со стартом ходьбы: стирает запись недошедшего и пометку заказа.
+    pub(in crate::level::scene) fn note_walk_started(&mut self, body: usize) {
         self.turn.walkers.erase(body);
         self.turn.walker_orders.remove(&body);
     }
@@ -73,7 +80,10 @@ impl GameScene {
             "kdr level {}: bringing walker #{body} on to hex {target}",
             self.level.name
         );
+        // YOLO «отмена хода»: стёртая запись возвращается отменой довода (читает `snapshot_for_undo`).
+        self.turn.walker_before_bring = Some(target);
         self.order_player_move(body, target);
+        self.turn.walker_before_bring = None;
         true
     }
 

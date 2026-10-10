@@ -66,6 +66,7 @@ mod ui_hero_info;
 mod ui_menus_journal;
 mod ui_screens;
 mod ui_textbox_scroll;
+mod undo_move;
 mod voices;
 mod walkers;
 mod world;

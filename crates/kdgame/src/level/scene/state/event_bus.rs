@@ -18,12 +18,23 @@ pub(in crate::level::scene) struct EventBus {
     pub(in crate::level::scene) trace: std::collections::VecDeque<TraceEvent>,
     /// Сколько тиков прожила сцена — номер тика в [`TraceEvent`] и [`WorldSnapshot`] (у оригинала номеров кадров нет, только часы `dword_70D960`).
     pub(in crate::level::scene) trace_tick: u64,
+    /// Сколько НЕОБРАТИМЫХ событий случилось за сессию: каждое событие трассы, кроме ходьбы и камеры ([`REVERSIBLE_TRACE_KINDS`]). Печать «отмены хода» (YOLO, [`GameScene::undo_last_move`]) запоминает число и отменяет только пока оно то же. {ВЫВ решение порта}
+    pub(in crate::level::scene) irreversible_events: u64,
     /// Тестовый шов: сколько раз отработала стратегия гибели.
     /// Считается в блоке раздевания ([`GameScene::retire_dead_body`]) — на слоте 3 стратегии (`{ДИЗ 0x518C14: call eax}`).
     pub(in crate::level::scene) death_strategies_run: usize,
     /// Тестовый шов: значение [`Self::death_strategies_run`] в миг, когда кампании сказали о смерти; `None` — смертей не было ([`GameScene::campaign_hears_a_death`]).
     pub(in crate::level::scene) death_notice_after_strategies: Option<usize>,
 }
+
+/// События трассы, после которых ход ещё можно отменить: сама ходьба, камера и штраф бега (его отмена возвращает долг точности). Всё остальное в трассе (выстрел, дверь, смерть, экран, смена хода, замеченный враг, подбор, лифт, сценарий) необратимо ([`EventBus::irreversible_events`]).
+pub(in crate::level::scene) const REVERSIBLE_TRACE_KINDS: &[&str] = &[
+    "walk_start",
+    "walk_end",
+    "camera_curtain",
+    "camera_focus",
+    "run_accuracy_fall",
+];
 
 impl EventBus {
     /// Записать рассылку в шов наблюдения ([`Self::log`]) с ограничением длины.
@@ -43,6 +54,9 @@ impl EventBus {
         target: Option<usize>,
         data: String,
     ) {
+        if !REVERSIBLE_TRACE_KINDS.contains(&kind) {
+            self.irreversible_events += 1;
+        }
         if self.trace.len() == TRACE_DEPTH {
             self.trace.pop_front();
         }

@@ -20,9 +20,11 @@ mod stall_watch;
 mod stance;
 mod treat_approach;
 mod turns;
+mod undo_move;
 mod use_approach;
 mod vision;
 mod walkers;
+mod yolo_gate;
 
 pub(in crate::level::scene) use self::boarding::*;
 pub(in crate::level::scene) use self::body_skin::worn_suit;
@@ -37,4 +39,8 @@ pub(in crate::level::scene) use self::movement::*;
 pub(in crate::level::scene) use self::stall_watch::*;
 pub(in crate::level::scene) use self::treat_approach::*;
 pub(in crate::level::scene) use self::turns::*;
+pub(in crate::level::scene) use self::undo_move::MoveUndo;
 pub(in crate::level::scene) use self::use_approach::*;
+#[cfg(test)]
+pub(in crate::level::scene) use self::yolo_gate::set_test_flag;
+pub(in crate::level::scene) use self::yolo_gate::yolo_on;

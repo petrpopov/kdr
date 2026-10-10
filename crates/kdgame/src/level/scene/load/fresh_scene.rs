@@ -290,6 +290,8 @@ impl GameScene {
             sweep_origin: BTreeMap::new(),
             walkers: walkers::WalkerTable::new(),
             walker_orders: BTreeMap::new(),
+            move_undo: BTreeMap::new(),
+            walker_before_bring: None,
             catching_up: false,
             counter: 0,
             autoturn: false,
@@ -438,6 +440,7 @@ impl GameScene {
             log: std::collections::VecDeque::new(),
             trace: std::collections::VecDeque::new(),
             trace_tick: 0,
+            irreversible_events: 0,
             death_strategies_run: 0,
             death_notice_after_strategies: None,
         }
