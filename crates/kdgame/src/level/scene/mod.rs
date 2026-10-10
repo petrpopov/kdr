@@ -88,6 +88,7 @@ use crate::logic::turn;
 use crate::logic::turn_ring::{self, TurnEvent, TurnRing};
 use crate::logic::unit_inv;
 use crate::logic::vision;
+use crate::logic::walkers;
 use crate::logic::world_trace::WorldTrace;
 use crate::model::pose::Clip;
 use crate::model::skel::Skel;

@@ -170,13 +170,13 @@ impl GameScene {
             );
             return;
         };
-        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+        if self.world.sealed_grid.is_none() {
             eprintln!(
                 "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
                 self.level.name
             );
             return;
-        };
+        }
         let Some(target_hex) = self.cursor_target_hex().or_else(|| {
             // «Зайти на платформу лифта»: клик по Named-объекту с `walkable = true` приходит БЕЗ гекса (у [`Pick::Named`] его нет по устройству пика). Гекс берётся от ТОЧКИ попадания луча — клетка, на которую игрок кликнул глазами (та же проекция, что у [`Self::object_hex`]); без добора заход на платформу отказывался бы «cursor pick is not a hex».
             let point = self
@@ -198,12 +198,29 @@ impl GameScene {
             );
             return;
         };
+        self.order_player_move(index, target_hex);
+    }
+
+    /// Остаток клика-ходьбы после того, как цель известна: путь, занятость, запуск. Тот же заказ ставит и довод недошедшего ([`Self::bring_walker`]): `sub_568070` наполняет ТОТ ЖЕ `EntityMoveManager` (`sub_56BB00`) с целью из таблицы, и слот 1 `sub_568480` строит путь заново от того места, где тело стоит сейчас. `true` -- ходьба пошла.
+    /// {ДИЗ `sub_568480`}: если слово менеджера несёт бит 1 (клик и довод) и построенный путь ДЛИННЕЕ запаса тела (`sub_581A90`, слот 3 стратегии движения), в слово добавляется бит 4, и по концу действия слот 4 (`sub_56DAC0`) запишет тело в таблицу недошедших ([`Self::finish_walker_order`]). Запас спрашивается ДО запуска, длина берётся до обрезки полосой корпуса: у оригинала полосу режет активность, а не вычислитель пути.
+    pub(in crate::level::scene) fn order_player_move(
+        &mut self,
+        index: usize,
+        target_hex: usize,
+    ) -> bool {
+        let Some(sealed) = self.world.sealed_grid.as_ref() else {
+            eprintln!(
+                "kdr level {}: move order REFUSED for body #{index}: no sealed grid",
+                self.level.name
+            );
+            return false;
+        };
         let Some(placement) = self.try_body(index) else {
             eprintln!(
                 "kdr level {}: move order REFUSED: selected body #{index} is not on the map",
                 self.level.name
             );
-            return;
+            return false;
         };
         let start_hex = placement.hex;
         if start_hex == target_hex {
@@ -212,7 +229,7 @@ impl GameScene {
                  {start_hex}",
                 self.level.name
             );
-            return;
+            return false;
         }
         // Снимок движения и скорость клипа проверяются (и диагностируются) в `Self::start_move_along`, который и строит ходока. Занятость — ходоковая ([`Self::walker_occupancy`]): СОБСТВЕННЫЙ габарит ходока себя не блокирует (волна должна выйти из центра footprint), ЧУЖИЕ тела для техники блокируют ЦЕЛЫМ sweep'ом габарита (`sub_55AD30` → `sub_55C3F0`, 1/3/5 клеток): поле проходимости оригинала строит отдельный визитор, которому передаётся сама сущность (`sub_55D4C0` → `sub_55A3D0`); детали не разобраны. Пешеход (`rings == 0`) получает ПОЛНУЮ одинарную занятость — пеший поток блокирует и враждебные клетки (правило «давить врагов» корпусное, [`Self::walker_occupancy`]).
         let occupancy = self.walker_occupancy(index, placement);
@@ -222,7 +239,7 @@ impl GameScene {
                 "kdr level {}: body #{index}: hex {target_hex} is unreachable from hex {start_hex}",
                 self.level.name
             );
-            return;
+            return false;
         };
         if path.is_empty() {
             eprintln!(
@@ -230,8 +247,10 @@ impl GameScene {
                  route to hex {target_hex}",
                 self.level.name
             );
-            return;
+            return false;
         }
+        let route_hexes = path.len();
+        let budget = self.walk_budget_hexes(index);
         // «Доехал и встал»: полоса корпуса — ПОСТФИЛЬТР пути ([`Self::walker_occupancy`]): обрезка на первом переходе, чья полоса занята не-врагом.
         let path = self.cut_path_at_swept_blockade(index, path);
         eprintln!(
@@ -241,7 +260,13 @@ impl GameScene {
             start_hex
         );
         // `sub_568480` = `EntityMoveManager` слот 1, обработчик ЭТОГО клика: `sub_5AD870(entity, path, 0x8FBB)` @ `0x568426`/`0x5685EA` {ДИЗ}. Слово несёт `0x10`, поэтому собственный приказ игрока — тот, что зажигает маршрут.
-        self.start_move_along(index, &path, activity::MASK_MOVE_PLAYER);
+        let started = self.start_move_along(index, &path, activity::MASK_MOVE_PLAYER);
+        self.note_player_walk_order(
+            index,
+            target_hex,
+            started && walkers::route_outruns_budget(route_hexes, budget),
+        );
+        started
     }
 
     /// ТЕЛО под курсором, если оно есть: половина `sub_569380`, отвечающая на «а это вообще сущность?». Проверки «торговец ли» здесь нет, и это не упрощение: у оригинала клик наполняет ОДИН `EntityUseManager` (`sub_56AE20`) чем угодно, а торговца от прочих отличает `Accept` по прибытии: `TraderEntity` уходит в слот 2 визитора (`sub_572110`), остальные — в слоты 1/3 (`sub_5723F0`). Фильтр по [`Body::stock`] проваливал клик по обычному NPC в объектную ветку, и `on_talk(X)` не поднимался ни разу.

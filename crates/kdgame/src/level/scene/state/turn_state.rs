@@ -46,6 +46,12 @@ pub(in crate::level::scene) struct TurnState {
     pub(in crate::level::scene) last_progress_logged: f32,
     /// Сторожок застоя хода не-игрока ([`StallWatch`]): только диагностика, на ход не влияет.
     pub(in crate::level::scene) stall: StallWatch,
+    /// Недошедшие бойцы: таблица «тело → гекс цели» игровой формы ([`crate::logic::walkers`], `GameForm+0x34`).
+    pub(in crate::level::scene) walkers: walkers::WalkerTable,
+    /// Заказы игрока, чей путь был длиннее запаса тела на старте ({ДИЗ `sub_568480`}: бит 4 слова менеджера хода): «тело → гекс цели». Запись переходит в [`Self::walkers`], когда действие кончилось (слот 4 в `sub_570460`); ходьба, которую оборвала смерть или замена, её не переносит.
+    pub(in crate::level::scene) walker_orders: BTreeMap<usize, usize>,
+    /// Состояние 4 `sub_569F30`: ход передан, форма игрока доводит недошедших по одному и только потом отдаёт ход кольцу.
+    pub(in crate::level::scene) catching_up: bool,
 }
 
 impl TurnState {
@@ -134,6 +140,9 @@ impl TurnState {
     /// Снятие номера с хода: начало обхода, лист дерева поведения (адресуется НОМЕРОМ, без этого новое тело получало бы чужой узел или «уже отходил») и поворот ([`GameScene::advance_active_rotation`] списывает очки хода тому, чей номер записан, то есть новому жильцу слота).
     pub(in crate::level::scene) fn forget(&mut self, number: usize) {
         self.sweep_origin.remove(&number);
+        // Код 1 наблюдателя `sub_571100` (тело уничтожено): ячейка освобождается. Номер после гибели переиспользуется — чужая цель досталась бы новому жильцу.
+        self.walkers.erase(number);
+        self.walker_orders.remove(&number);
         self.ring.forget_body(number);
         if self
             .active_rotation

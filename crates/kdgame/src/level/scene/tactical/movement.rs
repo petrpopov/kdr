@@ -340,6 +340,7 @@ impl GameScene {
         });
         // Старт НЕ-стрелковой активности: `ActivityStatusSender` кладёт в флаги слово `1` (`sub_583B20`), биты «снова та же цель»/«попал» и счётчик промахов гаснут ([`Self::shoot_voice_other_activity`]).
         self.shoot_voice_other_activity(index);
+        self.note_activity_started(index);
         // Телеметрия headless-прогона: ходьба НАЧАЛАСЬ.
         self.note_trace(
             "walk_start",
@@ -1156,6 +1157,8 @@ impl GameScene {
 
     /// Конец подхода `actor`: ходьба доехала ([`ApproachEnd::Arrived`], [`Self::complete_walk`]) или оборвана ([`ApproachEnd::Interrupted`], принудительная остановка). Подходы снимаются ВСЕГДА, дошёл боец или нет (один клик — одна попытка), строго в порядке: использование, взлом, посадка, объект, труп; каждый снимается отдельно ([`PendingApproaches::take_use_for`] и далее), потому что финиш предыдущего мог бы поставить следующий. Различие концов — только полка трупа: на прибытии она открывается у дошедшего до клетки (иначе «остановился не доходя»), при обрыве открыться не может, а недоход — тихая отмена с другим текстом.
     fn finish_approaches(&mut self, actor: usize, end: ApproachEnd) {
+        // Слот 4 менеджера хода в `sub_570460`: заказ, не доведённый до цели запасом, записывает тело в таблицу недошедших.
+        self.finish_walker_order(actor);
         if let Some(pending) = self.approaches.take_use_for(actor) {
             self.finish_use_approach(pending);
         }

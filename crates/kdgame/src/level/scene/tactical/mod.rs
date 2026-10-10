@@ -22,6 +22,7 @@ mod treat_approach;
 mod turns;
 mod use_approach;
 mod vision;
+mod walkers;
 
 pub(in crate::level::scene) use self::boarding::*;
 pub(in crate::level::scene) use self::body_skin::worn_suit;

@@ -172,6 +172,7 @@ impl GameScene {
             self.queue_rotation(pending.passenger, wanted, activity::MASK_ROTATE_CLICK);
         }
         // Слот 2 → ShipmentActivity (срок 0) → `sub_516E60` → слот 4 стратегии.
+        self.note_activity_started(pending.passenger);
         let boarded = self.board_carrier(pending.carrier, pending.passenger);
         if boarded {
             self.hand_selection_to_carrier(pending.carrier);
@@ -262,6 +263,7 @@ impl GameScene {
             return;
         };
         // Активность высадки `sub_5AD740` → слот 5 стратегии (`sub_5814D0`) + постановка на клетку (`sub_547930` + `sub_55CD10`); у порта обе двери уже есть.
+        self.note_activity_started(passenger);
         self.unboard_passenger(carrier, passenger);
         self.place_body_on_hex(passenger, cell);
         // Фигура возвращается на карту — финал Landing-активности `sub_582180` показывает её ({ДИЗ 0x582391}).

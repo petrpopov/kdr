@@ -60,6 +60,8 @@ impl GameScene {
             self.turn.ring.end_turn_current();
         }
         self.refresh_combat_mode();
+        // Состояние 4 формы игрока (`sub_569F30`): перед передачей хода довести недошедших.
+        self.pump_catch_up();
         // Насос форм `sub_54F6E0` — хвост `HumanPlayer::tick` (`sub_557090`), а человек стоит в кольце РАНЬШЕ текущего компьютерного места ({ДИЗ 0x5571B0..0x5571DD}: «не твой ход» всем, затем текущему): занавес применяет флаг, принесённый кадром РАНЬШЕ, до решений ИИ этого кадра.
         // `FormMgr::pump` — раз-в-кадр тик форм; его единственный вызывающий — `HumanPlayer::tick`.
         self.ui
@@ -206,6 +208,8 @@ impl GameScene {
             None => (0, 0.0),
         };
         let camera_follows = self.shows_rotate_of(body);
+        // Старт `RotateActivity`: код `43` с грузом `0` стирает ячейку тела в таблице недошедших.
+        self.note_activity_started(body);
         if camera_follows {
             self.build_camera_take(body, body);
         }

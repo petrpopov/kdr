@@ -205,7 +205,7 @@ impl GameScene {
     /// вопроса каждый конец хода по прибытии отбрасывал бы отряд назад.
     pub(in crate::level::scene) fn request_end_turn(&mut self) {
         let Some((slot, destination)) = self.party_exit() else {
-            self.turn.ring.end_turn_current();
+            self.begin_catch_up();
             return;
         };
         let (width, height) = self.ui_canvas_i32();
@@ -226,7 +226,7 @@ impl GameScene {
                 "kdr level {}: exit {slot} -> {destination:?}: no QuestionBox to ask with; ending the turn instead",
                 self.level.name
             );
-            self.turn.ring.end_turn_current();
+            self.begin_catch_up();
             return;
         };
         let assets = question.assets();
@@ -300,7 +300,7 @@ impl GameScene {
             // `sub_569F30` оставил `this[6] = 4`: ход проходит, отряд остаётся.
             Answer::No => {
                 self.questions.exit = None;
-                self.turn.ring.end_turn_current();
+                self.begin_catch_up();
                 Some(SceneCmd::Redraw)
             }
             Answer::Pending => Some(SceneCmd::Redraw),
