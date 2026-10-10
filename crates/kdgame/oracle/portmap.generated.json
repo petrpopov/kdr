@@ -15,12 +15,12 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11378,
+  "entries": 11386,
   "distinct_addresses": 4840,
-  "distinct_symbols": 3306,
+  "distinct_symbols": 3308,
   "wired_false": 171,
   "verified_gold": 538,
-  "verified_test": 5296,
+  "verified_test": 5304,
   "verified_none": 5544,
   "unwired_logic_modules": [
    "ai_car"
@@ -1255,7 +1255,7 @@
   {
    "rva_fn": "sub_403F60",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:108",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -5091,7 +5091,7 @@
   {
    "rva_fn": "sub_427870",
    "ours": "logic::saves::SaveError",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:493",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:496",
    "role": "Чем не удалось прочитать сейв.",
    "verified": "test",
    "wired": true,
@@ -9638,7 +9638,7 @@
   {
    "rva_fn": "sub_4463A0",
    "ours": "logic::saves::SaveCorpse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:342",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:345",
    "role": "Труп человека — объект показа куска `CPOOL` оригинала (`Person::vt[28]` = `sub_4463A0`): облик,",
    "verified": "none",
    "wired": true,
@@ -10939,7 +10939,7 @@
   {
    "rva_fn": "sub_449A90",
    "ours": "logic::items::hit_effect_at_impact",
-   "at": "crates/kdgame/src/logic/gear/items.rs:290",
+   "at": "crates/kdgame/src/logic/gear/items.rs:291",
    "role": "Имя частицы `hit_effect` попавшего выстрела: ПАТРОНА, когда орудие стреляет им, иначе самого",
    "verified": "test",
    "wired": true,
@@ -14005,7 +14005,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -14513,7 +14513,7 @@
   {
    "rva_fn": "sub_463640",
    "ours": "level::hud::Hud::vehicle_monitor_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:465",
+   "at": "crates/kdgame/src/level/hud/mod.rs:479",
    "role": "Где верхний левый угол n-й панели `VehicleMonitor` в её листе: столбик вниз от правого верхнего угла с зазором `+2`, как `sub_463640` складывает стопку `pm0..pm5` (`i * (region.h + 2)`). Раскладка нескольких vm-панелей у",
    "verified": "none",
    "wired": true,
@@ -14601,7 +14601,7 @@
   {
    "rva_fn": "sub_4647E0",
    "ours": "level::hud::Hud::set_repeat_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:299",
+   "at": "crates/kdgame/src/level/hud/mod.rs:313",
    "role": "≙ `sub_4647E0` (`0x4647E0`): те же две записи для одной из трёх повторяемых кнопок, которые конструктор держит в отдельном блоке `+276 + 4j`, а не в парах.",
    "verified": "none",
    "wired": true,
@@ -14634,7 +14634,7 @@
   {
    "rva_fn": "sub_464830",
    "ours": "level::hud::Hud::set_button_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:288",
+   "at": "crates/kdgame/src/level/hud/mod.rs:302",
    "role": "≙ `sub_464830` (`0x464830`): `base[k]->SetState(on ? 0 : 2)` и `hot[k]->SetEnabled(on)`. Состояние `0` — ПУСТАЯ колонка шипнутых данных намеренно: включённая неактивная кнопка показывает гравировку `metal.tga` и ничего с",
    "verified": "test",
    "wired": true,
@@ -14678,7 +14678,7 @@
   {
    "rva_fn": "sub_4649D0",
    "ours": "level::hud::Hud::toggle",
-   "at": "crates/kdgame/src/level/hud/mod.rs:277",
+   "at": "crates/kdgame/src/level/hud/mod.rs:291",
    "role": "≙ `GameScreen::getToggle` (`sub_4649D0`, `0x4649D0`): текущий индекс картинки `base[k]` прямо из `+76` `Static`.",
    "verified": "test",
    "wired": true,
@@ -14700,7 +14700,7 @@
   {
    "rva_fn": "sub_4649F0",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:625",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:628",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -14832,7 +14832,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_load_source",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:649",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:652",
    "role": "Источник ЧТЕНИЯ квиклоада (F9) — более СВЕЖИЙ из пары (`sub_465200` в направлении «load»",
    "verified": "none",
    "wired": true,
@@ -14843,7 +14843,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_save_target",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:637",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:640",
    "role": "Цель ЗАПИСИ квиксейва — более СТАРЫЙ из `save0`/`save1` по mtime (`sub_465200`: `mtime(save0) <=",
    "verified": "none",
    "wired": true,
@@ -14854,7 +14854,7 @@
   {
    "rva_fn": "sub_465200",
    "ours": "logic::saves::quick_slot_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:625",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:628",
    "role": "≙ `sub_465200`/`sub_4649F0` {ПСК}: отметка времени слота для ротации квиксейва.",
    "verified": "none",
    "wired": true,
@@ -15019,7 +15019,7 @@
   {
    "rva_fn": "sub_4657B0",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:569",
+   "at": "crates/kdgame/src/level/hud/mod.rs:583",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -15305,7 +15305,7 @@
   {
    "rva_fn": "sub_466690",
    "ours": "level::hud::Hud::set_vehicle_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:435",
+   "at": "crates/kdgame/src/level/hud/mod.rs:449",
    "role": "Одна панель пула `vm0..vm5` против одной строки списка взлома; видна ТА, у которой есть строка ([`HudState::vehicles`]); «занято» = `live_vehicle_monitors` (как [`Self::monitors`]). Тексты — живые значения тела, MP вне б",
    "verified": "none",
    "wired": true,
@@ -15327,7 +15327,7 @@
   {
    "rva_fn": "sub_4666F0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15360,7 +15360,7 @@
   {
    "rva_fn": "sub_466820",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15393,7 +15393,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:324",
+   "at": "crates/kdgame/src/level/hud/mod.rs:338",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -15404,7 +15404,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -15459,7 +15459,7 @@
   {
    "rva_fn": "sub_4669B0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15514,7 +15514,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:310",
+   "at": "crates/kdgame/src/level/hud/mod.rs:324",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -15525,7 +15525,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -15635,7 +15635,7 @@
   {
    "rva_fn": "sub_467620",
    "ours": "level::hud::Hud::draw",
-   "at": "crates/kdgame/src/level/hud/mod.rs:701",
+   "at": "crates/kdgame/src/level/hud/mod.rs:715",
    "role": "Всё, что HUD рисует в этом кадре, в порядке оригинала. Лист панели идёт ПЕРВЫМ — под строками `GameScreen`: шипнутые листы пересекаются намеренно (панель `230..630`, `metal2` с `592`, колонка `message_control` с `614`), ",
    "verified": "gold",
    "wired": true,
@@ -15933,7 +15933,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -16132,7 +16132,7 @@
   {
    "rva_fn": "sub_46AD10",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:193",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -19533,7 +19533,7 @@
   {
    "rva_fn": "sub_477610",
    "ours": "logic::saves::slot_path",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:597",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:600",
    "role": "Путь ЗАПИСИ слота: `<каталог сейвов>/<слот>.json`; сам каталог `<корень игры>/saves`",
    "verified": "test",
    "wired": true,
@@ -19985,7 +19985,7 @@
   {
    "rva_fn": "sub_479C70",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:193",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -20733,7 +20733,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:842",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:845",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -20744,7 +20744,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:532",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:535",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -20755,7 +20755,7 @@
   {
    "rva_fn": "sub_47D1A0",
    "ours": "logic::saves::slot_rows",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:917",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:920",
    "role": "Строки всех слотов каталога `saves`, которыми панель заполняется при открытии и после каждой записи.",
    "verified": "test",
    "wired": true,
@@ -20920,7 +20920,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SAVE_SLOTS",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:842",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:845",
    "role": "Регулярные слоты в порядке списка панели: `save0`…`save7` — восемь строк (`sub_47D1A0` строит,",
    "verified": "test",
    "wired": true,
@@ -20931,7 +20931,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:532",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:535",
    "role": "Слоты сейва. Регулярные — **восемь** строк списка панели: `sub_47D1A0` строит 8 пар виджетов,",
    "verified": "test",
    "wired": true,
@@ -20942,7 +20942,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::SaveSlot::original_name",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:557",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:560",
    "role": "Имя слота, как пишет оригинал (`sub_47DEA0`: `\"save\" + номер`): что покажет панель и что",
    "verified": "test",
    "wired": true,
@@ -20953,7 +20953,7 @@
   {
    "rva_fn": "sub_47DEA0",
    "ours": "logic::saves::format_stamp",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:978",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:981",
    "role": "Время записи в правой колонке строки слота: `HH:MM DD/MM/YY` ({ПСК sub_47DEA0}: `\"%0.2d:%0.2d %0.2d/%0.2d/%0.2d\"` по `localtime` файла: час, минута, день, месяц, год по модулю 100). Календарь «civil_from_days».",
    "verified": "test",
    "wired": true,
@@ -22615,7 +22615,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -22681,7 +22681,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -22725,7 +22725,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -23242,7 +23242,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "level::scene::ui::hud_icons::GameScene::icon_variants",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:358",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:363",
    "role": "≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать у каждого предмета, и догрузка нужных. Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`] в нумерации `[группа][предмет]`, ",
    "verified": "none",
    "wired": true,
@@ -24982,6 +24982,17 @@
   },
   {
    "rva_fn": "sub_48F550",
+   "ours": "logic::campaign::Campaign::begin_new_game",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:113",
+   "role": "Слот 6, `0x54BF90`: `dword_70FD70 = a1`, затем список запрещённых уровней очищается (`dword_70FD84 = dword_70FD80`). Зовёт `sub_50E530(0)` — новая игра — с `sub_48F550(\"game.type\")`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_48F550",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_48F550",
    "ours": "logic::hidden_movement::CHECKBOX_TABLE",
    "at": "crates/kdgame/src/logic/session/hidden_movement.rs:70",
    "role": "Скан флажков `sub_50DC20` таблицей: какой ключ настроек зажигает какой бит. Конфигуратор не называет ключи: идёт по индексам `9..=18` таблицы указателей `off_7035F8` и спрашивает `sub_522910` (`sub_522910(i)` = `sub_48F5",
@@ -25028,7 +25039,7 @@
    "rva_fn": "sub_48F550",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_48F550",
@@ -25248,7 +25259,7 @@
    "rva_fn": "sub_48FC80",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_48FC80",
@@ -25567,7 +25578,7 @@
    "rva_fn": "sub_4908A0",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4908A0",
@@ -30398,7 +30409,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_font",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:279",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:284",
    "role": "Догрузить одну ГАРНИТУРУ в [`UiRoot::resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, ",
    "verified": "test",
    "wired": true,
@@ -30805,7 +30816,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:310",
+   "at": "crates/kdgame/src/level/hud/mod.rs:324",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -31014,7 +31025,7 @@
   {
    "rva_fn": "sub_4BB100",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:569",
+   "at": "crates/kdgame/src/level/hud/mod.rs:583",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -36553,6 +36564,17 @@
   },
   {
    "rva_fn": "sub_50D980",
+   "ours": "logic::campaign::Campaign",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:45",
+   "role": "Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_50D980",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50D980",
    "ours": "logic::kills",
    "at": "crates/kdgame/src/logic/session/kills.rs:1",
    "role": "«Кто уже убит в этой партии»: `RespawnerDeadList` (`dword_710E74`) и два поимённых списка",
@@ -36577,7 +36599,7 @@
    "rva_fn": "sub_50D980",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_50D980",
@@ -36939,7 +36961,7 @@
   {
    "rva_fn": "sub_50E070",
    "ours": "logic::saves::msav::level_memory_blocks",
-   "at": "crates/kdgame/src/logic/session/saves/msav.rs:292",
+   "at": "crates/kdgame/src/logic/session/saves/msav.rs:295",
    "role": "Память карт (`levels.dat`, `sub_50E070`): файловая куча, на карту — маленький `MSAV` с четырьмя",
    "verified": "test",
    "wired": true,
@@ -37171,6 +37193,28 @@
   },
   {
    "rva_fn": "sub_50E530",
+   "ours": "logic::campaign::Campaign",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:45",
+   "role": "Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x50E530",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50E530",
+   "ours": "logic::campaign::Campaign::begin_new_game",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:113",
+   "role": "Слот 6, `0x54BF90`: `dword_70FD70 = a1`, затем список запрещённых уровней очищается (`dword_70FD84 = dword_70FD80`). Зовёт `sub_50E530(0)` — новая игра — с `sub_48F550(\"game.type\")`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_50E530",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_50E530",
    "ours": "logic::handbook::Handbook::new",
    "at": "crates/kdgame/src/logic/ui/handbook.rs:206",
    "role": "Пустой реестр: состояние новой игры (`sub_50E530`/`sub_510110` сносят все три).",
@@ -37184,7 +37228,7 @@
    "rva_fn": "sub_50E530",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_50E530",
@@ -37293,7 +37337,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "level::scene::load::population::restore_population",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:642",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:646",
    "role": "Загрузка из сейва — как у оригинала: реестр сносится и строится только из файла (чтение куска",
    "verified": "none",
    "wired": true,
@@ -37348,7 +37392,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveData",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:375",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:378",
    "role": "Тело сейва: шапка + куски. Порядок полей = порядок кусков `sub_50EC10`; незаполненные куски — `None`.",
    "verified": "test",
    "wired": true,
@@ -37359,7 +37403,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::saves::SaveEnemyDetector",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:135",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:138",
    "role": "Кусок `logic_enemy_detector` (`sub_50EC10`, кусок 235): оба контейнера",
    "verified": "none",
    "wired": true,
@@ -37458,7 +37502,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:193",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -37469,7 +37513,7 @@
   {
    "rva_fn": "sub_50F660",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:94",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -42975,7 +43019,7 @@
   {
    "rva_fn": "sub_5165F0",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1152",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1156",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -43636,7 +43680,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:281",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:284",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -45784,7 +45828,7 @@
   {
    "rva_fn": "sub_5174D0",
    "ours": "level::scene::load::population::restore_population",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:642",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:646",
    "role": "Загрузка из сейва — как у оригинала: реестр сносится и строится только из файла (чтение куска",
    "verified": "none",
    "wired": true,
@@ -47203,7 +47247,7 @@
   {
    "rva_fn": "sub_518FB0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/gear/items.rs:333",
+   "at": "crates/kdgame/src/logic/gear/items.rs:334",
    "role": "Перезаписать каждое `name`/`description` ячейкой `Scripts/pol/locale2.txt` этой строки. ≙ места показа оригинала (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` прочитаны целиком): строят `<table>.<sys_name>.<column>` и читают",
    "verified": "test",
    "wired": true,
@@ -48600,7 +48644,7 @@
   {
    "rva_fn": "sub_51FCC0",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1152",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1156",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -50197,7 +50241,7 @@
   {
    "rva_fn": "sub_522AE0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:193",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -50208,7 +50252,7 @@
   {
    "rva_fn": "sub_522AE0",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:108",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -50230,7 +50274,7 @@
   {
    "rva_fn": "sub_522B02",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:108",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -50241,7 +50285,7 @@
   {
    "rva_fn": "sub_522B2B",
    "ours": "logic::campaign::Campaign::current_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:108",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:140",
    "role": "Уровень, на котором кампания: строка, которую отдаёт `sub_522AE0()`. `spawner+100` здесь не то поле (уровень, с которого пришли, см. [`Campaign::current_level`]): `{ДИЗ 0x522B02…0x522B2B}` `sub_522AE0` спавнера не касает",
    "verified": "test",
    "wired": true,
@@ -50461,7 +50505,7 @@
   {
    "rva_fn": "sub_5230E0",
    "ours": "logic::items::ItemTables::display_name",
-   "at": "crates/kdgame/src/logic/gear/items.rs:372",
+   "at": "crates/kdgame/src/logic/gear/items.rs:373",
    "role": "Отображаемое имя предмета для строк ленты: `name` записи из `locale2` ({ПСК sub_52B5B0}-путь `prototype+40`). Нет записи или пустое имя — пустая строка, как у оригинала (`sub_5230E0` на промахе): системный код (`picklock",
    "verified": "test",
    "wired": true,
@@ -50626,7 +50670,7 @@
   {
    "rva_fn": "sub_523B10",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:193",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -50924,7 +50968,7 @@
   {
    "rva_fn": "sub_524CC0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/gear/items.rs:333",
+   "at": "crates/kdgame/src/logic/gear/items.rs:334",
    "role": "Перезаписать каждое `name`/`description` ячейкой `Scripts/pol/locale2.txt` этой строки. ≙ места показа оригинала (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` прочитаны целиком): строят `<table>.<sys_name>.<column>` и читают",
    "verified": "test",
    "wired": true,
@@ -51628,7 +51672,7 @@
   {
    "rva_fn": "sub_526E50",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:166",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -55578,7 +55622,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "logic::items::ItemTables::display_name",
-   "at": "crates/kdgame/src/logic/gear/items.rs:372",
+   "at": "crates/kdgame/src/logic/gear/items.rs:373",
    "role": "Отображаемое имя предмета для строк ленты: `name` записи из `locale2` ({ПСК sub_52B5B0}-путь `prototype+40`). Нет записи или пустое имя — пустая строка, как у оригинала (`sub_5230E0` на промахе): системный код (`picklock",
    "verified": "test",
    "wired": true,
@@ -55853,7 +55897,7 @@
   {
    "rva_fn": "sub_52BAD0",
    "ours": "logic::saves::SavePurse",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:144",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:147",
    "role": "Кусок `logic_money` (5) — кошелёк, ≙ `sub_52BAD0` (`dword_703F60`, `byte_703F5C`).",
    "verified": "test",
    "wired": true,
@@ -56898,7 +56942,7 @@
   {
    "rva_fn": "sub_52D410",
    "ours": "logic::saves::SaveThrownCamera",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:281",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:284",
    "role": "Запись пула брошенных камер `logic_camera_pool` (`AIUtilsDetail::CameraSpectator`, `sub_52D410`): точка (`+12..20`), ходы (`+24`), радиус обзора (`+28`), имя эффекта (`+36`), сторона бросившего (`+48`).",
    "verified": "test",
    "wired": true,
@@ -56997,7 +57041,7 @@
   {
    "rva_fn": "sub_52DF70",
    "ours": "logic::saves::SaveGroundFire",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:296",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:299",
    "role": "Запись горящей земли (`AIUtilsDetail::RiskSiteImp`, секция `logic_risk_area`, `sub_52DF70`): сколько ходов горит (`+8`), урон за пятый шаг (`+4`), три клетки клина и центроид эффекта `ground_flame`.",
    "verified": "test",
    "wired": true,
@@ -57019,7 +57063,7 @@
   {
    "rva_fn": "sub_52E0C0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:267",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:270",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -58900,7 +58944,7 @@
   {
    "rva_fn": "sub_534040",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:135",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:167",
    "role": "Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**.",
    "verified": "test",
    "wired": true,
@@ -63325,7 +63369,7 @@
   {
    "rva_fn": "sub_546DA0",
    "ours": "logic::saves::SaveShield",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:267",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:270",
    "role": "Запись пула щитов `logic_shield_pool` (`sub_52E0C0`): точка, ходы жизни, радиус и имя эффекта; оригинал пишет их в этом порядке после байта-маркера `1`.",
    "verified": "test",
    "wired": true,
@@ -64428,7 +64472,7 @@
   {
    "rva_fn": "sub_548920",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:135",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:167",
    "role": "Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**.",
    "verified": "test",
    "wired": true,
@@ -64450,7 +64494,7 @@
   {
    "rva_fn": "sub_548C40",
    "ours": "logic::campaign::Campaign::is_blocked",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:144",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:176",
    "role": "В списке запрещённых ли уровень. ≙ `sub_548C40(begin, end, name) != 0`, то есть `std::count` (читался цикл и счётчик `++i`, а не имя).",
    "verified": "test",
    "wired": true,
@@ -64461,7 +64505,7 @@
   {
    "rva_fn": "sub_548C40",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:166",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -64483,7 +64527,7 @@
   {
    "rva_fn": "sub_548F90",
    "ours": "logic::campaign::Campaign::new",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:76",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:96",
    "role": "Кампания в начале новой игры: эпизод 0, фаза 0, уровня нет, запрещённых нет. ≙ `sub_548F90`: строит восемь строк выходов и строку «откуда пришли» на `+100` (не `current_level`) и оставляет BSS-вектор запрещённых нетронут",
    "verified": "gold",
    "wired": true,
@@ -64725,7 +64769,7 @@
   {
    "rva_fn": "sub_5498A0",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:166",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -64780,7 +64824,7 @@
   {
    "rva_fn": "sub_549A90",
    "ours": "logic::campaign::init",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:340",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:377",
    "role": "Начать кампанию, если её нет: ≙ `sub_549A90`, создающая спавнер по первому требованию. Разовое: существующая не трогается (вторая стёрла бы запрещённые уровни и фазу).",
    "verified": "test",
    "wired": true,
@@ -65099,7 +65143,7 @@
   {
    "rva_fn": "sub_549CF0",
    "ours": "logic::campaign::Campaign::set_level_enabled",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:135",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:167",
    "role": "Слот 10, `SetLevelEnabled(name, enabled)` `0x549CF0`, **только первая половина**.",
    "verified": "test",
    "wired": true,
@@ -65132,7 +65176,7 @@
   {
    "rva_fn": "sub_549EB0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:193",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -65165,7 +65209,7 @@
   {
    "rva_fn": "sub_549ED0",
    "ours": "logic::campaign::Campaign::change_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:193",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:225",
    "role": "Слоты 7 и 8: `ChangeLevel(to, from)` `0x549EB0` и `ChangeLevel(to)` `0x549ED0`. `{ПСК}` слот",
    "verified": "test",
    "wired": true,
@@ -65186,9 +65230,31 @@
   },
   {
    "rva_fn": "sub_549F10",
+   "ours": "logic::campaign::Campaign",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:45",
+   "role": "Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "sub_549F10",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549F10",
+   "ours": "logic::campaign::Campaign::difficulty",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:108",
+   "role": "Слот 5, `GetDifficulty()` `0x549F10`: `return dword_70FD70` — сырое `game.type` кампании.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x549F10",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_549F10",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_549F10",
@@ -65209,7 +65275,7 @@
   {
    "rva_fn": "sub_549F20",
    "ours": "logic::campaign::Campaign::episode",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:101",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:133",
    "role": "Слот 4, `GetEpisode()` `0x549F20`: `return dword_70FD6C`. Читает `EpisodeCondition` (`sub_62F0E0`, `GetEpisode() == const`).",
    "verified": "gold",
    "wired": true,
@@ -65220,7 +65286,7 @@
   {
    "rva_fn": "sub_549F30",
    "ours": "logic::campaign::Campaign::phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:82",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:102",
    "role": "Слот 2, `GetPhase()` `0x549F30`: `return dword_70FD68`. Читает `ContextCondition` (`sub_62EB50`) вторым аргументом `context(level, N)`.",
    "verified": "test",
    "wired": true,
@@ -65594,7 +65660,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::campaign::Campaign",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:44",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:45",
    "role": "Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.",
    "verified": "test",
    "wired": true,
@@ -65605,7 +65671,7 @@
   {
    "rva_fn": "sub_54AE70",
    "ours": "logic::campaign::Campaign::saved",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:269",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:301",
    "role": "Снять кампанию в сериализуемый снимок [`crate::logic::saves::SaveCampaign`]: кусок `logic_spawner` (слот 1 `sub_54AE70`) плюс отношения менеджера фракций; порядок полей повторяет порядок записи куска.",
    "verified": "test",
    "wired": true,
@@ -65628,7 +65694,7 @@
    "rva_fn": "sub_54AE70",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54AE70",
@@ -65803,7 +65869,7 @@
   {
    "rva_fn": "sub_54B930",
    "ours": "logic::campaign::Campaign::enter_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:224",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:256",
    "role": "Часть слота 11, `Spawn(...)` `0x54DD60`: прочитать строку уровня из `levels.txt`, сохранить",
    "verified": "gold",
    "wired": true,
@@ -65824,9 +65890,31 @@
   },
   {
    "rva_fn": "sub_54BF90",
+   "ours": "logic::campaign::Campaign",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:45",
+   "role": "Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54BF90",
+   "kind": "struct",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54BF90",
+   "ours": "logic::campaign::Campaign::begin_new_game",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:113",
+   "role": "Слот 6, `0x54BF90`: `dword_70FD70 = a1`, затем список запрещённых уровней очищается (`dword_70FD84 = dword_70FD80`). Зовёт `sub_50E530(0)` — новая игра — с `sub_48F550(\"game.type\")`.",
+   "verified": "test",
+   "wired": true,
+   "cited_as": "0x54BF90",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_54BF90",
    "ours": "logic::spawn_runtime::Difficulty",
    "at": "crates/kdgame/src/logic/session/spawn_runtime/mod.rs:485",
-   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — конфиг `game.type`; это ЕДИНСТВЕННОЕ,",
+   "role": "Сложность, которой `sub_50D980` масштабирует `quantity` — `game.type` КАМПАНИИ; это ЕДИНСТВЕННОЕ,",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_54BF90",
@@ -65858,7 +65946,7 @@
   {
    "rva_fn": "sub_54BFD0",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:94",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -65902,7 +65990,7 @@
   {
    "rva_fn": "sub_54C000",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1152",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1156",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -66496,7 +66584,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "logic::campaign::Campaign::enter_level",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:224",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:256",
    "role": "Часть слота 11, `Spawn(...)` `0x54DD60`: прочитать строку уровня из `levels.txt`, сохранить",
    "verified": "gold",
    "wired": true,
@@ -72030,7 +72118,7 @@
   {
    "rva_fn": "sub_55E4B0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:324",
+   "at": "crates/kdgame/src/level/hud/mod.rs:338",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -72933,7 +73021,7 @@
   {
    "rva_fn": "sub_566740",
    "ours": "logic::campaign::Campaign::query_exit",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:166",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:198",
    "role": "Слот 9, `QueryExit(mask, out_name)` `0x5498A0`: «открыт ли этот выход и куда ведёт?».",
    "verified": "gold",
    "wired": true,
@@ -73704,7 +73792,7 @@
   {
    "rva_fn": "sub_567990",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -76215,7 +76303,7 @@
   {
    "rva_fn": "sub_56BEC0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -77064,7 +77152,7 @@
   {
    "rva_fn": "sub_56E350",
    "ours": "level::hud::Hud::set_messages",
-   "at": "crates/kdgame/src/level/hud/mod.rs:554",
+   "at": "crates/kdgame/src/level/hud/mod.rs:568",
    "role": "`message_box` окна сообщений, новые строки последними ≙ то, что `sub_56E350` накапливает в `textbox` оригинала; пишется в НЕсдвинутый оверлей [`Self::message_text`], прижимающий строки к низу коробки.",
    "verified": "none",
    "wired": true,
@@ -78408,7 +78496,7 @@
   {
    "rva_fn": "sub_571B50",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -78496,7 +78584,7 @@
   {
    "rva_fn": "sub_571D00",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -79685,7 +79773,7 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::campaign::Campaign::apply_saved_enemy_detector",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:325",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:362",
    "role": "Перезаписать ТОЛЬКО рантайм-контейнеры обид из сейва: хвост тракта лоада.",
    "verified": "test",
    "wired": true,
@@ -79718,7 +79806,7 @@
   {
    "rva_fn": "sub_5752B0",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:94",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -79807,7 +79895,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "logic::campaign::Campaign::enemy_detector_mut",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:263",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:295",
    "role": "Рантайм-контейнеры `EnemyDetector` на запись (эквивалент обработчика смерти `sub_575330` в сцене).",
    "verified": "test",
    "wired": true,
@@ -79862,7 +79950,7 @@
   {
    "rva_fn": "sub_575CD0",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:94",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,
@@ -82141,7 +82229,7 @@
   {
    "rva_fn": "sub_57C2B0",
    "ours": "level::scene::load::population::build_placement",
-   "at": "crates/kdgame/src/level/scene/load/population.rs:1152",
+   "at": "crates/kdgame/src/level/scene/load/population.rs:1156",
    "role": "Место одного тела, снятое с его строк таблиц людей и техники, инвентаря и ИИ, плюс запись героя ([`crate::logic::hero_records`]).",
    "verified": "none",
    "wired": true,
@@ -88562,7 +88650,7 @@
   {
    "rva_fn": "sub_58A6B0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/gear/items.rs:333",
+   "at": "crates/kdgame/src/logic/gear/items.rs:334",
    "role": "Перезаписать каждое `name`/`description` ячейкой `Scripts/pol/locale2.txt` этой строки. ≙ места показа оригинала (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` прочитаны целиком): строят `<table>.<sys_name>.<column>` и читают",
    "verified": "test",
    "wired": true,
@@ -93964,7 +94052,7 @@
   {
    "rva_fn": "sub_5ACC60",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:327",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:330",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -94041,7 +94129,7 @@
   {
    "rva_fn": "sub_5ACED0",
    "ours": "logic::saves::SaveSpectator",
-   "at": "crates/kdgame/src/logic/session/saves/mod.rs:327",
+   "at": "crates/kdgame/src/logic/session/saves/mod.rs:330",
    "role": "Кусок `logic_player_spectator`: наблюдатель команды игрока — кого отряд когда-либо видел (ключи",
    "verified": "none",
    "wired": true,
@@ -114364,7 +114452,7 @@
   {
    "rva_fn": "sub_62EB50",
    "ours": "logic::campaign::Campaign::phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:82",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:102",
    "role": "Слот 2, `GetPhase()` `0x549F30`: `return dword_70FD68`. Читает `ContextCondition` (`sub_62EB50`) вторым аргументом `context(level, N)`.",
    "verified": "test",
    "wired": true,
@@ -114386,7 +114474,7 @@
   {
    "rva_fn": "sub_62F0E0",
    "ours": "logic::campaign::Campaign::episode",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:101",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:133",
    "role": "Слот 4, `GetEpisode()` `0x549F20`: `return dword_70FD6C`. Читает `EpisodeCondition` (`sub_62F0E0`, `GetEpisode() == const`).",
    "verified": "gold",
    "wired": true,
@@ -114683,7 +114771,7 @@
   {
    "rva_fn": "sub_630210",
    "ours": "logic::campaign::Campaign::set_phase",
-   "at": "crates/kdgame/src/logic/session/campaign.rs:94",
+   "at": "crates/kdgame/src/logic/session/campaign.rs:126",
    "role": "Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.",
    "verified": "test",
    "wired": true,

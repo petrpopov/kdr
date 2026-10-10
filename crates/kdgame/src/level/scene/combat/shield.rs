@@ -18,7 +18,7 @@ impl ShieldCharge {
     pub(in crate::level::scene) fn of(info: &crate::logic::items::EquipmentInfo) -> Option<Self> {
         Some(Self {
             turns: info.charge?,
-            radius: info.range? as f32,
+            radius: info.range?,
             effect: info.effects_visuals.clone(),
         })
     }

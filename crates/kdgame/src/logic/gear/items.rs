@@ -249,7 +249,8 @@ pub struct EquipmentInfo {
     pub mp_to_activate: Option<i32>,
     pub basic_effect: Option<i32>,
     pub charge: Option<i32>,
-    pub range: Option<i32>,
+    /// Дробное число: `float` по `>>` в `sub_53EE60` (щит/камера, `+0x70`) и `sub_53F7F0` (сканер, `+0x6C`) {ДИЗ}; у «Власти Закона» `0.5` / `1.5`.
+    pub range: Option<f32>,
     pub basic_effect_type: String,
     pub hold_model: String,
     pub effects_visuals: String,
@@ -491,7 +492,7 @@ fn read_equipment(row: &Row<'_>) -> Result<EquipmentInfo, TableError> {
         mp_to_activate: optional_number(row, "mp_to_activate")?,
         basic_effect: optional_number(row, "basic_effect")?,
         charge: optional_number(row, "charge")?,
-        range: optional_number(row, "range")?,
+        range: optional_float(row, "range")?,
         basic_effect_type: text(row, "basic_effect_type")?,
         hold_model: text(row, "hold_model")?,
         effects_visuals: text(row, "effects_visuals")?,
@@ -517,10 +518,17 @@ fn read_grenade(row: &Row<'_>) -> Result<GrenadeInfo, TableError> {
     })
 }
 
+/// Дробная колонка с маркером `-` «не применимо»; читается потоком `istream >> float` ([`Row::stream_f32`]).
+fn optional_float(row: &Row<'_>, column: &str) -> Result<Option<f32>, TableError> {
+    let value = row.required(column)?.trim();
+    if value.is_empty() || value == "-" {
+        return Ok(None);
+    }
+    row.stream_f32(column).map(Some)
+}
+
 /// Числовая колонка, которая может нести маркер таблицы `-` «не применимо». Число читается потоком
-/// ([`Row::stream_i32`]): у «Власти Закона» `range` щитов дробный (`0.5`, `1.5`), целое чтение
-/// берёт начало (`0`, `1`). ⚠️ Целый ли тип поля у оригинала, не проверено: если он `float`,
-/// радиус щитов «Власти Закона» у порта занижен.
+/// ([`Row::stream_i32`]), как `istream >> int` оригинала.
 fn optional_number(row: &Row<'_>, column: &str) -> Result<Option<i32>, TableError> {
     let value = row.required(column)?.trim();
     if value.is_empty() || value == "-" {
@@ -623,6 +631,27 @@ mod tests {
         assert_eq!(DamageType::Unknown.code(), None);
         // Точное сравнение, не префикс: таблица оригинала не приняла бы это за `flame`.
         assert_eq!(DamageType::parse("flamethrower"), DamageType::Unknown);
+    }
+
+    /// {ДИЗ 0x53F067 / 0x53F9A6}: колонка `range` оборудования читается `istream >> float`, а карточка печатает её `movss` ({ДИЗ 0x539A94}) — дробные `0.5` и `1.5` щитов «Власти Закона» целыми не становятся; `-` — «нет».
+    #[test]
+    fn equipment_range_keeps_its_fraction() {
+        let header = "sys_name\tname\tbasic_cost\titem_model\titem_shader\titem_width\titem_height\t\
+description\tweight\tmin_rank\ttype\thold_type\twisdom\tstatus\tmp_to_activate\tbasic_effect\tcharge\t\
+range\tbasic_effect_type\thold_model\teffects_visuals";
+        for (cell, expected) in [
+            ("0.5", Some(0.5)),
+            ("1.5", Some(1.5)),
+            ("10", Some(10.0)),
+            ("-", None),
+        ] {
+            let table = row_of(
+                header,
+                &format!("s\tS\t0\t-\t-\t1\t1\t-\t0,1\t0\tshield\t-\t1\ton/off\t5\t1\t3\t{cell}\t-\t-\t-"),
+            );
+            let info = read_equipment(&table.row(0).expect("row")).expect("equipment");
+            assert_eq!(info.range, expected, "{cell}");
+        }
     }
 
     #[test]

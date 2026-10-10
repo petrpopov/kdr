@@ -222,7 +222,12 @@ impl GameScene {
         if self.ui.journal_sign.is_some() {
             return;
         }
-        let path = self.level.assets.clip(JOURNAL_SIGN_CLIP);
+        // {ДАН} путь ролика — третья картинка строки `journal` в `GameScreen.txt`, не константа порта.
+        let Some(clip) = self.ui.hud.as_ref().and_then(|hud| hud.journal_sign_clip()) else {
+            return;
+        };
+        let clip = clip.to_owned();
+        let path = self.level.assets.clip(&clip);
         let mut keys = Vec::new();
         let mut period = 0.1_f32;
         if let Some(mut source) = video::Openh264Source::open(&path) {
@@ -237,7 +242,7 @@ impl GameScene {
                 else {
                     break;
                 };
-                let key = format!("{JOURNAL_SIGN_CLIP}/{}", keys.len());
+                let key = format!("{clip}/{}", keys.len());
                 self.ui.resources.insert_picture(&key, image);
                 keys.push(key);
             }
@@ -453,6 +458,3 @@ impl GameScene {
         self.ground_under(placement).get(slot).cloned()
     }
 }
-
-/// Ролик значка журнала — третья картинка виджета `journal` в `GameScreen.txt`.
-const JOURNAL_SIGN_CLIP: &str = "binks-kdr/sign.bik";

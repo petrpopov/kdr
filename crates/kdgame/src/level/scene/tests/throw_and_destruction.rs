@@ -1265,7 +1265,7 @@ fn a_thrown_shield_stands_where_it_was_aimed_lives_its_charge_in_turns_and_leave
     );
     assert_eq!(turns, charge, "lifetime is the `charge` column");
     assert!(
-        (radius - range as f32).abs() < f32::EPSILON,
+        (radius - range).abs() < f32::EPSILON,
         "radius is the `range` column"
     );
     assert!(

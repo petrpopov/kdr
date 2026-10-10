@@ -74,7 +74,7 @@ fn a_thrown_camera_lands_where_aimed_remembers_its_side_and_lives_its_charge_in_
     let (at, turns, reach, side) = cameras[0].clone();
     assert_eq!(at, aim, "it lies EXACTLY where it was aimed");
     assert_eq!(turns, charge, "lifetime is the `charge` column");
-    assert!((reach - range as f32).abs() < f32::EPSILON, "range column");
+    assert!((reach - range).abs() < f32::EPSILON, "range column");
     assert_eq!(side, team, "side of the thrower");
     assert!(scene.debug_shields().is_empty(), "a camera is not a shield");
     for _ in 0..charge - 1 {

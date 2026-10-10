@@ -219,7 +219,10 @@ fn equipment_rows(
             row("tp_wisdom", number(equipment.wisdom)),
             row("tp_mp2act", number(equipment.mp_to_activate)),
             row("tp_weight", float_text(equipment.weight)),
-            row("tp_range", number(equipment.range)),
+            row(
+                "tp_range",
+                equipment.range.map_or_else(|| number(None), float_text),
+            ),
             cost,
         ],
     }
