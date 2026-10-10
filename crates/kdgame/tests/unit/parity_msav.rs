@@ -154,3 +154,65 @@ fn loading_an_original_save_is_refused_with_a_reason_until_bodies_are_imported()
         other => panic!("ожидался внятный отказ, получено {other:?}"),
     }
 }
+
+/// Сейв оригинала с лишним куском `logic_helper` (его пишет «Помощник» доремастера): контейнер и импорт его терпят, неизвестный кусок просто перечисляется среди пропущенных. Старый сейв без куска и так читается (фикстуры выше).
+#[test]
+fn an_msav_with_an_extra_logic_helper_chunk_still_imports() {
+    let original = fixture("save6.sav");
+    let archive = msav::parse(&original).expect("контейнер");
+    let toc_start = u32::from_le_bytes(original[16..20].try_into().unwrap()) as usize;
+    let extra: &[u8] = &[1, 2, 3, 4, 5];
+    // Новый кусок ложится на место оглавления; оглавление переписывается следом с одной записью больше.
+    let mut bytes = original[..toc_start].to_vec();
+    let extra_offset = bytes.len() as u32;
+    bytes.extend_from_slice(&(extra.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(extra);
+    let new_toc = bytes.len() as u32;
+    bytes.extend_from_slice(&original[toc_start..]);
+    bytes.extend_from_slice(b"logic_helper\0");
+    bytes.extend_from_slice(&extra_offset.to_le_bytes());
+    bytes[12..16].copy_from_slice(&((archive.chunks.len() + 1) as u32).to_le_bytes());
+    bytes[16..20].copy_from_slice(&new_toc.to_le_bytes());
+
+    let patched = msav::parse(&bytes).expect("контейнер с лишним куском разбирается");
+    assert_eq!(patched.chunks.len(), archive.chunks.len() + 1);
+    assert_eq!(patched.chunk("logic_helper"), Some(extra));
+    let (data, report) = msav::import_partial(&bytes).expect("импорт с лишним куском");
+    assert_eq!(data.header.level, "h_house");
+    assert_eq!(data.purse.map(|purse| purse.amount), Some(0x39b));
+    assert!(
+        report
+            .skipped
+            .iter()
+            .any(|(name, len)| name == "logic_helper" && *len == extra.len()),
+        "{:?}",
+        report.skipped
+    );
+    assert!(data.helper.is_none(), "куска доремастера порт не читает");
+}
+
+/// Сейв порта: поле `helper` едет, а сейв, записанный до «Помощника» (в JSON нет ключа), читается — подсказки строятся заново.
+#[test]
+fn a_port_save_carries_the_helper_field_and_an_old_one_without_it_loads() {
+    use kdgame::logic::helper::{SaveHelper, SaveHelperEntry};
+    let mut data = saves::SaveData::empty_body();
+    data.helper = Some(SaveHelper {
+        global: false,
+        helpers: vec![SaveHelperEntry {
+            idx: 3,
+            row: 3,
+            flags: 2,
+            s: 4,
+            pending: false,
+        }],
+    });
+    let json = saves::to_json(&data).expect("запись");
+    let back = saves::from_bytes(&json).expect("чтение");
+    assert_eq!(back.helper, data.helper);
+
+    let mut value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    assert!(value.as_object_mut().unwrap().remove("helper").is_some());
+    let old = serde_json::to_vec(&value).unwrap();
+    let loaded = saves::from_bytes(&old).expect("сейв без куска читается");
+    assert!(loaded.helper.is_none());
+}
