@@ -721,6 +721,12 @@ impl LoadStages<'_> {
                     "kdr level enter: save load -- {erased} body(ies) of the old scene wiped"
                 );
             } else {
+                if incoming.is_none() {
+                    // Новая игра, `sub_50E530(0)` `{ДИЗ 0x50E530}`: слот 6 спавнера (`sub_54BF90`) получает `sub_48F550("game.type")` — сложность кампании берётся из конфига ЗДЕСЬ, один раз, и очищает список запрещённых уровней. Дальше её читает расстановка из кампании (`sub_549F10`), а не из конфига.
+                    let game_type =
+                        i32::try_from(self.system_config.int("game.type")).unwrap_or(i32::MAX);
+                    crate::logic::campaign::with(|campaign| campaign.begin_new_game(game_type));
+                }
                 level_enter_sweep(entities, incoming.is_some() && has_grid, kills);
             }
         });

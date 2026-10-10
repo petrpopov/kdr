@@ -31,6 +31,7 @@ mod containers;
 mod cutscene_input;
 mod death;
 mod debug_port;
+mod difficulty;
 mod doors;
 mod floor_height;
 mod grid_overlay;
@@ -237,7 +238,7 @@ fn kdr44_count(scene: &GameScene, sys_name: &str) -> usize {
         .count()
 }
 
-/// Сколько тел ставит строка `street_trader` (`quantity = 2`, `Scripts/Spawn/china_town.txt`) на заводской сложности: `total = ceil(2 * 0.8) = 2` ([`crate::logic::spawn_runtime::Difficulty::Hard`] — умолчание `game.type`).
+/// Сколько тел ставит строка `street_trader` (`quantity = 2`, `Scripts/Spawn/china_town.txt`) на заводской сложности: `total = ceil(2 * 0.8) = 2` ([`crate::logic::spawn_runtime::Difficulty::Reality`] — умолчание `game.type`).
 fn kdr44_reach_china_town() -> Option<(GameScene, Vec<usize>)> {
     kdr44_reset();
     let mut first_house = real_h_house();

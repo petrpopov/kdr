@@ -120,6 +120,9 @@ pub struct SaveCampaign {
     pub blocked: Vec<String>,
     /// `unk_70FD8C` — уровень, с которого пришли.
     pub pending_entry: Option<String>,
+    /// `dword_70FD70` — сложность (`game.type`), `i32` между выходами и числом запретов (`sub_54AE70`). `None` — сейв порта старше поля: сложность остаётся от новой игры.
+    #[serde(default)]
+    pub difficulty: Option<i32>,
     /// Отношения, выставленные скриптом, в порядке выставления: при входе на уровень реплеятся
     /// поверх свежеразобранного `alignment.txt`.
     pub alignment_overrides: Vec<SaveAlignment>,

@@ -39,8 +39,9 @@ pub const NO_EXIT: &str = "none";
 
 /// Глобальное состояние кампании: то, что переживает смену уровня и идёт в кусок `logic_spawner` сейва. ≙ поля `UsualSpawner` плюс три глобала, которые он читает и пишет.
 /// Кусок сейва `sub_54AE70` (слот 1) пишет их в порядке: эпизод, фаза, текущий уровень, восемь выходов, сложность, затем число запрещённых уровней и их имена, чем и доказано, что здесь «переживает уровень».
-/// Сложность (`dword_70FD70`, слоты 5/6) НЕ здесь: это `game.type` конфига, к кампании отношения не имеет.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// Сложность (`dword_70FD70`, слоты 5/6) здесь: `{ДИЗ 0x54AE70}` пишет её в кусок сейва между восемью выходами и числом запрещённых уровней, `{ДИЗ 0x54BF90}` (слот 6) ставит её и тут же очищает список запрещённых.
+/// Источник: новая игра берёт `game.type` конфига (`{ДИЗ 0x50E530}`, ветка `a1 == 0`), загрузка — число из сейва; потребитель `sub_50D980` читает геттер `sub_549F10` (`return dword_70FD70`), а не конфиг.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Campaign {
     /// `dword_70FD6C`. Пишется ТОЛЬКО из `levels.txt` через [`Campaign::enter_level`]; акта, ставящего эпизод, нет.
     episode: i32,
@@ -68,6 +69,25 @@ pub struct Campaign {
     /// Рантайм-контейнеры `EnemyDetector` (синглтон `dword_710E5C`, писатель `sub_575330`): «убил члена фракции → вся фракция враг». Состояние ВТОРОГО синглтона рядом с менеджером фракций: переживает уровень и пишется в сейв отдельным куском
     /// `logic_enemy_detector`; порт держит его здесь по той же причине, что и overrides (тот же синглтон, время жизни, кусок сейва). Читатели — [`crate::level::scene::GameScene::is_hostile_to_player`] и [`crate::level::scene::GameScene::hostile_between`].
     enemy_detector: crate::logic::alignment::RuntimeEnemies,
+    /// `dword_70FD70`: сырое `game.type` кампании (0..3, всё прочее — как 3). Слот 5 `GetDifficulty` `0x549F10` отдаёт его расстановке; пишут слот 6 (новая игра) и чтение куска сейва.
+    difficulty: i32,
+}
+
+impl Default for Campaign {
+    fn default() -> Self {
+        Self {
+            episode: 0,
+            phase: 0,
+            current_level: String::new(),
+            exits: Default::default(),
+            blocked: Vec::new(),
+            pending_entry: None,
+            alignment_overrides: Vec::new(),
+            enemy_detector: Default::default(),
+            // Зарегистрированное умолчание `game.type` (`sub_48FC80("game.type", 2)`).
+            difficulty: 2,
+        }
+    }
 }
 
 impl Campaign {
@@ -81,6 +101,18 @@ impl Campaign {
     #[must_use]
     pub const fn phase(&self) -> i32 {
         self.phase
+    }
+
+    /// Слот 5, `GetDifficulty()` `0x549F10`: `return dword_70FD70` — сырое `game.type` кампании.
+    #[must_use]
+    pub const fn difficulty(&self) -> i32 {
+        self.difficulty
+    }
+
+    /// Слот 6, `0x54BF90`: `dword_70FD70 = a1`, затем список запрещённых уровней очищается (`dword_70FD84 = dword_70FD80`). Зовёт `sub_50E530(0)` — новая игра — с `sub_48F550("game.type")`.
+    pub fn begin_new_game(&mut self, game_type: i32) {
+        self.difficulty = game_type;
+        self.blocked.clear();
     }
 
     /// Слот 3, `SetPhase(n)` `0x54BFD0`: `dword_70FD68 = n`, затем событие спавнера #2.
@@ -274,6 +306,7 @@ impl Campaign {
             exits: self.exits.clone(),
             blocked: self.blocked.clone(),
             pending_entry: self.pending_entry.clone(),
+            difficulty: Some(self.difficulty),
             alignment_overrides: self
                 .alignment_overrides
                 .iter()
@@ -300,6 +333,10 @@ impl Campaign {
         self.exits = saved.exits.clone();
         self.blocked = saved.blocked.clone();
         self.pending_entry = saved.pending_entry.clone();
+        // Сейвы порта старше этого поля сложности не несут: остаётся значение, поставленное новой игрой.
+        if let Some(difficulty) = saved.difficulty {
+            self.difficulty = difficulty;
+        }
         self.alignment_overrides = saved
             .alignment_overrides
             .iter()
@@ -394,6 +431,33 @@ none\tnone\tnone\tnone\tnone\tnone\tshaders.sys/sky\t4\t7\t\"walk:a=100%\"\tGoro
             row("china_town", 0, ["freezone", "cityhall", "none"]),
             row("prison", 1, ["gigamarket", "science", "none"]),
         ])
+    }
+
+    /// Слот 6 (`0x54BF90`): новая игра ставит сложность и очищает список запрещённых; умолчание — 2 («Реальность»).
+    #[test]
+    fn a_new_game_sets_the_difficulty_and_clears_the_forbidden_list() {
+        let mut campaign = Campaign::new();
+        assert_eq!(campaign.difficulty(), 2, "умолчание game.type");
+        campaign.set_level_enabled("freezone", false);
+        campaign.begin_new_game(3);
+        assert_eq!(campaign.difficulty(), 3);
+        assert!(campaign.blocked().is_empty());
+    }
+
+    /// Сложность идёт в сейв и возвращается из него; сейв порта без поля оставляет текущую.
+    #[test]
+    fn the_difficulty_round_trips_through_the_save_chunk() {
+        let mut campaign = Campaign::new();
+        campaign.begin_new_game(0);
+        let mut saved = campaign.saved();
+        assert_eq!(saved.difficulty, Some(0));
+        let mut restored = Campaign::new();
+        restored.apply_saved(&saved);
+        assert_eq!(restored.difficulty(), 0);
+        saved.difficulty = None;
+        restored.begin_new_game(1);
+        restored.apply_saved(&saved);
+        assert_eq!(restored.difficulty(), 1, "старый сейв поля не несёт");
     }
 
     /// В новой игре ничего не запрещено: ответ, ради которого модуль.
