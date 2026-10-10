@@ -6,8 +6,10 @@
 use crate::launcher::{self, LaunchPrefs};
 use eframe::egui::{self, Color32, RichText};
 use options::catalog::{self, Kind, Level, OptionDef, Status, Value, LAUNCH_FLAGS};
-use options::{ModInfo, Settings};
+use options::{Keymap, ModInfo, Settings};
 use std::path::PathBuf;
+
+mod keys_page;
 
 /// Вкладка окна.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +58,12 @@ pub struct OptionsApp {
     launcher_path: PathBuf,
     settings: Settings,
     saved: Settings,
+    /// Раскладка клавиш (`keys.cfg` рядом с `system.cfg`) и её состояние на диске.
+    keymap: Keymap,
+    saved_keymap: Keymap,
+    keys_path: PathBuf,
+    /// Действие, которому сейчас ловится клавиша: `(действие, добавить к имеющимся)`.
+    capturing: Option<(&'static str, bool)>,
     prefs: LaunchPrefs,
     saved_prefs: LaunchPrefs,
     mods: Vec<ModInfo>,
@@ -85,6 +93,8 @@ impl OptionsApp {
     ) -> Self {
         let launcher_path = cfg_path.with_file_name("launcher.cfg");
         let settings = Settings::load(&cfg_path);
+        let keys_path = cfg_path.with_file_name(options::keymap::FILE_NAME);
+        let keymap = Keymap::load(&keys_path);
         let prefs = LaunchPrefs::load(&launcher_path);
         let mods = options::scan_mods(&root.to_string_lossy());
         Self {
@@ -93,6 +103,10 @@ impl OptionsApp {
             launcher_path,
             saved: settings.clone(),
             settings,
+            saved_keymap: keymap.clone(),
+            keymap,
+            keys_path,
+            capturing: None,
             saved_prefs: prefs.clone(),
             prefs,
             mods,
@@ -106,17 +120,28 @@ impl OptionsApp {
     }
 
     fn dirty(&self) -> bool {
-        self.settings != self.saved || self.prefs != self.saved_prefs
+        self.settings != self.saved
+            || self.keymap != self.saved_keymap
+            || self.prefs != self.saved_prefs
     }
 
     fn save(&mut self) -> bool {
+        // Файл раскладки пишется только при изменении: у кого клавиши по умолчанию, лишнего файла не появляется.
         let result = self
             .settings
             .save(&self.cfg_path)
+            .and_then(|()| {
+                if self.keymap == self.saved_keymap {
+                    Ok(())
+                } else {
+                    self.keymap.save(&self.keys_path)
+                }
+            })
             .and_then(|()| self.prefs.save(&self.launcher_path));
         match result {
             Ok(()) => {
                 self.saved = self.settings.clone();
+                self.saved_keymap = self.keymap.clone();
                 self.saved_prefs = self.prefs.clone();
                 self.message = Some((format!("Сохранено: {}", self.cfg_path.display()), false));
                 true
@@ -370,6 +395,9 @@ impl OptionsApp {
         for def in defs {
             self.option_row(ui, def);
         }
+        if group == catalog::Group::Input {
+            self.keys_section(ui);
+        }
     }
 
     fn mods_page(&mut self, ui: &mut egui::Ui) {
@@ -618,6 +646,50 @@ mod tests {
             56 - options::catalog::RETIRED_KEYS.len() + 10 + 1,
             "реестр без снятых с поддержки, десять порт-ключей и один чужой"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Переназначение клавиши пишется в `keys.cfg` и читается обратно; без изменений файла раскладки не появляется.
+    #[test]
+    fn rebinding_a_key_is_saved_to_keys_cfg_only_when_changed() {
+        let (mut app, dir) = app("keys", false);
+        let keys_file = app.keys_path.clone();
+        assert!(app.save());
+        assert!(!keys_file.exists(), "умолчания не создают файл раскладки");
+
+        app.assign("run", "KeyU", false);
+        app.assign("end_turn", "F2", true);
+        assert!(app.dirty());
+        assert!(app.save());
+        assert!(!app.dirty());
+        let text = std::fs::read_to_string(&keys_file).unwrap();
+        assert_eq!(
+            text,
+            "port.key.end_turn \"Enter NumpadEnter F2\"\r\nport.key.run \"KeyU\"\r\n"
+        );
+        let again = Keymap::load(&keys_file);
+        assert_eq!(again.keys("run"), ["KeyU"]);
+
+        app.keymap.reset("run");
+        app.keymap.reset("end_turn");
+        assert!(app.dirty(), "возврат к умолчанию тоже изменение");
+        assert!(app.save());
+        assert_eq!(std::fs::read_to_string(&keys_file).unwrap(), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Страница «Управление» с клавишами рисуется и с захватом, и со спором двух действий.
+    #[test]
+    fn the_controls_page_renders_with_a_conflict_and_a_pending_capture() {
+        let (mut app, dir) = app("keys-render", true);
+        app.assign("run", "KeyS", false);
+        assert_eq!(app.keymap.conflicts().len(), 1);
+        app.capturing = Some(("crouch", false));
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.group_page(ui, catalog::Group::Input);
+        });
+        output.textures_delta.clear();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
