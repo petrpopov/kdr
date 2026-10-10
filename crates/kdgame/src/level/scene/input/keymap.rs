@@ -214,6 +214,7 @@ mod tests {
             (KeyCode::KeyK, "medikit"),
             (KeyCode::KeyV, "grenade"),
             (KeyCode::KeyZ, "pick_up"),
+            (KeyCode::KeyD, "squad_columns"),
             (KeyCode::KeyQ, "god_squad"),
             (KeyCode::KeyA, "cheat_health"),
             (KeyCode::KeyO, "cheat_mp"),

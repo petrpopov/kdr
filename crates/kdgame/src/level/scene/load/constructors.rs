@@ -197,6 +197,8 @@ impl GameScene {
         // 0x50c886  push 0 / push 3 / call 0x50f780   ; событие 3 каждой записи
         // 0x50c8b6  mov dword [esp], 0x3f800000       ; полоса = 100 %
         // ```
+        // {РЕШ YOLO «Отряд больше шести»}: участки выхода короче прибывшего отряда достраиваются сразу, красные хексы видны с входа. Без опции — ничего.
+        self.widen_exits_for_party();
         self.recompute_alert_stances();
         self.refill_every_bodys_move_points();
         self.broadcast_level_loaded();

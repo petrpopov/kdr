@@ -487,6 +487,7 @@ fn a_selected_body_lights_the_whole_panel() {
             current_mp: 40,
             can_reload: true,
         }),
+        monitor_capacity: 0,
         monitors: vec![MonitorRow {
             body: 3,
             health: 42,

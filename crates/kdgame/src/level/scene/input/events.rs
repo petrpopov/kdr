@@ -39,6 +39,8 @@ pub(in crate::level::scene) enum HotKey {
     Medikit,
     Grenade,
     PickUp,
+    /// YOLO «Отряд больше шести»: свернуть или показать столбики аватарок сверх шести.
+    SquadColumns,
     GodSquad,
     CheatHealth,
     CheatMp,
@@ -92,6 +94,7 @@ impl HotKey {
             "medikit" => Self::Medikit,
             "grenade" => Self::Grenade,
             "pick_up" => Self::PickUp,
+            "squad_columns" => Self::SquadColumns,
             "god_squad" => Self::GodSquad,
             "cheat_health" => Self::CheatHealth,
             "cheat_mp" => Self::CheatMp,
@@ -454,7 +457,8 @@ impl GameScene {
             | HotKey::HackMode
             | HotKey::Medikit
             | HotKey::Grenade
-            | HotKey::PickUp => {
+            | HotKey::PickUp
+            | HotKey::SquadColumns => {
                 self.run_port_hotkey(hotkey);
                 None
             }
@@ -639,6 +643,10 @@ impl GameScene {
                 if let Some(index) = self.world.selected {
                     self.pick_up_from_ground(index);
                 }
+            }
+            // `D`: свернуть или показать столбики аватарок сверх шести (YOLO «Отряд больше шести»; без опции клавиша инертна).
+            HotKey::SquadColumns => {
+                self.toggle_squad_columns();
             }
             _ => {}
         }

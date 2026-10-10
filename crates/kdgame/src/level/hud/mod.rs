@@ -89,11 +89,13 @@ pub struct Hud {
     /// Размер устройства, который [`Self::layout`] видел последним; по нему размещаются панели.
     size: (i32, i32),
     /// Флаг мигающей лампы `levelup` n-й панели ≙ байт `PersonMonitor+84` ({ПСК sub_4682A0}: ставится битом 2 слова статуса, гасится им же).
-    levelup_lamp: [bool; MONITORS],
+    levelup_lamp: Vec<bool>,
     /// Текущая фаза мигания (видима ли лампа) ≙ видимость виджета, которую переворачивает тик монитора.
-    levelup_phase: [bool; MONITORS],
+    levelup_phase: Vec<bool>,
     /// Штамп последнего переворота ≙ `PersonMonitor+88` против глобального `dword_70D960` ({ПСК sub_467800}: переворот, когда прошло больше `0.5`).
-    levelup_stamp: [f32; MONITORS],
+    levelup_stamp: Vec<f32>,
+    /// YOLO «Отряд больше шести»: свёрнуты ли столбики аватарок сверх первых [`MONITORS`] (клавиша `squad_columns`). У оригинала столбик один, поле всегда `false`.
+    columns_folded: bool,
 }
 
 /// Весь лист панели `230,215,630,480` — `265` px высоты в шипнутой логике 640×480. Прижатие под половину — зажим выдвижного ящика (`f21` выдвинут / `f22` убран) и его полшага; порт перезаписывает их в пикселях для скольжения и обрезки.
@@ -135,9 +137,10 @@ impl Hud {
             live_vehicle_monitors: 0,
             message_visible: false,
             message_extent_px: 0,
-            levelup_lamp: [false; MONITORS],
-            levelup_phase: [false; MONITORS],
-            levelup_stamp: [0.0; MONITORS],
+            levelup_lamp: vec![false; MONITORS],
+            levelup_phase: vec![false; MONITORS],
+            levelup_stamp: vec![0.0; MONITORS],
+            columns_folded: false,
             size: (
                 crate::logic::interface::BASE_WIDTH,
                 crate::logic::interface::BASE_HEIGHT,
@@ -152,13 +155,53 @@ impl Hud {
     }
 
     /// Где верхний левый i-го монитора относительно листа панели — `i * (region.h + 2)` из `sub_461C70`.
+    /// {ДИЗ} Это первые [`MONITORS`] панелей. {РЕШ YOLO} Панели сверх шести (только при опции «Отряд больше шести») идут вторым, третьим... столбиком правее: сдвиг по X на ширину листа плюс зазор, по Y на полпанели на каждый столбик, чтобы они не сливались с первым.
     #[must_use]
     pub fn monitor_offset(&self, index: usize) -> (i32, i32) {
-        let height = self
-            .monitors
-            .first()
-            .map_or(0, |monitor| monitor.sheet.height());
-        (0, index as i32 * (height + MONITOR_GAP))
+        let (height, width) = self.monitors.first().map_or((0, 0), |monitor| {
+            let (left, _, right, _) = monitor.sheet.bounds();
+            (monitor.sheet.height(), right - left)
+        });
+        let (column, row) = (index / MONITORS, index % MONITORS);
+        (
+            column as i32 * (width + MONITOR_GAP),
+            row as i32 * (height + MONITOR_GAP) + column as i32 * (height / 2),
+        )
+    }
+
+    /// Сколько панелей пула сейчас можно показать и кликнуть: все занятые, а при свёрнутых столбиках — только первый.
+    fn shown_monitors(&self) -> usize {
+        if self.columns_folded {
+            self.live_monitors.min(MONITORS)
+        } else {
+            self.live_monitors
+        }
+    }
+
+    /// YOLO «Отряд больше шести»: довести пул панелей до `capacity` (не меньше [`MONITORS`]), копируя лист. Звать до [`Self::sync`]; уменьшать пул нельзя, лишние панели просто не заняты.
+    pub fn ensure_monitor_capacity(&mut self, capacity: usize) {
+        let capacity = capacity.max(MONITORS);
+        let Some(template) = self.monitors.first().cloned() else {
+            return;
+        };
+        while self.monitors.len() < capacity {
+            self.monitors.push(template.clone());
+        }
+        self.levelup_lamp.resize(self.monitors.len(), false);
+        self.levelup_phase.resize(self.monitors.len(), false);
+        self.levelup_stamp.resize(self.monitors.len(), 0.0);
+    }
+
+    /// Клавиша `squad_columns`: свернуть или показать столбики сверх первого; возвращает новое состояние «свёрнуто».
+    pub fn toggle_columns_folded(&mut self) -> bool {
+        self.columns_folded = !self.columns_folded;
+        self.columns_folded
+    }
+
+    /// Свёрнуты ли столбики сверх первого.
+    #[must_use]
+    pub fn columns_folded(&self) -> bool {
+        self.columns_folded
     }
 
     /// Абсолютный `rect.top` первой СВОБОДНОЙ панели стопки мониторов — единственное, что `sub_468060` (`0x468060`) берёт у HUD, чтобы узнать, докуда вверх растёт колонка иконок врагов ([`crate::level::enemy_icons::EnemyGrid`]). Массив `GameScreen+0x58` — шесть пар `{Widget*, bool used}` с шагом 8, скан ищет первую со снятым флагом; у порта «занято» = `Self::live_monitors`. Когда заняты все шесть, отдаётся позиция сразу за последней (на шипнутых данных `348`, зажим `0x15e` = 350 её накрывает).
@@ -486,8 +529,9 @@ impl Hud {
 
     /// Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать.
     pub fn sync(&mut self, state: &HudState) {
-        self.live_monitors = state.monitors.len().min(MONITORS);
-        for index in 0..MONITORS {
+        self.ensure_monitor_capacity(state.monitor_capacity);
+        self.live_monitors = state.monitors.len().min(self.monitors.len());
+        for index in 0..self.monitors.len() {
             self.set_monitor(
                 index,
                 state.monitors.get(index),
@@ -685,7 +729,7 @@ impl Hud {
                 return Some(HudHit::MessageWindow);
             }
         }
-        for index in 0..self.live_monitors {
+        for index in 0..self.shown_monitors() {
             let Some(monitor) = self.monitors.get(index) else {
                 continue;
             };
@@ -736,7 +780,7 @@ impl Hud {
                 builder.picture_centered(picture, [left, top, right, bottom], clip);
             }
         }
-        for index in 0..self.live_monitors {
+        for index in 0..self.shown_monitors() {
             let Some(monitor) = self.monitors.get(index) else {
                 continue;
             };

@@ -272,6 +272,9 @@ pub const SQUAD_LIMIT: usize = 8;
 /// не срабатывает никогда.
 pub const SQUAD_KIND_LIMIT: usize = 5;
 
+/// {РЕШ YOLO «Отряд больше шести»} Предел отряда при включённой опции: сколько РАЗНЫХ героев вообще способны вступить. {ДАН} `add_hero`/`force_add_hero` в `Scripts/acts/*.act` называют 21 имя (anna, arthur, big_bob, bik14, bik22, charly, dinara, fich, husky, jenny, jerom, job, katrin, mack_hero, maxim, morgan, mortimer, moru, oilrill, sintu, tony), плюс сам `player` ⇒ 22; число не 15, как помнил владелец. Часть имён взаимоисключающая по сюжету, так что больше 22 в отряде не бывает по построению. Проверка по данным — тест `yolo_squad_max_equals_the_hero_names_in_the_scripts`.
+pub const YOLO_SQUAD_MAX: usize = 22;
+
 /// ≙ объект состава, который возвращает `sub_5CA090()` — `QuestServer + 0x8C`, таблица `sys_id`,
 /// РАЗРЕШЁННЫХ в отряд. Это не отряд: имя может лежать здесь целый эпизод до вступления владельца.
 ///

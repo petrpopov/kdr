@@ -194,6 +194,7 @@ pub const ACTIONS: &[ActionDef] = &[
     a("tactical_cursor", S::Port, "Свободная камера / тактический курсор", "Работает только при запуске с флагом -freelook.", Press, Port, &["KeyT"]),
     a("medikit", S::Port, "Аптечка", "Лечит выбранного бойца аптечкой из рюкзака.", Press, Port, &["KeyK"]),
     a("grenade", S::Port, "Бросить гранату", "Бросок в точку под курсором.", Press, Port, &["KeyV"]),
+    a("squad_columns", S::Port, "Свернуть второй столбик бойцов", "YOLO «Отряд больше шести»: прячет и снова показывает аватарки сверх шести.", Press, Port, &["KeyD"]),
     a("pick_up", S::Port, "Подобрать с земли", "Предмет под ногами выбранного бойца.", Press, Port, &["KeyZ"]),
     a("possess_any", S::Developer, "Управлять любым", "Флаг отладки «управлять любым телом».", Press, Developer, &["KeyP"]),
     a("god_squad", S::Developer, "Неуязвимость отряда", "", Press, Developer, &["KeyQ"]),
