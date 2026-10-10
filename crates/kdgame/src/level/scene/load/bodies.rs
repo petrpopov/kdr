@@ -30,6 +30,7 @@ pub(in crate::level::scene) fn level_enter_sweep(
     entities: &mut registry::Registry<Body>,
     arrive: bool,
     kills: &mut crate::logic::kills::Kills,
+    carry_transport: bool,
 ) {
     if !arrive {
         let erased =
@@ -48,8 +49,19 @@ pub(in crate::level::scene) fn level_enter_sweep(
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }
+    // {РЕШ YOLO «Транспорт едет с отрядом»} Кто поедет, решается ДО высадки: после неё у машины без экипажа сторона снята ([`unboard_state`]), и «ехал ли в ней боец» уже не прочесть.
+    let kept = if carry_transport {
+        vehicles_to_carry(entities)
+    } else {
+        Vec::new()
+    };
     let dismounted = alight_the_squad_from_carriers(entities);
-    let robots = erase_robots(entities);
+    // Сторону оставляем отрядной: машина едет как машина игрока (взломанный робот и так отрядный; у доремастерного `game.exe` сторона экипажа не снималась вовсе).
+    for &slot in &kept {
+        entities.clear_word_bits(slot, 0xFF);
+        entities.set_word_bits(slot, u32::from(registry::TEAM_PLAYER_SQUAD));
+    }
+    let robots = erase_robots(entities, &kept);
     // Снос №2: «у кого в младшем байте есть любой бит, кроме 0x04» — переживает ровно отряд.
     // Деструктор каждого снесённого героя (`sub_512CB0`) пишет его запись ([`crate::logic::hero_records`]): герой, оставшийся на прежней карте, вернётся со своим снаряжением, где бы его ни поставили снова.
     for (_, entry) in entities.walk(registry::ANY_KIND, 0xFFFF_FFFB, registry::ANY_PLACE) {
@@ -57,7 +69,11 @@ pub(in crate::level::scene) fn level_enter_sweep(
     }
     let strangers = entities.erase_matching(registry::ANY_KIND, 0xFFFF_FFFB, registry::ANY_PLACE);
     // Снос №3: всё, что не человек (`0x100`), любой стороны — техника и торговцы, своя в том числе.
-    let non_people = entities.erase_matching(0xFFFF_FEFF, registry::ANY_TEAM, registry::ANY_PLACE);
+    let non_people = if kept.is_empty() {
+        entities.erase_matching(0xFFFF_FEFF, registry::ANY_TEAM, registry::ANY_PLACE)
+    } else {
+        erase_non_people_except(entities, &kept)
+    };
     eprintln!(
         "kdr level enter: arrival sweep -- dismounted {dismounted}, robots {robots}, \
          strangers {strangers}, non-people {non_people}"
@@ -183,14 +199,50 @@ pub(in crate::level::scene) fn alight_the_squad_from_carriers(
 
 /// Шаг 5 захода: снос роботов ≙ `sub_50BA00` — обход ШИРОКИМИ масками `(0x700, 0xFF, 0x3B0000)`, у каждой записи предикат «тех-прототип — робот» (`[ПСК 0x517300: cmp dword ptr [ecx + 0x34], 1]` — колонка `type` строки `tech.txt`), снесённым — шаг итератора.
 /// У порта предикат уже снят в строку таблицы при посадке ([`PopulationPlacement::is_robot`]). Удаление ВО ВРЕМЯ обхода, механизмом [`Registry::erase_matching`](crate::logic::registry::Registry::erase_matching): слот обнуляется, соседние не сдвигаются, шаг после. Возвращает, сколько снесено.
-pub(in crate::level::scene) fn erase_robots(entities: &mut registry::Registry<Body>) -> usize {
+pub(in crate::level::scene) fn erase_robots(
+    entities: &mut registry::Registry<Body>,
+    kept: &[usize],
+) -> usize {
     let mut cursor = entities.begin(registry::ANY_KIND, registry::ANY_TEAM, registry::ANY_PLACE);
     let mut erased = 0;
     while let Some(slot) = cursor.slot() {
         let is_robot = entities
             .payload(slot)
             .is_some_and(|body| body.placement.is_robot);
-        if is_robot {
+        if is_robot && !kept.contains(&slot) {
+            entities.erase(slot);
+            erased += 1;
+        }
+        cursor.step(entities);
+    }
+    erased
+}
+
+/// {РЕШ YOLO «Транспорт едет с отрядом»} Техника, которую берём на следующую карту: живая машина или робот, у которых сторона отряда (`4`, взломанный робот) либо на борту боец игрока ([`Body::player_aboard`]). Номера слотов. Чужая и ничья техника едет не сразу — её сносит заход, как у оригинала.
+pub(in crate::level::scene) fn vehicles_to_carry(
+    entities: &registry::Registry<Body>,
+) -> Vec<usize> {
+    entities
+        .walk(
+            registry::KIND_VEHICLE,
+            registry::ANY_TEAM,
+            registry::ANY_PLACE,
+        )
+        .filter(|(_, entry)| {
+            !entry.payload().placement.is_gone()
+                && (entry.word().team() == registry::TEAM_PLAYER_SQUAD
+                    || entry.payload().player_aboard > 0)
+        })
+        .map(|(slot, _)| slot)
+        .collect()
+}
+
+/// Снос №3 захода (всё, что не человек, любой стороны) без слотов `kept` — для YOLO «Транспорт едет с отрядом». Механика сноса та же, что [`erase_robots`]: курсор, слот обнуляется, соседние не сдвигаются.
+fn erase_non_people_except(entities: &mut registry::Registry<Body>, kept: &[usize]) -> usize {
+    let mut cursor = entities.begin(0xFFFF_FEFF, registry::ANY_TEAM, registry::ANY_PLACE);
+    let mut erased = 0;
+    while let Some(slot) = cursor.slot() {
+        if !kept.contains(&slot) {
             entities.erase(slot);
             erased += 1;
         }

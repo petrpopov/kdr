@@ -41,6 +41,8 @@ pub(in crate::level::scene) enum HotKey {
     PickUp,
     /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
     UndoMove,
+    /// YOLO «Отряд больше шести»: свернуть или показать столбики аватарок сверх шести.
+    SquadColumns,
     GodSquad,
     CheatHealth,
     CheatMp,
@@ -95,6 +97,7 @@ impl HotKey {
             "grenade" => Self::Grenade,
             "pick_up" => Self::PickUp,
             "undo_move" => Self::UndoMove,
+            "squad_columns" => Self::SquadColumns,
             "god_squad" => Self::GodSquad,
             "cheat_health" => Self::CheatHealth,
             "cheat_mp" => Self::CheatMp,
@@ -462,7 +465,8 @@ impl GameScene {
             | HotKey::Medikit
             | HotKey::Grenade
             | HotKey::PickUp
-            | HotKey::UndoMove => {
+            | HotKey::UndoMove
+            | HotKey::SquadColumns => {
                 self.run_port_hotkey(hotkey);
                 None
             }
@@ -651,6 +655,10 @@ impl GameScene {
             // `Backspace`: YOLO «отмена хода» (E4). Работает и посреди ходьбы: форма игрока заперта для приказов, но не для отмены.
             HotKey::UndoMove => {
                 self.undo_last_move();
+            }
+            // `D`: свернуть или показать столбики аватарок сверх шести (YOLO «Отряд больше шести»; без опции клавиша инертна).
+            HotKey::SquadColumns => {
+                self.toggle_squad_columns();
             }
             _ => {}
         }

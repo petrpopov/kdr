@@ -1,11 +1,13 @@
 //! YOLO mode: затеи порта «по фану», которых нет в оригинале ({ОТСТ решение владельца}).
 //!
 //! Общий выключатель — ключ `port.yolo.enabled` в `system.cfg` (по умолчанию `0`; окно Options, вкладка «YOLO»). Каждая YOLO-функция спрашивает [`enabled`] (или [`flag`] для своей галки) в месте применения: выключено — поведение в точности как у оригинала. Свои параметры функции лежат в том же файле ключами `port.yolo.*` и показываются на вкладке «YOLO».
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 thread_local! {
     /// Подмена для тестов одного потока: `Some(true/false)` перекрывает ключ. В бою `None`.
     static OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Подмена галок отдельных функций для тестов одного потока: ключ -> включена ли; перекрывает и выключатель, и реестр. В бою пуста.
+    static FLAG_OVERRIDES: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Включён ли YOLO mode прямо сейчас.
@@ -20,12 +22,31 @@ pub fn enabled() -> bool {
 /// Галка конкретной YOLO-функции: включена сама И включён YOLO mode.
 #[must_use]
 pub fn flag(key: &str) -> bool {
+    if let Some(forced) = FLAG_OVERRIDES.with(|list| {
+        list.borrow()
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, on)| *on)
+    }) {
+        return forced;
+    }
     enabled() && crate::core::config::registry_flag(key)
 }
 
 /// Шов тестов: закрепить ответ [`enabled`] для ТЕКУЩЕГО потока (`None` — снять).
 pub fn set_thread_override(forced: Option<bool>) {
     OVERRIDE.with(|cell| cell.set(forced));
+}
+
+/// Шов тестов: закрепить галку функции `key` для ТЕКУЩЕГО потока (`None` — снять). Реестр процесса общий для потоков, поэтому тесты сцен включают функцию так, а не через него.
+pub fn set_thread_flag(key: &str, forced: Option<bool>) {
+    FLAG_OVERRIDES.with(|list| {
+        let mut list = list.borrow_mut();
+        list.retain(|(name, _)| name != key);
+        if let Some(on) = forced {
+            list.push((key.to_owned(), on));
+        }
+    });
 }
 
 #[cfg(test)]

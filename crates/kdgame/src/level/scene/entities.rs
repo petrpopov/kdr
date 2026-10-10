@@ -13,6 +13,19 @@ use std::cell::RefCell;
 thread_local! {
     /// ≙ ленивый статик `0x70F648`: один реестр на весь запуск потока. Потоковое, а не глобальное, по той же причине, что у [`crate::logic::campaign`]: проверки идут параллельно, и каждая начинает с чистого.
     static HOLDER: RefCell<Option<Registry<Body>>> = const { RefCell::new(None) };
+    /// {РЕШ YOLO «Транспорт едет с отрядом»} Список панелей взломанной техники уходящей карты (`Sighting::hack_vehicle_roster`, порядок взлома): это поле СЦЕНЫ, а техника едет в реестре, поэтому список доезжает рядом с ним. Приёмник забирает его всегда ([`take_hack_roster`]); без опции машин в реестре нет, и список отсеивается в пустой.
+    static HACK_ROSTER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Положить список взломанной техники уходящей карты рядом с реестром (перезаписывает).
+pub fn stow_hack_roster(roster: Vec<usize>) {
+    HACK_ROSTER.with(|cell| *cell.borrow_mut() = roster);
+}
+
+/// Забрать список взломанной техники, который оставила уходящая карта; после этого держатель пуст.
+#[must_use]
+pub fn take_hack_roster() -> Vec<usize> {
+    HACK_ROSTER.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
 }
 
 /// Взять реестр в аренду: из держателя, а при пустом — новый.

@@ -460,7 +460,7 @@ pub fn probe_order_for_tests(count: usize, free: usize, rng: &mut Lehmer) -> Vec
     probed
 }
 
-fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
+pub(crate) fn footprint_hexes(grid: &Grid, hex: usize, rings: usize) -> Vec<usize> {
     if rings == 0 {
         return vec![hex];
     }

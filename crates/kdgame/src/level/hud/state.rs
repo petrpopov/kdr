@@ -39,6 +39,8 @@ pub struct HudState {
     pub selected: Option<SelectedBody>,
     /// Строка на монитор бойца, не больше [`MONITORS`].
     pub monitors: Vec<MonitorRow>,
+    /// YOLO «Отряд больше шести»: сколько панелей нужно пулу мониторов; `0` и всё до [`MONITORS`] — оригинальные шесть.
+    pub monitor_capacity: usize,
     /// `sub_5C3800` ИНВЕРТИРОВАННЫЙ ([`crate::level::scene::GameScene::combat_mode`]): `true`, пока виден враждебный. Вне боя все цены выстрелов показываются доступными: вне боя ничего не списывается (`|| v14 != 0` в `sub_55E4B0`).
     pub in_combat: bool,
     /// Переключатель `roof` — флаг `sub_570080`.

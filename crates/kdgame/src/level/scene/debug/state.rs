@@ -107,6 +107,12 @@ impl GameScene {
         self.party_exit()
     }
 
+    /// Шов: достроить участки выхода до `target` гексов путём YOLO «Отряд больше шести» ([`Self::widen_exits_to`]); без галки — ничего.
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_widen_exits_to(&mut self, target: usize) {
+        self.widen_exits_to(target);
+    }
+
     // Швы приёмочного сценария выхода с уровня (`crates/harness/scenarios/kdr8_exit.kdr`). У каждого живой вызывающий — DSL-команда харнесса; перечень — в доке команд `crates/harness/README.md`.
 
     /// Шов headless-прогона: имя текущей карты ([`LevelData::name`]) — «expect level».

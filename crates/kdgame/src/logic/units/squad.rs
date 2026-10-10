@@ -272,6 +272,9 @@ pub const SQUAD_LIMIT: usize = 8;
 /// не срабатывает никогда.
 pub const SQUAD_KIND_LIMIT: usize = 5;
 
+/// {РЕШ YOLO «Отряд больше шести»} Предел отряда при включённой опции: сколько РАЗНЫХ героев вообще способны вступить. {ДАН} `add_hero`/`force_add_hero` в `Scripts/acts/*.act` называют 21 имя (anna, arthur, big_bob, bik14, bik22, charly, dinara, fich, husky, jenny, jerom, job, katrin, mack_hero, maxim, morgan, mortimer, moru, oilrill, sintu, tony), плюс сам `player` ⇒ 22; число не 15, как помнил владелец. Часть имён взаимоисключающая по сюжету, так что больше 22 в отряде не бывает по построению. Проверка по данным — тест `yolo_squad_max_equals_the_hero_names_in_the_scripts`.
+pub const YOLO_SQUAD_MAX: usize = 22;
+
 /// ≙ объект состава, который возвращает `sub_5CA090()` — `QuestServer + 0x8C`, таблица `sys_id`,
 /// РАЗРЕШЁННЫХ в отряд. Это не отряд: имя может лежать здесь целый эпизод до вступления владельца.
 ///
@@ -594,6 +597,48 @@ pub fn land(
         });
     }
     placed
+}
+
+/// {РЕШ YOLO «Транспорт едет с отрядом»} Посадка техники отряда на участок входа новой карты. Оригинал 1.64 технику на заходе сносит целиком (`{ДИЗ 0x5107C0}`, снос №3 в [`crate::level::scene`] `level_enter_sweep`); доремастерный `game.exe` её не сносил, а ставил в тот же цикл «клетка + случайный угол» (`{ДИЗ 0x55A360}` 1.04: снос только чужих `(0x700, 0xFFFFFFFB)`, затем обход `(0x700, 15)` подаёт КАЖДОЙ записи слот 8 и слот 11), так что машина выбирала клетку тем же `draw_free_hex`, но с КОДОМ РАЗМЕРА своей записи `tech.txt` (весь след должен быть пуст).
+/// `vehicles` — шаблоны посадочных строк ([`PlacedCharacter`] с секцией техники) и число колец следа каждой. Клетку выбирает [`draw_free_hex`] по участку входа; не нашлась — ближайшая от середины участка непроходимо-нестенная клетка, у которой свободен весь след (доремастер на этом падал с «Не хватает места для расстановки», порт не падает); не нашлась и такая — машина не приезжает (последний элемент пары `None`, вызывающий называет потерянных).
+/// Каждая посадка тратит тот же жребий, что у людей: клетка, затем угол.
+#[must_use]
+pub fn land_vehicles(
+    vehicles: &[(PlacedCharacter, usize)],
+    grid: &Grid,
+    landing_hexes: &[usize],
+    occupied: &mut Occupancy,
+    rng: &mut Lehmer,
+) -> Vec<Option<PlacedCharacter>> {
+    let anchor = centroid(grid, landing_hexes);
+    let mut by_distance: Vec<usize> = (0..grid.hexes.len()).collect();
+    by_distance.sort_by(|&a, &b| {
+        squared_distance(grid.hexes[a].center, anchor)
+            .total_cmp(&squared_distance(grid.hexes[b].center, anchor))
+            .then(a.cmp(&b))
+    });
+    vehicles
+        .iter()
+        .map(|(template, rings)| {
+            let fits = |hex: usize, occupied: &Occupancy| {
+                !crate::logic::hex::hex_is_solid(&grid.hexes[hex])
+                    && crate::logic::spawn_runtime::footprint_hexes(grid, hex, *rings)
+                        .into_iter()
+                        .all(|cell| occupied.is_free(cell))
+            };
+            let hex = draw_free_hex(landing_hexes, occupied, rng, grid, *rings)
+                .or_else(|| by_distance.iter().copied().find(|&hex| fits(hex, occupied)))?;
+            for cell in crate::logic::spawn_runtime::footprint_hexes(grid, hex, *rings) {
+                occupied.claim(cell);
+            }
+            let facing_degrees = (rng.next_f32() * std::f32::consts::TAU).to_degrees();
+            let mut landed = template.clone();
+            landed.hex = hex;
+            landed.position = grid.hexes[hex].center;
+            landed.facing_degrees = facing_degrees;
+            Some(landed)
+        })
+        .collect()
 }
 
 /// Ширина проверки «клетка свободна», с которой [`land`] зовёт [`draw_free_hex`]: `0` — «свободна
@@ -1311,5 +1356,21 @@ mod tests {
             placed[0].hex, 2,
             "the nearest hex outside the claimed patch"
         );
+    }
+
+    /// YOLO «Отряд больше шести»: сейв порта несёт отряд любого размера до предела ([`YOLO_SQUAD_MAX`]) и отдаёт его назад целиком, в том же порядке.
+    #[test]
+    fn a_squad_past_six_survives_the_save_round_trip() {
+        let names: Vec<String> = (0..YOLO_SQUAD_MAX).map(|n| format!("hero_{n}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let squad = squad_of(&refs);
+        let saved = squad.saved();
+        assert_eq!(saved.members.len(), YOLO_SQUAD_MAX);
+        let text = serde_json::to_string(&saved).expect("json");
+        let back: crate::logic::saves::SaveSquad = serde_json::from_str(&text).expect("parse");
+        let mut restored = squad_of(&[]);
+        restored.apply_saved(&back);
+        assert_eq!(restored.len(), YOLO_SQUAD_MAX);
+        assert_eq!(restored.members, squad.members);
     }
 }

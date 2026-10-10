@@ -216,6 +216,7 @@ mod tests {
             (KeyCode::KeyZ, "pick_up"),
             (KeyCode::Backspace, "undo_move"),
             (KeyCode::KeyD, "push_aside"),
+            (KeyCode::KeyU, "squad_columns"),
             (KeyCode::KeyQ, "god_squad"),
             (KeyCode::KeyA, "cheat_health"),
             (KeyCode::KeyO, "cheat_mp"),

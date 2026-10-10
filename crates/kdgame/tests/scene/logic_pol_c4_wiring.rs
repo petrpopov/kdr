@@ -667,6 +667,41 @@ fn the_squad_stops_at_six_because_of_the_per_kind_limit() {
     kdgame::logic::squad::roster::reset();
 }
 
+/// YOLO «Отряд больше шести»: та же толпа из восьми кандидатов, что в тесте выше, но с включённой галкой -- в отряд встают ВСЕ (игрок плюс восемь), и панелей аватарок столько же (первые шесть в первом столбике, остальные -- во втором). Без галки -- предел шесть, это держит тест выше.
+#[test]
+fn big_squad_option_lets_the_whole_crowd_in_and_gives_each_a_panel() {
+    use kdgame::core::{config::BIG_SQUAD_KEY, yolo};
+    let base = game_dir();
+    runtime::reset();
+    campaign::reset();
+    kdgame::logic::squad::roster::reset();
+    install_campaign(
+        "strigger c4_crowd = context(h_house,0) : add_hero(bartolomiu) & add_hero(housewife) \
+         & add_hero(housewife_a) & add_hero(housewife_b) & add_hero(teen) & add_hero(gaper) \
+         & add_hero(downpeople) & add_hero(downpeople_b).\n",
+    );
+    let assets = Rc::new(Assets::new(base));
+    let Ok(mut scene) = GameScene::load(Rc::clone(&assets), "h_house") else {
+        return;
+    };
+    yolo::set_thread_flag(BIG_SQUAD_KEY, Some(true));
+    run_frames_answering(&mut scene, 120, true);
+    let after = squad_bodies(&scene);
+    let monitors = scene.debug_hud_monitor_bodies();
+    yolo::set_thread_flag(BIG_SQUAD_KEY, None);
+    kdgame::logic::squad::roster::reset();
+    assert_eq!(
+        after.len(),
+        9,
+        "игрок плюс восемь кандидатов; стало {after:?}"
+    );
+    assert_eq!(
+        monitors.len(),
+        9,
+        "у каждого бойца своя панель: {monitors:?}"
+    );
+}
+
 /// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня: `job` на `china_town` `{ДАН}`, тройка
 /// портретов есть: `Job.tga` / `Job_gray.tga` / `Job_dead.tga`. ⛔ Проверяется РАЗМЕР, не наличие
 /// записи: `ensure_picture` кладёт прозрачную заглушку `1×1` на путь, который не смог открыть,

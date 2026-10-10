@@ -225,7 +225,7 @@ mod tests {
     /// ложно для всех, остаток испаряется (`exp(-50)` на троих = 48). Обе половины — оригинала.
     #[test]
     fn a_reward_is_exact_and_a_penalty_loses_its_remainder() {
-        for squad in 1..=8usize {
+        for squad in 1..=crate::logic::units::squad::YOLO_SQUAD_MAX {
             let count = i32::try_from(squad).unwrap();
             for total in [1500, 100, 3000, 14500, 1, 7] {
                 let shares = split_experience(total, squad);

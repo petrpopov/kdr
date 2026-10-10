@@ -189,6 +189,40 @@ impl GameScene {
             .collect()
     }
 
+    /// {РЕШ YOLO «Отряд больше шести»} Участки выхода короче отряда достраиваются соседними свободными гексами ([`crate::logic::crossing_widen`]): `party_joint_masks().len()` — сколько гексов нужно (каждое пешее тело и каждая техника отряда занимают по одному). Без опции — ничего. Правит сырую и запечатанную сетку одинаково и сбрасывает кэш подсветки, чтобы красные хексы появились сразу.
+    pub(in crate::level::scene) fn widen_exits_for_party(&mut self) {
+        if !self.big_squad() {
+            return;
+        }
+        let target = self.party_joint_masks().len();
+        self.widen_exits_to(target);
+    }
+
+    /// Тело [`Self::widen_exits_for_party`] с заданным числом гексов (швы тестов зовут его с размером, которого отряд на карте ещё не набрал).
+    pub(in crate::level::scene) fn widen_exits_to(&mut self, target: usize) {
+        if !self.big_squad() {
+            return;
+        }
+        let Some(grid) = self.world.grid.as_mut() else {
+            return;
+        };
+        let report = crate::logic::crossing_widen::widen_crossings(grid, target);
+        if report.is_empty() {
+            return;
+        }
+        if let Some(sealed) = self.world.sealed_grid.as_mut() {
+            crate::logic::crossing_widen::widen_crossings(sealed.door_edges_mut(), target);
+        }
+        for row in &report {
+            eprintln!(
+                "kdr level {}: YOLO выход {}: гексов {} -> {} (отряд {target})",
+                self.level.name, row.slot, row.before, row.after
+            );
+        }
+        self.overlay.anchored = None;
+        self.overlay.cache = None;
+    }
+
     /// Конец хода ≙ ветка `Enter` `sub_56A420`. {ДИЗ} `sub_56A420` `0x56A4A9..0x56A4C4`:
     /// `byte_70DBA4 || byte_70DC24` (DIK `0x1C`/`0x9C`) → вопрос виджету `endturn_hot` слотом 26 →
     /// при «да» `*(GameForm + 24) = 6`. Ветка ход не кончает, паркует СОСТОЯНИЕ, действует
@@ -204,6 +238,7 @@ impl GameScene {
     /// из 87 поставочных переходов ТОТ ЖЕ, что ведёт обратно ([`crate::logic::transitions`]) — без
     /// вопроса каждый конец хода по прибытии отбрасывал бы отряд назад.
     pub(in crate::level::scene) fn request_end_turn(&mut self) {
+        self.widen_exits_for_party();
         let Some((slot, destination)) = self.party_exit() else {
             self.begin_catch_up();
             return;

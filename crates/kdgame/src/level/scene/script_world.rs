@@ -925,6 +925,7 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
         self.post_message(line);
         // «Помощник»: герой добавлен в отряд (событие 3 спавнера, `NewHeroHelper`).
         crate::logic::helper::event(&crate::logic::helper::HelperEvent::HeroJoined);
+        self.widen_exits_for_party();
         eprintln!(
             "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
             self.level.name,

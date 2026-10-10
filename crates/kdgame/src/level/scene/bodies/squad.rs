@@ -25,8 +25,29 @@ impl GameScene {
     /// ⛔ Сцена, УЖЕ сдавшая реестр (`entities_lent_out`), второй раз сдавать не должна: её поле — пустая заглушка, и перезапись держателя потеряла бы состояние перехода. На этом держится проверочный путь «переход построили, кадр-переносчик выброшен, переход зовут снова»: вторая аренда берёт реестр ПЕРВОГО прибытия — самое свежее состояние цепочки, как в живой игре, где сдавшая сцена тут же заменяется.
     pub(in crate::level::scene) fn stow_entities_for_arrival(&mut self) {
         if !self.world.entities_lent_out {
+            crate::level::scene::entities::stow_hack_roster(
+                self.sighting.hack_vehicle_roster.clone(),
+            );
             crate::level::scene::entities::stow(&mut self.world.entities);
             self.world.entities_lent_out = true;
+        }
+    }
+
+    /// YOLO «Транспорт едет с отрядом»: список панелей взломанной техники, пришедший с прошлой карты ([`crate::level::scene::entities::take_hack_roster`]), оставляя только те номера, под которыми в реестре ещё лежит отрядный робот. Держатель опустошается всегда, чтобы устаревший список не дожил до следующего перехода.
+    pub(in crate::level::scene) fn restore_hack_roster(&mut self) {
+        let roster = crate::level::scene::entities::take_hack_roster();
+        let kept: Vec<usize> = roster
+            .into_iter()
+            .filter(|&number| {
+                self.world.entities.entry(number).is_some_and(|entry| {
+                    entry.word().kind() == crate::logic::registry::KIND_VEHICLE
+                        && entry.word().team() == crate::logic::registry::TEAM_PLAYER_SQUAD
+                        && entry.payload().placement().is_robot
+                })
+            })
+            .collect();
+        if !kept.is_empty() {
+            self.sighting.hack_vehicle_roster = kept;
         }
     }
 
@@ -246,6 +267,13 @@ impl GameScene {
                 same_kind += 1;
             }
         }
+        // {РЕШ YOLO «Отряд больше шести»} предел «5 на категорию» и «всего 8» заменяются одним: не больше, чем героев в игре ([`squad::YOLO_SQUAD_MAX`]). Без опции — оригинал, ниже.
+        if self.big_squad() {
+            if total >= squad::YOLO_SQUAD_MAX {
+                return Some("gqs_can_not_add_hero");
+            }
+            return self.rank_refusal(candidate_rank);
+        }
         // `cmovne ecx, edx`: категория НЕнулевая → 5. Байт `+108` = `!cannot_dismiss`, поэтому «ненулевая» читается как «бойца можно выгнать».
         let kind_limit = if candidate_cannot_dismiss {
             squad::SQUAD_LIMIT
@@ -255,6 +283,11 @@ impl GameScene {
         if same_kind >= kind_limit || total >= squad::SQUAD_LIMIT {
             return Some("gqs_can_not_add_hero");
         }
+        self.rank_refusal(candidate_rank)
+    }
+
+    /// Ворота четыре `sub_5C6800`: звание игрока ниже звания кандидата. Общая часть оригинала и ветки YOLO.
+    fn rank_refusal(&self, candidate_rank: i32) -> Option<&'static str> {
         let player_rank = self
             .player_body()
             .and_then(|index| self.try_body(index))
@@ -262,6 +295,30 @@ impl GameScene {
         match player_rank {
             Some(rank) if rank < candidate_rank => Some("gqs_cannot_add_hero_no_rank"),
             _ => None,
+        }
+    }
+
+    /// Включена ли YOLO-опция «Отряд больше шести» ([`crate::core::config::BIG_SQUAD_KEY`], нужен и общий YOLO mode).
+    pub(in crate::level::scene) fn big_squad(&self) -> bool {
+        crate::core::yolo::flag(crate::core::config::BIG_SQUAD_KEY)
+    }
+
+    /// Клавиша `squad_columns`: свернуть или показать столбики аватарок сверх шести. Без опции инертна.
+    pub(in crate::level::scene) fn toggle_squad_columns(&mut self) {
+        if !self.big_squad() {
+            return;
+        }
+        if let Some(hud) = self.ui.hud.as_mut() {
+            let folded = hud.toggle_columns_folded();
+            eprintln!(
+                "kdr level {}: столбики аватарок сверх шести {}",
+                self.level.name,
+                if folded {
+                    "свёрнуты"
+                } else {
+                    "показаны"
+                }
+            );
         }
     }
 }
