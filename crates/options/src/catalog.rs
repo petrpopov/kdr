@@ -67,24 +67,42 @@ pub enum Group {
     Gameplay,
     Camera,
     Interface,
-    /// Диагностика: лог запуска и прочее для бета-тестов.
+    /// Диагностика: группа пуста (отладка и журнал переехали на вкладку YOLO), своей вкладки нет.
     Diagnostics,
-    /// YOLO: затеи порта «по фану», которых нет в оригинале; работают только при общем выключателе `port.yolo.enabled`.
+    /// YOLO: всё, что порт добавил помимо оригинальных опций (вид меню и загрузки, звук, отладка, журнал, консоль); затеи «по фану» (`port.yolo.*`) работают только при общем выключателе `port.yolo.enabled`.
     Yolo,
     /// Устаревшее и служебное: видно только при «Показать все опции».
     Legacy,
 }
 
+/// Раздел вкладки YOLO, в котором показывается ключ (порядок разделов — [`YOLO_SECTIONS`]).
+#[must_use]
+pub fn yolo_section(key: &str) -> &'static str {
+    match key {
+        "port.menu.blur_background"
+        | "port.menu.blur_brightness"
+        | "port.menu.native_size"
+        | "port.loading.blur_background"
+        | "port.loading.native_size" => "Вид",
+        "port.sound.hover_fallback" => "Звук",
+        "port.debug.enabled" | "port.log.enabled" => "Отладка и журнал",
+        "port.console.enabled" => "Консоль",
+        _ => "Затеи YOLO",
+    }
+}
+
+/// Разделы вкладки YOLO по порядку; последний («Затеи YOLO») серый, пока погашен `port.yolo.enabled`.
+pub const YOLO_SECTIONS: [&str; 5] = ["Вид", "Звук", "Отладка и журнал", "Консоль", "Затеи YOLO"];
+
 impl Group {
-    /// Группы, у которых есть собственная вкладка (все, кроме [`Group::Legacy`]).
-    pub const TABS: [Group; 8] = [
+    /// Группы, у которых есть собственная вкладка (все, кроме [`Group::Legacy`] и пустой [`Group::Diagnostics`]).
+    pub const TABS: [Group; 7] = [
         Group::Video,
         Group::Sound,
         Group::Input,
         Group::Gameplay,
         Group::Camera,
         Group::Interface,
-        Group::Diagnostics,
         Group::Yolo,
     ];
 
@@ -334,28 +352,31 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.type", G::Gameplay, Basic, K::Choice(DIFFICULTY), D::Int(2),
         "Сложность игры", "Изменение вступит в силу только при старте новой игры.",
         "R: sub_50E530, sub_54AE70", Applied, ""),
-    p("port.debug.enabled", G::Diagnostics, Advanced, K::Bool, D::Int(0),
+    p("port.console.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
+        "Консоль на тильде", "Консоль сверху (клавиша «Открыть консоль», по умолчанию ~: help, give, get/set и др.) открывается и без режима разработчика. Выключено — консоль доступна только в режиме разработчика. Читы Q/A/O, вселение P и прочие отладочные клавиши этим ключом не включаются.",
+        "Ключ порта: у оригинала консоли нет."),
+    p("port.debug.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
         "Режим разработчика", "Включает отладочные клавиши в игре: читы Q (неуязвимость), A (здоровье), O (очки действия), тильда ~ (консоль сверху: help, give, get/set и др.), P (управлять любым), F11 или \\ (снимок сцены) и X (инспектор гекса под курсором: номер, координаты, что на нём; Shift+X или Ctrl+клик пишут строку в лог). Выключено — эти клавиши ничего не делают. Запуск с отладочным флагом (-sandbox, -debugport и др.) включает режим на этот сеанс сам.",
         "Ключ порта: у оригинала отладочных клавиш нет."),
-    p("port.loading.blur_background", G::Video, Basic, K::Bool, D::Int(0),
+    p("port.loading.blur_background", G::Yolo, Basic, K::Bool, D::Int(0),
         "Размытый фон экрана загрузки", "Поля вокруг картинки загрузки (она показывается в родном размере) заполняет размытая копия самой картинки, как у меню. Яркость задаёт ползунок «Яркость размытого фона». Выключено — чёрные поля, как раньше.",
         "Ключ порта: у оригинала экрана 800×600 в окне нет."),
-    p("port.loading.native_size", G::Video, Basic, K::Bool, D::Int(1),
+    p("port.loading.native_size", G::Yolo, Basic, K::Bool, D::Int(1),
         "Экран загрузки в родном размере", "Картинка загрузки 1:1 по центру окна, без ступенек от увеличения. Выключено — целым множителем на всё окно, как раньше.",
         "Ключ порта: у оригинала экрана 800×600 в окне нет."),
-    p("port.log.enabled", G::Diagnostics, Basic, K::Bool, D::Int(1),
+    p("port.log.enabled", G::Yolo, Basic, K::Bool, D::Int(1),
         "Записывать лог запуска", "Каждый запуск пишет файл logs/kdr_ДАТА_ВРЕМЯ.log рядом с игрой: при ошибке пришлите папку logs. Выключено — запуск без файла (то же даёт флаг -nolog).",
         "Ключ порта: у оригинала лога в файл нет."),
-    p("port.menu.blur_background", G::Video, Basic, K::Bool, D::Int(1),
+    p("port.menu.blur_background", G::Yolo, Basic, K::Bool, D::Int(1),
         "Размытый фон меню", "Поля вокруг главного меню заполняет размытая копия самого меню. Выключено — чёрные поля.",
         "Ключ порта: у оригинала полей нет (экран 800×600)."),
-    p("port.menu.blur_brightness", G::Video, Basic, K::Int { min: 20, max: 100 }, D::Int(60),
+    p("port.menu.blur_brightness", G::Yolo, Basic, K::Int { min: 20, max: 100 }, D::Int(60),
         "Яркость размытого фона", "Насколько светлым будет размытый фон по краям меню (и экрана загрузки, если размытие там включено), в процентах от яркости картинки: 60 — как было, 100 — без затемнения.",
         "Ключ порта: у оригинала полей нет."),
-    p("port.menu.native_size", G::Video, Basic, K::Bool, D::Int(0),
+    p("port.menu.native_size", G::Yolo, Basic, K::Bool, D::Int(0),
         "Главное меню в родном размере", "Меню 800×600 показывается 1:1 по центру окна, как экран загрузки: мельче, без ступенек от увеличения. Поля вокруг заполняет размытый фон (если он включён выше), иначе чёрные. Выключено — меню целым множителем на всё окно, как раньше.",
         "Ключ порта: у оригинала окно всегда 800×600 и меню 1:1."),
-    p("port.sound.hover_fallback", G::Sound, Basic, K::Bool, D::Int(0),
+    p("port.sound.hover_fallback", G::Yolo, Basic, K::Bool, D::Int(0),
         "Звук при наведении на кнопки", "Кнопки без своего звука наведения (окно настроек, часть окон игры) играют тот же звук, что кнопки журнала на J. Выключено — молчат, как в оригинале. Кнопки, у которых звук наведения задан данными (главное меню, журнал), играют его всегда.",
         "Ключ порта: у оригинала в окне настроек наведение молчит (слот button_sound_selected пуст)."),
     p("port.ui.scale", G::Interface, Basic, K::Choice(UI_SCALE_MODES), D::Int(0),
@@ -377,7 +398,7 @@ pub const OPTIONS: &[OptionDef] = &[
         "Ширина окна", "Размер окна в оконном режиме, в точках системы. В эксклюзивном полноэкранном режиме — ширина режима монитора в пикселях.",
         "Ключ порта: заменяет system.video.width."),
     p("port.yolo.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
-        "YOLO mode", "Общий выключатель затей «по фану», которых нет в оригинале. Выключено — игра ведёт себя как оригинал, всё ниже на этой вкладке неактивно и ни на что не влияет. Включено — работают отмеченные ниже функции.",
+        "YOLO mode", "Общий выключатель затей «по фану», которых нет в оригинале. Выключено — затеи раздела «Затеи YOLO» не работают. Остальные настройки на вкладке (вид, звук, отладка, журнал, консоль) — самостоятельные переключатели и от него не зависят.",
         "Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled()."),
     o("system.input.sensitivity", G::Input, Basic, K::Float { min: 0.5, max: 6.5 }, D::Float(1.7),
         "Чувствительность мыши", "Скорость курсора и прокрутки.",
@@ -692,7 +713,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 15, "плюс пятнадцать ключей порта");
+        assert_eq!(real.len(), original + 16, "плюс шестнадцать ключей порта");
     }
 
     #[test]
@@ -767,6 +788,36 @@ mod tests {
                 ),
             }
         }
+    }
+
+    /// Все добавки порта (кроме окна и масштаба интерфейса, которые заменяют оригинальные) живут на вкладке YOLO, у каждой есть раздел, а вкладки «Диагностика» нет.
+    #[test]
+    fn port_additions_live_on_the_yolo_tab_in_known_sections() {
+        let moved = [
+            "port.console.enabled",
+            "port.debug.enabled",
+            "port.log.enabled",
+            "port.loading.blur_background",
+            "port.loading.native_size",
+            "port.menu.blur_background",
+            "port.menu.blur_brightness",
+            "port.menu.native_size",
+            "port.sound.hover_fallback",
+        ];
+        for key in moved {
+            let def = OPTIONS.iter().find(|d| d.key == key).expect(key);
+            assert_eq!(def.group, Group::Yolo, "{key}");
+            assert_eq!(def.level, Level::Basic, "{key}");
+            assert!(YOLO_SECTIONS.contains(&yolo_section(key)), "{key}");
+            assert_ne!(
+                yolo_section(key),
+                "Затеи YOLO",
+                "{key}: не привязан к port.yolo.enabled"
+            );
+        }
+        assert!(!Group::TABS.contains(&Group::Diagnostics));
+        assert!(OPTIONS.iter().all(|d| d.group != Group::Diagnostics));
+        assert_eq!(Group::Yolo.title(), "YOLO");
     }
 
     /// Документ `docs/options-keys.md` — вывод [`render_markdown`]; расхождение чинит

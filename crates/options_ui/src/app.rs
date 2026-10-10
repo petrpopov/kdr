@@ -407,27 +407,37 @@ impl OptionsApp {
         }
     }
 
-    /// Вкладка YOLO: сверху общий выключатель, ниже функции «по фану»; пока выключатель погашен, они неактивны (серые).
+    /// Вкладка YOLO: сверху общий выключатель, ниже настройки порта по разделам. Серым (пока выключатель погашен) бывает только последний раздел «Затеи YOLO»; перенесённые опции всегда активны.
     fn yolo_page(&mut self, ui: &mut egui::Ui, defs: Vec<&'static OptionDef>) {
-        ui.label(
-            RichText::new("Затеи порта, которых нет в оригинале. Выключено — игра как оригинал.")
-                .weak(),
-        );
+        ui.label(RichText::new("Всё, что порт добавил помимо оригинальных настроек.").weak());
         ui.add_space(6.0);
         let on = self.settings.int(YOLO_KEY) != 0;
         let (master, rest): (Vec<_>, Vec<_>) = defs.into_iter().partition(|d| d.key == YOLO_KEY);
         for def in master {
             self.option_row(ui, def);
         }
-        ui.separator();
-        if rest.is_empty() {
-            ui.label(RichText::new("Пока здесь нет отдельных функций.").weak());
-        }
-        ui.add_enabled_ui(on, |ui| {
-            for def in rest {
-                self.option_row(ui, def);
+        let last = catalog::YOLO_SECTIONS.len() - 1;
+        for (index, section) in catalog::YOLO_SECTIONS.iter().enumerate() {
+            let rows: Vec<_> = rest
+                .iter()
+                .copied()
+                .filter(|d| catalog::yolo_section(d.key) == *section)
+                .collect();
+            if rows.is_empty() && index != last {
+                continue;
             }
-        });
+            ui.separator();
+            ui.label(RichText::new(*section).strong());
+            if rows.is_empty() {
+                ui.label(RichText::new("Пока здесь нет отдельных функций.").weak());
+            }
+            // Серым бывает только последний раздел: он привязан к yolo::enabled().
+            ui.add_enabled_ui(on || index != last, |ui| {
+                for def in rows {
+                    self.option_row(ui, def);
+                }
+            });
+        }
     }
 
     fn mods_page(&mut self, ui: &mut egui::Ui) {
@@ -685,8 +695,8 @@ mod tests {
         assert!(text.contains("future.key \"keep\"\r\n"));
         assert_eq!(
             text.lines().count(),
-            56 - options::catalog::RETIRED_KEYS.len() + 15 + 1,
-            "реестр без снятых с поддержки, пятнадцать порт-ключей и один чужой"
+            56 - options::catalog::RETIRED_KEYS.len() + 16 + 1,
+            "реестр без снятых с поддержки, шестнадцать порт-ключей и один чужой"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

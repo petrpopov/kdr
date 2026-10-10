@@ -203,8 +203,8 @@ impl GameScene {
 
     /// События ввода консоли; `Some` — событие съедено. Зовётся первым в [`Self::pump_modals`]: тильда открывает консоль и поверх меню, и под вопросами.
     pub(in crate::level::scene) fn pump_console(&mut self, event: &UiEvent) -> Option<SceneCmd> {
-        if !crate::core::dev_mode::enabled() {
-            // Режим разработчика выключили при открытой консоли — она закрывается сама.
+        if !crate::core::dev_mode::console_allowed() {
+            // Доступ к консоли (режим разработчика или port.console.enabled) отняли при открытой консоли — она закрывается сама.
             self.debug.console.open = false;
             return None;
         }

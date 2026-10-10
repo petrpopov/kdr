@@ -35,7 +35,7 @@ impl GameScene {
     ) {
         use crate::level::{banners, ui};
         let console = &self.debug.console;
-        if !console.open || width <= 0 || height <= 0 || !crate::core::dev_mode::enabled() {
+        if !console.open || width <= 0 || height <= 0 || !crate::core::dev_mode::console_allowed() {
             return;
         }
         let Some(face) = self.ui.resources.font(banners::FONT) else {
