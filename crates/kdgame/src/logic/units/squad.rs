@@ -599,6 +599,48 @@ pub fn land(
     placed
 }
 
+/// {РЕШ YOLO «Транспорт едет с отрядом»} Посадка техники отряда на участок входа новой карты. Оригинал 1.64 технику на заходе сносит целиком (`{ДИЗ 0x5107C0}`, снос №3 в [`crate::level::scene`] `level_enter_sweep`); доремастерный `game.exe` её не сносил, а ставил в тот же цикл «клетка + случайный угол» (`{ДИЗ 0x55A360}` 1.04: снос только чужих `(0x700, 0xFFFFFFFB)`, затем обход `(0x700, 15)` подаёт КАЖДОЙ записи слот 8 и слот 11), так что машина выбирала клетку тем же `draw_free_hex`, но с КОДОМ РАЗМЕРА своей записи `tech.txt` (весь след должен быть пуст).
+/// `vehicles` — шаблоны посадочных строк ([`PlacedCharacter`] с секцией техники) и число колец следа каждой. Клетку выбирает [`draw_free_hex`] по участку входа; не нашлась — ближайшая от середины участка непроходимо-нестенная клетка, у которой свободен весь след (доремастер на этом падал с «Не хватает места для расстановки», порт не падает); не нашлась и такая — машина не приезжает (последний элемент пары `None`, вызывающий называет потерянных).
+/// Каждая посадка тратит тот же жребий, что у людей: клетка, затем угол.
+#[must_use]
+pub fn land_vehicles(
+    vehicles: &[(PlacedCharacter, usize)],
+    grid: &Grid,
+    landing_hexes: &[usize],
+    occupied: &mut Occupancy,
+    rng: &mut Lehmer,
+) -> Vec<Option<PlacedCharacter>> {
+    let anchor = centroid(grid, landing_hexes);
+    let mut by_distance: Vec<usize> = (0..grid.hexes.len()).collect();
+    by_distance.sort_by(|&a, &b| {
+        squared_distance(grid.hexes[a].center, anchor)
+            .total_cmp(&squared_distance(grid.hexes[b].center, anchor))
+            .then(a.cmp(&b))
+    });
+    vehicles
+        .iter()
+        .map(|(template, rings)| {
+            let fits = |hex: usize, occupied: &Occupancy| {
+                !crate::logic::hex::hex_is_solid(&grid.hexes[hex])
+                    && crate::logic::spawn_runtime::footprint_hexes(grid, hex, *rings)
+                        .into_iter()
+                        .all(|cell| occupied.is_free(cell))
+            };
+            let hex = draw_free_hex(landing_hexes, occupied, rng, grid, *rings)
+                .or_else(|| by_distance.iter().copied().find(|&hex| fits(hex, occupied)))?;
+            for cell in crate::logic::spawn_runtime::footprint_hexes(grid, hex, *rings) {
+                occupied.claim(cell);
+            }
+            let facing_degrees = (rng.next_f32() * std::f32::consts::TAU).to_degrees();
+            let mut landed = template.clone();
+            landed.hex = hex;
+            landed.position = grid.hexes[hex].center;
+            landed.facing_degrees = facing_degrees;
+            Some(landed)
+        })
+        .collect()
+}
+
 /// Ширина проверки «клетка свободна», с которой [`land`] зовёт [`draw_free_hex`]: `0` — «свободна
 /// ли ОДНА центральная клетка».
 /// `{ВЫВ}`: у оригинала это третий аргумент слота 8, берётся не из константы, а из слота 3 тела

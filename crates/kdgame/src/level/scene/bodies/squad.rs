@@ -25,8 +25,27 @@ impl GameScene {
     /// ⛔ Сцена, УЖЕ сдавшая реестр (`entities_lent_out`), второй раз сдавать не должна: её поле — пустая заглушка, и перезапись держателя потеряла бы состояние перехода. На этом держится проверочный путь «переход построили, кадр-переносчик выброшен, переход зовут снова»: вторая аренда берёт реестр ПЕРВОГО прибытия — самое свежее состояние цепочки, как в живой игре, где сдавшая сцена тут же заменяется.
     pub(in crate::level::scene) fn stow_entities_for_arrival(&mut self) {
         if !self.world.entities_lent_out {
+            crate::level::scene::entities::stow_hack_roster(self.sighting.hack_vehicle_roster.clone());
             crate::level::scene::entities::stow(&mut self.world.entities);
             self.world.entities_lent_out = true;
+        }
+    }
+
+    /// YOLO «Транспорт едет с отрядом»: список панелей взломанной техники, пришедший с прошлой карты ([`crate::level::scene::entities::take_hack_roster`]), оставляя только те номера, под которыми в реестре ещё лежит отрядный робот. Держатель опустошается всегда, чтобы устаревший список не дожил до следующего перехода.
+    pub(in crate::level::scene) fn restore_hack_roster(&mut self) {
+        let roster = crate::level::scene::entities::take_hack_roster();
+        let kept: Vec<usize> = roster
+            .into_iter()
+            .filter(|&number| {
+                self.world.entities.entry(number).is_some_and(|entry| {
+                    entry.word().kind() == crate::logic::registry::KIND_VEHICLE
+                        && entry.word().team() == crate::logic::registry::TEAM_PLAYER_SQUAD
+                        && entry.payload().placement().is_robot
+                })
+            })
+            .collect();
+        if !kept.is_empty() {
+            self.sighting.hack_vehicle_roster = kept;
         }
     }
 

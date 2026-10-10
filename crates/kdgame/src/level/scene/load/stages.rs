@@ -704,6 +704,7 @@ impl LoadStages<'_> {
         )
         .unwrap_or(i32::MAX);
         let restoring = self.restore.is_some();
+        let carry_transport = crate::core::yolo::flag(crate::core::config::CARRY_TRANSPORT_KEY);
         crate::logic::kills::with(|kills| {
             // Место события 4 (`sub_579DA0`): у живого оригинала здесь чистился бы список и перечитывалось поколение, но обработчик СПИТ {ВЕЩ}, `begin_level` у порта no-op (счётчики вечны в партии). Дверь — до стёрки и расстановки (шина оригинала шла здесь).
             kills.begin_level(effective_phase, episode_changed);
@@ -727,7 +728,12 @@ impl LoadStages<'_> {
                         i32::try_from(self.system_config.int("game.type")).unwrap_or(i32::MAX);
                     crate::logic::campaign::with(|campaign| campaign.begin_new_game(game_type));
                 }
-                level_enter_sweep(entities, incoming.is_some() && has_grid, kills);
+                level_enter_sweep(
+                    entities,
+                    incoming.is_some() && has_grid,
+                    kills,
+                    carry_transport,
+                );
             }
         });
         // Дисковая половина `saves\levels.dat`: чтение при входе раньше всего (применяется только к нетронутым синглтонам свежего процесса, [`crate::logic::levels_dat`]); стирание — на новой игре и смене эпизода (`sub_5106E0`); запись — на УХОДЕ с карты.
@@ -870,6 +876,12 @@ impl LoadStages<'_> {
         }
         // Тела садятся по НОМЕРАМ СУЩНОСТЕЙ, номер выдаёт реестр; сцена только что родилась, реестр пуст — номера подряд с единицы, в порядке списка прохода.
         let mut pass_stock = population.trader_stock;
+        // YOLO «Транспорт едет с отрядом»: машины без места на этой карте убираются из реестра до посадки.
+        for slot in &population.unplaced_vehicles {
+            if entities.is_occupied(*slot) {
+                entities.erase(*slot);
+            }
+        }
         let seated = match population.restored {
             // Из сейва: каждое тело — в СВОЙ номер файла, трупы — в показ сцены.
             Some(restored) => {

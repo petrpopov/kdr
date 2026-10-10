@@ -55,7 +55,7 @@ pub fn widen_crossings(grid: &mut Grid, target: usize) -> Vec<Widened> {
         }
     }
     rows.into_iter()
-        .filter(|(_, before, zone, _)| *before < target)
+        .filter(|(_, before, _, _)| *before < target)
         .map(|(slot, before, zone, _)| Widened {
             slot,
             before,

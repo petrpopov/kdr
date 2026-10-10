@@ -14,6 +14,8 @@ pub(in crate::level::scene) struct PopulationAssembly {
     pub(in crate::level::scene) squad_member_bodies: Vec<Option<usize>>,
     /// Номера, которые тела отряда УЖЕ носят в живом реестре (индекс прохода → номер слота): [`seat_bodies`] обновляет по нему существующую запись, номер сущности переживает карту (`{ДИЗ 0x5107C0}`).
     pub(in crate::level::scene) preassigned: BTreeMap<usize, usize>,
+    /// YOLO «Транспорт едет с отрядом»: слоты живого реестра, чья техника пережила заход, но не нашла на новой карте места под след. Запись надо снести, иначе в реестре повисло бы тело со старой карты. Пусто всегда, когда опция выключена.
+    pub(in crate::level::scene) unplaced_vehicles: Vec<usize>,
     /// Каждое расставленное тело, сведённое к `hex`/`team`/`section` ([`GameScene::bodies`]).
     pub(in crate::level::scene) placements: Vec<PopulationPlacement>,
     /// Кеш клипов прохода: сцена продлевает им свой ([`LevelData::clip_caches`]), чтобы смена класса оружия (`GameScene::reread_weapon_class`) не перечитывала `.SKEL` с диска.
@@ -468,6 +470,7 @@ fn empty_assembly(squad: Squad) -> PopulationAssembly {
         // (тела пережили сносы захода и лежат в реестре; посадить на эту нечитаемую карту нечего).
         squad_member_bodies: Vec::new(),
         preassigned: BTreeMap::new(),
+        unplaced_vehicles: Vec::new(),
         restored: None,
     }
 }
@@ -534,8 +537,20 @@ pub(in crate::level::scene) fn load_population(
     );
     // ≙ `game.world.anispeed` (`0x441FE4`): скорость корневого движения ниже = `длина клипа / anispeed`, число обязано совпадать с `GameScene::anispeed` у рендерера.
     let anispeed = system_config.float("game.anispeed");
-    let landed = land_arrived_squad(grid, incoming, &mut occupied, rng, diagnostics);
+    // {РЕШ YOLO «Транспорт едет с отрядом»} Техника, которую заход не снёс, садится ПЕРВОЙ (ей нужен весь след); в вектор тел она идёт ПОСЛЕ людей, чтобы индексы `0..squad_landed` оставались индексами членов отряда. Без опции реестр техники отряда пуст и ветка ничего не делает.
+    let (carried_vehicles, unplaced_vehicles) = land_carried_vehicles(
+        grid,
+        incoming,
+        registry,
+        &tables.people,
+        &mut occupied,
+        rng,
+        diagnostics,
+    );
+    let mut landed = land_arrived_squad(grid, incoming, &mut occupied, rng, diagnostics);
     let squad_landed = landed.len();
+    let vehicle_links: Vec<usize> = carried_vehicles.iter().map(|(_, slot)| *slot).collect();
+    landed.extend(carried_vehicles.into_iter().map(|(placed, _)| placed));
     let (mut entities, teammates) = register_landed_squad(&landed);
     let spawn_pass = SpawnPassCtx {
         tables: &tables,
@@ -563,13 +578,18 @@ pub(in crate::level::scene) fn load_population(
     let (carried_poses, squad_bodies) = arrived_squad_slots(incoming, &squad, &placements);
     restore_arrived_placements(incoming, registry, &squad_bodies, &mut placements);
     restore_arrived_stances(&squad_bodies, &carried_poses, &mut placements);
-    let (preassigned, squad_member_bodies) = squad_body_links(
+    restore_carried_vehicles(registry, squad_landed, &vehicle_links, &mut placements);
+    let (mut preassigned, squad_member_bodies) = squad_body_links(
         incoming,
         registry,
         &squad_bodies,
         &placed_bodies,
         squad_landed,
     );
+    // Техника садится в СВОИ слоты, как люди: номер сущности переживает карту.
+    for (offset, &slot) in vehicle_links.iter().enumerate() {
+        preassigned.insert(squad_landed + offset, slot);
+    }
     let trader_table = load_trader_table(assets, &placed_bodies, diagnostics);
     let mut drawing = BodyDrawing::new(assets, &tables, anispeed, placements.len());
     // `.enumerate()` по тому же порядку `placed_bodies`, из которого собраны `placements`: так `walk_speed` пишется обратно в `placements[placement_index]` без второго ключа
@@ -617,6 +637,7 @@ pub(in crate::level::scene) fn load_population(
         squad,
         squad_member_bodies,
         preassigned,
+        unplaced_vehicles,
         placements,
         drawn,
         unit_inv,
@@ -766,6 +787,7 @@ fn restore_population(
         // Номера тел бойцов приходят с отрядом сейва — привязку не трогать.
         squad_member_bodies: Vec::new(),
         preassigned: BTreeMap::new(),
+        unplaced_vehicles: Vec::new(),
         placements,
         drawn,
         unit_inv,
@@ -879,16 +901,82 @@ fn land_arrived_squad(
     }
 }
 
+/// {РЕШ YOLO «Транспорт едет с отрядом»} Техника отряда, пережившая заход ([`level_enter_sweep`]), садится на участок входа ДО людей: ей нужен весь след (до 19 клеток), людям достаточно одной. Без опции заход вынес бы её, и реестр не несёт ни одной.
+/// Возвращает посадочные строки в порядке слотов и СТАРЫЕ номера слотов, в которых они лежат. Кого не удалось посадить (на сетке нет места под след), того в списке нет, а запись реестра убирает вызывающий — тело не должно остаться «висящим» в реестре без места.
+fn land_carried_vehicles(
+    grid: &Grid,
+    incoming: Option<&Incoming>,
+    registry: &registry::Registry<Body>,
+    people: &PeopleTables,
+    occupied: &mut Occupancy,
+    rng: &mut Lehmer,
+    diagnostics: &mut BTreeSet<String>,
+) -> (Vec<(PlacedCharacter, usize)>, Vec<usize>) {
+    let Some(value) = incoming else {
+        return (Vec::new(), Vec::new());
+    };
+    let carried: Vec<(usize, PlacedCharacter, usize)> = registry
+        .walk(
+            registry::KIND_VEHICLE,
+            u32::from(registry::TEAM_PLAYER_SQUAD),
+            registry::ANY_PLACE,
+        )
+        .filter(|(_, entry)| !entry.payload().placement().is_gone())
+        .map(|(slot, entry)| {
+            let placed = placed_from_placement(entry.payload().placement());
+            let rings = people
+                .tech
+                .get(&placed.person)
+                .map_or(0, |tech| tech.size.occupied_rings());
+            (slot, placed, rings)
+        })
+        .collect();
+    if carried.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let landing_hexes = landing_hexes_of(grid, value);
+    let templates: Vec<(PlacedCharacter, usize)> = carried
+        .iter()
+        .map(|(_, placed, rings)| (placed.clone(), *rings))
+        .collect();
+    let landed = squad::land_vehicles(&templates, grid, &landing_hexes, occupied, rng);
+    let (mut seated, mut lost) = (Vec::new(), Vec::new());
+    for ((slot, placed, _), result) in carried.into_iter().zip(landed) {
+        match result {
+            Some(landed) => seated.push((landed, slot)),
+            None => {
+                diagnostics.insert(format!(
+                    "squad: на `{}` нет места под след машины {} -- она не приехала",
+                    grid.level, placed.person
+                ));
+                lost.push(slot);
+            }
+        }
+    }
+    (seated, lost)
+}
+
+/// Клетки участка входа, на который садится приехавший отряд; пуст, когда точка не объявлена (односторонний переход) или сетка клеток не несёт.
+fn landing_hexes_of(grid: &Grid, incoming: &Incoming) -> Vec<usize> {
+    incoming
+        .landing_point
+        .map(|point| CrossingPoints::from_grid(grid).hexes(point).to_vec())
+        .unwrap_or_default()
+}
+
 /// Реестр уровня начинается ДО прохода расстановки, отряд в нём первым; имена для правила «не ставить тиммейта» снимаются с этого обхода.
 fn register_landed_squad(landed: &[PlacedCharacter]) -> (registry::Registry<usize>, Vec<String>) {
     // (`sub_50BC40`): реестр уровня начинается ДО прохода расстановки, отряд в нём первым; конструктор `DoNotSpawnTeammateRule` снимает имена с ЭТОГО обхода (`begin(0x100, 4, 0x3B0000)` по реестру на момент загрузки).
     // Содержимое на поставочных данных то же, что список `landed` (записи `0..squad_landed`), но узел обязан быть «строка → маска».
     let mut entities: registry::Registry<usize> = registry::Registry::new();
-    for index in 0..landed.len() {
-        // Приехавший боец — всегда человек: `squad::land` сажает только их.
+    for (index, body) in landed.iter().enumerate() {
+        // Приехавший боец — человек (`squad::land`); при YOLO «Транспорт едет с отрядом» за людьми идёт техника отряда ([`land_carried_vehicles`]).
+        let kind = match body.section {
+            Section::Vehicles => registry::KIND_VEHICLE,
+            Section::People | Section::Traders => registry::KIND_PEOPLE,
+        };
         entities.add(
-            registry::EntityWord::created(registry::KIND_PEOPLE)
-                .with_team(registry::TEAM_PLAYER_SQUAD),
+            registry::EntityWord::created(kind).with_team(registry::TEAM_PLAYER_SQUAD),
             index,
         );
     }
@@ -1617,6 +1705,40 @@ fn restore_arrived_placements(
             fresh.reported_enemy_reporter = None;
             fresh.civilian_point = None;
         }
+    }
+}
+
+/// {РЕШ YOLO «Транспорт едет с отрядом»} Техника приезжает ТОЙ ЖЕ, не собранной заново: здоровье, патроны, сторона и прочее берутся живыми из старой записи, из новой сборки остаются место, клетка и угол (как у людей, [`restore_arrived_placements`]). `first` — индекс первой машины в списке мест, `slots` — старые номера слотов в порядке посадки.
+fn restore_carried_vehicles(
+    registry: &registry::Registry<Body>,
+    first: usize,
+    slots: &[usize],
+    placements: &mut [PopulationPlacement],
+) {
+    for (offset, &slot) in slots.iter().enumerate() {
+        let Some(old) = registry.payload(slot).map(|body| body.placement().clone()) else {
+            continue;
+        };
+        let fresh = &mut placements[first + offset];
+        let (hex, spawn_hex, position, facing_degrees, record) = (
+            fresh.hex,
+            fresh.spawn_hex,
+            fresh.position,
+            fresh.facing_degrees,
+            fresh.record,
+        );
+        *fresh = old;
+        fresh.hex = hex;
+        fresh.spawn_hex = spawn_hex;
+        fresh.position = position;
+        fresh.facing_degrees = facing_degrees;
+        fresh.record = record;
+        fresh.drawn_prop_kind = None;
+        fresh.drawn_body_kind = None;
+        fresh.shot_at_from = None;
+        fresh.reported_enemy_at = None;
+        fresh.reported_enemy_reporter = None;
+        fresh.civilian_point = None;
     }
 }
 

@@ -195,6 +195,14 @@ impl GameScene {
             return;
         }
         let target = self.party_joint_masks().len();
+        self.widen_exits_to(target);
+    }
+
+    /// Тело [`Self::widen_exits_for_party`] с заданным числом гексов (швы тестов зовут его с размером, которого отряд на карте ещё не набрал).
+    pub(in crate::level::scene) fn widen_exits_to(&mut self, target: usize) {
+        if !self.big_squad() {
+            return;
+        }
         let Some(grid) = self.world.grid.as_mut() else {
             return;
         };
