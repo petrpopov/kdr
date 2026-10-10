@@ -125,6 +125,11 @@ impl Alignment {
         self.by_subteam.get(subteam).map(|&i| &self.factions[i])
     }
 
+    /// Все строки файла по порядку — перечень фракций (консоль `factions`).
+    pub fn iter(&self) -> impl Iterator<Item = &Faction> {
+        self.factions.iter()
+    }
+
     #[must_use]
     #[cfg(test)]
     pub fn len(&self) -> usize {
@@ -322,6 +327,19 @@ impl RuntimeEnemies {
             // Прочие сочетания контрактом `sub_575330` не производятся: жертва-рядовой от руки чужого рядового никого ни к кому не записывает.
             _ => None,
         }
+    }
+
+    /// Снять пару «`name` → `subteam`» в обоих контейнерах ([`Self::note_kill`] случаи B2/B3 в обратную сторону). `true`, если пара стояла.
+    /// {ВЫВ} Оригинал отдельного снятия пары не имеет (только `sub_575CD0` — стереть всё, [`Self::clear`]); нужна консольной команде `peace`: иначе мир с фракцией, чьего бойца игрок убил, не держится.
+    pub fn forgive(&mut self, name: &str, subteam: &str) -> bool {
+        let mut removed = false;
+        if let Some(set) = self.name_to_subteams.get_mut(name) {
+            removed |= set.remove(subteam);
+        }
+        if let Some(set) = self.subteam_to_names.get_mut(subteam) {
+            removed |= set.remove(name);
+        }
+        removed
     }
 
     /// ≙ читатель `sub_576130` для рядового (тип `8`): «враг ли увиденный player-стороне»: подкоманда увиденного сидит в контейнере `+68` имени. Пустая подкоманда не враг никогда (как у статической таблицы).

@@ -370,6 +370,8 @@ impl GameScene {
                 current: current_cheat,
                 max: before.max.max(current_cheat),
             };
+            // Родной максимум запоминается ОДИН раз: повторный `life on` не должен принять 999 за стандарт ([`Self::debug_restore_squad_health`]).
+            self.debug.native_health_max.entry(number).or_insert(before.max);
             let Some(body) = self.try_body_mut(number) else {
                 continue;
             };
@@ -378,6 +380,34 @@ impl GameScene {
             body.health = Some(after);
             // Полное здоровье — каналы ровно записи (`sub_526BE0`).
             self.wound_channels_after_health_change(number, current_cheat - before.current, after);
+            touched += 1;
+        }
+        touched
+    }
+
+    /// Консоль `life off`: вернуть живым бойцам, которым [`Self::debug_cheat_squad_health`] поднимал запас, СТАНДАРТНЫЙ максимум; текущее здоровье зажимается в него. Тот же путь записи, что у чита: штрафы характеристик и каналы ран двигаются вместе с изменением здоровья. Возвращает, скольких задело.
+    #[doc(hidden)]
+    pub fn debug_restore_squad_health(&mut self) -> usize {
+        let native = std::mem::take(&mut self.debug.native_health_max);
+        let mut touched = 0;
+        for (number, max) in native {
+            let Some(before) = self.try_body(number).and_then(|body| body.health) else {
+                continue;
+            };
+            if self.is_gone(number) {
+                continue;
+            }
+            let after = crate::logic::health::Health {
+                current: before.current.min(max).max(1),
+                max,
+            };
+            let delta = after.current - before.current;
+            let Some(body) = self.try_body_mut(number) else {
+                continue;
+            };
+            body.stat_penalties.after_health_change(delta, after);
+            body.health = Some(after);
+            self.wound_channels_after_health_change(number, delta, after);
             touched += 1;
         }
         touched

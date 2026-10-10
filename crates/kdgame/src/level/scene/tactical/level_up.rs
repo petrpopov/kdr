@@ -115,31 +115,7 @@ impl GameScene {
         let Some(placement) = self.try_body_mut(number) else {
             return;
         };
-        // Блок B (правая колонка, `sub_51FC30`/`sub_51FB90`/…): у оригинала каждый B-сеттер получает «B + временная». У порта B = база + [`PopulationPlacement::levelup`], поэтому сумма кладётся одним массивом; HP — исключение: B(HP) — `health.max`, он растёт напрямую.
-        for (level, temp) in placement
-            .levelup
-            .iter_mut()
-            .zip(&temps)
-            .take(levelup::TRAIT_COUNT)
-        {
-            *level += *temp;
-        }
-        if let Some(health) = placement.health.as_mut() {
-            // `v8 = sub_516500(B) == sub_516340(A)` — «HP было полным» — до любого сеттера.
-            let was_full = health.current == health.max;
-            health.max += temps[levelup::HEALTH];
-            if was_full && temps[levelup::HEALTH] > 0 {
-                // `sub_5142C0(A, temps[7])` — кламп `0..=max` у писателя.
-                health.apply_delta(temps[levelup::HEALTH]);
-            }
-        }
-        // Каналы A (`sub_5146F0`/`sub_514140`/…): парные бонусы — туда же, куда пишут импланты (`sub_516CD0`), чтобы выстрел/взлом/лист видели прибавку тем же чтением.
-        placement.strength_bonus += temps[levelup::STRENGTH];
-        placement.reaction_bonus += temps[levelup::REACTION];
-        placement.accuracy_bonus += temps[levelup::ACCURACY];
-        placement.wisdom_bonus += temps[levelup::WISDOM];
-        placement.sight_bonus += temps[levelup::SIGHT] as f32;
-        // У ловкости и механики парных бонусов нет (`sub_581860` = `A[13]`, `sub_5165A0` = `A[14]`) — их живой канал в порту и есть `base + levelup`.
+        apply_trait_gains(placement, &temps);
         if let Some(experience) = placement.experience.as_mut() {
             // `sub_514310(A, -Σ)` — списание суммы из свободных очков.
             experience.free_points -= spent;
@@ -151,4 +127,39 @@ impl GameScene {
             format!("temps={temps:?} spent={spent}"),
         );
     }
+}
+
+/// Запись прибавок восьми характеристик в тело: блок B (`levelup`, `health.max`) и каналы A (парные бонусы) — одним местом для коммита листа персонажа ([`GameScene::leveluper_commit`]) и консольной `set_stat`. Отрицательные прибавки допустимы (консоль снижает). Списание свободных очков и пересчёт движения — на вызывающем.
+pub(in crate::level::scene) fn apply_trait_gains(
+    placement: &mut PopulationPlacement,
+    temps: &[i32; crate::logic::levelup::TRAIT_COUNT],
+) {
+    use crate::logic::levelup;
+    // Блок B (правая колонка, `sub_51FC30`/`sub_51FB90`/…): у оригинала каждый B-сеттер получает «B + временная». У порта B = база + [`PopulationPlacement::levelup`], поэтому сумма кладётся одним массивом; HP — исключение: B(HP) — `health.max`, он растёт напрямую.
+    for (level, temp) in placement
+        .levelup
+        .iter_mut()
+        .zip(temps)
+        .take(levelup::TRAIT_COUNT)
+    {
+        *level += *temp;
+    }
+    if let Some(health) = placement.health.as_mut() {
+        // `v8 = sub_516500(B) == sub_516340(A)` — «HP было полным» — до любого сеттера.
+        let was_full = health.current == health.max;
+        health.max += temps[levelup::HEALTH];
+        if was_full && temps[levelup::HEALTH] > 0 {
+            // `sub_5142C0(A, temps[7])` — кламп `0..=max` у писателя.
+            health.apply_delta(temps[levelup::HEALTH]);
+        }
+        // Консольное снижение максимума не оставляет текущее выше него.
+        health.current = health.current.min(health.max);
+    }
+    // Каналы A (`sub_5146F0`/`sub_514140`/…): парные бонусы — туда же, куда пишут импланты (`sub_516CD0`), чтобы выстрел/взлом/лист видели прибавку тем же чтением.
+    placement.strength_bonus += temps[levelup::STRENGTH];
+    placement.reaction_bonus += temps[levelup::REACTION];
+    placement.accuracy_bonus += temps[levelup::ACCURACY];
+    placement.wisdom_bonus += temps[levelup::WISDOM];
+    placement.sight_bonus += temps[levelup::SIGHT] as f32;
+    // У ловкости и механики парных бонусов нет (`sub_581860` = `A[13]`, `sub_5165A0` = `A[14]`) — их живой канал в порту и есть `base + levelup`.
 }

@@ -362,6 +362,10 @@ impl GameScene {
     /// техники — [`PopulationPlacement::current_mp`](crate::logic::placement::PopulationPlacement::current_mp) + [`PopulationPlacement::movement`](crate::logic::placement::PopulationPlacement::movement).
     pub(in crate::level::scene) fn begin_side_turn(&mut self, started: turn::Side) {
         let (restored, restored_total) = self.restore_side_mp(started);
+        // Консоль `ap on`: запас хода отряда держится и в новом ходу (порт-онли, у оригинала нет).
+        if started == turn::Side::Player && self.debug.ap_cheat {
+            self.debug_cheat_squad_mp(CHEAT_MP);
+        }
         if started == turn::Side::Player {
             self.refill_player_vehicles();
         }

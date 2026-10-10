@@ -365,6 +365,8 @@ impl GameScene {
             refused_selection_diagnostics: BTreeSet::new(),
             god_teams: HashSet::new(),
             god_bodies: HashSet::new(),
+            native_health_max: BTreeMap::new(),
+            ap_cheat: false,
             console: console::Console::new(),
             scene_dump_requested: None,
         }
