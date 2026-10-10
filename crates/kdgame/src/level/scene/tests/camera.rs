@@ -724,7 +724,8 @@ fn manual_camera_input_stops_the_follow_for_the_rest_of_the_activity() {
 
     // Стрелка `Left`/`Down` — собственный пан `sub_402CF0` через настоящий путь ввода.
     scene.input.frame_size = (800, 600);
-    scene.input.pressed.set(KeyCode::ArrowLeft, true);
+    let keymap = scene.input.keymap.clone();
+    scene.input.pressed.set(&keymap, KeyCode::ArrowLeft, true);
     scene.drive_camera_input(0.016);
     assert!(scene
         .rig

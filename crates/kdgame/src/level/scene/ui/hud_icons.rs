@@ -182,7 +182,7 @@ impl GameScene {
         if !ctrl && !alt {
             return false;
         }
-        // `sub_569D80` отдаёт `0`-based номер, а [`digit_hero_slot`] — `1`-based.
+        // `sub_569D80` отдаёт `0`-based номер, а [`SceneKeymap::hero_slot`] — `1`-based.
         let index = slot.saturating_sub(1);
         let (width, height) = self.ui_canvas_i32();
         let frame = self.icon_frame(width.max(1), height.max(1));

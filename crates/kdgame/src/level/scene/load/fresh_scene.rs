@@ -246,6 +246,7 @@ impl GameScene {
     /// Начальное состояние ввода: ничего не зажато, чувствительность мыши из настроек.
     fn fresh_input(system_config: &SystemConfig) -> InputState {
         InputState {
+            keymap: SceneKeymap::load(),
             pressed: PressedKeys::default(),
             captured: false,
             double_click: crate::level::double_click::DoubleClick::default(),
