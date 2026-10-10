@@ -400,7 +400,8 @@ fn pack_dirs(base: &Path, game_mod: &str) -> Vec<PathBuf> {
     if !mod_name.is_empty() {
         for parent in ["mods", "Mods"] {
             let dir = base.join(parent).join(mod_name);
-            if dir.is_dir() {
+            // {ДИЗ} sub_4AEE60 @0x4AEE60: каталог мода монтируется, только если открывается `<Mods>/<имя>/info.txt` (sub_404530, ifstream); у оригинала на Windows имя файла без учёта регистра, порт повторяет это и на чувствительных ФС.
+            if dir.is_dir() && find_ci(&dir, "info.txt").is_some() {
                 dirs.push(dir);
                 break;
             }
@@ -409,23 +410,66 @@ fn pack_dirs(base: &Path, game_mod: &str) -> Vec<PathBuf> {
     dirs
 }
 
-/// Файлы `*.pak` одного каталога, по имени файла: детерминировано между машинами и запусками. Два пака ОДНОГО каталога редко несут одно имя; rb-дерево оригинала не упорядочивает монтирования одного приоритета так, чтобы корпус мог это наблюдать, порт берёт порядок файлов как собственный выбор.
+/// Файл `name` в каталоге `dir` без учёта регистра имени (точное совпадение предпочтительнее).
+#[must_use]
+pub fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
+    let exact = dir.join(name);
+    if exact.is_file() {
+        return Some(exact);
+    }
+    fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .find(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                && e.path().is_file()
+        })
+        .map(|e| e.path())
+}
+
+/// Время создания файла в целых секундах (у оригинала `st_ctime` из `stat64i32` — на Windows время создания, 32-битные секунды). Переносимо: `created()` даёт время создания на Windows, macOS и Linux (statx); где ФС его не хранит — время последней записи, иначе 0 (тогда решает имя).
+fn created_secs(path: &Path) -> u64 {
+    let Ok(meta) = fs::metadata(path) else {
+        return 0;
+    };
+    meta.created()
+        .or_else(|_| meta.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Порядок паков одного каталога по ВОЗРАСТАНИЮ приоритета (побеждает последний). {ДИЗ} sub_4AC820 @0x4AC820 (вставка в упорядоченное множество из sub_4AB4C0): ключ = (приоритет каталога, время создания — БОЛЬШЕЕ идёт раньше, имя по возрастанию); sub_4AB4C0 обходит множество от конца к началу и каждый раз перезаписывает запись имя файла → пак, так что побеждает наименьший ключ: СВЕЖЕЙ создания пак, а при равных секундах — первый по имени. Здесь это: время создания по возрастанию, при равенстве имена по убыванию.
+fn order_paks(mut paks: Vec<(PathBuf, u64)>) -> Vec<PathBuf> {
+    paks.sort_by(|(pa, ta), (pb, tb)| ta.cmp(tb).then_with(|| pb.file_name().cmp(&pa.file_name())));
+    paks.into_iter().map(|(p, _)| p).collect()
+}
+
+/// Файлы `*.pak` одного каталога в порядке монтирования оригинала (см. [`order_paks`]). Файлы `._*` (двойники AppleDouble при копировании с macOS) не паки и пропускаются.
 fn paks_in(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut paks: Vec<PathBuf> = entries
+    let paks: Vec<(PathBuf, u64)> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| {
             path.is_file()
+                && !path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("._"))
                 && path
                     .extension()
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("pak"))
         })
+        .map(|path| {
+            let secs = created_secs(&path);
+            (path, secs)
+        })
         .collect();
-    paks.sort();
-    paks
+    order_paks(paks)
 }
 
 /// Корень кэша материализации: `<base>/.kdr_vfs_cache`, когда корень игры доступен для записи, иначе временный каталог машины (установка только для чтения всё равно получает работающий VFS).
@@ -614,6 +658,7 @@ mod vfs_order_tests {
             "mod.pak",
             &[("scripts/logic/a.txt", b"mod\n")],
         );
+        root.file("Mods/mymod/Info.TXT", b"name=\"m\"\n");
 
         // Без мода: polmis бьёт Data, регистр сворачивается (запрос в верхнем регистре, обратные слэши тоже), имя только из polmis разрешается.
         let plain = Assets::with_mod(root.0.clone(), "");
@@ -641,6 +686,49 @@ mod vfs_order_tests {
         // Дисковый файл, известный только диску, тоже разрешается (оверлей — рабочий каталог).
         root.file("Video/logo.h264", b"stream");
         assert_eq!(with_disk.read_bytes("video/logo.h264").unwrap(), b"stream");
+    }
+
+    /// Каталог мода без `info.txt` оригинал не монтирует; имя файла сравнивается без учёта регистра.
+    #[test]
+    fn a_mod_folder_needs_info_txt_in_any_case() {
+        let root = TempRoot::new("modinfo");
+        root.pak("Data", "d.pak", &[("a.txt", b"data\n")]);
+        root.pak("Mods/nomanifest", "mod.pak", &[("a.txt", b"mod\n")]);
+        let without = Assets::with_mod(root.0.clone(), "nomanifest");
+        assert_eq!(without.read_bytes("a.txt").unwrap(), b"data\n");
+        root.file("Mods/nomanifest/INFO.txt", b"name=\"x\"\n");
+        let with = Assets::with_mod(root.0.clone(), "nomanifest");
+        assert_eq!(with.read_bytes("a.txt").unwrap(), b"mod\n");
+    }
+
+    /// Порядок паков одного каталога: побеждает пак с более поздним временем создания, при равных секундах — первый по имени (sub_4AC820).
+    #[test]
+    fn packs_of_one_folder_newest_wins_then_first_name() {
+        let p = |n: &str| PathBuf::from(format!("d/{n}"));
+        // По возрастанию приоритета: последний побеждает.
+        let order = order_paks(vec![
+            (p("a.pak"), 100),
+            (p("b.pak"), 200),
+            (p("c.pak"), 100),
+            (p("d.pak"), 200),
+        ]);
+        assert_eq!(order, vec![p("c.pak"), p("a.pak"), p("d.pak"), p("b.pak")]);
+    }
+
+    /// Мод сообщества из поставки: `Mods/vz_grenades` с `info.txt` в нижнем регистре и `mod.pak`, двойник `._mod.pak` пропускается.
+    #[test]
+    fn vz_grenades_shaped_mod_mounts_over_data() {
+        let root = TempRoot::new("vzgren");
+        root.pak("Data", "d.pak", &[("scripts/grenade.txt", b"data\n")]);
+        root.pak(
+            "Mods/vz_grenades",
+            "mod.pak",
+            &[("scripts/grenade.txt", b"vz\n")],
+        );
+        root.file("Mods/vz_grenades/._mod.pak", b"\x00\x05\x16\x07junk");
+        root.file("Mods/vz_grenades/info.txt", b"name=\"x\"\n");
+        let a = Assets::with_mod(root.0.clone(), "vz_grenades");
+        assert_eq!(a.read_bytes("scripts/grenade.txt").unwrap(), b"vz\n");
     }
 
     /// Путевой API обслуживает байты ПАКА: проиндексированная запись материализуется в кэш один раз, все следующие вызывающие читают тот же файл.
