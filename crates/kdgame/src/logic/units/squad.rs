@@ -1315,4 +1315,20 @@ mod tests {
             "the nearest hex outside the claimed patch"
         );
     }
+
+    /// YOLO «Отряд больше шести»: сейв порта несёт отряд любого размера до предела ([`YOLO_SQUAD_MAX`]) и отдаёт его назад целиком, в том же порядке.
+    #[test]
+    fn a_squad_past_six_survives_the_save_round_trip() {
+        let names: Vec<String> = (0..YOLO_SQUAD_MAX).map(|n| format!("hero_{n}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let squad = squad_of(&refs);
+        let saved = squad.saved();
+        assert_eq!(saved.members.len(), YOLO_SQUAD_MAX);
+        let text = serde_json::to_string(&saved).expect("json");
+        let back: crate::logic::saves::SaveSquad = serde_json::from_str(&text).expect("parse");
+        let mut restored = squad_of(&[]);
+        restored.apply_saved(&back);
+        assert_eq!(restored.len(), YOLO_SQUAD_MAX);
+        assert_eq!(restored.members, squad.members);
+    }
 }
