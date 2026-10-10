@@ -115,6 +115,8 @@ pub struct ActionDef {
     pub live: bool,
     /// Только при «Показать все опции» (отладка и редкое).
     pub advanced: bool,
+    /// Срабатывает только вместе с Ctrl (клавиша задаёт букву; Ctrl не переназначается). С действием без Ctrl на той же клавише не конфликтует.
+    pub ctrl: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -137,6 +139,7 @@ const fn a(
         default,
         live: true,
         advanced: matches!(origin, Origin::Developer),
+        ctrl: false,
     }
 }
 
@@ -194,9 +197,13 @@ pub const ACTIONS: &[ActionDef] = &[
     a("tactical_cursor", S::Port, "Свободная камера / тактический курсор", "Работает только при запуске с флагом -freelook.", Press, Port, &["KeyT"]),
     a("medikit", S::Port, "Аптечка", "Лечит выбранного бойца аптечкой из рюкзака.", Press, Port, &["KeyK"]),
     a("grenade", S::Port, "Бросить гранату", "Бросок в точку под курсором.", Press, Port, &["KeyV"]),
-    a("squad_columns", S::Port, "Свернуть второй столбик бойцов", "YOLO «Отряд больше шести»: прячет и снова показывает аватарки сверх шести.", Press, Port, &["Insert"]),
+    a("squad_columns_show", S::Port, "Показать второй столбик бойцов (+)", "YOLO «Отряд больше шести»: показывает аватарки сверх шести. Клавиша «+» (на основной клавиатуре «=»).", Press, Port, &["Equal"]),
+    a("squad_columns_hide", S::Port, "Свернуть второй столбик бойцов (−)", "YOLO «Отряд больше шести»: прячет аватарки сверх шести. Клавиша «−».", Press, Port, &["Minus"]),
     a("pick_up", S::Port, "Подобрать с земли", "Предмет под ногами выбранного бойца.", Press, Port, &["KeyZ"]),
-    a("undo_move", S::Port, "Отменить ход (YOLO)", "Возвращает выбранного бойца на место до приказа идти и отдаёт очки, пока не случилось ничего необратимого. Нужна галка «Отмена хода» на вкладке YOLO.", Press, Port, &["Backspace"]),
+    ActionDef {
+        ctrl: true,
+        ..a("undo_move", S::Port, "Отменить ход (YOLO), Ctrl+", "Возвращает выбранного бойца на место до приказа идти и отдаёт очки, пока не случилось ничего необратимого. Нужна галка «Отмена хода» на вкладке YOLO.", Press, Port, &["KeyZ"])
+    },
     a("push_aside", S::Port, "Подвинуть (удерживать, YOLO)", "Удержание включает курсор «подвинуть»: щелчок по союзнику рядом отправляет его на соседнюю клетку. Нужна галка «Подвинуть союзника» на вкладке YOLO.", Hold, Port, &["KeyD"]),
     a("possess_any", S::Developer, "Управлять любым", "Флаг отладки «управлять любым телом».", Press, Developer, &["KeyP"]),
     a("god_squad", S::Developer, "Неуязвимость отряда", "", Press, Developer, &["KeyQ"]),
@@ -357,6 +364,8 @@ pub fn key_title(name: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conflict {
     pub key: &'static str,
+    /// Конфликт на комбинации Ctrl+клавиша.
+    pub ctrl: bool,
     pub actions: Vec<&'static str>,
 }
 
@@ -501,10 +510,14 @@ impl Keymap {
         let mut found: Vec<Conflict> = Vec::new();
         for def in ACTIONS.iter().filter(|def| def.live) {
             for key in &self.bindings[def.id] {
-                match found.iter_mut().find(|c| c.key == *key) {
+                match found
+                    .iter_mut()
+                    .find(|c| c.key == *key && c.ctrl == def.ctrl)
+                {
                     Some(conflict) => conflict.actions.push(def.id),
                     None => found.push(Conflict {
                         key,
+                        ctrl: def.ctrl,
                         actions: vec![def.id],
                     }),
                 }
@@ -672,6 +685,7 @@ mod tests {
         assert_eq!(
             conflicts,
             vec![Conflict {
+                ctrl: false,
                 key: "KeyS",
                 actions: vec!["run", "crouch"]
             }]

@@ -94,7 +94,7 @@ pub struct Hud {
     levelup_phase: Vec<bool>,
     /// Штамп последнего переворота ≙ `PersonMonitor+88` против глобального `dword_70D960` ({ПСК sub_467800}: переворот, когда прошло больше `0.5`).
     levelup_stamp: Vec<f32>,
-    /// YOLO «Отряд больше шести»: свёрнуты ли столбики аватарок сверх первых [`MONITORS`] (клавиша `squad_columns`). У оригинала столбик один, поле всегда `false`.
+    /// YOLO «Отряд больше шести»: свёрнуты ли столбики аватарок сверх первых [`MONITORS`] (клавиши `squad_columns_show` и `squad_columns_hide`). У оригинала столбик один, поле всегда `false`.
     columns_folded: bool,
 }
 
@@ -192,10 +192,9 @@ impl Hud {
         self.levelup_stamp.resize(self.monitors.len(), 0.0);
     }
 
-    /// Клавиша `squad_columns`: свернуть или показать столбики сверх первого; возвращает новое состояние «свёрнуто».
-    pub fn toggle_columns_folded(&mut self) -> bool {
-        self.columns_folded = !self.columns_folded;
-        self.columns_folded
+    /// Клавиши `squad_columns_show`/`squad_columns_hide`: свернуть или показать столбики сверх первого.
+    pub fn set_columns_folded(&mut self, folded: bool) {
+        self.columns_folded = folded;
     }
 
     /// Свёрнуты ли столбики сверх первого.

@@ -13324,7 +13324,7 @@
   {
    "rva_fn": "sub_45CC10",
    "ours": "level::hud::Hud::panel_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:236",
+   "at": "crates/kdgame/src/level/hud/mod.rs:235",
    "role": "Где вложенная панель ложится при этом размере окна: по тем же пяти угловым правилам `Dialog::ApplyAnchors` (`sub_45CC10`), что у виджета, по метке `link` её собственных строк — `PersonMonitor.txt` `left_top`, `MessageWin",
    "verified": "test",
    "wired": true,
@@ -13434,7 +13434,7 @@
   {
    "rva_fn": "sub_45CDC0",
    "ours": "level::hud::Hud::panel_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:236",
+   "at": "crates/kdgame/src/level/hud/mod.rs:235",
    "role": "Где вложенная панель ложится при этом размере окна: по тем же пяти угловым правилам `Dialog::ApplyAnchors` (`sub_45CC10`), что у виджета, по метке `link` её собственных строк — `PersonMonitor.txt` `left_top`, `MessageWin",
    "verified": "test",
    "wired": true,
@@ -14326,7 +14326,7 @@
   {
    "rva_fn": "sub_461C70",
    "ours": "level::hud::Hud::panel_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:236",
+   "at": "crates/kdgame/src/level/hud/mod.rs:235",
    "role": "Где вложенная панель ложится при этом размере окна: по тем же пяти угловым правилам `Dialog::ApplyAnchors` (`sub_45CC10`), что у виджета, по метке `link` её собственных строк — `PersonMonitor.txt` `left_top`, `MessageWin",
    "verified": "test",
    "wired": true,
@@ -14547,7 +14547,7 @@
   {
    "rva_fn": "sub_463640",
    "ours": "level::hud::Hud::vehicle_monitor_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:522",
+   "at": "crates/kdgame/src/level/hud/mod.rs:521",
    "role": "Где верхний левый угол n-й панели `VehicleMonitor` в её листе: столбик вниз от правого верхнего угла с зазором `+2`, как `sub_463640` складывает стопку `pm0..pm5` (`i * (region.h + 2)`). Раскладка нескольких vm-панелей у",
    "verified": "none",
    "wired": true,
@@ -14635,7 +14635,7 @@
   {
    "rva_fn": "sub_4647E0",
    "ours": "level::hud::Hud::set_repeat_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:356",
+   "at": "crates/kdgame/src/level/hud/mod.rs:355",
    "role": "≙ `sub_4647E0` (`0x4647E0`): те же две записи для одной из трёх повторяемых кнопок, которые конструктор держит в отдельном блоке `+276 + 4j`, а не в парах.",
    "verified": "none",
    "wired": true,
@@ -14668,7 +14668,7 @@
   {
    "rva_fn": "sub_464830",
    "ours": "level::hud::Hud::set_button_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:345",
+   "at": "crates/kdgame/src/level/hud/mod.rs:344",
    "role": "≙ `sub_464830` (`0x464830`): `base[k]->SetState(on ? 0 : 2)` и `hot[k]->SetEnabled(on)`. Состояние `0` — ПУСТАЯ колонка шипнутых данных намеренно: включённая неактивная кнопка показывает гравировку `metal.tga` и ничего с",
    "verified": "test",
    "wired": true,
@@ -14712,7 +14712,7 @@
   {
    "rva_fn": "sub_4649D0",
    "ours": "level::hud::Hud::toggle",
-   "at": "crates/kdgame/src/level/hud/mod.rs:334",
+   "at": "crates/kdgame/src/level/hud/mod.rs:333",
    "role": "≙ `GameScreen::getToggle` (`sub_4649D0`, `0x4649D0`): текущий индекс картинки `base[k]` прямо из `+76` `Static`.",
    "verified": "test",
    "wired": true,
@@ -15053,7 +15053,7 @@
   {
    "rva_fn": "sub_4657B0",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:627",
+   "at": "crates/kdgame/src/level/hud/mod.rs:626",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -15130,7 +15130,7 @@
   {
    "rva_fn": "sub_465BD0",
    "ours": "level::hud::Hud::set_message_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:271",
+   "at": "crates/kdgame/src/level/hud/mod.rs:270",
    "role": "Тот же `SetState` на виджете собственного листа `MessageWindow`: `sub_465BD0` зажигает левую колонку `message_scroll` панели через `sub_48A730(this, \"message_scroll\")` + `sub_4BC060(state)` на панели, не на `GameScreen`.",
    "verified": "none",
    "wired": true,
@@ -15240,7 +15240,7 @@
   {
    "rva_fn": "sub_466550",
    "ours": "level::hud::Hud::set_body_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:278",
+   "at": "crates/kdgame/src/level/hud/mod.rs:277",
    "role": "≙ `GameScreen::setBodyState` (`sub_466550`, `0x466550`): четыре части тела, затем маска статуса по биту. `state[0..4]` — голова, тело, руки, ноги; `state[4]` — маска (`& 1` электро, `& 2` шок, `& 4` пламя). Состояние за ",
    "verified": "test",
    "wired": true,
@@ -15262,7 +15262,7 @@
   {
    "rva_fn": "sub_466610",
    "ours": "level::hud::Hud::set_toggle",
-   "at": "crates/kdgame/src/level/hud/mod.rs:289",
+   "at": "crates/kdgame/src/level/hud/mod.rs:288",
    "role": "≙ `GameScreen::setToggle` (`sub_466610`, `0x466610`): `hot[k]` виден ⇒ `base[k]->SetState(on)`; `SetState` идёт на `base[k]` (см. поправку в модуле).",
    "verified": "test",
    "wired": true,
@@ -15339,7 +15339,7 @@
   {
    "rva_fn": "sub_466690",
    "ours": "level::hud::Hud::set_vehicle_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:492",
+   "at": "crates/kdgame/src/level/hud/mod.rs:491",
    "role": "Одна панель пула `vm0..vm5` против одной строки списка взлома; видна ТА, у которой есть строка ([`HudState::vehicles`]); «занято» = `live_vehicle_monitors` (как [`Self::monitors`]). Тексты — живые значения тела, MP вне б",
    "verified": "none",
    "wired": true,
@@ -15361,7 +15361,7 @@
   {
    "rva_fn": "sub_4666F0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:395",
+   "at": "crates/kdgame/src/level/hud/mod.rs:394",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15372,7 +15372,7 @@
   {
    "rva_fn": "sub_4667B0",
    "ours": "level::hud::Hud::set_journal_sign",
-   "at": "crates/kdgame/src/level/hud/mod.rs:300",
+   "at": "crates/kdgame/src/level/hud/mod.rs:299",
    "role": "≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние ",
    "verified": "none",
    "wired": true,
@@ -15394,7 +15394,7 @@
   {
    "rva_fn": "sub_466820",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:395",
+   "at": "crates/kdgame/src/level/hud/mod.rs:394",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15427,7 +15427,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:381",
+   "at": "crates/kdgame/src/level/hud/mod.rs:380",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -15438,7 +15438,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:531",
+   "at": "crates/kdgame/src/level/hud/mod.rs:530",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -15493,7 +15493,7 @@
   {
    "rva_fn": "sub_4669B0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:395",
+   "at": "crates/kdgame/src/level/hud/mod.rs:394",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15570,7 +15570,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:367",
+   "at": "crates/kdgame/src/level/hud/mod.rs:366",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -15581,7 +15581,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:531",
+   "at": "crates/kdgame/src/level/hud/mod.rs:530",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -15691,7 +15691,7 @@
   {
    "rva_fn": "sub_467620",
    "ours": "level::hud::Hud::draw",
-   "at": "crates/kdgame/src/level/hud/mod.rs:759",
+   "at": "crates/kdgame/src/level/hud/mod.rs:758",
    "role": "Всё, что HUD рисует в этом кадре, в порядке оригинала. Лист панели идёт ПЕРВЫМ — под строками `GameScreen`: шипнутые листы пересекаются намеренно (панель `230..630`, `metal2` с `592`, колонка `message_control` с `614`), ",
    "verified": "gold",
    "wired": true,
@@ -15813,7 +15813,7 @@
   {
    "rva_fn": "sub_468060",
    "ours": "level::hud::Hud::free_panel_top",
-   "at": "crates/kdgame/src/level/hud/mod.rs:209",
+   "at": "crates/kdgame/src/level/hud/mod.rs:208",
    "role": "Абсолютный `rect.top` первой СВОБОДНОЙ панели стопки мониторов — единственное, что `sub_468060` (`0x468060`) берёт у HUD, чтобы узнать, докуда вверх растёт колонка иконок врагов ([`crate::level::enemy_icons::EnemyGrid`])",
    "verified": "none",
    "wired": true,
@@ -15923,7 +15923,7 @@
   {
    "rva_fn": "sub_4681A0",
    "ours": "level::hud::Hud::monitor_panel_right",
-   "at": "crates/kdgame/src/level/hud/mod.rs:223",
+   "at": "crates/kdgame/src/level/hud/mod.rs:222",
    "role": "Абсолютный правый край панели мониторов — от него `sub_4681A0` (`0x4681A0`) отмеряет `+50` до ряда иконок взламываемой техники ([`crate::level::enemy_icons::HackGrid`]).",
    "verified": "none",
    "wired": true,
@@ -15989,7 +15989,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:395",
+   "at": "crates/kdgame/src/level/hud/mod.rs:394",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -23904,7 +23904,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "level::hud::Hud::set_message_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:271",
+   "at": "crates/kdgame/src/level/hud/mod.rs:270",
    "role": "Тот же `SetState` на виджете собственного листа `MessageWindow`: `sub_465BD0` зажигает левую колонку `message_scroll` панели через `sub_48A730(this, \"message_scroll\")` + `sub_4BC060(state)` на панели, не на `GameScreen`.",
    "verified": "none",
    "wired": true,
@@ -23915,7 +23915,7 @@
   {
    "rva_fn": "sub_48A730",
    "ours": "level::hud::Hud::set_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:264",
+   "at": "crates/kdgame/src/level/hud/mod.rs:263",
    "role": "≙ `Static::SetState` на виджете `GameScreen` по имени — форма всех сеттеров оригинала (`sub_48A730(this, \"head\")`, затем `sub_4BC060(state)`).",
    "verified": "test",
    "wired": true,
@@ -30907,7 +30907,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:367",
+   "at": "crates/kdgame/src/level/hud/mod.rs:366",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -31116,7 +31116,7 @@
   {
    "rva_fn": "sub_4BB100",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:627",
+   "at": "crates/kdgame/src/level/hud/mod.rs:626",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -31281,7 +31281,7 @@
   {
    "rva_fn": "sub_4BC060",
    "ours": "level::hud::Hud::set_message_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:271",
+   "at": "crates/kdgame/src/level/hud/mod.rs:270",
    "role": "Тот же `SetState` на виджете собственного листа `MessageWindow`: `sub_465BD0` зажигает левую колонку `message_scroll` панели через `sub_48A730(this, \"message_scroll\")` + `sub_4BC060(state)` на панели, не на `GameScreen`.",
    "verified": "none",
    "wired": true,
@@ -31292,7 +31292,7 @@
   {
    "rva_fn": "sub_4BC060",
    "ours": "level::hud::Hud::set_state",
-   "at": "crates/kdgame/src/level/hud/mod.rs:264",
+   "at": "crates/kdgame/src/level/hud/mod.rs:263",
    "role": "≙ `Static::SetState` на виджете `GameScreen` по имени — форма всех сеттеров оригинала (`sub_48A730(this, \"head\")`, затем `sub_4BC060(state)`).",
    "verified": "test",
    "wired": true,
@@ -72978,7 +72978,7 @@
   {
    "rva_fn": "sub_55E4B0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:381",
+   "at": "crates/kdgame/src/level/hud/mod.rs:380",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -74663,7 +74663,7 @@
   {
    "rva_fn": "sub_567990",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:531",
+   "at": "crates/kdgame/src/level/hud/mod.rs:530",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -76041,7 +76041,7 @@
   {
    "rva_fn": "sub_569F30",
    "ours": "level::hud::Hud::set_journal_sign",
-   "at": "crates/kdgame/src/level/hud/mod.rs:300",
+   "at": "crates/kdgame/src/level/hud/mod.rs:299",
    "role": "≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние ",
    "verified": "none",
    "wired": true,
@@ -76855,7 +76855,7 @@
   {
    "rva_fn": "sub_56B2B0",
    "ours": "level::hud::Hud::set_journal_sign",
-   "at": "crates/kdgame/src/level/hud/mod.rs:300",
+   "at": "crates/kdgame/src/level/hud/mod.rs:299",
    "role": "≙ `sub_4667B0(unread ? 2 : 0)` из тика игровой формы (`sub_569F30`): виджет `journal` — три состояния (`GameScreen.txt`: пусто / `sign.tga` / `binks-kdr/sign.bik`), значок-«мигалка» — состояние 2, погашен — 0. Состояние ",
    "verified": "none",
    "wired": true,
@@ -77482,7 +77482,7 @@
   {
    "rva_fn": "sub_56BEC0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:531",
+   "at": "crates/kdgame/src/level/hud/mod.rs:530",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -78386,7 +78386,7 @@
   {
    "rva_fn": "sub_56E350",
    "ours": "level::hud::Hud::set_messages",
-   "at": "crates/kdgame/src/level/hud/mod.rs:612",
+   "at": "crates/kdgame/src/level/hud/mod.rs:611",
    "role": "`message_box` окна сообщений, новые строки последними ≙ то, что `sub_56E350` накапливает в `textbox` оригинала; пишется в НЕсдвинутый оверлей [`Self::message_text`], прижимающий строки к низу коробки.",
    "verified": "none",
    "wired": true,
@@ -79785,7 +79785,7 @@
   {
    "rva_fn": "sub_571B50",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:531",
+   "at": "crates/kdgame/src/level/hud/mod.rs:530",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -79873,7 +79873,7 @@
   {
    "rva_fn": "sub_571D00",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:531",
+   "at": "crates/kdgame/src/level/hud/mod.rs:530",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,

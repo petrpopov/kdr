@@ -213,10 +213,9 @@ mod tests {
             (KeyCode::KeyH, "hack_mode"),
             (KeyCode::KeyK, "medikit"),
             (KeyCode::KeyV, "grenade"),
-            (KeyCode::KeyZ, "pick_up"),
-            (KeyCode::Backspace, "undo_move"),
             (KeyCode::KeyD, "push_aside"),
-            (KeyCode::Insert, "squad_columns"),
+            (KeyCode::Equal, "squad_columns_show"),
+            (KeyCode::Minus, "squad_columns_hide"),
             (KeyCode::KeyQ, "god_squad"),
             (KeyCode::KeyA, "cheat_health"),
             (KeyCode::KeyO, "cheat_mp"),
@@ -238,6 +237,8 @@ mod tests {
         for (code, id) in old {
             assert_eq!(keymap.ids_for(*code), [*id], "{code:?}");
         }
+        // `Z` -- подбор; та же буква с Ctrl -- отмена хода (YOLO), они разведены флагом `ctrl` в реестре.
+        assert_eq!(keymap.ids_for(KeyCode::KeyZ), ["pick_up", "undo_move"]);
         let digits = [
             KeyCode::Digit1,
             KeyCode::Digit2,
@@ -256,7 +257,7 @@ mod tests {
         let bound: usize = keymap.by_key.values().map(Vec::len).sum();
         assert_eq!(
             bound,
-            old.len() + digits.len(),
+            old.len() + digits.len() + 2, // + `Z`: подбор и Ctrl+Z (отмена хода)
             "лишних клавиш в умолчаниях нет"
         );
     }

@@ -42,7 +42,9 @@ pub(in crate::level::scene) enum HotKey {
     /// YOLO (E4): отменить последний приказ идти выбранного ([`GameScene::undo_last_move`]).
     UndoMove,
     /// YOLO «Отряд больше шести»: свернуть или показать столбики аватарок сверх шести.
-    SquadColumns,
+    SquadColumnsShow,
+    /// YOLO «Отряд больше шести»: свернуть столбики аватарок сверх шести (клавиша «−»).
+    SquadColumnsHide,
     GodSquad,
     CheatHealth,
     CheatMp,
@@ -97,7 +99,8 @@ impl HotKey {
             "grenade" => Self::Grenade,
             "pick_up" => Self::PickUp,
             "undo_move" => Self::UndoMove,
-            "squad_columns" => Self::SquadColumns,
+            "squad_columns_show" => Self::SquadColumnsShow,
+            "squad_columns_hide" => Self::SquadColumnsHide,
             "god_squad" => Self::GodSquad,
             "cheat_health" => Self::CheatHealth,
             "cheat_mp" => Self::CheatMp,
@@ -112,8 +115,18 @@ impl HotKey {
         code: KeyCode,
         repeat: bool,
         free_look: bool,
+        ctrl: bool,
     ) -> Option<Self> {
-        keymap.ids_for(code).iter().find_map(|id| {
+        let ids = keymap.ids_for(code);
+        // Действия «только с Ctrl» (отмена хода): без Ctrl не срабатывают; с Ctrl берутся первыми, а если на клавише их нет — прежний разбор.
+        let is_ctrl = |id: &str| options::keymap::find(id).is_some_and(|def| def.ctrl);
+        let with_ctrl: Vec<&str> = ids.iter().copied().filter(|id| is_ctrl(id)).collect();
+        let wanted: Vec<&str> = if ctrl && !with_ctrl.is_empty() {
+            with_ctrl
+        } else {
+            ids.iter().copied().filter(|id| !is_ctrl(id)).collect()
+        };
+        wanted.into_iter().find_map(|id| {
             let hotkey = Self::from_id(id)?;
             let mode = options::keymap::find(id)?.mode;
             let repeat_blocked = repeat && mode == options::keymap::Mode::Press;
@@ -389,9 +402,13 @@ impl GameScene {
         if self.ui.screens.current().screen_name().is_some() {
             return SceneCmd::Redraw;
         }
-        if let Some(hotkey) =
-            HotKey::from_key(&self.input.keymap, code, repeat, self.rig.free_look_enabled)
-        {
+        if let Some(hotkey) = HotKey::from_key(
+            &self.input.keymap,
+            code,
+            repeat,
+            self.rig.free_look_enabled,
+            self.input.held_keys.ctrl,
+        ) {
             if let Some(command) = self.run_hotkey(hotkey) {
                 return command;
             }
@@ -472,7 +489,8 @@ impl GameScene {
             | HotKey::Grenade
             | HotKey::PickUp
             | HotKey::UndoMove
-            | HotKey::SquadColumns => {
+            | HotKey::SquadColumnsShow
+            | HotKey::SquadColumnsHide => {
                 self.run_port_hotkey(hotkey);
                 None
             }
@@ -663,8 +681,11 @@ impl GameScene {
                 self.undo_last_move();
             }
             // `D`: свернуть или показать столбики аватарок сверх шести (YOLO «Отряд больше шести»; без опции клавиша инертна).
-            HotKey::SquadColumns => {
-                self.toggle_squad_columns();
+            HotKey::SquadColumnsShow => {
+                self.set_squad_columns_folded(false);
+            }
+            HotKey::SquadColumnsHide => {
+                self.set_squad_columns_folded(true);
             }
             _ => {}
         }

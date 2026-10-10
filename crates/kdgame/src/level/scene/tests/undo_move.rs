@@ -1,4 +1,4 @@
-//! Тесты сцены: YOLO «отмена хода» (E4) -- клавиша Backspace возвращает бойца и очки, пока не случилось необратимое. Весь путь настоящий: клик -> менеджер хода -> ходьба -> клавиша.
+//! Тесты сцены: YOLO «отмена хода» (E4) -- Ctrl+Z возвращает бойца и очки, пока не случилось необратимое. Весь путь настоящий: клик -> менеджер хода -> ходьба -> клавиша.
 
 use super::*;
 use crate::core::config::YOLO_UNDO_MOVE_KEY;
@@ -71,6 +71,18 @@ fn press(scene: &mut GameScene, code: KeyCode) {
     scene.on_event(key_event(code, false), &mut ctx);
 }
 
+/// Ctrl+Z: «отменить ход».
+fn press_undo(scene: &mut GameScene) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+    scene.on_event(key_event(KeyCode::ControlLeft, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::KeyZ, true), &mut ctx);
+    scene.on_event(key_event(KeyCode::KeyZ, false), &mut ctx);
+    scene.on_event(key_event(KeyCode::ControlLeft, false), &mut ctx);
+}
+
 /// Что видит игрок: гекс, место, очки.
 fn state_of(scene: &GameScene, body: usize) -> (usize, [f32; 3], Option<i32>) {
     let placement = scene.body(body);
@@ -96,7 +108,7 @@ fn with_the_option_off_backspace_does_nothing_and_walking_is_unchanged() {
         off.turn.move_undo.is_empty(),
         "выключено -- ничего не помнится"
     );
-    press(&mut off, KeyCode::Backspace);
+    press_undo(&mut off);
     assert_eq!(state_of(&off, rig_off.body), walked_off, "клавиша мертва");
 
     option_on();
@@ -113,7 +125,7 @@ fn with_the_option_off_backspace_does_nothing_and_walking_is_unchanged() {
     set_test_flag(YOLO_UNDO_MOVE_KEY, None);
 }
 
-/// Дошёл -- Backspace возвращает на место и отдаёт очки до копейки.
+/// Дошёл -- Ctrl+Z возвращает на место и отдаёт очки до копейки.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn backspace_after_a_finished_walk_returns_the_body_and_the_points() {
@@ -128,7 +140,7 @@ fn backspace_after_a_finished_walk_returns_the_body_and_the_points() {
     assert_eq!(after.0, rig.near);
     assert!(after.2 < before.2, "очки потрачены");
 
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(
         state_of(&scene, rig.body),
         before,
@@ -137,12 +149,12 @@ fn backspace_after_a_finished_walk_returns_the_body_and_the_points() {
     assert_eq!(scene.body(rig.body).hex, rig.start);
     assert!(!scene.is_moving());
     // Повторное нажатие -- стопка пуста.
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(state_of(&scene, rig.body), before);
     set_test_flag(YOLO_UNDO_MOVE_KEY, None);
 }
 
-/// Посреди ходьбы Backspace обрывает её и возвращает бойца на старт.
+/// Посреди ходьбы Ctrl+Z обрывает её и возвращает бойца на старт.
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
 fn backspace_in_the_middle_of_a_walk_cancels_it() {
@@ -170,7 +182,7 @@ fn backspace_in_the_middle_of_a_walk_cancels_it() {
     let live = scene.movement.active[0].body.position().to_array();
     assert_ne!(live, before.1, "боец уже сошёл с места");
 
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert!(!scene.is_moving(), "ходьба снята");
     assert_eq!(state_of(&scene, rig.body), before);
     // Прошедшие кадры ничего не воскрешают.
@@ -191,7 +203,7 @@ fn undo_erases_a_fresh_walker_entry_and_restores_the_old_one_after_a_bring_on() 
     click_walk(&mut scene, rig.far);
     run_walk_out(&mut scene);
     assert_eq!(scene.turn.walkers.target_of(rig.body), Some(rig.far));
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert!(
         scene.turn.walkers.target_of(rig.body).is_none(),
         "записи нет"
@@ -209,7 +221,7 @@ fn undo_erases_a_fresh_walker_entry_and_restores_the_old_one_after_a_bring_on() 
     press(&mut scene, KeyCode::KeyC);
     run_walk_out(&mut scene);
     assert_ne!(scene.body(rig.body).hex, stopped.0, "довод продвинул бойца");
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(scene.body(rig.body).hex, stopped.0);
     assert_eq!(scene.body(rig.body).current_mp, with_points);
     assert_eq!(
@@ -233,7 +245,7 @@ fn a_stance_change_after_the_walk_seals_the_undo() {
     press(&mut scene, KeyCode::KeyS);
     let sat = state_of(&scene, rig.body);
     assert_eq!(sat.0, rig.near);
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(state_of(&scene, rig.body), sat, "отмена отказала");
     assert!(scene.turn.move_undo.is_empty(), "стопка сброшена");
     set_test_flag(YOLO_UNDO_MOVE_KEY, None);
@@ -259,7 +271,7 @@ fn an_irreversible_trace_event_seals_the_undo_but_walk_and_camera_events_do_not(
         "стопка цела"
     );
     scene.note_trace("enemy_spotted", Some(rig.body), None, String::new());
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(state_of(&scene, rig.body), walked);
     assert!(scene.turn.move_undo.is_empty());
     set_test_flag(YOLO_UNDO_MOVE_KEY, None);
@@ -286,7 +298,7 @@ fn ending_the_turn_seals_the_undo() {
     }
     assert_ne!(scene.turn.counter, counter, "ход сменился");
     let now = state_of(&scene, rig.body);
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(
         state_of(&scene, rig.body),
         now,
@@ -314,7 +326,7 @@ fn a_taken_origin_refuses_the_undo_until_it_is_free_again() {
     let other_hex = scene.body(other).hex;
     assert!(scene.debug_teleport_body(other, rig.start));
     let walked = state_of(&scene, rig.body);
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(state_of(&scene, rig.body), walked, "место занято -- отказ");
     assert_eq!(
         scene.turn.move_undo.get(&rig.body).map(Vec::len),
@@ -322,7 +334,7 @@ fn a_taken_origin_refuses_the_undo_until_it_is_free_again() {
         "стопка цела"
     );
     assert!(scene.debug_teleport_body(other, other_hex));
-    press(&mut scene, KeyCode::Backspace);
+    press_undo(&mut scene);
     assert_eq!(
         state_of(&scene, rig.body),
         before,

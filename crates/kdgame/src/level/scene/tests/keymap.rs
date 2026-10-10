@@ -79,7 +79,7 @@ fn a_rebound_cheat_stays_behind_developer_mode() {
 #[test]
 fn hotkey_guards_follow_the_registry_modes() {
     let keymap = SceneKeymap::default();
-    let pick = |code, repeat, free_look| HotKey::from_key(&keymap, code, repeat, free_look);
+    let pick = |code, repeat, free_look| HotKey::from_key(&keymap, code, repeat, free_look, false);
     assert_eq!(pick(KeyCode::KeyR, false, false), Some(HotKey::Run));
     assert_eq!(pick(KeyCode::KeyR, true, false), None);
     assert_eq!(pick(KeyCode::KeyT, false, false), None);

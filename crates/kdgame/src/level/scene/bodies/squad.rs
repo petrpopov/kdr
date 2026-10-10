@@ -303,13 +303,13 @@ impl GameScene {
         crate::core::yolo::flag(crate::core::config::BIG_SQUAD_KEY)
     }
 
-    /// Клавиша `squad_columns`: свернуть или показать столбики аватарок сверх шести. Без опции инертна.
-    pub(in crate::level::scene) fn toggle_squad_columns(&mut self) {
+    /// Клавиши `squad_columns_show` («+») и `squad_columns_hide` («−»): показать или свернуть столбики аватарок сверх шести. Без опции инертны.
+    pub(in crate::level::scene) fn set_squad_columns_folded(&mut self, folded: bool) {
         if !self.big_squad() {
             return;
         }
         if let Some(hud) = self.ui.hud.as_mut() {
-            let folded = hud.toggle_columns_folded();
+            hud.set_columns_folded(folded);
             eprintln!(
                 "kdr level {}: столбики аватарок сверх шести {}",
                 self.level.name,
