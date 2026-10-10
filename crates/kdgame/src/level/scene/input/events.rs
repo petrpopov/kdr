@@ -306,6 +306,12 @@ impl GameScene {
                 return Some(command);
             }
         }
+        // YOLO «извлечение имплантов»: «удалить имплант?» — тот же модальный слой.
+        if self.questions.implant.is_some() {
+            if let Some(command) = self.pump_implant_question(event) {
+                return Some(command);
+            }
+        }
         // Модальное описание флага поверх журнала: `sub_45DCF0` крутит свой цикл, выпускает ввод только через ok/четыре клавиши. Выше журнала, иначе Esc закрыл бы журнал из-под окна.
         if self.navigation.flag_desc.is_some() {
             if let Some(command) = self.pump_flag_desc(event) {

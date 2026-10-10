@@ -125,11 +125,11 @@ fn a_zero_price_death_feeds_lgc_death_but_never_team_got_exp() {
 
     let messages = scene.debug_messages();
     assert!(
-        messages.iter().any(|line| *line == lgc),
+        messages.contains(&lgc),
         "lgc_death печатается на любую смерть; лента: {messages:?}"
     );
     assert!(
-        !messages.iter().any(|line| *line == zero),
+        !messages.contains(&zero),
         "нулевая цена не печатает team_got_exp ([ДИЗ 0x526798]); лента: {messages:?}"
     );
 }
@@ -158,11 +158,11 @@ fn a_killerless_death_feeds_lgc_death_but_never_team_got_exp() {
 
     let messages = scene.debug_messages();
     assert!(
-        messages.iter().any(|line| *line == lgc),
+        messages.contains(&lgc),
         "lgc_death печатается на любую смерть; лента: {messages:?}"
     );
     assert!(
-        !messages.iter().any(|line| *line == team),
+        !messages.contains(&team),
         "смерть без убийцы не печатает team_got_exp ([ДИЗ 0x50F92B]); лента: {messages:?}"
     );
 }

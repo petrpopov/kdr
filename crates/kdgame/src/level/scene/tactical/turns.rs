@@ -528,6 +528,10 @@ impl GameScene {
         if health.is_dead() {
             return None;
         }
+        // YOLO «извлечение имплантов»: начало хода владельца снимает обездвиживание и двигает штраф вынутого импланта на шаг ([`PopulationPlacement::advance_implant_fades`]). Без записей — ничего (оригинал полей не знает).
+        if placement.implant_shock || !placement.implant_fades.is_empty() {
+            placement.advance_implant_fades();
+        }
         let mut morale_note = None;
         let mut burn_note = None;
         let mut acc_recover: Option<i32> = None;

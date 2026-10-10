@@ -54,6 +54,14 @@ impl GameScene {
             );
             return false;
         }
+        // YOLO «извлечение имплантов»: тело, у которого только что вынули имплант, без хода до начала своего следующего хода ([`PopulationPlacement::implant_shock`]); у оригинала поля нет.
+        if self.try_body(index).is_some_and(|body| body.implant_shock) {
+            eprintln!(
+                "kdr level {}: body {index} is recovering from an implant extraction and cannot move",
+                self.level.name
+            );
+            return false;
+        }
         // Вес спрашивается ЗДЕСЬ и ПО ЖИВЫМ данным, как читатели оригинала (`sub_581A90` перевеса, `sub_516B20` предела): снимок загрузки мог протухнуть подбором/торговлей/раной, пересчёт тот же, что у построителя.
         self.refresh_movement_of(index);
         let Some(plan) = self.plan_route_costs(index, path, mask) else {

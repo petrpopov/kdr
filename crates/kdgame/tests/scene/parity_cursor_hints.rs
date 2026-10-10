@@ -219,7 +219,7 @@ fn a_patient_out_of_move_points_shows_the_refusal_and_the_click_refuses_the_same
         "аптечка не сожжена: отказ стоит до списания заряда"
     );
     assert!(
-        scene.debug_messages().iter().any(|line| *line == refusal),
+        scene.debug_messages().contains(&refusal),
         "лента несёт ТУ ЖЕ строку отказа, что и подсказка ({refusal:?})"
     );
 }

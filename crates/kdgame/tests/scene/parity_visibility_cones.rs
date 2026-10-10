@@ -112,10 +112,10 @@ fn expected_cone_bodies(scene: &GameScene) -> Vec<usize> {
 }
 
 /// Контур выбранного тела из снимка сцены.
-fn cone_of<'a>(
-    contours: &'a [kdgame::level::visibility_cone::ConeContour],
+fn cone_of(
+    contours: &[kdgame::level::visibility_cone::ConeContour],
     body: usize,
-) -> &'a kdgame::level::visibility_cone::ConeContour {
+) -> &kdgame::level::visibility_cone::ConeContour {
     contours
         .iter()
         .find(|cone| cone.body == body)

@@ -571,6 +571,7 @@ impl GameScene {
             exit: None,
             recruit: None,
             dismiss: None,
+            implant: None,
             bring: None,
         }
     }

@@ -41,7 +41,7 @@ use crate::logic::items::EquipmentInfo;
 /// 0 = `A.float[26]` зрение, 1 = `A[18]` интеллект, 2 = `A[19]` регенерация, 3 = `A[21]` сила, 4 = `A[22]` реакция, 5 = `A[20]` точность, 6/7/8 = `A[23..25]` сопротивления shock/flame/electric.
 ///
 /// ⚠️ `health` — это РЕГЕНЕРАЦИЯ (HP/ход), не «бонус к максимуму HP»: `A[19]` читает конец обработчика начала хода тела `sub_530710` (контракт §1.2). Прежнее чтение «health-строки носятся и лечат автоматически» (док [`crate::logic::treatment`]) получило тик именно здесь.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EffectChannel {
     /// type 0: `A.float[26]` (зрение, единственный float-канал).
     Sight,

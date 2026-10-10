@@ -29,7 +29,7 @@ fn assets() -> Option<Rc<Assets>> {
 fn adjacent_walkable_hex(scene: &GameScene, object: &str) -> Option<usize> {
     use kdgame::logic::hex::hex_is_solid;
     let sealed = scene.debug_sealed_grid()?;
-    let grid = &*sealed;
+    let grid = sealed;
     let doors = scene.debug_door_cells(object)?;
     for &(x, y) in &doors {
         for direction in 0..6 {
@@ -281,10 +281,7 @@ fn a_used_computer_says_there_is_nothing_new() {
     scene.debug_clear_messages();
     assert!(scene.debug_use_object("s_comp_01"));
     assert!(
-        !scene
-            .debug_messages()
-            .iter()
-            .any(|line| *line == nothing_new),
+        !scene.debug_messages().contains(&nothing_new),
         "первое использование не говорит «нет новой информации»: {:#?}",
         scene.debug_messages()
     );
@@ -295,10 +292,7 @@ fn a_used_computer_says_there_is_nothing_new() {
     scene.debug_clear_messages();
     assert!(scene.debug_use_object("s_comp_01"));
     assert!(
-        scene
-            .debug_messages()
-            .iter()
-            .any(|line| *line == nothing_new),
+        scene.debug_messages().contains(&nothing_new),
         "повтор: no_data с именем актёра: {:#?}",
         scene.debug_messages()
     );

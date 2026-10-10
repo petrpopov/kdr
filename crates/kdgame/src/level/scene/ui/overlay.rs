@@ -624,6 +624,10 @@ impl GameScene {
         if let Some(pending) = self.questions.dismiss.as_ref() {
             pending.question.render_ui(builder, clip);
         }
+        // YOLO «извлечение имплантов»: «удалить имплант?» — тот же слой вопросов.
+        if let Some(pending) = self.questions.implant.as_ref() {
+            pending.question.render_ui(builder, clip);
+        }
         // «Помощник» — вложенный модальный цикл над всем остальным.
         self.draw_helper_window(builder, clip);
     }

@@ -294,7 +294,7 @@ fn a_traders_death_is_real_and_reaches_the_message_feed() {
     );
     let messages = scene.debug_messages();
     assert!(
-        messages.iter().any(|line| *line == expected),
+        messages.contains(&expected),
         "в ленте нет lgc_death по торговцу ({expected:?}); лента: {messages:?}"
     );
 }

@@ -164,12 +164,11 @@ fn story_movie_plays_holding_the_act_queue_then_the_tail_and_the_map_change() {
     // Первый же кадр после конца плёнки: оверлей снят, хвост поехал и уехал на `lift`.
     let mut switched: Option<Box<dyn GpuScene>> = None;
     for _ in 0..20 {
-        match scene.tick(Duration::from_millis(50), &mut held) {
-            SceneCmd::Switch(SceneNode::Gpu(next)) => {
-                switched = Some(next);
-                break;
-            }
-            _ => {}
+        if let SceneCmd::Switch(SceneNode::Gpu(next)) =
+            scene.tick(Duration::from_millis(50), &mut held)
+        {
+            switched = Some(next);
+            break;
         }
     }
     let mut next = switched.expect("после конца фильма карта обязана смениться");
@@ -361,7 +360,7 @@ fn the_story_movies_ogg_track_really_plays_under_a_sound_engine() {
     let (backend, _capture) = muffle::CaptureBackend::new(format);
     muffle::Sound::init(
         Box::new(backend),
-        std::sync::Arc::new(muffle::DirSource::new(&game_dir())),
+        std::sync::Arc::new(muffle::DirSource::new(game_dir())),
     )
     .expect("аудио-движок стартует на захвате");
     let playing = {

@@ -322,9 +322,7 @@ fn walking_through_an_open_door_past_an_enemy_still_detects_it() {
     };
 
     // Сцена могла перезагрузиться в поиске: расставляемся заново на найденной паре.
-    let fresh = scene
-        .debug_door_state(&name)
-        .map_or(false, |(open, _)| open);
+    let fresh = scene.debug_door_state(&name).is_some_and(|(open, _)| open);
     if !fresh {
         assert!(scene.debug_force_door_open(&name), "the found door reopens");
     }
@@ -509,7 +507,7 @@ fn a_door_opening_midwalk_is_re_read_on_the_next_entered_hex() {
         let Some(cells) = scene.debug_door_cells(&name) else {
             continue;
         };
-        if scene.debug_door_state(&name).map_or(true, |(open, _)| open) {
+        if scene.debug_door_state(&name).is_none_or(|(open, _)| open) {
             continue;
         }
         let door_hexes: std::collections::BTreeSet<(usize, usize)> =

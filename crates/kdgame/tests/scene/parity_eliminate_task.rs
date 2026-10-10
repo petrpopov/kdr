@@ -78,7 +78,7 @@ fn squad_of_some_group(scene: &GameScene) -> (String, String, Vec<usize>) {
         .filter(|(g, _, _)| *g == group)
         .map(|(_, _, index)| *index)
         .collect();
-    (group.clone(), format!("{group}"), members)
+    (group.clone(), group.to_string(), members)
 }
 
 #[test]

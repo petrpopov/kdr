@@ -44,6 +44,10 @@ impl GameScene {
             self.take_from_ground(layout, index, group, item, (x, y));
             return;
         }
+        // YOLO «извлечение имплантов»: у оригинала установленный имплант не вынимается никогда ([`slot_drag::take`]); при включённой опции клик спрашивает «да/нет». Опция выключена — путь прежний.
+        if self.try_ask_implant_extraction(layout, index, (x, y)) {
+            return;
+        }
         // Слот, из которого предмет вот-вот уйдёт: его ячейку помнить будет нечему, иначе следующий предмет в этом слоте унаследовал бы чужое место. Считается ДО взятия, пока раскладка описывает нынешнее состояние.
         let source_slot = layout
             .groups
@@ -252,6 +256,13 @@ impl GameScene {
         self.inventory.held = Some(evicted);
         // Своп ТОЖЕ размещает: `sub_5B1CF0` доходит до общего размещения (`sub_516F50` срабатывает и здесь). Обратного писателя в корпусе нет, поэтому бонус вытесненного импланта не откатывается ([`PopulationPlacement::receive_implant_bonus`]).
         if drop.is_implant_group(group) {
+            // YOLO «извлечение имплантов»: вытесненный имплант — тоже извлечённый, те же последствия (вопроса нет: обмен игрок сделал сам).
+            if crate::core::yolo_gear::implant_extraction() {
+                if let Some(evicted) = self.inventory.held.as_ref().map(|held| held.item.clone()) {
+                    let effect = self.implant_effect_of(&evicted);
+                    self.apply_implant_extraction(drop.index, effect);
+                }
+            }
             self.apply_implant_writer(drop.index, &drop.held.item);
         }
         self.tech_note(format!("своп: на курсоре теперь {icon}"));
