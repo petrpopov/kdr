@@ -7,6 +7,7 @@ mod common;
 mod build_smoke;
 mod corpus_levels_table;
 mod debug_flags;
+mod helper_window;
 mod level_cursor_object;
 mod level_destruction_persistence;
 mod level_dismiss_screen;

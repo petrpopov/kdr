@@ -1,5 +1,7 @@
 //! Источник данных игры: VFS движка над шипнутым набором `.pak` с приоритетами монтирования оригинала плюс дисковый оверлей рабочего каталога сверху.
 //!
+//! **Приоритет данных порта (решение владельца 2026-10-10, `docs/data-priority.md`):** мод > `kdr_update/` > файлы рабочего каталога > паки `polmis` > паки `Data`. Ниже — исходное описание оригинала (там диск бьёт всё).
+//!
 //! Файловая система оригинала (скомпилирована в kdgame.exe, `mll_fs.dll` kdgame не импортирует) разрешает логическое имя по приоритету: обычный файл в рабочем каталоге побеждает, затем наборы паков по возрастанию приоритета монтирования — `mods/<game.mod>/*.pak` (0) перекрывает `polmis/*.pak` (1), тот — `Data/*.pak` (2), имена сравниваются в нижнем регистре. Порт монтирует тот же порядок через [`mll_fs::System`] (поздние монтирования перекрывают ранние): паки `Data`, затем `polmis`, затем мода и последним дисковый оверлей ([`mll_fs::HddSubFs`]), то есть диск побеждает все паки, как у оригинала.
 //!
 //! `Data_unpacked/` — НЕ источник: это удобство разработки эпохи ремастера (байтовая распаковка паков; единственное известное расхождение — `Scripts/levels.txt` с девелоперской строкой `h_sandbox`, которой в паках нет). Всё, что читает порт, идёт из паков или с диска рабочего каталога.
@@ -20,6 +22,9 @@ const CACHE_DIR_NAME: &str = ".kdr_vfs_cache";
 
 /// Девелоперская распаковка паков ремастера. Не источник VFS оригинала (в стоковой установке её нет) и здесь тоже намеренно не источник.
 const UNPACKED_DIR_NAME: &str = "Data_unpacked";
+
+/// Каталог добавочных файлов КДР рядом с игрой: пути внутри — как в игре (`Pictures/...`, `Scripts/...`). Приоритет — выше обычных файлов рабочего каталога, паков `polmis` и `Data`, ниже файлов и паков активного мода (раздел «Приоритет данных» в `docs/data-priority.md`). {ВЫВ ПОРТА}: в оригинале слоя нет, это способ поставлять «файлы обновления поверх ремастера».
+pub const UPDATE_DIR_NAME: &str = "kdr_update";
 
 /// Шипнутая раскладка данных игры под установкой ParadiseCrackedRemaster.
 pub struct Assets {
@@ -59,36 +64,56 @@ impl Assets {
     pub fn with_mod(base: PathBuf, game_mod: &str) -> Self {
         let mut system = mll_fs::System::new();
         let mut index = HashMap::new();
-        // Паки по ВОЗРАСТАНИЮ приоритета: поздние вставки в индекс (и монтирования) побеждают — моды перекрывают polmis, тот — Data.
-        for dir in pack_dirs(&base, game_mod) {
-            for pak_path in paks_in(&dir) {
-                let Some(pak_path_str) = pak_path.to_str() else {
-                    continue;
-                };
-                match mll_fs::PakReader::open_lazy(pak_path_str, PAK_PASSWORD) {
-                    Ok(pak) => {
-                        for entry in pak.entries() {
-                            if entry.is_dir() {
-                                continue;
+        // Порядок ВОЗРАСТАНИЯ приоритета (поздние вставки в индекс и монтирования побеждают):
+        // `Data` < `polmis` < файлы рабочего каталога < `kdr_update/` < мод (паки, затем его файлы на диске).
+        // Решение владельца 2026-10-10, `docs/data-priority.md`.
+        let dirs = pack_dirs(&base, game_mod);
+        let is_mod_dir = |dir: &Path| {
+            dir.parent()
+                .and_then(Path::file_name)
+                .is_some_and(|parent| parent.eq_ignore_ascii_case("mods"))
+        };
+        let mount_dir =
+            |dir: &Path, system: &mut mll_fs::System, index: &mut HashMap<String, Source>| {
+                for pak_path in paks_in(dir) {
+                    let Some(pak_path_str) = pak_path.to_str() else {
+                        continue;
+                    };
+                    match mll_fs::PakReader::open_lazy(pak_path_str, PAK_PASSWORD) {
+                        Ok(pak) => {
+                            for entry in pak.entries() {
+                                if entry.is_dir() {
+                                    continue;
+                                }
+                                index.insert(normalize_logical(&entry.name), Source::Vfs);
                             }
-                            index.insert(normalize_logical(&entry.name), Source::Vfs);
+                            system.mount(Arc::new(pak));
                         }
-                        system.mount(Arc::new(pak));
-                    }
-                    Err(error) => {
-                        eprintln!(
-                            "kdr assets: cannot mount {} ({error}) -- its files are \
+                        Err(error) => {
+                            eprintln!(
+                                "kdr assets: cannot mount {} ({error}) -- its files are \
                              unreachable through the VFS",
-                            pak_path.display()
-                        );
+                                pak_path.display()
+                            );
+                        }
                     }
                 }
-            }
+            };
+        for dir in dirs.iter().filter(|dir| !is_mod_dir(dir)) {
+            mount_dir(dir, &mut system, &mut index);
         }
-        // Дисковый оверлей ПОСЛЕДНИМ: обычный файл рабочего каталога побеждает все паки, как у оригинала. Симлинки исключены, чтобы распакованная фикстура не вышла за корень.
+        // Обычный файл рабочего каталога бьёт `Data`/`polmis`. Симлинки исключены, чтобы распакованная фикстура не вышла за корень.
         walk_disk_root(&base, &base, &mut index);
         if let Some(base_str) = base.to_str() {
             system.mount(Arc::new(mll_fs::HddSubFs::new(base_str)));
+        }
+        // Добавочные файлы `kdr_update/`: бьют рабочий каталог, уступают моду.
+        let update_dir = base.join(UPDATE_DIR_NAME);
+        walk_disk_root(&update_dir, &update_dir, &mut index);
+        // Мод: паки, затем его файлы на диске (`Mods/<мод>/...`, пути относительно каталога мода).
+        for dir in dirs.iter().filter(|dir| is_mod_dir(dir)) {
+            mount_dir(dir, &mut system, &mut index);
+            walk_disk_root(dir, dir, &mut index);
         }
         let cache_dir = cache_root_for(&base);
         Self {
@@ -505,7 +530,9 @@ fn walk_disk_root(base: &Path, root: &Path, index: &mut HashMap<String, Source>)
         let path = entry.path();
         if file_type.is_dir() {
             // Не источник VFS оригинала и не то, что должен видеть движок.
-            if root == base && (name == UNPACKED_DIR_NAME || name == CACHE_DIR_NAME) {
+            if root == base
+                && (name == UNPACKED_DIR_NAME || name == CACHE_DIR_NAME || name == UPDATE_DIR_NAME)
+            {
                 continue;
             }
             walk_disk_root(base, &path, index);
@@ -676,11 +703,16 @@ mod vfs_order_tests {
         let modded = Assets::with_mod(root.0.clone(), "mymod");
         assert_eq!(modded.read_bytes("scripts/logic/a.txt").unwrap(), b"mod\n");
 
-        // И обычный файл рабочего каталога бьёт все.
+        // Обычный файл рабочего каталога бьёт паки `Data`/`polmis`, но уступает моду (решение владельца 2026-10-10).
         root.file("Scripts/logic/a.txt", b"disk\n");
         let with_disk = Assets::with_mod(root.0.clone(), "mymod");
         assert_eq!(
             with_disk.read_bytes("scripts/logic/a.txt").unwrap(),
+            b"mod\n"
+        );
+        let plain_disk = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(
+            plain_disk.read_bytes("scripts/logic/a.txt").unwrap(),
             b"disk\n"
         );
         // Дисковый файл, известный только диску, тоже разрешается (оверлей — рабочий каталог).
@@ -729,6 +761,55 @@ mod vfs_order_tests {
         root.file("Mods/vz_grenades/info.txt", b"name=\"x\"\n");
         let a = Assets::with_mod(root.0.clone(), "vz_grenades");
         assert_eq!(a.read_bytes("scripts/grenade.txt").unwrap(), b"vz\n");
+    }
+
+    /// Приоритет данных целиком (от сильного к слабому): мод (пак, затем его файлы на диске) > `kdr_update/` > файлы рабочего каталога > `polmis` > `Data`.
+    #[test]
+    fn the_data_priority_mod_update_disk_polmis_data() {
+        let root = TempRoot::new("prio5");
+        root.pak(
+            "Data",
+            "d.pak",
+            &[
+                ("x/a.txt", b"data\n"),
+                ("x/b.txt", b"data\n"),
+                ("x/c.txt", b"data\n"),
+                ("x/d.txt", b"data\n"),
+                ("x/e.txt", b"data\n"),
+            ],
+        );
+        root.pak(
+            "polmis",
+            "m.pak",
+            &[
+                ("x/b.txt", b"polmis\n"),
+                ("x/c.txt", b"polmis\n"),
+                ("x/d.txt", b"polmis\n"),
+                ("x/e.txt", b"polmis\n"),
+            ],
+        );
+        root.file("x/c.txt", b"disk\n");
+        root.file("x/d.txt", b"disk\n");
+        root.file("x/e.txt", b"disk\n");
+        root.file("kdr_update/X/D.txt", b"update\n");
+        root.file("kdr_update/x/e.txt", b"update\n");
+        root.pak("Mods/mymod", "mod.pak", &[("x/e.txt", b"modpak\n")]);
+        root.file("Mods/mymod/info.txt", b"name=\"x\"\n");
+        root.file("Mods/mymod/x/f.txt", b"modfile\n");
+        root.file("kdr_update/x/f.txt", b"update\n");
+        root.file("kdr_update/x/g.txt", b"update-only\n");
+        let a = Assets::with_mod(root.0.clone(), "mymod");
+        let read = |name: &str| String::from_utf8(a.read_bytes(name).unwrap()).unwrap();
+        assert_eq!(read("x/a.txt"), "data\n");
+        assert_eq!(read("x/b.txt"), "polmis\n", "polmis > Data");
+        assert_eq!(read("x/c.txt"), "disk\n", "disk > polmis");
+        assert_eq!(read("x/d.txt"), "update\n", "kdr_update > disk");
+        assert_eq!(read("x/e.txt"), "modpak\n", "mod pak > kdr_update");
+        assert_eq!(read("x/f.txt"), "modfile\n", "mod loose file > kdr_update");
+        assert_eq!(read("x/g.txt"), "update-only\n");
+        // Без мода: kdr_update остаётся выше диска.
+        let plain = Assets::with_mod(root.0.clone(), "");
+        assert_eq!(plain.read_bytes("x/e.txt").unwrap(), b"update\n");
     }
 
     /// Путевой API обслуживает байты ПАКА: проиндексированная запись материализуется в кэш один раз, все следующие вызывающие читают тот же файл.

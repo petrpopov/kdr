@@ -923,6 +923,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
             .unwrap_or_else(|| sys_id.to_owned());
         let line = str_res::format1(self.level.strings.get("aiu_join"), &shown);
         self.post_message(line);
+        // «Помощник»: герой добавлен в отряд (событие 3 спавнера, `NewHeroHelper`).
+        crate::logic::helper::event(&crate::logic::helper::HelperEvent::HeroJoined);
         eprintln!(
             "kdr level {}: add_hero({sys_id}) -- joined, squad is now {}",
             self.level.name,
@@ -1431,6 +1433,8 @@ impl crate::logic::pol::world::ScriptWorld for GameScene {
 
     /// ≙ `SceneLock::SceneLock` (`sub_634B80`): запущена ещё одна `sscene`. `game.world.anispeed`, которого просит режим, возвращается наружу и ставится через `Self::set_anispeed`: живая смена перемасштабирует ЗАМЕРЕННЫЕ скорости корневого движения, это может сцена.
     fn enter_scene_mode(&mut self) {
+        // «Помощник»: событие 10 шины игры (скриптовая сцена начинается).
+        crate::logic::helper::event(&crate::logic::helper::HelperEvent::SceneStarted);
         let (width, height) = self.ui.scene_mode_size;
         let anispeed = self.world.anispeed;
         let stage = crate::logic::script_scene::SceneStage {

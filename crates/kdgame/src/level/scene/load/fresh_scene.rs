@@ -168,6 +168,7 @@ impl GameScene {
             trade: Self::fresh_trade(incoming),
             approaches: Self::fresh_approaches(),
             say: Self::fresh_say(phrases, random_phrases),
+            helper_ui: HelperUi::default(),
             messages: Self::fresh_messages(),
         }
     }

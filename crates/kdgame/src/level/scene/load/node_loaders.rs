@@ -209,6 +209,7 @@ impl GameScene {
             hero_records: Some(crate::logic::hero_records::all()),
             spectator: Some(self.saved_spectator()),
             corpses: Some(self.saved_corpses()),
+            helper: crate::logic::helper::saved(),
         })
     }
 
@@ -259,6 +260,8 @@ impl GameScene {
     /// возвращается только логика файла (вход на карту успел выдать очки хода и стойки), фигуры не
     /// трогаются.
     pub fn apply_loaded(&mut self, save: &crate::logic::saves::SaveData) {
+        // «Помощник»: куска нет (старый сейв) — подсказки строятся заново.
+        crate::logic::helper::apply_saved(save.helper.as_ref());
         if let Some(purse) = &save.purse {
             self.trade.purse.apply_saved(purse);
         }

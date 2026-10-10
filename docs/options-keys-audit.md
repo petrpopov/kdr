@@ -16,7 +16,7 @@
 | `game.cursor_refreshtime` | нет | — | оригинал тоже не читает | не нужен |
 | `game.dynamic_lights` | да, при создании декали | декали `dmark`/`blood`: нарастание и спад яркости по `SwitchTime`, без флага — белые и плотные (`sub_414F30`); `splash`: линейный спад всегда | `particles` (4 теста) | OK (проекции декалей на геометрию, `sub_424360`, нет — отдельная задача) |
 | `game.environment` | да, при загрузке | эффекты окружения уровня | чтение в `load/stages.rs` | OK |
-| `game.helper` | нет | — | оригинал пишет, не читает | не нужен |
+| `game.helper` | да | Подсказки помощника | доремастер читает перед показом | живой (B3a) |
 | `game.hidden_movement.*.move/.shoot` (10) | да, при загрузке и «вживую» | маска показа хода (камера следует за ходом ИИ) | `level_live_settings`, `hidden_turn`, `camera.rs::the_hidden_movement_mask…` | OK (10) |
 | `game.mark_exit_zone`, `game.mark_lands` | нет | — | оригинал на уровне их не проверяет; пишутся одним флажком вместе с `mark_wave_front` | не нужны |
 | `game.mark_path` | да, при загрузке и «вживую» | слой пути на сетке | `level_live_settings` | OK |

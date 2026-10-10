@@ -107,6 +107,7 @@ impl GameScene {
             view.layout(width_px, height_px);
         }
         self.questions.layout_all(width_px, height_px);
+        self.layout_helper_window(width_px, height_px);
         // Вопрос удаления дневника — та же форма `sub_550A90`: после ресайза перецентрируется вместе с остальными.
         if let Some((question, _)) = self.journal.question.as_mut() {
             question.layout(width_px, height_px);
@@ -621,6 +622,8 @@ impl GameScene {
         if let Some(pending) = self.questions.dismiss.as_ref() {
             pending.question.render_ui(builder, clip);
         }
+        // «Помощник» — вложенный модальный цикл над всем остальным.
+        self.draw_helper_window(builder, clip);
     }
 
     /// Подписи над головами при `Tab` ≙ `sub_401950` + слот 21 (`sub_443F20`); арифметика —

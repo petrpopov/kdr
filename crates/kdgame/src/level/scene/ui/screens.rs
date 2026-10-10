@@ -548,6 +548,12 @@ impl GameScene {
         }
         // `open`, не `show`: гейты — половина работы открывателя сессии ([`crate::logic::screens::Screens::open`]), и это то, чем модальность в этом движке ЯВЛЯЕТСЯ.
         self.ui.screens.open(state);
+        // «Помощник»: форма меню сообщает о входе (`sub_542210/542340/5424E0`, событие 11), возврат на игровую форму — чужой код.
+        if let Some(form) = Self::helper_form_of(state) {
+            crate::logic::helper::event(&crate::logic::helper::HelperEvent::FormEntered(form));
+        } else if state == GameScreenState::None {
+            crate::logic::helper::event(&crate::logic::helper::HelperEvent::FormLeft);
+        }
         // Таблицы слотов грузятся при ОТКРЫТИИ экрана, не позже. У оригинала загрузчик `InventorySlots.txt`/`TradeSlots.txt` одноразовый, флаг `dword_71120C` (`{ДИЗ 0x589DE0 -> 0x5B1D80 -> 0x5B1DB0}` в глобал `dword_7111F0`), форму листа открыватель создаёт в момент открытия (`{ДИЗ 0x550850 -> 0x589A80 -> ctor 0x5892F0}`);
         // что загрузка сидит на жизни формы, а не в кадровом цикле рисования — ВЫВ (аннотация `0x589DE0` в `kdgame-kdr98.jsonl`: у слота 6 прямых вызывающих нет). Порт наполнял таблицу только в кадровом сборщике, клик раньше первого кадра находил `inventory_layout` пустым и сетка слотов молча не отвечала; загрузка при открытии — не позже оригинала в любом достижимом состоянии.
         match state {

@@ -263,6 +263,10 @@ pub const OPTIONS: &[OptionDef] = &[
     o("game.environment", G::Gameplay, Basic, K::Bool, D::Int(1),
         "Фон на локациях", "Окружение за пределами игровой карты (небо, дали).",
         "R: sub_4133C0, sub_47FFE0; W: sub_409F70", Applied, ""),
+    o("game.helper", G::Gameplay, Basic, K::Bool, D::Int(1),
+        "Подсказки помощника", "Окна-подсказки «Помощника» доремастера (новая игра, новый герой, меню, первый враг и т.д.). Галка «Показывать помощника» в самом окне пишет этот же ключ; новая игра включает его заново.",
+        "R: sub_509150; W: sub_4D4000, sub_5AB340", Applied,
+        "Помощник вернул ключу жизнь (доремастер, `game.exe`): sub_509150 читает его перед каждым показом, sub_4D4000 пишет 1 при новой игре. В `kdgame.exe` 1.64 ключ только регистрируется. Помечено расхождение с 1.64."),
     o("game.hidden_movement.civilian_humans_traders.move", G::Camera, Basic, K::Bool, D::Int(1),
         "Следить за движением: гражданские и торговцы", "Камера следует за ходящими гражданскими, даже когда их не видно.",
         "R: sub_47FDB0; W: sub_409E50", Applied, ""),
@@ -387,7 +391,6 @@ pub const OPTIONS: &[OptionDef] = &[
 /// Ключи оригинала, снятые с поддержки ({ОТСТ решение владельца}): устаревшее железо 2000-х и никем не читаемое. В каталоге их нет, при чтении файла они игнорируются, при записи пропадают. Зеркало `kdgame::core::config::RETIRED_KEYS`.
 pub const RETIRED_KEYS: &[&str] = &[
     "game.cursor_refreshtime",
-    "game.helper",
     "game.mark_exit_zone",
     "game.mark_lands",
     "game.player",

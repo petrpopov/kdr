@@ -84,7 +84,7 @@ pub enum Setting {
 /// | `game.cursor_refreshtime` | registered (`0.15`), dead |
 /// | `game.show_fos` | registered (`0`), dead |
 /// | `game.show_banner` | registered (`0`), dead |
-/// | `game.helper` | WRITTEN by `sub_47A1F0` (`1` on first hint shown), never read |
+/// | `game.helper` | `kdgame.exe` 1.64: пишется, не читается; ЖИВОЙ у «Помощника» доремастера (`sub_509150` читает перед показом, `sub_4D4000` пишет 1 при новой игре), см. `logic::helper` |
 ///
 /// `game.movies` — битовая маска просмотренных роликов (`sub_40C790` проверяет бит `i`,
 /// `sub_40C880` пишет `sub_48FC80("game.movies", (1 << i) | old)`), не опция. `system.sound.*` не
@@ -111,6 +111,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
     ("system.video.shadowquality", Setting::Int(6)),
     ("game.mark_wave_front", Setting::Int(1)),
     ("game.mark_path", Setting::Int(1)),
+    ("game.helper", Setting::Int(1)),
     ("game.movies", Setting::Int(0)),
     ("game.mod", Setting::Str("")),
     ("game.type", Setting::Int(2)),
@@ -164,10 +165,9 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
 ];
 
-/// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `helper`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
+/// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
 pub const RETIRED_KEYS: &[&str] = &[
     "game.cursor_refreshtime",
-    "game.helper",
     "game.mark_exit_zone",
     "game.mark_lands",
     "game.player",

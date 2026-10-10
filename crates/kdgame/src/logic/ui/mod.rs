@@ -5,6 +5,7 @@ pub mod cursor_manager;
 pub mod cursors;
 pub mod flags;
 pub mod handbook;
+pub mod helper;
 pub mod hidden_movement_screen;
 pub mod hotline;
 pub mod interface;

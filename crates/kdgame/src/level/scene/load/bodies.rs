@@ -43,6 +43,8 @@ pub(in crate::level::scene) fn level_enter_sweep(
         crate::logic::destroyed_memory::reset_for_new_game();
         // И записи героев: разбор игры `sub_510110` чистит их (`sub_57C460`) после сноса всех тел.
         crate::logic::hero_records::reset();
+        // «Помощник» доремастера: `game.helper = 1` и пересборка подсказок (`sub_4D4000`).
+        crate::logic::helper::new_game();
         eprintln!("kdr level enter: new game sweep -- {erased} body(ies) wiped");
         return;
     }

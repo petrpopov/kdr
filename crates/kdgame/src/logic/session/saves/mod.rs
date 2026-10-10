@@ -444,6 +444,9 @@ pub struct SaveData {
     pub spectator: Option<SaveSpectator>,
     /// `CPOOL`: трупы людей текущей карты (техника обломков не оставляет).
     pub corpses: Option<Vec<SaveCorpse>>,
+    /// Аналог куска `logic_helper` доремастера (`sub_55DBF0`): состояние «Помощника» — общий байт «показывать помощника» и слова автоматов ([`crate::logic::helper::SaveHelper`]). Расхождение с 1.64 помечено в `docs/spec-b3a-helper.md`. `None` — файл без куска (старые сейвы читаются: помощники строятся заново).
+    #[serde(default)]
+    pub helper: Option<crate::logic::helper::SaveHelper>,
 }
 
 impl SaveData {
@@ -486,6 +489,7 @@ impl SaveData {
             hero_records: None,
             spectator: None,
             corpses: None,
+            helper: None,
         }
     }
 }
@@ -804,6 +808,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         // Наблюдатель и трупы — куски сцены.
         spectator: None,
         corpses: None,
+        helper: crate::logic::helper::saved(),
     })
 }
 
