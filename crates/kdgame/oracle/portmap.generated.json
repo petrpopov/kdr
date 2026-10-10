@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11499,
+  "entries": 11506,
   "distinct_addresses": 4888,
-  "distinct_symbols": 3342,
+  "distinct_symbols": 3347,
   "wired_false": 176,
   "verified_gold": 543,
-  "verified_test": 5334,
-  "verified_none": 5622,
+  "verified_test": 5337,
+  "verified_none": 5626,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -19976,7 +19976,7 @@
   {
    "rva_fn": "sub_4794E0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -25810,7 +25810,7 @@
   {
    "rva_fn": "sub_492000",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -35896,7 +35896,7 @@
   {
    "rva_fn": "sub_4FB390",
    "ours": "logic::alignment::KillSide",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:225",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:230",
    "role": "Кто убил и кого убили: резолв типа и имени как в слоте 1 `EnemyDetector` `sub_575330` («убил",
    "verified": "test",
    "wired": true,
@@ -37868,7 +37868,7 @@
   {
    "rva_fn": "sub_50EC10",
    "ours": "logic::alignment::RuntimeEnemies",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:273",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:278",
    "role": "Рантайм-контейнеры `EnemyDetector`, растущие от УБИЙСТВ (`sub_575330`), рядом со статической",
    "verified": "test",
    "wired": true,
@@ -39981,7 +39981,7 @@
   {
    "rva_fn": "sub_510CB0",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -40696,7 +40696,7 @@
   {
    "rva_fn": "sub_513AF0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -41219,6 +41219,17 @@
    "verified": "test",
    "wired": true,
    "cited_as": "0x514256",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_5142C0",
+   "ours": "level::scene::cheat_ops::GameScene::cheat_heal",
+   "at": "crates/kdgame/src/level/scene/cheat_ops.rs:42",
+   "role": "Лечение на `amount` очков (без числа — до максимума) тем же писателем здоровья, что аптечка и пуля: `Health::apply_delta` (`sub_5142C0`), следом штрафы характеристик (`sub_526B50`) и каналы ран (`sub_526BE0`). Возвращает",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_5142C0",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -42542,6 +42553,17 @@
    "wired": true,
    "cited_as": "sub_515C40",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_515C40",
+   "ours": "level::scene::console::ids",
+   "at": "crates/kdgame/src/level/scene/console/ids.rs:1",
+   "role": "Идентификаторы тел для консоли: `имя#номер`.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x515C40",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -44024,7 +44046,7 @@
   {
    "rva_fn": "sub_516670",
    "ours": "logic::alignment::KillSide",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:225",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:230",
    "role": "Кто убил и кого убили: резолв типа и имени как в слоте 1 `EnemyDetector` `sub_575330` («убил",
    "verified": "test",
    "wired": true,
@@ -45839,6 +45861,28 @@
   },
   {
    "rva_fn": "sub_516F50",
+   "ours": "level::scene::cheat_ops::GameScene::cheat_hand_over",
+   "at": "crates/kdgame/src/level/scene/cheat_ops.rs:25",
+   "role": "Положить вещь в рюкзак тела `target` — тот же писатель, что у скриптового `give` и подбора с земли (`sub_516F50`, [`Inventory::insert`](crate::logic::death::Inventory::insert)), и тот же пересчёт веса, что при открытии л",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516F50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516F50",
+   "ours": "level::scene::console::item_commands",
+   "at": "crates/kdgame/src/level/scene/console/item_commands.rs:1",
+   "role": "Команды консоли про вещи: перечни оружия, патронов, имплантов и выдача в рюкзак.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_516F50",
+   "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::tactical::GameScene::debug_inventory_layout",
    "at": "crates/kdgame/src/level/scene/debug/tactical.rs:852",
    "role": "Порт-онли шов чтения: раскладка инвентаря ВЫБРАННОГО тела — та же [`Self::inventory_layout`], что строит каждый кадр; внешним parity-тестам писателя имплантов (`sub_516F50`) — кликом вести предмет из `S_BACKPACK` в `S_IM",
@@ -45852,7 +45896,7 @@
   {
    "rva_fn": "sub_516F50",
    "ours": "level::scene::debug::world::GameScene::debug_put_in_backpack",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:922",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:955",
    "role": "Тестовый шов: поднести предмет В РЮКЗАК живого тела — порт-онли выдача для проверок лута, тот же [`crate::logic::death::Inventory::insert`], каким `{ПСК sub_516F50}` кладёт вещи скрипты ([`Self::debug_give_set_to`]); ден",
    "verified": "test",
    "wired": false,
@@ -47087,7 +47131,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:534",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "0x518C28",
    "kind": "fn",
@@ -49507,7 +49551,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:534",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_5205F0",
    "kind": "fn",
@@ -49582,7 +49626,7 @@
   {
    "rva_fn": "sub_5205F0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -51765,7 +51809,7 @@
    "ours": "level::scene::audio::death_strategies::GameScene::experience_recipients",
    "at": "crates/kdgame/src/level/scene/audio/death_strategies.rs:534",
    "role": "Тела, между которыми `exp(N)` делит награду, в порядке отряда — ОДИН список, который считает [`ScriptWorld::squad_size`](crate::logic::pol::world::ScriptWorld::squad_size) и обходит [`ScriptWorld::grant_experience`](crat",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_526A20",
    "kind": "fn",
@@ -51960,6 +52004,17 @@
   },
   {
    "rva_fn": "sub_526B50",
+   "ours": "level::scene::cheat_ops::GameScene::cheat_heal",
+   "at": "crates/kdgame/src/level/scene/cheat_ops.rs:42",
+   "role": "Лечение на `amount` очков (без числа — до максимума) тем же писателем здоровья, что аптечка и пуля: `Health::apply_delta` (`sub_5142C0`), следом штрафы характеристик (`sub_526B50`) и каналы ран (`sub_526BE0`). Возвращает",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_526B50",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526B50",
    "ours": "level::scene::combat::hits::GameScene::wound_channels_after_health_change",
    "at": "crates/kdgame/src/level/scene/combat/hits.rs:74",
    "role": "`sub_5BA080`: исход пули, уже решённый, ложится на пулю и кадр позже [`Self::fire_between`]:",
@@ -52033,6 +52088,17 @@
    "wired": true,
    "cited_as": "sub_526B50",
    "kind": "module",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_526BE0",
+   "ours": "level::scene::cheat_ops::GameScene::cheat_heal",
+   "at": "crates/kdgame/src/level/scene/cheat_ops.rs:42",
+   "role": "Лечение на `amount` очков (без числа — до максимума) тем же писателем здоровья, что аптечка и пуля: `Health::apply_delta` (`sub_5142C0`), следом штрафы характеристик (`sub_526B50`) и каналы ран (`sub_526BE0`). Возвращает",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_526BE0",
+   "kind": "fn",
    "noisy_symbol": false
   },
   {
@@ -52962,7 +53028,7 @@
   {
    "rva_fn": "sub_527830",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:839",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:843",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -54371,7 +54437,7 @@
   {
    "rva_fn": "sub_5287F0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -65356,7 +65422,7 @@
   {
    "rva_fn": "sub_549830",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -65840,7 +65906,7 @@
   {
    "rva_fn": "sub_549ED0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -66346,7 +66412,7 @@
   {
    "rva_fn": "sub_54B1B0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -66522,7 +66588,7 @@
   {
    "rva_fn": "sub_54BF60",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -66577,7 +66643,7 @@
   {
    "rva_fn": "sub_54BFD0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -67215,7 +67281,7 @@
   {
    "rva_fn": "sub_54DD60",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -67677,7 +67743,7 @@
   {
    "rva_fn": "sub_54F5D0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -67776,7 +67842,7 @@
   {
    "rva_fn": "sub_54F6E0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -68227,7 +68293,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -68238,7 +68304,7 @@
   {
    "rva_fn": "sub_550490",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -68657,7 +68723,7 @@
   {
    "rva_fn": "sub_550B40",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -68701,7 +68767,7 @@
   {
    "rva_fn": "sub_550E90",
    "ours": "level::scene::debug::world::GameScene::debug_corpse_shelf_items",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:935",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:968",
    "role": "Тестовый шов: описания предметов на ПОЛКЕ ТРУПА — те же имена, что у [`Self::debug_ground_descriptions`]. Пусто без открытого окна: полку показывает только `InventoryUi::corpse_shelf`, как у оригинала — `UsualGround` жив",
    "verified": "test",
    "wired": false,
@@ -69396,7 +69462,7 @@
   {
    "rva_fn": "sub_556CA0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -69407,7 +69473,7 @@
   {
    "rva_fn": "sub_556CA0",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -69528,7 +69594,7 @@
   {
    "rva_fn": "sub_557090",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69539,7 +69605,7 @@
   {
    "rva_fn": "sub_557090",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -69561,7 +69627,7 @@
   {
    "rva_fn": "sub_5570A0",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69572,7 +69638,7 @@
   {
    "rva_fn": "sub_5570BE",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69583,7 +69649,7 @@
   {
    "rva_fn": "sub_5570C7",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69594,7 +69660,7 @@
   {
    "rva_fn": "sub_5570CC",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69605,7 +69671,7 @@
   {
    "rva_fn": "sub_5570F1",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -69616,7 +69682,7 @@
   {
    "rva_fn": "sub_5570FF",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69627,7 +69693,7 @@
   {
    "rva_fn": "sub_55712E",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -69638,7 +69704,7 @@
   {
    "rva_fn": "sub_557133",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69649,7 +69715,7 @@
   {
    "rva_fn": "sub_557138",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69660,7 +69726,7 @@
   {
    "rva_fn": "sub_557142",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69671,7 +69737,7 @@
   {
    "rva_fn": "sub_55714C",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -69925,7 +69991,7 @@
   {
    "rva_fn": "sub_5573C0",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70013,7 +70079,7 @@
   {
    "rva_fn": "sub_557510",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70035,7 +70101,7 @@
   {
    "rva_fn": "sub_557524",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70046,7 +70112,7 @@
   {
    "rva_fn": "sub_557555",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70057,7 +70123,7 @@
   {
    "rva_fn": "sub_55755A",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70068,7 +70134,7 @@
   {
    "rva_fn": "sub_55755D",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70079,7 +70145,7 @@
   {
    "rva_fn": "sub_55756D",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70090,7 +70156,7 @@
   {
    "rva_fn": "sub_557576",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -70101,7 +70167,7 @@
   {
    "rva_fn": "sub_55758E",
    "ours": "level::scene::tactical::turns::GameScene::open_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:738",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:742",
    "role": "Вторая половина `sub_557510`: пятёрка итератора кладётся в поле, делается ПЕРВЫЙ шаг",
    "verified": "none",
    "wired": true,
@@ -80635,7 +80701,7 @@
   {
    "rva_fn": "sub_573620",
    "ours": "logic::alignment::RuntimeEnemies::is_enemy_subteam_to_name",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:339",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:357",
    "role": "Обратное направление того же вопроса (`+80`): подкоманда спрашивает про имя; так цели ИИ `sub_573620` сводят подкоманду с игроком/героем.",
    "verified": "test",
    "wired": true,
@@ -80800,7 +80866,7 @@
   {
    "rva_fn": "sub_573B50",
    "ours": "logic::alignment::KillSide",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:225",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:230",
    "role": "Кто убил и кого убили: резолв типа и имени как в слоте 1 `EnemyDetector` `sub_575330` («убил",
    "verified": "test",
    "wired": true,
@@ -80811,7 +80877,7 @@
   {
    "rva_fn": "sub_573B50",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -80833,7 +80899,7 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::alignment::RuntimeEnemies",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:273",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:278",
    "role": "Рантайм-контейнеры `EnemyDetector`, растущие от УБИЙСТВ (`sub_575330`), рядом со статической",
    "verified": "test",
    "wired": true,
@@ -80844,7 +80910,7 @@
   {
    "rva_fn": "sub_5744A0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -80877,7 +80943,7 @@
   {
    "rva_fn": "sub_5752B0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -80910,7 +80976,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "level::scene::debug::world::GameScene::debug_relation",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:527",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:560",
    "role": "Шов headless-прогона: прочитать отношение `a` к `b` из ЖИВОЙ таблицы уровня; парный к [`Self::debug_set_relation`]: без него проверка видит писателя, но не то, что пережило перечитывание `alignment.txt` на входе ([`Self:",
    "verified": "test",
    "wired": false,
@@ -80933,7 +80999,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "logic::alignment::KillSide",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:225",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:230",
    "role": "Кто убил и кого убили: резолв типа и имени как в слоте 1 `EnemyDetector` `sub_575330` («убил",
    "verified": "test",
    "wired": true,
@@ -80955,7 +81021,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "logic::alignment::RuntimeEnemies",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:273",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:278",
    "role": "Рантайм-контейнеры `EnemyDetector`, растущие от УБИЙСТВ (`sub_575330`), рядом со статической",
    "verified": "test",
    "wired": true,
@@ -80966,7 +81032,7 @@
   {
    "rva_fn": "sub_575330",
    "ours": "logic::alignment::RuntimeEnemies::note_kill",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:290",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:295",
    "role": "≙ `sub_575330`, случай B1/B2/B3: записывает рантайм-контейнеры и отвечает, ЧТО случилось. `None` — «движок молчит»: жертва игрок (первая проверка обработчика), пара без игрока и без героя, или повтор уже стоящей пары (по",
    "verified": "test",
    "wired": true,
@@ -81021,9 +81087,20 @@
   {
    "rva_fn": "sub_575CD0",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
+   "wired": true,
+   "cited_as": "sub_575CD0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_575CD0",
+   "ours": "logic::alignment::RuntimeEnemies::forgive",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:334",
+   "role": "Снять пару «`name` → `subteam`» в обоих контейнерах ([`Self::note_kill`] случаи B2/B3 в обратную сторону). `true`, если пара стояла.",
+   "verified": "none",
    "wired": true,
    "cited_as": "sub_575CD0",
    "kind": "fn",
@@ -81043,7 +81120,7 @@
   {
    "rva_fn": "sub_575D70",
    "ours": "logic::alignment::Alignment::set_one_way",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:169",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:174",
    "role": "Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару и",
    "verified": "none",
    "wired": true,
@@ -81208,7 +81285,7 @@
   {
    "rva_fn": "sub_576130",
    "ours": "logic::alignment::RuntimeEnemies",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:273",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:278",
    "role": "Рантайм-контейнеры `EnemyDetector`, растущие от УБИЙСТВ (`sub_575330`), рядом со статической",
    "verified": "test",
    "wired": true,
@@ -81219,7 +81296,7 @@
   {
    "rva_fn": "sub_576130",
    "ours": "logic::alignment::RuntimeEnemies::is_enemy_name_to_subteam",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:329",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:347",
    "role": "≙ читатель `sub_576130` для рядового (тип `8`): «враг ли увиденный player-стороне»: подкоманда увиденного сидит в контейнере `+68` имени. Пустая подкоманда не враг никогда (как у статической таблицы).",
    "verified": "test",
    "wired": true,
@@ -81384,7 +81461,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "level::scene::debug::world::GameScene::debug_relation",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:527",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:560",
    "role": "Шов headless-прогона: прочитать отношение `a` к `b` из ЖИВОЙ таблицы уровня; парный к [`Self::debug_set_relation`]: без него проверка видит писателя, но не то, что пережило перечитывание `alignment.txt` на входе ([`Self:",
    "verified": "test",
    "wired": false,
@@ -81517,7 +81594,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -81528,7 +81605,7 @@
   {
    "rva_fn": "sub_5767A0",
    "ours": "logic::alignment::RuntimeEnemies",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:273",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:278",
    "role": "Рантайм-контейнеры `EnemyDetector`, растущие от УБИЙСТВ (`sub_575330`), рядом со статической",
    "verified": "test",
    "wired": true,
@@ -81902,7 +81979,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "logic::alignment::Alignment::set_one_way",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:169",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:174",
    "role": "Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару и",
    "verified": "none",
    "wired": true,
@@ -81913,7 +81990,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "logic::alignment::Alignment::set_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:162",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:167",
    "role": "Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет",
    "verified": "test",
    "wired": true,
@@ -81924,7 +82001,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -81935,7 +82012,7 @@
   {
    "rva_fn": "sub_577D30",
    "ours": "logic::alignment::RuntimeEnemies",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:273",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:278",
    "role": "Рантайм-контейнеры `EnemyDetector`, растущие от УБИЙСТВ (`sub_575330`), рядом со статической",
    "verified": "test",
    "wired": true,
@@ -81979,7 +82056,7 @@
   {
    "rva_fn": "sub_577D5B",
    "ours": "logic::alignment::Alignment::set_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:162",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:167",
    "role": "Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет",
    "verified": "test",
    "wired": true,
@@ -81990,7 +82067,7 @@
   {
    "rva_fn": "sub_577D5D",
    "ours": "logic::alignment::Alignment::set_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:162",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:167",
    "role": "Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет",
    "verified": "test",
    "wired": true,
@@ -82001,7 +82078,7 @@
   {
    "rva_fn": "sub_577D63",
    "ours": "logic::alignment::Alignment::set_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:162",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:167",
    "role": "Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет",
    "verified": "test",
    "wired": true,
@@ -82012,7 +82089,7 @@
   {
    "rva_fn": "sub_577D65",
    "ours": "logic::alignment::Alignment::set_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:162",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:167",
    "role": "Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет",
    "verified": "test",
    "wired": true,
@@ -82023,7 +82100,7 @@
   {
    "rva_fn": "sub_577DAB",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -82034,7 +82111,7 @@
   {
    "rva_fn": "sub_577DB0",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -82045,7 +82122,7 @@
   {
    "rva_fn": "sub_577DF5",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -82056,7 +82133,7 @@
   {
    "rva_fn": "sub_577DFA",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -82089,7 +82166,7 @@
   {
    "rva_fn": "sub_577DFD",
    "ours": "logic::alignment::Alignment::set_one_way",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:169",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:174",
    "role": "Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару и",
    "verified": "none",
    "wired": true,
@@ -82100,7 +82177,7 @@
   {
    "rva_fn": "sub_577DFD",
    "ours": "logic::alignment::Alignment::writer_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:191",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:196",
    "role": "Что ПИСАТЕЛЬ считает текущим отношением (намеренно не [`Self::relation`]). `{ДИЗ}` `sub_577D30` строит его в два шага, второй затирает первый: `0x577DAB mov edx, 1` / `0x577DB0 cmovne esi, edx` по контейнеру врагов, зате",
    "verified": "none",
    "wired": true,
@@ -82111,7 +82188,7 @@
   {
    "rva_fn": "sub_577DFD",
    "ours": "logic::alignment::insert_pair",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:281",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:286",
    "role": "Вставить пару; отвечает, НОВО ли значение для ключа: гейт «фактической смены» ({ДИЗ `0x577DFD`} оригинала: no-op никого не уведомляет).",
    "verified": "none",
    "wired": false,
@@ -82134,7 +82211,7 @@
   {
    "rva_fn": "sub_577E00",
    "ours": "logic::alignment::Alignment::set_one_way",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:169",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:174",
    "role": "Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару и",
    "verified": "none",
    "wired": true,
@@ -82145,7 +82222,7 @@
   {
    "rva_fn": "sub_577E0C",
    "ours": "logic::alignment::Alignment::set_one_way",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:169",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:174",
    "role": "Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару и",
    "verified": "none",
    "wired": true,
@@ -82189,7 +82266,7 @@
   {
    "rva_fn": "sub_577E1E",
    "ours": "logic::alignment::Alignment::set_one_way",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:169",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:174",
    "role": "Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару и",
    "verified": "none",
    "wired": true,
@@ -82200,7 +82277,7 @@
   {
    "rva_fn": "sub_577E29",
    "ours": "logic::alignment::Alignment::set_one_way",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:169",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:174",
    "role": "Одна половина [`Self::set_relation`]: один вызов `sub_577D30`. `{ДИЗ}` `0x577DFD cmp esi, [ebp+0x10]` / `0x577E00 je`: ничего не происходит, когда отношение уже стоит. Иначе `0x577E0C call 0x575D70` сперва убирает пару и",
    "verified": "none",
    "wired": true,
@@ -87285,7 +87362,7 @@
   {
    "rva_fn": "sub_5832E0",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:790",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:823",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -88354,7 +88431,7 @@
   {
    "rva_fn": "sub_584D60",
    "ours": "level::scene::debug::world::GameScene::debug_kill_body_torn_apart",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:790",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:823",
    "role": "Тестовый шов: то же, но «разорвало на части» — ветка A `sub_5832E0` (бит сущности `0x200000`, ставит повреждатель `sub_584D60` при уроне выше порога) без подбора оружия с таким уроном.",
    "verified": "test",
    "wired": false,
@@ -95299,7 +95376,7 @@
   {
    "rva_fn": "sub_5ACFE0",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -95321,7 +95398,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -95332,7 +95409,7 @@
   {
    "rva_fn": "sub_5AD010",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -95453,7 +95530,7 @@
   {
    "rva_fn": "sub_5AD060",
    "ours": "level::scene::tactical::turns::GameScene::visit_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:790",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:794",
    "role": "Тело одного шага обхода хода — общее у `sub_556CA0` и цикла `sub_557090`: `{ПСК 0x556CA0}`,",
    "verified": "none",
    "wired": true,
@@ -103749,7 +103826,7 @@
   {
    "rva_fn": "sub_5BAF80",
    "ours": "level::scene::debug::world::GameScene::debug_explosion_voice",
-   "at": "crates/kdgame/src/level/scene/debug/world.rs:797",
+   "at": "crates/kdgame/src/level/scene/debug/world.rs:830",
    "role": "Тестовый шов: событие-взрыв `sub_5BAF80` (`1`) — тот же вызов, которым пуля ([`Self::apply_bullet_arrival`]) и детонация ([`Self::detonate_grenade`]) кормят `ShootSndPlayer`. Плазменного боеприпаса в руках отряда на сток",
    "verified": "test",
    "wired": false,
@@ -104928,7 +105005,7 @@
   {
    "rva_fn": "sub_5BCB50",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:839",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:843",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -104950,7 +105027,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:812",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:816",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
@@ -104961,7 +105038,7 @@
   {
    "rva_fn": "sub_5BCBC0",
    "ours": "level::scene::tactical::turns::ActiveRotation::bill",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:839",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:843",
    "role": "`sub_5BCBC0`, шаги 5 и 7: сколько очков этот тик снимает с тела. Два отдельных списания, которые складываются:",
    "verified": "test",
    "wired": true,
@@ -115986,7 +116063,7 @@
   {
    "rva_fn": "sub_630350",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -116812,7 +116889,7 @@
   {
    "rva_fn": "sub_631CD0",
    "ours": "logic::alignment::Alignment::set_relation",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:162",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:167",
    "role": "Поставить отношение между двумя фракциями В ОБЕ стороны. ≙ тело `PoL::AlignmentAct` `sub_631CD0`: берёт менеджер фракций и дважды зовёт писателя `sub_577D30`, как `(A, B, rel)` и как `(B, A, rel)`; поэтому кампания пишет",
    "verified": "test",
    "wired": true,
@@ -122284,7 +122361,7 @@
   {
    "rva_fn": "sub_693164",
    "ours": "level::scene::tactical::turns::GameScene::advance_player_turn_walk",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:760",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:764",
    "role": "≙ `sub_557090`, тик кадра `HumanPlayer` (слот 2 таблицы `0x693164`); `[ДИЗ",
    "verified": "none",
    "wired": true,
@@ -122515,7 +122592,7 @@
   {
    "rva_fn": "sub_6942AC",
    "ours": "logic::alignment::RuntimeEnemies::clear",
-   "at": "crates/kdgame/src/logic/units/alignment.rs:391",
+   "at": "crates/kdgame/src/logic/units/alignment.rs:409",
    "role": "≙ `sub_575CD0`: стереть все обиды разом.",
    "verified": "test",
    "wired": true,
@@ -123485,7 +123562,7 @@
   {
    "rva_fn": "sub_697F50",
    "ours": "level::scene::tactical::turns::ActiveRotation",
-   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:812",
+   "at": "crates/kdgame/src/level/scene/tactical/turns.rs:816",
    "role": "Тело, поворачивающее НА МЕСТЕ — `RotateActivity` порта (vtable `0x697F50`, тик `sub_5BCBC0`). `thinkAttack` ставит её ВМЕСТО выстрела, пока тело не повернуто на цель ([`crate::logic::activity::is_turned_onto`], порог `AI",
    "verified": "test",
    "wired": true,
