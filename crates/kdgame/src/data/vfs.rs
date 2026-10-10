@@ -56,12 +56,18 @@ impl Assets {
             .text("game.mod")
             .trim()
             .to_owned();
-        Self::with_mod(base, &game_mod)
+        Self::with_update_dirs(base, &game_mod, &exe_update_dirs())
     }
 
     /// [`Assets::new`] с именем мода от вызывающего (тесты фиксируют его, а не читают конфиг машины).
     #[must_use]
     pub fn with_mod(base: PathBuf, game_mod: &str) -> Self {
+        Self::with_update_dirs(base, game_mod, &[])
+    }
+
+    /// [`Assets::with_mod`] плюс дополнительные каталоги `kdr_update` (рядом с исполняемым файлом, корень репозитория при `cargo run`): они НИЖЕ `<игра>/kdr_update` и выше обычных файлов каталога игры.
+    #[must_use]
+    pub fn with_update_dirs(base: PathBuf, game_mod: &str, extra_update: &[PathBuf]) -> Self {
         let mut system = mll_fs::System::new();
         let mut index = HashMap::new();
         // Порядок ВОЗРАСТАНИЯ приоритета (поздние вставки в индекс и монтирования побеждают):
@@ -108,8 +114,13 @@ impl Assets {
             system.mount(Arc::new(mll_fs::HddSubFs::new(base_str)));
         }
         // Добавочные файлы `kdr_update/`: бьют рабочий каталог, уступают моду.
-        let update_dir = base.join(UPDATE_DIR_NAME);
-        walk_disk_root(&update_dir, &update_dir, &mut index);
+        for dir in extra_update
+            .iter()
+            .cloned()
+            .chain(std::iter::once(base.join(UPDATE_DIR_NAME)))
+        {
+            walk_disk_root(&dir, &dir, &mut index);
+        }
         // Мод: паки, затем его файлы на диске (`Mods/<мод>/...`, пути относительно каталога мода).
         for dir in dirs.iter().filter(|dir| is_mod_dir(dir)) {
             mount_dir(dir, &mut system, &mut index);
@@ -409,6 +420,22 @@ fn read_indexed_disk(index: &HashMap<String, Source>, normalized: &str) -> Optio
         Source::Disk(path) => fs::read(path).ok(),
         Source::Vfs => None,
     }
+}
+
+/// `kdr_update` рядом с исполняемым файлом и выше по дереву (до трёх уровней: `target/release` → корень репозитория при `cargo run`), от дальнего к ближнему. Дубликаты и сам `<игра>/kdr_update` отбрасывает вызывающий порядком.
+fn exe_update_dirs() -> Vec<PathBuf> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = exe
+        .ancestors()
+        .skip(1)
+        .take(4)
+        .map(|dir| dir.join(UPDATE_DIR_NAME))
+        .filter(|dir| dir.is_dir())
+        .collect();
+    dirs.reverse();
+    dirs
 }
 
 /// Каталоги паков `base` по ВОЗРАСТАНИЮ приоритета монтирования: `Data`, затем `polmis` (оверлей миссионных паков стоковой установки), затем каталог активного мода под `mods/`. Отсутствующий каталог ничего не даёт. Регистры — как шипнуты: `Data`, `polmis`/`PoLmis`, `mods`/`Mods`.
@@ -810,6 +837,21 @@ mod vfs_order_tests {
         // Без мода: kdr_update остаётся выше диска.
         let plain = Assets::with_mod(root.0.clone(), "");
         assert_eq!(plain.read_bytes("x/e.txt").unwrap(), b"update\n");
+    }
+
+    /// Дополнительный `kdr_update` (рядом с exe) ниже `<игра>/kdr_update`, но выше файлов каталога; мод по-прежнему выше всех.
+    #[test]
+    fn an_extra_update_dir_sits_between_the_game_update_dir_and_the_disk() {
+        let root = TempRoot::new("extra");
+        let extra = TempRoot::new("extra-exe");
+        root.file("x/a.txt", b"disk\n");
+        root.file("x/b.txt", b"disk\n");
+        extra.file("x/a.txt", b"extra\n");
+        extra.file("x/b.txt", b"extra\n");
+        root.file("kdr_update/x/b.txt", b"game-update\n");
+        let a = Assets::with_update_dirs(root.0.clone(), "", std::slice::from_ref(&extra.0));
+        assert_eq!(a.read_bytes("x/a.txt").unwrap(), b"extra\n");
+        assert_eq!(a.read_bytes("x/b.txt").unwrap(), b"game-update\n");
     }
 
     /// Путевой API обслуживает байты ПАКА: проиндексированная запись материализуется в кэш один раз, все следующие вызывающие читают тот же файл.

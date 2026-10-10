@@ -1,0 +1,14 @@
+#!/bin/sh
+# Устанавливает файлы обновления КДР (каталог kdr_update/ из репозитория) поверх установки игры.
+# Использование: tools/install_update.sh <каталог_игры>
+# Результат: <каталог_игры>/kdr_update/ (картинки «Помощника» и др.). Порт читает его сам: приоритет
+# выше обычных файлов каталога игры, паков polmis/Data, ниже модов (docs/data-priority.md).
+# При запуске из репозитория (cargo run) ставить не обязательно: порт находит kdr_update/ в корне репозитория.
+set -eu
+[ $# -eq 1 ] || { echo "usage: $0 <game_dir>" >&2; exit 2; }
+src="$(cd "$(dirname "$0")/.." && pwd)/kdr_update"
+dst="$1/kdr_update"
+[ -d "$1" ] || { echo "no such game dir: $1" >&2; exit 1; }
+mkdir -p "$dst"
+cp -R "$src/." "$dst/"
+echo "installed: $dst"

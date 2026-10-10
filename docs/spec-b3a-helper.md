@@ -13,7 +13,7 @@
 
 ## Данные (всё уже в паках KDR, кроме картинок)
 
-`Scripts/Logic/helper.txt` (тексты KDR, «Власть Закона»), `Scripts/interface/HelperScreen.txt` (раскладка 480×320), `str_res.txt:dsh_*`, `help_main/check_*/help_ok_s` — в `kdr_scripts`/`kdr_pictures`. **Нет** в паках: `Images/help_0..6.tga` и `help_ok_n/p.tga` — они лежат в `kdr_update/` (исходники из доремастера, см. `kdr_update/README.md`).
+`Scripts/Logic/helper.txt` (тексты KDR, «Власть Закона»), `Scripts/interface/HelperScreen.txt` (раскладка 480×320), `str_res.txt:dsh_*`, `help_main/check_*/help_ok_s` — в `kdr_scripts`/`kdr_pictures`. **Нет** в паках: `Images/help_0..6.tga` и `help_ok_n/p.tga` — они лежат в `kdr_update/` (исходники из доремастера; установка — `docs/data-priority.md`).
 
 ## Решения владельца (2026-10-10)
 
