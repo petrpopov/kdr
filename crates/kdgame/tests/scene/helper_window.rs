@@ -296,3 +296,28 @@ fn entering_china_town_queues_its_hint_after_the_new_game_one() {
     frames(&mut scene, 2);
     assert_eq!(window_name(&scene), Some("china_town_load"));
 }
+
+/// С `kdr_update/` из репозитория (картинки Помощника) окно открывается, и его картинка и кнопка ОК читаются через VFS; без этого каталога (все тесты выше) окно открывается без картинки, игра не падает.
+#[test]
+fn with_kdr_update_present_the_window_picture_resolves() {
+    let base = game_dir();
+    runtime::reset();
+    campaign::reset();
+    helper::reset_for_tests();
+    helper::force_for_tests(true);
+    let update = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kdr_update");
+    let assets = Rc::new(Assets::with_update_dirs(base, "", &[update]));
+    runtime::install(runtime::PolRuntime::load(&assets));
+    let mut scene = GameScene::load(assets.clone(), "h_house").expect("уровень");
+    scene.debug_set_frame_size(800, 600);
+    frames(&mut scene, 3);
+    let view = scene.helper_window_view().expect("окно");
+    let image = view.image.expect("картинка названа");
+    let bytes = assets
+        .read_bytes(&image)
+        .expect("картинка читается через VFS");
+    assert!(bytes.len() > 18);
+    assert!(assets
+        .read_bytes("Pictures/Interface/HelperScreen/help_ok_n.tga")
+        .is_some());
+}
