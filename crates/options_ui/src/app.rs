@@ -11,12 +11,14 @@ use options::{Keymap, ModInfo, Settings};
 use std::path::PathBuf;
 
 mod keys_page;
+pub(crate) mod saves_page;
 
 /// Вкладка окна.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Group(catalog::Group),
     Mods,
+    Saves,
     Launch,
 }
 
@@ -26,6 +28,7 @@ impl Tab {
         match self {
             Tab::Group(group) => group.title(),
             Tab::Mods => "Модификации",
+            Tab::Saves => "Сейвы",
             Tab::Launch => "Запуск",
         }
     }
@@ -38,6 +41,7 @@ impl Tab {
             .map(|g| Tab::Group(*g))
             .collect();
         tabs.push(Tab::Mods);
+        tabs.push(Tab::Saves);
         tabs.push(Tab::Launch);
         if show_all {
             tabs.push(Tab::Group(catalog::Group::Legacy));
@@ -51,6 +55,8 @@ impl Tab {
 pub struct Plan {
     /// Сделать снимок окна в файл и выйти (для проверки внешнего вида без рук).
     pub screenshot: Option<PathBuf>,
+    /// Секция вкладки «Сейвы», открытая сразу (`--section`).
+    pub saves_section: Option<crate::saves::sections::Section>,
 }
 
 /// Общий выключатель YOLO-функций (зеркало `kdgame::core::config::YOLO_ENABLED_KEY`).
@@ -79,6 +85,8 @@ pub struct OptionsApp {
     logo: Option<egui::TextureHandle>,
     plan: Plan,
     frames: u32,
+    /// Редактор сейвов (вкладка «Сейвы»).
+    saves: saves_page::SavesPage,
 }
 
 impl OptionsApp {
@@ -111,6 +119,10 @@ impl OptionsApp {
         let keymap = Keymap::load(&keys_path);
         let prefs = LaunchPrefs::load(&launcher_path);
         let mods = options::scan_mods(&root.to_string_lossy());
+        let mut saves = saves_page::SavesPage::new(root.clone());
+        if let Some(section) = plan.saves_section {
+            saves.editor.set_section(section);
+        }
         Self {
             root,
             cfg_path,
@@ -131,6 +143,7 @@ impl OptionsApp {
             logo: None,
             plan,
             frames: 0,
+            saves,
         }
     }
 
@@ -619,11 +632,17 @@ impl eframe::App for OptionsApp {
             .show(ui, |ui| self.side_panel(ui));
         egui::Panel::bottom("buttons").show(ui, |ui| self.bottom_bar(ui, &ctx));
         egui::CentralPanel::default().show(ui, |ui| {
+            // У редактора сейвов свои прокрутки в двух половинах окна: общая сделала бы их бесконечно высокими.
+            if self.tab == Tab::Saves {
+                self.saves.show(ui);
+                return;
+            }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| match self.tab {
                     Tab::Group(group) => self.group_page(ui, group),
                     Tab::Mods => self.mods_page(ui),
+                    Tab::Saves => {}
                     Tab::Launch => self.launch_page(ui),
                 });
         });
@@ -675,6 +694,7 @@ mod tests {
                     match tab {
                         Tab::Group(group) => app.group_page(ui, group),
                         Tab::Mods => app.mods_page(ui),
+                        Tab::Saves => app.saves.show(ui),
                         Tab::Launch => app.launch_page(ui),
                     }
                 });

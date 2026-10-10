@@ -1,0 +1,737 @@
+{
+ "header": {
+  "format": "kdr-save",
+  "format_version": 9,
+  "level": "sewer",
+  "episode": 0,
+  "phase": 0,
+  "unix_time": 1791512231,
+  "description": "fixture",
+  "origin": {
+   "kind": "port"
+  }
+ },
+ "campaign": {
+  "episode": 0,
+  "phase": 0,
+  "current_level": "sewer",
+  "exits": [
+   "redhot",
+   "china_town",
+   "cityhall",
+   "none",
+   "none",
+   "none",
+   "none",
+   "none"
+  ],
+  "blocked": [],
+  "pending_entry": "h_house",
+  "alignment_overrides": [],
+  "enemy_detector": {
+   "name_to_subteams": [],
+   "subteam_to_names": []
+  }
+ },
+ "pol": null,
+ "purse": {
+  "amount": 4949,
+  "enabled": true
+ },
+ "handbook": null,
+ "levels_visited": {
+  "visited": [
+   "h_house",
+   "china_town",
+   "freezone",
+   "sewer"
+  ],
+  "navigation_dirty": false
+ },
+ "entities": [
+  {
+   "number": 3,
+   "word": 65796,
+   "placement": {
+    "hex": 140,
+    "view_bone": "Bip01 Head",
+    "shot_bones": [
+     "Bip01 Spine2",
+     "Bip01 Head"
+    ],
+    "muzzle_bone": "",
+    "is_vehicle": false,
+    "tech_weapon": null,
+    "tech_hit_effect": "",
+    "tech_trace_effect": "",
+    "tech_death_effect": "",
+    "tech_death_damage": {
+     "amount": 0,
+     "damage_type": "None"
+    },
+    "tech_death_radius": 0.0,
+    "footprint_rings": 0,
+    "spawn_hex": 139,
+    "spawn_facing_degrees": -270.0,
+    "team": "player",
+    "section": "People",
+    "position": [
+     1.0,
+     50.229473,
+     3.90387
+    ],
+    "facing_degrees": -90.0,
+    "sys_name": "player",
+    "record": 0,
+    "label": "some_label",
+    "spawn_zone": "player",
+    "wisdom": 70,
+    "wisdom_bonus": 10,
+    "accuracy_bonus": 0,
+    "run_accuracy_debt": 38,
+    "strength_bonus": 3,
+    "reaction_bonus": 0,
+    "regeneration": 0,
+    "sight_bonus": 0.0,
+    "levelup": [
+     3,
+     0,
+     0,
+     0,
+     5,
+     0,
+     0,
+     0
+    ],
+    "rank": 0,
+    "danger_points": 0,
+    "cannot_dismiss": true,
+    "is_robot": false,
+    "is_tech": false,
+    "intelligence": 0,
+    "experience_for_hack": 0,
+    "carrier_capacity": 0,
+    "driver_skill_required": 0,
+    "movement": {
+     "dexterity": 71,
+     "strength": 40,
+     "carried_weight": 7.7999997,
+     "max_weight": 17.2,
+     "overloaded": false,
+     "turn_start_mp": 59,
+     "mp_per_hex": 3,
+     "unweighed_items": [
+      "unknown_set(advanced_police_shell)",
+      "unknown_set(electric_police_shell)",
+      "unknown_set(shock_police_shell)",
+      "unknown_set(standart_police_shell)",
+      "unknown_set(fiery_police_shell)"
+     ]
+    },
+    "current_mp": 54,
+    "mp_correction": 0,
+    "stun": {
+     "mp_tail": [
+      0,
+      0
+     ],
+     "accuracy_loss": 0,
+     "accuracy_queue": [
+      0,
+      0,
+      0
+     ],
+     "accuracy_snapshot": 0
+    },
+    "periodic_damage": 0,
+    "walk_speed": 4.4854884,
+    "run_speed": 10.285713,
+    "gait": "Run",
+    "stance": "SimpleStand",
+    "alert": false,
+    "wears_scuba": false,
+    "crouch_walk_speed": 2.6693022,
+    "crouch_run_speed": 10.285713,
+    "run_clips_by_stance": [
+     1,
+     1
+    ],
+    "can_run": true,
+    "weapon_class": "Rifle",
+    "animations": "scripts/species/armyuser.txt",
+    "sight": [
+     20.0,
+     120.0
+    ],
+    "inventory": {
+     "slots": [
+      null,
+      null,
+      {
+       "Armor": "nohomoto"
+      },
+      {
+       "Weapon": {
+        "weapon": "penta6",
+        "ammo": "standart_police_shell",
+        "rounds": 14
+       }
+      },
+      {
+       "Medikit": {
+        "equipment": "standart_medikit",
+        "charge": 24
+       }
+      },
+      {
+       "Medikit": {
+        "equipment": "standart_medikit",
+        "charge": 24
+       }
+      },
+      null,
+      null,
+      {
+       "Medikit": {
+        "equipment": "standart_medikit",
+        "charge": 24
+       }
+      },
+      null,
+      null,
+      null,
+      {
+       "Implant": "database"
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      {
+       "Ammo": {
+        "ammo": "advanced_police_shell",
+        "count": 64
+       }
+      },
+      {
+       "Ammo": {
+        "ammo": "electric_police_shell",
+        "count": 16
+       }
+      },
+      {
+       "Ammo": {
+        "ammo": "shock_police_shell",
+        "count": 4
+       }
+      },
+      {
+       "Key": "back_key"
+      },
+      {
+       "Ammo": {
+        "ammo": "standart_police_shell",
+        "count": 21
+       }
+      },
+      {
+       "Ammo": {
+        "ammo": "fiery_police_shell",
+        "count": 64
+       }
+      },
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "fast_access": false,
+    "fast_access_slot": 5,
+    "drawn_prop_kind": 6,
+    "said_weapon_voices": 0,
+    "accuracy": 38.0,
+    "strength": 40,
+    "dexterity": 71,
+    "record_accuracy": 40,
+    "record_dexterity": 75,
+    "reaction": 40,
+    "mechanics": 0,
+    "resistances": {
+     "shock": 0,
+     "electric": 0,
+     "flame": 0
+    },
+    "health": {
+     "current": 20,
+     "max": 20
+    },
+    "experience": {
+     "level": 1,
+     "exp": 2381,
+     "free_points": 0,
+     "morale": 100,
+     "morale_max": 100
+    },
+    "exp_for_kill": -1,
+    "fibre": 0.9,
+    "levelup_rise": 8,
+    "subteam": "",
+    "role": "Hero",
+    "behaviour": "None",
+    "morale": 100,
+    "panic": {
+     "state": "Normal",
+     "endurance": 0,
+     "forced_shock": false
+    },
+    "shot_at_from": null,
+    "reported_enemy_at": null,
+    "reported_enemy_reporter": null,
+    "civilian_point": null,
+    "civilian_hit": null,
+    "fire_mode": "Autoshot",
+    "stat_penalties": {
+     "slots": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "fire_steps": 0,
+    "corpse": null,
+    "description": "30286-a14-325. Этот номер стоит в его  свидетельстве о рождении. Родители - стандартная пара, принявшая участие в стандартной программе правительства по поощрению размножения людей. Люди стали слишком ленивы, чтобы делать это самостоятельно. Какой секс, если в мире есть удовольствия и покруче? Дети - слишком большая ответственность, чтобы ее несли простые люди... \n Общий дом воспитания. Первые 12 лет повышенный IQ открыл дорогу в школу естествознания. Когда в мире все искусственно, необычайно престижным становится знание естества сущего...\n Антисоциальное поведение - слишком большая активность и отказ стать капитаном сборной... Со школой пришлось распрощаться, но ему не дали сорваться. Для того чтобы сорваться в этом мире, надо действительно сильно постараться...\n Четыре года работы в администрации Нижнего города, должность - младший помощник наблюдателя левого крыла. Затем повышение - он становится системным администратором младшего звена. Смешно, когда человек ничего не умеет в жизни, но хотя бы знает слова: киберлинк, имплант, ти-эр подключение - практически это 100-процентная вероятность того, что  он станет системным администратором. Работа непыльная, деньги платят, на еду хватает - что еще нужно примату? Сколько проработал на этом месте, он уже не вспомнит: дни тянулись один за другим, жизнь постепенно обрастала мелочами, появлялись цифровые фотоальбомы с \"воспоминаниями\". Чтобы не слишком далеко было ходить на работу, он переехал в Нижний город - один из самых благополучных кварталов с правительственными домами. Еще недавно тут работала монорельсовая станция, но во время очередной разборки Синдиката с полицией одну из опор взорвали. Управа обещала починить к началу следующего года...\n Правительство честно отрабатывало деньги, полученные от налогоплательщиков, заботясь о них. Ему ненавязчиво предложили жениться. Что поделать: традиция. Цифровой фотоальбом пополнился парой фотографий с протокольными лицами...\n Развода не было, просто в определенный момент ему надоело таскаться по улицам, создавая видимость \"тихих семейных прогулок\". Похоже, они оба  даже не заметили разрыва. Затем понижение в должности: общество не любит, когда кто-то живет не так, как принято.Он все больше жил в иной реальности, не там, где живут все, под серым,  уже давно никому не нужным небом. Он хотел жить, но не получалось, поэтому жил жизнями других. Сначала это были синтезированные компьютером образы, но потом и это стало неинтересно. Тогда он придумал себе другую роль: стал созерцателем. Он находил лазейки в системах и входил в них, наблюдая за другими людьми. Вначале это были дурацкие системы Нижнего города и автоматы удовольствий квартала \"красных фонарей\", но он учился, учился быстро, ведь ему всего 25. Хотя порой ему казалось, что прожит уже не один миллион лет между тем моментом, когда в 17 лет он попал на работу в муниципалитет, и днем, когда его оттуда выгнали за постоянные прогулы в 24. Он учился находить лазейки и пользоваться ими. А однажды напоролся на подразделение полиции по борьбе с киберпреступлениями. Его оштрафовали и поставили на учет к психиатру. Впервые в жизни он наткнулся на сопротивление. Не временное недоразумение, а настоящее препятствие, то, что заставляет бороться. И тогда он ожил. Снова нашел работу - дурацкую работу по обслуживанию банкоматов, но это давало деньги и подключение к сетям. Он изучил банковскую систему изнутри, стал осторожен. А каждый вечер  уходил в квартал \"красных фонарей\" или свободную зону не для того, чтобы получить порцию дурацких удовольствий у очередной тупой силиконовой блондинки, нет, он смотрел на людей, искал заброшенные линки и подключался, чтобы обойти очередную систему защиты. Два года условного заключения подошли к концу, и он снова получил линк себе домой. Он был дьявольски изобретателен, взбирался по сетям даже на космическую станцию и все время уходил. Все время... Все время, кроме этого раза, с этим дурацким письмом... \nЧерт! Я устал говорить о себе в третьем лице, от этого начинает рвать крышу, а сходить с ума в свои 27 я еще не хочу. 14 октября 6-й фазы 323 года Новой эры. Выход...",
+    "display_name": "Хакер"
+   },
+   "carrier": null,
+   "player_aboard": 0,
+   "crew_count": 0,
+   "stock": null,
+   "death_strategy": "Human"
+  },
+  {
+   "number": 28,
+   "word": 65796,
+   "placement": {
+    "hex": 139,
+    "view_bone": "Bip01 Head",
+    "shot_bones": [
+     "Bip01 Spine2",
+     "Bip01 Head"
+    ],
+    "muzzle_bone": "",
+    "is_vehicle": false,
+    "tech_weapon": null,
+    "tech_hit_effect": "",
+    "tech_trace_effect": "",
+    "tech_death_effect": "",
+    "tech_death_damage": {
+     "amount": 0,
+     "damage_type": "None"
+    },
+    "tech_death_radius": 0.0,
+    "footprint_rings": 0,
+    "spawn_hex": 221,
+    "spawn_facing_degrees": -330.0,
+    "team": "player",
+    "section": "People",
+    "position": [
+     1.5,
+     49.363445,
+     3.90387
+    ],
+    "facing_degrees": -90.0,
+    "sys_name": "job",
+    "record": 0,
+    "label": "civ",
+    "spawn_zone": "job",
+    "wisdom": 15,
+    "wisdom_bonus": 0,
+    "accuracy_bonus": 0,
+    "run_accuracy_debt": 30,
+    "strength_bonus": 6,
+    "reaction_bonus": 0,
+    "regeneration": 0,
+    "sight_bonus": 0.0,
+    "levelup": [
+     6,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "rank": 0,
+    "danger_points": 0,
+    "cannot_dismiss": false,
+    "is_robot": false,
+    "is_tech": false,
+    "intelligence": 0,
+    "experience_for_hack": 0,
+    "carrier_capacity": 0,
+    "driver_skill_required": 0,
+    "movement": {
+     "dexterity": 20,
+     "strength": 70,
+     "carried_weight": 14.300001,
+     "max_weight": 30.4,
+     "overloaded": false,
+     "turn_start_mp": 92,
+     "mp_per_hex": 7,
+     "unweighed_items": [
+      "unknown_set(standart_shot)",
+      "unknown_set(standart_shot)",
+      "unknown_set(standart_shot)",
+      "unknown_set(standart_shot)"
+     ]
+    },
+    "current_mp": 92,
+    "mp_correction": 0,
+    "stun": {
+     "mp_tail": [
+      0,
+      0
+     ],
+     "accuracy_loss": 0,
+     "accuracy_queue": [
+      0,
+      0,
+      0
+     ],
+     "accuracy_snapshot": 0
+    },
+    "periodic_damage": 0,
+    "walk_speed": 3.3293915,
+    "run_speed": 7.03698,
+    "gait": "Run",
+    "stance": "SimpleStand",
+    "alert": false,
+    "wears_scuba": false,
+    "crouch_walk_speed": 2.6693022,
+    "crouch_run_speed": 10.285713,
+    "run_clips_by_stance": [
+     1,
+     1
+    ],
+    "can_run": true,
+    "weapon_class": "Rifle",
+    "animations": "scripts/species/newarmyuser.txt",
+    "sight": [
+     19.0,
+     120.0
+    ],
+    "inventory": {
+     "slots": [
+      null,
+      null,
+      {
+       "Armor": "lor"
+      },
+      {
+       "Weapon": {
+        "weapon": "brooklin",
+        "ammo": "standart_shot",
+        "rounds": 3
+       }
+      },
+      {
+       "Medikit": {
+        "equipment": "standart_medikit",
+        "charge": 24
+       }
+      },
+      {
+       "Medikit": {
+        "equipment": "standart_medikit",
+        "charge": 24
+       }
+      },
+      null,
+      null,
+      {
+       "Medikit": {
+        "equipment": "standart_medikit",
+        "charge": 18
+       }
+      },
+      {
+       "Grenade": "fiery_grenade"
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      {
+       "Ammo": {
+        "ammo": "standart_shot",
+        "count": 5
+       }
+      },
+      {
+       "Ammo": {
+        "ammo": "standart_shot",
+        "count": 20
+       }
+      },
+      {
+       "Ammo": {
+        "ammo": "standart_shot",
+        "count": 20
+       }
+      },
+      {
+       "Ammo": {
+        "ammo": "standart_shot",
+        "count": 20
+       }
+      },
+      null,
+      {
+       "Key": "picklock"
+      },
+      null,
+      null
+     ]
+    },
+    "fast_access": false,
+    "fast_access_slot": 8,
+    "drawn_prop_kind": 14,
+    "said_weapon_voices": 1,
+    "accuracy": 30.0,
+    "strength": 70,
+    "dexterity": 20,
+    "record_accuracy": 50,
+    "record_dexterity": 20,
+    "reaction": 20,
+    "mechanics": 20,
+    "resistances": {
+     "shock": 0,
+     "electric": 0,
+     "flame": 0
+    },
+    "health": {
+     "current": 60,
+     "max": 60
+    },
+    "experience": {
+     "level": 1,
+     "exp": 1886,
+     "free_points": 0,
+     "morale": 100,
+     "morale_max": 100
+    },
+    "exp_for_kill": -100,
+    "fibre": 0.99,
+    "levelup_rise": 6,
+    "subteam": "",
+    "role": "Hero",
+    "behaviour": "Indifferent",
+    "morale": 100,
+    "panic": {
+     "state": "Normal",
+     "endurance": 0,
+     "forced_shock": false
+    },
+    "shot_at_from": null,
+    "reported_enemy_at": null,
+    "reported_enemy_reporter": null,
+    "civilian_point": null,
+    "civilian_hit": null,
+    "fire_mode": "Snapshot",
+    "stat_penalties": {
+     "slots": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "fire_steps": 0,
+    "corpse": null,
+    "description": "Кто такой Джоб? Даже сам он вряд ли сможет со стопроцентной уверенностью ответить на этот вопрос. Старый пьяница, прожигающий жизнь в барах и подрабатывающий грузчиком, или герой войны, имеющий три медали Доблести, два ордена Темного орла и даже одну Бриллиантовую звезду. Хотя нет, Джоб вряд ли когда-нибудь назовет себя героем. Пойдя в армию еще мальчишкой, он посвятил ей 22 года, уволившись лишь после 18 контузии, да и то потому, что отказался от переоборудования в киборга, хотя это позволило бы ему служить вечно. Но что-то в Джобе всегда противилось всяким новомодным игрушкам, он терпеть не мог реальность со всеми этими \"розовыми мечтами для сопляков\". \n Джоб еще помнил последнюю волну восстаний, когда бунт, начатый с благородными целями, перерос в кровавую корпоративную войну. Когда интересы шахтеров уже были забыты, а сами шахтеры, почувствовав вкус крови в первых войнах, объявили себя легионом и стали  продавать себя тому, кто больше заплатит. Он не любит вспоминать эти годы, а кроме них нечего вспомнить, ведь детство он давно забыл. Джоб любил шутить, что его мозг настолько уменьшился от контузий, что на определенном этапе пришлось выбирать, что помнить: воинский устав или детство. Он выбрал воинский устав. \n За те годы, что провел в армии, его родной район превратился в трущобы, Нижний город сильно изменился, Верхний же город пугал Джоба своей пластиковостью, стеклобетоном, глыбами корпоративных зданий. Поэтому, несмотря на советы друзей, он остался в Нижнем. Его появление не осталось незамеченным -  ему тут же предложили вступить в Синдикат. Но Джоб твердо решил для себя: больше в его жизни не будет оружия. Он был прожженный солдафон, но все же еще умел различать, что такое хорошо и что такое плохо. \nОт него отстали, но тут его ждало новое открытие: он никому не нужен. Он, привыкший к тому, что армия его обеспечивала, кормила, давала походной мешок для сна, остался на улице, наедине с собой. Его отказывались брать продавцом, его выпроводили с курсов ремонтников электронного оборудования. Лишь только ночные клубы с радостью принимали его для разовой работы вышибалой на особо опасных наркотических вечеринках, когда у людей от нового крэка рвало крышу почище, чем в любой Реальности. \nДжоб не отчаивался, он боролся, даже задумывался о семье, он твердо для себя решил, что в его жизни не будет государственных брачных агентств и государственных школ-пансионов. Но в Нижнем городе можно было встретить разве что проститутку, стремящуюся выскочить замуж, потому что \"так надо\". \n Постоянно работая в барах и клубах, Джоб начал спиваться. Ему просто решительно нечего было делать, и он разнообразил свои вечера бутылкой \"Марсианского хамелеона\". Постепенно его перестали брать на работу в клубы, затем и из баров стали выгонять, так как его вид отпугивал посетителей. И только торговцы по-прежнему доверяли ему выгребать у них мусор.\n В один прекрасный момент Джоб заснул на улице, в луже. Проходивший полицейский патруль подобрал его и отправил в приют для бездомных. Когда люди попадали в первый раз в приют, им читали лекцию и предлагали стереть старую и записать новую личность; когда они попадали туда во второй раз - их уже не спрашивали, а делали это принудительно и отправляли на Марс, быть социально полезным. Это не афишировалось, но Джоб  знал, так как ему приходилось сопровождать этих опустившихся зомби. Говорили, что некоторые из них с новой внушенной личностью очень даже неплохо устраивались и даже делали карьеру. Но ему нужна была его личность, он цеплялся за нее, так как это - последнее, что у него осталось. Получив чистую одежду и выйдя из приюта, он решил для себя: тут ему не место. \n Новую жизнь Джоб начал в обычной манере: поджог свой дом и пошел в один из самых оживленных кварталов Нижнего города ждать, пока судьба найдет его. Самым оживленным местом Нижнего города был Китайский квартал...",
+    "display_name": "Джоб"
+   },
+   "carrier": null,
+   "player_aboard": 0,
+   "crew_count": 0,
+   "stock": null,
+   "death_strategy": "Human"
+  }
+ ],
+ "kills": null,
+ "doors": null,
+ "camera": null,
+ "depot": null,
+ "turn_current": null,
+ "squad": {
+  "members": [
+   {
+    "person": "player",
+    "label": "some_label",
+    "items": [
+     [
+      "hands",
+      [
+       "amc4_normal"
+      ]
+     ],
+     [
+      "implants",
+      [
+       "database"
+      ]
+     ],
+     [
+      "backpack",
+      [
+       "add_04_normal"
+      ]
+     ],
+     [
+      "body",
+      []
+     ],
+     [
+      "head",
+      []
+     ],
+     [
+      "knee_left",
+      [
+       "standart_medikit"
+      ]
+     ],
+     [
+      "knee_right",
+      []
+     ]
+    ],
+    "gait": "Run",
+    "stance": "SimpleStand",
+    "body": 3
+   },
+   {
+    "person": "job",
+    "label": "",
+    "items": [],
+    "gait": "Run",
+    "stance": "SimpleStand",
+    "body": 28
+   }
+  ]
+ },
+ "rng": null,
+ "ground": null,
+ "hacked_vehicles": null,
+ "door_phases": null,
+ "machine_ammo": null,
+ "shields": null,
+ "thrown_cameras": null,
+ "ground_fires": null,
+ "destroyed": null,
+ "hero_records": [
+  [
+   "albert",
+   {
+    "implants": [],
+    "items": [
+     [
+      "Backpack",
+      {
+       "Money": 300
+      }
+     ]
+    ],
+    "levelup": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "health_max": 34,
+    "experience": {
+     "level": 0,
+     "exp": 0,
+     "free_points": 0,
+     "morale": 80,
+     "morale_max": 80
+    }
+   }
+  ],
+  [
+   "bartolomiu",
+   {
+    "implants": [],
+    "items": [],
+    "levelup": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "health_max": 28,
+    "experience": {
+     "level": 0,
+     "exp": 0,
+     "free_points": 0,
+     "morale": 70,
+     "morale_max": 70
+    }
+   }
+  ],
+  [
+   "bill",
+   {
+    "implants": [],
+    "items": [],
+    "levelup": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "health_max": 35,
+    "experience": {
+     "level": 0,
+     "exp": 0,
+     "free_points": 0,
+     "morale": 100,
+     "morale_max": 100
+    }
+   }
+  ]
+ ],
+ "spectator": null,
+ "corpses": null
+}
