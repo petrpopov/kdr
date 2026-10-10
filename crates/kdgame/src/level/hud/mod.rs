@@ -258,6 +258,20 @@ impl Hud {
         self.set_state("journal", if unread { JOURNAL_SIGN_STATE } else { 0 });
     }
 
+    /// Логический путь ролика значка журнала: картинка состояния [`JOURNAL_SIGN_STATE`] виджета `journal` из `GameScreen.txt` (оригинал берёт ролик из колонки картинок строки, а не из кода). `None` — в таблице нет `.bik` в этом состоянии.
+    #[must_use]
+    pub fn journal_sign_clip(&self) -> Option<&str> {
+        let widget = self.screen.widget("journal")?;
+        match &widget.body {
+            Body::Static(art) => art
+                .images
+                .get(JOURNAL_SIGN_STATE)
+                .map(String::as_str)
+                .filter(|path| path.to_ascii_lowercase().ends_with(".bik")),
+            _ => None,
+        }
+    }
+
     /// Левый верхний угол и размер НАРИСОВАННОГО значка журнала, пока он мигает (состояние [`JOURNAL_SIGN_STATE`]); `None` — не мигает или виден не весь HUD.
     #[must_use]
     pub fn journal_sign_region(&self) -> Option<super::ui::Rect> {

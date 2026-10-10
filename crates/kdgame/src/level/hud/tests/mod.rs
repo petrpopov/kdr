@@ -14,7 +14,7 @@ use\tstatic\t102,327,129,356\tleft_bottom\t\t3\t\tuse.tga\tuse_g.tga\t\t\t\t\t\r
 use_hot\tstatic\t102,327,129,356\tleft_bottom\t\t0\t\t\t\t\t\t\t\t\r\n\
 eyes\tstatic\t125,441,147,463\tleft_bottom\t\t3\t\teyes.tga\t\t\t\t\t\t\r\n\
 roof\tstatic\t124,417,146,439\tleft_bottom\t\t3\t\troof.tga\t\t\t\t\t\t\r\n\
-journal\tstatic\t594,456,638,475\tright_bottom\t\t3\t\tsign.tga\t\t\t\t\t\t\r\n\
+journal\tstatic\t594,456,638,475\tright_bottom\t\t3\t\tsign.tga\tbinks-kdr/sign.bik\t\t\t\t\t\r\n\
 endturn\tstatic\t1,431,42,478\tleft_bottom\t\t3\t\tend.tga\t\t\t\t\t\t\r\n\
 endturn_hot\tstatic\t1,431,42,478\tleft_bottom\t\t0\t\t\t\t\t\t\t\t\r\n\
 menu\tstatic\t1,330,23,388\tleft_bottom\t\t3\t\tmenu.tga\t\t\t\t\t\t\r\n\
@@ -929,4 +929,19 @@ fn a_monitor_without_a_sys_name_clears_its_portrait_but_keeps_the_widget() {
         Body::Static(art) => assert!(art.images.is_empty(), "{:?}", art.images),
         other => panic!("expected Body::Static, got {other:?}"),
     }
+}
+
+/// {ДАН} путь ролика значка журнала берётся из третьей картинки строки `journal` в `GameScreen.txt`, а не из кода; без `.bik` в этом состоянии ролика нет.
+#[test]
+fn the_journal_sign_clip_comes_from_the_game_screen_row() {
+    assert_eq!(hud().journal_sign_clip(), Some("binks-kdr/sign.bik"));
+    let other = GAME_SCREEN.replace("binks-kdr/sign.bik", "binks-kdr/other.bik");
+    let screen = Screen::parse("GameScreen.txt", other.as_bytes()).expect("hud");
+    let mut changed = hud();
+    changed.screen = screen;
+    assert_eq!(changed.journal_sign_clip(), Some("binks-kdr/other.bik"));
+    let none = GAME_SCREEN.replace("binks-kdr/sign.bik", "");
+    let mut empty = hud();
+    empty.screen = Screen::parse("GameScreen.txt", none.as_bytes()).expect("hud");
+    assert_eq!(empty.journal_sign_clip(), None);
 }
