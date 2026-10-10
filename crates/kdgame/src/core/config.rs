@@ -146,6 +146,10 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 ///
 /// * [`UI_SCALE_KEY`] — масштаб интерфейса УРОВНЯ: `0` авто (по размеру окна и масштабу ОС), `1`..`4` ровно ×1..×4, `5` как у ОС ([`crate::logic::ui_scale`]);
 /// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
+/// * [`MENU_NATIVE_KEY`] — главное меню в родном размере 100% по центру окна (`1`), иначе целым множителем на всё окно (`0`, как раньше);
+/// * [`LOADING_BLUR_KEY`] — поля вокруг экрана загрузки (родной размер) заполняет размытая копия картинки (`1`), иначе чёрные (`0`);
+/// * [`HOVER_SOUNDS_KEY`] — звук наведения (блок `journal_button_selected`) для кнопок, у которых данные своего не несут (`1`); `0` — молчат, как у оригинала;
+/// * [`BLUR_BRIGHTNESS_KEY`] — яркость размытого фона по краям меню (и экрана загрузки), в процентах от яркости картинки;
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
@@ -160,7 +164,14 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (WINDOW_MAXIMIZED_KEY, Setting::Int(0)),
     (WINDOW_REMEMBER_KEY, Setting::Int(1)),
     (MENU_BLUR_KEY, Setting::Int(1)),
+    (MENU_NATIVE_KEY, Setting::Int(0)),
+    (
+        BLUR_BRIGHTNESS_KEY,
+        Setting::Int(BLUR_BRIGHTNESS_DEFAULT as i64),
+    ),
     (LOADING_NATIVE_KEY, Setting::Int(1)),
+    (LOADING_BLUR_KEY, Setting::Int(0)),
+    (HOVER_SOUNDS_KEY, Setting::Int(0)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
 ];
@@ -212,10 +223,29 @@ pub const WINDOW_MAX_SIZE: (u32, u32) = (7680, 4320);
 pub const UI_SCALE_KEY: &str = "port.ui.scale";
 /// Ключ порта: размытый фон меню, см. [`PORT_DEFAULTS`].
 pub const MENU_BLUR_KEY: &str = "port.menu.blur_background";
+/// Ключ порта: главное меню в родном размере (100%), см. [`PORT_DEFAULTS`]. Поля вокруг заполняет размытый фон при [`MENU_BLUR_KEY`], иначе чёрные.
+pub const MENU_NATIVE_KEY: &str = "port.menu.native_size";
+/// Ключ порта: яркость размытого фона по краям, в процентах (`BLUR_BRIGHTNESS_MIN..=100`), см. [`PORT_DEFAULTS`].
+pub const BLUR_BRIGHTNESS_KEY: &str = "port.menu.blur_brightness";
+/// Умолчание яркости размытого фона: то, что было до появления ползунка ({ДАН} `skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT`).
+pub const BLUR_BRIGHTNESS_DEFAULT: u8 = skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT;
+/// Нижняя граница ползунка: темнее почти чёрные поля, ради которых ползунок и нужен.
+pub const BLUR_BRIGHTNESS_MIN: u8 = 20;
+/// Яркость размытого фона из конфига, зажатая в допустимые пределы (рукой из файла можно вписать что угодно).
+#[must_use]
+pub fn blur_brightness(config: &SystemConfig) -> u8 {
+    config
+        .int(BLUR_BRIGHTNESS_KEY)
+        .clamp(i64::from(BLUR_BRIGHTNESS_MIN), 100) as u8
+}
 /// Ключ порта: писать ли лог запуска в `logs/kdr_<дата>_<время>.log` (`1`), иначе запуск без файла ([`crate::core::logging`]); читает ещё РОДИТЕЛЬСКИЙ процесс до игры, см. [`PORT_DEFAULTS`].
 pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 /// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].
 pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
+/// Ключ порта: размытый фон по краям экрана загрузки, см. [`PORT_DEFAULTS`].
+pub const LOADING_BLUR_KEY: &str = "port.loading.blur_background";
+/// Ключ порта: звук наведения для кнопок без своего, см. [`PORT_DEFAULTS`] и `shell::scenes::widget_mouse_sounds`.
+pub const HOVER_SOUNDS_KEY: &str = "port.sound.hover_fallback";
 /// Ключ порта: режим разработчика (`1`): включает отладочные горячие клавиши уровня (читы `Q`/`A`/`O`/`D`, вселение `P`, снимок `F11`, инспектор гекса `X`), см. [`crate::core::dev_mode`] и [`PORT_DEFAULTS`].
 pub const DEBUG_ENABLED_KEY: &str = "port.debug.enabled";
 
@@ -486,6 +516,14 @@ pub fn registry_flag(key: &str) -> bool {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .flag(key),
         None => matches!(registered_default(key), Some(Setting::Int(value)) if value != 0),
+    }
+}
+
+/// Прочитать несколько значений реестра за один заход (без клона конфига); реестр не засеян — читается конфиг с умолчаниями ([`seeded_registry`]).
+pub fn with_registry<R>(read: impl FnOnce(&SystemConfig) -> R) -> R {
+    match seeded_registry() {
+        Some(lock) => read(&lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())),
+        None => read(&SystemConfig::default()),
     }
 }
 

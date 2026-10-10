@@ -45,6 +45,21 @@ pub(crate) fn widget_mouse_sounds(
     inside: bool,
     down: bool,
 ) -> Vec<&str> {
+    let fallback = crate::core::config::registry_flag(crate::core::config::HOVER_SOUNDS_KEY);
+    widget_mouse_sounds_with(sounds, previous, inside, down, fallback)
+}
+
+/// Блок `interface.seng`, который играет наведение на кнопку, у которой данные своего звука наведения не несут, когда включён ключ порта [`HOVER_SOUNDS_KEY`](crate::core::config::HOVER_SOUNDS_KEY). Тот же блок и тот же путь (`widget_mouse_sounds` → `WidgetSoundPlayer::play`), каким журнал на J озвучивает вход курсора на свои кнопки (`JournalScreen.txt`, колонка `button_sound_selected`). {ДАН}
+pub(crate) const HOVER_FALLBACK_BLOCK: &str = "journal_button_selected";
+
+/// [`widget_mouse_sounds`] с явным флагом «звук наведения для кнопок без своего» (ключ порта, у оригинала такого нет). Данные кнопки главнее: если `button_sound_selected` задан, играет он.
+pub(crate) fn widget_mouse_sounds_with(
+    sounds: &WidgetSounds,
+    previous: HotspotState,
+    inside: bool,
+    down: bool,
+    hover_fallback: bool,
+) -> Vec<&str> {
     let mut names = Vec::new();
     if previous == HotspotState::Disabled {
         return names;
@@ -57,8 +72,12 @@ pub(crate) fn widget_mouse_sounds(
         return names;
     }
     // Ветка A {ДИЗ 0x4BD3E0}: без проверки кнопки мыши.
-    if previous == HotspotState::Normal && !sounds.selected.is_empty() {
-        names.push(sounds.selected.as_str());
+    if previous == HotspotState::Normal {
+        if !sounds.selected.is_empty() {
+            names.push(sounds.selected.as_str());
+        } else if hover_fallback {
+            names.push(HOVER_FALLBACK_BLOCK);
+        }
     }
     // Ветка B: только на входе в `Pushed`.
     if down && previous != HotspotState::Pressed && !sounds.pushed.is_empty() {

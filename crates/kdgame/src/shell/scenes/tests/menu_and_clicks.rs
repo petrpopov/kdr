@@ -279,6 +279,48 @@ fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     );
 }
 
+/// Ключ `port.sound.hover_fallback`: кнопка без своего звука наведения (так в `OptionsScreen.txt`: есть только `button_sound_pushed`) при включённом ключе играет блок журнала; кнопка с данными (`MainMenu.txt`) играет свой всегда; выключенный ключ и отключённая кнопка молчат. Ключ читается из настоящего `system.cfg` с умолчанием «выключено».
+#[test]
+fn hover_fallback_plays_the_journal_block_only_for_buttons_without_their_own() {
+    use HotspotState::{Disabled, Hover, Normal};
+    let options_button = WidgetSounds {
+        pushed: "options_top_button".into(),
+        ..WidgetSounds::default()
+    };
+    let main_menu_button = WidgetSounds {
+        normal: "mainmenu_button_normal".into(),
+        selected: "mainmenu_button_selected".into(),
+        pushed: "mainmenu_button_pushed".into(),
+    };
+    assert!(
+        !SystemConfig::parse("").flag(crate::core::config::HOVER_SOUNDS_KEY),
+        "умолчание — как в оригинале"
+    );
+    assert!(SystemConfig::parse("port.sound.hover_fallback \"1\"\r\n")
+        .flag(crate::core::config::HOVER_SOUNDS_KEY));
+    // Выключено: окно настроек молчит.
+    assert!(widget_mouse_sounds_with(&options_button, Normal, true, false, false).is_empty());
+    // Включено: вход курсора играет блок журнала, повторное движение внутри — нет, уход молчит.
+    assert_eq!(
+        widget_mouse_sounds_with(&options_button, Normal, true, false, true),
+        vec!["journal_button_selected"]
+    );
+    assert!(widget_mouse_sounds_with(&options_button, Hover, true, false, true).is_empty());
+    assert!(widget_mouse_sounds_with(&options_button, Hover, false, false, true).is_empty());
+    // Нажатие по-прежнему играет свой блок из данных, после наведения.
+    assert_eq!(
+        widget_mouse_sounds_with(&options_button, Normal, true, true, true),
+        vec!["journal_button_selected", "options_top_button"]
+    );
+    // Данные главнее запасного блока.
+    assert_eq!(
+        widget_mouse_sounds_with(&main_menu_button, Normal, true, false, true),
+        vec!["mainmenu_button_selected"]
+    );
+    // Отключённая кнопка молчит.
+    assert!(widget_mouse_sounds_with(&options_button, Disabled, true, true, true).is_empty());
+}
+
 /// Отображение переходов на слоты звука {ДИЗ 0x4BD3E0/0x4BD5F0} на чистой функции.
 #[test]
 fn widget_sound_mapping_follows_the_original_branches() {
@@ -885,4 +927,59 @@ fn the_shipped_credits_screen_has_no_buttons_at_all() {
     // У соседа выход есть, так что ноль выше — свойство CreditsMenu, а не молчаливый отказ загрузчика на всех подформах.
     let video = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
     assert_eq!(video.hotspots.len(), 1);
+}
+
+/// Ползунок яркости фона (`port.menu.blur_brightness`) доходит до способа вывода меню; без ключа — прежние 60; значение вне диапазона из рукотворного файла зажимается.
+#[test]
+fn the_blur_brightness_slider_reaches_the_menu_view() {
+    use skin_ui::scene::CanvasPresentation as P;
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse("port.menu.blur_brightness \"85\"\r\n")),
+        P::BlurredBackdrop(85)
+    );
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse(
+            "port.menu.blur_brightness \"90\"\r\nport.menu.native_size \"1\"\r\n"
+        )),
+        P::NativeBlurred(90)
+    );
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse("port.menu.blur_brightness \"0\"\r\n")),
+        P::BlurredBackdrop(20)
+    );
+    assert_eq!(
+        menu_presentation(&SystemConfig::parse(
+            "port.menu.blur_brightness \"500\"\r\n"
+        )),
+        P::BlurredBackdrop(100)
+    );
+}
+
+/// Вид меню читается из настоящего текста `system.cfg`: без ключей — как до C1 (размытые поля, целый множитель), `port.menu.native_size "1"` — родной размер 100% (мышь, вьюпорт и фон берут способ вывода отсюда же).
+#[test]
+fn the_menu_view_follows_the_port_keys_of_system_cfg() {
+    use skin_ui::scene::CanvasPresentation as P;
+    let default = menu_presentation(&SystemConfig::parse(""));
+    assert_eq!(
+        default,
+        P::BlurredBackdrop(skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT),
+        "умолчание не меняет картинку"
+    );
+    let native = menu_presentation(&SystemConfig::parse("port.menu.native_size \"1\"\r\n"));
+    assert_eq!(
+        native,
+        P::NativeBlurred(skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT)
+    );
+    let native_black = menu_presentation(&SystemConfig::parse(
+        "port.menu.native_size \"1\"\r\nport.menu.blur_background \"0\"\r\n",
+    ));
+    assert_eq!(native_black, P::Native);
+    let old = menu_presentation(&SystemConfig::parse("port.menu.blur_background \"0\"\r\n"));
+    assert_eq!(old, P::Letterbox);
+    // Родной размер на окне 1600×1200 — холст 800×600 1:1 по центру, а не ×2 на всё окно.
+    let viewport = skin_ui::window::canvas_viewport(native, (1600, 1200), (800, 600));
+    assert_eq!(
+        (viewport.x, viewport.y, viewport.width, viewport.height),
+        (400, 300, 800, 600)
+    );
 }

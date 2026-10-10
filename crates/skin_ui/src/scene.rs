@@ -135,6 +135,10 @@ pub trait Presenter {
     /// Загрузить холст в презентационную текстуру и показать его. Холст обязан быть логического
     /// размера окна (`WindowPolicy::logical_canvas`) — текстура создаётся ровно под него.
     fn present(&mut self, canvas: &Canvas);
+    /// Показать в заданном способе вывода ([`CanvasPresentation`]); по умолчанию — обычный [`Self::present`]. Нужен экрану загрузки с размытыми полями: его показывает презентер чужой сцены.
+    fn present_in(&mut self, canvas: &Canvas, _mode: CanvasPresentation) {
+        self.present(canvas);
+    }
     /// То же в родном размере ([`CanvasPresentation::Native`]): для экранов-картинок (загрузка), которые показывает не их собственная сцена (переход уровня из игровой сцены). По умолчанию — обычный [`Self::present`].
     fn present_native(&mut self, canvas: &Canvas) {
         self.present(canvas);
@@ -197,10 +201,23 @@ pub enum CanvasPresentation {
     /// Целый множитель (`k = min(sw/lw, sh/lh)`), остаток окна — чёрный.
     #[default]
     Letterbox,
-    /// То же, но остаток окна заполняет сильно размытая и затемнённая копия самого холста, растянутая на всё окно («размытый фон» интерфейсов Apple): меню.
-    BlurredBackdrop,
+    /// То же, но остаток окна заполняет сильно размытая и затемнённая копия самого холста, растянутая на всё окно («размытый фон» интерфейсов Apple): меню. Число — яркость фона в процентах (`100` — без затемнения).
+    BlurredBackdrop(u8),
     /// Родной размер: холст 1:1 пикселей по центру, остаток чёрный, без увеличения. Окно меньше холста — холст вписывается вниз с билинейной фильтрацией. Экраны-картинки (загрузка).
     Native,
+    /// Родной размер, как [`Self::Native`], но поля заполняет размытая копия холста (яркость в процентах, как у [`Self::BlurredBackdrop`]): главное меню и экраны-картинки с включённым размытием.
+    NativeBlurred(u8),
+}
+
+impl CanvasPresentation {
+    /// Яркость размытого фона в процентах, если способ вывода его рисует.
+    #[must_use]
+    pub fn backdrop_percent(self) -> Option<u8> {
+        match self {
+            Self::BlurredBackdrop(percent) | Self::NativeBlurred(percent) => Some(percent),
+            Self::Letterbox | Self::Native => None,
+        }
+    }
 }
 
 /// A full-window unit of the UI. Each scene renders an owned `Canvas` (window-sized); the driver
