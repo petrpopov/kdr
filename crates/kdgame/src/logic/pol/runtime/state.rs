@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// Имя добавочного файла правок КДР. Сортируется ПОСЛЕ всех файлов кампании (`z_update_01.act` —
+/// последний в поставке): узлы его триггеров встают в хвост реестра, поиндексные куски старых
+/// сейвов ложатся на прежние номера. Порядок и индексы актов менять нельзя (сейвы).
+pub const APPENDED_FILE: &str = "zzz_kdr_patches.act";
+
 impl PolRuntime {
     /// Разобрать все `Scripts/acts/*.act` и собрать реестр (≙ загрузка в конструкторе `Shell`, `sub_5C8420`).
     #[must_use]
@@ -18,32 +23,37 @@ impl PolRuntime {
             match std::fs::read(&path) {
                 Ok(bytes) => {
                     let name = file_name(&logical);
-                    // Исправления данных КДР (`data::patches`) ложатся на текст до разбора.
-                    let bytes = crate::data::patches::apply(&name, bytes);
                     sources.push((name, bytes));
                 }
                 Err(error) => eprintln!("kdr pol: {logical} could not be read ({error})"),
             }
         }
-        // Добавочный файл правок (`data::patches::APPENDED_FILE`) сортируется последним: его узлы —
-        // хвост реестра. Форма реестра БЕЗ него запоминается, чтобы сейв, записанный до правки,
-        // ложился на прежние номера ([`PolRuntime::apply_save`]).
+        // Исправления данных КДР лежат во внешних файлах слоя `kdr_update/Scripts/acts/` (полная
+        // замена `__sys.act` и добавочный `zzz_kdr_patches.act`, `docs/data-priority.md`). Добавочный
+        // файл сортируется последним: его узлы — хвост реестра. Форма реестра БЕЗ него запоминается,
+        // чтобы сейв, записанный до правки, ложился на прежние номера ([`PolRuntime::apply_save`]).
+        let has_appended = sources.iter().any(|(name, _)| name == APPENDED_FILE);
         let base_shape = (!sources.is_empty()).then(|| {
-            let base = PolRuntime::from_sources(sources.clone());
+            let base = PolRuntime::from_sources(
+                sources
+                    .iter()
+                    .filter(|(name, _)| name != APPENDED_FILE)
+                    .cloned()
+                    .collect(),
+            );
             (
                 base.registry.condition_count(),
                 base.registry.quest_count(),
                 base.registry.task_node_count(),
             )
         });
-        sources.push((
-            crate::data::patches::APPENDED_FILE.to_owned(),
-            crate::data::patches::APPENDED_TEXT.as_bytes().to_vec(),
-        ));
         let mut runtime = PolRuntime::from_sources(sources);
         runtime.base_shape = base_shape;
         // Счёт файлов — про поставку: добавочный файл правок в нём не участвует.
-        runtime.stats.files_parsed -= 1;
+        if has_appended {
+            runtime.stats.files_parsed -= 1;
+            files_found -= 1;
+        }
         runtime.stats.files_found = files_found;
         runtime.load_data(assets);
         runtime
