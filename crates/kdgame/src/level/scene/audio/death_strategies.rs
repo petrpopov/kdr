@@ -251,11 +251,39 @@ impl GameScene {
         else {
             return;
         };
+        let Some(cue) = self.yolo_background_cue(body, &line, cue) else {
+            return;
+        };
         let priority = self.voices.schemes.priority(line.row);
         self.audio.sound.note_voice_event(line.row);
         self.audio
             .sound
             .play_body_cue(body, &scheme, &cue, priority, position, line.flat, false);
+    }
+
+    /// {ОТСТ решение владельца} YOLO: ползунки шанса фоновых реплик (lazy, приказ, промах) и «одна фоновая за раз». Множитель стоит на проценте клетки, перед броском `sub_445AD0`; остальной путь `sub_444510` не тронут. YOLO выключен или строка не фоновая — `cue` возвращается как был; `None` — реплику не начинать (кто-то уже говорит).
+    fn yolo_background_cue(
+        &self,
+        body: usize,
+        line: &sound::VoiceLine,
+        mut cue: sound::SoundCue,
+    ) -> Option<sound::SoundCue> {
+        if !crate::core::yolo::enabled() {
+            return Some(cue);
+        }
+        let player_side = self.try_body(body).is_some_and(|placement| {
+            turn::side_of_team(&placement.team) == Some(turn::Side::Player)
+        });
+        let Some(key) = sound::background_voice_key(line.row, player_side) else {
+            return Some(cue);
+        };
+        if crate::core::config::registry_flag(crate::core::config::VOICE_ONE_AT_A_TIME_KEY)
+            && self.audio.sound.voice_busy()
+        {
+            return None;
+        }
+        cue.percent = sound::scale_percent(cue.percent, crate::core::config::registry_int(key));
+        Some(cue)
     }
 
     /// `StrategyDetail::VisSndPlayer` — слот 1 SpectatorObserver'а (`sub_583BF0`, подписка `sub_57FE40`):

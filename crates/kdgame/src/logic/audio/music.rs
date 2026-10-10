@@ -213,6 +213,27 @@ impl DangerCounter {
     }
 }
 
+/// {ОТСТ решение владельца} YOLO: потолок ступени темы. «Всегда мирная» (`port.yolo.music_peace_only`) — ступень 1 и перекрывает «без тяжёлой» (`port.yolo.music_no_heavy`: не выше 2). Счётчик опасности (`sub_50E110`) не трогается — режется только итоговый индекс; обе галки выключены — индекс прежний.
+fn yolo_cap(index: usize) -> usize {
+    use crate::core::config::{MUSIC_NO_HEAVY_KEY, MUSIC_PEACE_ONLY_KEY};
+    cap_index(
+        index,
+        crate::core::yolo::flag(MUSIC_PEACE_ONLY_KEY),
+        crate::core::yolo::flag(MUSIC_NO_HEAVY_KEY),
+    )
+}
+
+/// Чистая часть [`yolo_cap`]: `peace` перекрывает `no_heavy`.
+const fn cap_index(index: usize, peace: bool, no_heavy: bool) -> usize {
+    if peace {
+        1
+    } else if no_heavy && index > 2 {
+        2
+    } else {
+        index
+    }
+}
+
 /// Плеер ≙ `sub_557700` + тик `sub_510280`.
 /// Живёт на [`crate::level::scene::GameScene`] и тикается из кадра рядом с насосом кольца ходов (у
 /// оригинала оба в одном `sub_510280` — слоте 3 кадра логики).
@@ -309,7 +330,7 @@ impl MusicDirector {
         }
         if now > self.next_poll {
             self.next_poll = now + POLL_SECONDS;
-            let index = self.danger.index(in_combat, danger_sum);
+            let index = yolo_cap(self.danger.index(in_combat, danger_sum));
             if index != self.current_index {
                 let delay = if self.current_index >= index {
                     FALL_SECONDS
@@ -396,6 +417,42 @@ mod tests {
         let mut director = MusicDirector::new();
         director.enter_level(table, level, 0, false);
         director
+    }
+
+    #[test]
+    fn yolo_caps_cut_the_theme_and_peace_beats_no_heavy() {
+        for index in 1..=3 {
+            assert_eq!(cap_index(index, false, false), index, "выкл. — как было");
+        }
+        assert_eq!(
+            cap_index(3, false, true),
+            2,
+            "без тяжёлой: третья -> вторая"
+        );
+        assert_eq!(cap_index(2, false, true), 2);
+        assert_eq!(cap_index(1, false, true), 1);
+        for index in 1..=3 {
+            assert_eq!(cap_index(index, true, false), 1, "мирная: всегда первая");
+            assert_eq!(
+                cap_index(index, true, true),
+                1,
+                "мирная перекрывает потолок"
+            );
+        }
+    }
+
+    #[test]
+    fn yolo_music_keys_are_registered_off() {
+        use crate::core::config::{registered_default, Setting};
+        for key in [
+            crate::core::config::MUSIC_NO_HEAVY_KEY,
+            crate::core::config::MUSIC_PEACE_ONLY_KEY,
+        ] {
+            assert_eq!(registered_default(key), Some(Setting::Int(0)), "{key}");
+        }
+        for index in 1..=3 {
+            assert_eq!(yolo_cap(index), index, "по умолчанию тема не режется");
+        }
     }
 
     #[test]

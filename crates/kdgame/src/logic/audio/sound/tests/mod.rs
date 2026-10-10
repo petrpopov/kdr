@@ -10,6 +10,64 @@ fn pretty_girl_matches_only_exact_stripper_sys_names() {
     assert!(!is_pretty_girl_scheme("Stripper"));
 }
 
+/// YOLO: ползунок 100 % оставляет процент клетки как был (`guard` 30 %, `prostitute` 70 %), 0 — никогда, середина — пропорционально.
+#[test]
+fn background_voice_scale_is_identity_at_100_and_silent_at_0() {
+    for percent in [0, 1, 30, 70, 100] {
+        assert_eq!(scale_percent(percent, 100), percent);
+        assert_eq!(scale_percent(percent, 0), 0);
+    }
+    assert_eq!(scale_percent(70, 50), 35);
+    assert_eq!(scale_percent(30, 500), 30, "выше 100 не разгоняет");
+    assert_eq!(scale_percent(30, -5), 0);
+}
+
+/// YOLO: lazy делится на тела игрока и прочих, команды и промах — по одному ползунку, остальные строки не фоновые.
+#[test]
+fn background_voice_rows_map_to_their_sliders() {
+    use crate::core::config::*;
+    assert_eq!(
+        background_voice_key(EVENT_LAZY, true),
+        Some(VOICE_LAZY_PLAYER_CHANCE_KEY)
+    );
+    assert_eq!(
+        background_voice_key(EVENT_LAZY, false),
+        Some(VOICE_LAZY_NPC_CHANCE_KEY)
+    );
+    assert_eq!(
+        background_voice_key(EVENT_MOVE_COMMAND, true),
+        Some(VOICE_COMMAND_CHANCE_KEY)
+    );
+    assert_eq!(
+        background_voice_key(EVENT_ATTACK_COMMAND, true),
+        Some(VOICE_COMMAND_CHANCE_KEY)
+    );
+    assert_eq!(
+        background_voice_key(EVENT_CRITICAL_MISS, true),
+        Some(VOICE_MISS_CHANCE_KEY)
+    );
+    assert_eq!(background_voice_key(EVENT_DEATH, true), None);
+    assert_eq!(background_voice_key(EVENT_SELECTION, true), None);
+}
+
+/// YOLO: ключи фоновых реплик зарегистрированы «как в оригинале» (ползунки 100, галка выкл.).
+#[test]
+fn background_voice_keys_default_to_original_behaviour() {
+    use crate::core::config::*;
+    for key in [
+        VOICE_COMMAND_CHANCE_KEY,
+        VOICE_LAZY_NPC_CHANCE_KEY,
+        VOICE_LAZY_PLAYER_CHANCE_KEY,
+        VOICE_MISS_CHANCE_KEY,
+    ] {
+        assert_eq!(registered_default(key), Some(Setting::Int(100)), "{key}");
+    }
+    assert_eq!(
+        registered_default(VOICE_ONE_AT_A_TIME_KEY),
+        Some(Setting::Int(0))
+    );
+}
+
 /// Разрыв — ключ банка `24` (`sub_546540(19)`), строка `enemy exploded`, позиционная `3d:`.
 #[test]
 fn enemy_exploded_is_the_positional_exploded_row() {
