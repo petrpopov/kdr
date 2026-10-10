@@ -7,9 +7,9 @@
 //! (`saves_legacy_kdr` в сценовом слое). Запись `.kdr` больше не делается — только JSON.
 
 use super::{
-    SaveBody, SaveCamera, SaveCampaign, SaveData, SaveDepot, SaveError, SaveGroundFire,
-    SaveHandbook, SaveHeader, SaveLevels, SavePurse, SaveRng, SaveShield, SaveSquad,
-    SaveThrownCamera, SAVE_FORMAT, SAVE_FORMAT_VERSION,
+    SaveAlignment, SaveBody, SaveCamera, SaveCampaign, SaveData, SaveDepot, SaveEnemyDetector,
+    SaveError, SaveGroundFire, SaveHandbook, SaveHeader, SaveLevels, SavePurse, SaveRng,
+    SaveShield, SaveSquad, SaveThrownCamera, SAVE_FORMAT, SAVE_FORMAT_VERSION,
 };
 use crate::logic::carried::Carried;
 use crate::logic::death::WorldDrops;
@@ -37,11 +37,41 @@ struct HeaderV8 {
     description: String,
 }
 
+/// Кампания `.kdr` версии 8 — раскладка без поля сложности (оно появилось позже, bincode позиционный).
+#[derive(Deserialize)]
+struct CampaignV8 {
+    episode: i32,
+    phase: i32,
+    current_level: String,
+    exits: [String; 8],
+    blocked: Vec<String>,
+    pending_entry: Option<String>,
+    alignment_overrides: Vec<SaveAlignment>,
+    enemy_detector: SaveEnemyDetector,
+}
+
+impl From<CampaignV8> for SaveCampaign {
+    fn from(old: CampaignV8) -> Self {
+        Self {
+            episode: old.episode,
+            phase: old.phase,
+            current_level: old.current_level,
+            exits: old.exits,
+            blocked: old.blocked,
+            pending_entry: old.pending_entry,
+            // Старый `.kdr` сложности не нёс: остаётся значение, поставленное новой игрой.
+            difficulty: None,
+            alignment_overrides: old.alignment_overrides,
+            enemy_detector: old.enemy_detector,
+        }
+    }
+}
+
 /// Тело `.kdr` версии 8 — раскладка один в один (порядок полей несущий).
 #[derive(Deserialize)]
 struct DataV8 {
     header: HeaderV8,
-    campaign: Option<SaveCampaign>,
+    campaign: Option<CampaignV8>,
     pol: Option<SavePol>,
     purse: Option<SavePurse>,
     handbook: Option<SaveHandbook>,
@@ -107,7 +137,7 @@ pub fn decode(bytes: &[u8]) -> Result<SaveData, SaveError> {
                 version: KDR_VERSION,
             }),
         },
-        campaign: old.campaign,
+        campaign: old.campaign.map(SaveCampaign::from),
         pol: old.pol,
         purse: old.purse,
         handbook: old.handbook,
