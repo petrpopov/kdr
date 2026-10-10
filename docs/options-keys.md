@@ -11,6 +11,7 @@
 | `game.camera_speed` | float | 0.5…5 | 1.5 | 1 | Камера | R: sub_402CF0, sub_47FED0; W: sub_409DD0 | применяется |
 | `game.dynamic_lights` | bool | 0/1 | 1 | = | Игровой процесс | R: sub_41EF70, sub_47FFE0, sub_414F30; W: sub_409E70 | применяется: Настоящих ламп у оригинала нет (SetLight не вызывается): «динамический свет» — декали dynlight/flash_dynlight (смешивание one one) с временем жизни. Флаг пишется в уровень (sub_41EF70, поле +2268); читает его покадровое обновление декалей sub_414F30: у dmark и blood включает перекраску вершин и спад по SwitchTime; у splash линейный спад идёт всегда. Порт читает флаг при создании декали (particles/factory.rs). Проекции декалей на геометрию (sub_424360) у порта нет — это отдельная задача. |
 | `game.environment` | bool | 0/1 | 1 | = | Игровой процесс | R: sub_4133C0, sub_47FFE0; W: sub_409F70 | применяется |
+| `game.helper` | bool | 0/1 | 1 | = | Игровой процесс | R: sub_509150; W: sub_4D4000, sub_5AB340 | применяется: Помощник вернул ключу жизнь (доремастер, `game.exe`): sub_509150 читает его перед каждым показом, sub_4D4000 пишет 1 при новой игре. В `kdgame.exe` 1.64 ключ только регистрируется. Помечено расхождение с 1.64. |
 | `game.hidden_movement.civilian_humans_traders.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409E50 | применяется |
 | `game.hidden_movement.civilian_humans_traders.shoot` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_409E30 | применяется |
 | `game.hidden_movement.civilian_vehicles.move` | bool | 0/1 | 1 | — | Камера | R: sub_47FDB0; W: sub_40A280 | применяется |
@@ -72,7 +73,6 @@
 Устаревшее железо (DirectDraw/Direct3D 7, тройная буферизация, сжатие текстур, звуковой драйвер, сеть) и ключи, которых не читает даже оригинал. Порт их не регистрирует: при чтении игнорирует, при записи не пишет; в `Options` их нет. Файл порта отделён от оригинала, так что стоковому `Options.exe` это не мешает.
 
 - `game.cursor_refreshtime`
-- `game.helper`
 - `game.mark_exit_zone`
 - `game.mark_lands`
 - `game.player`
