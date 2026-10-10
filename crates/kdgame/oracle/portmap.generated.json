@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11372,
-  "distinct_addresses": 4834,
+  "entries": 11376,
+  "distinct_addresses": 4838,
   "distinct_symbols": 3305,
   "wired_false": 171,
   "verified_gold": 538,
   "verified_test": 5294,
-  "verified_none": 5540,
+  "verified_none": 5544,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -968,6 +968,17 @@
   },
   {
    "rva_fn": "sub_4034F0",
+   "ours": "level::scene::audio::effects::GameScene::update_listener",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:8",
+   "role": "Отдать `muffle` слушателя, относительно которого затухают 3D-группы: ГЛАЗ камеры, её взгляд и её собственный верх.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_4034F0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_4034F0",
    "ours": "logic::hidden_movement_screen::FormMgr::curtain_sound",
    "at": "crates/kdgame/src/logic/ui/hidden_movement_screen.rs:489",
    "role": "Пара `sub_522560(v == 0)` / `sub_522520(v == 0)`, общая у трёх мест вызова. `sub_522520(x)` пересылает `vt[13](id, x == 0)` для трёх id [`crate::logic::screens::CURTAIN_SOUND_GROUPS`], так что поднятый занавес глушит все",
@@ -1000,9 +1011,42 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_4036A2",
+   "ours": "level::scene::audio::effects::GameScene::update_listener",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:8",
+   "role": "Отдать `muffle` слушателя, относительно которого затухают 3D-группы: ГЛАЗ камеры, её взгляд и её собственный верх.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x4036A2",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_40375F",
+   "ours": "level::scene::audio::effects::GameScene::update_listener",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:8",
+   "role": "Отдать `muffle` слушателя, относительно которого затухают 3D-группы: ГЛАЗ камеры, её взгляд и её собственный верх.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x40375F",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_403762",
+   "ours": "level::scene::audio::effects::GameScene::update_listener",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:8",
+   "role": "Отдать `muffle` слушателя, относительно которого затухают 3D-группы: ГЛАЗ камеры, её взгляд и её собственный верх.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "0x403762",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_4037C0",
    "ours": "level::scene::audio::effects::GameScene::play_effect_sound",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:24",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:26",
    "role": "Сыграть звук именованной системы эффекта в точке мира — замена `FixedSound`/`ActiveSound`, которые строит конструктор эффекта (`sub_4D2A50` и соседи). Имя целиком из данных: СИСТЕМА — из `hit_effect` патрона или гранаты,",
    "verified": "none",
    "wired": true,
@@ -2390,7 +2434,7 @@
   {
    "rva_fn": "sub_40E580",
    "ours": "level::scene::audio::effects::GameScene::ground_z_at",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:35",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:37",
    "role": "Высота земли под точкой — то, что `sub_546EA0` берёт вызовом `call 0x40E580` и чем ЗАМЕЩАЕТ `z` перед взрывом. У порта карта высот — пол гекса (`grid.hexes[hex].center[2]`, как у [`crate::logic::pick::ground_hit`]). Точк",
    "verified": "test",
    "wired": true,
@@ -10895,7 +10939,7 @@
   {
    "rva_fn": "sub_449A90",
    "ours": "logic::items::hit_effect_at_impact",
-   "at": "crates/kdgame/src/logic/gear/items.rs:290",
+   "at": "crates/kdgame/src/logic/gear/items.rs:291",
    "role": "Имя частицы `hit_effect` попавшего выстрела: ПАТРОНА, когда орудие стреляет им, иначе самого",
    "verified": "test",
    "wired": true,
@@ -13961,7 +14005,7 @@
   {
    "rva_fn": "sub_460320",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -14469,7 +14513,7 @@
   {
    "rva_fn": "sub_463640",
    "ours": "level::hud::Hud::vehicle_monitor_offset",
-   "at": "crates/kdgame/src/level/hud/mod.rs:465",
+   "at": "crates/kdgame/src/level/hud/mod.rs:479",
    "role": "Где верхний левый угол n-й панели `VehicleMonitor` в её листе: столбик вниз от правого верхнего угла с зазором `+2`, как `sub_463640` складывает стопку `pm0..pm5` (`i * (region.h + 2)`). Раскладка нескольких vm-панелей у",
    "verified": "none",
    "wired": true,
@@ -14557,7 +14601,7 @@
   {
    "rva_fn": "sub_4647E0",
    "ours": "level::hud::Hud::set_repeat_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:299",
+   "at": "crates/kdgame/src/level/hud/mod.rs:313",
    "role": "≙ `sub_4647E0` (`0x4647E0`): те же две записи для одной из трёх повторяемых кнопок, которые конструктор держит в отдельном блоке `+276 + 4j`, а не в парах.",
    "verified": "none",
    "wired": true,
@@ -14590,7 +14634,7 @@
   {
    "rva_fn": "sub_464830",
    "ours": "level::hud::Hud::set_button_enabled",
-   "at": "crates/kdgame/src/level/hud/mod.rs:288",
+   "at": "crates/kdgame/src/level/hud/mod.rs:302",
    "role": "≙ `sub_464830` (`0x464830`): `base[k]->SetState(on ? 0 : 2)` и `hot[k]->SetEnabled(on)`. Состояние `0` — ПУСТАЯ колонка шипнутых данных намеренно: включённая неактивная кнопка показывает гравировку `metal.tga` и ничего с",
    "verified": "test",
    "wired": true,
@@ -14634,7 +14678,7 @@
   {
    "rva_fn": "sub_4649D0",
    "ours": "level::hud::Hud::toggle",
-   "at": "crates/kdgame/src/level/hud/mod.rs:277",
+   "at": "crates/kdgame/src/level/hud/mod.rs:291",
    "role": "≙ `GameScreen::getToggle` (`sub_4649D0`, `0x4649D0`): текущий индекс картинки `base[k]` прямо из `+76` `Static`.",
    "verified": "test",
    "wired": true,
@@ -14975,7 +15019,7 @@
   {
    "rva_fn": "sub_4657B0",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:569",
+   "at": "crates/kdgame/src/level/hud/mod.rs:583",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -15261,7 +15305,7 @@
   {
    "rva_fn": "sub_466690",
    "ours": "level::hud::Hud::set_vehicle_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:435",
+   "at": "crates/kdgame/src/level/hud/mod.rs:449",
    "role": "Одна панель пула `vm0..vm5` против одной строки списка взлома; видна ТА, у которой есть строка ([`HudState::vehicles`]); «занято» = `live_vehicle_monitors` (как [`Self::monitors`]). Тексты — живые значения тела, MP вне б",
    "verified": "none",
    "wired": true,
@@ -15283,7 +15327,7 @@
   {
    "rva_fn": "sub_4666F0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15316,7 +15360,7 @@
   {
    "rva_fn": "sub_466820",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15349,7 +15393,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:324",
+   "at": "crates/kdgame/src/level/hud/mod.rs:338",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -15360,7 +15404,7 @@
   {
    "rva_fn": "sub_4668F0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -15415,7 +15459,7 @@
   {
    "rva_fn": "sub_4669B0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -15470,7 +15514,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:310",
+   "at": "crates/kdgame/src/level/hud/mod.rs:324",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -15481,7 +15525,7 @@
   {
    "rva_fn": "sub_466B30",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -15591,7 +15635,7 @@
   {
    "rva_fn": "sub_467620",
    "ours": "level::hud::Hud::draw",
-   "at": "crates/kdgame/src/level/hud/mod.rs:701",
+   "at": "crates/kdgame/src/level/hud/mod.rs:715",
    "role": "Всё, что HUD рисует в этом кадре, в порядке оригинала. Лист панели идёт ПЕРВЫМ — под строками `GameScreen`: шипнутые листы пересекаются намеренно (панель `230..630`, `metal2` с `592`, колонка `message_control` с `614`), ",
    "verified": "gold",
    "wired": true,
@@ -15889,7 +15933,7 @@
   {
    "rva_fn": "sub_4682A0",
    "ours": "level::hud::Hud::set_monitor",
-   "at": "crates/kdgame/src/level/hud/mod.rs:338",
+   "at": "crates/kdgame/src/level/hud/mod.rs:352",
    "role": "≙ `sub_4669B0` (`0x4669B0`) + `sub_466820` + `sub_4666F0`: видимость одного монитора персонажа, две пары чисел и состояние портрета. (`set_static_state(widget, usize::from(row.selected))` на `icon` было гарантированным n",
    "verified": "test",
    "wired": true,
@@ -22571,7 +22615,7 @@
   {
    "rva_fn": "sub_484A70",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -22637,7 +22681,7 @@
   {
    "rva_fn": "sub_484B50",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -22681,7 +22725,7 @@
   {
    "rva_fn": "sub_484C30",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_icon_variant",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:332",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:337",
    "role": "Догрузить или СИНТЕЗИРОВАТЬ один дополнительный растр иконки предмета. Порядок оригинала: сперва ищется ФАЙЛ с суффиксом (`..._hl.tga`), и только если его нет — синтез ([`crate::level::ui::tint_icon_variant`], `0x484A70`",
    "verified": "none",
    "wired": true,
@@ -23198,7 +23242,7 @@
   {
    "rva_fn": "sub_486360",
    "ours": "level::scene::ui::hud_icons::GameScene::icon_variants",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:358",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:363",
    "role": "≙ `sub_486360` (`0x486360`) по всей раскладке: какой из четырёх растров показать у каждого предмета, и догрузка нужных. Возвращает вариант на каждый [`crate::logic::slot_view::SlotItem`] в нумерации `[группа][предмет]`, ",
    "verified": "none",
    "wired": true,
@@ -26534,6 +26578,17 @@
    "noisy_symbol": false
   },
   {
+   "rva_fn": "sub_494BA0",
+   "ours": "level::scene::audio::effects::GameScene::update_listener",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:8",
+   "role": "Отдать `muffle` слушателя, относительно которого затухают 3D-группы: ГЛАЗ камеры, её взгляд и её собственный верх.",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_494BA0",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
    "rva_fn": "sub_495870",
    "ours": "level::camera::Camera::ENGINE_START_POSE",
    "at": "crates/kdgame/src/level/camera/mod.rs:197",
@@ -26811,7 +26866,7 @@
   {
    "rva_fn": "sub_49BF30",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -26998,7 +27053,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -27009,7 +27064,7 @@
   {
    "rva_fn": "sub_49CE60",
    "ours": "level::scene::audio::effects::GameScene::play_explosion_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:71",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:73",
    "role": "Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только",
    "verified": "none",
    "wired": true,
@@ -27592,7 +27647,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -27603,7 +27658,7 @@
   {
    "rva_fn": "sub_49F010",
    "ours": "level::scene::audio::effects::GameScene::play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:83",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:85",
    "role": "≙ `sub_5BA690` (`EffectPlayer` слот 3) — трассер выстрела между дулом и целью. Имя системы — колонка `trace_effect` патрона (`AmmoInfo::trace_effect`, поле `item+152`, доказано дизассемблером парсера `sub_53DE10`).",
    "verified": "test",
    "wired": true,
@@ -30321,7 +30376,7 @@
   {
    "rva_fn": "sub_4B9130",
    "ours": "level::scene::ui::hud_icons::GameScene::ensure_font",
-   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:279",
+   "at": "crates/kdgame/src/level/scene/ui/hud_icons.rs:284",
    "role": "Догрузить одну ГАРНИТУРУ в [`UiRoot::resources`], если её там ещё нет. Брат [`Self::ensure_picture`], по той же причине: загрузочная перепись (`ui::screen_assets`) ходит только по листам, которые знает `load_interface`, ",
    "verified": "test",
    "wired": true,
@@ -30728,7 +30783,7 @@
   {
    "rva_fn": "sub_4BA8C0",
    "ours": "level::hud::Hud::set_weapon",
-   "at": "crates/kdgame/src/level/hud/mod.rs:310",
+   "at": "crates/kdgame/src/level/hud/mod.rs:324",
    "role": "≙ `GameScreen::setWeapon` (`sub_466B30`, `0x466B30`). С предметом в руке картинка иконки — `\"pictures/interface/inventory/\" + stem + \".tga\"`, а регион виджета сжимается до размера картинки, ЦЕНТРИРОВАННОЙ в авторской кор",
    "verified": "test",
    "wired": true,
@@ -30937,7 +30992,7 @@
   {
    "rva_fn": "sub_4BB100",
    "ours": "level::hud::Hud::accepts_input",
-   "at": "crates/kdgame/src/level/hud/mod.rs:569",
+   "at": "crates/kdgame/src/level/hud/mod.rs:583",
    "role": "≙ `GameScreen::onStaticEvent`, слот 42 (`sub_4657B0`, `0x4657B0`): что значит клик по именованному виджету. Три блока оригинала в его порядке: четырнадцать пар по ИНДЕКСУ, три повторяемых (перерисовывают себя), три ветки",
    "verified": "test",
    "wired": true,
@@ -32800,7 +32855,7 @@
   {
    "rva_fn": "sub_4D2A50",
    "ours": "level::scene::audio::effects::GameScene::play_effect_sound",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:24",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:26",
    "role": "Сыграть звук именованной системы эффекта в точке мира — замена `FixedSound`/`ActiveSound`, которые строит конструктор эффекта (`sub_4D2A50` и соседи). Имя целиком из данных: СИСТЕМА — из `hit_effect` патрона или гранаты,",
    "verified": "none",
    "wired": true,
@@ -33174,7 +33229,7 @@
   {
    "rva_fn": "sub_4D8240",
    "ours": "level::scene::audio::effects::GameScene::play_explosion_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:71",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:73",
    "role": "Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только",
    "verified": "none",
    "wired": true,
@@ -35398,7 +35453,7 @@
   {
    "rva_fn": "sub_4FA810",
    "ours": "level::scene::audio::effects::GameScene::play_effect_sound",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:24",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:26",
    "role": "Сыграть звук именованной системы эффекта в точке мира — замена `FixedSound`/`ActiveSound`, которые строит конструктор эффекта (`sub_4D2A50` и соседи). Имя целиком из данных: СИСТЕМА — из `hit_effect` патрона или гранаты,",
    "verified": "none",
    "wired": true,
@@ -35409,7 +35464,7 @@
   {
    "rva_fn": "sub_4FA810",
    "ours": "level::scene::audio::effects::GameScene::play_explosion_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:71",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:73",
    "role": "Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только",
    "verified": "none",
    "wired": true,
@@ -35458,17 +35513,6 @@
    "verified": "test",
    "wired": true,
    "cited_as": "sub_4FA810",
-   "kind": "fn",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_4FAA80",
-   "ours": "level::scene::audio::effects::GameScene::update_listener",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:8",
-   "role": "Отдать `muffle` слушателя, относительно которого затухают 3D-группы: позицию и направление камеры.",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_4FAA80",
    "kind": "fn",
    "noisy_symbol": false
   },
@@ -47137,7 +47181,7 @@
   {
    "rva_fn": "sub_518FB0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/gear/items.rs:333",
+   "at": "crates/kdgame/src/logic/gear/items.rs:334",
    "role": "Перезаписать каждое `name`/`description` ячейкой `Scripts/pol/locale2.txt` этой строки. ≙ места показа оригинала (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` прочитаны целиком): строят `<table>.<sys_name>.<column>` и читают",
    "verified": "test",
    "wired": true,
@@ -50395,7 +50439,7 @@
   {
    "rva_fn": "sub_5230E0",
    "ours": "logic::items::ItemTables::display_name",
-   "at": "crates/kdgame/src/logic/gear/items.rs:372",
+   "at": "crates/kdgame/src/logic/gear/items.rs:373",
    "role": "Отображаемое имя предмета для строк ленты: `name` записи из `locale2` ({ПСК sub_52B5B0}-путь `prototype+40`). Нет записи или пустое имя — пустая строка, как у оригинала (`sub_5230E0` на промахе): системный код (`picklock",
    "verified": "test",
    "wired": true,
@@ -50858,7 +50902,7 @@
   {
    "rva_fn": "sub_524CC0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/gear/items.rs:333",
+   "at": "crates/kdgame/src/logic/gear/items.rs:334",
    "role": "Перезаписать каждое `name`/`description` ячейкой `Scripts/pol/locale2.txt` этой строки. ≙ места показа оригинала (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` прочитаны целиком): строят `<table>.<sys_name>.<column>` и читают",
    "verified": "test",
    "wired": true,
@@ -55512,7 +55556,7 @@
   {
    "rva_fn": "sub_52B5B0",
    "ours": "logic::items::ItemTables::display_name",
-   "at": "crates/kdgame/src/logic/gear/items.rs:372",
+   "at": "crates/kdgame/src/logic/gear/items.rs:373",
    "role": "Отображаемое имя предмета для строк ленты: `name` записи из `locale2` ({ПСК sub_52B5B0}-путь `prototype+40`). Нет записи или пустое имя — пустая строка, как у оригинала (`sub_5230E0` на промахе): системный код (`picklock",
    "verified": "test",
    "wired": true,
@@ -61135,7 +61179,7 @@
   {
    "rva_fn": "sub_53DE10",
    "ours": "level::scene::audio::effects::GameScene::play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:83",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:85",
    "role": "≙ `sub_5BA690` (`EffectPlayer` слот 3) — трассер выстрела между дулом и целью. Имя системы — колонка `trace_effect` патрона (`AmmoInfo::trace_effect`, поле `item+152`, доказано дизассемблером парсера `sub_53DE10`).",
    "verified": "test",
    "wired": true,
@@ -63303,7 +63347,7 @@
   {
    "rva_fn": "sub_546DD0",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -63359,7 +63403,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::scene::audio::effects::GameScene::ground_z_at",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:35",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:37",
    "role": "Высота земли под точкой — то, что `sub_546EA0` берёт вызовом `call 0x40E580` и чем ЗАМЕЩАЕТ `z` перед взрывом. У порта карта высот — пол гекса (`grid.hexes[hex].center[2]`, как у [`crate::logic::pick::ground_hit`]). Точк",
    "verified": "test",
    "wired": true,
@@ -63370,7 +63414,7 @@
   {
    "rva_fn": "sub_546EA0",
    "ours": "level::scene::audio::effects::GameScene::play_explosion_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:71",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:73",
    "role": "Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только",
    "verified": "none",
    "wired": true,
@@ -63491,7 +63535,7 @@
   {
    "rva_fn": "sub_5474F0",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -63513,7 +63557,7 @@
   {
    "rva_fn": "sub_547520",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -71964,7 +72008,7 @@
   {
    "rva_fn": "sub_55E4B0",
    "ours": "level::hud::Hud::set_shot_costs",
-   "at": "crates/kdgame/src/level/hud/mod.rs:324",
+   "at": "crates/kdgame/src/level/hud/mod.rs:338",
    "role": "≙ `sub_4668F0` (`0x4668F0`): три цены по режимам, каждая цветом, выбранным `sub_55E4B0`.",
    "verified": "none",
    "wired": true,
@@ -73638,7 +73682,7 @@
   {
    "rva_fn": "sub_567990",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -76149,7 +76193,7 @@
   {
    "rva_fn": "sub_56BEC0",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -76998,7 +77042,7 @@
   {
    "rva_fn": "sub_56E350",
    "ours": "level::hud::Hud::set_messages",
-   "at": "crates/kdgame/src/level/hud/mod.rs:554",
+   "at": "crates/kdgame/src/level/hud/mod.rs:568",
    "role": "`message_box` окна сообщений, новые строки последними ≙ то, что `sub_56E350` накапливает в `textbox` оригинала; пишется в НЕсдвинутый оверлей [`Self::message_text`], прижимающий строки к низу коробки.",
    "verified": "none",
    "wired": true,
@@ -78342,7 +78386,7 @@
   {
    "rva_fn": "sub_571B50",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -78430,7 +78474,7 @@
   {
    "rva_fn": "sub_571D00",
    "ours": "level::hud::Hud::sync",
-   "at": "crates/kdgame/src/level/hud/mod.rs:474",
+   "at": "crates/kdgame/src/level/hud/mod.rs:488",
    "role": "Весь HUD против одного кадра состояния игры: `sub_571B50` + `sub_571D00` + `sub_466B30` + `sub_4668F0` на пути «выбран», `sub_56BEC0` + `sub_567990` на пустом. Звать можно каждый кадр: каждая запись — сравнить-и-записать",
    "verified": "test",
    "wired": true,
@@ -85609,7 +85653,7 @@
   {
    "rva_fn": "sub_5824F0",
    "ours": "level::scene::audio::effects::GameScene::play_explosion_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:71",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:73",
    "role": "Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только",
    "verified": "none",
    "wired": true,
@@ -88496,7 +88540,7 @@
   {
    "rva_fn": "sub_58A6B0",
    "ours": "logic::items::ItemTables::localize",
-   "at": "crates/kdgame/src/logic/gear/items.rs:333",
+   "at": "crates/kdgame/src/logic/gear/items.rs:334",
    "role": "Перезаписать каждое `name`/`description` ячейкой `Scripts/pol/locale2.txt` этой строки. ≙ места показа оригинала (`sub_58A6B0`, `sub_518FB0`, `sub_524CC0` прочитаны целиком): строят `<table>.<sys_name>.<column>` и читают",
    "verified": "test",
    "wired": true,
@@ -101665,7 +101709,7 @@
   {
    "rva_fn": "sub_5BA33F",
    "ours": "level::scene::audio::effects::GameScene::play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:83",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:85",
    "role": "≙ `sub_5BA690` (`EffectPlayer` слот 3) — трассер выстрела между дулом и целью. Имя системы — колонка `trace_effect` патрона (`AmmoInfo::trace_effect`, поле `item+152`, доказано дизассемблером парсера `sub_53DE10`).",
    "verified": "test",
    "wired": true,
@@ -101698,7 +101742,7 @@
   {
    "rva_fn": "sub_5BA3B0",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -101731,7 +101775,7 @@
   {
    "rva_fn": "sub_5BA440",
    "ours": "level::scene::audio::effects::GameScene::play_body_hit_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:53",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:55",
    "role": "≙ `sub_5BA3B0` — сыграть эффект ПОПАДАНИЯ в точке (`sub_5474F0`/`sub_547520` → `sub_49F010`). Пустое имя и **прочерк** значат «не играть» ([`effects::playable`]); ненайденный в `3DEffects.txt` ключ — тихий выход без ошиб",
    "verified": "test",
    "wired": true,
@@ -101797,7 +101841,7 @@
   {
    "rva_fn": "sub_5BA690",
    "ours": "level::scene::audio::effects::GameScene::play_tracer_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:83",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:85",
    "role": "≙ `sub_5BA690` (`EffectPlayer` слот 3) — трассер выстрела между дулом и целью. Имя системы — колонка `trace_effect` патрона (`AmmoInfo::trace_effect`, поле `item+152`, доказано дизассемблером парсера `sub_53DE10`).",
    "verified": "test",
    "wired": true,
@@ -104178,7 +104222,7 @@
   {
    "rva_fn": "sub_5BE9C0",
    "ours": "level::scene::audio::effects::GameScene::play_explosion_effect",
-   "at": "crates/kdgame/src/level/scene/audio/effects.rs:71",
+   "at": "crates/kdgame/src/level/scene/audio/effects.rs:73",
    "role": "Взрыв — «посадка на землю» `sub_546EA0` → `sub_49CE60`, маршрут [`effects::PlayRoute::Ground`]. Так идут взрыв гранаты (`sub_5BE9C0`) и смерть техники (`sub_5824F0`); их системы (`hit_*_explosion*`) порождают слои только",
    "verified": "none",
    "wired": true,
