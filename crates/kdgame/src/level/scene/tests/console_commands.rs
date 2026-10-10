@@ -1,0 +1,385 @@
+//! Команды консоли D2b (составы, id, здоровье, фракции, оружие, патроны, импланты, характеристики) на настоящих картах: каждая идёт через путь движка, а не мимо.
+use super::*;
+use crate::logic::carried::Carried;
+
+/// Выполнить строку консоли и вернуть всё, что она напечатала.
+fn run(scene: &mut GameScene, line: &str) -> String {
+    scene.debug.console.lines.clear();
+    scene.console_execute(line);
+    scene.debug.console.lines.join("\n")
+}
+
+/// Число из заголовка состава («все NPC: 12»).
+fn count_of(output: &str) -> usize {
+    output
+        .lines()
+        .find(|line| line.starts_with("> "))
+        .and_then(|_| output.lines().nth(1))
+        .and_then(|header| header.rsplit(": ").next())
+        .and_then(|number| number.trim().parse().ok())
+        .unwrap_or_else(|| panic!("в выводе нет заголовка с числом: {output}"))
+}
+
+fn backpack(scene: &GameScene, body: usize) -> Vec<Carried> {
+    scene
+        .body(body)
+        .inventory
+        .iter_group(crate::logic::death::Group::Backpack)
+        .map(|(_, item)| item.clone())
+        .collect()
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn rosters_show_stable_ids_and_a_shared_name_must_be_given_by_id() {
+    let mut scene = real_level("h_house");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let fighter_id = scene.body_id(fighter);
+
+    let team = run(&mut scene, "team");
+    assert!(
+        team.contains(&fighter_id),
+        "отряд называет id бойца: {team}"
+    );
+
+    let all = run(&mut scene, "all_npcs");
+    let all_enemies = run(&mut scene, "all_enemies");
+    let visible = run(&mut scene, "npcs");
+    let visible_enemies = run(&mut scene, "enemies");
+    assert!(count_of(&all) > 0, "на карте есть NPC: {all}");
+    assert!(
+        count_of(&all_enemies) <= count_of(&all)
+            && count_of(&visible) <= count_of(&all)
+            && count_of(&visible_enemies) <= count_of(&all_enemies),
+        "составы вложены друг в друга: {all} / {all_enemies} / {visible} / {visible_enemies}"
+    );
+    assert!(
+        count_of(&all_enemies) > 0,
+        "на h_house есть враги: {all_enemies}"
+    );
+
+    // Одно скриптовое имя на двух телах: голое имя не угадывается, id — однозначен.
+    let mut by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (number, body) in scene.bodies() {
+        if !body.is_gone() && body.corpse.is_none() {
+            by_name
+                .entry(body.sys_name.clone())
+                .or_default()
+                .push(number);
+        }
+    }
+    let (name, twins) = by_name
+        .iter()
+        .find(|(_, numbers)| numbers.len() >= 2)
+        .expect("СТЕНД: на h_house есть тёзки (controller)");
+    let ambiguous = run(&mut scene, &format!("pos {name}"));
+    assert!(
+        ambiguous.contains("носят") && ambiguous.contains(&format!("{name}#{}", twins[0])),
+        "неоднозначное имя называет id тёзок: {ambiguous}"
+    );
+    let exact = run(&mut scene, &format!("pos {name}#{}", twins[1]));
+    assert!(
+        exact.contains("мировые координаты") && exact.contains(&format!("{name}#{}", twins[1])),
+        "id даёт координаты именно этого тела: {exact}"
+    );
+    let wrong = run(&mut scene, &format!("pos zzz_nobody#{}", twins[0]));
+    assert!(
+        wrong.contains("ошибка"),
+        "чужое имя при номере отвергается: {wrong}"
+    );
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn kill_takes_the_shot_death_path_so_scripts_and_experience_see_it() {
+    kdr112_reset();
+    let mut house = real_level("h_sandbox");
+    let Some(mut prison) = house.arrive_at_named_level("prison", None) else {
+        panic!("prison must load as a named-level destination");
+    };
+    kdr112_settle(&mut prison, 200);
+    let door = "door_entr_01";
+    assert!(
+        !prison.debug_door_state(door).expect("дверь есть").0,
+        "СТЕНД: {door} закрыта до убийства мишени"
+    );
+    let gate = kdr112_body(&prison, "gate_1");
+    let gate_id = prison.body_id(gate);
+    let output = run(&mut prison, &format!("kill {gate_id}"));
+    assert!(output.contains("убит"), "{output}");
+    kdr112_run_frames(&mut prison, 5);
+    kdr112_settle(&mut prison, 200);
+    assert!(
+        prison.debug_door_state(door).expect("дверь есть").0,
+        "скриптовый триггер on_kill(gate_1) сработал и открыл {door}"
+    );
+    assert!(
+        prison
+            .try_body(gate)
+            .is_none_or(|body| body.is_gone() || body.corpse.is_some()),
+        "мишень мертва для всех проверок"
+    );
+    let again = run(&mut prison, &format!("kill {gate_id}"));
+    assert!(again.contains("ошибка"), "второй раз убить нельзя: {again}");
+
+    // Убийство засчитывается отряду: опыт и лента «Смерть».
+    let victim = prison
+        .bodies()
+        .find(|(_, body)| {
+            body.team != squad::PLAYER_TEAM
+                && body.exp_for_kill > 0
+                && !body.is_gone()
+                && body.corpse.is_none()
+        })
+        .map(|(number, body)| (number, body.exp_for_kill))
+        .expect("СТЕНД: на prison есть NPC с опытом за убийство");
+    let experience = |scene: &GameScene| -> i32 {
+        scene
+            .experience_recipients()
+            .iter()
+            .filter_map(|&n| scene.try_body(n).and_then(|b| b.experience))
+            .map(|e| e.exp)
+            .sum()
+    };
+    let before = experience(&prison);
+    let id = prison.body_id(victim.0);
+    run(&mut prison, &format!("kill {id}"));
+    assert!(
+        experience(&prison) > before,
+        "опыт за {id} (+{}) начислен отряду: {before} -> {}",
+        victim.1,
+        experience(&prison)
+    );
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn peace_and_war_rewrite_relations_like_the_script_verb_and_forgive_kills() {
+    kdr112_reset();
+    let mut house = real_level("h_sandbox");
+    let Some(mut prison) = house.arrive_at_named_level("prison", None) else {
+        panic!("prison must load as a named-level destination");
+    };
+    kdr112_settle(&mut prison, 200);
+    let (faction, mate) = prison
+        .bodies()
+        .filter(|(number, body)| !body.subteam.is_empty() && prison.is_hostile_to_player(*number))
+        .map(|(number, body)| (body.subteam.clone(), number))
+        .next()
+        .expect("СТЕНД: на prison есть враждебная фракция");
+    let hostile = |scene: &GameScene| {
+        scene
+            .bodies()
+            .filter(|(n, b)| b.subteam == faction && scene.is_hostile_to_player(*n))
+            .count()
+    };
+    assert!(hostile(&prison) > 0);
+
+    let output = run(&mut prison, &format!("peace {faction}"));
+    assert!(output.contains("стало «нейтрально»"), "{output}");
+    assert_eq!(hostile(&prison), 0, "после мира фракция не враждебна");
+    assert!(
+        kdr112_overrides().contains(&(
+            "player".to_owned(),
+            faction.clone(),
+            alignment::Relation::Neutral
+        )),
+        "мир записан в журнал отношений кампании (повторится на следующих картах)"
+    );
+    let listing = run(&mut prison, "factions");
+    assert!(
+        listing
+            .lines()
+            .any(|line| line.contains(&faction) && line.contains("нейтрально")),
+        "{listing}"
+    );
+
+    // Убийство рядового мирной фракции рождает рантайм-вражду (путь sub_575330) — мир её снимает.
+    let id = prison.body_id(mate);
+    run(&mut prison, &format!("kill {id}"));
+    kdr112_run_frames(&mut prison, 5);
+    let after_kill = hostile(&prison);
+    run(&mut prison, &format!("peace {faction}"));
+    assert_eq!(
+        hostile(&prison),
+        0,
+        "peace снимает и вражду после убийства (была у {after_kill} тел)"
+    );
+
+    let output = run(&mut prison, &format!("war {faction}"));
+    assert!(output.contains("стало «враг»"), "{output}");
+    assert!(hostile(&prison) > 0, "после ссоры фракция враждебна");
+    let bad = run(&mut prison, "war player");
+    assert!(bad.contains("ошибка"), "{bad}");
+    let bad = run(&mut prison, "peace no_such_faction");
+    assert!(bad.contains("ошибка"), "{bad}");
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn life_ap_and_heal_raise_and_restore_standard_values() {
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let id = scene.body_id(fighter);
+    let native = scene.body(fighter).health.expect("у бойца есть здоровье");
+
+    run(&mut scene, "life on");
+    let raised = scene.body(fighter).health.unwrap();
+    assert_eq!((raised.current, raised.max), (CHEAT_HP, CHEAT_HP));
+    run(&mut scene, "life on");
+    run(&mut scene, "life off");
+    let back = scene.body(fighter).health.unwrap();
+    assert_eq!(
+        back.max, native.max,
+        "life off вернул СТАНДАРТНЫЙ максимум, а не 999 (повторный on не затёр память)"
+    );
+    assert!(back.current <= back.max && back.current > 0);
+
+    scene.debug_set_body_health(fighter, 2);
+    let output = run(&mut scene, &format!("heal {id}"));
+    assert!(output.contains("-> "), "{output}");
+    assert_eq!(scene.body(fighter).health.unwrap().current, native.max);
+    scene.debug_set_body_health(fighter, 2);
+    run(&mut scene, &format!("heal {id} 3"));
+    assert_eq!(
+        scene.body(fighter).health.unwrap().current,
+        5,
+        "heal на N очков"
+    );
+
+    let standard = scene
+        .body(fighter)
+        .movement
+        .as_ref()
+        .expect("у бойца есть движение")
+        .turn_start_mp;
+    run(&mut scene, "ap on");
+    assert_eq!(scene.body(fighter).current_mp, Some(CHEAT_MP));
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(
+        scene.body(fighter).current_mp,
+        Some(CHEAT_MP),
+        "ap on держится и в новом ходу"
+    );
+    run(&mut scene, "ap off");
+    assert!(scene.body(fighter).current_mp.unwrap() <= standard);
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(
+        scene.body(fighter).current_mp,
+        Some(standard),
+        "после ap off новый ход даёт стандартные очки"
+    );
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn set_stat_changes_the_values_the_calculation_reads_for_good() {
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let id = scene.body_id(fighter);
+
+    let listing = run(&mut scene, &format!("stats {id}"));
+    for name in HERO_TRAIT_WIDGETS {
+        assert!(listing.contains(name), "{name} в списке: {listing}");
+    }
+    let weight_before = scene.body(fighter).movement.as_ref().unwrap().max_weight;
+    let output = run(&mut scene, &format!("set_stat strength 150 {id}"));
+    assert!(output.contains("-> 150"), "{output}");
+    assert_eq!(hero_trait_values(scene.body(fighter))[0], Some(150));
+    assert!(
+        scene.body(fighter).movement.as_ref().unwrap().max_weight > weight_before,
+        "сила дошла до расчёта грузоподъёмности"
+    );
+    // «Навсегда»: не на ход.
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(hero_trait_values(scene.body(fighter))[0], Some(150));
+
+    run(&mut scene, &format!("set_stat accuracy 7 {id}"));
+    assert_eq!(
+        hero_trait_values(scene.body(fighter))[3],
+        Some(7),
+        "можно и снизить"
+    );
+    run(&mut scene, &format!("set_stat dex 120 {id}"));
+    assert_eq!(hero_trait_values(scene.body(fighter))[1], Some(120));
+    run(&mut scene, &format!("set_stat hp 999 {id}"));
+    let health = scene.body(fighter).health.unwrap();
+    assert_eq!((health.current, health.max), (999, 999));
+
+    let too_big = run(&mut scene, &format!("set_stat strength 1000 {id}"));
+    assert!(too_big.contains("ошибка"), "{too_big}");
+    let unknown = run(&mut scene, &format!("set_stat luck 5 {id}"));
+    assert!(unknown.contains("ошибка"), "{unknown}");
+}
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn item_lists_filter_and_give_commands_fill_the_backpack() {
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let fighter = squad_body(&scene);
+    let id = scene.body_id(fighter);
+
+    let all_guns = run(&mut scene, "guns");
+    let energy = run(&mut scene, "guns energy");
+    assert!(count_of(&energy) > 0 && count_of(&energy) < count_of(&all_guns));
+    assert!(
+        energy.lines().skip(2).all(|line| line.contains("/energy")),
+        "фильтр по виду: {energy}"
+    );
+    let pistols = run(&mut scene, "guns pistol");
+    assert!(pistols
+        .lines()
+        .skip(2)
+        .all(|line| line.contains(" pistol/")));
+    let by_caliber = run(&mut scene, "guns 0.6");
+    assert!(by_caliber
+        .lines()
+        .skip(2)
+        .all(|line| line.contains("кал 0.6")));
+
+    let ammo = run(&mut scene, "ammo 0.6 standard");
+    assert!(ammo.contains("standart_police_shell"), "{ammo}");
+    let implants = run(&mut scene, "implants sight");
+    assert!(implants.contains("ir_filter"), "{implants}");
+
+    let before = backpack(&scene, fighter).len();
+    let gun = run(&mut scene, &format!("give_gun amc4 {id}"));
+    assert!(gun.contains("amc4"), "{gun}");
+    let clip = run(&mut scene, &format!("give_ammo standard 0.6 {id}"));
+    assert!(clip.contains("standart_police_shell"), "{clip}");
+    let implant = run(&mut scene, &format!("give_implant ir_filter {id}"));
+    assert!(implant.contains("ir_filter"), "{implant}");
+    let things = backpack(&scene, fighter);
+    assert_eq!(things.len(), before + 3, "{things:?}");
+    assert!(things
+        .iter()
+        .any(|t| matches!(t, Carried::Weapon { weapon, .. } if weapon == "amc4")));
+    assert!(things.iter().any(|t| matches!(
+        t,
+        Carried::Ammo { ammo, count: Some(n) } if ammo == "standart_police_shell" && *n > 1
+    )));
+    assert!(things
+        .iter()
+        .any(|t| matches!(t, Carried::Implant(name) if name == "ir_filter")));
+
+    // Мусор — диагноз, ничего не выдано.
+    for line in [
+        format!("give_gun no_such_gun {id}"),
+        format!("give_ammo standard 9.9 {id}"),
+        format!("give_implant amc4 {id}"),
+        "give_gun amc4 nobody#999".to_owned(),
+    ] {
+        assert!(run(&mut scene, &line).contains("ошибка"), "{line}");
+    }
+    assert_eq!(backpack(&scene, fighter).len(), before + 3);
+
+    // `give ... to <id>` — прежняя команда с адресатом.
+    run(&mut scene, &format!("give notebook to {id}"));
+    assert!(backpack(&scene, fighter)
+        .iter()
+        .any(|t| matches!(t, Carried::Key(name) if name == "notebook")));
+}

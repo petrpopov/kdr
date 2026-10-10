@@ -32,6 +32,7 @@ pub(in crate::level::scene) use self::combat_mode::*;
 pub use self::hidden_movement::*;
 pub(in crate::level::scene) use self::hostility::*;
 pub use self::item_actions::*;
+pub(in crate::level::scene) use self::level_up::apply_trait_gains;
 pub(in crate::level::scene) use self::movement::*;
 pub(in crate::level::scene) use self::stall_watch::*;
 pub(in crate::level::scene) use self::treat_approach::*;

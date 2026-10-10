@@ -14,7 +14,11 @@ impl GameScene {
     /// Имя разрешается по порядку (один словарь имён): 1) НАБОР `item_sets.txt` — дверь спавна рюкзаков; приоритет по данным: bring-имена владельца (`notebook`, `money500`) — имена наборов, в пяти предметных таблицах их нет, и оригинальный `ThingsFinder` разрешает bring-имя именно по `item_sets.txt`; 2) одиночное имя пяти таблиц — удобство чита, порт-онли.
     /// ⚠️ Скриптовый `give` (`Self::give` ≙ `sub_5C6E70`) одиночных имён НЕ понимает: резолвер оригинала `sub_537C60` читает только `item_sets.txt`, поэтому чит резолвит одиночное имя сам ([`ItemTables::kind_of`] + [`carried::Carried::from_kind`]).
     /// Мусорное имя — диагноз и пропуск; паники нет.
-    pub(in crate::level::scene) fn cheat_give(&mut self, names: &[&str]) -> Vec<String> {
+    pub(in crate::level::scene) fn cheat_give(
+        &mut self,
+        target: Option<usize>,
+        names: &[&str],
+    ) -> Vec<String> {
         let sets = match ItemSets::load(&self.level.assets) {
             Ok(sets) => sets,
             Err(error) => {
@@ -25,13 +29,19 @@ impl GameScene {
         };
         let mut out = Vec::new();
         for name in names {
-            self.give_cheat_name(&sets, name, &mut out);
+            self.give_cheat_name(&sets, target, name, &mut out);
         }
         out
     }
 
     /// Выдаёт одно имя: набор `item_sets.txt` либо одиночное имя пяти таблиц; ответ дописывается в `out`.
-    fn give_cheat_name(&mut self, sets: &ItemSets, name: &str, out: &mut Vec<String>) {
+    fn give_cheat_name(
+        &mut self,
+        sets: &ItemSets,
+        target: Option<usize>,
+        name: &str,
+        out: &mut Vec<String>,
+    ) {
         let Some(set) = sets.get(name) else {
             // Не набор — одиночное имя пяти таблиц, удобство чита: у оригинала `give` одиночных имён не знает (`sub_537C60` читает только item_sets.txt), поэтому через [`Self::give`] имя не идёт.
             let resolved = self.level.item_tables.kind_of(name).and_then(|kind| {
@@ -43,7 +53,7 @@ impl GameScene {
                 ));
                 return;
             };
-            let Some(target) = self.cheat_target() else {
+            let Some(target) = target.or_else(|| self.cheat_target()) else {
                 out.push(format!("живого бойца отряда нет, {name} не выдан"));
                 return;
             };
@@ -97,7 +107,7 @@ impl GameScene {
             ));
             self.give_money(money_sum);
         }
-        let Some(target) = self.cheat_target() else {
+        let Some(target) = target.or_else(|| self.cheat_target()) else {
             out.push(format!("живого бойца отряда нет, набор {name} не выдан"));
             return;
         };

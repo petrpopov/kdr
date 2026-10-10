@@ -123,6 +123,7 @@ mod ai_world;
 mod audio;
 mod bodies;
 mod camera;
+mod cheat_ops;
 mod cheats;
 mod combat;
 mod console;

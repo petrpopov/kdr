@@ -134,7 +134,7 @@ fn an_open_console_keeps_every_key_away_from_the_game_and_escape_only_closes_it(
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_console_commands_god_hp_get_level_and_help_answer() {
+fn the_console_commands_god_life_get_level_and_help_answer() {
     crate::core::dev_mode::set_thread_override(Some(true));
     let mut scene = real_level("h_sandbox");
     quiet_after_load();
@@ -149,13 +149,13 @@ fn the_console_commands_god_hp_get_level_and_help_answer() {
     assert!(scene.debug.god_teams.contains(squad::PLAYER_TEAM));
     enter_line(&mut scene, &mut ctx, "god off");
     assert!(!scene.debug.god_teams.contains(squad::PLAYER_TEAM));
-    enter_line(&mut scene, &mut ctx, "hp");
+    enter_line(&mut scene, &mut ctx, "life");
     assert!(
         scene
             .body(fighter)
             .health
             .is_some_and(|h| h.current >= CHEAT_HP),
-        "hp поднял здоровье бойца"
+        "life поднял здоровье бойца"
     );
 
     scene.debug.console.lines.clear();

@@ -8,6 +8,9 @@
 //! Реестр команд ([`Registry`]) — таблица «имя, справка, обработчик»; команду добавляет один вызов [`Registry::register`] (так же будет подключаться MCP-сервер).
 mod commands;
 mod draw;
+mod ids;
+mod item_commands;
+mod npc_commands;
 
 use crate::level::scene::*;
 use winit::keyboard::KeyCode;

@@ -17,6 +17,10 @@ pub(in crate::level::scene) struct DebugFlags {
     pub(in crate::level::scene) god_teams: HashSet<String>,
     /// Тела-исключения того же режима: защищаются поимённо.
     pub(in crate::level::scene) god_bodies: HashSet<usize>,
+    /// Консоль `life on`: родной максимум здоровья тела до подъёма запаса (номер → максимум), чтобы `life off` вернул стандартные жизни. Пишет [`GameScene::debug_cheat_squad_health`], снимает [`GameScene::debug_restore_squad_health`] и [`Self::forget`].
+    pub(in crate::level::scene) native_health_max: std::collections::BTreeMap<usize, i32>,
+    /// Консоль `ap on`: очки хода отряда держатся на 999 и в каждый следующий ход игрока ([`GameScene::begin_side_turn`]); `ap off` снимает.
+    pub(in crate::level::scene) ap_cheat: bool,
     /// Последние значения реестра, виденные [`GameScene::refresh_live_settings`]: правка из экрана опций доходит до уровня, а закреплённое тестом не затирается.
     pub(in crate::level::scene) live_settings: LiveSettings,
     /// Весь реестр, каким его видел последний кадр ([`GameScene::refresh_live_settings`]): по разнице с ним правки игрока переносятся в `LevelData::system_config`, с которым строится следующая карта.
@@ -29,5 +33,6 @@ impl DebugFlags {
     /// Снятие номера с отладочных записей: только отказы выбора. `god_bodies` НЕ чистится.
     pub(in crate::level::scene) fn forget(&mut self, number: usize) {
         self.refused_selection_diagnostics.remove(&number);
+        self.native_health_max.remove(&number);
     }
 }
