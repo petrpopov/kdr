@@ -455,12 +455,13 @@ fn parse_entry(level: &str, section: Section, row: Row) -> Result<SpawnEntry, Sp
         head: item_cell("head")?,
         knee_left: item_cell("knee_left")?,
         knee_right: item_cell("knee_right")?,
+        // {ДИЗ 0x54C566..0x54C5E9}: ячейка приводится `tolower` по байту (0x6812A8) и сравнивается с `"yes"` (0x683530) по длине и содержимому, БЕЗ обрезки пробелов; `Yes`/`YES` — тоже «да».
         // Колонка НЕОБЯЗАТЕЛЬНА: `sub_54C000` ищет её по имени, не нашёл — индекс `-1`
         // (`v140`), и обе проверки флага уходят в ветку «не yes» (запись в `spawnerr.log`). У
         // «Власти Закона» (`Scripts/spawn/*.txt`) этой колонки нет вовсе — 14 колонок вместо 15.
         dont_spawn_if_no_space: row
             .get("dont.spawn.if.no_space")
-            .is_some_and(|value| value.trim() == "yes"),
+            .is_some_and(|value| value.eq_ignore_ascii_case("yes")),
         record: row.number(),
     })
 }
@@ -713,6 +714,25 @@ armor_4\thead_set_2\t-\tgrenade_3\r\n",
         );
         let spawned = SpawnTable::parse("h_house", text.as_bytes()).expect("parse");
         assert!(spawned.entries[0].dont_spawn_if_no_space);
+    }
+
+    /// {ДИЗ 0x54C59A/0x54C73A}: `tolower` по каждому байту, затем точное сравнение с `yes` — регистр не важен, лишние пробелы не прощаются.
+    #[test]
+    fn dont_spawn_if_no_space_ignores_case_but_not_spaces() {
+        for (cell, expected) in [
+            ("Yes", true),
+            ("YES", true),
+            ("yes", true),
+            ("no", false),
+            ("yess", false),
+            ("", false),
+        ] {
+            let text = table(&format!(
+                "mercenaries\t2.3\tmercenaries\t4\tm_p\t1-12\tenemy\t-\t-\t-\t-\t-\t-\t-\t{cell}\r\n"
+            ));
+            let spawned = SpawnTable::parse("h_house", text.as_bytes()).expect("parse");
+            assert_eq!(spawned.entries[0].dont_spawn_if_no_space, expected, "{cell:?}");
+        }
     }
 
     #[test]
