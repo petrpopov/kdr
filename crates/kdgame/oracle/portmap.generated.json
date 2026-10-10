@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11500,
-  "distinct_addresses": 4889,
-  "distinct_symbols": 3342,
+  "entries": 11498,
+  "distinct_addresses": 4888,
+  "distinct_symbols": 3341,
   "wired_false": 171,
   "verified_gold": 543,
   "verified_test": 5327,
-  "verified_none": 5630,
+  "verified_none": 5628,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -54940,7 +54940,7 @@
   {
    "rva_fn": "sub_529770",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_remove",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:251",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:261",
    "role": "≙ «удалить» команд 1/3: слот 1 менеджера, `sub_529770` — убрать запись и всё под ней.",
    "verified": "none",
    "wired": true,
@@ -57877,7 +57877,7 @@
   {
    "rva_fn": "sub_52E960",
    "ours": "logic::pol::runtime::state::PolRuntime::news_refresh",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:180",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:190",
    "role": "≙ `sub_52E960`: перечитать пул новостей из `news.txt` по фильтру (episode, phase) — ПЕРВЫЙ",
    "verified": "none",
    "wired": true,
@@ -68554,7 +68554,7 @@
   {
    "rva_fn": "sub_550A90",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_remove",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:251",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:261",
    "role": "≙ «удалить» команд 1/3: слот 1 менеджера, `sub_529770` — убрать запись и всё под ней.",
    "verified": "none",
    "wired": true,
@@ -78922,17 +78922,6 @@
    "noisy_symbol": false
   },
   {
-   "rva_fn": "sub_56FEBD",
-   "ours": "data::patches::APPENDED_TEXT",
-   "at": "crates/kdgame/src/data/patches.rs:60",
-   "role": "Новые триггеры, которых в данных КДР нет: правка, которую нельзя сделать заменой строки, не",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "0x56FEBD",
-   "kind": "const",
-   "noisy_symbol": false
-  },
-  {
    "rva_fn": "sub_56FED0",
    "ours": "level::scene::tactical::item_actions::GameScene::use_medikit",
    "at": "crates/kdgame/src/level/scene/tactical/item_actions.rs:58",
@@ -83185,17 +83174,6 @@
   },
   {
    "rva_fn": "sub_57A960",
-   "ours": "data::patches::APPENDED_TEXT",
-   "at": "crates/kdgame/src/data/patches.rs:60",
-   "role": "Новые триггеры, которых в данных КДР нет: правка, которую нельзя сделать заменой строки, не",
-   "verified": "none",
-   "wired": true,
-   "cited_as": "sub_57A960",
-   "kind": "const",
-   "noisy_symbol": false
-  },
-  {
-   "rva_fn": "sub_57A960",
    "ours": "level::scene::script_world::GameScene::door",
    "at": "crates/kdgame/src/level/scene/script_world.rs:553",
    "role": "≙ `PoL::DoorAct::start` `0x62FFA0`: найти объект, проверить свойство двери, двинуть, взять",
@@ -83417,7 +83395,7 @@
   {
    "rva_fn": "sub_57CBD0",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_changed_since",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:161",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:171",
    "role": "≙ `sub_57CBD0`: добавлял ли `addrec` записи с момента `stamp`.",
    "verified": "test",
    "wired": true,
@@ -83483,7 +83461,7 @@
   {
    "rva_fn": "sub_57CC60",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_stamp",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:154",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:164",
    "role": "≙ чтение `dword_710F24`: сколько было `Diary::Add`.",
    "verified": "test",
    "wired": true,
@@ -89981,7 +89959,7 @@
   {
    "rva_fn": "sub_58D960",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_mark_shown",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:145",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:155",
    "role": "Показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей. `{ДИЗ}` гасят показыватели",
    "verified": "test",
    "wired": true,
@@ -90124,7 +90102,7 @@
   {
    "rva_fn": "sub_58ED90",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_add_user_entry",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:243",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:253",
    "role": "≙ `sub_58ED90` команда 6 (принять текст): запись с `parent = id темы` и flag = 0. Возвращает",
    "verified": "none",
    "wired": true,
@@ -90135,7 +90113,7 @@
   {
    "rva_fn": "sub_58ED90",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_add_user_theme",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:235",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:245",
    "role": "≙ `sub_58ED90` команда 5 (принять заголовок): запись с `parent = 0` и **flag = 0** (`{ДИЗ}`",
    "verified": "none",
    "wired": true,
@@ -90146,7 +90124,7 @@
   {
    "rva_fn": "sub_58ED90",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_remove",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:251",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:261",
    "role": "≙ «удалить» команд 1/3: слот 1 менеджера, `sub_529770` — убрать запись и всё под ней.",
    "verified": "none",
    "wired": true,
@@ -90344,7 +90322,7 @@
   {
    "rva_fn": "sub_591CE0",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_mark_shown",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:145",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:155",
    "role": "Показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей. `{ДИЗ}` гасят показыватели",
    "verified": "test",
    "wired": true,
@@ -90366,7 +90344,7 @@
   {
    "rva_fn": "sub_591DA3",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_mark_shown",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:145",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:155",
    "role": "Показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей. `{ДИЗ}` гасят показыватели",
    "verified": "test",
    "wired": true,
@@ -90509,7 +90487,7 @@
   {
    "rva_fn": "sub_593180",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_mark_shown",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:145",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:155",
    "role": "Показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей. `{ДИЗ}` гасят показыватели",
    "verified": "test",
    "wired": true,
@@ -90531,7 +90509,7 @@
   {
    "rva_fn": "sub_593250",
    "ours": "logic::pol::runtime::state::PolRuntime::journal_mark_shown",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:145",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:155",
    "role": "Показ темы и её записи ГАСИТ бит 0 «непрочитано» у обеих записей. `{ДИЗ}` гасят показыватели",
    "verified": "test",
    "wired": true,
@@ -106886,7 +106864,7 @@
   {
    "rva_fn": "sub_5C31A0",
    "ours": "logic::pol::runtime::state::PolRuntime::load_data",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:58",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:68",
    "role": "Прочитать три словаря, которыми пользуются акты: `sub_5C6100` (`locale.txt`), `sub_5C31D0`",
    "verified": "test",
    "wired": true,
@@ -106930,7 +106908,7 @@
   {
    "rva_fn": "sub_5C31D0",
    "ours": "logic::pol::runtime::state::PolRuntime::load_data",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:58",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:68",
    "role": "Прочитать три словаря, которыми пользуются акты: `sub_5C6100` (`locale.txt`), `sub_5C31D0`",
    "verified": "test",
    "wired": true,
@@ -108506,7 +108484,7 @@
   {
    "rva_fn": "sub_5C5A3D",
    "ours": "logic::pol::runtime::state::PolRuntime::load_data",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:58",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:68",
    "role": "Прочитать три словаря, которыми пользуются акты: `sub_5C6100` (`locale.txt`), `sub_5C31D0`",
    "verified": "test",
    "wired": true,
@@ -108638,7 +108616,7 @@
   {
    "rva_fn": "sub_5C6100",
    "ours": "logic::pol::runtime::state::PolRuntime::load_data",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:58",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:68",
    "role": "Прочитать три словаря, которыми пользуются акты: `sub_5C6100` (`locale.txt`), `sub_5C31D0`",
    "verified": "test",
    "wired": true,
@@ -109925,7 +109903,7 @@
   {
    "rva_fn": "sub_5C8420",
    "ours": "logic::pol::runtime::state::PolRuntime::load",
-   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:8",
+   "at": "crates/kdgame/src/logic/pol/runtime/state.rs:13",
    "role": "Разобрать все `Scripts/acts/*.act` и собрать реестр (≙ загрузка в конструкторе `Shell`, `sub_5C8420`).",
    "verified": "gold",
    "wired": true,

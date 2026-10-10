@@ -2,7 +2,6 @@
 pub mod level;
 pub mod locale;
 pub mod locale2;
-pub mod patches;
 pub mod str_res;
 pub mod table;
 pub mod tables;

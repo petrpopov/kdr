@@ -1,0 +1,792 @@
+counter nturns;
+counter husky_join;
+counter husky_angry;
+counter katrin_join;
+counter moru_win;
+counter kill_toru;
+counter dinara_join;
+counter jerom_join;
+counter jerom_join_started;
+counter loris_hhouse;
+counter troll_money_started;
+counter albert_wallet_started;
+counter start_highcity;
+counter big_bob_join;
+counter rg_sec_card_started;
+counter rg_activ_key_started;
+counter tony_join;
+counter police_dept_kill_counter;
+counter prison_enter_scnc;
+counter prison_enter_giga;
+counter prison_storm_started; counter prison_scene_played;
+counter nturns_support;
+counter prison_support_check;
+counter spaceport_kill_counter;
+counter cybercenter_kill_counter;
+counter gann_spawn_allways;
+
+trigger inc_nturns = on_start_turn : inc(nturns);
+trigger clear_nturns_a = on_leave_level(h_house) | on_leave_level(china_town) | on_leave_level(cityhall) | on_leave_level(command) | on_leave_level(factory) | on_leave_level(freezone) | on_leave_level(sewer) | on_leave_level(redhot) : reset(nturns);
+trigger clear_nturns_b = on_leave_level(prison) | on_leave_level(suburbia) | on_leave_level(gigamarket) | on_leave_level(bar) | on_leave_level(police_dept) | on_leave_level(lift) | on_leave_level(science) | on_leave_level(stone_park) : reset(nturns);
+trigger clear_nturns_c = on_leave_level(hall) | on_leave_level(energy) | on_leave_level(crossroad) | on_leave_level(cybercenter) | on_leave_level(club_out) | on_leave_level(radar) | on_leave_level(spaceport) : reset(nturns);
+trigger clear_nturns_d = on_leave_level(dock) | on_leave_level(spacetrade) | on_leave_level(service) | on_leave_level(reactor) | on_leave_level(final) : reset(nturns);
+
+strigger player_death = on_dead(player) : sscene(camfocus(player) | wait(3)) & loosegame.
+
+
+
+/*************************************************************************/
+/***************************** эпизод первый *****************************/
+/*************************************************************************/
+
+
+
+strigger start_game = context(h_house,0) & hero(player) : addrec(one_manual_q,one_manual_header,one_manual_entry) & addrec(quest_hacker_1q,quest_hacker_1_header,quest_hacker_1_entry) & addrec(quest_hacker_2q,quest_hacker_2_header,quest_hacker_2_entry) & first_scene_act.
+first_scene_act	= sscene(
+			disappear(controller) & disappear(controller_n) & disappear(controller_w) & disappear(controller_w_n) & disappear(patrol_drone)
+			& spawnz(armored_vechicle) & spawnz(specops) & spawnz(specops_1) & spawnz(specops_2) & spawnz(specops_3)
+			& run(specops_2,28,36) & run(specops_3,23,37) & run(specops_1,25,34)
+			& (camfocus(armored_vechicle) | wait(1))
+			& (camfocus(specops) | wait(1))
+			& say(specops_1,shturm_start_game_01) & say(specops_2,shturm_start_game_02)
+			& (run(specops_2,27,31) | run(specops_3,24,31) | camfollow(specops_3))
+			& say(specops_3,shturm_start_game_03)
+			& say(specops_1,shturm_start_game_04)
+			& (camfocus(specops_3) | runz(specops_1,loris))
+			& qsend(bartolomiu_1,quest_start_task_completed)
+			);
+
+strigger job_join_call = context(china_town,0) & nturns = 1 : job_join_act.
+job_join_act	= sscene(
+//			camfocus(player) & wait(1)
+			(run(player,71,68) | camfollow(player))
+			& camfocus(job)
+			& say(job,job_join_call_start)
+			& (walk(player,70,70) | camfollow(player))
+			& wait(1)
+			);
+
+quest job_join =
+	depends_on	:	context(china_town);
+	task		:	talk(job);
+	holder		:	job;
+	on success	:	add_hero(job);
+.
+
+quest husky_revenge =
+	task		:	dead(stream);
+	start_task	:	talk(husky);
+	end_task	:	talk(husky);
+	holder		:	husky;
+	remind		:	on_talk(husky);
+	on start	:	(camfocus(husky) | wait(2)) & say(husky,husky_revenge_start) & addrec(husky_revengeq,husky_revenge_header,husky_revenge_entry);
+	on success	:	say(husky,husky_revenge_success) & eraserec(husky_revengeq) & exp(100) & inc(husky_join) & qsend(add_husky,quest_task_completed);
+	on remind	:	say(husky,husky_revenge_remind);
+	on complons	:	(camfocus(husky) | wait(2)) & say(husky,husky_revenge_passed) & inc(husky_join) & qsend(add_husky,quest_task_completed);
+.
+
+quest add_husky =
+	depends_on	:	husky_join > 0 & context(command);
+	task		:	talk(husky);
+	holder		:	husky;
+	on success	:	add_hero(husky);
+.
+
+quest katrin_revenge =
+	task		:	dead(stream);
+	start_task	:	talk(katrin);
+	end_task	:	talk(katrin);
+	holder		:	katrin;
+	remind		:	on_talk(katrin);
+	on start	:	(camfocus(katrin) | wait(2)) & say(katrin,katrin_revenge_start) & addrec(katrin_revengeq,katrin_revenge_header,katrin_revenge_entry);
+	on success	:	say(katrin,katrin_revenge_success) & eraserec(katrin_revengeq) & inc(katrin_join) & qsend(add_katrin,quest_task_completed) & alignment(crusader,player,neutral);
+	on remind	:	say(katrin,katrin_revenge_remind);
+	on complons	:	(camfocus(katrin) | wait(2)) & say(katrin,katrin_revenge_passed) & inc(katrin_join) & qsend(add_katrin,quest_task_completed) & alignment(crusader,player,neutral);
+.
+
+quest add_katrin =
+	depends_on	:	katrin_join > 0 & context(freezone);
+	task		:	talk(katrin);
+	holder		:	katrin;
+	on success	:	add_hero(katrin);
+.
+
+strigger add_moru_fail = on_dead(lor) : qsend(add_moru,quest_task_failed).
+quest add_moru =
+	task		:	talk(moru);
+	holder		:	moru;
+	on success	:	add_hero(moru) & say(moru,samlee___2a_remind);
+.
+
+strigger moru_win_trigger = context(freezone) & on_dead(lor) & hero(moru) : moru_win_act & remove_hero(moru) & inc(freezone_depot_s).
+moru_win_act	= sscene(
+			(runz(moru,moru1) | camfollow(moru))
+			& (camfocus(depot_s) | open(depot_s))
+			& (walkz(moru,moru2) | camfollow(moru))
+			& destruct(depot01a)
+			& wait(1)
+			& say(moru,moru_tomas_win_01)
+			& say(tomas,moru_tomas_win_02)
+			& say(moru,moru_tomas_win_03)
+			& say(tomas,moru_tomas_win_04)
+			& say(moru,moru_tomas_win_05)
+			& (runz(moru,moru_leave) | camfollow(moru) | runz(tomas,moru_leave))
+			& say(player,moru_tomas_hacker)
+			);
+trigger moru_disappear = (context(china_town) | context(freezone) | context(h_house)) & alive(moru) & nohero(moru) & moru_win > 0 : disappear(moru).
+trigger tomas_disappear = context(freezone) & alive(tomas) & nohero(moru) & moru_win > 0 : disappear(tomas).
+
+quest add_dinara =
+	depends_on	:	dinara_join > 0 & context(sewer);
+	task		:	talk(dinara);
+	holder		:	dinara;
+	on success	:	add_hero(dinara);
+.
+
+strigger jerom_join_start_task = on_talk(jerom) : (camfocus(jerom) | wait(2)) & say(jerom,jerom_join_start) & addrec(jerom_joinq,jerom_join_header,jerom_join_entry) & inc(jerom_join_started).
+quest jerom_join =
+	depends_on	:	jerom_join_started = 1;
+	task		:	bring(money300,jerom);
+	end_task	:	talk(jerom);
+	holder		:	jerom;
+	remind		:	on_talk(jerom);
+	on remind	:	say(jerom,jerom_join_remind);
+	on pre_success	:	say(jerom,jerom_join_success);
+	on success	:	eraserec(jerom_joinq) & inc(jerom_join) & qsend(add_jerom,quest_task_completed);
+.
+
+quest add_jerom =
+	depends_on	:	jerom_join > 0 & context(redhot);
+	task		:	talk(jerom);
+	holder		:	jerom;
+	on success	:	add_hero(jerom);
+.
+
+strigger dead_motty = on_dead(motty) : phase(1) & alignment(samlee,player,enemy) & alignment(mercenaries,player,enemy) & add_news(news_06_ug).
+strigger dead_stream = on_dead(stream) : phase(2) & alignment(bar_guard,player,enemy) & say(player,player_shutki_konchilis).
+strigger dead_troy = on_dead(troy) : phase(3).
+strigger dead_toru = on_dead(toru) : add_news(news_07_rt) & add_news(news_08_ug).
+strigger kill_lil = on_kill(lil) & hero(husky) : sscene((camfocus(husky) | wait(2)) & say(husky,husky_dead_lil_mazafaka)) & qsend(add_husky,quest_task_failed) & inc(husky_angry) & remove_hero(husky).
+trigger kill_lil_a = on_talk(husky) & husky_angry > 0 : say(husky,husky_dead_lil_mazafaka).
+
+strigger loris_in_ambush_a = context(h_house) & on_use(door4) & loris_hhouse = 0 : inc(loris_hhouse) & open(door05) & loris_ambsh_act.
+strigger loris_in_ambush_b = context(h_house) & on_use(door05) & loris_hhouse = 0 : inc(loris_hhouse) & loris_ambsh_act.
+loris_ambsh_act	= sscene(
+			say(player,player_posmotrim)
+			& spawnz(loris) & spawnz(patrol_drone_1)
+			& (walkz(loris,loris2) | camfollow(loris))
+			& say(loris,loris_in_ambush_tale)
+			);
+strigger kill_loris = on_dead(loris) : sscene((camfocus(loris) | wait(2)) & (camfocus(player) | wait(2)) & say(player,player_welcome_to)).
+
+strigger storm_patrol = context(china_town,3) : storm_patrol_act.
+storm_patrol_act = sscene(
+			spawnz(stormtrooper_2) & spawnz(stormtrooper_3) & spawnz(stormtrooper_4)
+			& (run(stormtrooper_2,70,25) | run(stormtrooper_3,75,26) | run(stormtrooper_4,72,21))
+			& spawnz(cyber_spider_2) & walk(cyber_spider_2,76,23)
+			& (camfocus(cyber_spider_2) | wait(2))
+			& say(stormtrooper_4,stormtrooper_patrol_01)
+			& (walk(cyber_spider_2,57,23) | walk(stormtrooper_2,55,25) | walk(stormtrooper_3,60,26) | walk(stormtrooper_4,57,21) | camfollow(cyber_spider_2))
+			& wait(1)
+			& say(stormtrooper_4,stormtrooper_patrol_02) & say(stormtrooper_4,stormtrooper_patrol_03)
+			& (walk(cyber_spider_2,53,23) | walk(stormtrooper_2,51,25) | walk(stormtrooper_3,56,26) | walk(stormtrooper_4,53,21) | camfollow(cyber_spider_2))
+			& wait(2)
+			& say(stormtrooper_2,stormtrooper_patrol_04)
+			& say(player,player_stormtrooper_01)
+			& say(stormtrooper_3,stormtrooper_patrol_05)
+			& (walk(cyber_spider_2,48,22) | run(stormtrooper_2,47,28) | run(stormtrooper_3,52,32) | run(stormtrooper_4,49,15) | camfollow(cyber_spider_2))
+			& camfocus(player)
+			& disappear(cyber_spider_2) & disappear(stormtrooper_2) & disappear(stormtrooper_3) & disappear(stormtrooper_4)
+			);
+
+quest troy_brave =
+	task		:	dead(chill);
+	start_task	:	talk(troy);
+	end_task	:	talk(troy);
+	holder		:	troy;
+	remind		:	on_talk(troy);
+	on start	:	sscene((camfocus(troy) | wait(2)) & say(troy,troy_brave_start) & spawnz(chill) & camfocus(chill) & (camfocus(mhdoor_2l) | wait(1)) & open(mhdoor_2l) & camfocus(troy)  & runz(chill,chi2) & spawnz(bodyguard) & say(chill,troy_brave_guard) & say(job,jobbb_about_jack)) & addrec(troy_braveq,troy_brave_header,troy_brave_entry);
+	on success	:	say(troy,troy_brave_success) & say(player,player_to_troy_brave) & eraserec(troy_braveq) & exp(1500) & give(money500) & give(troy_key);
+	on remind	:	say(troy,troy_brave_remind);
+.
+
+strigger we_kill_troy = on_kill(troy) : say(player,player_to_troy_brave2).
+
+quest bill_killl =
+	task		:	dead(lor);
+	start_task	:	talk(bill);
+	end_task	:	talk(bill);
+	holder		:	bill;
+	remind		:	on_talk(bill);
+	on start	:	(camfocus(bill) | wait(2)) & say(bill,bill_killl_start) & addrec(bill_killlq,bill_killl_header,bill_killl_entry);
+	on success	:	say(bill,bill_killl_success) & eraserec(bill_killlq) & exp(200) & give(armor_1);
+	on remind	:	say(bill,bill_killl_remind);
+.
+
+strigger troll_money_start_task = on_talk(troll) : (camfocus(troll) | wait(2)) & say(troll,troll_money_start) & addrec(troll_moneyq,troll_money_header,troll_money_entry) & inc(troll_money_started).
+quest troll_money =
+	depends_on	:	troll_money_started = 1;
+	task		:	bring(money72,troll);
+	end_task	:	talk(troll);
+	holder		:	troll;
+	remind		:	on_talk(troll);
+	on pre_success	:	say(troll,troll_money_success);
+	on success	:	eraserec(troll_moneyq) & inc(troll_money_started) & exp(100) & give(database_00);
+	on remind	:	say(troll,troll_money_remind);
+.
+
+strigger albert_wallet_start_task = on_talk(albert) : (camfocus(albert) | wait(2)) & say(albert,albert_wallet_start) & addrec(albert_walletq,albert_wallet_header,albert_wallet_entry) & inc(albert_wallet_started).
+quest albert_wallet =
+	depends_on	:	albert_wallet_started = 1;
+	task		:	bring(moneycase,albert);
+	end_task	:	talk(albert);
+	holder		:	albert;
+	remind		:	on_talk(albert);
+	on success	:	say(albert,albert_wallet_success) & eraserec(albert_walletq) & inc(albert_wallet_started) & exp(400) & give(money300);
+	on remind	:	say(albert,albert_wallet_remind);
+.
+
+strigger emily_bloody_task = started(emily_bloody) & on_kill(prostitute) : qsend(emily_bloody,quest_task_completed).
+quest emily_bloody =
+	task		:	stub;
+	start_task	:	talk(emily);
+	end_task	:	talk(emily);
+	holder		:	emily;
+	remind		:	on_talk(emily);
+	on start	:	(camfocus(emily) | wait(2)) & say(emily,emily_bloody_start) & addrec(emily_bloodyq,emily_bloody_header,emily_bloody_entry);
+	on success	:	say(emily,emily_bloody_success) & eraserec(emily_bloodyq) & exp(1300);
+	on remind	:	say(emily,emily_bloody_remind);
+.
+
+
+
+/*************************************************************************/
+/***************************** эпизод второй *****************************/
+/*************************************************************************/
+
+
+
+strigger go_highcity = context(lift_temp,0) : movie(episode2,lift).
+
+strigger erase_lowcity = context(lift,0) : eraserec(quest_hacker_1q) & eraserec(quest_hacker_2q)
+			& eraserec(husky_revengeq) & eraserec(katrin_revengeq) & eraserec(jerom_joinq)
+			& eraserec(troy_braveq) & eraserec(bill_killlq) & eraserec(troll_moneyq) & eraserec(albert_walletq) & eraserec(emily_bloodyq)
+			& eraserec(bartolomiu_1q) & eraserec(bartolomiu_2q) & eraserec(bartolomiu_3q) & eraserec(bartolomiu_4q) & eraserec(bartolomiu_5q)
+			& eraserec(samlee___0q) & eraserec(samlee___1q) & eraserec(samlee___2q) & eraserec(samlee___2aq) & eraserec(samlee___3q) & eraserec(samlee___5q) & eraserec(samlee___5aq) & eraserec(samlee___6q) & eraserec(samlee___7q) & eraserec(samlee___8q) & eraserec(samlee___9q) & eraserec(samlee___9aq)
+			& eraserec(syndicate_0q) & eraserec(syndicate_1q) & eraserec(syndicate_2q) & eraserec(syndicate_3q) & eraserec(syndicate_4q) & eraserec(syndicate_5q) & eraserec(syndicate_6q) & eraserec(syndicate_5aq) & eraserec(syndicate_6aq) & eraserec(syndicate_6bq) & eraserec(job_revengeq) & eraserec(syndicate_7aq) & eraserec(syndicate_7q) & eraserec(syndicate_8q) & eraserec(syndicate_9aq) & eraserec(syndicate_9q) & eraserec(syndicate_10q)
+			& eraserec(trade_doshi_0q) & eraserec(trade_doshi_1q) & eraserec(trade_doshi_2q) & eraserec(trade_doshi_2aq) & eraserec(trade_doshi_3aq) & eraserec(trade_doshi_4aq) & eraserec(trade_doshi_5aq) & eraserec(trade_doshi_3q) & eraserec(trade_doshi_4q) & eraserec(trade_doshi_5q) & eraserec(trade_toru_1q) & eraserec(trade_toru_2q)
+			.
+
+strigger start_highcity_a = context(lift,0) & hero(katrin) & start_highcity = 0 : inc(start_highcity) & addrec(quest_hacker_21aq,quest_hacker_21a_header,quest_hacker_21a_entry).
+strigger start_highcity_b = context(lift,0) & nohero(katrin) & start_highcity = 0 : inc(start_highcity) & addrec(quest_hacker_21bq,quest_hacker_21b_header,quest_hacker_21b_entry).
+
+trigger inc_prison_enter_scnc = on_leave_level(science) : inc(prison_enter_scnc);
+trigger inc_prison_enter_giga = on_leave_level(gigamarket) : inc(prison_enter_giga);
+trigger clear_prison_enter = (context(suburbia) | context(gigamarket) | context(bar) | context(police_dept) | context(lift) | context(science) | context(stone_park)) & nturns = 1 : reset(prison_enter_scnc) & reset(prison_enter_giga);
+
+quest big_bob_join =
+	task		:	dead(propper);
+	start_task	:	talk(big_bob);
+	end_task	:	talk(big_bob);
+	holder		:	big_bob;
+	remind		:	on_talk(big_bob);
+	on start	:	(camfocus(big_bob) | wait(2)) & say(big_bob,big_bob_join_start) & addrec(big_bob_joinq,big_bob_join_header,big_bob_join_entry);
+	on success	:	say(big_bob,big_bob_join_success) & eraserec(big_bob_joinq) & inc(big_bob_join) & qsend(add_big_bob,quest_task_completed);
+	on remind	:	say(big_bob,big_bob_join_remind);
+	on complons	:	(camfocus(big_bob) | wait(2)) & say(big_bob,big_bob_join_passed) & inc(big_bob_join) & qsend(add_big_bob,quest_task_completed);
+.
+
+quest add_big_bob =
+	depends_on	:	big_bob_join > 0 & context(bar);
+	task		:	talk(big_bob);
+	holder		:	big_bob;
+	on success	:	add_hero(big_bob);
+.
+
+strigger rg_first_talk = on_talk(rg) : say(rg,rg_sec_card_start) & inc(rg_sec_card_started) & addrec(rg_sec_cardq,rg_sec_card_header,rg_sec_card_entry) & qsend(airin_drunk,quest_task_completed) & phase(2) & addrec(quest_hacker_23q,quest_hacker_23_header,quest_hacker_23_entry).
+quest rg_sec_card =
+	depends_on	:	rg_sec_card_started > 0;
+	task		:	bring(security_card,rg);
+	end_task	:	talk(rg);
+	holder		:	rg;
+	on pre_success	:	say(rg,rg_sec_card_remind);
+	on success	:	say(rg,rg_sec_card_success) & eraserec(rg_sec_cardq) & exp(5000) & give(gigamarket_pass);
+.
+
+strigger rg_activ_key_start_task = on_talk(rg) & started(beyker___3) : say(rg,rg_sec_card_start) & inc(rg_activ_key_started).
+quest rg_activ_key =
+	depends_on	:	rg_activ_key_started > 0;
+	task		:	bring(activity_key_1,rg);
+	end_task	:	talk(rg);
+	holder		:	rg;
+//	on pre_success	:	say(rg,rg_sec_card_remind);
+	on success	:	say(rg,rg_activ_key_success) & give(activity_key_2);
+.
+
+quest airin_drunk =
+	task		:	talk(rg);
+	start_task	:	talk(airin);
+	end_task	:	talk(airin);
+	holder		:	airin;
+	remind		:	on_talk(airin);
+	on start	:	(camfocus(airin) | wait(2)) & say(airin,airin_drunk_start) & addrec(airin_drunkq,airin_drunk_header,airin_drunk_entry);
+	on success	:	say(airin,airin_drunk_success) & eraserec(airin_drunkq) & exp(100);
+	on failure	:	say(airin,airin_drunk_failed) & eraserec(airin_drunkq);
+	on remind	:	say(airin,airin_drunk_remind);
+	on complons	:	say(airin,airin_drunk_passed);
+	on failons	:	say(airin,airin_drunk_failons);
+.
+
+quest mike_kill_jane =
+	task		:	dead(jane);
+	start_task	:	talk(mike);
+	end_task	:	talk(mike);
+	holder		:	mike;
+	remind		:	on_talk(mike);
+	on start	:	(camfocus(mike) | wait(2)) & say(mike,mike_kill_jane_start) & addrec(mike_kill_janeq,mike_kill_jane_header,mike_kill_jane_entry);
+	on success	:	say(mike,mike_kill_jane_success) & eraserec(mike_kill_janeq) & exp(400) & give(k52_normal);
+	on remind	:	say(mike,mike_kill_jane_remind);
+	on complons	:	(camfocus(mike) | wait(2)) & say(mike,mike_kill_jane_passed) & exp(400);
+.
+
+strigger dead_rg = on_dead(rg) : phase(3) & alignment(player,police,enemy) & alignment(player,crusader,enemy) & addrec(quest_hacker_22q,quest_hacker_22_header,quest_hacker_22_entry) & inc(science_Door_01) & dead_rg_door_act.
+dead_rg_door_act	= sscene(
+			(camfocus(Door_01) | wait(2))
+			& open(Door_01) & wait(3)
+			);
+
+strigger tony_join_trigger = context(stone_park) & completed(eliminate(police,stone_park)) & tony_join = 0 : sscene((run(tony,26,35) | camfollow(tony)) & say(tony,tony_join__start)) & inc(tony_join).
+strigger tony_join_talk = context(stone_park) & on_talk(tony) & tony_join = 0 : say(tony,tony_join__start) & inc(tony_join).
+quest add_tony =
+	depends_on	:	tony_join > 0 & context(stone_park);
+	task		:	talk(tony);
+	holder		:	tony;
+	on success	:	add_hero(tony);
+.
+
+quest oilrill_join =
+	depends_on	:	context(science);
+	task		:	talk(oilrill);
+	start_task	:	talk(oilrill);
+	holder		:	oilrill;
+	on start	:	(camfocus(oilrill) | wait(2)) & say(oilrill,oilrill_join_start);
+	on success	:	add_hero(oilrill);
+.
+
+strigger oilrill_in_team = context(lift) & hero(oilrill) & hero(job) : sscene((camfocus(oilrill) | wait(2)) & say(oilrill,oilrill_talk) & say(job,job___technology) & say(oilrill,oilrill_talk2)).
+
+quest chingiz_killer =
+	task		:	dead(amiem);
+	start_task	:	talk(chingiz);
+	end_task	:	talk(chingiz);
+	holder		:	chingiz;
+	remind		:	on_talk(chingiz);
+	on start	:	(camfocus(chingiz) | wait(2)) & say(chingiz,chingiz_killer_start) & addrec(chingiz_killerq,chingiz_killer_header,chingiz_killer_entry);
+	on success	:	say(chingiz,chingiz_killer_success) & eraserec(chingiz_killerq) & exp(620);
+	on remind	:	say(chingiz,chingiz_killer_remind);
+	on complons	:	say(chingiz,chingiz_killer_passed);
+.
+
+trigger police_dept_kill_trigger = (context(police_dept,2) | context(police_dept,3)) & (on_kill(specops) | on_kill(stormtrooper)) : inc(police_dept_kill_counter).
+trigger police_dept_kill_reset = on_leave_level(police_dept) : reset(police_dept_kill_counter).
+strigger butch_scream = (context(police_dept,2) | context(police_dept,3)) & alive(butch) & police_dept_kill_counter > 4 : butch_scream_act.
+butch_scream_act	= sscene(
+			spawnz(butch)
+			& (run(butch,42,47) | camfollow(butch))
+			& say(butch,butch_scream_in_pd)
+			& say(big_bob,big_bob_butch_scream)
+			& say(jerom,jerom_butch_scream)
+			& say(tony,tony_butch_scream)
+			& say(job,job_butch_scream)
+			);
+
+strigger tony_glues_katrin = context(science) & hero(tony) & hero(katrin) & nturns = 2 : tony_glues_katrin_act.
+tony_glues_katrin_act	= sscene(
+			(camfocus(tony) | wait(2))
+			& say(tony,tony_glues_katrin_1)
+			& say(katrin,tony_glues_katrin_2)
+			& say(tony,tony_glues_katrin_3)
+			& say(jerom,tony_glues_katrin_4)
+			);
+
+strigger prison_storm = context(prison) & nturns = 1 & (started(mad_mad_tom_1) | started(beyker___1)) & alive(propper) & alive(dawn) & (hero(jerom) | hero(tony) | hero(job)) : inc(prison_storm_started).
+strigger prison_jerom_trigger_a = context(prison) & prison_storm_started = 1 & prison_scene_played = 0 & prison_enter_scnc = 1 & hero(jerom) : inc(prison_scene_played) & prison_jerom_act_a & inc(prison_storm_started).
+strigger prison_jerom_trigger_b = context(prison) & prison_storm_started = 1 & prison_scene_played = 0 & prison_enter_giga = 1 & hero(jerom) : inc(prison_scene_played) & prison_jerom_act_b & inc(prison_storm_started).
+strigger prison_tony_trigger_a = context(prison) & prison_storm_started = 1 & prison_scene_played = 0 & prison_enter_scnc = 1 & nohero(jerom) & hero(tony) : inc(prison_scene_played) & prison_tony_act_a & inc(prison_storm_started).
+strigger prison_tony_trigger_b = context(prison) & prison_storm_started = 1 & prison_scene_played = 0 & prison_enter_giga = 1 & nohero(jerom) & hero(tony) : inc(prison_scene_played) & prison_tony_act_b & inc(prison_storm_started).
+strigger prison_job_trigger_a = context(prison) & prison_storm_started = 1 & prison_scene_played = 0 & prison_enter_scnc = 1 & nohero(jerom) & nohero(tony) & hero(job) : inc(prison_scene_played) & prison_job_act_a & inc(prison_storm_started).
+strigger prison_job_trigger_b = context(prison) & prison_storm_started = 1 & prison_scene_played = 0 & prison_enter_giga = 1 & nohero(jerom) & nohero(tony) & hero(job) : inc(prison_scene_played) & prison_job_act_b & inc(prison_storm_started).
+prison_jerom_act_a	= sscene(
+			spawnz(mini_truck_2) & wait(1)
+			& (walk(jerom,50,67) | camfocus(mini_truck_2))
+			& remove_hero(jerom) & disappear(jerom) & wait(3)
+			& say(player,player_prison_storm)
+			& (walk(mini_truck_2,32,56) | camfollow(mini_truck_2))
+			& (camfocus(door_entr_01) | open(door_entr_01) | kill(jerom,gate_1)) & wait(1)
+			& (walk(mini_truck_2,32,48) | camfocus(door_entrance02))
+			& (camfocus(door_entrance02) | open(door_entrance02) | kill(jerom,gate_2)) & wait(1)
+			& spawnz(jerom) & force_add_hero(jerom) & wait(2)
+			& say(jerom,jerom_prison_storm)
+			);
+prison_jerom_act_b	= sscene(
+			spawnz(mini_truck) & wait(1)
+			& (walk(jerom,12,67) | camfocus(mini_truck))
+			& remove_hero(jerom) & disappear(jerom) & wait(3)
+			& say(player,player_prison_storm)
+			& (walk(mini_truck,32,56) | camfollow(mini_truck))
+			& (camfocus(door_entr_01) | open(door_entr_01) | kill(jerom,gate_1)) & wait(1)
+			& (walk(mini_truck,32,48) | camfocus(door_entrance02))
+			& (camfocus(door_entrance02) | open(door_entrance02) | kill(jerom,gate_2)) & wait(1)
+			& spawnz(jerom) & force_add_hero(jerom) & wait(2)
+			& say(jerom,jerom_prison_storm)
+			);
+prison_tony_act_a	= sscene(
+			spawnz(mini_truck_2) & wait(1)
+			& (walk(tony,50,67) | camfocus(mini_truck_2))
+			& remove_hero(tony) & disappear(tony) & wait(3)
+			& say(player,player_prison_storm)
+			& (walk(mini_truck_2,32,56) | camfollow(mini_truck_2))
+			& (camfocus(door_entr_01) | open(door_entr_01) | kill(tony,gate_1)) & wait(1)
+			& (walk(mini_truck_2,32,48) | camfocus(door_entrance02))
+			& (camfocus(door_entrance02) | open(door_entrance02) | kill(tony,gate_2)) & wait(1)
+			& spawnz(tony) & force_add_hero(tony) & wait(2)
+			& say(tony,tony_prison_storm)
+			);
+prison_tony_act_b	= sscene(
+			spawnz(mini_truck) & wait(1)
+			& (walk(tony,12,67) | camfocus(mini_truck))
+			& remove_hero(tony) & disappear(tony) & wait(3)
+			& say(player,player_prison_storm)
+			& (walk(mini_truck,32,56) | camfollow(mini_truck))
+			& (camfocus(door_entr_01) | open(door_entr_01) | kill(tony,gate_1)) & wait(1)
+			& (walk(mini_truck,32,48) | camfocus(door_entrance02))
+			& (camfocus(door_entrance02) | open(door_entrance02) | kill(tony,gate_2)) & wait(1)
+			& spawnz(tony) & force_add_hero(tony) & wait(2)
+			& say(tony,tony_prison_storm)
+			);
+prison_job_act_a	= sscene(
+			spawnz(mini_truck_2) & wait(1)
+			& (walk(job,50,67) | camfocus(mini_truck_2))
+			& remove_hero(job) & disappear(job) & wait(3)
+			& say(player,player_prison_storm)
+			& (walk(mini_truck_2,32,56) | camfollow(mini_truck_2))
+			& (camfocus(door_entr_01) | open(door_entr_01) | kill(job,gate_1)) & wait(1)
+			& (walk(mini_truck_2,32,48) | camfocus(door_entrance02))
+			& (camfocus(door_entrance02) | open(door_entrance02) | kill(job,gate_2)) & wait(1)
+			& spawnz(job) & force_add_hero(job) & wait(2)
+			& say(job,job_prison_storm)
+			);
+prison_job_act_b	= sscene(
+			spawnz(mini_truck) & wait(1)
+			& (walk(job,12,67) | camfocus(mini_truck))
+			& remove_hero(job) & disappear(job) & wait(3)
+			& say(player,player_prison_storm)
+			& (walk(mini_truck,32,56) | camfollow(mini_truck))
+			& (camfocus(door_entr_01) | open(door_entr_01) | kill(job,gate_1)) & wait(1)
+			& (walk(mini_truck,32,48) | camfocus(door_entrance02))
+			& (camfocus(door_entrance02) | open(door_entrance02) | kill(job,gate_2)) & wait(1)
+			& spawnz(job) & force_add_hero(job) & wait(2)
+			& say(job,job_prison_storm)
+			);
+
+strigger prison_support_trigger = context(prison) & on_use(Door_08) : inc(nturns_support) & spawnz(guard_drone).
+trigger prison_support_turns_counter = context(prison) & nturns_support > 0 & on_start_turn : inc(nturns_support).
+trigger prison_support_turns_reset = on_leave_level(prison) & nturns_support > 0 : reset(nturns_support).
+strigger prison_support_start = context(prison,0) & nturns_support = 3 : inc(prison_support_check) & prison_sp_1_act.
+prison_sp_1_act	= sscene(
+			spawnz(armored_vechicle_2) & spawnz(police_driver) & spawnz(police_2) & spawnz(police_n_2) & spawnz(police_w_2) & spawnz(speaker)
+			& (camfocus(armored_vechicle_2) | wait(2))
+			& (camfocus(police_n_2) | wait(2))
+			& say(police_n_2,prison_police_n_01)
+			& say(police_n_2,prison_police_n_02)
+			& say(katrin,prison_katrin_01)
+			& say(police_driver,prison_police_driver_01)
+			);
+strigger prison_support_more = context(prison,0) & nturns_support = 4 : inc(prison_support_check) & prison_sp_2_act.
+prison_sp_2_act	= sscene(
+			(camfocus(police_n_2) | wait(2))
+			& (camfocus(police_2) | wait(2))
+			& say(police_2,prison_police_m_01)
+			& say(police_driver,prison_police_driver_02)
+			& say(police_n_2,prison_police_n_03)
+			& wait(3)
+			& spawnz(police_car) & spawnz(stormtrooper_2) & spawnz(stormtrooper_3)
+			& (camfocus(police_car) | wait(2))
+			& (camfocus(stormtrooper_3) | wait(2))
+			& say(stormtrooper_3,prison_stormtrooper)
+			& say(katrin,prison_katrin_02)
+			& say(dinara,prison_dinara_01)
+			& say(police_n_2,prison_police_n_04)
+			& say(police_2,prison_police_m_02)
+			);
+strigger prison_support_high_start = (context(prison,1) | context(prison,2) | context(prison,3)) & prison_support_check = 0 & nturns_support = 3 : prison_st_1_act.
+prison_st_1_act	= sscene(
+			spawnz(armored_vechicle_2) & spawnz(police_driver) & spawnz(specops_1) & spawnz(specops_2) & spawnz(speaker)
+			& (camfocus(armored_vechicle_2) | wait(2))
+			& (camfocus(specops_1) | wait(2))
+			& say(specops_1,prison_specops_1_01)
+			& say(specops_2,prison_specops_2_02)
+			& say(katrin,prison_katrin_01)
+			& say(police_driver,prison_police_driver_01)
+			);
+strigger prison_support_high_more = (context(prison,1) | context(prison,2) | context(prison,3)) & prison_support_check = 0 & nturns_support = 4 : prison_st_2_act.
+prison_st_2_act	= sscene(
+			(camfocus(specops_2) | wait(2))
+			& (camfocus(specops_1) | wait(2))
+			& say(specops_1,prison_specops_1_03)
+			& say(police_driver,prison_police_driver_02)
+			& wait(3)
+			& spawnz(police_car) & spawnz(specops_3)
+			& (camfocus(police_car) | wait(2))
+			& (camfocus(specops_3) | wait(2))
+			& say(specops_3,prison_specops_3_04)
+			& say(katrin,prison_katrin_02)
+			& say(dinara,prison_dinara_01)
+			& say(specops_2,prison_specops_2_05)
+			& say(specops_1,prison_specops_1_06)
+			& say(specops_3,prison_specops_3_07)
+			& say(specops_1,prison_specops_1_08)
+			);
+strigger prison_remove_speaker = context(prison) & on_kill(police_driver) : disappear(speaker).
+
+strigger suburbia_support_trigger = context(suburbia) & (on_kill(amiem) | on_kill(jane)) : inc(nturns_support).
+trigger suburbia_support_turns_counter = context(suburbia) & nturns_support > 0 & on_start_turn : inc(nturns_support).
+trigger suburbia_support_turns_reset = on_leave_level(suburbia) & nturns_support > 0 : reset(nturns_support).
+strigger suburbia_support_start = context(suburbia) & nturns_support = 3 : suburb_sprt_act.
+suburb_sprt_act	= sscene(
+			spawnz(armored_vechicle)
+			& (camfocus(armored_vechicle) | wait(1))
+			& (walk(armored_vechicle,11,26) | camfollow(armored_vechicle))
+			& (walk(armored_vechicle,14,31) | camfollow(armored_vechicle))
+			& (walk(armored_vechicle,15,32) | camfollow(armored_vechicle))
+			& (spawnz(specops_1) | spawnz(specops_2) | spawnz(specops_3) | wait(1))
+//			& (camfocus(specops_1) | wait(2) | walk(armored_vechicle,3,30))
+//			& disappear(armored_vechicle)
+			& (run(specops_1,8,23) | run(specops_3,9,38) | run(specops_2,14,18) | camfocus(specops_1) | wait(4))
+			& (run(specops_1,9,23) | run(specops_3,10,38) | run(specops_2,15,18))
+			& (spawnz(police_driver) | spawnz(specops) | wait(1))
+			& say(specops_3,suburb_specops_02)
+			& say(specops_1,suburb_specops_01)
+			& say(katrin,suburb_katrin_01)
+			);
+
+
+
+/*************************************************************************/
+/***************************** эпизод третий *****************************/
+/*************************************************************************/
+
+
+
+strigger go_skycity = context(hall_temp,0) : movie(episode3,hall).
+
+strigger erase_highcity = context(hall,0) : eraserec(quest_hacker_21aq) & eraserec(quest_hacker_21bq) & eraserec(quest_hacker_22q) & eraserec(quest_hacker_23q)
+			& eraserec(big_bob_joinq) & eraserec(rg_sec_cardq) & eraserec(airin_drunkq) & eraserec(mike_kill_janeq) & eraserec(chingiz_killerq)
+			& eraserec(amiem_identq) & eraserec(amiem_greedq)
+			& eraserec(beyker___1q) & eraserec(beyker___2q) & eraserec(beyker___3q)
+			& eraserec(catty_mila_1q) & eraserec(catty_mila_2q) & eraserec(catty_mila_3q) & eraserec(catty_mila_4q)
+			& eraserec(mad_mad_tom_1q) & eraserec(mad_mad_tom_2q) & eraserec(mad_mad_tom_3q) & eraserec(mad_mad_tom_4q) & eraserec(mad_mad_tom_5q)
+			.
+
+strigger start_skycity = context(hall,0) : addrec(quest_hacker_31q,quest_hacker_31_header,quest_hacker_31_entry) & disable_level(spaceport).
+
+strigger hacker_radar = context(radar) & nturns = 1 : say(player,player_radar_wow).
+
+strigger bigbob_belly = context(hall,1) & hero(big_bob) & nturns = 1 : say(big_bob,bigbob_about_belly).
+trigger spawnz_belly2 = context(hall,1) & alive(belly) & nturns = 1 : spawnz(belly2).
+
+trigger cybercenter_kill_trigger = (context(cybercenter,0) | context(cybercenter,1)) & on_dead(specops_1) : inc(cybercenter_kill_counter).
+//trigger cybercenter_gem_show = (context(cybercenter,0) | context(cybercenter,1)) & cybercenter_kill_counter = 5 & on_start_turn : inc(cybercenter_kill_counter) & gem_start_act.
+trigger cybercenter_gem_show = (context(cybercenter,0) | context(cybercenter,1)) & cybercenter_kill_counter = 5 : inc(cybercenter_kill_counter) & gem_start_act.
+trigger cybercenter_kill_reset = on_leave_level(cybercenter) : reset(cybercenter_kill_counter).
+gem_start_act	= sscene(
+			(camfocus(door_4) | wait(1))
+			& (open(door_2) | open(door_3) | open(door_4) | open(door_8) | open(door_9)) & wait(1)
+			& (camfocus(door_1) | wait(1))
+			& close(door_1) & wait(1)
+			& spawnz(gem)
+			& (camfocus(door_9) | walk(gem,12,77))
+			& (camfocus(gem) | walk(gem,14,78))
+			& (camfocus(gem) | wait(3))
+			& say(gem,episode3_cyber_morti1)
+			& spawnz(specops_2)
+			& (camfocus(gem) | walk(gem,19,78)) & wait(5)
+			& say(jerom,cyber_gem_go_jerom)
+			& say(player,cyber_gem_go_player)
+			& say(dinara,cyber_gem_go_dinara)
+			& say(big_bob,cyber_gem_go_big_bob)
+			& say(job,cyber_gem_go_job)
+			& say(husky,cyber_gem_go_husky)
+			& say(katrin,cyber_gem_go_katrin)
+			);
+trigger cybercenter_morti_wow = (context(cybercenter,0) | context(cybercenter,1)) & cybercenter_kill_counter = 6 & (on_use(door_5) | on_use(door_6) | on_use(door_7)) : inc(cybercenter_kill_counter) & morti_wow_act.
+morti_wow_act	= sscene(
+			(camfocus(mortimer) | wait(3))
+			& say(mortimer,episode3_cyber_morti2)
+			);
+strigger dead_mortimer = context(cybercenter) & on_dead(mortimer) : phase(2) & eraserec(quest_hacker_31q) & addrec(quest_hacker_32q,quest_hacker_32_header,quest_hacker_32_entry) & enable_level(spaceport) & inc(cybercenter_doors) & inc(cybercenter_kill_counter) & gem_boom_act.
+gem_boom_act	= sscene(
+			(camfocus(gem) | wait(2))
+			& (die(gem) | camfocus(gem) | open(door_1)) & wait(3)
+			& say(katrin,cyber_gem_death_katrin1)
+			& say(job,cyber_gem_death_job)
+			& say(player,episode3_cyber_hacker1)
+			& say(husky,cyber_gem_death_husky)
+			& say(katrin,cyber_gem_death_katrin2)
+			);
+
+strigger cyber_tony_a = context(cybercenter) & cybercenter_kill_counter = 8 & completed(eliminate(s_service,cybercenter)) & started(elizabeth_2) & hero(tony) & hero(job) : inc(cybercenter_kill_counter) & cybr_tony_act_a.
+strigger cyber_tony_b = context(cybercenter) & cybercenter_kill_counter = 8 & completed(eliminate(s_service,cybercenter)) & started(elizabeth_2) & hero(tony) & nohero(job) : inc(cybercenter_kill_counter) & cybr_tony_act_b.
+cybr_tony_act_a	= sscene(
+			(remove_hero(player) | remove_hero(job) | remove_hero(tony))
+			& (disappear(player) | disappear(job) | disappear(tony))
+			& (spawnz(player) | spawnz(job) | spawnz(tony))
+			& (force_add_hero(player) | force_add_hero(job) | force_add_hero(tony))
+			& (camfocus(player) | wait(2))
+			& (camfocus(tony) | wait(3))
+			& say(tony,episode3_cyber_tony1)
+			& say(player,episode3_cyber_hacker2)
+			& say(tony,episode3_cyber_tony2)
+			& say(job,episode3_cyber_job)
+			& say(tony,episode3_cyber_tony3)
+			);
+cybr_tony_act_b	= sscene(
+			(remove_hero(player) | remove_hero(tony))
+			& (disappear(player) | disappear(tony))
+			& (spawnz(player) | spawnz(tony))
+			& (force_add_hero(player) | force_add_hero(tony))
+			& (camfocus(player) | wait(2))
+			& (camfocus(tony) | wait(3))
+			& say(tony,episode3_cyber_tony1)
+			& say(player,episode3_cyber_hacker2)
+			& say(tony,episode3_cyber_tony2)
+			);
+
+strigger dink_scream = (context(crossroad,2) | context(crossroad,3)) & alive(dink) & nturns = 1 : sscene((camfocus(dink) | wait(2)) & walk(dink,32,27) & (camfocus(dink) | wait(2)) & say(dink,dink_scream_in_cr) & say(katrin,katrin_answer_croad)) & addrec(quest_hacker_33q,quest_hacker_33_header,quest_hacker_33_entry) & camfocus(player).
+
+trigger spaceport_kill_trigger = (context(spaceport,2) | context(spaceport,3)) & (on_kill(specops) | on_kill(agent)) : inc(spaceport_kill_counter).
+trigger spaceport_kill_reset = on_leave_level(spaceport) : reset(spaceport_kill_counter).
+strigger gann_scream = (context(spaceport,2) | context(spaceport,3)) & alive(gann) & spaceport_kill_counter > 6 : gann_scream_act & inc(gann_spawn_allways) & addrec(quest_hacker_34q,quest_hacker_34_header,quest_hacker_34_entry).
+gann_scream_act	= sscene(
+			spawnz(gann)
+			& (wait(2) | camfocus(gann))
+			& (walk(gann,29,38) | camfollow(gann))
+			& (walk(gann,29,39) | camfollow(gann))
+			& (wait(2) | camfocus(gann))
+			& say(gann,gann_scream_in_sp)
+			& say(player,player_stormtrooper_01)
+			& say(jerom,jerom_answer_spcport)
+			& say(husky,husky_answer_spcport)
+			& say(katrin,katrin_answer_spcport)
+			& say(big_bob,bigbob_answer_spcport)
+			& say(job,job_answer_spcport)
+			& camfocus(player)
+			);
+trigger gann_allways = (context(spaceport,2) | context(spaceport,3)) & nturns = 1 & spaceport_kill_counter = 0 & alive(gann) & gann_spawn_allways = 1 : spawnz(gann).
+
+strigger dead_gann = on_dead(gann) : phase(4) & inc(spaceport_FField_01) & sscene((camfocus(FField_01) | wait(2)) & (camfocus(FField_01) | wait(3) | open(FField_01)) & say(katrin,katrin_gann_death) & say(player,player_welcome_to)).
+
+strigger helen_walks = context(crossroad,4) & alive(helen) & nturns = 1 : sscene((camfocus(helen) | wait(2)) & walk(helen,32,50) & camfocus(helen) & walk(helen,32,54) & camfocus(helen) & walk(helen,32,60) & (camfocus(helen) | wait(3))).
+
+quest idif_kill_jakov =
+	depends_on	:	context(club_out,0) | context(club_out,1);
+	task		:	dead(jakov);
+	start_task	:	talk(idif);
+	end_task	:	talk(idif);
+	holder		:	idif;
+	remind		:	on_talk(idif);
+	on start	:	(camfocus(idif) | wait(2)) & say(idif,idif_kill_jakov_start) & addrec(idif_kill_jakovq,idif_kill_jakov_header,idif_kill_jakov_entry);
+	on success	:	say(idif,idif_kill_jakov_success) & eraserec(idif_kill_jakovq) & exp(1000);
+	on remind	:	say(idif,idif_kill_jakov_remind);
+	on complons	:	say(idif,idif_kill_jakov_passed);
+.
+
+quest anna_join =
+	depends_on	:	context(club_out);
+	task		:	talk(anna);
+	start_task	:	talk(anna);
+	holder		:	anna;
+	on start	:	(camfocus(anna) | wait(2)) & say(anna,anna_join__start);
+	on success	:	add_hero(anna);
+.
+
+quest mack_hero_join =
+	depends_on	:	context(club_out);
+	task		:	talk(mack_hero);
+	start_task	:	talk(mack_hero);
+	holder		:	mack_hero;
+	on start	:	(camfocus(mack_hero) | wait(2)) & say(mack_hero,mack_hero_join_start);
+	on success	:	add_hero(mack_hero);
+.
+
+quest jenny_join =
+	depends_on	:	context(hall);
+	task		:	talk(jenny);
+	start_task	:	talk(jenny);
+	holder		:	jenny;
+	on start	:	(camfocus(jenny) | wait(2)) & say(jenny,jenny_join_start);
+	on success	:	add_hero(jenny);
+.
+
+strigger go_station = context(spaceport_temp) : start_yacht_act.
+start_yacht_act	= sscene(
+			wait(2) & camfocus(player)
+			& say(player,player_posmotrim)
+//			& say(player,player_launch_before)
+			& say(player,player_launch_slow)
+			& say(player,player_launch_fuck)
+			& say(big_bob,big_bob_launch_fuck)
+			& say(mack_hero,mack_hero_launch_fuck)
+			& say(anna,anna_launch_fuck)
+			& say(jerom,jerom_launch_fuck)
+			& say(jenny,jenny_launch_fuck)
+			& say(katrin,katrin_launch_fuck)
+			& say(job,job__launch_fuck)
+			& say(tony,tony_launch_fuck)
+			& say(husky,husky_launch_fuck)
+			& say(player,player_launch_fast)
+			)
+			& movie(episode4,dock);
+
+
+
+/*************************************************************************/
+/***************************** эпизод четвертый **************************/
+/*************************************************************************/
+
+
+
+strigger erase_skycity = context(dock,0) : eraserec(quest_hacker_31q) & eraserec(quest_hacker_32q) & eraserec(quest_hacker_33q) & eraserec(quest_hacker_34q)
+			& eraserec(idif_kill_jakovq) & eraserec(beyker_return_1q) & eraserec(beyker_return_2q)
+			& eraserec(elizabeth_1q) & eraserec(elizabeth_2q) & eraserec(dracco_dupeq)
+			& eraserec(helen_wily_1q) & eraserec(helen_wily_2q) & eraserec(helen_wily_3q)
+			& eraserec(crazy_mary_1q) & eraserec(crazy_mary_2q) & eraserec(crazy_mary_3q)
+			.
+
+strigger start_sstation = context(dock,0) : addrec(quest_hacker_41q,quest_hacker_41_header,quest_hacker_41_entry).
+
+strigger roby_in_ambush = context(reactor) & (on_use(door_13) | on_use(door_14)) : roby_ambush_act.
+roby_ambush_act	= sscene(
+			spawnz(roby) & camfocus(roby)
+			& walkz(roby,roby)
+			& (wait(2) | camfocus(roby))
+			& say(roby,roby_hello_world)
+			);
+
+strigger dead_roby = on_dead(roby) : phase(1) & addrec(quest_hacker_42q,quest_hacker_42_header,quest_hacker_42_entry) & addrec(quest_hacker_43q,quest_hacker_43_header,quest_hacker_43_entry) & dead_roby_act.
+dead_roby_act	= sscene(
+			spawnz(roby_soul)
+			& say(roby_soul,roby_hello_world2)
+			& disappear(roby_soul)
+			& say(husky,roby_death_husky)
+			& say(katrin,roby_death_katrin)
+			& say(tony,roby_death__tony)
+			& say(job,roby_death___job)
+			& wait(2)
+			& (camfocus(door_16) | open(door_16))
+			& wait(2)
+			);
+
+strigger katrin_final = context(final) & hero(katrin) & nturns = 1 : say(katrin,katrin_final_start).
+
+strigger we_wiiiiin = context(final) & completed(eliminate(s_service,final)) : wait(3) & movie(add_final) & wingame.

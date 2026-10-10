@@ -1,0 +1,3 @@
+trigger prison_door_entr_01_reopen = context(prison) & dead(gate_1) & (prison_storm_started = 0 | prison_storm_started >= 2) : open(door_entr_01).
+trigger prison_door_entrance02_reopen = context(prison) & dead(gate_2) & (prison_storm_started = 0 | prison_storm_started >= 2) : open(door_entrance02).
+trigger prison_Door_EnterBig_reopen = context(prison) & dead(gate_3) & (prison_storm_started = 0 | prison_storm_started >= 2) : open(Door_EnterBig).

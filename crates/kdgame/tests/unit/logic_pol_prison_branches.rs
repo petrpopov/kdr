@@ -10,7 +10,7 @@
 //! фронт и её акт встаёт в очередь за актом Джерома; ни сцена, ни `strigger` другие триггеры не
 //! блокируют (планировщик `sub_5C27D0` гоняет лишь голову очереди, постановку не фильтрует).
 //! Тест `unpatched_*` фиксирует это поведение оригинала. Данные КДР исправлены
-//! (`kdgame::data::patches`: `inc` ПЕРЕД актом), на исправленных играет ровно одна сцена.
+//! (`kdr_update/Scripts/acts/__sys.act`: `inc` ПЕРЕД актом), на исправленных играет ровно одна сцена.
 
 use kdgame::logic::pol::runtime::PolRuntime;
 use kdgame::logic::pol::world::NoWorld;
@@ -32,10 +32,21 @@ prison_job_act_a = sscene(remove_hero(job) & wait(3) & force_add_hero(job) & wai
 
 /// Какие `prison_*_trigger_a` сыграли при отряде `squad` (кроме героя игрока).
 fn played(squad: &[&str], patched: bool) -> Vec<String> {
-    let mut bytes = PRISON.as_bytes().to_vec();
+    let mut text = PRISON.to_owned();
     if patched {
-        bytes = kdgame::data::patches::apply("__sys.act", bytes);
+        // Та же правка, что во внешнем `kdr_update/Scripts/acts/__sys.act`, на выжимке.
+        text = text
+            .replace(
+                "counter prison_storm_started;",
+                "counter prison_storm_started; counter prison_scene_played;",
+            )
+            .replace(
+                "& prison_storm_started = 1 &",
+                "& prison_storm_started = 1 & prison_scene_played = 0 &",
+            )
+            .replace(": prison_", ": inc(prison_scene_played) & prison_");
     }
+    let bytes = text.into_bytes();
     let mut runtime = PolRuntime::from_sources(vec![("__sys.act".to_owned(), bytes)]);
     let mut world = NoWorld;
     let mut heroes: Vec<String> = vec!["player".to_owned()];
