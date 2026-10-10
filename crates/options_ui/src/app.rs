@@ -4,6 +4,7 @@
 //! попало в окно, определяет каталог (основные видны всегда, редкие и устаревшие — при
 //! «Показать все опции», с именем ключа, описанием и статусом).
 use crate::launcher::{self, LaunchPrefs};
+use crate::theme;
 use eframe::egui::{self, Color32, RichText};
 use options::catalog::{self, Kind, Level, OptionDef, Status, Value, LAUNCH_FLAGS};
 use options::{Keymap, ModInfo, Settings};
@@ -67,6 +68,8 @@ pub struct OptionsApp {
     keys_path: PathBuf,
     /// Действие, которому сейчас ловится клавиша: `(действие, добавить к имеющимся)`.
     capturing: Option<(&'static str, bool)>,
+    /// Открытая подвкладка страницы клавиш.
+    keys_tab: options::keymap::Section,
     prefs: LaunchPrefs,
     saved_prefs: LaunchPrefs,
     mods: Vec<ModInfo>,
@@ -110,6 +113,7 @@ impl OptionsApp {
             keymap,
             keys_path,
             capturing: None,
+            keys_tab: options::keymap::Section::Squad,
             saved_prefs: prefs.clone(),
             prefs,
             mods,
@@ -193,7 +197,10 @@ impl OptionsApp {
         ui.add_space(10.0);
         for tab in Tab::all(self.show_all) {
             if ui
-                .selectable_label(self.tab == tab, RichText::new(tab.title()).size(15.0))
+                .selectable_label(
+                    self.tab == tab,
+                    RichText::new(tab.title()).size(theme::SIZE_TAB),
+                )
                 .clicked()
             {
                 self.tab = tab;
@@ -298,9 +305,9 @@ impl OptionsApp {
         }
         if def.status != Status::Applied {
             let color = if def.status == Status::NotApplied {
-                Color32::from_rgb(220, 170, 80)
+                theme::WARN
             } else {
-                Color32::GRAY
+                theme::MUTED
             };
             ui.label(
                 RichText::new(format!("{}: {}", def.status.title(), def.note))
@@ -551,11 +558,11 @@ impl OptionsApp {
 }
 
 /// Ширина колонки с названием: элементы управления разных строк выстраиваются в один столбец.
-const LABEL_WIDTH: f32 = 270.0;
+const LABEL_WIDTH: f32 = theme::LABEL_WIDTH;
 
 fn label_cell(ui: &mut egui::Ui, text: &str) {
     ui.allocate_ui_with_layout(
-        egui::vec2(LABEL_WIDTH, 20.0),
+        egui::vec2(LABEL_WIDTH, theme::ROW_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.add(egui::Label::new(text).truncate());
@@ -563,22 +570,9 @@ fn label_cell(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// Оформление окна: тёмная тема с розово-пурпурным акцентом (цвета логотипа игры).
+/// Оформление окна — см. [`theme`].
 pub fn setup_style(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    let accent = Color32::from_rgb(214, 71, 160);
-    visuals.selection.bg_fill = accent;
-    visuals.hyperlink_color = accent;
-    visuals.widgets.hovered.bg_stroke.color = accent;
-    visuals.widgets.active.bg_fill = accent;
-    visuals.slider_trailing_fill = true;
-    ctx.set_visuals_of(egui::Theme::Dark, visuals);
-    ctx.set_theme(egui::ThemePreference::Dark);
-    ctx.global_style_mut(|style| {
-        style.spacing.slider_width = 220.0;
-        style.spacing.item_spacing = egui::vec2(10.0, 6.0);
-        style.spacing.button_padding = egui::vec2(12.0, 5.0);
-    });
+    theme::apply(ctx);
 }
 
 fn default_text(def: &OptionDef) -> String {
@@ -598,7 +592,7 @@ impl eframe::App for OptionsApp {
         let ctx = ui.ctx().clone();
         egui::Panel::left("tabs")
             .resizable(false)
-            .exact_size(150.0)
+            .exact_size(theme::SIDE_WIDTH)
             .show(ui, |ui| self.side_panel(ui));
         egui::Panel::bottom("buttons").show(ui, |ui| self.bottom_bar(ui, &ctx));
         egui::CentralPanel::default().show(ui, |ui| {
@@ -732,6 +726,27 @@ mod tests {
             app.group_page(ui, catalog::Group::Input);
         });
         output.textures_delta.clear();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Каждая подвкладка «Управления» рисуется; открытая подвкладка, которой нет в обычном виде, заменяется первой.
+    #[test]
+    fn every_keys_subtab_renders() {
+        let (mut app, dir) = app("keys-tabs", true);
+        let ctx = egui::Context::default();
+        for section in keys_page::key_tabs(true) {
+            app.keys_tab = section;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.group_page(ui, catalog::Group::Input);
+            });
+            output.textures_delta.clear();
+        }
+        app.show_all = false;
+        app.keys_tab = options::keymap::Section::Console;
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.group_page(ui, catalog::Group::Input);
+        });
+        assert!(keys_page::key_tabs(false).contains(&app.keys_tab));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
