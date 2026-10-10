@@ -20,8 +20,8 @@
   "distinct_symbols": 3342,
   "wired_false": 174,
   "verified_gold": 543,
-  "verified_test": 5330,
-  "verified_none": 5626,
+  "verified_test": 5331,
+  "verified_none": 5625,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -75722,10 +75722,10 @@
   },
   {
    "rva_fn": "sub_569D80",
-   "ours": "level::scene::input::keys::digit_hero_slot",
-   "at": "crates/kdgame/src/level/scene/input/keys.rs:70",
+   "ours": "level::scene::input::keymap::SceneKeymap::hero_slot",
+   "at": "crates/kdgame/src/level/scene/input/keymap.rs:52",
    "role": "≙ `sub_569D80` (`0x569D80`): цифровой ряд выбирает бойца отряда. Что привязка оригинала, а не догадка, видно по байтам: `sub_569D80` читает `byte_70DB8A` … `byte_70DB93`, то есть `byte_70DB88 + 0x02` … `+ 0x0B` — ровно `",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_569D80",
    "kind": "fn",
