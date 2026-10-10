@@ -97,6 +97,19 @@ fn parse_info(path: &Path, m: &mut ModInfo) {
     }
 }
 
+fn find_info(dir: &Path) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .find(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case("info.txt"))
+                && e.path().is_file()
+        })
+        .map(|e| e.path())
+}
+
 /// Scan `<base_dir>/Mods/*` for subfolders with an `info.txt`. Always returns a leading
 /// "no mod" entry first, so index `0` is always a valid "vanilla" selection.
 #[must_use]
@@ -128,9 +141,13 @@ pub fn scan_mods(base_dir: &str) -> Vec<ModInfo> {
             author: String::new(),
             desc: String::new(),
         };
-        parse_info(&entry.path().join("info.txt"), &mut m);
+        // `info.txt` ищется без учёта регистра (оригинал на Windows); папка без файла или без `name` — не мод и в список не попадает.
+        let Some(info) = find_info(&entry.path()) else {
+            continue;
+        };
+        parse_info(&info, &mut m);
         if m.name.is_empty() {
-            m.name = dir; // fall back to folder name
+            continue;
         }
         mods.push(m);
     }
@@ -155,5 +172,31 @@ mod tests {
         assert!(mods[0].dir.is_empty());
         // {ДИЗ} the original's leading label is `<нет>` (@0x40d758, xref @0x408449).
         assert_eq!(mods[0].name, "<нет>");
+    }
+
+    #[test]
+    fn scan_reads_info_in_any_case_and_skips_folders_without_a_name() {
+        let root = std::env::temp_dir().join(format!("kdr-modscan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mods_dir = root.join("Mods");
+        std::fs::create_dir_all(mods_dir.join("vz_grenades")).unwrap();
+        std::fs::create_dir_all(mods_dir.join("noinfo")).unwrap();
+        std::fs::create_dir_all(mods_dir.join("noname")).unwrap();
+        // как в поставке: `name="..."` без пробелов, значение в CP1251
+        let mut info = b"name=\"".to_vec();
+        info.extend_from_slice(&[0xC3, 0xF0, 0xE0]); // Гра
+        info.extend_from_slice(b"\"\nauthor = \"Paradise team\"\n");
+        std::fs::write(mods_dir.join("vz_grenades").join("INFO.TXT"), info).unwrap();
+        std::fs::write(
+            mods_dir.join("noname").join("info.txt"),
+            b"author = \"x\"\n",
+        )
+        .unwrap();
+        let mods = scan_mods(&root.to_string_lossy());
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(mods.len(), 2);
+        assert_eq!(mods[1].dir, "vz_grenades");
+        assert_eq!(mods[1].name, "Гра");
+        assert_eq!(mods[1].author, "Paradise team");
     }
 }
