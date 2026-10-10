@@ -48,6 +48,8 @@
 | `port.window.remember_size` | bool | 0/1 | 1 | — | Видео | — | применяется: Ключ порта. |
 | `port.window.width` | int | 800…7680 | 1600 | — | Видео | — | применяется: Ключ порта: заменяет system.video.width. |
 | `port.yolo.enabled` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled(). |
+| `port.yolo.implant_extraction` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала вынутый имплант не отнимает бонус и ничего не стоит. |
+| `port.yolo.scanner_mode` | int | 0…1 | 0 | — | YOLO | — | применяется: Ключ порта: доремастер game.exe sub_58F7D0/sub_58F930; 1.64 — sub_56B5D0/sub_5303D0. |
 | `system.input.sensitivity` | float | 0.5…6.5 | 1.7 | = | Управление | R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090 | применяется |
 | `system.sound.themes` | bool | 0/1 | 1 | — | Звук | — | применяется: Порт читает ключ (level_music); у оригинала чтение не найдено перекрёстными ссылками. |
 | `system.video.effectsquality` | float | 0…1 | 1 | = | Видео | R: sub_47FFE0; W: sub_409EC0 | применяется |

@@ -9,3 +9,4 @@ pub mod dev_mode;
 pub mod log;
 pub mod logging;
 pub mod yolo;
+pub mod yolo_gear;

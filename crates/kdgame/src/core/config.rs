@@ -178,6 +178,8 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
     (CONSOLE_ENABLED_KEY, Setting::Int(0)),
     (YOLO_ENABLED_KEY, Setting::Int(0)),
+    (YOLO_IMPLANT_EXTRACTION_KEY, Setting::Int(0)),
+    (YOLO_SCANNER_MODE_KEY, Setting::Int(0)),
 ];
 
 /// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
@@ -257,6 +259,10 @@ pub const CONSOLE_ENABLED_KEY: &str = "port.console.enabled";
 
 /// Ключ порта: общий выключатель YOLO-функций («по фану», которых нет в оригинале), см. [`crate::core::yolo`] и [`PORT_DEFAULTS`].
 pub const YOLO_ENABLED_KEY: &str = "port.yolo.enabled";
+/// Ключ порта (YOLO): вынуть имплант с вопросом и последствиями (`1`); `0` — молча и без последствий, как у оригинала, см. [`crate::core::yolo_gear`].
+pub const YOLO_IMPLANT_EXTRACTION_KEY: &str = "port.yolo.implant_extraction";
+/// Ключ порта (YOLO): сканер — `0` импульс 1.64, `1` постоянный рентген как в доремастере, см. [`crate::core::yolo_gear`].
+pub const YOLO_SCANNER_MODE_KEY: &str = "port.yolo.scanner_mode";
 
 /// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]
