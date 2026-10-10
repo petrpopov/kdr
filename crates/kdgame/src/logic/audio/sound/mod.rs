@@ -430,6 +430,29 @@ pub const EVENT_GOT_ENERGY_GUN: &str = "got energy gun";
 /// Строка `lazy` (ключ банка `2`): реплика «скучает» на переходе тела `Stay -> Lazy`; позиционная ({ПСК sub_448B40} бит `1`).
 pub const EVENT_LAZY: &str = "lazy";
 
+/// {ОТСТ решение владельца} YOLO: какой ползунок шанса управляет строкой банка (`None` — строка не фоновая, не трогается). Фоновые: `lazy` (отдельно для тел игрока и прочих), приказы идти/атаковать, `critical miss`.
+#[must_use]
+pub fn background_voice_key(row: &str, player_side: bool) -> Option<&'static str> {
+    use crate::core::config::{
+        VOICE_COMMAND_CHANCE_KEY, VOICE_LAZY_NPC_CHANCE_KEY, VOICE_LAZY_PLAYER_CHANCE_KEY,
+        VOICE_MISS_CHANCE_KEY,
+    };
+    match row {
+        EVENT_LAZY if player_side => Some(VOICE_LAZY_PLAYER_CHANCE_KEY),
+        EVENT_LAZY => Some(VOICE_LAZY_NPC_CHANCE_KEY),
+        EVENT_MOVE_COMMAND | EVENT_ATTACK_COMMAND => Some(VOICE_COMMAND_CHANCE_KEY),
+        EVENT_CRITICAL_MISS => Some(VOICE_MISS_CHANCE_KEY),
+        _ => None,
+    }
+}
+
+/// Процент клетки `sounds.txt`, умноженный на ползунок `scale` (0..=100 %): 100 — число прежнее, 0 — никогда (`sub_445AD0`: шанс `<=` броска молчит).
+#[must_use]
+pub fn scale_percent(percent: i32, scale: i64) -> i32 {
+    let scale = scale.clamp(0, 100);
+    i32::try_from(i64::from(percent) * scale / 100).unwrap_or(percent)
+}
+
 /// Строка `random sound` (ключи банка `0`/`1`): периодическая болтовня, период — число после `=`.
 pub const EVENT_RANDOM_SOUND: &str = "random sound";
 

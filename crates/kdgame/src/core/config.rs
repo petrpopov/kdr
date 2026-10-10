@@ -178,6 +178,13 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
     (CONSOLE_ENABLED_KEY, Setting::Int(0)),
     (YOLO_ENABLED_KEY, Setting::Int(0)),
+    (MUSIC_NO_HEAVY_KEY, Setting::Int(0)),
+    (MUSIC_PEACE_ONLY_KEY, Setting::Int(0)),
+    (VOICE_COMMAND_CHANCE_KEY, Setting::Int(100)),
+    (VOICE_LAZY_NPC_CHANCE_KEY, Setting::Int(100)),
+    (VOICE_LAZY_PLAYER_CHANCE_KEY, Setting::Int(100)),
+    (VOICE_MISS_CHANCE_KEY, Setting::Int(100)),
+    (VOICE_ONE_AT_A_TIME_KEY, Setting::Int(0)),
 ];
 
 /// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
@@ -257,6 +264,20 @@ pub const CONSOLE_ENABLED_KEY: &str = "port.console.enabled";
 
 /// Ключ порта: общий выключатель YOLO-функций («по фану», которых нет в оригинале), см. [`crate::core::yolo`] и [`PORT_DEFAULTS`].
 pub const YOLO_ENABLED_KEY: &str = "port.yolo.enabled";
+/// YOLO: потолок боевой темы на вторую, см. [`crate::logic::audio::music`] и [`PORT_DEFAULTS`].
+pub const MUSIC_NO_HEAVY_KEY: &str = "port.yolo.music_no_heavy";
+/// YOLO: боевая тема не включается (всегда мирная); перекрывает [`MUSIC_NO_HEAVY_KEY`].
+pub const MUSIC_PEACE_ONLY_KEY: &str = "port.yolo.music_peace_only";
+/// YOLO: множитель (0..=100 %) шанса реплик при приказе идти/атаковать.
+pub const VOICE_COMMAND_CHANCE_KEY: &str = "port.yolo.voice_command_chance";
+/// YOLO: множитель (0..=100 %) шанса реплики «lazy» у тел НЕ стороны игрока.
+pub const VOICE_LAZY_NPC_CHANCE_KEY: &str = "port.yolo.voice_lazy_npc_chance";
+/// YOLO: множитель (0..=100 %) шанса реплики «lazy» у тел стороны игрока.
+pub const VOICE_LAZY_PLAYER_CHANCE_KEY: &str = "port.yolo.voice_lazy_player_chance";
+/// YOLO: множитель (0..=100 %) шанса реплики «critical miss».
+pub const VOICE_MISS_CHANCE_KEY: &str = "port.yolo.voice_miss_chance";
+/// YOLO: фоновые реплики (lazy, приказ, промах) не начинаются, пока кто-то говорит.
+pub const VOICE_ONE_AT_A_TIME_KEY: &str = "port.yolo.voice_one_at_a_time";
 
 /// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]

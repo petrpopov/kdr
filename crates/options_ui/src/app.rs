@@ -291,8 +291,11 @@ impl OptionsApp {
             self.window_size_picker(ui);
             ui.add_space(6.0);
         }
+        let blocked =
+            catalog::inactive_while(def.key).filter(|(other, _)| self.settings.flag(other));
         let editable = matches!(def.status, Status::Applied | Status::NotApplied)
-            && !matches!(def.key, "game.movies" | "game.mod");
+            && !matches!(def.key, "game.movies" | "game.mod")
+            && blocked.is_none();
         let show_all = self.show_all;
         ui.horizontal(|ui| {
             ui.add_enabled_ui(editable, |ui| {
@@ -308,6 +311,9 @@ impl OptionsApp {
                 self.settings.reset(def.key);
             }
         });
+        if let Some((_, reason)) = blocked {
+            ui.label(RichText::new(reason).color(theme::WARN).small());
+        }
         if !def.hint.is_empty() {
             ui.label(RichText::new(def.hint).weak().small());
         }
@@ -696,8 +702,8 @@ mod tests {
         assert!(text.contains("future.key \"keep\"\r\n"));
         assert_eq!(
             text.lines().count(),
-            56 - options::catalog::RETIRED_KEYS.len() + 16 + 1,
-            "реестр без снятых с поддержки, шестнадцать порт-ключей и один чужой"
+            56 - options::catalog::RETIRED_KEYS.len() + 23 + 1,
+            "реестр без снятых с поддержки, двадцать три порт-ключа и один чужой"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
