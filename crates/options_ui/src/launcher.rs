@@ -120,7 +120,12 @@ pub fn launch(game_root: &Path, prefs: &LaunchPrefs) -> Result<(), String> {
         .current_dir(game_root)
         .spawn()
         .map(|_| ())
-        .map_err(|error| format!("Игра не запустилась ({}): {error}", binary.display()))
+        .map_err(|error| {
+            format!(
+                "Игра не запустилась ({}): {error}",
+                binary.strip_prefix(game_root).unwrap_or(&binary).display()
+            )
+        })
 }
 
 #[cfg(test)]

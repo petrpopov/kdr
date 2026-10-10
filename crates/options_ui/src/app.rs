@@ -82,6 +82,14 @@ pub struct OptionsApp {
 }
 
 impl OptionsApp {
+    /// Путь для показа: относительно каталога игры (абсолютные пути машины в окне не показываем).
+    pub(super) fn shown(&self, path: &std::path::Path) -> String {
+        path.strip_prefix(&self.root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/")
+    }
+
     #[must_use]
     pub fn new(root: PathBuf, show_all: bool, tab: Option<Tab>, plan: Plan) -> Self {
         let cfg_path = options::config_path(Some(&root));
@@ -150,7 +158,7 @@ impl OptionsApp {
                 self.saved = self.settings.clone();
                 self.saved_keymap = self.keymap.clone();
                 self.saved_prefs = self.prefs.clone();
-                self.message = Some((format!("Сохранено: {}", self.cfg_path.display()), false));
+                self.message = Some((format!("Сохранено: {}", self.shown(&self.cfg_path)), false));
                 true
             }
             Err(error) => {
@@ -517,8 +525,7 @@ impl OptionsApp {
             ui.add_space(6.0);
         }
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("Каталог игры: {}", self.root.display())).small());
-        ui.label(RichText::new(format!("Файл настроек: {}", self.cfg_path.display())).small());
+        ui.label(RichText::new(format!("Файл настроек: {}", self.shown(&self.cfg_path))).small());
     }
 
     fn handle_screenshot(&mut self, ctx: &egui::Context) {
