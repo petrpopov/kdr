@@ -50,13 +50,14 @@
 | `port.yolo.enabled` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled(). |
 | `port.yolo.music_no_heavy` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала потолка темы нет (sub_50E110: пороги 50/100). Читает logic::audio::music. |
 | `port.yolo.music_peace_only` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такого нет (sub_50E110). Читает logic::audio::music. |
+| `port.yolo.pathfinding` | int | 0…2 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured(). |
+| `port.yolo.push_ally` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такой возможности нет (его режим «обмен» Swap не подключён и меняет предметы, а не двигает тело). |
+| `port.yolo.undo_move` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала отмены хода нет. |
 | `port.yolo.voice_command_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки move command / attack command (sub_445AD0). Действует при YOLO mode. |
 | `port.yolo.voice_lazy_npc_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки lazy (sub_444510/sub_445AD0) для тел не стороны игрока. |
 | `port.yolo.voice_lazy_player_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки lazy (sub_444510/sub_445AD0) для тел стороны игрока. |
 | `port.yolo.voice_miss_chance` | int | 0…100 | 100 | — | YOLO | — | применяется: Ключ порта: множитель шанса клетки critical miss (sub_583B20 → sub_445AD0). |
 | `port.yolo.voice_one_at_a_time` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала арбитраж только внутри банка одного тела (sub_444510). |
-| `port.yolo.push_ally` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала такой возможности нет (его режим «обмен» Swap не подключён и меняет предметы, а не двигает тело). |
-| `port.yolo.undo_move` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала отмены хода нет. |
 | `system.input.sensitivity` | float | 0.5…6.5 | 1.7 | = | Управление | R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090 | применяется |
 | `system.sound.themes` | bool | 0/1 | 1 | — | Звук | — | применяется: Порт читает ключ (level_music); у оригинала чтение не найдено перекрёстными ссылками. |
 | `system.video.effectsquality` | float | 0…1 | 1 | = | Видео | R: sub_47FFE0; W: sub_409EC0 | применяется |

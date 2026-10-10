@@ -198,3 +198,97 @@ fn path_between_two_passable_hexes_is_found_on_every_shipped_map() {
          (bar.grid's single confirmed finding, see logic::path's module doc)"
     );
 }
+
+/// Число поворотов маршрута (смена направления шага) и число шагов через запечатанное ребро.
+fn turns_and_walls(level: &str, grid: &SealedGrid, start: usize, path: &[usize]) -> (usize, usize) {
+    let mut previous = start;
+    let mut last_dir = None;
+    let (mut turns, mut walls) = (0, 0);
+    for &step in path {
+        let (px, py) = grid.coords(previous).expect("in bounds");
+        let dir = (0..EDGES)
+            .find(|&d| grid.neighbour(px, py, d) == Some(step))
+            .unwrap_or_else(|| panic!("{level}: {step} is not a neighbour of {previous}"));
+        if !hex::edge_passable(&grid.hexes[previous], dir) {
+            walls += 1;
+        }
+        if last_dir.is_some_and(|l| l != dir) {
+            turns += 1;
+        }
+        last_dir = Some(dir);
+        previous = step;
+    }
+    (turns, walls)
+}
+
+/// YOLO-поиск пути на всех настоящих картах: A* и «меньше поворотов» находят путь там, где его находит
+/// оригинал, той же длины, что волна (`dist[target]`: тот же расход очков хода), по проходимым рёбрам;
+/// «оригинал» равен прежнему `path_to`; «меньше поворотов» не хуже A* по числу поворотов.
+#[test]
+fn alternative_pathfinding_matches_the_wave_cost_on_every_shipped_map() {
+    use kdgame::logic::path::PathAlgo;
+    let grids = grids();
+    let (mut pairs, mut original_shorter) = (0usize, 0usize);
+    let (mut turns_original, mut turns_astar, mut turns_straight) = (0usize, 0usize, 0usize);
+    for (level, grid) in grids {
+        let sealed = SealedGrid::seal(grid);
+        let start = representative_start(&sealed);
+        let field = PassField::compute_original(&sealed, start, |_| None);
+        let reached: Vec<usize> = field.reachable(u32::MAX).collect();
+        let step = (reached.len() / 40).max(1);
+        for &target in reached.iter().step_by(step) {
+            let dist = field.distance(target).expect("reached");
+            let original = field.path_to(&sealed, target);
+            assert_eq!(
+                original,
+                field
+                    .clone()
+                    .with_algo(PathAlgo::Original)
+                    .path_to(&sealed, target),
+                "{level}: Original must be identical"
+            );
+            let original = original.expect("original finds a path where the wave reaches");
+            let astar = field
+                .path_with(PathAlgo::AStar, &sealed, target)
+                .unwrap_or_else(|| panic!("{level}: A* lost the path to {target}"));
+            let straight = field
+                .path_with(PathAlgo::Straight, &sealed, target)
+                .unwrap_or_else(|| panic!("{level}: Straight lost the path to {target}"));
+            for (name, path) in [("A*", &astar), ("Straight", &straight)] {
+                assert_eq!(
+                    path.len() as u32,
+                    dist,
+                    "{level}: {name} to {target} is not wave-length"
+                );
+                if dist > 0 {
+                    assert_eq!(path.last().copied(), Some(target));
+                }
+                let (_, walls) = turns_and_walls(&level, &sealed, start, path);
+                assert_eq!(walls, 0, "{level}: {name} crosses a wall");
+            }
+            let (t_o, _) = turns_and_walls(&level, &sealed, start, &original);
+            let (t_a, _) = turns_and_walls(&level, &sealed, start, &astar);
+            let (t_s, _) = turns_and_walls(&level, &sealed, start, &straight);
+            assert!(
+                t_s <= t_a,
+                "{level}: Straight turned more than A* ({t_s} > {t_a})"
+            );
+            assert!(
+                original.len() as u32 <= dist,
+                "{level}: original longer than the wave"
+            );
+            if (original.len() as u32) < dist {
+                original_shorter += 1;
+            }
+            pairs += 1;
+            turns_original += t_o;
+            turns_astar += t_a;
+            turns_straight += t_s;
+        }
+    }
+    eprintln!(
+        "pathfinding: {pairs} pairs; turns total original {turns_original}, A* {turns_astar}, \
+         straight {turns_straight}; original shorter through a wall in {original_shorter}"
+    );
+    assert!(turns_straight <= turns_original);
+}

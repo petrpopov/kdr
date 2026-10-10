@@ -189,6 +189,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (VOICE_ONE_AT_A_TIME_KEY, Setting::Int(0)),
     (YOLO_PUSH_ALLY_KEY, Setting::Int(0)),
     (YOLO_UNDO_MOVE_KEY, Setting::Int(0)),
+    (PATHFINDING_KEY, Setting::Int(0)),
 ];
 
 /// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
@@ -286,6 +287,9 @@ pub const VOICE_ONE_AT_A_TIME_KEY: &str = "port.yolo.voice_one_at_a_time";
 pub const YOLO_PUSH_ALLY_KEY: &str = "port.yolo.push_ally";
 /// Ключ порта: YOLO «отмена хода» (E4), см. [`crate::core::yolo::flag`] и [`PORT_DEFAULTS`].
 pub const YOLO_UNDO_MOVE_KEY: &str = "port.yolo.undo_move";
+
+/// Ключ порта (YOLO): способ поиска маршрута: `0` — спуск по волне как у оригинала, `1` — A*, `2` — меньше поворотов, см. [`crate::logic::path::PathAlgo`]. Действует только при [`YOLO_ENABLED_KEY`].
+pub const PATHFINDING_KEY: &str = "port.yolo.pathfinding";
 
 /// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]

@@ -125,6 +125,9 @@ use crate::logic::grid::EDGES;
 use crate::logic::hex::{self, SealedGrid};
 use std::collections::HashMap;
 
+mod alt;
+pub use alt::PathAlgo;
+
 /// Запись `dword_70FFD0` — таблицы «во что упёрлась волна»: для сущности, занимающей гекс, куда
 /// заливка шагнуть не смогла, — дешёвая цена входа и гекс, на котором стояла заливка. Оригинал —
 /// массив на 256 слотов по id (сброс `cost = -1` перед каждой заливкой, `sub_55A080`);
@@ -166,6 +169,8 @@ pub struct PassField {
     hex_count: usize,
     blockers: HashMap<u32, Blocker>,
     start: usize,
+    /// Каким способом [`PassField::path_to`] выбирает маршрут ({ОТСТ решение владельца}: YOLO-опция, у оригинала всегда спуск).
+    algo: PathAlgo,
 }
 
 /// Нарочно кратко: стандартный derive печатал бы весь `dist` (тысячи записей) и таблицу
@@ -197,6 +202,25 @@ impl PassField {
     /// непрозрачного `occupant`. Паника, если `start` — не индекс гекса `grid`.
     #[must_use]
     pub fn compute(
+        grid: &SealedGrid,
+        start: usize,
+        occupant: impl Fn(usize) -> Option<u32>,
+    ) -> Self {
+        let mut field = Self::compute_original(grid, start, occupant);
+        field.algo = PathAlgo::configured();
+        field
+    }
+
+    /// Выбрать способ маршрута вручную (тесты и вызовы, которым настройки не нужны).
+    #[must_use]
+    pub fn with_algo(mut self, algo: PathAlgo) -> Self {
+        self.algo = algo;
+        self
+    }
+
+    /// [`PassField::compute`] без чтения настроек: маршрут — спуск оригинала.
+    #[must_use]
+    pub fn compute_original(
         grid: &SealedGrid,
         start: usize,
         occupant: impl Fn(usize) -> Option<u32>,
@@ -263,6 +287,7 @@ impl PassField {
             dist,
             blockers,
             start,
+            algo: PathAlgo::Original,
         }
     }
 
@@ -411,6 +436,11 @@ impl PassField {
     /// оборванный путь. `grid` — та же сетка, что считала поле.
     #[must_use]
     pub fn path_to(&self, grid: &SealedGrid, target: usize) -> Option<Vec<usize>> {
+        self.path_with(self.algo, grid, target)
+    }
+
+    /// Спуск оригинала (`sub_55A720`), см. [`PassField::path_to`].
+    fn descend(&self, grid: &SealedGrid, target: usize) -> Option<Vec<usize>> {
         assert_eq!(
             grid.hexes.len(),
             self.hex_count,
