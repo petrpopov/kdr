@@ -48,6 +48,7 @@
 | `port.window.remember_size` | bool | 0/1 | 1 | — | Видео | — | применяется: Ключ порта. |
 | `port.window.width` | int | 800…7680 | 1600 | — | Видео | — | применяется: Ключ порта: заменяет system.video.width. |
 | `port.yolo.enabled` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled(). |
+| `port.yolo.pathfinding` | int | 0…2 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured(). |
 | `system.input.sensitivity` | float | 0.5…6.5 | 1.7 | = | Управление | R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090 | применяется |
 | `system.sound.themes` | bool | 0/1 | 1 | — | Звук | — | применяется: Порт читает ключ (level_music); у оригинала чтение не найдено перекрёстными ссылками. |
 | `system.video.effectsquality` | float | 0…1 | 1 | = | Видео | R: sub_47FFE0; W: sub_409EC0 | применяется |

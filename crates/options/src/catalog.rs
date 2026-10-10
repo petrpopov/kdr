@@ -87,12 +87,26 @@ pub fn yolo_section(key: &str) -> &'static str {
         "port.sound.hover_fallback" => "Звук",
         "port.debug.enabled" | "port.log.enabled" => "Отладка и журнал",
         "port.console.enabled" => "Консоль",
+        "port.yolo.pathfinding" => "Тактика",
         _ => "Затеи YOLO",
     }
 }
 
 /// Разделы вкладки YOLO по порядку; последний («Затеи YOLO») серый, пока погашен `port.yolo.enabled`.
-pub const YOLO_SECTIONS: [&str; 5] = ["Вид", "Звук", "Отладка и журнал", "Консоль", "Затеи YOLO"];
+pub const YOLO_SECTIONS: [&str; 6] = [
+    "Вид",
+    "Звук",
+    "Отладка и журнал",
+    "Консоль",
+    "Тактика",
+    "Затеи YOLO",
+];
+
+/// Разделы вкладки YOLO, привязанные к `port.yolo.enabled` (серые при выключенном YOLO): «Затеи YOLO» и «Тактика».
+#[must_use]
+pub fn yolo_section_is_gated(section: &str) -> bool {
+    matches!(section, "Тактика" | "Затеи YOLO")
+}
 
 impl Group {
     /// Группы, у которых есть собственная вкладка (все, кроме [`Group::Legacy`] и пустой [`Group::Diagnostics`]).
@@ -251,6 +265,12 @@ const WINDOW_MODES: &[&str] = &[
     "Полный экран (эксклюзивный, режим монитора)",
 ];
 
+const PATHFINDING_MODES: &[&str] = &[
+    "Как в оригинале (волна и спуск)",
+    "A* (по гексам)",
+    "Меньше поворотов (прямые пути)",
+];
+
 const UI_SCALE_MODES: &[&str] = &[
     "Авто (по размеру окна и масштабу ОС)",
     "×1",
@@ -400,6 +420,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.yolo.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
         "YOLO mode", "Общий выключатель затей «по фану», которых нет в оригинале. Выключено — затеи раздела «Затеи YOLO» не работают. Остальные настройки на вкладке (вид, звук, отладка, журнал, консоль) — самостоятельные переключатели и от него не зависят.",
         "Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled()."),
+    p("port.yolo.pathfinding", G::Yolo, Basic, K::Choice(PATHFINDING_MODES), D::Int(0),
+        "Поиск пути", "Как выбирается маршрут ходьбы и предпросмотр пути. «Как в оригинале» — спуск по волне. «A*» и «Меньше поворотов» дают маршрут той же длины, то есть с тем же расходом очков хода, но другой формы; «Меньше поворотов» старается идти прямыми отрезками. Действует только при включённом YOLO mode.",
+        "Ключ порта: у оригинала один способ (sub_55A080 + sub_55A720). Проверка в коде — logic::path::PathAlgo::configured()."),
     o("system.input.sensitivity", G::Input, Basic, K::Float { min: 0.5, max: 6.5 }, D::Float(1.7),
         "Чувствительность мыши", "Скорость курсора и прокрутки.",
         "R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090", Applied, ""),
@@ -713,7 +736,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 16, "плюс шестнадцать ключей порта");
+        assert_eq!(real.len(), original + 17, "плюс семнадцать ключей порта");
     }
 
     #[test]
