@@ -41,13 +41,15 @@ impl GameScene {
         }
         let (name, digits) = match word.rsplit_once('#') {
             Some((name, digits)) => (name, Some(digits)),
-            None if !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) => ("", Some(word)),
+            None if !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) => {
+                ("", Some(word))
+            }
             None => (word, None),
         };
         if let Some(digits) = digits {
-            let number: usize = digits
-                .parse()
-                .map_err(|_| format!("«{word}» — не id (ждали имя#номер, например controller#12)"))?;
+            let number: usize = digits.parse().map_err(|_| {
+                format!("«{word}» — не id (ждали имя#номер, например controller#12)")
+            })?;
             let body = self
                 .try_body(number)
                 .ok_or_else(|| Self::no_such_body(number))?;

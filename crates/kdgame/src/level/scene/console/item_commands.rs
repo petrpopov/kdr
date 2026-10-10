@@ -155,7 +155,9 @@ fn listing(title: &str, mut rows: Vec<String>) -> Reply {
     let mut lines = vec![format!("{title}: {total}")];
     lines.extend(rows.into_iter().take(LIST_LIMIT));
     if total > LIST_LIMIT {
-        lines.push(format!("... показано {LIST_LIMIT} из {total}; сузьте фильтром"));
+        lines.push(format!(
+            "... показано {LIST_LIMIT} из {total}; сузьте фильтром"
+        ));
     } else if total == 0 {
         lines.push("ничего не нашлось".to_owned());
     }

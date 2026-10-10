@@ -371,7 +371,10 @@ impl GameScene {
                 max: before.max.max(current_cheat),
             };
             // Родной максимум запоминается ОДИН раз: повторный `life on` не должен принять 999 за стандарт ([`Self::debug_restore_squad_health`]).
-            self.debug.native_health_max.entry(number).or_insert(before.max);
+            self.debug
+                .native_health_max
+                .entry(number)
+                .or_insert(before.max);
             let Some(body) = self.try_body_mut(number) else {
                 continue;
             };

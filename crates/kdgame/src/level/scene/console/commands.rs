@@ -439,8 +439,18 @@ mod tests {
         let mut registry = Registry::builtin();
         assert!(registry.find("HELP").is_some(), "имя без учёта регистра");
         assert!(registry.find("no_such").is_none());
-        assert_eq!(registry.names_with_prefix("g"),
-            ["get", "give", "give_ammo", "give_gun", "give_implant", "god", "guns"]);
+        assert_eq!(
+            registry.names_with_prefix("g"),
+            [
+                "get",
+                "give",
+                "give_ammo",
+                "give_gun",
+                "give_implant",
+                "god",
+                "guns"
+            ]
+        );
         let before = registry.all().len();
         registry.register(Command {
             name: "echo",

@@ -65,7 +65,8 @@ pub(super) const COMMANDS: &[Command] = &[
     Command {
         name: "ap",
         usage: "ap [on|off]",
-        help: "очки хода отряда 999 каждый ход (on) или стандартные (off); без аргумента переключает",
+        help:
+            "очки хода отряда 999 каждый ход (on) или стандартные (off); без аргумента переключает",
         run: ap,
     },
     Command {
@@ -120,13 +121,18 @@ fn line(scene: &GameScene, number: usize) -> String {
     } else {
         body.subteam.as_str()
     };
-    let health = body
-        .health
-        .map_or_else(|| "ОЗ -".to_owned(), |h| format!("ОЗ {}/{}", h.current, h.max));
+    let health = body.health.map_or_else(
+        || "ОЗ -".to_owned(),
+        |h| format!("ОЗ {}/{}", h.current, h.max),
+    );
     let mp = body
         .current_mp
         .map_or_else(String::new, |mp| format!(" ОД {mp}"));
-    let kind = if body.is_vehicle { " [машина]" } else { "" };
+    let kind = if body.is_vehicle {
+        " [машина]"
+    } else {
+        ""
+    };
     format!(
         "{:<20} {name} ({faction}) гекс {} {health}{mp}{kind}",
         scene.body_id(number),
@@ -417,7 +423,9 @@ fn trait_index(name: &str) -> Option<usize> {
         "hp" | "health" => "health",
         other => other,
     };
-    HERO_TRAIT_WIDGETS.iter().position(|widget| *widget == alias)
+    HERO_TRAIT_WIDGETS
+        .iter()
+        .position(|widget| *widget == alias)
 }
 
 fn stats(scene: &mut GameScene, args: &[&str]) -> Reply {
@@ -427,7 +435,10 @@ fn stats(scene: &mut GameScene, args: &[&str]) -> Reply {
         .ok_or_else(|| GameScene::no_such_body(number))?;
     let current = hero_trait_values(body);
     let maximum = hero_max_trait_values(body);
-    let mut lines = vec![format!("{}: характеристики (сейчас / максимум)", scene.body_id(number))];
+    let mut lines = vec![format!(
+        "{}: характеристики (сейчас / максимум)",
+        scene.body_id(number)
+    )];
     for (index, widget) in HERO_TRAIT_WIDGETS.iter().enumerate() {
         let shown = |value: Option<i32>| value.map_or_else(|| "-".to_owned(), |v| v.to_string());
         lines.push(format!(
@@ -465,9 +476,7 @@ fn set_stat(scene: &mut GameScene, args: &[&str]) -> Reply {
     };
     let index = trait_index(name)
         .ok_or_else(|| format!("характеристики «{name}» нет; список имён: stats"))?;
-    let value: i32 = value
-        .parse()
-        .map_err(|_| format!("«{value}» — не число"))?;
+    let value: i32 = value.parse().map_err(|_| format!("«{value}» — не число"))?;
     if !(0..=STAT_MAX).contains(&value) {
         return Err(format!("значение должно быть от 0 до {STAT_MAX}"));
     }
