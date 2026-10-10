@@ -364,7 +364,7 @@ impl GameScene {
             refused_selection_diagnostics: BTreeSet::new(),
             god_teams: HashSet::new(),
             god_bodies: HashSet::new(),
-            cheats_path: None,
+            console: console::Console::new(),
             scene_dump_requested: None,
         }
     }

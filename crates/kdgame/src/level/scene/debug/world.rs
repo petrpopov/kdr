@@ -412,13 +412,6 @@ impl GameScene {
         touched
     }
 
-    /// Чит-клавиша `D`: тестовый шов пути `cheats.txt` ([`Self::cheat_give_items`]); `None` — поведение живой игры (файл в рабочем каталоге процесса). У окна писателя нет, шов нужен проверкам с временным файлом.
-    #[doc(hidden)]
-    #[cfg(test)]
-    pub fn debug_set_cheats_path(&mut self, path: Option<std::path::PathBuf>) {
-        self.debug.cheats_path = path;
-    }
-
     /// Шов headless-прогона: телепортировать тело на гекс — позиция из центра гекса той же сетки, [`PopulationPlacement::hex`] перезаписывается вместе с ней; оверлеи на старом месте сбрасываются как концом ходьбы. Содержимое гекса не проверяется: sandbox-шов, не игра.
     #[doc(hidden)]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]

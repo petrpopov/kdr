@@ -1,6 +1,7 @@
 //! Читы и режим бога.
 
 use crate::level::scene::*;
+use crate::logic::pol::world::ScriptWorld;
 
 impl GameScene {
     /// Адресат чита: `player` ([`Self::player_body`]), иначе первый живой боец отряда — чит-порт-онли, на карте без `player` он всё равно должен работать.
@@ -9,111 +10,41 @@ impl GameScene {
             .or_else(|| self.experience_recipients().first().copied())
     }
 
-    /// Что искать и создавать: путь [`DebugFlags::cheats_path`] или `cheats.txt` рабочего каталога. Абсолютную форму печатает отладочный вывод.
-    pub(in crate::level::scene) fn cheats_file_path(&self) -> std::path::PathBuf {
-        self.debug
-            .cheats_path
-            .clone()
-            .unwrap_or_else(|| std::path::PathBuf::from(CHEATS_FILE_NAME))
-    }
-
-    /// Чит-клавиша `D`: перечитать `cheats.txt` и выдать каждый названный предмет в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]).
+    /// Команда консоли `give`: выдать каждое названное имя в рюкзак тела `player`, а без него — первого живого бойца отряда ([`Self::cheat_target`]). Строки ответа идут в консоль.
     /// Имя разрешается по порядку (один словарь имён): 1) НАБОР `item_sets.txt` — дверь спавна рюкзаков; приоритет по данным: bring-имена владельца (`notebook`, `money500`) — имена наборов, в пяти предметных таблицах их нет, и оригинальный `ThingsFinder` разрешает bring-имя именно по `item_sets.txt`; 2) одиночное имя пяти таблиц — удобство чита, порт-онли.
     /// ⚠️ Скриптовый `give` (`Self::give` ≙ `sub_5C6E70`) одиночных имён НЕ понимает: резолвер оригинала `sub_537C60` читает только `item_sets.txt`, поэтому чит резолвит одиночное имя сам ([`ItemTables::kind_of`] + [`carried::Carried::from_kind`]).
-    /// Файла нет — создаётся шаблон с двумя закомментированными примерами, абсолютный путь печатается; мусорное имя — диагноз и пропуск; пустые строки и `#`-комментарии пропускаются; паники нет.
-    pub(in crate::level::scene) fn cheat_give_items(&mut self) {
-        let path = self.cheats_file_path();
-        let Some(text) = self.read_cheats_text(&path) else {
-            return;
-        };
-        let names: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .collect();
-        if names.is_empty() {
-            eprintln!(
-                "kdr level {}: cheats: {} не называет ни одного предмета (все строки пусты или закомментированы)",
-                self.level.name,
-                path.display()
-            );
-            return;
-        }
+    /// Мусорное имя — диагноз и пропуск; паники нет.
+    pub(in crate::level::scene) fn cheat_give(&mut self, names: &[&str]) -> Vec<String> {
         let sets = match ItemSets::load(&self.level.assets) {
             Ok(sets) => sets,
             Err(error) => {
-                eprintln!(
-                    "kdr level {}: cheats: item_sets.txt не прочитан ({error}); ничего не выдано",
-                    self.level.name
-                );
-                return;
+                return vec![format!(
+                    "item_sets.txt не прочитан ({error}); ничего не выдано"
+                )]
             }
         };
-        // Локальная копия имени уровня: диагностике внутри цикла выдачи нужна своя строка, пока жив изменяемый заём тела (`try_body_mut`).
-        let level = self.level.name.clone();
+        let mut out = Vec::new();
         for name in names {
-            self.give_cheat_name(&sets, &level, name);
+            self.give_cheat_name(&sets, name, &mut out);
         }
+        out
     }
 
-    /// Читает `cheats.txt`; нет файла — пишет шаблон и отвечает `None`, как и любая ошибка чтения.
-    fn read_cheats_text(&self, path: &std::path::Path) -> Option<String> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if let Err(write_error) = std::fs::write(path, CHEATS_TEMPLATE) {
-                    eprintln!(
-                        "kdr level {}: cheats: шаблон {} не записан ({write_error})",
-                        self.level.name,
-                        path.display()
-                    );
-                    return None;
-                }
-                let absolute = std::fs::canonicalize(path).unwrap_or_else(|_| {
-                    std::env::current_dir()
-                        .map(|dir| dir.join(path))
-                        .unwrap_or_else(|_| path.to_path_buf())
-                });
-                eprintln!(
-                    "kdr level {}: cheats: шаблон создан по пути {} -- впиши предмета, сними # и нажми ещё раз",
-                    self.level.name,
-                    absolute.display()
-                );
-                return None;
-            }
-            Err(error) => {
-                eprintln!(
-                    "kdr level {}: cheats: {} не прочитан ({error}); ничего не выдано",
-                    self.level.name,
-                    path.display()
-                );
-                return None;
-            }
-        };
-        Some(text)
-    }
-
-    /// Выдаёт одну строку чита: набор `item_sets.txt` либо одиночное имя пяти таблиц.
-    fn give_cheat_name(&mut self, sets: &ItemSets, level: &str, name: &str) {
-        use crate::logic::pol::world::ScriptWorld;
+    /// Выдаёт одно имя: набор `item_sets.txt` либо одиночное имя пяти таблиц; ответ дописывается в `out`.
+    fn give_cheat_name(&mut self, sets: &ItemSets, name: &str, out: &mut Vec<String>) {
         let Some(set) = sets.get(name) else {
             // Не набор — одиночное имя пяти таблиц, удобство чита: у оригинала `give` одиночных имён не знает (`sub_537C60` читает только item_sets.txt), поэтому через [`Self::give`] имя не идёт.
             let resolved = self.level.item_tables.kind_of(name).and_then(|kind| {
                 crate::logic::carried::Carried::from_kind(name, kind, &self.level.item_tables)
             });
             let Some(thing) = resolved else {
-                eprintln!(
-                    "kdr level {}: cheats: {name} -- ни в item_sets.txt, ни в пяти таблицах \
-                         предметов такого имени нет; пропущено",
-                    level
-                );
+                out.push(format!(
+                    "{name}: ни в item_sets.txt, ни в пяти таблицах предметов такого имени нет; пропущено"
+                ));
                 return;
             };
             let Some(target) = self.cheat_target() else {
-                eprintln!(
-                    "kdr level {}: cheats: живого бойца отряда нет, {name} не выдан",
-                    level
-                );
+                out.push(format!("живого бойца отряда нет, {name} не выдан"));
                 return;
             };
             let owner = self
@@ -128,14 +59,8 @@ impl GameScene {
                 .inventory
                 .insert(crate::logic::death::Group::Backpack, thing)
             {
-                Ok(slot) => eprintln!(
-                    "kdr level {}: cheats: {name} -> {owner}, рюкзак, слот {slot} ({what})",
-                    level
-                ),
-                Err(_) => eprintln!(
-                    "kdr level {}: cheats: {name} -> {owner}: рюкзак отказал",
-                    level
-                ),
+                Ok(slot) => out.push(format!("{name} -> {owner}, рюкзак, слот {slot} ({what})")),
+                Err(_) => out.push(format!("{name} -> {owner}: рюкзак отказал")),
             }
             return;
         };
@@ -143,10 +68,10 @@ impl GameScene {
         let instantiated =
             crate::logic::inventory::instantiate(&set.script, &self.level.item_tables);
         for unresolved in &instantiated.unresolved {
-            eprintln!(
-                    "kdr level {}: cheats: набор {name} называет {} -- ни в одной таблице его нет, пропущено",
-                    level, unresolved.name
-                );
+            out.push(format!(
+                "набор {name} называет {} -- ни в одной таблице его нет, пропущено",
+                unresolved.name
+            ));
         }
         let things: Vec<crate::logic::carried::Carried> = instantiated
             .items
@@ -167,17 +92,13 @@ impl GameScene {
             })
             .collect();
         if money_sum != 0 {
-            eprintln!(
-                    "kdr level {}: cheats: набор {name} -- деньги ({money_sum}) идут в кошелёк отряда, не в рюкзак",
-                    level
-                );
+            out.push(format!(
+                "набор {name} -- деньги ({money_sum}) идут в кошелёк отряда, не в рюкзак"
+            ));
             self.give_money(money_sum);
         }
         let Some(target) = self.cheat_target() else {
-            eprintln!(
-                "kdr level {}: cheats: живого бойца отряда нет, набор {name} не выдан",
-                level
-            );
+            out.push(format!("живого бойца отряда нет, набор {name} не выдан"));
             return;
         };
         let owner = self
@@ -189,37 +110,18 @@ impl GameScene {
         };
         for thing in things {
             let what = format!("{thing:?}");
-            let outcome = body
+            match body
                 .inventory
-                .insert(crate::logic::death::Group::Backpack, thing);
-            match outcome {
-                Ok(slot) => eprintln!(
-                    "kdr level {}: cheats: {name} -> {owner}, рюкзак, слот {slot} ({what})",
-                    level
-                ),
-                Err(_) => eprintln!(
-                    "kdr level {}: cheats: {name} -> {owner}: рюкзак отказал, пропущено ({what})",
-                    level
-                ),
+                .insert(crate::logic::death::Group::Backpack, thing)
+            {
+                Ok(slot) => out.push(format!("{name} -> {owner}, рюкзак, слот {slot} ({what})")),
+                Err(_) => out.push(format!(
+                    "{name} -> {owner}: рюкзак отказал, пропущено ({what})"
+                )),
             }
         }
     }
 }
-
-/// Имя файла чит-выдачи ([`GameScene::cheat_give_items`]) в рабочем каталоге процесса — там, откуда игра запущена.
-pub(in crate::level::scene) const CHEATS_FILE_NAME: &str = "cheats.txt";
-
-/// Шаблон, который [`GameScene::cheat_give_items`] пишет вместо отсутствующего [`CHEATS_FILE_NAME`]: два закомментированных примера (`notebook`, `money500`) и правило чтения строк; сам по себе ничего не выдаёт.
-pub(in crate::level::scene) const CHEATS_TEMPLATE: &str = "\
-# cheats.txt -- отладочная выдача предметов порта (клавиша D в тактическом слое).
-# По одной строке на предмет: имя НАБОРА из Scripts/Logic/item_sets.txt
-# (notebook, money500, ...) или одиночное имя из weapons/ammunition/armors/
-# equipment/grenades (k52, amc4, ...).
-# Пустые строки и строки с # в начале пропускаются; файл перечитывается КАЖДЫМ нажатием.
-# Сними # с нужной строки и нажми D ещё раз:
-# notebook
-# money500
-";
 
 /// Здоровье, которое чит-клавиша `A` записывает живым бойцам отряда поверх родного максимума.
 pub(in crate::level::scene) const CHEAT_HP: i32 = 999;

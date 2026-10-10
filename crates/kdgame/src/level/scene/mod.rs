@@ -125,6 +125,7 @@ mod bodies;
 mod camera;
 mod cheats;
 mod combat;
+mod console;
 mod debug;
 pub mod entities;
 mod gpu_scene;

@@ -27,6 +27,7 @@ mod breakage;
 mod burst_timing;
 mod camera;
 mod cells;
+mod console;
 mod containers;
 mod cutscene_input;
 mod death;

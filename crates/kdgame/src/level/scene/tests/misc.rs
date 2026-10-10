@@ -887,117 +887,6 @@ fn the_mp_key_sets_999_is_spendable_and_the_next_side_turn_restores_natively() {
 
 #[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
 #[test]
-fn the_items_key_gives_a_set_and_a_single_name_and_skips_garbage() {
-    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
-    crate::core::dev_mode::set_thread_override(Some(true));
-    let mut scene = real_level("h_sandbox");
-    quiet_after_load();
-    let fighter = squad_body(&scene);
-    let backpack = |scene: &GameScene| {
-        scene
-            .body(fighter)
-            .inventory
-            .iter_group(crate::logic::death::Group::Backpack)
-            .map(|(slot, _)| slot)
-            .collect::<Vec<_>>()
-    };
-    let before = backpack(&scene);
-    let purse_before = scene.trade.purse.amount();
-    let path = std::env::temp_dir().join(format!("kdr75_cheats_{}.txt", std::process::id()));
-    std::fs::write(
-        &path,
-        "notebook\nmoney500\namc4\n# закомментировано -- не выдаётся\n\nno_such_item_xyz\n",
-    )
-    .expect("временный cheats.txt записан");
-    scene.debug_set_cheats_path(Some(path.clone()));
-
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
-    scene.input.frame_size = (800, 600);
-    scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
-
-    let carried: Vec<&crate::logic::carried::Carried> = scene
-        .body(fighter)
-        .inventory
-        .iter_group(crate::logic::death::Group::Backpack)
-        .map(|(_, item)| item)
-        .collect();
-    assert!(
-        carried.iter().any(
-            |item| matches!(item, crate::logic::carried::Carried::Key(name) if name == "notebook")
-        ),
-        "набор notebook разрешён дверью спавна рюкзаков и лежит в рюкзаке: {carried:?}"
-    );
-    assert!(
-        carried.iter().any(|item| item.sys_name() == Some("amc4")),
-        "одиночное имя ушло скриптовой дверью give и лежит в рюкзаке: {carried:?}"
-    );
-    // Нога money у набора — СЧЁТЧИК КОШЕЛЬКА отряда (`sub_628CB0`/`sub_628CE0`): bring-скан читает только кошелёк, предметом в рюкзаке денег нет.
-    assert_eq!(
-        scene.trade.purse.amount(),
-        purse_before + 500,
-        "набор money500 обязан пополнить кошелёк, а не рюкзак"
-    );
-    assert!(
-        !carried
-            .iter()
-            .any(|item| matches!(item, crate::logic::carried::Carried::Money(_))),
-        "деньги не должны лежать в рюкзаке предметом: {carried:?}"
-    );
-    assert_eq!(
-        backpack(&scene).len(),
-        before.len() + 2,
-        "мусорное имя и комментарий ничего не добавили"
-    );
-    let _ = std::fs::remove_file(&path);
-}
-
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
-fn the_items_key_creates_a_template_when_the_file_is_absent() {
-    // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
-    crate::core::dev_mode::set_thread_override(Some(true));
-    let mut scene = real_level("h_sandbox");
-    quiet_after_load();
-    let fighter = squad_body(&scene);
-    let backpack_count = |scene: &GameScene| {
-        scene
-            .body(fighter)
-            .inventory
-            .iter_group(crate::logic::death::Group::Backpack)
-            .count()
-    };
-    let before = backpack_count(&scene);
-    let path = std::env::temp_dir().join(format!("kdr75_template_{}.txt", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    scene.debug_set_cheats_path(Some(path.clone()));
-
-    let sound = SilentPlayer;
-    let text = TextRenderer::from_bytes(BUNDLED_FONT);
-    let mut ctx = silent_ctx(&sound, &text);
-    scene.input.frame_size = (800, 600);
-    // Паники быть не должно: файла нет — шаблон создан, рюкзак пуст.
-    scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
-
-    let template = std::fs::read_to_string(&path).expect("шаблон создан нажатием D");
-    assert!(
-        template.contains("# notebook") && template.contains("# money500"),
-        "в шаблоне два закомментированных примера владельца"
-    );
-    assert_eq!(
-        backpack_count(&scene),
-        before,
-        "создание шаблона само по себе ничего не выдаёт"
-    );
-    // Повторное нажатие перечитывает созданный файл: всё закомментировано — тихо.
-    scene.on_event(key_event(KeyCode::KeyD, true), &mut ctx);
-    assert_eq!(backpack_count(&scene), before);
-    let _ = std::fs::remove_file(&path);
-}
-
-#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
-#[test]
 fn the_cheat_keys_are_dead_while_a_screen_is_open() {
     // Читы порта — только в режиме разработчика ([`crate::core::dev_mode`]).
     crate::core::dev_mode::set_thread_override(Some(true));
@@ -1018,7 +907,7 @@ fn the_cheat_keys_are_dead_while_a_screen_is_open() {
         Some("InventoryScreen"),
         "инвентарь открыт"
     );
-    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO, KeyCode::KeyD] {
+    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO] {
         scene.on_event(key_event(code, true), &mut ctx);
     }
     assert!(
@@ -1057,7 +946,7 @@ fn the_cheat_keys_are_dead_while_the_journal_is_open() {
         Some("JournalScreen"),
         "журнал открыт"
     );
-    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO, KeyCode::KeyD] {
+    for code in [KeyCode::KeyQ, KeyCode::KeyA, KeyCode::KeyO] {
         scene.on_event(key_event(code, true), &mut ctx);
     }
     assert!(

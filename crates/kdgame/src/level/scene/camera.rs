@@ -439,6 +439,10 @@ impl GameScene {
         if !self.ui.screens.gates().camera_input {
             return;
         }
+        // Консоль открыта: буквы в строке ввода не двигают камеру (WASDQE), краевой скролл молчит.
+        if self.console_open() {
+            return;
+        }
         // ≙ `0x403293`: `mode == 2` — своя развилка без панорамирования, орбиты и зума; только наклон и поворот вокруг кости.
         if self.rig.camera.attached_body().is_some() {
             self.drive_person_camera_input(cursor_delta);
