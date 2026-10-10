@@ -150,6 +150,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`LOADING_BLUR_KEY`] — поля вокруг экрана загрузки (родной размер) заполняет размытая копия картинки (`1`), иначе чёрные (`0`);
 /// * [`HOVER_SOUNDS_KEY`] — звук наведения (блок `journal_button_selected`) для кнопок, у которых данные своего не несут (`1`); `0` — молчат, как у оригинала;
 /// * [`BLUR_BRIGHTNESS_KEY`] — яркость размытого фона по краям меню (и экрана загрузки), в процентах от яркости картинки;
+/// * [`YOLO_ENABLED_KEY`] — общий выключатель YOLO-функций (`0` — игра как оригинал);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
@@ -174,6 +175,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (HOVER_SOUNDS_KEY, Setting::Int(0)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
+    (YOLO_ENABLED_KEY, Setting::Int(0)),
 ];
 
 /// Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mipmap`, `texquality`, `tl_optimization`, `usecompressing`), относятся к мёртвым подсистемам (`system.sound.type`, `update_freq`, `system.net.refreshtime`) либо никем не читаются даже у оригинала (`game.cursor_refreshtime`, `player`, `show_banner`, `show_fos`, `mark_exit_zone`, `mark_lands`; два последних — вторая и третья строка одного флажка «сетка» на экране настроек, на уровне оригинал их не смотрит). При чтении игнорируются, при записи пропадают (файл порта отделён от оригинала: `<игра>/kdr_config/system.cfg`). Список зеркалит `options::catalog::RETIRED_KEYS` (тест `retired_keys_agree_between_game_and_options`).
@@ -248,6 +250,9 @@ pub const LOADING_BLUR_KEY: &str = "port.loading.blur_background";
 pub const HOVER_SOUNDS_KEY: &str = "port.sound.hover_fallback";
 /// Ключ порта: режим разработчика (`1`): включает отладочные горячие клавиши уровня (читы `Q`/`A`/`O`/`D`, вселение `P`, снимок `F11`, инспектор гекса `X`), см. [`crate::core::dev_mode`] и [`PORT_DEFAULTS`].
 pub const DEBUG_ENABLED_KEY: &str = "port.debug.enabled";
+
+/// Ключ порта: общий выключатель YOLO-функций («по фану», которых нет в оригинале), см. [`crate::core::yolo`] и [`PORT_DEFAULTS`].
+pub const YOLO_ENABLED_KEY: &str = "port.yolo.enabled";
 
 /// Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.
 #[must_use]

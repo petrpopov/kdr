@@ -1,7 +1,7 @@
 //! `kdr-options` — окно настроек порта (замена `Options.exe`).
 //!
 //! Флаги: `--game-dir <путь>` (по умолчанию `KDR_GAME_DIR`, затем поиск как у игры), `--all` (сразу
-//! «Показать все опции»), `--tab <видео|звук|управление|игра|камера|интерфейс|моды|запуск|устаревшее>`,
+//! «Показать все опции»), `--tab <видео|звук|управление|игра|камера|интерфейс|диагностика|yolo|моды|запуск|устаревшее>`,
 //! `--screenshot <файл.png>` (снять окно и выйти), `--keys-md` (напечатать `docs/options-keys.md`).
 mod app;
 mod launcher;
@@ -19,6 +19,7 @@ fn parse_tab(name: &str) -> Option<Tab> {
         "камера" | "camera" => Tab::Group(Group::Camera),
         "интерфейс" | "interface" => Tab::Group(Group::Interface),
         "диагностика" | "diagnostics" => Tab::Group(Group::Diagnostics),
+        "yolo" => Tab::Group(Group::Yolo),
         "устаревшее" | "legacy" => Tab::Group(Group::Legacy),
         "моды" | "mods" => Tab::Mods,
         "запуск" | "launch" => Tab::Launch,

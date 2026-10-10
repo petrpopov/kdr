@@ -50,6 +50,9 @@ pub struct Plan {
     pub screenshot: Option<PathBuf>,
 }
 
+/// Общий выключатель YOLO-функций (зеркало `kdgame::core::config::YOLO_ENABLED_KEY`).
+const YOLO_KEY: &str = "port.yolo.enabled";
+
 pub struct OptionsApp {
     root: PathBuf,
     cfg_path: PathBuf,
@@ -364,12 +367,39 @@ impl OptionsApp {
         if !self.show_all {
             defs.retain(|def| def.level == Level::Basic);
         }
+        if group == catalog::Group::Yolo {
+            self.yolo_page(ui, defs);
+            return;
+        }
         if defs.is_empty() {
             ui.label("Здесь нет основных опций. Включите «Показать все опции».");
         }
         for def in defs {
             self.option_row(ui, def);
         }
+    }
+
+    /// Вкладка YOLO: сверху общий выключатель, ниже функции «по фану»; пока выключатель погашен, они неактивны (серые).
+    fn yolo_page(&mut self, ui: &mut egui::Ui, defs: Vec<&'static OptionDef>) {
+        ui.label(
+            RichText::new("Затеи порта, которых нет в оригинале. Выключено — игра как оригинал.")
+                .weak(),
+        );
+        ui.add_space(6.0);
+        let on = self.settings.int(YOLO_KEY) != 0;
+        let (master, rest): (Vec<_>, Vec<_>) = defs.into_iter().partition(|d| d.key == YOLO_KEY);
+        for def in master {
+            self.option_row(ui, def);
+        }
+        ui.separator();
+        if rest.is_empty() {
+            ui.label(RichText::new("Пока здесь нет отдельных функций.").weak());
+        }
+        ui.add_enabled_ui(on, |ui| {
+            for def in rest {
+                self.option_row(ui, def);
+            }
+        });
     }
 
     fn mods_page(&mut self, ui: &mut egui::Ui) {
@@ -576,6 +606,18 @@ mod tests {
         )
     }
 
+    /// Вкладка YOLO есть всегда, выключатель по умолчанию погашен.
+    #[test]
+    fn yolo_tab_exists_and_the_switch_defaults_off() {
+        assert!(Tab::all(false).contains(&Tab::Group(catalog::Group::Yolo)));
+        let (mut app, dir) = app("yolo", false);
+        assert_eq!(app.settings.int(YOLO_KEY), 0);
+        assert!(app.settings.is_default(YOLO_KEY));
+        app.settings.set(YOLO_KEY, Value::Int(1));
+        assert!(!app.settings.is_default(YOLO_KEY));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Каждая вкладка рисуется без паники — и с основными опциями, и со всеми.
     #[test]
     fn every_tab_renders_with_and_without_all_options() {
@@ -615,8 +657,8 @@ mod tests {
         assert!(text.contains("future.key \"keep\"\r\n"));
         assert_eq!(
             text.lines().count(),
-            56 - options::catalog::RETIRED_KEYS.len() + 10 + 1,
-            "реестр без снятых с поддержки, десять порт-ключей и один чужой"
+            56 - options::catalog::RETIRED_KEYS.len() + 15 + 1,
+            "реестр без снятых с поддержки, пятнадцать порт-ключей и один чужой"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
