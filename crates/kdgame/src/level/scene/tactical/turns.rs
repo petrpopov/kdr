@@ -9,7 +9,17 @@ type BodyTurnNotes = (
     Option<(i32, i32)>,
     Option<i32>,
     Option<(i32, [f32; 3], crate::logic::health::Health)>,
+    Option<GroundBurn>,
 );
+
+/// Ожог шага 6 начала хода: огонь клетки под телом (`cell+0x2C`), до и после.
+struct GroundBurn {
+    hex: usize,
+    amount: f32,
+    points: i32,
+    health_before: i32,
+    health_after: crate::logic::health::Health,
+}
 
 impl GameScene {
     /// `sub_50DBC0` — очки хода ВСЕМ записям, вторым шагом загрузки. `{ДИЗ 0x50DBC9..0x50DC0C}`:
@@ -95,6 +105,10 @@ impl GameScene {
                             self.ui.forms.enter_hm(side, &mut self.ui.screens);
                         }
                         self.turn.last_progress_logged = -1.0;
+                        // Событие `{4, 0}` (начало хода игрока) слышит и `RiskAreaImp` (`sub_5302E0`): каждому клину горящей земли слот 4 (`--count < 0`). Подписки порядок неизвестен; тик ДО обхода тел: клин, доживший до этого начала хода, жжёт его (короче, не длиннее).
+                        if started == turn::Side::Player {
+                            self.audio.effects.risk_site_tick();
+                        }
                         self.begin_side_turn(started);
                         // `on_start_turn`: ходом считается только ход ИГРОКА — фильтр оригинала: скриптовый наблюдатель `sub_556210` отбрасывает все стороны кроме 4 до рождения сигнала (`{ДИЗ}` `0x5563ca cmp dword ptr [eax], 4`, `crate::logic::pol::runtime::PolRuntime::start_turn`).
                         // ПОСЛЕ `begin_side_turn`: скрипт, читающий мир, видит ход уже начатым.
@@ -122,9 +136,8 @@ impl GameScene {
                 TurnEvent::Ended { side } => {
                     // Телеметрия headless-прогона: ход У стороны ЗАКОНЧИЛСЯ.
                     self.note_trace("turn_end", None, None, format!("side_code={side}"));
-                    // ПОХОДОВЫЙ тик менеджера эффектов: слот 6 (`0x4D71D0`) каждому живому эффекту плюс счётчики горящей земли (`sub_52E7A0`, поле `+8`, литерал `3`); жизнь огня и развёрнутого снаряжения — в ХОДАХ, кадровый тик их не тронет.
-                    // ⚠️ Какое именно событие смены хода — не установлено: разведка называет `sub_557510`, но не говорит, зовут ли его на КАЖДУЮ смену стороны (так здесь) или раз за круг (земля горит во столько раз дольше).
-                    // Выбрана «каждая смена стороны»: буквальное чтение и КОРОЧЕ — преждевременно потухший огонь менее разрушителен, чем оставшийся навсегда.
+                    // ПОХОДОВЫЙ тик менеджера эффектов: слот 6 (`0x4D71D0`) каждому живому эффекту; жизнь развёрнутого снаряжения — в ХОДАХ, кадровый тик её не тронет.
+                    // Счётчики горящей земли (`sub_52E7A0`, поле `+8`) здесь НЕ снимаются: их слот 4 зовёт `sub_5302E0` только на событие `{4, 0}` — см. `TurnEvent::Started` для игрока.
                     self.audio.effects.turn_tick();
                     eprintln!(
                         "kdr level {}: turn ended for side code {side} (combat_mode={}, \
@@ -475,7 +488,23 @@ impl GameScene {
             .map(|(number, _)| number)
             .collect();
         for index in walked {
-            let Some(notes) = self.body_turn_start_steps(index, in_combat) else {
+            // ШАГ 6 читает клетку под телом ДО займа placement: сидящему в машине (`sub_515EE0 != 0`, {ДИЗ 0x530710}) ветка опасности пропускается.
+            let seated = self
+                .world
+                .entities
+                .payload(index)
+                .is_some_and(|payload| payload.carrier().is_some());
+            let ground_fire = if seated {
+                None
+            } else {
+                self.try_body(index).and_then(|placement| {
+                    self.audio
+                        .effects
+                        .fire_amount_at(placement.hex)
+                        .map(|amount| (placement.hex, amount))
+                })
+            };
+            let Some(notes) = self.body_turn_start_steps(index, in_combat, ground_fire) else {
                 continue;
             };
             self.report_body_turn_notes(index, notes);
@@ -483,7 +512,12 @@ impl GameScene {
     }
 
     /// Шаги 2-7 одного тела (под займом placement); `None` — входной сторож: шагов нет.
-    fn body_turn_start_steps(&mut self, index: usize, in_combat: bool) -> Option<BodyTurnNotes> {
+    fn body_turn_start_steps(
+        &mut self,
+        index: usize,
+        in_combat: bool,
+        ground_fire: Option<(usize, f32)>,
+    ) -> Option<BodyTurnNotes> {
         // ВХОДНОЙ СТОРОЖ `{ДИЗ 0x530733..0x530741}`: пула нет или HP уже 0 — тихий возврат из обработчика тела (je 0x530991, обычный эпилог) БЕЗ смерти: убитое до своего хода тело шагов не получает, но и не «умирает повторно».
         let placement = self.try_body_mut(index)?;
         let mut health = placement.health?;
@@ -494,6 +528,7 @@ impl GameScene {
         let mut burn_note = None;
         let mut acc_recover: Option<i32> = None;
         let mut regen_note: Option<(i32, [f32; 3], crate::logic::health::Health)> = None;
+        let mut ground_burn: Option<GroundBurn> = None;
         let mut died = false;
         // ШАГ 2a `{ДИЗ 0x530765..0x5307b3}`: мораль ниже потолка — прибавить `(int)(fibre * 10.0f)` (`sub_514480` = `Experience::apply_morale_delta`, зажим `0..=morale_max` и сообщение 0xE; боевого гейта у неё нет и здесь нет).
         if let Some(exp) = placement.experience.as_mut() {
@@ -539,8 +574,32 @@ impl GameScene {
             }
             // `sub_51FED0` безусловно, после чтения очередей: кольца шока и электричества сдвигаются на слот.
             placement.shift_stun_queues();
-            // ШАГ 6, повторная проверка `{ДИЗ 0x530905..0x53091b}`: HP == 0 → тот же трамплин смерти. Сегодня структурно мертва (после шага 2b HP не меняется), сохранена как форма оригинала; перед ней у оригинала триггер стоячей клетки (клетка+44),
-            // мёртвый во всей поставке (`0x5B54F0`: писателя поля нет во всём .text).
+            // ШАГ 6 `{ДИЗ 0x530710}`: тело на клетке с `cell+0x2C != 0` (сайт `RiskSiteImp`, писатель — `sub_52E7A0`: `[клетка+44] = сайт` для трёх клеток клина) получает через слот 2 синглтона `sub_584B60` (`sub_584A50`, маска `15`) удар типа 6 = flame величиной `RiskSiteImp+4` (`sub_516700`).
+            // БЕЗ счётчика шагов и БЕЗ `% 5` (он только у `PassDrv`, шаг ходьбы): стоящий в огне горит на КАЖДОМ начале своего хода, пока клин жив. Поле не сгорает от применения, поэтому на следующем ходу — снова.
+            if let Some((hex, amount)) = ground_fire {
+                if let crate::logic::damage::DamageOutcome::Health(points) =
+                    crate::logic::damage::route(
+                        amount,
+                        crate::logic::items::DamageType::Flame,
+                        placement.resistances,
+                    )
+                {
+                    let before = health.current;
+                    health.apply_delta(-points);
+                    placement
+                        .stat_penalties
+                        .after_health_change(health.current - before, health);
+                    placement.health = Some(health);
+                    ground_burn = Some(GroundBurn {
+                        hex,
+                        amount,
+                        points,
+                        health_before: before,
+                        health_after: health,
+                    });
+                }
+            }
+            // ШАГ 6, проверка пустого пула `{ДИЗ 0x530905..0x53091b}`: HP == 0 → тот же трамплин смерти (после ожога он достижим).
             died = placement.health.is_some_and(|h| h.is_dead());
             // ШАГ 7 ≙ КОНЕЦ `sub_530710` `{ДИЗ 0x530933..0x53098D}` (контракт §1.2): регенерация — накопленный бонус `A[19]` подаётся единственному писателю HP `sub_5142C0` ([`Health::apply_delta`], кламп 0..=max), фактическая дельта (`actual`) решает про сообщение/эффект/пересчёт ранений.
             // Не расход аптечки и не rescale `sub_526BE0` — источник накопленный; живой писатель канала — установка health-импланта ([`Self::apply_implant_writer`], type 2). Доза не сгорает.
@@ -555,12 +614,19 @@ impl GameScene {
                 }
             }
         }
-        Some((died, morale_note, burn_note, acc_recover, regen_note))
+        Some((
+            died,
+            morale_note,
+            burn_note,
+            acc_recover,
+            regen_note,
+            ground_burn,
+        ))
     }
 
     /// Хвосты шагов 2-7: телеметрия, сообщения лечения, смерть тела.
     fn report_body_turn_notes(&mut self, index: usize, notes: BodyTurnNotes) {
-        let (died, morale_note, burn_note, acc_recover, regen_note) = notes;
+        let (died, morale_note, burn_note, acc_recover, regen_note, ground_burn) = notes;
         if let Some((gain, morale)) = morale_note {
             self.note_trace(
                 "morale",
@@ -585,6 +651,32 @@ impl GameScene {
                 None,
                 Some(index),
                 format!("recover={recover} debt={debt}"),
+            );
+        }
+        // Хвост шага 6: раны в живые каналы (`sub_526BE0` рядом с `sub_526B50`) и телеметрия ожога.
+        if let Some(burn) = ground_burn {
+            self.wound_channels_after_health_change(
+                index,
+                burn.health_after.current - burn.health_before,
+                burn.health_after,
+            );
+            self.note_trace(
+                "turn_ground_fire",
+                None,
+                Some(index),
+                format!(
+                    "hex={} fire={} damage={} hp={}",
+                    burn.hex, burn.amount, burn.points, burn.health_after.current
+                ),
+            );
+            eprintln!(
+                "kdr level {}: body #{index} stands in ground fire at hex {} -- start of turn, {} flame damage, hp {} -> {}{}",
+                self.level.name,
+                burn.hex,
+                burn.points,
+                burn.health_before,
+                burn.health_after.current,
+                if died { ", DEAD" } else { "" },
             );
         }
         // Хвост шага 7 — порядок буквальный по §1.2: `sub_529C10` (сообщение+эффект) → `sub_526BE0` (rescale каналов, порт их ведёт, [`Self::wound_channels_after_health_change`]) →

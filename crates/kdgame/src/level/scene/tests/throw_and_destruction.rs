@@ -1047,8 +1047,8 @@ fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
         })
         .expect("h_sandbox имеет открытую поляну");
     // Погасить пробу: клинья броска должны лечь на чистое поле.
-    for _ in 0..effects::GROUND_FLAME_TURNS {
-        scene.audio.effects.turn_tick();
+    for _ in 0..=effects::GROUND_FLAME_TURNS {
+        scene.audio.effects.risk_site_tick();
     }
     assert!(scene.debug_burning_cells().is_empty(), "проба погашена");
     assert!(scene.debug_teleport_body(thrower, probe), "бросок отсюда");
@@ -1088,8 +1088,8 @@ fn a_fiery_grenade_lights_a_disc_of_wedges_not_a_single_hearth() {
     );
 
     // Жизнь в ХОДАХ: три походовых тика гасят ВСЕ клинья и чистят поле клеток (слот 4 `sub_529760` + слот 0 `sub_526480`).
-    for _ in 0..effects::GROUND_FLAME_TURNS {
-        scene.audio.effects.turn_tick();
+    for _ in 0..=effects::GROUND_FLAME_TURNS {
+        scene.audio.effects.risk_site_tick();
     }
     assert_eq!(scene.debug_ground_fire_count(), 0);
     assert!(scene.debug_burning_cells().is_empty());
