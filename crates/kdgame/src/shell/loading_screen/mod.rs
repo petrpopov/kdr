@@ -375,6 +375,35 @@ impl LoadingScreen {
     }
 }
 
+/// Как презентер кладёт кадр загрузки на поверхность — по ключам порта; этим же вьюпортом прибывший уровень рисует удержанный кадр ([`LoadingHold`]).
+#[must_use]
+pub fn loading_viewport_mode() -> skin_ui::scene::CanvasPresentation {
+    crate::core::config::with_registry(loading_presentation)
+}
+
+/// Способ вывода экрана загрузки по ключам [`LOADING_NATIVE_KEY`](crate::core::config::LOADING_NATIVE_KEY) (родной размер или целый множитель), [`LOADING_BLUR_KEY`](crate::core::config::LOADING_BLUR_KEY) (размытые поля вместо чёрных) и яркости фона ([`BLUR_BRIGHTNESS_KEY`](crate::core::config::BLUR_BRIGHTNESS_KEY)). Без ключей — как до C3: родной размер, чёрные поля.
+#[must_use]
+pub fn loading_presentation(
+    config: &crate::core::config::SystemConfig,
+) -> skin_ui::scene::CanvasPresentation {
+    use skin_ui::scene::CanvasPresentation as P;
+    let brightness = crate::core::config::blur_brightness(config);
+    match (
+        config.flag(crate::core::config::LOADING_NATIVE_KEY),
+        config.flag(crate::core::config::LOADING_BLUR_KEY),
+    ) {
+        (true, false) => P::Native,
+        (true, true) => P::NativeBlurred(brightness),
+        (false, false) => P::Letterbox,
+        (false, true) => P::BlurredBackdrop(brightness),
+    }
+}
+
+/// Кадр загрузки на экран способом [`loading_viewport_mode`].
+fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
+    presenter.present_in(canvas, loading_viewport_mode());
+}
+
 // Собственного семени «по часам» у экрана нет: `srand` в импортах `kdgame.exe` отсутствует вовсе, `rand()` стартует с единицы и поток общий на всю игру ([`crate::logic::rng::crt_rand`]); картинка зависит от числа бросков звука и болтовни до неё, а не от часов.
 
 /// Шов: блокирующая загрузка с ЖИВЫМ экраном. Порядок оригинала:
@@ -392,30 +421,6 @@ impl LoadingScreen {
 /// (фоновый поток) запрещён (в загрузчике нет `std::thread` вне тестов). `present == None` —
 /// законный режим (тесты и примеры без поверхности): экран получает каждую эмиссию, ничего не
 /// показывается.
-/// Ключ порта [`crate::core::config::LOADING_NATIVE_KEY`]: экран загрузки в родном размере.
-fn loading_is_native() -> bool {
-    crate::core::config::registry_flag(crate::core::config::LOADING_NATIVE_KEY)
-}
-
-/// Как презентер кладёт кадр загрузки на поверхность — по тому же ключу порта; этим же вьюпортом прибывший уровень рисует удержанный кадр ([`LoadingHold`]).
-#[must_use]
-pub fn loading_viewport_mode() -> skin_ui::scene::CanvasPresentation {
-    if loading_is_native() {
-        skin_ui::scene::CanvasPresentation::Native
-    } else {
-        skin_ui::scene::CanvasPresentation::Letterbox
-    }
-}
-
-/// Кадр загрузки на экран: в родном размере или целым множителем — по ключу порта.
-fn present_loading(presenter: &mut (dyn Presenter + '_), canvas: &Canvas) {
-    if loading_is_native() {
-        presenter.present_native(canvas);
-    } else {
-        presenter.present(canvas);
-    }
-}
-
 pub fn with_loading_screen<T>(
     assets: &Assets,
     level: &str,

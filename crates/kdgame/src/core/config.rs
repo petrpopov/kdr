@@ -147,6 +147,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`UI_SCALE_KEY`] — масштаб интерфейса УРОВНЯ: `0` авто (по размеру окна и масштабу ОС), `1`..`4` ровно ×1..×4, `5` как у ОС ([`crate::logic::ui_scale`]);
 /// * [`MENU_BLUR_KEY`] — размытый фон по краям меню (`1`), иначе чёрные поля;
 /// * [`MENU_NATIVE_KEY`] — главное меню в родном размере 100% по центру окна (`1`), иначе целым множителем на всё окно (`0`, как раньше);
+/// * [`LOADING_BLUR_KEY`] — поля вокруг экрана загрузки (родной размер) заполняет размытая копия картинки (`1`), иначе чёрные (`0`);
 /// * [`BLUR_BRIGHTNESS_KEY`] — яркость размытого фона по краям меню (и экрана загрузки), в процентах от яркости картинки;
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
@@ -168,6 +169,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
         Setting::Int(BLUR_BRIGHTNESS_DEFAULT as i64),
     ),
     (LOADING_NATIVE_KEY, Setting::Int(1)),
+    (LOADING_BLUR_KEY, Setting::Int(0)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
 ];
@@ -238,6 +240,8 @@ pub fn blur_brightness(config: &SystemConfig) -> u8 {
 pub const LOG_ENABLED_KEY: &str = "port.log.enabled";
 /// Ключ порта: экран загрузки в родном размере, см. [`PORT_DEFAULTS`].
 pub const LOADING_NATIVE_KEY: &str = "port.loading.native_size";
+/// Ключ порта: размытый фон по краям экрана загрузки, см. [`PORT_DEFAULTS`].
+pub const LOADING_BLUR_KEY: &str = "port.loading.blur_background";
 /// Ключ порта: режим разработчика (`1`): включает отладочные горячие клавиши уровня (читы `Q`/`A`/`O`/`D`, вселение `P`, снимок `F11`, инспектор гекса `X`), см. [`crate::core::dev_mode`] и [`PORT_DEFAULTS`].
 pub const DEBUG_ENABLED_KEY: &str = "port.debug.enabled";
 

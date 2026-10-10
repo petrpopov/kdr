@@ -1648,3 +1648,41 @@ fn the_shot_formula_reads_the_weapon_and_cartridge_rows() {
         "the flame TYPE code doubles as the damage falloff coefficient"
     );
 }
+
+/// Удержанный кадр загрузки на уровне: по умолчанию один quad (чёрные поля, как было); с `port.loading.blur_background "1"` перед ним встаёт размытый фон на весь холст, а сам кадр остаётся на прежнем месте (1:1 по центру).
+#[test]
+fn the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on() {
+    use crate::core::config::SystemConfig;
+    use crate::shell::loading_screen::loading_presentation;
+    let mut canvas = Canvas::new(800, 600);
+    canvas.fill(0xFF80_4020);
+    let plain = loading_presentation(&SystemConfig::parse(""));
+    assert_eq!(plain, skin_ui::scene::CanvasPresentation::Native);
+    let frame = gpu_scene::loading_frame_ui_in(plain, &canvas, 1600, 1200, 1);
+    assert_eq!(frame.quads.len(), 1, "умолчание: чёрные поля, как было");
+    assert_eq!(frame.quads[0].dst, [400, 300, 1200, 900]);
+
+    let blurred = loading_presentation(&SystemConfig::parse(
+        "port.loading.blur_background \"1\"\r\nport.menu.blur_brightness \"100\"\r\n",
+    ));
+    assert_eq!(
+        blurred,
+        skin_ui::scene::CanvasPresentation::NativeBlurred(100)
+    );
+    let frame = gpu_scene::loading_frame_ui_in(blurred, &canvas, 1600, 1200, 1);
+    assert_eq!(frame.quads.len(), 2);
+    assert_eq!(frame.quads[0].dst, [0, 0, 1600, 1200], "фон на всё окно");
+    assert_eq!(frame.quads[0].texture, 0);
+    assert_eq!(frame.quads[1].dst, [400, 300, 1200, 900]);
+    assert_eq!(frame.quads[1].texture, 1);
+    assert_eq!(frame.textures.len(), 2);
+    // Однотонный кадр при 100% даёт однотонный фон того же цвета (RGBA: R,G,B).
+    assert_eq!(
+        &frame.textures[0].image.rgba[..4],
+        &[0x80, 0x40, 0x20, 0xFF]
+    );
+
+    // Окно, которое картинка занимает целиком, полей не имеет — фон не строится.
+    let frame = gpu_scene::loading_frame_ui_in(blurred, &canvas, 800, 600, 1);
+    assert_eq!(frame.quads.len(), 1);
+}

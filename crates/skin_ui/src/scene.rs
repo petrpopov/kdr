@@ -209,6 +209,17 @@ pub enum CanvasPresentation {
     NativeBlurred(u8),
 }
 
+impl CanvasPresentation {
+    /// Яркость размытого фона в процентах, если способ вывода его рисует.
+    #[must_use]
+    pub fn backdrop_percent(self) -> Option<u8> {
+        match self {
+            Self::BlurredBackdrop(percent) | Self::NativeBlurred(percent) => Some(percent),
+            Self::Letterbox | Self::Native => None,
+        }
+    }
+}
+
 /// A full-window unit of the UI. Each scene renders an owned `Canvas` (window-sized); the driver
 /// presents it through the existing wgpu path. Scenes own their own sub-state (e.g. the menu's
 /// screen stack), so the driver stays a thin pump.

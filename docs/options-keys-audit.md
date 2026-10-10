@@ -68,6 +68,7 @@
 | `port.menu.blur_background` | `shell/scenes/menu.rs` | OK |
 | `port.menu.native_size` | `shell/scenes/menu.rs` (`menu_presentation`) | OK (тест `the_menu_view_follows_the_port_keys_of_system_cfg`) |
 | `port.menu.blur_brightness` | `shell/scenes/menu.rs` (`menu_presentation` → `config::blur_brightness`) | OK (тест `the_blur_brightness_slider_reaches_the_menu_view`) |
+| `port.loading.blur_background` | `shell/loading_screen/mod.rs` (`loading_presentation`), `level/scene/gpu_scene.rs` (`loading_frame_ui_in`: удержанный кадр на уровне) | OK (тест `the_held_loading_frame_gets_a_blurred_backdrop_only_when_the_key_is_on`) |
 | `port.loading.native_size` | `shell/loading_screen/mod.rs` | OK |
 | `port.log.enabled` | `core/logging.rs` (в работе у другой задачи) | не проверялся: код ещё не закоммичен |
 

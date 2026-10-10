@@ -1154,11 +1154,7 @@ fn present_canvas(
 
     // Размытый фон нужен, только когда у холста меню есть поля: на кратном холсту окне (1600×1200) он не строится вовсе.
     let surface_size = (g.config.width, g.config.height);
-    let backdrop_percent = match mode {
-        crate::scene::CanvasPresentation::BlurredBackdrop(p)
-        | crate::scene::CanvasPresentation::NativeBlurred(p) => Some(p),
-        _ => None,
-    };
+    let backdrop_percent = mode.backdrop_percent();
     let wants_backdrop = backdrop_percent.is_some()
         && viewport.is_some_and(|v| {
             v.width != 0 && v.height != 0 && (v.width < surface_size.0 || v.height < surface_size.1)

@@ -733,14 +733,28 @@ pub(in crate::level::scene) fn loading_frame_ui(
     height: u32,
     ui_scale: u32,
 ) -> crate::level::ui::UiFrame {
-    let scale = ui_scale.max(1);
-    let viewport = skin_ui::window::canvas_viewport(
+    loading_frame_ui_in(
         crate::shell::loading_screen::loading_viewport_mode(),
-        (width * scale, height * scale),
-        (canvas.w, canvas.h),
-    );
+        canvas,
+        width,
+        height,
+        ui_scale,
+    )
+}
+
+/// [`loading_frame_ui`] для заданного способа вывода. Размытые поля ([`skin_ui::scene::CanvasPresentation::backdrop_percent`]) — отдельный первый quad на весь логический холст: размытая копия кадра, растянутая билинейно на ЦПУ до четверти окна (интерфейсный слой выбирает ближайший пиксель, а 96-пиксельная картинка фона дала бы ступеньки).
+pub(in crate::level::scene) fn loading_frame_ui_in(
+    mode: skin_ui::scene::CanvasPresentation,
+    canvas: &Canvas,
+    width: u32,
+    height: u32,
+    ui_scale: u32,
+) -> crate::level::ui::UiFrame {
+    let scale = ui_scale.max(1);
+    let surface = (width * scale, height * scale);
+    let viewport = skin_ui::window::canvas_viewport(mode, surface, (canvas.w, canvas.h));
     let to_ui = |pixels: u32| (pixels / scale) as i32;
-    canvas_quad_ui(
+    let mut frame = canvas_quad_ui(
         canvas,
         "loading-hold",
         [
@@ -749,7 +763,26 @@ pub(in crate::level::scene) fn loading_frame_ui(
             to_ui(viewport.x + viewport.width),
             to_ui(viewport.y + viewport.height),
         ],
-    )
+    );
+    let has_margins = viewport.width < surface.0 || viewport.height < surface.1;
+    let Some(percent) = mode.backdrop_percent().filter(|_| has_margins) else {
+        return frame;
+    };
+    let small = skin_ui::backdrop::blurred_backdrop(canvas, surface, percent);
+    let smooth =
+        skin_ui::backdrop::upscale_bilinear(&small, (width / 4).max(1), (height / 4).max(1));
+    let mut backdrop = canvas_quad_ui(
+        &smooth,
+        "loading-hold-backdrop",
+        [0, 0, width as i32, height as i32],
+    );
+    // Фон рисуется первым, чёткая картинка поверх: её текстура идёт вторым номером.
+    for quad in &mut frame.quads {
+        quad.texture += 1;
+    }
+    backdrop.textures.append(&mut frame.textures);
+    backdrop.quads.append(&mut frame.quads);
+    backdrop
 }
 
 /// Один непрозрачный quad с CPU-холстом в прямоугольнике `dst` логического холста; текстура эфемерная (ключ с [`crate::level::ui_pass::EPHEMERAL_KEY_PREFIX`]).
