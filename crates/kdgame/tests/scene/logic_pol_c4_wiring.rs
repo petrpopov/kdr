@@ -690,8 +690,16 @@ fn big_squad_option_lets_the_whole_crowd_in_and_gives_each_a_panel() {
     let monitors = scene.debug_hud_monitor_bodies();
     yolo::set_thread_flag(BIG_SQUAD_KEY, None);
     kdgame::logic::squad::roster::reset();
-    assert_eq!(after.len(), 9, "игрок плюс восемь кандидатов; стало {after:?}");
-    assert_eq!(monitors.len(), 9, "у каждого бойца своя панель: {monitors:?}");
+    assert_eq!(
+        after.len(),
+        9,
+        "игрок плюс восемь кандидатов; стало {after:?}"
+    );
+    assert_eq!(
+        monitors.len(),
+        9,
+        "у каждого бойца своя панель: {monitors:?}"
+    );
 }
 
 /// Аватарка бойца, вступившего ПОСЛЕ загрузки уровня: `job` на `china_town` `{ДАН}`, тройка

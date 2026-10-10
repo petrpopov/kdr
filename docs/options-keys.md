@@ -48,7 +48,7 @@
 | `port.window.remember_size` | bool | 0/1 | 1 | — | Видео | — | применяется: Ключ порта. |
 | `port.window.width` | int | 800…7680 | 1600 | — | Видео | — | применяется: Ключ порта: заменяет system.video.width. |
 | `port.yolo.big_squad` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала предел «5 на категорию» (sub_5C64B0) и красных хексов выхода шесть. |
-| `port.yolo.carry_transport` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: решение по доремастеру описано в docs/options-keys.md и коде level_exit. |
+| `port.yolo.carry_transport` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у 1.64 заход на карту сносит технику (sub_5107C0), доремастерный game.exe её не сносил и ставил в тот же цикл посадки (sub_55A360). |
 | `port.yolo.enabled` | bool | 0/1 | 0 | — | YOLO | — | применяется: Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled(). |
 | `system.input.sensitivity` | float | 0.5…6.5 | 1.7 | = | Управление | R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090 | применяется |
 | `system.sound.themes` | bool | 0/1 | 1 | — | Звук | — | применяется: Порт читает ключ (level_music); у оригинала чтение не найдено перекрёстными ссылками. |

@@ -76,7 +76,10 @@ fn a_hacked_robot_rides_along_to_the_next_map_when_the_option_is_on() {
     assert_eq!(scene.debug_hack_vehicle_roster(), &[robot]);
 
     let next = cross(&mut scene);
-    let next = next.as_any().downcast_ref::<GameScene>().expect("GameScene");
+    let next = next
+        .as_any()
+        .downcast_ref::<GameScene>()
+        .expect("GameScene");
     yolo::set_thread_flag(CARRY_TRANSPORT_KEY, None);
 
     assert_eq!(next.debug_level_name(), "china_town");
@@ -105,7 +108,10 @@ fn without_the_option_the_robot_is_left_behind_like_in_the_original() {
     let robot = hack_a_robot(&mut scene);
     let name = scene.body(robot).sys_name.clone();
     let next = cross(&mut scene);
-    let next = next.as_any().downcast_ref::<GameScene>().expect("GameScene");
+    let next = next
+        .as_any()
+        .downcast_ref::<GameScene>()
+        .expect("GameScene");
     yolo::set_thread_flag(CARRY_TRANSPORT_KEY, None);
     assert!(
         next.debug_hack_vehicle_roster().is_empty(),

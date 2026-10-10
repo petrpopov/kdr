@@ -25,7 +25,9 @@ impl GameScene {
     /// ⛔ Сцена, УЖЕ сдавшая реестр (`entities_lent_out`), второй раз сдавать не должна: её поле — пустая заглушка, и перезапись держателя потеряла бы состояние перехода. На этом держится проверочный путь «переход построили, кадр-переносчик выброшен, переход зовут снова»: вторая аренда берёт реестр ПЕРВОГО прибытия — самое свежее состояние цепочки, как в живой игре, где сдавшая сцена тут же заменяется.
     pub(in crate::level::scene) fn stow_entities_for_arrival(&mut self) {
         if !self.world.entities_lent_out {
-            crate::level::scene::entities::stow_hack_roster(self.sighting.hack_vehicle_roster.clone());
+            crate::level::scene::entities::stow_hack_roster(
+                self.sighting.hack_vehicle_roster.clone(),
+            );
             crate::level::scene::entities::stow(&mut self.world.entities);
             self.world.entities_lent_out = true;
         }
