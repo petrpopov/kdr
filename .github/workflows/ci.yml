@@ -1,4 +1,4 @@
-# Проверки на каждый push в main и на каждый pull request.
+# Проверки на каждый push в master и на каждый pull request.
 #
 # Запускается ТОЛЬКО то, что не требует данных игры и видеокарты:
 #   * cargo fmt --check, python3 tools/check_wiring.py           — один раз, на Linux;
@@ -14,7 +14,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -82,8 +82,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          # Кеш пишут только запуски на main: ветки PR его читают, но не плодят свои копии.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # Кеш пишут только запуски на master: ветки PR его читают, но не плодят свои копии.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
