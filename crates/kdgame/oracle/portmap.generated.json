@@ -15,13 +15,13 @@
   "docs/06-spec-driven-porting.md, step 6."
  ],
  "counts": {
-  "entries": 11506,
+  "entries": 11508,
   "distinct_addresses": 4888,
-  "distinct_symbols": 3347,
+  "distinct_symbols": 3349,
   "wired_false": 176,
   "verified_gold": 543,
   "verified_test": 5337,
-  "verified_none": 5626,
+  "verified_none": 5628,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -1808,7 +1808,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:581",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -21758,7 +21758,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:581",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -24743,7 +24743,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:357",
+   "at": "crates/kdgame/src/core/config.rs:361",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -24765,7 +24765,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:357",
+   "at": "crates/kdgame/src/core/config.rs:361",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -24787,7 +24787,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:380",
+   "at": "crates/kdgame/src/core/config.rs:384",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -24809,7 +24809,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:380",
+   "at": "crates/kdgame/src/core/config.rs:384",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -24831,7 +24831,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:490",
+   "at": "crates/kdgame/src/core/config.rs:494",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -24842,7 +24842,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:663",
+   "at": "crates/kdgame/src/core/config.rs:667",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -24853,7 +24853,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:726",
+   "at": "crates/kdgame/src/core/config.rs:730",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -24963,7 +24963,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:490",
+   "at": "crates/kdgame/src/core/config.rs:494",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -24974,7 +24974,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:758",
+   "at": "crates/kdgame/src/core/config.rs:762",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25084,7 +25084,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:616",
+   "at": "crates/kdgame/src/core/config.rs:620",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -25161,7 +25161,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:490",
+   "at": "crates/kdgame/src/core/config.rs:494",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25183,7 +25183,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:734",
+   "at": "crates/kdgame/src/core/config.rs:738",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -25194,7 +25194,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:717",
+   "at": "crates/kdgame/src/core/config.rs:721",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -25304,7 +25304,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:581",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -25315,7 +25315,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:490",
+   "at": "crates/kdgame/src/core/config.rs:494",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25337,7 +25337,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:734",
+   "at": "crates/kdgame/src/core/config.rs:738",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -25348,7 +25348,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:726",
+   "at": "crates/kdgame/src/core/config.rs:730",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -25447,7 +25447,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:490",
+   "at": "crates/kdgame/src/core/config.rs:494",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25458,7 +25458,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:184",
+   "at": "crates/kdgame/src/core/config.rs:185",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -25480,7 +25480,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:758",
+   "at": "crates/kdgame/src/core/config.rs:762",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25491,7 +25491,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:717",
+   "at": "crates/kdgame/src/core/config.rs:721",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -25502,7 +25502,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:504",
+   "at": "crates/kdgame/src/core/config.rs:508",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -25513,7 +25513,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:263",
+   "at": "crates/kdgame/src/core/config.rs:267",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -28157,7 +28157,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:581",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -28168,7 +28168,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:323",
+   "at": "crates/kdgame/src/core/config.rs:327",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -28179,7 +28179,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:588",
+   "at": "crates/kdgame/src/core/config.rs:592",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28245,7 +28245,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:588",
+   "at": "crates/kdgame/src/core/config.rs:592",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28256,7 +28256,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:588",
+   "at": "crates/kdgame/src/core/config.rs:592",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28872,7 +28872,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:581",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -28938,7 +28938,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:697",
+   "at": "crates/kdgame/src/core/config.rs:701",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -31623,7 +31623,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:327",
+   "at": "crates/kdgame/src/core/config.rs:331",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "test",
    "wired": true,
@@ -43196,7 +43196,7 @@
   {
    "rva_fn": "sub_5164E0",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -52291,7 +52291,7 @@
   {
    "rva_fn": "sub_527060",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -52302,7 +52302,7 @@
   {
    "rva_fn": "sub_5270EA",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -58694,7 +58694,7 @@
   {
    "rva_fn": "sub_530530",
    "ours": "logic::path::Blocker",
-   "at": "crates/kdgame/src/logic/motion/path.rs:134",
+   "at": "crates/kdgame/src/logic/motion/path.rs:137",
    "role": "Запись `dword_70FFD0` — таблицы «во что упёрлась волна»: для сущности, занимающей гекс, куда",
    "verified": "none",
    "wired": true,
@@ -58705,7 +58705,7 @@
   {
    "rva_fn": "sub_530530",
    "ours": "logic::path::PassField::accessible",
-   "at": "crates/kdgame/src/logic/motion/path.rs:394",
+   "at": "crates/kdgame/src/logic/motion/path.rs:419",
    "role": "`AccessibilityCalcer` (`sub_530530`): считается ли `entity` (жилец, записанный заливкой в",
    "verified": "test",
    "wired": true,
@@ -63636,7 +63636,7 @@
   {
    "rva_fn": "sub_546870",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -64540,7 +64540,7 @@
   {
    "rva_fn": "sub_5478C0",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -70838,7 +70838,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "logic::path::Blocker",
-   "at": "crates/kdgame/src/logic/motion/path.rs:134",
+   "at": "crates/kdgame/src/logic/motion/path.rs:137",
    "role": "Запись `dword_70FFD0` — таблицы «во что упёрлась волна»: для сущности, занимающей гекс, куда",
    "verified": "none",
    "wired": true,
@@ -70849,7 +70849,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "logic::path::PassField",
-   "at": "crates/kdgame/src/logic/motion/path.rs:162",
+   "at": "crates/kdgame/src/logic/motion/path.rs:165",
    "role": "Волновое поле расстояний от одного гекса `start` плюс таблица блокировщиков заливки — полный",
    "verified": "test",
    "wired": true,
@@ -70860,7 +70860,7 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -70871,12 +70871,23 @@
   {
    "rva_fn": "sub_55A080",
    "ours": "logic::path::PassField::compute",
-   "at": "crates/kdgame/src/logic/motion/path.rs:199",
+   "at": "crates/kdgame/src/logic/motion/path.rs:204",
    "role": "Заливка (`sub_55A080`) от `start` по каждому гексу `grid`: BFS по уровням (два фронта),",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_55A080",
    "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55A080",
+   "ours": "logic::path::alt",
+   "at": "crates/kdgame/src/logic/motion/path/alt.rs:1",
+   "role": "Альтернативные маршруты {ОТСТ решение владельца}: YOLO-опция `port.yolo.pathfinding`. У оригинала маршрут один — спуск по волне",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55A080",
+   "kind": "module",
    "noisy_symbol": false
   },
   {
@@ -70914,8 +70925,19 @@
   },
   {
    "rva_fn": "sub_55A720",
+   "ours": "logic::path::PassField::descend",
+   "at": "crates/kdgame/src/logic/motion/path.rs:443",
+   "role": "Спуск оригинала (`sub_55A720`), см. [`PassField::path_to`].",
+   "verified": "none",
+   "wired": true,
+   "cited_as": "sub_55A720",
+   "kind": "fn",
+   "noisy_symbol": false
+  },
+  {
+   "rva_fn": "sub_55A720",
    "ours": "logic::path::PassField::path_to",
-   "at": "crates/kdgame/src/logic/motion/path.rs:413",
+   "at": "crates/kdgame/src/logic/motion/path.rs:438",
    "role": "`PathCalcer` (`sub_55A720`): жадный спуск по заполненному полю от `target` к",
    "verified": "test",
    "wired": true,
@@ -70926,7 +70948,7 @@
   {
    "rva_fn": "sub_55A720",
    "ours": "logic::path::sq_dist",
-   "at": "crates/kdgame/src/logic/motion/path.rs:534",
+   "at": "crates/kdgame/src/logic/motion/path.rs:564",
    "role": "Квадрат расстояния в сырых координатах смещения сетки `(x, y)` — НЕ гекс-метрика (на odd-r",
    "verified": "test",
    "wired": true,
@@ -71257,7 +71279,7 @@
   {
    "rva_fn": "sub_55AC80",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -71268,7 +71290,7 @@
   {
    "rva_fn": "sub_55AC80",
    "ours": "logic::path::PassField::compute",
-   "at": "crates/kdgame/src/logic/motion/path.rs:199",
+   "at": "crates/kdgame/src/logic/motion/path.rs:204",
    "role": "Заливка (`sub_55A080`) от `start` по каждому гексу `grid`: BFS по уровням (два фронта),",
    "verified": "test",
    "wired": true,
@@ -71774,7 +71796,7 @@
   {
    "rva_fn": "sub_55C270",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -72636,7 +72658,7 @@
   {
    "rva_fn": "sub_55D3B0",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -72647,7 +72669,7 @@
   {
    "rva_fn": "sub_55D3FE",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -72658,7 +72680,7 @@
   {
    "rva_fn": "sub_55D401",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -88872,7 +88894,7 @@
   {
    "rva_fn": "sub_585BB0",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -88916,7 +88938,7 @@
   {
    "rva_fn": "sub_585D60",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -106525,7 +106547,7 @@
   {
    "rva_fn": "sub_5C1E80",
    "ours": "logic::path::PassField::border",
-   "at": "crates/kdgame/src/logic/motion/path.rs:331",
+   "at": "crates/kdgame/src/logic/motion/path.rs:356",
    "role": "ДРУГОЙ выход той же заливки (вектор `border` в `sub_55A080`, строится с `limit`): каждый",
    "verified": "test",
    "wired": true,
@@ -107453,7 +107475,7 @@
   {
    "rva_fn": "sub_5C3800",
    "ours": "logic::path::PassField::accessible",
-   "at": "crates/kdgame/src/logic/motion/path.rs:394",
+   "at": "crates/kdgame/src/logic/motion/path.rs:419",
    "role": "`AccessibilityCalcer` (`sub_530530`): считается ли `entity` (жилец, записанный заливкой в",
    "verified": "test",
    "wired": true,
@@ -124255,7 +124277,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:577",
+   "at": "crates/kdgame/src/core/config.rs:581",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
