@@ -440,6 +440,9 @@ impl Host {
     /// Подвинуть мышь в физические координаты поверхности (тот же маршрут, что у
     /// `WindowEvent::CursorMoved`).
     pub fn move_mouse(&mut self, physical: (f64, f64)) {
+        if let SceneNode::Canvas(scene) = self.driver.scene() {
+            self.input.set_canvas_mode(scene.presentation());
+        }
         let target = self.input_target();
         if let Some(event) = self.input.cursor(target, physical) {
             self.send_event(event);

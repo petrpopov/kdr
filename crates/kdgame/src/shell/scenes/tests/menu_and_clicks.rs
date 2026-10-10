@@ -886,3 +886,32 @@ fn the_shipped_credits_screen_has_no_buttons_at_all() {
     let video = MenuScene::open(assets, "VideoMenu", SystemConfig::default());
     assert_eq!(video.hotspots.len(), 1);
 }
+
+/// Вид меню читается из настоящего текста `system.cfg`: без ключей — как до C1 (размытые поля, целый множитель), `port.menu.native_size "1"` — родной размер 100% (мышь, вьюпорт и фон берут способ вывода отсюда же).
+#[test]
+fn the_menu_view_follows_the_port_keys_of_system_cfg() {
+    use skin_ui::scene::CanvasPresentation as P;
+    let default = menu_presentation(&SystemConfig::parse(""));
+    assert_eq!(
+        default,
+        P::BlurredBackdrop(skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT),
+        "умолчание не меняет картинку"
+    );
+    let native = menu_presentation(&SystemConfig::parse("port.menu.native_size \"1\"\r\n"));
+    assert_eq!(
+        native,
+        P::NativeBlurred(skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT)
+    );
+    let native_black = menu_presentation(&SystemConfig::parse(
+        "port.menu.native_size \"1\"\r\nport.menu.blur_background \"0\"\r\n",
+    ));
+    assert_eq!(native_black, P::Native);
+    let old = menu_presentation(&SystemConfig::parse("port.menu.blur_background \"0\"\r\n"));
+    assert_eq!(old, P::Letterbox);
+    // Родной размер на окне 1600×1200 — холст 800×600 1:1 по центру, а не ×2 на всё окно.
+    let viewport = skin_ui::window::canvas_viewport(native, (1600, 1200), (800, 600));
+    assert_eq!(
+        (viewport.x, viewport.y, viewport.width, viewport.height),
+        (400, 300, 800, 600)
+    );
+}

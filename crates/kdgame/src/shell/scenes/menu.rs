@@ -434,14 +434,26 @@ impl MenuScene {
     }
 }
 
+/// Способ вывода меню по ключам порта [`MENU_NATIVE_KEY`](crate::core::config::MENU_NATIVE_KEY) и [`MENU_BLUR_KEY`](crate::core::config::MENU_BLUR_KEY).
+#[must_use]
+pub(crate) fn menu_presentation(
+    config: &crate::core::config::SystemConfig,
+) -> skin_ui::scene::CanvasPresentation {
+    use crate::core::config::{MENU_BLUR_KEY, MENU_NATIVE_KEY};
+    use skin_ui::scene::CanvasPresentation as P;
+    let brightness = skin_ui::backdrop::DEFAULT_BRIGHTNESS_PERCENT;
+    match (config.flag(MENU_NATIVE_KEY), config.flag(MENU_BLUR_KEY)) {
+        (false, false) => P::Letterbox,
+        (false, true) => P::BlurredBackdrop(brightness),
+        (true, false) => P::Native,
+        (true, true) => P::NativeBlurred(brightness),
+    }
+}
+
 impl Scene for MenuScene {
-    /// Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный. Выключается ключом порта [`crate::core::config::MENU_BLUR_KEY`] (`0` — чёрные поля, как было).
+    /// Решение владельца ({ОТСТ}): поля вокруг холста меню заполняет размытая копия самого меню, а не чёрный ([`crate::core::config::MENU_BLUR_KEY`], `0` — чёрные поля). Второй выбор владельца: показывать меню в родном размере 100% по центру, как экран загрузки ([`crate::core::config::MENU_NATIVE_KEY`], `0` — целым множителем на всё окно, как было). {ДИЗ} оригинал окна не знал: `sub_46BCE0` закрепляет 800×600 и меню всегда 1:1.
     fn presentation(&self) -> skin_ui::scene::CanvasPresentation {
-        if crate::core::config::registry_flag(crate::core::config::MENU_BLUR_KEY) {
-            skin_ui::scene::CanvasPresentation::BlurredBackdrop
-        } else {
-            skin_ui::scene::CanvasPresentation::Letterbox
-        }
+        crate::core::config::with_registry(menu_presentation)
     }
 
     fn tick(&mut self, dt: Duration, ctx: &mut SceneCtx) -> SceneCmd {

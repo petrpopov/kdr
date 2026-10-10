@@ -181,6 +181,27 @@ fn canvas_gpu_canvas_switches_keep_the_same_graphics_generation() {
     assert_eq!(driver.graphics_generation(), generation);
 }
 
+/// Мышь переводится в точки холста тем же вьюпортом, каким холст нарисован: в родном размере 100% на окне 1600×1200 холст лежит 400..1200 × 300..900, а не ×2 на всё окно.
+#[test]
+fn the_pointer_follows_the_native_viewport_when_the_scene_is_shown_at_100_percent() {
+    let mut input = InputRouter::new((1600, 1200), (800, 600));
+    input.set_canvas_mode(CanvasPresentation::NativeBlurred(60));
+    assert_eq!(
+        input.cursor(InputTarget::Canvas, (800.0, 600.0)),
+        Some(UiEvent::MouseMove { x: 400, y: 300 })
+    );
+    assert_eq!(input.cursor(InputTarget::Canvas, (100.0, 100.0)), None);
+    input.set_canvas_mode(CanvasPresentation::BlurredBackdrop(60));
+    assert_eq!(
+        input.cursor(InputTarget::Canvas, (800.0, 600.0)),
+        Some(UiEvent::MouseMove { x: 400, y: 300 })
+    );
+    assert_eq!(
+        input.cursor(InputTarget::Canvas, (100.0, 100.0)),
+        Some(UiEvent::MouseMove { x: 50, y: 50 })
+    );
+}
+
 #[test]
 fn cursor_routing_letterboxes_canvas_but_keeps_gpu_coordinates_physical() {
     assert_eq!(
@@ -409,13 +430,18 @@ fn the_presentation_mode_picks_the_viewport() {
         whole
     );
     assert_eq!(
-        canvas_viewport(CanvasPresentation::BlurredBackdrop, surface, (800, 600)),
+        canvas_viewport(CanvasPresentation::BlurredBackdrop(60), surface, (800, 600)),
         whole,
         "размытый фон не меняет сам холст, только заполняет поля вокруг него"
     );
     assert_eq!(
         canvas_viewport(CanvasPresentation::Native, surface, (800, 600)),
         native_viewport(surface, (800, 600))
+    );
+    assert_eq!(
+        canvas_viewport(CanvasPresentation::NativeBlurred(60), surface, (800, 600)),
+        native_viewport(surface, (800, 600)),
+        "размытые поля не меняют размер самого холста: родной 100%"
     );
 }
 

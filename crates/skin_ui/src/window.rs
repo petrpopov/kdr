@@ -87,9 +87,10 @@ pub fn canvas_viewport(
     logical: (u32, u32),
 ) -> Viewport {
     match mode {
-        crate::scene::CanvasPresentation::Native => native_viewport(surface, logical),
+        crate::scene::CanvasPresentation::Native
+        | crate::scene::CanvasPresentation::NativeBlurred(_) => native_viewport(surface, logical),
         crate::scene::CanvasPresentation::Letterbox
-        | crate::scene::CanvasPresentation::BlurredBackdrop => letterbox(surface, logical),
+        | crate::scene::CanvasPresentation::BlurredBackdrop(_) => letterbox(surface, logical),
     }
 }
 
@@ -148,6 +149,17 @@ pub fn route_cursor(
         surface_to_logical(letterbox(surface, logical_canvas), physical)
             .map(|(x, y)| crate::scene::UiEvent::MouseMove { x, y })
     }
+}
+
+/// Как [`route_cursor`] для холста, выведенного способом `mode` ([`canvas_viewport`]).
+pub fn route_canvas_cursor(
+    mode: crate::scene::CanvasPresentation,
+    surface: (u32, u32),
+    logical_canvas: (u32, u32),
+    physical: (f64, f64),
+) -> Option<crate::scene::UiEvent> {
+    surface_to_logical(canvas_viewport(mode, surface, logical_canvas), physical)
+        .map(|(x, y)| crate::scene::UiEvent::MouseMove { x, y })
 }
 
 /// Convert a physical Canvas click only after its cursor position passed the letterbox hit test.
@@ -265,6 +277,8 @@ pub struct InputRouter {
     logical_canvas: (u32, u32),
     focused: bool,
     canvas_pointer_inside: bool,
+    /// Способ вывода холста активной сцены: от него зависит вьюпорт, по которому мышь переводится в точки холста.
+    canvas_mode: crate::scene::CanvasPresentation,
 }
 
 impl InputRouter {
@@ -274,7 +288,13 @@ impl InputRouter {
             logical_canvas,
             focused: true,
             canvas_pointer_inside: false,
+            canvas_mode: crate::scene::CanvasPresentation::Letterbox,
         }
+    }
+
+    /// Сообщить, как сейчас выводится холст сцены ([`Scene::presentation`](crate::scene::Scene::presentation)): курсор переводится в точки холста тем же вьюпортом, каким холст нарисован (родной размер 100% — не тем, что целый множитель).
+    pub fn set_canvas_mode(&mut self, mode: crate::scene::CanvasPresentation) {
+        self.canvas_mode = mode;
     }
 
     pub fn focused(&self) -> bool {
@@ -293,7 +313,12 @@ impl InputRouter {
     pub fn cursor(&mut self, target: InputTarget, physical: (f64, f64)) -> Option<UiEvent> {
         match target {
             InputTarget::Canvas => {
-                let event = route_cursor(false, self.surface, self.logical_canvas, physical);
+                let event = route_canvas_cursor(
+                    self.canvas_mode,
+                    self.surface,
+                    self.logical_canvas,
+                    physical,
+                );
                 self.canvas_pointer_inside = event.is_some();
                 event
             }
@@ -1129,12 +1154,17 @@ fn present_canvas(
 
     // Размытый фон нужен, только когда у холста меню есть поля: на кратном холсту окне (1600×1200) он не строится вовсе.
     let surface_size = (g.config.width, g.config.height);
-    let wants_backdrop = mode == crate::scene::CanvasPresentation::BlurredBackdrop
+    let backdrop_percent = match mode {
+        crate::scene::CanvasPresentation::BlurredBackdrop(p)
+        | crate::scene::CanvasPresentation::NativeBlurred(p) => Some(p),
+        _ => None,
+    };
+    let wants_backdrop = backdrop_percent.is_some()
         && viewport.is_some_and(|v| {
             v.width != 0 && v.height != 0 && (v.width < surface_size.0 || v.height < surface_size.1)
         });
     if wants_backdrop {
-        upload_backdrop(g, frame, surface_size);
+        upload_backdrop(g, frame, surface_size, backdrop_percent.unwrap_or(100));
     }
     let output = match g.surface.get_current_texture() {
         Ok(o) => o,
@@ -1223,8 +1253,11 @@ fn present_canvas(
                 }
             }
             // Родной размер вписывается ВНИЗ билинейно (окно меньше холста); во всех прочих случаях целый множитель — Nearest.
-            let downscaled = mode == crate::scene::CanvasPresentation::Native
-                && viewport.is_some_and(|v| v.width < frame.w || v.height < frame.h);
+            let downscaled = matches!(
+                mode,
+                crate::scene::CanvasPresentation::Native
+                    | crate::scene::CanvasPresentation::NativeBlurred(_)
+            ) && viewport.is_some_and(|v| v.width < frame.w || v.height < frame.h);
             rpass.set_bind_group(
                 0,
                 if downscaled {
@@ -1243,8 +1276,13 @@ fn present_canvas(
 }
 
 /// Строит размытый фон из `frame` для окна `surface_size` и кладёт в текстуру [`BackdropGpu`] (создаёт заново при смене размера).
-fn upload_backdrop(g: &mut Gfx, frame: &crate::raster::Canvas, surface_size: (u32, u32)) {
-    let small = crate::backdrop::blurred_backdrop(frame, surface_size);
+fn upload_backdrop(
+    g: &mut Gfx,
+    frame: &crate::raster::Canvas,
+    surface_size: (u32, u32),
+    percent: u8,
+) {
+    let small = crate::backdrop::blurred_backdrop(frame, surface_size, percent);
     if g.backdrop
         .as_ref()
         .is_none_or(|b| b.size != (small.w, small.h))
@@ -1413,6 +1451,13 @@ impl crate::scene::Presenter for LivePresenter<'_> {
     }
     fn present_native(&mut self, canvas: &crate::raster::Canvas) {
         self.present_as(canvas, crate::scene::CanvasPresentation::Native);
+    }
+    fn present_in(
+        &mut self,
+        canvas: &crate::raster::Canvas,
+        mode: crate::scene::CanvasPresentation,
+    ) {
+        self.present_as(canvas, mode);
     }
 }
 
@@ -1810,6 +1855,9 @@ impl<S: SoundPlayer> ApplicationHandler for SceneRuntime<S> {
                 self.dispatch(event, el);
             }
             WindowEvent::CursorMoved { position, .. } => {
+                if let SceneNode::Canvas(scene) = self.driver.scene() {
+                    self.input.set_canvas_mode(scene.presentation());
+                }
                 let target = self.input_target();
                 if let Some(event) = self.input.cursor(target, (position.x, position.y)) {
                     self.dispatch(event, el);
