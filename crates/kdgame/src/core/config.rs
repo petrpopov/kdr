@@ -151,6 +151,7 @@ pub const DEFAULTS: &[(&str, Setting)] = &[
 /// * [`HOVER_SOUNDS_KEY`] — звук наведения (блок `journal_button_selected`) для кнопок, у которых данные своего не несут (`1`); `0` — молчат, как у оригинала;
 /// * [`BLUR_BRIGHTNESS_KEY`] — яркость размытого фона по краям меню (и экрана загрузки), в процентах от яркости картинки;
 /// * [`YOLO_ENABLED_KEY`] — общий выключатель YOLO-функций (`0` — игра как оригинал);
+/// * [`CONSOLE_ENABLED_KEY`] — консоль на тильде доступна и без режима разработчика (`0`: только в режиме разработчика);
 /// * [`LOG_ENABLED_KEY`] — лог запуска в файл (`1`);
 /// * [`WINDOW_MODE_KEY`], [`WINDOW_WIDTH_KEY`], [`WINDOW_HEIGHT_KEY`], [`WINDOW_MAXIMIZED_KEY`], [`WINDOW_REMEMBER_KEY`] — окно и полный экран ([`WindowConfig`]); заменяют `system.video.windowed`/`width`/`height` оригинала (значение `windowed` при первом чтении переезжает в режим);
 /// * [`LOADING_NATIVE_KEY`] — экран загрузки в родном размере по центру (`1`), иначе целым множителем, как до коммита `bad0311b`.
@@ -175,6 +176,7 @@ pub const PORT_DEFAULTS: &[(&str, Setting)] = &[
     (HOVER_SOUNDS_KEY, Setting::Int(0)),
     (LOG_ENABLED_KEY, Setting::Int(1)),
     (DEBUG_ENABLED_KEY, Setting::Int(0)),
+    (CONSOLE_ENABLED_KEY, Setting::Int(0)),
     (YOLO_ENABLED_KEY, Setting::Int(0)),
 ];
 
@@ -250,6 +252,8 @@ pub const LOADING_BLUR_KEY: &str = "port.loading.blur_background";
 pub const HOVER_SOUNDS_KEY: &str = "port.sound.hover_fallback";
 /// Ключ порта: режим разработчика (`1`): включает отладочные горячие клавиши уровня (читы `Q`/`A`/`O`/`D`, вселение `P`, снимок `F11`, инспектор гекса `X`), см. [`crate::core::dev_mode`] и [`PORT_DEFAULTS`].
 pub const DEBUG_ENABLED_KEY: &str = "port.debug.enabled";
+/// Ключ порта: консоль на тильде (`console_toggle`) открывается и без режима разработчика (`1`); `0` — только в режиме разработчика, см. [`crate::core::dev_mode::console_allowed`] и [`PORT_DEFAULTS`].
+pub const CONSOLE_ENABLED_KEY: &str = "port.console.enabled";
 
 /// Ключ порта: общий выключатель YOLO-функций («по фану», которых нет в оригинале), см. [`crate::core::yolo`] и [`PORT_DEFAULTS`].
 pub const YOLO_ENABLED_KEY: &str = "port.yolo.enabled";

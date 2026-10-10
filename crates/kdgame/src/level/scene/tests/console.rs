@@ -205,3 +205,43 @@ fn the_tilde_does_nothing_outside_developer_mode_and_the_console_closes_itself()
     scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
     assert!(!scene.console_open());
 }
+
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn the_console_key_opens_the_console_without_developer_mode() {
+    let mut scene = real_level("h_sandbox");
+    quiet_after_load();
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    scene.input.frame_size = (800, 600);
+
+    // Ни режима разработчика, ни ключа консоли: тильда молчит.
+    crate::core::dev_mode::set_thread_override(Some(false));
+    crate::core::dev_mode::set_console_thread_override(Some(false));
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(!scene.console_open());
+
+    // port.console.enabled = 1 при выключенном режиме разработчика: консоль открывается и закрывается.
+    crate::core::dev_mode::set_console_thread_override(Some(true));
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(
+        scene.console_open(),
+        "ключ консоли открывает её без отладки"
+    );
+    assert!(
+        !crate::core::dev_mode::enabled(),
+        "режим разработчика не включился"
+    );
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(!scene.console_open());
+
+    // Ключ сняли при открытой консоли: она закрывается сама.
+    scene.on_event(key_event(KeyCode::Backquote, true), &mut ctx);
+    assert!(scene.console_open());
+    crate::core::dev_mode::set_console_thread_override(Some(false));
+    scene.on_event(key_event(KeyCode::KeyN, true), &mut ctx);
+    assert!(!scene.console_open());
+    crate::core::dev_mode::set_console_thread_override(None);
+    crate::core::dev_mode::set_thread_override(None);
+}
