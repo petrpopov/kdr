@@ -35,7 +35,14 @@ impl OptionsScreenView {
             let inside = self.buttons[index].hotspot.rect.contains(x, y);
             redraw |= self.buttons[index].hotspot.on_mouse(x, y, down).redraw;
             // ≙ веткам A/B `sub_4BD3E0` и уходу `sub_4BD5F0` (отображение — у `scenes`).
-            for name in widget_mouse_sounds(&self.buttons[index].sounds, previous, inside, down) {
+            let fallback = config.flag(crate::core::config::HOVER_SOUNDS_KEY);
+            for name in widget_mouse_sounds_with(
+                &self.buttons[index].sounds,
+                previous,
+                inside,
+                down,
+                fallback,
+            ) {
                 self.widget_sounds.play(name);
             }
         }
@@ -104,7 +111,14 @@ impl OptionsScreenView {
             let inside = self.buttons[index].hotspot.rect.contains(x, y);
             let effects = self.buttons[index].hotspot.on_mouse(x, y, true);
             redraw |= effects.redraw;
-            for name in widget_mouse_sounds(&self.buttons[index].sounds, previous, inside, true) {
+            let fallback = config.flag(crate::core::config::HOVER_SOUNDS_KEY);
+            for name in widget_mouse_sounds_with(
+                &self.buttons[index].sounds,
+                previous,
+                inside,
+                true,
+                fallback,
+            ) {
                 self.widget_sounds.play(name);
             }
         }

@@ -668,6 +668,7 @@ pub fn render_markdown() -> String {
     for def in OPTIONS.iter().filter(|d| d.status == NotApplied) {
         let _ = writeln!(out, "- `{}` — {}: {}", def.key, def.label, def.note);
     }
+    out.push_str(&crate::keymap::render_markdown());
     out
 }
 

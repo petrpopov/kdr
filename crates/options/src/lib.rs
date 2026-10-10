@@ -17,6 +17,7 @@
 
 pub mod catalog;
 pub mod config;
+pub mod keymap;
 pub mod mod_scan;
 pub mod paths;
 pub mod settings;
@@ -25,6 +26,7 @@ pub mod video_modes;
 pub use config::Config;
 pub use paths::{config_path, discover_game_root, resolve_config_dir, CONFIG_SUBDIR};
 
+pub use keymap::Keymap;
 pub use mod_scan::{scan_mods, ModInfo};
 pub use settings::Settings;
 pub use video_modes::{dedupe_sort_modes, window_size_choices, VideoMode, WINDOW_PRESETS};

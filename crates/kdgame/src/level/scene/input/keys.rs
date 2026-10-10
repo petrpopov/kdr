@@ -45,40 +45,34 @@ impl PressedKeys {
     }
 
     /// Камера уехала с `WASDQE` на клавиши, которыми её ведёт ОРИГИНАЛ: `sub_56A420` читает четыре стрелки и `PageUp`/`PageDown` как УДЕРЖИВАЕМЫЕ и кормит ими `sub_402CF0`, `Shift` — множитель скорости; это восстановленная привязка, не выбор порта. Съехать пришлось: `W` у оригинала «встать», `S` «присесть», `E` «перезарядка» — три из шести букв камеры сидели на них. `A`, `D` и `Q` у оригинала не привязаны вовсе и убраны.
-    pub(in crate::level::scene) fn set(&mut self, code: KeyCode, pressed: bool) {
-        match code {
-            KeyCode::ArrowUp => self.forward = pressed,
-            KeyCode::ArrowDown => self.backward = pressed,
-            KeyCode::ArrowLeft => self.left = pressed,
-            KeyCode::ArrowRight => self.right = pressed,
-            KeyCode::PageUp => self.up = pressed,
-            KeyCode::PageDown => self.down = pressed,
-            KeyCode::ShiftLeft | KeyCode::ShiftRight => self.shift = pressed,
-            KeyCode::Tab => self.tab = pressed,
-            // DIK 0x26 — удерживаемая половина конусов («Зоны видимости (Заж. L)», str_res.txt:297). Клавиша-состояние, не команда: проверок `repeat` нет.
-            KeyCode::KeyL => self.l = pressed,
-            _ => {}
+    pub(in crate::level::scene) fn set(
+        &mut self,
+        keymap: &SceneKeymap,
+        code: KeyCode,
+        pressed: bool,
+    ) {
+        // Модификатор не переназначается: его состояние приходит целиком из `UiEvent::Modifiers`.
+        if matches!(code, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
+            self.shift = pressed;
+        }
+        // Клавиши-состояния: что на какой клавише, решает раскладка (`kdr_config/keys.cfg`, умолчания — клавиши оригинала). Проверок `repeat` нет.
+        for id in keymap.ids_for(code) {
+            match *id {
+                "camera_up" => self.forward = pressed,
+                "camera_down" => self.backward = pressed,
+                "camera_left" => self.left = pressed,
+                "camera_right" => self.right = pressed,
+                "camera_raise" => self.up = pressed,
+                "camera_lower" => self.down = pressed,
+                "show_labels" => self.tab = pressed,
+                // DIK 0x26 — удерживаемая половина конусов («Зоны видимости (Заж. L)», str_res.txt:297).
+                "show_zones" => self.l = pressed,
+                _ => {}
+            }
         }
     }
 
     pub(in crate::level::scene) fn clear(&mut self) {
         *self = Self::default();
-    }
-}
-
-/// ≙ `sub_569D80` (`0x569D80`): цифровой ряд выбирает бойца отряда. Что привязка оригинала, а не догадка, видно по байтам: `sub_569D80` читает `byte_70DB8A` … `byte_70DB93`, то есть `byte_70DB88 + 0x02` … `+ 0x0B` — ровно `DIK_1` … `DIK_0`. Десять клавиш, `0` последней; выдаваемый слот 1-базный, как у [`GameScene::squad_member_index`].
-pub(in crate::level::scene) fn digit_hero_slot(code: KeyCode) -> Option<u8> {
-    match code {
-        KeyCode::Digit1 => Some(1),
-        KeyCode::Digit2 => Some(2),
-        KeyCode::Digit3 => Some(3),
-        KeyCode::Digit4 => Some(4),
-        KeyCode::Digit5 => Some(5),
-        KeyCode::Digit6 => Some(6),
-        KeyCode::Digit7 => Some(7),
-        KeyCode::Digit8 => Some(8),
-        KeyCode::Digit9 => Some(9),
-        KeyCode::Digit0 => Some(10),
-        _ => None,
     }
 }

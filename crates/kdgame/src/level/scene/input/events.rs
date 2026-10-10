@@ -59,49 +59,61 @@ impl HotKey {
         )
     }
 
-    /// Клавиша → горячая клавиша; `None`, если код не привязан или гард (`!repeat`, `-freelook`) не пускает.
+    /// Действие реестра ([`options::keymap`]) → горячая клавиша; `None` — действие не из горячих клавиш мира (состояния, цифры, окна).
+    pub(in crate::level::scene) fn from_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "end_turn" => Self::EndTurn,
+            "run" => Self::Run,
+            "bring_walker" => Self::BringWalker,
+            "crouch" => Self::Crouch,
+            "stand_up" => Self::StandUp,
+            "reload" => Self::Reload,
+            "aimshot" => Self::Aimshot,
+            "snapshot" => Self::Snapshot,
+            "autoshot" => Self::Autoshot,
+            "roofs" => Self::Roofs,
+            "messages_expand" => Self::ExpandMessages,
+            "messages_collapse" => Self::CollapseMessages,
+            "next_squad" => Self::NextSquad,
+            "journal" => Self::Journal,
+            "menu" => Self::Menu,
+            "quick_save" => Self::QuickSave,
+            "quick_load" => Self::QuickLoad,
+            "inventory" => Self::Inventory,
+            "fast_access" => Self::FastAccess,
+            "prev_item" => Self::PreviousItem,
+            "next_item" => Self::NextItem,
+            "center_camera" => Self::CenterCamera,
+            "reset_camera" => Self::ResetCamera,
+            "tactical_cursor" => Self::TacticalCursor,
+            "possess_any" => Self::PossessAny,
+            "person_camera" => Self::PersonCamera,
+            "hack_mode" => Self::HackMode,
+            "medikit" => Self::Medikit,
+            "grenade" => Self::Grenade,
+            "pick_up" => Self::PickUp,
+            "god_squad" => Self::GodSquad,
+            "cheat_health" => Self::CheatHealth,
+            "cheat_mp" => Self::CheatMp,
+            "hex_inspector" => Self::HexInspector,
+            _ => return None,
+        })
+    }
+
+    /// Клавиша → горячая клавиша по раскладке ([`SceneKeymap`]); `None`, если клавиша не привязана или гард (автоповтор у действий режима «нажатие», `-freelook` у `T`) не пускает. При споре двух действий на одной клавише выигрывает стоящее раньше в реестре.
     pub(in crate::level::scene) fn from_key(
+        keymap: &SceneKeymap,
         code: KeyCode,
         repeat: bool,
         free_look: bool,
     ) -> Option<Self> {
-        match code {
-            KeyCode::Enter | KeyCode::NumpadEnter if !repeat => Some(Self::EndTurn),
-            KeyCode::KeyR if !repeat => Some(Self::Run),
-            KeyCode::KeyC if !repeat => Some(Self::BringWalker),
-            KeyCode::KeyS if !repeat => Some(Self::Crouch),
-            KeyCode::KeyW if !repeat => Some(Self::StandUp),
-            KeyCode::KeyE if !repeat => Some(Self::Reload),
-            KeyCode::Slash if !repeat => Some(Self::Aimshot),
-            KeyCode::Period if !repeat => Some(Self::Snapshot),
-            KeyCode::Comma if !repeat => Some(Self::Autoshot),
-            KeyCode::Home if !repeat => Some(Self::Roofs),
-            KeyCode::NumpadAdd => Some(Self::ExpandMessages),
-            KeyCode::NumpadSubtract => Some(Self::CollapseMessages),
-            KeyCode::KeyN if !repeat => Some(Self::NextSquad),
-            KeyCode::KeyJ if !repeat => Some(Self::Journal),
-            KeyCode::KeyM if !repeat => Some(Self::Menu),
-            KeyCode::F5 if !repeat => Some(Self::QuickSave),
-            KeyCode::F9 if !repeat => Some(Self::QuickLoad),
-            KeyCode::KeyI if !repeat => Some(Self::Inventory),
-            KeyCode::KeyB if !repeat => Some(Self::FastAccess),
-            KeyCode::BracketLeft if !repeat => Some(Self::PreviousItem),
-            KeyCode::BracketRight if !repeat => Some(Self::NextItem),
-            KeyCode::Space if !repeat => Some(Self::CenterCamera),
-            KeyCode::KeyF => Some(Self::ResetCamera),
-            KeyCode::KeyT if !repeat && free_look => Some(Self::TacticalCursor),
-            KeyCode::KeyP if !repeat => Some(Self::PossessAny),
-            KeyCode::KeyY if !repeat => Some(Self::PersonCamera),
-            KeyCode::KeyH if !repeat => Some(Self::HackMode),
-            KeyCode::KeyK if !repeat => Some(Self::Medikit),
-            KeyCode::KeyV if !repeat => Some(Self::Grenade),
-            KeyCode::KeyZ if !repeat => Some(Self::PickUp),
-            KeyCode::KeyQ if !repeat => Some(Self::GodSquad),
-            KeyCode::KeyA if !repeat => Some(Self::CheatHealth),
-            KeyCode::KeyO if !repeat => Some(Self::CheatMp),
-            KeyCode::KeyX if !repeat => Some(Self::HexInspector),
-            _ => None,
-        }
+        keymap.ids_for(code).iter().find_map(|id| {
+            let hotkey = Self::from_id(id)?;
+            let mode = options::keymap::find(id)?.mode;
+            let repeat_blocked = repeat && mode == options::keymap::Mode::Press;
+            let needs_free_look = hotkey == Self::TacticalCursor && !free_look;
+            (!repeat_blocked && !needs_free_look).then_some(hotkey)
+        })
     }
 }
 
@@ -123,7 +135,7 @@ impl GameScene {
         // У оригинала окна нет: `sub_56A420` читает `byte_70DC88[DIK]`, который DirectInput держит сам независимо от формы; порт собирает массив из событий там же, где устройство.
         if let UiEvent::Key { code, state, .. } = event {
             let pressed = *state == UiElementState::Pressed;
-            self.input.pressed.set(*code, pressed);
+            self.input.pressed.set(&self.input.keymap, *code, pressed);
             // Пять модификаторов, которые оригинал читает из массива УДЕРЖАНИЯ; `repeat` игнорируется.
             match code {
                 KeyCode::AltLeft | KeyCode::AltRight => self.input.held_keys.alt = pressed,
@@ -131,9 +143,14 @@ impl GameScene {
                 KeyCode::SuperLeft | KeyCode::SuperRight => self.input.held_keys.logo = pressed,
                 KeyCode::ControlLeft | KeyCode::ControlRight => self.input.held_keys.ctrl = pressed,
                 KeyCode::ShiftLeft | KeyCode::ShiftRight => self.input.held_keys.shift = pressed,
-                KeyCode::KeyH => self.input.held_keys.hack = pressed,
-                KeyCode::KeyG => self.input.held_keys.swap = pressed,
                 _ => {}
+            }
+            // Удерживаемые клавиши курсора идут через раскладку (`hack_mode`, `swap_modifier`).
+            if self.input.keymap.is(*code, "hack_mode") {
+                self.input.held_keys.hack = pressed;
+            }
+            if self.input.keymap.is(*code, "swap_modifier") {
+                self.input.held_keys.swap = pressed;
             }
         }
         // `Shift` из рёбер «нажал/отпустил» терял отпускание (`Cmd`+`Tab`, системные комбинации, окно поверх) и флаг `Rotate` (`{ДИЗ}` `sub_56DCB0`: `byte_70DCB2` / `byte_70DCBE`)
@@ -221,12 +238,14 @@ impl GameScene {
         }
         // «Помощник»: F1 (`byte_6CAB8B`) читает менеджер на следующем кадре; событие дальше идёт как шло (клавишу «Помощник» не съедает).
         if let UiEvent::Key {
-            code: KeyCode::F1,
+            code,
             state: UiElementState::Pressed,
             repeat: false,
         } = event
         {
-            self.helper_ui.f1 = true;
+            if self.input.keymap.is(*code, "helper_hint") {
+                self.helper_ui.f1 = true;
+            }
         }
         // Окно подсказки — вложенный модальный цикл `sub_4BA970`: над всем, ест весь ввод.
         if self.helper_ui.window.is_some() {
@@ -354,7 +373,9 @@ impl GameScene {
         if self.ui.screens.current().screen_name().is_some() {
             return SceneCmd::Redraw;
         }
-        if let Some(hotkey) = HotKey::from_key(code, repeat, self.rig.free_look_enabled) {
+        if let Some(hotkey) =
+            HotKey::from_key(&self.input.keymap, code, repeat, self.rig.free_look_enabled)
+        {
             if let Some(command) = self.run_hotkey(hotkey) {
                 return command;
             }
@@ -668,7 +689,7 @@ impl GameScene {
 
     /// Цифровой ряд: выбор бойцов отряда (`1`..`8`) и значки (`9`, `0`).
     fn digit_key(&mut self, code: KeyCode) {
-        if let Some(slot) = digit_hero_slot(code) {
+        if let Some(slot) = self.input.keymap.hero_slot(code) {
             if !self.player_input_locked() {
                 let (ctrl, alt) = (self.input.held_keys.ctrl, self.input.held_keys.alt);
                 if !self.digit_icon_key(slot as usize, ctrl, alt) {

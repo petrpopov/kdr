@@ -20,8 +20,8 @@
   "distinct_symbols": 3342,
   "wired_false": 176,
   "verified_gold": 543,
-  "verified_test": 5333,
-  "verified_none": 5623,
+  "verified_test": 5334,
+  "verified_none": 5622,
   "unwired_logic_modules": [
    "ai_car"
   ],
@@ -14083,7 +14083,7 @@
   {
    "rva_fn": "sub_460BE0",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:245",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
    "verified": "test",
    "wired": true,
@@ -21054,7 +21054,7 @@
   {
    "rva_fn": "sub_47E850",
    "ours": "shell::options_screen::input::OptionsScreenView::execute_save_load",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:233",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:247",
    "role": "≙ `sub_47FA60`: исполнить стратегию над выбранной строкой. Отказ (`sub_47E850`: пустое имя, нетронутая быстрая строка) молчит.",
    "verified": "none",
    "wired": true,
@@ -21142,7 +21142,7 @@
   {
    "rva_fn": "sub_47EFE0",
    "ours": "shell::options_screen::input::OptionsScreenView::activate",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:155",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:169",
    "role": "`OptionsScreen::onWidget` (`sub_47EFE0`, слот 41), ограниченный кнопками, которые рисует порт.",
    "verified": "test",
    "wired": true,
@@ -21153,7 +21153,7 @@
   {
    "rva_fn": "sub_47EFE0",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:245",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
    "verified": "test",
    "wired": true,
@@ -21329,7 +21329,7 @@
   {
    "rva_fn": "sub_47F930",
    "ours": "shell::options_screen::input::OptionsScreenView::on_mouse_down_at",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:65",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:72",
    "role": "Нажатие мыши в момент `at` (момент нужен двойному щелчку): контрол под курсором побеждает кнопку (в поставочных таблицах они не перекрываются, а контролы принадлежат странице, нарисованной поверх кадра).",
    "verified": "test",
    "wired": true,
@@ -21362,7 +21362,7 @@
   {
    "rva_fn": "sub_47FA60",
    "ours": "shell::options_screen::input::OptionsScreenView::execute_save_load",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:233",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:247",
    "role": "≙ `sub_47FA60`: исполнить стратегию над выбранной строкой. Отказ (`sub_47E850`: пустое имя, нетронутая быстрая строка) молчит.",
    "verified": "none",
    "wired": true,
@@ -21406,7 +21406,7 @@
   {
    "rva_fn": "sub_47FC00",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:245",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
    "verified": "test",
    "wired": true,
@@ -21846,7 +21846,7 @@
   {
    "rva_fn": "sub_4807E0",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:245",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
    "verified": "test",
    "wired": true,
@@ -24630,7 +24630,7 @@
   {
    "rva_fn": "sub_48DE70",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:245",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:248",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -24653,7 +24653,7 @@
   {
    "rva_fn": "sub_48DE79",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:245",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:248",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -24664,7 +24664,7 @@
   {
    "rva_fn": "sub_48DE96",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:245",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:248",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -24687,7 +24687,7 @@
   {
    "rva_fn": "sub_48DEE8",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:245",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:248",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -24710,7 +24710,7 @@
   {
    "rva_fn": "sub_48DF4E",
    "ours": "level::scene::gpu_scene::GameScene::cursor_mode",
-   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:245",
+   "at": "crates/kdgame/src/level/scene/gpu_scene.rs:248",
    "role": "Системный курсор: прячется, когда игра рисует свой, и ЗАПИРАЕТСЯ на время жеста камеры",
    "verified": "test",
    "wired": true,
@@ -31017,7 +31017,7 @@
   {
    "rva_fn": "sub_4BAD60",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:245",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
    "verified": "test",
    "wired": true,
@@ -31689,7 +31689,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "shell::options_screen::input::OptionsScreenView::pixel_to_value",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:267",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:281",
    "role": "{ВЫВОД ПОРТА, не доказано} пиксель → значение ползунка.",
    "verified": "test",
    "wired": true,
@@ -31755,7 +31755,7 @@
   {
    "rva_fn": "sub_4BDA1E",
    "ours": "shell::options_screen::input::OptionsScreenView::pixel_to_value",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:267",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:281",
    "role": "{ВЫВОД ПОРТА, не доказано} пиксель → значение ползунка.",
    "verified": "test",
    "wired": true,
@@ -33540,7 +33540,7 @@
   {
    "rva_fn": "sub_4DC160",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:245",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
    "verified": "test",
    "wired": true,
@@ -75723,10 +75723,10 @@
   },
   {
    "rva_fn": "sub_569D80",
-   "ours": "level::scene::input::keys::digit_hero_slot",
-   "at": "crates/kdgame/src/level/scene/input/keys.rs:70",
+   "ours": "level::scene::input::keymap::SceneKeymap::hero_slot",
+   "at": "crates/kdgame/src/level/scene/input/keymap.rs:52",
    "role": "≙ `sub_569D80` (`0x569D80`): цифровой ряд выбирает бойца отряда. Что привязка оригинала, а не догадка, видно по байтам: `sub_569D80` читает `byte_70DB8A` … `byte_70DB93`, то есть `byte_70DB88 + 0x02` … `+ 0x0B` — ровно `",
-   "verified": "none",
+   "verified": "test",
    "wired": true,
    "cited_as": "sub_569D80",
    "kind": "fn",
@@ -126038,7 +126038,7 @@
   {
    "rva_fn": "sub_70DB88",
    "ours": "shell::options_screen::input::OptionsScreenView::on_key",
-   "at": "crates/kdgame/src/shell/options_screen/input.rs:245",
+   "at": "crates/kdgame/src/shell/options_screen/input.rs:259",
    "role": "Клавиша. Действуют только ОТПУСКАНИЯ и только при видимой панели сейвов: {ДИЗ} `sub_47FC00` и поле правки `sub_460BE0` читают массив отпусканий `0x70DB88`; клавиатуру панель получает, когда она видна (`sub_4BAD60` провер",
    "verified": "test",
    "wired": true,

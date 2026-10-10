@@ -41,6 +41,7 @@ mod hex_inspector;
 mod hidden_turn;
 mod input;
 mod items_and_stance;
+mod keymap;
 mod level_exit;
 mod line_of_fire;
 mod loading;

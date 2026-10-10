@@ -211,10 +211,10 @@ impl GameScene {
         if !self.debug.console.open {
             return match event {
                 UiEvent::Key {
-                    code: KeyCode::Backquote,
+                    code,
                     state: UiElementState::Pressed,
                     repeat: false,
-                } => {
+                } if self.input.keymap.is(*code, "console_toggle") => {
                     self.debug.console.open = true;
                     self.debug.console.scroll = 0;
                     Some(SceneCmd::Redraw)
@@ -263,9 +263,14 @@ impl GameScene {
     /// Клавиша при открытой консоли.
     fn console_key(&mut self, code: KeyCode, repeat: bool) -> SceneCmd {
         let ctrl = self.input.held_keys.ctrl;
+        let toggle = self.input.keymap.is(code, "console_toggle");
         let console = &mut self.debug.console;
         match code {
-            KeyCode::Backquote | KeyCode::Escape if !repeat => {
+            _ if toggle && !repeat => {
+                console.open = false;
+                SceneCmd::Redraw
+            }
+            KeyCode::Escape if !repeat => {
                 console.open = false;
                 SceneCmd::Redraw
             }

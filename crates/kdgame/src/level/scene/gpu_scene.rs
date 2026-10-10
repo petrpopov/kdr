@@ -153,15 +153,18 @@ impl GpuScene for GameScene {
             return film.on_event(event, ctx);
         }
         self.latch_input(&event);
-        // Снимок сцены для отладки: `F11` или `\` (на macOS `F11` перехватывает система без `Fn`), с `Shift` — весь уровень. Выше модальных слоёв: нужен и под меню, и под вопросом. Клавиши у оригинала нет.
+        // Снимок сцены для отладки: `F11` или `\` по умолчанию, действие `scene_dump` (на macOS `F11` перехватывает система без `Fn`), с `Shift` — весь уровень. Выше модальных слоёв: нужен и под меню, и под вопросом. Клавиши у оригинала нет.
         if let UiEvent::Key {
-            code: KeyCode::F11 | KeyCode::Backslash,
+            code,
             state: UiElementState::Pressed,
             repeat: false,
         } = event
         {
             // Отладочная клавиша порта: только в режиме разработчика ([`crate::core::dev_mode`]); иначе событие идёт дальше как обычная клавиша. Под открытой консолью `\` — символ ввода.
-            if crate::core::dev_mode::enabled() && !self.console_open() {
+            if self.input.keymap.is(code, "scene_dump")
+                && crate::core::dev_mode::enabled()
+                && !self.console_open()
+            {
                 self.request_scene_dump(self.input.held_keys.shift);
                 return SceneCmd::Redraw;
             }

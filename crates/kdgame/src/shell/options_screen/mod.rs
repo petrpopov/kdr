@@ -35,7 +35,7 @@ use crate::logic::options::{self, Control, OptionsWrapper, Tab, SETTINGS};
 use crate::logic::saves::{SaveSlot, SlotRow, SAVE_SLOTS};
 use crate::shell::menu::{Screen, WidgetKind};
 use crate::shell::scenes::{
-    widget_mouse_sounds, widget_release_sound, WidgetSoundPlayer, WidgetSounds,
+    widget_mouse_sounds_with, widget_release_sound, WidgetSoundPlayer, WidgetSounds,
 };
 use skin_ui::raster::Canvas;
 use skin_ui::scene::UiElementState;
