@@ -14,6 +14,7 @@ mod item_actions;
 mod level_up;
 mod movement;
 mod occupancy;
+mod push_ally;
 mod scanner;
 mod selection;
 mod stall_watch;
@@ -36,6 +37,8 @@ pub(in crate::level::scene) use self::hostility::*;
 pub use self::item_actions::*;
 pub(in crate::level::scene) use self::level_up::apply_trait_gains;
 pub(in crate::level::scene) use self::movement::*;
+#[cfg(test)]
+pub(in crate::level::scene) use self::push_ally::PushRefusal;
 pub(in crate::level::scene) use self::stall_watch::*;
 pub(in crate::level::scene) use self::treat_approach::*;
 pub(in crate::level::scene) use self::turns::*;

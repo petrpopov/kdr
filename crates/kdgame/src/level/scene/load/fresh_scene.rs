@@ -258,6 +258,7 @@ impl GameScene {
             mouse_sensitivity: system_config.float("system.input.sensitivity"),
             // До первого события клавиши ничего не зажато — как `byte_70DC88` после обнуления DirectInput.
             held_keys: cursor_manager::HeldKeys::default(),
+            push_held: false,
         }
     }
 

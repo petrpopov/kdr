@@ -155,6 +155,10 @@ impl GameScene {
             if self.input.keymap.is(*code, "swap_modifier") {
                 self.input.held_keys.swap = pressed;
             }
+            // YOLO «подвинуть» (E5): защёлка клавиши; действует, только пока включена галка ([`GameScene::push_mode_on`]).
+            if self.input.keymap.is(*code, "push_aside") {
+                self.input.push_held = pressed;
+            }
         }
         // `Shift` из рёбер «нажал/отпустил» терял отпускание (`Cmd`+`Tab`, системные комбинации, окно поверх) и флаг `Rotate` (`{ДИЗ}` `sub_56DCB0`: `byte_70DCB2` / `byte_70DCBE`)
         // залипал: каждый клик по карте становился поворотом. Структурная причина: у оригинала нет рёбер, `sub_56A420` читает массив `byte_70DC88[DIK]`.

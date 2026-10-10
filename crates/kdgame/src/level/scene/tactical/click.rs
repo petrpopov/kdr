@@ -17,6 +17,12 @@ impl GameScene {
             );
             return;
         }
+        // YOLO «подвинуть» (E5): пока зажата клавиша режима, щелчок -- только сдвиг (ходьбу и прочие менеджеры не запускает). Выключено -- `push_mode_on` ложно, ветки нет.
+        self.refresh_cursor_pick_if_dirty();
+        if self.push_mode_on() {
+            self.push_ally_at_cursor();
+            return;
+        }
         // Страховка того же вида, что у `Self::refresh_cursor_pick_if_dirty` для пика: мышь могла сдвинуться после последнего кадра, и менеджер кадра посчитан для прежней точки. Пересчёт идёт ТЕМ ЖЕ методом, а не второй копией цепочки.
         if self.cursor.pick_dirty {
             let (width, height) = self.ui_canvas_i32();

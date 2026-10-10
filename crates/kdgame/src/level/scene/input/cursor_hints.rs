@@ -145,6 +145,10 @@ impl GameScene {
         if self.player_input_locked() || self.game_form_under_menu() {
             return CursorKind::Normal;
         }
+        // YOLO «подвинуть» (E5): зажатая клавиша перекрывает цепочку курсора.
+        if let Some(kind) = self.push_cursor_kind() {
+            return kind;
+        }
         // Ходовой курсор над клеткой без единого проходимого ребра — «нельзя» (запечатанный контейнер/стена/рамка карты; `sub_563700` пишет код 9 до веток приёма).
         if matches!(
             self.cursor.manager,
@@ -220,6 +224,10 @@ impl GameScene {
             Default::default();
         if self.player_input_locked() || self.game_form_under_menu() {
             return lines;
+        }
+        // YOLO «подвинуть» (E5): подпись режима вместо подписей цепочки.
+        if let Some(push_lines) = self.push_cursor_lines() {
+            return push_lines;
         }
         // Ходовой курсор над ГЕКСОМ: цена пути, а не имя цели.
         if self.cursor.manager == CursorManager::Move {
