@@ -159,7 +159,7 @@ impl GameScene {
             "{ring_report} | holders: {holders} | in flight: {flights} (activity_in_flight={}, owner={:?}) \
              | campaign_busy={campaign_busy} (ring is NOT ticked while true), queue: {queue} \
              | windows: say={} screen={:?} options_menu={} movie={} game_ended={} talk_hold={} door_use={} \
-             exit_q={} recruit_q={} bring_q={} dismiss_q={} \
+             exit_q={} recruit_q={} bring_q={} dismiss_q={} implant_q={} \
              | curtain: {}",
             self.activity_in_flight(),
             self.activity_owner(),
@@ -174,6 +174,7 @@ impl GameScene {
             self.questions.recruit.is_some(),
             self.questions.bring.is_some(),
             self.questions.dismiss.is_some(),
+            self.questions.implant.is_some(),
             self.ui
                 .forms
                 .describe(self.world.clock_seconds, self.ui.screens),

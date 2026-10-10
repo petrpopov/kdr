@@ -39,6 +39,13 @@ impl GameScene {
     }
 
     /// Шов: кого сейчас спрашивают окном «уволить %s?» (`Questions::dismiss`), если оно поднято; `None` — окна нет.
+    /// Шов: висит ли окно «удалить имплант?» (YOLO), и чьё тело спрашивают.
+    #[must_use]
+    #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
+    pub fn debug_implant_question(&self) -> Option<usize> {
+        self.questions.implant.as_ref().map(|pending| pending.body)
+    }
+
     #[must_use]
     #[cfg_attr(not(feature = "internals"), expect(dead_code, reason = "для тестов"))]
     pub fn debug_dismiss_question(&self) -> Option<&str> {

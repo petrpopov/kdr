@@ -19,6 +19,8 @@ pub(in crate::level::scene) struct Questions {
     /// «Вы желаете отдать предметы?» (`qqs_want_give_item`) — модальная форма тракта «принеси предмет» (`sub_629330` → `sub_550A90`), четвёртое окно со своим «да».
     /// Поднимает кампания из кадра ([`crate::logic::pol::world::ScriptWorld::bring_ask`]); ответ ждёт [`crate::logic::pol::world::ScriptWorld::bring_answer`].
     pub(in crate::level::scene) bring: Option<BringQuestion>,
+    /// YOLO «извлечение имплантов»: «Вы действительно хотите удалить имплант?» ([`ImplantQuestion`]); модален, ест весь ввод. Появляется только при включённой опции; у оригинала окна нет.
+    pub(in crate::level::scene) implant: Option<ImplantQuestion>,
 }
 
 impl Questions {
@@ -30,6 +32,7 @@ impl Questions {
             || self.recruit.is_some()
             || self.bring.is_some()
             || self.dismiss.is_some()
+            || self.implant.is_some()
     }
 
     /// Центрирует все открытые вопросы в окне `width`×`height`, как [`crate::level::hud::Hud::layout`] ставит панели HUD. Все пять — одна и та же модальная форма вопроса; вопрос удаления дневника перецентрирует его владелец.
@@ -47,6 +50,9 @@ impl Questions {
             pending.question.layout(width, height);
         }
         if let Some(pending) = self.dismiss.as_mut() {
+            pending.question.layout(width, height);
+        }
+        if let Some(pending) = self.implant.as_mut() {
             pending.question.layout(width, height);
         }
     }

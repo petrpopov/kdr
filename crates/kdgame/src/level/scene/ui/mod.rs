@@ -4,6 +4,7 @@ mod helper_window;
 mod hero_info;
 mod hud_icons;
 mod hud_state;
+mod implant_extraction;
 mod ingame_menu;
 mod inventory_clicks;
 mod inventory_layout;
@@ -18,6 +19,7 @@ mod trade;
 mod widgets;
 
 pub use self::helper_window::HelperWindowView;
+pub(in crate::level::scene) use self::implant_extraction::*;
 pub(in crate::level::scene) use self::journal::*;
 pub(in crate::level::scene) use self::messages::*;
 pub(in crate::level::scene) use self::screens::*;

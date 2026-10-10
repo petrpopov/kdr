@@ -1,0 +1,269 @@
+//! YOLO «извлечение имплантов с последствиями» (`port.yolo.implant_extraction`).
+//!
+//! Оригинал: `ImplantSlotStrategy::Take` (`sub_5B1020`) установленный имплант не вынимает никогда
+//! (проверка при выключенной опции — тут и в `parity_implants.rs`). Опция добавляет вопрос «да/нет»,
+//! снятие прибавки, потерю хода и три хода штрафа `X`, `2X/3`, `X/3`.
+//! Всё через настоящие пути: установка — клики рюкзак → слот имплантов, извлечение — клик по импланту,
+//! ответ — клавиша `Y`/`N`, ходы — кольцо ходов (`debug_end_turn` + кадры), ходьба — `debug_start_move`.
+
+use crate::common::{game_dir, maps_dir};
+use kdgame::core::yolo;
+use kdgame::core::yolo_gear;
+use kdgame::data::Assets;
+use kdgame::level::scene::GameScene;
+use kdgame::logic::campaign;
+use kdgame::logic::hex::SealedGrid;
+use kdgame::logic::path::PassField;
+use kdgame::logic::pol::runtime::{self, PolRuntime};
+use kdgame::logic::turn::{side_of_team, Side};
+use skin_ui::audio::SilentPlayer;
+use skin_ui::scene::{GpuScene, SceneCtx, UiElementState, UiEvent};
+use skin_ui::text::{TextRenderer, BUNDLED_FONT};
+use std::rc::Rc;
+use std::time::Duration;
+use winit::keyboard::KeyCode;
+
+fn load() -> Option<GameScene> {
+    let bytes = std::fs::read(maps_dir().join("h_house.mllev")).ok()?;
+    runtime::install(PolRuntime::from_sources(Vec::new()));
+    campaign::reset();
+    kdgame::logic::rng::pin_seed(Some(0x1e7e_1e7e));
+    GameScene::load_from_bytes(Rc::new(Assets::new(game_dir())), "h_house", &bytes).ok()
+}
+
+fn run_frames(scene: &mut GameScene, frames: usize) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    for _ in 0..frames {
+        let mut ctx = SceneCtx {
+            sound: &sound,
+            text: &text,
+            present: None,
+        };
+        scene.tick(Duration::from_millis(50), &mut ctx);
+    }
+}
+
+fn press_key(scene: &mut GameScene, code: KeyCode) {
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = SceneCtx {
+        sound: &sound,
+        text: &text,
+        present: None,
+    };
+    for state in [UiElementState::Pressed, UiElementState::Released] {
+        scene.on_event(
+            UiEvent::Key {
+                code,
+                state,
+                repeat: false,
+            },
+            &mut ctx,
+        );
+    }
+}
+
+/// Сдать ход и дождаться возврата хода игроку.
+fn cycle_to_player(scene: &mut GameScene) {
+    scene.debug_end_turn();
+    for _ in 0..2000 {
+        if scene.current_turn_side() == Some(Side::Player) {
+            return;
+        }
+        run_frames(scene, 1);
+    }
+    panic!("кольцо хода не вернулось к игроку");
+}
+
+fn pick_player(scene: &GameScene) -> usize {
+    scene
+        .bodies()
+        .find(|(_, placement)| {
+            side_of_team(&placement.team) == Some(Side::Player)
+                && placement.health.is_some()
+                && placement.current_mp.is_some()
+                && !placement.is_gone()
+        })
+        .map(|(number, _)| number)
+        .expect("на карте есть тело отряда игрока")
+}
+
+/// Положить `antishocker` в слот имплантов настоящими кликами.
+fn install_antishocker(scene: &mut GameScene, index: usize) {
+    scene.debug_select(index);
+    assert!(scene.debug_give_set("antishocker"));
+    scene.debug_open_screen(kdgame::logic::screens::GameScreenState::Inventory);
+    scene.debug_set_frame_size(1280, 720);
+    let layout = scene.debug_inventory_layout().expect("раскладка");
+    let backpack = layout
+        .groups
+        .iter()
+        .position(|group| group.def.name == "S_BACKPACK")
+        .expect("S_BACKPACK");
+    let slot = layout.groups[backpack]
+        .items
+        .iter()
+        .find(|item| item.icon.contains("antishocker"))
+        .expect("antishocker в рюкзаке")
+        .rect;
+    scene.debug_click_inventory_slot((slot[0] + slot[2]) / 2, (slot[1] + slot[3]) / 2);
+    let layout = scene.debug_inventory_layout().expect("раскладка");
+    let implants = layout
+        .groups
+        .iter()
+        .position(|group| group.def.name == "S_IMPLANT")
+        .expect("S_IMPLANT");
+    let [l, t, r, b] = layout.groups[implants].def.region();
+    scene.debug_click_inventory_slot((l + r) / 2, (t + b) / 2);
+    assert!(scene.debug_held_description().is_none(), "имплант встал");
+}
+
+/// Клик по установленному импланту (точка — центр первого предмета группы `S_IMPLANT`).
+fn click_installed_implant(scene: &mut GameScene) {
+    let layout = scene.debug_inventory_layout().expect("раскладка");
+    let implants = layout
+        .groups
+        .iter()
+        .position(|group| group.def.name == "S_IMPLANT")
+        .expect("S_IMPLANT");
+    let [l, t, r, b] = layout.groups[implants]
+        .items
+        .iter()
+        .find(|item| item.icon.contains("antishocker"))
+        .expect("antishocker стоит в слоте имплантов")
+        .rect;
+    scene.debug_click_inventory_slot((l + r) / 2, (t + b) / 2);
+}
+
+fn try_walk(scene: &mut GameScene, hero: usize) -> bool {
+    scene.debug_select(hero);
+    let start = scene.body(hero).hex;
+    let sealed: &SealedGrid = scene.debug_sealed_grid().expect("сетка");
+    let occupied: std::collections::BTreeSet<usize> =
+        scene.bodies().map(|(_, placement)| placement.hex).collect();
+    let field = PassField::compute(sealed, start, |hex| {
+        (occupied.contains(&hex) && hex != start).then_some(hex as u32)
+    });
+    let target = (0..sealed.hexes.len())
+        .filter_map(|hex| field.distance(hex).map(|d| (d, hex)))
+        .filter(|(d, _)| *d == 2)
+        .map(|(_, hex)| hex)
+        .next()
+        .expect("в двух шагах есть свободный гекс");
+    scene.debug_set_current_mp(hero, 400);
+    scene.debug_set_cursor_hex(Some(target));
+    scene.debug_start_move();
+    let started = scene.is_moving();
+    for _ in 0..3000 {
+        if !scene.is_moving() {
+            break;
+        }
+        scene.debug_advance_movement(Duration::from_millis(33));
+    }
+    started
+}
+
+fn setup() -> Option<(GameScene, usize, i32)> {
+    let mut scene = load()?;
+    scene.debug_pin_combat_mode(Some(false));
+    scene.debug_set_frame_size(1280, 720);
+    let hero = pick_player(&scene);
+    let base = scene.body(hero).resistances.shock;
+    install_antishocker(&mut scene, hero);
+    assert_eq!(scene.body(hero).resistances.shock, base + 45);
+    Some((scene, hero, base))
+}
+
+fn reset_overrides() {
+    yolo::set_thread_override(None);
+    yolo_gear::set_implant_extraction_override(None);
+}
+
+/// Опция выключена (по умолчанию): клик по установленному импланту, как в оригинале, ничего не
+/// делает — ни вопроса, ни курсора, прибавка на месте, ни обездвиживания.
+#[test]
+fn with_the_option_off_an_installed_implant_stays_put() {
+    let Some((mut scene, hero, base)) = setup() else {
+        return;
+    };
+    yolo::set_thread_override(Some(false));
+    yolo_gear::set_implant_extraction_override(Some(true));
+    click_installed_implant(&mut scene);
+    assert_eq!(scene.debug_implant_question(), None, "вопроса нет");
+    assert!(scene.debug_held_description().is_none(), "курсор пуст");
+    assert_eq!(scene.body(hero).resistances.shock, base + 45);
+    assert!(!scene.body(hero).implant_shock);
+    // Выключен и YOLO mode, и сама галка: тоже как в оригинале.
+    yolo::set_thread_override(Some(true));
+    yolo_gear::set_implant_extraction_override(Some(false));
+    click_installed_implant(&mut scene);
+    assert_eq!(scene.debug_implant_question(), None);
+    reset_overrides();
+}
+
+/// «Нет» оставляет всё как было.
+#[test]
+fn answering_no_keeps_the_implant() {
+    let Some((mut scene, hero, base)) = setup() else {
+        return;
+    };
+    yolo::set_thread_override(Some(true));
+    yolo_gear::set_implant_extraction_override(Some(true));
+    click_installed_implant(&mut scene);
+    assert_eq!(scene.debug_implant_question(), Some(hero), "вопрос поднят");
+    press_key(&mut scene, KeyCode::KeyN);
+    assert_eq!(scene.debug_implant_question(), None, "N снял вопрос");
+    assert!(scene.debug_held_description().is_none());
+    assert_eq!(scene.body(hero).resistances.shock, base + 45);
+    assert!(!scene.body(hero).implant_shock);
+    reset_overrides();
+}
+
+/// «Да»: имплант на курсоре, прибавка снята, ход потерян; три хода штрафа 45/30/15 и возврат к базе.
+#[test]
+fn answering_yes_removes_the_bonus_costs_the_turn_and_fades_over_three_turns() {
+    let Some((mut scene, hero, base)) = setup() else {
+        return;
+    };
+    yolo::set_thread_override(Some(true));
+    yolo_gear::set_implant_extraction_override(Some(true));
+    click_installed_implant(&mut scene);
+    press_key(&mut scene, KeyCode::KeyY);
+    assert_eq!(scene.debug_implant_question(), None);
+    assert!(
+        scene.debug_held_description().is_some(),
+        "имплант на курсоре"
+    );
+    let body = scene.body(hero);
+    assert_eq!(body.resistances.shock, base, "прибавка снята");
+    assert!(body.implant_shock, "без хода");
+    assert_eq!(body.current_mp, Some(0), "очки хода потеряны");
+    assert_eq!(body.implant_fades.len(), 1);
+
+    // Сохранение: незавершённый штраф переживает запись в JSON.
+    let json = serde_json::to_string(scene.body(hero)).expect("тело пишется в JSON");
+    let back: kdgame::logic::placement::PopulationPlacement =
+        serde_json::from_str(&json).expect("тело читается из JSON");
+    assert_eq!(back.implant_fades, scene.body(hero).implant_fades);
+    assert!(back.implant_shock);
+
+    // Ходьба в ход извлечения запрещена.
+    scene.debug_pin_combat_mode(Some(false));
+    assert!(!try_walk(&mut scene, hero), "обездвиженное тело не идёт");
+
+    // Три хода штрафа: 45, 30, 15, потом база.
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        cycle_to_player(&mut scene);
+        seen.push(scene.body(hero).resistances.shock - base);
+    }
+    assert_eq!(seen, vec![-45, -30, -15, 0]);
+    assert!(!scene.body(hero).implant_shock);
+    assert!(scene.body(hero).implant_fades.is_empty());
+    assert!(
+        try_walk(&mut scene, hero),
+        "на следующем ходу тело снова ходит"
+    );
+    reset_overrides();
+}

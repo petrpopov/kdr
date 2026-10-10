@@ -391,6 +391,17 @@ impl GameScene {
             );
             return ControlFlow::Break(false);
         }
+        // YOLO «извлечение имплантов»: стрелок после извлечения не стреляет до начала своего следующего хода.
+        if self
+            .try_body(shooter_index)
+            .is_some_and(|body| body.implant_shock)
+        {
+            eprintln!(
+                "kdr level {}: body {shooter_index} is recovering from an implant extraction and cannot fire",
+                self.level.name
+            );
+            return ControlFlow::Break(false);
+        }
         if self.is_gone(target_index) {
             eprintln!(
                 "kdr level {}: body {target_index} is already dead",

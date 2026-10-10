@@ -1,0 +1,223 @@
+//! YOLO «извлечение имплантов с последствиями» ([`crate::core::yolo_gear::implant_extraction`]): клик по установленному импланту, вопрос «да/нет», извлечение.
+//!
+//! {ДИЗ решение порта} У оригинала `ImplantSlotStrategy::Take` (`sub_5B1020`) установленный имплант не вынимает НИКОГДА, молча (см. [`crate::logic::slot_drag::take`]). Вынуть можно только при включённой опции YOLO и только через вопрос.
+//! Последствия — [`crate::logic::implant_fade`]: прибавка канала снимается, тело без хода и стрельбы до начала своего следующего хода, три хода штрафа. Окно вопроса — та же форма `QuestionBox`, что у «уволить героя?» ([`GameScene::pump_dismiss_question`]).
+//! Текста вопроса в `str_res.txt` нет (оригинал его не задаёт): фраза порта.
+use crate::level::scene::*;
+
+/// Фраза вопроса: у оригинала такого окна нет.
+const EXTRACT_QUESTION: &str = "Вы действительно хотите удалить имплант?";
+
+/// Висящий вопрос «удалить имплант?»; модален — ест весь ввод ([`GameScene::pump_implant_question`]).
+pub(in crate::level::scene) struct ImplantQuestion {
+    pub(in crate::level::scene) question: crate::shell::question_box::QuestionBox,
+    /// Чей имплант: номер выбранного тела.
+    pub(in crate::level::scene) body: usize,
+    /// Где кликнули (точка в экранных пикселях): «да» повторяет клик по свежей раскладке, предмет под точкой не мог уйти (вопрос модален).
+    pub(in crate::level::scene) at: (i32, i32),
+}
+
+impl GameScene {
+    /// Канал и прибавка импланта `item` по `equipment.txt`; `None` — у импланта нет числового эффекта.
+    pub(in crate::level::scene) fn implant_effect_of(
+        &self,
+        item: &carried::Carried,
+    ) -> Option<(crate::logic::implants::EffectChannel, i32)> {
+        let info = item.equipment(&self.level.item_tables)?;
+        let channel = crate::logic::implants::effect_channel(&info.basic_effect_type)?;
+        Some((channel, info.basic_effect?))
+    }
+
+    /// Клик по установленному импланту при включённой опции: поднять вопрос. `true` — клик обработан; `false` — это не наш случай, дальше идёт обычный путь.
+    pub(in crate::level::scene) fn try_ask_implant_extraction(
+        &mut self,
+        layout: &crate::logic::slot_view::SlotLayout,
+        index: usize,
+        at: (i32, i32),
+    ) -> bool {
+        use crate::logic::slot_view::SlotHit;
+
+        if !crate::core::yolo_gear::implant_extraction() {
+            return false;
+        }
+        let Some(SlotHit::Item { group, item }) = layout.hit(at.0, at.1) else {
+            return false;
+        };
+        if !Self::is_implant_slot_group(layout, group) {
+            return false;
+        }
+        let Some(slot) = layout
+            .groups
+            .get(group)
+            .and_then(|view| view.items.get(item))
+            .map(|slot_item| slot_item.inventory_slot)
+        else {
+            return false;
+        };
+        let is_implant = self.try_body(index).is_some_and(|placement| {
+            matches!(
+                placement.inventory.slot(slot),
+                Some(carried::Carried::Implant(_))
+            )
+        });
+        if !is_implant {
+            return false;
+        }
+        let (width, height) = self.ui_canvas_i32();
+        let Some(question) = crate::shell::question_box::QuestionBox::ask(
+            &self.level.assets,
+            &self.level.strings,
+            EXTRACT_QUESTION.to_owned(),
+            (width, height),
+        ) else {
+            // Нет `QuestionBox.txt` — спросить нельзя, а без вопроса не вынимаем: имплант остаётся на месте.
+            return true;
+        };
+        let assets = question.assets();
+        let (pictures, fonts) = (assets.pictures, assets.fonts);
+        for picture in &pictures {
+            self.ensure_picture(picture);
+        }
+        for face in &fonts {
+            self.ensure_font(face);
+        }
+        self.questions.implant = Some(ImplantQuestion {
+            question,
+            body: index,
+            at,
+        });
+        true
+    }
+
+    fn is_implant_slot_group(layout: &crate::logic::slot_view::SlotLayout, group: usize) -> bool {
+        layout
+            .groups
+            .get(group)
+            .is_some_and(|view| view.strategy.kind == crate::logic::slots::StrategyKind::Implant)
+    }
+
+    /// «Да»: имплант на курсор, прибавка снята, тело обездвижено, штраф записан. Раскладка берётся свежая (вопрос модален, ничего не сдвинулось).
+    fn extract_implant_confirmed(&mut self, index: usize, at: (i32, i32)) {
+        use crate::logic::slot_view::SlotHit;
+
+        let Some(layout) = self.inventory_layout() else {
+            return;
+        };
+        let Some(SlotHit::Item { group, item }) = layout.hit(at.0, at.1) else {
+            return;
+        };
+        if !Self::is_implant_slot_group(&layout, group) {
+            return;
+        }
+        let Some(slot_item) = layout
+            .groups
+            .get(group)
+            .and_then(|view| view.items.get(item))
+        else {
+            return;
+        };
+        let (slot, footprint, icon, rect) = (
+            slot_item.inventory_slot,
+            slot_item.footprint,
+            slot_item.icon.clone(),
+            slot_item.rect,
+        );
+        let Some(placement) = self.try_body_mut(index) else {
+            return;
+        };
+        let Some(carried) = placement.inventory.take(slot) else {
+            return;
+        };
+        self.inventory.cells.forget(group, slot);
+        let effect = self.implant_effect_of(&carried);
+        self.inventory.held = Some(crate::logic::slot_drag::Held {
+            item: carried,
+            from_group: group,
+            from_slot: slot,
+            footprint,
+            icon,
+            grab: (at.0 - rect[0], at.1 - rect[1]),
+        });
+        self.apply_implant_extraction(index, effect);
+    }
+
+    /// Последствия извлечения для тела `index` ({ДИЗ решение порта}): прибавка снята, тело без хода, штраф записан. Зовут «да» вопроса и вытеснение импланта при обмене.
+    pub(in crate::level::scene) fn apply_implant_extraction(
+        &mut self,
+        index: usize,
+        effect: Option<(crate::logic::implants::EffectChannel, i32)>,
+    ) {
+        let Some(placement) = self.try_body_mut(index) else {
+            return;
+        };
+        match effect {
+            Some((channel, amount)) => placement.extract_implant(channel, amount),
+            None => placement.implant_shock = true,
+        }
+        // «Потерять очки действия до конца хода»: баланс в ноль; в мирное время учёта очков нет, там держит флаг `implant_shock`.
+        if placement.current_mp.is_some() {
+            placement.current_mp = Some(0);
+        }
+        self.post_message(
+            "Имплант удалён: персонаж без сил до конца хода, характеристики восстановятся за три хода.",
+        );
+        self.tech_note("имплант извлечён (YOLO): прибавка снята, ход потерян, штраф на три хода");
+    }
+
+    /// Один ввод, пока висит «удалить имплант?» — форма [`Self::pump_dismiss_question`].
+    pub(in crate::level::scene) fn pump_implant_question(
+        &mut self,
+        event: &UiEvent,
+    ) -> Option<SceneCmd> {
+        use crate::shell::question_box::Answer;
+
+        self.layout_overlays();
+        let point = self.input.cursor_screen.map(|(x, y)| (x as i32, y as i32));
+        let answer = match event {
+            UiEvent::MouseButton {
+                button: UiMouseButton::Left,
+                state,
+            } => {
+                let (Some((x, y)), Some(pending)) = (point, self.questions.implant.as_mut()) else {
+                    return Some(SceneCmd::Continue);
+                };
+                if *state == UiElementState::Pressed {
+                    pending.question.on_mouse_down(x, y);
+                    return Some(SceneCmd::Redraw);
+                }
+                pending.question.on_mouse_up(x, y)
+            }
+            UiEvent::Key { .. } => {
+                let Some(pending) = self.questions.implant.as_mut() else {
+                    return Some(SceneCmd::Continue);
+                };
+                match pending.question.on_event(event) {
+                    Answer::Pending => return Some(SceneCmd::Continue),
+                    answered => answered,
+                }
+            }
+            UiEvent::Resized { .. }
+            | UiEvent::ScaleFactorChanged { .. }
+            | UiEvent::Focused(_)
+            | UiEvent::Close
+            | UiEvent::CursorPosition { .. } => return None,
+            _ => return Some(SceneCmd::Continue),
+        };
+        match answer {
+            Answer::Yes => {
+                let pending = self
+                    .questions
+                    .implant
+                    .take()
+                    .expect("окно висит — проверено выше");
+                self.extract_implant_confirmed(pending.body, pending.at);
+                Some(SceneCmd::Redraw)
+            }
+            Answer::No => {
+                self.questions.implant = None;
+                Some(SceneCmd::Redraw)
+            }
+            Answer::Pending => Some(SceneCmd::Redraw),
+        }
+    }
+}

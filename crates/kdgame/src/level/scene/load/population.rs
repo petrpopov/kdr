@@ -1329,6 +1329,8 @@ fn build_fresh_placement(
         // Поля шагов начала хода: `mp_correction` пишет шок (`take_shock`, `sub_514350`), `periodic_damage` писателя не имеет (UNRESOLVED) — оба 0 при загрузке.
         mp_correction: 0,
         stun: Default::default(),
+        implant_shock: false,
+        implant_fades: Vec::new(),
         periodic_damage: 0,
         movement,
         // Заполняется ниже, когда для тела разрешён `class` (запись `placements[placement_index].walk_speed = ...`). Тело, не дошедшее до неё (техника, торговец, провал skin/species), остаётся без замеренных скоростей,
