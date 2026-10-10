@@ -210,6 +210,7 @@ impl GameScene {
             spectator: Some(self.saved_spectator()),
             corpses: Some(self.saved_corpses()),
             helper: crate::logic::helper::saved(),
+            hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
             // YOLO: незавершённые штрафы вынутых имплантов (в `SaveBody` их нет — общая раскладка со старыми `.kdr`).
             implant_penalties: {
                 let penalties: Vec<_> = self

@@ -450,6 +450,9 @@ pub struct SaveData {
     /// YOLO «извлечение имплантов с последствиями»: у каких тел вынули имплант и штраф ещё не прошёл ([`SaveImplantPenalty`]). Оригинал таких полей не знает; кусок ПОРТА верхнего уровня, а не поля в `SaveBody`/`PopulationPlacement` (вложенные типы общие с замороженной раскладкой старых `.kdr`). `None`/нет в файле — штрафов нет (старые сейвы читаются).
     #[serde(default)]
     pub implant_penalties: Option<Vec<SaveImplantPenalty>>,
+    /// Список допущенных героев (`add_hero`/`force_add_hero`/`remove_hero`): `sys_id` и счётчик узла. {ДИЗ sub_5C2A50} секция `logic_scr_scenes` зовёт `sub_5CA090()` + `sub_5CAE80(поток, версия)`; читатель берёт слово-метку (≥ `0xFFFFFFFE`), число пар и пары «строка, i32». Без куска после загрузки никто не допущен и вербовка закрыта. `None` — файл без куска (старые сейвы: список пуст, как раньше).
+    #[serde(default)]
+    pub hero_roster: Option<Vec<(String, i32)>>,
 }
 
 /// Незавершённые последствия извлечения импланта у одного тела ([`crate::logic::units::implant_fade`]).
@@ -505,6 +508,7 @@ impl SaveData {
             corpses: None,
             helper: None,
             implant_penalties: None,
+            hero_roster: None,
         }
     }
 }
@@ -826,6 +830,7 @@ pub fn capture() -> Result<SaveData, CaptureError> {
         helper: crate::logic::helper::saved(),
         // Кусок сцены (снимает `GameScene::snapshot`).
         implant_penalties: None,
+        hero_roster: Some(crate::logic::squad::roster::peek(|roster| roster.saved())),
     })
 }
 
@@ -857,6 +862,9 @@ pub fn apply(data: &SaveData, assets: &Assets) -> Result<(), PolSaveError> {
     }
     if let Some(records) = &data.hero_records {
         crate::logic::hero_records::replace_all(records);
+    }
+    if let Some(roster) = &data.hero_roster {
+        crate::logic::squad::roster::with(|live| live.restore(roster));
     }
     Ok(())
 }
