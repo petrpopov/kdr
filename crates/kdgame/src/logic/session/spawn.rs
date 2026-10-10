@@ -731,7 +731,10 @@ armor_4\thead_set_2\t-\tgrenade_3\r\n",
                 "mercenaries\t2.3\tmercenaries\t4\tm_p\t1-12\tenemy\t-\t-\t-\t-\t-\t-\t-\t{cell}\r\n"
             ));
             let spawned = SpawnTable::parse("h_house", text.as_bytes()).expect("parse");
-            assert_eq!(spawned.entries[0].dont_spawn_if_no_space, expected, "{cell:?}");
+            assert_eq!(
+                spawned.entries[0].dont_spawn_if_no_space, expected,
+                "{cell:?}"
+            );
         }
     }
 

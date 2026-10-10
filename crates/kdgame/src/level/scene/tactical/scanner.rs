@@ -86,7 +86,7 @@ impl GameScene {
         };
         // `-` в ячейке — поток не прочёл число, поле осталось нулём конструктора.
         let price = record.mp_to_activate.unwrap_or(0);
-        let range = record.range.unwrap_or(0) as f32;
+        let range = record.range.unwrap_or(0.0);
         let name = record.common.sys_name.clone();
         // {ДИЗ 0x530423} `cmp esi, eax; jl` — проверка ВСЕГДА, не только в бою; тело без пула МП читается нулём.
         if placement.current_mp.unwrap_or(0) < price {
