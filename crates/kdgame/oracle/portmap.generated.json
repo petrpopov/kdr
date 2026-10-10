@@ -1808,7 +1808,7 @@
   {
    "rva_fn": "sub_409FC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:564",
+   "at": "crates/kdgame/src/core/config.rs:568",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -19755,7 +19755,7 @@
   {
    "rva_fn": "sub_478110",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer::play_ambient",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:101",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:120",
    "role": "≙ `WidgetSoundMgr::Sample` (ctor `sub_48C5C0`, вызов `sub_48CAC0(файл, \"COMMON\", 1.0f)` из читателя амбиента `sub_478110` {ДИЗ 0x478222..0x478245}): сэмпл амбиента — это ПАРА (файл, блок `COMMON` из `interface.seng`). Бл",
    "verified": "none",
    "wired": true,
@@ -19788,7 +19788,7 @@
   {
    "rva_fn": "sub_478222",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer::play_ambient",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:101",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:120",
    "role": "≙ `WidgetSoundMgr::Sample` (ctor `sub_48C5C0`, вызов `sub_48CAC0(файл, \"COMMON\", 1.0f)` из читателя амбиента `sub_478110` {ДИЗ 0x478222..0x478245}): сэмпл амбиента — это ПАРА (файл, блок `COMMON` из `interface.seng`). Бл",
    "verified": "none",
    "wired": true,
@@ -19810,7 +19810,7 @@
   {
    "rva_fn": "sub_478245",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer::play_ambient",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:101",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:120",
    "role": "≙ `WidgetSoundMgr::Sample` (ctor `sub_48C5C0`, вызов `sub_48CAC0(файл, \"COMMON\", 1.0f)` из читателя амбиента `sub_478110` {ДИЗ 0x478222..0x478245}): сэмпл амбиента — это ПАРА (файл, блок `COMMON` из `interface.seng`). Бл",
    "verified": "none",
    "wired": true,
@@ -21758,7 +21758,7 @@
   {
    "rva_fn": "sub_480740",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:564",
+   "at": "crates/kdgame/src/core/config.rs:568",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -24322,7 +24322,7 @@
   {
    "rva_fn": "sub_48C5C0",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer::play_ambient",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:101",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:120",
    "role": "≙ `WidgetSoundMgr::Sample` (ctor `sub_48C5C0`, вызов `sub_48CAC0(файл, \"COMMON\", 1.0f)` из читателя амбиента `sub_478110` {ДИЗ 0x478222..0x478245}): сэмпл амбиента — это ПАРА (файл, блок `COMMON` из `interface.seng`). Бл",
    "verified": "none",
    "wired": true,
@@ -24333,7 +24333,7 @@
   {
    "rva_fn": "sub_48C830",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:80",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:99",
    "role": "≙ `WidgetSoundMgr::Player` (общий игрок синглтона `dword_70D8D8` {ДИЗ 0x48C830}): играть блок `.seng` по имени — vt\\[1\\] `sub_48CE90` (Muffle `createEmitter`, слот +12). (vt\\[2\\] `sub_48D110` — стоп без фейда — вызова в ",
    "verified": "test",
    "wired": true,
@@ -24421,7 +24421,7 @@
   {
    "rva_fn": "sub_48CAC0",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer::play_ambient",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:101",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:120",
    "role": "≙ `WidgetSoundMgr::Sample` (ctor `sub_48C5C0`, вызов `sub_48CAC0(файл, \"COMMON\", 1.0f)` из читателя амбиента `sub_478110` {ДИЗ 0x478222..0x478245}): сэмпл амбиента — это ПАРА (файл, блок `COMMON` из `interface.seng`). Бл",
    "verified": "none",
    "wired": true,
@@ -24476,7 +24476,7 @@
   {
    "rva_fn": "sub_48CE90",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:80",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:99",
    "role": "≙ `WidgetSoundMgr::Player` (общий игрок синглтона `dword_70D8D8` {ДИЗ 0x48C830}): играть блок `.seng` по имени — vt\\[1\\] `sub_48CE90` (Muffle `createEmitter`, слот +12). (vt\\[2\\] `sub_48D110` — стоп без фейда — вызова в ",
    "verified": "test",
    "wired": true,
@@ -24487,7 +24487,7 @@
   {
    "rva_fn": "sub_48CE90",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer::play",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:87",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:106",
    "role": "vt\\[1\\] `sub_48CE90`: играть блок по имени. Пустое имя — пустая колонка, молчим.",
    "verified": "test",
    "wired": true,
@@ -24509,7 +24509,7 @@
   {
    "rva_fn": "sub_48D110",
    "ours": "shell::scenes::widget_sounds::WidgetSoundPlayer",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:80",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:99",
    "role": "≙ `WidgetSoundMgr::Player` (общий игрок синглтона `dword_70D8D8` {ДИЗ 0x48C830}): играть блок `.seng` по имени — vt\\[1\\] `sub_48CE90` (Muffle `createEmitter`, слот +12). (vt\\[2\\] `sub_48D110` — стоп без фейда — вызова в ",
    "verified": "test",
    "wired": true,
@@ -24743,7 +24743,7 @@
   {
    "rva_fn": "sub_48EFE0",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:344",
+   "at": "crates/kdgame/src/core/config.rs:348",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -24765,7 +24765,7 @@
   {
    "rva_fn": "sub_48F03D",
    "ours": "core::config::read_key",
-   "at": "crates/kdgame/src/core/config.rs:344",
+   "at": "crates/kdgame/src/core/config.rs:348",
    "role": "`sub_48EFE0` (`0x48EFE0`): токен ключа — пропустить пробелы, взять байты до следующего",
    "verified": "none",
    "wired": true,
@@ -24787,7 +24787,7 @@
   {
    "rva_fn": "sub_48F080",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:367",
+   "at": "crates/kdgame/src/core/config.rs:371",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -24809,7 +24809,7 @@
   {
    "rva_fn": "sub_48F0A3",
    "ours": "core::config::read_value",
-   "at": "crates/kdgame/src/core/config.rs:367",
+   "at": "crates/kdgame/src/core/config.rs:371",
    "role": "`sub_48F080` (`0x48F080`): токен значения — открывающая `\"`, байты как есть, закрывающая `\"`.",
    "verified": "test",
    "wired": true,
@@ -24831,7 +24831,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:477",
+   "at": "crates/kdgame/src/core/config.rs:481",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -24842,7 +24842,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::serialize",
-   "at": "crates/kdgame/src/core/config.rs:650",
+   "at": "crates/kdgame/src/core/config.rs:654",
    "role": "`sub_48F120` (`0x48F120`): писатель движка байт в байт. `fopen(path, \"wt\")`, затем ВСЕ",
    "verified": "test",
    "wired": true,
@@ -24853,7 +24853,7 @@
   {
    "rva_fn": "sub_48F120",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:713",
+   "at": "crates/kdgame/src/core/config.rs:717",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -24963,7 +24963,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:477",
+   "at": "crates/kdgame/src/core/config.rs:481",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -24974,7 +24974,7 @@
   {
    "rva_fn": "sub_48F550",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:749",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25084,7 +25084,7 @@
   {
    "rva_fn": "sub_48F810",
    "ours": "core::config::SystemConfig::parse",
-   "at": "crates/kdgame/src/core/config.rs:603",
+   "at": "crates/kdgame/src/core/config.rs:607",
    "role": "Цикл разбора `sub_48F810` с `read_key`/`read_value` как у оригинала: неудача чтения ключа",
    "verified": "gold",
    "wired": true,
@@ -25161,7 +25161,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:477",
+   "at": "crates/kdgame/src/core/config.rs:481",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25183,7 +25183,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:721",
+   "at": "crates/kdgame/src/core/config.rs:725",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -25194,7 +25194,7 @@
   {
    "rva_fn": "sub_48FC80",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:704",
+   "at": "crates/kdgame/src/core/config.rs:708",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -25304,7 +25304,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:564",
+   "at": "crates/kdgame/src/core/config.rs:568",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -25315,7 +25315,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:477",
+   "at": "crates/kdgame/src/core/config.rs:481",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25337,7 +25337,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::adopt_changes",
-   "at": "crates/kdgame/src/core/config.rs:721",
+   "at": "crates/kdgame/src/core/config.rs:725",
    "role": "Переносит в `self` ключи, которые реестр поменял между двумя наблюдениями: значение из `now` для",
    "verified": "test",
    "wired": true,
@@ -25348,7 +25348,7 @@
   {
    "rva_fn": "sub_48FFC0",
    "ours": "core::config::SystemConfig::set_float",
-   "at": "crates/kdgame/src/core/config.rs:713",
+   "at": "crates/kdgame/src/core/config.rs:717",
    "role": "`sub_48FFC0` (`0x48FFC0`): float-регистратор/писатель, брат [`Self::set_int`] (`gamma`,",
    "verified": "test",
    "wired": true,
@@ -25447,7 +25447,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::REGISTRY",
-   "at": "crates/kdgame/src/core/config.rs:477",
+   "at": "crates/kdgame/src/core/config.rs:481",
    "role": "≙ `dword_70D90C`, ЕДИНЫЙ реестр настроек процесса: читает `sub_48F550`, пишут `sub_48FC80`/`sub_48FFC0`,",
    "verified": "none",
    "wired": true,
@@ -25458,7 +25458,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::RETIRED_KEYS",
-   "at": "crates/kdgame/src/core/config.rs:178",
+   "at": "crates/kdgame/src/core/config.rs:180",
    "role": "Ключи, которые порт больше не знает ({ОТСТ решение владельца}): оригинал их регистрирует (`sub_4908A0`), но они устарели (видеодрайвер/устройство DirectDraw и Direct3D 7, `bpp`, `freq`, тройная буферизация, `intel`, `mip",
    "verified": "test",
    "wired": true,
@@ -25480,7 +25480,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::int",
-   "at": "crates/kdgame/src/core/config.rs:745",
+   "at": "crates/kdgame/src/core/config.rs:749",
    "role": "`sub_48F550`, чтение int: значение файла, иначе зарегистрированное `sub_4908A0`; `0` для ключа,",
    "verified": "test",
    "wired": true,
@@ -25491,7 +25491,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::SystemConfig::set_int",
-   "at": "crates/kdgame/src/core/config.rs:704",
+   "at": "crates/kdgame/src/core/config.rs:708",
    "role": "`sub_48FC80` (`0x48FC80`): int-регистратор/писатель: все чекбоксы экрана опций и целые",
    "verified": "test",
    "wired": true,
@@ -25502,7 +25502,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::init_registry",
-   "at": "crates/kdgame/src/core/config.rs:491",
+   "at": "crates/kdgame/src/core/config.rs:495",
    "role": "Явно засевает [`registry`] ≙ `sub_4908A0` + наложение файла до любого чтения; вызывается один раз из",
    "verified": "test",
    "wired": true,
@@ -25513,7 +25513,7 @@
   {
    "rva_fn": "sub_4908A0",
    "ours": "core::config::registered_default",
-   "at": "crates/kdgame/src/core/config.rs:250",
+   "at": "crates/kdgame/src/core/config.rs:254",
    "role": "Умолчание `key` или `None`, если ни `sub_4908A0`, ни порт его не регистрировали.",
    "verified": "test",
    "wired": true,
@@ -28157,7 +28157,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:564",
+   "at": "crates/kdgame/src/core/config.rs:568",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -28168,7 +28168,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::GAMMA_MIN",
-   "at": "crates/kdgame/src/core/config.rs:310",
+   "at": "crates/kdgame/src/core/config.rs:314",
    "role": "Зажим `sub_4ACDA0` до использования: `dword_6F3640 = a3 < 0.5 ? 0.5 : (a3 > 6.0 ? 6.0 : a3)`.",
    "verified": "test",
    "wired": true,
@@ -28179,7 +28179,7 @@
   {
    "rva_fn": "sub_4ACDA0",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:575",
+   "at": "crates/kdgame/src/core/config.rs:579",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28245,7 +28245,7 @@
   {
    "rva_fn": "sub_4ACDB5",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:575",
+   "at": "crates/kdgame/src/core/config.rs:579",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28256,7 +28256,7 @@
   {
    "rva_fn": "sub_4ACDCE",
    "ours": "core::config::set_engine_gamma",
-   "at": "crates/kdgame/src/core/config.rs:575",
+   "at": "crates/kdgame/src/core/config.rs:579",
    "role": "≙ `sub_4ACDA0`: зажать и передать движку. Зажим оригинала (`0x4acdb5`/`0x4acdce` пишут `0x3f000000`/",
    "verified": "test",
    "wired": true,
@@ -28872,7 +28872,7 @@
   {
    "rva_fn": "sub_4AE070",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:564",
+   "at": "crates/kdgame/src/core/config.rs:568",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,
@@ -28938,7 +28938,7 @@
   {
    "rva_fn": "sub_4AE740",
    "ours": "core::config::SystemConfig::save",
-   "at": "crates/kdgame/src/core/config.rs:684",
+   "at": "crates/kdgame/src/core/config.rs:688",
    "role": "Пишет байты [`Self::serialize`] в [`file_path`], создавая каталог. `Shell::~Shell` (`sub_4AE740`)",
    "verified": "test",
    "wired": true,
@@ -31535,7 +31535,7 @@
   {
    "rva_fn": "sub_4BD3E0",
    "ours": "shell::scenes::widget_sounds::widget_release_sound",
-   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:71",
+   "at": "crates/kdgame/src/shell/scenes/widget_sounds.rs:90",
    "role": "Звук клика ≙ ветке C `sub_4BD3E0`: клик после нажатия играет слот **normal** — «нормальное» состояние и есть звук отпускания. Отпускание мимо кнопки молчит: событие клика доставляется только той кнопке, которую жали.",
    "verified": "test",
    "wired": true,
@@ -31623,7 +31623,7 @@
   {
    "rva_fn": "sub_4BD980",
    "ours": "core::config::EFFECTS_QUALITY_MIN",
-   "at": "crates/kdgame/src/core/config.rs:314",
+   "at": "crates/kdgame/src/core/config.rs:318",
    "role": "Зажим слайдера опций на `system.video.effectsquality` (`sub_4BD980`); сам сеттер не зажимает.",
    "verified": "test",
    "wired": true,
@@ -124198,7 +124198,7 @@
   {
    "rva_fn": "sub_6F3640",
    "ours": "core::config::ENGINE_GAMMA",
-   "at": "crates/kdgame/src/core/config.rs:564",
+   "at": "crates/kdgame/src/core/config.rs:568",
    "role": "≙ `dword_6F3640`: гамма, на которой СЕЙЧАС работает ДВИЖОК (НЕ `system.video.gamma` реестра).",
    "verified": "none",
    "wired": true,

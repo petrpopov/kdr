@@ -279,6 +279,48 @@ fn losing_the_focus_with_the_button_held_leaves_nothing_pressed() {
     );
 }
 
+/// Ключ `port.sound.hover_fallback`: кнопка без своего звука наведения (так в `OptionsScreen.txt`: есть только `button_sound_pushed`) при включённом ключе играет блок журнала; кнопка с данными (`MainMenu.txt`) играет свой всегда; выключенный ключ и отключённая кнопка молчат. Ключ читается из настоящего `system.cfg` с умолчанием «выключено».
+#[test]
+fn hover_fallback_plays_the_journal_block_only_for_buttons_without_their_own() {
+    use HotspotState::{Disabled, Hover, Normal};
+    let options_button = WidgetSounds {
+        pushed: "options_top_button".into(),
+        ..WidgetSounds::default()
+    };
+    let main_menu_button = WidgetSounds {
+        normal: "mainmenu_button_normal".into(),
+        selected: "mainmenu_button_selected".into(),
+        pushed: "mainmenu_button_pushed".into(),
+    };
+    assert!(
+        !SystemConfig::parse("").flag(crate::core::config::HOVER_SOUNDS_KEY),
+        "умолчание — как в оригинале"
+    );
+    assert!(SystemConfig::parse("port.sound.hover_fallback \"1\"\r\n")
+        .flag(crate::core::config::HOVER_SOUNDS_KEY));
+    // Выключено: окно настроек молчит.
+    assert!(widget_mouse_sounds_with(&options_button, Normal, true, false, false).is_empty());
+    // Включено: вход курсора играет блок журнала, повторное движение внутри — нет, уход молчит.
+    assert_eq!(
+        widget_mouse_sounds_with(&options_button, Normal, true, false, true),
+        vec!["journal_button_selected"]
+    );
+    assert!(widget_mouse_sounds_with(&options_button, Hover, true, false, true).is_empty());
+    assert!(widget_mouse_sounds_with(&options_button, Hover, false, false, true).is_empty());
+    // Нажатие по-прежнему играет свой блок из данных, после наведения.
+    assert_eq!(
+        widget_mouse_sounds_with(&options_button, Normal, true, true, true),
+        vec!["journal_button_selected", "options_top_button"]
+    );
+    // Данные главнее запасного блока.
+    assert_eq!(
+        widget_mouse_sounds_with(&main_menu_button, Normal, true, false, true),
+        vec!["mainmenu_button_selected"]
+    );
+    // Отключённая кнопка молчит.
+    assert!(widget_mouse_sounds_with(&options_button, Disabled, true, true, true).is_empty());
+}
+
 /// Отображение переходов на слоты звука {ДИЗ 0x4BD3E0/0x4BD5F0} на чистой функции.
 #[test]
 fn widget_sound_mapping_follows_the_original_branches() {
