@@ -844,3 +844,158 @@ fn the_player_turn_refills_foreign_cars_with_capacity() {
         "чужая техника с capacity != 0 не дозаправлена началом хода игрока (второй проход)"
     );
 }
+
+/// Боец игрока на h_house стоит в горящем гексе: огонь под ним лежит в `cell+0x2C`. Возвращает номер тела, у которого есть здоровье.
+fn a_player_body_standing_in_fire(scene: &mut GameScene) -> usize {
+    let body = scene
+        .bodies()
+        .find(|(_, placement)| {
+            placement.team == crate::logic::squad::PLAYER_TEAM && placement.health.is_some()
+        })
+        .map(|(number, _)| number)
+        .expect("h_house ставит бойца игрока со здоровьем");
+    let hex = scene.body(body).hex;
+    let centre = scene.world.grid.as_ref().expect("grid").hexes[hex].center;
+    // Клинья выбираются жребием: поджигать, пока гекс бойца не попадёт в огонь (занятые клетки пропускаются сами).
+    for _ in 0..40 {
+        if scene.debug_fire_amount_at(hex).is_some() {
+            break;
+        }
+        scene.debug_ignite_ground(centre, 4.0, 10.0);
+    }
+    assert!(
+        scene.debug_fire_amount_at(hex).is_some(),
+        "предусловие: гекс бойца горит"
+    );
+    let placement = scene.body_mut(body);
+    placement.health = Some(crate::logic::health::Health {
+        current: 100,
+        max: 100,
+    });
+    placement.regeneration = 0;
+    placement.periodic_damage = 0;
+    body
+}
+
+fn flame_points(scene: &GameScene, body: usize) -> i32 {
+    match crate::logic::damage::route(
+        10.0,
+        crate::logic::items::DamageType::Flame,
+        scene.body(body).resistances,
+    ) {
+        crate::logic::damage::DamageOutcome::Health(points) => points,
+        other => panic!("flame идёт в здоровье, а не {other:?}"),
+    }
+}
+
+/// `sub_530710` шаг 6 {ДИЗ 0x5308DF..}: НАЧАЛО хода стороны тела, стоящего на горящем гексе, жжёт его огнём `cell+0x2C` — без единого шага и на КАЖДЫЙ следующий ход, пока клин горит.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_body_standing_in_ground_fire_burns_at_every_start_of_its_turn() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let body = a_player_body_standing_in_fire(&mut scene);
+    let points = flame_points(&scene, body);
+    assert!(points > 0, "огонь 10.0 пробивает сопротивление бойца");
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(
+        scene.body(body).health.map(|h| h.current),
+        Some(100 - points),
+        "первое начало хода: ожог"
+    );
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(
+        scene.body(body).health.map(|h| h.current),
+        Some(100 - 2 * points),
+        "СЛЕДУЮЩИЙ ход: ожог снова (огонь не сгорает после применения)"
+    );
+}
+
+/// Ожог идёт на начале хода СВОЕЙ стороны тела (обход `sub_5573C0` по стороне): ход другой стороны тело игрока не трогает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn another_sides_turn_start_does_not_burn_the_body() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let body = a_player_body_standing_in_fire(&mut scene);
+    scene.begin_side_turn(turn::Side::Enemy);
+    assert_eq!(scene.body(body).health.map(|h| h.current), Some(100));
+}
+
+/// Гексы без огня ожога не дают: после гашения клиньев начало хода ничего не отнимает.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_burnt_out_hex_burns_nobody_at_the_start_of_a_turn() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let body = a_player_body_standing_in_fire(&mut scene);
+    for _ in 0..=crate::level::effects::GROUND_FLAME_TURNS {
+        scene.audio.effects.risk_site_tick();
+    }
+    assert!(scene.debug_burning_cells().is_empty());
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(scene.body(body).health.map(|h| h.current), Some(100));
+}
+
+/// `sub_515EE0` {ДИЗ 0x530710}: у сидящего в машине тела ветка опасности клетки пропускается (`goto LABEL_19`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_seated_body_is_not_burned_by_the_hex_it_was_left_on() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let body = a_player_body_standing_in_fire(&mut scene);
+    let other = scene
+        .body_numbers()
+        .find(|&number| number != body)
+        .expect("на h_house есть другое тело");
+    scene.seat_passenger(body, Some(other));
+    scene.begin_side_turn(turn::Side::Player);
+    assert_eq!(scene.body(body).health.map(|h| h.current), Some(100));
+}
+
+/// Огонь добивает: ожог до нуля здоровья — гибель тела без убийцы (хвост шага 6: пустой пул -> `sub_518BC0(тело, 0)`).
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn ground_fire_at_the_start_of_a_turn_can_kill() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let body = a_player_body_standing_in_fire(&mut scene);
+    scene.body_mut(body).health = Some(crate::logic::health::Health {
+        current: 1,
+        max: 100,
+    });
+    scene.begin_side_turn(turn::Side::Player);
+    assert!(
+        scene.try_body(body).is_none_or(|p| p.is_gone()),
+        "тело погибло от огня"
+    );
+}
+
+/// Горящая земля считает не концы ходов сторон, а НАЧАЛА ходов игрока (событие `{4, 0}`, `sub_5302E0`): полный круг Player -> компьютерные стороны -> Player снимает ровно один тик, и клин с литералом `3` остаётся с `2`.
+#[cfg_attr(not(feature = "scene"), ignore = "нужна игра: --features scene")]
+#[test]
+fn a_full_round_of_turns_ticks_the_ground_fire_once() {
+    let mut scene = real_h_house();
+    quiet_after_load();
+    let _body = a_player_body_standing_in_fire(&mut scene);
+    let lit = scene.debug_ground_fire_count();
+    assert!(lit > 0);
+    let sound = SilentPlayer;
+    let text = TextRenderer::from_bytes(BUNDLED_FONT);
+    let mut ctx = silent_ctx(&sound, &text);
+    let frame = std::time::Duration::from_millis(16);
+    scene.debug_end_turn();
+    let mut frames = 0;
+    while scene.current_turn_side() != Some(turn::Side::Player) {
+        scene.tick(frame, &mut ctx);
+        frames += 1;
+        assert!(frames < 24000, "кольцо не вернулось к игроку");
+    }
+    let saved = scene.audio.effects.saved_ground_fires();
+    assert_eq!(saved.len(), lit, "за один круг ни один клин не погас");
+    assert!(
+        saved.iter().all(|fire| fire.turns == 2),
+        "ровно один тик за круг: {:?}",
+        saved.iter().map(|fire| fire.turns).collect::<Vec<_>>()
+    );
+}

@@ -825,19 +825,22 @@ impl EffectManager {
         self.live.retain(|live| !live.effect.is_finished());
     }
 
-    /// Походовый тик: слот 6 (`0x4D71D0`) каждому эффекту, затем счётчики клиньев горящей земли
-    /// (RiskSiteImp+8, {ДИЗ} слот 4 `sub_529760` = декремент); дошедшие до нуля сайты гаснут
-    /// [`Self::stop`] без затухания, поле трёх клеток чистится (`Self::extinguish` ≙ слот 0 `sub_526480`).
-    /// Висит на смене хода (`sub_557510`), не на кадре.
+    /// Походовый тик живых эффектов: слот 6 (`0x4D71D0`) каждому. Висит на конце хода стороны. Горящую землю НЕ трогает: её счётчик снимает [`Self::risk_site_tick`] на другом событии.
     pub fn turn_tick(&mut self) {
         for live in &mut self.live {
             live.effect.turn_passed();
         }
+    }
+
+    /// Тик клиньев горящей земли ≙ слот 4 `RiskSiteImp` (`sub_529760`: `--count < 0`, {ДИЗ 0x529760}) в обходе `RiskAreaImp` `sub_5302E0`, который берёт ТОЛЬКО событие `{4, 0}` — начало хода игрока ({ДИЗ 0x5302E0}: `*a4 == 4 && a4[1] == 0`; тот же формат `{сторона, фаза}`, что у `sub_557510`).
+    /// Счётчик стартует с `3` и умирает на четвёртом тике (-1); умершие сайты гаснут [`Self::stop`] без затухания, поле трёх клеток чистится (`Self::extinguish` ≙ слот 0 `sub_526480`).
+    pub fn risk_site_tick(&mut self) {
         let mut expired = Vec::new();
         for fire in &mut self.ground_fires {
-            fire.turns = fire.turns.saturating_sub(1);
             if fire.turns == 0 {
                 expired.push(fire.handle);
+            } else {
+                fire.turns -= 1;
             }
         }
         for handle in expired {

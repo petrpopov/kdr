@@ -237,7 +237,7 @@ fn burning_ground_survives_a_save_with_its_turns_and_damage() {
     let centre = before.world.grid.as_ref().expect("grid").hexes[anchor].center;
     let lit = before.debug_ignite_ground(centre, 4.0, 10.0);
     assert!(lit > 0, "предусловие: что-то загорелось");
-    before.audio.effects.turn_tick();
+    before.audio.effects.risk_site_tick();
     let saved = before.audio.effects.saved_ground_fires();
     assert_eq!(saved.len(), lit);
     assert!(
@@ -261,9 +261,10 @@ fn burning_ground_survives_a_save_with_its_turns_and_damage() {
         assert_eq!(after.debug_fire_amount_at(cell), Some(10.0));
     }
     assert_eq!(after.audio.effects.saved_ground_fires(), saved);
-    // Дальше горит ровно оставшееся: два хода — и земля чиста.
-    after.audio.effects.turn_tick();
+    // Дальше горит ровно оставшееся: два тика до нуля (горит), третий (-1) гасит.
+    after.audio.effects.risk_site_tick();
+    after.audio.effects.risk_site_tick();
     assert!(!after.debug_burning_cells().is_empty());
-    after.audio.effects.turn_tick();
+    after.audio.effects.risk_site_tick();
     assert!(after.debug_burning_cells().is_empty());
 }

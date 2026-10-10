@@ -906,7 +906,7 @@ fn a_turns_minus_one_effect_outlives_every_frame_and_every_turn() {
     assert!(manager.is_empty());
 }
 
-/// Горящая земля живёт ровно [`GROUND_FLAME_TURNS`] ходов — литерал `3` из `sub_52E7A0`.
+/// Горящая земля переживает ровно [`GROUND_FLAME_TURNS`] тиков хода игрока и гаснет на следующем: счётчик `3` из `sub_52E7A0`, слот 4 `sub_529760` = `--count < 0` (3 -> 2 -> 1 -> 0 живы, -1 умирает). {ДИЗ 0x529760}
 #[test]
 fn ground_fire_burns_for_exactly_three_turns() {
     let table = table();
@@ -930,16 +930,47 @@ fn ground_fire_burns_for_exactly_three_turns() {
         manager.tick(step as f32 * 0.1);
     }
     assert_eq!(manager.len(), lit, "кадровый тик не гасит походовый эффект");
-    manager.turn_tick();
-    manager.turn_tick();
-    assert_eq!(manager.len(), lit, "после двух ходов ещё горит");
-    manager.turn_tick();
-    assert!(manager.is_empty(), "третий ход гасит");
+    for _ in 0..GROUND_FLAME_TURNS {
+        manager.risk_site_tick();
+        assert_eq!(
+            manager.len(),
+            lit,
+            "счётчик дошёл до нуля, но не ниже: горит"
+        );
+    }
+    manager.risk_site_tick();
+    assert!(manager.is_empty(), "четвёртый тик (-1 < 0) гасит");
     assert_eq!(manager.ground_fire_count(), 0);
     assert!(
         manager.burning_cells().is_empty(),
         "погасший огонь не оставляет горящих клеток"
     );
+}
+
+/// Конец хода любой стороны ([`EffectManager::turn_tick`], слот 6 живых эффектов) горящую землю НЕ сжигает: счётчик клина снимает только событие `{4, 0}` (начало хода игрока, `sub_5302E0` -> слот 4). {ДИЗ 0x5302E0: cmp [a4],4 / a4[1]==0}
+#[test]
+fn a_side_turn_end_does_not_burn_the_ground_fire_down() {
+    let table = table();
+    let mut manager = EffectManager::new(1.0);
+    let lit = manager.ignite_ground(
+        &table,
+        &flat_grid(16, 16),
+        hex::hex_to_world(8, 8, 0.0),
+        0.0,
+        0.0,
+        2.0,
+        10.0,
+        &mut Lehmer::new(7),
+    );
+    assert!(lit > 0);
+    for _ in 0..30 {
+        manager.turn_tick();
+    }
+    assert_eq!(manager.ground_fire_count(), lit);
+    assert!(manager
+        .saved_ground_fires()
+        .iter()
+        .all(|fire| fire.turns == GROUND_FLAME_TURNS));
 }
 
 /// Огонь — ДИСК клиньев, а не один очаг: радиус 3 плоской сетки даёт `budget = (int)(3·0.8 + 1) = 3` клиньев, у каждого три клетки, и все выбранные клетки внутри радиуса от семени (евклидов предикат `sub_55AB90`).
@@ -1010,19 +1041,19 @@ fn a_dead_site_clears_the_fire_field_of_all_its_three_cells() {
     assert!(burning
         .iter()
         .all(|&cell| manager.fire_amount_at(cell).is_some()));
-    for _ in 0..2 {
-        manager.turn_tick();
+    for _ in 0..GROUND_FLAME_TURNS {
+        manager.risk_site_tick();
         assert!(burning
             .iter()
             .all(|&cell| manager.fire_amount_at(cell).is_some()));
     }
-    manager.turn_tick();
+    manager.risk_site_tick();
     assert!(
         manager
             .burning_cells()
             .iter()
             .all(|cell| !burning.contains(cell)),
-        "третий ход чистит поле: {burning:?}"
+        "четвёртый тик чистит поле: {burning:?}"
     );
 }
 
@@ -1150,9 +1181,9 @@ fn the_live_list_grows_without_bound_rather_than_evicting_the_oldest() {
     assert!(lit > 0, "клинья зажглись");
     assert!(manager.len() > 60, "клинья добавились к 60 живым эффектам");
     // Походовый тик: клинья гаснут по своим трём ходам, остальные живы.
-    manager.turn_tick();
-    manager.turn_tick();
-    manager.turn_tick();
+    for _ in 0..=GROUND_FLAME_TURNS {
+        manager.risk_site_tick();
+    }
     assert_eq!(manager.ground_fire_count(), 0, "клинья потухли по ходам");
     assert_eq!(manager.len(), 60, "разовые эффекты всё ещё живы");
 }
