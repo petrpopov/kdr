@@ -36026,8 +36026,8 @@
   {
    "rva_fn": "sub_509150",
    "ours": "logic::helper::enabled",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:538",
-   "role": "Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`.",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:553",
+   "role": "Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`. {ВЫВ} Окна показываются, только когда в потоке запущена оболочка игры ([`shell_started`]): тесты, стенды и снимки без неё живут без подсказок, которые перехватили ",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_509150",
@@ -94261,8 +94261,8 @@
   {
    "rva_fn": "sub_5A9F30",
    "ours": "logic::helper::enabled",
-   "at": "crates/kdgame/src/logic/ui/helper.rs:538",
-   "role": "Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`.",
+   "at": "crates/kdgame/src/logic/ui/helper.rs:553",
+   "role": "Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`. {ВЫВ} Окна показываются, только когда в потоке запущена оболочка игры ([`shell_started`]): тесты, стенды и снимки без неё живут без подсказок, которые перехватили ",
    "verified": "test",
    "wired": true,
    "cited_as": "sub_5A9F30",

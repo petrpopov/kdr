@@ -28,6 +28,8 @@ fn open(level: &str, quiet: bool) -> GameScene {
     runtime::reset();
     campaign::reset();
     helper::reset_for_tests();
+    // Без запущенной оболочки подсказки молчат; этим проверкам нужны настоящие окна.
+    helper::force_for_tests(true);
     let assets = Rc::new(Assets::new(base));
     runtime::install(if quiet {
         runtime::PolRuntime::from_sources(Vec::new())

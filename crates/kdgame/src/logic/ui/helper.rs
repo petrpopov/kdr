@@ -512,10 +512,13 @@ pub fn ensure(assets: &Assets) {
 
 /// Новая игра ≙ `sub_4D4000` (`game.helper = 1`) и пересборка помощников: игрок снова видит подсказки, если выключал их ключом. Общий байт «показывать помощника» переживает (глобал процесса).
 pub fn new_game() {
-    crate::core::config::registry()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .set_int("game.helper", 1);
+    // Реестр трогается, только когда запущена оболочка (иначе `registry()` грузил бы `system.cfg` с диска машины).
+    if SHELL.with(std::cell::Cell::get) {
+        crate::core::config::registry()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .set_int("game.helper", 1);
+    }
     let known = live(|live| live.new_game_pending = true).is_some();
     if !known {
         NEW_GAME_FIRST.with(|flag| flag.set(true));
@@ -533,10 +536,30 @@ pub fn tick(force: bool) -> Vec<Show> {
     live(|live| live.helpers.tick(force)).unwrap_or_default()
 }
 
-/// Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`.
+thread_local! {
+    /// Подмена гейта для проверок этого потока ([`force_for_tests`]).
+    static FORCED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    /// Оболочка игры запущена в этом потоке ([`shell_started`]).
+    static SHELL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Зовёт `shell::app::run`: с этого момента в потоке игры подсказки живые.
+pub fn shell_started() {
+    SHELL.with(|cell| cell.set(true));
+}
+
+/// Гейт `game.helper` ≙ `sub_5A9F30` в начале `sub_509150`. {ВЫВ} Окна показываются, только когда в потоке запущена оболочка игры ([`shell_started`]): тесты, стенды и снимки без неё живут без подсказок, которые перехватили бы ввод; проверки самого помощника включают гейт для своего потока ([`force_for_tests`]). Процессный реестр настроек для этого не годится: его засевает любой тест конфига, и он общий на все потоки.
 #[must_use]
 pub fn enabled() -> bool {
-    crate::core::config::registry_flag("game.helper")
+    if let Some(forced) = FORCED.with(std::cell::Cell::get) {
+        return forced;
+    }
+    SHELL.with(std::cell::Cell::get) && crate::core::config::registry_flag("game.helper")
+}
+
+/// Для проверок: включить или выключить гейт в ЭТОМ потоке независимо от реестра.
+pub fn force_for_tests(on: bool) {
+    FORCED.with(|cell| cell.set(Some(on)));
 }
 
 /// Начало показа: строка таблицы и начальные галки; `None` — строки нет или помощников нет.
@@ -579,6 +602,8 @@ pub fn apply_saved(saved: Option<&SaveHelper>) {
 
 /// Для тестов: забыть всё (помощников и ожидающую новую игру).
 pub fn reset_for_tests() {
+    FORCED.with(|cell| cell.set(None));
+    SHELL.with(|cell| cell.set(false));
     LIVE.with(|cell| *cell.borrow_mut() = None);
     NEW_GAME_FIRST.with(|flag| flag.set(false));
 }
