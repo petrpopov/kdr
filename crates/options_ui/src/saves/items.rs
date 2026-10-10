@@ -27,18 +27,6 @@ impl Table {
         Table::Grenades,
     ];
 
-    /// Имя таблицы в данных игры.
-    #[must_use]
-    pub fn file_name(self) -> &'static str {
-        match self {
-            Table::Weapons => "weapons",
-            Table::Ammunition => "ammunition",
-            Table::Armors => "armors",
-            Table::Equipment => "equipment",
-            Table::Grenades => "grenades",
-        }
-    }
-
     #[must_use]
     pub fn title(self) -> &'static str {
         match self {
@@ -91,7 +79,9 @@ impl Catalog {
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        Table::ALL.iter().all(|table| self.entries(*table).is_empty())
+        Table::ALL
+            .iter()
+            .all(|table| self.entries(*table).is_empty())
     }
 
     /// Прочитать таблицы из данных игры под `game_root`.
@@ -313,9 +303,9 @@ pub fn add_to_record(
         list.push(item);
         return Ok(());
     }
-    let name = group.record_name().ok_or_else(|| {
-        "импланты в записи героя лежат отдельным списком «implants»".to_owned()
-    })?;
+    let name = group
+        .record_name()
+        .ok_or_else(|| "импланты в записи героя лежат отдельным списком «implants»".to_owned())?;
     list.push(json!([name, item]));
     Ok(())
 }
@@ -357,7 +347,7 @@ pub fn describe_item(item: &Value) -> String {
                 .map_or_else(String::new, |v| format!(" ({v})"));
             format!("{variant}: {name}{tail}")
         }
-        _ => format!("{variant}"),
+        _ => variant.clone(),
     }
 }
 
@@ -386,15 +376,25 @@ mod tests {
             json!({"Ammo": {"ammo": "a", "count": 30}})
         );
         assert_eq!(
-            make_item(Table::Equipment, &entry("standart_medikit", "medic", Some(24)), 0),
+            make_item(
+                Table::Equipment,
+                &entry("standart_medikit", "medic", Some(24)),
+                0
+            ),
             json!({"Medikit": {"equipment": "standart_medikit", "charge": 24}})
         );
         assert_eq!(
             make_item(Table::Equipment, &entry("shield1", "shield", None), 0),
             json!({"Shield": "shield1"})
         );
-        assert_eq!(make_item(Table::Armors, &entry("x", "", None), 0), json!({"Armor": "x"}));
-        assert_eq!(make_item(Table::Grenades, &entry("g", "", None), 0), json!({"Grenade": "g"}));
+        assert_eq!(
+            make_item(Table::Armors, &entry("x", "", None), 0),
+            json!({"Armor": "x"})
+        );
+        assert_eq!(
+            make_item(Table::Grenades, &entry("g", "", None), 0),
+            json!({"Grenade": "g"})
+        );
     }
 
     #[test]
@@ -403,14 +403,26 @@ mod tests {
         slots[3] = json!({"Armor": "a"});
         // Руки: одна ячейка и она занята.
         assert!(add_to_slots(&mut slots, Group::Hands, json!({"Armor": "b"})).is_err());
-        assert_eq!(add_to_slots(&mut slots, Group::KneeLeft, json!({"Grenade": "g"})), Ok(4));
-        assert_eq!(add_to_slots(&mut slots, Group::KneeLeft, json!({"Grenade": "g"})), Ok(5));
-        assert_eq!(add_to_slots(&mut slots, Group::Backpack, json!({"Key": "k"})), Ok(22));
+        assert_eq!(
+            add_to_slots(&mut slots, Group::KneeLeft, json!({"Grenade": "g"})),
+            Ok(4)
+        );
+        assert_eq!(
+            add_to_slots(&mut slots, Group::KneeLeft, json!({"Grenade": "g"})),
+            Ok(5)
+        );
+        assert_eq!(
+            add_to_slots(&mut slots, Group::Backpack, json!({"Key": "k"})),
+            Ok(22)
+        );
         assert_eq!(slots.len(), 23);
         // Освободилась ячейка внутри рюкзака — берётся она, а не конец.
         slots.push(json!({"Key": "z"}));
         assert!(clear_slot(&mut slots, 22).is_ok());
-        assert_eq!(add_to_slots(&mut slots, Group::Backpack, json!({"Key": "n"})), Ok(22));
+        assert_eq!(
+            add_to_slots(&mut slots, Group::Backpack, json!({"Key": "n"})),
+            Ok(22)
+        );
         assert_eq!(slots.len(), 24);
         assert!(clear_slot(&mut slots, 99).is_err());
     }
@@ -418,7 +430,10 @@ mod tests {
     #[test]
     fn a_backpack_grows_even_when_the_list_is_shorter_than_the_fixed_cells() {
         let mut slots = Vec::new();
-        assert_eq!(add_to_slots(&mut slots, Group::Backpack, json!({"Key": "k"})), Ok(22));
+        assert_eq!(
+            add_to_slots(&mut slots, Group::Backpack, json!({"Key": "k"})),
+            Ok(22)
+        );
         assert_eq!(slots.len(), 23);
     }
 
@@ -438,7 +453,13 @@ mod tests {
         assert_eq!(items[0], json!(["Backpack", {"Money": 300}]));
         assert!(add_to_record(&mut items, Group::Implants, key_item("k"), false).is_err());
         let mut implants = Vec::new();
-        add_to_record(&mut implants, Group::Implants, json!({"Implant": "db"}), true).unwrap();
+        add_to_record(
+            &mut implants,
+            Group::Implants,
+            json!({"Implant": "db"}),
+            true,
+        )
+        .unwrap();
         assert_eq!(implants[0], json!({"Implant": "db"}));
         assert!(remove_from_record(&mut items, 0).is_ok());
         assert!(remove_from_record(&mut items, 0).is_err());
@@ -457,7 +478,9 @@ mod tests {
     fn game_root() -> std::path::PathBuf {
         std::env::var_os("KDR_GAME_DIR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster"))
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from("/Volumes/T7/Games/ParadiseCrackedRemaster")
+            })
     }
 
     /// Каталог читает настоящие таблицы игры (если данные есть) и знает все виды снаряжения.
@@ -470,7 +493,10 @@ mod tests {
         }
         let catalog = Catalog::load(&root).expect("таблицы читаются");
         assert!(catalog.weapons.iter().any(|e| e.name == "penta6"));
-        assert!(catalog.ammunition.iter().any(|e| e.name == "standart_police_shell"));
+        assert!(catalog
+            .ammunition
+            .iter()
+            .any(|e| e.name == "standart_police_shell"));
         assert!(!catalog.armors.is_empty() && !catalog.grenades.is_empty());
         let variant = |name: &str| {
             let e = catalog.equipment.iter().find(|e| e.name == name).unwrap();

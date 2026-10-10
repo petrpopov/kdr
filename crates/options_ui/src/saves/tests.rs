@@ -107,7 +107,13 @@ fn edits_survive_write_and_are_read_back_by_the_games_loader() {
     )
     .unwrap();
     let records = view["hero_records"][0]["items"].as_array_mut().unwrap();
-    items::add_to_record(records, items::Group::Backpack, items::money_item(4242), false).unwrap();
+    items::add_to_record(
+        records,
+        items::Group::Backpack,
+        items::money_item(4242),
+        false,
+    )
+    .unwrap();
     sections::apply(Section::Items, &mut doc.root, &view).unwrap();
     assert!(doc.dirty());
 
@@ -252,7 +258,11 @@ fn every_field_of_every_form_section_has_a_hint() {
             walk(&sections::extract(section, &root), "", &mut missing);
             missing.sort();
             missing.dedup();
-            assert!(missing.is_empty(), "{}: нет подсказок: {missing:?}", section.title());
+            assert!(
+                missing.is_empty(),
+                "{}: нет подсказок: {missing:?}",
+                section.title()
+            );
         }
     }
 }
@@ -292,11 +302,20 @@ fn every_real_save_of_the_owner_survives_an_edit_round_trip() {
         sections::apply(Section::Locations, &mut doc.root, &view).unwrap();
         // Предметы и сырой JSON: без правок слов принимаются как есть.
         let view = sections::extract(Section::Items, &doc.root);
-        assert_eq!(sections::apply(Section::Items, &mut doc.root, &view), Ok(0), "{name}");
+        assert_eq!(
+            sections::apply(Section::Items, &mut doc.root, &view),
+            Ok(0),
+            "{name}"
+        );
         let view = sections::extract(Section::Raw, &doc.root);
-        assert_eq!(sections::apply(Section::Raw, &mut doc.root, &view), Ok(0), "{name}");
+        assert_eq!(
+            sections::apply(Section::Raw, &mut doc.root, &view),
+            Ok(0),
+            "{name}"
+        );
 
-        doc.save().unwrap_or_else(|error| panic!("{name}: не записывается: {error}"));
+        doc.save()
+            .unwrap_or_else(|error| panic!("{name}: не записывается: {error}"));
         let after = saves::load_from_file(&path).unwrap();
         if before.purse.is_some() {
             assert_eq!(after.purse.unwrap().amount, 123_456, "{name}");

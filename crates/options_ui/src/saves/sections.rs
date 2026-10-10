@@ -286,9 +286,16 @@ fn location_pairs(root: &Value) -> Vec<Pair> {
             out.push(same("/campaign/pending_entry", Mode::Whole));
         }
     }
-    if root.pointer("/levels_visited").is_some_and(Value::is_object) {
+    if root
+        .pointer("/levels_visited")
+        .is_some_and(Value::is_object)
+    {
         out.push(same("/levels_visited/visited", Mode::Whole));
-        leaf_if(&mut out, "/levels_visited/navigation_dirty", Value::is_boolean);
+        leaf_if(
+            &mut out,
+            "/levels_visited/navigation_dirty",
+            Value::is_boolean,
+        );
     }
     out
 }
@@ -354,7 +361,10 @@ fn item_pairs(root: &Value) -> Vec<Pair> {
 fn money_pairs(root: &Value) -> Vec<Pair> {
     let mut out = Vec::new();
     push_leaf_if_number(&mut out, root, "/purse/amount", "/purse/amount");
-    if root.pointer("/purse/enabled").is_some_and(Value::is_boolean) {
+    if root
+        .pointer("/purse/enabled")
+        .is_some_and(Value::is_boolean)
+    {
         out.push(same("/purse/enabled", Mode::Leaf));
     }
     out
@@ -379,7 +389,10 @@ pub fn absent(section: Section, root: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let mut need = |path: &str, what: &str| {
         if !has(path) {
-            out.push(format!("{what} (`{}`): в этом сейве нет", path.trim_start_matches('/')));
+            out.push(format!(
+                "{what} (`{}`): в этом сейве нет",
+                path.trim_start_matches('/')
+            ));
         }
     };
     match section {
@@ -567,7 +580,10 @@ pub fn apply(section: Section, root: &mut Value, view: &Value) -> Result<usize, 
         match pair.mode {
             Mode::ReadOnly => {
                 if old != new {
-                    return Err(format!("{}: это поле только для опознания, менять его нельзя", pair.view));
+                    return Err(format!(
+                        "{}: это поле только для опознания, менять его нельзя",
+                        pair.view
+                    ));
                 }
             }
             Mode::Leaf => {
@@ -591,6 +607,52 @@ pub fn apply(section: Section, root: &mut Value, view: &Value) -> Result<usize, 
     }
     *root = next;
     Ok(changed)
+}
+
+/// Порядок верхних ключей окна секции (дерево JSON хранит ключи по алфавиту, а читать удобнее «отряд, потом герои»).
+#[must_use]
+pub fn top_order(section: Section) -> &'static [&'static str] {
+    match section {
+        Section::Characters | Section::Items => &["squad", "hero_records"],
+        Section::Locations => &["header", "campaign", "levels_visited"],
+        Section::Money | Section::Raw => &[],
+    }
+}
+
+/// Ключи объекта в порядке показа: сперва перечисленные в `order`, остальные по алфавиту.
+#[must_use]
+pub fn ordered_keys<'a>(map: &'a Map<String, Value>, order: &[&str]) -> Vec<&'a String> {
+    let mut keys: Vec<&String> = Vec::with_capacity(map.len());
+    for name in order {
+        if let Some((key, _)) = map.get_key_value(*name) {
+            keys.push(key);
+        }
+    }
+    keys.extend(map.keys().filter(|key| !order.contains(&key.as_str())));
+    keys
+}
+
+/// Текст JSON окна секции: с отступами, верхние ключи в порядке [`top_order`].
+#[must_use]
+pub fn pretty(view: &Value, section: Section) -> String {
+    let Value::Object(map) = view else {
+        return serde_json::to_string_pretty(view).unwrap_or_default();
+    };
+    if map.is_empty() {
+        return "{}".to_owned();
+    }
+    let mut out = String::from("{\n");
+    let keys = ordered_keys(map, top_order(section));
+    let last = keys.len().saturating_sub(1);
+    for (index, key) in keys.into_iter().enumerate() {
+        let body = serde_json::to_string_pretty(&map[key]).unwrap_or_default();
+        let key_text = serde_json::to_string(key).unwrap_or_default();
+        out.push_str(&format!("  {key_text}: "));
+        out.push_str(&body.replace('\n', "\n  "));
+        out.push_str(if index == last { "\n" } else { ",\n" });
+    }
+    out.push('}');
+    out
 }
 
 /// Верхние ключи сейва (для выбора куска в «сыром JSON»).
@@ -758,6 +820,20 @@ mod tests {
         view["header"]["level"] = json!("sewer");
         assert_eq!(apply(Section::Raw, &mut root, &view), Ok(1));
         assert_eq!(root["header"]["level"], "sewer");
+    }
+
+    #[test]
+    fn pretty_puts_the_squad_before_the_records_and_reads_back_the_same() {
+        let view = extract(Section::Characters, &sample());
+        let text = pretty(&view, Section::Characters);
+        assert!(text.find("\"squad\"").unwrap() < text.find("\"hero_records\"").unwrap());
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), view);
+        assert_eq!(pretty(&json!({}), Section::Money), "{}");
+        let money = extract(Section::Money, &sample());
+        assert_eq!(
+            serde_json::from_str::<Value>(&pretty(&money, Section::Money)).unwrap(),
+            money
+        );
     }
 
     #[test]

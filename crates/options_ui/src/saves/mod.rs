@@ -112,8 +112,9 @@ impl SaveDoc {
         let backup = backup_path(&self.path);
         let had_file = self.path.exists();
         if had_file {
-            std::fs::copy(&self.path, &backup)
-                .map_err(|error| format!("не удалось сделать копию {}: {error}", backup.display()))?;
+            std::fs::copy(&self.path, &backup).map_err(|error| {
+                format!("не удалось сделать копию {}: {error}", backup.display())
+            })?;
         }
         saves::save_to_file(&self.path, &data).map_err(|error| error.to_string())?;
         let verdict = verify_written(&self.path, &data);

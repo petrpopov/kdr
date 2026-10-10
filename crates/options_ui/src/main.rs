@@ -1,7 +1,8 @@
 //! `kdr-options` — окно настроек порта (замена `Options.exe`).
 //!
 //! Флаги: `--game-dir <путь>` (по умолчанию `KDR_GAME_DIR`, затем поиск как у игры), `--all` (сразу
-//! «Показать все опции»), `--tab <видео|звук|управление|игра|камера|интерфейс|диагностика|yolo|моды|запуск|устаревшее>`,
+//! «Показать все опции»), `--tab <видео|звук|управление|игра|камера|интерфейс|диагностика|yolo|моды|сейвы|запуск|устаревшее>`,
+//! `--section <персонажи|локации|предметы|деньги|json>` (секция вкладки «Сейвы»),
 //! `--screenshot <файл.png>` (снять окно и выйти), `--keys-md` (напечатать `docs/options-keys.md`).
 mod app;
 mod launcher;
@@ -24,7 +25,21 @@ fn parse_tab(name: &str) -> Option<Tab> {
         "yolo" => Tab::Group(Group::Yolo),
         "устаревшее" | "legacy" => Tab::Group(Group::Legacy),
         "моды" | "mods" => Tab::Mods,
+        "сейвы" | "saves" => Tab::Saves,
         "запуск" | "launch" => Tab::Launch,
+        _ => return None,
+    })
+}
+
+/// Секция вкладки «Сейвы» по имени из `--section`.
+fn parse_section(name: &str) -> Option<saves::sections::Section> {
+    use saves::sections::Section;
+    Some(match name {
+        "персонажи" | "characters" => Section::Characters,
+        "локации" | "locations" => Section::Locations,
+        "предметы" | "items" => Section::Items,
+        "деньги" | "money" => Section::Money,
+        "json" | "raw" => Section::Raw,
         _ => return None,
     })
 }
@@ -61,6 +76,9 @@ fn main() -> eframe::Result {
             "--game-dir" => game_dir = args.next().map(PathBuf::from),
             "--all" => show_all = true,
             "--tab" => tab = args.next().as_deref().and_then(parse_tab),
+            "--section" => {
+                plan.saves_section = args.next().as_deref().and_then(parse_section);
+            }
             "--screenshot" => plan.screenshot = args.next().map(PathBuf::from),
             _ => {}
         }

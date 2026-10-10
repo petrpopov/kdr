@@ -77,7 +77,7 @@ pub const HINTS: &[(&str, &str)] = &[
     ("header", "Шапка сейва: что это за файл и когда он записан."),
     ("header.format", "Метка формата. Всегда kdr-save; если изменить, игра не признает файл своим."),
     ("header.format_version", "Версия формата сейва. Эта сборка игры читает только версию 9; другую она отвергнет."),
-    ("header.level", "Уровень, на котором записан сейв. Игра строит эту карту при загрузке; держите в согласии с текущим уровнем кампании."),
+    ("header.level", "Уровень записи: по нему сейв подписан в списке слотов, и от него зависят память дверей и счётчики карты. Держите в согласии с текущим уровнем кампании."),
     ("header.episode", "Эпизод кампании на момент записи."),
     ("header.phase", "Фаза кампании на момент записи."),
     ("header.unix_time", "Когда записан сейв: секунды с 1 января 1970 (по этому числу панель слотов подписывает дату)."),
@@ -197,6 +197,83 @@ pub const HINTS: &[(&str, &str)] = &[
     ("implant_penalties", "Незавершённые последствия извлечения имплантов (режим YOLO)."),
 ];
 
+/// Короткие названия полей для подписей формы: путь (как у [`HINTS`]) → название.
+pub const TITLES: &[(&str, &str)] = &[
+    ("header.level", "Уровень записи"),
+    ("header.episode", "Эпизод записи"),
+    ("header.phase", "Фаза записи"),
+    ("header.format", "Метка формата"),
+    ("header.format_version", "Версия формата"),
+    ("header.unix_time", "Время записи"),
+    ("header.description", "Имя слота"),
+    ("campaign.current_level", "Текущий уровень"),
+    ("campaign.episode", "Эпизод"),
+    ("campaign.phase", "Фаза"),
+    ("campaign.exits", "Выходы с уровня"),
+    ("campaign.blocked", "Запрещённые уровни"),
+    ("campaign.pending_entry", "Пришли с уровня"),
+    ("campaign.difficulty", "Сложность"),
+    ("levels_visited.visited", "Посещённые карты"),
+    (
+        "levels_visited.navigation_dirty",
+        "Есть непоказанные изменения карт",
+    ),
+    ("purse.amount", "Деньги"),
+    ("purse.enabled", "Деньги считаются"),
+    ("squad[].person", "Строка людей"),
+    ("squad[].body", "Номер тела"),
+    ("hero_records[].name", "Герой"),
+    ("hero_records[].health_max", "Наибольшее здоровье"),
+    ("hero_records[].implants", "Импланты"),
+    ("hero_records[].items", "Вещи"),
+    ("placement.display_name", "Имя"),
+    ("placement.sys_name", "Строка людей"),
+    ("placement.strength", "Сила"),
+    ("placement.dexterity", "Ловкость"),
+    ("placement.reaction", "Реакция"),
+    ("placement.accuracy", "Точность"),
+    ("placement.wisdom", "Мудрость"),
+    ("placement.mechanics", "Механика"),
+    ("placement.record_accuracy", "Записанная точность"),
+    ("placement.record_dexterity", "Записанная ловкость"),
+    ("placement.current_mp", "Очки хода сейчас"),
+    ("placement.morale", "Мораль (по таблице)"),
+    ("placement.sight", "Зрение"),
+    ("placement.health", "Здоровье"),
+    ("placement.experience", "Уровень и опыт"),
+    ("placement.levelup", "Прокачка"),
+    ("health.current", "Здоровье сейчас"),
+    ("health.max", "Наибольшее здоровье"),
+    ("experience.level", "Уровень"),
+    ("experience.exp", "Опыт"),
+    ("experience.free_points", "Свободные очки"),
+    ("experience.morale", "Мораль сейчас"),
+    ("experience.morale_max", "Наибольшая мораль"),
+    ("levelup", "Прокачка"),
+    ("hero_records[].experience", "Уровень и опыт"),
+    ("Weapon.weapon", "Оружие"),
+    ("Weapon.ammo", "Заряженный патрон"),
+    ("Weapon.rounds", "Патронов в обойме"),
+    ("Ammo.ammo", "Патрон"),
+    ("Ammo.count", "Количество"),
+    ("Medikit.equipment", "Аптечка"),
+    ("Medikit.charge", "Заряд"),
+];
+
+/// Короткое название поля по пути; `None` — подписью остаётся имя ключа.
+#[must_use]
+pub fn title(pointer: &str) -> Option<&'static str> {
+    let path = normalize(pointer);
+    let segments: Vec<&str> = path.split('.').collect();
+    (0..segments.len()).find_map(|start| {
+        let tail = segments[start..].join(".");
+        TITLES
+            .iter()
+            .find(|(key, _)| *key == tail)
+            .map(|(_, text)| *text)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,7 +289,9 @@ mod tests {
 
     #[test]
     fn lookup_finds_the_longest_path_then_shorter_tails() {
-        assert!(describe("/squad/1/placement/strength").unwrap().contains("Сила"));
+        assert!(describe("/squad/1/placement/strength")
+            .unwrap()
+            .contains("Сила"));
         assert!(describe("/purse/amount").unwrap().contains("денег"));
         // Общее описание работает глубоко внутри предмета.
         assert!(describe("/squad/0/slots/3/Weapon/rounds")
@@ -223,7 +302,10 @@ mod tests {
 
     #[test]
     fn list_cells_have_their_own_names() {
-        assert_eq!(index_label("squad[].placement.levelup", 4).unwrap(), "мудрость");
+        assert_eq!(
+            index_label("squad[].placement.levelup", 4).unwrap(),
+            "мудрость"
+        );
         assert_eq!(index_label("campaign.exits", 0).unwrap(), "выход 1");
         assert_eq!(index_label("x.sight", 1).unwrap(), "угол обзора, градусы");
         assert!(index_label("x.other", 0).is_none());

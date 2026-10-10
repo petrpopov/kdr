@@ -103,6 +103,18 @@ impl Editor {
             .replace('\\', "/")
     }
 
+    /// Текст для показа: путь каталога игры в нём (если системная ошибка его назвала) заменён
+    /// словами, абсолютных путей машины в окне нет.
+    #[must_use]
+    pub fn clean(&self, text: &str) -> String {
+        let root = self.game_root.to_string_lossy();
+        if root.is_empty() {
+            return text.to_owned();
+        }
+        text.replace(&*root, "<каталог игры>")
+            .replace(&root.replace('\\', "/"), "<каталог игры>")
+    }
+
     /// Перечитать список сейвов каталога `saves`.
     pub fn refresh_files(&mut self) {
         let current = self.selected.and_then(|i| self.files.get(i)).cloned();
@@ -165,7 +177,7 @@ impl Editor {
             (Section::Raw, Some(part)) => sections::extract_part(&doc.root, part),
             (section, _) => sections::extract(section, &doc.root),
         };
-        self.text = serde_json::to_string_pretty(&self.view).unwrap_or_default();
+        self.text = sections::pretty(&self.view, self.section);
         self.text_error = None;
         self.text_dirty = false;
         self.validation = super::check(&doc.root).map(|_| ());
@@ -368,7 +380,10 @@ mod tests {
         editor.text = editor.text.replace("777", "888");
         editor.text_edited();
         assert!(editor.text_dirty && editor.text_error.is_none());
-        assert!(editor.can_save().is_err(), "пока текст не применён, писать нельзя");
+        assert!(
+            editor.can_save().is_err(),
+            "пока текст не применён, писать нельзя"
+        );
         editor.apply_text();
         assert_eq!(editor.view["purse"]["amount"], 888);
         assert_eq!(editor.doc.as_ref().unwrap().root["purse"]["amount"], 888);
@@ -401,7 +416,10 @@ mod tests {
         editor.text_edited();
         editor.apply_text();
         assert!(editor.message.as_ref().unwrap().1);
-        assert_eq!(editor.view["purse"]["amount"], editor.doc.as_ref().unwrap().root["purse"]["amount"]);
+        assert_eq!(
+            editor.view["purse"]["amount"],
+            editor.doc.as_ref().unwrap().root["purse"]["amount"]
+        );
         assert!(!editor.dirty());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -431,7 +449,10 @@ mod tests {
         let (text, is_error) = editor.message.clone().unwrap();
         assert!(!is_error);
         assert!(text.contains("saves/save0.json") && text.contains("saves/save0.json.bak"));
-        assert!(!text.contains(&*dir.to_string_lossy()), "в сообщении нет абсолютного пути");
+        assert!(
+            !text.contains(&*dir.to_string_lossy()),
+            "в сообщении нет абсолютного пути"
+        );
         assert!(dir.join("saves/save0.json.bak").is_file());
         assert!(!editor.dirty());
         let _ = std::fs::remove_dir_all(dir);
@@ -446,6 +467,15 @@ mod tests {
             assert_eq!(parsed, editor.view, "{}", section.title());
             assert!(editor.validation.is_ok());
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn shown_text_never_names_the_machine_path() {
+        let (editor, dir) = editor("clean");
+        let raw = format!("cannot read {}/Scripts/x.txt", dir.display());
+        let cleaned = editor.clean(&raw);
+        assert_eq!(cleaned, "cannot read <каталог игры>/Scripts/x.txt");
         let _ = std::fs::remove_dir_all(dir);
     }
 
