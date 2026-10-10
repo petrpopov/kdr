@@ -69,13 +69,15 @@ pub enum Group {
     Interface,
     /// Диагностика: лог запуска и прочее для бета-тестов.
     Diagnostics,
+    /// YOLO: затеи порта «по фану», которых нет в оригинале; работают только при общем выключателе `port.yolo.enabled`.
+    Yolo,
     /// Устаревшее и служебное: видно только при «Показать все опции».
     Legacy,
 }
 
 impl Group {
     /// Группы, у которых есть собственная вкладка (все, кроме [`Group::Legacy`]).
-    pub const TABS: [Group; 7] = [
+    pub const TABS: [Group; 8] = [
         Group::Video,
         Group::Sound,
         Group::Input,
@@ -83,6 +85,7 @@ impl Group {
         Group::Camera,
         Group::Interface,
         Group::Diagnostics,
+        Group::Yolo,
     ];
 
     #[must_use]
@@ -95,6 +98,7 @@ impl Group {
             Group::Camera => "Камера",
             Group::Interface => "Интерфейс",
             Group::Diagnostics => "Диагностика",
+            Group::Yolo => "YOLO",
             Group::Legacy => "Устаревшее и служебное",
         }
     }
@@ -372,6 +376,9 @@ pub const OPTIONS: &[OptionDef] = &[
     p("port.window.width", G::Video, Basic, K::Int { min: 800, max: 7680 }, D::Int(1600),
         "Ширина окна", "Размер окна в оконном режиме, в точках системы. В эксклюзивном полноэкранном режиме — ширина режима монитора в пикселях.",
         "Ключ порта: заменяет system.video.width."),
+    p("port.yolo.enabled", G::Yolo, Basic, K::Bool, D::Int(0),
+        "YOLO mode", "Общий выключатель затей «по фану», которых нет в оригинале. Выключено — игра ведёт себя как оригинал, всё ниже на этой вкладке неактивно и ни на что не влияет. Включено — работают отмеченные ниже функции.",
+        "Ключ порта: у оригинала таких затей нет. Проверка в коде — kdgame::core::yolo::enabled()."),
     o("system.input.sensitivity", G::Input, Basic, K::Float { min: 0.5, max: 6.5 }, D::Float(1.7),
         "Чувствительность мыши", "Скорость курсора и прокрутки.",
         "R: sub_47FED0, sub_480BD0, sub_4AE070; W: sub_40A090", Applied, ""),
@@ -684,7 +691,7 @@ mod tests {
             56 - RETIRED_KEYS.len(),
             "реестр игры sub_4908A0 (56 ключей) без снятых с поддержки"
         );
-        assert_eq!(real.len(), original + 14, "плюс четырнадцать ключей порта");
+        assert_eq!(real.len(), original + 15, "плюс пятнадцать ключей порта");
     }
 
     #[test]
